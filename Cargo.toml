@@ -37,6 +37,7 @@ finale-import = { path = "features/music/finale-import/finale-import" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
+modulation = { path = "features/dsp/modulation/modulation" }
 music-catalog = { path = "features/music/shared/music-catalog" }
 pitch = { path = "features/dsp/pitch/pitch" }
 reverb = { path = "features/dsp/reverb/reverb" }
