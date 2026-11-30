@@ -22,6 +22,7 @@ gain.workspace = true
 fixed-delay.workspace = true
 ducker.workspace = true
 click-voice.workspace = true
+legato-voice.workspace = true
 cue-player.workspace = true
 frame-pass.workspace = true
 architect = { workspace = true, features = ["rt"] }

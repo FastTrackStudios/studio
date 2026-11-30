@@ -13,6 +13,7 @@ use frame_pass::FramePass;
 use gain::gain;
 use graph_assembly::FORMAT;
 use graph_engine::{GraphProcessor, NodeId, graph};
+use legato_voice::{ATTACK, LegatoVoice, PREFIRE};
 use midi::{Midi, MidiEvent};
 use processor::Processor;
 use time::Block;
@@ -126,4 +127,25 @@ fn a_block_is_any_length_up_to_the_longest() {
         start = block.end();
     }
     assert_eq!(recorded.audio, [(1_100, 1.0, 1.0)]);
+}
+
+#[test]
+fn a_voice_that_looks_ahead_starts_10_ms_early_and_lands_on_time() {
+    // One note at frame 2,000 into two voices: a click, and a legato voice
+    // that needs 10 ms (480 frames) before a note to prefire into it.
+    let (mut graph, mut processor) = graph(FORMAT, 8);
+    let notes = graph.add(Notes(vec![(2_000, MidiEvent::note_on(0, 0, 60, 127))])).unwrap();
+    let legato = graph.add(LegatoVoice::new(480)).unwrap();
+    let click = graph.add(ClickVoice).unwrap();
+    let out = graph.add_outlet::<Audio>().unwrap();
+    for voice in [legato, click] {
+        graph.connect(notes, "out", voice, "notes").unwrap();
+        graph.connect(voice, "out", out, "in").unwrap();
+    }
+    graph.commit().unwrap();
+    let recorded = run(&mut processor, 50, [Some(out), None, None, None]);
+    // The click and the legato attack together on 2,480; the prefire 480
+    // frames before them, which is before the note reached any voice.
+    assert_eq!(recorded.audio, [(2_000, PREFIRE, PREFIRE), (2_480, ATTACK + 1.0, ATTACK + 1.0)]);
+    assert_eq!(processor.latency(), 480, "the lookahead is the graph's latency");
 }

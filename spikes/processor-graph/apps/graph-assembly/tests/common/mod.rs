@@ -126,7 +126,7 @@ pub struct Outlets {
 /// snare ─▶ look-ahead (100) ─▶ ducker ─────────────┤
 /// notes A ─┬─▶ click voice ────────────────────────┘
 /// notes B ─┤
-///          └─▶ cue player ─▶ dmx out
+///          └─▶ cue player ─▶ dmx out    (and the kick into its `sound`)
 /// camera ─▶ frame pass ─▶ video out
 /// ```
 ///
@@ -141,6 +141,7 @@ pub fn demo() -> Demo {
         Cue { trigger: Trigger::At(1_000), universe: 1, channel: 0, level: 255 },
         Cue { trigger: Trigger::Note(60), universe: 1, channel: 1, level: 255 },
         Cue { trigger: Trigger::Note(61), universe: 1, channel: 2, level: 128 },
+        Cue { trigger: Trigger::Sound(0.5), universe: 1, channel: 3, level: 255 },
     ]);
 
     let mut add = |processor: Box<dyn Processor>| graph_add(&mut graph, processor);
@@ -176,6 +177,7 @@ pub fn demo() -> Demo {
         (notes_b, "out", click, "notes"),
         (notes_a, "out", cue, "notes"),
         (notes_b, "out", cue, "notes"),
+        (kick, "out", cue, "sound"),
         (cue, "dmx", outlets.dmx, "in"),
         (camera, "out", picture, "in"),
         (picture, "out", outlets.video, "in"),

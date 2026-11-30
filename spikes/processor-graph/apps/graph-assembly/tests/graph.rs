@@ -25,9 +25,13 @@ fn every_media_kind_runs_in_one_graph_on_one_clock() {
     // Frames 1,600 and 3,100: a click for each note, 100 frames after it.
     assert_eq!(out.audio, [(1_100, 1.75, 1.75), (1_600, 1.0, 1.0), (3_100, 1.0, 1.0)]);
 
-    // Each cue on its frame plus the same 100: the one written at 1,000, and
-    // one for each note, on the frame its click sounds.
-    assert_eq!(out.dmx, [(1_100, dmx(0, 255, 1_100 % 64)), (1_600, dmx(1, 255, 1_600 % 64)), (3_100, dmx(2, 128, 3_100 % 64))]);
+    // Each cue on its frame plus the same 100: the one written at 1,000, the
+    // one the kick's sound fires on the kick's frame, and one for each note,
+    // on the frame its click sounds.
+    assert_eq!(
+        out.dmx,
+        [(1_100, dmx(0, 255, 1_100 % 64)), (1_100, dmx(3, 255, 1_100 % 64)), (1_600, dmx(1, 255, 1_600 % 64)), (3_100, dmx(2, 128, 3_100 % 64))]
+    );
 
     // A picture every 800 frames, shown 100 frames later.
     assert_eq!(out.video, [100, 900, 1_700, 2_500, 3_300].map(|at: u64| (at, FrameHandle((at / 800) as u32))));

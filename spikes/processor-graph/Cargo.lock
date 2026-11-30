@@ -104,6 +104,7 @@ name = "cue-player"
 version = "0.1.0"
 dependencies = [
  "architect",
+ "audio",
  "dmx",
  "midi",
  "processor",
@@ -213,6 +214,7 @@ dependencies = [
  "frame-pass",
  "gain",
  "graph-engine",
+ "legato-voice",
  "midi",
  "processor",
  "time",
@@ -246,6 +248,17 @@ version = "0.1.0"
 source = "git+https://github.com/FastTrackStudios/architect?tag=lean-0.1.0#860c453a94180179ecf87b12a674d8712a9ace9b"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "legato-voice"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "processor",
+ "time",
 ]
 
 [[package]]

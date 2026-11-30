@@ -1,28 +1,38 @@
 //! A cue player: plays lighting cues as DMX, on the exact frame. A cue is
-//! fired either at a position on the clock, or by a MIDI note, on the note's
-//! frame. Either way the DMX event carries that frame's offset in the block,
-//! so a cue written on a downbeat lands on the downbeat.
+//! fired at a position on the clock, by a MIDI note on the note's frame, or
+//! by sound: on the frame its audio input first gets louder than a
+//! threshold (today's `Trig::Sound`). Whichever it is, the DMX event carries
+//! that frame's offset in the block, so a cue written on a downbeat lands on
+//! the downbeat.
+//!
+//! Its ports are of three kinds at once: MIDI in, audio in, DMX out. The
+//! graph compensates the audio input like any other, so a sound trigger
+//! fired by a delayed signal still lines up with the rest of the show.
 //!
 //! The cues reach the real-time thread as a `#[value]`: the controller
 //! follows the show and publishes the whole list, and the processor plays
 //! the latest.
 
+use audio::Audio;
 use dmx::{Dmx, DmxEvent};
 use midi::Midi;
 use processor::{Inputs, Outputs, Port, Processor};
 use time::Block;
 
 /// What fires a cue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Trigger {
     /// A position on the clock, in frames.
     At(u64),
     /// A MIDI note starting.
     Note(u8),
+    /// The sound getting louder than this level (on any channel), on the
+    /// first frame it does.
+    Sound(f32),
 }
 
 /// One channel to set when the trigger fires.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cue {
     pub trigger: Trigger,
     pub universe: u16,
@@ -43,6 +53,10 @@ pub struct CuePlayer {
     #[value]
     #[init(Vec::new())]
     cues: Vec<Cue>,
+    /// The sound's level on the last frame of the previous block, so an
+    /// onset on a block's first frame is seen.
+    #[init(0.0)]
+    last_level: f32,
 }
 
 /// The pair, with no cues yet.
@@ -61,7 +75,7 @@ impl CuePlayerController {
     }
 }
 
-const PORTS: &[Port] = &[Port::input::<Midi>("notes"), Port::output::<Dmx>("dmx")];
+const PORTS: &[Port] = &[Port::input::<Midi>("notes"), Port::input::<Audio>("sound"), Port::output::<Dmx>("dmx")];
 
 impl Processor for CuePlayerProcessor {
     fn name(&self) -> &'static str {
@@ -74,7 +88,9 @@ impl Processor for CuePlayerProcessor {
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let cues = self.cues.read();
-        let (Some(notes), Some(dmx)) = (inputs.get::<Midi>(0), outputs.get_mut::<Dmx>(0)) else { return };
+        let (Some(notes), Some(sound), Some(dmx)) = (inputs.get::<Midi>(0), inputs.get::<Audio>(1), outputs.get_mut::<Dmx>(0)) else { return };
+        let level = |n: usize| sound.iter_channels().map(|channel| channel.get(n).map_or(0.0, |sample| sample.abs())).fold(0.0, f32::max);
+        let last_level = self.last_level;
         for cue in cues {
             match cue.trigger {
                 Trigger::At(at) => {
@@ -87,7 +103,20 @@ impl Processor for CuePlayerProcessor {
                         dmx.push(cue.at(event.offset));
                     }
                 }
+                Trigger::Sound(threshold) => {
+                    let mut before = last_level;
+                    for n in 0..block.frames as usize {
+                        let now = level(n);
+                        if now > threshold && before <= threshold {
+                            dmx.push(cue.at(n as u32));
+                        }
+                        before = now;
+                    }
+                }
             }
+        }
+        if let Some(last) = (block.frames as usize).checked_sub(1) {
+            self.last_level = level(last);
         }
     }
 }
@@ -101,6 +130,7 @@ mod tests {
     use super::*;
 
     const FORMAT: Format = Format { max_frames: 64, channels: 0, events: 8 };
+    const FORMAT_WITH_AUDIO: Format = Format { max_frames: 64, channels: 2, events: 8 };
 
     fn cue(trigger: Trigger, channel: u16) -> Cue {
         Cue { trigger, universe: 1, channel, level: 255 }
@@ -124,6 +154,34 @@ mod tests {
             block = block.next();
         }
         assert_eq!(fired, [(1_000, 7)], "block 15, offset 40");
+    }
+
+    #[test]
+    fn sound_fires_its_cue_on_the_frame_it_gets_loud_and_only_then() {
+        let (controller, mut player) = cue_player();
+        controller.follow(&[cue(Trigger::Sound(0.5), 3)]);
+        let mut rig = Rig::new(&player, &FORMAT_WITH_AUDIO);
+        let mut fired = Vec::new();
+        let mut block = Block::new(0, 64, SampleRate(48_000));
+        // Loud from frame 70 to frame 140 (across a block boundary), then again at 200.
+        for _ in 0..4 {
+            let sound = rig.input::<Audio>(1).unwrap();
+            for n in 0..64 {
+                let at = block.start + n as u64;
+                sound.channel_mut(1)[n] = if (70..140).contains(&at) || at == 200 { 0.9 } else { 0.1 };
+            }
+            rig.run(&mut player, &block);
+            fired.extend(rig.output::<Dmx>(0).unwrap().iter().map(|event| block.start + u64::from(event.offset)));
+            block = block.next();
+        }
+        assert_eq!(fired, [70, 200], "once per onset, on its frame, on any channel");
+    }
+
+    #[test]
+    fn its_ports_are_of_three_kinds() {
+        let (_, player) = cue_player();
+        let kinds: Vec<&str> = player.ports().iter().map(|port| port.kind.name()).collect();
+        assert_eq!(kinds, ["midi", "audio", "dmx"]);
     }
 
     #[test]

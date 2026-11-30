@@ -4,6 +4,11 @@
 set -u
 cd "$(dirname "$0")/.."
 file=$1; old=$2; new=$3; shift 3
+# It restores from git, so refuse a file with work git doesn't have yet.
+if ! git ls-files --error-unmatch -- "$file" >/dev/null 2>&1 || ! git diff --quiet HEAD -- "$file"; then
+    echo "refusing: $file is untracked or has uncommitted changes; commit first" >&2
+    exit 2
+fi
 python3 - "$file" "$old" "$new" <<'EOF'
 import sys
 p, old, new = sys.argv[1:]
