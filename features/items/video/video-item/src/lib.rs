@@ -30,6 +30,29 @@
 //! values here and pure functions; the recorder, the decoder and the player
 //! are implementations.
 //!
+//! **Its player** (not built, so the kind isn't registered in the engine's
+//! `item::ItemKinds`: it needs a decoder service, which doesn't exist). What
+//! it must be, for when it does:
+//!
+//! - a `KindPlayer` whose `outputs` are one `video::Video` port, `out`; the
+//!   engine's graph (`project-graph`) already sends it to the track's own
+//!   video outlet (a picture input takes one source, so one per track), and
+//!   connects the transport's `timeline` to its `timeline` input;
+//! - its processor follows the timeline as `audio-item-player` does, and on
+//!   each run sends a `video::FrameEvent` on the run's first frame and on
+//!   every frame where the picture changes: the source frame showing is
+//!   [`timing::source_frame`] at the playhead (so a seek shows the right
+//!   frame on the seek's first frame), the item on top [`timing::showing_at`];
+//! - its controller follows the track's video items (`ItemPlayer::follow`,
+//!   with `item::Song` for when video items count in beats) and asks a
+//!   **decoder service** (a new contract, `video-decoder`, with its fake) to
+//!   have the frames near the playhead decoded into a pool allocated before
+//!   the real-time thread starts; the processor passes `FrameHandle`s from
+//!   the pool, never pixels, and a frame not ready yet repeats the last;
+//! - tested with a fake decoder whose frames are solid and numbered by
+//!   source index, through a seek: the first event after it carries the
+//!   index worked out by hand.
+//!
 //! **Not here yet:** dissolves between items (a fade out over a fade in is
 //! the nearest), titles, colour, effects, speed ramps, reverse, and
 //! beats-based items (`rw/midi-timebase`; see [`timing`]).

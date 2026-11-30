@@ -28,6 +28,26 @@
 //!   lighting items like any other and two people editing two clips both
 //!   keep their change.
 //! - [`convert`]: a cue list to a timeline item and back.
+//!
+//! **Its player** (not built, so the kind isn't registered in the engine's
+//! `item::ItemKinds`: it is the show engine, `show-engine`, which doesn't
+//! exist). What it must be, for when it does:
+//!
+//! - a `KindPlayer` whose `outputs` are one `dmx::Dmx` port; the engine's
+//!   graph (`project-graph`) already sends DMX from every track to the one
+//!   lighting outlet, merged (latest takes precedence, `dmx`'s rule);
+//! - its processor has a `timeline` input (`transport::Timeline`), which the
+//!   graph connects from the transport, as every player's is. (`show-player`'s
+//!   `PORTS` declare a `sound` input and a `dmx` output but no `timeline`:
+//!   its frames come from the block. To be a kind's player it takes the
+//!   timeline, so it stops with the transport and follows seeks and loops.)
+//!   Its `sound` input isn't fed by the graph yet;
+//! - its controller follows the track's lighting items (`ItemPlayer::follow`)
+//!   with `item::Song`, whose tempo map turns clip beats into seconds
+//!   ([`LightingItem::contributions`] is the one function the player and the
+//!   view both call), and publishes what it works out as a value;
+//! - tested as `midi-item-player` is: `process` by hand, a cue on its
+//!   downbeat's DMX frame in any block size, nothing left on after a stop.
 #![no_std]
 #![forbid(unsafe_code)]
 
