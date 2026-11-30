@@ -74,6 +74,7 @@ pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 project-conversion = { path = "features/project/import/project-conversion" }
 reverb = { path = "features/dsp/reverb/reverb" }
+rig-dsp = { path = "features/instruments/shared/rig-dsp" }
 rpp = { path = "features/project/import/rpp" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
