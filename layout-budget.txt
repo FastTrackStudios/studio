@@ -44,6 +44,7 @@
    0 logic
    1 lyric-alignment
    0 lyrics
+   0 mackie-control
    7 media
    1 media-conformance
    2 media-store
