@@ -476,3 +476,68 @@ fn a_reaper_project_opens_says_what_it_didnt_carry_and_renders_the_whole_song() 
     assert!(folder.join("song.RPP").is_file());
     std::fs::remove_dir_all(&folder).expect("our folder");
 }
+
+/// A session folder end to end: made by actions, saved, its text edited
+/// (one gain), opened again by a new engine. The render differs by exactly
+/// that gain, and undo takes the edit back. `import` and MCP's `save` too.
+#[test]
+fn a_session_saved_edited_as_text_and_reopened_renders_the_edit_and_undo_takes_it_back() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("engine-session-{}", std::process::id()));
+    // The media, beside the session's files, where the session finds it.
+    let folder = root.join("Song");
+    project_files(&folder);
+    let folder_text = folder.to_str().expect("a UTF-8 path");
+
+    let first = Engine::start();
+    assert!(first.ok(&["new", folder_text]).contains("made"));
+    first.ok(&["do", "add_track", &format!("track={}", tracks()[0])]);
+    first.ok(&["do", "set_volume", "id=1", "gain=0.5"]);
+    // Only the first track's items: a gain on it scales the whole render.
+    for item in items("Media/").into_iter().filter(|item| item["track"] == 1) {
+        first.ok(&["do", "add_item", &format!("item={item}")]);
+    }
+    let before = rendered(&first, "session-before.wav", "0.75");
+    assert!(before.iter().filter(|sample| **sample != 0.0).count() > 20_000, "it played the session");
+    assert!(first.ok(&["save"]).contains("Song.session"));
+    drop(first);
+
+    // Edited as text: the gain halved, written as an exact factor.
+    let file = folder.join("Song.session");
+    let text = std::fs::read_to_string(&file).expect("the saved text");
+    let line = text.lines().find(|line| line.contains("name Ramp")).expect("the track's line").to_owned();
+    assert!(line.contains("gain -6.020599913279624dB"), "0.5 in dB, exactly: {line}");
+    std::fs::write(&file, text.replace(&line, &line.replace("gain -6.020599913279624dB", "gain 0.25"))).expect("our file");
+
+    let second = Engine::start();
+    let said = second.ok(&["open", folder_text]);
+    assert!(said.contains("edited text imported on top (1 actions"), "{said}");
+    let after = rendered(&second, "session-after.wav", "0.75");
+    assert_eq!(after.len(), before.len());
+    let halved: Vec<f32> = before.iter().map(|sample| sample * 0.5).collect();
+    assert_eq!(after, halved, "exactly that gain: 0.5 to 0.25");
+
+    second.ok(&["do", "undo"]);
+    second.ok(&["seek", "0"]);
+    assert_eq!(rendered_again(&second), before, "undo takes the edit back");
+
+    // Imported from another file: one undo step again.
+    let louder = root.join("louder.session");
+    std::fs::write(&louder, text.replace(&line, &line.replace("gain -6.020599913279624dB", "gain 0dB"))).expect("our file");
+    assert!(second.ok(&["import", louder.to_str().expect("a UTF-8 path")]).contains("1 actions"));
+    second.ok(&["seek", "0"]);
+    let doubled: Vec<f32> = before.iter().map(|sample| sample * 2.0).collect();
+    assert_eq!(rendered_again(&second), doubled);
+
+    // MCP saves too, and the text has the new gain.
+    let answer = second.mcp(1, "tools/call", json!({ "name": "save", "arguments": {} }));
+    assert_eq!(answer["result"]["isError"], false, "{answer}");
+    assert!(std::fs::read_to_string(&file).expect("saved").contains("{id 1, name Ramp}"), "unity is left out");
+    let tools = second.mcp(2, "tools/list", json!({}));
+    for name in ["new", "open", "save", "import"] {
+        assert!(tools["result"]["tools"].as_array().expect("tools").iter().any(|tool| tool["name"] == name), "{name}");
+    }
+    drop(second);
+    // Removing a folder we made: look, then remove only it.
+    assert!(folder.join(".session-history").is_file() && louder.is_file());
+    std::fs::remove_dir_all(&root).expect("our folder");
+}

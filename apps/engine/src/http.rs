@@ -2,15 +2,20 @@
 //!
 //! ```text
 //! POST /action    run any action (the body is the action as JSON)
-//! POST /open      {"path": "song.rpp"}: open a REAPER project or a project description, as one
-//!                 step; answers {"not_carried": [...]}, what the file holds that the project can't yet
+//! POST /new       {"path": "Song"}: make a new session folder and open it
+//! POST /open      {"path": "Song"}: open a session folder by its rules, answering {"session": "history"
+//!                 | "history_and_text" | "text" | "new", "actions": n}; or {"path": "song.rpp"}: import a
+//!                 REAPER project or a project description, as one step, answering {"not_carried": [...]}
+//! POST /save      {}: write the session's text, <folder>/<name>.session; answers {"file": …}
+//! POST /import    {"path": "Song.session"}: import session text, its differences as one undo step;
+//!                 answers {"actions": n}
 //! GET  /status    the transport (and where the playhead is now), the project and the device
 //! GET  /project   the project: its tracks and items, as a description
 //! GET  /actions   the JSON Schema of every action
 //! GET  /stats     every processor's meter
 //! POST /render    {"seconds": n}: the next n seconds as a WAV file (offline output);
 //!                 {}: the whole song, from 0 to where its last item ends
-//! POST /mcp       MCP over HTTP: one tool per action, `open` and `status`
+//! POST /mcp       MCP over HTTP: one tool per action, `new`, `open`, `save`, `import` and `status`
 //! ```
 
 use std::{
@@ -27,7 +32,7 @@ use axum::{
 };
 use project::{Project, ProjectError, ProjectRefusal};
 use serde_json::{Value, json};
-use studio_engine::{Config, Engine, EngineAction, EngineError, Output};
+use studio_engine::{Config, Engine, EngineAction, EngineError, Open, Output, SessionOpened};
 use telemetry::metric;
 use transport::Transport;
 
@@ -78,7 +83,10 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
         tokio::spawn(report(engine.clone()));
         let app = Router::new()
             .route("/action", post(action))
-            .route("/open", post(open))
+            .route("/new", post(|state, body| session(state, body, made)))
+            .route("/open", post(|state, body| session(state, body, opened)))
+            .route("/save", post(|state, body| session(state, body, saved)))
+            .route("/import", post(|state, body| session(state, body, imported)))
             .route("/status", get(status))
             .route(
                 "/project",
@@ -113,25 +121,61 @@ async fn action(State(engine): State<Arc<Engine>>, Json(action): Json<EngineActi
         .map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, Json(why)))
 }
 
-/// Open a project from a path on the engine's machine. Reading and loading
-/// media take a moment, so on a thread that may block.
-async fn open(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> Result<Json<Value>, Refused> {
+/// A session's command (`new`, `open`, `save`, `import`) on a path on
+/// the engine's machine. Reading files and loading media take a moment, so
+/// on a thread that may block.
+async fn session(
+    State(engine): State<Arc<Engine>>,
+    Json(body): Json<Value>,
+    command: fn(&Engine, &std::path::Path) -> Result<Value, EngineError>,
+) -> Result<Json<Value>, Refused> {
     let path = std::path::PathBuf::from(body["path"].as_str().unwrap_or_default());
-    let opened = tokio::task::spawn_blocking(move || opened(&engine, &path)).await;
-    let opened =
-        opened.unwrap_or_else(|panicked| Err(ProjectError::Project(ProjectRefusal::Unreadable { why: panicked.to_string() }).into()));
-    opened.map(Json).map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, Json(why)))
+    let done = tokio::task::spawn_blocking(move || command(&engine, &path)).await;
+    let done = done.unwrap_or_else(|panicked| Err(ProjectError::Project(ProjectRefusal::Unreadable { why: panicked.to_string() }).into()));
+    done.map(Json).map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, Json(why)))
 }
 
-/// Open `path`, and say what wasn't carried: each entry as it is, and in words.
+/// How a session opened, and how many actions a text imported on top took.
+fn session_answer(engine: &Engine, how: SessionOpened, actions: usize) -> Value {
+    json!({ "session": how, "actions": actions, "folder": engine.session_folder() })
+}
+
+fn made(engine: &Engine, folder: &std::path::Path) -> Result<Value, EngineError> {
+    let how = engine.new_session(folder)?;
+    tracing::info!(folder = %folder.display(), "session made");
+    Ok(session_answer(engine, how, 0))
+}
+
+/// Open `path`: a session folder, or a file imported, saying what wasn't
+/// carried: each entry as it is, and in words.
 fn opened(engine: &Engine, path: &std::path::Path) -> Result<Value, EngineError> {
-    let not_carried = engine.open(path)?;
-    tracing::info!(path = %path.display(), not_carried = not_carried.len(), "opened");
-    let entries: Vec<Value> = not_carried
-        .iter()
-        .map(|entry| json!({ "place": entry.place, "what": entry.what, "said": entry.to_string() }))
-        .collect();
-    Ok(json!({ "not_carried": entries }))
+    match engine.open(path)? {
+        Open::Session(how, actions) => {
+            tracing::info!(path = %path.display(), session = ?how, actions, "opened");
+            Ok(session_answer(engine, how, actions))
+        }
+        Open::Imported(not_carried) => {
+            tracing::info!(path = %path.display(), not_carried = not_carried.len(), "opened");
+            let entries: Vec<Value> = not_carried
+                .iter()
+                .map(|entry| json!({ "place": entry.place, "what": entry.what, "said": entry.to_string() }))
+                .collect();
+            Ok(json!({ "not_carried": entries }))
+        }
+    }
+}
+
+/// Save: the path isn't needed, the session knows its folder.
+fn saved(engine: &Engine, _: &std::path::Path) -> Result<Value, EngineError> {
+    let file = engine.save()?;
+    tracing::info!(file = %file.display(), "saved");
+    Ok(json!({ "file": file }))
+}
+
+fn imported(engine: &Engine, file: &std::path::Path) -> Result<Value, EngineError> {
+    let actions = engine.import(file)?;
+    tracing::info!(file = %file.display(), actions, "imported");
+    Ok(json!({ "actions": actions }))
 }
 
 fn status_of(engine: &Engine) -> Value {
@@ -247,10 +291,26 @@ fn tools() -> Vec<Value> {
             Some(json!({ "name": name, "description": description, "inputSchema": input }))
         })
         .collect();
+    let path = json!({ "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"] });
+    tools.push(json!({
+        "name": "new",
+        "description": "Make a new, empty session folder at a path on the engine's machine, and open it.",
+        "inputSchema": path,
+    }));
     tools.push(json!({
         "name": "open",
-        "description": "Open a project from a path on the engine's machine: a REAPER project (.rpp) or a project description (.json), as one step. Answers what the file holds that the project can't yet.",
-        "inputSchema": { "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"] },
+        "description": "Open a session folder (its history, with its .session text imported on top if it was edited since the last save), or import a REAPER project (.rpp) or a project description (.json) as one step, answering what the file holds that the project can't yet.",
+        "inputSchema": path,
+    }));
+    tools.push(json!({
+        "name": "save",
+        "description": "Write the open session's text, <folder>/<name>.session, from its history.",
+        "inputSchema": { "type": "object", "properties": {} },
+    }));
+    tools.push(json!({
+        "name": "import",
+        "description": "Import session text (a .session file): its differences from the project now, applied as one undo step.",
+        "inputSchema": path,
     }));
     tools.push(json!({
         "name": "status",
@@ -283,9 +343,16 @@ fn call(engine: &Engine, params: &Value) -> Value {
     if name == "status" {
         return json!({ "content": [{ "type": "text", "text": status_of(engine).to_string() }], "isError": false });
     }
-    if name == "open" {
+    let command: Option<fn(&Engine, &std::path::Path) -> Result<Value, EngineError>> = match name {
+        "new" => Some(made),
+        "open" => Some(opened),
+        "save" => Some(saved),
+        "import" => Some(imported),
+        _ => None,
+    };
+    if let Some(command) = command {
         let path = std::path::PathBuf::from(params["arguments"]["path"].as_str().unwrap_or_default());
-        return match opened(engine, &path) {
+        return match command(engine, &path) {
             Ok(answer) => json!({ "content": [{ "type": "text", "text": answer.to_string() }], "structuredContent": answer, "isError": false }),
             Err(why) => json!({ "content": [{ "type": "text", "text": why.to_string() }], "isError": true }),
         };

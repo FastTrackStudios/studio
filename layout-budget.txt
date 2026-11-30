@@ -94,7 +94,7 @@
    8 project
    2 project-conformance
    0 project-conversion
-   2 project-document
+   0 project-document
   13 reverb-dsp
    0 reverb-view
   12 routing
@@ -104,8 +104,8 @@
    0 sampler-dsp
   13 saturation-dsp
    0 saturation-view
-   0 session-history
-   1 session-text
+   2 session-history
+   3 session-text
    0 signal-dsp
    0 signal-grid
    2 signal-model

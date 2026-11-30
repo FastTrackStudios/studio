@@ -41,9 +41,9 @@ use metronome::Metronome;
 use offline_device::OfflineDevice;
 use processor::Format;
 use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState};
-use project_document::ProjectDocument;
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
+use session_history::{Opened, SessionError, SessionHistory};
 use serde::{Deserialize, Serialize};
 use sound_card::SoundCard;
 use time::{Block, ClockRef, SampleRate};
@@ -127,6 +127,9 @@ pub struct Engine {
     pub clock: ClockRef,
     pub transport: TransportRef,
     pub project: ProjectRef,
+    /// The same document as `project`, for what only a session does: its
+    /// folder made, opened and saved, text imported.
+    session: SessionHistory,
     pub media: MediaStoreRef,
     pub config: Config,
     mix: Arc<Mutex<Mix>>,
@@ -194,9 +197,58 @@ pub enum RenderError {
     Transport(#[from] TransportError),
 }
 
-/// Why a project file didn't open.
+/// How a session folder opened, as the front ends say it (the app sees
+/// no implementation's types).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionOpened {
+    /// Its history, as the text last saved from it says.
+    History,
+    /// Its history, and its text, edited since the save, imported on top.
+    HistoryAndText,
+    /// A history built from its text: there wasn't one.
+    Text,
+    /// A new, empty session.
+    New,
+}
+
+impl SessionOpened {
+    /// How it opened, and how many actions a text imported on top took.
+    fn of(opened: Opened) -> (SessionOpened, usize) {
+        match opened {
+            Opened::History => (SessionOpened::History, 0),
+            Opened::HistoryAndText { actions } => (SessionOpened::HistoryAndText, actions),
+            Opened::Text => (SessionOpened::Text, 0),
+            Opened::New => (SessionOpened::New, 0),
+        }
+    }
+}
+
+/// What opening a path did.
+#[derive(Debug)]
+pub enum Open {
+    /// A session folder, opened by its rules: how, and how many actions a
+    /// text imported on top took.
+    Session(SessionOpened, usize),
+    /// A file imported as one step, and what it holds that the project can't yet.
+    Imported(Vec<NotCarried>),
+}
+
+impl Open {
+    /// What wasn't carried: nothing, for a session.
+    pub fn not_carried(self) -> Vec<NotCarried> {
+        match self {
+            Open::Session(..) => Vec::new(),
+            Open::Imported(not_carried) => not_carried,
+        }
+    }
+}
+
+/// Why a project file didn't open, or a session didn't save or import.
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
+    #[error(transparent)]
+    Session(#[from] SessionError),
     #[error("reading {path}: {why}")]
     Read { path: String, why: std::io::Error },
     #[error("{path} isn't a project description: {why}")]
@@ -248,14 +300,15 @@ pub fn start(config: Config) -> Result<Engine, DeviceError> {
         tracks: BTreeMap::new(),
         uncommitted: false,
     }));
-    let document = ProjectDocument::new(1);
+    let session = SessionHistory::new(1);
     let following = mix.clone();
-    document.on_change(move |project| following.lock().unwrap_or_else(PoisonError::into_inner).follow(project));
+    session.on_change(move |project| following.lock().unwrap_or_else(PoisonError::into_inner).follow(project));
 
     Ok(Engine {
         clock: Arc::new(Traced(system_clock::SystemClock::new())),
         transport: Arc::new(Traced(transport)),
-        project: Arc::new(Traced(document)),
+        project: Arc::new(Traced(session.clone())),
+        session,
         media,
         config,
         mix,
@@ -399,15 +452,22 @@ impl Engine {
         }
     }
 
-    /// Open the project at `path`: a REAPER project (`.rpp`), or the JSON
-    /// description of one. Its media is found from the file's folder, and
-    /// the project is replaced as one step. Gives back what the file holds
-    /// that the project can't yet (nothing, for a description).
-    pub fn open(&self, path: &Path) -> Result<Vec<NotCarried>, OpenError> {
+    /// Open `path`: a session folder (or the `.session` file in one), by
+    /// the session's rules; or a REAPER project (`.rpp`) or the JSON
+    /// description of one, imported into the session open now as one step.
+    /// Media is found from the folder. Gives back how a session opened, or
+    /// what an imported file holds that the project can't yet.
+    pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
+        let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
+        if path.is_dir() || is(session_history::EXTENSION) {
+            let folder = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
+            self.media_in(folder);
+            let (how, actions) = SessionOpened::of(self.session.open(folder)?);
+            return Ok(Open::Session(how, actions));
+        }
         let shown = path.display().to_string();
         let text = std::fs::read_to_string(path).map_err(|why| OpenError::Read { path: shown.clone(), why })?;
-        let is_reaper = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rpp"));
-        let (building, not_carried) = if is_reaper {
+        let (building, not_carried) = if is("rpp") {
             let file = rpp::parse_project_text(&text).map_err(|why| OpenError::NotAReaperProject {
                 path: shown,
                 why: why.to_string(),
@@ -418,15 +478,40 @@ impl Engine {
             let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
             (opened.building_actions(), Vec::new())
         };
-        let folder = path
-            .parent()
-            .map(|folder| folder.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        self.media.set_folder(if folder.is_empty() { ".".into() } else { folder });
+        self.media_in(path.parent().unwrap_or(Path::new("")));
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
         self.project.execute_all(actions)?;
-        Ok(not_carried)
+        Ok(Open::Imported(not_carried))
+    }
+
+    /// Make a new, empty session in `folder` and open it. Refused if the
+    /// folder holds a session already.
+    pub fn new_session(&self, folder: &Path) -> Result<SessionOpened, OpenError> {
+        let (how, _) = SessionOpened::of(self.session.create(folder)?);
+        self.media_in(folder);
+        Ok(how)
+    }
+
+    /// Write the session's text, `<folder>/<name>.session`. Gives the file.
+    pub fn save(&self) -> Result<std::path::PathBuf, OpenError> {
+        Ok(self.session.save()?)
+    }
+
+    /// Import session text from `file`: what differs from the project now,
+    /// as one undo step. Gives how many actions it took.
+    pub fn import(&self, file: &Path) -> Result<usize, OpenError> {
+        Ok(self.session.import(file)?)
+    }
+
+    /// The session folder open, if one is.
+    pub fn session_folder(&self) -> Option<std::path::PathBuf> {
+        self.session.folder()
+    }
+
+    fn media_in(&self, folder: &Path) {
+        let folder = folder.to_string_lossy().into_owned();
+        self.media.set_folder(if folder.is_empty() { ".".into() } else { folder });
     }
 
     /// Every meter, in the order things run: the whole graph, each
