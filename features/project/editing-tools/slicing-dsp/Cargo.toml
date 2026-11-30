@@ -1,0 +1,16 @@
+[package]
+name = "slicing-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Slicing an edit lane: a placement's pieces rendered as ordinary item actions on each track of an edit group, the takes a source lane is made of, and a stretch put back as recorded"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+editing.workspace = true
+item.workspace = true
+comping.workspace = true
+track.workspace = true

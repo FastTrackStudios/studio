@@ -1,0 +1,164 @@
+//! Writing pieces of a recording as items: a copy placed somewhere, a
+//! stretched copy as one item per span of its stretch, an item trimmed to
+//! what lies outside a stretch — and the old draw-out of a slice's decay
+//! (`daw-view/src/stretch.rs` at `6985ad98f`) as marker spans.
+
+use comping::LaneId;
+use item::{Fade, Item, ItemAction, ItemId};
+
+/// How much of a slice's start a stretch leaves as it was, seconds: its
+/// attack (`STRETCH_KEEP`, `stretch.rs:132`).
+pub const STRETCH_KEEP: f64 = 0.030;
+/// The slowest a stretched decay plays (`STRETCH_LEAST_RATE`, `stretch.rs:137`).
+pub const STRETCH_LEAST_RATE: f64 = 0.85;
+/// The slowest the far tail between two events is drawn (`TAIL_LEAST_RATE`).
+pub const TAIL_LEAST_RATE: f64 = 0.1;
+/// How much of a decay past the attack is still the event's body
+/// (`STRETCH_BODY`, `stretch.rs:241`).
+pub const STRETCH_BODY: f64 = 0.030;
+
+/// Two times this close are one, seconds.
+const GRAIN: f64 = 1e-9;
+
+/// A stretch as the old engine wrote it: `(take time, content time)` pairs
+/// from the item's start, in order. Each span between two plays its
+/// content at `(content span) / (take span)`.
+pub type Markers = Vec<(f64, f64)>;
+
+/// What a piece of a recording becomes on the edit lane: where it plays,
+/// for how long, from where in its content, how it fades, and (when
+/// stretched) its markers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Placed {
+    pub at: f64,
+    pub length: f64,
+    pub offset: f64,
+    pub fade_in: f64,
+    pub fade_out: f64,
+    /// None: played at the source's own rate throughout.
+    pub markers: Option<Markers>,
+}
+
+/// The items `placed` is, copied from `source` onto `lane`: one when it
+/// isn't stretched, else one per marker span at that span's rate (the
+/// source's rate times the span's), the first fading in, the last out,
+/// each fade fitted to its item.
+pub fn copies(source: &Item, lane: LaneId, placed: &Placed, new_id: &mut dyn FnMut() -> ItemId) -> Vec<ItemAction> {
+    let spans: Vec<(f64, f64, f64, f64)> = match &placed.markers {
+        None => vec![(0.0, placed.length, placed.offset, source.rate)],
+        Some(markers) => markers
+            .windows(2)
+            .filter(|w| w[1].0 - w[0].0 > GRAIN)
+            .map(|w| {
+                let (t0, s0) = w[0];
+                let (t1, s1) = w[1];
+                (t0, t1 - t0, s0, source.rate * (s1 - s0) / (t1 - t0))
+            })
+            .collect(),
+    };
+    let last = spans.len().saturating_sub(1);
+    spans
+        .iter()
+        .enumerate()
+        .map(|(k, (from, length, offset, rate))| {
+            let mut item = source.clone();
+            item.id = new_id();
+            item.lane = Some(lane);
+            item.position = placed.at + from;
+            item.length = *length;
+            item.offset = *offset;
+            item.rate = *rate;
+            let fade_in = if k == 0 { placed.fade_in } else { 0.0 };
+            let fade_out = if k == last { placed.fade_out } else { 0.0 };
+            (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, *length);
+            ItemAction::AddItem { item }
+        })
+        .collect()
+}
+
+/// Fades brought to fit an item `length` long: neither negative, together
+/// no longer than it (both shortened alike).
+#[must_use]
+pub fn fitted(fade_in: f64, fade_out: f64, length: f64) -> (Fade, Fade) {
+    let (fade_in, fade_out) = (fade_in.max(0.0), fade_out.max(0.0));
+    let total = fade_in + fade_out;
+    let scale = if total > length && total > 0.0 { length / total } else { 1.0 };
+    (Fade::linear(fade_in * scale), Fade::linear(fade_out * scale))
+}
+
+/// `item` trimmed to `start..end` with these fades, in an order `item`'s
+/// rule accepts whatever fades it had: fades cleared, trimmed, faded.
+#[must_use]
+pub fn trimmed(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Vec<ItemAction> {
+    let (fin, fout) = fitted(fade_in, fade_out, end - start);
+    vec![
+        ItemAction::SetFades {
+            id: item.id,
+            fade_in: 0.0,
+            fade_out: 0.0,
+        },
+        ItemAction::TrimItem { id: item.id, start, end },
+        ItemAction::SetFades {
+            id: item.id,
+            fade_in: fin.seconds,
+            fade_out: fout.seconds,
+        },
+    ]
+}
+
+/// `item`'s part from `start` to `end` as a new item, its content where it
+/// was, with these fades.
+pub fn part(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64, new_id: &mut dyn FnMut() -> ItemId) -> ItemAction {
+    let mut rest = item.clone();
+    rest.id = new_id();
+    rest.offset = item.content_time(start);
+    rest.position = start;
+    rest.length = end - start;
+    (rest.fade_in, rest.fade_out) = fitted(fade_in, fade_out, end - start);
+    ItemAction::AddItem { item: rest }
+}
+
+/// A slice `length` long from `offset` drawn out to `longer`, whatever it
+/// takes (`draw_out_reaching`, `stretch.rs:200`): drawn whole no slower
+/// than [`STRETCH_LEAST_RATE`], else its far tail slower, else its tail as
+/// slow as it takes. None when it has no decay to draw.
+#[must_use]
+pub fn draw_out(length: f64, offset: f64, longer: f64) -> Option<(f64, Markers)> {
+    draw_out_to(length, offset, longer, STRETCH_LEAST_RATE)
+        .or_else(|| draw_out_tail(length, offset, longer, TAIL_LEAST_RATE).filter(|(reached, _)| *reached >= longer - 1e-9))
+        .or_else(|| draw_out_tail(length, offset, longer, 0.0))
+}
+
+/// Drawn whole after its attack, no slower than `least` (`draw_out_to`).
+fn draw_out_to(length: f64, offset: f64, longer: f64, least: f64) -> Option<(f64, Markers)> {
+    let keep = STRETCH_KEEP.min(length / 2.0);
+    let decay = length - keep;
+    if longer <= length || decay <= 0.0 || decay / (longer - keep) < least - 1e-9 {
+        return None;
+    }
+    Some((longer, vec![(0.0, offset), (keep, offset + keep), (longer, offset + length)]))
+}
+
+/// Attack as it was, body at [`STRETCH_LEAST_RATE`], the far tail slowed
+/// down to `least` (none: as slow as it takes) (`draw_out_tail`).
+fn draw_out_tail(length: f64, offset: f64, to: f64, least: f64) -> Option<(f64, Markers)> {
+    let keep = STRETCH_KEEP.min(length / 2.0);
+    let decay = length - keep;
+    let body = STRETCH_BODY.min(decay / 2.0);
+    let tail = decay - body;
+    let body_played = body / STRETCH_LEAST_RATE;
+    let farthest = if least > 0.0 { keep + body_played + tail / least } else { f64::INFINITY };
+    let longer = to.min(farthest);
+    if tail <= 0.0 || longer <= keep + body_played + tail {
+        return None;
+    }
+    Some((
+        longer,
+        vec![
+            (0.0, offset),
+            (keep, offset + keep),
+            (keep + body_played, offset + keep + body),
+            (longer, offset + length),
+        ],
+    ))
+}

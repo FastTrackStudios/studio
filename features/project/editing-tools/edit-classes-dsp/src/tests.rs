@@ -1,0 +1,98 @@
+//! The old `daw-edit/src/drums.rs` tests (`6985ad98f`), their expectations
+//! unchanged: the drums preset read by the general rules gives what the
+//! drum code gave. Then the same rules on a material with no drum words.
+
+use editing::{ClassLabel, ClassSpec, Preset};
+
+use super::*;
+use crate::presets::{OTHER, TOMS, drums};
+
+fn lane(label: &str) -> ClassLabel {
+    ClassLabel::new(label)
+}
+
+fn class(preset: &Preset, name: &str) -> String {
+    class_of_name(preset, name).map_or_else(|| OTHER.to_owned(), |c| c.label.0.clone())
+}
+
+#[test]
+fn the_folder_decides_before_the_name() {
+    let p = drums();
+    assert_eq!(lane_of_track(&p, "In", &["SUM", "Kick", "Drums"]), Some(&lane("Kick")));
+    assert_eq!(lane_of_track(&p, "Trig", &["Snare", "Drums"]), Some(&lane("Snare")));
+}
+
+#[test]
+fn the_kit_folder_claims_nothing() {
+    let p = drums();
+    assert_eq!(lane_of_track(&p, "Hi-Hat", &["Drums"]), Some(&lane(OTHER)));
+    assert_eq!(lane_of_track(&p, "T2 Close", &["Drums"]), Some(&lane(TOMS)));
+}
+
+#[test]
+fn fts_abbreviations_read_exactly() {
+    let p = drums();
+    assert_eq!(class(&p, "K In"), "Kick");
+    assert_eq!(class(&p, "S-Buzz"), "Snare");
+    // `DrumFamily::Tom`: tom 3, in the toms' lane.
+    assert_eq!(p.lane_of(&lane(&class(&p, "T3"))), &lane(TOMS));
+    assert_eq!(class(&p, "Overheads"), OTHER);
+}
+
+#[test]
+fn a_trigger_is_a_whole_token() {
+    let p = drums();
+    assert!(is_key_name(&p, "T3 Trig"));
+    assert!(!is_key_name(&p, "Trigate"));
+    // `tom_number("Close T2") == Some(2)`.
+    assert_eq!(class_of_any_token(&p, "Close T2").map(|c| c.label.0.as_str()), Some("Tom 2"));
+}
+
+#[test]
+fn a_kit_outscores_a_folder_of_stems() {
+    let p = drums();
+    let kit = score_group(&p, &[("Kick", true), ("K In", false), ("Snare", true), ("S Top", false), ("T1", false)]);
+    let stems = score_group(&p, &[("Kick", false), ("Snare", false), ("Drums", false), ("Room", false)]);
+    assert!(kit > stems);
+}
+
+#[test]
+fn the_drum_lanes_are_drawn_other_toms_snare_kick_and_only_the_drums_detect() {
+    let p = drums();
+    assert_eq!(lanes(&p), [lane(OTHER), lane(TOMS), lane("Snare"), lane("Kick")]);
+    assert!(!detects(&p, &lane(OTHER)));
+    assert!(detects(&p, &lane(TOMS)) && detects(&p, &lane("Kick")));
+    assert!(splits_members(&p, &lane(TOMS)) && !splits_members(&p, &lane("Snare")));
+    assert!(is_parked_name(&p, "Snare Unused"));
+}
+
+#[test]
+fn the_shipped_presets_are_found_by_name() {
+    assert_eq!(presets::named("drums").map(|p| p.classes.len()), Some(drums().classes.len()));
+    assert!(presets::named("plain").is_some());
+    assert!(presets::named("kazoo").is_none());
+}
+
+/// Nothing here knows a drum: a bass's DI and amp read by a bass preset.
+#[test]
+fn a_material_with_no_drum_words_reads_by_its_own_preset() {
+    let bass = Preset {
+        name: "bass".into(),
+        classes: vec![ClassSpec {
+            tokens: vec!["di".into(), "amp".into()],
+            contains: vec!["bass".into()],
+            ..ClassSpec::new("Note")
+        }],
+        group_folders: vec!["bass".into()],
+        key_tokens: vec!["di".into()],
+        ..Preset::default()
+    };
+    assert_eq!(lane_of_track(&bass, "Amp", &["Bass"]), Some(&lane("Note")));
+    assert_eq!(lane_of_track(&bass, "Click A", &["Bass"]), None);
+    assert!(is_key_name(&bass, "Bass DI"));
+    // The drum words mean nothing to it.
+    assert_eq!(lane_of_track(&bass, "Kick In", &[]), None);
+    let group = score_group(&bass, &[("DI", false), ("Amp", false)]);
+    assert_eq!(group.lanes, 1);
+    assert_eq!(group.members, 2);
+}

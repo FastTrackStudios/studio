@@ -70,10 +70,14 @@ drum-trigger-view = { path = "features/dsp/drum-trigger/drum-trigger-view" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
 dynamics-dsp = { path = "features/dsp/dynamics/dynamics-dsp" }
 dynamics-view = { path = "features/dsp/dynamics/dynamics-view" }
+edit-classes-dsp = { path = "features/project/editing-tools/edit-classes-dsp" }
+edit-plan-dsp = { path = "features/project/editing-tools/edit-plan-dsp" }
+editing = { path = "features/project/editing-tools/editing" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-view = { path = "features/dsp/eq/eq-view" }
+event-dsp = { path = "features/project/editing-tools/event-dsp" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 fixture = { path = "features/lighting/fixtures/fixture" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
@@ -138,6 +142,7 @@ parameters = { path = "foundation/parameters" }
 patch = { path = "features/lighting/patch/patch" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
+placement-dsp = { path = "features/project/editing-tools/placement-dsp" }
 plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
 plugin-editor = { path = "features/engine/plugin-hosting/plugin-editor" }
 plugin-faces = { path = "features/ui/kit/plugin-faces" }
@@ -155,6 +160,7 @@ project-conformance = { path = "features/project/document/project-conformance" }
 project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
 project-graph = { path = "features/engine/graph/project-graph" }
+quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
 recording = { path = "features/project/recording/recording" }
 render = { path = "features/project/render/render" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
@@ -182,6 +188,8 @@ signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
 signal-support = { path = "features/signal/chain/signal-support" }
 signal-widgets = { path = "features/ui/kit/signal-widgets" }
+slicing-dsp = { path = "features/project/editing-tools/slicing-dsp" }
+slip-dsp = { path = "features/project/editing-tools/slip-dsp" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }

@@ -1,0 +1,17 @@
+[package]
+name = "placement-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Where a recorded performance plays once its events are moved: placement with natural gap fills, per-seam slip or stretch, and the offline render of a plan"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+editing.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -22,7 +22,7 @@
    0 chord-chart-view
    0 clap-extensions
   12 color-palette
-  31 comping
+  39 comping
    4 components
    3 control-surface
    0 cradle-mix
@@ -38,14 +38,18 @@
    1 dock-model
    4 drum-trigger-dsp
    0 drum-trigger-view
-  37 dsp-core
+  39 dsp-core
   14 dynamics-dsp
    0 dynamics-view
+   2 edit-classes-dsp
+   0 edit-plan-dsp
+   7 editing
   12 effect-stack
    0 engine
    3 engraver
   16 eq-dsp
    3 eq-view
+   0 event-dsp
    1 finale-import
   14 fixture
   12 fts-audio-ui
@@ -58,7 +62,7 @@
   16 group
    0 hits-dsp
    1 interchange
-  30 item
+  38 item
    3 key-bindings
    0 key-profiles
    1 keyboard-focus
@@ -112,6 +116,7 @@
   12 patch
    0 pitch-detection-dsp
   16 pitch-dsp
+   0 placement-dsp
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
@@ -122,13 +127,14 @@
    2 plugin-processors
    4 preset-browser
    1 pro-tools
-  57 processor
+  65 processor
    8 processor-conformance
   15 project
    3 project-conformance
    0 project-conversion
    0 project-document
    2 project-graph
+   0 quantize-dsp
   16 recording
   16 render
   14 reverb-dsp
@@ -156,6 +162,8 @@
    4 signal-model
    3 signal-support
    0 signal-widgets
+   0 slicing-dsp
+   0 slip-dsp
    4 song-map
    2 sound-card
    1 sound-space
@@ -174,7 +182,7 @@
    0 tempo-detect
   21 tempo-map
   14 theme
-  67 time
+  75 time
    2 time-conformance
    0 timecode
    8 timeline
@@ -182,7 +190,7 @@
    0 timeline-state
    0 timeline-view
    1 timeline-view-model
-  37 track
+  45 track
    2 track-conformance
    2 track-fader
    0 track-template
@@ -196,5 +204,5 @@
    0 transport-sync
    0 valverig-nam
    2 video
-   2 vocal-leveling-dsp
+   4 vocal-leveling-dsp
    0 xtask

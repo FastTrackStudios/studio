@@ -1,0 +1,13 @@
+[package]
+name = "edit-classes-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Reading a group's tracks by name against a preset (which class, which lane, key or parked), and the presets shipped as data: the drums first"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+editing.workspace = true
