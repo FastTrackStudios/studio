@@ -328,6 +328,22 @@ fn the_delay_is_built_in_and_repeats_the_click() {
 }
 
 #[test]
+fn the_transient_designer_is_built_in_a_null_at_rest_and_shapes_the_click() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:transient"));
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "transient", latency: 0 }]);
+    let dry = dry(24_000);
+    assert_eq!(from_the_start(&engine, 24_000), dry, "at its defaults, a null");
+    // The attack up, by its number in the `transient` contract's list.
+    let attack = transient::position(transient::id::ATTACK).expect("the transient designer has an attack") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: attack, value: 1.0 });
+    let shaped = from_the_start(&engine, 24_000);
+    let peak = |sound: &[f32]| sound[..960].iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+    assert!(peak(&shaped) > peak(&dry) * 1.5, "the click's front lifted: {} against {}", peak(&shaped), peak(&dry));
+}
+
+#[test]
 fn replacing_a_slots_effect_makes_the_new_one() {
     let host = Arc::new(FakeHost::new());
     let engine = engine(Some(&host));

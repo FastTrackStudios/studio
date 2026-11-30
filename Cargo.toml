@@ -252,7 +252,9 @@ track = { path = "features/project/tracks/track" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }
 track-template = { path = "features/project/track-templates/track-template" }
+transient = { path = "features/dsp/transient/transient" }
 transient-dsp = { path = "features/dsp/transient/transient-dsp" }
+transient-engine = { path = "features/dsp/transient/transient-engine" }
 transport = { path = "features/project/transport/transport" }
 transport-bar = { path = "features/project/transport/transport-bar" }
 transport-conformance = { path = "features/project/transport/transport-conformance" }

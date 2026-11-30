@@ -19,7 +19,7 @@ std = []
 files = ["std", "dep:facet", "dep:facet-styx"]
 gate = ["dep:dynamics-dsp"]
 # The transient shaper (attack and sustain). no_std.
-transient = ["dep:transient-dsp"]
+transient = ["dep:transient", "dep:transient-dsp", "dep:parameters"]
 saturate = ["dep:saturation-dsp"]
 eq = ["std", "dep:eq-dsp", "dsp-core/audio"]
 comp = ["std", "dep:dynamics-dsp"]
@@ -41,4 +41,7 @@ libm = "0.2"
 reverb = { workspace = true, optional = true }
 reverb-dsp = { workspace = true, optional = true }
 saturation-dsp = { workspace = true, optional = true }
+# The transient's parameter table (PARAMS is built from it).
+transient = { workspace = true, optional = true }
+parameters = { workspace = true, optional = true }
 transient-dsp = { workspace = true, optional = true }

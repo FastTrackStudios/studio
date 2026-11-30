@@ -13,14 +13,33 @@ use transient_dsp::{Settings, TransientDesigner};
 use crate::param::{ParamSpec, Unit};
 use crate::{BlockProcessor, ModSourceSpec};
 
-pub const PARAMS: &[ParamSpec] = &[
-    ParamSpec::new("attack", "Attack", Unit::Db, -24.0, 24.0, 0.0).symmetrical_skewed(1.0, 0.0),
-    ParamSpec::new("sustain", "Sustain", Unit::Db, -24.0, 24.0, 0.0).symmetrical_skewed(1.0, 0.0),
-    ParamSpec::new("attack_time", "Attack Time", Unit::Ms, 1.0, 50.0, 10.0).skewed(0.5),
-    ParamSpec::new("sustain_time", "Sustain Time", Unit::Ms, 20.0, 1000.0, 150.0).skewed(0.5),
-    ParamSpec::new("key_window", "Key Window", Unit::Ms, 10.0, 2000.0, 250.0).skewed(0.5),
-    ParamSpec::new("output", "Output", Unit::Db, -24.0, 24.0, 0.0),
-];
+/// The `transient` contract's table, as `ParamSpec`s: built from it at
+/// compile time, so the numbers live in one place.
+pub const PARAMS: &[ParamSpec] = &{
+    let mut out = [ParamSpec::new("", "", Unit::Db, 0.0, 0.0, 0.0); transient::PARAMETER_COUNT];
+    let mut at = 0;
+    while at < out.len() {
+        out[at] = spec(&transient::TABLE[at]);
+        at += 1;
+    }
+    out
+};
+
+/// One row of the contract's table as a `ParamSpec` (its numbers in `f32`).
+const fn spec(row: &transient::Row) -> ParamSpec {
+    let unit = match row.unit {
+        parameters::Unit::Decibels => Unit::Db,
+        parameters::Unit::Milliseconds => Unit::Ms,
+        _ => panic!("a unit the transient's table doesn't use"),
+    };
+    let spec = ParamSpec::new(row.id, row.name, unit, row.min as f32, row.max as f32, row.default as f32);
+    match row.taper {
+        parameters::Taper::Linear => spec,
+        parameters::Taper::Skewed { factor } => spec.skewed(factor as f32),
+        parameters::Taper::SymmetricalSkewed { factor, center } => spec.symmetrical_skewed(factor as f32, center as f32),
+        parameters::Taper::Logarithmic => panic!("a taper the transient's table doesn't use"),
+    }
+}
 
 pub const SOURCES: &[ModSourceSpec] = &[ModSourceSpec {
     id: "applied_gain",
@@ -158,6 +177,23 @@ mod tests {
                 let text = crate::ValueText::of(spec, v);
                 let again = spec.parse(text.as_str()).map(|b| crate::ValueText::of(spec, b));
                 assert_eq!(again.as_ref().map(crate::ValueText::as_str), Some(text.as_str()), "{}", spec.id);
+            }
+        }
+    }
+
+    /// The table is the contract's, number for number, and travels the same.
+    #[test]
+    fn the_table_is_the_transient_contracts() {
+        let contract = transient::parameters();
+        assert_eq!(PARAMS.len(), contract.len());
+        for (spec, described) in PARAMS.iter().zip(&contract) {
+            assert_eq!(parameters::ParameterId::name(spec.id), described.id);
+            assert_eq!(spec.name, described.name);
+            assert_eq!((f64::from(spec.min), f64::from(spec.max), f64::from(spec.default)), (described.min, described.max, described.default));
+            for step in 0..=20_u8 {
+                let n = f32::from(step) / 20.0;
+                let (ours, theirs) = (f64::from(spec.denormalize(n)), described.plain(parameters::Normalized::new(f64::from(n))));
+                assert!((ours - theirs).abs() <= 1e-4 * theirs.abs().max(1.0), "{} at {n}: {ours} against {theirs}", spec.id);
             }
         }
     }

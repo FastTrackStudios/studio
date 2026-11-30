@@ -11123,9 +11123,11 @@ dependencies = [
  "facet",
  "facet-styx",
  "libm",
+ "parameters",
  "reverb",
  "reverb-dsp",
  "saturation-dsp",
+ "transient",
  "transient-dsp",
 ]
 
@@ -14143,6 +14145,8 @@ dependencies = [
  "tracing",
  "track",
  "track-fader",
+ "transient",
+ "transient-engine",
  "transport",
  "transport-engine",
  "video",
@@ -15766,11 +15770,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "transient"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "transient-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
  "libm",
+ "transient",
+]
+
+[[package]]
+name = "transient-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "transient",
+ "transient-dsp",
 ]
 
 [[package]]
