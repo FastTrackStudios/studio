@@ -69,6 +69,7 @@ multiband = { path = "features/dsp/multiband/multiband" }
 music-catalog = { path = "features/music/shared/music-catalog" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-shifting = { path = "features/dsp/pitch/pitch-shifting" }
+plugin-processors = { path = "features/instruments/shared/plugin-processors" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 project-conversion = { path = "features/project/import/project-conversion" }

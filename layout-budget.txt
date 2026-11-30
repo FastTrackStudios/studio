@@ -8,16 +8,16 @@
    7 chord-chart
    9 color-palette
    0 daslight
-   0 delay
+   1 delay
    0 dmx
    0 dmx-artnet
-   0 drum-trigger
-  13 dsp-core
-   0 dynamics-processing
+   1 drum-trigger
+  14 dsp-core
+   1 dynamics-processing
    0 effect-stack
    0 engine
    2 engraver
-   2 eq
+   3 eq
    1 finale-import
    0 gdtf
    2 graph-engine
@@ -45,22 +45,23 @@
    0 multiband
    8 music-catalog
    2 offline-device
-   2 pitch-shifting
+   3 pitch-shifting
+   0 plugin-processors
    1 pro-tools
   15 processor
    0 project-conversion
-   0 reverb
+   1 reverb
    1 rpp
    1 sample-stream
    0 sampler-dsp
-   0 saturation
+   1 saturation
    4 song-map
    2 sound-card
    1 studio-engine
    2 system-clock
    5 telemetry
   17 time
-   0 transient
+   1 transient
    6 transport
    0 transport-conformance
    2 transport-engine

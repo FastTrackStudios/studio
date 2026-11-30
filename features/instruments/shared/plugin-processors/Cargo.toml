@@ -1,0 +1,42 @@
+[package]
+name = "plugin-processors"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The plugins' effects, headless: parameter tables and dsp engines behind one Processor interface, for the rig's blocks"
+
+[package.metadata.style]
+kind = "library"
+
+# Moved from today's `plugin-processors` (crates/studio-engine/dsp), features as
+# they were; each `dsp/<family>` feature is now that family's crate.
+[features]
+default = ["std", "files", "gate", "saturate", "eq", "comp", "delay", "reverb", "trigger", "transient"]
+# `std::error::Error`, and the algorithm registry.
+std = []
+# Algorithm files (Styx), Signal's own and downloaded ones.
+files = ["std", "dep:facet", "dep:facet-styx"]
+gate = ["dep:dynamics-processing"]
+# The transient shaper (attack and sustain). no_std.
+transient = ["dep:transient"]
+saturate = ["dep:saturation"]
+eq = ["std", "dep:eq", "dsp-core/audio"]
+comp = ["std", "dep:dynamics-processing"]
+delay = ["std", "dep:delay", "dsp-core/audio"]
+reverb = ["std", "dep:reverb", "dsp-core/audio"]
+# Drum hit detection (a kit's trigger lanes).
+trigger = ["std", "dep:drum-trigger", "dsp-core/audio"]
+
+[dependencies]
+delay = { workspace = true, optional = true }
+drum-trigger = { workspace = true, optional = true }
+dsp-core = { workspace = true }
+dynamics-processing = { workspace = true, optional = true }
+eq = { workspace = true, optional = true }
+facet = { version = "0.50.0-rc.7", features = ["reflect"], optional = true }
+facet-styx = { version = "5.0.0-rc.7", optional = true }
+libm = "0.2"
+reverb = { workspace = true, optional = true }
+saturation = { workspace = true, optional = true }
+transient = { workspace = true, optional = true }
