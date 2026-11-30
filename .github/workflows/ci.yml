@@ -1,0 +1,54 @@
+# CI for the rewrite: formatting, clippy for every target with warnings as
+# errors, every test, and the crate layout check. One job in one target dir,
+# so the graph is built (or restored by kache) once and every step reuses it.
+#
+# Runs only on the rewrite's branches, never on main: today's Studio has its
+# own workflows there.
+name: Rewrite CI
+on:
+  push:
+    branches:
+      - rewrite
+      - rw/**
+  pull_request:
+    branches:
+      - rewrite
+  workflow_dispatch:
+
+concurrency:
+  group: rewrite-ci-${{ github.event.pull_request.number || github.ref }}
+  # A newer push to a work branch replaces the run; every rewrite run finishes.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/rewrite' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: fmt, clippy, tests, layout
+    # The self-hosted pool on thebattleship (the label today's Studio uses), which
+    # shares the machine's kache store. A pull request from a fork never runs
+    # on it: the repository is public.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, thebattleship]
+    timeout-minutes: 45
+    env:
+      # As today's Studio's CI. kache normalises `-C incremental`, so keys
+      # still match local builds. No RUSTFLAGS and no CARGO_TARGET_DIR: the
+      # first replaces .cargo/config.toml's flags, the second kache's keys.
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/devenv
+      - name: The pinned toolchain
+        run: devenv shell -- fleet-doctor
+      - name: cargo fmt
+        run: devenv shell -- cargo fmt --all -- --check
+      - name: cargo clippy
+        run: devenv shell -- cargo clippy --workspace --all-targets -- -D warnings
+      - name: cargo test
+        run: devenv shell -- cargo test --workspace
+      - name: cargo xtask layout
+        run: devenv shell -- cargo xtask layout
