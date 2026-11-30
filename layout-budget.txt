@@ -18,22 +18,23 @@
    2 components
    0 cradle-mix
    0 daslight
-   6 delay-dsp
+   7 delay-dsp
+   0 delay-view
    2 dmx
    0 dmx-artnet
    0 dock
    1 dock-model
    2 drum-trigger-dsp
-  23 dsp-core
-   6 dynamics-dsp
+  24 dsp-core
+   7 dynamics-dsp
    0 dynamics-view
-   5 effect-stack
+   6 effect-stack
    0 engine
    3 engraver
-   8 eq-dsp
+   9 eq-dsp
    1 eq-view
    1 finale-import
-   5 fts-audio-ui
+   6 fts-audio-ui
    0 gdtf
    2 graph-engine
    0 hits-dsp
@@ -64,17 +65,17 @@
    1 media-conformance
    2 media-store
    2 metronome
-   4 mic-modeling-dsp
+   5 mic-modeling-dsp
    1 midi
-   4 modulation-dsp
+   5 modulation-dsp
    1 multiband-dsp
   10 music-catalog
    0 nam-library
    2 offline-device
    0 pitch-detection-dsp
-   8 pitch-dsp
-   3 plugin-core
-   2 plugin-editor
+   9 pitch-dsp
+   4 plugin-core
+   3 plugin-editor
    0 plugin-faces
    1 plugin-processors
    2 preset-browser
@@ -85,13 +86,13 @@
    1 project-conformance
    0 project-conversion
    2 project-document
-   6 reverb-dsp
+   7 reverb-dsp
    0 rig-dsp
    4 rpp
    2 rpp-to-project
    3 sample-stream
    0 sampler-dsp
-   7 saturation-dsp
+   8 saturation-dsp
    0 saturation-view
    4 song-map
    2 sound-card
@@ -102,7 +103,7 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-   7 theme
+   8 theme
   30 time
    2 time-conformance
    0 timecode
