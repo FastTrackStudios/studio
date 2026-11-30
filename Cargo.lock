@@ -8010,6 +8010,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6f2dd5c7f8aaf48a76e389068ab25ed80bdbc226b887f9013844c415698c9952"
 
 [[package]]
+name = "midi-editor-view-model"
+version = "0.1.0"
+dependencies = [
+ "chord-chart",
+ "facet",
+ "item",
+ "timeline-editing",
+ "tracing",
+ "track",
+]
+
+[[package]]
 name = "midir"
 version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13515,6 +13527,16 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "track",
+]
+
+[[package]]
+name = "timeline-editing"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "web-time",
 ]
 
 [[package]]

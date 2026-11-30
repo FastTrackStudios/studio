@@ -99,6 +99,7 @@ metronome = { path = "features/project/transport/metronome" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
 mic-modeling-view = { path = "features/dsp/mic-modeling/mic-modeling-view" }
 midi = { path = "foundation/midi" }
+midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
 mixer = { path = "features/project/mixer/mixer" }
 mixer-view = { path = "features/project/mixer/mixer-view" }
 mixer-view-model = { path = "features/project/mixer/mixer-view-model" }
@@ -154,6 +155,7 @@ time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
 timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
+timeline-editing = { path = "features/ui/kit/timeline-editing" }
 timeline-state = { path = "features/project/transport/timeline-state" }
 timeline-view = { path = "features/project/timeline/timeline-view" }
 timeline-view-model = { path = "features/project/timeline/timeline-view-model" }

@@ -12,10 +12,10 @@
    2 audio-item-document
    2 audio-item-player
   10 automation
-   9 chord-chart
+  10 chord-chart
    0 chord-chart-view
    0 clap-extensions
-  11 color-palette
+  12 color-palette
    4 components
    0 cradle-mix
    0 daslight
@@ -42,7 +42,7 @@
    2 graph-engine
    0 hits-dsp
    1 interchange
-  16 item
+  17 item
    0 key-bindings
    1 keyboard-focus
    5 keyflow-lang
@@ -73,13 +73,14 @@
   11 mic-modeling-dsp
    0 mic-modeling-view
    1 midi
+   0 midi-editor-view-model
   11 mixer
    1 mixer-view
    3 mixer-view-model
   11 modulation-dsp
    0 modulation-view
    1 multiband-dsp
-  10 music-catalog
+  11 music-catalog
    0 nam-library
    0 nam-plugin-chunk
    2 offline-device
@@ -91,7 +92,7 @@
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  33 processor
+  34 processor
    5 processor-conformance
    9 project
    1 project-conformance
@@ -124,14 +125,15 @@
    0 tempo-detect
   12 tempo-map
   14 theme
-  40 time
+  41 time
    2 time-conformance
    0 timecode
    4 timeline
+   1 timeline-editing
    0 timeline-state
    0 timeline-view
    1 timeline-view-model
-  21 track
+  22 track
    1 track-conformance
    2 track-fader
    2 transient-dsp
