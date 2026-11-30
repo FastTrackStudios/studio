@@ -284,7 +284,7 @@ action	TRACK_RESTORE_MIDI	missing: midi-item	a MIDI track's items as a project f
 action	TRACK_SAMPLES	missing: render
 action	TRACK_SET	covered: mixer.set_volume, mixer.set_pan, mixer.set_mute, mixer.set_solo, mixer.set_polarity, mixer.set_monitoring
 action	TRACK_SHOW_LANES	covered: timeline.show_lanes	the window's view
-action	TRANSPORT_RECORD	missing: recording
+action	TRANSPORT_RECORD	covered: recorder.toggle_recording, recorder.start_recording, recorder.stop_recording	the record button, by recording's own rule (InProgress); no recorder is built yet, so this engine answers not served
 action	VOCAL_LEVEL	missing: vocal-leveling
 action	VOCAL_LEVELER	missing: vocal-leveling
 action	VOCAL_LEVELER_SET	missing: vocal-leveling

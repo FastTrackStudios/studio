@@ -510,6 +510,7 @@ impl Engine {
             | Action::Fixture(_)
             | Action::Patch(_)
             | Action::Show(_)
+            | Action::Grouped(_)
             | Action::History(_) => {
                 let project = action.project().expect("each of these is a project action");
                 // Through `execute`, so an item linked to another takes it along.
@@ -535,6 +536,10 @@ impl Engine {
             | Action::MidiDevice(_)
             | Action::PluginHost(_)
             | Action::SetPlayback(_)
+            // A capture device's (video in), not the engine's yet.
+            | Action::VideoCapture(_)
+            // A recorder's: the engine records nothing yet.
+            | Action::Recorder(_)
             // Computed edits and their reads: an editing engine's, not built yet.
             | Action::Edit(_)
             | Action::EditRead(_) => Err(Refusal::Action(ActionError::NotServed {

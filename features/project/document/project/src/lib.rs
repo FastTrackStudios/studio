@@ -1061,6 +1061,38 @@ pub enum ProjectAction {
     History(HistoryAction),
 }
 
+/// The grouped mixer gesture as a front end names it, `grouped.gang`:
+/// `{"action": "gang", "grouped": {"action": "set_volume", …}}`. The same
+/// as [`ProjectAction::Grouped`]: the gesture and what it does to every
+/// track that follows the one it moves.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Gesture {
+    Gang {
+        /// A mixer action (`mixer.*`), as the mixer reads it.
+        #[schemars(schema_with = "a_mixer_action")]
+        grouped: MixerAction,
+    },
+}
+
+/// `grouped`'s schema: an object the mixer reads, named by its own
+/// contract (`mixer.*`), not by this one.
+fn a_mixer_action(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "object",
+        "description": "a mixer action, as the mixer reads it: {\"action\": \"set_volume\", …}",
+        "required": ["action"]
+    })
+}
+
+impl From<Gesture> for ProjectAction {
+    fn from(gesture: Gesture) -> ProjectAction {
+        match gesture {
+            Gesture::Gang { grouped } => ProjectAction::Grouped { grouped },
+        }
+    }
+}
+
 macro_rules! from_actions {
     ($($variant:ident($action:ty)),*) => {$(
         impl From<$action> for ProjectAction {

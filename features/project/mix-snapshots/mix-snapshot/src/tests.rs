@@ -452,3 +452,16 @@ fn json_reads_as_written() {
     assert_eq!(change, r#"{"action":"clear_solo"}"#, "a change is the ordinary action as it is");
     assert!(serde_json::to_string(&action_schema()).expect("writes").contains("compare_snapshot"));
 }
+
+#[test]
+fn from_parts_keeps_a_name_once_and_no_snapshot_without_one() {
+    let song = Song::new();
+    let named = |name: &str| Snapshot {
+        name: name.into(),
+        ..song.snapshot(None, None)
+    };
+    let snapshots = MixSnapshots::from_parts([(s(1), named("Verse")), (s(2), named("Verse")), (s(3), named("  ")), (s(4), named("Chorus"))], Some(s(2)));
+    let kept: Vec<(SnapshotId, String)> = snapshots.all().map(|(id, snapshot)| (id, snapshot.name.clone())).collect();
+    assert_eq!(kept, [(s(1), String::from("Verse")), (s(4), String::from("Chorus"))], "as take_snapshot and rename_snapshot refuse them");
+    assert_eq!(snapshots.head, None, "the head was the one left out");
+}

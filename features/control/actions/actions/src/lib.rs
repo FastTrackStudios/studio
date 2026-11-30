@@ -233,6 +233,7 @@ impl Action {
             Action::Fixture(action) => P::Fixture(action.clone()),
             Action::Patch(action) => P::Patch(action.clone()),
             Action::Show(action) => P::Show(action.clone()),
+            Action::Grouped(gesture) => gesture.clone().into(),
             Action::History(action) => P::History(*action),
             Action::Transport(_)
             | Action::Timeline(_)
@@ -240,6 +241,8 @@ impl Action {
             | Action::MidiItem(_)
             | Action::VideoItem(_)
             | Action::LightingItem(_)
+            | Action::VideoCapture(_)
+            | Action::Recorder(_)
             | Action::Edit(_)
             | Action::EditRead(_)
             | Action::Session(_)
@@ -529,6 +532,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "patch",
         "show",
         "lighting_item",
+        "grouped",
         "history",
         "audio_item",
         "midi_item",
@@ -541,7 +545,8 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         }
         n += 1;
     }
-    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") {
+    // Capturing video records, as the transport's record does.
+    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") || is(contract, "video_capture") || is(contract, "recorder") {
         return Some(Permission::Transport);
     }
     if is(contract, "connection") {
@@ -846,6 +851,14 @@ actions! {
         EditLighting "edit_lighting" Changes,
         GroupClips "group_clips" Changes,
     }
+    Recorder("recorder", recording::RecorderAction, recording::RecorderAction) {
+        StartRecording "start_recording" Changes,
+        StopRecording "stop_recording" Changes,
+        ToggleRecording "toggle_recording" Changes,
+    }
+    Grouped("grouped", project::Gesture, project::Gesture) {
+        Gang "gang" Changes,
+    }
     Edit("edit", editing::EditRequest, editing::EditRequest) {
         SetUpLanes "set_up_lanes" Changes,
         Detect "detect" Changes,
@@ -952,6 +965,13 @@ actions! {
         SetOrientation "set_orientation" Changes,
         LinkAudio "link_audio" Changes,
         UnlinkAudio "unlink_audio" Changes,
+    }
+    VideoCapture("video_capture", video_item::RecordAction, video_item::RecordAction) {
+        ArmVideoCapture "arm_video_capture" Changes,
+        DisarmVideoCapture "disarm_video_capture" Changes,
+        StartVideoCapture "start_video_capture" Changes,
+        RealignVideoCapture "realign_video_capture" Changes,
+        StopVideoCapture "stop_video_capture" Changes,
     }
     Timebase("timebase", timebase::TimebaseAction, timebase::TimebaseAction) {
         SetProjectTimebase "set_project_timebase" Changes,

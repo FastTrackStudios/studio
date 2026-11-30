@@ -148,7 +148,8 @@ pub struct RecordingSettings {
 /// half a measure, one and two; `double_pre_roll`, `halve_pre_roll`) and
 /// the record mode and take-lane policy settings. Arming, inputs and
 /// monitoring are `MixerAction`s (`TRACK_ARM`); starting and stopping
-/// (`TRANSPORT_RECORD`) is the recorder's, not the document's.
+/// (`TRANSPORT_RECORD`) is the recorder's, not the document's
+/// ([`RecorderAction`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum RecordingAction {
@@ -445,6 +446,54 @@ impl InProgress {
     /// Whether the click should sound now for the count-in.
     pub fn counting_in(&self) -> bool {
         matches!(self.phase, Phase::Lead { count_in: true, .. })
+    }
+}
+
+/// Starting and stopping a recording (old `TRANSPORT_RECORD`): the
+/// recorder's, not the document's. As JSON `{"action": "toggle_recording"}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum RecorderAction {
+    /// Record the armed tracks from where the transport is, by the
+    /// project's settings ([`InProgress::start`]).
+    StartRecording,
+    /// End the recording where the transport is ([`Event::Stop`]).
+    StopRecording,
+    /// Start when idle, stop when recording: the record button.
+    ToggleRecording,
+}
+
+/// What a recorder action led to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Recorded {
+    Started(Start),
+    Stopped(Finished),
+}
+
+impl RecorderAction {
+    /// The action on the recording in progress, if any, with the transport
+    /// at `at` seconds (a measure `measure_seconds` long there), or why
+    /// it's refused: a start while recording, a stop while not, and what
+    /// [`InProgress::start`] and [`InProgress::on`] refuse.
+    pub fn apply(
+        self,
+        recording: Option<&InProgress>,
+        settings: &RecordingSettings,
+        armed: Vec<TrackId>,
+        at: f64,
+        measure_seconds: f64,
+    ) -> Result<Recorded, RecordingError> {
+        match (self, recording) {
+            (RecorderAction::StartRecording, Some(_)) => Err(RecordingError::AlreadyRecording),
+            (RecorderAction::StopRecording, None) => Err(RecordingError::NotRecording),
+            (RecorderAction::StartRecording | RecorderAction::ToggleRecording, None) => {
+                InProgress::start(settings, armed, at, measure_seconds).map(Recorded::Started)
+            }
+            (RecorderAction::StopRecording | RecorderAction::ToggleRecording, Some(recording)) => match recording.on(Event::Stop { at })? {
+                Step::Finished(finished) => Ok(Recorded::Stopped(finished)),
+                Step::Running(_) => unreachable!("a stop finishes the recording"),
+            },
+        }
     }
 }
 
