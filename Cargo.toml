@@ -25,10 +25,16 @@ contract-allow = ["architect", "serde", "thiserror"]
 
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
+audio = { path = "foundation/audio" }
+dmx = { path = "foundation/dmx" }
+graph-engine = { path = "features/engine/graph/graph-engine" }
+midi = { path = "foundation/midi" }
+processor = { path = "foundation/processor" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 time = { path = "foundation/time" }
+video = { path = "foundation/video" }
 
 # ── outside crates ──
 # The service and processor macros, and the layout check, pinned by tag like
@@ -37,6 +43,11 @@ architect = { git = "https://github.com/FastTrackStudios/architect", tag = "lean
 layout = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.0" }
 # Contracts are no_std: these build without std.
 thiserror = { version = "2", default-features = false }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+schemars = { version = "1", default-features = false, features = ["derive"] }
+# The real-time side.
+rtrb = "0.4"
+divan = "0.1"
 serde_json = "1"
 tracing = "0.1"
 tracing-subscriber = "0.3"

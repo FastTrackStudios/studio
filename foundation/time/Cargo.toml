@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Time in Studio's units: samples at a sample rate, seconds and beats; and the clock code is handed"
+description = "Time in Studio's units: samples at a sample rate, seconds and beats; the block of time a processor is handed; and the clock code is handed"
 
 [package.metadata.style]
 kind = "contract"
@@ -12,9 +12,12 @@ kind = "contract"
 [features]
 # `FakeClock`, for other crates' tests.
 fake = ["architect/fake"]
+# The units as JSON: a sample rate is checked as it's read.
+serde = ["dep:serde"]
 
 [dependencies]
 architect.workspace = true
+serde = { workspace = true, optional = true }
 thiserror.workspace = true
 
 [dev-dependencies]
