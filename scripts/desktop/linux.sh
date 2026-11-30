@@ -8,6 +8,9 @@
 # own program (apps/studio/docs/development.md, "The engine"). Beside them,
 # Signal's rig engine (`rig-extension`, the Rig window's) and its headphone
 # mixer (`signal-phones`, which the rig starts from beside its own program).
+# And `studio-mcp`, Studio's MCP for an agent (crates/studio-connect/mcp),
+# which finds the running app by its control socket: `<AppImage> mcp` runs
+# it (AppRun hands it the rest of the arguments).
 #
 #   scripts/desktop/linux.sh     # -> target/desktop/Studio-<version>-linux-x86_64.AppImage
 #
@@ -54,6 +57,8 @@ crate=studio-app; built=Studio; bin=studio; title=Studio; features="--no-default
 engine_crate=daw-extension; engine_bin=daw-extension
 # The rig engine and its mixer: their crates and programs, beside the engine.
 rig_crates=(-p rig-extension -p guitar); rig_bins=(rig-extension signal-phones)
+# The agent's MCP: its crate and program.
+mcp_crate=studio-mcp; mcp_bin=studio-mcp
 # TODO(monorepo): Studio's own icon, in apps/studio, once it has one.
 icon=crates/studio-engine/engine/engine-host/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png
 comment="Sets, charts, lighting and the DAW, in one app"
@@ -89,20 +94,24 @@ BIN="${CARGO_TARGET_DIR:-$ROOT/target}/$PROFILE/$built"
 ENGINE="${CARGO_TARGET_DIR:-$ROOT/target}/$PROFILE/$engine_bin"
 RIG_BINS=()
 for b in "${rig_bins[@]}"; do RIG_BINS+=("${CARGO_TARGET_DIR:-$ROOT/target}/$PROFILE/$b"); done
+MCP="${CARGO_TARGET_DIR:-$ROOT/target}/$PROFILE/$mcp_bin"
 if [ "${SKIP_BUILD:-}" = 1 ]; then
-    echo "=== SKIP_BUILD=1: reusing $BIN, $ENGINE and ${RIG_BINS[*]} ==="
+    echo "=== SKIP_BUILD=1: reusing $BIN, $ENGINE, ${RIG_BINS[*]} and $MCP ==="
 else
-    # Three builds: the app's --no-default-features is not the engine's, and
+    # Four builds: the app's --no-default-features is not the engine's, and
     # the rig's own invocation keeps cargo from unifying its features into
-    # the engine's (the Justfile's _rig-build, the same set).
-    echo "=== cargo build --profile $PROFILE -p $engine_crate; ${rig_crates[*]}; -p $crate $features ==="
+    # the engine's (the Justfile's _rig-build, the same set); the MCP
+    # shares nothing with them.
+    echo "=== cargo build --profile $PROFILE -p $engine_crate; ${rig_crates[*]}; -p $mcp_crate; -p $crate $features ==="
     cargo build --profile "$PROFILE" -p "$engine_crate"
     cargo build --profile "$PROFILE" "${rig_crates[@]}" "${rig_bins[@]/#/--bin=}"
+    cargo build --profile "$PROFILE" -p "$mcp_crate"
     # shellcheck disable=SC2086
     cargo build --profile "$PROFILE" -p "$crate" $features
 fi
 [ -x "$BIN" ] || { echo "ERROR: the build produced no $BIN" >&2; exit 1; }
 [ -x "$ENGINE" ] || { echo "ERROR: the build produced no $ENGINE" >&2; exit 1; }
+[ -x "$MCP" ] || { echo "ERROR: the build produced no $MCP" >&2; exit 1; }
 for b in "${RIG_BINS[@]}"; do
     [ -x "$b" ] || { echo "ERROR: the build produced no $b" >&2; exit 1; }
 done
@@ -122,8 +131,11 @@ for b in "${RIG_BINS[@]}"; do
     cp "$b" "$AD/usr/bin/"
     chmod u+w "$AD/usr/bin/$(basename "$b")"
 done
+# The agent's MCP.
+cp "$MCP" "$AD/usr/bin/$mcp_bin"
+chmod u+w "$AD/usr/bin/$mcp_bin"
 # Every program of the bundle.
-PROGRAMS=("$AD/usr/bin/$bin" "$AD/usr/bin/$engine_bin")
+PROGRAMS=("$AD/usr/bin/$bin" "$AD/usr/bin/$engine_bin" "$AD/usr/bin/$mcp_bin")
 for b in "${rig_bins[@]}"; do PROGRAMS+=("$AD/usr/bin/$b"); done
 
 # Not bundled: the user's graphics stack (driver-matched), and glibc itself.
@@ -150,7 +162,7 @@ while read -r name arrow path _; do
     seen[$name]=1
     cp -L "$path" "$AD/usr/lib/$name"
     chmod u+w "$AD/usr/lib/$name"
-done < <(for p in "$BIN" "$ENGINE" "${RIG_BINS[@]}"; do ldd "$p"; done)
+done < <(for p in "$BIN" "$ENGINE" "${RIG_BINS[@]}" "$MCP"; do ldd "$p"; done)
 echo "=== bundled ${#seen[@]} libraries; taken from the host at run time: $(sort -u "$WORK/needed-excluded.txt" | tr '\n' ' ')==="
 
 # Nothing may point into /nix/store.
@@ -232,6 +244,11 @@ cat > "$AD/AppRun" <<APPRUN
 # sure the usual system directories are in it.
 HERE="\$(dirname "\$(readlink -f "\$0")")"
 export XDG_DATA_DIRS="\${XDG_DATA_DIRS:+\$XDG_DATA_DIRS:}/usr/local/share:/usr/share"
+# \`<AppImage> mcp …\`: Studio's MCP for an agent, on stdio.
+if [ "\${1:-}" = mcp ]; then
+    shift
+    exec "\$HERE/usr/bin/$mcp_bin" "\$@"
+fi
 exec "\$HERE/usr/bin/$bin" "\$@"
 APPRUN
 chmod +x "$AD/AppRun"

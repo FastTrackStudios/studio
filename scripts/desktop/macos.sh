@@ -45,10 +45,14 @@ app=studio
 # it in Contents/MacOS: `daw-extension`, which the app finds next to its own
 # program (apps/studio/docs/development.md, "The engine"). Beside them, Signal's
 # rig engine (`rig-extension`, the Rig window's) and its headphone mixer
-# (`signal-phones`, which the rig starts from beside its own program).
+# (`signal-phones`, which the rig starts from beside its own program). And
+# `studio-mcp`, Studio's MCP for an agent (crates/studio-connect/mcp), which
+# finds the running app by its control socket: an agent runs
+# Studio.app/Contents/MacOS/studio-mcp.
 crate=studio-app; built=Studio; bin=Studio; title=Studio
 engine_crate=daw-extension; engine_bin=daw-extension
 rig_crates=(-p rig-extension -p guitar); rig_bins=(rig-extension signal-phones)
+mcp_crate=studio-mcp; mcp_bin=studio-mcp
 features="--no-default-features --features native"
 # TODO(monorepo): Studio's own icon, in apps/studio, once it has one.
 icon=crates/studio-engine/engine/engine-host/ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png
@@ -104,21 +108,24 @@ BIN="$ROOT/target/$PROFILE/$built"
 ENGINE="$ROOT/target/$PROFILE/$engine_bin"
 RIG_BINS=()
 for b in "${rig_bins[@]}"; do RIG_BINS+=("$ROOT/target/$PROFILE/$b"); done
+MCP="$ROOT/target/$PROFILE/$mcp_bin"
 if [ "${SKIP_BUILD:-}" = 1 ]; then
-    echo "=== SKIP_BUILD=1: reusing $BIN, $ENGINE and ${RIG_BINS[*]} ==="
+    echo "=== SKIP_BUILD=1: reusing $BIN, $ENGINE, ${RIG_BINS[*]} and $MCP ==="
 else
     # zlib from the macOS SDK, not the dev shell's (macos-libs.sh).
     libs="$(bash "$SCRIPT_DIR/macos-libs.sh" config)"
-    # Three builds: the app's --no-default-features is not the engine's, and
+    # Four builds: the app's --no-default-features is not the engine's, and
     # the rig's own invocation keeps cargo from unifying its features into
-    # the engine's (the Justfile's _rig-build, the same set).
-    echo "=== cargo build --profile $PROFILE -p $engine_crate; ${rig_crates[*]}; -p $crate $features (--config $libs) ==="
+    # the engine's (the Justfile's _rig-build, the same set); the MCP
+    # shares nothing with them.
+    echo "=== cargo build --profile $PROFILE -p $engine_crate; ${rig_crates[*]}; -p $mcp_crate; -p $crate $features (--config $libs) ==="
     devenv shell -- cargo build --profile "$PROFILE" -p "$engine_crate" --config "$libs"
     devenv shell -- cargo build --profile "$PROFILE" "${rig_crates[@]}" "${rig_bins[@]/#/--bin=}" --config "$libs"
+    devenv shell -- cargo build --profile "$PROFILE" -p "$mcp_crate" --config "$libs"
     # shellcheck disable=SC2086
     devenv shell -- cargo build --profile "$PROFILE" -p "$crate" $features --config "$libs"
 fi
-for built_bin in "$BIN" "$ENGINE" "${RIG_BINS[@]}"; do
+for built_bin in "$BIN" "$ENGINE" "${RIG_BINS[@]}" "$MCP"; do
     [ -x "$built_bin" ] || { echo "ERROR: the build produced no $built_bin" >&2; exit 1; }
     file -b "$built_bin" | grep -q 'Mach-O 64-bit executable arm64' \
         || { echo "ERROR: $built_bin is not an arm64 Mach-O: $(file -b "$built_bin")" >&2; exit 1; }
@@ -141,11 +148,14 @@ for b in "${RIG_BINS[@]}"; do
     cp "$b" "$ENGINE_PKG/"
     chmod +x "$ENGINE_PKG/$(basename "$b")"
 done
+# The agent's MCP, beside them.
+cp "$MCP" "$ENGINE_PKG/$mcp_bin"
+chmod +x "$ENGINE_PKG/$mcp_bin"
 
 # Only what every Mac has: nothing from /nix/store (macos-libs.sh guard).
 bash "$SCRIPT_DIR/macos-libs.sh" guard "$APP/Contents/MacOS/$bin"
 bash "$SCRIPT_DIR/macos-libs.sh" guard "$ENGINE_PKG/$engine_bin"
-for b in "${rig_bins[@]}"; do bash "$SCRIPT_DIR/macos-libs.sh" guard "$ENGINE_PKG/$b"; done
+for b in "${rig_bins[@]}" "$mcp_bin"; do bash "$SCRIPT_DIR/macos-libs.sh" guard "$ENGINE_PKG/$b"; done
 
 if [ -f "$icon" ]; then
     iconset="$STAGE/$title.iconset"
@@ -194,6 +204,9 @@ for b in "$engine_bin" "${rig_bins[@]}"; do
     codesign --force ${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"} --options runtime \
         --entitlements "$ENT" --sign "$SIGN_ID" "$ENGINE_PKG/$b"
 done
+# The MCP opens no device: no entitlements, the hardened runtime alone.
+codesign --force ${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"} --options runtime \
+    --sign "$SIGN_ID" "$ENGINE_PKG/$mcp_bin"
 codesign --force ${SIGN_FLAGS[@]+"${SIGN_FLAGS[@]}"} --options runtime \
     --entitlements "$ENT" --sign "$SIGN_ID" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
