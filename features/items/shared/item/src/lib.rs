@@ -283,6 +283,14 @@ impl Items {
                     return Err(ItemError::FadesDontFit { id: *id });
                 }
             }
+            ItemAction::SlipItem { id, by } => {
+                let item = next.item_mut(*id)?;
+                item.offset += by * item.rate;
+                if !(item.offset >= -1e-9) {
+                    return Err(ItemError::BeforeItsContent { id: *id });
+                }
+                item.offset = item.offset.max(0.0);
+            }
             ItemAction::SetItemMute { id, muted } => next.item_mut(*id)?.muted = *muted,
             ItemAction::SetItemData { id, data } => next.item_mut(*id)?.data.clone_from(data),
         }
@@ -317,6 +325,9 @@ pub enum ItemAction {
     SetRate { id: ItemId, rate: f64 },
     /// Set an item's fade in and fade out, in seconds.
     SetFades { id: ItemId, fade_in: f64, fade_out: f64 },
+    /// Slide an item's content under its edges by `by` seconds of the
+    /// timeline: later content shows when `by` is positive. Its edges stay.
+    SlipItem { id: ItemId, by: f64 },
     /// Mute or unmute an item.
     SetItemMute { id: ItemId, muted: bool },
     /// Replace an item's kind-specific fields. Each kind's own actions come down to this.

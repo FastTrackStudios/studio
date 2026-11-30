@@ -290,7 +290,7 @@ fn an_item_reads_as_json_with_its_kinds_fields() {
     assert_eq!(item.data["gain"], KindValue::Number(0.5));
     assert_eq!(item.data["reversed"], KindValue::Flag(false));
     let schema = serde_json::to_value(action_schema()).unwrap();
-    assert_eq!(schema["oneOf"].as_array().unwrap().len(), 9, "every action is listed");
+    assert_eq!(schema["oneOf"].as_array().unwrap().len(), 10, "every action is listed");
 }
 
 struct Silent;
@@ -347,4 +347,16 @@ fn an_item_plays_when_its_kind_is_known_and_its_fields_are_valid() {
     assert!(kinds.plays(&item));
     item.kind = "hologram".to_string();
     assert!(!kinds.plays(&item), "an unknown kind");
+}
+
+#[test]
+fn slip_moves_the_content_under_the_edges_or_is_refused_before_it() {
+    let slipped = after(SlipItem { id: id(1), by: 0.5 });
+    assert_eq!((slipped.position, slipped.length, slipped.offset), (10.0, 4.0, 2.5));
+    let faster = Items::from_items([Item { rate: 2.0, ..faded() }]);
+    let slipped = faster.apply(&SlipItem { id: id(1), by: -1.0 }).unwrap();
+    assert_eq!(slipped.get(id(1)).unwrap().offset, 0.0, "a second of timeline is two of content at rate 2");
+    assert_eq!(items().apply(&SlipItem { id: id(1), by: -2.5 }), Err(ItemError::BeforeItsContent { id: id(1) }));
+    assert_eq!(items().apply(&SlipItem { id: id(1), by: f64::NAN }), Err(ItemError::BeforeItsContent { id: id(1) }));
+    assert_eq!(items().apply(&SlipItem { id: id(9), by: 0.0 }), Err(ItemError::NoSuchItem { id: id(9) }));
 }

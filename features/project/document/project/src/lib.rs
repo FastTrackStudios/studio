@@ -217,6 +217,7 @@ impl ProjectState {
                     | ItemAction::TrimItem { .. }
                     | ItemAction::SplitItem { .. }
                     | ItemAction::SetRate { .. }
+                    | ItemAction::SlipItem { .. }
                     | ItemAction::SetFades { .. }
                     | ItemAction::SetItemMute { .. }
                     | ItemAction::SetItemData { .. } => None,
@@ -521,6 +522,7 @@ impl ProjectAction {
                 I::TrimItem { .. } => "Trim item",
                 I::SplitItem { .. } => "Split item",
                 I::SetRate { .. } => "Item rate",
+                I::SlipItem { .. } => "Slip item",
                 I::SetFades { .. } => "Item fades",
                 I::SetItemMute { .. } => "Mute item",
                 I::SetItemData { .. } => "Edit item",
