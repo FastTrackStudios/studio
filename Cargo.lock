@@ -14323,6 +14323,7 @@ dependencies = [
  "dock",
  "dock-model",
  "fontique 0.12.0",
+ "futures-timer",
  "item",
  "mixer",
  "mixer-view",

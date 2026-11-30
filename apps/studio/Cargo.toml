@@ -46,6 +46,8 @@ mixer-view.workspace = true
 mixer-view-model.workspace = true
 transport-bar.workspace = true
 strip-art.workspace = true
+# The window's frame timer.
+futures-timer.workspace = true
 dock = { workspace = true, features = ["host"] }
 dock-model.workspace = true
 dioxus.workspace = true
