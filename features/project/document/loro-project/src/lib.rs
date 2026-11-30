@@ -1308,3 +1308,25 @@ mod signal_chains {
     }
 }
 
+
+#[cfg(test)]
+mod old_targets {
+    use super::*;
+
+    #[test]
+    fn an_envelope_stored_with_its_old_target_still_loads() {
+        let mut project = LoroProject::new(1);
+        project
+            .execute_all(&[track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into()])
+            .unwrap();
+        // As a document from before the move to addresses stored it.
+        let old = serde_json::json!({"id": 1, "target": {"volume": 1}, "points": [{"at": 0.0, "value": 0.5}], "visible": true});
+        let record = project.doc.get_map(ENVELOPES).insert_container("1", LoroMap::new()).unwrap();
+        for (name, value) in old.as_object().unwrap() {
+            record.insert(name, to_loro(value)).unwrap();
+        }
+        let envelope = project.state().automation.get(automation::EnvelopeId(1)).cloned().expect("it loads");
+        assert_eq!(envelope.target, automation::Target::Volume(TrackId(1)).address());
+        assert!(envelope.visible);
+    }
+}

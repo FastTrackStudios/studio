@@ -1317,7 +1317,7 @@ fn a_number_a_parameter_a_target_a_route_and_a_comps_order_are_each_one_action()
     );
     assert_eq!(
         one("{id 1, target @volume(1),", "{id 1, target @pan(1),"),
-        AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(1)) }.into()
+        AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(1)).into() }.into()
     );
     assert_eq!(
         one("{id 1, from 1, to @track(3),", "{id 1, from 2, to @track(3),"),
@@ -2604,4 +2604,15 @@ fn a_flat_chain_is_written_as_effects_are_today_and_a_layered_one_round_trips() 
         crate::chains_from_text("signal-chains (\n    {owner {track 1}, name \"x\", lanes (), colour 3}\n)\n"),
         Err(TextError { problem: Problem::UnknownField { .. } | Problem::NotKept { .. }, .. })
     ));
+}
+
+#[test]
+fn an_envelopes_target_reads_from_its_tag_or_its_address() {
+    let song = song();
+    let text = to_text(&song);
+    assert!(text.contains("target @volume(1)"), "a target is written as it was");
+    let by_address = text.replacen("target @volume(1)", "target @address{holder {track 1}, parameter \"volume\"}", 1);
+    assert_eq!(from_text(&by_address), Ok(song.clone()));
+    let nowhere = text.replacen("target @volume(1)", "target @address{holder {track 1}, parameter \"sparkle\"}", 1);
+    assert!(matches!(from_text(&nowhere), Err(TextError { problem: Problem::NotKept { what: "envelope", .. }, .. })));
 }

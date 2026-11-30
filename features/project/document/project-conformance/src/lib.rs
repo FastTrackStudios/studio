@@ -277,7 +277,7 @@ fn small_actions() -> Vec<ProjectAction> {
         FxAction::RemoveParameter { id: SlotId(1), index: 3 }.into(),
         AutomationAction::SetEnvelopeTarget {
             id: EnvelopeId(1),
-            target: Target::Pan(TrackId(2)),
+            target: Target::Pan(TrackId(2)).into(),
         }
         .into(),
         RoutingAction::SetSendRoute {
@@ -751,7 +751,7 @@ pub fn a_refusal_changes_nothing<P: Project>(new: impl Fn() -> P) {
             }
             .into()
         ),
-        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere }))
+        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere.into() }))
     );
     let batch = vec![
         MixerAction::SetMute {

@@ -150,6 +150,18 @@ exporter to a host that only has slot lists (REAPER).
 
 ## 2. `automation::Target` → `parameters::Address`
 
+**Done on `rw/wire-remaining`** (differently in one way): `Envelope::target`
+and `SetEnvelopeTarget::target` are `Address`es, saved as addresses and read
+from either form; `range`, `neutral` and `track_of` are free functions of an
+address. `Target` stays public, as the typed view of the addresses an
+envelope may move today (`Target::from_address`) and a builder
+(`From<Target> for Address`, so `Envelope::new(id, Target::Volume(t))` still
+reads); `fx-chain`, `item`, `routing` and `track` stay in `automation`'s
+dependencies for it. `project::has_target` takes an address (one no
+`Target` names is refused); the `.session` text writes a target's tag as
+before and reads `@address{…}` for any; the timeline view-model names and
+scales lanes by address.
+
 **Not made here**: every user of `automation` matches on `Target`'s
 variants, and those users are other workers' files. What's done is
 contained: `Target::address` and `Target::from_address`, exact both ways

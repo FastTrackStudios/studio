@@ -249,6 +249,9 @@ live-tracks (3)
   `@master`, `@monitoring` for an effect's chain; `@volume(1)`,
   `@send-pan(2)`, `@item-pitch(10)`, `@parameter(slot index)`,
   `@other(track "name")`, `@master-volume` … for an envelope's target.
+  An envelope's target is a parameter's address (`parameters::Address`);
+  any address can be written `@address{holder {track 1}, parameter "volume"}`,
+  and one that has a tag is written with it.
 - **Not written**: what isn't the document's. Presence and the view (where
   the playhead is, the selection, the zoom) are never saved.
 

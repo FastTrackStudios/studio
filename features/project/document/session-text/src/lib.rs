@@ -128,7 +128,7 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         Chain::Item(item) => item_gone(item) || current.items.get(item).is_some_and(|item| track_gone(item.track)),
         Chain::Master | Chain::Monitoring => false,
     };
-    let target_gone = |target: &Target| match target {
+    let target_gone = |address: &parameters::Address| match &Target::from_address(address).unwrap_or(Target::MasterVolume) {
         Target::SendVolume(send) | Target::SendPan(send) | Target::SendMute(send) => {
             !sends.contains(send) || parts.sends.iter().any(|s| s.id == *send && send_gone(s))
         }
@@ -148,7 +148,7 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         | Target::Width(_)
         | Target::WidthPreFx(_)
         | Target::Mute(_)
-        | Target::Other { .. } => target.track().is_some_and(track_gone),
+        | Target::Other { .. } => automation::track_of(address).is_some_and(track_gone),
     };
     let project = ProjectState::from(parts.clone());
     let parts = &parts;

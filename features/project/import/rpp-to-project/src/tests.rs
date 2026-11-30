@@ -198,11 +198,11 @@ fn effects_are_carried_as_their_id_and_raw_state_with_their_envelopes() {
     assert_eq!(eq.effect.0, "vst3:Pro-Q 3.vst3");
     assert!(!eq.enabled, "BYPASS 1");
     assert!(eq.state.as_deref().is_some_and(|state| state.contains("c3RhdGU=")), "{:?}", eq.state);
-    let gain = state.automation.on(&Target::Parameter { slot: eq.id, index: 2 }).expect("the parameter's envelope");
+    let gain = state.automation.on(&Target::Parameter { slot: eq.id, index: 2 }.address()).expect("the parameter's envelope");
     assert_eq!(gain.value_at(1.0), Some(0.5));
-    let volume = state.automation.on(&Target::Volume(TrackId(1))).expect("the volume envelope");
+    let volume = state.automation.on(&Target::Volume(TrackId(1)).address()).expect("the volume envelope");
     assert_eq!((volume.value_at(2.0), volume.mode), (Some(0.75), automation::Mode::TrimRead));
-    let mute = state.automation.on(&Target::Mute(TrackId(1))).expect("the mute envelope");
+    let mute = state.automation.on(&Target::Mute(TrackId(1)).address()).expect("the mute envelope");
     assert_eq!((mute.value_at(0.0), mute.value_at(3.0)), (Some(0.0), Some(1.0)), "REAPER's 1 plays: turned over");
 }
 

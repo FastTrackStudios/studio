@@ -10,6 +10,7 @@ description = "What the arrangement draws, as rows built from the project and th
 kind = "library"
 
 [dependencies]
+parameters.workspace = true
 mixer-view-model.workspace = true
 project.workspace = true
 track.workspace = true

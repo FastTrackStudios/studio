@@ -415,7 +415,7 @@ fn an_envelope_is_refused_on_a_parameter_that_isnt_there() {
             }
             .into()
         ),
-        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target }))
+        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: target.into() }))
     );
     let pan = Envelope::new(EnvelopeId(9), Target::Pan(TrackId(2)));
     assert!(full().apply(&AutomationAction::AddEnvelope { envelope: pan }.into()).is_ok());
@@ -1008,13 +1008,13 @@ fn an_envelope_is_retargeted_only_onto_a_parameter_that_is_there() {
         )
         .unwrap();
     let moved = with
-        .apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(2)) }.into())
+        .apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(2)).into() }.into())
         .unwrap();
-    assert!(moved.automation.on(&Target::Pan(TrackId(2))).is_some());
+    assert!(moved.automation.on(&Target::Pan(TrackId(2)).address()).is_some());
     let nowhere = Target::Pan(TrackId(9));
     assert_eq!(
-        with.apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: nowhere.clone() }.into()),
-        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere }))
+        with.apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: nowhere.clone().into() }.into()),
+        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere.into() }))
     );
 }
 

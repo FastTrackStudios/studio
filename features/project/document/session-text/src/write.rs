@@ -145,8 +145,11 @@ pub fn chain(chain: Chain) -> String {
 }
 
 /// `@volume(3)`, `@parameter(1 3)`: what an envelope moves.
-pub fn target(target: &Target) -> String {
-    match target {
+pub fn target(address: &parameters::Address) -> String {
+    let Some(target) = Target::from_address(address) else {
+        return format!("@address{}", mirror::json(&mirror::form(address)));
+    };
+    match &target {
         Target::Volume(track) => format!("@volume({})", track.0),
         Target::VolumePreFx(track) => format!("@volume-pre-fx({})", track.0),
         Target::Pan(track) => format!("@pan({})", track.0),

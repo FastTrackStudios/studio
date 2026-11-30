@@ -141,9 +141,9 @@ fn shown_envelopes_get_a_lane_under_their_track() {
 
 #[test]
 fn lane_values_run_over_their_range() {
-    assert_eq!(crate::lane_value(&Target::Pan(BASS), -1.0), 0.0);
-    assert_eq!(crate::lane_value(&Target::Pan(BASS), 0.0), 0.5);
-    assert_eq!(crate::lane_value(&Target::Mute(BASS), 1.0), 1.0);
+    assert_eq!(crate::lane_value(&Target::Pan(BASS).address(), -1.0), 0.0);
+    assert_eq!(crate::lane_value(&Target::Pan(BASS).address(), 0.0), 0.5);
+    assert_eq!(crate::lane_value(&Target::Mute(BASS).address(), 1.0), 1.0);
 }
 
 #[test]

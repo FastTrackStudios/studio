@@ -1165,8 +1165,22 @@ impl<'t> Reader<'t> {
         Ok((chain, slot))
     }
 
-    fn target(&self, value: &Value) -> Result<Target> {
-        const WHAT: &str = "what an envelope moves (@volume(1), @send-pan(2), @parameter(slot index), @master-volume…)";
+    /// What an envelope moves: a tag for each kind of target, or any
+    /// parameter's address (`@address{holder {slot 7}, parameter "gain"}`).
+    fn target(&self, value: &Value) -> Result<parameters::Address> {
+        if let Some(tag) = &value.tag
+            && tag.name == "address"
+        {
+            let mut plain = value.clone();
+            plain.tag = None;
+            let form = crate::mirror::to_json(&plain).map_err(|why| self.unread(value, "address", why))?;
+            return Ok(self.mirrored_form::<parameters::Address>(value, "address", form)?.0);
+        }
+        Ok(self.target_named(value)?.address())
+    }
+
+    fn target_named(&self, value: &Value) -> Result<Target> {
+        const WHAT: &str = "what an envelope moves (@volume(1), @send-pan(2), @parameter(slot index), @master-volume, @address{…}…)";
         let (tag, payload) = self.tagged(value, WHAT)?;
         let one = || -> Result<u64> { self.whole(&self.args(value, payload, 1, WHAT)?[0], "an id") };
         let none = || -> Result<()> { self.args(value, payload, 0, WHAT).map(drop) };

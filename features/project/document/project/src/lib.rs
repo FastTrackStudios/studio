@@ -390,8 +390,12 @@ impl ProjectState {
     }
 
     /// Whether the parameter an envelope moves is there.
-    pub fn has_target(&self, target: &Target) -> bool {
-        match target {
+    /// Whether the parameter at `address` is there: a strip's, a send's,
+    /// an item's, the master's, or an effect's numbered parameter (what an
+    /// envelope may move today; an address no `Target` names is not).
+    pub fn has_target(&self, address: &parameters::Address) -> bool {
+        let Some(target) = Target::from_address(address) else { return false };
+        match &target {
             Target::SendVolume(send) | Target::SendPan(send) | Target::SendMute(send) => self.routing.send(*send).is_some(),
             Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) => {
                 self.items.get(*item).is_some()
@@ -1795,7 +1799,7 @@ pub enum ProjectRefusal {
     #[error("there's no track {} to put an item on", track.0)]
     NoTrackForItem { track: TrackId },
     #[error("there's nothing for an envelope on {target:?} to move")]
-    NoSuchTarget { target: Target },
+    NoSuchTarget { target: parameters::Address },
     #[error("there's no {owner:?} to have lanes")]
     NoSuchOwner { owner: Owner },
     #[error("{owner:?} has no lane {}", lane.0)]
