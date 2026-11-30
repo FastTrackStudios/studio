@@ -373,10 +373,24 @@ fn catalog() -> Catalog {
     ])
 }
 
-/// The one layout: the transport along the top, the arrangement, the mixer below.
+/// The layouts, by number key (Ctrl+1, Ctrl+2: the dock's screenset keys):
+/// 1, **Edit**, the one the window opens on: the arrangement and the mixer,
+/// nothing else; 2, **Transport**: the same under the transport's buttons.
+/// (Playing from the keyboard comes with the key bindings.)
 fn screensets() -> Screensets {
+    let edit = Screenset::new("Edit").in_slot(1).with(FormClass::Desk, layout(&["arrangement", "mixer"]));
+    let transport = Screenset::new("Transport").in_slot(2).with(FormClass::Desk, layout(&["transport", "arrangement", "mixer"]));
+    let opens = edit.id;
+    let mut sets = Screensets::new(vec![edit, transport]);
+    sets.recall(opens);
+    sets
+}
+
+/// The panels of these `kinds`, each in its kind's home, with its kind's chrome.
+fn layout(kinds: &[&str]) -> Dockspace {
+    let catalog = catalog();
     let mut space = Dockspace::empty();
-    for kind in catalog().kinds() {
+    for kind in catalog.kinds().filter(|kind| kinds.contains(&kind.kind)) {
         let id = space.open(kind.kind, kind.home).expect("an empty dockspace takes each panel once");
         // The model opens every stack bare; the kind says whether it has tabs.
         let (_, stack) = space.locate(id).expect("just opened");
@@ -385,11 +399,7 @@ fn screensets() -> Screensets {
     // The transport is one row of buttons; the mixer's strips want room.
     space.set_edge_size(Side::Top, 64.0);
     space.set_edge_size(Side::Bottom, 300.0);
-    let set = Screenset::new("Studio").with(FormClass::Desk, space);
-    let id = set.id;
-    let mut sets = Screensets::new(vec![set]);
-    sets.recall(id);
-    sets
+    space
 }
 
 #[component]
