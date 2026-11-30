@@ -7,12 +7,13 @@
    4 audio-device
    7 chord-chart
    9 color-palette
+   0 cradle-mix
    0 daslight
    2 delay
    0 dmx
    0 dmx-artnet
    2 drum-trigger
-  15 dsp-core
+  16 dsp-core
    2 dynamics-processing
    0 effect-stack
    0 engine
@@ -38,12 +39,14 @@
    0 logic
    1 lyric-alignment
    0 lyrics
+   0 macro-modulation
    2 metronome
    0 mic-modeling
    0 midi
    0 modulation
    0 multiband
    8 music-catalog
+   0 nam-library
    2 offline-device
    4 pitch-shifting
    1 plugin-processors
@@ -53,11 +56,13 @@
    2 reverb
    0 rig-dsp
    1 rpp
-   1 sample-stream
+   3 sample-stream
    0 sampler-dsp
    2 saturation
    4 song-map
    2 sound-card
+   1 sound-space
+   2 sound-tags
    1 studio-engine
    2 system-clock
    5 telemetry

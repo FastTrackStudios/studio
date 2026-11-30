@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::tagging::{StructuredTag, TagSet};
+use sound_tags::{StructuredTag, TagSet};
 use facet::Facet;
 
 use crate::SamplerError;

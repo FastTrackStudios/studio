@@ -111,7 +111,6 @@ pub mod piano_voice;
 pub mod ref_match;
 pub mod sample_map;
 pub mod spec;
-pub mod tagging;
 
 pub(crate) use crate::engine::cache::SignalPcmPack;
 pub use crate::engine::trace::{RenderTrace, TraceEvent, TraceKind, VoiceSpawn};

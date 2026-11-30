@@ -1,5 +1,7 @@
-//! Stand-in for `signal_proto::tagging` (signal-proto is not moved): copied
-//! as it was, without the two conversions to signal-proto's `Tags`.
+//! Structured tags for sounds, packs and captures: categories, sources, the
+//! tag set and the browser columns. Moved from today's `signal_proto::tagging`
+//! as it was (signal-proto is not moved); `RigType` and `Tags` copied beside it from
+//! `signal_proto::{rig, metadata}`.
 //!
 //! Structured tagging + browser semantics for Signal domain entities.
 //!
@@ -145,6 +147,17 @@ impl StructuredTag {
 pub struct TagSet(BTreeMap<String, StructuredTag>);
 
 impl TagSet {
+    #[must_use]
+    pub fn from_tags(tags: &Tags) -> Self {
+        let mut set = Self::new();
+        for raw in tags.as_slice() {
+            set.insert(StructuredTag::parse(raw));
+        }
+        set
+    }
+    pub fn to_tags(&self) -> Tags {
+        Tags::from_vec(self.0.values().map(StructuredTag::encode).collect())
+    }
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -581,5 +594,208 @@ impl From<&str> for RigType {
 impl From<String> for RigType {
     fn from(value: String) -> Self {
         Self::from(value.as_str())
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn structured_tag_parse_handles_namespaced_and_raw() {
+        let namespaced = StructuredTag::parse("tone:clean");
+        assert_eq!(namespaced.category, TagCategory::Tone);
+        assert_eq!(namespaced.value, "clean");
+
+        let raw = StructuredTag::parse("Warm");
+        assert_eq!(raw.category, TagCategory::Custom);
+        assert_eq!(raw.value, "warm");
+    }
+
+    #[test]
+    fn tagset_roundtrip_uses_flat_strings() {
+        let mut set = TagSet::new();
+        set.insert(StructuredTag::new(TagCategory::Tone, "clean"));
+        set.insert(StructuredTag::new(TagCategory::Genre, "worship"));
+        let flat = set.to_tags();
+        assert!(flat.contains("tone:clean"));
+        assert!(flat.contains("genre:worship"));
+    }
+
+    #[test]
+    fn browser_index_ranks_by_overlap() {
+        let mut clean_tags = TagSet::new();
+        clean_tags.insert(StructuredTag::new(TagCategory::Tone, "clean"));
+        clean_tags.insert(StructuredTag::new(TagCategory::RigType, "keys"));
+        let clean = BrowserEntry {
+            node: BrowserNodeId {
+                kind: BrowserEntityKind::RigVariant,
+                id: "clean".into(),
+            },
+            name: "Clean Keys".into(),
+            tags: clean_tags,
+            aliases: vec![],
+        };
+
+        let mut drive_tags = TagSet::new();
+        drive_tags.insert(StructuredTag::new(TagCategory::Tone, "drive"));
+        drive_tags.insert(StructuredTag::new(TagCategory::RigType, "keys"));
+        let drive = BrowserEntry {
+            node: BrowserNodeId {
+                kind: BrowserEntityKind::RigVariant,
+                id: "drive".into(),
+            },
+            name: "Driven Keys".into(),
+            tags: drive_tags,
+            aliases: vec![],
+        };
+
+        let index = BrowserIndex::with_entries(vec![drive, clean]);
+        let query = BrowserQuery {
+            include: vec!["tone:clean".into()],
+            ..BrowserQuery::default()
+        };
+        let hits = index.query(&query, &TagWeights::default());
+        assert_eq!(hits.first().map(|h| h.node.id.as_str()), Some("clean"));
+    }
+
+    #[test]
+    fn browser_query_strict_rig_type_filters_results() {
+        let mut keys_tags = TagSet::new();
+        keys_tags.insert(StructuredTag::new(TagCategory::RigType, "keys"));
+        let keys = BrowserEntry {
+            node: BrowserNodeId {
+                kind: BrowserEntityKind::RigVariant,
+                id: "keys-rig".into(),
+            },
+            name: "Keys Rig".into(),
+            tags: keys_tags,
+            aliases: vec![],
+        };
+
+        let mut guitar_tags = TagSet::new();
+        guitar_tags.insert(StructuredTag::new(TagCategory::RigType, "guitar"));
+        let guitar = BrowserEntry {
+            node: BrowserNodeId {
+                kind: BrowserEntityKind::RigVariant,
+                id: "guitar-rig".into(),
+            },
+            name: "Guitar Rig".into(),
+            tags: guitar_tags,
+            aliases: vec![],
+        };
+
+        let index = BrowserIndex::with_entries(vec![guitar, keys]);
+        let query = BrowserQuery {
+            rig_type: Some(RigType::Keys),
+            strict_rig_type: true,
+            ..BrowserQuery::default()
+        };
+
+        let hits = index.query(&query, &TagWeights::default());
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].node.id, "keys-rig");
+    }
+
+    #[test]
+    fn browser_query_kinds_filters_entity_types() {
+        let mut tags = TagSet::new();
+        tags.insert(StructuredTag::new(TagCategory::RigType, "keys"));
+        let setlist = BrowserEntry {
+            node: BrowserNodeId {
+                kind: BrowserEntityKind::SetlistCollection,
+                id: "setlist-1".into(),
+            },
+            name: "Setlist".into(),
+            tags: tags.clone(),
+            aliases: vec![],
+        };
+        let rig = BrowserEntry {
+            node: BrowserNodeId {
+                kind: BrowserEntityKind::RigCollection,
+                id: "rig-1".into(),
+            },
+            name: "Rig".into(),
+            tags,
+            aliases: vec![],
+        };
+
+        let index = BrowserIndex::with_entries(vec![setlist, rig]);
+        let query = BrowserQuery {
+            kinds: vec![BrowserEntityKind::SetlistCollection],
+            ..BrowserQuery::default()
+        };
+
+        let hits = index.query(&query, &TagWeights::default());
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].node.id, "setlist-1");
+    }
+
+    #[test]
+    fn inference_from_hints_maps_to_structured_categories() {
+        let hints = TagInferenceHints {
+            rig_type: Some(RigType::Keys),
+            section: Some("Chorus".into()),
+            arrangement: Some("Build".into()),
+            effects: vec!["Reverb".into()],
+            group_path: vec!["Keys".into(), "Pad".into()],
+            performer: Some("Cody".into()),
+        };
+        let set = infer_tags_from_hints(&hints);
+        assert!(!set.by_category(TagCategory::RigType).is_empty());
+        assert!(!set.by_category(TagCategory::Context).is_empty());
+        assert!(!set.by_category(TagCategory::Workflow).is_empty());
+        assert!(!set.by_category(TagCategory::Block).is_empty());
+        assert!(!set.by_category(TagCategory::Instrument).is_empty());
+    }
+}
+
+/// Stand-in for `signal_proto::metadata::Tags`, copied as it was: the flat
+/// strings a [`TagSet`] round-trips through.
+/// A set of string tags for categorization and filtering.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Facet)]
+pub struct Tags(Vec<String>);
+
+impl Tags {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    #[must_use]
+    pub const fn from_vec(tags: Vec<String>) -> Self {
+        Self(tags)
+    }
+
+    pub fn add(&mut self, tag: impl Into<String>) {
+        let tag = tag.into();
+        if !self.0.contains(&tag) {
+            self.0.push(tag);
+        }
+    }
+
+    pub fn remove(&mut self, tag: &str) {
+        self.0.retain(|t| t != tag);
+    }
+
+    #[must_use]
+    pub fn contains(&self, tag: &str) -> bool {
+        self.0.iter().any(|t| t == tag)
+    }
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[String] {
+        &self.0
+    }
+
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.0.len()
     }
 }

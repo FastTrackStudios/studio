@@ -33,6 +33,7 @@ audio = { path = "foundation/audio" }
 audio-device = { path = "features/engine/devices/audio-device" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
+cradle-mix = { path = "features/instruments/drums/cradle-mix" }
 daslight = { path = "features/lighting/daslight/daslight" }
 delay = { path = "features/dsp/delay/delay" }
 dmx = { path = "foundation/dmx" }
@@ -61,12 +62,14 @@ lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
 logic = { path = "features/project/import/logic" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
+macro-modulation = { path = "features/instruments/shared/macro-modulation" }
 metronome = { path = "features/project/transport/metronome" }
 mic-modeling = { path = "features/dsp/mic-modeling/mic-modeling" }
 midi = { path = "foundation/midi" }
 modulation = { path = "features/dsp/modulation/modulation" }
 multiband = { path = "features/dsp/multiband/multiband" }
 music-catalog = { path = "features/music/shared/music-catalog" }
+nam-library = { path = "features/instruments/neural-amps/nam-library" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-shifting = { path = "features/dsp/pitch/pitch-shifting" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
@@ -81,6 +84,8 @@ sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
 saturation = { path = "features/dsp/saturation/saturation" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
+sound-space = { path = "features/instruments/rig-browser/sound-space" }
+sound-tags = { path = "features/instruments/shared/sound-tags" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
