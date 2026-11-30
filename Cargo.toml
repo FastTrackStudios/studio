@@ -25,6 +25,7 @@ contract-allow = ["architect", "serde", "thiserror"]
 
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
+alignment = { path = "features/dsp/alignment/alignment" }
 analysis = { path = "features/dsp/analysis/analysis" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
