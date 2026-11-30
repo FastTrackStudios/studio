@@ -6,11 +6,11 @@
 
 use plugin_processors::BlockProcessor;
 use plugin_processors::param::ParamSpec;
-use rig_dsp::block::{BuildContext, Built, Unavailable};
-use rig_dsp::graph::{self, BuildOptions};
-use rig_dsp::host::NoHost;
-use rig_dsp::state::{BlockSpec, LaneSpec, Preset, SendSpec};
-use rig_dsp::{Backend, BlockFactory, BlockKind, BuiltinFactory, Platforms, Processor};
+use signal_dsp::block::{BuildContext, Built, Unavailable};
+use signal_dsp::graph::{self, BuildOptions};
+use signal_dsp::host::NoHost;
+use signal_dsp::state::{BlockSpec, LaneSpec, Preset, SendSpec};
+use signal_dsp::{Backend, BlockFactory, BlockKind, BuiltinFactory, Platforms, Processor};
 
 const SR: f32 = 48_000.0;
 const MAX: usize = 512;

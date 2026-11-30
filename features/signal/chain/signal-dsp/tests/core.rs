@@ -1,18 +1,18 @@
 //! signal-core end to end: presets built and played, macros on both
 //! backends, blocks that can't run here, the null test, the hot swap.
 
-use rig_dsp::block::{Backend, BlockKind, BlockStatus, ParamChange, PluginFormat, PluginRef, Unavailable};
-use rig_dsp::engine::{Command, HostParam, HostParamEvent};
-use rig_dsp::graph::{self, BuildOptions};
-use rig_dsp::host::{AssetRef, MemoryHost, NoHost};
-use rig_dsp::null_test::{self, LoopbackClapFactory, NullCase};
-use rig_dsp::platform::{Platform, Platforms};
-use rig_dsp::state::{BlockSpec, LaneSpec, Preset, SendSpec, SignalState, StateError, TriggerSpec};
-use rig_dsp::{BlockFactory, BuiltinFactory, Processor, processor_pair, rigs};
+use signal_dsp::block::{Backend, BlockKind, BlockStatus, ParamChange, PluginFormat, PluginRef, Unavailable};
+use signal_dsp::engine::{Command, HostParam, HostParamEvent};
+use signal_dsp::graph::{self, BuildOptions};
+use signal_dsp::host::{AssetRef, MemoryHost, NoHost};
+use signal_dsp::null_test::{self, LoopbackClapFactory, NullCase};
+use signal_dsp::platform::{Platform, Platforms};
+use signal_dsp::state::{BlockSpec, LaneSpec, Preset, SendSpec, SignalState, StateError, TriggerSpec};
+use signal_dsp::{BlockFactory, BuiltinFactory, Processor, processor_pair, rigs};
 
 const SR: f32 = 48_000.0;
 
-fn opts<'a>(factories: &'a [&'a dyn BlockFactory], host: &'a dyn rig_dsp::SignalHost) -> BuildOptions<'a> {
+fn opts<'a>(factories: &'a [&'a dyn BlockFactory], host: &'a dyn signal_dsp::SignalHost) -> BuildOptions<'a> {
     BuildOptions {
         sample_rate: SR,
         max_block: 256,
@@ -168,7 +168,7 @@ fn a_block_swaps_to_its_clap_at_a_block_boundary_with_its_params() {
         })
         .is_ok()
     );
-    let cx = rig_dsp::block::BuildContext {
+    let cx = signal_dsp::block::BuildContext {
         sample_rate: SR,
         max_block: 256,
         host: &NoHost,
@@ -213,7 +213,7 @@ fn guitar_host() -> Option<MemoryHost> {
     Some(
         MemoryHost::default()
             .with("amp.nam", model)
-            .with("cab.wav", rig_dsp::wav::write_mono_f32(&ir, 48_000)),
+            .with("cab.wav", signal_dsp::wav::write_mono_f32(&ir, 48_000)),
     )
 }
 
@@ -241,7 +241,7 @@ fn the_guitar_rig_plays_a_capture() {
 fn the_nam_block_nulls_against_its_clap_form() {
     let host = guitar_host().expect("SIGNAL_TEST_NAM names a readable .nam");
     let params = {
-        let cx = rig_dsp::block::BuildContext {
+        let cx = signal_dsp::block::BuildContext {
             sample_rate: SR,
             max_block: 256,
             host: &host,
@@ -447,7 +447,7 @@ fn a_routing_loop_is_refused_not_run() {
 /// it first in every cycle (the worst order).
 #[test]
 fn a_hit_on_one_track_plays_the_sample_on_another() {
-    use rig_dsp::session::{HitBus, Session, SessionId};
+    use signal_dsp::session::{HitBus, Session, SessionId};
     let host = MemoryHost::default().with("kick.wav", wav16(&[0.5; 100]));
     let preset = Preset {
         name: "Kick".into(),
@@ -556,7 +556,7 @@ fn kit_builds_in_both_modes(preset: &Preset) {
     for m in &preset.macros {
         for t in &m.targets {
             assert!(
-                t.mode == rig_dsp::state::MacroMode::Modulate && t.min == 0.0,
+                t.mode == signal_dsp::state::MacroMode::Modulate && t.min == 0.0,
                 "{}: macro {} moves {}/{} at rest",
                 preset.name,
                 m.name,
@@ -641,9 +641,9 @@ impl BlockFactory for LateFactory {
     fn runs_on(&self, kind: &BlockKind) -> Option<Platforms> {
         matches!(kind, BlockKind::Signal(n) if n == "late").then_some(Platforms::ALL)
     }
-    fn build(&self, spec: &BlockSpec, _: &rig_dsp::block::BuildContext<'_>) -> Result<rig_dsp::block::Built, Unavailable> {
+    fn build(&self, spec: &BlockSpec, _: &signal_dsp::block::BuildContext<'_>) -> Result<signal_dsp::block::Built, Unavailable> {
         let n = spec.params.get("frames").copied().unwrap_or(0.0) as usize;
-        Ok(rig_dsp::block::Built {
+        Ok(signal_dsp::block::Built {
             backend: Backend::Linked(Box::new(Late {
                 l: std::iter::repeat_n(0.0, n).collect(),
                 r: std::iter::repeat_n(0.0, n).collect(),
@@ -709,7 +709,7 @@ fn parallel_lanes_sum_in_line() {
 /// out of the method's order reported.
 #[test]
 fn phases_are_made_gain_neutral() {
-    use rig_dsp::state::Phase;
+    use signal_dsp::state::Phase;
     let preset = |blocks: Vec<BlockSpec>| Preset {
         name: "Phases".into(),
         inputs: 1,
@@ -775,7 +775,7 @@ fn phases_are_made_gain_neutral() {
 /// A reset clears every tail: a reverb that has rung, reset, is silent.
 #[test]
 fn a_reset_clears_the_reverbs() {
-    use rig_dsp::state::Phase;
+    use signal_dsp::state::Phase;
     for algorithm in ["nonlinear", "plate", "room", "hall"] {
         let preset = Preset {
             name: "Verb".into(),
@@ -813,7 +813,7 @@ fn a_reset_clears_the_reverbs() {
 /// trigger and nothing detected.
 #[test]
 fn placed_hits_play_on_their_frames() {
-    use rig_dsp::session::{HitBus, Session, SessionId};
+    use signal_dsp::session::{HitBus, Session, SessionId};
     let host = MemoryHost::default().with("kick.wav", wav16(&[0.5; 100]));
     let preset = Preset {
         name: "Kick".into(),

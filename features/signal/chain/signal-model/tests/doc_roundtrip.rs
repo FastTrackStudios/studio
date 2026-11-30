@@ -10,19 +10,19 @@
 
 use proptest::prelude::*;
 use serde_json::{Map, Number, Value};
-use rig_model::default_profile::LibrarySettings;
-use rig_model::doc::library::{PatchRef, ProfileEntry};
-use rig_model::doc::{DocEntity, SignalDoc, codec};
-use rig_model::engine::EngineSceneId;
-use rig_model::metadata::Metadata;
+use signal_model::default_profile::LibrarySettings;
+use signal_model::doc::library::{PatchRef, ProfileEntry};
+use signal_model::doc::{DocEntity, SignalDoc, codec};
+use signal_model::engine::EngineSceneId;
+use signal_model::metadata::Metadata;
 use sound_tags::Tags;
-use rig_model::overrides::{NodeOverrideOp, NodePath, NodePathSegment, Override};
-use rig_model::profile::{Patch, PatchTarget, Profile, ProfileId};
-use rig_model::rig::{EngineSelection, Rig, RigScene, RigType};
-use rig_model::setlist::{Setlist, SetlistEntry};
-use rig_model::song::{Scene, SceneSource, Song};
+use signal_model::overrides::{NodeOverrideOp, NodePath, NodePathSegment, Override};
+use signal_model::profile::{Patch, PatchTarget, Profile, ProfileId};
+use signal_model::rig::{EngineSelection, Rig, RigScene, RigType};
+use signal_model::setlist::{Setlist, SetlistEntry};
+use signal_model::song::{Scene, SceneSource, Song};
 use macro_modulation::ParameterValue;
-use rig_model::{PresetId, SnapshotId};
+use signal_model::{PresetId, SnapshotId};
 use uuid::Uuid;
 
 // ── strategies ──────────────────────────────────────────────────────────
@@ -517,7 +517,7 @@ fn a_patch_without_a_slug_is_keyed_by_id() {
     doc.commit("test");
     let key = format!("patch:{}", patch.id);
     assert_eq!(
-        doc.keys(rig_model::doc::EntityKind::Patch),
+        doc.keys(signal_model::doc::EntityKind::Patch),
         [key.clone()]
     );
     assert_eq!(doc.get::<Patch>(&key).unwrap(), Some(patch));

@@ -10,14 +10,14 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use plugin_processors::BlockProcessor;
-use rig_dsp::block::ParamChange;
-use rig_dsp::graph::{self, BuildOptions};
-use rig_dsp::host::NoHost;
-use rig_dsp::offline::align::{self, AlignApply};
-use rig_dsp::offline::level::{self, Amounts, Knobs, Segment};
-use rig_dsp::offline::{Analysis, Curve, Playback, Range, State};
-use rig_dsp::state::{BlockSpec, Preset};
-use rig_dsp::{BlockFactory, BuiltinFactory, Processor};
+use signal_dsp::block::ParamChange;
+use signal_dsp::graph::{self, BuildOptions};
+use signal_dsp::host::NoHost;
+use signal_dsp::offline::align::{self, AlignApply};
+use signal_dsp::offline::level::{self, Amounts, Knobs, Segment};
+use signal_dsp::offline::{Analysis, Curve, Playback, Range, State};
+use signal_dsp::state::{BlockSpec, Preset};
+use signal_dsp::{BlockFactory, BuiltinFactory, Processor};
 
 // ── Counting allocations on this thread ─────────────────────────────────
 

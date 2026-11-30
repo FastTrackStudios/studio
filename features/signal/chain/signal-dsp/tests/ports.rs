@@ -5,12 +5,12 @@
 
 use std::sync::Arc;
 
-use rig_dsp::graph::{self, BuildOptions};
-use rig_dsp::host::NoHost;
-use rig_dsp::kit::{KitPieces, drum_kit};
-use rig_dsp::session::{HitBus, Session, SessionId};
-use rig_dsp::state::Preset;
-use rig_dsp::{BlockFactory, BuiltinFactory, Processor};
+use signal_dsp::graph::{self, BuildOptions};
+use signal_dsp::host::NoHost;
+use signal_dsp::kit::{KitPieces, drum_kit};
+use signal_dsp::session::{HitBus, Session, SessionId};
+use signal_dsp::state::Preset;
+use signal_dsp::{BlockFactory, BuiltinFactory, Processor};
 
 const SR: f32 = 48_000.0;
 const MAX: usize = 1_024;
@@ -190,8 +190,8 @@ fn wav16(samples: &[f32]) -> Vec<u8> {
 /// span once more: the sample plays each hit once, as from fresh.
 #[test]
 fn a_reset_port_hears_no_hit_from_before_it() {
-    use rig_dsp::host::{AssetRef, MemoryHost};
-    use rig_dsp::state::{BlockSpec, LaneSpec, TriggerSpec};
+    use signal_dsp::host::{AssetRef, MemoryHost};
+    use signal_dsp::state::{BlockSpec, LaneSpec, TriggerSpec};
     let host = MemoryHost::default().with("kick.wav", wav16(&[0.5; 100]));
     let preset = Preset {
         name: "Kick".into(),
@@ -333,10 +333,10 @@ fn render_with_notes(ports: &mut [(&mut Processor, &[f32], &[usize])], (from, to
         for ((p, input, notes), out) in ports.iter_mut().zip(outs.iter_mut()) {
             let mut l = input[at..end].to_vec();
             let mut r = l.clone();
-            let midi: Vec<rig_dsp::MidiEvent> = notes
+            let midi: Vec<signal_dsp::MidiEvent> = notes
                 .iter()
                 .filter(|n| (at..end).contains(*n))
-                .map(|n| rig_dsp::MidiEvent::note_on((*n - at) as u32, note, 100))
+                .map(|n| signal_dsp::MidiEvent::note_on((*n - at) as u32, note, 100))
                 .collect();
             p.set_position(at as u64);
             p.process(&mut [&mut l, &mut r], 2, end - at, &midi, &[]);
@@ -369,7 +369,7 @@ fn hit_notes_published_by_a_reset_port_play_as_from_fresh() {
                     (&mut sample, &silence, &notes),
                 ],
                 (0, FRAMES),
-                rig_dsp::kit::KICK_NOTE,
+                signal_dsp::kit::KICK_NOTE,
             );
             trig.reset();
             kick.reset();
@@ -382,7 +382,7 @@ fn hit_notes_published_by_a_reset_port_play_as_from_fresh() {
                 (&mut sample, &silence, &notes),
             ],
             (24_000, 120_000),
-            rig_dsp::kit::KICK_NOTE,
+            signal_dsp::kit::KICK_NOTE,
         )
         .swap_remove(1)
     };
@@ -412,10 +412,10 @@ fn render_late(ports: &mut [(&mut Processor, &[f32], &[usize], usize)], (from, t
             }
             let mut l = input[start..end].to_vec();
             let mut r = l.clone();
-            let midi: Vec<rig_dsp::MidiEvent> = notes
+            let midi: Vec<signal_dsp::MidiEvent> = notes
                 .iter()
                 .filter(|n| (start..end).contains(*n))
-                .map(|n| rig_dsp::MidiEvent::note_on((*n - start) as u32, note, 100))
+                .map(|n| signal_dsp::MidiEvent::note_on((*n - start) as u32, note, 100))
                 .collect();
             p.set_position(start as u64);
             p.process(&mut [&mut l, &mut r], 2, end - start, &midi, &[]);
@@ -451,7 +451,7 @@ fn a_port_held_back_by_delay_compensation_plays_the_same_hits() {
                 (&mut kick, &i.kick, &[], late),
             ],
             (0, FRAMES - 4 * MAX),
-            rig_dsp::kit::KICK_NOTE,
+            signal_dsp::kit::KICK_NOTE,
         )
         .swap_remove(2)
     };
@@ -536,17 +536,17 @@ impl plugin_processors::BlockProcessor for CountHits {
 }
 
 impl BlockFactory for Counting {
-    fn runs_on(&self, kind: &rig_dsp::BlockKind) -> Option<rig_dsp::Platforms> {
+    fn runs_on(&self, kind: &signal_dsp::BlockKind) -> Option<signal_dsp::Platforms> {
         BuiltinFactory.runs_on(kind)
     }
     fn build(
         &self,
-        spec: &rig_dsp::state::BlockSpec,
-        cx: &rig_dsp::block::BuildContext<'_>,
-    ) -> Result<rig_dsp::block::Built, rig_dsp::block::Unavailable> {
+        spec: &signal_dsp::state::BlockSpec,
+        cx: &signal_dsp::block::BuildContext<'_>,
+    ) -> Result<signal_dsp::block::Built, signal_dsp::block::Unavailable> {
         let mut built = BuiltinFactory.build(spec, cx)?;
-        if let rig_dsp::Backend::Linked(inner) = built.backend {
-            built.backend = rig_dsp::Backend::Linked(Box::new(CountHits {
+        if let signal_dsp::Backend::Linked(inner) = built.backend {
+            built.backend = signal_dsp::Backend::Linked(Box::new(CountHits {
                 inner,
                 hits: self.0.clone(),
             }));
@@ -592,7 +592,7 @@ fn a_strike_two_ports_publish_is_heard_once() {
                 (&mut sub, &i.kick, &[]),
             ],
             (0, FRAMES),
-            rig_dsp::kit::KICK_NOTE,
+            signal_dsp::kit::KICK_NOTE,
         );
         heard.load(std::sync::atomic::Ordering::Relaxed)
     };
@@ -634,9 +634,9 @@ fn a_partial_render_in_a_long_gap_of_placed_hits_is_the_full_one() {
             },
         );
         g.join(s);
-        let (mut controller, mut kick) = rig_dsp::processor_pair();
+        let (mut controller, mut kick) = signal_dsp::processor_pair();
         let _ = kick.install(g);
-        let _ = controller.send(rig_dsp::engine::Command::PlannedHits {
+        let _ = controller.send(signal_dsp::engine::Command::PlannedHits {
             piece,
             hits: placed.clone().into_boxed_slice(),
         });
@@ -671,8 +671,8 @@ fn a_partial_render_in_a_long_gap_of_placed_hits_is_the_full_one() {
 fn a_gate_keyed_by_a_track_outside_its_preset_plays_the_placed_hits() {
     let mut preset = Preset::passthrough();
     preset.lanes[0].blocks = vec![
-        rig_dsp::state::BlockSpec::signal("gate", "gate")
-            .phase(rig_dsp::state::Phase::Rescue)
+        signal_dsp::state::BlockSpec::signal("gate", "gate")
+            .phase(signal_dsp::state::Phase::Rescue)
             .algorithm("drum")
             .key(TRIG),
     ];
@@ -690,9 +690,9 @@ fn a_gate_keyed_by_a_track_outside_its_preset_plays_the_placed_hits() {
     );
     assert!(report.warnings.is_empty(), "the key is followed: {:?}", report.warnings);
     assert_eq!(g.remote_keys(), 1, "keyed by the host's hits");
-    let (mut controller, mut kick) = rig_dsp::processor_pair();
+    let (mut controller, mut kick) = signal_dsp::processor_pair();
     let _ = kick.install(g);
-    let _ = controller.send(rig_dsp::engine::Command::PlannedHits {
+    let _ = controller.send(signal_dsp::engine::Command::PlannedHits {
         piece,
         hits: vec![(24_000_u64, 1.0_f32), (96_000, 1.0)].into_boxed_slice(),
     });

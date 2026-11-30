@@ -1,6 +1,6 @@
 fn main() {
-    let t = rig_model::defaults::guitar::guitar_rig_template();
-    let s = rig_grid::conversion::template_to_grid_slots(&t);
+    let t = signal_model::defaults::guitar::guitar_rig_template();
+    let s = signal_grid::conversion::template_to_grid_slots(&t);
     println!("{} slots", s.len());
     for x in s.iter().take(5) {
         println!(

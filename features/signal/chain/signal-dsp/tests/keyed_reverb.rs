@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use rig_dsp::graph::{self, BuildOptions};
-use rig_dsp::host::NoHost;
-use rig_dsp::kit::{KitPieces, drum_kit};
-use rig_dsp::session::{HitBus, Session, SessionId};
-use rig_dsp::{BlockFactory, BuiltinFactory};
+use signal_dsp::graph::{self, BuildOptions};
+use signal_dsp::host::NoHost;
+use signal_dsp::kit::{KitPieces, drum_kit};
+use signal_dsp::session::{HitBus, Session, SessionId};
+use signal_dsp::{BlockFactory, BuiltinFactory};
 
 const SR: f32 = 48_000.0;
 const MAX: usize = 1_024;
@@ -70,9 +70,9 @@ fn render(keyed: bool, tag: &str) -> (Vec<f32>, usize) {
         id: SessionId(tag.into()),
         hits: HitBus::new(),
     }));
-    let (mut controller, mut port) = rig_dsp::processor_pair();
+    let (mut controller, mut port) = signal_dsp::processor_pair();
     let _ = port.install(g);
-    let _ = controller.send(rig_dsp::engine::Command::PlannedHits {
+    let _ = controller.send(signal_dsp::engine::Command::PlannedHits {
         piece,
         hits: HITS.iter().map(|&h| (h as u64, 1.0_f32)).collect::<Vec<_>>().into_boxed_slice(),
     });

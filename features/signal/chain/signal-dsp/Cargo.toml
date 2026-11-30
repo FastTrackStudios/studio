@@ -1,5 +1,5 @@
 [package]
-name = "rig-dsp"
+name = "signal-dsp"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -35,4 +35,4 @@ tracing = { workspace = true, features = ["std"] }
 vocal-leveling-dsp = { workspace = true, optional = true }
 
 [dev-dependencies]
-rig-dsp = { path = ".", features = ["std", "fx", "nam", "offline"] }
+signal-dsp = { path = ".", features = ["std", "fx", "nam", "offline"] }

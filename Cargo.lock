@@ -9499,59 +9499,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rig-dsp"
-version = "0.1.0"
-dependencies = [
- "dsp-core",
- "libm",
- "neural-amp-modeler",
- "plugin-processors",
- "rig-dsp",
- "serde",
- "serde_json",
- "tracing",
- "vocal-leveling-dsp",
-]
-
-[[package]]
-name = "rig-grid"
-version = "0.1.0"
-dependencies = [
- "rig-model",
- "uuid",
-]
-
-[[package]]
-name = "rig-model"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "facet",
- "facet-styx",
- "getrandom 0.2.17",
- "loro",
- "macro-modulation",
- "proptest",
- "rig-model",
- "serde",
- "serde_json",
- "sound-tags",
- "studio-utils",
- "thiserror 2.0.21",
- "uuid",
-]
-
-[[package]]
-name = "rig-support"
-version = "0.1.0"
-dependencies = [
- "facet",
- "facet-styx",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10273,6 +10220,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "signal-dsp"
+version = "0.1.0"
+dependencies = [
+ "dsp-core",
+ "libm",
+ "neural-amp-modeler",
+ "plugin-processors",
+ "serde",
+ "serde_json",
+ "signal-dsp",
+ "tracing",
+ "vocal-leveling-dsp",
+]
+
+[[package]]
+name = "signal-grid"
+version = "0.1.0"
+dependencies = [
+ "signal-model",
+ "uuid",
+]
+
+[[package]]
 name = "signal-hook"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10290,6 +10260,36 @@ checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
 dependencies = [
  "errno",
  "libc",
+]
+
+[[package]]
+name = "signal-model"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "facet",
+ "facet-styx",
+ "getrandom 0.2.17",
+ "loro",
+ "macro-modulation",
+ "proptest",
+ "serde",
+ "serde_json",
+ "signal-model",
+ "sound-tags",
+ "studio-utils",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "signal-support"
+version = "0.1.0"
+dependencies = [
+ "facet",
+ "facet-styx",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

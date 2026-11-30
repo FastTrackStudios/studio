@@ -3,11 +3,11 @@
 //! same after the preset goes through its saved form (a state load, a
 //! render copy's rebuild). It once passed every kit's audio unchanged.
 
-use rig_dsp::graph::{self, BuildOptions};
-use rig_dsp::host::NoHost;
-use rig_dsp::kit::{KitPieces, drum_kit};
-use rig_dsp::state::Preset;
-use rig_dsp::{BlockFactory, BuiltinFactory};
+use signal_dsp::graph::{self, BuildOptions};
+use signal_dsp::host::NoHost;
+use signal_dsp::kit::{KitPieces, drum_kit};
+use signal_dsp::state::Preset;
+use signal_dsp::{BlockFactory, BuiltinFactory};
 
 const SR: f32 = 48_000.0;
 const MAX: usize = 512;
@@ -37,7 +37,7 @@ fn gain_at(preset: &Preset, hz: f32) -> f64 {
         },
     );
     assert!(report.warnings.iter().all(|w| !w.contains("rescue_eq")), "{:?}", report.warnings);
-    let (mut controller, mut port) = rig_dsp::processor_pair();
+    let (mut controller, mut port) = signal_dsp::processor_pair();
     let _ = port.install(g);
     let frames = 48_000;
     let (mut sum_in, mut sum_out) = (0.0_f64, 0.0_f64);

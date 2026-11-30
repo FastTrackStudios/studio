@@ -3,8 +3,8 @@
 //! Extracted from `signal-browser` so the grid UI (`signal-grid-ui`) can
 //! run on wasm: this crate depends only on `signal-proto`.
 
-use rig_model::module_type::ModuleType;
-use rig_model::signal_chain::SignalChain;
+use signal_model::module_type::ModuleType;
+use signal_model::signal_chain::SignalChain;
 
 pub mod conversion;
 
@@ -41,7 +41,7 @@ pub struct EngineFlowData {
 #[derive(Debug, Clone, PartialEq)]
 pub struct GridSlot {
     pub id: uuid::Uuid,
-    pub block_type: rig_model::block::BlockType,
+    pub block_type: signal_model::block::BlockType,
     pub block_preset_name: Option<String>,
     pub plugin_name: Option<String>,
     /// Grid column position (0-indexed).

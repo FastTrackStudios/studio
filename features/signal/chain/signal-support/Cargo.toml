@@ -1,5 +1,5 @@
 [package]
-name = "rig-support"
+name = "signal-support"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

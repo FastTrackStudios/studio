@@ -2,7 +2,7 @@
 //! live docs — one doc per entity, one doc for the whole library, or one doc
 //! per setlist?
 //!
-//! On the demo library (`rig_model::doc::seed`: Task's dev-seed songs and
+//! On the demo library (`signal_model::doc::seed`: Task's dev-seed songs and
 //! setlists on Signal's megarigs, 2 rigs · 28 patches · 13 songs · 2
 //! setlists) this measures, for each layout:
 //!
@@ -31,15 +31,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-use rig_model::default_profile::LibrarySettings;
-use rig_model::doc::library::{Layout, Library, PatchRef, build};
-use rig_model::doc::{DocEntity, SignalDoc, seed};
-use rig_model::overrides::NodeOverrideOp;
-use rig_model::profile::{Patch, PatchId, ProfileId};
-use rig_model::seed_id;
-use rig_model::song::SceneSource;
+use signal_model::default_profile::LibrarySettings;
+use signal_model::doc::library::{Layout, Library, PatchRef, build};
+use signal_model::doc::{DocEntity, SignalDoc, seed};
+use signal_model::overrides::NodeOverrideOp;
+use signal_model::profile::{Patch, PatchId, ProfileId};
+use signal_model::seed_id;
+use signal_model::song::SceneSource;
 use macro_modulation::ParameterValue;
-use rig_model::setlist::Setlist;
+use signal_model::setlist::Setlist;
 
 const SUNDAY: &str = "sunday";
 const RELEASE: &str = "release";
@@ -113,7 +113,7 @@ impl Docs {
         self.docs
             .iter()
             .filter(|(_, doc)| {
-                rig_model::doc::EntityKind::ALL
+                signal_model::doc::EntityKind::ALL
                     .iter()
                     .any(|k| doc.keys(*k).iter().any(|key| keys.contains(key)))
             })
@@ -157,7 +157,7 @@ impl Docs {
         let mut out: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
         for doc in self.docs.values() {
             let dump = doc.dump();
-            for kind in rig_model::doc::EntityKind::ALL {
+            for kind in signal_model::doc::EntityKind::ALL {
                 if let Some(serde_json::Value::Object(entities)) = dump.get(kind.as_str()) {
                     for (key, value) in entities {
                         out.entry(key.clone()).or_default().push(value.clone());
@@ -406,7 +406,7 @@ fn measure_doc_granularity() {
         let held: BTreeSet<String> = gig
             .iter()
             .flat_map(|n| {
-                rig_model::doc::EntityKind::ALL
+                signal_model::doc::EntityKind::ALL
                     .iter()
                     .flat_map(|k| docs.docs[*n].keys(*k))
                     .collect::<Vec<_>>()

@@ -8,8 +8,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rig_model::signal_chain::SignalChain;
-use rig_model::template::{RigTemplate, SignalChainTemplate, SignalNodeTemplate};
+use signal_model::signal_chain::SignalChain;
+use signal_model::template::{RigTemplate, SignalChainTemplate, SignalNodeTemplate};
 
 use crate::{EngineFlowData, GridSlot, ModuleChainData};
 
@@ -24,16 +24,16 @@ pub type ParamLookup = HashMap<(String, String), Vec<(String, f32)>>;
 /// 3. For `PresetDefault` sources, look up with `snapshot_id` = "default".
 /// 4. Apply any overrides on top.
 fn extract_block_params(
-    mb: &rig_model::ModuleBlock,
+    mb: &signal_model::ModuleBlock,
     lookup: &ParamLookup,
 ) -> Vec<(String, f32)> {
     let mut params: Vec<(String, f32)> = match mb.source() {
-        rig_model::ModuleBlockSource::Inline { block } => block
+        signal_model::ModuleBlockSource::Inline { block } => block
             .parameters()
             .iter()
             .map(|p| (p.name().to_string(), p.value().get()))
             .collect(),
-        rig_model::ModuleBlockSource::PresetSnapshot {
+        signal_model::ModuleBlockSource::PresetSnapshot {
             preset_id,
             snapshot_id,
             ..
@@ -41,7 +41,7 @@ fn extract_block_params(
             .get(&(preset_id.to_string(), snapshot_id.to_string()))
             .cloned()
             .unwrap_or_default(),
-        rig_model::ModuleBlockSource::PresetDefault { preset_id, .. } => lookup
+        signal_model::ModuleBlockSource::PresetDefault { preset_id, .. } => lookup
             .get(&(preset_id.to_string(), "default".to_string()))
             .cloned()
             .unwrap_or_default(),
@@ -223,7 +223,7 @@ pub fn module_chains_to_grid_slots(
 pub fn signal_chain_to_grid_slots(
     chain: &SignalChain,
     module_name: &str,
-    module_type: Option<rig_model::ModuleType>,
+    module_type: Option<signal_model::ModuleType>,
     params: &ParamLookup,
 ) -> Vec<GridSlot> {
     let mut slots = Vec::new();
@@ -243,12 +243,12 @@ pub fn signal_chain_to_grid_slots(
 }
 
 /// Count the number of columns a chain of nodes needs (for wrapping decisions).
-fn count_chain_width(nodes: &[rig_model::SignalNode]) -> usize {
+fn count_chain_width(nodes: &[signal_model::SignalNode]) -> usize {
     let mut width = 0;
     for node in nodes {
         match node {
-            rig_model::SignalNode::Block(_) => width += 1,
-            rig_model::SignalNode::Split { lanes } => {
+            signal_model::SignalNode::Block(_) => width += 1,
+            signal_model::SignalNode::Split { lanes } => {
                 let max_lane_width = lanes
                     .iter()
                     .filter(|lane| !lane.is_empty())
@@ -265,11 +265,11 @@ fn count_chain_width(nodes: &[rig_model::SignalNode]) -> usize {
 /// Recursively flatten `SignalNodes` into `GridSlots`, handling splits.
 #[expect(clippy::too_many_arguments)]
 fn flatten_chain_nodes(
-    nodes: &[rig_model::SignalNode],
+    nodes: &[signal_model::SignalNode],
     module_key: &str,
     layer_key: Option<&str>,
     engine_key: Option<&str>,
-    module_type: Option<rig_model::ModuleType>,
+    module_type: Option<signal_model::ModuleType>,
     col_cursor: &mut usize,
     base_row: usize,
     slots: &mut Vec<GridSlot>,
@@ -277,18 +277,18 @@ fn flatten_chain_nodes(
 ) {
     for node in nodes {
         match node {
-            rig_model::SignalNode::Block(mb) => {
+            signal_model::SignalNode::Block(mb) => {
                 let parameters = extract_block_params(mb, param_lookup);
                 let (preset_id, snapshot_id) = match mb.source() {
-                    rig_model::ModuleBlockSource::PresetSnapshot {
+                    signal_model::ModuleBlockSource::PresetSnapshot {
                         preset_id,
                         snapshot_id,
                         ..
                     } => (Some(preset_id.to_string()), Some(snapshot_id.to_string())),
-                    rig_model::ModuleBlockSource::PresetDefault { preset_id, .. } => {
+                    signal_model::ModuleBlockSource::PresetDefault { preset_id, .. } => {
                         (Some(preset_id.to_string()), None)
                     }
-                    rig_model::ModuleBlockSource::Inline { .. } => (None, None),
+                    signal_model::ModuleBlockSource::Inline { .. } => (None, None),
                 };
                 slots.push(GridSlot {
                     id: uuid::Uuid::new_v4(),
@@ -310,11 +310,11 @@ fn flatten_chain_nodes(
                 });
                 *col_cursor += 1;
             }
-            rig_model::SignalNode::Split { lanes } => {
+            signal_model::SignalNode::Split { lanes } => {
                 let split_start_col = *col_cursor;
                 let mut max_col = split_start_col;
 
-                let wet: Vec<&rig_model::SignalChain> =
+                let wet: Vec<&signal_model::SignalChain> =
                     lanes.iter().filter(|l| !l.is_empty()).collect();
                 let wet_count = wet.len();
                 let vert_offset = wet_count.saturating_sub(1) / 2;
@@ -346,11 +346,11 @@ fn flatten_chain_nodes(
 
 #[expect(clippy::too_many_arguments)]
 fn place_module(
-    nodes: &[rig_model::SignalNode],
+    nodes: &[signal_model::SignalNode],
     module_key: &str,
     layer_key: Option<&str>,
     engine_key: Option<&str>,
-    module_type: Option<rig_model::ModuleType>,
+    module_type: Option<signal_model::ModuleType>,
     start_col: usize,
     preferred_row: usize,
     slots: &mut Vec<GridSlot>,
@@ -527,7 +527,7 @@ fn flatten_template_nodes(
     module_key: &str,
     layer_key: Option<&str>,
     engine_key: Option<&str>,
-    module_type: Option<rig_model::ModuleType>,
+    module_type: Option<signal_model::ModuleType>,
     col_cursor: &mut usize,
     base_row: usize,
     slots: &mut Vec<GridSlot>,

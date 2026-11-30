@@ -3,7 +3,7 @@
 //! Moved from today's `signal-proto` (crates/studio-core/proto) as it was,
 //! without its RPC services (`services`), the old architect actions
 //! (`actions`, `commands`, `midi_actions`) and the doc-dump binary; its
-//! `tagging` and `metadata::Tags` are sound-tags'. It becomes the `rig`
+//! `tagging` and `metadata::Tags` are sound-tags'. It becomes the `signal`
 //! contract later.
 //!
 //! This is the foundational crate of the signal architecture. It defines every
@@ -50,7 +50,7 @@
 //
 // The macros are defined in `utils` so both signal-proto and session-proto
 // can use them without depending on each other. Re-exporting here preserves
-// backward compatibility: `rig_model::typed_uuid_id!` still works.
+// backward compatibility: `signal_model::typed_uuid_id!` still works.
 
 pub(crate) use studio_utils::typed_string_id;
 pub(crate) use studio_utils::typed_uuid_id;

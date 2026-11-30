@@ -6,7 +6,7 @@
 //! ## Usage
 //!
 //! ```rust,no_run
-//! use rig_model::catalog::{scan_preset_library, NdspPlugin, NDSP_PLUGINS};
+//! use signal_model::catalog::{scan_preset_library, NdspPlugin, NDSP_PLUGINS};
 //!
 //! // Scan all installed NDSP plugins
 //! for plugin in NDSP_PLUGINS {
@@ -545,7 +545,7 @@ pub fn match_preset<'a>(
 /// Convert a human-readable name to a URL/filesystem-safe slug.
 ///
 /// ```
-/// # use rig_model::catalog::slugify;
+/// # use signal_model::catalog::slugify;
 /// assert_eq!(slugify("Gravity Clean"), "gravity-clean");
 /// assert_eq!(slugify("John Mayer's Tone!"), "john-mayers-tone");
 /// assert_eq!(slugify("  Multiple   Spaces  "), "multiple-spaces");
