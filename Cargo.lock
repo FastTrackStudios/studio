@@ -6975,6 +6975,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c83bff1d572d6b9aeef67ddfc8448e4a3737909cb28e81f97c791b9018703e52"
 
 [[package]]
+name = "level-scale"
+version = "0.1.0"
+
+[[package]]
 name = "lexical"
 version = "7.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8087,6 +8091,36 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "mixer-view"
+version = "0.1.0"
+dependencies = [
+ "audio-controls",
+ "dioxus",
+ "dioxus-ssr",
+ "futures-timer",
+ "mixer",
+ "mixer-view-model",
+ "project",
+ "strip-art",
+ "timeline",
+ "tracing",
+ "track",
+]
+
+[[package]]
+name = "mixer-view-model"
+version = "0.1.0"
+dependencies = [
+ "fx-chain",
+ "mixer",
+ "project",
+ "routing",
+ "thiserror 2.0.21",
+ "timeline",
  "track",
 ]
 
@@ -12462,6 +12496,16 @@ dependencies = [
  "unicode-bidi",
  "unicode-normalization",
  "unicode-properties",
+]
+
+[[package]]
+name = "strip-art"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "facet",
+ "facet-styx",
+ "level-scale",
 ]
 
 [[package]]

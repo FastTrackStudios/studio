@@ -1,0 +1,25 @@
+[package]
+name = "mixer-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The mixer: a REAPER-shaped channel strip for every track (FX, pan, input, meter, fader, mute, solo, arm, monitor, IO, phase, name), each gesture a contract action"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+mixer-view-model.workspace = true
+project.workspace = true
+mixer.workspace = true
+track.workspace = true
+timeline.workspace = true
+strip-art.workspace = true
+audio-controls.workspace = true
+dioxus.workspace = true
+futures-timer.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true
