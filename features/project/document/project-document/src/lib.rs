@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use loro_project::LoroProject;
 use project::{ProjectAction, ProjectError, ProjectState};
+use sync::{SyncError, Update, Version};
 use track::{TrackAction, TrackError, Tracks};
 
 /// Something that wants to know the project changed: the engine.
@@ -83,6 +84,27 @@ impl ProjectDocument {
     /// What this copy has that a copy at `their_version` lacks.
     pub fn missing_from(&self, their_version: &[u8]) -> Vec<u8> {
         self.copy().missing_from(their_version)
+    }
+}
+
+/// A copy of the project, to the others: what it has, what another copy
+/// lacks, and taking in what arrived (`sync`'s promises,
+/// `tests/conformance.rs`).
+impl sync::SharedDocument for ProjectDocument {
+    fn version(&self) -> Version {
+        Version(ProjectDocument::version(self))
+    }
+
+    fn updates_since(&self, theirs: Version) -> Result<Option<Update>, SyncError> {
+        let missing = self.copy().updates_since(&theirs.0).map_err(|_| SyncError::NotAVersion)?;
+        Ok(missing.map(Update))
+    }
+
+    fn receive(&self, updates: Vec<Update>) -> Result<(), SyncError> {
+        let changes: Vec<Vec<u8>> = updates.into_iter().map(|update| update.0).collect();
+        let taken = self.copy().receive(&changes);
+        self.changed();
+        taken.map_err(|refused| SyncError::NotAnUpdate { index: refused.index })
     }
 }
 

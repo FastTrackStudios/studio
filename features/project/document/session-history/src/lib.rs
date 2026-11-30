@@ -38,6 +38,7 @@ use track::{TrackAction, TrackError, Tracks};
 
 pub use store::{SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use store::Store;
+use sync::{SyncError, Update, Version};
 
 /// The history's file name, in the session folder.
 pub const HISTORY: &str = ".session-history";
@@ -397,6 +398,32 @@ impl Folder {
         self.store
             .save_point(upto, &hash_of(text), &format!("{}.{EXTENSION}", self.name))
             .map_err(history_error(&history))
+    }
+}
+
+/// The session's document, to the other copies: what it has, what another
+/// copy lacks, and taking in what arrived, which is kept in the history
+/// like any step (`sync`'s promises, `tests/sync.rs`).
+impl sync::SharedDocument for SessionHistory {
+    fn version(&self) -> Version {
+        Version(self.inner().doc.version())
+    }
+
+    fn updates_since(&self, theirs: Version) -> Result<Option<Update>, SyncError> {
+        let missing = self.inner().doc.updates_since(&theirs.0).map_err(|_| SyncError::NotAVersion)?;
+        Ok(missing.map(Update))
+    }
+
+    fn receive(&self, updates: Vec<Update>) -> Result<(), SyncError> {
+        let changes: Vec<Vec<u8>> = updates.into_iter().map(|update| update.0).collect();
+        let taken = {
+            let mut inner = self.inner();
+            let taken = inner.doc.receive(&changes);
+            inner.keep();
+            taken
+        };
+        self.changed();
+        taken.map_err(|refused| SyncError::NotAnUpdate { index: refused.index })
     }
 }
 
