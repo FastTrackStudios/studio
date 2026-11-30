@@ -1,0 +1,20 @@
+[package]
+name = "saturation-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The saturator's face, drawn: its transfer curve, harmonics and bands"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# To redirect to the `saturation` and `multiband` contracts once they exist:
+# the face reads the effect's parameters and profiles from the libraries today.
+saturation-dsp.workspace = true
+multiband-dsp.workspace = true
+dsp-core.workspace = true
+anyrender.workspace = true
+kurbo.workspace = true
+peniko.workspace = true

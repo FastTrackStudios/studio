@@ -4,27 +4,32 @@
    0 alignment-dsp
    0 analysis-dsp
   10 audio
+   0 audio-controls
    5 audio-device
    2 audio-device-conformance
    0 audio-files
    5 audio-item
    2 audio-item-document
    2 audio-item-player
-   7 chord-chart
+   9 chord-chart
+   0 chord-chart-view
    0 clap-extensions
-   9 color-palette
+  11 color-palette
    0 cradle-mix
    0 daslight
    2 delay-dsp
    2 dmx
    0 dmx-artnet
+   0 dock
+   1 dock-model
    2 drum-trigger-dsp
-  16 dsp-core
+  18 dsp-core
    2 dynamics-dsp
    1 effect-stack
    0 engine
-   2 engraver
-   4 eq-dsp
+   3 engraver
+   5 eq-dsp
+   0 eq-view
    1 finale-import
    0 gdtf
    2 graph-engine
@@ -32,7 +37,8 @@
    1 interchange
    9 item
    0 key-bindings
-   4 keyflow-lang
+   1 keyboard-focus
+   5 keyflow-lang
    0 keyflow-lsp
    0 kf
    0 light-beams
@@ -47,7 +53,8 @@
    7 lighting-vocabulary
    0 logic
    1 lyric-alignment
-   0 lyrics
+   1 lyrics
+   0 lyrics-view
    0 mackie-control
    0 macro-modulation
    8 media
@@ -57,12 +64,13 @@
    0 mic-modeling-dsp
    1 midi
    0 modulation-dsp
-   0 multiband-dsp
-   8 music-catalog
+   1 multiband-dsp
+  10 music-catalog
    0 nam-library
    2 offline-device
    0 pitch-detection-dsp
    4 pitch-dsp
+   0 plugin-faces
    1 plugin-processors
    1 pro-tools
   26 processor
@@ -77,7 +85,8 @@
    2 rpp-to-project
    3 sample-stream
    0 sampler-dsp
-   2 saturation-dsp
+   3 saturation-dsp
+   0 saturation-view
    4 song-map
    2 sound-card
    1 sound-space
@@ -87,6 +96,7 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
+   0 theme
   30 time
    2 time-conformance
    0 timecode

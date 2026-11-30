@@ -33,6 +33,7 @@ ableton = { path = "features/project/import/ableton" }
 alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
+audio-controls = { path = "features/ui/kit/audio-controls" }
 audio-device = { path = "features/engine/devices/audio-device" }
 audio-device-conformance = { path = "features/engine/devices/audio-device-conformance" }
 audio-files = { path = "features/project/media/audio-files" }
@@ -40,6 +41,7 @@ audio-item = { path = "features/items/audio/audio-item" }
 audio-item-document = { path = "features/items/audio/audio-item-document" }
 audio-item-player = { path = "features/items/audio/audio-item-player" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
+chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
 color-palette = { path = "features/music/shared/color-palette" }
 cradle-mix = { path = "features/instruments/drums/cradle-mix" }
@@ -47,12 +49,15 @@ daslight = { path = "features/lighting/daslight/daslight" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
+dock = { path = "features/ui/kit/dock" }
+dock-model = { path = "features/ui/kit/dock-model" }
 drum-trigger-dsp = { path = "features/dsp/drum-trigger/drum-trigger-dsp" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
 dynamics-dsp = { path = "features/dsp/dynamics/dynamics-dsp" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
+eq-view = { path = "features/dsp/eq/eq-view" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
@@ -60,6 +65,7 @@ hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
+keyboard-focus = { path = "features/ui/kit/keyboard-focus" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 light-beams = { path = "features/lighting/fixtures/light-beams" }
 light-colour = { path = "features/lighting/effects/light-colour" }
@@ -74,6 +80,7 @@ lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
 logic = { path = "features/project/import/logic" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
+lyrics-view = { path = "features/music/lyrics/lyrics-view" }
 mackie-control = { path = "features/control/control-surfaces/mackie-control" }
 macro-modulation = { path = "features/instruments/shared/macro-modulation" }
 media = { path = "features/project/media/media" }
@@ -89,6 +96,7 @@ nam-library = { path = "features/instruments/neural-amps/nam-library" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
+plugin-faces = { path = "features/ui/kit/plugin-faces" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
@@ -104,6 +112,7 @@ rpp-to-project = { path = "features/project/import/rpp-to-project" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
+saturation-view = { path = "features/dsp/saturation/saturation-view" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
@@ -113,6 +122,7 @@ studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }
+theme = { path = "features/ui/kit/theme" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
 timecode = { path = "features/session/transport-link/timecode" }
@@ -163,6 +173,23 @@ tracing-opentelemetry = "0.34"
 opentelemetry = "0.33"
 opentelemetry_sdk = "0.33"
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace", "metrics", "internal-logs"] }
+
+# ── the screens (features/ui and the -view crates) ──
+# Frame, the design and control-surface engine, from its own repository
+# (the owner's call: not carried in this tree), pinned by rev with the
+# features old Studio's view crates used.
+frame = { git = "https://github.com/FastTrackStudios/frame", rev = "fbc6c2031d9ac84c8f79fa793b603306d3afa1e6", features = ["host-scene", "live", "theme"] }
+# Dioxus at old Studio's (and Frame's, and architect's) revision.
+dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41", default-features = false, features = ["lib"] }
+# The faces' drawing: anyrender command lists (Frame's and Blitz's versions).
+anyrender = "0.14"
+kurbo = "0.13"
+peniko = "0.6"
+# facet: the dock's and the theme's serialisation (old Studio's versions).
+facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
+facet-json = { version = "0.50.0-rc.7" }
+facet-styx = { version = "5.0.0-rc.7" }
+uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 
 # ── Profiles: today's Studio's, so kache keys for the crates both use match ──
 # (FastTrackStudios/studio main, Cargo.toml). Change them only fleet-wide.
