@@ -1,0 +1,18 @@
+[package]
+name = "comping"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Lanes and comps for anything that sits on lanes: lanes with stable ids, comps of areas each choosing a lane, the one active choice, and which lane sounds where"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

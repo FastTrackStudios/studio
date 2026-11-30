@@ -16,6 +16,7 @@
    0 chord-chart-view
    0 clap-extensions
   11 color-palette
+   0 comping
    4 components
    0 cradle-mix
    0 daslight
