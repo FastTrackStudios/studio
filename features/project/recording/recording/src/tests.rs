@@ -103,6 +103,25 @@ fn a_pre_roll_or_offset_out_of_range_is_refused() {
 }
 
 #[test]
+fn the_actions_to_settings_make_them() {
+    let to = RecordingSettings {
+        mode: RecordMode::Loop { start: 1.0, end: 9.0 },
+        lanes: LanePolicy::AlwaysNew,
+        pre_roll: PreRoll {
+            measures: 2.0,
+            count_in: true,
+        },
+        offset_frames: 32,
+    };
+    let from = RecordingSettings::default();
+    let actions = from.actions_to(&to);
+    assert_eq!(actions.len(), 5);
+    let made = actions.iter().try_fold(from, |settings, action| settings.apply(action)).unwrap();
+    assert_eq!(made, to);
+    assert!(to.actions_to(&to).is_empty());
+}
+
+#[test]
 fn settings_read_back_as_themselves() {
     let s = settings(RecordMode::Loop { start: 1.0, end: 9.0 }, 2.0);
     let json = serde_json::to_string(&s).unwrap();

@@ -238,6 +238,32 @@ impl RecordingSettings {
     }
 }
 
+impl RecordingSettings {
+    /// The actions that take these settings to `to`, one per field that
+    /// differs: how a project is built and cleared as actions.
+    pub fn actions_to(&self, to: &RecordingSettings) -> Vec<RecordingAction> {
+        let mut actions = Vec::new();
+        if self.mode != to.mode {
+            actions.push(RecordingAction::SetRecordMode { mode: to.mode });
+        }
+        if self.lanes != to.lanes {
+            actions.push(RecordingAction::SetTakeLanePolicy { policy: to.lanes });
+        }
+        if self.pre_roll.measures != to.pre_roll.measures {
+            actions.push(RecordingAction::SetPreRoll {
+                measures: to.pre_roll.measures,
+            });
+        }
+        if self.pre_roll.count_in != to.pre_roll.count_in {
+            actions.push(RecordingAction::SetCountIn { on: to.pre_roll.count_in });
+        }
+        if self.offset_frames != to.offset_frames {
+            actions.push(RecordingAction::SetRecordOffset { frames: to.offset_frames });
+        }
+        actions
+    }
+}
+
 /// Whether a track's input is heard now: armed, and monitoring on, or on
 /// auto (tape-style) and not playing back, so heard while stopped and
 /// while recording. REAPER's `I_RECMON` with arming.
