@@ -5,7 +5,6 @@
 //! slider (−24 to +24).
 
 use dsp_core::audio::{AudioConfig, Processor};
-use serde::{Deserialize, Serialize};
 
 use crate::allpass_shift::AllpassShifter;
 use crate::divider::{DivideRatio, FreqDivider};
@@ -18,40 +17,8 @@ use crate::rubberband::RubberbandShifter;
 use crate::spectral::SpectralShifter;
 use crate::wsola::WsolaShifter;
 
-/// Which pitch shifting algorithm to use.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Algorithm {
-    /// Analog-style frequency divider. 0 latency, synthy character.
-    /// Only supports exact octave shifts (−12 or −24 semitones).
-    /// Other values are clamped to the nearest octave.
-    FreqDivider,
-    /// PLL tracking oscillator. 0 latency, warmer sub.
-    /// Only supports exact octave shifts (−12 or −24 semitones).
-    /// Other values are clamped to the nearest octave.
-    Pll,
-    /// Granular fixed-ratio. ~1024 sample latency, natural tone.
-    /// Supports arbitrary semitone values.
-    Granular,
-    /// PSOLA pitch-synchronous. ~2048 sample latency, highest quality.
-    /// Supports arbitrary semitone values.
-    Psola,
-    /// WSOLA waveform-similarity overlap-add. ~1024 sample latency.
-    /// Works on any signal (monophonic or polyphonic) without pitch detection.
-    Wsola,
-    /// Rubber Band Library — professional pitch shifter with formant preservation.
-    /// High quality, ~512+ sample latency.
-    Rubberband,
-    /// Allpass interpolation — Dattorro/Schroeder barberpole style.
-    /// ~1024 sample latency (standard), ~256 (live). Classic hardware character.
-    Allpass,
-    /// Polyphonic Octave Generator — ERB filter bank phase scaling (EHX POG style).
-    /// 0 sample latency, polyphonic, octave shifts only (±12, ±24 semitones).
-    PolyOctave,
-    /// Phase-locked phase vocoder (Laroche–Dolson peak shifting).
-    /// Polyphonic, no grain warble, arbitrary ratio. Latency 2048 samples
-    /// (42.7 ms @ 48 kHz); `live` = 1024 (21.3 ms).
-    Spectral,
-}
+// Named in the `pitch` contract.
+pub type Algorithm = pitch::Algorithm;
 
 /// Convert semitones to pitch ratio: `2^(semitones / 12)`.
 pub fn semitones_to_ratio(semitones: f64) -> f64 {

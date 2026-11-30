@@ -10926,6 +10926,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
+name = "pitch"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "serde",
+]
+
+[[package]]
 name = "pitch-detection-dsp"
 version = "0.1.0"
 dependencies = [
@@ -10939,8 +10947,25 @@ name = "pitch-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "pitch",
  "realfft",
  "serde",
+]
+
+[[package]]
+name = "pitch-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "parameters",
+ "pitch",
+ "pitch-dsp",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -14120,6 +14145,7 @@ dependencies = [
  "modulation-engine",
  "offline-device",
  "parameters",
+ "pitch-engine",
  "plugin-host",
  "plugin-host-fake",
  "processor",

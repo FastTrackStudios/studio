@@ -160,8 +160,10 @@ offline-device = { path = "features/engine/devices/offline-device" }
 parameters = { path = "foundation/parameters" }
 patch = { path = "features/lighting/patch/patch" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
+pitch = { path = "features/dsp/pitch/pitch" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
+pitch-engine = { path = "features/dsp/pitch/pitch-engine" }
 placement-dsp = { path = "features/project/editing-tools/placement-dsp" }
 plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
 plugin-editor = { path = "features/engine/plugin-hosting/plugin-editor" }

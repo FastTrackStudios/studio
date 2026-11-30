@@ -13,6 +13,7 @@
 //! | id | what | takes |
 //! |---|---|---|
 //! | `fts:reverb` | `reverb-engine`: the `reverb` contract's parameters, by number in its list | sound |
+//! | `fts:pitch` | `pitch-engine` (PSOLA, WSOLA, granular, spectral): the `pitch` contract's parameters, by number; latency the engine's | sound |
 //! | `fts:modulation` | `modulation-engine` (chorus, flanger, vibrato, tremolo, wah): the `modulation` contract's parameters, by number | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
 //! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
@@ -91,7 +92,7 @@ pub fn takes(slot: &Slot, hosting: Option<&Hosting>) -> Takes {
         match id.id.as_str() {
             "synth" | "sampler" => return Takes::Midi,
             "signal" => return Takes::AudioAndMidi,
-            name if name == "reverb" || name == "modulation" || BLOCKS.contains(&name) => return Takes::Audio,
+            name if name == "reverb" || name == "modulation" || name == "pitch" || BLOCKS.contains(&name) => return Takes::Audio,
             // Another built-in: the host's to describe, if one runs.
             _ => {}
         }
@@ -155,6 +156,19 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
                 // As the reverb's: the slot's values are all of them; Busy
                 // (new chorus engines still on their way) drops this change,
                 // and the slot's next change sends all again.
+                parameters: Box::new(move |values: &[ParamValue]| {
+                    let _ = controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
+                    controller.collect();
+                }),
+                instance: None,
+            });
+        }
+        "pitch" => {
+            let (controller, processor) = pitch_engine::Pitch::new(making.rate, making.max_frames);
+            return Ok(Made {
+                processor: Box::new(processor),
+                // As the reverb's: the slot's values are all of them; Busy
+                // (another engine's chain still on its way) drops this change.
                 parameters: Box::new(move |values: &[ParamValue]| {
                     let _ = controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
                     controller.collect();

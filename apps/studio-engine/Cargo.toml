@@ -60,6 +60,7 @@ parameters.workspace = true
 plugin-host.workspace = true
 reverb-engine.workspace = true
 modulation-engine.workspace = true
+pitch-engine.workspace = true
 reverb.workspace = true
 reverb-dsp.workspace = true
 synth-engine.workspace = true
