@@ -98,6 +98,7 @@ pub mod slug;
 pub mod song;
 pub mod synth_blocks;
 pub mod template;
+pub mod to_signal;
 pub mod traits;
 pub mod versioning;
 

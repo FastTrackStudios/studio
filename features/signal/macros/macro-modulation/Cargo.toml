@@ -11,6 +11,7 @@ kind = "library"
 
 [dependencies]
 dsp-core = { workspace = true, features = ["modulation"] }
+parameters = { workspace = true }
 facet = { version = "0.50.0-rc.7", features = ["reflect"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
