@@ -35,10 +35,12 @@ analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
 audio-device = { path = "features/engine/devices/audio-device" }
 audio-device-conformance = { path = "features/engine/devices/audio-device-conformance" }
+audio-files = { path = "features/project/media/audio-files" }
 audio-item = { path = "features/items/audio/audio-item" }
 audio-item-document = { path = "features/items/audio/audio-item-document" }
 audio-item-player = { path = "features/items/audio/audio-item-player" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
+clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
 color-palette = { path = "features/music/shared/color-palette" }
 cradle-mix = { path = "features/instruments/drums/cradle-mix" }
 daslight = { path = "features/lighting/daslight/daslight" }
@@ -54,8 +56,10 @@ eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
+hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
+key-bindings = { path = "features/control/key-bindings/key-bindings" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 light-beams = { path = "features/lighting/fixtures/light-beams" }
 light-colour = { path = "features/lighting/effects/light-colour" }
@@ -70,6 +74,7 @@ lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
 logic = { path = "features/project/import/logic" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
+mackie-control = { path = "features/control/control-surfaces/mackie-control" }
 macro-modulation = { path = "features/instruments/shared/macro-modulation" }
 media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }
@@ -82,6 +87,7 @@ multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
 music-catalog = { path = "features/music/shared/music-catalog" }
 nam-library = { path = "features/instruments/neural-amps/nam-library" }
 offline-device = { path = "features/engine/devices/offline-device" }
+pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
 pro-tools = { path = "features/project/import/pro-tools" }
@@ -102,11 +108,15 @@ song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-tags = { path = "features/instruments/shared/sound-tags" }
+stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
+tempo-detect = { path = "features/project/tempo/tempo-detect" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
+timecode = { path = "features/session/transport-link/timecode" }
+timeline-state = { path = "features/project/transport/timeline-state" }
 track = { path = "features/project/tracks/track" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }
@@ -115,6 +125,7 @@ transport = { path = "features/project/transport/transport" }
 transport-conformance = { path = "features/project/transport/transport-conformance" }
 transport-engine = { path = "features/project/transport/transport-engine" }
 transport-fake = { path = "features/project/transport/transport-fake" }
+transport-sync = { path = "features/session/transport-link/transport-sync" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 video = { path = "foundation/video" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }

@@ -1,0 +1,13 @@
+[package]
+name = "timeline-state"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The DAW's timeline state, shared by every view and the engine: the play and edit cursors, the time selection and where Stop leaves the cursor, what is selected, and the clipboard (from daw-timeline)"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+web-time = "1.1"

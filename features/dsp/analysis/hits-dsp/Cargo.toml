@@ -1,0 +1,25 @@
+[package]
+name = "hits-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Swappable drum hit and rhythm detection (DSP + optional ONNX), from rhythm-hits"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+default = []
+onnx = ["dep:ort"]
+
+[dependencies]
+num-traits = "0.2.19"
+ort = { version = "2.0.0-rc.15", optional = true, default-features = false, features = ["std", "ndarray", "load-dynamic", "api-23"] }
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+# tests/unbreakable.rs reads the recorded takes.
+hound = { workspace = true }

@@ -6,10 +6,12 @@
   10 audio
    5 audio-device
    2 audio-device-conformance
+   0 audio-files
    5 audio-item
    2 audio-item-document
    2 audio-item-player
    7 chord-chart
+   0 clap-extensions
    9 color-palette
    0 cradle-mix
    0 daslight
@@ -26,8 +28,10 @@
    1 finale-import
    0 gdtf
    2 graph-engine
+   0 hits-dsp
    1 interchange
    9 item
+   0 key-bindings
    4 keyflow-lang
    0 keyflow-lsp
    0 kf
@@ -44,6 +48,7 @@
    0 logic
    1 lyric-alignment
    0 lyrics
+   0 mackie-control
    0 macro-modulation
    8 media
    1 media-conformance
@@ -56,6 +61,7 @@
    8 music-catalog
    0 nam-library
    2 offline-device
+   0 pitch-detection-dsp
    4 pitch-dsp
    1 plugin-processors
    1 pro-tools
@@ -76,11 +82,15 @@
    2 sound-card
    1 sound-space
    2 sound-tags
+   0 stretch-dsp
    1 studio-engine
    2 system-clock
    5 telemetry
+   0 tempo-detect
   30 time
    2 time-conformance
+   0 timecode
+   0 timeline-state
   12 track
    1 track-conformance
    2 track-fader
@@ -89,6 +99,7 @@
    2 transport-conformance
    2 transport-engine
    0 transport-fake
+   0 transport-sync
    0 valverig-nam
    2 video
    1 vocal-leveling-dsp
