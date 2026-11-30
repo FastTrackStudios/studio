@@ -58,6 +58,7 @@ offline-device = { path = "features/engine/devices/offline-device" }
 pitch-shifting = { path = "features/dsp/pitch/pitch-shifting" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
+project-conversion = { path = "features/project/import/project-conversion" }
 reverb = { path = "features/dsp/reverb/reverb" }
 rpp = { path = "features/project/import/rpp" }
 saturation = { path = "features/dsp/saturation/saturation" }
