@@ -1,0 +1,17 @@
+[package]
+name = "audio-item-document"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The audio kind's document part: which items in the project document are audio items the engine can play"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+item.workspace = true
+audio-item.workspace = true
+
+[dev-dependencies]
+track.workspace = true

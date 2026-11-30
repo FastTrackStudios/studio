@@ -1,0 +1,20 @@
+[package]
+name = "media-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Media from files: WAV decoded with hound, resampled to the engine's rate with rubato, held once"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+media.workspace = true
+time.workspace = true
+hound.workspace = true
+rubato.workspace = true
+
+[dev-dependencies]
+# The media store's promises (tests/conformance.rs).
+media-conformance.workspace = true

@@ -1,0 +1,21 @@
+[package]
+name = "track-fader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A track's volume, pan, mute and solo, as a processor: audio in, each side times its gain, audio out"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+track.workspace = true
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+architect = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

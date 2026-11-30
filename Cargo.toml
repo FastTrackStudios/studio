@@ -34,6 +34,9 @@ analysis = { path = "features/dsp/analysis/analysis" }
 audio = { path = "foundation/audio" }
 audio-device = { path = "features/engine/devices/audio-device" }
 audio-device-conformance = { path = "features/engine/devices/audio-device-conformance" }
+audio-item = { path = "features/items/audio/audio-item" }
+audio-item-document = { path = "features/items/audio/audio-item-document" }
+audio-item-player = { path = "features/items/audio/audio-item-player" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
 delay = { path = "features/dsp/delay/delay" }
@@ -46,9 +49,13 @@ engraver = { path = "features/music/engraving/engraver" }
 eq = { path = "features/dsp/eq/eq" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
+item = { path = "features/items/shared/item" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
+media = { path = "features/project/media/media" }
+media-conformance = { path = "features/project/media/media-conformance" }
+media-store = { path = "features/project/media/media-store" }
 metronome = { path = "features/project/transport/metronome" }
 mic-modeling = { path = "features/dsp/mic-modeling/mic-modeling" }
 midi = { path = "foundation/midi" }
@@ -59,6 +66,9 @@ offline-device = { path = "features/engine/devices/offline-device" }
 pitch-shifting = { path = "features/dsp/pitch/pitch-shifting" }
 processor = { path = "foundation/processor" }
 processor-conformance = { path = "foundation/processor-conformance" }
+project = { path = "features/project/document/project" }
+project-conformance = { path = "features/project/document/project-conformance" }
+project-document = { path = "features/project/document/project-document" }
 reverb = { path = "features/dsp/reverb/reverb" }
 saturation = { path = "features/dsp/saturation/saturation" }
 sound-card = { path = "features/engine/devices/sound-card" }
@@ -67,6 +77,9 @@ system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
+track = { path = "features/project/tracks/track" }
+track-conformance = { path = "features/project/tracks/track-conformance" }
+track-fader = { path = "features/project/tracks/track-fader" }
 transient = { path = "features/dsp/transient/transient" }
 transport = { path = "features/project/transport/transport" }
 transport-conformance = { path = "features/project/transport/transport-conformance" }
@@ -97,6 +110,10 @@ cpal = "0.18.2"
 axum = { version = "0.8.9", default-features = false }
 reqwest = { version = "0.13", default-features = false }
 hound = "3.5.1"
+# Media resampled to the engine's rate (today's Studio's version, so kache keys match).
+rubato = "0.16.2"
+# The project document (today's Studio pins 1.18.0; its documents are read by it).
+loro = "=1.18.0"
 serde_json = "1"
 tracing = "0.1"
 tracing-subscriber = "0.3"
@@ -145,6 +162,10 @@ debug = false
 # opentelemetry_sdk's batch span processor counts a span after sending it,
 # so the count can wrap below zero for a moment; with overflow checks that
 # panics. Built as release builds it (today's Studio, same reason).
+# The resampler does per-sample work at load (today's Studio's line).
+[profile.dev.package.rubato]
+opt-level = 3
+
 [profile.dev.package.opentelemetry_sdk]
 overflow-checks = false
 

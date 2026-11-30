@@ -1,0 +1,26 @@
+[package]
+name = "project"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The project: its tracks and items, every action on them and the rule for each, undo, and the service whoever holds the document implements"
+
+[package.metadata.style]
+kind = "contract"
+
+[features]
+# `FakeProject`, for other crates' tests.
+fake = ["architect/fake"]
+
+[dependencies]
+track.workspace = true
+item.workspace = true
+architect.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+architect = { workspace = true, features = ["fake"] }

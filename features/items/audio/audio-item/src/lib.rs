@@ -1,0 +1,285 @@
+//! The audio kind of item: what an audio item holds beyond what every item
+//! has, and what can be done to it.
+//!
+//! Its fields live in [`item::Item::data`], one field per fact (`source`,
+//! `gain`, `channels`), so the document stores them like any other item's
+//! and two people changing two of them both keep their change.
+//! [`AudioItem::from_data`] reads them; an action comes down to
+//! [`item::ItemAction::SetItemData`], so the project has one way to change
+//! an item and the document names no kind.
+//!
+//! **Not here yet:** takes (one source per item until `take`, step 7),
+//! loop source, reverse, pitch and preserve-pitch (`stretch`), take volume
+//! envelopes, declicking on jumps.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::string::{String, ToString};
+
+use item::{Item, ItemAction, ItemId, Items, KindData, KindValue};
+use media::MediaId;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// What the audio kind's items say they are.
+pub const KIND: &str = "audio";
+/// The loudest an item's own gain goes: 4 is about +12 dB.
+pub const MAX_GAIN: f64 = 4.0;
+
+const SOURCE: &str = "source";
+const GAIN: &str = "gain";
+const CHANNELS: &str = "channels";
+
+/// Which of its media's channels an item plays, onto the two sides.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelMode {
+    /// Each channel to its own side; a mono file to both.
+    #[default]
+    Normal,
+    /// Every channel mixed down, to both sides.
+    Mono,
+    /// The first channel only, to both sides.
+    Left,
+    /// The second channel only (the first, if there's one), to both sides.
+    Right,
+}
+
+impl ChannelMode {
+    fn name(self) -> &'static str {
+        match self {
+            ChannelMode::Normal => "normal",
+            ChannelMode::Mono => "mono",
+            ChannelMode::Left => "left",
+            ChannelMode::Right => "right",
+        }
+    }
+
+    fn named(name: &str) -> Option<ChannelMode> {
+        [ChannelMode::Normal, ChannelMode::Mono, ChannelMode::Left, ChannelMode::Right]
+            .into_iter()
+            .find(|mode| mode.name() == name)
+    }
+}
+
+/// An audio item's own fields.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioItem {
+    /// The media it plays.
+    pub source: MediaId,
+    /// Its own gain: 1 unchanged, 0 silent, up to [`MAX_GAIN`].
+    pub gain: f64,
+    pub channels: ChannelMode,
+}
+
+impl AudioItem {
+    /// Playing `source` at unity gain, channels as they are.
+    pub fn new(source: impl Into<String>) -> AudioItem {
+        AudioItem {
+            source: MediaId(source.into()),
+            gain: 1.0,
+            channels: ChannelMode::Normal,
+        }
+    }
+
+    /// The fields, read from an item's data. `None` when there's no
+    /// source, or a field is the wrong type or out of range. A missing gain
+    /// is 1 and missing channels are normal.
+    pub fn from_data(data: &KindData) -> Option<AudioItem> {
+        let source = match data.get(SOURCE)? {
+            KindValue::Text(source) if !source.is_empty() => MediaId(source.clone()),
+            _ => return None,
+        };
+        let gain = match data.get(GAIN) {
+            None => 1.0,
+            Some(KindValue::Number(gain)) if (0.0..=MAX_GAIN).contains(gain) => *gain,
+            Some(_) => return None,
+        };
+        let channels = match data.get(CHANNELS) {
+            None => ChannelMode::Normal,
+            Some(KindValue::Text(name)) => ChannelMode::named(name)?,
+            Some(_) => return None,
+        };
+        Some(AudioItem { source, gain, channels })
+    }
+
+    /// The fields as an item's data.
+    pub fn to_data(&self) -> KindData {
+        KindData::from([
+            (SOURCE.to_string(), KindValue::Text(self.source.0.clone())),
+            (GAIN.to_string(), KindValue::Number(self.gain)),
+            (CHANNELS.to_string(), KindValue::Text(self.channels.name().to_string())),
+        ])
+    }
+
+    /// An audio item playing this, on `track` at `position` for `length` seconds.
+    pub fn item(&self, id: ItemId, track: track::TrackId, position: f64, length: f64) -> Item {
+        Item {
+            data: self.to_data(),
+            ..Item::new(id, track, KIND, position, length)
+        }
+    }
+}
+
+/// Everything anyone can do to an audio item beyond what any item allows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum AudioItemAction {
+    /// Play other media in an audio item.
+    SetSource { id: ItemId, source: MediaId },
+    /// Set an audio item's own gain: 1 unchanged, 0 silent, at most 4.
+    SetItemGain { id: ItemId, gain: f64 },
+    /// Choose which channels an audio item plays: normal, mono, left or right.
+    SetChannelMode { id: ItemId, channels: ChannelMode },
+}
+
+/// Why an audio item action was refused.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum AudioItemError {
+    #[error("there's no item {}", id.0)]
+    NoSuchItem { id: ItemId },
+    #[error("item {} isn't an audio item", id.0)]
+    NotAudio { id: ItemId },
+    #[error("a gain of {gain} is outside 0 to {MAX_GAIN}")]
+    GainOutOfRange { gain: f64 },
+    #[error("an audio item needs a source")]
+    NoSource,
+}
+
+impl AudioItemAction {
+    /// What this comes to as an action on items, or why it's refused.
+    pub fn to_item_action(&self, items: &Items) -> Result<ItemAction, AudioItemError> {
+        let id = match self {
+            AudioItemAction::SetSource { id, .. }
+            | AudioItemAction::SetItemGain { id, .. }
+            | AudioItemAction::SetChannelMode { id, .. } => *id,
+        };
+        let item = items.get(id).ok_or(AudioItemError::NoSuchItem { id })?;
+        let mut audio = (item.kind == KIND)
+            .then(|| AudioItem::from_data(&item.data))
+            .flatten()
+            .ok_or(AudioItemError::NotAudio { id })?;
+        match self {
+            AudioItemAction::SetSource { source, .. } if source.0.is_empty() => return Err(AudioItemError::NoSource),
+            AudioItemAction::SetSource { source, .. } => audio.source.clone_from(source),
+            AudioItemAction::SetItemGain { gain, .. } if !(0.0..=MAX_GAIN).contains(gain) => {
+                return Err(AudioItemError::GainOutOfRange { gain: *gain });
+            }
+            AudioItemAction::SetItemGain { gain, .. } => audio.gain = *gain,
+            AudioItemAction::SetChannelMode { channels, .. } => audio.channels = *channels,
+        }
+        Ok(ItemAction::SetItemData { id, data: audio.to_data() })
+    }
+}
+
+/// The JSON Schema of [`AudioItemAction`], for the command line's and MCP's lists.
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(AudioItemAction)
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use item::Items;
+    use track::TrackId;
+
+    use super::{AudioItemAction::*, *};
+
+    fn items() -> Items {
+        Items::from_items([
+            AudioItem::new("kick.wav").item(ItemId(1), TrackId(1), 0.0, 1.0),
+            Item::new(ItemId(2), TrackId(1), "cue", 0.0, 1.0),
+        ])
+    }
+
+    fn after(action: AudioItemAction) -> AudioItem {
+        let ItemAction::SetItemData { data, .. } = action.to_item_action(&items()).unwrap() else {
+            panic!("data")
+        };
+        AudioItem::from_data(&data).unwrap()
+    }
+
+    #[test]
+    fn each_action_changes_its_field() {
+        assert_eq!(
+            after(SetSource {
+                id: ItemId(1),
+                source: "snare.wav".into()
+            })
+            .source,
+            MediaId::from("snare.wav")
+        );
+        assert_eq!(after(SetItemGain { id: ItemId(1), gain: 0.5 }).gain, 0.5);
+        assert_eq!(
+            after(SetChannelMode {
+                id: ItemId(1),
+                channels: ChannelMode::Left
+            })
+            .channels,
+            ChannelMode::Left
+        );
+    }
+
+    #[test]
+    fn each_refusal_says_why() {
+        let refused = |action: AudioItemAction| action.to_item_action(&items()).unwrap_err();
+        assert_eq!(
+            refused(SetItemGain { id: ItemId(9), gain: 1.0 }),
+            AudioItemError::NoSuchItem { id: ItemId(9) }
+        );
+        assert_eq!(
+            refused(SetItemGain { id: ItemId(2), gain: 1.0 }),
+            AudioItemError::NotAudio { id: ItemId(2) }
+        );
+        assert_eq!(
+            refused(SetItemGain { id: ItemId(1), gain: 5.0 }),
+            AudioItemError::GainOutOfRange { gain: 5.0 }
+        );
+        assert_eq!(
+            refused(SetSource {
+                id: ItemId(1),
+                source: "".into()
+            }),
+            AudioItemError::NoSource
+        );
+    }
+
+    #[test]
+    fn fields_read_back_and_bad_ones_are_refused() {
+        let audio = AudioItem {
+            gain: 0.25,
+            channels: ChannelMode::Mono,
+            ..AudioItem::new("a.wav")
+        };
+        assert_eq!(AudioItem::from_data(&audio.to_data()), Some(audio));
+        let only_source = KindData::from([(SOURCE.to_string(), KindValue::Text("a.wav".to_string()))]);
+        assert_eq!(AudioItem::from_data(&only_source), Some(AudioItem::new("a.wav")), "defaults");
+        let with = |key: &str, value| {
+            let mut data = only_source.clone();
+            data.insert(key.to_string(), value);
+            AudioItem::from_data(&data)
+        };
+        assert_eq!(with(GAIN, KindValue::Number(-1.0)), None);
+        assert_eq!(with(GAIN, KindValue::Text("loud".to_string())), None);
+        assert_eq!(with(CHANNELS, KindValue::Text("surround".to_string())), None);
+        assert_eq!(with(SOURCE, KindValue::Flag(true)), None);
+        assert_eq!(AudioItem::from_data(&KindData::new()), None, "no source");
+    }
+
+    #[test]
+    fn actions_read_as_json_and_the_schema_lists_them() {
+        let action: AudioItemAction = serde_json::from_str(r#"{"action": "set_channel_mode", "id": 1, "channels": "mono"}"#).unwrap();
+        assert_eq!(
+            action,
+            SetChannelMode {
+                id: ItemId(1),
+                channels: ChannelMode::Mono
+            }
+        );
+        assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 3);
+    }
+}

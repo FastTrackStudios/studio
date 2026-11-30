@@ -1,0 +1,13 @@
+[package]
+name = "track-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What every holder of tracks promises: the tests each implementation of track::TrackList runs"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+track.workspace = true

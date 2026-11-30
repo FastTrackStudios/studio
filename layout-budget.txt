@@ -2,9 +2,12 @@
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    0 alignment
    0 analysis
-   8 audio
+  10 audio
    5 audio-device
    2 audio-device-conformance
+   2 audio-item
+   0 audio-item-document
+   0 audio-item-player
    6 chord-chart
    8 color-palette
    0 delay
@@ -18,11 +21,15 @@
    2 eq
    1 finale-import
    2 graph-engine
+   6 item
    4 keyflow-lang
    0 keyflow-lsp
    0 kf
    1 lyric-alignment
    0 lyrics
+   5 media
+   1 media-conformance
+   0 media-store
    2 metronome
    0 mic-modeling
    1 midi
@@ -31,18 +38,24 @@
    7 music-catalog
    2 offline-device
    2 pitch-shifting
-  17 processor
-   3 processor-conformance
+  25 processor
+   5 processor-conformance
+   2 project
+   1 project-conformance
+   0 project-document
    0 reverb
    0 saturation
    2 sound-card
    1 studio-engine
    2 system-clock
    5 telemetry
-  20 time
+  29 time
    2 time-conformance
+   9 track
+   1 track-conformance
+   0 track-fader
    0 transient
-   6 transport
+   7 transport
    2 transport-conformance
    2 transport-engine
    0 transport-fake
