@@ -116,6 +116,9 @@
    0 stretch-dsp
    1 studio-engine
    9 studio-utils
+   3 sync
+   1 sync-conformance
+   1 sync-fake
    2 system-clock
    5 telemetry
    0 tempo-detect

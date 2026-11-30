@@ -142,6 +142,9 @@ sound-tags = { path = "features/signal/tags/sound-tags" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 studio-engine = { path = "apps/studio-engine" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
+sync = { path = "features/session/sync/sync" }
+sync-conformance = { path = "features/session/sync/sync-conformance" }
+sync-fake = { path = "features/session/sync/sync-fake" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }
