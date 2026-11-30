@@ -138,35 +138,6 @@ jobs:
         else
           echo "$STAMP_TAG predates the stamp: its commit carries its version ($(bash scripts/release.sh version))"
         fi
-    - name: Rig captures (rig-models) linked into the tree
-      run: |
-        set -euo pipefail
-        src=/Volumes/build-disk/development/rig-models
-        url=https://github.com/FastTrackStudios/rig-models.git
-        if [ -d "$src/.git" ]; then
-          before="$(git -C "$src" rev-parse --short HEAD)"
-          git -C "$src" fetch --quiet origin \
-            || { echo "::error::could not fetch rig-models into $src; not building with stale captures"; exit 1; }
-          git -C "$src" merge --ff-only --quiet origin/main \
-            || { echo "::error::$src cannot fast-forward to origin/main (local commits or changes?); not building with stale captures"; exit 1; }
-          echo "rig-models $before -> $(git -C "$src" rev-parse --short HEAD)"
-        else
-          git clone --quiet "$url" "$src" \
-            || { echo "::error::could not clone $url into $src"; exit 1; }
-          echo "rig-models cloned at $(git -C "$src" rev-parse --short HEAD)"
-        fi
-        if [ ! -d "$src/guitar" ] || [ ! -d "$src/bass" ]; then echo "::error::no rig-models clone at $src"; exit 1; fi
-        while read -r repo from to; do
-          [[ -z $repo || $repo == \#* || $repo != rig-models ]] && continue
-          to="${to:-$from}"
-          n="$(find -L "$src/$from" -type f \( -name '*.nam' -o -name '*.wav' \) | wc -l | tr -d ' ')"
-          [ "$n" -gt 0 ] || { echo "::error::$src/$from holds no captures"; exit 1; }
-          mkdir -p "$(dirname "$to")"
-          if [ -d "$to" ] && [ ! -L "$to" ]; then rmdir "$to"; fi
-          ln -sfn "$src/$from" "$to"
-          echo "linked $to -> $src/$from ($n captures)"
-        done < assets.txt
-        echo "rig-models at $(git -C "$src" rev-parse --short HEAD 2>/dev/null || echo unknown)"
     - name: devenv CLI
       uses: ./.github/actions/devenv
     - name: Build, sign, notarize, staple
@@ -247,23 +218,6 @@ jobs:
         fi
         echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
         echo "TARGET_CAP_GB=$cap_gb" >> "$GITHUB_ENV"
-    - name: Rig captures (rig-models) linked into the tree
-      run: |
-        set -euo pipefail
-        src=/run/media/Development/ci-assets/rig-models
-        [ -d "$src" ] || { echo "::error::no rig-models clone at $src (this runner does not fetch it)"; exit 1; }
-        if [ ! -d "$src/guitar" ] || [ ! -d "$src/bass" ]; then echo "::error::no rig-models clone at $src"; exit 1; fi
-        while read -r repo from to; do
-          [[ -z $repo || $repo == \#* || $repo != rig-models ]] && continue
-          to="${to:-$from}"
-          n="$(find -L "$src/$from" -type f \( -name '*.nam' -o -name '*.wav' \) | wc -l | tr -d ' ')"
-          [ "$n" -gt 0 ] || { echo "::error::$src/$from holds no captures"; exit 1; }
-          mkdir -p "$(dirname "$to")"
-          if [ -d "$to" ] && [ ! -L "$to" ]; then rmdir "$to"; fi
-          ln -sfn "$src/$from" "$to"
-          echo "linked $to -> $src/$from ($n captures)"
-        done < assets.txt
-        echo "rig-models at $(git -C "$src" rev-parse --short HEAD 2>/dev/null || echo unknown)"
     - name: Build the AppImage
       env:
         VERSION: ${{ needs.resolve.outputs.version }}
@@ -407,35 +361,6 @@ jobs:
         else
           echo "$STAMP_TAG predates the stamp: its commit carries its version ($(bash scripts/release.sh version))"
         fi
-    - name: Rig captures (rig-models) linked into the tree
-      run: |
-        set -euo pipefail
-        src=/Volumes/build-disk/development/rig-models
-        url=https://github.com/FastTrackStudios/rig-models.git
-        if [ -d "$src/.git" ]; then
-          before="$(git -C "$src" rev-parse --short HEAD)"
-          git -C "$src" fetch --quiet origin \
-            || { echo "::error::could not fetch rig-models into $src; not building with stale captures"; exit 1; }
-          git -C "$src" merge --ff-only --quiet origin/main \
-            || { echo "::error::$src cannot fast-forward to origin/main (local commits or changes?); not building with stale captures"; exit 1; }
-          echo "rig-models $before -> $(git -C "$src" rev-parse --short HEAD)"
-        else
-          git clone --quiet "$url" "$src" \
-            || { echo "::error::could not clone $url into $src"; exit 1; }
-          echo "rig-models cloned at $(git -C "$src" rev-parse --short HEAD)"
-        fi
-        if [ ! -d "$src/guitar" ] || [ ! -d "$src/bass" ]; then echo "::error::no rig-models clone at $src"; exit 1; fi
-        while read -r repo from to; do
-          [[ -z $repo || $repo == \#* || $repo != rig-models ]] && continue
-          to="${to:-$from}"
-          n="$(find -L "$src/$from" -type f \( -name '*.nam' -o -name '*.wav' \) | wc -l | tr -d ' ')"
-          [ "$n" -gt 0 ] || { echo "::error::$src/$from holds no captures"; exit 1; }
-          mkdir -p "$(dirname "$to")"
-          if [ -d "$to" ] && [ ! -L "$to" ]; then rmdir "$to"; fi
-          ln -sfn "$src/$from" "$to"
-          echo "linked $to -> $src/$from ($n captures)"
-        done < assets.txt
-        echo "rig-models at $(git -C "$src" rev-parse --short HEAD 2>/dev/null || echo unknown)"
     - name: Build number
       id: build_no
       env:
