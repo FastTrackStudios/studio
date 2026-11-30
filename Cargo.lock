@@ -11921,6 +11921,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-widgets"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "gloo-timers 0.3.0",
+ "nice-plug-dioxus",
+ "plugin-core",
+ "signal-model",
+ "tokio",
+]
+
+[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

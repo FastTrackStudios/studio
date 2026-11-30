@@ -1,0 +1,32 @@
+[package]
+name = "signal-widgets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Shared Blitz-safe Dioxus widgets for the rig screens: knob, arcs, switches, pickers, the preset tree and the sound browser"
+
+[package.metadata.style]
+kind = "ui"
+
+[features]
+# The piano keyboard + waterfall the rigs share (signal_widgets::piano). It
+# builds nice-plug-dioxus, whose dioxus-native needs OpenSSL, which the dev
+# shell does not carry yet.
+piano = ["dep:plugin-core", "plugin-core?/gui", "dep:nice-plug-dioxus"]
+
+[dependencies]
+signal-model.workspace = true
+dioxus.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The stand-in for architect's `platform::sleep` (src/sleep.rs).
+tokio = { version = "1", features = ["time"] }
+plugin-core = { workspace = true, optional = true }
+nice-plug-dioxus = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gloo-timers = { version = "0.3", features = ["futures"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full"] }
