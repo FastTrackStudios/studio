@@ -8768,6 +8768,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "transport-sync"
+version = "0.1.0"
+dependencies = [
+ "web-time",
+]
+
+[[package]]
 name = "transpose"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
