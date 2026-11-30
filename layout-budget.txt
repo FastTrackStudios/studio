@@ -24,10 +24,11 @@
    2 engraver
    4 eq-dsp
    1 finale-import
+   0 fx-chain
    0 gdtf
    2 graph-engine
    1 interchange
-   9 item
+  10 item
    4 keyflow-lang
    0 keyflow-lsp
    0 kf
@@ -61,7 +62,7 @@
    4 pitch-dsp
    1 plugin-processors
    1 pro-tools
-  26 processor
+  27 processor
    5 processor-conformance
    5 project
    1 project-conformance
@@ -83,9 +84,9 @@
    2 system-clock
    5 telemetry
    5 tempo-map
-  33 time
+  34 time
    2 time-conformance
-  14 track
+  15 track
    1 track-conformance
    2 track-fader
    2 transient-dsp
