@@ -27,12 +27,15 @@ contract-allow = ["architect", "serde", "thiserror"]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
+daslight = { path = "features/lighting/daslight/daslight" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
 engraver = { path = "features/music/engraving/engraver" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
+light-beams = { path = "features/lighting/fixtures/light-beams" }
 light-colour = { path = "features/lighting/effects/light-colour" }
+light-fixture = { path = "features/lighting/fixtures/light-fixture" }
 light-patch = { path = "features/lighting/patch/light-patch" }
 lighting-data = { path = "features/lighting/shared/lighting-data" }
 lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
