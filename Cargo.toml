@@ -44,6 +44,7 @@ daslight = { path = "features/lighting/daslight/daslight" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
+dock-model = { path = "features/ui/kit/dock-model" }
 drum-trigger-dsp = { path = "features/dsp/drum-trigger/drum-trigger-dsp" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
 dynamics-dsp = { path = "features/dsp/dynamics/dynamics-dsp" }
@@ -141,6 +142,19 @@ tracing-opentelemetry = "0.34"
 opentelemetry = "0.33"
 opentelemetry_sdk = "0.33"
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace", "metrics", "internal-logs"] }
+
+# ── the screens (features/ui and the -view crates) ──
+# Frame, the design and control-surface engine, from its own repository
+# (the owner's call: not carried in this tree), pinned by rev with the
+# features old Studio's view crates used.
+frame = { git = "https://github.com/FastTrackStudios/frame", rev = "fbc6c2031d9ac84c8f79fa793b603306d3afa1e6", features = ["host-scene", "live", "theme"] }
+# Dioxus at old Studio's (and Frame's, and architect's) revision.
+dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41", default-features = false, features = ["lib"] }
+# facet: the dock's and the theme's serialisation (old Studio's versions).
+facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
+facet-json = { version = "0.50.0-rc.7" }
+facet-styx = { version = "5.0.0-rc.7" }
+uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 
 # ── Profiles: today's Studio's, so kache keys for the crates both use match ──
 # (FastTrackStudios/studio main, Cargo.toml). Change them only fleet-wide.

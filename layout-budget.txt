@@ -15,6 +15,7 @@
    0 delay-dsp
    2 dmx
    0 dmx-artnet
+   0 dock-model
    0 drum-trigger-dsp
   13 dsp-core
    0 dynamics-dsp
