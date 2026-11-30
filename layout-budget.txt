@@ -25,6 +25,7 @@
    1 finale-import
    0 gdtf
    2 graph-engine
+   0 hits-dsp
    1 interchange
    8 item
    0 key-bindings

@@ -53,6 +53,7 @@ eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
+hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
