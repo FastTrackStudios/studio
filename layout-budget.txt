@@ -76,6 +76,7 @@
    1 sound-space
    2 sound-tags
    1 studio-engine
+   1 studio-utils
    2 system-clock
    5 telemetry
   29 time

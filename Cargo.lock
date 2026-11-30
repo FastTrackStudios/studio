@@ -7458,6 +7458,7 @@ dependencies = [
  "sample-stream",
  "serde",
  "sound-tags",
+ "studio-utils",
  "tracing",
 ]
 
@@ -8052,6 +8053,17 @@ dependencies = [
  "transport",
  "transport-engine",
  "video",
+]
+
+[[package]]
+name = "studio-utils"
+version = "0.1.0"
+dependencies = [
+ "facet",
+ "facet-styx",
+ "serde",
+ "uuid",
+ "web-sys",
 ]
 
 [[package]]

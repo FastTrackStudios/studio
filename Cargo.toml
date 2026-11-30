@@ -102,6 +102,7 @@ sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-tags = { path = "features/instruments/shared/sound-tags" }
 studio-engine = { path = "apps/studio-engine" }
+studio-utils = { path = "features/instruments/shared/studio-utils" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 time = { path = "foundation/time" }

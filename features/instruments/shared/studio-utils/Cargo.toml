@@ -1,0 +1,21 @@
+[package]
+name = "studio-utils"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Studio's small utilities: the Signal home and its file lookup, checkout paths, typed id macros, preferences, keyboard names, the version"
+
+[package.metadata.style]
+kind = "library"
+
+# Moved from today's `utils` (crates/studio-core/util/utils) as it was.
+[dependencies]
+facet = { version = "0.50.0-rc.7", features = ["reflect"] }
+facet-styx = "5.0.0-rc.7"
+serde = { version = "1.0", features = ["derive"] }
+uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3", features = ["Window", "Storage"] }
+uuid = { version = "1", features = ["js"] }
