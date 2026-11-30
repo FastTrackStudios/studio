@@ -8,7 +8,7 @@
    5 audio-device
    2 audio-device-conformance
    0 audio-files
-   5 audio-item
+   8 audio-item
    2 audio-item-document
    2 audio-item-player
    6 automation
@@ -42,7 +42,7 @@
    2 graph-engine
    0 hits-dsp
    1 interchange
-  12 item
+  15 item
    0 key-bindings
    1 keyboard-focus
    5 keyflow-lang
@@ -65,7 +65,7 @@
    0 mackie-control
    3 macro-modulation
    7 marker
-   8 media
+  11 media
    1 media-conformance
    2 media-store
    2 metronome
@@ -88,7 +88,7 @@
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  29 processor
+  32 processor
    5 processor-conformance
    5 project
    1 project-conformance
@@ -120,12 +120,12 @@
    0 tempo-detect
    8 tempo-map
   14 theme
-  36 time
+  39 time
    2 time-conformance
    0 timecode
    0 timeline
    0 timeline-state
-  17 track
+  20 track
    1 track-conformance
    2 track-fader
    2 transient-dsp
@@ -137,5 +137,10 @@
    0 transport-sync
    0 valverig-nam
    2 video
+   4 video-device
+   0 video-device-conformance
+   0 video-edit-list
+   2 video-item
+   0 video-item-document
    1 vocal-leveling-dsp
    0 xtask
