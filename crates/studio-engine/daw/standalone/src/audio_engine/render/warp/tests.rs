@@ -179,6 +179,15 @@ fn twelve_stems_slowed_cost() {
     stems_slowed_cost(EngineId::PHASE_VOCODER);
 }
 
+/// The phase vocoder at 128-frame blocks, staggered and not:
+/// `-- --ignored twelve_stems_at_128`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn twelve_stems_at_128_staggered_or_not_cost() {
+    stems_slowed_cost_at(EngineId::PHASE_VOCODER, 128, false);
+    stems_slowed_cost_at(EngineId::PHASE_VOCODER, 128, true);
+}
+
 /// The same through the windowed engine: `-- --ignored twelve_stems_windowed`.
 #[test]
 #[ignore = "a measurement, not a check"]
@@ -187,6 +196,12 @@ fn twelve_stems_windowed_cost() {
 }
 
 fn stems_slowed_cost(engine: EngineId) {
+    stems_slowed_cost_at(engine, BLOCK, true);
+}
+
+/// The twelve stems at 0.8 in `block`-frame blocks, `staggered` or with
+/// every voice seeking without a lead-in (as before the stagger).
+fn stems_slowed_cost_at(engine: EngineId, block: usize, staggered: bool) {
     let pool = Pool::new(SR);
     let mut voices = Voices::default();
     let items: Vec<_> = (0..12)
@@ -197,12 +212,12 @@ fn stems_slowed_cost(engine: EngineId) {
         })
         .collect();
     let (rate, seconds) = (0.8, 10.0);
-    let blocks = (seconds * f64::from(SR)) as usize / BLOCK;
-    let mut bus = StereoBuffer::zeroed(BLOCK, SR);
+    let blocks = (seconds * f64::from(SR)) as usize / block;
+    let mut bus = StereoBuffer::zeroed(block, SR);
     let (mut times, mut first) = (Vec::with_capacity(blocks), std::time::Duration::ZERO);
     let began = std::time::Instant::now();
     for b in 0..blocks {
-        let start = (b * BLOCK) as f64 * rate / f64::from(SR);
+        let start = (b * block) as f64 * rate / f64::from(SR);
         let t = std::time::Instant::now();
         bus.fill(0.0);
         voices.begin();
@@ -211,6 +226,9 @@ fn stems_slowed_cost(engine: EngineId) {
             let voice = voices
                 .voice(item.key, Kind::Stretch(engine), &pool, true)
                 .expect("voice");
+            if !staggered {
+                voice.lead = 0;
+            }
             mix_item_warped(&mut bus, &audio, item, voice, start, SR, rate);
         }
         voices.end(&pool);
@@ -221,12 +239,12 @@ fn stems_slowed_cost(engine: EngineId) {
         }
     }
     let total = began.elapsed().as_secs_f64();
-    let budget = BLOCK as f64 / f64::from(SR) * 1e3;
+    let budget = block as f64 / f64::from(SR) * 1e3;
     times.sort_by(f64::total_cmp);
     let at = |q: f64| times[((times.len() - 1) as f64 * q) as usize];
     let over = times.iter().filter(|&&t| t > budget).count();
     println!(
-        "12 stems at {rate} ({engine:?}): {:.1}% of real time; first block (voices made) {:.2} ms; \
+        "12 stems at {rate} ({engine:?}, {block} frames, staggered {staggered}): {:.1}% of real time; first block (voices made) {:.2} ms; \
          blocks p50 {:.2} p99 {:.2} max {:.2} ms of {budget:.2}; {over} of {} over",
         100.0 * total / seconds,
         first.as_secs_f64() * 1e3,
@@ -568,4 +586,20 @@ fn a_voice_taken_back_a_little_seeks_rather_than_freezing() {
             "{kind:?}: at {at}, the map says {want}"
         );
     }
+}
+
+#[test]
+fn lead_ins_spread_over_the_stagger() {
+    // Neighbouring keys (twelve stems, keyed 0..12) land all over the hop.
+    let leads: Vec<usize> = (0..12).map(super::lead_in).collect();
+    assert!(leads.iter().all(|&l| l < super::STAGGER));
+    let mut sorted = leads.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted.len(), 12, "distinct: {leads:?}");
+    let spread = sorted[11] - sorted[0];
+    assert!(
+        spread > super::STAGGER / 2,
+        "spread over the hop: {leads:?}"
+    );
 }

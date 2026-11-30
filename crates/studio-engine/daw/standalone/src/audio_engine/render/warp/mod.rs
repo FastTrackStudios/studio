@@ -115,12 +115,32 @@ pub(crate) const CHUNK: usize = 256;
 /// before it seeks rather than catching up.
 pub(crate) const SEEK_AFTER: f64 = 0.05;
 
+/// The spread of the stretch voices' lead-ins, output frames: an engine's
+/// heavy work comes once a hop (the phase vocoder's FFT frame, 1024 frames
+/// at 48 kHz) counted from its seek, so voices that seek together would do
+/// it in the same block every hop. Each seeks a lead-in of its own early
+/// (its item's key, hashed, modulo this) and throws the lead-in away: its
+/// output still starts on the map, its hops fall elsewhere.
+pub(crate) const STAGGER: usize = 1024;
+
+/// Item `key`'s lead-in: well mixed, so neighbouring keys spread.
+pub(crate) const fn lead_in(key: u64) -> usize {
+    // splitmix64's finaliser.
+    let mut z = key.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z % STAGGER as u64) as usize
+}
+
 /// One voice, playing one item.
 pub(crate) struct Voice {
     kind: Kind,
     body: Body,
     /// The input frame the next output frame plays; `None`: seek first.
     pub(crate) at: Option<f64>,
+    /// Output frames its seeks lead in by ([`STAGGER`]): its item's.
+    lead: usize,
     pub(crate) left: Vec<f32>,
     pub(crate) right: Vec<f32>,
 }
@@ -144,6 +164,7 @@ impl Voice {
             kind,
             body,
             at: None,
+            lead: 0,
             left: vec![0.0; CHUNK],
             right: vec![0.0; CHUNK],
         }))
@@ -177,10 +198,10 @@ impl Voice {
             let catch_up = (to - at) / n;
             (at - from).abs() <= far && catch_up >= 0.5 * nominal && catch_up <= 2.0 * nominal
         });
-        let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
         let engine = match &mut self.body {
             Body::Stretch(engine) => engine,
             Body::Varispeed(vari) => {
+                let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
                 let at = vari.play(frames, from, to, near, far, source, left, right);
                 self.at = Some(at);
                 return;
@@ -192,11 +213,27 @@ impl Voice {
         let at = match near {
             Some(at) => at,
             None => {
-                engine.seek(from, nominal, semitones, &mut source);
+                // Lead in by this voice's own stretch, thrown away: the
+                // output starts at `from`, its hops off the others'.
+                let lead = if nominal > 0.0 { self.lead } else { 0 };
+                engine.seek(
+                    (lead as f64).mul_add(-nominal, from),
+                    nominal,
+                    semitones,
+                    &mut source,
+                );
+                let mut left_to_lead = lead;
+                while left_to_lead > 0 {
+                    let k = left_to_lead.min(CHUNK);
+                    let (l, r) = (&mut self.left[..k], &mut self.right[..k]);
+                    engine.render(l, r, nominal, semitones, &mut source);
+                    left_to_lead -= k;
+                }
                 from
             }
         };
         let ratio = ((to - at) / n).max(0.0);
+        let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
         engine.render(left, right, ratio, semitones, &mut source);
         self.at = Some(ratio.mul_add(n, at));
     }
@@ -402,11 +439,12 @@ impl Voices {
         if self.slots.len() >= self.slots.capacity() {
             return None;
         }
-        let voice = if offline {
+        let mut voice = if offline {
             pool.make(kind)?
         } else {
             pool.take(kind)?
         };
+        voice.lead = lead_in(key);
         self.slots.push(Slot {
             key,
             voice,
