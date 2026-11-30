@@ -34,7 +34,7 @@ use std::collections::BTreeSet;
 use automation::Target;
 use fx_chain::{Chain, SlotId};
 use item::ItemId;
-use project::{ProjectAction, ProjectError, ProjectState};
+use project::{ProjectAction, ProjectError, ProjectState, lanes::Owner};
 use routing::{Destination, Send, SendId};
 use track::TrackId;
 
@@ -161,7 +161,11 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
             return Err(refuse(at(Kind::Item, item.id.0), "item", "its track isn't there"));
         }
         if project.items.get(item.id) != Some(item) || !item.is_valid() {
-            return Err(refuse(at(Kind::Item, item.id.0), "item", "it's off the timeline, empty, or its fades don't fit"));
+            return Err(refuse(
+                at(Kind::Item, item.id.0),
+                "item",
+                "it's off the timeline, empty, its fades don't fit, or its lane isn't one of its track's",
+            ));
         }
     }
     for marker in parts.marks.markers() {
@@ -190,6 +194,16 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
             if project.fx.slot(slot.id) != Some((chains.chain, slot)) {
                 return Err(refuse(at(Kind::Effect, slot.id.0), "effect", "what it's on isn't there, it names no effect, or a value is out of range"));
             }
+        }
+    }
+    let owner_gone = |owner: Owner| match owner {
+        Owner::Track(track) => track_gone(track),
+        Owner::Item(item) => !items.contains(&item) && current.items.get(item).is_some(),
+    };
+    for owned in parts.compings.iter().filter(|owned| !owner_gone(owned.owner)) {
+        if project.compings.get(owned.owner) != Some(&owned.comping) {
+            let place = read.owners.get(&owned.owner).copied().unwrap_or_default();
+            return Err(refuse(place, "comping", "its track or item isn't there"));
         }
     }
     for envelope in parts.envelopes.iter().filter(|envelope| !target_gone(&envelope.target)) {

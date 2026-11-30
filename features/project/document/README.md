@@ -65,7 +65,15 @@ tracks (
     {id 3, name Bass, gain -12.041199826559248dB, monitor auto, input @midi{device 2}, parent-send false}
 )
 items (
-    {id 10, track 2, kind audio, at 1, length 1, rate 2, fade-in 0.125, data {source "Media/kick.wav"}}
+    {id 10, track 2, kind audio, at 1, length 1, rate 2, fade-in 0.125, lane 1, data {source "Media/kick.wav"}}
+)
+takes (
+    {item 10, lane 5, offset 0, data {source "Media/kick.wav"}, rating down}
+    {item 10, lane 6, offset 0.5, data {source "Media/kick b.wav"}, rating 4, markers ({id 1, at 0.25, name hit})}
+)
+comping (
+    {owner @track(2), lanes ((1 "Take 1") (2)), record 2, comps ({id 1, name Best, areas ((0 1.5 1 0 0.25) (1.5 4 2))}), play @comp(1)}
+    {owner @item(10), lanes ((5 "Kick A") (6 "Kick B")), play @lane(6)}
 )
 markers (
     {id 1, at 0.5, name "=START", color #ff8800, lane 1}
@@ -96,12 +104,44 @@ envelopes (
   point is `(seconds value [shape [tension]])`, in its target's own units.
 - **An item's data** (its kind's own values; for audio, `source` is the
   media file): quoted is text, `true`/`false` a flag, a bare number a number.
+- **Comping** is one line per owner (a track, or an item's takes): its
+  lanes in order `(id name)`, the lane it records to, its comps with their
+  areas `(start end lane [fade-in fade-out])`, and what plays (`@lane(2)`,
+  `@comp(1)`, or nothing). A track's times are project seconds, an item's
+  content seconds. An item's `lane` is the track lane it sits on.
+- **Takes** are one line per take: its item and lane, where its content
+  starts (`offset`, content seconds), its kind's values, its rating (`1`–`5`
+  or `down`) and its marks. Takes are kept in the order written.
 - **What a thing is on** is a tag: `@track(1)`, `@input(1)`, `@item(10)`,
   `@master`, `@monitoring` for an effect's chain; `@volume(1)`,
   `@send-pan(2)`, `@item-pitch(10)`, `@parameter(slot index)`,
   `@other(track "name")`, `@master-volume` … for an envelope's target.
 - **Not written**: what isn't the document's. Presence and the view (where
   the playhead is, the selection, the zoom) are never saved.
+
+## Adding a kind of state
+
+A contract that adds state to the project (a field in `project::Parts`, or
+in a value it holds) needs it in the text, and two checks make sure it gets it:
+
+1. **It won't compile until it's written.** `session-text`'s writer takes
+   `Parts` and every value in it apart field by field, with no `..`. A new
+   field is a compile error in `session-text/src/write.rs` until it's
+   written (values with private fields, `Comping`, `TempoMap`, `Marks`, are
+   read through their accessors, so they rely on check 2).
+2. **It won't pass until it reads back.** `every_state_the_conformance_suite_reaches_is_kept_by_the_text`
+   runs `project-conformance`'s own suite against a holder that records
+   every project it passes through, and round-trips each through the text.
+   Add the contract's actions to the conformance suite (where they belong
+   anyway) and the text is checked against them.
+
+Then, in `session-text`: a section (or fields) in `write.rs`, the same in
+`read.rs` (and in `SECTIONS`), what the contracts' rules would drop refused
+in `kept` (`lib.rs`), the edit actions in `diff.rs` (in an order the
+contract's rules allow; a thing whose edits don't land exactly is removed
+and added whole), the property test's generator in `tests.rs`, and the
+example above. A new section is the next `version` only if old text would
+read differently; a new section with a default is not.
 
 ## Scripting it
 

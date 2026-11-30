@@ -11,10 +11,14 @@
 
 use automation::{AutomationAction, Envelope};
 use fx_chain::{FxAction, Slot};
-use item::{Item, ItemAction};
+use comping::{Choice, Comp, Comping, CompingAction, Edge, LaneId};
+use item::{Item, ItemAction, Take};
 use marker::{Marker, MarkerAction, Region};
 use mixer::{MixerAction, Strip, StripId};
-use project::{ProjectAction, ProjectState};
+use project::{
+    ProjectAction, ProjectState,
+    lanes::{LaneAction, Owner},
+};
 use routing::{Destination, RoutingAction, Send};
 use tempo_map::{TempoAction, TempoMap};
 use track::{Track, TrackAction, TrackId};
@@ -29,7 +33,12 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.removals(to);
     plan.tracks(to);
     plan.mixer(to);
+    // Lanes before what sits on them; lanes go only once nothing does.
+    plan.compings_grow(to, |owner| matches!(owner, Owner::Track(_)));
     plan.items(to);
+    plan.compings_grow(to, |owner| matches!(owner, Owner::Item(_)));
+    plan.takes(to);
+    plan.compings_shrink(to);
     plan.tempo(&to.tempo);
     plan.marks(to);
     plan.sends(to);
@@ -202,6 +211,13 @@ impl Plan {
         if self.state.tracks == to.tracks {
             return;
         }
+        // Parent sends going off go off first: a folder move may only be
+        // loop-free (with the sends) because one is.
+        for track in to.tracks.all() {
+            if self.state.tracks.get(track.id).is_some() && !to.routing.parent_send(track.id) && self.state.routing.parent_send(track.id) {
+                self.push(RoutingAction::SetParentSend { track: track.id, on: false });
+            }
+        }
         // Out of every folder that changes first, so no move closes a loop.
         let unfolded: Vec<(TrackId, u32)> = self
             .state
@@ -256,12 +272,176 @@ impl Plan {
             if now == *item {
                 continue;
             }
+            if without_takes(&now) == without_takes(item) {
+                continue; // only its takes differ: `takes` does them
+            }
             let edits = item_edits(&now, item);
-            if !self.attempt(edits, |state| state.items.get(item.id) == Some(item)) {
+            let done = |state: &ProjectState| state.items.get(item.id).map(without_takes) == Some(without_takes(item));
+            if !self.attempt(edits, done) {
                 self.attempt(
                     vec![ItemAction::RemoveItem { id: item.id }.into(), ItemAction::AddItem { item: item.clone() }.into()],
                     |_| true,
                 );
+            }
+        }
+    }
+
+    fn lanes(&mut self, owner: Owner, action: CompingAction) {
+        self.push(LaneAction { owner, action });
+    }
+
+    fn lanes_attempt(&mut self, owner: Owner, actions: Vec<CompingAction>, done: impl Fn(&Comping) -> bool) -> bool {
+        let actions = actions.into_iter().map(|action| LaneAction { owner, action }.into()).collect();
+        self.attempt(actions, |state| done(&state.comping(owner)))
+    }
+
+    /// Every owner the target has comping for, or has now.
+    fn owners(&self, to: &ProjectState, which: impl Fn(Owner) -> bool) -> Vec<Owner> {
+        let mut owners: Vec<Owner> = to
+            .compings
+            .all()
+            .iter()
+            .chain(self.state.compings.all())
+            .map(|owned| owned.owner)
+            .filter(|owner| which(*owner) && to.has_owner(*owner) && self.state.has_owner(*owner))
+            .collect();
+        owners.sort();
+        owners.dedup();
+        owners
+    }
+
+    /// New lanes and renamed ones, comps made, edited or deleted, the
+    /// record lane and what plays: everything but removing lanes, which
+    /// waits until nothing sits on them.
+    fn compings_grow(&mut self, to: &ProjectState, which: impl Fn(Owner) -> bool) {
+        for owner in self.owners(to, which) {
+            let want = to.comping(owner);
+            let now = self.state.comping(owner);
+            if now == want {
+                continue;
+            }
+            for lane in want.lanes() {
+                match now.lane(lane.id) {
+                    None => self.lanes(owner, CompingAction::AddLane { lane: lane.clone(), at: None }),
+                    Some(have) if have.name != lane.name => self.lanes(owner, CompingAction::RenameLane {
+                        id: lane.id,
+                        name: lane.name.clone(),
+                    }),
+                    Some(_) => {}
+                }
+            }
+            for comp in now.comps().iter().filter(|comp| want.comp(comp.id).is_none()) {
+                self.lanes(owner, CompingAction::DeleteComp { id: comp.id });
+            }
+            for comp in want.comps() {
+                let comping = self.state.comping(owner);
+                let made = |comping: &Comping| comping.comp(comp.id) == Some(comp);
+                match comping.comp(comp.id).cloned() {
+                    Some(have) if have == *comp => {}
+                    Some(have) => {
+                        if !self.lanes_attempt(owner, comp_edits(&comping, &have, comp), made) {
+                            let mut again = vec![CompingAction::DeleteComp { id: comp.id }];
+                            again.extend(building(comp));
+                            self.lanes_attempt(owner, again, |_| true);
+                        }
+                    }
+                    None => {
+                        self.lanes_attempt(owner, building(comp), |_| true);
+                    }
+                }
+            }
+            if self.state.comping(owner).record_lane() != want.record_lane() {
+                self.lanes(owner, CompingAction::SetRecordLane { lane: want.record_lane() });
+            }
+            if self.state.comping(owner).active() != want.active() {
+                self.lanes(owner, choose(want.active()));
+            }
+        }
+    }
+
+    /// Lanes the target doesn't have removed, the rest put in its order;
+    /// comps put in the target's order if edits left them in another.
+    fn compings_shrink(&mut self, to: &ProjectState) {
+        for owner in self.owners(to, |_| true) {
+            let want = to.comping(owner);
+            let gone: Vec<LaneId> = self
+                .state
+                .comping(owner)
+                .lanes()
+                .iter()
+                .filter(|lane| want.lane(lane.id).is_none())
+                .map(|lane| lane.id)
+                .collect();
+            for id in gone {
+                self.lanes(owner, CompingAction::RemoveLane { id });
+            }
+            for (n, lane) in want.lanes().iter().enumerate() {
+                if self.state.comping(owner).lane_index(lane.id) != Some(n) {
+                    self.lanes(owner, CompingAction::MoveLane { id: lane.id, to: n as u32 });
+                }
+            }
+            let now = self.state.comping(owner);
+            if now.comps() != want.comps() {
+                // No action reorders comps: made again, in order.
+                let mut again: Vec<CompingAction> = now.comps().iter().map(|comp| CompingAction::DeleteComp { id: comp.id }).collect();
+                again.extend(want.comps().iter().flat_map(building));
+                if want.record_lane().is_some() {
+                    again.push(CompingAction::SetRecordLane { lane: want.record_lane() });
+                }
+                again.push(choose(want.active()));
+                self.lanes_attempt(owner, again, |_| true);
+            } else if now.active() != want.active() {
+                self.lanes(owner, choose(want.active()));
+            }
+        }
+    }
+
+    /// Each item's takes: a gone one cleared, a new or changed one set
+    /// (only its rating changed: rated).
+    fn takes(&mut self, to: &ProjectState) {
+        for item in to.items.all() {
+            let Some(now) = self.state.items.get(item.id).cloned() else { continue };
+            if now.takes == item.takes {
+                continue;
+            }
+            let id = item.id;
+            let mut edits: Vec<ProjectAction> = Vec::new();
+            for take in now.takes.iter().filter(|take| item.take(take.lane).is_none()) {
+                edits.push(ItemAction::ClearTake { id, lane: take.lane }.into());
+            }
+            for take in &item.takes {
+                match now.take(take.lane) {
+                    Some(have) if have == take => {}
+                    Some(have) if Take { rating: take.rating, ..have.clone() } == *take => edits.push(
+                        ItemAction::RateTake {
+                            id,
+                            lane: take.lane,
+                            rating: take.rating,
+                        }
+                        .into(),
+                    ),
+                    Some(_) | None => edits.push(ItemAction::SetTake { id, take: take.clone() }.into()),
+                }
+            }
+            let done = |state: &ProjectState| state.items.get(id).map(|i| &i.takes) == Some(&item.takes);
+            if !self.attempt(edits, done) {
+                // Takes in an order no take action leaves them in: the item
+                // added again whole, and its own lanes with it.
+                let mut again: Vec<ProjectAction> =
+                    vec![ItemAction::RemoveItem { id }.into(), ItemAction::AddItem { item: item.clone() }.into()];
+                let owner = Owner::Item(id);
+                let want = to.comping(owner);
+                let mut lanes: Vec<CompingAction> =
+                    want.lanes().iter().map(|lane| CompingAction::AddLane { lane: lane.clone(), at: None }).collect();
+                lanes.extend(want.comps().iter().flat_map(building));
+                if want.record_lane().is_some() {
+                    lanes.push(CompingAction::SetRecordLane { lane: want.record_lane() });
+                }
+                if want.active().is_some() {
+                    lanes.push(choose(want.active()));
+                }
+                again.extend(lanes.into_iter().map(|action| ProjectAction::from(LaneAction { owner, action })));
+                self.attempt(again, done);
             }
         }
     }
@@ -452,6 +632,95 @@ impl Plan {
     }
 }
 
+/// A comp made from nothing: created, then each area.
+fn building(comp: &Comp) -> Vec<CompingAction> {
+    let mut actions = vec![CompingAction::CreateComp {
+        id: comp.id,
+        name: comp.name.clone(),
+    }];
+    actions.extend(comp.areas.iter().map(|area| CompingAction::AddCompArea { comp: comp.id, area: *area }));
+    actions
+}
+
+/// An item as `items` compares it: its takes are `takes`' to edit.
+fn without_takes(item: &Item) -> Item {
+    Item {
+        takes: Vec::new(),
+        ..item.clone()
+    }
+}
+
+/// The comping action that makes `choice` what plays.
+fn choose(choice: Option<Choice>) -> CompingAction {
+    match choice {
+        Some(Choice::Lane(lane)) => CompingAction::PlayLane { lane },
+        Some(Choice::Comp(id)) => CompingAction::SetActiveComp { id: Some(id) },
+        None => CompingAction::SetActiveComp { id: None },
+    }
+}
+
+/// The actions taking a comp from `now` to `to`, each worked out on the
+/// comping as the ones before leave it (an edge shared with a neighbour
+/// moves the neighbour's too).
+fn comp_edits(comping: &Comping, now: &Comp, to: &Comp) -> Vec<CompingAction> {
+    let id = to.id;
+    let mut sim = comping.clone();
+    let mut edits = Vec::new();
+    let mut step = |action: CompingAction, sim: &mut Comping| {
+        if let Ok(next) = sim.apply(&action) {
+            *sim = next;
+            edits.push(action);
+        }
+    };
+    if now.name != to.name {
+        step(CompingAction::RenameComp { id, name: to.name.clone() }, &mut sim);
+    }
+    if now.areas.len() == to.areas.len() {
+        for (n, want) in to.areas.iter().enumerate() {
+            let index = n as u32;
+            let Some(have) = sim.comp(id).and_then(|comp| comp.areas.get(n)).copied() else { break };
+            let start = (have.start != want.start).then_some(CompingAction::MoveCompAreaEdge {
+                comp: id,
+                index,
+                edge: Edge::Start,
+                to: want.start,
+            });
+            let end = (have.end != want.end).then_some(CompingAction::MoveCompAreaEdge {
+                comp: id,
+                index,
+                edge: Edge::End,
+                to: want.end,
+            });
+            // Whichever keeps the area from turning inside out first.
+            let order = if want.start >= have.end { [end, start] } else { [start, end] };
+            for action in order.into_iter().flatten() {
+                step(action, &mut sim);
+            }
+            if have.lane != want.lane {
+                step(CompingAction::SetCompAreaLane { comp: id, index, lane: want.lane }, &mut sim);
+            }
+            let have = sim.comp(id).and_then(|comp| comp.areas.get(n)).copied().unwrap_or(have);
+            if have.fade_in != want.fade_in || have.fade_out != want.fade_out {
+                step(
+                    CompingAction::SetCompAreaFades {
+                        comp: id,
+                        index,
+                        fade_in: want.fade_in,
+                        fade_out: want.fade_out,
+                    },
+                    &mut sim,
+                );
+            }
+        }
+    } else {
+        step(CompingAction::ClearComp { id }, &mut sim);
+        for area in &to.areas {
+            step(CompingAction::AddCompArea { comp: id, area: *area }, &mut sim);
+        }
+    }
+    edits
+}
+
 /// The mixer actions that take a strip from `from` to `to`, one per field
 /// that differs. A track's solo, arm, monitoring and input only for a track.
 fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction> {
@@ -529,6 +798,9 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
     }
     if now.data != to.data {
         edits.push(ItemAction::SetItemData { id, data: to.data.clone() });
+    }
+    if now.lane != to.lane {
+        edits.push(ItemAction::SetItemLane { id, lane: to.lane });
     }
     edits.into_iter().map(ProjectAction::from).collect()
 }

@@ -13,6 +13,7 @@ kind = "library"
 project.workspace = true
 track.workspace = true
 item.workspace = true
+comping.workspace = true
 tempo-map.workspace = true
 marker.workspace = true
 routing.workspace = true
@@ -25,5 +26,7 @@ thiserror = { workspace = true, features = ["std"] }
 styx-tree = "5.0.0-rc.5"
 
 [dev-dependencies]
+# Every project the contract's own suite passes through, each kept by the text.
+project-conformance.workspace = true
 # Random valid projects round-trip (the version the workspace already locks).
 proptest = "1"

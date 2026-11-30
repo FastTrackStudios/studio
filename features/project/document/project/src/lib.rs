@@ -18,11 +18,14 @@
 //! [`ProjectState`] (through [`Parts`]) and runs
 //! [`ProjectState::building_actions`] as one step.
 //!
-//! **Not here yet** (today's document has them; each has a home): takes
-//! and lanes (`take`), ext state, checkpoints and branches, autosave and
-//! the journal, the old `.session` formats and their migration, the drift
-//! check against the engine. Presence and the window's view are
-//! `timeline`'s, never the document's.
+//! Kept by `project-document` (in memory) and `session-history` (a session
+//! folder: the history in `.session-history`, and `<name>.session`, the
+//! project as text, written and read by `session-text`).
+//!
+//! **Not here yet** (today's document has them; each has a home): ext
+//! state, checkpoints and branches, autosave, migrating the old `.session`
+//! formats, the drift check against the engine. Presence and the window's
+//! view are `timeline`'s, never the document's.
 #![no_std]
 #![forbid(unsafe_code)]
 

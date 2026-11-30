@@ -12391,11 +12391,13 @@ name = "session-text"
 version = "0.1.0"
 dependencies = [
  "automation",
+ "comping",
  "fx-chain",
  "item",
  "marker",
  "mixer",
  "project",
+ "project-conformance",
  "proptest",
  "routing",
  "styx-tree",

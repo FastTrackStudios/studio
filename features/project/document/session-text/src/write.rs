@@ -5,11 +5,15 @@
 use std::fmt::Write as _;
 
 use automation::{Envelope, Mode, Point, Shape, Target};
-use fx_chain::{Chain, Slot};
-use item::{FadeShape, Item, KindValue};
+use comping::{Area, Choice, Comp, Lane};
+use fx_chain::{Chain, ParamValue, Slot};
+use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, Take, TakeMarker};
 use marker::{Marker, Region};
 use mixer::{Input, Monitoring, Strip};
-use project::ProjectState;
+use project::{
+    Parts, ProjectState, TrackEntry,
+    lanes::{OwnedComping, Owner},
+};
 use routing::{Channels, Destination, MidiRoute, Send, Tap};
 use tempo_map::{TempoPoint, TempoShape, TimeSignature};
 use track::Track;
@@ -192,69 +196,228 @@ fn strip(line: &mut Line, strip: &Strip) {
         });
 }
 
-fn track(track: &Track, project: &ProjectState) -> String {
+// Every value below is taken apart field by field, with no `..`: a field
+// added to any of them is a compile error here until the text writes it
+// (and `read.rs` reads it). See the README's "Adding a kind of state".
+
+fn track(entry: &TrackEntry, parent_send: bool) -> String {
+    let TrackEntry {
+        track: Track { id, name, parent },
+        strip: track_strip,
+    } = entry;
     let mut line = Line::new();
-    line.field("id", track.id.0.to_string()).field("name", text(&track.name));
-    line.unless("parent", track.parent, None, |parent| parent.map_or_else(String::new, |p| p.0.to_string()));
-    strip(&mut line, &project.mixer.strip(track.id));
-    line.unless("parent-send", project.routing.parent_send(track.id), true, flag);
+    line.field("id", id.0.to_string()).field("name", text(name));
+    line.unless("parent", *parent, None, |parent| parent.map_or_else(String::new, |p| p.0.to_string()));
+    strip(&mut line, track_strip);
+    line.unless("parent-send", parent_send, true, flag);
     line.done()
 }
 
+fn data(values: &KindData) -> String {
+    let mut data = Line::new();
+    for (name, value) in values {
+        data.field(&text(name), match value {
+            KindValue::Flag(value) => flag(*value),
+            KindValue::Number(value) => number(*value),
+            KindValue::Text(value) => quoted(value),
+        });
+    }
+    data.done()
+}
+
+fn fade_seconds(fade: Fade) -> f64 {
+    let Fade { seconds, shape } = fade;
+    // Every fade is linear: a new shape needs a word here first.
+    match shape {
+        FadeShape::Linear => seconds,
+    }
+}
+
+/// An item's own line; its takes are lines of their own (`takes`).
 fn item(item: &Item) -> String {
+    let Item {
+        id,
+        track,
+        kind,
+        position,
+        length,
+        offset,
+        rate,
+        fade_in,
+        fade_out,
+        muted,
+        data: values,
+        lane,
+        takes: _written_in_takes,
+    } = item;
     let mut line = Line::new();
-    line.field("id", item.id.0.to_string())
-        .field("track", item.track.0.to_string())
-        .field("kind", text(&item.kind))
-        .field("at", number(item.position))
-        .field("length", number(item.length))
-        .unless("offset", item.offset, 0.0, number)
-        .unless("rate", item.rate, 1.0, number)
-        .unless("fade-in", item.fade_in.seconds, 0.0, number)
-        .unless("fade-out", item.fade_out.seconds, 0.0, number)
-        .unless("mute", item.muted, false, flag);
-    for fade in [item.fade_in, item.fade_out] {
-        // Every fade is linear: a new shape needs a word here first.
-        match fade.shape {
-            FadeShape::Linear => {}
-        }
+    line.field("id", id.0.to_string())
+        .field("track", track.0.to_string())
+        .field("kind", text(kind))
+        .field("at", number(*position))
+        .field("length", number(*length))
+        .unless("offset", *offset, 0.0, number)
+        .unless("rate", *rate, 1.0, number)
+        .unless("fade-in", fade_seconds(*fade_in), 0.0, number)
+        .unless("fade-out", fade_seconds(*fade_out), 0.0, number)
+        .unless("mute", *muted, false, flag)
+        .unless("lane", *lane, None, |lane| lane.map_or_else(String::new, |lane| lane.0.to_string()));
+    if !values.is_empty() {
+        line.field("data", data(values));
     }
-    if !item.data.is_empty() {
-        let mut data = Line::new();
-        for (name, value) in &item.data {
-            data.field(&text(name), match value {
-                KindValue::Flag(value) => flag(*value),
-                KindValue::Number(value) => number(*value),
-                KindValue::Text(value) => quoted(value),
-            });
-        }
-        line.field("data", data.done());
+    line.done()
+}
+
+pub fn rating(rating: Rating) -> String {
+    match rating {
+        Rating::Up(stars) => stars.to_string(),
+        Rating::Down => "down".into(),
     }
+}
+
+/// One take of an item: which item and lane, where its content starts
+/// (content seconds), its kind's own values, its rating and its marks.
+fn take(of: ItemId, take: &Take) -> String {
+    let Take {
+        lane,
+        offset,
+        data: values,
+        rating: rated,
+        markers,
+    } = take;
+    let mut line = Line::new();
+    line.field("item", of.0.to_string())
+        .field("lane", lane.0.to_string())
+        .field("offset", number(*offset));
+    if !values.is_empty() {
+        line.field("data", data(values));
+    }
+    line.unless("rating", *rated, None, |r| r.map_or_else(String::new, rating));
+    if !markers.is_empty() {
+        let marks: Vec<String> = markers
+            .iter()
+            .map(|marker| {
+                let TakeMarker { id, at, name, color: shade } = marker;
+                let mut mark = Line::new();
+                mark.field("id", id.0.to_string())
+                    .field("at", number(*at))
+                    .unless("name", name.as_str(), "", text)
+                    .unless("color", *shade, None, |shade| shade.map_or_else(String::new, color));
+                mark.done()
+            })
+            .collect();
+        line.field("markers", format!("({})", marks.join(" ")));
+    }
+    line.done()
+}
+
+/// `@track(1)` or `@item(10)`: who has the lanes.
+pub fn owner(owner: Owner) -> String {
+    match owner {
+        Owner::Track(track) => format!("@track({})", track.0),
+        Owner::Item(item) => format!("@item({})", item.0),
+    }
+}
+
+fn area(area: &Area) -> String {
+    let Area {
+        start,
+        end,
+        lane,
+        fade_in,
+        fade_out,
+    } = *area;
+    let mut parts = vec![number(start), number(end), lane.0.to_string()];
+    if fade_in != 0.0 || fade_out != 0.0 {
+        parts.push(number(fade_in));
+        parts.push(number(fade_out));
+    }
+    format!("({})", parts.join(" "))
+}
+
+/// One owner's comping: its lanes in order, its record lane, its comps and
+/// what plays. Times are the owner's: project seconds on a track, content
+/// seconds in an item.
+fn comping(owned: &OwnedComping) -> String {
+    let OwnedComping { owner: who, comping } = owned;
+    let mut line = Line::new();
+    line.field("owner", owner(*who));
+    let lanes: Vec<String> = comping
+        .lanes()
+        .iter()
+        .map(|lane| {
+            let Lane { id, name } = lane;
+            if name.is_empty() { format!("({})", id.0) } else { format!("({} {})", id.0, quoted(name)) }
+        })
+        .collect();
+    line.field("lanes", format!("({})", lanes.join(" ")));
+    line.unless("record", comping.record_lane(), None, |lane| lane.map_or_else(String::new, |lane| lane.0.to_string()));
+    if !comping.comps().is_empty() {
+        let comps: Vec<String> = comping
+            .comps()
+            .iter()
+            .map(|comp| {
+                let Comp { id, name, areas } = comp;
+                let mut entry = Line::new();
+                entry.field("id", id.0.to_string()).unless("name", name.as_str(), "", text);
+                entry.field("areas", format!("({})", areas.iter().map(area).collect::<Vec<_>>().join(" ")));
+                entry.done()
+            })
+            .collect();
+        line.field("comps", format!("({})", comps.join(" ")));
+    }
+    line.unless("play", comping.active(), None, |choice| match choice {
+        Some(Choice::Lane(lane)) => format!("@lane({})", lane.0),
+        Some(Choice::Comp(comp)) => format!("@comp({})", comp.0),
+        None => unreachable!("only written when something plays"),
+    });
     line.done()
 }
 
 fn tempo_point(point: &TempoPoint) -> String {
+    let TempoPoint {
+        at,
+        bpm,
+        signature: signed,
+        shape,
+        tension,
+    } = *point;
     let mut line = Line::new();
-    line.field("at", number(point.at)).field("bpm", number(point.bpm));
-    line.unless("signature", point.signature, None, |s| s.map_or_else(String::new, signature))
-        .unless("shape", point.shape, TempoShape::Hold, |shape| shape.word().into())
-        .unless("tension", point.tension, 0.0, number);
+    line.field("at", number(at)).field("bpm", number(bpm));
+    line.unless("signature", signed, None, |s| s.map_or_else(String::new, signature))
+        .unless("shape", shape, TempoShape::Hold, |shape| shape.word().into())
+        .unless("tension", tension, 0.0, number);
     line.done()
 }
 
 fn marker(marker: &Marker) -> String {
+    let Marker {
+        id,
+        at,
+        name,
+        color: shade,
+        lane,
+        number: numbered,
+    } = marker;
     let mut line = Line::new();
-    line.field("id", marker.id.0.to_string()).field("at", number(marker.at));
-    marks(&mut line, &marker.name, marker.color, marker.lane, marker.number);
+    line.field("id", id.0.to_string()).field("at", number(*at));
+    marks(&mut line, name, *shade, *lane, *numbered);
     line.done()
 }
 
 fn region(region: &Region) -> String {
+    let Region {
+        id,
+        start,
+        end,
+        name,
+        color: shade,
+        lane,
+        number: numbered,
+    } = region;
     let mut line = Line::new();
-    line.field("id", region.id.0.to_string())
-        .field("start", number(region.start))
-        .field("end", number(region.end));
-    marks(&mut line, &region.name, region.color, region.lane, region.number);
+    line.field("id", id.0.to_string()).field("start", number(*start)).field("end", number(*end));
+    marks(&mut line, name, *shade, *lane, *numbered);
     line.done()
 }
 
@@ -266,21 +429,34 @@ fn marks(line: &mut Line, name: &str, shade: Option<u32>, lane: Option<u32>, num
 }
 
 fn send(send: &Send) -> String {
+    let Send {
+        id,
+        from,
+        to,
+        gain: level,
+        pan,
+        muted,
+        mono,
+        inverted,
+        tap,
+        audio,
+        midi,
+    } = send;
     let mut line = Line::new();
-    line.field("id", send.id.0.to_string()).field("from", send.from.0.to_string());
-    line.field("to", match send.to {
+    line.field("id", id.0.to_string()).field("from", from.0.to_string());
+    line.field("to", match *to {
         Destination::Track { track, channels: to } if to == Channels::STEREO => format!("@track({})", track.0),
         Destination::Track { track, channels: to } => format!("@track{{id {}, channels {}}}", track.0, channels(to)),
         Destination::Hardware { outputs } => format!("@hardware{}", channels(outputs)),
     });
-    line.unless("gain", send.gain, 1.0, gain)
-        .unless("pan", send.pan, 0.0, number)
-        .unless("mute", send.muted, false, flag)
-        .unless("mono", send.mono, false, flag)
-        .unless("invert", send.inverted, false, flag)
-        .unless("tap", send.tap, Tap::PostFader, |tap| tap.word().into())
-        .unless("audio", send.audio, Some(Channels::STEREO), |audio| audio.map_or_else(|| "@none".into(), channels))
-        .unless("midi", send.midi, None, |midi| {
+    line.unless("gain", *level, 1.0, gain)
+        .unless("pan", *pan, 0.0, number)
+        .unless("mute", *muted, false, flag)
+        .unless("mono", *mono, false, flag)
+        .unless("invert", *inverted, false, flag)
+        .unless("tap", *tap, Tap::PostFader, |tap| tap.word().into())
+        .unless("audio", *audio, Some(Channels::STEREO), |audio| audio.map_or_else(|| "@none".into(), channels))
+        .unless("midi", *midi, None, |midi| {
             let MidiRoute { from_channel, to_channel } = midi.unwrap_or_default();
             let mut route = Line::new();
             route
@@ -292,46 +468,68 @@ fn send(send: &Send) -> String {
 }
 
 fn effect(chain_of: Chain, slot: &Slot) -> String {
+    let Slot {
+        id,
+        effect: kind,
+        name,
+        enabled,
+        offline,
+        wet,
+        params,
+        state,
+    } = slot;
     let mut line = Line::new();
-    line.field("id", slot.id.0.to_string())
+    line.field("id", id.0.to_string())
         .field("chain", chain(chain_of))
-        .field("effect", text(&slot.effect.0))
-        .unless("name", slot.name.as_str(), "", text)
-        .unless("on", slot.enabled, true, flag)
-        .unless("offline", slot.offline, false, flag)
-        .unless("wet", slot.wet, 1.0, number);
-    if !slot.params.is_empty() {
-        let params: Vec<String> = slot
-            .params
+        .field("effect", text(&kind.0))
+        .unless("name", name.as_str(), "", text)
+        .unless("on", *enabled, true, flag)
+        .unless("offline", *offline, false, flag)
+        .unless("wet", *wet, 1.0, number);
+    if !params.is_empty() {
+        let params: Vec<String> = params
             .iter()
-            .map(|param| format!("({} {})", param.index, number(param.value)))
+            .map(|param| {
+                let ParamValue { index, value } = *param;
+                format!("({index} {})", number(value))
+            })
             .collect();
         line.field("params", format!("({})", params.join(" ")));
     }
-    line.unless("state", slot.state.as_deref(), None, |state| state.map_or_else(String::new, quoted));
+    line.unless("state", state.as_deref(), None, |state| state.map_or_else(String::new, quoted));
     line.done()
 }
 
 fn point(point: &Point) -> String {
-    let mut parts = vec![number(point.at), number(point.value)];
-    if point.shape != Shape::Linear || point.tension != 0.0 {
-        parts.push(point.shape.word().into());
+    let Point { at, value, shape, tension } = *point;
+    let mut parts = vec![number(at), number(value)];
+    if shape != Shape::Linear || tension != 0.0 {
+        parts.push(shape.word().into());
     }
-    if point.tension != 0.0 {
-        parts.push(number(point.tension));
+    if tension != 0.0 {
+        parts.push(number(tension));
     }
     format!("({})", parts.join(" "))
 }
 
 fn envelope(envelope: &Envelope) -> String {
+    let Envelope {
+        id,
+        target: moved,
+        points,
+        mode,
+        visible,
+        armed,
+        height,
+    } = envelope;
     let mut line = Line::new();
-    line.field("id", envelope.id.0.to_string())
-        .field("target", target(&envelope.target))
-        .unless("mode", envelope.mode, Mode::TrimRead, |mode| mode.word().into())
-        .unless("visible", envelope.visible, false, flag)
-        .unless("arm", envelope.armed, false, flag)
-        .unless("height", envelope.height, None, |h| h.map_or_else(String::new, |h| h.to_string()));
-    let points: Vec<String> = envelope.points.iter().map(point).collect();
+    line.field("id", id.0.to_string())
+        .field("target", target(moved))
+        .unless("mode", *mode, Mode::TrimRead, |mode| mode.word().into())
+        .unless("visible", *visible, false, flag)
+        .unless("arm", *armed, false, flag)
+        .unless("height", *height, None, |h| h.map_or_else(String::new, |h| h.to_string()));
+    let points: Vec<String> = points.iter().map(point).collect();
     line.field("points", format!("({})", points.join(" ")));
     line.done()
 }
@@ -350,40 +548,47 @@ fn list(out: &mut String, name: &str, lines: impl IntoIterator<Item = String>) {
     let _ = writeln!(out, ")");
 }
 
-/// The project as session text.
+/// The project as session text: every part of [`Parts`], each in its
+/// section. (`Parts` is taken apart with no `..`, so a new part doesn't
+/// compile until it has a section.)
 pub fn to_text(project: &ProjectState) -> String {
+    let Parts {
+        tracks,
+        items,
+        tempo,
+        marks,
+        sends,
+        parent_send_off,
+        master,
+        fx,
+        envelopes,
+        compings,
+    } = Parts::from(project.clone());
     let mut out = String::new();
     let _ = writeln!(out, "// A Studio session. Edit it and import it: what changed is applied as one undo step.");
     let _ = writeln!(out, "version {VERSION}");
-    let _ = writeln!(
-        out,
-        "tempo {{bpm {}, signature {}}}",
-        number(project.tempo.bpm),
-        signature(project.tempo.signature)
+    let _ = writeln!(out, "tempo {{bpm {}, signature {}}}", number(tempo.bpm), signature(tempo.signature));
+    list(&mut out, "tempo-changes", tempo.points().iter().map(tempo_point));
+    let mut master_line = Line::new();
+    strip(&mut master_line, &master);
+    let _ = writeln!(out, "master {}", master_line.done());
+    list(
+        &mut out,
+        "tracks",
+        tracks.iter().map(|entry| track(entry, !parent_send_off.contains(&entry.track.id))),
     );
-    list(&mut out, "tempo-changes", project.tempo.points().iter().map(tempo_point));
-    let mut master = Line::new();
-    strip(&mut master, &project.mixer.master);
-    let _ = writeln!(out, "master {}", master.done());
-    list(&mut out, "tracks", project.tracks.all().iter().map(|t| track(t, project)));
-    list(&mut out, "items", project.items.all().iter().map(item));
-    list(&mut out, "markers", project.marks.markers().iter().map(marker));
-    list(&mut out, "regions", project.marks.regions().iter().map(region));
+    list(&mut out, "items", items.iter().map(item));
+    list(&mut out, "takes", items.iter().flat_map(|i| i.takes.iter().map(|t| take(i.id, t))));
+    list(&mut out, "comping", compings.iter().map(comping));
+    list(&mut out, "markers", marks.markers().iter().map(marker));
+    list(&mut out, "regions", marks.regions().iter().map(region));
     let _ = writeln!(
         out,
         "ruler-lanes ({})",
-        project.marks.lanes().iter().map(|lane| quoted(lane)).collect::<Vec<_>>().join(" ")
+        marks.lanes().iter().map(|lane| quoted(lane)).collect::<Vec<_>>().join(" ")
     );
-    list(&mut out, "sends", project.routing.sends().iter().map(send));
-    list(
-        &mut out,
-        "effects",
-        project
-            .fx
-            .chains()
-            .iter()
-            .flat_map(|chains| chains.slots.iter().map(|slot| effect(chains.chain, slot))),
-    );
-    list(&mut out, "envelopes", project.automation.envelopes().iter().map(envelope));
+    list(&mut out, "sends", sends.iter().map(send));
+    list(&mut out, "effects", fx.iter().flat_map(|chains| chains.slots.iter().map(|slot| effect(chains.chain, slot))));
+    list(&mut out, "envelopes", envelopes.iter().map(envelope));
     out
 }

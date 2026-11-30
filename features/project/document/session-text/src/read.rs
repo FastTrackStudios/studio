@@ -5,10 +5,14 @@ use std::collections::BTreeMap;
 
 use automation::{Envelope, EnvelopeId, Point, Shape, Target};
 use fx_chain::{Chain, ChainSlots, EffectId, ParamValue, Slot, SlotId};
-use item::{Fade, Item, ItemId, KindData, KindValue};
+use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
+use item::{Fade, Item, ItemId, KindData, KindValue, Rating, Take, TakeMarker, TakeMarkerId};
 use marker::{MarkId, Marker, Region};
 use mixer::{Input, Monitoring, Strip};
-use project::{Parts, ProjectState, TrackEntry};
+use project::{
+    Parts, ProjectState, TrackEntry,
+    lanes::{OwnedComping, Owner},
+};
 use routing::{Channels, Destination, MidiRoute, Send, SendId, Tap};
 use styx_tree::{Payload, ScalarKind, Span, Value};
 use tempo_map::{TempoAction, TempoMap, TempoPoint, TempoShape, TimeSignature};
@@ -58,6 +62,8 @@ impl Kind {
 pub struct Read {
     pub parts: Parts,
     pub places: BTreeMap<(Kind, u64), Place>,
+    /// Where each owner's comping is.
+    pub owners: BTreeMap<Owner, Place>,
     pub tempo: Place,
     pub master: Place,
 }
@@ -353,6 +359,9 @@ impl<'t> Reader<'t> {
         if let Some(v) = fields.take("data") {
             item.data = self.data(v)?;
         }
+        if let Some(v) = fields.take("lane") {
+            item.lane = Some(LaneId(self.whole(v, "a lane's id")?));
+        }
         self.finish(fields)?;
         Ok(item)
     }
@@ -373,6 +382,132 @@ impl<'t> Reader<'t> {
             data.insert((*name).to_string(), value);
         }
         Ok(data)
+    }
+
+    /// `1` to `5` stars, or `down`.
+    fn rating(&self, value: &Value) -> Result<Rating> {
+        const WHAT: &str = "a rating (1 to 5, or down)";
+        match self.scalar(value, WHAT)?.0 {
+            "down" => Ok(Rating::Down),
+            stars => stars
+                .parse()
+                .ok()
+                // The contract's range (`Rating::is_valid` is private to `item`).
+                .filter(|stars| (1..=5).contains(stars))
+                .map(Rating::Up)
+                .ok_or_else(|| self.expected(value, WHAT)),
+        }
+    }
+
+    /// A take: the item it's on, and the take.
+    fn take(&self, value: &Value) -> Result<(ItemId, Take, Place)> {
+        let mut fields = self.fields(value, "a take ({item 10, lane 2, offset 0})")?;
+        let place = self.place(fields.span);
+        let item = ItemId(self.whole(self.required(&mut fields, "item")?, "an item's id")?);
+        let lane = LaneId(self.whole(self.required(&mut fields, "lane")?, "a lane's id")?);
+        let offset = self.number(self.required(&mut fields, "offset")?)?;
+        let mut take = Take::new(lane, offset, KindData::new());
+        if let Some(v) = fields.take("data") {
+            take.data = self.data(v)?;
+        }
+        if let Some(v) = fields.take("rating") {
+            take.rating = Some(self.rating(v)?);
+        }
+        if let Some(v) = fields.take("markers") {
+            for marker in self.sequence(v, "take markers ({id 1, at 0.5, name Good} …)")? {
+                let mut mark = self.fields(marker, "a take marker ({id 1, at 0.5, name Good})")?;
+                let id = TakeMarkerId(self.whole(self.required(&mut mark, "id")?, "a marker's id")?);
+                let at = self.number(self.required(&mut mark, "at")?)?;
+                let name = mark.take("name").map(|v| self.text(v)).transpose()?.unwrap_or_default();
+                let color = mark.take("color").map(|v| self.color(v)).transpose()?;
+                self.finish(mark)?;
+                take.markers.push(TakeMarker { id, at, name, color });
+            }
+        }
+        self.finish(fields)?;
+        Ok((item, take, place))
+    }
+
+    fn owner(&self, value: &Value) -> Result<Owner> {
+        const WHAT: &str = "an owner of lanes (@track(1) or @item(10))";
+        let (tag, payload) = self.tagged(value, WHAT)?;
+        let id = self.whole(&self.args(value, payload, 1, WHAT)?[0], "an id")?;
+        match tag {
+            "track" => Ok(Owner::Track(TrackId(id))),
+            "item" => Ok(Owner::Item(ItemId(id))),
+            _ => Err(self.expected(value, WHAT)),
+        }
+    }
+
+    /// One owner's comping, refused if comping's own rule wouldn't keep it as written.
+    fn comping(&self, value: &Value) -> Result<(Owner, Comping, Place)> {
+        let mut fields = self.fields(value, "an owner's comping ({owner @track(1), lanes ((1 \"Take 1\"))})")?;
+        let place = self.place(fields.span);
+        let owner = self.owner(self.required(&mut fields, "owner")?)?;
+        let mut lanes = Vec::new();
+        if let Some(v) = fields.take("lanes") {
+            for lane in self.sequence(v, "lanes ((id name) …)")? {
+                const WHAT: &str = "a lane (id name)";
+                let lane = match self.sequence(lane, WHAT)? {
+                    [id] => Lane::new(LaneId(self.whole(id, "a lane's id")?), ""),
+                    [id, name] => Lane::new(LaneId(self.whole(id, "a lane's id")?), self.text(name)?),
+                    _ => return Err(self.expected(lane, WHAT)),
+                };
+                lanes.push(lane);
+            }
+        }
+        let record = fields.take("record").map(|v| self.whole(v, "a lane's id").map(LaneId)).transpose()?;
+        let mut comps = Vec::new();
+        if let Some(v) = fields.take("comps") {
+            for comp in self.sequence(v, "comps ({id 1, name C1, areas (…)} …)")? {
+                let mut entry = self.fields(comp, "a comp ({id 1, name C1, areas ((0 4 1))})")?;
+                let id = CompId(self.whole(self.required(&mut entry, "id")?, "a comp's id")?);
+                let name = entry.take("name").map(|v| self.text(v)).transpose()?.unwrap_or_default();
+                let mut areas = Vec::new();
+                if let Some(v) = entry.take("areas") {
+                    for area in self.sequence(v, "areas ((start end lane [fade-in fade-out]) …)")? {
+                        const WHAT: &str = "an area (start end lane [fade-in fade-out])";
+                        let (start, end, lane, fades) = match self.sequence(area, WHAT)? {
+                            [start, end, lane] => (start, end, lane, None),
+                            [start, end, lane, fade_in, fade_out] => (start, end, lane, Some((fade_in, fade_out))),
+                            _ => return Err(self.expected(area, WHAT)),
+                        };
+                        let mut read = Area::new(self.number(start)?, self.number(end)?, LaneId(self.whole(lane, "a lane's id")?));
+                        if let Some((fade_in, fade_out)) = fades {
+                            read.fade_in = self.number(fade_in)?;
+                            read.fade_out = self.number(fade_out)?;
+                        }
+                        areas.push(read);
+                    }
+                }
+                self.finish(entry)?;
+                comps.push(Comp { id, name, areas });
+            }
+        }
+        let play = match fields.take("play") {
+            None => None,
+            Some(v) => {
+                const WHAT: &str = "what plays (@lane(2) or @comp(1))";
+                let (tag, payload) = self.tagged(v, WHAT)?;
+                let id = self.whole(&self.args(v, payload, 1, WHAT)?[0], "an id")?;
+                Some(match tag {
+                    "lane" => Choice::Lane(LaneId(id)),
+                    "comp" => Choice::Comp(CompId(id)),
+                    _ => return Err(self.expected(v, WHAT)),
+                })
+            }
+        };
+        self.finish(fields)?;
+        let comping = Comping::from_parts(lanes.clone(), record, comps.clone(), play);
+        if comping.lanes() != lanes.as_slice() || comping.comps() != comps.as_slice() || comping.record_lane() != record || comping.active() != play
+        {
+            return Err(self.error(value.span, Problem::NotKept {
+                what: "comping",
+                why: "a lane or comp repeats, an area is empty, out of order, overlaps another or names a lane that isn't there, \
+                      a fade doesn't fit, or what's recorded or played isn't there",
+            }));
+        }
+        Ok((owner, comping, place))
     }
 
     fn tempo(&self, value: &Value, changes: Option<&Value>) -> Result<TempoMap> {
@@ -693,14 +828,26 @@ fn shown(value: &Value) -> String {
     }
 }
 
+/// A place as a span, for an error about a whole entry already read.
+fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
+    let line_start: usize = reader.text.split_inclusive('\n').take(place.line as usize - 1).map(str::len).sum();
+    let start = reader.text[line_start..].chars().take(place.column as usize - 1).map(char::len_utf8).sum::<usize>() + line_start;
+    Some(Span {
+        start: start as u32,
+        end: start as u32,
+    })
+}
+
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 12] = [
+const SECTIONS: [&str; 14] = [
     "version",
     "tempo",
     "tempo-changes",
     "master",
     "tracks",
     "items",
+    "takes",
+    "comping",
     "markers",
     "regions",
     "ruler-lanes",
@@ -765,6 +912,21 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     }
     for item in list(&reader, &mut root, "items")? {
         out.parts.items.push(reader.item(&item)?);
+    }
+    let takes = list(&reader, &mut root, "takes")?
+        .iter()
+        .map(|t| reader.take(t))
+        .collect::<Result<Vec<_>>>()?;
+    for comping in list(&reader, &mut root, "comping")? {
+        let (owner, comping, place) = reader.comping(&comping)?;
+        if out.owners.insert(owner, place).is_some() {
+            let (what, id) = match owner {
+                Owner::Track(track) => ("comping for track", track.0),
+                Owner::Item(item) => ("comping for item", item.0),
+            };
+            return Err(reader.error(comping_span(&reader, place), Problem::Repeated { what, id }));
+        }
+        out.parts.compings.push(OwnedComping { owner, comping });
     }
     let markers = list(&reader, &mut root, "markers")?
         .iter()
@@ -846,6 +1008,29 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     }
     for (n, envelope) in out.parts.envelopes.iter_mut().enumerate() {
         envelope.id = EnvelopeId(name(Kind::Envelope, n, envelope.id.0));
+    }
+    // Each take onto its item, in the text's order: the contract's own
+    // order isn't one rule (setting a take sorts by lane, rating a new one
+    // appends it), so the order kept is the order written.
+    for (item, take, place) in takes {
+        let at = |problem| TextError {
+            line: place.line,
+            column: place.column,
+            problem,
+        };
+        let Some(on) = out.parts.items.iter_mut().find(|other| other.id == item) else {
+            return Err(at(Problem::NotKept {
+                what: "take",
+                why: "its item isn't there",
+            }));
+        };
+        if on.takes.iter().any(|other| other.lane == take.lane) {
+            return Err(at(Problem::Repeated {
+                what: "take on lane",
+                id: take.lane.0,
+            }));
+        }
+        on.takes.push(take);
     }
     out.parts.marks = marker::Marks::from_parts(markers, regions, lanes);
     out.places = places;

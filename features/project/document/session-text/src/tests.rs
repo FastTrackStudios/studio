@@ -191,7 +191,46 @@ fn song() -> ProjectState {
         }
         .into(),
     ];
-    base.apply_all(&actions).expect("every action in the song is allowed")
+    let mut song = base.apply_all(&actions).expect("every action in the song is allowed");
+    song = song.apply_all(&comping_actions()).expect("the comping is allowed");
+    song
+}
+
+/// Lanes and a comp on the kick's track, the kick on a lane, takes in the
+/// kick with a rating and a marker.
+fn comping_actions() -> Vec<ProjectAction> {
+    use comping::{Area, CompId, CompingAction as C, Lane, LaneId};
+    use project::lanes::{LaneAction, Owner};
+    let on = |owner, action| ProjectAction::Lanes(LaneAction { owner, action });
+    let (track, kick) = (Owner::Track(TrackId(2)), Owner::Item(ItemId(10)));
+    vec![
+        on(track, C::AddLane { lane: Lane::new(LaneId(1), "Take 1"), at: None }),
+        on(track, C::AddLane { lane: Lane::new(LaneId(2), ""), at: None }),
+        on(track, C::SetRecordLane { lane: Some(LaneId(2)) }),
+        ItemAction::SetItemLane { id: ItemId(10), lane: Some(LaneId(1)) }.into(),
+        on(track, C::CreateComp { id: CompId(1), name: "Best".into() }),
+        on(track, C::AddCompArea { comp: CompId(1), area: Area::new(0.0, 1.5, LaneId(1)) }),
+        on(track, C::AddCompArea { comp: CompId(1), area: Area::new(1.5, 4.0, LaneId(2)) }),
+        on(track, C::SetCompAreaFades { comp: CompId(1), index: 0, fade_in: 0.0, fade_out: 0.25 }),
+        on(track, C::CreateComp { id: CompId(2), name: String::new() }),
+        on(track, C::SetActiveComp { id: Some(CompId(1)) }),
+        on(kick, C::AddLane { lane: Lane::new(LaneId(5), "Kick A"), at: None }),
+        on(kick, C::AddLane { lane: Lane::new(LaneId(6), "Kick B"), at: None }),
+        on(kick, C::PlayLane { lane: LaneId(6) }),
+        ItemAction::SetTake {
+            id: ItemId(10),
+            take: item::Take::new(LaneId(6), 0.5, [("source".to_string(), KindValue::Text("media/kick b.wav".into()))].into()),
+        }
+        .into(),
+        ItemAction::RateTake { id: ItemId(10), lane: LaneId(6), rating: Some(item::Rating::Up(4)) }.into(),
+        ItemAction::RateTake { id: ItemId(10), lane: LaneId(5), rating: Some(item::Rating::Down) }.into(),
+        ItemAction::AddTakeMarker {
+            id: ItemId(10),
+            lane: LaneId(6),
+            marker: item::TakeMarker { id: item::TakeMarkerId(1), at: 0.25, name: "hit".into(), color: Some(0xff0000) },
+        }
+        .into(),
+    ]
 }
 
 #[test]
@@ -212,6 +251,45 @@ fn everything_the_project_holds_is_written_and_read_back() {
     assert_eq!(read.fx.chains().len(), 3);
     assert_eq!(read.automation.envelopes().len(), 3);
     assert_eq!(read.items.get(ItemId(10)).unwrap().data["source"], KindValue::Text("media/kick 01.wav".into()));
+    assert_eq!(read.compings.all().len(), 2, "the track's and the kick's");
+    assert_eq!(read.items.get(ItemId(10)).unwrap().takes.len(), 2);
+    assert_eq!(read.items.get(ItemId(10)).unwrap().lane, Some(comping::LaneId(1)));
+}
+
+#[test]
+fn comping_is_written_one_record_per_owner_and_takes_one_per_line() {
+    let text = to_text(&song());
+    assert!(
+        text.contains(
+            "{owner @track(2), lanes ((1 \"Take 1\") (2)), record 2, comps ({id 1, name Best, areas ((0 1.5 1 0 0.25) (1.5 4 2))} {id 2, areas ()}), play @comp(1)}"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("{owner @item(10), lanes ((5 \"Kick A\") (6 \"Kick B\")), play @lane(6)}"), "{text}");
+    assert!(text.contains("{item 10, lane 5, offset 0, data {gain 0.5, loop true, note \"12\", source \"media/kick 01.wav\"}, rating down}"), "{text}");
+    assert!(
+        text.contains("{item 10, lane 6, offset 0.5, data {source \"media/kick b.wav\"}, rating 4, markers ({id 1, at 0.25, name hit, color #ff0000})}"),
+        "{text}"
+    );
+    assert!(text.contains(", lane 1, data {"), "the item's lane: {text}");
+}
+
+#[test]
+fn moving_one_areas_edge_in_the_text_is_exactly_one_action() {
+    use comping::{CompId, CompingAction, Edge};
+    use project::lanes::{LaneAction, Owner};
+    let song = song();
+    let text = to_text(&song).replace("areas ((0 1.5 1 0 0.25) (1.5 4 2))", "areas ((0 1.5 1 0 0.25) (1.5 5 2))");
+    assert_eq!(import(&text, &song), Ok(vec![ProjectAction::Lanes(LaneAction {
+        owner: Owner::Track(TrackId(2)),
+        action: CompingAction::MoveCompAreaEdge { comp: CompId(1), index: 1, edge: Edge::End, to: 5.0 },
+    })]));
+    // A shared edge moves both areas: still one action.
+    let text = to_text(&song).replace("areas ((0 1.5 1 0 0.25) (1.5 4 2))", "areas ((0 2 1 0 0.25) (2 4 2))");
+    assert_eq!(import(&text, &song).map(|actions| actions.len()), Ok(1));
+    // Choosing another take is one action too.
+    let text = to_text(&song).replace("play @lane(6)", "play @lane(5)");
+    assert_eq!(import(&text, &song).map(|actions| actions.len()), Ok(1));
 }
 
 #[test]
@@ -237,6 +315,8 @@ fn the_view_isnt_written() {
         "master",
         "tracks",
         "items",
+        "takes",
+        "comping",
         "markers",
         "regions",
         "ruler-lanes",
@@ -450,7 +530,7 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
         })
 }
 
-fn project() -> impl Strategy<Value = ProjectState> {
+fn parts() -> impl Strategy<Value = Parts> {
     let tracks = proptest::collection::vec((name(), any::<prop::sample::Index>(), any::<bool>(), strip(true), any::<bool>()), 0..5);
     let items = proptest::collection::vec(
         (
@@ -683,9 +763,140 @@ fn project() -> impl Strategy<Value = ProjectState> {
                     ..Envelope::new(EnvelopeId(n as u64 + 1), target)
                 });
             }
-            ProjectState::from(parts)
+            parts
         },
     )
+}
+
+/// A comp's areas from seeds: each after the last, never overlapping.
+type AreaSeed = (f64, f64, prop::sample::Index, f64, f64);
+/// An owner's comping from seeds: whose, lane names, comps, record, choice.
+type CompingSeed = (bool, prop::sample::Index, Vec<String>, Vec<(String, Vec<AreaSeed>)>, Option<prop::sample::Index>, u8, prop::sample::Index);
+/// An item's lane and takes from seeds.
+type TakeSeed = (prop::sample::Index, Option<prop::sample::Index>, Vec<(prop::sample::Index, f64, bool, Option<u8>, Vec<(f64, String)>)>);
+
+fn comping_seed() -> impl Strategy<Value = (Vec<CompingSeed>, Vec<TakeSeed>)> {
+    let area = (0.0..2.0f64, 0.01..4.0f64, any::<prop::sample::Index>(), 0.0..0.5f64, 0.0..0.5f64);
+    let owner = (
+        any::<bool>(),
+        any::<prop::sample::Index>(),
+        proptest::collection::vec(name(), 1..4),
+        proptest::collection::vec((name(), proptest::collection::vec(area, 0..4)), 0..3),
+        proptest::option::of(any::<prop::sample::Index>()),
+        0u8..3,
+        any::<prop::sample::Index>(),
+    );
+    let take = (
+        any::<prop::sample::Index>(),
+        proptest::option::of(any::<prop::sample::Index>()),
+        proptest::collection::vec(
+            (
+                any::<prop::sample::Index>(),
+                0.0..5.0f64,
+                any::<bool>(),
+                proptest::option::of(0u8..6),
+                proptest::collection::vec((0.0..5.0f64, name()), 0..3),
+            ),
+            0..3,
+        ),
+    );
+    (proptest::collection::vec(owner, 0..4), proptest::collection::vec(take, 0..4))
+}
+
+/// Comping on random tracks and items, items on their tracks' lanes, and
+/// takes on items' lanes, added to `parts`.
+fn with_comping(mut parts: Parts, (owners, takes): (Vec<CompingSeed>, Vec<TakeSeed>)) -> ProjectState {
+    use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
+    use project::lanes::{OwnedComping, Owner};
+    for (on_item, which, names, comps, record, choice, chosen) in owners {
+        let owner = match (on_item, parts.items.len(), parts.tracks.len()) {
+            (true, n, _) if n > 0 => Owner::Item(parts.items[which.index(n)].id),
+            (_, _, n) if n > 0 => Owner::Track(parts.tracks[which.index(n)].track.id),
+            _ => continue,
+        };
+        let base = if on_item { 100 } else { 1 };
+        let lanes: Vec<Lane> = names.into_iter().enumerate().map(|(n, name)| Lane::new(LaneId(base + n as u64), name)).collect();
+        let comps: Vec<Comp> = comps
+            .into_iter()
+            .enumerate()
+            .map(|(n, (name, seeds))| {
+                let mut at = 0.0;
+                let areas = seeds
+                    .into_iter()
+                    .map(|(gap, length, lane, fade_in, fade_out)| {
+                        let start = at + gap;
+                        at = start + length;
+                        Area {
+                            fade_in: fade_in * length,
+                            fade_out: fade_out * length,
+                            ..Area::new(start, at, lanes[lane.index(lanes.len())].id)
+                        }
+                    })
+                    .collect();
+                Comp { id: CompId(n as u64 + 1), name, areas }
+            })
+            .collect();
+        let active = match choice {
+            0 => Some(Choice::Lane(lanes[chosen.index(lanes.len())].id)),
+            1 if !comps.is_empty() => Some(Choice::Comp(comps[chosen.index(comps.len())].id)),
+            _ => None,
+        };
+        let record = record.map(|lane| lanes[lane.index(lanes.len())].id);
+        parts.compings.push(OwnedComping {
+            owner,
+            comping: Comping::from_parts(lanes, record, comps, active),
+        });
+    }
+    let lanes_of = |parts: &Parts, owner: Owner| -> Vec<LaneId> {
+        parts
+            .compings
+            .iter()
+            .find(|owned| owned.owner == owner)
+            .map(|owned| owned.comping.lanes().iter().map(|lane| lane.id).collect())
+            .unwrap_or_default()
+    };
+    for (which, lane, seeds) in takes {
+        if parts.items.is_empty() {
+            break;
+        }
+        let n = which.index(parts.items.len());
+        let (id, track) = (parts.items[n].id, parts.items[n].track);
+        let track_lanes = lanes_of(&parts, Owner::Track(track));
+        let item_lanes = lanes_of(&parts, Owner::Item(id));
+        if let Some(lane) = lane.filter(|_| !track_lanes.is_empty()) {
+            parts.items[n].lane = Some(track_lanes[lane.index(track_lanes.len())]);
+        }
+        if item_lanes.is_empty() {
+            continue;
+        }
+        for (lane, offset, with_data, rating, marks) in seeds {
+            let lane = item_lanes[lane.index(item_lanes.len())];
+            if parts.items[n].takes.iter().any(|take| take.lane == lane) {
+                continue;
+            }
+            let mut take = item::Take::new(lane, offset, Default::default());
+            if with_data {
+                take.data.insert("source".into(), KindValue::Text(format!("take {}.wav", lane.0)));
+            }
+            take.rating = rating.map(|stars| if stars == 0 { item::Rating::Down } else { item::Rating::Up(stars) });
+            take.markers = marks
+                .into_iter()
+                .enumerate()
+                .map(|(m, (at, name))| item::TakeMarker {
+                    id: item::TakeMarkerId(m as u64 + 1),
+                    at,
+                    name,
+                    color: None,
+                })
+                .collect();
+            parts.items[n].takes.push(take);
+        }
+    }
+    ProjectState::from(parts)
+}
+
+fn project() -> impl Strategy<Value = ProjectState> {
+    (parts(), comping_seed()).prop_map(|(parts, seed)| with_comping(parts, seed))
 }
 
 proptest! {
@@ -698,6 +909,14 @@ proptest! {
         prop_assert_eq!(read.as_ref(), Ok(&project), "{}", text);
         prop_assert_eq!(to_text(&read.unwrap()), text);
         prop_assert_eq!(import(&to_text(&project), &project), Ok(Vec::new()));
+    }
+
+    /// The generator does reach comping: not every project is without it.
+    #[test]
+    fn a_random_project_with_comping_round_trips(project in project().prop_filter("with comping", |p| !p.compings.all().is_empty())) {
+        let text = to_text(&project);
+        let read = from_text(&text);
+        prop_assert_eq!(read.as_ref(), Ok(&project), "{}", text);
     }
 
     #[test]
@@ -720,3 +939,4 @@ proptest! {
         }
     }
 }
+

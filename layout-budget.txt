@@ -16,7 +16,7 @@
    0 chord-chart-view
    0 clap-extensions
   11 color-palette
-  13 comping
+  16 comping
    4 components
    0 cradle-mix
    0 daslight
@@ -93,7 +93,7 @@
   32 processor
    5 processor-conformance
    8 project
-   2 project-conformance
+   3 project-conformance
    0 project-conversion
    0 project-document
   13 reverb-dsp
