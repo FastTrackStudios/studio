@@ -45,8 +45,8 @@ pub mod timing;
 #[cfg(feature = "sync-whisper")]
 pub mod whisper;
 
+pub use self::audio::AudioBuffer;
 pub use align::{EmissionModel, WordTiming, align_words};
-pub use audio::AudioBuffer;
 pub use click::{ClickGrid, detect_click_grid};
 pub use error::{Result, SyncError};
 pub use guide_chart::{RecoveredSection, SectionCue, cues_to_keyflow, recover_sections};

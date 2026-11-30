@@ -1,0 +1,13 @@
+[package]
+name = "video"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Video as a media kind: a handle to a frame, shown from a frame of the block, one source per input"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+processor.workspace = true

@@ -35,6 +35,10 @@ pub mod semitone_sequence;
 pub mod timing;
 mod transposition; // Internal module - extends Chord with transposition
 
+pub use self::midi::{
+    DetectedChord, MidiNote, MidiNoteName, detect_chords_from_midi_notes, detect_chords_from_midi_notes_with_spelling,
+    midi_pitch_to_note_name,
+};
 pub use alteration::Alteration;
 pub use chordpro::{ChordProChunk, ChordProDirective, ChordProDocument, ChordProLine, ChordProSection};
 pub use definition::Chord;
@@ -44,10 +48,6 @@ pub use duration::{ChordRhythm, LilySyntax, PushPullAmount, PushPullBase};
 pub use error::{ChordParseError, ChordParseErrors};
 pub use extensions::{ExtensionQuality, Extensions};
 pub use family::ChordFamily;
-pub use midi::{
-    DetectedChord, MidiNote, MidiNoteName, detect_chords_from_midi_notes, detect_chords_from_midi_notes_with_spelling,
-    midi_pitch_to_note_name,
-};
 pub use palette::{
     ApproachKind, CHORD_TYPES, ChordCandidate, ChordRole, ChordType, approach, diatonic, grid, palette, parallel_key, variations,
 };

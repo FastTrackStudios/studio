@@ -26,8 +26,45 @@ pub mod metric {
     /// From `main` to ready: telemetry set up and the engine built, in milliseconds.
     pub const ENGINE_START_MS: &str = "histogram.engine_start_ms";
 
+    // ── the real-time thread: one event per meter every few seconds, split
+    // by its `processor` field (a processor's name, "graph" for the whole
+    // block, or "wake-up lateness") ──
+    /// Blocks run since the last report.
+    pub const PROCESSOR_BLOCKS: &str = "monotonic_counter.processor_blocks";
+    /// Blocks that took longer than they last, since the last report. Each is a glitch.
+    pub const PROCESSOR_BLOCKS_OVER_BUDGET: &str = "monotonic_counter.processor_blocks_over_budget";
+    /// The share of each block's time used, on average.
+    pub const PROCESSOR_LOAD_PERCENT: &str = "gauge.processor_load_percent";
+    /// The same for the single worst block.
+    pub const PROCESSOR_PEAK_LOAD_PERCENT: &str = "gauge.processor_peak_load_percent";
+    /// Half the blocks took less than this, in microseconds.
+    pub const PROCESSOR_BLOCK_P50_US: &str = "gauge.processor_block_p50_us";
+    /// 99 in 100 blocks took less than this, in microseconds.
+    pub const PROCESSOR_BLOCK_P99_US: &str = "gauge.processor_block_p99_us";
+    /// The longest block, in microseconds.
+    pub const PROCESSOR_BLOCK_MAX_US: &str = "gauge.processor_block_max_us";
+    /// The latency the processor declared.
+    pub const PROCESSOR_LATENCY_FRAMES: &str = "gauge.processor_latency_frames";
+    /// How far the graph's outputs are behind its sources.
+    pub const GRAPH_LATENCY_FRAMES: &str = "gauge.graph_latency_frames";
+    /// Glitches the audio device reported, since the last report.
+    pub const DEVICE_XRUNS: &str = "monotonic_counter.device_xruns";
+
     /// Every name above, for the test that keeps them unique and well formed.
-    pub const ALL: &[&str] = &[ENGINE_STARTS, ENGINE_START_MS];
+    pub const ALL: &[&str] = &[
+        ENGINE_STARTS,
+        ENGINE_START_MS,
+        PROCESSOR_BLOCKS,
+        PROCESSOR_BLOCKS_OVER_BUDGET,
+        PROCESSOR_LOAD_PERCENT,
+        PROCESSOR_PEAK_LOAD_PERCENT,
+        PROCESSOR_BLOCK_P50_US,
+        PROCESSOR_BLOCK_P99_US,
+        PROCESSOR_BLOCK_MAX_US,
+        PROCESSOR_LATENCY_FRAMES,
+        GRAPH_LATENCY_FRAMES,
+        DEVICE_XRUNS,
+    ];
 }
 
 #[cfg(test)]

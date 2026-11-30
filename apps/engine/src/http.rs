@@ -1,0 +1,225 @@
+//! The engine over HTTP, each route a thin wrapper:
+//!
+//! ```text
+//! POST /action    run a TransportAction (the body is the action as JSON)
+//! GET  /status    the transport (and where the playhead is now) and the device
+//! GET  /actions   the JSON Schema of every action
+//! GET  /stats     every processor's meter
+//! POST /render    {"seconds": n}: the next n seconds as a WAV file (offline output)
+//! POST /mcp       MCP over HTTP: one tool per action, and `status`
+//! ```
+
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde_json::{Value, json};
+use studio_engine::{Config, Engine, Output};
+use telemetry::metric;
+use transport::{Transport, TransportAction, TransportError};
+
+/// How `serve` was asked to run.
+pub struct Options {
+    pub addr: String,
+    pub config: Config,
+}
+
+impl Options {
+    /// `--addr`, `--output card|offline`, `--block <frames>`; `STUDIO_ENGINE_ADDR`
+    /// when there's no `--addr`. Anything else is ignored.
+    pub fn parse(args: &[String]) -> Options {
+        let flag = |name: &str| args.iter().position(|arg| arg == name).and_then(|n| args.get(n + 1)).cloned();
+        let mut config = Config::default();
+        if flag("--output").as_deref() == Some("offline") {
+            config.output = Output::Offline;
+        }
+        if let Some(frames) = flag("--block").and_then(|frames| frames.parse().ok()) {
+            config.block_frames = frames;
+        }
+        let addr = flag("--addr")
+            .or_else(|| std::env::var("STUDIO_ENGINE_ADDR").ok())
+            .unwrap_or_else(|| crate::DEFAULT_ADDR.into());
+        Options { addr, config }
+    }
+}
+
+/// Build the engine and serve it until the process is stopped.
+pub fn serve(options: Options, began: Instant) -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|why| why.to_string())?;
+    runtime.block_on(async move {
+        let engine = Arc::new(studio_engine::start(options.config).map_err(|why| why.to_string())?);
+        let listener = tokio::net::TcpListener::bind(&options.addr)
+            .await
+            .map_err(|why| format!("listening on {}: {why}", options.addr))?;
+        let address = listener.local_addr().map_err(|why| why.to_string())?;
+        tracing::info!(
+            { metric::ENGINE_STARTS } = 1_u64,
+            { metric::ENGINE_START_MS } = began.elapsed().as_secs_f64() * 1_000.0,
+            %address,
+            device = engine.device_name(),
+            "engine listening"
+        );
+        tokio::spawn(report(engine.clone()));
+        let app = Router::new()
+            .route("/action", post(action))
+            .route("/status", get(status))
+            .route("/actions", get(|| async { Json(transport::action_schema()) }))
+            .route("/stats", get(stats))
+            .route("/render", post(render))
+            .route("/mcp", post(mcp))
+            .with_state(engine);
+        axum::serve(listener, app).await.map_err(|why| why.to_string())
+    })
+}
+
+/// The real-time thread can't log. Every five seconds, say what each
+/// processor did since last time, as metrics split by `processor`.
+async fn report(engine: Arc<Engine>) {
+    let mut every = tokio::time::interval(Duration::from_secs(5));
+    loop {
+        every.tick().await;
+        engine.report();
+    }
+}
+
+type Refused = (StatusCode, Json<TransportError>);
+
+/// Every remote front end runs actions here, and here calls `execute`.
+async fn action(State(engine): State<Arc<Engine>>, Json(action): Json<TransportAction>) -> Result<StatusCode, Refused> {
+    engine
+        .transport
+        .execute(action)
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, Json(why)))
+}
+
+fn status_of(engine: &Engine) -> Value {
+    let (state, now) = (engine.transport.state(), engine.transport.now());
+    let position = state.position_at(now);
+    json!({
+        "transport": state,
+        "now": now,
+        "position_seconds": state.rate.seconds(position).0,
+        "position_beats": state.beats(position).0,
+        "device": { "name": engine.device_name(), "status": engine.device_status() },
+    })
+}
+
+async fn status(State(engine): State<Arc<Engine>>) -> Json<Value> {
+    Json(status_of(&engine))
+}
+
+async fn stats(State(engine): State<Arc<Engine>>) -> Json<Value> {
+    Json(json!({ "processors": engine.meters(), "sample_rate": engine.config.rate.hz(), "block_frames": engine.config.block_frames }))
+}
+
+/// Render on a thread that may block: it runs the whole graph, as fast as it can.
+async fn render(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> Response {
+    let Some(seconds) = body["seconds"].as_f64().filter(|seconds| seconds.is_finite() && *seconds > 0.0) else {
+        return (StatusCode::BAD_REQUEST, "give {\"seconds\": n}, more than 0").into_response();
+    };
+    let frames = (seconds * f64::from(engine.config.rate.hz())) as u64;
+    let began = Instant::now();
+    let rendered = tokio::task::spawn_blocking(move || engine.render_wav(frames)).await;
+    let took = began.elapsed();
+    match rendered {
+        Ok(Ok(wav)) => {
+            tracing::info!(
+                seconds,
+                render_ms = took.as_secs_f64() * 1_000.0,
+                realtime_factor = seconds / took.as_secs_f64(),
+                "rendered"
+            );
+            (
+                [
+                    (header::CONTENT_TYPE, "audio/wav".to_string()),
+                    (
+                        "x-render-micros".parse().expect("a valid header name"),
+                        took.as_micros().to_string(),
+                    ),
+                ],
+                wav,
+            )
+                .into_response()
+        }
+        Ok(Err(why)) => (StatusCode::CONFLICT, why.to_string()).into_response(),
+        Err(panicked) => (StatusCode::INTERNAL_SERVER_ERROR, panicked.to_string()).into_response(),
+    }
+}
+
+// ── MCP ─────────────────────────────────────────────────────────────────
+
+/// MCP over HTTP, the smallest correct form: each POST is one JSON-RPC
+/// message answered with one JSON response (notifications get 202 and no
+/// body). The tools are the actions, from the same schema `/actions` serves,
+/// plus `status`; calling an action's tool calls `execute` with it.
+async fn mcp(State(engine): State<Arc<Engine>>, Json(request): Json<Value>) -> Response {
+    let Some(id) = request.get("id").cloned() else {
+        return StatusCode::ACCEPTED.into_response();
+    };
+    let result = match request["method"].as_str().unwrap_or_default() {
+        "initialize" => Ok(json!({
+            "protocolVersion": request["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "studio-engine", "version": env!("CARGO_PKG_VERSION") },
+        })),
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/call" => Ok(call(&engine, &request["params"])),
+        other => Err(json!({ "code": -32601, "message": format!("unknown method {other}") })),
+    };
+    let reply = match result {
+        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }),
+    };
+    Json(reply).into_response()
+}
+
+/// One tool per action in the schema (its tag is the name, its other fields
+/// the input), and `status`.
+fn tools() -> Vec<Value> {
+    let schema = serde_json::to_value(transport::action_schema()).unwrap_or_default();
+    let variants = schema["oneOf"].as_array().cloned().unwrap_or_default();
+    let mut tools: Vec<Value> = variants
+        .into_iter()
+        .filter_map(|mut input| {
+            let name = input["properties"].as_object_mut()?.remove("action")?["const"].as_str()?.to_owned();
+            if let Some(required) = input["required"].as_array_mut() {
+                required.retain(|field| field != "action");
+            }
+            let description = input.as_object_mut()?.remove("description").unwrap_or_default();
+            Some(json!({ "name": name, "description": description, "inputSchema": input }))
+        })
+        .collect();
+    tools.push(json!({
+        "name": "status",
+        "description": "Where the playhead is, whether it's playing, the tempo, the loop, and the audio device.",
+        "inputSchema": { "type": "object", "properties": {} },
+    }));
+    tools
+}
+
+fn call(engine: &Engine, params: &Value) -> Value {
+    let name = params["name"].as_str().unwrap_or_default();
+    if name == "status" {
+        return json!({ "content": [{ "type": "text", "text": status_of(engine).to_string() }], "isError": false });
+    }
+    let mut action = params["arguments"].as_object().cloned().unwrap_or_default();
+    action.insert("action".into(), json!(name));
+    let outcome = serde_json::from_value::<TransportAction>(Value::Object(action))
+        .map_err(|why| why.to_string())
+        .and_then(|action| engine.transport.execute(action).map_err(|why| why.to_string()));
+    let text = outcome.clone().err().unwrap_or_else(|| "done".into());
+    json!({ "content": [{ "type": "text", "text": text }], "isError": outcome.is_err() })
+}

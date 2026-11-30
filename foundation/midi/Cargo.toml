@@ -1,0 +1,13 @@
+[package]
+name = "midi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "MIDI as a media kind: messages at a frame, merged in time order"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+processor.workspace = true
