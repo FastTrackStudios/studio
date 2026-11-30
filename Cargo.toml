@@ -25,6 +25,9 @@ contract-allow = ["architect", "serde", "thiserror"]
 
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
+chord-chart = { path = "features/music/chord-charts/chord-chart" }
+color-palette = { path = "features/music/shared/color-palette" }
+music-catalog = { path = "features/music/shared/music-catalog" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }

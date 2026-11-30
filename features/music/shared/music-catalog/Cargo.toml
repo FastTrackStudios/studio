@@ -1,0 +1,13 @@
+[package]
+name = "music-catalog"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Instrument groups, song sections, colours and abbreviations"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+color-palette.workspace = true
