@@ -307,6 +307,27 @@ fn the_reverb_is_built_in_and_rings_on_after_the_click() {
 }
 
 #[test]
+fn the_delay_is_built_in_and_repeats_the_click() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:delay"));
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "delay", latency: 0 }]);
+    let heard = from_the_start(&engine, 24_000);
+    let dry = dry(24_000);
+    // The click lasts 20 ms (960 frames); its repeat comes 375 ms (18,000
+    // frames) on, the contract's default time.
+    assert!(dry[2_000..24_000].iter().all(|sample| *sample == 0.0));
+    assert!(heard[2_000..17_000].iter().all(|sample| sample.abs() < 1e-6), "nothing before the repeat");
+    assert!(heard[17_000..20_000].iter().any(|sample| sample.abs() > 1e-3), "the repeat");
+    // Its mix through the slot's parameters: the mix's number in the
+    // `delay` contract's list, all dry.
+    let mix = delay::position(delay::id::MIX).expect("the delay has a mix") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: mix, value: 0.0 });
+    let later = from_the_start(&engine, 48_000);
+    assert!(later[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3), "dry once its mix is 0");
+}
+
+#[test]
 fn replacing_a_slots_effect_makes_the_new_one() {
     let host = Arc::new(FakeHost::new());
     let engine = engine(Some(&host));

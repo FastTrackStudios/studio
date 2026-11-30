@@ -60,6 +60,7 @@ cradle-mix = { path = "features/instruments/drums/cradle-mix" }
 daslight = { path = "features/lighting/daslight/daslight" }
 delay = { path = "features/dsp/delay/delay" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
+delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
 dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }

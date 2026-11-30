@@ -79,7 +79,17 @@ fn note(id: &str, name: &str) -> Parameter {
     Parameter::new(id, name, Unit::Number { decimals: 0 }, 0.0, f64::from(NOTE_VALUES - 1), f64::from(DEFAULT_NOTE)).with_steps(NOTE_VALUES)
 }
 
-/// One stage's parameters, under stage 1's ids, in the plug-in's order.
+/// How many parameters one stage has ([`parameters`]' length).
+pub const PARAMETER_COUNT: usize = 16;
+
+/// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
+#[must_use]
+pub fn position(id: &str) -> Option<usize> {
+    parameters().iter().position(|p| p.id == parameters::ParameterId::name(id))
+}
+
+/// One stage's parameters, under stage 1's ids, in the plug-in's order: a
+/// parameter's place here is its number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
     let names: Vec<&str> = profiles::PROFILES.iter().map(|p| p.name).collect();
@@ -123,6 +133,11 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), all.len());
+        assert_eq!(all.len(), PARAMETER_COUNT);
+        assert_eq!(position(id::PROFILE), Some(0));
+        assert_eq!(position(id::MIX), Some(13));
+        assert_eq!(position(id::CHARACTER_B), Some(PARAMETER_COUNT - 1));
+        assert_eq!(position("nope"), None);
     }
 
     #[test]

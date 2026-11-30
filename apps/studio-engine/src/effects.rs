@@ -13,10 +13,11 @@
 //! | id | what | takes |
 //! |---|---|---|
 //! | `fts:reverb` | `reverb-engine`: the `reverb` contract's parameters, by number in its list | sound |
+//! | `fts:delay` | `delay-engine`: the `delay` contract's parameters, by number in its list | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
 //! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
 //! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON) | sound and MIDI |
-//! | `fts:gain`, `fts:eq`, `fts:comp`, `fts:delay`, `fts:gate`, `fts:drive`, `fts:transient` | that one signal block, run by `signal-engine` | sound |
+//! | `fts:gain`, `fts:eq`, `fts:comp`, `fts:gate`, `fts:drive`, `fts:transient` | that one signal block, run by `signal-engine` | sound |
 
 use std::{path::Path, sync::Arc};
 
@@ -30,7 +31,10 @@ use serde::Serialize;
 use time::SampleRate;
 
 /// The signal blocks a slot can hold on their own, as `fts:<name>`.
-const BLOCKS: &[&str] = &["gain", "eq", "comp", "delay", "gate", "drive", "transient"];
+const BLOCKS: &[&str] = &["gain", "eq", "comp", "gate", "drive", "transient"];
+
+/// The effects with an engine of their own (each an arm of [`built_in`]).
+const ENGINES: &[&str] = &["reverb", "delay"];
 
 /// What makes hosted plug-ins' sound: the host, and its implementation's
 /// way to an instance's processor (the service has none: `plugin-host`).
@@ -90,7 +94,7 @@ pub fn takes(slot: &Slot, hosting: Option<&Hosting>) -> Takes {
         match id.id.as_str() {
             "synth" | "sampler" => return Takes::Midi,
             "signal" => return Takes::AudioAndMidi,
-            name if name == "reverb" || BLOCKS.contains(&name) => return Takes::Audio,
+            name if ENGINES.contains(&name) || BLOCKS.contains(&name) => return Takes::Audio,
             // Another built-in: the host's to describe, if one runs.
             _ => {}
         }
@@ -140,6 +144,20 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
                 // The slot's values are all of them: one taken off goes back
                 // to the contract's default. Busy (new chains still on their
                 // way) drops this change; the slot's next change sends all again.
+                parameters: Box::new(move |values: &[ParamValue]| {
+                    let _ = controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
+                    controller.collect();
+                }),
+                instance: None,
+            });
+        }
+        "delay" => {
+            let (controller, processor) = delay_engine::Delay::new(making.rate, making.max_frames);
+            return Ok(Made {
+                processor: Box::new(processor),
+                // As the reverb's: the slot's values are all of them, and
+                // Busy (a new profile's chains still on their way) drops
+                // this change; the slot's next change sends all again.
                 parameters: Box::new(move |values: &[ParamValue]| {
                     let _ = controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
                     controller.collect();

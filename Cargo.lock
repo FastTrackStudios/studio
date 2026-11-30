@@ -3174,6 +3174,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "delay-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "delay",
+ "delay-dsp",
+ "dsp-core",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "delay-view"
 version = "0.1.0"
 dependencies = [
@@ -14073,6 +14089,8 @@ dependencies = [
  "audio-item-player",
  "click-instrument",
  "comping",
+ "delay",
+ "delay-engine",
  "divan",
  "dmx",
  "effect-slot",
