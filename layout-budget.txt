@@ -32,6 +32,7 @@
    2 pitch-shifting
   15 processor
    0 reverb
+   0 rpp
    0 saturation
    2 sound-card
    1 studio-engine
