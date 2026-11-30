@@ -12002,6 +12002,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "set-playback"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
+name = "set-playback-conformance"
+version = "0.1.0"
+dependencies = [
+ "set-playback",
+]
+
+[[package]]
+name = "set-playback-fake"
+version = "0.1.0"
+dependencies = [
+ "set-playback",
+ "set-playback-conformance",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

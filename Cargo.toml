@@ -141,6 +141,9 @@ sample-stream = { path = "features/instruments/shared/sample-stream" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 saturation-view = { path = "features/dsp/saturation/saturation-view" }
+set-playback = { path = "features/engine/set-playback/set-playback" }
+set-playback-conformance = { path = "features/engine/set-playback/set-playback-conformance" }
+set-playback-fake = { path = "features/engine/set-playback/set-playback-fake" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
