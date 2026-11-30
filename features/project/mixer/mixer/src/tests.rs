@@ -230,3 +230,209 @@ fn json_keeps_step_twos_words() {
     let mixer = after(SetPan { id: t(2).into(), pan: 0.25 });
     assert_eq!(serde_json::from_str::<Mixer>(&serde_json::to_string(&mixer).unwrap()).unwrap(), mixer);
 }
+
+// ── The gaps filled: width, pan modes and laws, solo modes, looks, the
+// master's outputs, the parent send's channel. ─────────────────────────
+
+fn close(a: Matrix, b: Matrix) -> bool {
+    [(a.ll, b.ll), (a.lr, b.lr), (a.rl, b.rl), (a.rr, b.rr)].iter().all(|(x, y)| (x - y).abs() < 1e-12)
+}
+
+/// At the default settings the matrix is the old engine's balance, so no
+/// reference render moves.
+#[test]
+fn the_default_matrix_is_the_old_balance() {
+    for pan in [-1.0, -0.5, 0.0, 0.25, 1.0] {
+        let mixer = after(SetPan { id: t(4).into(), pan });
+        let mix = mixer.mix(&tracks(), &routing(), t(4));
+        let matrix = mixer.matrix(&tracks(), &routing(), t(4));
+        assert_eq!((matrix.ll as f32, matrix.rr as f32, matrix.lr, matrix.rl), (mix.left, mix.right, 0.0, 0.0));
+    }
+}
+
+/// Every mode is exact at hard left, the centre and hard right, at any law.
+#[test]
+fn every_mode_is_exact_at_the_ends_and_the_centre() {
+    let law = 0.5;
+    let panning = |mode, pan| Panning {
+        mode,
+        law,
+        pan,
+        width: 1.0,
+        dual: DualPan::default(),
+    };
+    // Balance: the centre turned down by the law, a hard pan not.
+    assert!(close(panning(PanMode::Balance, 0.0).matrix(), Matrix { ll: 0.5, lr: 0.0, rl: 0.0, rr: 0.5 }));
+    assert!(close(panning(PanMode::Balance, -1.0).matrix(), Matrix { ll: 1.0, lr: 0.0, rl: 0.0, rr: 0.0 }));
+    // Classic: each side follows the mono taper.
+    assert!(close(panning(PanMode::Classic, 1.0).matrix(), Matrix { ll: 0.0, lr: 0.0, rl: 0.0, rr: 1.0 }));
+    assert!(close(panning(PanMode::Classic, 0.0).matrix(), Matrix { ll: 0.5, lr: 0.0, rl: 0.0, rr: 0.5 }));
+    // Stereo pan at full width and the centre leaves a stereo signal alone.
+    assert!(close(panning(PanMode::StereoPan, 0.0).matrix(), Matrix::UNITY));
+    // Dual pan at its default is the same.
+    assert!(close(panning(PanMode::DualPan, 0.0).matrix(), Matrix::UNITY));
+    assert_eq!(mono(-1.0, law), (1.0, 0.0));
+    assert_eq!(mono(0.0, law), (0.5, 0.5));
+    assert_eq!(mono(1.0, law), (0.0, 1.0));
+}
+
+#[test]
+fn width_narrows_a_stereo_pan_to_mono_and_swaps_it() {
+    let stereo = |width| {
+        Panning {
+            mode: PanMode::StereoPan,
+            law: 1.0,
+            pan: 0.0,
+            width,
+            dual: DualPan::default(),
+        }
+        .matrix()
+    };
+    // Mono: each input to both sides equally.
+    let (left, right) = stereo(0.0).apply(1.0, 0.0);
+    assert_eq!(left, right);
+    // Swapped.
+    assert!(close(stereo(-1.0), Matrix { ll: 0.0, lr: 1.0, rl: 1.0, rr: 0.0 }));
+    let mixer = after(SetWidth { id: t(2).into(), width: 0.0 });
+    assert_eq!(mixer.strip(t(2)).width, 0.0);
+    assert_eq!(
+        apply(&Mixer::default(), SetWidth { id: t(2).into(), width: 1.5 }),
+        Err(MixerError::WidthOutOfRange { width: 1.5 })
+    );
+}
+
+#[test]
+fn a_strip_uses_its_own_pan_mode_and_law_else_the_projects() {
+    let mixer = after(SetDefaultPanning {
+        mode: PanMode::Classic,
+        law: 0.5,
+    });
+    assert_eq!(mixer.panning(&mixer.strip(t(2))).mode, PanMode::Classic);
+    assert_eq!(mixer.panning(&mixer.strip(t(2))).law, 0.5);
+    let own = apply(&mixer, SetPanMode { id: t(2).into(), mode: Some(PanMode::StereoPan) }).expect("allowed");
+    let own = apply(&own, SetPanLaw { id: t(2).into(), law: Some(1.0) }).expect("allowed");
+    assert_eq!(own.panning(&own.strip(t(2))).mode, PanMode::StereoPan);
+    assert_eq!(own.panning(&own.strip(t(2))).law, 1.0);
+    let back = apply(&own, SetPanMode { id: t(2).into(), mode: None }).expect("allowed");
+    assert_eq!(back.panning(&back.strip(t(2))).mode, PanMode::Classic);
+    assert_eq!(
+        apply(&mixer, SetPanLaw { id: StripId::MASTER, law: Some(3.0) }),
+        Err(MixerError::PanLawOutOfRange { law: 3.0 })
+    );
+    assert_eq!(
+        apply(&mixer, SetDefaultPanning { mode: PanMode::Balance, law: 0.1 }),
+        Err(MixerError::PanLawOutOfRange { law: 0.1 })
+    );
+    assert_eq!(PanMode::from_reaper(PanMode::DualPan.to_reaper()), Some(PanMode::DualPan));
+    assert_eq!(PanMode::from_reaper(-1), None, "the project's");
+}
+
+#[test]
+fn dual_pan_places_each_input_on_its_own() {
+    let mixer = after(SetPanMode { id: t(4).into(), mode: Some(PanMode::DualPan) });
+    let mixer = apply(&mixer, SetDualPan { id: t(4).into(), left: 1.0, right: -1.0 }).expect("allowed");
+    let matrix = mixer.matrix(&tracks(), &routing(), t(4));
+    assert!(close(matrix, Matrix { ll: 0.0, lr: 1.0, rl: 1.0, rr: 0.0 }));
+    assert_eq!(
+        apply(&mixer, SetDualPan { id: t(4).into(), left: -2.0, right: 0.0 }),
+        Err(MixerError::PanOutOfRange { pan: -2.0 })
+    );
+}
+
+#[test]
+fn the_matrix_is_silent_when_muted_and_turned_over_when_inverted() {
+    let muted = after(SetMute { id: t(2).into(), muted: true });
+    assert_eq!(muted.matrix(&tracks(), &routing(), t(2)), Matrix::SILENT);
+    let inverted = after(SetPolarity { id: StripId::MASTER, inverted: true });
+    assert!(close(inverted.master_matrix(), Matrix::UNITY.scaled(-1.0)));
+}
+
+#[test]
+fn a_solo_safe_track_is_heard_through_anothers_solo() {
+    let soloed = after(SetSolo { id: t(2), soloed: true });
+    assert_eq!(soloed.pass(&tracks(), &routing(), t(4)), Pass::Off);
+    let safe = apply(&soloed, SetSoloSafe { id: t(4), safe: true }).expect("allowed");
+    assert_eq!(safe.pass(&tracks(), &routing(), t(4)), Pass::On);
+    assert_eq!(safe.pass(&tracks(), &routing(), t(3)), Pass::Off);
+    assert_eq!(apply(&soloed, SetSoloSafe { id: t(9), safe: true }), Err(MixerError::NoSuchTrack { id: t(9) }));
+}
+
+#[test]
+fn soloing_ignoring_routing_listens_to_only_whats_soloed() {
+    let mixer = after(SetSoloMode { mode: SoloMode::IgnoreRouting });
+    assert_eq!(mixer.passes(&tracks(), &routing()), None, "nothing soloed");
+    let soloed = apply(&mixer, SetSolo { id: t(2), soloed: true }).expect("allowed");
+    let passes = soloed.passes(&tracks(), &routing()).expect("soloing");
+    assert_eq!(passes, [Pass::Off, Pass::Monitor, Pass::Off, Pass::Off, Pass::Off]);
+}
+
+#[test]
+fn exclusive_solo_unsolos_the_others() {
+    let mixer = after(SetSolo { id: t(2), soloed: true });
+    let exclusive = apply(&mixer, SetExclusiveSolo { on: true }).expect("allowed");
+    let next = apply(&exclusive, SetSolo { id: t(4), soloed: true }).expect("allowed");
+    assert!(!next.strip(t(2)).soloed);
+    assert!(next.strip(t(4)).soloed);
+    // Not exclusive: both stay.
+    let both = apply(&mixer, SetSolo { id: t(4), soloed: true }).expect("allowed");
+    assert!(both.strip(t(2)).soloed && both.strip(t(4)).soloed);
+}
+
+#[test]
+fn a_track_has_a_colour_and_an_icon() {
+    let coloured = after(SetColor { id: t(2), color: Some(0xFF_00_00) });
+    let iconned = apply(&coloured, SetIcon { id: t(2), icon: Some("kick.png".into()) }).expect("allowed");
+    assert_eq!(
+        iconned.look(t(2)),
+        Look {
+            color: Some(0xFF_00_00),
+            icon: Some("kick.png".into())
+        }
+    );
+    let cleared = apply(&iconned, SetColor { id: t(2), color: None }).expect("allowed");
+    let cleared = apply(&cleared, SetIcon { id: t(2), icon: None }).expect("allowed");
+    assert_eq!(cleared.looks().count(), 0, "a default look isn't kept");
+    assert_eq!(iconned.without_track(t(2)).looks().count(), 0);
+    assert_eq!(apply(&coloured, SetColor { id: t(2), color: Some(0x1_00_00_00) }), Err(MixerError::BadColor { color: 0x1_00_00_00 }));
+    assert_eq!(apply(&coloured, SetIcon { id: t(2), icon: Some(" ".into()) }), Err(MixerError::EmptyIcon));
+    assert_eq!(apply(&coloured, SetColor { id: t(9), color: None }), Err(MixerError::NoSuchTrack { id: t(9) }));
+}
+
+#[test]
+fn the_master_goes_to_its_hardware_outputs() {
+    assert_eq!(Mixer::default().master_outputs, [MasterOutput::default()]);
+    let outputs = [MasterOutput::default(), MasterOutput {
+        outputs: Channels { start: 2, count: 2 },
+        gain: 0.5,
+        muted: false,
+    }];
+    let mixer = after(SetMasterOutputs { outputs: outputs.to_vec() });
+    assert_eq!(mixer.master_outputs, outputs);
+    assert_eq!(after(SetMasterOutputs { outputs: Vec::new() }).master_outputs, []);
+    let bad = MasterOutput {
+        outputs: Channels { start: 127, count: 2 },
+        ..MasterOutput::default()
+    };
+    assert_eq!(apply(&mixer, SetMasterOutputs { outputs: [bad].to_vec() }), Err(MixerError::BadOutput { output: bad }));
+}
+
+#[test]
+fn a_parent_send_lands_on_a_channel_of_its_parent() {
+    let mixer = after(SetParentOffset { id: t(2), offset: 2 });
+    assert_eq!(mixer.strip(t(2)).parent_offset, 2);
+    assert_eq!(
+        apply(&mixer, SetParentOffset { id: t(2), offset: 127 }),
+        Err(MixerError::OffsetOutOfRange { offset: 127 })
+    );
+}
+
+/// Old JSON (step 2's strips, no settings) still reads, with the defaults.
+#[test]
+fn json_without_the_new_fields_reads_as_the_defaults() {
+    let mixer: Mixer = serde_json::from_str(r#"{"master":{"gain":0.5},"tracks":{"2":{"pan":0.5}}}"#).expect("reads");
+    assert_eq!(mixer.strip(t(2)).width, 1.0);
+    assert_eq!(mixer.pan_law, 1.0);
+    assert_eq!(mixer.master_outputs, [MasterOutput::default()]);
+    let action: MixerAction = serde_json::from_str(r#"{"action":"set_width","id":"master","width":0.5}"#).expect("reads");
+    assert_eq!(action, SetWidth { id: StripId::MASTER, width: 0.5 });
+}

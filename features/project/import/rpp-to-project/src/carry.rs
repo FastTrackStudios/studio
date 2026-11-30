@@ -132,6 +132,7 @@ pub(crate) fn strip(from: &rpp::Track, place: &Place, notes: &mut Notes) -> Stri
             Some(MonitorMode::Off | MonitorMode::Unknown(_)) | None => Monitoring::Off,
         },
         input: record.and_then(|record| input(record.input)),
+        ..Strip::default()
     }
 }
 

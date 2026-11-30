@@ -25,24 +25,42 @@
 //! sum; at the top it goes to the master. The old engine's `share`
 //! (`render/node.rs:986`): edge 0 is the parent, else the master.
 //!
-//! **Not here:** groups and VCAs (`GroupFamily`), width and the other
-//! REAPER pan modes, sidechain keys in the solo rule (`with_keys`), the
-//! automation mode a fader writes in (`automation`), mix snapshots and
-//! variants.
+//! **Pan modes, laws and width** ([`PanMode`], [`Panning`], [`Matrix`]):
+//! REAPER's four modes and its law as a centre gain, each strip's own or
+//! the project's. [`Mixer::matrix`] is what a strip does to a stereo
+//! signal under all of them; [`Mixer::mix`] stays the old engine's
+//! balance at 0 dB, which the matrix equals at the default settings.
+//!
+//! **Solo** ([`SoloMode`]): in place (the old engine's rule, the default)
+//! or ignoring routing; exclusive solo as a setting as well as an action;
+//! a solo-safe strip (REAPER's solo defeat) is never silenced by another's
+//! solo.
+//!
+//! **A track's look** ([`Look`]): its colour and icon. Here, not on
+//! `track`, because the strip is where they're shown and set (the mixer,
+//! the track panel), and this keeps a colour change out of every crate
+//! that only needs names and folders.
+//!
+//! **Not here:** groups and VCAs (`group`, which builds on this crate:
+//! ganged edits and the VCA rule), sidechain keys in the solo rule
+//! (`with_keys`), the automation mode a fader writes in (`automation`),
+//! mix snapshots (`mix-snapshot`).
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
 
+mod pan;
 mod solo;
 
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
 
-use routing::Routing;
+use routing::{Channels, Routing};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::{TrackId, Tracks};
 
+pub use pan::{DualPan, MAX_PAN_LAW, MIN_PAN_LAW, Matrix, PanMode, Panning, mono};
 pub use solo::Pass;
 
 /// The loudest a strip's volume goes: 4 is about +12 dB.
@@ -102,10 +120,82 @@ pub struct Strip {
     /// What it records from, or nothing. A track's only.
     #[serde(default)]
     pub input: Option<Input>,
+    /// Stereo width, −1 (sides swapped) to 1 (as it is), 0 mono: REAPER's
+    /// `D_WIDTH`. Acts in [`PanMode::StereoPan`].
+    #[serde(default = "unity")]
+    pub width: f64,
+    /// Its own pan mode, or the project's ([`Mixer::pan_mode`]).
+    #[serde(default)]
+    pub pan_mode: Option<PanMode>,
+    /// Its own pan law as the gain at the centre, or the project's.
+    #[serde(default)]
+    pub pan_law: Option<f64>,
+    /// Its two pans in [`PanMode::DualPan`].
+    #[serde(default)]
+    pub dual: DualPan,
+    /// Never silenced by another track's solo: REAPER's solo defeat
+    /// (`MUTESOLO`'s third field). A track's only.
+    #[serde(default)]
+    pub solo_safe: bool,
+    /// Which channel of its parent (or the master) its parent send lands
+    /// on, from 0: REAPER's `C_MAINSEND_OFFS` (`MAINSEND`'s second field).
+    /// A track's only.
+    #[serde(default)]
+    pub parent_offset: u32,
 }
 
 fn unity() -> f64 {
     1.0
+}
+
+/// A track's look: its colour and icon.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Look {
+    /// `0xRRGGBB`, or none (the theme's).
+    #[serde(default)]
+    pub color: Option<u32>,
+    /// The icon's name or file, as the track panel finds it (REAPER's
+    /// `TRACKIMGFN`), or none.
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+/// One of the master's hardware outputs (REAPER's `MASTERHWOUT`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MasterOutput {
+    /// Which outputs of the sound card, from 0.
+    pub outputs: Channels,
+    #[serde(default = "unity")]
+    pub gain: f64,
+    #[serde(default)]
+    pub muted: bool,
+}
+
+impl Default for MasterOutput {
+    /// The sound card's first two outputs, at unity.
+    fn default() -> MasterOutput {
+        MasterOutput {
+            outputs: Channels { start: 0, count: 2 },
+            gain: 1.0,
+            muted: false,
+        }
+    }
+}
+
+fn first_outputs() -> Vec<MasterOutput> {
+    vec![MasterOutput::default()]
+}
+
+/// How a solo is heard.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SoloMode {
+    /// In place, through its routing: the old engine's rule ([`Pass`]).
+    #[default]
+    InPlace,
+    /// Straight to the master, ignoring where it's routed (REAPER's plain
+    /// solo): only what's soloed is heard, each as a listen.
+    IgnoreRouting,
 }
 
 impl Default for Strip {
@@ -120,6 +210,12 @@ impl Default for Strip {
             armed: false,
             monitoring: Monitoring::Off,
             input: None,
+            width: 1.0,
+            pan_mode: None,
+            pan_law: None,
+            dual: DualPan::default(),
+            solo_safe: false,
+            parent_offset: 0,
         }
     }
 }
@@ -130,6 +226,14 @@ impl Strip {
         self.gain = if self.gain.is_nan() { 1.0 } else { self.gain.clamp(0.0, MAX_GAIN) };
         self.pan = if self.pan.is_nan() { 0.0 } else { self.pan.clamp(-1.0, 1.0) };
         self.input = self.input.filter(|input| check_input(*input).is_ok());
+        self.width = if self.width.is_nan() { 1.0 } else { self.width.clamp(-1.0, 1.0) };
+        self.pan_law = self.pan_law.filter(|law| check_pan_law(*law).is_ok());
+        let side = |pan: f64| if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) };
+        self.dual = DualPan {
+            left: side(self.dual.left),
+            right: side(self.dual.right),
+        };
+        self.parent_offset = self.parent_offset.min(routing::MAX_CHANNELS - 2);
         self
     }
 }
@@ -200,14 +304,50 @@ pub fn balance(pan: f64) -> (f64, f64) {
     ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0))
 }
 
-/// The master's strip and every track's.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// The master's strip and every track's, and the mixer's settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Mixer {
     #[serde(default)]
     pub master: Strip,
     /// Tracks whose strip isn't the default, by track.
     #[serde(default)]
     tracks: BTreeMap<TrackId, Strip>,
+    /// Tracks with a colour or icon, by track.
+    #[serde(default)]
+    looks: BTreeMap<TrackId, Look>,
+    /// The pan mode of every strip without its own (REAPER's project
+    /// `PANMODE`).
+    #[serde(default)]
+    pub pan_mode: PanMode,
+    /// The pan law, as the gain at the centre, of every strip without its
+    /// own (REAPER's project `PANLAW`): 1, 0 dB, as the old engine had it.
+    #[serde(default = "unity")]
+    pub pan_law: f64,
+    #[serde(default)]
+    pub solo_mode: SoloMode,
+    /// Soloing a track unsolos every other.
+    #[serde(default)]
+    pub exclusive_solo: bool,
+    /// Where the master goes: none is nowhere (a render still hears it).
+    #[serde(default = "first_outputs")]
+    pub master_outputs: Vec<MasterOutput>,
+}
+
+impl Default for Mixer {
+    /// Every strip the default, balance at 0 dB, solo in place, the master
+    /// to the first two outputs.
+    fn default() -> Mixer {
+        Mixer {
+            master: Strip::default(),
+            tracks: BTreeMap::new(),
+            looks: BTreeMap::new(),
+            pan_mode: PanMode::Balance,
+            pan_law: 1.0,
+            solo_mode: SoloMode::InPlace,
+            exclusive_solo: false,
+            master_outputs: first_outputs(),
+        }
+    }
 }
 
 impl Mixer {
@@ -223,7 +363,7 @@ impl Mixer {
                 input: None,
                 ..master.tidy()
             },
-            tracks: BTreeMap::new(),
+            ..Mixer::default()
         };
         for (track, strip) in strips {
             if tracks.get(track).is_some() {
@@ -231,6 +371,35 @@ impl Mixer {
             }
         }
         mixer
+    }
+
+    /// This mixer with these looks, those for tracks not in `tracks` left
+    /// out (an importer's or a merged document's).
+    pub fn with_looks(mut self, looks: impl IntoIterator<Item = (TrackId, Look)>, tracks: &Tracks) -> Mixer {
+        for (track, look) in looks {
+            if tracks.get(track).is_some() {
+                self.set_look(track, look);
+            }
+        }
+        self
+    }
+
+    /// A track's look: none unless it's been given one.
+    pub fn look(&self, track: TrackId) -> Look {
+        self.looks.get(&track).cloned().unwrap_or_default()
+    }
+
+    /// The tracks with a colour or icon.
+    pub fn looks(&self) -> impl Iterator<Item = (TrackId, &Look)> {
+        self.looks.iter().map(|(track, look)| (*track, look))
+    }
+
+    fn set_look(&mut self, track: TrackId, look: Look) {
+        if look == Look::default() {
+            self.looks.remove(&track);
+        } else {
+            self.looks.insert(track, look);
+        }
     }
 
     /// A track's strip: the default unless it's been changed.
@@ -252,7 +421,42 @@ impl Mixer {
     pub fn without_track(&self, track: TrackId) -> Mixer {
         let mut next = self.clone();
         next.tracks.remove(&track);
+        next.looks.remove(&track);
         next
+    }
+
+    /// A strip's panning, the project's mode and law put in where it has
+    /// none of its own.
+    pub fn panning(&self, strip: &Strip) -> Panning {
+        Panning {
+            mode: strip.pan_mode.unwrap_or(self.pan_mode),
+            law: strip.pan_law.unwrap_or(self.pan_law),
+            pan: strip.pan,
+            width: strip.width,
+            dual: strip.dual,
+        }
+    }
+
+    /// What `track`'s fader does to a stereo signal under its pan mode, law
+    /// and width: silent as [`mix`](Self::mix) is, otherwise its panning's
+    /// matrix times its volume, negative when its polarity is inverted. At
+    /// the default settings its diagonal is [`mix`](Self::mix)'s.
+    pub fn matrix(&self, tracks: &Tracks, routing: &Routing, track: TrackId) -> Matrix {
+        let strip = self.strip(track);
+        if tracks.get(track).is_none() || strip.muted || self.pass(tracks, routing, track) == Pass::Off {
+            return Matrix::SILENT;
+        }
+        self.strip_matrix(&strip)
+    }
+
+    /// The master's, as [`matrix`](Self::matrix).
+    pub fn master_matrix(&self) -> Matrix {
+        if self.master.muted { Matrix::SILENT } else { self.strip_matrix(&self.master) }
+    }
+
+    fn strip_matrix(&self, strip: &Strip) -> Matrix {
+        let sign = if strip.inverted { -1.0 } else { 1.0 };
+        self.panning(strip).matrix().scaled(sign * strip.gain)
     }
 
     fn set(&mut self, track: TrackId, strip: Strip) {
@@ -293,8 +497,22 @@ impl Mixer {
     /// What every track does while something is soloed, in track order;
     /// `None` when nothing is.
     pub fn passes(&self, tracks: &Tracks, routing: &Routing) -> Option<Vec<Pass>> {
-        let soloed: Vec<bool> = tracks.all().iter().map(|track| self.strip(track.id).soloed).collect();
-        solo::passes(tracks, routing, &soloed)
+        let strips: Vec<Strip> = tracks.all().iter().map(|track| self.strip(track.id)).collect();
+        let soloed: Vec<bool> = strips.iter().map(|strip| strip.soloed).collect();
+        let mut passes = match self.solo_mode {
+            SoloMode::InPlace => solo::passes(tracks, routing, &soloed)?,
+            SoloMode::IgnoreRouting if soloed.iter().any(|soloed| *soloed) => soloed
+                .iter()
+                .map(|soloed| if *soloed { Pass::Monitor } else { Pass::Off })
+                .collect(),
+            SoloMode::IgnoreRouting => return None,
+        };
+        for (pass, strip) in passes.iter_mut().zip(&strips) {
+            if strip.solo_safe && *pass == Pass::Off {
+                *pass = Pass::On;
+            }
+        }
+        Some(passes)
     }
 
     /// The mixer after `action` with these `tracks`, or why it's refused.
@@ -326,7 +544,15 @@ impl Mixer {
             }
             MixerAction::SetMute { id, muted } => put(*id, Strip { muted: *muted, ..strip(*id)? }),
             MixerAction::SetPolarity { id, inverted } => put(*id, Strip { inverted: *inverted, ..strip(*id)? }),
-            MixerAction::SetSolo { id, soloed } => put((*id).into(), Strip { soloed: *soloed, ..track_strip(*id)? }),
+            MixerAction::SetSolo { id, soloed } => {
+                let strip = Strip { soloed: *soloed, ..track_strip(*id)? };
+                if *soloed && self.exclusive_solo {
+                    for (other, strip) in self.strips().filter(|(other, _)| other != id) {
+                        put(other.into(), Strip { soloed: false, ..*strip });
+                    }
+                }
+                put((*id).into(), strip);
+            }
             MixerAction::SoloOnly { id } => {
                 let soloed = Strip { soloed: true, ..track_strip(*id)? };
                 for (other, strip) in self.strips().filter(|(other, _)| other != id) {
@@ -358,9 +584,88 @@ impl Mixer {
                 }
                 put((*id).into(), Strip { input: *input, ..track_strip(*id)? });
             }
+            MixerAction::SetWidth { id, width } => {
+                if !(-1.0..=1.0).contains(width) {
+                    return Err(MixerError::WidthOutOfRange { width: *width });
+                }
+                put(*id, Strip { width: *width, ..strip(*id)? });
+            }
+            MixerAction::SetPanMode { id, mode } => put(*id, Strip { pan_mode: *mode, ..strip(*id)? }),
+            MixerAction::SetPanLaw { id, law } => {
+                if let Some(law) = law {
+                    check_pan_law(*law)?;
+                }
+                put(*id, Strip { pan_law: *law, ..strip(*id)? });
+            }
+            MixerAction::SetDualPan { id, left, right } => {
+                check_pan(*left)?;
+                check_pan(*right)?;
+                put(
+                    *id,
+                    Strip {
+                        dual: DualPan { left: *left, right: *right },
+                        ..strip(*id)?
+                    },
+                );
+            }
+            MixerAction::SetSoloSafe { id, safe } => put((*id).into(), Strip { solo_safe: *safe, ..track_strip(*id)? }),
+            MixerAction::SetParentOffset { id, offset } => {
+                if *offset > routing::MAX_CHANNELS - 2 {
+                    return Err(MixerError::OffsetOutOfRange { offset: *offset });
+                }
+                put(
+                    (*id).into(),
+                    Strip {
+                        parent_offset: *offset,
+                        ..track_strip(*id)?
+                    },
+                );
+            }
+            MixerAction::SetDefaultPanning { mode, law } => {
+                check_pan_law(*law)?;
+                next.pan_mode = *mode;
+                next.pan_law = *law;
+            }
+            MixerAction::SetSoloMode { mode } => next.solo_mode = *mode,
+            MixerAction::SetExclusiveSolo { on } => next.exclusive_solo = *on,
+            MixerAction::SetColor { id, color } => {
+                track_strip(*id)?;
+                if color.is_some_and(|color| color > 0xFF_FF_FF) {
+                    return Err(MixerError::BadColor { color: color.unwrap_or_default() });
+                }
+                next.set_look(*id, Look { color: *color, ..self.look(*id) });
+            }
+            MixerAction::SetIcon { id, icon } => {
+                track_strip(*id)?;
+                if icon.as_ref().is_some_and(|icon| icon.trim().is_empty()) {
+                    return Err(MixerError::EmptyIcon);
+                }
+                next.set_look(*id, Look { icon: icon.clone(), ..self.look(*id) });
+            }
+            MixerAction::SetMasterOutputs { outputs } => {
+                for output in outputs {
+                    check_output(output)?;
+                }
+                next.master_outputs.clone_from(outputs);
+            }
         }
         Ok(next)
     }
+}
+
+fn check_pan_law(law: f64) -> Result<(), MixerError> {
+    if (MIN_PAN_LAW..=MAX_PAN_LAW).contains(&law) { Ok(()) } else { Err(MixerError::PanLawOutOfRange { law }) }
+}
+
+/// An output pair (or one, or more) the sound card can have, at a gain a
+/// fader can reach.
+fn check_output(output: &MasterOutput) -> Result<(), MixerError> {
+    let Channels { start, count } = output.outputs;
+    let fits = count >= 1 && start.checked_add(count).is_some_and(|end| end <= routing::MAX_CHANNELS);
+    if !fits || !(0.0..=MAX_GAIN).contains(&output.gain) {
+        return Err(MixerError::BadOutput { output: *output });
+    }
+    Ok(())
 }
 
 fn check_gain(gain: f64) -> Result<(), MixerError> {
@@ -387,7 +692,10 @@ fn check_input(input: Input) -> Result<(), MixerError> {
 ///
 /// Covers the old `TRACK_SET` (volume, pan, mute, solo, phase, monitor),
 /// `TRACK_ARM` (record arm and input), and the Tracks service's
-/// `set_solo_exclusive`, `clear_all_solo`, `mute_all`/`unmute_all`.
+/// `set_solo_exclusive`, `clear_all_solo`, `mute_all`/`unmute_all` and
+/// `set_color`; and what REAPER's track has that the old engine didn't
+/// act on: width, pan mode and law, dual pan, solo defeat, the parent
+/// send's channel, the icon, the master's hardware outputs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum MixerAction {
@@ -418,6 +726,48 @@ pub enum MixerAction {
         #[serde(default)]
         input: Option<Input>,
     },
+    /// Set a strip's stereo width: −1 sides swapped, 0 mono, 1 as it is.
+    SetWidth { id: StripId, width: f64 },
+    /// Give a strip its own pan mode, or (none) the project's.
+    SetPanMode {
+        id: StripId,
+        #[serde(default)]
+        mode: Option<PanMode>,
+    },
+    /// Give a strip its own pan law (the gain at the centre, 0.25 to 2),
+    /// or (none) the project's.
+    SetPanLaw {
+        id: StripId,
+        #[serde(default)]
+        law: Option<f64>,
+    },
+    /// Set a strip's two pans for dual pan, each −1 to 1.
+    SetDualPan { id: StripId, left: f64, right: f64 },
+    /// Make a track solo-safe (never silenced by another's solo), or not.
+    SetSoloSafe { id: TrackId, safe: bool },
+    /// Which channel of its parent a track's parent send lands on.
+    SetParentOffset { id: TrackId, offset: u32 },
+    /// The pan mode and law of every strip without its own.
+    SetDefaultPanning { mode: PanMode, law: f64 },
+    /// Solo in place, or ignoring routing.
+    SetSoloMode { mode: SoloMode },
+    /// Whether soloing a track unsolos every other.
+    SetExclusiveSolo { on: bool },
+    /// A track's colour (`0xRRGGBB`), or none.
+    SetColor {
+        id: TrackId,
+        #[serde(default)]
+        color: Option<u32>,
+    },
+    /// A track's icon, or none.
+    SetIcon {
+        id: TrackId,
+        #[serde(default)]
+        icon: Option<String>,
+    },
+    /// Where the master goes: its hardware outputs, each with its gain and
+    /// mute. None is nowhere.
+    SetMasterOutputs { outputs: Vec<MasterOutput> },
 }
 
 /// Why a mixer action was refused.
@@ -432,6 +782,18 @@ pub enum MixerError {
     PanOutOfRange { pan: f64 },
     #[error("that input doesn't exist: an audio input is 0 to 1023, a MIDI channel 1 to 16")]
     BadInput { input: Input },
+    #[error("a width of {width} is outside −1 to 1")]
+    WidthOutOfRange { width: f64 },
+    #[error("a pan law of {law} is outside {MIN_PAN_LAW} to {MAX_PAN_LAW} (the gain at the centre)")]
+    PanLawOutOfRange { law: f64 },
+    #[error("a parent channel of {offset} is past the last pair")]
+    OffsetOutOfRange { offset: u32 },
+    #[error("{color:#x} isn't a colour: 0xRRGGBB")]
+    BadColor { color: u32 },
+    #[error("an icon needs a name")]
+    EmptyIcon,
+    #[error("the master can't go to those outputs at that gain")]
+    BadOutput { output: MasterOutput },
 }
 
 /// A meter's reading: one track's levels as linear magnitudes (not dB),

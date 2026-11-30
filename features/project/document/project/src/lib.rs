@@ -569,6 +569,13 @@ impl ProjectAction {
                 X::SetRecordArm { .. } => "Arm track",
                 X::SetMonitoring { .. } => "Monitoring",
                 X::SetInput { .. } => "Track input",
+                X::SetWidth { .. } => "Track width",
+                X::SetPanMode { .. } | X::SetPanLaw { .. } | X::SetDualPan { .. } | X::SetDefaultPanning { .. } => "Pan mode",
+                X::SetSoloSafe { .. } | X::SetSoloMode { .. } | X::SetExclusiveSolo { .. } => "Solo mode",
+                X::SetParentOffset { .. } => "Parent channel",
+                X::SetColor { .. } => "Track colour",
+                X::SetIcon { .. } => "Track icon",
+                X::SetMasterOutputs { .. } => "Master outputs",
             },
             ProjectAction::Fx(action) => match action {
                 F::AddEffect { .. } => "Add effect",
