@@ -22,7 +22,7 @@
 //!   ordinary values: one file per armed track ([`take_file_name`]) and a
 //!   take per pass ([`Take`]), each an audio item over its pass, moved
 //!   earlier by the input latency ([`Compensation`]). [`Take::add_item`] is
-//!   the item action; where it lands is [`choose_take_lane`]'s
+//!   the item action (of the kind the recorder names); where it lands is [`choose_take_lane`]'s
 //!   ([`LaneChoice`]), which the comping contract turns into its own lane
 //!   actions.
 //!
@@ -39,8 +39,7 @@ use alloc::{
     vec::Vec,
 };
 
-use audio_item::AudioItem;
-use item::{ItemAction, ItemId};
+use item::{Item, ItemAction, ItemId, KindData};
 use mixer::{Monitoring, Strip};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -470,11 +469,17 @@ pub struct Take {
 }
 
 impl Take {
-    /// The take as an audio item, `id`: the action that puts it on its
-    /// track. Which lane it sits on is comping's, by [`choose_take_lane`].
-    pub fn add_item(&self, id: ItemId) -> ItemAction {
-        let mut item = AudioItem::new(self.media.clone()).item(id, self.track, self.position, self.length);
-        item.offset = self.offset;
+    /// The take as an item `id` of `kind` with that kind's `data` (for
+    /// audio, `audio_item::KIND` and `AudioItem::new(&take.media).to_data()`:
+    /// the recorder's to say, so the project needn't know the kinds): the
+    /// action that puts it on its track. Which lane it sits on is
+    /// comping's, by [`choose_take_lane`].
+    pub fn add_item(&self, id: ItemId, kind: &str, data: KindData) -> ItemAction {
+        let item = Item {
+            offset: self.offset,
+            data,
+            ..Item::new(id, self.track, kind, self.position, self.length)
+        };
         ItemAction::AddItem { item }
     }
 }

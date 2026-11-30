@@ -307,7 +307,7 @@ fn the_round_trip_moves_every_take_earlier_in_its_file() {
 }
 
 #[test]
-fn a_take_is_an_ordinary_audio_item() {
+fn a_take_is_an_ordinary_item_of_the_kind_the_recorder_names() {
     let take = Take {
         track: T1,
         media: "Media/Vox-01.wav".into(),
@@ -316,12 +316,12 @@ fn a_take_is_an_ordinary_audio_item() {
         length: 2.5,
         offset: 0.01,
     };
-    let ItemAction::AddItem { item } = take.add_item(ItemId(7)) else {
+    let data = item::KindData::from([("source".into(), KindValue::Text(take.media.clone()))]);
+    let ItemAction::AddItem { item } = take.add_item(ItemId(7), "audio", data.clone()) else {
         panic!("a take is added as an item")
     };
     assert_eq!((item.id, item.track, item.position, item.length, item.offset), (ItemId(7), T1, 4.0, 2.5, 0.01));
-    assert_eq!(item.kind, "audio");
-    assert_eq!(item.data.get("source"), Some(&KindValue::Text("Media/Vox-01.wav".into())));
+    assert_eq!((item.kind.as_str(), item.data), ("audio", data));
 }
 
 // ── where a take goes: old recording.rs's tests, ported ─────────────────

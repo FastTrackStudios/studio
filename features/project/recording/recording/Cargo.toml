@@ -12,7 +12,6 @@ kind = "contract"
 [dependencies]
 track.workspace = true
 item.workspace = true
-audio-item.workspace = true
 mixer.workspace = true
 serde.workspace = true
 schemars.workspace = true
