@@ -13,7 +13,7 @@ use std::{
 use parameters::{Normalized, Parameter, ParameterId, Taper, Unit};
 use plugin_host::{
     AudioPort, Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Latency, Lifecycle, PluginError, PluginHost,
-    PluginId, Ports, ScanReport, State, Tail,
+    PluginId, Ports, ReloadError, ReloadReport, Reloading, ScanReport, State, Tail,
 };
 
 /// The made-up gain effect, as a CLAP would be.
@@ -356,6 +356,51 @@ impl PluginHost for FakeHost {
             Health::Fine
         };
         self.lock().health.insert(id, health);
+    }
+}
+
+/// A reload makes each instance again from its own state: the values and
+/// lifecycle are what they were, which is all a fake build can change.
+impl Reloading for FakeHost {
+    fn reload(&self, path: String) -> Result<ReloadReport, ReloadError> {
+        let plugins: Vec<PluginId> = self
+            .plugins
+            .iter()
+            .filter(|made| made.descriptor.path.as_deref() == Some(path.as_str()))
+            .map(|made| made.descriptor.id.clone())
+            .collect();
+        if plugins.is_empty() {
+            return Err(ReloadError::NotABundle { path });
+        }
+        let instances: Vec<InstanceId> = self
+            .lock()
+            .instances
+            .values()
+            .filter(|running| plugins.contains(&running.instance.plugin))
+            .map(|running| running.instance.id)
+            .collect();
+        if instances.is_empty() {
+            return Err(ReloadError::NoInstances { path });
+        }
+        let mut report = ReloadReport {
+            copy: format!("{path}.reloaded"),
+            path,
+            instances: instances.len() as u32,
+            reloaded: 0,
+            failed: Vec::new(),
+            state_bytes: 0,
+        };
+        for instance in instances {
+            let carried = self.save_state(instance).and_then(|state| {
+                report.state_bytes += state.0.len() as u64;
+                self.load_state(instance, state)
+            });
+            match carried {
+                Ok(()) => report.reloaded += 1,
+                Err(why) => report.failed.push((instance, why.to_string())),
+            }
+        }
+        Ok(report)
     }
 }
 

@@ -23,7 +23,8 @@
    0 clap-extensions
    2 click-instrument
   12 color-palette
-  47 comping
+  50 comping
+   0 comping-dsp
    4 components
    3 control-surface
    0 cradle-mix
@@ -54,16 +55,20 @@
    1 finale-import
   14 fixture
   12 fts-audio-ui
-  19 fx-chain
+  20 fx-chain
    0 gdtf
    6 graph
    2 graph-conformance
    2 graph-engine
    0 graph-fake
   16 group
+   0 history
    0 hits-dsp
    1 interchange
-  46 item
+  48 item
+   2 jobs
+   1 jobs-conformance
+   0 jobs-fake
    3 key-bindings
    0 key-profiles
    1 keyboard-focus
@@ -90,10 +95,13 @@
    0 lyrics-view
    0 mackie-control
    5 macro-modulation
-  19 marker
+  21 marker
   14 media
    1 media-conformance
    2 media-store
+   2 media-streaming
+   1 media-streaming-conformance
+   0 media-streaming-fake
    2 metronome
   11 mic-modeling-dsp
    0 mic-modeling-view
@@ -106,8 +114,9 @@
    9 midi-item
    2 midi-item-document
    2 midi-item-player
-  16 mix-snapshot
-  21 mixer
+  17 mix-snapshot
+   0 mix-variants
+  22 mixer
    1 mixer-view
    3 mixer-view-model
   11 modulation-dsp
@@ -119,6 +128,7 @@
    2 offline-device
    6 parameters
   12 patch
+   0 performance-meter
    0 pitch-detection-dsp
   16 pitch-dsp
    0 placement-dsp
@@ -132,19 +142,25 @@
    2 plugin-processors
    4 preset-browser
    1 pro-tools
-  73 processor
+  75 processor
   10 processor-conformance
   15 project
    3 project-conformance
    0 project-conversion
    0 project-document
+   0 project-export
+   0 project-file
    2 project-graph
    0 quantize-dsp
   16 recording
-  16 render
+  18 render
+   0 render-ahead
+   1 render-conformance
+   0 render-fake
   14 reverb-dsp
    0 reverb-view
-  23 routing
+   0 room
+  24 routing
    4 rpp
    2 rpp-to-project
    8 sample-stream
@@ -169,6 +185,8 @@
    0 signal-widgets
    0 slicing-dsp
    0 slip-dsp
+   0 song-chart
+   0 song-key
    4 song-map
    2 sound-card
    1 sound-space
@@ -185,18 +203,18 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-  50 tempo-map
+  52 tempo-map
   14 theme
-  84 time
+  86 time
    2 time-conformance
-  47 timebase
+  49 timebase
    0 timecode
    8 timeline
    1 timeline-editing
    0 timeline-state
    0 timeline-view
    1 timeline-view-model
-  54 track
+  60 track
    2 track-conformance
    2 track-fader
    0 track-template
@@ -215,5 +233,7 @@
    0 video-edit-list
    6 video-item
    0 video-item-document
+   0 vocal-leveling
    4 vocal-leveling-dsp
+   0 workspace
    0 xtask

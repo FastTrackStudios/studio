@@ -12,6 +12,9 @@
 //!   someone's, or is alone, with its actions ([`ConnectionAction`]) and
 //!   rule ([`Connection::apply`]): old `SESSION_TOGETHER_SHARE`, `_JOIN`
 //!   and `_LEAVE` (share, connect, disconnect).
+//! - [`ConnectionStatus`]: what the collaboration control shows of it: the
+//!   connection, how many others are on it, and why the last share or
+//!   connect failed (old `SESSION_TOGETHER`'s `status` and `error`).
 //!
 //! **What every carrier promises** (`carrier-conformance`): bytes sent to
 //! one peer reach that peer and nobody else; bytes sent to everyone reach
@@ -29,6 +32,10 @@ use alloc::{string::String, vec::Vec};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+mod status;
+
+pub use self::status::ConnectionStatus;
 
 /// The most one message holds on old Studio's relay (`FRAME`, 8 MiB): a
 /// carrier may take more, never less, so a session splits nothing smaller.

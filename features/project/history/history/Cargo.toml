@@ -1,0 +1,18 @@
+[package]
+name = "history"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The project's history as values: every step, who made it and with what action, named steps that span several calls, marks, the revision a call was read at, and going back to a step or a mark"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

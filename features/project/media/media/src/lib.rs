@@ -9,8 +9,10 @@
 //! **Not here yet** (today's media has them; each has a home in this
 //! folder): FLAC, Ogg, MP3 and AAC decoding; memory-mapped and streamed
 //! reading for files too big to hold (`sample-stream`); the preload budget;
-//! peaks (`.sessionpeaks`, `.reapeaks`); the Media Bay (usage counts,
-//! replace, rename); proxies and share links (`media-streaming`); audio
+//! reading and writing peaks files (their values, ladder and place are
+//! [`MediaPeaks`] and [`peaks_path`], here); the Media Bay (usage counts,
+//! replace, rename); proxies and share links (`media-streaming`, its
+//! contract beside this one); audio
 //! accessors; serving song files to a peer.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -116,6 +118,9 @@ pub trait MediaStore {
     /// Where relative ids are found from now on: the project's folder.
     fn set_folder(&self, folder: String);
 }
+
+mod peaks;
+pub use self::peaks::*;
 
 #[cfg(test)]
 mod tests {

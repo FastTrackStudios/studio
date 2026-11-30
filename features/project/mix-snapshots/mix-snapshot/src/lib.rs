@@ -27,7 +27,7 @@
 //! **Not here:** mix variants (`MIX_VARIANTS_*`: auditions of several
 //! snapshots of one decision, blind labels, votes, loudness matching). They
 //! are built from these pieces (a variant is a scoped snapshot; switching
-//! is [`recall`] without an undo step) and belong to a `mix-variant`
+//! is [`recall`] without an undo step) and belong to the `mix-variants`
 //! contract beside this one.
 #![no_std]
 #![forbid(unsafe_code)]

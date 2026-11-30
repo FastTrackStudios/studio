@@ -18,12 +18,18 @@
 //! Ids here may outlive what they name (someone else removes a track you
 //! had selected): [`Timeline::prune`] drops the ones that are gone.
 //!
+//! - [`Arrangement`] ([`arrangement`]): items outlined or filled, and the
+//!   page of bars a window steps through; [`arrangement::resolve_span`]:
+//!   what a view frames.
+//!
 //! **Not here:** razor areas, the grid and its divisions, zoom history,
 //! a drag in progress, peers' pointers, envelope point selection.
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
+
+pub mod arrangement;
 
 use alloc::vec::Vec;
 
@@ -32,6 +38,8 @@ use marker::MarkId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
+
+pub use self::arrangement::{Arrangement, ArrangementAction, ArrangementError, ItemStyle, Page, PageAt, PageFrame, SpanAsk};
 
 /// A stretch of the song in seconds, from `start` up to `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -1051,7 +1051,9 @@ name = "audio-device"
 version = "0.1.0"
 dependencies = [
  "audio",
+ "schemars",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "time 0.1.0",
 ]
@@ -2399,6 +2401,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "comping-dsp"
+version = "0.1.0"
+dependencies = [
+ "comping",
 ]
 
 [[package]]
@@ -6440,6 +6449,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1489f81ead4b71a09ddeab6850c0356c0932587637d753f21ee1010ab875b013"
 
 [[package]]
+name = "history"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "hits-dsp"
 version = "0.1.0"
 dependencies = [
@@ -7322,6 +7341,32 @@ checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
 dependencies = [
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "jobs"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "jobs-conformance"
+version = "0.1.0"
+dependencies = [
+ "jobs",
+]
+
+[[package]]
+name = "jobs-fake"
+version = "0.1.0"
+dependencies = [
+ "jobs",
+ "jobs-conformance",
 ]
 
 [[package]]
@@ -8489,6 +8534,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]
@@ -8591,6 +8637,32 @@ dependencies = [
  "media-conformance",
  "rubato",
  "time 0.1.0",
+]
+
+[[package]]
+name = "media-streaming"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "media-streaming-conformance"
+version = "0.1.0"
+dependencies = [
+ "media-streaming",
+]
+
+[[package]]
+name = "media-streaming-fake"
+version = "0.1.0"
+dependencies = [
+ "media-streaming",
+ "media-streaming-conformance",
 ]
 
 [[package]]
@@ -8868,6 +8940,22 @@ version = "0.1.0"
 dependencies = [
  "fx-chain",
  "item",
+ "mixer",
+ "routing",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "mix-variants"
+version = "0.1.0"
+dependencies = [
+ "fx-chain",
+ "item",
+ "mix-snapshot",
  "mixer",
  "routing",
  "schemars",
@@ -10592,6 +10680,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "performance-meter"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "petgraph"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11380,6 +11477,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "project-export"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "project-file"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "project-graph"
 version = "0.1.0"
 dependencies = [
@@ -11997,11 +12114,39 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 name = "render"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "marker",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "render-ahead"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "track",
+]
+
+[[package]]
+name = "render-conformance"
+version = "0.1.0"
+dependencies = [
+ "render",
+ "track",
+]
+
+[[package]]
+name = "render-fake"
+version = "0.1.0"
+dependencies = [
+ "render",
+ "render-conformance",
  "track",
 ]
 
@@ -12164,6 +12309,16 @@ checksum = "18bd8a37d17a58532776dcdf6041ce64929adca78e8489d5cacbafe99229d3e1"
 dependencies = [
  "bytemuck",
  "byteorder",
+]
+
+[[package]]
+name = "room"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -13534,6 +13689,26 @@ name = "softaes"
 version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c63890bd112432d974bab5e562a256e2ea23c6b690c02f0e2210d774e6ead2b"
+
+[[package]]
+name = "song-chart"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "song-key"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "song-map"
@@ -16441,6 +16616,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vocal-leveling"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "vocal-leveling-dsp"
 version = "0.1.0"
 dependencies = [
@@ -18093,6 +18280,16 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "workspace"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "world-sys"

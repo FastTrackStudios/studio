@@ -25,6 +25,11 @@
 //!   peak and the rest, values only), and [`normalize_db`]: the gain a
 //!   normalise target asks for.
 //!
+//! - **Listening** ([`ListenAction`], the [`Listening`] service): only what
+//!   feeds a point of the mix rendered offline and measured ([`Figures`]),
+//!   a drum piece's hits and its mics' alignment, the whole mix measured,
+//!   live taps, the listen cache, a track's own samples and peaks.
+//!
 //! **Naming** follows old Studio (`/`, `\` and `:` become `-`; an empty
 //! name is `Mix`; `default_render_file`, `mix_measure.rs:962`) with
 //! REAPER's wildcards (`$project`, `$track`, `$tracknumber`, `$region`,
@@ -664,6 +669,9 @@ pub enum RenderError {
 pub fn request_schema() -> schemars::Schema {
     schemars::schema_for!(RenderRequest)
 }
+
+mod listening;
+pub use self::listening::*;
 
 #[cfg(test)]
 mod tests;

@@ -27,6 +27,10 @@
 //!   among the track's take lanes (comping's), or a new lane made by
 //!   comping's own `add_lane`, and the item's `lane` set.
 //!
+//! - [`Recorder`] and [`RecorderAction`]: starting and stopping a
+//!   recording (old `TRANSPORT_RECORD`), the engine's state, not the
+//!   document's.
+//!
 //! Old Studio: `daw/standalone/src/recording.rs`, `daw-proto`'s
 //! `transport.rs` (`RecordMode`) and `preroll.rs`, at `6985ad98f`.
 #![no_std]
@@ -46,6 +50,10 @@ use mixer::{Monitoring, Strip};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
+
+mod recorder;
+
+pub use self::recorder::{Recorder, RecorderAction, RecorderContext, RecorderStep, recorder_action_schema};
 
 /// What recording does with time.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
