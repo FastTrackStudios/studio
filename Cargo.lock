@@ -4489,6 +4489,7 @@ dependencies = [
  "blake3",
  "edit-classes-dsp",
  "editing",
+ "serde",
  "serde_json",
  "tempfile",
  "track",

@@ -147,6 +147,10 @@ pub struct Event {
     /// a requantize that keeps hand placements), project seconds.
     #[serde(default)]
     pub placed: Option<f64>,
+    /// A velocity set by hand, winning over the one its peak gives when it
+    /// is written as a note.
+    #[serde(default)]
+    pub velocity: Option<u8>,
 }
 
 fn sure() -> f64 {
@@ -170,6 +174,7 @@ impl Event {
             note: String::new(),
             ride: None,
             placed: None,
+            velocity: None,
         }
     }
 

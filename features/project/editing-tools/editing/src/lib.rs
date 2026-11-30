@@ -635,6 +635,8 @@ impl Editing {
                     if *note == 0 {
                         group.note_map.remove(class);
                     } else {
+                        // A note is one class's (old `drum_map_set.rs` `merged`).
+                        group.note_map.retain(|other, n| other == class || n != note);
                         group.note_map.insert(class.clone(), *note);
                     }
                 }

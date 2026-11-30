@@ -186,6 +186,9 @@ fn a_hand_set_note_wins_and_zero_takes_it_out() {
     let cleared = set.apply(&EditingAction::SetNoteMap { id: G, set: BTreeMap::new(), clear: true }).expect("cleared");
     assert!(g(&cleared).note_map.is_empty());
     assert_eq!(e.apply(&EditingAction::SetNoteMap { id: G, set: BTreeMap::from([(a, 200)]), clear: false }), Err(EditingError::BadNote { note: 200 }));
+    let b = ClassLabel::new("B");
+    let moved = set.apply(&EditingAction::SetNoteMap { id: G, set: BTreeMap::from([(b.clone(), 24)]), clear: false }).expect("moved");
+    assert_eq!(g(&moved).note_map, BTreeMap::from([(b, 24)]), "a note is one class's");
 }
 
 #[test]
