@@ -40,6 +40,7 @@ lyrics = { path = "features/music/lyrics/lyrics" }
 music-catalog = { path = "features/music/shared/music-catalog" }
 pitch = { path = "features/dsp/pitch/pitch" }
 reverb = { path = "features/dsp/reverb/reverb" }
+saturation = { path = "features/dsp/saturation/saturation" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }

@@ -3,7 +3,7 @@
    6 chord-chart
    8 color-palette
    0 delay
-   5 dsp-core
+   6 dsp-core
    0 dynamics
    0 effect-stack
    0 engine
@@ -18,6 +18,7 @@
    7 music-catalog
    2 pitch
    0 reverb
+   0 saturation
    1 studio-engine
    2 system-clock
    3 telemetry
