@@ -117,10 +117,18 @@
         # matching `tone3000`" (v26.11.5's images). Its own empty
         # `[workspace]` makes it readable alone; cargo ignores that table
         # in a dependency, and the repo's own workspace still resolves.
+        #
+        # And a crate that reads a file of its repo outside its own folder
+        # (`include_str!("../../../crates/editor/assets/editor.css")`, the
+        # editor repo's editor-view): each crate is vendored alone, so the
+        # file is not there. ../inline-repo-includes.py (Drive's) copies it
+        # into the crate, under `_repo/`, and points the macro at the copy.
         overrideVendorGitCheckout = ps: drv:
           let
             noOrig = drv.overrideAttrs (old: {
+              nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.python3 ];
               preInstall = (old.preInstall or "") + ''
+                python3 ${../inline-repo-includes.py}
                 find . -name Cargo.toml.orig -type f -delete
                 for m in vendor/*/Cargo.toml; do
                   [ -f "$m" ] || continue
