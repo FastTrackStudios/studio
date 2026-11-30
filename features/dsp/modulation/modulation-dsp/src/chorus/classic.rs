@@ -31,7 +31,7 @@
 use std::f64::consts::PI;
 
 use crate::chorus::dsp::{ModLine, SvfLp, rounded_tri, rounded_tri_slope, soft_sat, tame_swing};
-use crate::chorus::engine::{EffectType, EngineType, Frame, StereoEngine};
+use crate::chorus::engine::{EffectRanges, EffectType, EngineType, Frame, StereoEngine};
 
 /// Samples between control updates (targets, filter coefficients). Delay
 /// times are ramped linearly across each block, so nothing steps.

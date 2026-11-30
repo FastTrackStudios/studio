@@ -148,7 +148,9 @@ mix-variants = { path = "features/project/mix-snapshots/mix-variants" }
 mixer = { path = "features/project/mixer/mixer" }
 mixer-view = { path = "features/project/mixer/mixer-view" }
 mixer-view-model = { path = "features/project/mixer/mixer-view-model" }
+modulation = { path = "features/dsp/modulation/modulation" }
 modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
+modulation-engine = { path = "features/dsp/modulation/modulation-engine" }
 modulation-view = { path = "features/dsp/modulation/modulation-view" }
 multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
 music-catalog = { path = "features/music/shared/music-catalog" }

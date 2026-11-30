@@ -21,6 +21,18 @@ pub fn make_engine(engine: EngineType) -> Box<dyn StereoEngine> {
     }
 }
 
+/// `engine`, built as [`ChorusChain::set_engine`] builds it for a chain
+/// prepared at `prepared_rate` (none: not yet prepared): an allocation.
+#[must_use]
+pub fn build_engine(engine: EngineType, prepared_rate: Option<f64>) -> Box<dyn StereoEngine> {
+    let mut e = make_engine(engine);
+    if let Some(sr) = prepared_rate {
+        e.update(sr);
+    }
+    e.reset();
+    e
+}
+
 /// Each engine's wet level made up to unity (linear gain) — measured on pink
 /// noise, fully wet at depth 0.35 / 0.8 Hz (`chorus-dsp/examples/
 /// chorus_measure.rs level`, then `fx-blocks/examples/chorus_gain.rs` for
@@ -182,12 +194,33 @@ impl ChorusChain {
         if let Some(slot) = self.engines.get_mut(engine.index())
             && slot.is_none()
         {
-            let mut e = make_engine(engine);
-            if let Some(sr) = self.prepared_sr {
-                e.update(sr);
+            *slot = Some(build_engine(engine, self.prepared_sr));
+        }
+    }
+
+    /// The rate `update` last prepared this chain for: what an engine built
+    /// elsewhere ([`build_engine`]) must be prepared at.
+    #[must_use]
+    pub const fn prepared_rate(&self) -> Option<f64> {
+        self.prepared_sr
+    }
+
+    /// Whether `engine` is in the chain: picking it then allocates nothing.
+    #[must_use]
+    pub fn has_engine(&self, engine: EngineType) -> bool {
+        self.has(engine)
+    }
+
+    /// Put `built` ([`build_engine`] of `engine`, made off the audio thread)
+    /// in the chain, so picking `engine` allocates nothing. Gives `built`
+    /// back if the chain already has one, to be freed where it was made.
+    pub fn install_engine(&mut self, engine: EngineType, built: Box<dyn StereoEngine>) -> Option<Box<dyn StereoEngine>> {
+        match self.engines.get_mut(engine.index()) {
+            Some(slot) if slot.is_none() => {
+                *slot = Some(built);
+                None
             }
-            e.reset();
-            *slot = Some(e);
+            _ => Some(built),
         }
     }
 
@@ -380,6 +413,7 @@ impl Processor for ChorusChain {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chorus::engine::EffectRanges;
     use std::f64::consts::PI;
 
     const SR: f64 = 48000.0;

@@ -18,16 +18,8 @@ pub enum TremShape {
     Square,
 }
 
-/// Tremolo mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TremMode {
-    /// Standard tremolo — same modulation on both channels.
-    Mono,
-    /// Stereo tremolo — L/R modulated with phase offset.
-    Stereo,
-    /// Harmonic tremolo — low and high bands modulated out of phase.
-    Harmonic,
-}
+// Named in the `modulation` contract.
+pub(crate) use modulation::{AnalogStyle, TremMode};
 
 /// Single-channel tremolo processor.
 ///
@@ -102,26 +94,6 @@ impl Default for Tremolo {
 // ---------------------------------------------------------------------------
 // Analog Style — waveshaper saturation applied after amplitude modulation
 // ---------------------------------------------------------------------------
-
-/// Saturation character applied to the tremolo output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AnalogStyle {
-    /// No saturation — clean digital.
-    #[default]
-    Clean,
-    /// Gentle low-frequency warmth.
-    Fat,
-    /// Compressed, smooth saturation.
-    Squash,
-    /// Broadband soft saturation.
-    Dirt,
-    /// Exaggerated high-end clipping with clean lows.
-    Crunch,
-    /// Asymmetric hard clipping.
-    Shred,
-    /// Extreme pumping compression with makeup gain.
-    Pump,
-}
 
 /// Stateful analog-style processor (Crunch needs a crossover filter).
 pub struct AnalogProcessor {

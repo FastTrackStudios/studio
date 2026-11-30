@@ -1,4 +1,5 @@
 use super::*;
+use modulation::profiles::PROFILES;
 use crate::trem::fts_modulation::{TriggerMode, tempo::SyncDivision};
 use dsp_core::time::{Flavour, MusicalTime, NoteValue};
 

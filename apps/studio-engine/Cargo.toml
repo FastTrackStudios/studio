@@ -59,6 +59,7 @@ fx-chain.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
 reverb-engine.workspace = true
+modulation-engine.workspace = true
 reverb.workspace = true
 reverb-dsp.workspace = true
 synth-engine.workspace = true
