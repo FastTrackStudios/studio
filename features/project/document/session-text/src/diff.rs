@@ -1,0 +1,988 @@
+//! The actions between two projects: what an import runs.
+//!
+//! Each part is compared thing by thing, by id. A thing that's the same
+//! makes no action; a changed field makes the contract's own edit for it
+//! (`set_volume`, `rename_track`, `move_item`…); a thing the target no
+//! longer has is removed, a new one added. Every action is tried on the
+//! project as it will be by then, by the contract's rule: when a thing's
+//! edits don't come out exactly as the target has it (a trim and a rate
+//! change rounding differently, a parameter the target no longer sets),
+//! it's removed and added whole instead.
+
+use automation::{AutomationAction, Envelope};
+use fx_chain::{FxAction, Slot};
+use comping::{Choice, Comp, Comping, CompingAction, Edge, LaneId};
+use item::{Item, ItemAction, Take};
+use marker::{Marker, MarkerAction, Region};
+use mixer::{MixerAction, Strip, StripId};
+use project::{
+    ProjectAction, ProjectState,
+    lanes::{LaneAction, Owner},
+};
+use routing::{Destination, RoutingAction, Send};
+use tempo_map::{TempoAction, TempoMap};
+use track::{Track, TrackAction, TrackId};
+
+/// The actions taking `from` to `to`. Run in order, as one step, they
+/// leave exactly `to`.
+pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
+    let mut plan = Plan {
+        state: from.clone(),
+        actions: Vec::new(),
+    };
+    plan.removals(to);
+    plan.tracks(to);
+    plan.mixer(to);
+    // Lanes before what sits on them; lanes go only once nothing does.
+    plan.compings_grow(to, |owner| matches!(owner, Owner::Track(_)));
+    plan.items(to);
+    plan.compings_grow(to, |owner| matches!(owner, Owner::Item(_)));
+    plan.takes(to);
+    plan.compings_shrink(to);
+    plan.tempo(&to.tempo);
+    plan.marks(to);
+    plan.sends(to);
+    plan.effects(to);
+    plan.envelopes(to);
+    if plan.state == *to {
+        plan.actions
+    } else {
+        // Every case above comes out exact; should one not, the whole
+        // project replaced is still one step and still right.
+        debug_assert!(false, "an import's changes didn't reach the text's project:\n{}\n---\n{}", crate::to_text(&plan.state), crate::to_text(to));
+        let mut actions = from.clearing_actions();
+        actions.extend(to.building_actions());
+        actions
+    }
+}
+
+/// The project as the actions so far leave it, and the actions.
+struct Plan {
+    state: ProjectState,
+    actions: Vec<ProjectAction>,
+}
+
+impl Plan {
+    /// Run `actions` if they're all allowed and leave `done` true; nothing
+    /// otherwise. Whether they ran.
+    fn attempt(&mut self, actions: Vec<ProjectAction>, done: impl Fn(&ProjectState) -> bool) -> bool {
+        match self.state.apply_all(&actions) {
+            Ok(next) if done(&next) => {
+                self.state = next;
+                self.actions.extend(actions);
+                true
+            }
+            Ok(_) | Err(_) => false,
+        }
+    }
+
+    /// Run one action if it's allowed. A refusal here means what it would
+    /// do is done already (a track's removal took its sends with it).
+    fn push(&mut self, action: impl Into<ProjectAction>) {
+        let action = action.into();
+        if let Ok(next) = self.state.apply(&action) {
+            self.state = next;
+            self.actions.push(action);
+        }
+    }
+
+    /// Everything the target no longer has, what hangs on things first.
+    fn removals(&mut self, to: &ProjectState) {
+        let gone_envelopes: Vec<_> = self
+            .state
+            .automation
+            .envelopes()
+            .iter()
+            // One moving something else now is a different envelope: out
+            // of the way before another takes its target.
+            .filter(|e| to.automation.get(e.id).is_none_or(|will| will.target != e.target))
+            .map(|e| e.id)
+            .collect();
+        for id in gone_envelopes {
+            self.push(AutomationAction::RemoveEnvelope { id });
+        }
+        let gone_effects: Vec<_> = self
+            .state
+            .fx
+            .chains()
+            .iter()
+            .flat_map(|c| c.slots.iter().map(|s| s.id))
+            .filter(|id| to.fx.slot(*id).is_none())
+            .collect();
+        for id in gone_effects {
+            self.push(FxAction::RemoveEffect { id });
+        }
+        let gone_sends: Vec<_> = self
+            .state
+            .routing
+            .sends()
+            .iter()
+            // One on a different route is a different send: out of the way
+            // before a new one could close a loop with it.
+            .filter(|s| to.routing.send(s.id).is_none_or(|will| will.from != s.from || !same_place(&will.to, &s.to)))
+            .map(|s| s.id)
+            .collect();
+        for id in gone_sends {
+            self.push(RoutingAction::RemoveSend { id });
+        }
+        let gone_markers: Vec<_> = self
+            .state
+            .marks
+            .markers()
+            .iter()
+            .filter(|m| to.marks.marker(m.id).is_none())
+            .map(|m| m.id)
+            .collect();
+        for id in gone_markers {
+            self.push(MarkerAction::RemoveMarker { id });
+        }
+        let gone_regions: Vec<_> = self
+            .state
+            .marks
+            .regions()
+            .iter()
+            .filter(|r| to.marks.region(r.id).is_none())
+            .map(|r| r.id)
+            .collect();
+        for id in gone_regions {
+            self.push(MarkerAction::RemoveRegion { id });
+        }
+        let gone_items: Vec<_> = self
+            .state
+            .items
+            .all()
+            .iter()
+            .filter(|i| to.items.get(i.id).is_none())
+            .map(|i| i.id)
+            .collect();
+        for id in gone_items {
+            self.push(ItemAction::RemoveItem { id });
+        }
+    }
+
+    /// Tracks out of folders that are going, the gone ones removed (inner
+    /// ones first), the new ones added, then each renamed, put in its
+    /// place and into its folder.
+    fn tracks(&mut self, to: &ProjectState) {
+        let orphans: Vec<(TrackId, u32)> = self
+            .state
+            .tracks
+            .all()
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| to.tracks.get(t.id).is_some() && t.parent.is_some_and(|p| to.tracks.get(p).is_none()))
+            .map(|(n, t)| (t.id, n as u32))
+            .collect();
+        for (id, at) in orphans {
+            self.push(TrackAction::MoveTrack { id, to: at, parent: None });
+        }
+        loop {
+            let tracks = self.state.tracks.all();
+            let leaf = tracks
+                .iter()
+                .find(|t| to.tracks.get(t.id).is_none() && !tracks.iter().any(|other| other.parent == Some(t.id)));
+            match leaf {
+                Some(track) => {
+                    let id = track.id;
+                    self.push(TrackAction::RemoveTrack { id });
+                }
+                None => break,
+            }
+        }
+        for track in to.tracks.all() {
+            if self.state.tracks.get(track.id).is_some() {
+                continue;
+            }
+            self.push(TrackAction::AddTrack {
+                track: Track {
+                    parent: None,
+                    ..track.clone()
+                },
+            });
+        }
+        for track in to.tracks.all() {
+            if self.state.tracks.get(track.id).is_some_and(|now| now.name != track.name) {
+                self.push(TrackAction::RenameTrack {
+                    id: track.id,
+                    name: track.name.clone(),
+                });
+            }
+        }
+        if self.state.tracks == to.tracks {
+            return;
+        }
+        // Parent sends going off go off first: a folder move may only be
+        // loop-free (with the sends) because one is.
+        for track in to.tracks.all() {
+            if self.state.tracks.get(track.id).is_some() && !to.routing.parent_send(track.id) && self.state.routing.parent_send(track.id) {
+                self.push(RoutingAction::SetParentSend { track: track.id, on: false });
+            }
+        }
+        // Out of every folder that changes first, so no move closes a loop.
+        let unfolded: Vec<(TrackId, u32)> = self
+            .state
+            .tracks
+            .all()
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.parent.is_some() && to.tracks.get(t.id).is_some_and(|target| target.parent != t.parent))
+            .map(|(n, t)| (t.id, n as u32))
+            .collect();
+        for (id, at) in unfolded {
+            self.push(TrackAction::MoveTrack { id, to: at, parent: None });
+        }
+        for (n, track) in to.tracks.all().iter().enumerate() {
+            let now = self.state.tracks.index_of(track.id);
+            let parent = self.state.tracks.get(track.id).and_then(|t| t.parent);
+            if now != Some(n) || parent != track.parent {
+                self.push(TrackAction::MoveTrack {
+                    id: track.id,
+                    to: n as u32,
+                    parent: track.parent,
+                });
+            }
+        }
+    }
+
+    /// Parent sends, then every strip and the master's, field by field.
+    fn mixer(&mut self, to: &ProjectState) {
+        for track in to.tracks.all() {
+            let on = to.routing.parent_send(track.id);
+            if self.state.routing.parent_send(track.id) != on {
+                self.push(RoutingAction::SetParentSend { track: track.id, on });
+            }
+        }
+        for track in to.tracks.all() {
+            let actions = strip_actions(track.id.into(), &self.state.mixer.strip(track.id), &to.mixer.strip(track.id));
+            for action in actions {
+                self.push(action);
+            }
+        }
+        for action in strip_actions(StripId::MASTER, &self.state.mixer.master, &to.mixer.master) {
+            self.push(action);
+        }
+    }
+
+    fn items(&mut self, to: &ProjectState) {
+        for item in to.items.all() {
+            let Some(now) = self.state.items.get(item.id).cloned() else {
+                self.push(ItemAction::AddItem { item: item.clone() });
+                continue;
+            };
+            if now == *item {
+                continue;
+            }
+            if without_takes(&now) == without_takes(item) {
+                continue; // only its takes differ: `takes` does them
+            }
+            let edits = item_edits(&now, item);
+            let done = |state: &ProjectState| state.items.get(item.id).map(without_takes) == Some(without_takes(item));
+            if !self.attempt(edits, done) {
+                self.attempt(
+                    vec![ItemAction::RemoveItem { id: item.id }.into(), ItemAction::AddItem { item: item.clone() }.into()],
+                    |_| true,
+                );
+            }
+        }
+    }
+
+    fn lanes(&mut self, owner: Owner, action: CompingAction) {
+        self.push(LaneAction { owner, action });
+    }
+
+    fn lanes_attempt(&mut self, owner: Owner, actions: Vec<CompingAction>, done: impl Fn(&Comping) -> bool) -> bool {
+        let actions = actions.into_iter().map(|action| LaneAction { owner, action }.into()).collect();
+        self.attempt(actions, |state| done(&state.comping(owner)))
+    }
+
+    /// Every owner the target has comping for, or has now.
+    fn owners(&self, to: &ProjectState, which: impl Fn(Owner) -> bool) -> Vec<Owner> {
+        let mut owners: Vec<Owner> = to
+            .compings
+            .all()
+            .iter()
+            .chain(self.state.compings.all())
+            .map(|owned| owned.owner)
+            .filter(|owner| which(*owner) && to.has_owner(*owner) && self.state.has_owner(*owner))
+            .collect();
+        owners.sort();
+        owners.dedup();
+        owners
+    }
+
+    /// New lanes and renamed ones, comps made, edited or deleted, the
+    /// record lane and what plays: everything but removing lanes, which
+    /// waits until nothing sits on them.
+    fn compings_grow(&mut self, to: &ProjectState, which: impl Fn(Owner) -> bool) {
+        for owner in self.owners(to, which) {
+            let want = to.comping(owner);
+            let now = self.state.comping(owner);
+            if now == want {
+                continue;
+            }
+            for lane in want.lanes() {
+                match now.lane(lane.id) {
+                    None => self.lanes(owner, CompingAction::AddLane { lane: lane.clone(), at: None }),
+                    Some(have) if have.name != lane.name => self.lanes(owner, CompingAction::RenameLane {
+                        id: lane.id,
+                        name: lane.name.clone(),
+                    }),
+                    Some(_) => {}
+                }
+            }
+            for comp in now.comps().iter().filter(|comp| want.comp(comp.id).is_none()) {
+                self.lanes(owner, CompingAction::DeleteComp { id: comp.id });
+            }
+            for comp in want.comps() {
+                let comping = self.state.comping(owner);
+                let made = |comping: &Comping| comping.comp(comp.id) == Some(comp);
+                match comping.comp(comp.id).cloned() {
+                    Some(have) if have == *comp => {}
+                    Some(have) => {
+                        if !self.lanes_attempt(owner, comp_edits(&comping, &have, comp), made) {
+                            let mut again = vec![CompingAction::DeleteComp { id: comp.id }];
+                            again.extend(building(comp));
+                            self.lanes_attempt(owner, again, |_| true);
+                        }
+                    }
+                    None => {
+                        self.lanes_attempt(owner, building(comp), |_| true);
+                    }
+                }
+            }
+            if self.state.comping(owner).record_lane() != want.record_lane() {
+                self.lanes(owner, CompingAction::SetRecordLane { lane: want.record_lane() });
+            }
+            if self.state.comping(owner).active() != want.active() {
+                self.lanes(owner, choose(want.active()));
+            }
+        }
+    }
+
+    /// Lanes the target doesn't have removed, the rest put in its order;
+    /// comps put in the target's order if edits left them in another.
+    fn compings_shrink(&mut self, to: &ProjectState) {
+        for owner in self.owners(to, |_| true) {
+            let want = to.comping(owner);
+            let gone: Vec<LaneId> = self
+                .state
+                .comping(owner)
+                .lanes()
+                .iter()
+                .filter(|lane| want.lane(lane.id).is_none())
+                .map(|lane| lane.id)
+                .collect();
+            for id in gone {
+                self.lanes(owner, CompingAction::RemoveLane { id });
+            }
+            for (n, lane) in want.lanes().iter().enumerate() {
+                if self.state.comping(owner).lane_index(lane.id) != Some(n) {
+                    self.lanes(owner, CompingAction::MoveLane { id: lane.id, to: n as u32 });
+                }
+            }
+            let now = self.state.comping(owner);
+            if now.comps() != want.comps() {
+                // No action reorders comps: made again, in order.
+                let mut again: Vec<CompingAction> = now.comps().iter().map(|comp| CompingAction::DeleteComp { id: comp.id }).collect();
+                again.extend(want.comps().iter().flat_map(building));
+                if want.record_lane().is_some() {
+                    again.push(CompingAction::SetRecordLane { lane: want.record_lane() });
+                }
+                again.push(choose(want.active()));
+                self.lanes_attempt(owner, again, |_| true);
+            } else if now.active() != want.active() {
+                self.lanes(owner, choose(want.active()));
+            }
+        }
+    }
+
+    /// Each item's takes: a gone one cleared, a new or changed one set
+    /// (only its rating changed: rated).
+    fn takes(&mut self, to: &ProjectState) {
+        for item in to.items.all() {
+            let Some(now) = self.state.items.get(item.id).cloned() else { continue };
+            if now.takes == item.takes {
+                continue;
+            }
+            let id = item.id;
+            let mut edits: Vec<ProjectAction> = Vec::new();
+            for take in now.takes.iter().filter(|take| item.take(take.lane).is_none()) {
+                edits.push(ItemAction::ClearTake { id, lane: take.lane }.into());
+            }
+            for take in &item.takes {
+                match now.take(take.lane) {
+                    Some(have) if have == take => {}
+                    Some(have) if Take { rating: take.rating, ..have.clone() } == *take => edits.push(
+                        ItemAction::RateTake {
+                            id,
+                            lane: take.lane,
+                            rating: take.rating,
+                        }
+                        .into(),
+                    ),
+                    Some(_) | None => edits.push(ItemAction::SetTake { id, take: take.clone() }.into()),
+                }
+            }
+            let done = |state: &ProjectState| state.items.get(id).map(|i| &i.takes) == Some(&item.takes);
+            if !self.attempt(edits, done) {
+                // Takes in an order no take action leaves them in: the item
+                // added again whole, and its own lanes with it.
+                let mut again: Vec<ProjectAction> =
+                    vec![ItemAction::RemoveItem { id }.into(), ItemAction::AddItem { item: item.clone() }.into()];
+                let owner = Owner::Item(id);
+                let want = to.comping(owner);
+                let mut lanes: Vec<CompingAction> =
+                    want.lanes().iter().map(|lane| CompingAction::AddLane { lane: lane.clone(), at: None }).collect();
+                lanes.extend(want.comps().iter().flat_map(building));
+                if want.record_lane().is_some() {
+                    lanes.push(CompingAction::SetRecordLane { lane: want.record_lane() });
+                }
+                if want.active().is_some() {
+                    lanes.push(choose(want.active()));
+                }
+                again.extend(lanes.into_iter().map(|action| ProjectAction::from(LaneAction { owner, action })));
+                self.attempt(again, done);
+            }
+        }
+    }
+
+    fn tempo(&mut self, to: &TempoMap) {
+        if self.state.tempo == *to {
+            return;
+        }
+        let now = self.state.tempo.clone();
+        let mut edits: Vec<ProjectAction> = Vec::new();
+        if now.bpm != to.bpm {
+            edits.push(TempoAction::SetSongTempo { bpm: to.bpm }.into());
+        }
+        if now.signature != to.signature {
+            edits.push(TempoAction::SetSongSignature { signature: to.signature }.into());
+        }
+        let (was, will) = (now.points(), to.points());
+        if was.len() == will.len() && was.iter().zip(will).all(|(a, b)| a.at == b.at) {
+            for (index, (a, b)) in was.iter().zip(will).enumerate() {
+                let index = index as u32;
+                if a.bpm != b.bpm {
+                    edits.push(TempoAction::SetPointTempo { index, bpm: b.bpm }.into());
+                }
+                if a.signature != b.signature {
+                    edits.push(TempoAction::SetPointSignature {
+                        index,
+                        signature: b.signature,
+                    }
+                    .into());
+                }
+                if a.shape != b.shape || a.tension != b.tension {
+                    edits.push(TempoAction::SetPointShape {
+                        index,
+                        shape: b.shape,
+                        tension: b.tension,
+                    }
+                    .into());
+                }
+            }
+        }
+        if !self.attempt(edits, |state| state.tempo == *to) {
+            self.push(TempoAction::ReplaceTempoMap {
+                bpm: to.bpm,
+                signature: to.signature,
+                points: to.points().to_vec(),
+            });
+        }
+    }
+
+    fn marks(&mut self, to: &ProjectState) {
+        for marker in to.marks.markers() {
+            match self.state.marks.marker(marker.id).cloned() {
+                None => self.push(MarkerAction::AddMarker { marker: marker.clone() }),
+                Some(now) if now == *marker => {}
+                Some(now) => {
+                    if !self.attempt(marker_edits(&now, marker), |state| state.marks.marker(marker.id) == Some(marker)) {
+                        self.attempt(
+                            vec![
+                                MarkerAction::RemoveMarker { id: marker.id }.into(),
+                                MarkerAction::AddMarker { marker: marker.clone() }.into(),
+                            ],
+                            |_| true,
+                        );
+                    }
+                }
+            }
+        }
+        for region in to.marks.regions() {
+            match self.state.marks.region(region.id).cloned() {
+                None => self.push(MarkerAction::AddRegion { region: region.clone() }),
+                Some(now) if now == *region => {}
+                Some(now) => {
+                    if !self.attempt(region_edits(&now, region), |state| state.marks.region(region.id) == Some(region)) {
+                        self.attempt(
+                            vec![
+                                MarkerAction::RemoveRegion { id: region.id }.into(),
+                                MarkerAction::AddRegion { region: region.clone() }.into(),
+                            ],
+                            |_| true,
+                        );
+                    }
+                }
+            }
+        }
+        let (now, will) = (self.state.marks.lanes().to_vec(), to.marks.lanes());
+        for lane in (0..now.len().max(will.len())).rev() {
+            let name = will.get(lane).cloned().unwrap_or_default();
+            if now.get(lane).cloned().unwrap_or_default() != name {
+                self.push(MarkerAction::NameRulerLane { lane: lane as u32, name });
+            }
+        }
+    }
+
+    fn sends(&mut self, to: &ProjectState) {
+        for send in to.routing.sends() {
+            let Some(now) = self.state.routing.send(send.id).cloned() else {
+                self.push(RoutingAction::AddSend { send: send.clone() });
+                continue;
+            };
+            if now == *send {
+                continue;
+            }
+            let edits = send_edits(&now, send);
+            let done = |state: &ProjectState| state.routing.send(send.id) == Some(send);
+            if !self.attempt(edits, done) {
+                self.attempt(
+                    vec![
+                        RoutingAction::RemoveSend { id: send.id }.into(),
+                        RoutingAction::AddSend { send: send.clone() }.into(),
+                    ],
+                    |_| true,
+                );
+            }
+        }
+    }
+
+    fn effects(&mut self, to: &ProjectState) {
+        for chains in to.fx.chains() {
+            for (at, slot) in chains.slots.iter().enumerate() {
+                let place = |state: &ProjectState| state.fx.slots(chains.chain).iter().position(|s| s.id == slot.id);
+                let Some((chain, now)) = self.state.fx.slot(slot.id).map(|(c, s)| (c, s.clone())) else {
+                    self.push(FxAction::AddEffect {
+                        chain: chains.chain,
+                        slot: slot.clone(),
+                        at: Some(at as u32),
+                    });
+                    continue;
+                };
+                if chain == chains.chain && now == *slot && place(&self.state) == Some(at) {
+                    continue;
+                }
+                let mut edits: Vec<ProjectAction> = Vec::new();
+                if chain != chains.chain || place(&self.state) != Some(at) {
+                    edits.push(
+                        FxAction::MoveEffect {
+                            id: slot.id,
+                            to: at as u32,
+                            chain: (chain != chains.chain).then_some(chains.chain),
+                        }
+                        .into(),
+                    );
+                }
+                edits.extend(slot_edits(&now, slot));
+                let done = |state: &ProjectState| state.fx.slot(slot.id) == Some((chains.chain, slot)) && place(state) == Some(at);
+                if !self.attempt(edits, done) {
+                    self.attempt(
+                        vec![
+                            FxAction::RemoveEffect { id: slot.id }.into(),
+                            FxAction::AddEffect {
+                                chain: chains.chain,
+                                slot: slot.clone(),
+                                at: Some(at as u32),
+                            }
+                            .into(),
+                        ],
+                        |_| true,
+                    );
+                }
+            }
+        }
+    }
+
+    fn envelopes(&mut self, to: &ProjectState) {
+        for envelope in to.automation.envelopes() {
+            let Some(now) = self.state.automation.get(envelope.id).cloned() else {
+                self.push(AutomationAction::AddEnvelope {
+                    envelope: envelope.clone(),
+                });
+                continue;
+            };
+            if now == *envelope {
+                continue;
+            }
+            let done = |state: &ProjectState| state.automation.get(envelope.id) == Some(envelope);
+            if !self.attempt(envelope_edits(&now, envelope), done) {
+                self.attempt(
+                    vec![
+                        AutomationAction::RemoveEnvelope { id: envelope.id }.into(),
+                        AutomationAction::AddEnvelope {
+                            envelope: envelope.clone(),
+                        }
+                        .into(),
+                    ],
+                    |_| true,
+                );
+            }
+        }
+    }
+}
+
+/// A comp made from nothing: created, then each area.
+fn building(comp: &Comp) -> Vec<CompingAction> {
+    let mut actions = vec![CompingAction::CreateComp {
+        id: comp.id,
+        name: comp.name.clone(),
+    }];
+    actions.extend(comp.areas.iter().map(|area| CompingAction::AddCompArea { comp: comp.id, area: *area }));
+    actions
+}
+
+/// An item as `items` compares it: its takes are `takes`' to edit.
+fn without_takes(item: &Item) -> Item {
+    Item {
+        takes: Vec::new(),
+        ..item.clone()
+    }
+}
+
+/// The comping action that makes `choice` what plays.
+fn choose(choice: Option<Choice>) -> CompingAction {
+    match choice {
+        Some(Choice::Lane(lane)) => CompingAction::PlayLane { lane },
+        Some(Choice::Comp(id)) => CompingAction::SetActiveComp { id: Some(id) },
+        None => CompingAction::SetActiveComp { id: None },
+    }
+}
+
+/// The actions taking a comp from `now` to `to`, each worked out on the
+/// comping as the ones before leave it (an edge shared with a neighbour
+/// moves the neighbour's too).
+fn comp_edits(comping: &Comping, now: &Comp, to: &Comp) -> Vec<CompingAction> {
+    let id = to.id;
+    let mut sim = comping.clone();
+    let mut edits = Vec::new();
+    let mut step = |action: CompingAction, sim: &mut Comping| {
+        if let Ok(next) = sim.apply(&action) {
+            *sim = next;
+            edits.push(action);
+        }
+    };
+    if now.name != to.name {
+        step(CompingAction::RenameComp { id, name: to.name.clone() }, &mut sim);
+    }
+    if now.areas.len() == to.areas.len() {
+        for (n, want) in to.areas.iter().enumerate() {
+            let index = n as u32;
+            let Some(have) = sim.comp(id).and_then(|comp| comp.areas.get(n)).copied() else { break };
+            let start = (have.start != want.start).then_some(CompingAction::MoveCompAreaEdge {
+                comp: id,
+                index,
+                edge: Edge::Start,
+                to: want.start,
+            });
+            let end = (have.end != want.end).then_some(CompingAction::MoveCompAreaEdge {
+                comp: id,
+                index,
+                edge: Edge::End,
+                to: want.end,
+            });
+            // Whichever keeps the area from turning inside out first.
+            let order = if want.start >= have.end { [end, start] } else { [start, end] };
+            for action in order.into_iter().flatten() {
+                step(action, &mut sim);
+            }
+            if have.lane != want.lane {
+                step(CompingAction::SetCompAreaLane { comp: id, index, lane: want.lane }, &mut sim);
+            }
+            let have = sim.comp(id).and_then(|comp| comp.areas.get(n)).copied().unwrap_or(have);
+            if have.fade_in != want.fade_in || have.fade_out != want.fade_out {
+                step(
+                    CompingAction::SetCompAreaFades {
+                        comp: id,
+                        index,
+                        fade_in: want.fade_in,
+                        fade_out: want.fade_out,
+                    },
+                    &mut sim,
+                );
+            }
+        }
+    } else {
+        step(CompingAction::ClearComp { id }, &mut sim);
+        for area in &to.areas {
+            step(CompingAction::AddCompArea { comp: id, area: *area }, &mut sim);
+        }
+    }
+    edits
+}
+
+/// The mixer actions that take a strip from `from` to `to`, one per field
+/// that differs. A track's solo, arm, monitoring and input only for a track.
+fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction> {
+    let mut actions: Vec<MixerAction> = Vec::new();
+    if from.gain != to.gain {
+        actions.push(MixerAction::SetVolume { id, gain: to.gain });
+    }
+    if from.pan != to.pan {
+        actions.push(MixerAction::SetPan { id, pan: to.pan });
+    }
+    if from.muted != to.muted {
+        actions.push(MixerAction::SetMute { id, muted: to.muted });
+    }
+    if from.inverted != to.inverted {
+        actions.push(MixerAction::SetPolarity { id, inverted: to.inverted });
+    }
+    if let StripId::Track(track) = id {
+        if from.soloed != to.soloed {
+            actions.push(MixerAction::SetSolo { id: track, soloed: to.soloed });
+        }
+        if from.armed != to.armed {
+            actions.push(MixerAction::SetRecordArm { id: track, armed: to.armed });
+        }
+        if from.monitoring != to.monitoring {
+            actions.push(MixerAction::SetMonitoring {
+                id: track,
+                monitoring: to.monitoring,
+            });
+        }
+        if from.input != to.input {
+            actions.push(MixerAction::SetInput { id: track, input: to.input });
+        }
+    }
+    actions.into_iter().map(ProjectAction::from).collect()
+}
+
+/// An item's edits: its rate (which scales its length and fades), its
+/// content's start and its length (a trim), where it is, its fades, mute
+/// and data.
+fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
+    let id = to.id;
+    let mut edits: Vec<ItemAction> = Vec::new();
+    if now.kind != to.kind {
+        return Vec::new(); // never the same item: removed and added
+    }
+    let mut length = now.length;
+    if now.rate != to.rate {
+        edits.push(ItemAction::SetRate { id, rate: to.rate });
+        length *= now.rate / to.rate;
+    }
+    if now.offset != to.offset || length != to.length {
+        let start = now.position + (to.offset - now.offset) / to.rate;
+        edits.push(ItemAction::TrimItem {
+            id,
+            start,
+            end: start + to.length,
+        });
+    }
+    if now.track != to.track || now.position != to.position || now.offset != to.offset || length != to.length {
+        edits.push(ItemAction::MoveItem {
+            id,
+            track: to.track,
+            position: to.position,
+        });
+    }
+    if now.fade_in != to.fade_in || now.fade_out != to.fade_out || now.rate != to.rate {
+        edits.push(ItemAction::SetFades {
+            id,
+            fade_in: to.fade_in.seconds,
+            fade_out: to.fade_out.seconds,
+        });
+    }
+    if now.muted != to.muted {
+        edits.push(ItemAction::SetItemMute { id, muted: to.muted });
+    }
+    if now.data != to.data {
+        edits.push(ItemAction::SetItemData { id, data: to.data.clone() });
+    }
+    if now.lane != to.lane {
+        edits.push(ItemAction::SetItemLane { id, lane: to.lane });
+    }
+    edits.into_iter().map(ProjectAction::from).collect()
+}
+
+fn marker_edits(now: &Marker, to: &Marker) -> Vec<ProjectAction> {
+    let id = to.id;
+    let mut edits: Vec<MarkerAction> = Vec::new();
+    if now.number != to.number {
+        return Vec::new(); // no action renumbers: removed and added
+    }
+    if now.at != to.at {
+        edits.push(MarkerAction::MoveMarker { id, at: to.at });
+    }
+    if now.name != to.name {
+        edits.push(MarkerAction::RenameMarker { id, name: to.name.clone() });
+    }
+    if now.color != to.color {
+        edits.push(MarkerAction::SetMarkerColor { id, color: to.color });
+    }
+    if now.lane != to.lane {
+        edits.push(MarkerAction::SetMarkerLane { id, lane: to.lane });
+    }
+    edits.into_iter().map(ProjectAction::from).collect()
+}
+
+fn region_edits(now: &Region, to: &Region) -> Vec<ProjectAction> {
+    let id = to.id;
+    let mut edits: Vec<MarkerAction> = Vec::new();
+    if now.number != to.number {
+        return Vec::new(); // no action renumbers: removed and added
+    }
+    if now.start != to.start || now.end != to.end {
+        edits.push(MarkerAction::SetRegionBounds {
+            id,
+            start: to.start,
+            end: to.end,
+        });
+    }
+    if now.name != to.name {
+        edits.push(MarkerAction::RenameRegion { id, name: to.name.clone() });
+    }
+    if now.color != to.color {
+        edits.push(MarkerAction::SetRegionColor { id, color: to.color });
+    }
+    if now.lane != to.lane {
+        edits.push(MarkerAction::SetRegionLane { id, lane: to.lane });
+    }
+    edits.into_iter().map(ProjectAction::from).collect()
+}
+
+/// Where a send goes, without its channels: a send to a different place is a different send.
+fn same_place(a: &Destination, b: &Destination) -> bool {
+    match (a, b) {
+        (Destination::Track { track: a, .. }, Destination::Track { track: b, .. }) => a == b,
+        (Destination::Hardware { .. }, Destination::Hardware { .. }) => true,
+        (Destination::Track { .. }, Destination::Hardware { .. }) | (Destination::Hardware { .. }, Destination::Track { .. }) => false,
+    }
+}
+
+fn destination_channels(to: &Destination) -> routing::Channels {
+    match to {
+        Destination::Track { channels, .. } => *channels,
+        Destination::Hardware { outputs } => *outputs,
+    }
+}
+
+fn send_edits(now: &Send, to: &Send) -> Vec<ProjectAction> {
+    let id = to.id;
+    if now.from != to.from || !same_place(&now.to, &to.to) {
+        return Vec::new(); // a different route: removed and added
+    }
+    let mut edits: Vec<RoutingAction> = Vec::new();
+    if now.gain != to.gain {
+        edits.push(RoutingAction::SetSendLevel { id, gain: to.gain });
+    }
+    if now.pan != to.pan {
+        edits.push(RoutingAction::SetSendPan { id, pan: to.pan });
+    }
+    if now.muted != to.muted {
+        edits.push(RoutingAction::SetSendMute { id, muted: to.muted });
+    }
+    if now.mono != to.mono {
+        edits.push(RoutingAction::SetSendMono { id, mono: to.mono });
+    }
+    if now.inverted != to.inverted {
+        edits.push(RoutingAction::SetSendPolarity { id, inverted: to.inverted });
+    }
+    if now.tap != to.tap {
+        edits.push(RoutingAction::SetSendTap { id, tap: to.tap });
+    }
+    if now.audio != to.audio || now.to != to.to {
+        edits.push(RoutingAction::SetSendChannels {
+            id,
+            audio: to.audio,
+            to: Some(destination_channels(&to.to)),
+        });
+    }
+    if now.midi != to.midi {
+        edits.push(RoutingAction::SetSendMidi { id, midi: to.midi });
+    }
+    edits.into_iter().map(ProjectAction::from).collect()
+}
+
+/// A slot's edits, after any move: a different effect or state first
+/// (each clears the parameters), then name, bypass, offline, wet, and
+/// every parameter the target sets differently.
+fn slot_edits(now: &Slot, to: &Slot) -> Vec<ProjectAction> {
+    let id = to.id;
+    let mut edits: Vec<FxAction> = Vec::new();
+    let mut params = now.params.clone();
+    if now.effect != to.effect {
+        edits.push(FxAction::ReplaceEffect {
+            id,
+            effect: to.effect.clone(),
+            name: to.name.clone(),
+            state: to.state.clone(),
+        });
+        params.clear();
+    } else if now.state != to.state {
+        edits.push(FxAction::SetEffectState { id, state: to.state.clone() });
+        params.clear();
+    }
+    if now.name != to.name && now.effect == to.effect {
+        edits.push(FxAction::RenameEffect { id, name: to.name.clone() });
+    }
+    if now.enabled != to.enabled {
+        edits.push(FxAction::SetEffectEnabled { id, enabled: to.enabled });
+    }
+    if now.offline != to.offline {
+        edits.push(FxAction::SetEffectOffline { id, offline: to.offline });
+    }
+    if now.wet != to.wet {
+        edits.push(FxAction::SetEffectWet { id, wet: to.wet });
+    }
+    for param in &to.params {
+        if !params.contains(param) {
+            edits.push(FxAction::SetParameter {
+                id,
+                index: param.index,
+                value: param.value,
+            });
+        }
+    }
+    edits.into_iter().map(ProjectAction::from).collect()
+}
+
+fn envelope_edits(now: &Envelope, to: &Envelope) -> Vec<ProjectAction> {
+    let id = to.id;
+    if now.target != to.target {
+        return Vec::new(); // moves something else: removed and added
+    }
+    let mut edits: Vec<AutomationAction> = Vec::new();
+    if now.mode != to.mode {
+        edits.push(AutomationAction::SetEnvelopeMode { id, mode: to.mode });
+    }
+    if now.visible != to.visible {
+        edits.push(AutomationAction::ShowEnvelope { id, visible: to.visible });
+    }
+    if now.armed != to.armed {
+        edits.push(AutomationAction::SetEnvelopeArmed { id, armed: to.armed });
+    }
+    if now.height != to.height {
+        edits.push(AutomationAction::SetLaneHeight { id, height: to.height });
+    }
+    if now.points != to.points {
+        if now.points.len() == to.points.len() {
+            for (index, (a, b)) in now.points.iter().zip(&to.points).enumerate() {
+                if a != b {
+                    edits.push(AutomationAction::SetPoint {
+                        id,
+                        index: index as u32,
+                        point: *b,
+                    });
+                }
+            }
+        } else {
+            edits.push(AutomationAction::ClearPoints { id, from: None, to: None });
+            edits.push(AutomationAction::WritePoints {
+                id,
+                points: to.points.clone(),
+            });
+        }
+    }
+    edits.into_iter().map(ProjectAction::from).collect()
+}

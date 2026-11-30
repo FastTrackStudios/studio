@@ -1,0 +1,63 @@
+//! The project's and the tracks' promises, kept by the session: in memory,
+//! and kept in a folder's history as it goes.
+
+use project::{Project, ProjectAction, ProjectError, ProjectState};
+use session_history::SessionHistory;
+use track::{TrackAction, TrackError, TrackList, Tracks};
+
+/// A session in a folder of its own, removed when it's dropped.
+struct InAFolder {
+    session: SessionHistory,
+    _folder: tempfile::TempDir,
+}
+
+fn in_a_folder() -> InAFolder {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let session = SessionHistory::new(1);
+    session.create(&folder.path().join("Song")).expect("a new session");
+    InAFolder { session, _folder: folder }
+}
+
+impl Project for InAFolder {
+    fn execute(&self, action: ProjectAction) -> Result<(), ProjectError> {
+        Project::execute(&self.session, action)
+    }
+
+    fn execute_all(&self, actions: Vec<ProjectAction>) -> Result<(), ProjectError> {
+        Project::execute_all(&self.session, actions)
+    }
+
+    fn state(&self) -> ProjectState {
+        self.session.state()
+    }
+}
+
+impl TrackList for InAFolder {
+    fn execute(&self, action: TrackAction) -> Result<(), TrackError> {
+        TrackList::execute(&self.session, action)
+    }
+
+    fn tracks(&self) -> Tracks {
+        self.session.tracks()
+    }
+}
+
+mod in_memory {
+    mod project_promises {
+        project_conformance::suite!(|| session_history::SessionHistory::new(1));
+    }
+
+    mod track_promises {
+        track_conformance::suite!(|| session_history::SessionHistory::new(1));
+    }
+}
+
+mod in_a_folder {
+    mod project_promises {
+        project_conformance::suite!(crate::in_a_folder);
+    }
+
+    mod track_promises {
+        track_conformance::suite!(crate::in_a_folder);
+    }
+}

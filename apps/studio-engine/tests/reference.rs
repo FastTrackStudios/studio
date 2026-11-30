@@ -184,7 +184,7 @@ fn render(rpp: &Path, keep: &Path) -> (Vec<f32>, Vec<String>) {
         ..Config::default()
     })
     .expect("an offline engine");
-    let not_carried = engine.open(rpp).unwrap_or_else(|why| panic!("{}: {why}", rpp.display()));
+    let not_carried = engine.open(rpp).unwrap_or_else(|why| panic!("{}: {why}", rpp.display())).not_carried();
     let (wav, _) = engine.render_song_wav().expect("the song renders");
     std::fs::write(keep, &wav).expect("our own folder");
     (

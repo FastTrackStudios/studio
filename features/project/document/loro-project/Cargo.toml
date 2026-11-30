@@ -1,0 +1,26 @@
+[package]
+name = "loro-project"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The project as a Loro document: the layout, every action stored by diffing, undo per copy, changes and snapshots as bytes"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+project.workspace = true
+track.workspace = true
+item.workspace = true
+loro.workspace = true
+tempo-map.workspace = true
+comping.workspace = true
+marker.workspace = true
+mixer.workspace = true
+routing.workspace = true
+fx-chain.workspace = true
+automation.workspace = true
+# Each record's fields, through its JSON form.
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true

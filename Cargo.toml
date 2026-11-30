@@ -87,6 +87,7 @@ light-show-authoring = { path = "features/lighting/shows/light-show-authoring" }
 lighting-data = { path = "features/lighting/shared/lighting-data" }
 lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
 logic = { path = "features/project/import/logic" }
+loro-project = { path = "features/project/document/loro-project" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
 lyrics-view = { path = "features/music/lyrics/lyrics-view" }
@@ -134,6 +135,8 @@ sample-stream = { path = "features/instruments/shared/sample-stream" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 saturation-view = { path = "features/dsp/saturation/saturation-view" }
+session-history = { path = "features/project/document/session-history" }
+session-text = { path = "features/project/document/session-text" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }

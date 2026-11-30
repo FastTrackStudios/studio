@@ -3,8 +3,13 @@
 //! ```text
 //! engine [serve] [--addr 127.0.0.1:7410] [--output card|offline] [--block 256]
 //! engine play | stop | seek <seconds> | status | stats
-//! engine open <song.rpp|song.json>                  a REAPER project or a description, as one
-//!                                                    step; prints what the file holds that isn't carried
+//! engine new <folder>                               a new session folder, opened
+//! engine open <folder>                               a session folder: its history, and its
+//!                                                    `.session` text imported on top if edited
+//! engine open <song.rpp|song.json>                  a REAPER project or a description, imported as
+//!                                                    one step; prints what the file holds that isn't carried
+//! engine save                                        the session's text, <folder>/<name>.session
+//! engine import <file.session>                       session text, its differences as one undo step
 //! engine render [--seconds <n>] --out <file.wav>    the next n seconds, or the whole song (offline only)
 //! engine do <action> [field=value…]                   any action, e.g. `do set_tempo bpm=90`,
 //!                                                    `do add_track 'track={"id":1,"name":"Kick"}'`

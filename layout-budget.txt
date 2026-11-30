@@ -11,12 +11,12 @@
    7 audio-item
    2 audio-item-document
    2 audio-item-player
-  10 automation
+  13 automation
   10 chord-chart
    0 chord-chart-view
    0 clap-extensions
   12 color-palette
-  18 comping
+  21 comping
    4 components
    0 cradle-mix
    0 daslight
@@ -38,12 +38,12 @@
    3 eq-view
    1 finale-import
   12 fts-audio-ui
-  11 fx-chain
+  14 fx-chain
    0 gdtf
    2 graph-engine
    0 hits-dsp
    1 interchange
-  17 item
+  20 item
    0 key-bindings
    1 keyboard-focus
    5 keyflow-lang
@@ -61,12 +61,13 @@
    6 lighting-data
    7 lighting-vocabulary
    0 logic
+   4 loro-project
    1 lyric-alignment
    1 lyrics
    0 lyrics-view
    0 mackie-control
    3 macro-modulation
-  11 marker
+  14 marker
   10 media
    1 media-conformance
    2 media-store
@@ -75,7 +76,7 @@
    0 mic-modeling-view
    1 midi
    0 midi-editor-view-model
-  11 mixer
+  14 mixer
    1 mixer-view
    3 mixer-view-model
   11 modulation-dsp
@@ -93,21 +94,23 @@
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  34 processor
+  37 processor
    5 processor-conformance
-   9 project
-   1 project-conformance
+  12 project
+   3 project-conformance
    0 project-conversion
-   2 project-document
+   0 project-document
   13 reverb-dsp
    0 reverb-view
-  13 routing
+  16 routing
    4 rpp
    2 rpp-to-project
    3 sample-stream
    0 sampler-dsp
   13 saturation-dsp
    0 saturation-view
+   2 session-history
+   3 session-text
    0 signal-dsp
    0 signal-grid
    2 signal-model
@@ -124,9 +127,9 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-  12 tempo-map
+  15 tempo-map
   14 theme
-  41 time
+  44 time
    2 time-conformance
    0 timecode
    4 timeline
@@ -134,8 +137,8 @@
    0 timeline-state
    0 timeline-view
    1 timeline-view-model
-  22 track
-   1 track-conformance
+  25 track
+   2 track-conformance
    2 track-fader
    2 transient-dsp
    9 transport
