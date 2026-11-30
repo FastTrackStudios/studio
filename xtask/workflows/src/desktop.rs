@@ -40,7 +40,7 @@
 //! Never a pull_request, so no fork or PR reaches the runners.
 
 use crate::model::{Job, RunsOn, Step, UBUNTU, Workflow, yaml};
-use crate::steps::{checkout, rig_models, stamp};
+use crate::steps::{checkout, stamp};
 use anyhow::Result;
 
 pub fn workflow() -> Result<Workflow> {
@@ -74,6 +74,7 @@ workflow_dispatch:
     .job("resolve", resolve()?)
     .job("macos", macos())
     .job("linux", linux())
+    .job("nix", nix())
     .job("publish", publish()?)
     // The iOS app to TestFlight and its testers (testflight.rs): from the
     // same resolve, beside the installers, never holding them up.
@@ -222,13 +223,6 @@ fi
                 .with("clean", false),
         )
         .step(stamp("${{ env.TAG }}").cond(STAMPED))
-        // The guitar rig's release build refuses to compile without its
-        // captures (crates/studio-engine/signal/rigs/guitar/build.rs): airlock's rig-models
-        // clone, fast-forwarded first.
-        .step(Step::run(
-            "Rig captures (rig-models) linked into the tree",
-            &rig_models("/Volumes/build-disk/development/rig-models", true),
-        ))
         .step(Step::uses("devenv CLI", "./.github/actions/devenv"))
         .step(
             Step::run(
@@ -308,13 +302,6 @@ echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
 echo "TARGET_CAP_GB=$cap_gb" >> "$GITHUB_ENV"
 "#,
         ))
-        // THEBATTLESHIP keeps one rig-models clone for CI beside the
-        // runners' work dirs. Linked, not fetched: this runner has no
-        // credential for the private repo.
-        .step(Step::run(
-            "Rig captures (rig-models) linked into the tree",
-            &rig_models("/run/media/Development/ci-assets/rig-models", false),
-        ))
         .step(
             Step::run(
                 "Build the AppImage",
@@ -374,6 +361,52 @@ echo "target dir after: $(du -sh "$dir" | cut -f1)"
             .env("RESULT", "${{ job.status }}"),
         )
 }
+
+/// The package machines install (`github:FastTrackStudios/studio/<tag>#studio`,
+/// nix/modules/packages/desktop-apps.nix), built exactly as a machine
+/// evaluates it: from the release's commit on GitHub, unstamped (a stamped
+/// tree would be another store path, and every machine would miss the cache
+/// and build it again). Pushed to fasttrackstudio.cachix.org, which every
+/// fleet machine trusts, on a release; build-only builds it alone. Not needed
+/// by the Release: the AppImage and the .dmg do not wait on it.
+fn nix() -> Job {
+    Job::new(RunsOn::Labels(&["self-hosted", "thebattleship-release"]))
+        .name("Nix package to Cachix")
+        .needs(&["resolve"])
+        .cond(NOT_VALIDATE)
+        .timeout(180)
+        .step(
+            Step::run("Build and push", NIX)
+                .env("CACHIX_AUTH_TOKEN", "${{ secrets.CACHIX_AUTH_TOKEN }}")
+                .env("SHA", "${{ needs.resolve.outputs.sha }}")
+                // A github: flake ref is fetched through GitHub's API, which
+                // answers an unauthenticated runner with 403 once rate-limited.
+                .env(
+                    "NIX_CONFIG",
+                    "access-tokens = github.com=${{ github.token }}",
+                ),
+        )
+}
+
+const NIX: &str = r####"set -euo pipefail
+export PATH="/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin:$PATH"
+ref="github:FastTrackStudios/studio/$SHA"
+paths=$(nix build -L --no-link --print-out-paths "$ref#studio")
+echo "$paths"
+"$(echo "$paths" | head -1)/bin/studio" --version
+if [ "$MODE" = build-only ]; then
+  echo "build-only: not pushed"
+  exit 0
+fi
+# cachix from the nixpkgs this flake pins (the Dioxus hub's, which
+# `nixpkgs` follows).
+nix run github:NixOS/nixpkgs/5e11f7acce6c3469bef9df154d78534fa7ae8b6c#cachix -- \
+  push fasttrackstudio "$paths"
+{
+  echo "### Nix package"
+  echo "\`nix run github:FastTrackStudios/studio/$TAG\` (cached: \`$(echo "$paths" | head -1)\`)"
+} >> "$GITHUB_STEP_SUMMARY"
+"####;
 
 const SMOKE: &str = r#"set -euo pipefail
 export PATH="$PATH:/run/current-system/sw/bin"

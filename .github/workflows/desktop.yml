@@ -279,13 +279,6 @@ jobs:
     name: Nix package to Cachix
     needs: resolve
     if: ${{ inputs.mode != 'validate' }}
-    # The package machines install (`github:FastTrackStudios/studio/<tag>#studio`,
-    # nix/modules/packages/desktop-apps.nix), built exactly as a machine
-    # evaluates it: from the release's commit on GitHub, unstamped (a stamped
-    # tree would be another store path, and every machine would miss the
-    # cache and build it again). Pushed to fasttrackstudio.cachix.org, which
-    # every fleet machine trusts, on a release; build-only builds it alone.
-    # Not needed by the Release: the AppImage and the .dmg do not wait on it.
     runs-on:
     - self-hosted
     - thebattleship-release
@@ -295,9 +288,7 @@ jobs:
       env:
         CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
         SHA: ${{ needs.resolve.outputs.sha }}
-        # A github: flake ref is fetched through GitHub's API, which answers
-        # an unauthenticated runner with 403 once rate-limited.
-        NIX_CONFIG: "access-tokens = github.com=${{ github.token }}"
+        NIX_CONFIG: access-tokens = github.com=${{ github.token }}
       run: |
         set -euo pipefail
         export PATH="/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin:$PATH"
