@@ -1,0 +1,290 @@
+//! `process`, called by hand: the saturator on the engine plays exactly what
+//! saturation-dsp's stages play called directly, parameter and profile
+//! changes included; its declared latency is what an impulse measures, on
+//! every profile; nothing is allocated on the audio thread while another
+//! thread changes its parameters and profile; and a slot's list of values
+//! is the whole truth.
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+};
+
+use audio::Audio;
+use parameters::{Normalized, ParameterId};
+use processor::{Format, Processor, Rig};
+use saturation::id;
+use saturation::profiles::{Engine, PROFILES};
+use saturation_engine::{Saturation, SaturationError, Values};
+use time::{Block, SampleRate};
+
+architect::rt::count_allocations!();
+
+const RATE: SampleRate = SampleRate::constant(48_000);
+const FRAMES: u32 = 256;
+const FORMAT: Format = Format {
+    max_frames: FRAMES,
+    channels: 2,
+    events: 8,
+};
+
+/// Bursts of a ramp and silence, different per side, loud enough to bend.
+fn input(n: usize, channel: usize) -> f32 {
+    if (n / 2_000) % 3 == 2 {
+        0.0
+    } else {
+        (((n * 13 + channel * 7) % 97) as f32 / 97.0 - 0.5) * 1.4
+    }
+}
+
+fn profile(name: &str) -> f64 {
+    let at = saturation::profiles::profile_index(name).expect("a profile");
+    at as f64 / (PROFILES.len() - 1) as f64
+}
+
+/// Run `blocks` blocks through the engine's saturator, setting `changes`
+/// (block, parameter, normalized value) before their block.
+fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
+    let (controller, mut saturation) = Saturation::new(RATE, FRAMES);
+    let mut rig = Rig::new(&saturation, &FORMAT);
+    let mut out = [Vec::new(), Vec::new()];
+    let mut block = Block::new(0, FRAMES, RATE);
+    for n in 0..blocks {
+        for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
+            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a saturation parameter");
+        }
+        rig.clear_inputs(FRAMES);
+        let sound = rig.input::<Audio>(0).expect("a sound in");
+        for channel in 0..2 {
+            for (k, sample) in sound.channel_mut(channel).iter_mut().enumerate() {
+                *sample = input(n * FRAMES as usize + k, channel);
+            }
+        }
+        rig.run(&mut saturation, &block);
+        let played = rig.output::<Audio>(0).expect("a sound out");
+        for (channel, out) in out.iter_mut().enumerate() {
+            out.extend_from_slice(played.channel(channel));
+        }
+        block = block.next();
+    }
+    out
+}
+
+/// The same, through saturation-dsp's parts called directly, frame by frame
+/// as the old plug-in's `SatStage::process` called them: the values written
+/// in where anything changes, the engines that play sooner than the
+/// Bluebox delayed by its latency.
+fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
+    let mut values = Values::default();
+    let mut stage = saturation_engine::stage(&values, RATE);
+    let latency = stage.latency() as usize;
+    let mut late = [vec![0.0_f32; latency], vec![0.0_f32; latency]];
+    let mut late_at = 0;
+    let parameters = saturation::parameters();
+    let mut out = [Vec::new(), Vec::new()];
+    for n in 0..blocks {
+        let before = values;
+        for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
+            let at = saturation::position(name).expect("a saturation parameter");
+            values.0[at] = parameters[at].plain(Normalized::new(*value));
+        }
+        if values != before {
+            saturation_engine::sync(&mut stage, &values);
+        }
+        for k in n * FRAMES as usize..(n + 1) * FRAMES as usize {
+            let dry = [input(k, 0), input(k, 1)];
+            let played = if stage.engine == Engine::Preamp {
+                let mut played = [0.0; 2];
+                for channel in 0..2 {
+                    let mut wet = stage.pre[channel].process_wet(channel, stage.emphasis[channel].pre(dry[channel]));
+                    if stage.crushing {
+                        wet = stage.quantiser[channel].process(channel, wet);
+                    }
+                    wet = stage.emphasis[channel].post(wet);
+                    played[channel] = (wet - dry[channel]).mul_add(stage.mix, dry[channel]) * stage.output;
+                }
+                played
+            } else {
+                let (left, right) = (f64::from(stage.emphasis[0].pre(dry[0])), f64::from(stage.emphasis[1].pre(dry[1])));
+                let (left, right) = if stage.engine == Engine::Deluxe { stage.deluxe.process(left, right) } else { stage.bluebox.process(left, right) };
+                [stage.emphasis[0].post(left as f32) * stage.output, stage.emphasis[1].post(right as f32) * stage.output]
+            };
+            let bluebox = matches!(stage.engine, Engine::Bluebox { .. });
+            for channel in 0..2 {
+                let sample = if bluebox || latency == 0 { played[channel] } else { std::mem::replace(&mut late[channel][late_at], played[channel]) };
+                out[channel].push(sample);
+            }
+            if !bluebox && latency > 0 {
+                late_at = (late_at + 1) % latency;
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_places_it_reads_are_the_contracts() {
+    let places = saturation_engine::places();
+    assert_eq!(places.len(), saturation::PARAMETER_COUNT);
+    for (at, name) in places {
+        assert_eq!(saturation::position(&name), Some(at), "{name}");
+    }
+}
+
+#[test]
+fn it_plays_what_saturation_dsp_plays_called_directly_through_parameter_and_profile_changes() {
+    let changes = [
+        (4, id::DRIVE, 0.8),
+        (8, id::MIX, 0.6),
+        (10, &*saturation::band_id(id::EMPHASIS_GAIN, 2), 0.8),
+        (14, id::PROFILE, profile("fuzz")),
+        (18, id::CHARACTER_A, 0.1),
+        (22, id::PROFILE, profile("crush")),
+        (24, id::CHARACTER_B, 0.2),
+        (28, id::PROFILE, profile("deluxe")),
+        (32, id::SAG, 0.9),
+        (36, id::PROFILE, profile("bluebox_alt_low")),
+        (40, id::TILT, 0.9),
+        (44, id::OUTPUT, 0.4),
+        (48, id::PROFILE, profile("tape")),
+        (52, &*saturation::band_id(id::EMPHASIS_SHAPE, 0), 1.0),
+    ];
+    let engine = through_the_engine(60, &changes);
+    let direct = by_hand(60, &changes);
+    assert!(engine[0].iter().any(|s| s.abs() > 1e-3), "it played");
+    for channel in 0..2 {
+        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
+            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        }
+    }
+}
+
+/// All dry, on every profile: the impulse comes out where the saturator
+/// says it delays its sound by, which is the Bluebox's latency throughout.
+#[test]
+fn its_declared_latency_is_what_an_impulse_measures_on_every_profile() {
+    let mut declared = None;
+    for (at, profile) in PROFILES.iter().enumerate() {
+        let mut values = Values::default();
+        values.0[0] = at as f64;
+        values.0[saturation::position(id::MIX).unwrap()] = 0.0;
+        let (_, mut saturation) = Saturation::with_values(values, RATE, FRAMES);
+        let mut rig = Rig::new(&saturation, &FORMAT);
+        let mut heard = Vec::new();
+        let mut block = Block::new(0, FRAMES, RATE);
+        for n in 0..4 {
+            rig.clear_inputs(FRAMES);
+            if n == 1 {
+                for channel in 0..2 {
+                    rig.input::<Audio>(0).unwrap().channel_mut(channel)[100] = 0.5;
+                }
+            }
+            rig.run(&mut saturation, &block);
+            heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
+            block = block.next();
+        }
+        let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
+        let measured = peak.0 as u32 - (FRAMES + 100);
+        assert_eq!(measured, saturation.latency(), "{}: the impulse lands {measured} frames late", profile.id);
+        assert_eq!(*declared.get_or_insert(saturation.latency()), saturation.latency(), "one latency for every profile");
+    }
+    assert!(declared.is_some_and(|frames| frames > 0), "the Bluebox oversamples: it plays late");
+}
+
+#[test]
+fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
+    let (controller, _) = Saturation::new(RATE, FRAMES);
+    assert!(matches!(controller.set(&ParameterId::name("decay"), Normalized::new(0.5)), Err(SaturationError::NoSuchParameter { .. })));
+    assert!(controller.set_index(saturation::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
+    controller.set_index(saturation::position(id::MIX).unwrap() as u32, Normalized::new(0.25)).unwrap();
+    assert_eq!(controller.values().get(id::MIX), 0.25);
+}
+
+#[test]
+fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
+    let (controller, _) = Saturation::new(RATE, FRAMES);
+    let (mix, drive) = (saturation::position(id::MIX).unwrap() as u32, saturation::position(id::DRIVE).unwrap() as u32);
+    controller.set_all([(mix, Normalized::new(0.5)), (drive, Normalized::new(0.9)), (9_999, Normalized::new(0.1))]);
+    assert_eq!((controller.values().get(id::MIX), controller.values().get(id::DRIVE)), (0.5, 0.9));
+    controller.set_all([(drive, Normalized::new(0.9))]);
+    assert_eq!(controller.values().get(id::MIX), 1.0, "the contract's default mix");
+}
+
+#[test]
+fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_profile() {
+    let (controller, mut saturation) = Saturation::new(RATE, FRAMES);
+    let done = Arc::new(AtomicBool::new(false));
+    let turner = {
+        let done = done.clone();
+        thread::spawn(move || {
+            let mut n = 0_u32;
+            while !done.load(Ordering::Relaxed) {
+                let value = Normalized::new(f64::from(n % 100) / 100.0);
+                // Every parameter, the profile among them.
+                controller.set_index(n % saturation::PARAMETER_COUNT as u32, value).expect("a saturation parameter");
+                n += 1;
+            }
+            n
+        })
+    };
+    let mut rig = Rig::new(&saturation, &FORMAT);
+    let peak = architect::rt::assert_no_alloc(|| {
+        let mut block = Block::new(0, FRAMES, RATE);
+        let mut peak = 0.0_f32;
+        for n in 0..4_000 {
+            rig.clear_inputs(FRAMES);
+            if let Some(sound) = rig.input::<Audio>(0) {
+                for (k, sample) in sound.channel_mut(0).iter_mut().enumerate() {
+                    *sample = input(n * FRAMES as usize + k, 0);
+                }
+            }
+            rig.run(&mut saturation, &block);
+            peak = rig.output::<Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
+            block = block.next();
+        }
+        peak
+    });
+    done.store(true, Ordering::Relaxed);
+    let changes = turner.join().unwrap();
+    assert!(changes > 0 && peak > 0.0, "it played while {changes} changes were made");
+}
+
+/// Every profile, every parameter, each set to three values: the audio
+/// thread allocates nothing in the blocks after.
+#[test]
+fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
+    let mut allocated = Vec::new();
+    let parameters = saturation::parameters();
+    for (at, profile) in PROFILES.iter().enumerate() {
+        let mut values = Values::default();
+        values.0[0] = at as f64;
+        let (controller, mut saturation) = Saturation::with_values(values, RATE, FRAMES);
+        let mut rig = Rig::new(&saturation, &FORMAT);
+        let mut block = Block::new(0, FRAMES, RATE);
+        let mut run = |rig: &mut Rig, saturation: &mut saturation_engine::SaturationProcessor| {
+            architect::rt::allocator_calls(|| {
+                for _ in 0..2 {
+                    rig.clear_inputs(FRAMES);
+                    rig.run(saturation, &block);
+                    block = block.next();
+                }
+            })
+            .1
+        };
+        run(&mut rig, &mut saturation);
+        for index in 1..saturation::PARAMETER_COUNT as u32 {
+            for value in [0.0, 0.37, 1.0] {
+                controller.set_index(index, Normalized::new(value)).expect("a saturation parameter");
+                let calls = run(&mut rig, &mut saturation);
+                if calls > 0 {
+                    allocated.push(format!("{} {:?} = {value}: {calls}", profile.id, parameters[index as usize].id));
+                }
+            }
+            controller.set_index(index, parameters[index as usize].default_position()).expect("a saturation parameter");
+        }
+    }
+    assert!(allocated.is_empty(), "{}", allocated.join("\n"));
+}

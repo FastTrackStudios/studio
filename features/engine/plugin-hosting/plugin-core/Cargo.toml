@@ -24,7 +24,7 @@ fx-limiter = []
 fx-mic = ["dep:mic-modeling-dsp"]
 fx-modulation = ["dep:modulation-dsp", "dsp-core/audio", "dep:parking_lot"]
 fx-reverb = ["fx-stack", "dep:reverb", "dep:reverb-dsp", "dsp-core/audio", "dep:crossbeam-channel"]
-fx-saturate = ["fx-stack", "dep:saturation-dsp"]
+fx-saturate = ["fx-stack", "dep:saturation", "dep:saturation-dsp"]
 
 [dependencies]
 # The theme provider the editor chrome wraps itself in (architect-ui's in
@@ -45,6 +45,7 @@ mic-modeling-dsp = { workspace = true, optional = true }
 modulation-dsp = { workspace = true, optional = true }
 reverb = { workspace = true, optional = true }
 reverb-dsp = { workspace = true, optional = true }
+saturation = { workspace = true, optional = true }
 saturation-dsp = { workspace = true, optional = true }
 effect-stack = { workspace = true, optional = true }
 fts-audio-ui = { workspace = true, optional = true }

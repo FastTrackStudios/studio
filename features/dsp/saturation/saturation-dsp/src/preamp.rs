@@ -25,46 +25,18 @@ use dsp_core::{Channel, PerChannel};
 
 use crate::tanh_approx;
 
-/// Per-side transfer curves. All pass through the origin with unity
-/// small-signal slope, so `Clean`/`Clean` at Q = 0 is transparent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(u8)]
-pub enum SideShaper {
-    /// Wire — no shaping.
-    #[default]
-    Clean = 0,
-    /// Op-amp / class-AB rail: firm tanh limiting.
-    OpAmp = 1,
-    /// Single-ended triode grid: soft rational compression
-    /// (`x / (1 + |x|)` family) — early, gentle, strongly 2nd-order
-    /// when paired asymmetrically.
-    Tube = 2,
-    /// Transformer core: polynomial soft knee blending into tanh
-    /// (gentle onset, stronger 3rd) — the "iron" curve.
-    Transformer = 3,
-    /// Diode knee: faster-onset rational fold.
-    Diode = 4,
-    /// Hard rail clip.
-    Hard = 5,
+pub(crate) use saturation::SideShaper;
+
+/// What a [`SideShaper`] does to a sample: DSP, so it lives here while the
+/// shaper's name is the `saturation` contract's.
+pub trait Shape: Copy {
+    /// Static transfer (stateless): input in shaper units.
+    fn shape(self, x: f32) -> f32;
 }
 
-impl SideShaper {
-    #[must_use]
-    pub const fn from_index(idx: u32) -> Self {
-        match idx {
-            1 => Self::OpAmp,
-            2 => Self::Tube,
-            3 => Self::Transformer,
-            4 => Self::Diode,
-            5 => Self::Hard,
-            _ => Self::Clean,
-        }
-    }
-
-    /// Static transfer (stateless): input in shaper units.
+impl Shape for SideShaper {
     #[inline]
-    #[must_use]
-    pub fn shape(self, x: f32) -> f32 {
+    fn shape(self, x: f32) -> f32 {
         match self {
             Self::Clean => x,
             Self::OpAmp => tanh_approx(x),

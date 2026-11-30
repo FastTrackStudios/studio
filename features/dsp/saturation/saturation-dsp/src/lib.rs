@@ -24,6 +24,8 @@ extern crate alloc;
 #[cfg(feature = "std")]
 pub mod profiles;
 use dsp_core::num;
+/// The curves are the `saturation` contract's; what each does is [`Saturator::process`].
+use saturation::SaturationCurve;
 
 pub mod bluebox;
 pub mod curve_table;
@@ -33,22 +35,6 @@ pub mod emphasis;
 pub mod halfband;
 pub mod oversample;
 pub mod preamp;
-
-/// Saturation transfer-curve family.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SaturationCurve {
-    /// Smooth symmetric tanh soft clip — odd harmonics, the classic.
-    #[default]
-    Tanh,
-    /// "Tape": tanh with a soft knee approach into the ceiling (x - x³/3
-    /// region blended toward tanh) — gentler onset, stronger 3rd harmonic.
-    Tape,
-    /// "Tube": slightly asymmetric transfer (DC-biased tanh, bias removed
-    /// post-shaping) — adds even harmonics like a single-ended triode stage.
-    Tube,
-    /// Hard clip at the drive ceiling — for parallel-crush duties.
-    Hard,
-}
 
 /// Single-channel saturator stage. Stereo/multichannel is one instance per
 /// channel (no cross-channel state, so channels stay phase-coherent).

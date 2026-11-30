@@ -23,6 +23,13 @@ saturate-native = ["saturate-ui", "dep:plugin-core", "plugin-core/fx-saturate", 
 # own stage (`saturation_dsp::profiles::apply`, `DigitalStage`): the same
 # maths as the sound. Its profile tables move to a `saturation` contract
 # later. The `multiband` contract for its band count (`MAX_BANDS`).
+# The saturator's profiles, rail and band count: the contract, not the DSP.
+saturation.workspace = true
+# Kept: the face draws each profile's transfer curve and harmonics by running
+# the engine's own stage (`saturation_dsp::profiles::apply` into a
+# `ClassAPreamp` and a `DigitalStage`, `preamp::analysis`, the measured
+# models' `static_curve`): the same maths as the sound, not a drawing of it.
+# `multiband-dsp` for its band count (`MAX_BANDS`).
 saturation-dsp.workspace = true
 multiband.workspace = true
 dsp-core.workspace = true
@@ -46,6 +53,7 @@ eq-view = { workspace = true, optional = true, default-features = false }
 fontique.workspace = true
 
 [dev-dependencies]
+parameters.workspace = true
 nice-plug.workspace = true
 serde_json.workspace = true
 
@@ -54,3 +62,7 @@ name = "param_round_trip"
 path = "tests/param_round_trip.rs"
 required-features = ["saturate-native"]
 
+[[test]]
+name = "parameters"
+path = "tests/parameters.rs"
+required-features = ["saturate-native"]

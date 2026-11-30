@@ -69,6 +69,7 @@ transient.workspace = true
 comp-engine.workspace = true
 gate-engine.workspace = true
 limiter-engine.workspace = true
+saturation-engine.workspace = true
 synth-engine.workspace = true
 synth-dsp.workspace = true
 sampler-engine.workspace = true
@@ -99,6 +100,8 @@ gate.workspace = true
 limiter.workspace = true
 # Hosted effects through the fake host's two made-up plug-ins (tests/effects.rs).
 plugin-host-fake.workspace = true
+# The saturator's parameter numbers (tests/effects.rs).
+saturation.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
 routing.workspace = true

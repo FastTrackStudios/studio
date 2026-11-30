@@ -22,6 +22,9 @@ gate = ["dep:dynamics-dsp", "dep:gate"]
 transient = ["dep:transient", "dep:transient-dsp", "dep:parameters"]
 saturate = ["dep:saturation-dsp"]
 eq = ["std", "dep:eq-dsp", "dep:eq", "dsp-core/audio"]
+transient = ["dep:transient-dsp"]
+saturate = ["dep:saturation", "dep:saturation-dsp"]
+eq = ["std", "dep:eq-dsp", "dsp-core/audio"]
 comp = ["std", "dep:dynamics-dsp"]
 delay = ["std", "dep:delay", "dep:delay-dsp", "dsp-core/audio"]
 reverb = ["std", "dep:reverb", "dep:reverb-dsp", "dsp-core/audio"]
@@ -44,6 +47,7 @@ facet-styx = { version = "5.0.0-rc.7", optional = true }
 libm = "0.2"
 reverb = { workspace = true, optional = true }
 reverb-dsp = { workspace = true, optional = true }
+saturation = { workspace = true, optional = true }
 saturation-dsp = { workspace = true, optional = true }
 # The transient's parameter table (PARAMS is built from it).
 transient = { workspace = true, optional = true }

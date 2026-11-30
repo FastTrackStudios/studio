@@ -208,7 +208,9 @@ sample-stream = { path = "features/instruments/shared/sample-stream" }
 sampler-bank = { path = "features/instruments/sampler/sampler-bank" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
 sampler-engine = { path = "features/instruments/sampler/sampler-engine" }
+saturation = { path = "features/dsp/saturation/saturation" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
+saturation-engine = { path = "features/dsp/saturation/saturation-engine" }
 saturation-view = { path = "features/dsp/saturation/saturation-view" }
 session = { path = "features/session/session/session" }
 session-history = { path = "features/project/document/session-history" }

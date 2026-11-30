@@ -1,6 +1,7 @@
 //! A drive stage: `saturation_dsp::preamp::ClassAPreamp`.
 
-use saturation_dsp::preamp::{ClassAPreamp, SideShaper};
+use saturation::SideShaper;
+use saturation_dsp::preamp::ClassAPreamp;
 
 use crate::BlockProcessor;
 use crate::param::{ParamSpec, Unit};

@@ -12,7 +12,8 @@
 use dsp_core::golden::{Golden, signal};
 
 use dsp_core::golden;
-use saturation_dsp::{SaturationCurve, Saturator};
+use saturation::SaturationCurve;
+use saturation_dsp::Saturator;
 
 dsp_core::install_counting_allocator!();
 
@@ -121,7 +122,8 @@ fn processing_allocates_nothing() {
 
 use saturation_dsp::digital::DigitalStage;
 use saturation_dsp::emphasis::{BANDS, EmphBand, EmphShape, EmphasisEq};
-use saturation_dsp::preamp::{ClassAPreamp, Makeup, SideShaper};
+use saturation::SideShaper;
+use saturation_dsp::preamp::{ClassAPreamp, Makeup, Shape};
 
 const SHAPERS: [(&str, SideShaper); 6] = [
     ("clean", SideShaper::Clean),
