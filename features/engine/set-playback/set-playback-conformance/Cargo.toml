@@ -1,0 +1,13 @@
+[package]
+name = "set-playback-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What set playback promises: the tests each implementation of set_playback::SetPlayback runs, fakes included"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+set-playback.workspace = true

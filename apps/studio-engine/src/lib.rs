@@ -4,19 +4,11 @@
 //! rules live here: every decision is a contract's, so an implementation
 //! edit recompiles this crate and the apps.
 //!
-//! The graph, rebuilt on the control side whenever the project's tracks
-//! change (items only change what each player is told to play):
-//!
-//! ```text
-//! transport ──timeline──▶ metronome ──────────────────────────────────────────────▶ outlet ──▶ the device
-//!           ──timeline──▶ audio items (drums) ──▶ track fader ──────────▶ master fader ──▶ outlet
-//!           ──timeline──▶ audio items (kick, in drums) ──▶ track fader ──▶ drums' fader
-//! ```
-//!
-//! Folders sum: a track's fader goes into its folder's, or at the top into
-//! the master's, while its parent send is on (`mixer`'s rule, and the old
-//! engine's `share`). A track whose parent send is off, or that only feeds
-//! a soloed bus (`Pass::Feed`), goes nowhere yet: sends aren't played.
+//! The graph is `project-graph`'s description of the project, rebuilt on
+//! the control side whenever the project changes: only what changed is
+//! made, removed, connected or broken (`graph::Changes`), and items only
+//! change what each player is told to play. Where each track goes (its
+//! folder, the master, nowhere) is decided there, not here.
 //!
 //! One player per track per kind of item, from the kinds registered in
 //! [`kinds`]. What a player is told to play is what sounds: each item
@@ -40,13 +32,15 @@ use audio_device::{AudioDevice, DeviceError, Status};
 use audio_item::{AudioItemAction, AudioItemError};
 use audio_item_document::AudioItemDocument;
 use audio_item_player::AudioItems;
-use graph_engine::{GraphController, GraphError, NodeId};
+use graph::{Changes, Description, GraphError, NodeId};
+use graph_engine::GraphController;
 use item::{ItemKinds, ItemPlayer};
 use media::{MediaStore, MediaStoreRef};
 use metronome::Metronome;
 use offline_device::OfflineDevice;
 use processor::Format;
 use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState, lanes::Owner};
+use project_graph::{Makes, Role};
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
 use session_history::{Opened, SessionError, SessionHistory};
@@ -156,24 +150,20 @@ impl Device {
     }
 }
 
-/// The graph, and the processors each track has in it.
+/// The graph, and the processors in it by what each is for.
 struct Mix {
     graph: GraphController,
     kinds: ItemKinds,
-    transport: NodeId,
+    /// The graph as last applied (`project-graph`'s description), and the
+    /// node each role is.
+    applied: Description<Role>,
+    nodes: BTreeMap<Role, NodeId>,
     /// The master's fader, into the outlet.
-    master: (NodeId, TrackFaderController),
-    tracks: BTreeMap<TrackId, Strip>,
+    master: TrackFaderController,
+    faders: BTreeMap<TrackId, TrackFaderController>,
+    players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
     /// Changes made but not yet handed to the real-time side.
     uncommitted: bool,
-}
-
-/// One track's processors: a player per kind, and its fader.
-struct Strip {
-    players: Vec<(NodeId, &'static str, Box<dyn ItemPlayer>)>,
-    fader: (NodeId, TrackFaderController),
-    /// Where its fader goes now: its folder's fader or the master's.
-    share: Option<NodeId>,
 }
 
 /// One processor's meter, as reported: which processor, and its numbers.
@@ -275,8 +265,9 @@ pub fn start(config: Config) -> Result<Engine, DeviceError> {
     let (mut graph, mut player) = graph_engine::graph(format, config.capacity);
     let (transport, transport_processor) = transport_engine::transport(TransportState::new(config.rate, config.bpm));
     let (master, master_processor) = TrackFader::pair(mixer::Mix::UNITY);
-    let (transport_node, outlet, master_node) = wire(&mut graph, transport_processor, Metronome::new(config.rate), master_processor)
+    let nodes = wire(&mut graph, transport_processor, Metronome::new(config.rate), master_processor)
         .expect("the engine's own graph is a valid graph");
+    let outlet = nodes[&Role::Outlet];
 
     let callback = move |block: &Block, late_nanos: u64, out: &mut AudioBuffer| {
         player.woke_late(late_nanos, block.budget_nanos());
@@ -301,9 +292,11 @@ pub fn start(config: Config) -> Result<Engine, DeviceError> {
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         kinds: kinds(&media, config.rate),
-        transport: transport_node,
-        master: (master_node, master),
-        tracks: BTreeMap::new(),
+        applied: project_graph::fixed(),
+        nodes,
+        master,
+        faders: BTreeMap::new(),
+        players: BTreeMap::new(),
         uncommitted: false,
     }));
     let session = SessionHistory::new(1);
@@ -323,128 +316,118 @@ pub fn start(config: Config) -> Result<Engine, DeviceError> {
 }
 
 /// Add the engine's own processors, through the graph's meters, and
-/// connect them. Returns the transport, the outlet the device plays, and
-/// the master's fader every top-level track goes into.
+/// connect them as `project-graph`'s fixed part says. Returns the node each
+/// is.
 fn wire(
     graph: &mut GraphController,
     transport: transport_engine::TransportProcessor,
     metronome: Metronome,
     master: track_fader::TrackFaderProcessor,
-) -> Result<(NodeId, NodeId, NodeId), GraphError> {
-    let transport = graph.add(transport)?;
-    let metronome = graph.add(metronome)?;
-    let master = graph.add(master)?;
-    let outlet = graph.add_outlet::<Audio>()?;
-    graph.connect(transport, "timeline", metronome, "timeline")?;
-    graph.connect(metronome, "out", outlet, "in")?;
-    graph.connect(master, "out", outlet, "in")?;
+) -> Result<BTreeMap<Role, NodeId>, GraphError> {
+    let nodes = BTreeMap::from([
+        (Role::Transport, graph.add(transport)?),
+        (Role::Metronome, graph.add(metronome)?),
+        (Role::Master, graph.add(master)?),
+        (Role::Outlet, graph.add_outlet::<Audio>()?),
+    ]);
+    for connection in project_graph::fixed().connections() {
+        graph.connect(nodes[&connection.from], connection.output, nodes[&connection.to], connection.input)?;
+    }
     graph.commit()?;
-    Ok((transport, outlet, master))
+    Ok(nodes)
 }
 
 impl Mix {
-    /// Follow the project: a strip for each track (added and removed as
-    /// tracks are), each fader told its track's mix, each player its items.
+    /// Follow the project: make the graph `project-graph` describes for it
+    /// (only what changed), tell each fader its track's mix and each player
+    /// its items.
     fn follow(&mut self, project: &ProjectState) {
-        let gone: Vec<TrackId> = self
-            .tracks
-            .keys()
-            .filter(|id| project.tracks.get(**id).is_none())
-            .copied()
-            .collect();
-        for id in gone {
-            if let Some(strip) = self.tracks.remove(&id) {
-                for node in strip.players.iter().map(|(node, ..)| *node).chain([strip.fader.0]) {
-                    self.graph.remove(node).expect("a strip's processors are in the graph");
-                }
-                self.uncommitted = true;
-            }
+        let kinds: Vec<&'static str> = self.kinds.players().map(|kind| kind.kind()).collect();
+        let next = project_graph::describe(project, &Makes::players(&kinds));
+        let changes = self.applied.changes_to(&next);
+        if !changes.is_empty() {
+            self.change(&changes).expect("project-graph describes a graph that builds, and it has room");
+            self.applied = next;
+            self.uncommitted = true;
         }
-        for track in project.tracks.all() {
-            if !self.tracks.contains_key(&track.id) {
-                let strip = self.strip().expect("the graph has room for every track's processors");
-                self.tracks.insert(track.id, strip);
-                self.uncommitted = true;
-            }
-        }
-        self.route(project);
         // Busy only while the real-time side hasn't run since several
         // changes; what's staged goes with the next commit.
         if self.uncommitted && self.graph.commit().is_ok() {
             self.uncommitted = false;
         }
-        self.master.1.follow(project.mixer.master_mix());
-        for (id, strip) in &self.tracks {
-            strip.fader.1.follow(project.mixer.mix(&project.tracks, &project.routing, *id));
-            let lanes = project.compings.get(Owner::Track(*id));
-            for (_, kind, player) in &strip.players {
-                let on_track = project.items.on(*id).filter(|item| item.kind == *kind);
-                // What sounds: each item through its takes and the track's
-                // lanes, cut by the kind's own rule (only audio has one yet).
-                let sounding: Vec<item::Item> = if *kind == audio_item::KIND {
-                    audio_item::comp::pieces(on_track, lanes, |item| project.compings.get(Owner::Item(item)))
-                } else {
-                    on_track.cloned().collect()
-                };
-                let items: Vec<&item::Item> = sounding.iter().filter(|item| self.kinds.plays(item)).collect();
-                player.follow(&items);
-            }
+        self.master.follow(project.mixer.master_mix());
+        for (id, fader) in &self.faders {
+            fader.follow(project.mixer.mix(&project.tracks, &project.routing, *id));
         }
-    }
-
-    /// Where each track's fader goes: its folder's fader, the master's, or
-    /// nowhere (`mixer`'s parent send and solo pass). Only what changed is
-    /// reconnected.
-    fn route(&mut self, project: &ProjectState) {
-        let passes = project.mixer.passes(&project.tracks, &project.routing);
-        let mut moves = Vec::new();
-        for (n, track) in project.tracks.all().iter().enumerate() {
-            let pass = passes.as_ref().map_or(mixer::Pass::On, |passes| passes[n]);
-            let parent = track.parent.and_then(|parent| self.tracks.get(&parent)).map(|parent| parent.fader.0);
-            let share = match pass {
-                mixer::Pass::Monitor => Some(self.master.0),
-                mixer::Pass::Feed => None,
-                mixer::Pass::On | mixer::Pass::Off if project.routing.parent_send(track.id) => Some(parent.unwrap_or(self.master.0)),
-                mixer::Pass::On | mixer::Pass::Off => None,
+        for ((id, kind), player) in &self.players {
+            let on_track = project.items.on(*id).filter(|item| item.kind == *kind);
+            // What sounds: each item through its takes and the track's
+            // lanes, cut by the kind's own rule (only audio has one yet).
+            let sounding: Vec<item::Item> = if *kind == audio_item::KIND {
+                let lanes = project.compings.get(Owner::Track(*id));
+                audio_item::comp::pieces(on_track, lanes, |item| project.compings.get(Owner::Item(item)))
+            } else {
+                on_track.cloned().collect()
             };
-            if let Some(strip) = self.tracks.get(&track.id).filter(|strip| strip.share != share) {
-                moves.push((track.id, strip.fader.0, strip.share, share));
-            }
-        }
-        for (id, fader, from, to) in moves {
-            if let Some(from) = from {
-                // A removed folder's node took this edge with it.
-                let _gone_with_its_folder = self.graph.disconnect(fader, "out", from, "in");
-            }
-            if let Some(to) = to {
-                self.graph.connect(fader, "out", to, "in").expect("folders are a tree, so a share never loops");
-            }
-            if let Some(strip) = self.tracks.get_mut(&id) {
-                strip.share = to;
-            }
-            self.uncommitted = true;
+            let items: Vec<&item::Item> = sounding.iter().filter(|item| self.kinds.plays(item)).collect();
+            player.follow(&items);
         }
     }
 
-    /// A track's processors, added and connected: the transport into a
-    /// player for every kind, each player into the fader. Where the fader
-    /// goes is [`route`](Self::route)'s.
-    fn strip(&mut self) -> Result<Strip, GraphError> {
-        let (fader, fader_processor) = TrackFader::pair(mixer::Mix::SILENT);
-        let fader_node = self.graph.add(fader_processor)?;
-        let mut players = Vec::new();
-        for kind in self.kinds.players() {
-            let (processor, player) = kind.player();
-            let node = self.graph.add_boxed(processor)?;
-            self.graph.connect(self.transport, "timeline", node, "timeline")?;
-            self.graph.connect(node, "out", fader_node, "in")?;
-            players.push((node, kind.kind(), player));
+    /// Make `changes`: break, remove, add, connect.
+    fn change(&mut self, changes: &Changes<Role>) -> Result<(), GraphError> {
+        for connection in &changes.disconnect {
+            self.graph
+                .disconnect(self.nodes[&connection.from], connection.output, self.nodes[&connection.to], connection.input)?;
         }
-        Ok(Strip {
-            players,
-            fader: (fader_node, fader),
-            share: None,
-        })
+        for role in &changes.remove {
+            if let Some(node) = self.nodes.remove(role) {
+                self.graph.remove(node)?;
+            }
+            match *role {
+                Role::Fader(track) => {
+                    self.faders.remove(&track);
+                }
+                Role::Player { track, kind } => {
+                    self.players.remove(&(track, kind));
+                }
+                Role::Transport | Role::Metronome | Role::Master | Role::Outlet | Role::Effect(_) => {}
+            }
+        }
+        for role in &changes.add {
+            let node = self.make(*role)?;
+            self.nodes.insert(*role, node);
+        }
+        for connection in &changes.connect {
+            self.graph
+                .connect(self.nodes[&connection.from], connection.output, self.nodes[&connection.to], connection.input)?;
+        }
+        Ok(())
+    }
+
+    /// Make the processor for `role` and add it to the graph.
+    fn make(&mut self, role: Role) -> Result<NodeId, GraphError> {
+        match role {
+            Role::Fader(track) => {
+                let (fader, processor) = TrackFader::pair(mixer::Mix::SILENT);
+                self.faders.insert(track, fader);
+                self.graph.add(processor)
+            }
+            Role::Player { track, kind } => {
+                let part = self
+                    .kinds
+                    .players()
+                    .find(|part| part.kind() == kind)
+                    .expect("a player is described only for a kind that has one");
+                let (processor, player) = part.player();
+                self.players.insert((track, kind), player);
+                self.graph.add_boxed(processor)
+            }
+            Role::Transport | Role::Metronome | Role::Master | Role::Outlet => {
+                unreachable!("the engine's own processors are made once, by `wire`")
+            }
+            Role::Effect(_) => unreachable!("no effect is described: `Makes::players` makes none"),
+        }
     }
 }
 
@@ -483,6 +466,7 @@ impl Engine {
             | Action::Automation(_)
             | Action::Comping(_)
             | Action::Takes(_)
+            | Action::Recording(_)
             | Action::History(_) => {
                 let project = action.project().expect("each of these is a project action");
                 self.project.execute(project).map(|()| None).map_err(Refusal::from)
@@ -500,7 +484,10 @@ impl Engine {
             | Action::Connection(_)
             | Action::TransportLink(_)
             | Action::KeyBindings(_)
-            | Action::ControlSurface(_) => Err(Refusal::Action(ActionError::NotServed {
+            | Action::ControlSurface(_)
+            | Action::MidiDevice(_)
+            | Action::PluginHost(_)
+            | Action::SetPlayback(_) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
         }

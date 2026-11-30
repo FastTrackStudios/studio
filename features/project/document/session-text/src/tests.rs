@@ -193,6 +193,17 @@ fn song() -> ProjectState {
     ];
     let mut song = base.apply_all(&actions).expect("every action in the song is allowed");
     song = song.apply_all(&comping_actions()).expect("the comping is allowed");
+    song = song
+        .apply_all(&[
+            recording::RecordingAction::SetRecordMode {
+                mode: recording::RecordMode::Punch { start: 4.0, end: 8.5 },
+            }
+            .into(),
+            recording::RecordingAction::SetPreRoll { measures: 2.0 }.into(),
+            recording::RecordingAction::SetCountIn { on: true }.into(),
+            recording::RecordingAction::SetRecordOffset { frames: -64 }.into(),
+        ])
+        .expect("the recording settings are allowed");
     song
 }
 
@@ -254,6 +265,8 @@ fn everything_the_project_holds_is_written_and_read_back() {
     assert_eq!(read.compings.all().len(), 2, "the track's and the kick's");
     assert_eq!(read.items.get(ItemId(10)).unwrap().takes.len(), 2);
     assert_eq!(read.items.get(ItemId(10)).unwrap().lane, Some(comping::LaneId(1)));
+    assert_eq!(read.recording.pre_roll.measures, 2.0);
+    assert!(text.contains("recording {mode punch, start 4, end 8.5, pre-roll 2, count-in true, offset -64}"), "{text}");
 }
 
 #[test]
@@ -312,6 +325,7 @@ fn the_view_isnt_written() {
         "version",
         "tempo",
         "tempo-changes",
+        "recording",
         "master",
         "tracks",
         "items",
@@ -460,13 +474,15 @@ fn refusal(text: &str) -> TextError {
 #[test]
 fn bad_text_is_refused_with_where() {
     let good = to_text(&ProjectState::from_parts([Track::new(TrackId(1), "One")], []));
+    // The track's line, wherever the sections before it put it.
+    let track_line = good.lines().position(|line| line.contains("{id 1, name One}")).expect("the track's line") as u32 + 1;
     let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, colour red}"));
-    assert_eq!((error.line, error.column), (7, 22), "{error}");
+    assert_eq!((error.line, error.column), (track_line, 22), "{error}");
     assert_eq!(error.problem, Problem::UnknownField { name: "colour".into() });
 
     let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, gain loud}"));
     assert!(matches!(error.problem, Problem::Expected { .. }), "{error}");
-    assert_eq!(error.line, 7);
+    assert_eq!(error.line, track_line);
 
     let error = refusal(&good.replace("version 1", "version 7"));
     assert_eq!(error.problem, Problem::Version { found: "7".into() });
@@ -476,7 +492,7 @@ fn bad_text_is_refused_with_where() {
 
     let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One}\n    {id 1, name Two}"));
     assert_eq!(error.problem, Problem::Repeated { what: "track", id: 1 });
-    assert_eq!(error.line, 8);
+    assert_eq!(error.line, track_line + 1);
 
     let error = refusal(&good.replace("items ()", "items (\n    {id 4, track 9, kind audio, at 0, length 1}\n)"));
     assert!(matches!(error.problem, Problem::NotKept { what: "item", .. }), "{error}");
@@ -895,8 +911,37 @@ fn with_comping(mut parts: Parts, (owners, takes): (Vec<CompingSeed>, Vec<TakeSe
     ProjectState::from(parts)
 }
 
+/// How a random project records: made by the contract's own actions.
+fn recording_settings() -> impl Strategy<Value = recording::RecordingSettings> {
+    use recording::{LanePolicy, RecordMode, RecordingAction as R, RecordingSettings};
+    (0u8..3, 0.0..50.0f64, 0.1..20.0f64, any::<bool>(), proptest::option::of(0.125..16.0f64), any::<bool>(), -192_000i32..192_000)
+        .prop_map(|(mode, start, length, always_new, pre_roll, count_in, offset)| {
+            let mode = match mode {
+                0 => RecordMode::Normal,
+                1 => RecordMode::Punch { start, end: start + length },
+                _ => RecordMode::Loop { start, end: start + length },
+            };
+            let mut actions = vec![
+                R::SetRecordMode { mode },
+                R::SetTakeLanePolicy {
+                    policy: if always_new { LanePolicy::AlwaysNew } else { LanePolicy::LowestFree },
+                },
+                R::SetCountIn { on: count_in },
+                R::SetRecordOffset { frames: offset },
+            ];
+            actions.extend(pre_roll.map(|measures| R::SetPreRoll { measures }));
+            actions
+                .iter()
+                .try_fold(RecordingSettings::default(), |settings, action| settings.apply(action))
+                .expect("valid settings")
+        })
+}
+
 fn project() -> impl Strategy<Value = ProjectState> {
-    (parts(), comping_seed()).prop_map(|(parts, seed)| with_comping(parts, seed))
+    (parts(), comping_seed(), recording_settings()).prop_map(|(mut parts, seed, recording)| {
+        parts.recording = recording;
+        with_comping(parts, seed)
+    })
 }
 
 proptest! {

@@ -750,3 +750,51 @@ mod lane_rules {
         );
     }
 }
+
+#[test]
+fn how_it_records_is_set_by_its_actions_and_rebuilt_with_the_project() {
+    let action: ProjectAction = serde_json::from_str(r#"{"action": "set_pre_roll", "measures": 2}"#).unwrap();
+    assert!(matches!(action, ProjectAction::Recording(_)));
+    assert_eq!(action.undo(), Undo::Step("Pre-roll"));
+    let recording = song().apply(&action).unwrap();
+    assert_eq!(recording.recording.pre_roll.measures, 2.0);
+    let rebuilt = ProjectState::default().apply_all(&recording.building_actions()).unwrap();
+    assert_eq!(rebuilt.recording, recording.recording);
+    let cleared = recording.apply_all(&recording.clearing_actions()).unwrap();
+    assert_eq!(cleared.recording, recording::RecordingSettings::default());
+}
+
+/// A recorded take placed by recording on comping's lanes: the new lane
+/// and the item on it apply as one step, by the project's rules.
+#[test]
+fn a_recorded_take_lands_on_a_new_lane_of_its_track() {
+    use comping::{Comping, LaneId};
+    use lanes::{LaneAction, Owner};
+    let take = recording::Take {
+        track: TrackId(1),
+        media: "Vox.wav".into(),
+        pass: 1,
+        position: 0.0,
+        length: 2.0,
+        offset: 0.0,
+    };
+    let project = song();
+    let placed = take.place(
+        ItemId(50),
+        "audio",
+        Default::default(),
+        &project.compings.get(Owner::Track(TrackId(1))).cloned().unwrap_or_else(Comping::default),
+        project.items.all(),
+        recording::LanePolicy::LowestFree,
+        LaneId(1),
+    );
+    let mut actions: Vec<ProjectAction> = placed
+        .lane
+        .into_iter()
+        .map(|action| ProjectAction::Lanes(LaneAction { owner: Owner::Track(TrackId(1)), action }))
+        .collect();
+    actions.push(placed.item.into());
+    let after = project.apply_all(&actions).expect("the lane, then the item on it");
+    assert_eq!(after.items.get(ItemId(50)).and_then(|item| item.lane), Some(LaneId(1)));
+    assert!(after.compings.has_lane(Owner::Track(TrackId(1)), LaneId(1)));
+}

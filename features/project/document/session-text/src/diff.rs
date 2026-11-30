@@ -40,6 +40,9 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.takes(to);
     plan.compings_shrink(to);
     plan.tempo(&to.tempo);
+    for action in from.recording.actions_to(&to.recording) {
+        plan.push(action);
+    }
     plan.marks(to);
     plan.sends(to);
     plan.effects(to);

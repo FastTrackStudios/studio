@@ -222,6 +222,7 @@ impl Action {
             Action::Automation(action) => P::Automation(action.clone()),
             Action::Comping(action) => P::Lanes(action.clone()),
             Action::Takes(action) => P::Takes(action.clone()),
+            Action::Recording(action) => P::Recording(action.clone()),
             Action::History(action) => P::History(*action),
             Action::Transport(_)
             | Action::Timeline(_)
@@ -232,6 +233,9 @@ impl Action {
             | Action::TransportLink(_)
             | Action::KeyBindings(_)
             | Action::ControlSurface(_)
+            | Action::MidiDevice(_)
+            | Action::PluginHost(_)
+            | Action::SetPlayback(_)
             | Action::Read(_) => return None,
         })
     }
@@ -297,6 +301,8 @@ pub enum Refusal {
     Automation(automation::AutomationError),
     #[error(transparent)]
     Comping(comping::CompingError),
+    #[error(transparent)]
+    Recording(recording::RecordingError),
     /// The project's own rule, undo and redo included.
     #[error(transparent)]
     Project(project::ProjectRefusal),
@@ -316,6 +322,12 @@ pub enum Refusal {
     KeyBindings(key_bindings::KeyError),
     #[error(transparent)]
     ControlSurface(control_surface::SurfaceError),
+    #[error(transparent)]
+    MidiDevice(midi_device::MidiDeviceError),
+    #[error(transparent)]
+    PluginHost(plugin_host::PluginError),
+    #[error(transparent)]
+    SetPlayback(set_playback::SetError),
     /// Not an action that can run here.
     #[error(transparent)]
     #[serde(rename = "actions")]
@@ -335,6 +347,7 @@ impl From<project::ProjectError> for Refusal {
             E::Fx(why) => Refusal::Fx(why),
             E::Automation(why) => Refusal::Automation(why),
             E::Comping(why) => Refusal::Comping(why),
+            E::Recording(why) => Refusal::Recording(why),
             E::Project(why) => Refusal::Project(why),
         }
     }
@@ -359,6 +372,9 @@ from_errors!(
     TransportLink(transport_link::LinkError),
     KeyBindings(key_bindings::KeyError),
     ControlSurface(control_surface::SurfaceError),
+    MidiDevice(midi_device::MidiDeviceError),
+    PluginHost(plugin_host::PluginError),
+    SetPlayback(set_playback::SetError),
     Action(ActionError)
 );
 
@@ -440,7 +456,8 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         true
     }
     let edits = [
-        "track", "item", "tempo", "marker", "routing", "mixer", "fx", "automation", "comping", "takes", "history", "audio_item",
+        "track", "item", "tempo", "marker", "routing", "mixer", "fx", "automation", "comping", "takes", "recording", "history",
+        "audio_item",
     ];
     let mut n = 0;
     while n < edits.len() {
@@ -449,7 +466,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         }
         n += 1;
     }
-    if is(contract, "transport") || is(contract, "transport_link") {
+    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") {
         return Some(Permission::Transport);
     }
     if is(contract, "connection") {
@@ -597,6 +614,15 @@ actions! {
         ExplodeTakes "explode_takes" Changes,
         ImplodeTakes "implode_takes" Changes,
     }
+    Recording("recording", recording::RecordingAction, recording::RecordingAction) {
+        SetRecordMode "set_record_mode" Changes,
+        SetTakeLanePolicy "set_take_lane_policy" Changes,
+        SetPreRoll "set_pre_roll" Changes,
+        DoublePreRoll "double_pre_roll" Changes,
+        HalvePreRoll "halve_pre_roll" Changes,
+        SetCountIn "set_count_in" Changes,
+        SetRecordOffset "set_record_offset" Changes,
+    }
     History("history", project::HistoryAction, project::HistoryAction) {
         Undo "undo" Changes,
         Redo "redo" Changes,
@@ -663,6 +689,26 @@ actions! {
         UnmapControl "unmap_control" Changes,
         BankSurface "bank_surface" Changes,
         GoToZone "go_to_zone" Changes,
+    }
+    MidiDevice("midi_device", midi_device::MidiDeviceAction, midi_device::MidiDeviceAction) {
+        EnableInput "enable_input" Changes,
+        SetInputChannels "set_input_channels" Changes,
+        MapInputChannel "map_input_channel" Changes,
+        SetInputSync "set_input_sync" Changes,
+        EnableOutput "enable_output" Changes,
+        SetOutputSync "set_output_sync" Changes,
+    }
+    PluginHost("plugin_host", plugin_host::InstanceAction, plugin_host::InstanceAction) {
+        Activate "activate" Changes,
+        Deactivate "deactivate" Changes,
+        StartProcessing "start_processing" Changes,
+        StopProcessing "stop_processing" Changes,
+    }
+    SetPlayback("set_playback", set_playback::SetAction, set_playback::SetAction) {
+        PlaySong "play_song" Changes,
+        StopSong "stop_song" Changes,
+        QueueSong "queue_song" Changes,
+        Unqueue "unqueue" Changes,
     }
     Read("read", read::ReadAction, read::ReadAction) {
         GetProject "get_project" Reads,

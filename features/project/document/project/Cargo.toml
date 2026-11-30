@@ -23,6 +23,7 @@ routing.workspace = true
 mixer.workspace = true
 fx-chain.workspace = true
 automation.workspace = true
+recording.workspace = true
 architect.workspace = true
 serde.workspace = true
 schemars.workspace = true

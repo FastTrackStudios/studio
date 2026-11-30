@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::common::{Demo, FIRST, demo};
 use crate::toys::cue_player::{Cue, Trigger};
 use crate::toys::gain::gain;
-use graph_engine::{GraphController, GraphError};
+use graph::GraphError;
+use graph_engine::GraphController;
 
 /// Retry a commit until the real-time side has room, without sleeping.
 /// Gives up (false) once the test is over, so a failing test fails instead

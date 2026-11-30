@@ -12,6 +12,7 @@ kind = "impl"
 [dependencies]
 time.workspace = true
 processor.workspace = true
+graph.workspace = true
 # Metric names, and nothing else: without its `setup` feature it's a list.
 telemetry.workspace = true
 architect = { workspace = true, features = ["rt"] }
@@ -21,6 +22,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 processor-conformance.workspace = true
+graph-conformance.workspace = true
 audio.workspace = true
 dmx.workspace = true
 video.workspace = true

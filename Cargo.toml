@@ -78,7 +78,10 @@ fixture = { path = "features/lighting/fixtures/fixture" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 fx-chain = { path = "features/project/fx-chain/fx-chain" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
+graph = { path = "features/engine/graph/graph" }
+graph-conformance = { path = "features/engine/graph/graph-conformance" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
+graph-fake = { path = "features/engine/graph/graph-fake" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
@@ -114,6 +117,9 @@ mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
 mic-modeling-view = { path = "features/dsp/mic-modeling/mic-modeling-view" }
 midi = { path = "foundation/midi" }
 midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
+midi-device = { path = "features/engine/devices/midi-device" }
+midi-device-conformance = { path = "features/engine/devices/midi-device-conformance" }
+midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
 mixer = { path = "features/project/mixer/mixer" }
 mixer-view = { path = "features/project/mixer/mixer-view" }
 mixer-view-model = { path = "features/project/mixer/mixer-view-model" }
@@ -125,11 +131,15 @@ nam-library = { path = "features/instruments/neural-amps/nam-library" }
 nam-plugin-chunk = { path = "features/project/import/nam-plugin-chunk" }
 offline-device = { path = "features/engine/devices/offline-device" }
 patch = { path = "features/lighting/patch/patch" }
+parameters = { path = "foundation/parameters" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
 plugin-editor = { path = "features/engine/plugin-hosting/plugin-editor" }
 plugin-faces = { path = "features/ui/kit/plugin-faces" }
+plugin-host = { path = "features/engine/plugin-hosting/plugin-host" }
+plugin-host-conformance = { path = "features/engine/plugin-hosting/plugin-host-conformance" }
+plugin-host-fake = { path = "features/engine/plugin-hosting/plugin-host-fake" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
 preset-browser = { path = "features/engine/plugin-hosting/preset-browser" }
 pro-tools = { path = "features/project/import/pro-tools" }
@@ -139,6 +149,8 @@ project = { path = "features/project/document/project" }
 project-conformance = { path = "features/project/document/project-conformance" }
 project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
+project-graph = { path = "features/engine/graph/project-graph" }
+recording = { path = "features/project/recording/recording" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 reverb-view = { path = "features/dsp/reverb/reverb-view" }
 routing = { path = "features/project/routing/routing" }
@@ -153,6 +165,9 @@ session-text = { path = "features/project/document/session-text" }
 show = { path = "features/lighting/shows/show" }
 show-player = { path = "features/lighting/shows/show-player" }
 session = { path = "features/session/session/session" }
+set-playback = { path = "features/engine/set-playback/set-playback" }
+set-playback-conformance = { path = "features/engine/set-playback/set-playback-conformance" }
+set-playback-fake = { path = "features/engine/set-playback/set-playback-fake" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }

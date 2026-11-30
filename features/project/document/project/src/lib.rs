@@ -40,6 +40,7 @@ use fx_chain::{ChainSlots, FxAction, FxChains, FxError};
 use item::{Item, ItemAction, ItemError, Items};
 use marker::{MarkerAction, MarkerError, Marks};
 use mixer::{Mixer, MixerAction, MixerError, Strip, StripId};
+use recording::{RecordingAction, RecordingError, RecordingSettings};
 use routing::{Routing, RoutingAction, RoutingError, Send};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -62,6 +63,8 @@ pub struct ProjectState {
     pub automation: Automation,
     /// Every track's lanes and comps, and every item's takes.
     pub compings: Compings,
+    /// How it records.
+    pub recording: RecordingSettings,
 }
 
 /// A track and its channel strip, as a description has them: one object.
@@ -108,6 +111,8 @@ pub struct Parts {
     /// Each owner's lanes and comps: a track's, an item's takes.
     #[serde(default)]
     pub compings: Vec<OwnedComping>,
+    #[serde(default)]
+    pub recording: RecordingSettings,
 }
 
 impl From<Parts> for ProjectState {
@@ -133,6 +138,7 @@ impl From<Parts> for ProjectState {
             fx,
             automation: Automation::default(),
             compings: Compings::default(),
+            recording: parts.recording,
         };
         for owned in parts.compings {
             if project.has_owner(owned.owner) && project.compings.get(owned.owner).is_none() {
@@ -173,6 +179,7 @@ impl From<ProjectState> for Parts {
             fx: project.fx.chains().to_vec(),
             envelopes: project.automation.envelopes().to_vec(),
             compings: project.compings.all().to_vec(),
+            recording: project.recording,
         }
     }
 }
@@ -299,6 +306,7 @@ impl ProjectState {
             }
             ProjectAction::Lanes(action) => next = self.apply_lanes(action)?,
             ProjectAction::Takes(action) => next = self.apply_takes(action)?,
+            ProjectAction::Recording(action) => next.recording = self.recording.apply(action)?,
             ProjectAction::History(_) => {}
         }
         Ok(next)
@@ -394,6 +402,7 @@ impl ProjectState {
                 .iter()
                 .map(|envelope| AutomationAction::AddEnvelope { envelope: envelope.clone() }.into()),
         );
+        actions.extend(RecordingSettings::default().actions_to(&self.recording).into_iter().map(ProjectAction::from));
         actions
     }
 
@@ -446,6 +455,7 @@ impl ProjectState {
             );
         }
         actions.extend(strip_actions(StripId::MASTER, &self.mixer.master, &Strip::default()));
+        actions.extend(self.recording.actions_to(&RecordingSettings::default()).into_iter().map(ProjectAction::from));
         actions
     }
 }
@@ -530,6 +540,7 @@ pub enum ProjectAction {
     Automation(AutomationAction),
     Lanes(LaneAction),
     Takes(TakesAction),
+    Recording(RecordingAction),
     History(HistoryAction),
 }
 
@@ -552,7 +563,8 @@ from_actions!(
     Fx(FxAction),
     Automation(AutomationAction),
     Lanes(LaneAction),
-    Takes(TakesAction)
+    Takes(TakesAction),
+    Recording(RecordingAction)
 );
 
 /// How an action relates to undo.
@@ -664,6 +676,13 @@ impl ProjectAction {
                 A::WritePoints { .. } => "Write automation",
                 A::ClearPoints { .. } => "Clear automation",
             },
+            ProjectAction::Recording(action) => match action {
+                RecordingAction::SetRecordMode { .. } => "Record mode",
+                RecordingAction::SetTakeLanePolicy { .. } => "Take lanes",
+                RecordingAction::SetPreRoll { .. } | RecordingAction::DoublePreRoll | RecordingAction::HalvePreRoll => "Pre-roll",
+                RecordingAction::SetCountIn { .. } => "Count-in",
+                RecordingAction::SetRecordOffset { .. } => "Record offset",
+            },
         })
     }
 }
@@ -692,6 +711,8 @@ pub enum ProjectError {
     Automation(#[from] AutomationError),
     #[error(transparent)]
     Comping(#[from] comping::CompingError),
+    #[error(transparent)]
+    Recording(#[from] RecordingError),
     #[error(transparent)]
     Project(#[from] ProjectRefusal),
 }

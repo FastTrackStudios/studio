@@ -32,6 +32,9 @@ telemetry.workspace = true
 # Implementations: named here and nowhere else.
 system-clock.workspace = true
 graph-engine.workspace = true
+# The graph a project plays through, and the graph contract it is in.
+graph.workspace = true
+project-graph.workspace = true
 transport-engine.workspace = true
 metronome.workspace = true
 offline-device.workspace = true

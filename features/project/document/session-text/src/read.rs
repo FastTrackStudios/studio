@@ -9,6 +9,7 @@ use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
 use item::{Fade, Item, ItemId, KindData, KindValue, Rating, Take, TakeMarker, TakeMarkerId};
 use marker::{MarkId, Marker, Region};
 use mixer::{Input, Monitoring, Strip};
+use recording::{RecordMode, RecordingSettings};
 use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
@@ -510,6 +511,65 @@ impl<'t> Reader<'t> {
         Ok((owner, comping, place))
     }
 
+    /// How the project records, made by the recording contract's own
+    /// actions from its defaults, so its rule refuses what it would.
+    fn recording(&self, value: &Value) -> Result<RecordingSettings> {
+        let mut fields = self.fields(value, "how it records ({mode punch, start 4, end 8, pre-roll 2})")?;
+        let span = |fields: &mut Fields<'_>| -> Result<(f64, f64)> {
+            Ok((
+                self.number(self.required(fields, "start")?)?,
+                self.number(self.required(fields, "end")?)?,
+            ))
+        };
+        let mode = match fields.take("mode") {
+            None => RecordMode::Normal,
+            Some(v) => match self.scalar(v, "a record mode (normal, punch or loop)")?.0 {
+                "normal" => RecordMode::Normal,
+                "punch" => {
+                    let (start, end) = span(&mut fields)?;
+                    RecordMode::Punch { start, end }
+                }
+                "loop" => {
+                    let (start, end) = span(&mut fields)?;
+                    RecordMode::Loop { start, end }
+                }
+                _ => return Err(self.expected(v, "a record mode (normal, punch or loop)")),
+            },
+        };
+        let mut want = RecordingSettings {
+            mode,
+            ..RecordingSettings::default()
+        };
+        if let Some(v) = fields.take("lanes") {
+            want.lanes = self.word(v)?;
+        }
+        if let Some(v) = fields.take("pre-roll") {
+            want.pre_roll.measures = self.number(v)?;
+        }
+        if let Some(v) = fields.take("count-in") {
+            want.pre_roll.count_in = self.flag(v)?;
+        }
+        if let Some(v) = fields.take("offset") {
+            want.offset_frames = self.text(v)?.parse().map_err(|_| self.expected(v, "a whole number of frames"))?;
+        }
+        self.finish(fields)?;
+        RecordingSettings::default()
+            .actions_to(&want)
+            .iter()
+            .try_fold(RecordingSettings::default(), |settings, action| settings.apply(action))
+            .map_err(|why| self.error(value.span, Problem::Refused { why: why.into() }))
+            .and_then(|made| {
+                if made == want {
+                    Ok(made)
+                } else {
+                    Err(self.error(value.span, Problem::NotKept {
+                        what: "recording",
+                        why: "the recording contract's actions don't make it as written",
+                    }))
+                }
+            })
+    }
+
     fn tempo(&self, value: &Value, changes: Option<&Value>) -> Result<TempoMap> {
         let mut fields = self.fields(value, "the tempo ({bpm 120, signature 4/4})")?;
         let bpm = self.number(self.required(&mut fields, "bpm")?)?;
@@ -839,10 +899,11 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 14] = [
+const SECTIONS: [&str; 15] = [
     "version",
     "tempo",
     "tempo-changes",
+    "recording",
     "master",
     "tracks",
     "items",
@@ -896,6 +957,9 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
             None => Vec::new(),
         })
     };
+    if let Some(recording) = root.take("recording") {
+        out.parts.recording = reader.recording(recording)?;
+    }
     if let Some(tempo) = root.take("tempo") {
         out.tempo = reader.place(tempo.span);
         let changes = root.take("tempo-changes");

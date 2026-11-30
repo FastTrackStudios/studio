@@ -58,6 +58,7 @@ tempo {bpm 96.5, signature 4/4}
 tempo-changes (
     {at 8, bpm 120, signature 6/8, shape linear, tension 0.25}
 )
+recording {mode punch, start 4, end 8.5, pre-roll 2, count-in true}
 master {mute true}
 tracks (
     {id 1, name Drums, gain -3.098039199714864dB, pan -0.5, solo true, input @audio(4)}
@@ -104,6 +105,10 @@ envelopes (
   point is `(seconds value [shape [tension]])`, in its target's own units.
 - **An item's data** (its kind's own values; for audio, `source` is the
   media file): quoted is text, `true`/`false` a flag, a bare number a number.
+- **Recording** is one line: the mode (`normal`, or `punch`/`loop` with
+  its `start` and `end`, project seconds), where takes go (`lanes
+  lowest-free` or `always-new`), the pre-roll in measures and its
+  `count-in`, and the hand `offset` in frames.
 - **Comping** is one line per owner (a track, or an item's takes): its
   lanes in order `(id name)`, the lane it records to, its comps with their
   areas `(start end lane [fade-in fade-out])`, and what plays (`@lane(2)`,

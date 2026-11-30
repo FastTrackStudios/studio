@@ -9,6 +9,7 @@ use comping::{Area, Choice, Comp, Lane};
 use fx_chain::{Chain, ParamValue, Slot};
 use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, Take, TakeMarker};
 use marker::{Marker, Region};
+use recording::{LanePolicy, PreRoll, RecordMode, RecordingSettings};
 use mixer::{Input, Monitoring, Strip};
 use project::{
     Parts, ProjectState, TrackEntry,
@@ -374,6 +375,33 @@ fn comping(owned: &OwnedComping) -> String {
     line.done()
 }
 
+/// How the project records, at its defaults left out: the mode (and its
+/// span, project seconds), where takes go, the pre-roll (measures, count-in)
+/// and the hand offset (frames).
+fn recording_line(settings: &RecordingSettings) -> String {
+    let RecordingSettings {
+        mode,
+        lanes,
+        pre_roll: PreRoll { measures, count_in },
+        offset_frames,
+    } = *settings;
+    let mut line = Line::new();
+    match mode {
+        RecordMode::Normal => {}
+        RecordMode::Punch { start, end } => {
+            line.field("mode", "punch").field("start", number(start)).field("end", number(end));
+        }
+        RecordMode::Loop { start, end } => {
+            line.field("mode", "loop").field("start", number(start)).field("end", number(end));
+        }
+    }
+    line.unless("lanes", lanes, LanePolicy::LowestFree, |lanes| lanes.word().into())
+        .unless("pre-roll", measures, 0.0, number)
+        .unless("count-in", count_in, false, flag)
+        .unless("offset", offset_frames, 0, |frames| frames.to_string());
+    line.done()
+}
+
 fn tempo_point(point: &TempoPoint) -> String {
     let TempoPoint {
         at,
@@ -563,12 +591,14 @@ pub fn to_text(project: &ProjectState) -> String {
         fx,
         envelopes,
         compings,
+        recording,
     } = Parts::from(project.clone());
     let mut out = String::new();
     let _ = writeln!(out, "// A Studio session. Edit it and import it: what changed is applied as one undo step.");
     let _ = writeln!(out, "version {VERSION}");
     let _ = writeln!(out, "tempo {{bpm {}, signature {}}}", number(tempo.bpm), signature(tempo.signature));
     list(&mut out, "tempo-changes", tempo.points().iter().map(tempo_point));
+    let _ = writeln!(out, "recording {}", recording_line(&recording));
     let mut master_line = Line::new();
     strip(&mut master_line, &master);
     let _ = writeln!(out, "master {}", master_line.done());

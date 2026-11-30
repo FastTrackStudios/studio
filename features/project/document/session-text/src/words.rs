@@ -4,6 +4,7 @@
 
 use automation::{Mode, Shape};
 use mixer::Monitoring;
+use recording::LanePolicy;
 use routing::Tap;
 use tempo_map::TempoShape;
 
@@ -98,6 +99,17 @@ impl Word for Mode {
             Mode::LatchPreview => "latch-preview",
             Mode::Write => "write",
             Mode::Off => "off",
+        }
+    }
+}
+
+impl Word for LanePolicy {
+    const ALL: &'static [Self] = &[LanePolicy::LowestFree, LanePolicy::AlwaysNew];
+    const WHAT: &'static str = "where takes go (lowest-free or always-new)";
+    fn word(self) -> &'static str {
+        match self {
+            LanePolicy::LowestFree => "lowest-free",
+            LanePolicy::AlwaysNew => "always-new",
         }
     }
 }

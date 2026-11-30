@@ -111,13 +111,17 @@ dependencies = [
  "item",
  "key-bindings",
  "marker",
+ "midi-device",
  "mixer",
+ "plugin-host",
  "project",
+ "recording",
  "routing",
  "schemars",
  "serde",
  "serde_json",
  "session",
+ "set-playback",
  "sync",
  "tempo-map",
  "thiserror 2.0.21",
@@ -6059,12 +6063,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "graph"
+version = "0.1.0"
+dependencies = [
+ "processor",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "graph-conformance"
+version = "0.1.0"
+dependencies = [
+ "graph",
+ "processor",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "graph-engine"
 version = "0.1.0"
 dependencies = [
  "architect",
  "audio",
  "dmx",
+ "graph",
+ "graph-conformance",
  "processor",
  "processor-conformance",
  "rtrb 0.4.1",
@@ -6073,6 +6096,15 @@ dependencies = [
  "time 0.1.0",
  "tracing",
  "video",
+]
+
+[[package]]
+name = "graph-fake"
+version = "0.1.0"
+dependencies = [
+ "graph",
+ "graph-conformance",
+ "processor",
 ]
 
 [[package]]
@@ -8544,6 +8576,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6f2dd5c7f8aaf48a76e389068ab25ed80bdbc226b887f9013844c415698c9952"
 
 [[package]]
+name = "midi-device"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "midi",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "midi-device-conformance"
+version = "0.1.0"
+dependencies = [
+ "midi-device",
+]
+
+[[package]]
+name = "midi-device-fake"
+version = "0.1.0"
+dependencies = [
+ "midi-device",
+ "midi-device-conformance",
+]
+
+[[package]]
 name = "midi-editor-view-model"
 version = "0.1.0"
 dependencies = [
@@ -10178,6 +10237,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "parameters"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10683,6 +10752,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-host"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "parameters",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "plugin-host-conformance"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "plugin-host",
+]
+
+[[package]]
+name = "plugin-host-fake"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "plugin-host",
+ "plugin-host-conformance",
+]
+
+[[package]]
 name = "plugin-processors"
 version = "0.1.0"
 dependencies = [
@@ -11031,6 +11129,7 @@ dependencies = [
  "item",
  "marker",
  "mixer",
+ "recording",
  "routing",
  "schemars",
  "serde",
@@ -11082,6 +11181,18 @@ dependencies = [
  "routing",
  "track",
  "track-conformance",
+]
+
+[[package]]
+name = "project-graph"
+version = "0.1.0"
+dependencies = [
+ "fx-chain",
+ "graph",
+ "mixer",
+ "project",
+ "routing",
+ "track",
 ]
 
 [[package]]
@@ -11549,6 +11660,20 @@ name = "reborrow"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03251193000f4bd3b042892be858ee50e8b3719f2b08e5833ac4353724632430"
+
+[[package]]
+name = "recording"
+version = "0.1.0"
+dependencies = [
+ "comping",
+ "item",
+ "mixer",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
 
 [[package]]
 name = "redox_event"
@@ -12628,11 +12753,39 @@ dependencies = [
  "project",
  "project-conformance",
  "proptest",
+ "recording",
  "routing",
  "styx-tree",
  "tempo-map",
  "thiserror 2.0.21",
  "track",
+]
+
+[[package]]
+name = "set-playback"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
+name = "set-playback-conformance"
+version = "0.1.0"
+dependencies = [
+ "set-playback",
+]
+
+[[package]]
+name = "set-playback-fake"
+version = "0.1.0"
+dependencies = [
+ "set-playback",
+ "set-playback-conformance",
 ]
 
 [[package]]
@@ -13357,6 +13510,7 @@ dependencies = [
  "comping",
  "divan",
  "dmx",
+ "graph",
  "graph-engine",
  "hound",
  "item",
@@ -13368,6 +13522,7 @@ dependencies = [
  "offline-device",
  "processor",
  "project",
+ "project-graph",
  "routing",
  "rpp",
  "rpp-to-project",
