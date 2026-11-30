@@ -8034,6 +8034,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6f2dd5c7f8aaf48a76e389068ab25ed80bdbc226b887f9013844c415698c9952"
 
 [[package]]
+name = "midi-device"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "midi",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "midi-device-conformance"
+version = "0.1.0"
+dependencies = [
+ "midi-device",
+]
+
+[[package]]
+name = "midi-device-fake"
+version = "0.1.0"
+dependencies = [
+ "midi-device",
+ "midi-device-conformance",
+]
+
+[[package]]
 name = "midir"
 version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

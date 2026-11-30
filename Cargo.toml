@@ -101,6 +101,9 @@ metronome = { path = "features/project/transport/metronome" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
 mic-modeling-view = { path = "features/dsp/mic-modeling/mic-modeling-view" }
 midi = { path = "foundation/midi" }
+midi-device = { path = "features/engine/devices/midi-device" }
+midi-device-conformance = { path = "features/engine/devices/midi-device-conformance" }
+midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
 mixer = { path = "features/project/mixer/mixer" }
 modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
 modulation-view = { path = "features/dsp/modulation/modulation-view" }

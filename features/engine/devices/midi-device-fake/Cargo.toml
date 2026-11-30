@@ -1,0 +1,16 @@
+[package]
+name = "midi-device-fake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "MIDI ports for tests: plugged and unplugged by the test, settings by the contract's rule, what's sent kept"
+
+[package.metadata.style]
+kind = "fake"
+
+[dependencies]
+midi-device.workspace = true
+
+[dev-dependencies]
+midi-device-conformance.workspace = true
