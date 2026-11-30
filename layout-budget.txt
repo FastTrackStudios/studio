@@ -65,7 +65,7 @@
    0 lyrics-view
    0 mackie-control
    3 macro-modulation
-   7 marker
+   8 marker
    8 media
    1 media-conformance
    2 media-store
@@ -128,7 +128,7 @@
    0 timecode
    0 timeline
    0 timeline-state
-  20 track
+  21 track
    1 track-conformance
    2 track-fader
    0 track-template
