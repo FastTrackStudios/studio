@@ -8,6 +8,9 @@
 //!   refused.
 //! - [`Leveler::gain_db_at`]: the sum the item plays (its volume), the
 //!   rule the engine and a window both draw with.
+//! - [`parameters`]: how hard a vocal is leveled ([`LevelRequest`]'s
+//!   consistency and range) as parameters `parameters` describes, for a
+//!   screen or an action that asks; their defaults are the request's.
 //! - [`LevelRequest`] and [`Leveled`]: leveling a vocal (old
 //!   `VOCAL_LEVEL`), an analysis (`vocal-leveling-dsp`, an implementation's)
 //!   whose result is ordinary actions: [`LevelerAction::SetLeveledItem`] for
@@ -400,6 +403,44 @@ pub struct Leveled {
     pub level_db: f64,
     pub makeup_db: f64,
     pub sections: Vec<SectionLevel>,
+}
+
+/// The parameters' ids: `VOCAL_LEVEL`'s argument names.
+pub mod id {
+    pub const CONSISTENCY: &str = "consistency";
+    pub const RANGE: &str = "range_db";
+}
+
+/// How many parameters there are ([`parameters`]' length).
+pub const PARAMETER_COUNT: usize = 2;
+
+/// The most a line may be moved, dB, as a parameter's top: as far as the
+/// ride's lane reaches either way in the apply stage (±48 dB).
+pub const RANGE_MAX_DB: f64 = 48.0;
+
+/// Where parameter `id` is in [`parameters`].
+pub fn position(id: &str) -> Option<usize> {
+    parameters().iter().position(|p| p.id == parameters::ParameterId::name(id))
+}
+
+/// How hard leveling goes, as parameters: the consistency (a fraction, as
+/// `parameters` has a percent: the request's percent over 100) and the
+/// range. Their defaults are [`LevelRequest::default`]'s. A target level
+/// of one's own is no parameter: its absence means something (where the
+/// louder lines were sung).
+///
+/// Leveling is an analysis (`vocal-leveling-dsp`), run once; what is
+/// heard is the item's volume as the curves make it, and the Signal
+/// `level` block's apply stage (`signal-dsp`'s `offline::level`), which
+/// plays the curves in a signal chain on the engine: that stage is this
+/// family's engine, and it has its own parameter table there.
+pub fn parameters() -> Vec<parameters::Parameter> {
+    use parameters::{Parameter, Unit};
+    let request = LevelRequest::default();
+    alloc::vec![
+        Parameter::new(id::CONSISTENCY, "Consistency", Unit::Percent, 0.0, 1.0, request.consistency_percent / 100.0),
+        Parameter::new(id::RANGE, "Range", Unit::Decibels, 0.5, RANGE_MAX_DB, request.range_db),
+    ]
 }
 
 /// The JSON Schema of [`LevelerAction`].
