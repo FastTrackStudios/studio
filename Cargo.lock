@@ -10086,6 +10086,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-host"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "parameters",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "plugin-host-conformance"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "plugin-host",
+]
+
+[[package]]
+name = "plugin-host-fake"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "plugin-host",
+ "plugin-host-conformance",
+]
+
+[[package]]
 name = "plugin-processors"
 version = "0.1.0"
 dependencies = [
