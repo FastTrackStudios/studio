@@ -2,8 +2,8 @@
 //! writes.
 //!
 //! The text parser and ChordPro are always here; MIDI, live performance and
-//! chordsheet.com import are each behind a feature of the same name.
-//! MusicXML and Finale are in `finale-import`, synced lyrics in
+//! chordsheet.com import and MusicXML are each behind a feature of the same
+//! name. Finale is in `finale-import`, synced lyrics in
 //! `lyric-alignment`, the language server in `apps/keyflow-lsp`.
 
 #![allow(
@@ -31,5 +31,7 @@ pub mod chordsheet;
 pub mod live;
 #[cfg(feature = "midi")]
 pub mod midi;
+#[cfg(feature = "musicxml")]
+pub mod musicxml;
 
 pub use source::{IntoChart, KeyflowSourceError, parse, parse_document};

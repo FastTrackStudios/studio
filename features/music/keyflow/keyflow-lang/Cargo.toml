@@ -11,13 +11,14 @@ kind = "library"
 
 [features]
 # The core formats. The language server (tokio, tower-lsp) is its own app now,
-# and MusicXML, Finale and synced lyrics are their own crates.
-default = ["midi", "live", "manifest", "serde", "highlighting"]
+# and Finale and synced lyrics are their own crates.
+default = ["midi", "live", "manifest", "serde", "highlighting", "musicxml"]
 highlighting = ["chord-chart/highlighting"]
 # ChordPro AST (de)serialization.
 serde = ["dep:serde"]
 midi = ["dep:midly"]
 live = ["midi"]
+musicxml = ["dep:musicxml", "dep:zip"]
 chordsheet = []
 # Reads the `manifest.json` that a chordsheet.com account backup ships
 # alongside `source/*.txt`, so a batch import can recover the title and
@@ -29,6 +30,8 @@ chord-chart.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 midly = { version = "0.5", optional = true }
+musicxml = { version = "1.1", optional = true }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { workspace = true, optional = true }
 
