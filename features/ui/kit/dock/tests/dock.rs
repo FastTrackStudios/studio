@@ -1,15 +1,15 @@
 //! The dockspace and screenset model: what a layout does when panels move,
 //! close, attach and come back from disk.
 
-use dock::dockspace::{
+use dock_model::dockspace::{
     AreaRef, Axis, Dockspace, Node, Panel, Place, Rect, Repair, Share, Shown, Side, Zone,
 };
-use dock::screenset::{FormClass, Screenset, Screensets};
+use dock_model::screenset::{FormClass, Screenset, Screensets};
 
 fn arrange_with_mixer() -> (
     Dockspace,
-    dock::dockspace::InstanceId,
-    dock::dockspace::InstanceId,
+    dock_model::dockspace::InstanceId,
+    dock_model::dockspace::InstanceId,
 ) {
     let mut d = Dockspace::empty();
     let arr = d.open("arrangement", Place::Center).unwrap();
@@ -372,7 +372,7 @@ fn a_drop_near_the_window_edge_docks_and_over_a_stack_splits_or_tabs() {
 
 #[test]
 fn panels_have_no_tab_strip_unless_a_stack_asks_for_one() {
-    use dock::dockspace::Chrome;
+    use dock_model::dockspace::Chrome;
     let (mut d, arr, _) = arrange_with_mixer();
     let (_, stack) = d.locate(arr).unwrap();
     assert_eq!(d.stack(stack).unwrap().chrome, Chrome::Bare);
@@ -382,7 +382,7 @@ fn panels_have_no_tab_strip_unless_a_stack_asks_for_one() {
 
 #[test]
 fn built_in_stacks_show_tabs_only_where_panels_share_a_place() {
-    use dock::dockspace::Chrome;
+    use dock_model::dockspace::Chrome;
     for set in &dock::builtin::screensets().sets {
         for v in &set.variants {
             for (_, root) in v.space.areas() {

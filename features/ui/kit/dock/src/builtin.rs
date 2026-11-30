@@ -9,10 +9,10 @@
 
 use uuid::Uuid;
 
-use crate::dockspace::{Chrome, Dockspace, Node, Panel, Share, Shown, Side};
-use crate::screenset::{FormClass, Screenset, ScreensetId, Screensets};
+use dock_model::dockspace::{Chrome, Dockspace, Node, Panel, Share, Shown, Side};
+use dock_model::screenset::{FormClass, Screenset, ScreensetId, Screensets};
 
-/// The panel kinds, as their [`PanelKind`](crate::dockspace::PanelKind)
+/// The panel kinds, as their [`PanelKind`](dock_model::dockspace::PanelKind)
 /// strings.
 pub mod kind {
     pub const ARRANGEMENT: &str = "arrangement";
@@ -146,7 +146,7 @@ impl Lay {
                 id
             })
             .collect();
-        Node::Stack(crate::dockspace::Stack::of(ids).with_chrome(Chrome::Tabs))
+        Node::Stack(dock_model::dockspace::Stack::of(ids).with_chrome(Chrome::Tabs))
     }
 
     /// A panel of its own, header-less like every single panel: kept as

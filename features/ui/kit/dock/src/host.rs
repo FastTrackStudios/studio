@@ -21,13 +21,13 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 
-use crate::dockspace::{
+use dock_model::dockspace::{
     AreaRef, Axis, Chrome, Corners, Dockspace, FloatId, InstanceId, Node, Panel, Place, Rect,
     Share, Shown, Side, SplitId, Stack, StackId,
 };
 use crate::hit;
-use crate::intent::DockIntent;
-use crate::screenset::{FormClass, ScreensetId, Screensets};
+use dock_model::intent::DockIntent;
+use dock_model::screenset::{FormClass, ScreensetId, Screensets};
 
 /// Where an app sends the dock's intents ([`Dock::set_router`]): it runs
 /// each its own way (the Session window: as a named action) and hands it
@@ -62,7 +62,7 @@ const PHONE_BAR: f32 = 56.0;
 /// What a panel kind is and how it draws.
 #[derive(Clone, Copy)]
 pub struct Kind {
-    /// The [`PanelKind`](crate::dockspace::PanelKind) string.
+    /// The [`PanelKind`](dock_model::dockspace::PanelKind) string.
     pub kind: &'static str,
     /// The tab's label.
     pub title: &'static str,
@@ -684,7 +684,7 @@ fn EmptyCenter() -> Element {
 
 /// One edge dock: open, a rail, or nothing.
 #[component]
-fn EdgeView(side: Side, edge: crate::dockspace::Edge) -> Element {
+fn EdgeView(side: Side, edge: dock_model::dockspace::Edge) -> Element {
     let Some(root) = edge.root.clone() else {
         return rsx! {};
     };
@@ -1024,7 +1024,7 @@ fn PanelSlot(id: InstanceId) -> Element {
 
 /// A floating window: a title bar to drag, its own tree, a resize corner.
 #[component]
-fn FloatView(float: crate::dockspace::Float) -> Element {
+fn FloatView(float: dock_model::dockspace::Float) -> Element {
     let mut dock = use_dock();
     let b = float.bounds;
     let id = float.id;

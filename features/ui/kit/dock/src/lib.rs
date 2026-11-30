@@ -18,8 +18,7 @@ pub mod builtin;
 pub mod context;
 pub mod defaults;
 pub mod diff;
-// The model with no UI is core's (`dock-model`), here under its old paths.
-pub use dock_model::{dockspace, intent, screenset};
+// The model with no UI is `dock-model`: use it from there.
 pub mod drop_zone;
 pub mod history;
 pub mod hit;
@@ -43,7 +42,6 @@ pub use diff::{LayoutDiff, LayoutOp};
 pub use drop_zone::DropZone;
 pub use history::LayoutHistory;
 pub use id::*;
-pub use intent::DockIntent;
 pub use layout::{DockLayout, DockZoneMode, FlatNode, LayoutRegion};
 pub use panel::PanelId;
 pub use persistence::{

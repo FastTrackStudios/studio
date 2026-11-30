@@ -15,9 +15,9 @@ use dioxus::prelude::*;
 use dioxus_native_dom::DioxusDocument;
 
 use dock::builtin::{self, kind};
-use dock::dockspace::{InstanceId, Place, Side};
+use dock_model::dockspace::{InstanceId, Place, Side};
 use dock::host::{use_dock, use_dock_provider, use_panel, Catalog, DockHost, Kind, ScreensetBar};
-use dock::screenset::{FormClass, ScreensetId, Screensets};
+use dock_model::screenset::{FormClass, ScreensetId, Screensets};
 
 const SIZES: [(FormClass, u32, u32); 5] = [
     (FormClass::PhonePortrait, 402, 874),
@@ -125,7 +125,7 @@ fn catalog() -> Catalog {
         title,
         short,
         home,
-        chrome: dock::dockspace::Chrome::Bare,
+        chrome: dock_model::dockspace::Chrome::Bare,
         attach: (kind == kind::TCP).then_some((kind::ARRANGEMENT, Side::Left, 200.0)),
         render: stand_in,
     };

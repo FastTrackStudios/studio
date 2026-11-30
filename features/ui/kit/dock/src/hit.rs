@@ -6,7 +6,7 @@
 //! and its middle adds a tab (MaxPane's drop zones: a band is a quarter of
 //! the stack, kept between 24 and 96 px).
 
-use crate::dockspace::{Place, Rect, Share, Side, StackId, Zone};
+use dock_model::dockspace::{Place, Rect, Share, Side, StackId, Zone};
 
 /// How close to the window's edge a drop docks to that edge, px.
 pub const EDGE_BAND: f32 = 28.0;
@@ -51,7 +51,7 @@ fn stack_target(id: StackId, r: Rect, x: f32, y: f32) -> Target {
     let reach = (r.w.min(r.h) * SPLIT_SHARE).clamp(SPLIT_MIN, SPLIT_MAX);
     match nearest_side(r, x, y, reach) {
         Some(side) => {
-            let half = if side.axis() == crate::dockspace::Axis::Row {
+            let half = if side.axis() == dock_model::dockspace::Axis::Row {
                 r.w
             } else {
                 r.h
@@ -84,7 +84,7 @@ fn nearest_side(r: Rect, x: f32, y: f32, reach: f32) -> Option<Side> {
 
 /// The strip `thick` px deep along `side` of `r`.
 fn band(r: Rect, side: Side, thick: f32) -> Rect {
-    let thick = thick.min(if side.axis() == crate::dockspace::Axis::Row {
+    let thick = thick.min(if side.axis() == dock_model::dockspace::Axis::Row {
         r.w
     } else {
         r.h
