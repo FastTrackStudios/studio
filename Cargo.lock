@@ -7850,6 +7850,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-faces"
+version = "0.1.0"
+dependencies = [
+ "frame",
+ "serde_json",
+ "skrifa 0.26.6",
+ "uuid",
+]
+
+[[package]]
 name = "png"
 version = "0.17.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"

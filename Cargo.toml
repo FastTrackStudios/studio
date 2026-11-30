@@ -84,6 +84,7 @@ multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
 music-catalog = { path = "features/music/shared/music-catalog" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
+plugin-faces = { path = "features/ui/kit/plugin-faces" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 processor-conformance = { path = "foundation/processor-conformance" }

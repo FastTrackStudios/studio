@@ -58,6 +58,7 @@
    8 music-catalog
    2 offline-device
    2 pitch-dsp
+   0 plugin-faces
    1 pro-tools
   25 processor
    5 processor-conformance

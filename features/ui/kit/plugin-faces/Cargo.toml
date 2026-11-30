@@ -1,0 +1,21 @@
+[package]
+name = "plugin-faces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Hardware-style plugin faces (compressors, EQs, delays, reverbs, saturation, modulation) built from the surface kit, written out as frame markup and catalogs"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+frame = { workspace = true, features = ["io", "render", "runtime"] }
+serde_json.workspace = true
+uuid.workspace = true
+# frame's skrifa, not the workspace's: the font handles come from frame
+# (`Face::font`), which pins skrifa 0.26.
+skrifa = "0.26"
+
+[dev-dependencies]
+frame = { workspace = true, features = ["anyrender", "design", "render", "runtime"] }
