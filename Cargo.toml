@@ -67,7 +67,10 @@ finale-import = { path = "features/music/finale-import/finale-import" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 fx-chain = { path = "features/project/fx-chain/fx-chain" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
+graph = { path = "features/engine/graph/graph" }
+graph-conformance = { path = "features/engine/graph/graph-conformance" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
+graph-fake = { path = "features/engine/graph/graph-fake" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
@@ -120,6 +123,7 @@ project = { path = "features/project/document/project" }
 project-conformance = { path = "features/project/document/project-conformance" }
 project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
+project-graph = { path = "features/engine/graph/project-graph" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 reverb-view = { path = "features/dsp/reverb/reverb-view" }
 routing = { path = "features/project/routing/routing" }

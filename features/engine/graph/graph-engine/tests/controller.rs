@@ -3,7 +3,8 @@
 
 use audio::Audio;
 use dmx::Dmx;
-use graph_engine::{CHANGES_IN_FLIGHT, GraphError, graph};
+use graph::GraphError;
+use graph_engine::{CHANGES_IN_FLIGHT, graph};
 use processor::{ConnectError, Direction, Format, Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 use video::Video;

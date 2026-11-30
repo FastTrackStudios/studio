@@ -5691,12 +5691,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "graph"
+version = "0.1.0"
+dependencies = [
+ "processor",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "graph-conformance"
+version = "0.1.0"
+dependencies = [
+ "graph",
+ "processor",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "graph-engine"
 version = "0.1.0"
 dependencies = [
  "architect",
  "audio",
  "dmx",
+ "graph",
+ "graph-conformance",
  "processor",
  "processor-conformance",
  "rtrb 0.4.1",
@@ -5705,6 +5724,15 @@ dependencies = [
  "time 0.1.0",
  "tracing",
  "video",
+]
+
+[[package]]
+name = "graph-fake"
+version = "0.1.0"
+dependencies = [
+ "graph",
+ "graph-conformance",
+ "processor",
 ]
 
 [[package]]
@@ -10429,6 +10457,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "project-graph"
+version = "0.1.0"
+dependencies = [
+ "fx-chain",
+ "graph",
+ "mixer",
+ "project",
+ "routing",
+ "track",
+]
+
+[[package]]
 name = "proptest"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12500,6 +12540,7 @@ dependencies = [
  "audio-item-player",
  "divan",
  "dmx",
+ "graph",
  "graph-engine",
  "hound",
  "item",
@@ -12512,6 +12553,7 @@ dependencies = [
  "processor",
  "project",
  "project-document",
+ "project-graph",
  "routing",
  "rpp",
  "rpp-to-project",
