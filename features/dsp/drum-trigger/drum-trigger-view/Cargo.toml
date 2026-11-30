@@ -18,8 +18,10 @@ trigger-ui = []
 trigger-native = ["trigger-ui", "dep:theme", "dep:atomic_float", "dep:plugin-core", "plugin-core/editor", "dep:fts-audio-ui", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:dioxus"]
 
 [dependencies]
-# Neither the DSP nor `dsp-core`: the face reads its parameters from the
-# plug-in's tree (`plugin-core`, under the native feature).
+# The trigger's parameters, algorithms and curves: the contract, not the DSP.
+drum-trigger.workspace = true
+# Neither the DSP nor `dsp-core`: the face reads its parameter tree from
+# `ui/params.rs` (under the native feature).
 anyrender.workspace = true
 kurbo.workspace = true
 peniko.workspace = true
@@ -36,6 +38,12 @@ atomic_float = { workspace = true, optional = true }
 fontique.workspace = true
 
 [dev-dependencies]
+parameters.workspace = true
 nice-plug.workspace = true
 serde_json.workspace = true
 
+
+[[test]]
+name = "parameters"
+path = "tests/parameters.rs"
+required-features = ["trigger-native"]

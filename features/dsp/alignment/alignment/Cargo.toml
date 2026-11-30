@@ -1,0 +1,13 @@
+[package]
+name = "alignment"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Aligning one take to another: what the two takes are (the material), as the parameter an alignment is asked with"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true

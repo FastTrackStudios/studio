@@ -93,6 +93,6 @@ pub mod transient_shape;
 pub mod velocity;
 
 pub use chain::TriggerChain;
-pub use detector::{DetectAlgorithm, DetectMode, TriggerDetector};
+pub use detector::{DetectMode, TriggerDetector};
 pub use sampler::{MixMode, Sample, Sampler, VelocityLayer};
-pub use velocity::{VelocityCurve, VelocityMapper};
+pub use velocity::VelocityMapper;

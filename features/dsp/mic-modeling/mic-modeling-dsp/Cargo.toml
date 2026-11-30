@@ -10,6 +10,8 @@ description = "Mic modeling: dual-capsule models from measured .micm files, with
 kind = "library"
 
 [dependencies]
+# The tables (pattern steps, low-cut positions) and the solo.
+mic-modeling.workspace = true
 dsp-core.workspace = true
 realfft = "3.0"
 

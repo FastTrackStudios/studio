@@ -25,7 +25,9 @@
 //!   Sensitive to quiet onsets in loud contexts.
 //!   Reference: Bello et al. (2005)
 
-use rustfft::{FftPlanner, num_complex::Complex};
+use std::sync::Arc;
+
+use rustfft::{Fft, FftPlanner, num_complex::Complex};
 
 /// Onset detection function selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +63,10 @@ pub struct SpectralFluxDetector {
     hop_size: usize,
     window: Vec<f64>,
     fft_buf: Vec<Complex<f64>>,
+    /// The forward FFT, planned once, and its scratch: a hop allocates
+    /// nothing (it planned one, and its scratch, every hop).
+    fft: Arc<dyn Fft<f64>>,
+    fft_scratch: Vec<Complex<f64>>,
     magnitude: Vec<f64>,
     prev_magnitude: Vec<f64>,
 
@@ -121,6 +127,8 @@ impl SpectralFluxDetector {
         };
 
         let spec_len = if mode == FluxMode::SuperFlux { num_bands } else { num_bins };
+        let fft = FftPlanner::new().plan_fft_forward(fft_size);
+        let fft_scratch = vec![Complex::new(0.0, 0.0); fft.get_inplace_scratch_len()];
 
         Self {
             mode,
@@ -128,6 +136,8 @@ impl SpectralFluxDetector {
             hop_size,
             window,
             fft_buf: vec![Complex::new(0.0, 0.0); fft_size],
+            fft,
+            fft_scratch,
             magnitude: vec![0.0; num_bins],
             prev_magnitude: vec![0.0; num_bins],
             phase: vec![0.0; num_bins],
@@ -209,9 +219,7 @@ impl SpectralFluxDetector {
         }
 
         // In-place FFT
-        let mut planner = FftPlanner::new();
-        let fft = planner.plan_fft_forward(self.fft_size);
-        fft.process(&mut self.fft_buf);
+        self.fft.process_with_scratch(&mut self.fft_buf, &mut self.fft_scratch);
 
         // Extract magnitude and phase
         let num_bins = self.fft_size / 2 + 1;

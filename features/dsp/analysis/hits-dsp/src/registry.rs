@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::attack::{attack_peak, attack_start};
 use crate::fuse::{Hit, pair_flams, settle};
 use crate::gate::{Gate, gate};
-use crate::kit::{Method, Piece, Settings, Trust, detect_kit};
+use analysis::Trust;
+
+use crate::kit::{Method, Piece, Settings, detect_kit};
 use crate::{db, seconds};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

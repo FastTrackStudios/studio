@@ -22,7 +22,8 @@
 
 use drum_trigger_dsp::chain::TriggerChain;
 use drum_trigger_dsp::detector::TriggerDetector;
-use drum_trigger_dsp::velocity::{VelocityCurve, VelocityMapper};
+use drum_trigger::VelocityCurve;
+use drum_trigger_dsp::velocity::VelocityMapper;
 use dsp_core::audio::{AudioConfig, Processor};
 
 const SR: f64 = 48_000.0;

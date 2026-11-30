@@ -152,3 +152,29 @@ fn actions_read_as_json_and_errors_say_why() {
     assert_eq!(Stage::ALL.map(Stage::name), ["De-Ess", "De-Breath", "Ride", "Gate"]);
     assert!(action_schema().as_object().is_some());
 }
+
+#[test]
+fn the_parameters_keep_their_rule_and_start_where_a_request_does() {
+    let all = parameters();
+    assert_eq!(all.len(), PARAMETER_COUNT);
+    for parameter in &all {
+        assert_eq!(parameter.check(), Ok(()), "{:?}", parameter.id);
+    }
+    let request = LevelRequest::default();
+    let default = |name| all[position(name).unwrap()].default;
+    assert_eq!(default(id::CONSISTENCY) * 100.0, request.consistency_percent);
+    assert_eq!(default(id::RANGE), request.range_db);
+    assert_eq!(request.check(), Ok(()));
+    assert_eq!(position("nope"), None);
+}
+
+#[test]
+fn every_value_a_parameter_allows_is_a_request_that_can_be_done() {
+    let all = parameters();
+    for consistency in [all[0].min, all[0].max] {
+        for range in [all[1].min, all[1].max] {
+            let request = LevelRequest { consistency_percent: consistency * 100.0, range_db: range, ..LevelRequest::default() };
+            assert_eq!(request.check(), Ok(()), "{consistency} {range}");
+        }
+    }
+}

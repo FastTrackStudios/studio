@@ -10,6 +10,7 @@ description = "The vocal leveler: its four stages (de-ess, de-breath, ride, gate
 kind = "contract"
 
 [dependencies]
+parameters.workspace = true
 track.workspace = true
 item.workspace = true
 serde.workspace = true

@@ -10,6 +10,8 @@ description = "Drum trigger: onset detection (envelope, spectral flux, HPSS, mul
 kind = "library"
 
 [dependencies]
+# The algorithms and velocity curves it picks between.
+drum-trigger.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }
 eq-dsp.workspace = true
 rustfft = "6.2"

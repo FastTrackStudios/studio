@@ -13,7 +13,9 @@ use nice_plug_dioxus::{SharedState, use_param_context};
 use plugin_core::editor::prelude::*;
 use fts_audio_ui::prelude::*;
 
-use crate::ui::params::{FILTERS, MICS, MicUiState, PATTERNS, SOLOS, SOURCES};
+use mic_modeling::{FILTERS, MICS, PATTERNS, SOURCES};
+
+use crate::ui::params::{MicUiState, SOLOS};
 
 /// Editor size requested from the host on open.
 pub const EDITOR_W: u32 = 980;

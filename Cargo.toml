@@ -32,8 +32,10 @@ contract-allow = ["architect", "schemars", "serde", "thiserror"]
 ableton = { path = "features/project/import/ableton" }
 action-call = { path = "features/control/actions/action-call" }
 actions = { path = "features/control/actions/actions" }
+alignment = { path = "features/dsp/alignment/alignment" }
 alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
 amp-sim-dsp = { path = "features/instruments/amp-sim/amp-sim-dsp" }
+analysis = { path = "features/dsp/analysis/analysis" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
 audio-controls = { path = "features/ui/kit/audio-controls" }
@@ -71,7 +73,9 @@ dmx-out-conformance = { path = "features/lighting/dmx-out/dmx-out-conformance" }
 dmx-out-fake = { path = "features/lighting/dmx-out/dmx-out-fake" }
 dock = { path = "features/ui/kit/dock" }
 dock-model = { path = "features/ui/kit/dock-model" }
+drum-trigger = { path = "features/dsp/drum-trigger/drum-trigger" }
 drum-trigger-dsp = { path = "features/dsp/drum-trigger/drum-trigger-dsp" }
+drum-trigger-engine = { path = "features/dsp/drum-trigger/drum-trigger-engine" }
 drum-trigger-view = { path = "features/dsp/drum-trigger/drum-trigger-view" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
 dynamics-dsp = { path = "features/dsp/dynamics/dynamics-dsp" }
@@ -141,7 +145,9 @@ media-streaming = { path = "features/project/media/media-streaming" }
 media-streaming-conformance = { path = "features/project/media/media-streaming-conformance" }
 media-streaming-fake = { path = "features/project/media/media-streaming-fake" }
 metronome = { path = "features/project/transport/metronome" }
+mic-modeling = { path = "features/dsp/mic-modeling/mic-modeling" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
+mic-modeling-engine = { path = "features/dsp/mic-modeling/mic-modeling-engine" }
 mic-modeling-view = { path = "features/dsp/mic-modeling/mic-modeling-view" }
 midi = { path = "foundation/midi" }
 midi-conventions = { path = "features/items/midi/midi-conventions" }
