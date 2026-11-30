@@ -1,0 +1,1109 @@
+{
+  "engine": {
+    "count": 5,
+    "source": "daw-extension --engine at 6985ad98f: MCP tools/list on its HTTP door",
+    "tools": [
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "List the app's actions — everything it can do — by id, with what each does, its category, its effect (read-only, mutating, destructive) and whether it takes arguments. Filter by text (matches id, name, description, category, group), category, or effect.",
+        "inputSchema": {
+          "properties": {
+            "category": {
+              "type": "string"
+            },
+            "effect": {
+              "enum": [
+                "read-only",
+                "mutating",
+                "destructive"
+              ],
+              "type": "string"
+            },
+            "filter": {
+              "description": "Text to look for.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "name": "actions"
+      },
+      {
+        "annotations": {
+          "destructiveHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Run several actions in order — each `{id, args}` — stopping at the first that fails unless `stop_on_error` is false. At most 64 steps. Not atomic: steps that ran stay done when a later one fails, and nothing is rolled back. Gives back each step's result.",
+        "inputSchema": {
+          "properties": {
+            "steps": {
+              "items": {
+                "properties": {
+                  "args": {
+                    "type": "object"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "ticket": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "stop_on_error": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "steps"
+          ],
+          "type": "object"
+        },
+        "name": "batch"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "One action in full: what it does, the JSON Schema of the arguments it takes and of what it gives back.",
+        "inputSchema": {
+          "properties": {
+            "id": {
+              "description": "The action's id, from `actions`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "name": "describe"
+      },
+      {
+        "annotations": {
+          "destructiveHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Run an action. `args` is what it takes (see `describe`); leave it out for an action that takes nothing. Gives back the action's result, or what went wrong and what it takes. When a person must approve the call first, it answers `confirmation_required` with a `ticket`: run the same call again with that `ticket` once they have.",
+        "inputSchema": {
+          "properties": {
+            "args": {
+              "description": "The action's arguments, as its schema says.",
+              "type": "object"
+            },
+            "id": {
+              "type": "string"
+            },
+            "ticket": {
+              "description": "The ticket a `confirmation_required` answer gave, once a person approved it; good for this exact call, once.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "name": "run"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "What has happened in the app since `since` (leave it out for 'from now'): actions run, and state that changed (a topic such as tracks or project, and which). Pass back the `next` it returns to keep following. With `wait_ms`, waits up to that long (30 s at most) for something when nothing has happened yet. `lost` says events were missed (the app restarted or the watcher fell behind): read the state again.",
+        "inputSchema": {
+          "properties": {
+            "max": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "since": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "wait_ms": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "watch"
+      }
+    ]
+  },
+  "studio-mcp": {
+    "count": 39,
+    "instructions": "Studio is the DAW the person mixes in, with the song they have open. These tools are its Action List, made for an agent: the curated ones (session_tree, mix_state, signal_block, listen, block_measure, listen_ab, mix_measure, balance, track_set, fx_set, signal_block_set, mix_snapshot/restore/diff, drums_*, hits_*) cover a mixing session; `actions`, `describe` and `run` reach every other action (~580: MIX_VARIANT*, SENDS_*, QUANTIZE, ZONES_*, …). \n\nAddressing: a track is its path (`Drums/Kick/Sum/In`), any tail of it (`Kick/Sum/In`), a name or a GUID — session_tree lists the paths. Spans (`from`/`to`) are bars (`33`, `33:2`), seconds (`12.5s`) or section names (`CH 1`, `CH 1 end`; sections lists them). A Signal block is track + block id (`tone.comp`). The kit follows the golden template: each piece (Kick, Snare, Tom 1…) has its close mics, a `Trig` (keys its gate, never heard), a `Sample`, and a `Fund`/`Sub` band-pass. \n\nAnswers are compact by default (`detail: \"full\"` for everything); one too big pages — call `more` with the `result` and `next` it gives. A call still running after its `wait` (20 s unless given) answers `{job, state: \"running\"}`: call `job {job}` to wait for its result (renders of a whole song take minutes). Mix by measurement: listen/block_measure for one point, mix_measure/balance across the mix, listen_ab to try a change level-matched and put it back, mix_snapshot before a series of changes. Changes are undo steps in the person's session (a script's or batch's all one, `Agent: <name>`): say what you change. \n\nThe person edits too. Every answer says the song's `revision`; pass it back as `if_revision` on a change that relies on what you read, and it is refused `stale` (nothing run) if the song moved on since — `changes {since}` says what changed and who changed it. \n\nMany calls at once: `script` runs JavaScript over every tool (`studio.listen`, `studio.trackSet`, …) — loops, conditions, renders side by side — in one call; `batch` with `parallel: true` runs read-only steps side by side.",
+    "server": {
+      "name": "studio",
+      "version": "26.10.3"
+    },
+    "source": "studio-mcp at 6985ad98f (stdio): tools/list with no desktop app to reach (the headless engine serves no studio.sock), so each action tool's schema is studio-mcp's own, not one Studio described",
+    "tools": [
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Every action Studio has (~580), one line each: `ID — name`, `[mutating]` where it changes something. `filter` matches ids, names and descriptions (`filter: \"variant\"`), `category`, `effect` (`read-only`, `mutating`). Then `describe` one, `run` it.",
+        "inputSchema": {
+          "properties": {
+            "category": {
+              "type": "string"
+            },
+            "effect": {
+              "enum": [
+                "read-only",
+                "mutating",
+                "destructive"
+              ],
+              "type": "string"
+            },
+            "filter": {
+              "type": "string"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "actions"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "readOnlyHint": true
+        },
+        "description": "The balance in one call: every folder's (or each of `tracks`') LUFS against a `reference` track over `from`..`to`, loudest first — `rel_db` is how far above or below the reference it sits, `share_db` its part of its parent. `under: \"Drums\", depth: 1` reads the kit's pieces. Renders the mix offline (MIX_MEASURE); long spans become a job. Read-only.",
+        "inputSchema": {
+          "properties": {
+            "depth": {
+              "description": "Folders at most this many levels below `under` (or the top): 1 is `Drums/Kick`, `Drums/Snare`… but not `Drums/Kick/Sum`.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "from": {
+              "description": "Bars (`33`, `33:2`), seconds (`12.5s`) or a section (`CH 1`).",
+              "type": "string"
+            },
+            "post_fader": {
+              "description": "false: after the FX, before the fader.",
+              "type": "boolean"
+            },
+            "reference": {
+              "description": "The track the others are read against (`Drums/Kick`, `Kick`).",
+              "type": "string"
+            },
+            "to": {
+              "description": "As `from` (`CH 1 end`).",
+              "type": "string"
+            },
+            "tracks": {
+              "description": "What to read (default: every folder, or every folder `under`).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "under": {
+              "description": "Only the folders in this one (`Drums`).",
+              "type": "string"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "reference",
+            "from",
+            "to"
+          ],
+          "type": "object"
+        },
+        "name": "balance"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Run several actions (`steps`: each `{id, args}`), in order, stopping at the first failure unless `stop_on_error: false`; all their edits are ONE undo step, `Agent: <name>` (answered as `undo`), nothing rolled back on a failure. `if_revision` holds for the first step. At most 64. `parallel: true` runs read-only steps side by side (refused if one is not read-only). A step's args may take an earlier step's answer: `{\"$ref\": \"steps.0.figures.lufs\"}` (steps count from 0; dots into objects and lists). Anything more (loops, conditions, arithmetic): `script`.",
+        "inputSchema": {
+          "properties": {
+            "if_revision": {
+              "description": "Make the change only if the song is still at this revision (the `revision` an answer gave): if it moved on (the person edited, or another call did), nothing runs and the call fails `stale` with the changes since.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "name": {
+              "description": "The undo step its edits make, as `Agent: <name>` (`Agent: batch` unless given).",
+              "type": "string"
+            },
+            "parallel": {
+              "description": "Run the steps side by side; every one must be read-only (LISTEN, MIX_STATE, …).",
+              "type": "boolean"
+            },
+            "steps": {
+              "items": {
+                "properties": {
+                  "args": {
+                    "type": "object"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "ticket": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "stop_on_error": {
+              "description": "false: run every step, whatever fails (default true).",
+              "type": "boolean"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "steps"
+          ],
+          "type": "object"
+        },
+        "name": "batch"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "readOnlyHint": true
+        },
+        "description": "What one Signal block does, in one render (LISTEN_BLOCK: its input and output heard side by side) on `track` over `from`..`to`, answered as the input and output figures and their difference — `gain_db` (its loudness change), `crest_db` (transients squeezed < 0 or opened > 0), peak and width changes, the instance's gain reduction — and with `bands: true` the band-by-band EQ curve it applied. Read-only.",
+        "inputSchema": {
+          "properties": {
+            "bands": {
+              "description": "Add the band-by-band difference (the EQ curve it applied).",
+              "type": "boolean"
+            },
+            "block": {
+              "description": "The block's chain id (`tone.comp`), as signal_block lists them.",
+              "type": "string"
+            },
+            "exact": {
+              "description": "Render in one piece (differences under ~0.3 dB call for it).",
+              "type": "boolean"
+            },
+            "fresh": {
+              "description": "Render everything again, nothing played back.",
+              "type": "boolean"
+            },
+            "from": {
+              "description": "Bars (`33`, `33:2`), seconds (`12.5s`) or a section (`CH 1`).",
+              "type": "string"
+            },
+            "png": {
+              "description": "Draw each side's waveform and spectrogram under /tmp/listen/.",
+              "type": "boolean"
+            },
+            "solo": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "to": {
+              "description": "As `from` (`CH 1 end`).",
+              "type": "string"
+            },
+            "track": {
+              "description": "`track`: a path (`Drums/Kick/Sum/In`), a tail of it (`Kick/Sum/In`), a name or a GUID.",
+              "type": "string"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "track",
+            "block",
+            "from",
+            "to"
+          ],
+          "type": "object"
+        },
+        "name": "block_measure"
+      },
+      {
+        "description": "What changed in the song after revision `since` (every answer says the `revision` it read): each edit, oldest first, with `by` (`person` in the window, `agent` through these tools), its action and what it named (track, block, `fields` it set), and the `revision` now. Paged (`offset`, `limit`, `next`). Call it when an edit comes back `stale`, or before relying on an old read. Read-only.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "changes"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "readOnlyHint": true
+        },
+        "description": "One action in full: what it does, what it takes (JSON Schema) and gives. The curated tools' descriptions are short; this is the whole text.",
+        "inputSchema": {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "name": "describe"
+      },
+      {
+        "description": "A drum's fundamental (Hz) read off its mics after each trigger hit — what its Fund/Sub band-pass is tuned to. Read-only.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "drums_fundamental"
+      },
+      {
+        "description": "Even each drum's strokes toward its median level before editing (the kick most of the way, the snare and toms less), from the hit markers. `dry_run` first to see what it would do.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "drums_level"
+      },
+      {
+        "description": "Studio's engine: off, linking, opening, ready (pid) or failed (why), and its transport. Read-only.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "engine_status"
+      },
+      {
+        "description": "One FX's parameters as lines: `#index name = value (normalized)`; `filter` keeps names containing it, `choices: true` adds each choice list. Read-only. For a Signal block use signal_block.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "choices": {
+              "description": "Add each choice parameter's choices.",
+              "type": "boolean"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "fx_params"
+      },
+      {
+        "description": "Set parameters of one FX on a track (`fx` its name or `#place`): `set` maps each parameter (name, `#index`) to a value — its text (`-6 dB`, `Bell`), a number in its units, or normalized. One undo step.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "fx_set"
+      },
+      {
+        "description": "The hit markers: id, piece, time recorded and where it plays now, level, approval/ghost/bleed flags. Long lists page (`more`). Read-only.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "hits_list"
+      },
+      {
+        "description": "Set what is known about hits `ids`: `approve`, `ghost`, `bleed`, `note`, `grace_of`.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "hits_mark"
+      },
+      {
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "description": "A job's result: a call that outlived its wait answered `{job: \"j3\", state: \"running\"}`. This waits up to `wait` seconds (20 by default, 600 at most) for it and answers its result when done, or how it stands (elapsed, step) while it runs. Call again to keep waiting.",
+        "inputSchema": {
+          "properties": {
+            "job": {
+              "type": "string"
+            },
+            "wait": {
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "job"
+          ],
+          "type": "object"
+        },
+        "name": "job"
+      },
+      {
+        "annotations": {
+          "readOnlyHint": false
+        },
+        "description": "Stop waiting for a job and drop its connection to Studio. A render Studio already started runs to its end there and its answer is thrown away.",
+        "inputSchema": {
+          "properties": {
+            "job": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "job"
+          ],
+          "type": "object"
+        },
+        "name": "job_cancel"
+      },
+      {
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "description": "The calls running (or done) in the background, newest first: id, tool, state, elapsed, step.",
+        "inputSchema": {
+          "properties": {},
+          "type": "object"
+        },
+        "name": "jobs"
+      },
+      {
+        "description": "Render only what feeds one point of a track, offline, and measure it: LUFS, short-term max, true peak, peak, RMS, crest, third-octave bands, width, correlation, and per compressor/gate (or Signal instance) its make-up, gain reduction and each block's meters. `at`: `post-fader` (default), `pre-fx`, `post-fx`, `input`, `fx:<n>:in|out`, `block:<id>:pre|post`. Many points in ONE render: `points: [{track, at}, …]` (answers `points: [{track, at, figures, dynamics, latency}]`) — far faster than a call each. Fast on repeats (unchanged inputs replay; `fresh: true` renders again). Series are dropped by default; `detail: \"full\"` keeps them. Read-only.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "detail": {
+              "description": "`full` keeps the per-second and per-hop series.",
+              "enum": [
+                "summary",
+                "full"
+              ],
+              "type": "string"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "listen"
+      },
+      {
+        "description": "Before/after a change, level-matched: listens at one point (or each of `points: [{track, at}]`, in one render, answered per point), runs `change` (a list of `{action, args}`, e.g. `{\"action\": \"SIGNAL_BLOCK_SET\", \"args\": {…}}`) as one undo step, listens again, and puts the mix back unless `keep: true`. Answers `a`, `b`, `difference` and `matched` — the difference with the loudness change (`gain_db`) taken out, so what is left is tone and dynamics.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "detail": {
+              "description": "`full` keeps the per-second and per-hop series.",
+              "enum": [
+                "summary",
+                "full"
+              ],
+              "type": "string"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "listen_ab"
+      },
+      {
+        "description": "How each mic of a drum piece lines up with its reference mic on the attacks — offset (samples/ms), polarity, correlation — and what aligning would gain; see `describe LISTEN_ALIGN` for applying it.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "listen_align"
+      },
+      {
+        "description": "What listen, block_measure, listen_ab, listen_render and mix_measure keep between calls to replay unchanged tracks: `recordings`, `mb`, `limit_mb`, `evicted`, `warm_copies`. `limit_mb` sets the bound; `forget: true` drops everything (the next listen renders afresh).",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "listen_cache"
+      },
+      {
+        "description": "A drum piece's hits cut out of the mix where they play now (`piece`: Kick, Snare, Tom 1…), averaged: peak, RMS, attack, decay, head/tail spectra, spread, and per mic its offset, polarity, correlation and share of the sum. Read-only.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "listen_hits"
+      },
+      {
+        "description": "The audio at one point (as listen's `track`/`at`) over `from`..`to` written to a WAV (48 kHz float, stereo; `to_file`, under /tmp/listen/ unless given): what a tool that needs the audio itself reads. `points: [{track, at}]` renders many at once, a WAV each (`to_file` then a folder): `files: [{track, at, file, lufs, true_peak, latency}]`. Read-only.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "listen_render"
+      },
+      {
+        "description": "What differs between snapshot `a` and `b` (`current` is the mix as it stands, the default `b`). Read-only.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mix_diff"
+      },
+      {
+        "description": "Render a span offline through the whole mix and measure each of `tracks` (default: the Drums folder and everything in it) and the master (`master: false` leaves it out and renders far less): LUFS, short max, true peak, crest, width, `share_db` of its folder; `bypass_signal: true` adds raw LUFS and Signal's gain per track. Unchanged tracks replay from earlier renders (`answered`, `tracks_rendered`, `tracks_replayed`, `realtime_factor` say how); `exact: false` renders in chunks on warm copies (LISTEN's speed, ~0.05 LU); `full: true` renders the whole song afresh. Answers a table (`columns`, `rows`: a row a track, folders end in `/`); `detail: \"params\"` every number a track as objects, `with_bands: true` each track's bands. A whole song takes minutes: it becomes a job (see `job`). Read-only.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "detail": {
+              "description": "`summary` (default): a table, a row a track; `params`: every number, an object a track; `full`: the raw answer.",
+              "enum": [
+                "summary",
+                "params",
+                "full"
+              ],
+              "type": "string"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            },
+            "with_bands": {
+              "description": "Keep each track's bands (dropped by default).",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mix_measure"
+      },
+      {
+        "description": "Put the mix back as snapshot `name` has it (`group:variant` for a mix variant). One undo step.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mix_restore"
+      },
+      {
+        "description": "Keep the mix as it stands under `name` (faders, pans, mutes, solos, polarity, sends, FX switches and states; a `scope` of tracks or some categories only) to come back to or compare.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mix_snapshot"
+      },
+      {
+        "description": "One read of a track and everything inside it (`depth` levels; 0 the track alone): fader, pan, mute/solo, sends, latency, FX by name (`#3 Signal Dev`, `(off)` when off) and its Signal chain — phases, their make-up, each block's id, kind, key and the parameters off their defaults (`set`). Compact by default; `detail: \"params\"` adds every FX and block parameter as a line, `detail: \"full\"` the raw answer (paged). Read-only.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "detail": {
+              "description": "How much: `summary` (default), `params` (every parameter as a line), `full` (the raw answer, paged).",
+              "enum": [
+                "summary",
+                "params",
+                "full"
+              ],
+              "type": "string"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mix_state"
+      },
+      {
+        "annotations": {
+          "readOnlyHint": true
+        },
+        "description": "The next page of a big answer: one that did not fit says `page: {result: \"r2\", next: 40, more: …}`. `offset` where to start (its `next`), `limit` items at most.",
+        "inputSchema": {
+          "properties": {
+            "limit": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "offset": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "result": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "result",
+            "offset"
+          ],
+          "type": "object"
+        },
+        "name": "more"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Run any action by `id` with `args` (an object). Answers known to be big (MIX_STATE, SESSION_TRACKS, LISTEN, LISTEN_BLOCK, LISTEN_AB, MIX_MEASURE, FX_PARAMS) are compacted as their curated tools do; `detail: \"full\"` for the raw answer. `if_revision`: run a change only if the song is still at that revision (else `stale`). Big answers page (`more`); long calls become jobs (`job`).",
+        "inputSchema": {
+          "properties": {
+            "args": {
+              "description": "Its arguments, as `describe` says.",
+              "type": "object"
+            },
+            "detail": {
+              "enum": [
+                "summary",
+                "params",
+                "full"
+              ],
+              "type": "string"
+            },
+            "id": {
+              "description": "The action's id (`MIX_STATE`).",
+              "type": "string"
+            },
+            "if_revision": {
+              "description": "Make the change only if the song is still at this revision (the `revision` an answer gave): if it moved on (the person edited, or another call did), nothing runs and the call fails `stale` with the changes since.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "ticket": {
+              "description": "A person's approval, retrying a call that asked for one.",
+              "type": "string"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "type": "object"
+        },
+        "name": "run"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "readOnlyHint": false
+        },
+        "description": "Run JavaScript (QuickJS) that drives Studio: many calls in one tool call — loops, conditions, measure → change → measure, renders side by side. `source` is the body of an async function: `await` the calls, `return` the answer (`args` holds the tool's `args`). `studio.<tool>(args)` is any tool above, by its name or camelCase (`studio.listen`, `studio.blockMeasure`, `studio.mixMeasure`, `studio.trackSet`, `studio.signalBlockSet`, `studio.mixSnapshot`, `studio.mixRestore`, `studio.sessionTree`, …), answering what the tool answers (compact; `detail` as the tool takes it), whole: no paging, no jobs. `studio.run(id, args)`: any action, Studio's own answer. `studio.snapshot(name)`: MIX_SNAPSHOT, a checkpoint to `mixRestore` to. `studio.all([promises or functions])`: side by side (8 calls at once at most) — start calls without `await` and await them together. A failed call throws an Error with `.code`, `.message`, `.failure` (Studio's) — catch it or the script fails with it. `log(...)` (or `console.log`) lines come back with the answer. Answers `{result, log, calls, ms, revision, undo}`; an uncaught error answers its message, `line`, `source` (that line) and the log so far. All the script's edits are ONE undo step in the person's session, `Agent: <name>` (`name`; answered as `undo`), so they undo it at once; what ran before a failure stays done. Answers carry the song's `revision`: pass it as `if_revision` to a change that relies on a read (`stale` thrown if the person moved the song on). Sandboxed: no files, network, processes or timers; 64 MB; `timeout` (300 s, 3600 at most) covers everything.",
+        "inputSchema": {
+          "properties": {
+            "args": {
+              "description": "Any JSON, read by the script as `args`."
+            },
+            "name": {
+              "description": "What it does, naming the one undo step its edits make: `Agent: <name>` (`tighten snare`; `Agent: script` unless given).",
+              "type": "string"
+            },
+            "source": {
+              "description": "The JavaScript: the body of an async function — `await` each studio call, `return` the answer.",
+              "type": "string"
+            },
+            "timeout": {
+              "description": "Seconds the whole script may take (300 unless given).",
+              "maximum": 3600.0,
+              "minimum": 1,
+              "type": "number"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "type": "object"
+        },
+        "name": "script"
+      },
+      {
+        "description": "The song's sections in order: name, start/end seconds, bars. Their names work as `from`/`to` in every listen, measure and state tool (`CH 1`, `CH 1 end`).",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "sections"
+      },
+      {
+        "description": "Put Studio's windows in a mode: Organize, Write, Produce, Record, Edit, Mix, Master, Live, Video or Scoring.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "session_mode"
+      },
+      {
+        "description": "Open a set as the session (the whole window): its setlist bar, the song's view.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "session_open"
+      },
+      {
+        "description": "The open song's tracks as a compact tree: one line each — path (folders end in `/`), fader, pan, muted/solo/ø, FX names, items. Start here to learn the paths every other tool takes. `under: \"Drums\"` keeps one folder; `filter` any path containing it. `view: \"list\"` gives objects with `fields` (default path, folder, volume_db, pan, muted, soloed, fx); `view: \"full\"` everything (GUIDs, lanes).",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "fields": {
+              "description": "With `view: \"list\"`: which fields (guid, name, path, folder, muted, soloed, inverted, volume_db, pan, items, fx, lanes, armed, record_input, open).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "under": {
+              "description": "Only this folder and what is in it (`Drums`).",
+              "type": "string"
+            },
+            "view": {
+              "description": "`tree` (default): a line a track; `list`: objects with `fields`; `full`: everything.",
+              "enum": [
+                "tree",
+                "list",
+                "full"
+              ],
+              "type": "string"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "session_tree"
+      },
+      {
+        "description": "A Signal block addressed by track + block id (`tone.comp`, `rescue.gate`, or just `comp` when only one): every parameter as `id = text (default …)`, its bypass and key. Without `block`: the whole chain compact (phases, blocks, what differs). Read-only. Set it with signal_block_set.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "block": {
+              "description": "A block's id (`tone.comp`, or `comp` when only one block is one).",
+              "type": "string"
+            },
+            "detail": {
+              "description": "How much: `summary` (default), `params` (every parameter as a line), `full` (the raw answer, paged).",
+              "enum": [
+                "summary",
+                "params",
+                "full"
+              ],
+              "type": "string"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "signal_block"
+      },
+      {
+        "description": "Set one Signal block's parameters by id, whether or not an FX slot shows them: `track`, `block` (`tone.eq`, `comp`), `params` `{\"band.7.freq\": 450, \"band.7.gain\": -6, \"makeup\": \"2 dB\"}` (numbers in their units, booleans, or text) and/or `bypass`. Lands at once, playing or stopped; one undo step. Answers the block as it is now (compact).",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "params": {
+              "description": "`{\"<param id>\": value}`: ids as signal_block lists them; a number in its units, a boolean, or its text.",
+              "type": "object"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "signal_block_set"
+      },
+      {
+        "description": "Run one of Signal's own actions on a track's Signal instance: `action` (`SIGNAL_SET`, `SIGNAL_BLOCK_ADD`, `SIGNAL_BLOCK_REMOVE`, `SIGNAL_BLOCK_MOVE`, `SIGNAL_PRESET_LOAD`; `list` lists them), `args` an object. E.g. `{\"track\": \"Kick/Sum/In\", \"action\": \"SIGNAL_SET\", \"args\": {\"phase\": \"tone\", \"makeup_db\": 0.5}}`.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "signal_run"
+      },
+      {
+        "description": "Set a track's fader (`volume_db`), pan (-1…1), `mute`, `solo`, `phase` (polarity), monitoring. One undo step.",
+        "inputSchema": {
+          "additionalProperties": true,
+          "properties": {
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "name": "track_set"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "readOnlyHint": true
+        },
+        "description": "What happened in Studio since `since` (a point from an earlier watch; omit for the latest): actions run and state changed, waiting up to `wait_ms` (30 s at most) for the next when nothing has yet.",
+        "inputSchema": {
+          "properties": {
+            "max": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "since": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "wait": {
+              "description": "Seconds to wait before answering as a job (default 20).",
+              "maximum": 600,
+              "minimum": 0,
+              "type": "number"
+            },
+            "wait_ms": {
+              "maximum": 30000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "watch"
+      }
+    ]
+  }
+}

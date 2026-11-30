@@ -1,0 +1,21 @@
+# Not a file of the old tree: Waltz's media, written here in fixture.toml's
+# form from the old test that makes it
+# (crates/studio-engine/extensions/daw/tests/fixtures/new_session.rs,
+# `a_new_session_from_a_reaper_project`: `tone("Media/piano.wav", 262.0)`,
+# `tone("Media/vox.wav", 330.0)`, each at -18 dB for 7.2 s). Its sha256s
+# are in ../../INPUTS.tsv. 100 bpm in 3/4.
+about = "a new session from a REAPER project"
+
+[[media]]
+file = "Media/piano.wav"
+kind = "tone"
+hz = 262
+db = -18
+seconds = 7.2
+
+[[media]]
+file = "Media/vox.wav"
+kind = "tone"
+hz = 330
+db = -18
+seconds = 7.2
