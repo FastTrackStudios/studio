@@ -1,0 +1,17 @@
+[package]
+name = "delay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Delay: fourteen styles (tape, BBD, digital, pitch, multitap, spectral…), wow and flutter, and the stereo delay chain"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+dsp-core = { workspace = true, features = ["audio"] }
+pitch.workspace = true
+
+[dev-dependencies]
+dsp-core = { workspace = true, features = ["audio", "golden"] }
