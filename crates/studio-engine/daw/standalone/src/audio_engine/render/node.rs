@@ -368,15 +368,23 @@ impl Block<'_> {
                 }
                 let Some(audio) = &item.audio else { continue };
                 // Another speed than its source's, its pitch kept: through
-                // a warp voice — or varispeed when the pool has none spare.
-                let voice = item
-                    .warp
-                    .filter(|_| item.warped || !at_speed)
+                // a warp voice. Its pitch with its speed, or another sample
+                // rate: through a varispeed voice (sinc). Neither — at speed
+                // and at the output's rate — plays the source as it is. A
+                // pool with none spare: linear varispeed, as before.
+                let exact = !item.warped && at_speed && audio.sample_rate() == self.sample_rate;
+                let kind = match item.warp.filter(|_| item.warped || !at_speed) {
+                    Some(id) => Some(warp::Kind::Stretch(id)),
+                    None => (!exact).then_some(warp::Kind::Varispeed),
+                };
+                let voice = kind
                     .filter(|_| {
                         item.position_seconds < item_end
                             && item.position_seconds + item.length_seconds > item_start
                     })
-                    .and_then(|id| voices.voice(item.key, id, self.warp_pool, self.make_voices));
+                    .and_then(|kind| {
+                        voices.voice(item.key, kind, self.warp_pool, self.make_voices)
+                    });
                 *dirty |= match voice {
                     Some(voice) => {
                         mix_item_warped(bus, audio, item, voice, item_start, self.sample_rate, rate)

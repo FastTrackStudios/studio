@@ -118,6 +118,10 @@ pub(crate) fn mix_item_into_bus(
 /// its play rate, the stretch between its markers, the transport's
 /// `playrate` — with its pitch kept, moved by the take's pitch (and
 /// pitch envelope) alone. The voice keeps its place from block to block.
+///
+/// A varispeed voice ([`warp::Voice::is_varispeed`]) plays the same map with
+/// the pitch in it, as [`mix_item_into_bus`] does — the pitch moving the
+/// speed — through the sinc resampler instead of linear interpolation.
 pub(crate) fn mix_item_warped(
     bus: &mut StereoBuffer,
     audio: &AudioSource,
@@ -145,9 +149,16 @@ pub(crate) fn mix_item_warped(
         return false;
     }
     let time_of = |frame: usize| block_start_seconds + frame as f64 * step;
-    // The source frame the item plays at item time `t`.
-    let source_at = |t: f64| -> f64 {
-        let played = t * item.play_rate;
+    let varispeed = voice.is_varispeed();
+    // The source frame the item plays at item time `t`, its pitch there
+    // `semitones` (which moves the position only in varispeed).
+    let source_at = |t: f64, semitones: f64| -> f64 {
+        let pitch = if varispeed && semitones != 0.0 {
+            2f64.powf(semitones / 12.0)
+        } else {
+            1.0
+        };
+        let played = t * item.play_rate * pitch;
         let s = daw_proto::StretchMarker::source_position_at(&item.stretch_markers, played)
             .unwrap_or(item.start_offset_seconds + played);
         s * audio_rate
@@ -163,19 +174,21 @@ pub(crate) fn mix_item_warped(
     };
     let far = warp::SEEK_AFTER * audio_rate;
     audio.prefetch(
-        source_at(time_of(first) - item_start).max(0.0) as usize,
+        source_at(time_of(first) - item_start, item.take_pitch_semitones).max(0.0) as usize,
         frames,
     );
+    let mut semitones_at = |t: f64| {
+        item.take_pitch_semitones + c_pitch.as_mut().and_then(|c| c.eval_at(t)).unwrap_or(0.0)
+    };
 
     let mut wrote = false;
     let mut at = first;
     while at < past {
         let n = (past - at).min(warp::CHUNK);
-        let t0 = time_of(at) - item_start;
-        let semitones =
-            item.take_pitch_semitones + c_pitch.as_mut().and_then(|c| c.eval_at(t0)).unwrap_or(0.0);
-        let transpose = (2f64.powf(semitones / 12.0) * rate_fix) as f32;
-        let (from, to) = (source_at(t0), source_at(time_of(at + n) - item_start));
+        let (t0, t1) = (time_of(at) - item_start, time_of(at + n) - item_start);
+        let (s0, s1) = (semitones_at(t0), semitones_at(t1));
+        let transpose = (2f64.powf(s0 / 12.0) * rate_fix) as f32;
+        let (from, to) = (source_at(t0, s0), source_at(t1, s1));
         voice.play(n, from, to, transpose, far, &mut read);
         for k in 0..n {
             let frame = at + k;

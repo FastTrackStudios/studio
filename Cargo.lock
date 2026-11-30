@@ -6716,6 +6716,7 @@ dependencies = [
  "daw-standalone",
  "daw-transport-sync",
  "dawfile-reaper",
+ "dsp",
  "eyre",
  "fts-sample",
  "futures",

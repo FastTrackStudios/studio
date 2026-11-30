@@ -27,6 +27,7 @@
 //!   asks for more.
 
 pub(crate) mod engines;
+pub(crate) mod varispeed;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -34,6 +35,53 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use daw_proto::StretchMode;
 
 pub(crate) use engines::EngineId;
+
+/// What a voice is: a stretch engine's (the pitch kept), or varispeed's
+/// sinc resampler (the pitch moving with the speed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Kind {
+    Stretch(EngineId),
+    Varispeed,
+}
+
+/// Every kind there can be: each engine slot, then varispeed.
+const KINDS: usize = engines::MAX_ENGINES + 1;
+
+impl Kind {
+    /// Its place in the pool's per-kind counts.
+    const fn slot(self) -> usize {
+        match self {
+            Self::Stretch(id) => id.index(),
+            Self::Varispeed => engines::MAX_ENGINES,
+        }
+    }
+
+    const fn from_slot(slot: usize) -> Option<Self> {
+        if slot == engines::MAX_ENGINES {
+            Some(Self::Varispeed)
+        } else if slot < engines::MAX_ENGINES {
+            Some(Self::Stretch(EngineId::from_slot(slot as u8)))
+        } else {
+            None
+        }
+    }
+
+    /// The spares a pool keeps of it before any is asked for: the default
+    /// engine's, and varispeed's (every item at another rate than its
+    /// source's needs one).
+    fn spares(self) -> usize {
+        match self {
+            Self::Stretch(id) if id == EngineId::PHASE_VOCODER => SPARE,
+            Self::Stretch(_) => 0,
+            Self::Varispeed => SPARE_VARISPEED,
+        }
+    }
+}
+
+enum Body {
+    Stretch(stretch_abi::Voice),
+    Varispeed(Box<varispeed::Varispeed>),
+}
 
 /// Where an engine reads its input: any stretch of the source's frames, by
 /// index — zeros where the source has nothing.
@@ -67,10 +115,10 @@ pub(crate) const CHUNK: usize = 256;
 /// before it seeks rather than catching up.
 pub(crate) const SEEK_AFTER: f64 = 0.05;
 
-/// One engine's voice, playing one item.
+/// One voice, playing one item.
 pub(crate) struct Voice {
-    id: EngineId,
-    engine: stretch_abi::Voice,
+    kind: Kind,
+    body: Body,
     /// The input frame the next output frame plays; `None`: seek first.
     pub(crate) at: Option<f64>,
     pub(crate) left: Vec<f32>,
@@ -78,16 +126,23 @@ pub(crate) struct Voice {
 }
 
 impl Voice {
-    /// A voice of engine `id`, every buffer it needs made now: off the
-    /// audio thread. `None` when there is no such engine or it made none.
-    fn new(id: EngineId, sample_rate: u32) -> Option<Box<Self>> {
-        let engine = engines::get(id)?
-            .create_voice(f64::from(sample_rate.max(1)))
-            .inspect_err(|error| tracing::warn!(%error, engine = id.index(), "warp: no voice"))
-            .ok()?;
+    /// A voice of `kind`, every buffer it needs made now: off the audio
+    /// thread. `None` when there is no such engine or it made none.
+    fn new(kind: Kind, sample_rate: u32) -> Option<Box<Self>> {
+        let body = match kind {
+            Kind::Stretch(id) => Body::Stretch(
+                engines::get(id)?
+                    .create_voice(f64::from(sample_rate.max(1)))
+                    .inspect_err(|error| {
+                        tracing::warn!(%error, engine = id.index(), "warp: no voice");
+                    })
+                    .ok()?,
+            ),
+            Kind::Varispeed => Body::Varispeed(varispeed::Varispeed::new()),
+        };
         Some(Box::new(Self {
-            id,
-            engine,
+            kind,
+            body,
             at: None,
             left: vec![0.0; CHUNK],
             right: vec![0.0; CHUNK],
@@ -98,7 +153,8 @@ impl Voice {
     /// [`left`](Self::left) / [`right`](Self::right), the first played at
     /// input frame `from` and the frame after the last at `to`: seeks
     /// when the voice is elsewhere, else runs at the ratio that lands it
-    /// on `to`.
+    /// on `to`. A varispeed voice ignores `transpose`: its pitch is in the
+    /// map (`from`, `to`) already.
     pub(crate) fn play(
         &mut self,
         frames: usize,
@@ -112,6 +168,15 @@ impl Voice {
         if frames == 0 {
             return;
         }
+        let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
+        let engine = match &mut self.body {
+            Body::Stretch(engine) => engine,
+            Body::Varispeed(vari) => {
+                let at = vari.play(frames, from, to, self.at, far, source, left, right);
+                self.at = Some(at);
+                return;
+            }
+        };
         let n = frames as f64;
         let nominal = ((to - from) / n).max(0.0);
         // The ABI speaks semitones; `transpose` is a frequency ratio.
@@ -120,30 +185,36 @@ impl Voice {
         let at = match self.at {
             Some(at) if (at - from).abs() <= far => at,
             _ => {
-                self.engine.seek(from, nominal, semitones, &mut source);
+                engine.seek(from, nominal, semitones, &mut source);
                 from
             }
         };
         let ratio = ((to - at) / n).max(0.0);
-        let (l, r) = (&mut self.left[..frames], &mut self.right[..frames]);
-        self.engine.render(l, r, ratio, semitones, &mut source);
+        engine.render(left, right, ratio, semitones, &mut source);
         self.at = Some(ratio.mul_add(n, at));
+    }
+
+    /// Whether it plays varispeed (its pitch with its speed).
+    pub(crate) const fn is_varispeed(&self) -> bool {
+        matches!(self.kind, Kind::Varispeed)
     }
 }
 
-/// The voices a pool keeps spare, and the most it holds.
+/// The voices a pool keeps spare of the default engine and of varispeed,
+/// and the most it holds.
 const SPARE: usize = 8;
+const SPARE_VARISPEED: usize = 32;
 const CAPACITY: usize = 256;
 
 /// Spare voices, made on a thread of their own and handed to renderers.
 pub(crate) struct Pool {
     sample_rate: u32,
     free: Mutex<Vec<Box<Voice>>>,
-    /// Per engine: voices asked for and not there since the last refill.
-    missed: [AtomicUsize; engines::MAX_ENGINES],
-    /// Per engine: whether a voice of it was ever asked for (spares are
-    /// kept for those, and for the default).
-    asked: [AtomicBool; engines::MAX_ENGINES],
+    /// Per kind: voices asked for and not there since the last refill.
+    missed: [AtomicUsize; KINDS],
+    /// Per kind: whether a voice of it was ever asked for (spares are kept
+    /// for those, and for the defaults).
+    asked: [AtomicBool; KINDS],
     refill: OnceLock<std::thread::Thread>,
     stopped: AtomicBool,
 }
@@ -153,8 +224,8 @@ impl Pool {
         Arc::new(Self {
             sample_rate,
             free: Mutex::new(Vec::with_capacity(CAPACITY)),
-            missed: [const { AtomicUsize::new(0) }; engines::MAX_ENGINES],
-            asked: [const { AtomicBool::new(false) }; engines::MAX_ENGINES],
+            missed: [const { AtomicUsize::new(0) }; KINDS],
+            asked: [const { AtomicBool::new(false) }; KINDS],
             refill: OnceLock::new(),
             stopped: AtomicBool::new(false),
         })
@@ -189,28 +260,33 @@ impl Pool {
         }
     }
 
-    /// Top the spare voices up, per engine in use: [`SPARE`] and twice
-    /// what was missed. Makes them outside the lock.
+    /// Top the spare voices up, per kind in use: its spares, or [`SPARE`]
+    /// once asked for, and twice what was missed. Makes them outside the
+    /// lock.
     fn fill(&self) {
-        for slot in 0..engines::MAX_ENGINES {
-            let missed = self.missed[slot].swap(0, Ordering::AcqRel);
-            let default = slot == EngineId::PHASE_VOCODER.index();
-            if !default && !self.asked[slot].load(Ordering::Acquire) {
-                continue;
-            }
-            let Some(id) = u8::try_from(slot).ok().map(EngineId::from_slot) else {
+        for slot in 0..KINDS {
+            let Some(kind) = Kind::from_slot(slot) else {
                 continue;
             };
+            let missed = self.missed[slot].swap(0, Ordering::AcqRel);
+            let base = if self.asked[slot].load(Ordering::Acquire) {
+                kind.spares().max(SPARE)
+            } else {
+                kind.spares()
+            };
+            if base == 0 {
+                continue;
+            }
             let have = self
                 .free
                 .lock()
-                .map_or(0, |f| f.iter().filter(|v| v.id == id).count());
-            let want = SPARE.saturating_add(missed.saturating_mul(2)).min(CAPACITY);
+                .map_or(0, |f| f.iter().filter(|v| v.kind == kind).count());
+            let want = base.saturating_add(missed.saturating_mul(2)).min(CAPACITY);
             if have >= want {
                 continue;
             }
             let made: Vec<_> = (have..want)
-                .map_while(|_| Voice::new(id, self.sample_rate))
+                .map_while(|_| Voice::new(kind, self.sample_rate))
                 .collect();
             if let Ok(mut free) = self.free.lock() {
                 let room = CAPACITY.saturating_sub(free.len());
@@ -219,16 +295,16 @@ impl Pool {
         }
     }
 
-    /// A spare voice running `id`, from the audio thread: never waits and
+    /// A spare voice of `kind`, from the audio thread: never waits and
     /// never allocates. `None` (and more asked for) when there is none.
-    fn take(&self, id: EngineId) -> Option<Box<Voice>> {
+    fn take(&self, kind: Kind) -> Option<Box<Voice>> {
         if let Ok(mut free) = self.free.try_lock()
-            && let Some(i) = free.iter().rposition(|v| v.id == id)
+            && let Some(i) = free.iter().rposition(|v| v.kind == kind)
         {
             return Some(free.swap_remove(i));
         }
         if let (Some(missed), Some(asked)) =
-            (self.missed.get(id.index()), self.asked.get(id.index()))
+            (self.missed.get(kind.slot()), self.asked.get(kind.slot()))
         {
             missed.fetch_add(1, Ordering::AcqRel);
             asked.store(true, Ordering::Release);
@@ -240,8 +316,9 @@ impl Pool {
     }
 
     /// A voice made now, off the audio thread — an offline render's.
-    fn make(&self, id: EngineId) -> Option<Box<Voice>> {
-        self.take(id).or_else(|| Voice::new(id, self.sample_rate))
+    fn make(&self, kind: Kind) -> Option<Box<Voice>> {
+        self.take(kind)
+            .or_else(|| Voice::new(kind, self.sample_rate))
     }
 
     /// `voice` back, if there is room without allocating; `Err` with it
@@ -295,13 +372,13 @@ impl Voices {
         self.block = self.block.wrapping_add(1);
     }
 
-    /// The voice playing item `key` with `id` — its own from last block, or
+    /// The voice of `kind` playing item `key` — its own from last block, or
     /// one from `pool` (made there and then when `offline`). `None` when the
     /// pool has none to spare.
     pub(crate) fn voice(
         &mut self,
         key: u64,
-        id: EngineId,
+        kind: Kind,
         pool: &Pool,
         offline: bool,
     ) -> Option<&mut Voice> {
@@ -309,7 +386,7 @@ impl Voices {
         if let Some(i) = self
             .slots
             .iter()
-            .position(|s| s.key == key && s.voice.id == id)
+            .position(|s| s.key == key && s.voice.kind == kind)
         {
             let slot = &mut self.slots[i];
             slot.used = block;
@@ -319,9 +396,9 @@ impl Voices {
             return None;
         }
         let voice = if offline {
-            pool.make(id)?
+            pool.make(kind)?
         } else {
-            pool.take(id)?
+            pool.take(kind)?
         };
         self.slots.push(Slot {
             key,
