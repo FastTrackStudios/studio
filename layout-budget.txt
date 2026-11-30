@@ -11,7 +11,7 @@
    5 audio-device
    2 audio-device-conformance
    0 audio-files
-   8 audio-item
+  11 audio-item
    2 audio-item-document
    2 audio-item-player
   16 automation
@@ -22,7 +22,7 @@
    0 chord-chart-view
    0 clap-extensions
   12 color-palette
-  39 comping
+  45 comping
    4 components
    3 control-surface
    0 cradle-mix
@@ -62,7 +62,7 @@
   16 group
    0 hits-dsp
    1 interchange
-  38 item
+  44 item
    3 key-bindings
    0 key-profiles
    1 keyboard-focus
@@ -90,17 +90,20 @@
    0 mackie-control
    5 macro-modulation
   19 marker
-  11 media
+  14 media
    1 media-conformance
    2 media-store
    2 metronome
   11 mic-modeling-dsp
    0 mic-modeling-view
    9 midi
+   0 midi-conventions
    5 midi-device
    1 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
+   6 midi-item
+   0 midi-item-document
   16 mix-snapshot
   21 mixer
    1 mixer-view
@@ -127,7 +130,7 @@
    2 plugin-processors
    4 preset-browser
    1 pro-tools
-  65 processor
+  71 processor
    8 processor-conformance
   15 project
    3 project-conformance
@@ -180,17 +183,18 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-  21 tempo-map
+  48 tempo-map
   14 theme
-  75 time
+  82 time
    2 time-conformance
+  45 timebase
    0 timecode
    8 timeline
    1 timeline-editing
    0 timeline-state
    0 timeline-view
    1 timeline-view-model
-  45 track
+  52 track
    2 track-conformance
    2 track-fader
    0 track-template
@@ -204,5 +208,10 @@
    0 transport-sync
    0 valverig-nam
    2 video
+   8 video-device
+   0 video-device-conformance
+   0 video-edit-list
+   6 video-item
+   0 video-item-document
    4 vocal-leveling-dsp
    0 xtask

@@ -24,6 +24,8 @@ marker.workspace = true
 mixer.workspace = true
 routing.workspace = true
 comping.workspace = true
+timebase.workspace = true
+tempo-map.workspace = true
 group.workspace = true
 mix-snapshot.workspace = true
 # A document from an older layout, written by hand.

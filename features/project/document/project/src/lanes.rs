@@ -350,6 +350,7 @@ pub(crate) fn undo_name(action: &CompingAction) -> &'static str {
         CompingAction::RemoveLane { .. } => "Remove lane",
         CompingAction::RenameLane { .. } => "Rename lane",
         CompingAction::MoveLane { .. } => "Move lane",
+        CompingAction::MoveComp { .. } => "Move comp",
         CompingAction::SetRecordLane { .. } => "Record lane",
         CompingAction::PlayLane { .. } | CompingAction::PlayNextLane { .. } => "Choose take",
         CompingAction::CreateComp { .. } => "New comp",

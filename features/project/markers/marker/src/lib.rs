@@ -147,6 +147,11 @@ impl Marks {
             lanes: lanes.into_iter().collect(),
             ..Marks::default()
         };
+        // Unnamed lanes at the end aren't lanes: naming one "" removes it,
+        // so a merged document or an importer's list holds none either.
+        while marks.lanes.last().is_some_and(String::is_empty) {
+            marks.lanes.pop();
+        }
         for marker in markers {
             if marker.at.is_finite() && !marks.has(marker.id) {
                 marks.markers.push(marker);
@@ -242,6 +247,7 @@ impl Marks {
             MarkerAction::RenameMarker { id, name } => next.marker_mut(*id)?.name.clone_from(name),
             MarkerAction::SetMarkerColor { id, color } => next.marker_mut(*id)?.color = *color,
             MarkerAction::SetMarkerLane { id, lane } => next.marker_mut(*id)?.lane = *lane,
+            MarkerAction::SetMarkerNumber { id, number } => next.marker_mut(*id)?.number = *number,
             MarkerAction::AddRegion { region } => {
                 check_span(region.start, region.end)?;
                 if self.has(region.id) {
@@ -261,6 +267,7 @@ impl Marks {
             MarkerAction::RenameRegion { id, name } => next.region_mut(*id)?.name.clone_from(name),
             MarkerAction::SetRegionColor { id, color } => next.region_mut(*id)?.color = *color,
             MarkerAction::SetRegionLane { id, lane } => next.region_mut(*id)?.lane = *lane,
+            MarkerAction::SetRegionNumber { id, number } => next.region_mut(*id)?.number = *number,
             MarkerAction::NameRulerLane { lane, name } => {
                 let at = *lane as usize;
                 if at > MAX_LANES {
@@ -344,6 +351,18 @@ pub enum MarkerAction {
         id: MarkId,
         #[serde(default)]
         lane: Option<u32>,
+    },
+    /// Give a marker the number it shows (REAPER's marker index), or none.
+    SetMarkerNumber {
+        id: MarkId,
+        #[serde(default)]
+        number: Option<u32>,
+    },
+    /// Give a region the number it shows, or none.
+    SetRegionNumber {
+        id: MarkId,
+        #[serde(default)]
+        number: Option<u32>,
     },
     /// Name a ruler lane (from 0); an empty name unnames it.
     NameRulerLane { lane: u32, name: String },

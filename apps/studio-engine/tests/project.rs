@@ -17,7 +17,8 @@ use audio_item::AudioItemAction;
 use item::{ItemAction, ItemId};
 use mixer::MixerAction;
 use project::{HistoryAction, Project, ProjectAction};
-use studio_engine::{Config, Engine, EngineAction, Output};
+use studio_engine::{Config, Engine, EngineAction, EngineError, Output};
+use video_item::{VideoItemAction, VideoItemError};
 use time::SampleRate;
 use track::{TrackAction, TrackId};
 use transport::TransportAction;
@@ -475,6 +476,52 @@ fn every_kind_of_item_has_all_its_parts() {
     assert!(kinds.document(audio_item::KIND).is_some() && kinds.players().any(|player| player.kind() == audio_item::KIND));
 }
 
+/// Video items are stored, edited and undone like any item, and a picture
+/// and its sound move together whichever of the two is moved. (Nothing
+/// shows them yet: the video kind has no player until the graph has a
+/// video outlet, so it isn't among `kinds`.)
+#[test]
+fn a_picture_and_its_sound_move_together_and_undo_as_one() {
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .unwrap();
+    let picture = video_item::VideoItem {
+        audio: Some(ItemId(2)),
+        ..video_item::VideoItem::new("Media/take.mov")
+    };
+    let actions = vec![
+        TrackAction::AddTrack { track: track::Track::new(TrackId(1), "Picture") }.into(),
+        TrackAction::AddTrack { track: track::Track::new(TrackId(2), "Sound") }.into(),
+        ItemAction::AddItem { item: picture.item(ItemId(1), TrackId(1), 1.0, 2.0) }.into(),
+        ItemAction::AddItem { item: audio_item::AudioItem::new("Media/take.wav").item(ItemId(2), TrackId(2), 1.0, 2.0) }.into(),
+    ];
+    engine.project.execute_all(actions).unwrap();
+    let at = || {
+        let items = engine.project.state().items;
+        (items.get(ItemId(1)).unwrap().position, items.get(ItemId(2)).unwrap().position)
+    };
+    let move_video = VideoItemAction::MoveVideo {
+        id: ItemId(1),
+        track: TrackId(1),
+        position: 3.0,
+    };
+    engine.execute(EngineAction::VideoItem(move_video)).unwrap();
+    assert_eq!(at(), (3.0, 3.0));
+    let move_sound = ItemAction::MoveItem {
+        id: ItemId(2),
+        track: TrackId(2),
+        position: 5.0,
+    };
+    engine.execute(EngineAction::Project(move_sound.into())).unwrap();
+    assert_eq!(at(), (5.0, 5.0), "moving the sound moves the picture");
+    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).unwrap();
+    assert_eq!(at(), (3.0, 3.0), "one undo takes both back");
+    let refused = engine.execute(EngineAction::VideoItem(VideoItemAction::SetOpacity { id: ItemId(1), opacity: 2.0 }));
+    assert_eq!(refused, Err(EngineError::VideoItem(VideoItemError::OpacityOutOfRange { opacity: 2.0 })));
+}
+
 #[test]
 fn opening_a_file_that_isnt_a_project_is_refused_and_changes_nothing() {
     let fixture = Fixture::new("refused");
@@ -509,6 +556,11 @@ fn every_action_is_in_the_schema_once() {
         "undo",
         "set_item_gain",
         "set_channel_mode",
+        "move_video",
+        "split_video",
+        "set_crop",
+        "link_audio",
+        "slip_item",
     ] {
         assert_eq!(schema.matches(&format!("\"const\":\"{name}\"")).count(), 1, "{name}");
     }

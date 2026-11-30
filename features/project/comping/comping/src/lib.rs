@@ -418,6 +418,17 @@ impl Comping {
                 next.active = Some(Choice::Comp(*new_id));
             }
             CompingAction::RenameComp { id, name } => next.comp_mut(*id)?.name.clone_from(name),
+            CompingAction::MoveComp { id, to } => {
+                let from = self.comps.iter().position(|comp| comp.id == *id).ok_or(CompingError::NoSuchComp { id: *id })?;
+                if *to as usize >= self.comps.len() {
+                    return Err(CompingError::OutOfRange {
+                        to: *to,
+                        count: self.comps.len() as u32,
+                    });
+                }
+                let comp = next.comps.remove(from);
+                next.comps.insert(*to as usize, comp);
+            }
             CompingAction::DeleteComp { id } => {
                 next.comp_mut(*id)?;
                 next.comps.retain(|comp| comp.id != *id);
@@ -624,6 +635,8 @@ pub enum CompingAction {
     RenameLane { id: LaneId, name: String },
     /// Move a lane to place `to` (0 is the top).
     MoveLane { id: LaneId, to: u32 },
+    /// Move a comp to place `to` in the list (0 is first).
+    MoveComp { id: CompId, to: u32 },
     /// The lane new recordings land on, or none.
     SetRecordLane {
         #[serde(default)]

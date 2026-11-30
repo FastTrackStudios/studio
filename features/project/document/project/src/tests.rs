@@ -239,6 +239,8 @@ fn full() -> ProjectState {
     parts.sends = vec![Send::to_track(SendId(1), TrackId(3), TrackId(2))];
     parts.parent_send_off = vec![TrackId(2)];
     parts.master.gain = 0.8;
+    parts.timebase = Timebase::Beats;
+    parts.tracks[2].timebase = Some(Timebase::Time);
     parts.tracks[1].strip = Strip {
         gain: 0.5,
         pan: -0.25,
@@ -924,4 +926,94 @@ fn a_song_of_markers_alone_ends_at_its_last_region() {
     let project: ProjectState = parts.into();
     assert_eq!(project.end(), 12.0);
     assert_eq!(project.song_frames(48_000), 576_000);
+}
+
+// ── timebase ────────────────────────────────────────────────────────────
+
+/// Item 10 on track 1 (beats, the project's), item 11 on track 2 (time, its track's).
+fn timed() -> ProjectState {
+    let mut parts: Parts = song().into();
+    parts.timebase = Timebase::Beats;
+    parts.tracks[1].timebase = Some(Timebase::Time);
+    parts.into()
+}
+
+#[test]
+fn a_tempo_change_moves_a_beats_item_and_not_a_time_one() {
+    let project = timed();
+    assert_eq!(project.items.get(ItemId(10)).unwrap().beats.map(|beats| beats.position), Some(2.0), "pinned at 1 s at 120");
+    assert_eq!(project.items.get(ItemId(11)).unwrap().beats, None);
+    let slower = project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    let (beats, time) = (slower.items.get(ItemId(10)).unwrap(), slower.items.get(ItemId(11)).unwrap());
+    assert_eq!((beats.position, beats.length, beats.rate), (2.0, 4.0, 0.5));
+    assert_eq!((time.position, time.length, time.rate), (1.0, 2.0, 1.0));
+    let back = slower.apply(&TempoAction::SetSongTempo { bpm: 120.0 }.into()).unwrap();
+    assert_eq!(back, project, "and back again");
+}
+
+#[test]
+fn an_item_moved_on_a_beats_track_is_pinned_where_it_lands() {
+    let moved = timed()
+        .apply(&ItemAction::MoveItem { id: ItemId(10), track: TrackId(1), position: 3.0 }.into())
+        .unwrap();
+    assert_eq!(moved.items.get(ItemId(10)).unwrap().beats.map(|beats| beats.position), Some(6.0));
+    let to_time = moved
+        .apply(&ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: 3.0 }.into())
+        .unwrap();
+    assert_eq!(to_time.items.get(ItemId(10)).unwrap().beats, None, "on a time track it has no beats");
+}
+
+#[test]
+fn timebase_actions_set_each_level_and_a_removed_track_takes_its_own() {
+    let project = song()
+        .apply(&TimebaseAction::SetProjectTimebase { timebase: Timebase::BeatsPosition }.into())
+        .unwrap()
+        .apply(&TimebaseAction::SetTrackTimebase { track: TrackId(2), timebase: Some(Timebase::Time) }.into())
+        .unwrap();
+    assert_eq!(project.timebases.resolve(None, TrackId(1)), Timebase::BeatsPosition);
+    assert_eq!(project.timebases.resolve(None, TrackId(2)), Timebase::Time);
+    assert!(project.items.get(ItemId(10)).unwrap().beats.is_some());
+    let removed = project.apply(&TrackAction::RemoveTrack { id: TrackId(2) }.into()).unwrap();
+    assert_eq!(removed.timebases.track(TrackId(2)), None);
+    assert_eq!(
+        song().apply(&TimebaseAction::SetTrackTimebase { track: TrackId(9), timebase: None }.into()),
+        Err(ProjectError::Timebase(TimebaseError::NoSuchTrack { track: TrackId(9) }))
+    );
+    assert_eq!(ProjectAction::from(TimebaseAction::SetProjectTimebase { timebase: Timebase::Time }).undo(), Undo::Step("Timebase"));
+}
+
+#[test]
+fn a_merged_beats_item_takes_its_seconds_from_its_beats() {
+    // Someone moved the item to beat 4 while someone else halved the tempo:
+    // the document holds the move's beats and the tempo edit's map.
+    let mut parts: Parts = timed().into();
+    parts.tempo = TempoMap::constant(60.0, TimeSignature::COMMON);
+    parts.items[0].beats = Some(timebase::BeatPlace { position: 4.0, length: 4.0 });
+    let merged = ProjectState::from(parts);
+    let item = merged.items.get(ItemId(10)).unwrap();
+    assert_eq!((item.position, item.length), (4.0, 4.0));
+}
+
+/// Moving an envelope onto a parameter that isn't there is refused as
+/// adding one there is: the project's rule, not automation's.
+#[test]
+fn an_envelope_is_retargeted_only_onto_a_parameter_that_is_there() {
+    use automation::{AutomationAction, Envelope, Target};
+    let with = song()
+        .apply(
+            &AutomationAction::AddEnvelope {
+                envelope: Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))),
+            }
+            .into(),
+        )
+        .unwrap();
+    let moved = with
+        .apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(2)) }.into())
+        .unwrap();
+    assert!(moved.automation.on(&Target::Pan(TrackId(2))).is_some());
+    let nowhere = Target::Pan(TrackId(9));
+    assert_eq!(
+        with.apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: nowhere.clone() }.into()),
+        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere }))
+    );
 }

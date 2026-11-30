@@ -2,8 +2,10 @@
 //!
 //! [`open`] reads an [`rpp::ReaperProject`] (whatever file it came from)
 //! and gives back the **project's own actions** that build it from an empty
-//! document: every track, in order and in its folder, every audio item with
-//! its media reference, the tempo map, markers and regions, the sends,
+//! document: every track, in order and in its folder, with its timebase,
+//! every audio item with its media reference and every MIDI item with its
+//! notes and events ([`midi`]), each with its timebase, snap offset, loop,
+//! pitch, fade shapes, stretch markers and colour, the project's timebase, the tempo map, markers and regions, the sends,
 //! parent sends and hardware outputs, every track's strip and the
 //! master's, every effect (its id and its raw state) and every envelope
 //! ([`carry`]). Opening a file is applying those actions, so the document
@@ -21,9 +23,10 @@
 //! is applied. Where it dropped something silently, this says so instead.
 
 use audio_item::{AudioItem, ChannelMode};
+use video_item::VideoItem;
 use fx_chain::Chain;
 use comping::{Comping, LaneId};
-use item::{Fade, Item, ItemId};
+use item::{Fade, FadeShape, Item, ItemId, StretchMarker};
 use project::{
     Parts, ProjectAction, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
@@ -31,14 +34,16 @@ use project::{
 use rpp::{
     ReaperProject, SourceType,
     types::{
-        item::{ChannelMode as RppChannelMode, FadeCurveType, FadeSettings, Take},
+        item::{ChannelMode as RppChannelMode, FadeCurveType, FadeSettings, ItemTimebase, Take},
         track::FolderState,
     },
 };
 use serde::Serialize;
+use timebase::Timebase;
 use track::{Track, TrackId};
 
 mod carry;
+mod midi;
 mod words;
 
 /// A REAPER project, opened.
@@ -116,14 +121,21 @@ pub enum What {
     GainClamped { gain: f64 },
     /// Items outside any track.
     ItemsOutsideTracks { count: usize },
-    /// A MIDI item (`items/midi`).
+    /// A MIDI item: carried, with its notes and events, but silent until
+    /// its player is built (`items/midi`).
     Midi,
-    /// An item with no audio to play: empty, video, a section of another source, or no source.
+    /// An item with no audio to play: empty, a section of another source, or no source.
     NoAudio { source: String },
+    /// A video item's sound: REAPER plays a video file's sound from the
+    /// item itself; here it's an audio item linked to it, which the media
+    /// store can't decode from a video file yet (`items/video`).
+    VideoSound,
     /// Media in a format the media store doesn't decode yet (`project/media`).
     Undecoded { format: String },
     /// A take at a rate other than its item's playing take: it plays at the item's.
     TakeRate { rate: f64 },
+    /// A MIDI or video item's takes beyond the one playing: no take content for them yet.
+    Takes { count: usize },
     /// More than one fixed lane plays (`LANESOLO`): the first is chosen.
     SeveralLanesPlay { count: usize },
     /// A play rate other than 1 (`project/stretch-markers`).
@@ -159,6 +171,12 @@ pub fn open(file: &ReaperProject) -> Opened {
         marks: carry::marks(file),
         master: carry::master(file, &mut notes),
         mixing: carry::mixing(file),
+        // TIMELOCKMODE: the project's timebase for items (0 time, 1 beats, 2 beats position only).
+        timebase: file
+            .properties
+            .time_lock_mode
+            .and_then(|mode| Timebase::from_reaper(mode, false))
+            .unwrap_or_default(),
         ..Parts::default()
     };
     let (master_chain, master_envelopes) = carry::chain(
@@ -183,6 +201,8 @@ pub fn open(file: &ReaperProject) -> Opened {
             track: track(from, n, parents[n].map(track_id), &place, &mut notes),
             strip: carry::strip(from, &place, &mut notes),
             look: carry::look(from),
+            // BEAT: -1 (or none) is the project's.
+            timebase: from.beat.and_then(|mode| Timebase::from_reaper(mode, false)),
         });
         let (lanes, lane_ids) = carry::lanes(from, &mut numbers, &place, &mut notes);
         if let Some(comping) = lanes {
@@ -209,7 +229,7 @@ pub fn open(file: &ReaperProject) -> Opened {
             let next = ItemId(parts.items.len() as u64 + 1);
             // `LANE`: an index into the track's lanes, an id here.
             let lane = item.lane.and_then(|lane| usize::try_from(lane).ok()).and_then(|lane| lane_ids.get(lane).copied());
-            if let Some((item, takes)) = audio_item(item, next, id, lane, &mut numbers, &place, &mut notes) {
+            if let Some((item, takes)) = carried_item(item, next, id, lane, &mut numbers, &place, &mut notes) {
                 if let Some(comping) = takes {
                     parts.compings.push(OwnedComping {
                         owner: Owner::Item(item.id),
@@ -320,9 +340,10 @@ fn playing_take(item: &rpp::Item) -> Option<&Take> {
     item.takes.iter().find(|take| take.is_selected).or(item.takes.first())
 }
 
-/// An audio item from a REAPER item, or `None` (with a note) when it isn't
-/// one the project can hold.
-fn audio_item(
+/// An audio, MIDI or video item from a REAPER item, and the comping of its takes
+/// when it has more than one; or `None` (with a note) when it isn't one
+/// the project can hold.
+fn carried_item(
     from: &rpp::Item,
     id: ItemId,
     track: TrackId,
@@ -332,23 +353,64 @@ fn audio_item(
     notes: &mut Notes,
 ) -> Option<(Item, Option<Comping>)> {
     let take = playing_take(from);
-    let Some(take) = take.filter(|take| take.source.is_some()) else {
+    let Some(source) = take.and_then(|take| take.source.as_ref()) else {
         notes.add(place, What::NoAudio { source: "none".into() });
         return None;
     };
-    let (data, rate) = audio_take(from, take, place, notes)?;
-    let mut item = Item {
-        rate,
-        offset: take.slip_offset,
-        fade_in: fade(from.fade_in.as_ref(), End::In, place, notes),
-        fade_out: fade(from.fade_out.as_ref(), End::Out, place, notes),
-        muted: from.mute.as_ref().is_some_and(|mute| mute.muted),
-        lane,
-        data,
-        ..Item::new(id, track, audio_item::KIND, from.position, from.length)
+    let take = take.expect("a source is a take's");
+    match &source.source_type {
+        SourceType::Wave | SourceType::OfflineWave => {}
+        format @ (SourceType::Flac | SourceType::Mp3 | SourceType::Vorbis) => {
+            notes.add(place, What::Undecoded { format: format!("{format:?}") });
+        }
+        SourceType::Midi => {
+            notes.add(place, What::Midi);
+            // A MIDI item's other takes: no MIDI take content yet.
+            if from.takes.len() > 1 {
+                notes.add(place, What::Takes { count: from.takes.len() });
+            }
+            let content = source.midi_data.as_ref().map(midi::content).unwrap_or_default();
+            let mut item = Item {
+                ruler: midi::ruler(source.midi_data.as_ref()),
+                lane,
+                ..content.item(id, track, from.position, from.length)
+            };
+            return common(from, take, &mut item, place, notes).then_some((item, None));
+        }
+        // Picture only: a video item, with what the file is found by a decoder later.
+        SourceType::Video => {
+            notes.add(place, What::VideoSound);
+            // A video item's other takes: no video take content yet.
+            if from.takes.len() > 1 {
+                notes.add(place, What::Takes { count: from.takes.len() });
+            }
+            let mut item = Item {
+                lane,
+                ..VideoItem::new(source.file_path.clone()).item(id, track, from.position, from.length)
+            };
+            return common(from, take, &mut item, place, notes).then_some((item, None));
+        }
+        other @ (SourceType::Empty | SourceType::Section | SourceType::Unknown(_)) => {
+            notes.add(place, What::NoAudio { source: format!("{other:?}") });
+            return None;
+        }
+    }
+    let audio = AudioItem {
+        gain: take_gain(from, take, place, notes),
+        channels: channel_mode(&take.channel_mode, place, notes),
+        ..AudioItem::new(source.file_path.clone())
     };
+    let mut item = Item {
+        lane,
+        ..audio.item(id, track, from.position, from.length)
+    };
+    if !common(from, take, &mut item, place, notes) {
+        return None;
+    }
     // Every take: a lane of the item's own comping each, the playing one
-    // chosen; the others' content kept by lane (`TAKE`, `TAKE SEL`).
+    // chosen; the others' content kept by lane (`TAKE`, `TAKE SEL`),
+    // moved as the playing take's was when it started before its source.
+    let moved = item.offset - take.slip_offset;
     let mut takes = None;
     if from.takes.len() > 1 {
         let mut lanes = Vec::new();
@@ -363,21 +425,53 @@ fn audio_item(
             }
             // A take that isn't audio plays nothing: no fields.
             let content = other.source.is_some().then(|| audio_take(from, other, place, notes)).flatten();
-            if let Some((_, other_rate)) = content.as_ref().filter(|(_, other_rate)| *other_rate != rate) {
+            if let Some((_, other_rate)) = content.as_ref().filter(|(_, other_rate)| *other_rate != item.rate) {
                 notes.add(place, What::TakeRate { rate: *other_rate });
             }
             let data = content.map(|(data, _)| data).unwrap_or_default();
-            item.takes.push(item::Take::new(lane, other.slip_offset.max(0.0), data));
+            item.takes.push(item::Take::new(lane, other.slip_offset.max(0.0) + moved.max(0.0), data));
         }
         takes = Some(Comping::from_parts(lanes, None, [], chosen.map(comping::Choice::Lane)));
     }
+    Some((item, takes))
+}
+
+/// What every kind of item takes from a REAPER item and its playing take:
+/// rate, pitch, offset, fades, mute, timebase, snap offset, loop, colour
+/// and stretch markers. `false` (with a note) when the item can't be one.
+fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: &mut Notes) -> bool {
+    item.rate = take_rate(take, place, notes);
+    if let Some(playrate) = &take.playrate {
+        item.pitch = playrate.pitch_adjust;
+        item.preserve_pitch = playrate.preserve_pitch;
+    }
+    item.offset = take.slip_offset;
+    item.fade_in = fade(from.fade_in.as_ref(), End::In, place, notes);
+    item.fade_out = fade(from.fade_out.as_ref(), End::Out, place, notes);
+    item.muted = from.mute.as_ref().is_some_and(|mute| mute.muted);
+    // BEAT: -1 (or none) is the track's; REAPER's 2 is read as `Unknown(2)`.
+    item.timebase = from.beat.and_then(|beat| {
+        let mode = match beat {
+            ItemTimebase::ProjectDefault => -1,
+            ItemTimebase::Time => 0,
+            ItemTimebase::Beats => 1,
+            ItemTimebase::Unknown(mode) => mode,
+        };
+        Timebase::from_reaper(mode, false)
+    });
+    item.snap_offset = from.snap_offset.clamp(0.0, item.length);
+    item.loop_source = from.loop_source;
+    item.color = from.color.and_then(carry::color);
+    item.stretch_markers = take
+        .stretch_markers
+        .iter()
+        .map(|marker| StretchMarker {
+            slope: marker.rate.unwrap_or(0.0).clamp(-1.0, 1.0),
+            ..StretchMarker::new(marker.position, marker.source_position)
+        })
+        .collect();
     if item.offset < 0.0 {
-        let before = item.offset;
-        before_its_source(&mut item, place, notes);
-        let by = item.offset - before;
-        for take in &mut item.takes {
-            take.offset += by;
-        }
+        before_its_source(item, place, notes);
     }
     if from.loop_source {
         notes.add(place, What::LoopSource);
@@ -391,9 +485,9 @@ fn audio_item(
     }
     if !item.is_valid() {
         notes.add(place, What::Unplayable { length: from.length });
-        return None;
+        return false;
     }
-    Some((item, takes))
+    true
 }
 
 /// What a take plays as audio: the audio kind's fields for it (its
@@ -423,6 +517,7 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
     let data = audio.item(ItemId(0), TrackId(0), 0.0, 1.0).data;
     Some((data, take_rate(take, place, notes)))
 }
+
 
 /// A take's own envelope block: `<VOLENV`, `<PANENV`, `<MUTEENV`, `<PITCHENV`.
 fn is_envelope(block: &str) -> bool {
@@ -483,19 +578,37 @@ fn take_rate(take: &Take, place: &Place, notes: &mut Notes) -> f64 {
     playrate.rate
 }
 
-/// A fade's length, as a straight line. Another shape is noted; the old
-/// loader swapped the two it had no curve for (`project_loader.rs:848-859`).
+/// A fade: its length, its shape (`FADEIN`'s first field, REAPER's item
+/// fade shape number, as old Studio's importer read it,
+/// `session/import.rs:870`; the reader's own names for it are the
+/// envelope shapes', so the number is used) and its curve (the third
+/// field, `D_FADEINDIR`). A shape other than a straight line is noted:
+/// the players draw straight lines until shapes are built.
 fn fade(fade: Option<&FadeSettings>, end: End, place: &Place, notes: &mut Notes) -> Fade {
     let Some(fade) = fade.filter(|fade| fade.time > 0.0) else {
         return Fade::NONE;
     };
-    if fade.curve_type != FadeCurveType::Linear {
+    let number = match fade.curve_type {
+        FadeCurveType::Linear => 0,
+        FadeCurveType::Square => 1,
+        FadeCurveType::SlowStartEnd => 2,
+        FadeCurveType::FastStart => 3,
+        FadeCurveType::FastEnd => 4,
+        FadeCurveType::Bezier => 5,
+        FadeCurveType::Unknown(number) => number,
+    };
+    let shape = FadeShape::from_reaper(number);
+    if shape != FadeShape::Linear {
         notes.add(place, What::FadeShape {
             end,
-            shape: format!("{:?}", fade.curve_type),
+            shape: format!("{shape:?}"),
         });
     }
-    Fade::linear(fade.time)
+    Fade {
+        shape,
+        curve: if fade.unknown_field_3.is_finite() { fade.unknown_field_3.clamp(-1.0, 1.0) } else { 0.0 },
+        ..Fade::linear(fade.time)
+    }
 }
 
 /// An item that starts before its source (a negative `SOFFS`) is silent

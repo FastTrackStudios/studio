@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use automation::{Envelope, EnvelopeId, Point, Shape, Target};
 use fx_chain::{Chain, ChainSlots, EffectId, ParamValue, Slot, SlotId};
 use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
-use item::{Fade, Item, ItemId, KindData, KindValue, Rating, Take, TakeMarker, TakeMarkerId};
+use item::{Fade, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker, TakeMarkerId};
+use timebase::{BeatPlace, Ruler};
 use marker::{MarkId, Marker, Region};
 use group::{Family, Group, GroupId, Groups, Member};
 use mix_snapshot::{Category, FxMix, MixSnapshots, Snapshot, SnapshotId, StripMix};
@@ -362,11 +363,13 @@ impl<'t> Reader<'t> {
             color: fields.take("color").map(|v| self.color(v)).transpose()?,
             icon: fields.take("icon").map(|v| self.text(v)).transpose()?,
         };
+        let timebase = fields.take("timebase").map(|v| self.word(v)).transpose()?;
         self.finish(fields)?;
         parts.tracks.push(TrackEntry {
             track: Track { id, name, parent },
             strip,
             look,
+            timebase,
         });
         Ok(())
     }
@@ -385,12 +388,8 @@ impl<'t> Reader<'t> {
         if let Some(v) = fields.take("rate") {
             item.rate = self.number(v)?;
         }
-        if let Some(v) = fields.take("fade-in") {
-            item.fade_in = Fade::linear(self.number(v)?);
-        }
-        if let Some(v) = fields.take("fade-out") {
-            item.fade_out = Fade::linear(self.number(v)?);
-        }
+        item.fade_in = self.fade(&mut fields, "fade-in")?;
+        item.fade_out = self.fade(&mut fields, "fade-out")?;
         if let Some(v) = fields.take("mute") {
             item.muted = self.flag(v)?;
         }
@@ -400,8 +399,95 @@ impl<'t> Reader<'t> {
         if let Some(v) = fields.take("lane") {
             item.lane = Some(LaneId(self.whole(v, "a lane's id")?));
         }
+        if let Some(v) = fields.take("timebase") {
+            item.timebase = Some(self.word(v)?);
+        }
+        if let Some(v) = fields.take("beats") {
+            let mut beats = self.fields(v, "a place in beats ({at 4, length 2})")?;
+            item.beats = Some(BeatPlace {
+                position: self.number(self.required(&mut beats, "at")?)?,
+                length: self.number(self.required(&mut beats, "length")?)?,
+            });
+            self.finish(beats)?;
+        }
+        if let Some(v) = fields.take("ruler") {
+            item.ruler = self.ruler(v)?;
+        }
+        if let Some(v) = fields.take("snap") {
+            item.snap_offset = self.number(v)?;
+        }
+        if let Some(v) = fields.take("lock") {
+            item.locked = self.flag(v)?;
+        }
+        if let Some(v) = fields.take("group") {
+            item.group = Some(self.whole(v, "an item group")?);
+        }
+        if let Some(v) = fields.take("loop") {
+            item.loop_source = self.flag(v)?;
+        }
+        if let Some(v) = fields.take("reverse") {
+            item.reversed = self.flag(v)?;
+        }
+        if let Some(v) = fields.take("pitch") {
+            item.pitch = self.number(v)?;
+        }
+        if let Some(v) = fields.take("preserve-pitch") {
+            item.preserve_pitch = self.flag(v)?;
+        }
+        if let Some(v) = fields.take("stretch") {
+            for marker in self.sequence(v, "stretch markers ((position source [slope]) …)")? {
+                const WHAT: &str = "a stretch marker (position source [slope])";
+                let (position, source, slope) = match self.sequence(marker, WHAT)? {
+                    [position, source] => (position, source, None),
+                    [position, source, slope] => (position, source, Some(slope)),
+                    _ => return Err(self.expected(marker, WHAT)),
+                };
+                item.stretch_markers.push(StretchMarker {
+                    slope: slope.map(|slope| self.number(slope)).transpose()?.unwrap_or(0.0),
+                    ..StretchMarker::new(self.number(position)?, self.number(source)?)
+                });
+            }
+        }
+        if let Some(v) = fields.take("color") {
+            item.color = Some(self.color(v)?);
+        }
+        if let Some(v) = fields.take("notes") {
+            item.notes = self.text(v)?;
+        }
         self.finish(fields)?;
         Ok(item)
+    }
+
+    /// A fade's length, shape and curve (`fade-in`, `fade-in-shape`, `fade-in-curve`).
+    fn fade(&self, fields: &mut Fields<'_>, end: &str) -> Result<Fade> {
+        let mut fade = Fade::linear(fields.take(end).map(|v| self.number(v)).transpose()?.unwrap_or(0.0));
+        if let Some(v) = fields.take(&format!("{end}-shape")) {
+            fade.shape = self.word(v)?;
+        }
+        if let Some(v) = fields.take(&format!("{end}-curve")) {
+            fade.curve = self.number(v)?;
+        }
+        Ok(fade)
+    }
+
+    /// `time`, `project`, or `@own{bpm 90, signature 6/8}`.
+    fn ruler(&self, value: &Value) -> Result<Ruler> {
+        const WHAT: &str = "a ruler (time, project or @own{bpm 90, signature 6/8})";
+        match (&value.tag, &value.payload) {
+            (None, Some(Payload::Scalar(scalar))) => match scalar.text.as_str() {
+                "time" => Ok(Ruler::Time),
+                "project" => Ok(Ruler::Project),
+                _ => Err(self.expected(value, WHAT)),
+            },
+            (Some(tag), Some(Payload::Object(_))) if tag.name == "own" => {
+                let mut own = self.fields(value, WHAT)?;
+                let bpm = self.number(self.required(&mut own, "bpm")?)?;
+                let signature = self.signature(self.required(&mut own, "signature")?)?;
+                self.finish(own)?;
+                Ok(Ruler::Own { bpm, signature })
+            }
+            _ => Err(self.expected(value, WHAT)),
+        }
     }
 
     /// An item kind's own values: quoted is text, `true`/`false` a flag,
@@ -1128,10 +1214,11 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 18] = [
+const SECTIONS: [&str; 19] = [
     "version",
     "tempo",
     "tempo-changes",
+    "timebase",
     "recording",
     "master",
     "mixing",
@@ -1189,6 +1276,9 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
             None => Vec::new(),
         })
     };
+    if let Some(timebase) = root.take("timebase") {
+        out.parts.timebase = reader.word(timebase)?;
+    }
     let mut ganging = true;
     if let Some(mixing) = root.take("mixing") {
         out.mixing = reader.place(mixing.span);
@@ -1346,9 +1436,7 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     for (n, envelope) in out.parts.envelopes.iter_mut().enumerate() {
         envelope.id = EnvelopeId(name(Kind::Envelope, n, envelope.id.0));
     }
-    // Each take onto its item, in the text's order: the contract's own
-    // order isn't one rule (setting a take sorts by lane, rating a new one
-    // appends it), so the order kept is the order written.
+    // Each take onto its item, in lane order: the contract's one rule for it.
     for (item, take, place) in takes {
         let at = |problem| TextError {
             line: place.line,
@@ -1368,6 +1456,7 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
             }));
         }
         on.takes.push(take);
+        on.takes.sort_by_key(|take| take.lane);
     }
     out.parts.marks = marker::Marks::from_parts(markers, regions, lanes);
     // Groups and snapshots: each made valid by its own contract's rule

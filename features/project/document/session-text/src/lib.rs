@@ -149,6 +149,9 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         if project.tracks.get(id) != Some(&entry.track) {
             return Err(refuse(at(Kind::Track, id.0), "track", "its parent isn't a track, or makes a loop of folders"));
         }
+        if project.timebases.track(id) != entry.timebase {
+            return Err(refuse(at(Kind::Track, id.0), "track", "its timebase isn't one"));
+        }
         if project.mixer.strip(id) != entry.strip {
             return Err(refuse(at(Kind::Track, id.0), "track", "a level, pan or input is out of range"));
         }

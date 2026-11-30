@@ -381,6 +381,7 @@ fn the_view_isnt_written() {
         "version",
         "tempo",
         "tempo-changes",
+        "timebase",
         "recording",
         "master",
         "mixing",
@@ -517,6 +518,51 @@ fn every_kind_of_edit_lands_exactly() {
     .into()));
 }
 
+/// Each of these text edits was a removal and an addition before its
+/// contract had the action; now it's that one action.
+#[test]
+fn a_number_a_parameter_a_target_a_route_and_a_comps_order_are_each_one_action() {
+    use comping::{CompId, CompingAction};
+    use project::lanes::{LaneAction, Owner};
+    let song = song();
+    let text = to_text(&song);
+    let one = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from} in:\n{text}");
+        let actions = import(&text.replace(from, to), &song).unwrap();
+        assert_eq!(actions.len(), 1, "{from} -> {to}: {actions:?}");
+        actions.into_iter().next().unwrap()
+    };
+    assert_eq!(
+        one("lane 1, number 3}", "lane 1, number 4}"),
+        MarkerAction::SetMarkerNumber { id: MarkId(1), number: Some(4) }.into()
+    );
+    assert_eq!(
+        one("wet 0.5, params ((3 0.75)),", "wet 0.5,"),
+        FxAction::RemoveParameter { id: SlotId(1), index: 3 }.into()
+    );
+    assert_eq!(
+        one("{id 1, target @volume(1),", "{id 1, target @pan(1),"),
+        AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(1)) }.into()
+    );
+    assert_eq!(
+        one("{id 1, from 1, to @track(3),", "{id 1, from 2, to @track(3),"),
+        RoutingAction::SetSendRoute {
+            id: SendId(1),
+            from: TrackId(2),
+            to: Destination::Track { track: TrackId(3), channels: Channels::STEREO },
+        }
+        .into()
+    );
+    let comps = "comps ({id 1, name Best, areas ((0 1.5 1 0 0.25) (1.5 4 2))} {id 2, areas ()})";
+    assert_eq!(
+        one(comps, "comps ({id 2, areas ()} {id 1, name Best, areas ((0 1.5 1 0 0.25) (1.5 4 2))})"),
+        ProjectAction::Lanes(LaneAction {
+            owner: Owner::Track(TrackId(2)),
+            action: CompingAction::MoveComp { id: CompId(2), to: 0 },
+        })
+    );
+}
+
 #[test]
 fn an_import_from_nothing_builds_the_project() {
     let song = song();
@@ -626,13 +672,120 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
         )
 }
 
+/// An item's fields beyond place, rate, fades and data: fade shapes and
+/// curves, timebase, ruler, snap, lock, group, loop, reverse, pitch,
+/// preserve-pitch, stretch markers, colour and notes.
+#[derive(Debug, Clone)]
+struct ItemExtras {
+    shapes: (u8, f64, u8, f64),
+    timebase: Option<u8>,
+    ruler: u8,
+    own_bpm: f64,
+    snap: f64,
+    locked: bool,
+    group: Option<u32>,
+    looped: bool,
+    reversed: bool,
+    pitch: f64,
+    preserve: bool,
+    stretch: Vec<(f64, f64, f64)>,
+    color: Option<u32>,
+    notes: String,
+}
+
+impl ItemExtras {
+    fn put_on(self, item: &mut Item) {
+        use item::{FadeShape, StretchMarker};
+        use timebase::{Ruler, Timebase};
+        let shapes = [
+            FadeShape::Linear,
+            FadeShape::FastStart,
+            FadeShape::FastEnd,
+            FadeShape::FastStartSteep,
+            FadeShape::FastEndSteep,
+            FadeShape::SlowStartEnd,
+            FadeShape::SlowStartEndSteep,
+        ];
+        let (in_shape, in_curve, out_shape, out_curve) = self.shapes;
+        item.fade_in.shape = shapes[in_shape as usize];
+        item.fade_in.curve = in_curve;
+        item.fade_out.shape = shapes[out_shape as usize];
+        item.fade_out.curve = out_curve;
+        item.timebase = self.timebase.map(|n| [Timebase::Time, Timebase::Beats, Timebase::BeatsPosition, Timebase::BeatsStretch][n as usize]);
+        item.ruler = match self.ruler {
+            0 => Ruler::Time,
+            1 => Ruler::Project,
+            _ => Ruler::Own {
+                bpm: self.own_bpm,
+                signature: tempo_map::TimeSignature::new(6, 8),
+            },
+        };
+        item.snap_offset = self.snap * item.length;
+        item.locked = self.locked;
+        item.group = self.group;
+        item.loop_source = self.looped;
+        item.reversed = self.reversed;
+        item.pitch = self.pitch;
+        item.preserve_pitch = self.preserve;
+        // In order of position and of source.
+        let (mut position, mut source) = (0.0, item.offset);
+        item.stretch_markers = self
+            .stretch
+            .into_iter()
+            .map(|(step, ahead, slope)| {
+                position += step;
+                source += ahead;
+                StretchMarker { slope, ..StretchMarker::new(position, source) }
+            })
+            .collect();
+        item.color = self.color;
+        item.notes = self.notes;
+    }
+}
+
+fn item_extras() -> impl Strategy<Value = ItemExtras> {
+    (
+        (0u8..7, prop_oneof![Just(0.0), -1.0..=1.0f64], 0u8..7, prop_oneof![Just(0.0), -1.0..=1.0f64]),
+        proptest::option::of(0u8..4),
+        (0u8..3, 20.0..300.0f64),
+        unit(),
+        any::<[bool; 4]>(),
+        proptest::option::of(0u32..8),
+        prop_oneof![Just(0.0), -48.0..=48.0f64],
+        proptest::collection::vec((0.01..2.0f64, 0.01..2.0f64, prop_oneof![Just(0.0), -1.0..=1.0f64]), 0..3),
+        proptest::option::of(0u32..0x0100_0000),
+        prop_oneof![Just(String::new()), name()],
+    )
+        .prop_map(
+            |(shapes, timebase, (ruler, own_bpm), snap, [locked, looped, reversed, preserve], group, pitch, stretch, color, notes)| ItemExtras {
+                shapes,
+                timebase,
+                ruler,
+                own_bpm,
+                snap,
+                locked,
+                group,
+                looped,
+                reversed,
+                pitch,
+                preserve,
+                stretch,
+                color,
+                notes,
+            },
+        )
+}
+
 /// A track's look.
 fn look() -> impl Strategy<Value = mixer::Look> {
     (proptest::option::of(0u32..0x0100_0000), proptest::option::of("[a-z]{1,8}\\.png")).prop_map(|(color, icon)| mixer::Look { color, icon })
 }
 
 fn parts() -> impl Strategy<Value = Parts> {
-    let tracks = proptest::collection::vec((name(), any::<prop::sample::Index>(), any::<bool>(), strip(true), any::<bool>(), look()), 0..5);
+    let tracks = proptest::collection::vec(
+        (name(), any::<prop::sample::Index>(), any::<bool>(), strip(true), any::<bool>(), look(), proptest::option::of(0u8..4)),
+        0..5,
+    );
     let items = proptest::collection::vec(
         (
             any::<prop::sample::Index>(),
@@ -648,6 +801,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                 (-1e6..1e6f64).prop_map(KindValue::Number),
                 name().prop_map(KindValue::Text),
             ], 0..3),
+            item_extras(),
         ),
         0..5,
     );
@@ -712,7 +866,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                 master,
                 ..Parts::default()
             };
-            for (n, (name, parent, has_parent, strip, parent_send, look)) in tracks.iter().enumerate() {
+            for (n, (name, parent, has_parent, strip, parent_send, look, timebase)) in tracks.iter().enumerate() {
                 let id = TrackId(n as u64 + 1);
                 let parent = (*has_parent && n > 0).then(|| TrackId(parent.index(n) as u64 + 1));
                 parts.tracks.push(TrackEntry {
@@ -723,6 +877,10 @@ fn parts() -> impl Strategy<Value = Parts> {
                     },
                     strip: *strip,
                     look: look.clone(),
+                    timebase: timebase.map(|n| {
+                        [timebase::Timebase::Time, timebase::Timebase::Beats, timebase::Timebase::BeatsPosition, timebase::Timebase::BeatsStretch]
+                            [n as usize]
+                    }),
                 });
                 if !parent_send {
                     parts.parent_send_off.push(id);
@@ -730,7 +888,7 @@ fn parts() -> impl Strategy<Value = Parts> {
             }
             let track_count = tracks.len();
             if track_count > 0 {
-                for (n, (track, at, length, offset, rate, fade_in, fade_out, muted, data)) in items.into_iter().enumerate() {
+                for (n, (track, at, length, offset, rate, fade_in, fade_out, muted, data, extras)) in items.into_iter().enumerate() {
                     let mut item = Item::new(ItemId(n as u64 + 10), TrackId(track.index(track_count) as u64 + 1), "audio", at, length);
                     item.offset = offset;
                     item.rate = rate;
@@ -738,6 +896,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                     item.fade_out = Fade::linear(fade_out * length / 2.0);
                     item.muted = muted;
                     item.data = data;
+                    extras.put_on(&mut item);
                     parts.items.push(item);
                 }
             }
@@ -1158,9 +1317,11 @@ fn with_snapshots(project: ProjectState, (seeds, head): (Vec<SnapshotSeed>, Opti
 }
 
 fn project() -> impl Strategy<Value = ProjectState> {
-    (parts(), comping_seed(), recording_settings(), mixing(), group_seeds(), snapshot_seeds()).prop_map(
-        |(mut parts, seed, recording, settings, groups, snapshots)| {
+    (parts(), comping_seed(), recording_settings(), mixing(), group_seeds(), snapshot_seeds(), 0u8..4).prop_map(
+        |(mut parts, seed, recording, settings, groups, snapshots, timebase)| {
             parts.recording = recording;
+            parts.timebase = [timebase::Timebase::Time, timebase::Timebase::Beats, timebase::Timebase::BeatsPosition, timebase::Timebase::BeatsStretch]
+                [timebase as usize];
             let parts = with_mixing(parts, settings, groups);
             with_snapshots(with_comping(parts, seed), snapshots)
         },

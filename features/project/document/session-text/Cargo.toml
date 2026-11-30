@@ -15,6 +15,7 @@ track.workspace = true
 item.workspace = true
 comping.workspace = true
 recording.workspace = true
+timebase.workspace = true
 group.workspace = true
 mix-snapshot.workspace = true
 tempo-map.workspace = true

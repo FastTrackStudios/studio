@@ -113,6 +113,7 @@ dependencies = [
  "key-bindings",
  "marker",
  "midi-device",
+ "midi-item",
  "mix-snapshot",
  "mixer",
  "plugin-host",
@@ -127,10 +128,12 @@ dependencies = [
  "sync",
  "tempo-map",
  "thiserror 2.0.21",
+ "timebase",
  "timeline",
  "track",
  "transport",
  "transport-link",
+ "video-item",
 ]
 
 [[package]]
@@ -7034,8 +7037,10 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "timebase",
  "track",
 ]
 
@@ -8171,6 +8176,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempo-map",
+ "timebase",
  "track",
 ]
 
@@ -8660,6 +8666,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6f2dd5c7f8aaf48a76e389068ab25ed80bdbc226b887f9013844c415698c9952"
 
 [[package]]
+name = "midi-conventions"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "midi-item",
+]
+
+[[package]]
 name = "midi-device"
 version = "0.1.0"
 dependencies = [
@@ -8695,6 +8709,31 @@ dependencies = [
  "item",
  "timeline-editing",
  "tracing",
+ "track",
+]
+
+[[package]]
+name = "midi-item"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "timebase",
+ "track",
+]
+
+[[package]]
+name = "midi-item-document"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "midi-item",
  "track",
 ]
 
@@ -11255,6 +11294,7 @@ dependencies = [
  "serde_json",
  "tempo-map",
  "thiserror 2.0.21",
+ "timebase",
  "track",
 ]
 
@@ -11273,6 +11313,7 @@ dependencies = [
  "project",
  "routing",
  "tempo-map",
+ "timebase",
  "track",
 ]
 
@@ -11302,6 +11343,8 @@ dependencies = [
  "project",
  "project-conformance",
  "routing",
+ "tempo-map",
+ "timebase",
  "track",
  "track-conformance",
 ]
@@ -12175,6 +12218,7 @@ dependencies = [
  "item",
  "marker",
  "media",
+ "midi-item",
  "mixer",
  "project",
  "routing",
@@ -12182,7 +12226,9 @@ dependencies = [
  "serde",
  "serde_json",
  "tempo-map",
+ "timebase",
  "track",
+ "video-item",
 ]
 
 [[package]]
@@ -12941,6 +12987,7 @@ dependencies = [
  "styx-tree",
  "tempo-map",
  "thiserror 2.0.21",
+ "timebase",
  "track",
 ]
 
@@ -13733,6 +13780,7 @@ dependencies = [
  "media-store",
  "metronome",
  "midi",
+ "midi-item",
  "mixer",
  "offline-device",
  "processor",
@@ -13757,6 +13805,7 @@ dependencies = [
  "transport",
  "transport-engine",
  "video",
+ "video-item",
 ]
 
 [[package]]
@@ -14732,6 +14781,20 @@ checksum = "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85"
 dependencies = [
  "num-conv",
  "time-core",
+]
+
+[[package]]
+name = "timebase"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "track",
 ]
 
 [[package]]
@@ -16280,6 +16343,57 @@ name = "video"
 version = "0.1.0"
 dependencies = [
  "processor",
+]
+
+[[package]]
+name = "video-device"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "video-device-conformance"
+version = "0.1.0"
+dependencies = [
+ "video-device",
+]
+
+[[package]]
+name = "video-edit-list"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "media",
+ "track",
+ "video-device",
+ "video-item",
+]
+
+[[package]]
+name = "video-item"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "item",
+ "media",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+ "video-device",
+]
+
+[[package]]
+name = "video-item-document"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "track",
+ "video-item",
 ]
 
 [[package]]

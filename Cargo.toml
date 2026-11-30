@@ -123,10 +123,13 @@ metronome = { path = "features/project/transport/metronome" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
 mic-modeling-view = { path = "features/dsp/mic-modeling/mic-modeling-view" }
 midi = { path = "foundation/midi" }
+midi-conventions = { path = "features/items/midi/midi-conventions" }
 midi-device = { path = "features/engine/devices/midi-device" }
 midi-device-conformance = { path = "features/engine/devices/midi-device-conformance" }
 midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
 midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
+midi-item = { path = "features/items/midi/midi-item" }
+midi-item-document = { path = "features/items/midi/midi-item-document" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mixer = { path = "features/project/mixer/mixer" }
 mixer-view = { path = "features/project/mixer/mixer-view" }
@@ -210,6 +213,7 @@ tempo-map = { path = "features/project/tempo/tempo-map" }
 theme = { path = "features/ui/kit/theme" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
+timebase = { path = "features/project/tempo/timebase" }
 timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
 timeline-editing = { path = "features/ui/kit/timeline-editing" }
@@ -230,6 +234,11 @@ transport-link = { path = "features/session/transport-link/transport-link" }
 transport-sync = { path = "features/session/transport-link/transport-sync" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 video = { path = "foundation/video" }
+video-device = { path = "features/engine/devices/video-device" }
+video-device-conformance = { path = "features/engine/devices/video-device-conformance" }
+video-edit-list = { path = "features/items/video/video-edit-list" }
+video-item = { path = "features/items/video/video-item" }
+video-item-document = { path = "features/items/video/video-item-document" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
 
 # ── outside crates ──

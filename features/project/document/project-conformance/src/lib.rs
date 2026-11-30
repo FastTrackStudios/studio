@@ -14,6 +14,7 @@ use mixer::{MixerAction, PanMode, StripId};
 use project::{HistoryAction, Project, ProjectAction, ProjectError, ProjectRefusal, ProjectState};
 use routing::{RoutingAction, Send, SendId};
 use tempo_map::{TempoAction, TempoPoint, TimeSignature};
+use timebase::{Timebase, TimebaseAction};
 use track::{Track, TrackAction, TrackId};
 
 fn song() -> ProjectState {
@@ -26,6 +27,13 @@ fn song() -> ProjectState {
 /// track with everything hanging on it.
 fn actions() -> Vec<ProjectAction> {
     let mut actions = vec![
+        // Items on track 1 keep their beats, so the tempo edits move them.
+        TimebaseAction::SetProjectTimebase { timebase: Timebase::Beats }.into(),
+        TimebaseAction::SetTrackTimebase {
+            track: TrackId(2),
+            timebase: Some(Timebase::Time),
+        }
+        .into(),
         TempoAction::SetTempoAt { at: 0.0, bpm: 96.0 }.into(),
         TempoAction::AddTempoPoint {
             point: TempoPoint {
@@ -130,6 +138,7 @@ fn actions() -> Vec<ProjectAction> {
     ];
     actions.extend(lane_actions());
     actions.extend(mixing_actions());
+    actions.extend(small_actions());
     actions.extend(item_actions());
     actions.push(TrackAction::RemoveTrack { id: TrackId(1) }.into());
     actions
@@ -251,6 +260,39 @@ fn mixing_actions() -> Vec<ProjectAction> {
     ]
 }
 
+/// A marker numbered, a parameter's value let go, an envelope moved to
+/// another parameter, a send rerouted, a comp moved.
+fn small_actions() -> Vec<ProjectAction> {
+    use comping::{CompId, CompingAction};
+    use project::lanes::{LaneAction, Owner};
+    vec![
+        MarkerAction::SetMarkerNumber {
+            id: MarkId(1),
+            number: Some(4),
+        }
+        .into(),
+        FxAction::RemoveParameter { id: SlotId(1), index: 3 }.into(),
+        AutomationAction::SetEnvelopeTarget {
+            id: EnvelopeId(1),
+            target: Target::Pan(TrackId(2)),
+        }
+        .into(),
+        RoutingAction::SetSendRoute {
+            id: SendId(1),
+            from: TrackId(2),
+            to: routing::Destination::Track {
+                track: TrackId(1),
+                channels: routing::Channels::STEREO,
+            },
+        }
+        .into(),
+        ProjectAction::Lanes(LaneAction {
+            owner: Owner::Track(TrackId(1)),
+            action: CompingAction::MoveComp { id: CompId(1), to: 0 },
+        }),
+    ]
+}
+
 fn item_actions() -> Vec<ProjectAction> {
     vec![
         ItemAction::MoveItem {
@@ -278,6 +320,7 @@ fn item_actions() -> Vec<ProjectAction> {
         }
         .into(),
         ItemAction::SetRate { id: ItemId(11), rate: 0.5 }.into(),
+        ItemAction::SlipItem { id: ItemId(11), by: 0.1 }.into(),
         ItemAction::SetItemMute {
             id: ItemId(10),
             muted: true,
@@ -288,6 +331,31 @@ fn item_actions() -> Vec<ProjectAction> {
             data: Default::default(),
         }
         .into(),
+        ItemAction::SetFadeShape {
+            id: ItemId(11),
+            end: item::FadeEnd::Out,
+            shape: item::FadeShape::SlowStartEnd,
+            curve: 0.5,
+        }
+        .into(),
+        ItemAction::SetItemOffset { id: ItemId(11), offset: 0.25 }.into(),
+        ItemAction::SetItemTimebase {
+            id: ItemId(11),
+            timebase: Some(Timebase::BeatsPosition),
+        }
+        .into(),
+        ItemAction::AddStretchMarker {
+            id: ItemId(11),
+            marker: item::StretchMarker::new(0.1, 0.4),
+        }
+        .into(),
+        ItemAction::SetPitch { id: ItemId(11), semitones: 2.0 }.into(),
+        ItemAction::SetItemColor {
+            id: ItemId(11),
+            color: Some(0x123456),
+        }
+        .into(),
+        ItemAction::SetItemLock { id: ItemId(11), locked: true }.into(),
         ItemAction::RemoveItem { id: ItemId(10) }.into(),
     ]
 }

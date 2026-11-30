@@ -1,0 +1,22 @@
+[package]
+name = "timebase"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Item timebase as REAPER has it: what a tempo change does to an item (time, beats, beats position only, beats auto-stretch), the project default and per-track override, and an item's own ruler"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+time = { workspace = true, features = ["serde"] }
+tempo-map.workspace = true
+track.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+proptest = "1"

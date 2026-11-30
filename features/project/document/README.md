@@ -58,6 +58,7 @@ tempo {bpm 96.5, signature 4/4}
 tempo-changes (
     {at 8, bpm 120, signature 6/8, shape linear, tension 0.25}
 )
+timebase time
 recording {mode punch, start 4, end 8.5, pre-roll 2, count-in true}
 master {mute true}
 mixing {pan-mode stereo-pan, pan-law 0.5}
@@ -67,7 +68,7 @@ tracks (
     {id 3, name Bass, gain -12.041199826559248dB, monitor auto, input @midi{device 2}, parent-send false}
 )
 items (
-    {id 10, track 2, kind audio, at 1, length 1, rate 2, fade-in 0.125, lane 1, data {source "Media/kick.wav"}}
+    {id 10, track 2, kind audio, at 1, length 1, rate 2, fade-in 0.125, fade-in-shape fast-start, lane 1, snap 0.25, pitch -3, color #22c55e, notes "the good one", data {source "Media/kick.wav"}}
 )
 takes (
     {item 10, lane 5, offset 0, data {source "Media/kick.wav"}, rating down}
@@ -127,6 +128,15 @@ mix-snapshots (
   out), what they keep (`only`; everything when left out), each strip's
   mix, sends and effects; `head` marks the one last taken or put back. A
   compare in progress isn't written (the document doesn't keep it either).
+- **Timebase**: `timebase` is the project's (`time`, `beats`,
+  `beats-position`, `beats-stretch`); a track's line and an item's carry
+  their own when they have one. An item on beats has its place in beats
+  too (`beats {at 4, length 2}`), which the project keeps.
+- **An item's other fields**: each fade's `-shape` and `-curve`, `ruler`
+  (`time`, `project`, or `@own{bpm 90, signature 6/8}`), `snap` (seconds
+  from its start), `lock`, `group`, `loop`, `reverse`, `pitch`
+  (semitones), `preserve-pitch`, `stretch` markers `((position source
+  [slope]) …)`, `color` and `notes`.
 - **Recording** is one line: the mode (`normal`, or `punch`/`loop` with
   its `start` and `end`, project seconds), where takes go (`lanes
   lowest-free` or `always-new`), the pre-roll in measures and its

@@ -396,6 +396,14 @@ impl Routing {
                 next.send_mut(*id)?;
                 next.sends.retain(|send| send.id != *id);
             }
+            RoutingAction::SetSendRoute { id, from, to } => {
+                let mut send = next.send_mut(*id)?.clone();
+                next.sends.retain(|other| other.id != *id);
+                (send.from, send.to) = (*from, *to);
+                // Checked against every other send: the route mustn't close a loop.
+                next.check_send(&send, tracks)?;
+                next.insert(send);
+            }
             RoutingAction::SetSendLevel { id, gain } => {
                 check_gain(*gain)?;
                 next.send_mut(*id)?.gain = *gain;
@@ -453,6 +461,9 @@ pub enum RoutingAction {
     AddSend { send: Send },
     /// Take a send off.
     RemoveSend { id: SendId },
+    /// Send from another track, or to another place, its level, pan and
+    /// the rest kept. Refused where it would close a loop.
+    SetSendRoute { id: SendId, from: TrackId, to: Destination },
     /// Set a send's level as a gain: 1 unchanged, 0 silent, at most 4.
     SetSendLevel { id: SendId, gain: f64 },
     /// Set a send's pan: −1 hard left, 0 middle, 1 hard right.

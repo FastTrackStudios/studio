@@ -225,10 +225,13 @@ impl Action {
             Action::Recording(action) => P::Recording(action.clone()),
             Action::Group(action) => P::Group(action.clone()),
             Action::MixSnapshot(action) => P::Snapshot(action.clone()),
+            Action::Timebase(action) => P::Timebase(action.clone()),
             Action::History(action) => P::History(*action),
             Action::Transport(_)
             | Action::Timeline(_)
             | Action::AudioItem(_)
+            | Action::MidiItem(_)
+            | Action::VideoItem(_)
             | Action::Session(_)
             | Action::Sync(_)
             | Action::Connection(_)
@@ -309,6 +312,8 @@ pub enum Refusal {
     Group(group::GroupError),
     #[error(transparent)]
     MixSnapshot(mix_snapshot::SnapshotError),
+    #[error(transparent)]
+    Timebase(timebase::TimebaseError),
     /// The project's own rule, undo and redo included.
     #[error(transparent)]
     Project(project::ProjectRefusal),
@@ -316,6 +321,10 @@ pub enum Refusal {
     Timeline(timeline::TimelineError),
     #[error(transparent)]
     AudioItem(audio_item::AudioItemError),
+    #[error(transparent)]
+    MidiItem(midi_item::MidiItemError),
+    #[error(transparent)]
+    VideoItem(video_item::VideoItemError),
     #[error(transparent)]
     Session(session::SessionError),
     #[error(transparent)]
@@ -356,6 +365,7 @@ impl From<project::ProjectError> for Refusal {
             E::Recording(why) => Refusal::Recording(why),
             E::Group(why) => Refusal::Group(why),
             E::Snapshot(why) => Refusal::MixSnapshot(why),
+            E::Timebase(why) => Refusal::Timebase(why),
             E::Project(why) => Refusal::Project(why),
         }
     }
@@ -374,6 +384,8 @@ from_errors!(
     Transport(transport::TransportError),
     Timeline(timeline::TimelineError),
     AudioItem(audio_item::AudioItemError),
+    MidiItem(midi_item::MidiItemError),
+    VideoItem(video_item::VideoItemError),
     Session(session::SessionError),
     Sync(sync::SyncError),
     Connection(carrier::CarrierError),
@@ -465,7 +477,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
     }
     let edits = [
         "track", "item", "tempo", "marker", "routing", "mixer", "fx", "automation", "comping", "takes", "recording", "group",
-        "mix_snapshot", "history", "audio_item",
+        "mix_snapshot", "timebase", "history", "audio_item", "midi_item", "video_item",
     ];
     let mut n = 0;
     while n < edits.len() {
@@ -509,6 +521,23 @@ actions! {
         SetFades "set_fades" Changes,
         SetItemMute "set_item_mute" Changes,
         SetItemData "set_item_data" Changes,
+        SetFadeShape "set_fade_shape" Changes,
+        SlipItem "slip_item" Changes,
+        SetItemOffset "set_item_offset" Changes,
+        SetItemTimebase "set_item_timebase" Changes,
+        SetItemRuler "set_item_ruler" Changes,
+        SetSnapOffset "set_snap_offset" Changes,
+        SetItemLock "set_item_lock" Changes,
+        SetItemGroup "set_item_group" Changes,
+        SetLoopSource "set_loop_source" Changes,
+        SetReverse "set_reverse" Changes,
+        SetPitch "set_pitch" Changes,
+        SetPreservePitch "set_preserve_pitch" Changes,
+        AddStretchMarker "add_stretch_marker" Changes,
+        SetStretchMarker "set_stretch_marker" Changes,
+        RemoveStretchMarker "remove_stretch_marker" Changes,
+        SetItemColor "set_item_color" Changes,
+        SetItemNotes "set_item_notes" Changes,
         SetItemLane "set_item_lane" Changes,
         SetTake "set_take" Changes,
         ClearTake "clear_take" Destroys,
@@ -536,17 +565,20 @@ actions! {
         RenameMarker "rename_marker" Changes,
         SetMarkerColor "set_marker_color" Changes,
         SetMarkerLane "set_marker_lane" Changes,
+        SetMarkerNumber "set_marker_number" Changes,
         AddRegion "add_region" Changes,
         RemoveRegion "remove_region" Changes,
         SetRegionBounds "set_region_bounds" Changes,
         RenameRegion "rename_region" Changes,
         SetRegionColor "set_region_color" Changes,
         SetRegionLane "set_region_lane" Changes,
+        SetRegionNumber "set_region_number" Changes,
         NameRulerLane "name_ruler_lane" Changes,
     }
     Routing("routing", routing::RoutingAction, routing::RoutingAction) {
         AddSend "add_send" Changes,
         RemoveSend "remove_send" Changes,
+        SetSendRoute "set_send_route" Changes,
         SetSendLevel "set_send_level" Changes,
         SetSendPan "set_send_pan" Changes,
         SetSendMute "set_send_mute" Changes,
@@ -592,12 +624,14 @@ actions! {
         SetEffectOffline "set_effect_offline" Changes,
         SetEffectWet "set_effect_wet" Changes,
         SetParameter "set_parameter" Changes,
+        RemoveParameter "remove_parameter" Changes,
         SetEffectState "set_effect_state" Changes,
     }
     Automation("automation", automation::AutomationAction, automation::AutomationAction) {
         AddEnvelope "add_envelope" Changes,
         RemoveEnvelope "remove_envelope" Changes,
         SetEnvelopeMode "set_envelope_mode" Changes,
+        SetEnvelopeTarget "set_envelope_target" Changes,
         ShowEnvelope "show_envelope" Changes,
         SetEnvelopeArmed "set_envelope_armed" Changes,
         SetLaneHeight "set_lane_height" Changes,
@@ -612,6 +646,7 @@ actions! {
         RemoveLane "remove_lane" Destroys,
         RenameLane "rename_lane" Changes,
         MoveLane "move_lane" Changes,
+        MoveComp "move_comp" Changes,
         SetRecordLane "set_record_lane" Changes,
         PlayLane "play_lane" Changes,
         PlayNextLane "play_next_lane" Changes,
@@ -689,6 +724,55 @@ actions! {
         ShowLanes "show_lanes" Changes,
         SetSnap "set_snap" Changes,
         SetFollow "set_follow" Changes,
+    }
+    MidiItem("midi_item", midi_item::MidiItemAction, midi_item::MidiItemAction) {
+        AddNotes "add_notes" Changes,
+        RemoveNotes "remove_notes" Destroys,
+        SetNote "set_note" Changes,
+        MoveNotes "move_notes" Changes,
+        ResizeNote "resize_note" Changes,
+        TransposeNotes "transpose_notes" Changes,
+        SetVelocity "set_velocity" Changes,
+        NudgeVelocity "nudge_velocity" Changes,
+        RampVelocity "ramp_velocity" Changes,
+        ScaleVelocity "scale_velocity" Changes,
+        SetNotesMuted "set_notes_muted" Changes,
+        SetNotesChannel "set_notes_channel" Changes,
+        RemapChannel "remap_channel" Changes,
+        Quantize "quantize" Changes,
+        Humanize "humanize" Changes,
+        Legato "legato" Changes,
+        SplitNote "split_note" Changes,
+        JoinNotes "join_notes" Changes,
+        AddEvents "add_events" Changes,
+        RemoveEvents "remove_events" Destroys,
+        SetEvent "set_event" Changes,
+        MoveEvents "move_events" Changes,
+        DrawLane "draw_lane" Changes,
+        RampLane "ramp_lane" Changes,
+        ScaleLane "scale_lane" Changes,
+        EraseLane "erase_lane" Destroys,
+        SetContentLength "set_content_length" Changes,
+        JoinItems "join_items" Changes,
+    }
+    VideoItem("video_item", video_item::VideoItemAction, video_item::VideoItemAction) {
+        SetVideoSource "set_video_source" Changes,
+        MoveVideo "move_video" Changes,
+        TrimVideo "trim_video" Changes,
+        SlipVideo "slip_video" Changes,
+        SplitVideo "split_video" Changes,
+        SetVideoRate "set_video_rate" Changes,
+        SetVideoFades "set_video_fades" Changes,
+        SetOpacity "set_opacity" Changes,
+        SetCrop "set_crop" Changes,
+        SetFit "set_fit" Changes,
+        SetOrientation "set_orientation" Changes,
+        LinkAudio "link_audio" Changes,
+        UnlinkAudio "unlink_audio" Changes,
+    }
+    Timebase("timebase", timebase::TimebaseAction, timebase::TimebaseAction) {
+        SetProjectTimebase "set_project_timebase" Changes,
+        SetTrackTimebase "set_track_timebase" Changes,
     }
     AudioItem("audio_item", audio_item::AudioItemAction, audio_item::AudioItemAction) {
         SetSource "set_source" Changes,
