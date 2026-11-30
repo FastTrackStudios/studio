@@ -68,6 +68,7 @@
    0 saturation-dsp
    4 song-map
    2 sound-card
+   0 stretch-dsp
    1 studio-engine
    2 system-clock
    5 telemetry

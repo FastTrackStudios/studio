@@ -94,6 +94,7 @@ rpp = { path = "features/project/import/rpp" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
+stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
