@@ -1149,6 +1149,7 @@ version = "0.1.0"
 dependencies = [
  "fx-chain",
  "item",
+ "parameters",
  "routing",
  "schemars",
  "serde",
@@ -13165,6 +13166,19 @@ dependencies = [
  "processor-conformance",
  "signal-dsp",
  "time 0.1.0",
+]
+
+[[package]]
+name = "signal-fx-chain"
+version = "0.1.0"
+dependencies = [
+ "fx-chain",
+ "item",
+ "plugin-host",
+ "proptest",
+ "signal",
+ "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]

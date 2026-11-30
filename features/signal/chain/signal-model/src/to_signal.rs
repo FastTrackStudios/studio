@@ -88,7 +88,7 @@ pub fn block(old: &Block, block_type: BlockType, id: &str, name: &str) -> Result
     block.asset = asset;
     block.state = state;
     for parameter in old.parameters() {
-        block.params.insert(parameter.id().into(), parameter.real());
+        block.params.insert(parameter.id().into(), f64::from(parameter.real()));
     }
     Ok(block)
 }
@@ -175,7 +175,7 @@ fn module_block_of(module_block: &ModuleBlock, library: &[Preset]) -> Result<sig
     for over in module_block.overrides() {
         let range = found.parameters().iter().find(|p| p.id() == over.parameter_id()).map(|p| *p.range());
         let plain = range.map_or(over.value().get(), |range| range.denormalize(over.value().get()));
-        converted.params.insert(over.parameter_id().into(), plain);
+        converted.params.insert(over.parameter_id().into(), f64::from(plain));
     }
     Ok(converted)
 }

@@ -192,11 +192,14 @@ pub struct Block {
     /// `tape`): what its parameters are. `None`: the family's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub algorithm: Option<String>,
-    /// Plain values by parameter id (the algorithm's controls; a hosted
-    /// plug-in's numbered parameters by their number, [`crate::parameter_key`]);
-    /// a missing one is its default.
+    /// Values by parameter key ([`crate::parameter_key`]); a missing one is
+    /// its default. A **named** parameter (Signal's own, a built-in
+    /// processor's) holds its plain value, in its own units; a **numbered**
+    /// one (a hosted plug-in's, by its index or id) holds its normalized
+    /// position, 0 to 1, as `plugin-host` sets it. Written as f32 before;
+    /// the text reads the same.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub params: BTreeMap<String, f32>,
+    pub params: BTreeMap<String, f64>,
     /// The layer this block listens to: a Gate's key (the piece's `Trig`),
     /// a Sample's hits (the layer whose trigger plays it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -293,7 +296,7 @@ impl Block {
 
     #[must_use]
     pub fn param(mut self, id: impl Into<String>, value: f32) -> Self {
-        self.params.insert(id.into(), value);
+        self.params.insert(id.into(), f64::from(value));
         self
     }
 

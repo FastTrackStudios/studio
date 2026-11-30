@@ -1129,7 +1129,8 @@ fn build_block(
     let mut values = Vec::new();
     for (id, value) in &params_of.params {
         match bank.index(id) {
-            Some(i) => values.push((i, *value)),
+            #[allow(clippy::cast_possible_truncation)]
+            Some(i) => values.push((i, *value as f32)),
             None if !matches!(status, BlockStatus::Bypassed { .. }) => {
                 warnings.push(alloc::format!("{lane}/{}: no parameter {id}", spec.id));
             }

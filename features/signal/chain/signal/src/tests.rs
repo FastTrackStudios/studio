@@ -171,11 +171,12 @@ fn replace_block_keeps_its_place_and_drops_its_settings_and_targets() {
             layer: s("Main"),
             block: s("rescue.gate"),
             kind: kind.clone(),
+            name: s("X Gate"),
             state: Some(s("AAEC")),
         })
         .expect("allowed");
     let gate = block(&replaced, "Main", "rescue.gate");
-    assert_eq!(gate.kind, kind);
+    assert_eq!((&gate.kind, gate.name.as_str()), (&kind, "X Gate"));
     assert!(gate.params.is_empty());
     assert_eq!((gate.phase, gate.wet, gate.state.as_deref()), (Some(Phase::Rescue), 0.5, Some("AAEC")));
     assert!(replaced.macros[0].targets.is_empty());
@@ -232,7 +233,7 @@ fn set_and_reset_a_parameter() {
         SignalError::NoSuchParameter { .. }
     ));
     assert!(matches!(
-        refused(ChainAction::SetBlockParameter { layer: s("Main"), block: s("tone.eq"), parameter: s("gain"), value: f32::INFINITY }),
+        refused(ChainAction::SetBlockParameter { layer: s("Main"), block: s("tone.eq"), parameter: s("gain"), value: f64::INFINITY }),
         SignalError::NotFinite { .. }
     ));
 }

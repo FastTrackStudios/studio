@@ -71,8 +71,11 @@ pub fn build(name: &str, spec: &BlockSpec, cx: &BuildContext<'_>) -> Result<Box<
             cx.sample_rate,
             spec.params
                 .get(crate::offline::align::PARAMS[crate::offline::align::DELAY].id)
-                .copied()
-                .unwrap_or(0.0),
+                .map_or(0.0, |delay| {
+                    #[allow(clippy::cast_possible_truncation)]
+                    let delay = *delay as f32;
+                    delay
+                }),
         ))),
         // A family on the spec's algorithm. Families need the registry,
         // which needs `std`.

@@ -28,7 +28,10 @@
 
 extern crate alloc;
 
+mod address;
 mod maths;
+
+pub use self::address::OTHER;
 
 use alloc::{string::String, vec::Vec};
 

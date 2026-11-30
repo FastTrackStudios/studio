@@ -46,13 +46,15 @@ pub enum ChainAction {
         #[serde(default)]
         to_layer: Option<String>,
     },
-    /// Put another processor in a block's place: its id, place, phase,
-    /// module, bypass and wet stay; its settings, state, analysis and the
-    /// macro targets on it go.
+    /// Put another processor in a block's place, named `name` (empty: its
+    /// kind's): its id, place, phase, module, bypass and wet stay; its
+    /// settings, state, analysis and the macro targets on it go.
     ReplaceBlock {
         layer: String,
         block: String,
         kind: BlockKind,
+        #[serde(default)]
+        name: String,
         #[serde(default)]
         state: Option<String>,
     },
@@ -79,7 +81,7 @@ pub enum ChainAction {
         layer: String,
         block: String,
         parameter: String,
-        value: f32,
+        value: f64,
     },
     /// Let go of the value set on a parameter: its default applies again.
     ResetBlockParameter { layer: String, block: String, parameter: String },
@@ -358,7 +360,7 @@ pub(crate) fn check_block(block: &Block) -> Result<(), SignalError> {
     check_name(&block.id)?;
     check_wet(block.wet)?;
     for value in block.params.values() {
-        check_finite(f64::from(*value))?;
+        check_finite(*value)?;
     }
     if let Some(module) = &block.module {
         check_name(module)?;
@@ -550,9 +552,16 @@ impl Chain {
                     }
                 }
             }
-            ChainAction::ReplaceBlock { layer, block, kind, state } => {
+            ChainAction::ReplaceBlock {
+                layer,
+                block,
+                kind,
+                name,
+                state,
+            } => {
                 let target = next.block_mut(layer, block)?;
                 target.kind = kind.clone();
+                target.name.clone_from(name);
                 target.state.clone_from(state);
                 target.algorithm = None;
                 target.params.clear();
@@ -579,7 +588,7 @@ impl Chain {
                 value,
             } => {
                 check_name(parameter)?;
-                check_finite(f64::from(*value))?;
+                check_finite(*value)?;
                 next.block_mut(layer, block)?.params.insert(parameter.clone(), *value);
             }
             ChainAction::ResetBlockParameter { layer, block, parameter } => {
@@ -845,11 +854,11 @@ impl Chain {
             ChainAction::SetMacro { name, value } => {
                 let m = next.macro_mut(name)?;
                 m.value = *value;
-                let sets: Vec<(String, String, String, f32)> = m
+                let sets: Vec<(String, String, String, f64)> = m
                     .targets
                     .iter()
                     .filter(|t| t.mode == MacroMode::Set)
-                    .map(|t| (t.lane.clone(), t.block.clone(), t.param.clone(), t.at(*value)))
+                    .map(|t| (t.lane.clone(), t.block.clone(), t.param.clone(), f64::from(t.at(*value))))
                     .collect();
                 for (lane, block, param, plain) in sets {
                     next.block_mut(&lane, &block)?.params.insert(param, plain);
