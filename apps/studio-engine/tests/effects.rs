@@ -326,3 +326,21 @@ fn replacing_a_slots_effect_makes_the_new_one() {
     assert_eq!(statuses(&engine), []);
 }
 
+
+#[test]
+fn the_mic_modeller_is_built_in_or_says_its_models_are_missing() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:mic-modeling"));
+    // Its models are private files: where they're installed it plays (its
+    // look-ahead, 24 frames at 48 kHz, declared); elsewhere it's shown
+    // unavailable and says why, its sound passing through.
+    match statuses(&engine).as_slice() {
+        [EffectStatus::Ready { name, latency }] => assert_eq!((*name, *latency), ("mic-modeling", 24)),
+        [EffectStatus::Unavailable { why: Unmade::Failed { id, why } }] => {
+            assert_eq!(id, "fts:mic-modeling");
+            assert!(why.contains("no model"), "{why}");
+        }
+        other => panic!("{other:?}"),
+    }
+}

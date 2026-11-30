@@ -13,6 +13,7 @@
 //! | id | what | takes |
 //! |---|---|---|
 //! | `fts:reverb` | `reverb-engine`: the `reverb` contract's parameters, by number in its list | sound |
+//! | `fts:mic-modeling` | `mic-modeling-engine`: the `mic-modeling` contract's parameters, by number; its models from `$FTS_MIC_MODELS` (else `fts/mic-models` under the data folder), unavailable without them | sound (a capsule pair) |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
 //! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
 //! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON) | sound and MIDI |
@@ -90,7 +91,7 @@ pub fn takes(slot: &Slot, hosting: Option<&Hosting>) -> Takes {
         match id.id.as_str() {
             "synth" | "sampler" => return Takes::Midi,
             "signal" => return Takes::AudioAndMidi,
-            name if name == "reverb" || BLOCKS.contains(&name) => return Takes::Audio,
+            name if ["reverb", "mic-modeling"].contains(&name) || BLOCKS.contains(&name) => return Takes::Audio,
             // Another built-in: the host's to describe, if one runs.
             _ => {}
         }
@@ -140,6 +141,24 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
                 // The slot's values are all of them: one taken off goes back
                 // to the contract's default. Busy (new chains still on their
                 // way) drops this change; the slot's next change sends all again.
+                parameters: Box::new(move |values: &[ParamValue]| {
+                    let _ = controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
+                    controller.collect();
+                }),
+                instance: None,
+            });
+        }
+        "mic-modeling" => {
+            // The models are private files, installed where old Studio put them.
+            let env = std::env::var_os;
+            let folder = mic_modeling_engine::models_folder(env("FTS_MIC_MODELS"), env("XDG_DATA_HOME"), env("HOME"));
+            let (controller, processor) =
+                mic_modeling_engine::Mic::new(making.rate, mic_modeling_engine::installed(folder)).map_err(|why| failed(why.to_string()))?;
+            return Ok(Made {
+                processor: Box::new(processor),
+                // As the reverb's: the slot's values are all of them; Busy
+                // (new mics on their way) or a model not there drops this
+                // change, and the slot's next change sends all again.
                 parameters: Box::new(move |values: &[ParamValue]| {
                     let _ = controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
                     controller.collect();

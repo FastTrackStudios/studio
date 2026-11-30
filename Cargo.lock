@@ -8739,11 +8739,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "mic-modeling"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "mic-modeling-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "mic-modeling",
  "realfft",
+]
+
+[[package]]
+name = "mic-modeling-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "mic-modeling",
+ "mic-modeling-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -8755,8 +8779,10 @@ dependencies = [
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
+ "mic-modeling",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "peniko 0.6.1",
  "plugin-core",
  "serde_json",
@@ -11019,7 +11045,7 @@ dependencies = [
  "eq-dsp",
  "fontique 0.12.0",
  "fts-audio-ui",
- "mic-modeling-dsp",
+ "mic-modeling",
  "modulation-dsp",
  "nice-plug",
  "nice-plug-dioxus",
@@ -14084,6 +14110,7 @@ dependencies = [
  "media",
  "media-store",
  "metronome",
+ "mic-modeling-engine",
  "midi",
  "midi-conventions",
  "midi-item",

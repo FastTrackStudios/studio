@@ -20,5 +20,5 @@ pub mod engine;
 pub mod model;
 pub mod section;
 
-pub use self::engine::{DualAdjust, DualMic, DualSettings, LATENCY, MicChain, Settings, Solo, StereoMic, StereoSettings, latency};
+pub use self::engine::{DualAdjust, DualMic, DualSettings, LATENCY, MicChain, Settings, StereoMic, StereoSettings, latency};
 pub use model::{MicModel, ModelError, ProximityLaw};
