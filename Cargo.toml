@@ -40,6 +40,7 @@ audio-item = { path = "features/items/audio/audio-item" }
 audio-item-document = { path = "features/items/audio/audio-item-document" }
 audio-item-player = { path = "features/items/audio/audio-item-player" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
+chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 color-palette = { path = "features/music/shared/color-palette" }
 daslight = { path = "features/lighting/daslight/daslight" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }

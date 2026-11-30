@@ -1,0 +1,36 @@
+[package]
+name = "chord-chart-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Keyflow in the editor: .kf fences to inline SVG (engraver's CPU-only svg tier), and highlighting and live diagnostics as editor decorations"
+
+[package.metadata.style]
+kind = "ui"
+
+[features]
+default = ["render"]
+preview = ["render"]
+render = ["dep:engraver"]
+subset = ["render", "dep:allsorts", "dep:ttf-parser"]
+
+[dependencies]
+# The fence-renderer trait this crate implements (the editor's, not ours):
+# editor-state must not know about keyflow, so the dependency points this way.
+editor-state = { git = "https://github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528", default-features = false }
+engraver = { workspace = true, default-features = false, features = ["svg"], optional = true }
+keyflow-lang = { workspace = true, features = ["highlighting"] }
+# The highlighter (keyflow-lang's `text::highlighting` in old Studio).
+chord-chart = { workspace = true, features = ["highlighting"] }
+thiserror.workspace = true
+tracing.workspace = true
+allsorts = { version = "0.16", optional = true }
+ttf-parser = { version = "0.25", optional = true }
+
+# Old Studio's `view`, `native` and `web` features (the editor pane, on the
+# editor repository's editor-view and editor-vim, and their tests) need Blitz
+# and dioxus-native as old Studio patched them, which this workspace does
+# not carry yet. Their code and tests are kept as they were, behind them.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("view", "native", "web"))'] }

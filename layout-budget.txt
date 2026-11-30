@@ -10,8 +10,9 @@
    4 audio-item
    2 audio-item-document
    2 audio-item-player
-   8 chord-chart
-  10 color-palette
+   9 chord-chart
+   0 chord-chart-view
+  11 color-palette
    0 daslight
    0 delay-dsp
    2 dmx
@@ -23,7 +24,7 @@
    0 dynamics-dsp
    1 effect-stack
    0 engine
-   2 engraver
+   3 engraver
    3 eq-dsp
    0 eq-view
    1 finale-import
@@ -32,7 +33,7 @@
    1 interchange
    8 item
    1 keyboard-focus
-   4 keyflow-lang
+   5 keyflow-lang
    0 keyflow-lsp
    0 kf
    0 light-beams
@@ -57,7 +58,7 @@
    1 midi
    0 modulation-dsp
    1 multiband-dsp
-   9 music-catalog
+  10 music-catalog
    2 offline-device
    2 pitch-dsp
    0 plugin-faces
