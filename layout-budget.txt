@@ -11,6 +11,7 @@
    2 audio-item-document
    2 audio-item-player
    7 chord-chart
+   0 clap-extensions
    9 color-palette
    0 daslight
    0 delay-dsp

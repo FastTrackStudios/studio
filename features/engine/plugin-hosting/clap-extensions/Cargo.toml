@@ -1,0 +1,15 @@
+[package]
+name = "clap-extensions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "FastTrackStudio's CLAP extensions (host-actions/1, host-events/1, signal/1, host-automation/1, host-timeline/1): the C header and both sides in Rust (from daw-clap-ext)"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+clap-sys = "0.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
