@@ -1,0 +1,25 @@
+[package]
+name = "timeline-view-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What the arrangement draws, as rows built from the project and the timeline (old Studio's item, marker, region and envelope fields, by name), and every arrangement gesture as the action it asks for"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+mixer-view-model.workspace = true
+project.workspace = true
+track.workspace = true
+item.workspace = true
+audio-item.workspace = true
+marker.workspace = true
+mixer.workspace = true
+fx-chain.workspace = true
+automation.workspace = true
+tempo-map.workspace = true
+timeline.workspace = true
+transport.workspace = true
+thiserror.workspace = true

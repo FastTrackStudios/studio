@@ -1,0 +1,267 @@
+//! The rows, with plain values; and every gesture, as the action it asks for.
+
+use audio_item::AudioItem;
+use automation::{AutomationAction, Envelope, EnvelopeId, Point, Target};
+use item::{Item, ItemAction, ItemId};
+use marker::{MarkId, Marker, MarkerAction, Region};
+use mixer::MixerAction;
+use project::{ProjectAction, ProjectState};
+use tempo_map::{TempoAction, TimeSignature};
+use timeline::{Pick, Timeline, TimelineAction, View};
+use track::{Track, TrackAction, TrackId};
+use transport::TransportAction;
+
+use crate::gesture;
+use crate::{Edit, Seconds};
+
+const DRUMS: TrackId = TrackId(1);
+const BASS: TrackId = TrackId(2);
+const LOOP: ItemId = ItemId(10);
+const RISER: ItemId = ItemId(11);
+const VOLUME: EnvelopeId = EnvelopeId(20);
+
+fn project() -> ProjectState {
+    let volume = Envelope {
+        points: vec![Point::new(0.0, 1.0), Point::new(4.0, 0.0)],
+        visible: true,
+        height: Some(60),
+        ..Envelope::new(VOLUME, Target::Volume(BASS))
+    };
+    let hidden = Envelope {
+        points: vec![Point::new(0.0, 0.0)],
+        ..Envelope::new(EnvelopeId(21), Target::Pan(BASS))
+    };
+    let actions: Vec<ProjectAction> = vec![
+        TrackAction::AddTrack {
+            track: Track::new(DRUMS, "Drums"),
+        }
+        .into(),
+        TrackAction::AddTrack {
+            track: Track::new(BASS, "Bass"),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: AudioItem::new("media/loops/Drum Loop.wav").item(LOOP, DRUMS, 2.0, 4.0),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: Item {
+                muted: true,
+                ..Item::new(RISER, BASS, "midi", 8.0, 2.0)
+            },
+        }
+        .into(),
+        MarkerAction::AddMarker {
+            marker: Marker::new(MarkId(30), 1.5, "Drop"),
+        }
+        .into(),
+        MarkerAction::AddRegion {
+            region: Region::new(MarkId(31), 0.0, 8.0, "Verse"),
+        }
+        .into(),
+        TempoAction::ReplaceTempoMap {
+            bpm: 90.0,
+            signature: TimeSignature::new(3, 4),
+            points: Vec::new(),
+        }
+        .into(),
+        AutomationAction::AddEnvelope { envelope: volume }.into(),
+        AutomationAction::AddEnvelope { envelope: hidden }.into(),
+        MixerAction::SetMute { id: BASS.into(), muted: true }.into(),
+    ];
+    ProjectState::default().apply_all(&actions).expect("the project builds")
+}
+
+#[test]
+fn items_are_boxes_with_their_track_times_and_names() {
+    let items = crate::items(&project(), None);
+    assert_eq!(items.len(), 2);
+    let drum_loop = &items[0];
+    assert_eq!(drum_loop.guid, "10");
+    assert_eq!(drum_loop.track_guid, "1");
+    assert_eq!(drum_loop.position, Seconds(2.0));
+    assert_eq!(drum_loop.length.as_seconds(), 4.0);
+    assert_eq!(drum_loop.name, "Drum Loop");
+    assert_eq!(drum_loop.label.as_deref(), Some("Drum Loop"));
+    assert_eq!(drum_loop.color, None, "items have no colour yet");
+    let riser = &items[1];
+    assert_eq!(riser.name, "midi");
+    assert!(riser.muted);
+}
+
+#[test]
+fn selection_comes_from_the_timelines_presence() {
+    let timeline = Timeline::default()
+        .apply(&TimelineAction::SelectItems {
+            items: vec![RISER],
+            how: Pick::Only,
+        })
+        .and_then(|timeline| {
+            timeline.apply(&TimelineAction::SelectMarks {
+                marks: vec![MarkId(31)],
+                how: Pick::Only,
+            })
+        })
+        .expect("selects");
+    let project = project();
+    let selected: Vec<bool> = crate::items(&project, Some(&timeline)).iter().map(|item| item.selected).collect();
+    assert_eq!(selected, [false, true]);
+    assert!(crate::regions(&project, Some(&timeline))[0].selected);
+    assert!(!crate::markers(&project, Some(&timeline))[0].selected);
+}
+
+#[test]
+fn markers_and_regions_keep_their_old_field_names() {
+    let project = project();
+    let markers = crate::markers(&project, None);
+    assert_eq!(markers[0].name, "Drop");
+    assert_eq!(markers[0].position.seconds(), Some(1.5));
+    let regions = crate::regions(&project, None);
+    assert_eq!(regions[0].name, "Verse");
+    assert_eq!(regions[0].time_range.start.seconds(), Some(0.0));
+    assert_eq!(regions[0].time_range.end.seconds(), Some(8.0));
+}
+
+#[test]
+fn shown_envelopes_get_a_lane_under_their_track() {
+    let lanes = crate::envelope_lanes(&project());
+    assert_eq!(lanes.len(), 1, "only the bass has a shown envelope");
+    let bass = &lanes["2"];
+    assert_eq!(bass.len(), 1, "the hidden pan envelope has no lane");
+    assert_eq!(bass[0].id, VOLUME);
+    assert_eq!(bass[0].height, 60.0);
+    assert_eq!(bass[0].envelope.name, "Volume");
+    assert!(bass[0].automation_items.is_empty());
+    // A volume on the fader's taper: unity is a little under three-quarters up.
+    let (at, unity) = bass[0].envelope.points[0];
+    assert_eq!(at, 0.0);
+    assert!((f64::from(unity) - mixer_view_model::fader::position(1.0)).abs() < 1e-6);
+    assert_eq!(bass[0].envelope.points[1], (4.0, 0.0));
+}
+
+#[test]
+fn lane_values_run_over_their_range() {
+    assert_eq!(crate::lane_value(&Target::Pan(BASS), -1.0), 0.0);
+    assert_eq!(crate::lane_value(&Target::Pan(BASS), 0.0), 0.5);
+    assert_eq!(crate::lane_value(&Target::Mute(BASS), 1.0), 1.0);
+}
+
+#[test]
+fn the_ruler_follows_the_tempo_map() {
+    let ruler = crate::ruler(&project());
+    assert_eq!(ruler.bpm, 90.0);
+    assert_eq!(ruler.beats_per_bar, 3);
+    assert_eq!(gesture::bar_seconds(90.0, 3), 2.0);
+    assert_eq!(gesture::bar_seconds(120.0, 4), 2.0);
+}
+
+#[test]
+fn track_rows_are_the_mixers() {
+    let strips = mixer_view_model::strips(&project(), None);
+    assert_eq!(strips.len(), 2);
+    assert!(strips[1].muted);
+}
+
+#[test]
+fn keys_go_both_ways() {
+    assert_eq!(crate::item_of(&crate::item_guid(LOOP)), Some(LOOP));
+    assert_eq!(crate::track_of("2"), Some(BASS));
+    assert_eq!(crate::track_of("master"), None);
+}
+
+// ── gestures ───────────────────────────────────────────────────────
+
+#[test]
+fn clicking_the_ruler_moves_the_playhead_there() {
+    assert_eq!(gesture::seek(80.0, 40.0), Edit::Transport(TransportAction::Seek { seconds: 2.0 }));
+    assert_eq!(gesture::seek(-5.0, 40.0), Edit::Transport(TransportAction::Seek { seconds: 0.0 }));
+}
+
+#[test]
+fn clicking_an_item_selects_it_alone_and_an_empty_lane_selects_none() {
+    assert_eq!(
+        gesture::select_item(Some(LOOP), false),
+        Edit::Timeline(TimelineAction::SelectItems {
+            items: vec![LOOP],
+            how: Pick::Only
+        })
+    );
+    assert_eq!(
+        gesture::select_item(Some(LOOP), true),
+        Edit::Timeline(TimelineAction::SelectItems {
+            items: vec![LOOP],
+            how: Pick::Toggle
+        })
+    );
+    let Edit::Timeline(clear) = gesture::select_item(None, false) else { panic!("a selection is the timeline's") };
+    let picked = Timeline::default()
+        .apply(&TimelineAction::SelectItems {
+            items: vec![LOOP],
+            how: Pick::Only,
+        })
+        .expect("selects");
+    assert!(picked.apply(&clear).expect("clears").presence.items.is_empty());
+}
+
+#[test]
+fn dragging_a_lane_sets_its_height_and_never_below_the_floor() {
+    assert_eq!(
+        gesture::resize_lane(VOLUME, 80.4),
+        Edit::Project(AutomationAction::SetLaneHeight { id: VOLUME, height: Some(80) }.into())
+    );
+    assert_eq!(
+        gesture::resize_lane(VOLUME, 3.0),
+        Edit::Project(AutomationAction::SetLaneHeight { id: VOLUME, height: Some(27) }.into())
+    );
+    let Edit::Project(action) = gesture::resize_lane(VOLUME, 120.0) else { panic!("a height is the project's") };
+    let project = project().apply(&action).expect("the automation takes it");
+    assert_eq!(project.automation.get(VOLUME).and_then(|envelope| envelope.height), Some(120));
+}
+
+#[test]
+fn zooming_multiplies_and_stays_in_range() {
+    let view = View { zoom: 40.0, ..View::default() };
+    assert_eq!(gesture::zoom_by(&view, 1.25), Edit::Timeline(TimelineAction::SetZoom { zoom: 50.0 }));
+    let close = View { zoom: 3900.0, ..View::default() };
+    assert_eq!(gesture::zoom_by(&close, 1.25), Edit::Timeline(TimelineAction::SetZoom { zoom: 4000.0 }));
+    let far = View { zoom: 2.1, ..View::default() };
+    assert_eq!(gesture::zoom_by(&far, 0.8), Edit::Timeline(TimelineAction::SetZoom { zoom: 2.0 }));
+    assert_eq!(gesture::zoom_reset(), Edit::Timeline(TimelineAction::SetZoom { zoom: 40.0 }));
+}
+
+#[test]
+fn j_and_k_step_the_track_selection_and_stop_at_the_ends() {
+    let tracks = [DRUMS, BASS];
+    let select = |track| {
+        Some(Edit::Timeline(TimelineAction::SelectTracks {
+            tracks: vec![track],
+            how: Pick::Only,
+        }))
+    };
+    assert_eq!(gesture::step_track_selection(&tracks, &[], 1), select(DRUMS));
+    assert_eq!(gesture::step_track_selection(&tracks, &[DRUMS], 1), select(BASS));
+    assert_eq!(gesture::step_track_selection(&tracks, &[BASS], 1), select(BASS));
+    assert_eq!(gesture::step_track_selection(&tracks, &[BASS], -1), select(DRUMS));
+    assert_eq!(gesture::step_track_selection(&[], &[], 1), None);
+}
+
+#[test]
+fn transport_keys_are_the_transports_actions() {
+    assert_eq!(gesture::transport_command("40044", false, 0.0, 2.0), Some(Edit::Transport(TransportAction::Play)));
+    assert_eq!(gesture::transport_command("40044", true, 0.0, 2.0), Some(Edit::Transport(TransportAction::Stop)));
+    assert_eq!(
+        gesture::transport_command("40161", true, 3.0, 2.0),
+        Some(Edit::Transport(TransportAction::Seek { seconds: 0.0 }))
+    );
+    assert_eq!(
+        gesture::transport_command("40837", false, 3.0, 2.0),
+        Some(Edit::Timeline(TimelineAction::SetEditCursor { at: 5.0 }))
+    );
+    assert_eq!(
+        gesture::transport_command("40838", false, 1.0, 2.0),
+        Some(Edit::Timeline(TimelineAction::SetEditCursor { at: 0.0 }))
+    );
+    // Play/pause and record: no contract has them yet.
+    assert_eq!(gesture::transport_command("40073", false, 0.0, 2.0), None);
+    assert_eq!(gesture::transport_command("1013", false, 0.0, 2.0), None);
+}

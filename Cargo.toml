@@ -155,6 +155,8 @@ time-conformance = { path = "foundation/time-conformance" }
 timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
 timeline-state = { path = "features/project/transport/timeline-state" }
+timeline-view = { path = "features/project/timeline/timeline-view" }
+timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 track = { path = "features/project/tracks/track" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }

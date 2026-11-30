@@ -13525,6 +13525,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "timeline-view"
+version = "0.1.0"
+dependencies = [
+ "audio-controls",
+ "audio-item",
+ "automation",
+ "dioxus",
+ "dioxus-ssr",
+ "item",
+ "marker",
+ "mixer",
+ "mixer-view",
+ "mixer-view-model",
+ "project",
+ "strip-art",
+ "timeline",
+ "timeline-view-model",
+ "tracing",
+ "track",
+]
+
+[[package]]
+name = "timeline-view-model"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "automation",
+ "fx-chain",
+ "item",
+ "marker",
+ "mixer",
+ "mixer-view-model",
+ "project",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "timeline",
+ "track",
+ "transport",
+]
+
+[[package]]
 name = "tiny-skia"
 version = "0.11.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
