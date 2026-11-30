@@ -55,6 +55,7 @@ dock-model = { path = "features/ui/kit/dock-model" }
 drum-trigger-dsp = { path = "features/dsp/drum-trigger/drum-trigger-dsp" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
 dynamics-dsp = { path = "features/dsp/dynamics/dynamics-dsp" }
+dynamics-view = { path = "features/dsp/dynamics/dynamics-view" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }

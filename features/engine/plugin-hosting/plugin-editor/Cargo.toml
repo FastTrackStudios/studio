@@ -10,6 +10,12 @@ description = "The plug-in editors' shared side: the FX stack's editor (focus, a
 kind = "ui"
 
 [features]
+# The effects whose param trees persist their editor form.
+fx-comp = ["editor", "plugin-core/fx-comp"]
+fx-delay = ["editor", "plugin-core/fx-delay"]
+fx-modulation = ["editor", "plugin-core/fx-modulation"]
+fx-reverb = ["editor", "plugin-core/fx-reverb"]
+fx-saturate = ["editor", "plugin-core/fx-saturate"]
 editor = ["dep:plugin-core", "dep:fts-audio-ui", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot", "dep:dioxus"]
 
 [dependencies]

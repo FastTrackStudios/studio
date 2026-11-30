@@ -1,0 +1,61 @@
+[package]
+name = "dynamics-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The compressor's face: the compressor and limiter editors, their faces, meters and visualiser"
+
+[package.metadata.style]
+kind = "ui"
+
+# Old Studio's plugin-ui feature names, kept so the code's cfgs are as they
+# were. `comp-ui` and `comp-viz` are on by default so the crate's build covers
+# them; `comp-native` builds dioxus-native, whose network stack needs
+# OpenSSL, which the dev shell does not carry yet.
+[features]
+default = ["comp-ui", "comp-viz"]
+comp-profiles = ["dep:eq-view", "eq-view/eq-ui"]
+comp-ui = ["comp-profiles", "dep:dioxus", "dep:fts-audio-ui", "dep:web-time"]
+comp-viz = ["dep:blitz-dom", "blitz-dom/custom-widget", "dep:bytemuck", "bytemuck/derive", "dep:dioxus-native-dom", "dep:vello", "dep:fts-audio-ui", "fts-audio-ui/shader"]
+comp-native = ["comp-ui", "dep:plugin-core", "plugin-core/fx-comp", "plugin-core/fx-limiter", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-comp", "dep:theme", "dep:fts-audio-ui", "dep:atomic_float", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot", "dep:preset-browser", "preset-browser/ui", "eq-view/eq-native"]
+
+[dependencies]
+# To redirect to the `dynamics` contract once it exists: the face reads the
+# compressor's parameters and profiles from the library today (and the EQ's,
+# for its side-chain EQ, from eq-dsp).
+dynamics-dsp.workspace = true
+eq-dsp.workspace = true
+dsp-core.workspace = true
+anyrender.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+eq-view = { workspace = true, optional = true, default-features = false }
+dioxus = { workspace = true, optional = true }
+fts-audio-ui = { workspace = true, optional = true }
+theme = { workspace = true, optional = true }
+plugin-core = { workspace = true, optional = true }
+plugin-editor = { workspace = true, optional = true }
+preset-browser = { workspace = true, optional = true }
+nice-plug = { workspace = true, optional = true }
+nice-plug-dioxus = { workspace = true, optional = true }
+dioxus-native-dom = { workspace = true, optional = true }
+blitz-dom = { workspace = true, optional = true }
+bytemuck = { workspace = true, optional = true }
+vello = { workspace = true, optional = true }
+atomic_float = { workspace = true, optional = true }
+parking_lot = { workspace = true, optional = true }
+web-time = { workspace = true, optional = true }
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true
+
+[dev-dependencies]
+nice-plug.workspace = true
+serde_json.workspace = true
+
+[[test]]
+name = "param_round_trip"
+path = "tests/param_round_trip.rs"
+required-features = ["comp-native"]

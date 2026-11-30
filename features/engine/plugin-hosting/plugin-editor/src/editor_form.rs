@@ -19,3 +19,41 @@ pub trait EditorFormParams {
         *self.editor_form_cell().write() = form.id().to_string();
     }
 }
+
+// Each effect's param tree persists its form here (moved from each effect's
+// `ui::params` in old Studio's plugin-ui: the trait and the trees are both
+// outside a `<feature>-view` crate, so the impls sit beside the trait).
+#[cfg(feature = "fx-comp")]
+impl EditorFormParams for plugin_core::fx::comp::CompParams {
+    fn editor_form_cell(&self) -> &parking_lot::RwLock<String> {
+        &self.editor_form
+    }
+}
+
+#[cfg(feature = "fx-delay")]
+impl EditorFormParams for plugin_core::fx::delay::DelayParams {
+    fn editor_form_cell(&self) -> &parking_lot::RwLock<String> {
+        &self.editor_form
+    }
+}
+
+#[cfg(feature = "fx-modulation")]
+impl EditorFormParams for plugin_core::fx::modulation::ModParams {
+    fn editor_form_cell(&self) -> &parking_lot::RwLock<String> {
+        &self.editor_form
+    }
+}
+
+#[cfg(feature = "fx-reverb")]
+impl EditorFormParams for plugin_core::fx::reverb::ReverbParams {
+    fn editor_form_cell(&self) -> &parking_lot::RwLock<String> {
+        &self.editor_form
+    }
+}
+
+#[cfg(feature = "fx-saturate")]
+impl EditorFormParams for plugin_core::fx::saturate::SatParams {
+    fn editor_form_cell(&self) -> &parking_lot::RwLock<String> {
+        &self.editor_form
+    }
+}
