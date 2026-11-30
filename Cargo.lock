@@ -4608,6 +4608,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "face"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "parameters",
+]
+
+[[package]]
 name = "facet"
 version = "0.50.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12062,9 +12071,13 @@ dependencies = [
  "bytemuck",
  "dioxus",
  "dioxus-native-dom",
+ "dioxus-ssr",
  "eq-view",
+ "face",
  "fontique 0.12.0",
  "fts-audio-ui",
+ "futures-channel",
+ "futures-util",
  "kurbo 0.13.1",
  "nice-plug",
  "nice-plug-dioxus",

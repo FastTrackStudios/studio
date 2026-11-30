@@ -6,6 +6,7 @@
 //! here.
 
 pub mod faces;
+pub mod forms;
 
 /// The live picture of what the effect is doing — one widget, two painters:
 /// WGSL where the renderer hands over a device, vectors where it does not.

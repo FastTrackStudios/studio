@@ -78,6 +78,7 @@ engraver = { path = "features/music/engraving/engraver" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 event-dsp = { path = "features/project/editing-tools/event-dsp" }
+face = { path = "features/ui/kit/face" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 fixture = { path = "features/lighting/fixtures/fixture" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }

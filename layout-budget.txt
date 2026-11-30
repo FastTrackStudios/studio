@@ -50,6 +50,7 @@
   16 eq-dsp
    3 eq-view
    0 event-dsp
+   1 face
    1 finale-import
   14 fixture
   12 fts-audio-ui
@@ -115,7 +116,7 @@
    0 nam-library
    0 nam-plugin-chunk
    2 offline-device
-  43 parameters
+  44 parameters
   12 patch
    0 pitch-detection-dsp
   16 pitch-dsp
