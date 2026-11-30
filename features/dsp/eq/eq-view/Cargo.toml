@@ -1,0 +1,23 @@
+[package]
+name = "eq-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The EQ's face, drawn: the spectrum analyser's painters"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# To redirect to the `eq` contract once it exists: the analyser's settings
+# come from the library today.
+eq-dsp.workspace = true
+anyrender.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+
+# `eq-panel` (the analyser's settings panel) needs architect-ui and
+# plugin-core, which are not in this workspace; its code is kept behind it.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("eq-panel"))'] }

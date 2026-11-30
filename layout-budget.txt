@@ -19,12 +19,13 @@
    0 dock
    1 dock-model
    0 drum-trigger-dsp
-  13 dsp-core
+  15 dsp-core
    0 dynamics-dsp
    1 effect-stack
    0 engine
    2 engraver
-   2 eq-dsp
+   3 eq-dsp
+   0 eq-view
    1 finale-import
    0 gdtf
    2 graph-engine
@@ -54,7 +55,7 @@
    0 mic-modeling-dsp
    1 midi
    0 modulation-dsp
-   0 multiband-dsp
+   1 multiband-dsp
    8 music-catalog
    2 offline-device
    2 pitch-dsp
@@ -68,7 +69,8 @@
    2 project-document
    0 reverb-dsp
    1 rpp
-   0 saturation-dsp
+   1 saturation-dsp
+   0 saturation-view
    4 song-map
    2 sound-card
    1 studio-engine

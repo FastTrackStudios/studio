@@ -53,6 +53,7 @@ dynamics-dsp = { path = "features/dsp/dynamics/dynamics-dsp" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
+eq-view = { path = "features/dsp/eq/eq-view" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
@@ -95,6 +96,7 @@ project-document = { path = "features/project/document/project-document" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 rpp = { path = "features/project/import/rpp" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
+saturation-view = { path = "features/dsp/saturation/saturation-view" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
 studio-engine = { path = "apps/studio-engine" }
@@ -155,6 +157,10 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 frame = { git = "https://github.com/FastTrackStudios/frame", rev = "fbc6c2031d9ac84c8f79fa793b603306d3afa1e6", features = ["host-scene", "live", "theme"] }
 # Dioxus at old Studio's (and Frame's, and architect's) revision.
 dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41", default-features = false, features = ["lib"] }
+# The faces' drawing: anyrender command lists (Frame's and Blitz's versions).
+anyrender = "0.14"
+kurbo = "0.13"
+peniko = "0.6"
 # facet: the dock's and the theme's serialisation (old Studio's versions).
 facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
 facet-json = { version = "0.50.0-rc.7" }

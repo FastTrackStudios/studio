@@ -3010,6 +3010,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "eq-view"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "eq-dsp",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9061,6 +9071,18 @@ dependencies = [
  "dsp-core",
  "effect-stack",
  "libm",
+]
+
+[[package]]
+name = "saturation-view"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "dsp-core",
+ "kurbo 0.13.1",
+ "multiband-dsp",
+ "peniko 0.6.1",
+ "saturation-dsp",
 ]
 
 [[package]]
