@@ -12514,6 +12514,7 @@ dependencies = [
  "audio-item",
  "audio-item-document",
  "audio-item-player",
+ "comping",
  "divan",
  "dmx",
  "graph-engine",
