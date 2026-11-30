@@ -68,7 +68,9 @@ dmx-out-conformance = { path = "features/lighting/dmx-out/dmx-out-conformance" }
 dmx-out-fake = { path = "features/lighting/dmx-out/dmx-out-fake" }
 dock = { path = "features/ui/kit/dock" }
 dock-model = { path = "features/ui/kit/dock-model" }
+drum-trigger = { path = "features/dsp/drum-trigger/drum-trigger" }
 drum-trigger-dsp = { path = "features/dsp/drum-trigger/drum-trigger-dsp" }
+drum-trigger-engine = { path = "features/dsp/drum-trigger/drum-trigger-engine" }
 drum-trigger-view = { path = "features/dsp/drum-trigger/drum-trigger-view" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
 dynamics-dsp = { path = "features/dsp/dynamics/dynamics-dsp" }

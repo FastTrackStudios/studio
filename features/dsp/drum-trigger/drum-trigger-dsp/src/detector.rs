@@ -12,6 +12,8 @@
 use dsp_core::audio::db::{db_to_linear, linear_to_db};
 use dsp_core::audio::envelope::EnvelopeFollower;
 
+use drum_trigger::DetectAlgorithm;
+
 use crate::spectral_flux::{DEFAULT_FFT_SIZE, DEFAULT_HOP_SIZE, FluxMode, SpectralFluxDetector};
 
 /// Sidechain detection mode — how the raw input is converted to a level.
@@ -21,25 +23,6 @@ pub enum DetectMode {
     Peak,
     /// RMS envelope (windowed).
     Rms,
-}
-
-/// Detection algorithm selection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DetectAlgorithm {
-    /// Time-domain envelope following (lowest latency, suitable for live).
-    PeakEnvelope,
-    /// Spectral flux onset detection (FFT-based).
-    SpectralFlux,
-    /// `SuperFlux` with vibrato suppression (FFT-based, highest accuracy).
-    SuperFlux,
-    /// High frequency content — best for percussive onsets.
-    Hfc,
-    /// Complex domain — catches soft/tonal onsets.
-    ComplexDomain,
-    /// Rectified complex domain — best single classical ODF.
-    RectifiedComplexDomain,
-    /// Modified KL divergence — sensitive to quiet onsets.
-    ModifiedKl,
 }
 
 /// Detector state machine states.

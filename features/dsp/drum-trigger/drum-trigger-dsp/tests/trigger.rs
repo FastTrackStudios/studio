@@ -14,9 +14,10 @@
 )]
 
 use drum_trigger_dsp::chain::TriggerChain;
-use drum_trigger_dsp::detector::{DetectAlgorithm, DetectMode, TriggerDetector};
+use drum_trigger::{DetectAlgorithm, VelocityCurve};
+use drum_trigger_dsp::detector::{DetectMode, TriggerDetector};
 use drum_trigger_dsp::sampler::{MixMode, Sample, Sampler, VelocityLayer};
-use drum_trigger_dsp::velocity::{VelocityCurve, VelocityMapper};
+use drum_trigger_dsp::velocity::VelocityMapper;
 use dsp_core::audio::{AudioConfig, Processor};
 
 const SAMPLE_RATE: f64 = 48000.0;

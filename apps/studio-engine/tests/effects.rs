@@ -344,3 +344,14 @@ fn the_mic_modeller_is_built_in_or_says_its_models_are_missing() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn the_drum_trigger_is_built_in_and_its_sound_passes_through_untouched() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:drum-trigger"));
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "drum-trigger", latency: 0 }]);
+    // It hears the clicks and makes notes of them (on its `midi` out); the
+    // sound goes on as it came.
+    assert_eq!(from_the_start(&engine, 48_000), dry(48_000));
+}

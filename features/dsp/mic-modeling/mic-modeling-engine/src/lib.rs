@@ -374,6 +374,8 @@ pub struct Mic {
     #[control]
     collector: Collector<Box<Mics>>,
     mics: Box<Mics>,
+    /// The values the mics play.
+    playing: Values,
     /// The look-ahead the models carry at this rate, frames.
     latency: u32,
 }
@@ -407,6 +409,7 @@ impl Mic {
             returns,
             collector,
             Box::new(mics),
+            values,
             latency,
         ))
     }
@@ -510,18 +513,19 @@ impl Processor for MicProcessor {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let mut made_with = None;
         while let Some((mics, values)) = self.made.pop() {
             let replaced = core::mem::replace(&mut self.mics, mics);
             self.returns.give(replaced);
-            made_with = Some(values);
+            self.playing = values;
         }
-        if self.values.updated() || made_with.is_some() {
+        // Values for other models wait for their mics, which the controller
+        // sends before it publishes them (mics can arrive a block before
+        // their values: older values would set them up for other models).
+        if self.values.updated() {
             let values = *self.values.read();
-            // New mics are made with their values: write them in again only
-            // if they've moved since.
-            if made_with != Some(values) {
+            if values != self.playing && values.want() == self.playing.want() {
                 self.mics.sync(&values);
+                self.playing = values;
             }
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };

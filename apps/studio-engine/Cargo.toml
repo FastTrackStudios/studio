@@ -62,6 +62,7 @@ reverb-engine.workspace = true
 reverb.workspace = true
 reverb-dsp.workspace = true
 mic-modeling-engine.workspace = true
+drum-trigger-engine.workspace = true
 synth-engine.workspace = true
 synth-dsp.workspace = true
 sampler-engine.workspace = true

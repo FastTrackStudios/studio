@@ -4101,13 +4101,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "drum-trigger"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "drum-trigger-dsp"
 version = "0.1.0"
 dependencies = [
+ "drum-trigger",
  "dsp-core",
  "eq-dsp",
  "rustfft",
  "symphonia",
+]
+
+[[package]]
+name = "drum-trigger-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "drum-trigger",
+ "drum-trigger-dsp",
+ "dsp-core",
+ "midi",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -4117,11 +4142,13 @@ dependencies = [
  "anyrender",
  "atomic_float",
  "dioxus",
+ "drum-trigger",
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "peniko 0.6.1",
  "plugin-core",
  "serde_json",
@@ -14101,6 +14128,7 @@ dependencies = [
  "comping",
  "divan",
  "dmx",
+ "drum-trigger-engine",
  "effect-slot",
  "fx-chain",
  "graph",
