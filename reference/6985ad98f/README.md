@@ -11,6 +11,7 @@ whole thing can be redone on another machine.
 |---|---|
 | `MANIFEST.tsv` | One row per reference render: file, sha256, frames, channels, rate, format, sample peak, the engine's own integrated LUFS and true peak, length, self-identity, and the actions that made it |
 | `INPUTS.tsv` | sha256 of every generated media file the sessions were rendered from (check yours against it before comparing) |
+| `plain/MANIFEST.tsv`, `plain/INPUTS.tsv` | The second set, **plain**: the same seven files rendered with nothing added (see "The plain set"). The manifest has one more column, `switches`, naming exactly what each render was made with |
 | `sessions/<name>/` | The inputs: each fixture's `.RPP`, `fixture.toml` (and `chart-repeats.kf`), copied unchanged from the old tree's `crates/studio-engine/extensions/daw/tests/fixtures/sessions/`. `Waltz/Waltz.RPP` comes from `.../fixtures/new/from-rpp/`; `Waltz/fixture.toml` is written here (see below) |
 | `actions.json` | **G1**: every action of the old engine (290), each with its description and the JSON Schemas of what it takes and gives, sorted by id |
 | `mcp-tools.json` | **G1**: the engine's MCP tools (5) and `studio-mcp`'s tools (39), with their input schemas, sorted by name |
@@ -18,12 +19,13 @@ whole thing can be redone on another machine.
 | `seeds.txt` | The id list the gathering was seeded with: Appendix B of `proposals/studio/parity/project.md` (Codys-Wright/rust-best-practices, branch `studio-rewrite`, `c84f513`) |
 | `../render-old.sh`, `../old-engine.py` | The scripts that made all of it (Python standard library only) |
 
-The WAVs themselves are not in git. Each is 2.8 to 7.7 MB; together with
-their checks they come to 433 MB. On thebattleship they are in
+The WAVs themselves are not in git. Each is 2.8 to 7.7 MB; both sets
+with their checks come to 795 MB. On thebattleship they are in
 `/run/media/Development/studio/reference/6985ad98f/`:
 
 ```
-renders/<session>.wav          the references (MANIFEST.tsv's files)
+renders/<session>.wav          the references (MANIFEST.tsv's files), and
+                               arrangements-big-chorus.wav (see below)
 renders/<session>.json         MIX_RENDER's answer, the args, open/render times
 renders/<session>.engine.log   the engine's log for that render
 checks/again/                  a second render of each, in fresh engines
@@ -32,6 +34,13 @@ checks/user-home-{1,2}/        two renders with the user's real HOME (see "HOME"
 work/<run>/<session>/          the sessions as staged and opened
 lists/                         actions.json, mcp-tools.json, actions-pieces.json, lists.engine.log
 MANIFEST.tsv, INPUTS.tsv
+plain/renders/                 the plain set (plain/MANIFEST.tsv's files), .json and .engine.log as above
+plain/checks/again/            a second plain render of each, in fresh engines
+plain/checks/full/             a third, with MIX_RENDER `full: true`
+plain/checks/trial/            the first plain run (default MIX_RENDER for every session)
+plain/checks/default-path/     markers-only's two 0-frame renders by the default MIX_RENDER path
+plain/work/, plain/checks/work/  the sessions as staged and opened
+plain/MANIFEST.tsv, plain/INPUTS.tsv
 ```
 
 ## The renders
@@ -69,10 +78,29 @@ None of these sessions has free-running modulation or a time-based seed:
 there are no third-party plug-ins, and the fixture media come from a
 seeded generator.
 
-**arrangements = multitrack-click.** The two renders are identical. Their
-RPPs differ only in marker GUIDs and their media are the same. The
-"Big Chorus" branch that the arrangements fixture builds at test time is
-not rendered here: these references render the song as its file holds it.
+**arrangements = multitrack-click: `arrangements.wav` is a duplicate.**
+The two renders are identical. Their RPPs differ only in marker GUIDs,
+and their media are the same.
+
+**`arrangements-big-chorus.wav`** is the arrangements fixture's "Big
+Chorus" arrangement, made over MCP the way the old fixture test makes it
+(`tests/fixtures/check.rs` `arrangements`), and then rendered:
+
+1. `SESSION_OPEN` the RPP.
+2. `SESSION_CHECKPOINT {"name":"Big Chorus"}`.
+3. `SESSION_OPEN` the branch `arrangements.session/Big Chorus`.
+4. `SECTION_INSERT {"kind":"chorus","from":"Verse 1","to":"Verse 1 end"}`.
+5. `SESSION_SAVE`.
+6. `MIX_RENDER`, with the branch still open.
+
+Its sections came out as the fixture expects: IN 0–4 s, CH A 4–12 s,
+CH B 12–16 s. **Its audio is still byte-identical to
+`multitrack-click.wav` and `arrangements.wav`** (sha256 `118678157d0a…552b33`;
+self-identical over two fresh engines). `SECTION_INSERT` only relabels the
+span: the verse becomes a chorus, and no item is copied or moved, so the
+arrangement changes the song's sections but not its sound. Even made
+properly, the arrangement can't tell the two sessions apart by ear. It is
+in `MANIFEST.tsv` as its own row; the first seven rows are unchanged.
 
 ### What a render holds (so the new engine knows what to match)
 
@@ -111,6 +139,96 @@ anywhere. A new engine compared against them should use its synthesized
 guide, or none, as decided when the comparison is written. The
 `checks/user-home-*` renders are kept for anyone who wants the other
 case.
+
+## The plain set (`plain/`)
+
+The first set renders each song **as the old engine opens it**:
+
+- its template applied (folders and buses, FTS EQ, Comp and Saturate
+  bypassed on each instrument, template levels such as "Bass DI" 4 dB
+  down, processing and panning on Waltz);
+- its guide added (click, count and spoken cues through `FTS Guide`);
+- the file's own Click track muted.
+
+None of that is in the files, so the new engine can't null against it
+until it has all of it. The plain set renders **the files alone**.
+
+**The switch: `FTS_SESSION_PREPARE=0`, in the engine's environment.** It
+is the old engine's own: `engine_core::prepare::Prepare::for_song_in`
+(`crates/studio-engine/engine/engine-core/src/prepare.rs`) reads it, and
+every open path takes its `Prepare` from there: `SESSION_OPEN` through
+`setlist.rs`, `engine_open.rs` and `song_stream.rs`. With it set to `0`:
+
+- **organize is off**: no template folders, buses, levels or effects, and
+  no muting of trigger tracks, which is organize's too;
+- **the chart is not applied**: chart-repeats is its file, 16 s with no
+  sections built from `chart-repeats.kf`;
+- **the guide is off**: no Guide folder and no click, count or cues; the
+  file's Click is not muted, because muting it is the guide's job
+  (`engine_domain::guide`).
+
+It was checked, not assumed. Every plain render's `.json` holds
+`SESSION_TRACKS` as it was when the render ran:
+
+- every track is the file's, under the file's names and folders
+  (arrangements and multitrack-click: Click, Bass, Keys; drum-kit: its
+  11; markers-only: none);
+- none is muted, none has an effect, and every one is at 0 dB;
+- `tracks_rendered` equals the file's track count.
+
+No source was patched; nothing but this switch (and, for one session,
+`full: true`) differs from the first set's commands.
+
+| session | frames | seconds | sha256 | peak dBFS | LUFS (engine) | true peak (engine) | self-identical | switches |
+|---|---|---|---|---|---|---|---|---|
+| arrangements | 768000 | 16 | `5247cc377b5b…9f8525` | −2.4131 | −13.99 | −2.41 | yes | FTS_SESSION_PREPARE=0 |
+| chart-repeats | 768000 | 16 | `2c355abba716…3e8390` | −12.0000 | −16.05 | −12.00 | yes | FTS_SESSION_PREPARE=0 |
+| drum-kit | 768000 | 16 | `1cd68450865b…3ad3ec` | +0.3330 | −20.25 | +0.40 | yes | FTS_SESSION_PREPARE=0 |
+| markers-only | 576000 | 12 | `c4d12623b1d7…30055d` | silence | −150 | −150 | yes | FTS_SESSION_PREPARE=0, MIX_RENDER full:true |
+| multitrack-click | 768000 | 16 | `5247cc377b5b…9f8525` | −2.4131 | −13.99 | −2.41 | yes | FTS_SESSION_PREPARE=0 |
+| same-name | 384000 | 8 | `330ec98eb8ad…f23ab1` | −5.9827 | −10.05 | −5.98 | yes | FTS_SESSION_PREPARE=0 |
+| Waltz | 345600 | 7.2 | `da1b80ea5f6c…452a0f` | −11.9799 | −15.78 | −11.98 | yes | FTS_SESSION_PREPARE=0 |
+
+Self-identity: every plain render is byte-identical across
+`plain/renders/`, `plain/checks/again/` and `plain/checks/full/`, each
+made in a fresh engine. The six sessions with items are also identical
+to `plain/checks/trial/`. drum-kit's float master goes over full scale
+(+0.33 dBFS), because nothing in the file turns it down.
+
+**markers-only: the default render path writes nothing.** A song with no
+items rendered by plain MIX_RENDER (`"to": "Bridge end"`) writes a
+**0-frame** file, though its answer says `"seconds": 12`. This happened
+in three fresh engines: the trial run, the first `plain/renders/` run
+(since replaced), and the first `plain/checks/again/` run. The last is
+kept in `plain/checks/default-path/`, with a copy of the trial's. With `full: true`, it writes the 12 s of
+silence it says it rendered. So markers-only's plain reference is the
+`full: true` render: the length MIX_RENDER was asked for and answered.
+The manifest's `switches` column says so. In the first set, the guide's
+tracks give the song items, so this never came up.
+
+**What can't be turned off without a patch:** an arrangement made after
+opening. `SECTION_INSERT` runs `organize_edit::insert`
+(`engine-project/src/organize_edit.rs`), which always ends by generating
+the guide again (`Guide::generate(GuideScope::All)`), whatever
+`FTS_SESSION_PREPARE` says. The action takes no option against it, and
+its description says so ("the guide is generated again with its cue";
+`MARKER_INSERT`'s and `ORGANIZE_PRESS`'s say the same).
+With prepare off, the Big Chorus branch came back with a Guide folder and
+the file's Click moved into it, muted. So there is **no plain Big
+Chorus**; the attempt was removed. Its audio would equal plain
+`arrangements` anyway (see above). The seven plain sessions themselves
+needed nothing beyond the one switch.
+
+Against the new engine, `just reference` in this repository prints a table
+for each set (`apps/studio-engine/tests/reference.rs`). At this commit,
+**plain: 5 of 7 null**:
+
+- arrangements, chart-repeats, multitrack-click, same-name and Waltz null,
+  with difference peaks from −162.6 to −198.7 dBFS;
+- drum-kit and markers-only are listed as expected to fail, each with its
+  reason.
+
+As opened, 0 of 7 null.
 
 ## How it was made
 
@@ -172,7 +290,24 @@ reference/render-old.sh $OLD $O/checks full --full             # full: true
 reference/render-old.sh $OLD $O/checks user-home-1 --home user # the HOME check
 reference/render-old.sh $OLD $O/checks user-home-2 --home user
 python3 -I reference/old-engine.py compare $O/renders/drum-kit.wav $O/checks/again/drum-kit.wav
+
+# The Big Chorus arrangement (the first set's style), twice
+reference/render-old.sh $OLD $O renders arrangements-big-chorus
+reference/render-old.sh $OLD $O/checks again arrangements-big-chorus
+
+# The plain set
+reference/render-old.sh $OLD $O/plain renders --env FTS_SESSION_PREPARE=0
+reference/render-old.sh $OLD $O/plain/checks again --env FTS_SESSION_PREPARE=0
+reference/render-old.sh $OLD $O/plain/checks full --full --env FTS_SESSION_PREPARE=0
+# markers-only's reference and its check, with full: true (see "The plain set")
+reference/render-old.sh $OLD $O/plain renders --full --env FTS_SESSION_PREPARE=0 markers-only
+reference/render-old.sh $OLD $O/plain/checks again --full --env FTS_SESSION_PREPARE=0 markers-only
 ```
+
+`--env KEY=VALUE` sets a switch in the engine's environment and records
+it in each render's `.json`. Each render's `.json` also holds the steps
+it ran, the song's `SESSION_TRACKS` and `SESSION_SECTIONS` as they were
+when it rendered, and MIX_RENDER's answer.
 
 For each session, `render-old.sh` does the following (the code is in
 `old-engine.py render`):
@@ -209,7 +344,13 @@ Run twice; both outputs were byte-identical.
 python3 -I reference/old-engine.py manifest --renders $O/renders \
   --against $O/checks/again $O/checks/full \
   --out $O/MANIFEST.tsv --work $O/work/renders --inputs $O/INPUTS.tsv
+python3 -I reference/old-engine.py manifest --renders $O/plain/renders \
+  --against $O/plain/checks/again $O/plain/checks/full --switches \
+  --out $O/plain/MANIFEST.tsv --work $O/plain/work/renders --inputs $O/plain/INPUTS.tsv
 ```
+
+`self_identical` counts the `--against` folders that have the session. The
+first set's Big Chorus has only `checks/again`, so it reads `yes (1/1)`.
 
 ## The recipe, corrected
 
@@ -292,7 +433,8 @@ Against parity/project.md's Appendix B (a static scan):
 - **R2** (drum-kit with its fx chain at 64, 128 and 1024 frames,
   render-ahead on and off), **R3** (Unbreakable) and **R4** (the
   `template.rpp` round trip) are not made. This folder is R1 and G1 only.
-- The `arrangements` "Big Chorus" branch is not rendered.
+- No plain "Big Chorus": it can't be made without the guide (see "The
+  plain set").
 - No loudness tool beyond the engine's own was run. Its LUFS and true
   peak are in the manifest; a comparison should measure both sides with
   the same tool.
