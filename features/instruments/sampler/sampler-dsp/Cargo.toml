@@ -15,6 +15,7 @@ facet-styx = "5.0.0-rc.7"
 facet-toml = "0.50.0-rc.7"
 realfft = "3.0"
 sound-tags = { workspace = true }
+studio-utils = { workspace = true }
 sample-stream = { workspace = true, features = ["load", "engine-core"] }
 serde = { version = "1.0", features = ["derive"] }
 tracing = { workspace = true, features = ["std"] }

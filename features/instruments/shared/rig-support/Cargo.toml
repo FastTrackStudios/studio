@@ -1,0 +1,19 @@
+[package]
+name = "rig-support"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What every rig shares that starts no engine: its styx config folders, footswitch gestures, MIDI learn, mixer levels, locking and its thread"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+facet = { version = "0.50.0-rc.7", features = ["reflect"] }
+facet-styx = "5.0.0-rc.7"
+tracing = { workspace = true, features = ["std"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The rig threads' shared runtime (thread.rs).
+tokio = { workspace = true, features = ["rt-multi-thread"] }

@@ -93,6 +93,7 @@ modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
 multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
 music-catalog = { path = "features/music/shared/music-catalog" }
 nam-library = { path = "features/instruments/neural-amps/nam-library" }
+nam-plugin-chunk = { path = "features/project/import/nam-plugin-chunk" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
@@ -107,6 +108,9 @@ project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 rig-dsp = { path = "features/instruments/shared/rig-dsp" }
+rig-grid = { path = "features/instruments/shared/rig-grid" }
+rig-model = { path = "features/instruments/shared/rig-model" }
+rig-support = { path = "features/instruments/shared/rig-support" }
 rpp = { path = "features/project/import/rpp" }
 rpp-to-project = { path = "features/project/import/rpp-to-project" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
@@ -119,6 +123,7 @@ sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-tags = { path = "features/instruments/shared/sound-tags" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 studio-engine = { path = "apps/studio-engine" }
+studio-utils = { path = "features/instruments/shared/studio-utils" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }
@@ -190,6 +195,12 @@ facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
 facet-json = { version = "0.50.0-rc.7" }
 facet-styx = { version = "5.0.0-rc.7" }
 uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
+# ── Patches ──
+# neural-amp-modeler (rig-dsp, nam-library) runs every capture on valverig-nam;
+# today's Studio patches it to its vendored copy, which adds wide x86 registers
+# with bit-for-bit the same output (FTS-PATCH.md in that folder).
+[patch.crates-io]
+valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 
 # ── Profiles: today's Studio's, so kache keys for the crates both use match ──
 # (FastTrackStudios/studio main, Cargo.toml). Change them only fleet-wide.

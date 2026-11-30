@@ -23,7 +23,7 @@
    0 dock
    1 dock-model
    2 drum-trigger-dsp
-  18 dsp-core
+  20 dsp-core
    2 dynamics-dsp
    1 effect-stack
    0 engine
@@ -56,7 +56,7 @@
    1 lyrics
    0 lyrics-view
    0 mackie-control
-   0 macro-modulation
+   2 macro-modulation
    8 media
    1 media-conformance
    2 media-store
@@ -67,6 +67,7 @@
    1 multiband-dsp
   10 music-catalog
    0 nam-library
+   0 nam-plugin-chunk
    2 offline-device
    0 pitch-detection-dsp
    4 pitch-dsp
@@ -81,6 +82,9 @@
    2 project-document
    2 reverb-dsp
    0 rig-dsp
+   0 rig-grid
+   1 rig-model
+   0 rig-support
    4 rpp
    2 rpp-to-project
    3 sample-stream
@@ -90,9 +94,10 @@
    4 song-map
    2 sound-card
    1 sound-space
-   2 sound-tags
+   4 sound-tags
    0 stretch-dsp
    1 studio-engine
+   3 studio-utils
    2 system-clock
    5 telemetry
    0 tempo-detect
