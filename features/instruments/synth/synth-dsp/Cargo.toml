@@ -10,8 +10,13 @@ description = "The synth's algorithms: generators (a polyphonic subtractive osci
 kind = "library"
 
 [dependencies]
+synth.workspace = true
 plugin-instance = { workspace = true }
 sampler-dsp = { workspace = true }
 signal-model = { workspace = true }
 tracing = { workspace = true, features = ["std"] }
 realfft = "3.0"
+
+[dev-dependencies]
+# The contract's parameters, positions and plain values (tests/contract.rs).
+parameters.workspace = true

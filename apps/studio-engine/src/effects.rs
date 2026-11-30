@@ -13,7 +13,7 @@
 //! | id | what | takes |
 //! |---|---|---|
 //! | `fts:reverb` | `reverb-engine`: the `reverb` contract's parameters, by number in its list | sound |
-//! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
+//! | `fts:synth` | `synth-engine`, its native oscillator: the `synth` contract's parameters, by number in its list | MIDI |
 //! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
 //! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON) | sound and MIDI |
 //! | `fts:gain`, `fts:eq`, `fts:comp`, `fts:delay`, `fts:gate`, `fts:drive`, `fts:transient` | that one signal block, run by `signal-engine` | sound |
@@ -151,8 +151,16 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
             let (controller, processor) = synth_engine::Synth::new(making.max_frames, making.rate.hz() as f32);
             let oscillator = synth_dsp::NativeOscillator::new(making.rate.hz());
             controller.play(Box::new(oscillator)).map_err(|_| failed("its generator wasn't taken".into()))?;
-            // The controller frees what comes back; the processor holds the generator.
-            Box::new(processor)
+            return Ok(Made {
+                processor: Box::new(processor),
+                // The slot's values are all of them: one taken off goes back
+                // to the contract's default.
+                parameters: Box::new(move |values: &[ParamValue]| {
+                    controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
+                    controller.collect();
+                }),
+                instance: None,
+            });
         }
         "sampler" => {
             let spec = slot.state.as_deref().ok_or_else(|| failed("its state names no instrument".into()))?;

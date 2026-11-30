@@ -87,6 +87,8 @@ comping.workspace = true
 plugin-host-fake.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
+# The instruments' parameter numbers (tests/instruments.rs).
+synth.workspace = true
 routing.workspace = true
 time-conformance.workspace = true
 midi-conventions.workspace = true

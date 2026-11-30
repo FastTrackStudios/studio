@@ -14113,6 +14113,7 @@ dependencies = [
  "signal-dsp",
  "signal-engine",
  "sound-card",
+ "synth",
  "synth-dsp",
  "synth-engine",
  "system-clock",
@@ -14712,13 +14713,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "synth"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "synth-dsp"
 version = "0.1.0"
 dependencies = [
+ "parameters",
  "plugin-instance",
  "realfft",
  "sampler-dsp",
  "signal-model",
+ "synth",
  "tracing",
 ]
 
@@ -14729,10 +14739,13 @@ dependencies = [
  "architect",
  "audio",
  "midi",
+ "parameters",
  "plugin-instance",
  "processor",
  "processor-conformance",
+ "synth",
  "synth-dsp",
+ "thiserror 2.0.21",
  "time 0.1.0",
 ]
 

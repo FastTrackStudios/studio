@@ -231,6 +231,7 @@ studio-utils = { path = "features/instruments/shared/studio-utils" }
 sync = { path = "features/session/sync/sync" }
 sync-conformance = { path = "features/session/sync/sync-conformance" }
 sync-fake = { path = "features/session/sync/sync-fake" }
+synth = { path = "features/instruments/synth/synth" }
 synth-dsp = { path = "features/instruments/synth/synth-dsp" }
 synth-engine = { path = "features/instruments/synth/synth-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
