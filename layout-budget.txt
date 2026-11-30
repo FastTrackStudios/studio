@@ -42,7 +42,7 @@
    2 graph-engine
    0 hits-dsp
    1 interchange
-  12 item
+  13 item
    0 key-bindings
    1 keyboard-focus
    5 keyflow-lang
@@ -64,7 +64,7 @@
    0 lyrics-view
    0 mackie-control
    3 macro-modulation
-   7 marker
+   8 marker
    8 media
    1 media-conformance
    2 media-store
@@ -88,7 +88,7 @@
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  29 processor
+  30 processor
    5 processor-conformance
    5 project
    1 project-conformance
@@ -103,6 +103,7 @@
    0 sampler-dsp
   13 saturation-dsp
    0 saturation-view
+   0 session
    0 signal-dsp
    0 signal-grid
    2 signal-model
@@ -120,12 +121,12 @@
    0 tempo-detect
    8 tempo-map
   14 theme
-  36 time
+  37 time
    2 time-conformance
    0 timecode
-   0 timeline
+   1 timeline
    0 timeline-state
-  17 track
+  18 track
    1 track-conformance
    2 track-fader
    2 transient-dsp
