@@ -42,7 +42,7 @@
    2 graph-engine
    0 hits-dsp
    1 interchange
-  12 item
+  14 item
    0 key-bindings
    1 keyboard-focus
    5 keyflow-lang
@@ -72,6 +72,8 @@
   11 mic-modeling-dsp
    0 mic-modeling-view
    1 midi
+   1 midi-item
+   0 midi-item-document
    7 mixer
   11 modulation-dsp
    0 modulation-view
@@ -88,7 +90,7 @@
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  29 processor
+  31 processor
    5 processor-conformance
    5 project
    1 project-conformance
@@ -118,15 +120,15 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-   9 tempo-map
+  18 tempo-map
   14 theme
-  37 time
+  39 time
    2 time-conformance
-   0 timebase
+  15 timebase
    0 timecode
    0 timeline
    0 timeline-state
-  18 track
+  20 track
    1 track-conformance
    2 track-fader
    2 transient-dsp

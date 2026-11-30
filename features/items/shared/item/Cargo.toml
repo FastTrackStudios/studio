@@ -12,10 +12,12 @@ kind = "contract"
 [dependencies]
 track.workspace = true
 processor.workspace = true
+timebase.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+tempo-map.workspace = true
 time.workspace = true
 serde_json.workspace = true

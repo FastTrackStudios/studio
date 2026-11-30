@@ -1,0 +1,24 @@
+[package]
+name = "midi-item"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The MIDI kind of item: its notes, channel messages, note expression, sysex and meta events in ticks, every edit the MIDI editor makes and its rule"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+item.workspace = true
+track.workspace = true
+time = { workspace = true, features = ["serde"] }
+tempo-map.workspace = true
+timebase.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+proptest = "1"

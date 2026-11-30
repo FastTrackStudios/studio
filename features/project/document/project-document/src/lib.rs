@@ -438,13 +438,40 @@ fn read_items(doc: &LoroDoc) -> Vec<Item> {
                 length: number(fields, "length")?,
                 offset: number(fields, "offset").unwrap_or(0.0),
                 rate: number(fields, "rate").unwrap_or(1.0),
-                fade_in: Fade::linear(number(fields, "fade_in").unwrap_or(0.0)),
-                fade_out: Fade::linear(number(fields, "fade_out").unwrap_or(0.0)),
+                fade_in: Fade {
+                    shape: field(fields, "fade_in_shape").unwrap_or_default(),
+                    curve: number(fields, "fade_in_curve").unwrap_or(0.0),
+                    ..Fade::linear(number(fields, "fade_in").unwrap_or(0.0))
+                },
+                fade_out: Fade {
+                    shape: field(fields, "fade_out_shape").unwrap_or_default(),
+                    curve: number(fields, "fade_out_curve").unwrap_or(0.0),
+                    ..Fade::linear(number(fields, "fade_out").unwrap_or(0.0))
+                },
                 muted: flag(fields, "muted"),
                 data,
+                timebase: field(fields, "timebase").unwrap_or_default(),
+                beats: field(fields, "beats").unwrap_or_default(),
+                ruler: field(fields, "ruler").unwrap_or_default(),
+                snap_offset: number(fields, "snap_offset").unwrap_or(0.0),
+                locked: flag(fields, "locked"),
+                group: number(fields, "group").map(|group| group as u32),
+                loop_source: flag(fields, "loop_source"),
+                reversed: flag(fields, "reversed"),
+                pitch: number(fields, "pitch").unwrap_or(0.0),
+                preserve_pitch: !matches!(fields.get("preserve_pitch"), Some(LoroValue::Bool(false))),
+                stretch_markers: field(fields, "stretch_markers").unwrap_or_default(),
+                color: number(fields, "color").map(|color| color as u32),
+                notes: text(fields, "notes").unwrap_or_default(),
             })
         })
         .collect()
+}
+
+/// A field holding a value of its own (a shape, a ruler, a list), or
+/// `None` when it's missing or a merge left it unreadable.
+fn field<T: DeserializeOwned>(fields: &loro::LoroMapValue, name: &str) -> Option<T> {
+    read_record(fields.get(name)?)
 }
 
 fn kind_value(value: &LoroValue) -> Option<KindValue> {
@@ -521,7 +548,29 @@ fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
         ("fade_in", LoroValue::Double(item.fade_in.seconds)),
         ("fade_out", LoroValue::Double(item.fade_out.seconds)),
         ("muted", LoroValue::Bool(item.muted)),
+        ("fade_in_shape", json(&item.fade_in.shape)),
+        ("fade_in_curve", LoroValue::Double(item.fade_in.curve)),
+        ("fade_out_shape", json(&item.fade_out.shape)),
+        ("fade_out_curve", LoroValue::Double(item.fade_out.curve)),
+        ("timebase", json(&item.timebase)),
+        ("beats", json(&item.beats)),
+        ("ruler", json(&item.ruler)),
+        ("snap_offset", LoroValue::Double(item.snap_offset)),
+        ("locked", LoroValue::Bool(item.locked)),
+        ("group", item.group.map_or(LoroValue::Null, |group| LoroValue::I64(i64::from(group)))),
+        ("loop_source", LoroValue::Bool(item.loop_source)),
+        ("reversed", LoroValue::Bool(item.reversed)),
+        ("pitch", LoroValue::Double(item.pitch)),
+        ("preserve_pitch", LoroValue::Bool(item.preserve_pitch)),
+        // One value: two people moving markers of one item at once keep the later edit whole.
+        ("stretch_markers", json(&item.stretch_markers)),
+        ("color", item.color.map_or(LoroValue::Null, |color| LoroValue::I64(i64::from(color)))),
+        ("notes", LoroValue::from(item.notes.as_str())),
     ]
+}
+
+fn json(value: &impl Serialize) -> LoroValue {
+    to_loro(&serde_json::to_value(value).expect("our own values serialize"))
 }
 
 /// Write the fields of `after` that differ from `before` (all of them for

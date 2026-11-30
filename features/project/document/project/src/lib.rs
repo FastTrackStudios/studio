@@ -219,7 +219,23 @@ impl ProjectState {
                     | ItemAction::SetRate { .. }
                     | ItemAction::SetFades { .. }
                     | ItemAction::SetItemMute { .. }
-                    | ItemAction::SetItemData { .. } => None,
+                    | ItemAction::SetItemData { .. }
+                    | ItemAction::SetFadeShape { .. }
+                    | ItemAction::SlipItem { .. }
+                    | ItemAction::SetItemTimebase { .. }
+                    | ItemAction::SetItemRuler { .. }
+                    | ItemAction::SetSnapOffset { .. }
+                    | ItemAction::SetItemLock { .. }
+                    | ItemAction::SetItemGroup { .. }
+                    | ItemAction::SetLoopSource { .. }
+                    | ItemAction::SetReverse { .. }
+                    | ItemAction::SetPitch { .. }
+                    | ItemAction::SetPreservePitch { .. }
+                    | ItemAction::AddStretchMarker { .. }
+                    | ItemAction::SetStretchMarker { .. }
+                    | ItemAction::RemoveStretchMarker { .. }
+                    | ItemAction::SetItemColor { .. }
+                    | ItemAction::SetItemNotes { .. } => None,
                 };
                 if let Some(track) = onto.filter(|track| self.tracks.get(*track).is_none()) {
                     return Err(ProjectRefusal::NoTrackForItem { track }.into());
@@ -524,6 +540,19 @@ impl ProjectAction {
                 I::SetFades { .. } => "Item fades",
                 I::SetItemMute { .. } => "Mute item",
                 I::SetItemData { .. } => "Edit item",
+                I::SetFadeShape { .. } => "Fade shape",
+                I::SlipItem { .. } => "Slip item",
+                I::SetItemTimebase { .. } => "Item timebase",
+                I::SetItemRuler { .. } => "Item tempo",
+                I::SetSnapOffset { .. } => "Snap offset",
+                I::SetItemLock { .. } => "Lock item",
+                I::SetItemGroup { .. } => "Group items",
+                I::SetLoopSource { .. } => "Loop source",
+                I::SetReverse { .. } => "Reverse item",
+                I::SetPitch { .. } | I::SetPreservePitch { .. } => "Item pitch",
+                I::AddStretchMarker { .. } | I::SetStretchMarker { .. } | I::RemoveStretchMarker { .. } => "Stretch marker",
+                I::SetItemColor { .. } => "Item colour",
+                I::SetItemNotes { .. } => "Item notes",
             },
             ProjectAction::Tempo(action) => match action {
                 E::SetTempoAt { .. } | E::SetPointTempo { .. } | E::SetSongTempo { .. } => "Tempo",
