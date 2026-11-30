@@ -1,0 +1,26 @@
+[package]
+name = "chord-chart"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The chord chart: chords, keys, time, sections, melody, cues, dynamics, lyrics lanes, settings; with the chord lexer, transpose and the LRC reader"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+default = ["serde"]
+serde = []
+highlighting = []
+syllable-splitting = []
+
+[dependencies]
+facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
+thiserror = { workspace = true, features = ["std"] }
+tracing.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+color-palette.workspace = true
+music-catalog.workspace = true
+uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
+helgoboss-midi = "0.4.0"

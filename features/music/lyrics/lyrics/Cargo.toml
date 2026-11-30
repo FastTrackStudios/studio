@@ -1,0 +1,19 @@
+[package]
+name = "lyrics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song's lyrics in layers on its timeline (lines against the song's sections, slides): the model the lyrics panel draws and the engine reads and stamps, with no UI"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+# `Lyrics::from_lrc`: timed lines from a synced `.lrc`, read by chord-chart's LRC reader.
+# On by default so the crate's own build covers it.
+default = ["lrc"]
+lrc = ["dep:chord-chart"]
+
+[dependencies]
+chord-chart = { workspace = true, optional = true }

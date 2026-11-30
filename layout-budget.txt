@@ -1,8 +1,18 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
+   6 chord-chart
+   8 color-palette
    0 engine
+   2 engraver
+   1 finale-import
+   4 keyflow-lang
+   0 keyflow-lsp
+   0 kf
+   1 lyric-alignment
+   0 lyrics
+   7 music-catalog
    1 studio-engine
    2 system-clock
-   1 telemetry
+   3 telemetry
    3 time
    0 xtask
