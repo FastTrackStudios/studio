@@ -12,6 +12,13 @@ kind = "fake"
 [dependencies]
 plugin-host.workspace = true
 parameters.workspace = true
+# Each instance's sound, as a real host's implementation makes it.
+processor.workspace = true
+audio.workspace = true
+midi.workspace = true
+time.workspace = true
 
 [dev-dependencies]
 plugin-host-conformance.workspace = true
+# The processor contract's promises, for each plug-in's sound (tests/conformance.rs).
+processor-conformance.workspace = true

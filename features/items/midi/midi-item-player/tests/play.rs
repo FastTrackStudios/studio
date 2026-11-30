@@ -235,7 +235,7 @@ fn a_note_repeated_as_another_ends_restarts_and_a_note_shorter_than_a_frame_stil
 }
 
 #[test]
-fn stopping_ends_every_sounding_note_and_playing_on_doesnt_restart_or_end_it_again() {
+fn stopping_ends_every_sounding_note_and_playing_on_starts_them_again_where_they_are() {
     let item = midi(0.0, 4.0, &[(0, 4 * Q, 60), (0, 4 * Q, 64)]);
     let mut player = Player::new(256);
     player.follow(&[item], &constant());
@@ -245,7 +245,11 @@ fn stopping_ends_every_sounding_note_and_playing_on_doesnt_restart_or_end_it_aga
     assert_eq!(player.block_with(&[(0, 24_064)]), [(24_064, off(60)), (24_064, off(64))], "on the stop's first frame");
     assert_eq!(player.sounding(), 0);
     player.playing = true;
-    assert_eq!(player.run_to(4 * 48_000), [], "no chasing, and no second note-off at its end");
+    assert_eq!(
+        player.run_to(4 * 48_000),
+        [(24_064, on(60)), (24_064, on(64)), (96_000, off(60)), (96_000, off(64))],
+        "chased where play starts, and ended once, at their end"
+    );
 }
 
 #[test]
@@ -358,4 +362,32 @@ fn a_muted_item_plays_nothing_and_nothing_plays_while_stopped() {
     player.follow(&[midi(0.0, 1.0, &[(0, Q, 60)])], &constant());
     player.playing = false;
     assert_eq!(player.block_with(&[(0, 0)]), []);
+}
+
+#[test]
+fn a_seek_into_a_note_starts_it_on_the_seeks_first_frame_at_its_own_velocity() {
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, 2 * Q, 60, 77));
+    content.notes.insert(NoteId(2), Note::new(Q, Q / 2, 64, 100));
+    content.notes.insert(NoteId(3), Note::new(3 * Q, Q, 67, 100));
+    let item = content.item(ItemId(1), TrackId(1), 0.0, 4.0);
+    let mut player = Player::new(256);
+    player.follow(&[item], &constant());
+    // Into the middle of the first note (0 to 1 s), past the second (0.5 to
+    // 0.75 s): only the first starts, on the seek's frame, at velocity 77.
+    let mut heard = player.block_with(&[(0, 40_000)]);
+    player.at = 40_000 + 256;
+    heard.extend(player.run_to(2 * 48_000));
+    assert_eq!(
+        heard,
+        [
+            (40_000, MidiEvent::note_on(0, 0, 60, 77).bytes),
+            (48_000, off(60)),
+            (72_000, on(67)),
+            (96_000, off(67)),
+        ]
+    );
+    // A loop going round into the middle of the last note starts it too.
+    let heard = player.block_with(&[(0, 96_000), (10, 80_000)]);
+    assert_eq!(heard, [(80_000, on(67))], "chased on the frame the loop lands");
 }

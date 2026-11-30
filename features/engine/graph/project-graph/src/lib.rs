@@ -15,9 +15,14 @@
 //!
 //! - **A track** has a [`Role::Player`] for each kind of item it holds that
 //!   the engine plays, into its effect chain ([`Role::Effect`], in chain
-//!   order, the ones that sound: enabled, online, and ones the engine can
-//!   make), into its [`Role::Fader`]. A track holding nothing of a kind has
-//!   no player for it.
+//!   order: every loaded one the engine puts in the graph, bypassed ones
+//!   included), into its [`Role::Fader`]. A track holding nothing of a kind
+//!   has no player for it.
+//! - **An effect takes sound, MIDI or both** ([`Takes`]). One that takes
+//!   sound hears what came before it in the chain. An instrument (MIDI, no
+//!   sound in) heads what follows it: the effects after it take its sound
+//!   and what came before it, summed. A track's MIDI goes into the first
+//!   effect that takes MIDI.
 //! - **A player's outputs are routed by their media** ([`Destination`]):
 //!   a kind declares its outputs (`item::KindPlayer::outputs`), and this
 //!   is the one place that says where each media goes. A port the graph
@@ -118,26 +123,82 @@ pub struct Plays {
     pub outputs: &'static [Port],
 }
 
+/// What an effect takes in, which says where it sits in a chain. Its
+/// output is always sound, on `out`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Takes {
+    /// Sound on `in`: an effect.
+    Audio,
+    /// MIDI on `midi`, no sound in: an instrument (`synth-engine`,
+    /// `sampler-engine`). It heads what follows it in its chain.
+    Midi,
+    /// Sound on `in` and MIDI on `midi`: a signal chain (`signal-engine`).
+    AudioAndMidi,
+}
+
+impl Takes {
+    pub const fn audio(self) -> bool {
+        matches!(self, Takes::Audio | Takes::AudioAndMidi)
+    }
+
+    pub const fn midi(self) -> bool {
+        matches!(self, Takes::Midi | Takes::AudioAndMidi)
+    }
+}
+
 /// What the engine can make, beside the roles it always has.
 pub struct Makes<'a> {
     /// The kinds of item that have a player, in the order they're made.
     pub players: &'a [Plays],
-    /// Whether the engine can make this effect.
-    pub effect: &'a dyn Fn(&Slot) -> bool,
-    /// Whether an effect it makes takes MIDI on an input called `midi` (an
-    /// instrument): a track's MIDI goes into the first in its chain.
-    pub takes_midi: &'a dyn Fn(&Slot) -> bool,
+    /// What a slot's effect takes in, or `None` to leave the slot out of
+    /// the graph (it's passed by). An engine that can't find an effect
+    /// still puts a node there (one that passes its sound through, shown
+    /// as unavailable), so it says [`Takes::Audio`] rather than `None`.
+    pub effect: &'a dyn Fn(&Slot) -> Option<Takes>,
 }
 
 impl<'a> Makes<'a> {
-    /// No effects: the engine before plug-in hosting.
+    /// No effects: every slot passed by.
     pub const fn players(players: &'a [Plays]) -> Makes<'a> {
-        Makes {
-            players,
-            effect: &|_| false,
-            takes_midi: &|_| false,
-        }
+        Makes { players, effect: &|_| None }
     }
+}
+
+/// A chain's effects as the graph holds them: the ones that are loaded and
+/// the engine puts in the graph, in chain order, with what each takes in.
+/// A bypassed effect stays in the graph (its node fades to its dry sound,
+/// so bypassing never clicks and never changes the chain's latency); an
+/// offline one is left out.
+fn in_graph<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> Vec<(&'s Slot, Takes)> {
+    project
+        .fx
+        .slots(chain)
+        .iter()
+        .filter(|slot| !slot.offline)
+        .filter_map(|slot| (makes.effect)(slot).map(|takes| (slot, takes)))
+        .collect()
+}
+
+/// Where sound coming into a chain goes: its first effect that takes
+/// sound, else `then`. An instrument before it adds its sound there too.
+fn entry(effects: &[(&Slot, Takes)], then: Role) -> Role {
+    effects
+        .iter()
+        .find(|(_, takes)| takes.audio())
+        .map_or(then, |(slot, _)| Role::Effect(slot.id))
+}
+
+/// Whether a track's player of a kind that `plays` is told to play nothing,
+/// because the track's fader is shut: the track is muted, or isn't part of
+/// what's soloed ([`Pass::Off`]). Only for a kind that makes no sound of
+/// its own (MIDI, DMX, video): its output doesn't go through the fader, so
+/// its notes and cues stop here, as the old engine muted a track's MIDI with
+/// it. A kind that makes sound is left playing: the fader silences it
+/// without a click. A track at volume 0 isn't muted.
+pub fn muted_with_its_fader(project: &ProjectState, track: TrackId, plays: &Plays) -> bool {
+    let makes_sound = plays.outputs.iter().any(|port| Destination::of(port.kind) == Some(Destination::Fader));
+    !makes_sound
+        && (project.mixer.strip(track).muted || project.mixer.pass(&project.tracks, &project.routing, track) == Pass::Off)
 }
 
 /// The nodes and connections every engine has, whatever the project: the
@@ -169,19 +230,9 @@ fn holds_the_click(project: &ProjectState, track: TrackId) -> bool {
 /// players, then its effects), connections in the order they merge.
 pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> {
     let mut description = fixed();
-    let sounding = |chain: Chain| -> Vec<&Slot> {
-        project
-            .fx
-            .slots(chain)
-            .iter()
-            .filter(|slot| slot.enabled && !slot.offline && (makes.effect)(slot))
-            .collect()
-    };
-    let entry = |chain: Chain, fader: Role| sounding(chain).first().map_or(fader, |slot| Role::Effect(slot.id));
-
-    let master_effects: Vec<SlotId> = sounding(Chain::Master).iter().map(|slot| slot.id).collect();
+    let master_effects = in_graph(project, makes, Chain::Master);
     chain(&mut description, &master_effects, Role::Master);
-    let master_entry = entry(Chain::Master, Role::Master);
+    let master_entry = entry(&master_effects, Role::Master);
 
     for track in project.tracks.all() {
         let fader = Role::Fader(track.id);
@@ -194,10 +245,12 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         for plays in &plays {
             description.node(Role::Player { track: track.id, kind: plays.kind });
         }
-        let slots = sounding(Chain::Track(track.id));
-        let effects: Vec<SlotId> = slots.iter().map(|slot| slot.id).collect();
-        let into = effects.first().map_or(fader, |slot| Role::Effect(*slot));
-        let instrument = slots.iter().find(|slot| (makes.takes_midi)(slot)).map(|slot| Role::Effect(slot.id));
+        let effects = in_graph(project, makes, Chain::Track(track.id));
+        let into = entry(&effects, fader);
+        let instrument = effects
+            .iter()
+            .find(|(_, takes)| takes.midi())
+            .map(|(slot, _)| Role::Effect(slot.id));
         let click = (instrument.is_none() && holds_the_click(project, track.id)).then_some(Role::Click(track.id));
         for plays in &plays {
             let player = Role::Player { track: track.id, kind: plays.kind };
@@ -235,7 +288,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         let parent = track
             .parent
             .filter(|parent| project.tracks.get(*parent).is_some())
-            .map(|parent| entry(Chain::Track(parent), Role::Fader(parent)));
+            .map(|parent| entry(&in_graph(project, makes, Chain::Track(parent)), Role::Fader(parent)));
         let share = match pass {
             Pass::Monitor => Some(master_entry),
             Pass::Feed => None,
@@ -249,11 +302,23 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
     description
 }
 
-/// `effects` in order, the last into `then`.
-fn chain(description: &mut Description<Role>, effects: &[SlotId], then: Role) {
-    for (n, slot) in effects.iter().enumerate() {
-        let next = effects.get(n + 1).map_or(then, |next| Role::Effect(*next));
-        description.connect(Role::Effect(*slot), "out", next, "in");
+/// `effects` in order, the last into `then`. Each effect that takes sound
+/// hears what came before it (the previous effect, and any instrument since);
+/// an instrument takes no sound, so it adds its own to what goes on.
+fn chain(description: &mut Description<Role>, effects: &[(&Slot, Takes)], then: Role) {
+    let mut pending: Vec<Role> = Vec::new();
+    for (slot, takes) in effects {
+        let node = Role::Effect(slot.id);
+        description.node(node);
+        if takes.audio() {
+            for from in pending.drain(..) {
+                description.connect(from, "out", node, "in");
+            }
+        }
+        pending.push(node);
+    }
+    for from in pending {
+        description.connect(from, "out", then, "in");
     }
 }
 
