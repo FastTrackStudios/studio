@@ -10,3 +10,25 @@ description = "The session folder: the project's history in Turso (.session-hist
 kind = "impl"
 
 [dependencies]
+project.workspace = true
+track.workspace = true
+# The document (shared with project-document) and the text.
+loro-project.workspace = true
+session-text.workspace = true
+# The history file: Turso, embedded and local only (no `sync` feature, so
+# no network code at all). Old Studio's `session-format` pin, so kache's
+# keys match.
+turso = { version = "=0.8.3", default-features = false }
+pollster.workspace = true
+# A save point's text hash (old Studio's `session-format` version).
+sha2 = "0.10"
+thiserror = { workspace = true, features = ["std"] }
+tracing.workspace = true
+
+[dev-dependencies]
+# The contracts' promises (tests/conformance.rs).
+project-conformance.workspace = true
+track-conformance.workspace = true
+mixer.workspace = true
+item.workspace = true
+tempfile = "3"

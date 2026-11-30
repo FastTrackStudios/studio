@@ -1,1 +1,446 @@
-//! The session folder (being built).
+//! The session folder: the project's history kept on disk, and the text
+//! written from it. Does the job of `project::Project`, as
+//! `project-document` does in memory; only an assembly depends on it.
+//!
+//! ```text
+//! Song/
+//!   .session-history   the source of truth: the project's Loro document as an
+//!                      append-only list of updates, snapshots, and save points
+//!                      (Turso, embedded, one local file; nothing leaves it)
+//!   Song.session       the project as text (`session-text`), written on save
+//!   media/ …           the media, beside them, as the media store finds it
+//! ```
+//!
+//! Every step is appended to the history as it happens. Saving writes the
+//! text and notes which update it was written at, with the text's hash.
+//! Opening a folder:
+//!
+//! - **history, and a `.session` whose hash is the last save's**: the history.
+//! - **history, and a `.session` that's changed** (edited by hand, or by a
+//!   script): the history, then the text imported on top as one undo step.
+//! - **a `.session` and no history**: a new history built from the text (one step).
+//! - **neither**: a new, empty session.
+//!
+//! Without a folder it's a document in memory, as `project-document` is.
+
+mod store;
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+use loro_project::LoroProject;
+use project::{ProjectAction, ProjectError, ProjectState};
+use session_text::TextError;
+use track::{TrackAction, TrackError, Tracks};
+
+pub use store::{SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
+use store::Store;
+
+/// The history's file name, in the session folder.
+pub const HISTORY: &str = ".session-history";
+/// The text's extension: `<name>.session`.
+pub const EXTENSION: &str = "session";
+
+/// Something that wants to know the project changed: the engine.
+type Follower = Box<dyn Fn(&ProjectState) + Send + Sync>;
+
+/// A session: the document, and the folder it's kept in. Cloning it is
+/// another handle on the same session.
+#[derive(Clone)]
+pub struct SessionHistory {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    inner: Mutex<Inner>,
+    followers: Mutex<Vec<Follower>>,
+}
+
+struct Inner {
+    doc: LoroProject,
+    folder: Option<Folder>,
+}
+
+struct Folder {
+    path: PathBuf,
+    name: String,
+    store: Store,
+    /// What the history file has (encoded version), so what's appended is
+    /// exactly what it lacks, even after a write that failed.
+    kept: Vec<u8>,
+    /// Why the last write to the history failed, until one succeeds.
+    failed: Option<String>,
+}
+
+/// How a folder was opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Opened {
+    /// Its history, as the text last saved from it says.
+    History,
+    /// Its history, and the text changed since it was saved, imported on
+    /// top: this many actions, one undo step.
+    HistoryAndText { actions: usize },
+    /// No history: one built from the text, as one step.
+    Text,
+    /// Neither: a new, empty session.
+    New,
+}
+
+/// Why a session couldn't be opened, saved or imported.
+#[derive(Debug, thiserror::Error)]
+pub enum SessionError {
+    #[error("{path}: {why}")]
+    File { path: String, why: std::io::Error },
+    #[error("{path}: {why}")]
+    History { path: String, why: StoreError },
+    #[error("the history in {path} doesn't read as a project: {why}")]
+    NotAHistory { path: String, why: String },
+    #[error("{path}, {error}")]
+    Text { path: String, error: TextError },
+    #[error("{path} is a session already")]
+    AlreadyASession { path: String },
+    #[error("there's no session folder open: open or make one first")]
+    NoFolder,
+    #[error("{path}'s changes were refused: {why}")]
+    Refused { path: String, why: ProjectError },
+}
+
+fn shown(path: &Path) -> String {
+    path.display().to_string()
+}
+
+fn file_error(path: &Path) -> impl FnOnce(std::io::Error) -> SessionError + '_ {
+    move |why| SessionError::File { path: shown(path), why }
+}
+
+fn history_error(path: &Path) -> impl FnOnce(StoreError) -> SessionError + '_ {
+    move |why| SessionError::History { path: shown(path), why }
+}
+
+/// A peer id no other opening has: from the process's random hash keys,
+/// so no new dependency for it.
+fn fresh_peer() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u64(std::process::id().into());
+    // Loro's peer ids are below 2^64 - 1 (its own "no peer").
+    hasher.finish() >> 1
+}
+
+/// A folder's name: what its text file is called.
+fn name_of(folder: &Path) -> String {
+    folder
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "session".into())
+}
+
+impl SessionHistory {
+    /// A new, empty session in memory, with no folder. `peer` is different
+    /// on every device and for every person. A folder opened later gets a
+    /// peer of its own.
+    pub fn new(peer: u64) -> SessionHistory {
+        SessionHistory {
+            shared: Arc::new(Shared {
+                inner: Mutex::new(Inner {
+                    doc: LoroProject::new(peer),
+                    folder: None,
+                }),
+                followers: Mutex::new(Vec::new()),
+            }),
+        }
+    }
+
+    fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.shared.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Call `follower` with the project after every change: an action, an
+    /// undo, a folder opened.
+    pub fn on_change(&self, follower: impl Fn(&ProjectState) + Send + Sync + 'static) {
+        self.shared
+            .followers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Box::new(follower));
+    }
+
+    fn changed(&self) {
+        let followers = self.shared.followers.lock().unwrap_or_else(PoisonError::into_inner);
+        if followers.is_empty() {
+            return;
+        }
+        let project = self.state();
+        for follower in followers.iter() {
+            follower(&project);
+        }
+    }
+
+    /// The project as it is now.
+    pub fn state(&self) -> ProjectState {
+        self.inner().doc.state()
+    }
+
+    /// The folder open, if one is.
+    pub fn folder(&self) -> Option<PathBuf> {
+        self.inner().folder.as_ref().map(|folder| folder.path.clone())
+    }
+
+    /// The text file the open folder saves to.
+    pub fn text_file(&self) -> Option<PathBuf> {
+        self.inner().folder.as_ref().map(Folder::text_file)
+    }
+
+    /// Run actions as one step, kept in the history as it happens.
+    pub fn execute_all(&self, actions: &[ProjectAction]) -> Result<(), ProjectError> {
+        {
+            let mut inner = self.inner();
+            inner.doc.execute_all(actions)?;
+            inner.keep();
+        }
+        self.changed();
+        Ok(())
+    }
+
+    /// Make a new session in `folder` (made if it isn't there) and open it.
+    /// Refused if the folder holds a session already.
+    #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
+    pub fn create(&self, folder: &Path) -> Result<Opened, SessionError> {
+        let text = folder.join(format!("{}.{EXTENSION}", name_of(folder)));
+        for path in [folder.join(HISTORY), text] {
+            if path.exists() {
+                return Err(SessionError::AlreadyASession { path: shown(folder) });
+            }
+        }
+        fs::create_dir_all(folder).map_err(file_error(folder))?;
+        self.open(folder)
+    }
+
+    /// Open the session in `folder` by the rules above, in place of
+    /// whatever was open. Its media is the folder's.
+    #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
+    pub fn open(&self, folder: &Path) -> Result<Opened, SessionError> {
+        fs::create_dir_all(folder).map_err(file_error(folder))?;
+        let history = folder.join(HISTORY);
+        let had_history = history.exists();
+        let store = Store::open(&history).map_err(history_error(&history))?;
+        // A peer of its own for each opening: what the history already
+        // holds is then another peer's, never a step this copy's undo takes back.
+        let mut doc = LoroProject::new(fresh_peer());
+        if had_history {
+            let stored = store.load().map_err(history_error(&history))?;
+            let all: Vec<Vec<u8>> = stored.snapshot.into_iter().chain(stored.updates).collect();
+            if !all.is_empty() {
+                doc.import_all(&all).map_err(|why| SessionError::NotAHistory {
+                    path: shown(&history),
+                    why: why.to_string(),
+                })?;
+            }
+        }
+        let mut folder = Folder {
+            path: folder.to_path_buf(),
+            name: name_of(folder),
+            kept: doc.version(),
+            store,
+            failed: None,
+        };
+        let text_file = folder.text_file();
+        let text = match fs::read_to_string(&text_file) {
+            Ok(text) => Some(text),
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
+            Err(why) => return Err(SessionError::File { path: shown(&text_file), why }),
+        };
+        let last_save = folder.store.last_save().map_err(history_error(&history))?;
+        let opened = match (had_history, text) {
+            (true, Some(text)) if last_save.is_some_and(|save| save.hash == hash_of(&text)) => Opened::History,
+            (_, Some(text)) => {
+                let actions = session_text::import(&text, &doc.state()).map_err(|error| SessionError::Text {
+                    path: shown(&text_file),
+                    error,
+                })?;
+                let count = actions.len();
+                if !actions.is_empty() {
+                    doc.execute_all(&actions).map_err(|why| SessionError::Refused {
+                        path: shown(&text_file),
+                        why,
+                    })?;
+                }
+                folder.keep(&doc);
+                folder.check()?;
+                folder.note_save(&text)?;
+                if had_history { Opened::HistoryAndText { actions: count } } else { Opened::Text }
+            }
+            (true, None) => Opened::History,
+            (false, None) => Opened::New,
+        };
+        *self.inner() = Inner {
+            doc,
+            folder: Some(folder),
+        };
+        self.changed();
+        Ok(opened)
+    }
+
+    /// Write the project as text to `<folder>/<name>.session`, and note in
+    /// the history which update it was written at. Gives the file.
+    #[tracing::instrument(skip(self))]
+    pub fn save(&self) -> Result<PathBuf, SessionError> {
+        let mut inner = self.inner();
+        let text = session_text::to_text(&inner.doc.state());
+        let Inner { doc, folder } = &mut *inner;
+        let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
+        folder.keep(doc);
+        folder.check()?;
+        let file = folder.text_file();
+        // Written beside it then moved over it, so a crash never leaves half a file.
+        let partial = folder.path.join(format!(".{}.{EXTENSION}.partial", folder.name));
+        fs::write(&partial, &text).map_err(file_error(&partial))?;
+        fs::rename(&partial, &file).map_err(file_error(&file))?;
+        folder.note_save(&text)?;
+        let history = folder.path.join(HISTORY);
+        folder.store.snapshot(folder.store.last_update().map_err(history_error(&history))?, &doc.snapshot())
+            .map_err(history_error(&history))?;
+        Ok(file)
+    }
+
+    /// Import session text from `file`: its differences from the project
+    /// now applied as one undo step. The folder's own text file, imported,
+    /// counts as saved. Gives how many actions it took.
+    #[tracing::instrument(skip(self), fields(file = %file.display()))]
+    pub fn import(&self, file: &Path) -> Result<usize, SessionError> {
+        let text = fs::read_to_string(file).map_err(file_error(file))?;
+        let count = {
+            let mut inner = self.inner();
+            let actions = session_text::import(&text, &inner.doc.state()).map_err(|error| SessionError::Text {
+                path: shown(file),
+                error,
+            })?;
+            if !actions.is_empty() {
+                inner.doc.execute_all(&actions).map_err(|why| SessionError::Refused { path: shown(file), why })?;
+            }
+            let Inner { doc, folder } = &mut *inner;
+            if let Some(folder) = folder {
+                folder.keep(doc);
+                folder.check()?;
+                let own = fs::canonicalize(file).ok() == fs::canonicalize(folder.text_file()).ok();
+                if own {
+                    folder.note_save(&text)?;
+                }
+            }
+            actions.len()
+        };
+        self.changed();
+        Ok(count)
+    }
+}
+
+impl Inner {
+    /// Append to the history whatever it lacks.
+    fn keep(&mut self) {
+        let Inner { doc, folder } = self;
+        if let Some(folder) = folder {
+            folder.keep(doc);
+        }
+    }
+}
+
+impl Folder {
+    fn text_file(&self) -> PathBuf {
+        self.path.join(format!("{}.{EXTENSION}", self.name))
+    }
+
+    /// Append what the history file lacks of `doc`, and a snapshot every
+    /// [`SNAPSHOT_EVERY`] updates. A failure is kept, and what failed is
+    /// written with the next change; [`check`](Self::check) reports it.
+    fn keep(&mut self, doc: &LoroProject) {
+        let version = doc.version();
+        if version == self.kept {
+            return;
+        }
+        let missing = doc.missing_from(&self.kept);
+        let written = self.store.append(&missing).and_then(|seq| {
+            if seq - self.store.last_snapshot()? >= SNAPSHOT_EVERY {
+                self.store.snapshot(seq, &doc.snapshot())?;
+            }
+            Ok(())
+        });
+        match written {
+            Ok(()) => {
+                self.kept = version;
+                self.failed = None;
+            }
+            Err(why) => {
+                tracing::error!(error = %why, "a change couldn't be kept in the session's history; it's kept in memory and written with the next");
+                self.failed = Some(why.to_string());
+            }
+        }
+    }
+
+    /// Whether everything is in the history file.
+    fn check(&self) -> Result<(), SessionError> {
+        match &self.failed {
+            Some(why) => Err(SessionError::History {
+                path: shown(&self.path.join(HISTORY)),
+                why: StoreError::Unwritten(why.clone()),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    fn note_save(&self, text: &str) -> Result<(), SessionError> {
+        let history = self.path.join(HISTORY);
+        let upto = self.store.last_update().map_err(history_error(&history))?;
+        self.store
+            .save_point(upto, &hash_of(text), &format!("{}.{EXTENSION}", self.name))
+            .map_err(history_error(&history))
+    }
+}
+
+impl project::Project for SessionHistory {
+    fn execute(&self, action: ProjectAction) -> Result<(), ProjectError> {
+        SessionHistory::execute_all(self, &[action])
+    }
+
+    fn execute_all(&self, actions: Vec<ProjectAction>) -> Result<(), ProjectError> {
+        SessionHistory::execute_all(self, &actions)
+    }
+
+    fn state(&self) -> ProjectState {
+        SessionHistory::state(self)
+    }
+}
+
+impl track::TrackList for SessionHistory {
+    fn execute(&self, action: TrackAction) -> Result<(), TrackError> {
+        match self.execute_all(&[action.into()]) {
+            Ok(()) => Ok(()),
+            Err(ProjectError::Track(error)) => Err(error),
+            Err(other) => unreachable!("a track action is refused only by the track rule: {other}"),
+        }
+    }
+
+    fn tracks(&self) -> Tracks {
+        self.state().tracks
+    }
+}
+
+/// Read-only views for tests and tools: the history's own records.
+impl SessionHistory {
+    /// The last save point, if the open folder has one.
+    pub fn last_save(&self) -> Result<Option<SavePoint>, SessionError> {
+        let inner = self.inner();
+        let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
+        folder.store.last_save().map_err(history_error(&folder.path.join(HISTORY)))
+    }
+
+    /// How many updates the open folder's history holds.
+    pub fn update_count(&self) -> Result<i64, SessionError> {
+        let inner = self.inner();
+        let folder = inner.folder.as_ref().ok_or(SessionError::NoFolder)?;
+        folder.store.update_count().map_err(history_error(&folder.path.join(HISTORY)))
+    }
+}
