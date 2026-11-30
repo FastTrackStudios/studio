@@ -1,0 +1,790 @@
+//! The edits that are computed, not just stored: each is worked out from
+//! the document (the group, its events, zones and settings) and the audio,
+//! by the algorithms beside this contract (`placement-dsp`, `slip-dsp`,
+//! `quantize-dsp`, `edit-plan-dsp`, `event-dsp`), and comes to an
+//! [`EditOutcome`]: **ordinary** actions. Applying the outcome is applying
+//! each action in order (editing, then items, then comping) as one undo
+//! step, so undo, sync and the session file know nothing of editing.
+//!
+//! [`EditRequest::check`] is the part of each request's rule that the
+//! document alone decides (the group is there, the events named are, a
+//! stretch is a stretch, a number is in range). What only the audio
+//! decides (where an attack starts, whether a slice would play slower than
+//! the floor) is the algorithm's, which refuses with [`RequestError`] too.
+//!
+//! [`EditQuery`] are the reads; their answers are the algorithms' values.
+
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
+
+use comping::CompingAction;
+use item::ItemAction;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use track::TrackId;
+
+use crate::{
+    ClassLabel, DetectPatch, Editing, EditingAction, EditingError, EditGroupId, EventId, Patch, PlanStep, Scope, Shift, Span, Where,
+};
+
+/// One note an edit writes as MIDI: where, how long, which, how hard.
+/// Written through the MIDI item contract (`midi-item`, not built yet) on
+/// the track the request names.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct GeneratedNote {
+    pub track: TrackId,
+    /// Project seconds.
+    pub at: f64,
+    pub length: f64,
+    pub pitch: u8,
+    pub velocity: u8,
+}
+
+/// One gain change a leveling makes on a track's item: from `at` for
+/// `length` seconds (a few ms before an attack, through its ring), `db`.
+/// Written as the item's take volume envelope once `item` has one (it
+/// doesn't yet: until then, a leveling is computed and reported, not
+/// written).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LevelChange {
+    pub track: TrackId,
+    pub at: f64,
+    pub length: f64,
+    pub db: f64,
+}
+
+/// What a computed edit comes to: ordinary actions, applied in this order
+/// as one undo step, and what the edit reports.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EditOutcome {
+    pub editing: Vec<EditingAction>,
+    pub items: Vec<ItemAction>,
+    /// Each on its track's comping.
+    pub comping: Vec<(TrackId, CompingAction)>,
+    pub notes: Vec<GeneratedNote>,
+    pub levels: Vec<LevelChange>,
+    /// A restore point the host sets on the song first (the old `mark`).
+    pub mark: Option<String>,
+}
+
+impl EditOutcome {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.editing.is_empty() && self.items.is_empty() && self.comping.is_empty() && self.notes.is_empty() && self.levels.is_empty()
+    }
+}
+
+/// An apply's decisions: where each event plays, which markers go, whose
+/// sound goes, who rides whom (old `DRUMS_APPLY`'s arguments; the shape of
+/// [`plan::Plan`](crate::plan::Plan)).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct Decisions {
+    /// Event → where it plays, project seconds as the song plays now.
+    pub targets: BTreeMap<EventId, f64>,
+    /// Markers that go: no cut there, the sound rides the slice before.
+    pub remove: Vec<EventId>,
+    /// Sound that goes: the slice cut out, the slice before drawn on.
+    pub delete: Vec<EventId>,
+    /// Event → its leader: it keeps its played distance from it.
+    pub rides: BTreeMap<EventId, EventId>,
+}
+
+/// One correction by bar and beat (old `DRUMS_FIX`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "fix", rename_all = "snake_case")]
+pub enum Fix {
+    /// Move the event playing nearest `at` (a `bar.beat` address: `118.4.25`)
+    /// and what is struck with it.
+    Move {
+        at: String,
+        to: FixTo,
+        #[serde(default)]
+        class: Option<ClassLabel>,
+    },
+    /// Its marker goes (a false detection).
+    Remove {
+        at: String,
+        #[serde(default)]
+        class: Option<ClassLabel>,
+    },
+    /// Its sound goes.
+    Delete {
+        at: String,
+        #[serde(default)]
+        class: Option<ClassLabel>,
+    },
+}
+
+/// Where a fix moves to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FixTo {
+    /// A `bar.beat` address.
+    Address(String),
+    Seconds(f64),
+    Ms(f64),
+}
+
+/// A change list: every event as it plays, matched again by class, take
+/// and recorded time after a new detection (old `studio.drum-edit/1`, which
+/// still reads).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ChangeList {
+    pub format: String,
+    pub events: Vec<ListedEvent>,
+}
+
+/// One event in a change list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ListedEvent {
+    #[serde(alias = "piece")]
+    pub class: ClassLabel,
+    pub take: String,
+    pub recorded: f64,
+    pub to: f64,
+}
+
+/// Where a pipeline timing starts (old `DRUMS_BENCH`'s `from`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BenchFrom {
+    /// Lanes reset, events found, planned, applied, checked.
+    Nothing,
+    /// Events kept: reset, plan, apply, check.
+    Events,
+    /// A change list applied: the apply alone.
+    Targets,
+}
+
+/// Every computed edit. As JSON `{"edit": "quantize", "group": 1, ...}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "edit", rename_all = "snake_case")]
+pub enum EditRequest {
+    /// Give every track a source lane (the comp that plays) and an edit
+    /// lane holding a copy of it, playing; `reset` copies the source onto
+    /// the edit lane again. Old `DRUMS_EDIT_LANES`.
+    SetUpLanes {
+        group: EditGroupId,
+        #[serde(default)]
+        reset: bool,
+    },
+    /// Find every event once, as one id across the group's tracks. Old
+    /// `HITS_DETECT`.
+    Detect {
+        group: EditGroupId,
+        #[serde(default)]
+        span: Option<Span>,
+        #[serde(default)]
+        classes: Vec<ClassLabel>,
+        #[serde(default)]
+        all_takes: bool,
+        #[serde(default)]
+        settings: DetectPatch,
+    },
+    /// Place an event by hand where `at` is recorded (or, `now`, where it
+    /// plays), snapped to the attack on its first source unless not.
+    /// Old `HITS_ADD`.
+    AddEvent {
+        group: EditGroupId,
+        class: ClassLabel,
+        at: f64,
+        #[serde(default)]
+        now: bool,
+        #[serde(default = "yes")]
+        snap: bool,
+        #[serde(default)]
+        note: String,
+    },
+    /// Write a whole edit in one step, solved at once. Old `DRUMS_APPLY`.
+    Apply {
+        group: EditGroupId,
+        #[serde(default)]
+        decisions: Decisions,
+        /// Or a change list, matched to the events (±2 ms).
+        #[serde(default)]
+        list: Option<ChangeList>,
+    },
+    /// Corrections by bar and beat, as one apply. Old `DRUMS_FIX`.
+    Fix { group: EditGroupId, fixes: Vec<Fix> },
+    /// Plan where every event goes (and, `apply`, apply it). Old `DRUMS_PLAN`.
+    Plan {
+        group: EditGroupId,
+        #[serde(default, rename = "where")]
+        place: Where,
+        #[serde(default)]
+        settings: crate::plan::Settings,
+        #[serde(default)]
+        apply: bool,
+    },
+    /// Cut every track a lead before each event and move them together so
+    /// each event lands on its target, seams crossfaded. Old `QUANTIZE`,
+    /// `EDIT_QUANTIZE`.
+    Quantize {
+        group: EditGroupId,
+        #[serde(default, rename = "where")]
+        place: Where,
+        #[serde(default)]
+        settings: Patch,
+        #[serde(default)]
+        lock: Option<ClassLabel>,
+        /// Several stretches, each with its own settings, one slip.
+        #[serde(default)]
+        plan: Vec<PlanStep>,
+    },
+    /// Clear every edit and quantize again (`plan` kept with the song; none:
+    /// the last). Old `DRUMS_REQUANTIZE`.
+    Requantize {
+        group: EditGroupId,
+        #[serde(default)]
+        plan: Option<Vec<PlanStep>>,
+        #[serde(default)]
+        keep_manual: bool,
+    },
+    /// Put a stretch back as recorded, every track. Old `DRUMS_REVERT`,
+    /// `EDIT_REVERT`.
+    Revert {
+        group: EditGroupId,
+        #[serde(rename = "where")]
+        place: Where,
+        /// A protect zone over it.
+        #[serde(default)]
+        hold: bool,
+        #[serde(default)]
+        keep_manual: bool,
+    },
+    /// Move events so they play at `to`: the group cut a lead before and
+    /// moved together, neighbours left, seams crossfaded. Old `HITS_PLACE`.
+    Place {
+        group: EditGroupId,
+        ids: Vec<EventId>,
+        to: Shift,
+        /// To the nearest thirty-second or sixteenth triplet within 12 ms.
+        #[serde(default = "yes")]
+        snap: bool,
+    },
+    /// Move an event by stretching the slices either side. Old `HITS_STRETCH`.
+    Stretch { group: EditGroupId, id: EventId, to: Shift },
+    /// Take events' sound out: their slice cut out, the slice before drawn
+    /// on. Old `HITS_DELETE`.
+    Delete { group: EditGroupId, ids: Vec<EventId> },
+    /// Take a stretch out of some (or every) track's edit lane: cut at both
+    /// ends, 2 ms fades. Old `DRUMS_REMOVE`.
+    RemoveSpan {
+        group: EditGroupId,
+        span: Span,
+        #[serde(default)]
+        tracks: Vec<TrackId>,
+    },
+    /// Even each class out toward its median. Old `DRUMS_LEVEL`, `EDIT_LEVEL`.
+    Level {
+        group: EditGroupId,
+        #[serde(default, rename = "where")]
+        place: Where,
+        #[serde(default)]
+        classes: Vec<ClassLabel>,
+        /// Percent for every class; none: each class's preset value.
+        #[serde(default)]
+        consistency: Option<f64>,
+        #[serde(default = "six")]
+        range_db: f64,
+        #[serde(default)]
+        whole_song: bool,
+    },
+    /// Propose fill zones where the player leaves the groove. Old `ZONES_FIND`.
+    FindZones {
+        group: EditGroupId,
+        #[serde(default)]
+        span: Option<Span>,
+    },
+    /// Propose grid zones where the written part is on a triplet grid. Old
+    /// `TRACK_GRID_FROM_MIDI`.
+    GridFromNotes {
+        group: EditGroupId,
+        #[serde(default)]
+        span: Option<Span>,
+    },
+    /// Write the events as MIDI, each class on its note, on `track`, and
+    /// keep it so. Old `DRUMS_HITS_MIDI`.
+    EventsToNotes {
+        group: EditGroupId,
+        track: TrackId,
+        #[serde(default)]
+        classes: Vec<ClassLabel>,
+    },
+    /// Where a class's key track heard nothing, make it from its signal
+    /// tracks' sure events, as MIDI notes (the trigger is MIDI). Old
+    /// `DRUMS_TRIGGERS_FROM_MICS`.
+    KeyFromEvents {
+        group: EditGroupId,
+        #[serde(default)]
+        classes: Vec<ClassLabel>,
+    },
+    /// Give every event its take's own id. Old `HITS_RENEW_IDS`.
+    RenewIds { group: EditGroupId },
+    /// Time the pipeline from a stage, `repeat` times; back to the mark
+    /// after unless `keep`. Old `DRUMS_BENCH`.
+    Bench {
+        group: EditGroupId,
+        from: BenchFrom,
+        #[serde(default)]
+        list: Option<ChangeList>,
+        #[serde(default = "one")]
+        repeat: u32,
+        #[serde(default)]
+        keep: bool,
+    },
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn six() -> f64 {
+    6.0
+}
+
+fn one() -> u32 {
+    1
+}
+
+/// Every read. As JSON `{"read": "events", "group": 1}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "read", rename_all = "snake_case")]
+pub enum EditQuery {
+    /// The events (old `HITS_LIST`, `hits_list`).
+    Events {
+        group: EditGroupId,
+        #[serde(default)]
+        filter: EventFilter,
+    },
+    /// What the detector saw around an event (old `HITS_EXPLAIN`).
+    Explain {
+        group: EditGroupId,
+        #[serde(default)]
+        id: Option<EventId>,
+        #[serde(default)]
+        at: Option<f64>,
+        #[serde(default)]
+        class: Option<ClassLabel>,
+        #[serde(default)]
+        window_ms: Option<f64>,
+        #[serde(default)]
+        points: Option<u32>,
+    },
+    /// How the edit plays each event of the source take: once, nowhere,
+    /// twice (old `HITS_AUDIT`).
+    Audit {
+        group: EditGroupId,
+        #[serde(default)]
+        span: Option<Span>,
+    },
+    /// Bar by bar: sections, takes, zones, events, written notes (old
+    /// `DRUMS_BARS`; at most 64 bars).
+    Bars { group: EditGroupId, from_bar: i32, to_bar: Option<i32> },
+    /// The edit lane's slices, flagged slow or fast (old `SLICES_LIST`).
+    Slices {
+        group: EditGroupId,
+        #[serde(default)]
+        span: Option<Span>,
+        #[serde(default)]
+        track: Option<TrackId>,
+        #[serde(default)]
+        flagged: bool,
+    },
+    /// Every event against the written part (old `DRUMS_REVIEW`).
+    Review {
+        group: EditGroupId,
+        #[serde(default, rename = "where")]
+        place: Where,
+        #[serde(default)]
+        fills: bool,
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+    /// One class's events against its written notes (old `DRUMS_COMPARE`).
+    Compare {
+        group: EditGroupId,
+        class: ClassLabel,
+        #[serde(default)]
+        span: Option<Span>,
+        #[serde(default)]
+        window_ms: Option<f64>,
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+    /// Each section's groove (old `DRUMS_GROOVE`).
+    Groove {
+        group: EditGroupId,
+        #[serde(default, rename = "where")]
+        place: Where,
+        #[serde(default)]
+        triplets: bool,
+    },
+    /// Whether MIDI written from the events plays them where they play
+    /// (old `DRUMS_HITS_CHECK`).
+    NotesInStep {
+        group: EditGroupId,
+        #[serde(default)]
+        span: Option<Span>,
+    },
+    /// The written part's note numbers mapped to classes, learned and by
+    /// hand (old `DRUMS_REFERENCE_MAP` without `set`).
+    NoteMap { group: EditGroupId },
+    /// A class's fundamental, Hz, read off `sources` after each of `key`'s
+    /// events, inside `band_hz` (or the class's preset band). Old
+    /// `DRUMS_FUNDAMENTAL`, `drums_fundamental`.
+    Fundamental {
+        group: EditGroupId,
+        class: ClassLabel,
+        key: TrackId,
+        sources: Vec<TrackId>,
+        #[serde(default)]
+        band_hz: Option<(f64, f64)>,
+    },
+    /// The edit settings (old `DRUMS_EDIT_SETTINGS`).
+    Settings { group: EditGroupId },
+    /// The detector settings (old `HITS_SETTINGS` with none given).
+    DetectSettings { group: EditGroupId },
+    /// The zones, protect zones first (old `ZONES_LIST`).
+    Zones { group: EditGroupId },
+    /// Every event as a change list (old `DRUMS_EDIT_EXPORT`; writing the
+    /// file is the caller's).
+    ChangeList { group: EditGroupId },
+    /// What an edit would act on (old `EDIT_SCOPE`).
+    Scope { scope: Scope },
+}
+
+/// Which events a list gives (old `HITS_LIST`'s narrowing).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct EventFilter {
+    pub classes: Vec<ClassLabel>,
+    /// Where they play now.
+    pub span: Option<Span>,
+    pub playing: bool,
+    pub bars: Option<(i32, i32)>,
+    pub take: Option<String>,
+    pub flag: Option<crate::Flag>,
+    pub origin: Option<crate::Origin>,
+    pub heard: Option<crate::Heard>,
+    pub offset: u32,
+    pub limit: Option<u32>,
+    pub compact: bool,
+}
+
+/// Why a computed edit was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum RequestError {
+    /// What the document refuses.
+    #[error(transparent)]
+    Editing(#[from] EditingError),
+    #[error("a revert needs a stretch of time: the whole song isn't put back by accident")]
+    NeedsAStretch,
+    #[error("a consistency of {percent} % isn't between 0 and 100")]
+    BadConsistency { percent: f64 },
+    #[error("a range of {db} dB isn't above 0")]
+    BadRange { db: f64 },
+    #[error("nothing to do: no events named")]
+    NothingNamed,
+    #[error("track {} has no source and edit lanes yet: set the lanes up first", track.0)]
+    NoLanes { track: TrackId },
+    #[error("'{address}' isn't a bar.beat address")]
+    BadAddress { address: String },
+    #[error("no event plays within 60 ms of {address}")]
+    NothingThere { address: String },
+    #[error("a slice would play at {rate}, outside 0.1 to 4 times")]
+    RateOutOfRange { rate: f64 },
+    #[error("a slice would be shorter than its attack")]
+    ShorterThanItsAttack,
+    /// An apply that can't be done without a choice: each conflict said.
+    #[error("{} conflicts", conflicts.len())]
+    Conflicts { conflicts: Vec<String> },
+    #[error("events struck together ({} and {}) can't be deleted apart", first.0, second.0)]
+    StruckTogether { first: EventId, second: EventId },
+    #[error("a change list of format '{format}' isn't one this reads")]
+    BadListFormat { format: String },
+    #[error("the band from {low} to {high} Hz is no band")]
+    BadBand { low: f64, high: f64 },
+    #[error("class {} has no band: give one", class.0)]
+    NoBand { class: ClassLabel },
+    #[error("class {} has no written note: map one first", class.0)]
+    NoNote { class: ClassLabel },
+    #[error("a bench repeats at least once")]
+    NoRepeat,
+}
+
+/// The change list formats a list may have: this one and the old one.
+pub const LIST_FORMATS: [&str; 2] = ["studio.edit-list/1", "studio.drum-edit/1"];
+
+fn check_where(place: &Where) -> Result<(), RequestError> {
+    for span in &place.spans {
+        check_span(*span)?;
+    }
+    Ok(())
+}
+
+fn check_span(span: Span) -> Result<(), RequestError> {
+    if span.is_time() {
+        Ok(())
+    } else {
+        Err(EditingError::EmptySpan { from: span.from, to: span.to }.into())
+    }
+}
+
+impl EditRequest {
+    /// The group it edits.
+    #[must_use]
+    pub fn group(&self) -> EditGroupId {
+        match self {
+            EditRequest::SetUpLanes { group, .. }
+            | EditRequest::Detect { group, .. }
+            | EditRequest::AddEvent { group, .. }
+            | EditRequest::Apply { group, .. }
+            | EditRequest::Fix { group, .. }
+            | EditRequest::Plan { group, .. }
+            | EditRequest::Quantize { group, .. }
+            | EditRequest::Requantize { group, .. }
+            | EditRequest::Revert { group, .. }
+            | EditRequest::Place { group, .. }
+            | EditRequest::Stretch { group, .. }
+            | EditRequest::Delete { group, .. }
+            | EditRequest::RemoveSpan { group, .. }
+            | EditRequest::Level { group, .. }
+            | EditRequest::FindZones { group, .. }
+            | EditRequest::GridFromNotes { group, .. }
+            | EditRequest::EventsToNotes { group, .. }
+            | EditRequest::KeyFromEvents { group, .. }
+            | EditRequest::RenewIds { group }
+            | EditRequest::Bench { group, .. } => *group,
+        }
+    }
+
+    /// Whether it cuts the edit lanes (and so needs them set up).
+    #[must_use]
+    pub fn cuts(&self) -> bool {
+        match self {
+            EditRequest::Apply { .. }
+            | EditRequest::Fix { .. }
+            | EditRequest::Quantize { .. }
+            | EditRequest::Requantize { .. }
+            | EditRequest::Revert { .. }
+            | EditRequest::Place { .. }
+            | EditRequest::Stretch { .. }
+            | EditRequest::Delete { .. }
+            | EditRequest::RemoveSpan { .. } => true,
+            EditRequest::Plan { apply, .. } => *apply,
+            EditRequest::SetUpLanes { .. }
+            | EditRequest::Detect { .. }
+            | EditRequest::AddEvent { .. }
+            | EditRequest::Level { .. }
+            | EditRequest::FindZones { .. }
+            | EditRequest::GridFromNotes { .. }
+            | EditRequest::EventsToNotes { .. }
+            | EditRequest::KeyFromEvents { .. }
+            | EditRequest::RenewIds { .. }
+            | EditRequest::Bench { .. } => false,
+        }
+    }
+
+    /// What the document alone refuses of this request.
+    ///
+    /// # Errors
+    ///
+    /// The group isn't there; an event named isn't; a stretch isn't one; a
+    /// number is out of range; a cut on a track whose lanes aren't set up;
+    /// a revert of the whole song; a change list of another format.
+    pub fn check(&self, editing: &Editing) -> Result<(), RequestError> {
+        let id = self.group();
+        let group = editing.group(id).ok_or(EditingError::NoSuchGroup { id })?;
+        let known = |ids: &[EventId]| -> Result<(), RequestError> {
+            for event in ids {
+                group.event(event).ok_or_else(|| EditingError::NoSuchEvent { id: event.clone() })?;
+            }
+            Ok(())
+        };
+        if self.cuts()
+            && let Some(bare) = group.tracks.iter().find(|t| t.lanes.is_none())
+        {
+            return Err(RequestError::NoLanes { track: bare.track });
+        }
+        match self {
+            EditRequest::SetUpLanes { .. }
+            | EditRequest::RenewIds { .. }
+            | EditRequest::FindZones { span: None, .. }
+            | EditRequest::GridFromNotes { span: None, .. }
+            | EditRequest::KeyFromEvents { .. } => Ok(()),
+            EditRequest::FindZones { span: Some(span), .. } | EditRequest::GridFromNotes { span: Some(span), .. } => check_span(*span),
+            EditRequest::Detect { span, .. } => span.map_or(Ok(()), check_span),
+            EditRequest::AddEvent { at, .. } => {
+                if at.is_finite() {
+                    Ok(())
+                } else {
+                    Err(EditingError::NotATime { at: *at }.into())
+                }
+            }
+            EditRequest::Apply { decisions, list, .. } => {
+                if let Some(list) = list
+                    && !LIST_FORMATS.contains(&list.format.as_str())
+                {
+                    return Err(RequestError::BadListFormat { format: list.format.clone() });
+                }
+                let named: Vec<EventId> = decisions
+                    .targets
+                    .keys()
+                    .chain(&decisions.remove)
+                    .chain(&decisions.delete)
+                    .chain(decisions.rides.keys())
+                    .chain(decisions.rides.values())
+                    .cloned()
+                    .collect();
+                known(&named)?;
+                if let Some(at) = decisions.targets.values().find(|t| !t.is_finite()) {
+                    return Err(EditingError::NotATime { at: *at }.into());
+                }
+                if let Some((rider, _)) = decisions.rides.iter().find(|(rider, leader)| rider == leader) {
+                    return Err(EditingError::RidesItself { id: rider.clone() }.into());
+                }
+                Ok(())
+            }
+            EditRequest::Fix { fixes, .. } => {
+                if fixes.is_empty() {
+                    Err(RequestError::NothingNamed)
+                } else {
+                    Ok(())
+                }
+            }
+            EditRequest::Plan { place, .. } => check_where(place),
+            EditRequest::Quantize { place, plan, .. } => {
+                check_where(place)?;
+                plan.iter().try_for_each(|step| check_where(&step.place))
+            }
+            EditRequest::Requantize { plan, .. } => plan.iter().flatten().try_for_each(|step| check_where(&step.place)),
+            EditRequest::Revert { place, .. } => {
+                if place.is_everywhere() {
+                    return Err(RequestError::NeedsAStretch);
+                }
+                check_where(place)
+            }
+            EditRequest::Place { ids, to, .. } => {
+                if ids.is_empty() {
+                    return Err(RequestError::NothingNamed);
+                }
+                known(ids)?;
+                shift_ok(*to)
+            }
+            EditRequest::Stretch { id, to, .. } => {
+                known(core::slice::from_ref(id))?;
+                shift_ok(*to)
+            }
+            EditRequest::Delete { ids, .. } => {
+                if ids.is_empty() {
+                    return Err(RequestError::NothingNamed);
+                }
+                known(ids)
+            }
+            EditRequest::RemoveSpan { span, tracks, .. } => {
+                check_span(*span)?;
+                match tracks.iter().find(|t| !group.has(**t)) {
+                    Some(track) => Err(EditingError::NotInGroup { track: *track }.into()),
+                    None => Ok(()),
+                }
+            }
+            EditRequest::Level { place, consistency, range_db, .. } => {
+                check_where(place)?;
+                if let Some(percent) = consistency
+                    && !(0.0..=100.0).contains(percent)
+                {
+                    return Err(RequestError::BadConsistency { percent: *percent });
+                }
+                if *range_db > 0.0 { Ok(()) } else { Err(RequestError::BadRange { db: *range_db }) }
+            }
+            EditRequest::EventsToNotes { classes, .. } => match classes.iter().find(|class| group.note_of(class).is_none()) {
+                Some(class) => Err(RequestError::NoNote { class: class.clone() }),
+                None => Ok(()),
+            },
+            EditRequest::Bench { repeat, .. } => {
+                if *repeat == 0 {
+                    Err(RequestError::NoRepeat)
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+}
+
+fn shift_ok(to: Shift) -> Result<(), RequestError> {
+    let value = match to {
+        Shift::To { seconds } => seconds,
+        Shift::By { ms } => ms,
+    };
+    if value.is_finite() { Ok(()) } else { Err(EditingError::NotATime { at: value }.into()) }
+}
+
+impl EditQuery {
+    /// What the document alone refuses of this read.
+    ///
+    /// # Errors
+    ///
+    /// The group isn't there, an event named isn't, a stretch or band isn't one.
+    pub fn check(&self, editing: &Editing) -> Result<(), RequestError> {
+        let group = match self {
+            EditQuery::Scope { .. } => return Ok(()),
+            EditQuery::Events { group, .. }
+            | EditQuery::Explain { group, .. }
+            | EditQuery::Audit { group, .. }
+            | EditQuery::Bars { group, .. }
+            | EditQuery::Slices { group, .. }
+            | EditQuery::Review { group, .. }
+            | EditQuery::Compare { group, .. }
+            | EditQuery::Groove { group, .. }
+            | EditQuery::NotesInStep { group, .. }
+            | EditQuery::NoteMap { group }
+            | EditQuery::Fundamental { group, .. }
+            | EditQuery::Settings { group }
+            | EditQuery::DetectSettings { group }
+            | EditQuery::Zones { group }
+            | EditQuery::ChangeList { group } => *group,
+        };
+        let group = editing.group(group).ok_or(EditingError::NoSuchGroup { id: group })?;
+        match self {
+            EditQuery::Explain { id: Some(id), .. } => {
+                group.event(id).ok_or_else(|| EditingError::NoSuchEvent { id: id.clone() })?;
+                Ok(())
+            }
+            EditQuery::Audit { span: Some(span), .. } | EditQuery::Slices { span: Some(span), .. } | EditQuery::NotesInStep { span: Some(span), .. } => {
+                check_span(*span)
+            }
+            EditQuery::Fundamental { class, band_hz, .. } => match band_hz.or_else(|| group.preset.class(class).and_then(|c| c.band_hz)) {
+                None => Err(RequestError::NoBand { class: class.clone() }),
+                Some((low, high)) if !(low > 0.0 && high > low) => Err(RequestError::BadBand { low, high }),
+                Some(_) => Ok(()),
+            },
+            EditQuery::Review { place, .. } | EditQuery::Groove { place, .. } => check_where(place),
+            EditQuery::Events { .. }
+            | EditQuery::Explain { id: None, .. }
+            | EditQuery::Audit { span: None, .. }
+            | EditQuery::Bars { .. }
+            | EditQuery::Slices { span: None, .. }
+            | EditQuery::Compare { .. }
+            | EditQuery::NotesInStep { span: None, .. }
+            | EditQuery::NoteMap { .. }
+            | EditQuery::Settings { .. }
+            | EditQuery::DetectSettings { .. }
+            | EditQuery::Zones { .. }
+            | EditQuery::ChangeList { .. }
+            | EditQuery::Scope { .. } => Ok(()),
+        }
+    }
+}
+
+/// The JSON Schema of [`EditRequest`].
+pub fn request_schema() -> schemars::Schema {
+    schemars::schema_for!(EditRequest)
+}
+
+/// The JSON Schema of [`EditQuery`].
+pub fn query_schema() -> schemars::Schema {
+    schemars::schema_for!(EditQuery)
+}
