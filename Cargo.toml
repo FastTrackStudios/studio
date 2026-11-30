@@ -148,6 +148,7 @@ tempo-map = { path = "features/project/tempo/tempo-map" }
 theme = { path = "features/ui/kit/theme" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
+timebase = { path = "features/project/tempo/timebase" }
 timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
 timeline-state = { path = "features/project/transport/timeline-state" }

@@ -13451,6 +13451,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "timebase"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
 name = "timecode"
 version = "0.1.0"
 dependencies = [

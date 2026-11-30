@@ -118,14 +118,15 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-   8 tempo-map
+   9 tempo-map
   14 theme
-  36 time
+  37 time
    2 time-conformance
+   0 timebase
    0 timecode
    0 timeline
    0 timeline-state
-  17 track
+  18 track
    1 track-conformance
    2 track-fader
    2 transient-dsp
