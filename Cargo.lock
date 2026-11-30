@@ -8114,6 +8114,7 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "futures-timer",
+ "lucide-dioxus",
  "mixer",
  "mixer-view-model",
  "project",

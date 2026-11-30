@@ -91,6 +91,42 @@ pub struct Strip {
     pub silenced_by_solo: bool,
 }
 
+impl Strip {
+    /// A track's strip at unity, centred, nothing pressed, in no folder:
+    /// old `daw_proto::Track::new`, for a test or a design sheet that
+    /// draws a strip with no project behind it.
+    pub fn new(track: TrackId, index: u32, name: impl Into<String>) -> Strip {
+        let defaults = mixer::Strip::default();
+        Strip {
+            id: track.into(),
+            guid: guid_of(track.into()),
+            index,
+            name: name.into(),
+            color: None,
+            muted: defaults.muted,
+            soloed: defaults.soloed,
+            armed: defaults.armed,
+            selected: false,
+            volume: defaults.gain,
+            pan: defaults.pan,
+            phase_inverted: defaults.inverted,
+            automation_mode: AutomationMode::Unavailable,
+            input_monitor: defaults.monitoring,
+            record_input: defaults.input,
+            parent_send: true,
+            parent_guid: None,
+            folder_depth: 0,
+            is_folder: false,
+            depth: 0,
+            send_count: 0,
+            receive_count: 0,
+            fx_count: 0,
+            input_fx_count: 0,
+            silenced_by_solo: false,
+        }
+    }
+}
+
 /// The text a strip is keyed by: a track's id in decimal, the master's `master`.
 pub fn guid_of(id: StripId) -> String {
     match id {

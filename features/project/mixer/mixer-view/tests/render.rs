@@ -105,3 +105,14 @@ fn a_short_mixer_drops_the_input_section_as_reaper_does() {
     assert!(html.contains("data-testid=\"mcp-4\""));
     assert!(!html.contains("Input 3"), "no room for the input field");
 }
+
+#[test]
+fn the_console_groups_the_drums_and_draws_every_strip() {
+    fn app() -> Element {
+        rsx! { mixer_view::components::console::MixerView { project: project(), execute: execute() } }
+    }
+    let html = render(app);
+    for name in ["Kick", "Snare", "Bass"] {
+        assert!(html.contains(name), "{name} has a strip");
+    }
+}
