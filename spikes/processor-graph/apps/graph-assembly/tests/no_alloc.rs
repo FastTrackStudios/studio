@@ -14,13 +14,25 @@ use gain::gain;
 use graph_engine::{GraphController, GraphError};
 
 /// Retry a commit until the real-time side has room, without sleeping.
-fn commit(graph: &mut GraphController) {
+/// Gives up (false) once the test is over, so a failing test fails instead
+/// of waiting for a real-time side that has stopped.
+fn commit(graph: &mut GraphController, done: &AtomicBool) -> bool {
     loop {
         match graph.commit() {
-            Ok(()) => return,
-            Err(GraphError::Busy { .. }) => std::thread::yield_now(),
+            Ok(()) => return true,
+            Err(GraphError::Busy { .. }) if !done.load(Ordering::Relaxed) => std::thread::yield_now(),
+            Err(GraphError::Busy { .. }) => return false,
             Err(other) => panic!("{other}"),
         }
+    }
+}
+
+/// Says the test is over when dropped, even by a panic.
+struct Over<'a>(&'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
     }
 }
 
@@ -35,16 +47,16 @@ fn the_graph_never_allocates_or_frees_while_it_is_being_rebuilt() {
                 // Add a processor and feed it into the master.
                 let extra = graph.add(gain(0.5).1).unwrap();
                 graph.connect(extra, "out", master, "in").unwrap();
-                commit(&mut graph);
+                commit(&mut graph, &done);
                 // Move the send from the bus to the master, and back.
                 graph.disconnect(send, "out", bus, "in").unwrap();
                 graph.connect(send, "out", master, "in").unwrap();
-                commit(&mut graph);
+                commit(&mut graph, &done);
                 graph.disconnect(send, "out", master, "in").unwrap();
                 graph.connect(send, "out", bus, "in").unwrap();
                 // Remove the processor again.
                 graph.remove(extra).unwrap();
-                commit(&mut graph);
+                commit(&mut graph, &done);
                 // Values, as often as anyone likes.
                 kick_fader.set_level((edits % 10) as f32 / 10.0);
                 cues.follow(&[Cue { trigger: Trigger::At(edits * 64), universe: 1, channel: (edits % 512) as u16, level: 255 }]);
@@ -56,17 +68,18 @@ fn the_graph_never_allocates_or_frees_while_it_is_being_rebuilt() {
 
         // The real-time thread: at least 20,000 blocks, and until it has taken
         // in a few hundred changes while it was being counted.
+        let over = Over(&done);
         let applied = architect::rt::assert_no_alloc(|| {
             let mut block = FIRST;
             let mut blocks = 0u64;
-            while blocks < 20_000 || (processor.changes_applied() < 300 && blocks < 5_000_000) {
+            while blocks < 20_000 || (processor.changes_applied() < 300 && blocks < 200_000) {
                 processor.process(&block).expect("blocks are within the format");
                 block = block.next();
                 blocks += 1;
             }
             processor.changes_applied()
         });
-        done.store(true, Ordering::Relaxed);
+        drop(over);
         assert!(applied >= 300, "only {applied} changes reached the real-time side while it was counted");
         editor.join().expect("the editor thread finished")
     });
