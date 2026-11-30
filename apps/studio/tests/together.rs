@@ -1,0 +1,161 @@
+//! Two people's Studios on one project, with the engine: an edit in one
+//! appears in the other and in what the engine plays; each undoes only
+//! their own steps; and over a network that loses a fifth of everything,
+//! a few version exchanges bring every copy to the same project.
+
+mod common;
+
+use common::{Room, engine, run};
+use item::{Item, ItemAction, ItemId};
+use mixer::{MixerAction, StripId};
+use project::{HistoryAction, Project, ProjectState};
+use track::{Track, TrackAction, TrackId};
+
+/// A project with two tracks and an item, opened in the engine.
+fn song() -> ProjectState {
+    ProjectState::from_parts(
+        [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
+        [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0)],
+    )
+}
+
+fn room(lose_one_in: u64) -> Room {
+    let engine = engine();
+    engine.project.execute_all(song().building_actions()).expect("the song builds");
+    Room::new(engine, lose_one_in)
+}
+
+#[test]
+fn a_newcomer_gets_the_project_the_engine_has() {
+    let mut room = room(0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    assert_eq!(cody.borrow().project(), song());
+}
+
+#[test]
+fn an_edit_in_one_appears_in_the_other_and_in_the_engine() {
+    let mut room = room(0);
+    let (cody, carter) = (room.join(1, "Cody"), room.join(2, "Carter"));
+    room.pump();
+
+    run(&cody, ItemAction::MoveItem { id: ItemId(10), track: TrackId(2), position: 4.0 }).expect("the item moves");
+    run(&cody, MixerAction::SetVolume { id: StripId::Track(TrackId(1)), gain: 0.5 }).expect("the fader moves");
+    run(&carter, TrackAction::AddTrack { track: Track::new(TrackId(3), "Keys") }).expect("a track is added");
+    room.pump();
+
+    let seen = carter.borrow().project();
+    assert_eq!(seen, cody.borrow().project(), "both copies agree");
+    let item = seen.items.get(ItemId(10)).expect("the item");
+    assert_eq!((item.track, item.position), (TrackId(2), 4.0), "Cody's move is in Carter's copy");
+    assert_eq!(seen.mixer.strip(TrackId(1)).gain, 0.5, "and Cody's fader");
+    assert!(seen.tracks.get(TrackId(3)).is_some(), "Carter's track is in Cody's copy");
+    assert_eq!(room.engine.project.state(), seen, "the engine plays what both see");
+}
+
+#[test]
+fn each_undoes_their_own_steps_only() {
+    let mut room = room(0);
+    let (cody, carter) = (room.join(1, "Cody"), room.join(2, "Carter"));
+    room.pump();
+    run(&cody, ItemAction::MoveItem { id: ItemId(10), track: TrackId(1), position: 6.0 }).expect("Cody moves the item");
+    room.pump();
+    run(&carter, MixerAction::SetVolume { id: StripId::Track(TrackId(2)), gain: 0.25 }).expect("Carter's fader");
+    room.pump();
+
+    // Carter undoes: his fader goes back; Cody's move stays.
+    run(&carter, HistoryAction::Undo).expect("Carter has a step to undo");
+    room.pump();
+    let project = cody.borrow().project();
+    assert_eq!(project.items.get(ItemId(10)).expect("the item").position, 6.0, "Cody's move survives Carter's undo");
+    assert_eq!(project.mixer.strip(TrackId(2)).gain, 1.0, "Carter's fader is undone everywhere");
+
+    // Carter has nothing more of his own to undo, and Cody's step is still Cody's.
+    assert!(run(&carter, HistoryAction::Undo).is_err(), "nothing of Carter's is left to undo");
+    run(&cody, HistoryAction::Undo).expect("Cody undoes his own move");
+    room.pump();
+    assert_eq!(carter.borrow().project().items.get(ItemId(10)).expect("the item").position, 1.0);
+    assert_eq!(room.engine.project.state(), song(), "and the engine follows both undos");
+}
+
+#[test]
+fn presence_travels_and_is_never_the_documents() {
+    let mut room = room(0);
+    let (cody, carter) = (room.join(1, "Cody"), room.join(2, "Carter"));
+    room.pump();
+    run(&cody, timeline::TimelineAction::SelectItems { items: vec![ItemId(10)], how: timeline::Pick::Only }).expect("a selection");
+    cody.borrow_mut().point(Some(session::Pointer { seconds: 3.5, track: Some(TrackId(1)), tool: session::Tool::Pointer }));
+    cody.borrow_mut().send_presence(room.now_ms);
+    room.pump();
+
+    let others = carter.borrow().others();
+    assert_eq!(others.len(), 1, "Cody is here (the engine's hub never joins the session): {others:?}");
+    let presence = &others[0].presence;
+    assert_eq!(others[0].author, common::author(1));
+    assert_eq!(presence.timeline.items, [ItemId(10)], "Cody's selection");
+    assert_eq!(presence.pointer.map(|pointer| pointer.seconds), Some(3.5), "Cody's pointer");
+    assert!(carter.borrow().timeline().presence.items.is_empty(), "Carter's own selection is his");
+    assert_eq!(carter.borrow().project(), song(), "and none of it is in the document");
+}
+
+/// The testing page's shared-state test, through the app: three people
+/// and the engine make random edits over a network that loses one message
+/// in five; then heartbeats (each says what it has, whoever has more
+/// answers) until a round changes nothing. Every copy, and the engine,
+/// ends the same.
+#[test]
+fn everyone_converges_over_a_network_that_loses_a_fifth() {
+    let mut room = room(5);
+    let people: Vec<_> = (1..=3).map(|n| room.join(n, &format!("Person {n}"))).collect();
+    room.heartbeat();
+    let mut random = 0x5EED_u64;
+    let mut next = move |below: u64| {
+        random ^= random << 13;
+        random ^= random >> 7;
+        random ^= random << 17;
+        random % below
+    };
+    let (edits, mut added) = (120, 0);
+    for n in 0..edits {
+        let who = &people[next(3) as usize];
+        let edit = match next(3) {
+            0 => run(who, MixerAction::SetVolume { id: StripId::Track(TrackId(1 + next(2))), gain: (next(100) as f64) / 100.0 }),
+            1 => run(who, ItemAction::MoveItem { id: ItemId(10), track: TrackId(1 + next(2)), position: next(32) as f64 }),
+            _ => {
+                added += 1;
+                run(who, TrackAction::AddTrack { track: Track::new(TrackId(100 + n), format!("Track {n}")) })
+            }
+        };
+        edit.expect("every edit is one the contract takes");
+        room.pump();
+    }
+    let lost = room.network.lost();
+    let sent_before_repair = room.sent();
+    let mut rounds = 0;
+    loop {
+        rounds += 1;
+        let before: Vec<ProjectState> = people.iter().map(|person| person.borrow().project()).collect();
+        room.heartbeat();
+        let after: Vec<ProjectState> = people.iter().map(|person| person.borrow().project()).collect();
+        if before == after && after.windows(2).all(|pair| pair[0] == pair[1]) {
+            break;
+        }
+        assert!(rounds < 20, "repair finishes");
+    }
+    let first = people[0].borrow().project();
+    for person in &people {
+        assert_eq!(person.borrow().project(), first);
+    }
+    assert_eq!(room.engine.project.state(), first, "the engine plays what everyone sees");
+    assert_eq!(first.tracks.len(), 2 + added, "every track anyone added arrived");
+    // `sent` counts frames handed to a carrier (most to everyone: three
+    // deliveries each); the network counts deliveries lost.
+    eprintln!(
+        "convergence: {edits} edits by 3 people, the engine following; {lost} deliveries lost of the \
+         {sent_before_repair} frames sent (most to 3 others) before repair; {rounds} heartbeat rounds to agree; \
+         {} frames sent in all",
+        room.sent()
+    );
+    // At least a tenth of the deliveries (about three a frame) were lost.
+    assert!(lost * 10 >= sent_before_repair * 3, "messages really were lost: {lost} deliveries of {sent_before_repair} frames");
+}
