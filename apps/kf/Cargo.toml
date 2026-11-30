@@ -1,0 +1,63 @@
+[package]
+name = "kf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The kf CLI: parse, render, convert and align Keyflow charts (a lib with the command tree, and the thin kf binary)"
+
+[package.metadata.style]
+kind = "app"
+
+[lib]
+name = "kf"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kf"
+path = "src/main.rs"
+
+[features]
+default = []
+# Self-contained lyrics-to-audio alignment + Demucs separation (embeds the ort
+# native lib). Off by default so the stock `kf` binary stays lean; model weights
+# are always pulled separately. Build with `--features onnx` for `kf sync`.
+onnx = ["lyric-alignment/sync-onnx", "download"]
+# GPU-accelerated inference via CUDA (implies onnx). Falls back to CPU at runtime.
+onnx-cuda = ["lyric-alignment/sync-cuda", "onnx"]
+# Whisper ASR comparison baseline (candle, pure Rust).
+whisper = ["lyric-alignment/sync-whisper", "download"]
+whisper-cuda = ["lyric-alignment/sync-whisper-cuda", "whisper"]
+# Download model weights (`kf models pull`).
+download = ["lyric-alignment/sync-download"]
+# Reaper `.rpp` export (audio + lyrics MIDI). Needs `dawfile-reaper`, which is
+# not in this workspace yet (the project/import port): turning this on fails
+# to build until it is, and then it gets `dep:dawfile-reaper` back.
+reaper = []
+# `kf score` and `kf orchestrate`. Need keyflow-lang's orchestra module, which
+# moves to the instruments feature; the same as `reaper` until it lands.
+orchestra = []
+
+[dependencies]
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+chord-chart.workspace = true
+keyflow-lang = { workspace = true, features = ["manifest", "musicxml", "midi", "highlighting"] }
+engraver = { workspace = true, features = ["pdf"] }
+finale-import.workspace = true
+lyric-alignment.workspace = true
+# `kf book`: concatenating part PDFs into instrument books (same lopdf
+# engraver's PDF export uses).
+lopdf = "0.36"
+
+clap = { version = "4", features = ["derive"] }
+# `kf session`: reads its JSON spec.
+serde = { version = "1.0", features = ["derive"] }
+serde_json.workspace = true
+tracing.workspace = true
+
+# PNG rendering via resvg (SVG → bitmap)
+resvg = "0.45"
+usvg = "0.45"
+tiny-skia = "0.11"
+png = "0.17"
