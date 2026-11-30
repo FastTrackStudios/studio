@@ -103,3 +103,10 @@ fn it_reports_without_panicking_and_only_the_offline_output_renders() {
     assert!(matches!(RenderError::NotOffline.to_string().as_str(), s if s.contains("offline")));
     assert_eq!(engine.config.rate, SampleRate::constant(48_000));
 }
+
+#[test]
+fn each_action_is_checked_against_the_ones_before_through_the_assembly() {
+    let engine = offline();
+    assert_eq!(engine.transport.execute(Play), Ok(()));
+    assert_eq!(engine.transport.execute(Play), Err(transport::TransportError::AlreadyPlaying));
+}

@@ -12,6 +12,8 @@
 //! transport_conformance::suite!(Engine::new); // Engine::new(TransportState) -> impl Rig
 //! ```
 
+use std::time::{Duration, Instant};
+
 use futures_util::{FutureExt, Stream, StreamExt};
 use time::{SampleRate, Samples};
 use transport::{Transport, TransportAction::*, TransportError, TransportState};
@@ -42,8 +44,22 @@ fn next_ready(states: &mut (impl Stream<Item = TransportState> + Unpin)) -> Opti
         .map(|state| state.expect("a subscription lasts as long as the transport"))
 }
 
-fn latest_ready(states: &mut (impl Stream<Item = TransportState> + Unpin)) -> Option<TransportState> {
-    std::iter::from_fn(|| next_ready(states)).last()
+/// The latest state a subscriber has been told of, waiting until it has
+/// been told of at least one. A state another thread has just published
+/// can be readable a moment before subscribers are woken for it, so a
+/// single look can miss it. Gives up after two seconds; never sleeps.
+fn latest_arrived(states: &mut (impl Stream<Item = TransportState> + Unpin)) -> Option<TransportState> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let first = loop {
+        if let Some(state) = next_ready(states) {
+            break state;
+        }
+        if Instant::now() > deadline {
+            return None;
+        }
+        std::thread::yield_now();
+    };
+    Some(std::iter::from_fn(|| next_ready(states)).last().unwrap_or(first))
 }
 
 /// Every action does what [`TransportState::apply`] says on the transport's
@@ -144,14 +160,14 @@ pub fn subscribers_hear_every_change<R: Rig>(new: impl Fn(TransportState) -> R) 
 
     rig.transport().execute(Play).expect("a stopped transport plays");
     rig.advance(0);
-    assert_eq!(latest_ready(&mut states), Some(rig.transport().state()), "the change arrived");
+    assert_eq!(latest_arrived(&mut states), Some(rig.transport().state()), "the change arrived");
     rig.advance(SECOND);
     assert_eq!(next_ready(&mut states), None, "time passing isn't a change");
 
     rig.transport().execute(Seek { seconds: 8.0 }).expect("a seek on the timeline");
     rig.transport().execute(Stop).expect("a playing transport stops");
     rig.advance(0);
-    let latest = latest_ready(&mut states).expect("the changes arrived");
+    let latest = latest_arrived(&mut states).expect("the changes arrived");
     assert_eq!(latest, rig.transport().state(), "subscribers end on the latest");
     assert!(
         !latest.playing && latest.anchor == Samples(8 * SECOND as i64),
