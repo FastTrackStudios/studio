@@ -290,7 +290,7 @@ fn an_item_reads_as_json_with_its_kinds_fields() {
     assert_eq!(item.data["gain"], KindValue::Number(0.5));
     assert_eq!(item.data["reversed"], KindValue::Flag(false));
     let schema = serde_json::to_value(action_schema()).unwrap();
-    assert_eq!(schema["oneOf"].as_array().unwrap().len(), 9, "every action is listed");
+    assert_eq!(schema["oneOf"].as_array().unwrap().len(), 16, "every action is listed");
 }
 
 struct Silent;
@@ -347,4 +347,225 @@ fn an_item_plays_when_its_kind_is_known_and_its_fields_are_valid() {
     assert!(kinds.plays(&item));
     item.kind = "hologram".to_string();
     assert!(!kinds.plays(&item), "an unknown kind");
+}
+
+// ── lanes and takes ─────────────────────────────────────────────────────
+
+fn lane(n: u64) -> LaneId {
+    LaneId(n)
+}
+
+fn source(name: &str) -> KindData {
+    [("source".to_string(), KindValue::Text(name.to_string()))].into_iter().collect()
+}
+
+/// `faded()` with a second take on lane 2 from 5 s into `b.wav`.
+fn with_take() -> Items {
+    items()
+        .apply(&SetTake {
+            id: id(1),
+            take: Take::new(lane(2), 5.0, source("b.wav")),
+        })
+        .unwrap()
+}
+
+#[test]
+fn content_time_counts_from_the_content_s_start() {
+    let item = Item { rate: 2.0, ..faded() };
+    assert_eq!((item.content_time(10.0), item.content_time(11.0)), (2.0, 4.0));
+    assert_eq!(item.timeline_time(4.0), 11.0);
+}
+
+#[test]
+fn set_item_lane_puts_an_item_on_a_lane_or_none() {
+    assert_eq!(after(SetItemLane { id: id(1), lane: Some(lane(3)) }).lane, Some(lane(3)));
+    assert_eq!(after(SetItemLane { id: id(1), lane: None }).lane, None);
+    assert_eq!(items().apply(&SetItemLane { id: id(9), lane: None }), Err(ItemError::NoSuchItem { id: id(9) }));
+}
+
+#[test]
+fn a_take_without_content_of_its_own_plays_the_item_s() {
+    let items = with_take();
+    let item = items.get(id(1)).unwrap();
+    assert_eq!(item.content(lane(2)), (5.0, &source("b.wav")));
+    assert_eq!(item.content(lane(1)), (2.0, &KindData::new()), "lane 1 has no take of its own");
+}
+
+#[test]
+fn set_take_replaces_and_is_refused_before_its_content_or_for_a_missing_item() {
+    let again = with_take()
+        .apply(&SetTake {
+            id: id(1),
+            take: Take::new(lane(2), 1.0, source("c.wav")),
+        })
+        .unwrap();
+    assert_eq!(again.get(id(1)).unwrap().takes, [Take::new(lane(2), 1.0, source("c.wav"))]);
+    assert_eq!(
+        items().apply(&SetTake {
+            id: id(1),
+            take: Take::new(lane(2), -1.0, KindData::new())
+        }),
+        Err(ItemError::BeforeItsContent { id: id(1) })
+    );
+    assert_eq!(
+        items().apply(&SetTake {
+            id: id(9),
+            take: Take::new(lane(2), 0.0, KindData::new())
+        }),
+        Err(ItemError::NoSuchItem { id: id(9) })
+    );
+}
+
+#[test]
+fn clear_take_forgets_its_content() {
+    let cleared = with_take().apply(&ClearTake { id: id(1), lane: lane(2) }).unwrap();
+    assert!(cleared.get(id(1)).unwrap().takes.is_empty());
+    assert_eq!(
+        items().apply(&ClearTake { id: id(1), lane: lane(2) }),
+        Err(ItemError::NoSuchTake { id: id(1), lane: lane(2) })
+    );
+}
+
+#[test]
+fn rate_a_take_even_one_playing_the_item_s_content() {
+    let rated = items()
+        .apply(&RateTake {
+            id: id(1),
+            lane: lane(1),
+            rating: Some(Rating::Up(3)),
+        })
+        .unwrap();
+    let take = rated.get(id(1)).unwrap().take(lane(1)).unwrap().clone();
+    assert_eq!((take.rating, take.offset), (Some(Rating::Up(3)), 2.0), "made from the item's own content");
+    assert_eq!(
+        items().apply(&RateTake {
+            id: id(1),
+            lane: lane(1),
+            rating: Some(Rating::Up(6))
+        }),
+        Err(ItemError::BadRating)
+    );
+}
+
+#[test]
+fn ratings_read_and_write_reaper_s_rank_markers() {
+    for rating in [Rating::Up(1), Rating::Up(3), Rating::Up(5), Rating::Down] {
+        assert_eq!(Rating::from_marker_name(&rating.to_marker_name()), Some(rating));
+    }
+    assert_eq!(Rating::from_marker_name(":)))))))"), Some(Rating::Up(5)));
+    assert_eq!(Rating::from_marker_name("verse"), None);
+}
+
+#[test]
+fn take_markers_are_added_moved_and_removed_in_content_order() {
+    let marker = |n, at| TakeMarker {
+        id: TakeMarkerId(n),
+        at,
+        name: "x".to_string(),
+        color: None,
+    };
+    let marked = with_take()
+        .apply(&AddTakeMarker {
+            id: id(1),
+            lane: lane(2),
+            marker: marker(1, 6.0),
+        })
+        .unwrap()
+        .apply(&AddTakeMarker {
+            id: id(1),
+            lane: lane(2),
+            marker: marker(2, 5.5),
+        })
+        .unwrap();
+    let at = |items: &Items| -> std::vec::Vec<u64> {
+        items.get(id(1)).unwrap().take(lane(2)).unwrap().markers.iter().map(|mark| mark.id.0).collect()
+    };
+    assert_eq!(at(&marked), [2, 1]);
+    let moved = marked
+        .apply(&MoveTakeMarker {
+            id: id(1),
+            lane: lane(2),
+            marker: TakeMarkerId(2),
+            at: 7.0,
+        })
+        .unwrap();
+    assert_eq!(at(&moved), [1, 2]);
+    let removed = moved
+        .apply(&RemoveTakeMarker {
+            id: id(1),
+            lane: lane(2),
+            marker: TakeMarkerId(1),
+        })
+        .unwrap();
+    assert_eq!(at(&removed), [2]);
+    assert_eq!(
+        marked.apply(&AddTakeMarker {
+            id: id(1),
+            lane: lane(2),
+            marker: marker(1, 1.0)
+        }),
+        Err(ItemError::TakeMarkerExists { marker: TakeMarkerId(1) })
+    );
+    assert_eq!(
+        marked.apply(&AddTakeMarker {
+            id: id(1),
+            lane: lane(2),
+            marker: marker(3, -1.0)
+        }),
+        Err(ItemError::BadTakeMarker { at: -1.0 })
+    );
+    assert_eq!(
+        marked.apply(&MoveTakeMarker {
+            id: id(1),
+            lane: lane(2),
+            marker: TakeMarkerId(9),
+            at: 1.0
+        }),
+        Err(ItemError::NoSuchTakeMarker { marker: TakeMarkerId(9) })
+    );
+    assert_eq!(
+        marked.apply(&RemoveTakeMarker {
+            id: id(1),
+            lane: lane(7),
+            marker: TakeMarkerId(1)
+        }),
+        Err(ItemError::NoSuchTake { id: id(1), lane: lane(7) })
+    );
+}
+
+#[test]
+fn a_trim_and_a_split_move_every_take_s_content_together() {
+    let trimmed = with_take()
+        .apply(&TrimItem {
+            id: id(1),
+            start: 11.0,
+            end: 14.0,
+        })
+        .unwrap();
+    let item = trimmed.get(id(1)).unwrap();
+    assert_eq!((item.offset, item.take(lane(2)).unwrap().offset), (3.0, 6.0));
+    let split = with_take()
+        .apply(&SplitItem {
+            id: id(1),
+            at: 12.0,
+            new_id: id(2),
+        })
+        .unwrap();
+    let second = split.get(id(2)).unwrap();
+    assert_eq!((second.offset, second.take(lane(2)).unwrap().offset), (4.0, 7.0));
+    let too_early = items()
+        .apply(&SetTake {
+            id: id(1),
+            take: Take::new(lane(2), 0.5, KindData::new()),
+        })
+        .unwrap();
+    assert_eq!(
+        too_early.apply(&TrimItem {
+            id: id(1),
+            start: 9.0,
+            end: 14.0
+        }),
+        Err(ItemError::BeforeItsContent { id: id(1) }),
+        "lane 2's take would start before its content"
+    );
 }

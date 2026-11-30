@@ -219,7 +219,14 @@ impl ProjectState {
                     | ItemAction::SetRate { .. }
                     | ItemAction::SetFades { .. }
                     | ItemAction::SetItemMute { .. }
-                    | ItemAction::SetItemData { .. } => None,
+                    | ItemAction::SetItemData { .. }
+                    | ItemAction::SetItemLane { .. }
+                    | ItemAction::SetTake { .. }
+                    | ItemAction::ClearTake { .. }
+                    | ItemAction::RateTake { .. }
+                    | ItemAction::AddTakeMarker { .. }
+                    | ItemAction::MoveTakeMarker { .. }
+                    | ItemAction::RemoveTakeMarker { .. } => None,
                 };
                 if let Some(track) = onto.filter(|track| self.tracks.get(*track).is_none()) {
                     return Err(ProjectRefusal::NoTrackForItem { track }.into());
@@ -524,6 +531,10 @@ impl ProjectAction {
                 I::SetFades { .. } => "Item fades",
                 I::SetItemMute { .. } => "Mute item",
                 I::SetItemData { .. } => "Edit item",
+                I::SetItemLane { .. } => "Move item to lane",
+                I::SetTake { .. } | I::ClearTake { .. } => "Edit take",
+                I::RateTake { .. } => "Rate take",
+                I::AddTakeMarker { .. } | I::MoveTakeMarker { .. } | I::RemoveTakeMarker { .. } => "Take marker",
             },
             ProjectAction::Tempo(action) => match action {
                 E::SetTempoAt { .. } | E::SetPointTempo { .. } | E::SetSongTempo { .. } => "Tempo",

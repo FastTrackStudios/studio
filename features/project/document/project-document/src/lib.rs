@@ -42,6 +42,7 @@ const TRACKS: &str = "tracks";
 const ORDER: &str = "track-order";
 const ITEMS: &str = "items";
 const DATA: &str = "data";
+const TAKES: &str = "takes";
 const SONG: &str = "song";
 const TEMPO: &str = "tempo";
 const RULER_LANES: &str = "ruler-lanes";
@@ -442,6 +443,8 @@ fn read_items(doc: &LoroDoc) -> Vec<Item> {
                 fade_out: Fade::linear(number(fields, "fade_out").unwrap_or(0.0)),
                 muted: flag(fields, "muted"),
                 data,
+                lane: number(fields, "lane").map(|lane| comping::LaneId(lane as u64)),
+                takes: fields.get(TAKES).and_then(read_record).unwrap_or_default(),
             })
         })
         .collect()
@@ -521,6 +524,9 @@ fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
         ("fade_in", LoroValue::Double(item.fade_in.seconds)),
         ("fade_out", LoroValue::Double(item.fade_out.seconds)),
         ("muted", LoroValue::Bool(item.muted)),
+        ("lane", item.lane.map_or(LoroValue::Null, |lane| LoroValue::I64(lane.0 as i64))),
+        // A take's content and marks change together: one value.
+        (TAKES, to_loro(&serde_json::to_value(&item.takes).expect("takes serialize"))),
     ]
 }
 
