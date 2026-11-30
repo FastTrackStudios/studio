@@ -105,6 +105,7 @@ sound-tags = { path = "features/instruments/shared/sound-tags" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
+tempo-map = { path = "features/project/tempo/tempo-map" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
 track = { path = "features/project/tracks/track" }

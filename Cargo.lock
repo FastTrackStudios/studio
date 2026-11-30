@@ -7213,7 +7213,9 @@ dependencies = [
  "nom 8.0.0",
  "rayon",
  "serde",
+ "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
  "tracing",
 ]
 
@@ -8473,6 +8475,17 @@ dependencies = [
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tempo-map"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]

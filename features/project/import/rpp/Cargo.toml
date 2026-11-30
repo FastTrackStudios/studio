@@ -17,6 +17,9 @@ parallel = ["dep:rayon"]
 binaries = ["dep:libc"]
 
 [dependencies]
+# The tempo maths: one copy, the contract's.
+tempo-map.workspace = true
+time.workspace = true
 nom = "8"
 serde = { version = "1.0", features = ["derive"] }
 thiserror = { workspace = true, features = ["std"] }

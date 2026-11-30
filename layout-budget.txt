@@ -79,7 +79,8 @@
    1 studio-engine
    2 system-clock
    5 telemetry
-  30 time
+   5 tempo-map
+  33 time
    2 time-conformance
   12 track
    1 track-conformance

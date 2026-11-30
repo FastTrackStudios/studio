@@ -1,0 +1,19 @@
+[package]
+name = "tempo-map"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The tempo map: tempo and time-signature points, seconds to beats to bars, and the actions that edit them"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+time = { workspace = true, features = ["serde"] }
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
