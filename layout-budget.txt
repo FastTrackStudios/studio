@@ -15,7 +15,8 @@
    0 delay-dsp
    2 dmx
    0 dmx-artnet
-   0 dock-model
+   0 dock
+   1 dock-model
    0 drum-trigger-dsp
   13 dsp-core
    0 dynamics-dsp
@@ -28,6 +29,7 @@
    2 graph-engine
    1 interchange
    8 item
+   1 keyboard-focus
    4 keyflow-lang
    0 keyflow-lsp
    0 kf

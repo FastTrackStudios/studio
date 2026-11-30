@@ -44,6 +44,7 @@ daslight = { path = "features/lighting/daslight/daslight" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
+dock = { path = "features/ui/kit/dock" }
 dock-model = { path = "features/ui/kit/dock-model" }
 drum-trigger-dsp = { path = "features/dsp/drum-trigger/drum-trigger-dsp" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
@@ -56,6 +57,7 @@ gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
+keyboard-focus = { path = "features/ui/kit/keyboard-focus" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 light-beams = { path = "features/lighting/fixtures/light-beams" }
 light-colour = { path = "features/lighting/effects/light-colour" }
