@@ -3420,10 +3420,18 @@ checksum = "780955b8b195a21ab8e4ac6b60dd1dbdcec1dc6c51c0617964b08c81785e12c9"
 name = "dock"
 version = "0.1.0"
 dependencies = [
+ "anyrender",
+ "anyrender_vello",
+ "blitz-dom",
+ "blitz-paint",
+ "blitz-traits",
  "dioxus",
+ "dioxus-native-dom",
  "dock-model",
  "facet",
  "facet-json",
+ "fontique 0.12.0",
+ "image",
  "keyboard-focus",
  "serde",
  "serde_json",
