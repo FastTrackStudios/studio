@@ -31,6 +31,17 @@ pub mod tokens;
 pub mod view;
 pub mod watch;
 
+// The Dioxus side: the theme provider, its stylesheet and the class merger
+// (copied from architect-ui, which the rewrite does not depend on).
+#[cfg(feature = "dioxus")]
+pub mod cn;
+#[cfg(feature = "dioxus")]
+pub mod provider;
+/// The base stylesheet: the theme tokens' default values and the classes the
+/// screens use (architect-ui's `THEME_CSS`, `assets/fts-theme.css`).
+#[cfg(feature = "dioxus")]
+pub const THEME_CSS: &str = include_str!("../assets/fts-theme.css");
+
 pub use check::{Report, check, check_compiled};
 pub use pack::{Pack, ThemeDef};
 pub use source::{Installed, Source, install};

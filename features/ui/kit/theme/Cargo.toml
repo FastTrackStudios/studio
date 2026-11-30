@@ -14,7 +14,17 @@ kind = "ui"
 name = "daw-theme"
 path = "src/main.rs"
 
+[features]
+# The theme provider for Dioxus screens. On by default so the crate's own
+# build covers it.
+default = ["dioxus"]
+dioxus = ["dep:dioxus", "dep:tw_merge", "dep:clsx"]
+
 [dependencies]
+dioxus = { workspace = true, optional = true }
+# The class merger (`cn`), at architect 7e36656's pins.
+tw_merge = { version = "0.1.21", optional = true }
+clsx = { version = "0.1.1", optional = true }
 # The documents a pack is made of, compiled against the spec's fields.
 frame = { workspace = true, features = ["theme"] }
 # A pack's manifest (pack.styx) and the host's library (JSON).
