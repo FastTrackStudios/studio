@@ -3,7 +3,7 @@
    1 ableton
    0 alignment-dsp
    0 analysis-dsp
-  10 audio
+  11 audio
    0 audio-controls
    5 audio-device
    2 audio-device-conformance
@@ -21,8 +21,11 @@
    0 daslight
   13 delay-dsp
    0 delay-view
-   2 dmx
+   3 dmx
    0 dmx-artnet
+   3 dmx-out
+   2 dmx-out-conformance
+   0 dmx-out-fake
    0 dock
    1 dock-model
    3 drum-trigger-dsp
@@ -36,13 +39,14 @@
   15 eq-dsp
    3 eq-view
    1 finale-import
+  14 fixture
   12 fts-audio-ui
    7 fx-chain
    0 gdtf
    2 graph-engine
    0 hits-dsp
    1 interchange
-  12 item
+  15 item
    0 key-bindings
    1 keyboard-focus
    5 keyflow-lang
@@ -57,7 +61,9 @@
    3 light-show
    0 light-show-authoring
    6 lighting-data
-   7 lighting-vocabulary
+   2 lighting-item
+   0 lighting-item-document
+   0 lighting-vocabulary
    0 logic
    1 lyric-alignment
    1 lyrics
@@ -80,6 +86,7 @@
    0 nam-library
    0 nam-plugin-chunk
    2 offline-device
+  12 patch
    0 pitch-detection-dsp
   15 pitch-dsp
   10 plugin-core
@@ -88,7 +95,7 @@
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  29 processor
+  33 processor
    5 processor-conformance
    5 project
    1 project-conformance
@@ -103,6 +110,8 @@
    0 sampler-dsp
   13 saturation-dsp
    0 saturation-view
+   9 show
+   0 show-player
    0 signal-dsp
    0 signal-grid
    2 signal-model
@@ -118,14 +127,14 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-   8 tempo-map
+  11 tempo-map
   14 theme
-  36 time
+  40 time
    2 time-conformance
    0 timecode
    0 timeline
    0 timeline-state
-  17 track
+  20 track
    1 track-conformance
    2 track-fader
    2 transient-dsp

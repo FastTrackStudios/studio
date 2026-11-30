@@ -9,6 +9,10 @@ description = "Sending DMX: sACN and Art-Net outputs that come and go, their pri
 [package.metadata.style]
 kind = "contract"
 
+[features]
+# The generated `FakeDmxOut`, for a consumer's tests that want one.
+fake = ["architect/fake"]
+
 [dependencies]
 architect.workspace = true
 serde.workspace = true

@@ -18,28 +18,29 @@ use dmx_out::{
     Artnet, CHANNELS, Destination, DmxOut, Frame, Levels, Output, OutputAction, OutputError, OutputKind, Protocol, Sacn,
 };
 
-/// A loopback socket for outputs to send to, so a real sender's packets
+/// A loopback socket for outputs to send to (private: the promises
+/// make their own), so a real sender's packets
 /// land somewhere and come back as nothing.
-pub struct Receiver(UdpSocket);
+struct Receiver(UdpSocket);
 
 impl Receiver {
     /// # Panics
     /// If loopback can't be bound: the machine has no network stack.
     #[must_use]
-    pub fn new() -> Receiver {
+    fn new() -> Receiver {
         Receiver(UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a loopback port"))
     }
 
     /// Where to send to.
     #[must_use]
-    pub fn destination(&self) -> Destination {
+    fn destination(&self) -> Destination {
         let port = self.0.local_addr().expect("a bound socket has an address").port();
         Destination { ip: [127, 0, 0, 1], port }
     }
 
     /// `universe` by sACN to this socket only.
     #[must_use]
-    pub fn sacn(&self, universe: u16) -> Output {
+    fn sacn(&self, universe: u16) -> Output {
         Output::new(
             universe,
             OutputKind::Sacn(Sacn {
@@ -53,7 +54,7 @@ impl Receiver {
     /// `universe` by Art-Net (port address 0:0:`universe - 1`) to this
     /// socket only.
     #[must_use]
-    pub fn artnet(&self, universe: u16) -> Output {
+    fn artnet(&self, universe: u16) -> Output {
         Output::new(
             universe,
             OutputKind::Artnet(Artnet {
@@ -64,12 +65,6 @@ impl Receiver {
                 unicast: vec![self.destination()],
             }),
         )
-    }
-}
-
-impl Default for Receiver {
-    fn default() -> Receiver {
-        Receiver::new()
     }
 }
 
