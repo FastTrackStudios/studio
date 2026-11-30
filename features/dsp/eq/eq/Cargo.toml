@@ -1,0 +1,13 @@
+[package]
+name = "eq"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The EQ's parameters (ids, names, ranges, units, defaults), the models a stage runs, the hardware models' steps and the hardware profiles"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true

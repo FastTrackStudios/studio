@@ -806,15 +806,8 @@ impl EqStageParams {
         Self {
             model_id: parking_lot::RwLock::new(String::new()),
 
-            model: IntParam::new("Model", 0, IntRange::Linear { min: 0, max: 5 })
-                .with_value_to_string(Arc::new(|v| match v {
-                    1 => "Pultec EQP-1A".to_string(),
-                    2 => "Neve 1073".to_string(),
-                    3 => "API 550A".to_string(),
-                    4 => "SSL E".to_string(),
-                    5 => "SSL G".to_string(),
-                    _ => "Default".to_string(),
-                })),
+            model: IntParam::new("Model", 0, IntRange::Linear { min: 0, max: ::eq::MODELS.len() as i32 - 1 })
+                .with_value_to_string(Arc::new(|v| model_name(v).to_string())),
 
             output_gain_db: FloatParam::new(
                 "Output",
@@ -1325,24 +1318,24 @@ pub static CATEGORIES: &[EqCategory] = &[
     },
 ];
 
+/// The `eq` contract's model for a `model` value (the parametric engine for
+/// one it doesn't have).
+const fn model_of(model: i32) -> &'static ::eq::Model {
+    let models = ::eq::MODELS;
+    if model > 0 && (model as usize) < models.len() { &models[model as usize] } else { &models[0] }
+}
+
 /// The stable id for a `model` value — what a session persists instead of the
 /// number. See `EqStageParams::model_id`.
 #[must_use]
 pub const fn model_id(model: i32) -> &'static str {
-    match model {
-        1 => "pultec",
-        2 => "neve_1073",
-        3 => "api_550a",
-        4 => "ssl_e",
-        5 => "ssl_g",
-        _ => "parametric",
-    }
+    model_of(model).id
 }
 
 /// The `model` value an id names, if this build knows it.
 #[must_use]
 pub fn model_for_id(id: &str) -> Option<i32> {
-    (0..=5).find(|m| model_id(*m) == id)
+    ::eq::model_index(id).map(|model| model as i32)
 }
 
 /// The model a loaded session should be showing: the persisted id when it
@@ -1363,14 +1356,7 @@ pub fn store_model_id(params: &EqStageParams, model: i32) {
 /// `model` parameter prints.
 #[must_use]
 pub const fn model_name(model: i32) -> &'static str {
-    match model {
-        1 => "Pultec EQP-1A",
-        2 => "Neve 1073",
-        3 => "API 550A",
-        4 => "SSL E",
-        5 => "SSL G",
-        _ => "Default",
-    }
+    model_of(model).name
 }
 
 /// A `model` value's short badge for the stack strip: the rail's badge, with

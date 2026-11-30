@@ -21,7 +21,7 @@ gate = ["dep:dynamics-dsp"]
 # The transient shaper (attack and sustain). no_std.
 transient = ["dep:transient-dsp"]
 saturate = ["dep:saturation-dsp"]
-eq = ["std", "dep:eq-dsp", "dsp-core/audio"]
+eq = ["std", "dep:eq-dsp", "dep:eq", "dsp-core/audio"]
 comp = ["std", "dep:dynamics-dsp"]
 delay = ["std", "dep:delay", "dep:delay-dsp", "dsp-core/audio"]
 reverb = ["std", "dep:reverb", "dep:reverb-dsp", "dsp-core/audio"]
@@ -35,6 +35,8 @@ drum-trigger-dsp = { workspace = true, optional = true }
 dsp-core = { workspace = true }
 dynamics-dsp = { workspace = true, optional = true }
 eq-dsp = { workspace = true, optional = true }
+# The EQ's shape names.
+eq = { workspace = true, optional = true }
 facet = { version = "0.50.0-rc.7", features = ["reflect"], optional = true }
 facet-styx = { version = "5.0.0-rc.7", optional = true }
 libm = "0.2"

@@ -33,7 +33,7 @@ static PULTEC_CONTROLS: [ProfileControl; 6] = [
         label: "Low Frequency",
         mapping: ParamMapping::Stepped {
             param: "band_0_freq",
-            values: &[20.0, 30.0, 60.0, 100.0],
+            values: crate::hardware::PULTEC_LOW_HZ,
             labels: &["20", "30", "60", "100"],
         },
     },
@@ -58,7 +58,7 @@ static PULTEC_CONTROLS: [ProfileControl; 6] = [
         label: "High Frequency",
         mapping: ParamMapping::Stepped {
             param: "band_1_freq",
-            values: &[3000.0, 4000.0, 5000.0, 8000.0, 10000.0, 12000.0, 16000.0],
+            values: crate::hardware::PULTEC_HIGH_BOOST_HZ,
             labels: &["3k", "4k", "5k", "8k", "10k", "12k", "16k"],
         },
     },

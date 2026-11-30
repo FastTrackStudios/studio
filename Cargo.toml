@@ -79,7 +79,9 @@ editing = { path = "features/project/editing-tools/editing" }
 effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }
+eq = { path = "features/dsp/eq/eq" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
+eq-engine = { path = "features/dsp/eq/eq-engine" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 event-dsp = { path = "features/project/editing-tools/event-dsp" }
 face = { path = "features/ui/kit/face" }

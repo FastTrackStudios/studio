@@ -13,10 +13,11 @@
 //! | id | what | takes |
 //! |---|---|---|
 //! | `fts:reverb` | `reverb-engine`: the `reverb` contract's parameters, by number in its list | sound |
+//! | `fts:eq` | `eq-engine`: the `eq` contract's parameters (one stage of the FTS EQ), by number in its list | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
 //! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
 //! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON) | sound and MIDI |
-//! | `fts:gain`, `fts:eq`, `fts:comp`, `fts:delay`, `fts:gate`, `fts:drive`, `fts:transient` | that one signal block, run by `signal-engine` | sound |
+//! | `fts:gain`, `fts:comp`, `fts:delay`, `fts:gate`, `fts:drive`, `fts:transient` | that one signal block, run by `signal-engine` | sound |
 
 use std::{path::Path, sync::Arc};
 
@@ -30,7 +31,7 @@ use serde::Serialize;
 use time::SampleRate;
 
 /// The signal blocks a slot can hold on their own, as `fts:<name>`.
-const BLOCKS: &[&str] = &["gain", "eq", "comp", "delay", "gate", "drive", "transient"];
+const BLOCKS: &[&str] = &["gain", "comp", "delay", "gate", "drive", "transient"];
 
 /// What makes hosted plug-ins' sound: the host, and its implementation's
 /// way to an instance's processor (the service has none: `plugin-host`).
@@ -90,7 +91,7 @@ pub fn takes(slot: &Slot, hosting: Option<&Hosting>) -> Takes {
         match id.id.as_str() {
             "synth" | "sampler" => return Takes::Midi,
             "signal" => return Takes::AudioAndMidi,
-            name if name == "reverb" || BLOCKS.contains(&name) => return Takes::Audio,
+            name if name == "reverb" || name == "eq" || BLOCKS.contains(&name) => return Takes::Audio,
             // Another built-in: the host's to describe, if one runs.
             _ => {}
         }
@@ -143,6 +144,18 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
                 parameters: Box::new(move |values: &[ParamValue]| {
                     let _ = controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
                     controller.collect();
+                }),
+                instance: None,
+            });
+        }
+        "eq" => {
+            let (controller, processor) = eq_engine::Eq::new(making.rate, making.max_frames);
+            return Ok(Made {
+                processor: Box::new(processor),
+                // The slot's values are all of them: one taken off goes back
+                // to the contract's default.
+                parameters: Box::new(move |values: &[ParamValue]| {
+                    controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
                 }),
                 instance: None,
             });

@@ -198,9 +198,10 @@ impl PultecEqp1aSettings {
     /// Returns an error if configuration or buffer dimensions are invalid.
     pub fn prepare(self, spec: ProcessSpec) -> Result<PreparedModel<crate::pultec_color::PultecColoration>, Error> {
         let in_range = |x: f64, lo: f64, hi: f64| x.is_finite() && (lo..=hi).contains(&x);
-        if ![20.0, 30.0, 60.0, 100.0].contains(&self.low_freq_hz)
-            || ![3000.0, 4000.0, 5000.0, 8000.0, 10000.0, 12000.0, 16000.0].contains(&self.high_boost_freq_hz)
-            || ![5000.0, 10000.0, 20000.0].contains(&self.high_atten_freq_hz)
+        // The front panel's positions (the `eq` contract's).
+        if !eq::hardware::PULTEC_LOW_HZ.contains(&self.low_freq_hz)
+            || !eq::hardware::PULTEC_HIGH_BOOST_HZ.contains(&self.high_boost_freq_hz)
+            || !eq::hardware::PULTEC_HIGH_ATTEN_HZ.contains(&self.high_atten_freq_hz)
             || self.high_boost_freq_hz >= spec.sample_rate() * 0.5
             || self.high_atten_freq_hz >= spec.sample_rate() * 0.5
         {

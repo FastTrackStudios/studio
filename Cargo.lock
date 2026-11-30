@@ -4187,7 +4187,7 @@ name = "dynamics-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
- "eq-dsp",
+ "eq",
  "libm",
 ]
 
@@ -4202,7 +4202,7 @@ dependencies = [
  "dioxus",
  "dioxus-native-dom",
  "dynamics-dsp",
- "eq-dsp",
+ "eq",
  "eq-view",
  "fontique 0.12.0",
  "fts-audio-ui",
@@ -4542,15 +4542,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "eq"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "eq-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "eq",
  "once_cell",
  "parking_lot",
  "realfft",
  "rtrb 0.3.6",
  "smallvec 1.16.6",
+]
+
+[[package]]
+name = "eq-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "eq",
+ "eq-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -4565,6 +4589,7 @@ dependencies = [
  "components",
  "dioxus",
  "dioxus-native",
+ "eq",
  "eq-dsp",
  "fontique 0.12.0",
  "fts-audio-ui",
@@ -4572,6 +4597,7 @@ dependencies = [
  "kurbo 0.13.1",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
@@ -9129,8 +9155,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "multiband"
+version = "0.1.0"
+
+[[package]]
 name = "multiband-dsp"
 version = "0.1.0"
+dependencies = [
+ "multiband",
+]
 
 [[package]]
 name = "multiversion_no_op"
@@ -11016,6 +11049,7 @@ dependencies = [
  "dsp-core",
  "dynamics-dsp",
  "effect-stack",
+ "eq",
  "eq-dsp",
  "fontique 0.12.0",
  "fts-audio-ui",
@@ -11103,6 +11137,7 @@ dependencies = [
  "drum-trigger-dsp",
  "dsp-core",
  "dynamics-dsp",
+ "eq",
  "eq-dsp",
  "facet",
  "facet-styx",
@@ -12826,7 +12861,7 @@ dependencies = [
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
- "multiband-dsp",
+ "multiband",
  "nice-plug",
  "nice-plug-dioxus",
  "parking_lot",
@@ -14076,6 +14111,8 @@ dependencies = [
  "divan",
  "dmx",
  "effect-slot",
+ "eq",
+ "eq-engine",
  "fx-chain",
  "graph",
  "graph-engine",

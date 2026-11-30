@@ -27,8 +27,8 @@
 use dsp_core::num;
 
 /// Bands the engine carries. Pro-Q 4's count, because the translated presets
-/// are written against it.
-pub const EQ_BANDS: usize = 24;
+/// are written against it: the `eq` contract's.
+pub const EQ_BANDS: usize = eq::BANDS;
 
 pub use crate::host::{CanonicalBandConfig as BandConfig, CanonicalBandDynamics as BandDynamics};
 

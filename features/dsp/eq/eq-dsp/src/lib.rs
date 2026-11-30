@@ -34,7 +34,6 @@
 #![allow(clippy::module_inception)]
 
 pub mod analyzer;
-pub mod profiles;
 
 // ── The layers, outermost first ──────────────────────────────────────────
 //

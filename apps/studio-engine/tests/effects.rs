@@ -307,6 +307,26 @@ fn the_reverb_is_built_in_and_rings_on_after_the_click() {
 }
 
 #[test]
+fn the_eq_is_built_in_flat_at_first_and_follows_the_slots_values() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:eq"));
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "eq", latency: 0 }]);
+    let dry = dry(4_800);
+    let heard = from_the_start(&engine, 4_800);
+    // Two flat shelves: what went in, near enough.
+    assert!(heard.iter().zip(&dry).all(|(a, b)| (a - b).abs() < 1e-3), "flat");
+    assert!(dry.iter().any(|sample| sample.abs() > 0.1), "the click");
+    // Its output through the slot's parameters: the output's number in the
+    // `eq` contract's list, all the way down (-36 dB).
+    let output = eq::position(eq::id::OUTPUT).expect("the EQ has an output") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: output, value: 0.0 });
+    let quieter = from_the_start(&engine, 4_800);
+    let peak = |sound: &[f32]| sound.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    assert!(peak(&quieter) < peak(&dry) * 0.02, "{} against {}", peak(&quieter), peak(&dry));
+}
+
+#[test]
 fn replacing_a_slots_effect_makes_the_new_one() {
     let host = Arc::new(FakeHost::new());
     let engine = engine(Some(&host));
