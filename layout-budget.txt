@@ -6,7 +6,7 @@
    8 color-palette
    0 delay
    0 drum-trigger
-  12 dsp-core
+  13 dsp-core
    0 dynamics
    0 effect-stack
    0 engine
@@ -20,6 +20,7 @@
    0 lyrics
    0 mic-modeling
    0 modulation
+   0 multiband
    7 music-catalog
    2 pitch
    0 reverb
@@ -28,5 +29,6 @@
    2 system-clock
    3 telemetry
    3 time
+   0 transient
    0 vocal-leveling
    0 xtask
