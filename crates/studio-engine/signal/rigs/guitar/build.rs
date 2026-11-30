@@ -9,8 +9,9 @@
 //! (and `…/bass/…`) when the app building this crate says where its copy
 //! is — Studio does, from its `.cargo/config.toml`, since a crate taken by
 //! git has no links of its own — else from `default-config/models` and
-//! `default-config/frozen` here. A release build refuses to run without
-//! the captures.
+//! `default-config/frozen` here. Only a debug build embeds them: a release
+//! (the AppImage, the .dmg, the Nix package) ships no captures, and a rig
+//! gets its captures from the rig store, as the browser's does.
 //!
 //! Each file is copied into `OUT_DIR/embed/<table>/` (a reflink on btrfs and
 //! APFS, so no bytes are copied) and the table names it by that path, which
@@ -65,8 +66,8 @@ fn embedded(files: &[PathBuf], out_dir: &Path, table: &str) -> Vec<(String, Stri
 /// One shipped library's tables, named `<prefix>_MODELS`, `_FROZEN`,
 /// `_PROFILES` (empty when the directory is not there): the profiles from
 /// `root`, the captures and frozen Cores from `captures` — none of them
-/// when `with_captures` is false (a browser build: a page streams a rig's
-/// captures from the rig store, never carries them).
+/// when `with_captures` is false (a release or a browser build: a rig
+/// streams its captures from the rig store, never carries them).
 fn tables(
     src: &mut String,
     root: &Path,
@@ -151,26 +152,18 @@ fn main() {
         captures("default-config", "guitar"),
         captures("default-config-bass", "bass"),
     );
-    // The captures live in the rig-models repo, which is private.
-    // A debug build without them is fine (a rig with no captures, tests
-    // that need them fail); a release would ship that rig to people.
-    // Except where no rig ships: a browser build (the engine is native-only)
-    // and a build that says so (`SIGNAL_RIG_NO_CAPTURES`: signal-web's
-    // pre-render server, which only renders pages).
+    // The captures live in the rig-models repo, which is private, and no
+    // release carries them: a rig gets them from the rig store, as the
+    // browser's does (studio#759). A debug build embeds the ones linked in
+    // (`just assets`), so a development rig sounds as it will; without them
+    // it is a rig with no captures, and the tests that need them fail.
+    // `SIGNAL_RIG_NO_CAPTURES` leaves them out of a debug build too
+    // (signal-web's pre-render server, which only renders pages).
     println!("cargo:rerun-if-env-changed=SIGNAL_RIG_NO_CAPTURES");
-    // A browser build carries no captures at all: the page streams the
-    // ones a rig plays from the rig store (studio#759).
     let in_a_browser = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32");
-    let ships_a_rig = !in_a_browser && std::env::var_os("SIGNAL_RIG_NO_CAPTURES").is_none();
-    if ships_a_rig && std::env::var("PROFILE").as_deref() == Ok("release") {
-        for dir in [guitar.join("models"), bass.join("models")] {
-            assert!(
-                !listed(&dir, &["nam", "wav"]).is_empty(),
-                "{} is empty: the rig's captures are in the rig-models repo (in Studio, `just assets` links them in) — a release build ships them",
-                dir.display(),
-            );
-        }
-    }
+    let a_release = std::env::var("PROFILE").as_deref() == Ok("release");
+    let with_captures =
+        !in_a_browser && !a_release && std::env::var_os("SIGNAL_RIG_NO_CAPTURES").is_none();
     // A file dropped from the library must not stay embedded from a run
     // before.
     let _ = std::fs::remove_dir_all(out_dir.join("embed"));
@@ -182,7 +175,7 @@ fn main() {
         &guitar,
         &out_dir,
         "DEFAULT",
-        !in_a_browser,
+        with_captures,
     );
     tables(
         &mut src,
@@ -190,7 +183,7 @@ fn main() {
         &bass,
         &out_dir,
         "BASS",
-        !in_a_browser,
+        with_captures,
     );
     std::fs::write(out_dir.join("default_files.rs"), src).unwrap();
 }
