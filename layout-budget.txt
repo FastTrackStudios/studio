@@ -3,7 +3,7 @@
    1 ableton
    0 alignment-dsp
    0 analysis-dsp
-  11 audio
+  12 audio
    0 audio-controls
    5 audio-device
    2 audio-device-conformance
@@ -27,7 +27,7 @@
    1 dock-model
    3 drum-trigger-dsp
    0 drum-trigger-view
-  34 dsp-core
+  35 dsp-core
   13 dynamics-dsp
    0 dynamics-view
   12 effect-stack
@@ -64,7 +64,7 @@
    1 lyrics
    0 lyrics-view
    0 mackie-control
-   4 macro-modulation
+   5 macro-modulation
    7 marker
    8 media
    1 media-conformance
@@ -72,7 +72,7 @@
    2 metronome
   11 mic-modeling-dsp
    0 mic-modeling-view
-   2 midi
+   3 midi
    7 mixer
   11 modulation-dsp
    0 modulation-view
@@ -86,12 +86,12 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-   3 plugin-instance
+   4 plugin-instance
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  30 processor
-   6 processor-conformance
+  31 processor
+   7 processor-conformance
    5 project
    1 project-conformance
    0 project-conversion
@@ -101,31 +101,32 @@
    9 routing
    4 rpp
    2 rpp-to-project
-   6 sample-stream
+   7 sample-stream
    1 sampler-bank
-   3 sampler-dsp
+   4 sampler-dsp
    0 sampler-engine
   13 saturation-dsp
    0 saturation-view
    0 signal-dsp
    0 signal-grid
-   3 signal-model
+   4 signal-model
    2 signal-support
    0 signal-widgets
    4 song-map
    2 sound-card
    1 sound-space
-   8 sound-tags
+   9 sound-tags
    0 stretch-dsp
    1 studio-engine
-  12 studio-utils
-   0 synth-dsp
+  13 studio-utils
+   1 synth-dsp
+   0 synth-engine
    2 system-clock
    5 telemetry
    0 tempo-detect
    8 tempo-map
   14 theme
-  37 time
+  38 time
    2 time-conformance
    0 timecode
    0 timeline

@@ -429,6 +429,10 @@ impl Soundsource for NativeOscillator {
     }
 
     fn prepare(&mut self, sample_rate: f32, _block_size: usize) {
+        // The trait's contract: allocate here, never on the hot path. A
+        // voice is found by its note (a held or releasing note retriggers),
+        // so there are never more than 128; room for them all, now.
+        self.voices.reserve(128_usize.saturating_sub(self.voices.len()));
         let new_sr = sample_rate.max(1.0);
         if (new_sr - self.sample_rate).abs() > f32::EPSILON {
             self.sample_rate = new_sr;

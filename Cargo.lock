@@ -13148,6 +13148,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "synth-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "plugin-instance",
+ "processor",
+ "processor-conformance",
+ "synth-dsp",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "sysctl"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
