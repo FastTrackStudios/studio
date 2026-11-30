@@ -1041,9 +1041,59 @@ pub fn series_list(index: &LoroDoc) -> Vec<Series> {
     out
 }
 
-/// Write a recurring event into the index (none is made in Studio yet:
-/// the tests make them).
-#[cfg(test)]
+/// A weekday as people write it: its name or the start of it (`sunday`,
+/// `Sun`), or its number, 0 for Sunday to 6.
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
+pub fn weekday(s: &str) -> Option<usize> {
+    let s = s.trim().to_ascii_lowercase();
+    if let Ok(n) = s.parse::<usize>() {
+        return (n < 7).then_some(n);
+    }
+    if s.len() < 3 {
+        return None;
+    }
+    day::DAY
+        .iter()
+        .position(|d| d.to_ascii_lowercase().starts_with(&s))
+}
+
+/// What a new set says of itself where its maker gave it, over what its
+/// recurring event says (`STUDIO_SET_CREATE`).
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
+pub struct Given {
+    pub title: Option<String>,
+    pub starts: Option<String>,
+    pub call: Option<String>,
+    pub place: Option<String>,
+    pub notes: Option<String>,
+    pub size: Option<usize>,
+}
+
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
+impl Given {
+    /// `info` with every field given put over it.
+    pub fn over(self, mut info: Info) -> Info {
+        let set = |to: &mut String, v: Option<String>| {
+            if let Some(v) = v.filter(|v| !v.trim().is_empty()) {
+                *to = v;
+            }
+        };
+        set(&mut info.title, self.title);
+        set(&mut info.starts, self.starts);
+        set(&mut info.call, self.call);
+        set(&mut info.place, self.place);
+        set(&mut info.notes, self.notes);
+        if let Some(n) = self.size.filter(|n| *n > 0) {
+            info.size = n;
+        }
+        info
+    }
+}
+
+/// Write a recurring event into the index (`STUDIO_SERIES_PUT`): a new
+/// one, or every field of the one with its id.
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub fn put_series(index: &LoroDoc, x: &Series) -> loro::LoroResult<()> {
     let m = index.get_map("series").ensure_mergeable_map(&x.id)?;
     put_s(&m, "id", &x.id)?;
@@ -1857,5 +1907,80 @@ mod tests {
             ..i
         };
         assert!(calendar_event(&t, "/studio").is_none());
+    }
+}
+
+#[cfg(test)]
+mod meeting_tests {
+    use super::*;
+
+    fn main_service() -> Series {
+        Series {
+            id: "crossroads-main".into(),
+            name: "Main".into(),
+            days: vec![0, 3],
+            hue: 45,
+            size: 5,
+            room: "Worship Center".into(),
+            starts: "9:00".into(),
+            call: "6:15".into(),
+            note: Some((3, "Wednesday night".into())),
+            group: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_weekday_is_its_name_the_start_of_it_or_its_number() {
+        assert_eq!(weekday("Sunday"), Some(0));
+        assert_eq!(weekday(" wed "), Some(3));
+        assert_eq!(weekday("THURS"), Some(4));
+        assert_eq!(weekday("6"), Some(6));
+        assert_eq!(weekday("7"), None);
+        assert_eq!(weekday("su"), None, "two letters are not a day");
+        assert_eq!(weekday("someday"), None);
+    }
+
+    #[test]
+    fn a_meeting_takes_its_events_details_unless_given_its_own() {
+        let ev = main_service();
+        let wed = parse_day("2026-07-08").unwrap();
+        let plain = Given::default().over(ev.meeting(wed));
+        assert_eq!(plain.id, "crossroads-main_2026-07-08");
+        assert_eq!(plain.title, "Main, Wednesday night");
+        assert_eq!(
+            (plain.starts.as_str(), plain.call.as_str()),
+            ("9:00", "6:15")
+        );
+        assert_eq!(
+            (plain.place.as_str(), plain.size, plain.series.as_str()),
+            ("Worship Center", 5, "crossroads-main")
+        );
+
+        let given = Given {
+            starts: Some("6:30".into()),
+            call: Some(String::new()),
+            notes: Some("From Planning Center".into()),
+            size: Some(3),
+            ..Given::default()
+        }
+        .over(ev.meeting(wed));
+        assert_eq!(given.starts, "6:30");
+        assert_eq!(given.call, "6:15", "an empty field given is not a change");
+        assert_eq!(given.notes, "From Planning Center");
+        assert_eq!(given.size, 3);
+        assert_eq!(given.title, "Main, Wednesday night");
+    }
+
+    #[test]
+    fn an_event_put_in_reads_back_whole() {
+        let index = LoroDoc::new();
+        put_series(&index, &main_service()).unwrap();
+        assert_eq!(series_list(&index), vec![main_service()]);
+        let renamed = Series {
+            name: "Main Service".into(),
+            ..main_service()
+        };
+        put_series(&index, &renamed).unwrap();
+        assert_eq!(series_list(&index), vec![renamed]);
     }
 }

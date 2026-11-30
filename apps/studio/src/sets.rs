@@ -56,6 +56,13 @@ impl Index {
             setlist::put_face(d, f);
         });
     }
+    /// Put a recurring event in, or every field of the one with its id.
+    #[cfg_attr(not(feature = "native"), allow(dead_code))]
+    pub fn put_series(&self, x: &Series) -> Result<(), String> {
+        self.b
+            .edit(|d| setlist::put_series(d, x))
+            .map_err(|e| e.to_string())
+    }
     /// Take a set out of the list (its setlist file was deleted by hand).
     pub fn remove(&self, id: &str, when: &str) {
         self.b.edit(|d| setlist::remove_set(d, id, when));

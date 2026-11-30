@@ -255,14 +255,42 @@ mod imp {
         "STUDIO_SETS",
         "Sets",
         "Setlists",
-        "The sets in the org's index: each one's `id`, title, kind, date, song count and first songs, and the org's recurring events."
+        "The sets in the org's index: each one's `id`, title, kind, date, song count and first songs, and the org's recurring events (`id`, `name`, `days` it meets, 0 for Sunday, `size` in songs, room and times)."
     );
     meta!(
         SET_CREATE,
         "STUDIO_SET_CREATE",
         "New set",
         "Setlists",
-        "Makes a set in the org: `title`, `date` (YYYY-MM-DD), `kind` (service, rehearsal, show, template) and the recurring event `series` it meets for. Answers its `id`."
+        "Makes a set in the org: `title`, `date` (YYYY-MM-DD), `kind` (service, rehearsal, show, template), and optionally `starts` and `call` (times, `10:30`), `place`, `notes` and `size` (songs it wants). With a recurring event's `series` (STUDIO_SETS lists them, STUDIO_SERIES_PUT makes one) and a `date`, it is that day's meeting: its id is `<series>_<date>`, and what is not given (title, room, times, size) comes from the event. Answers its `id`; a meeting already made is answered with its id and `already: true`, unchanged."
+    );
+    meta!(
+        SET_UPDATE,
+        "STUDIO_SET_UPDATE",
+        "Change a set's details",
+        "Setlists",
+        "Changes set `id`'s details: any of `title`, `date` (YYYY-MM-DD), `starts`, `call`, `place`, `notes` and `size` (songs it wants). What is not given stays. Answers the set's details."
+    );
+    meta!(
+        SERIES_PUT,
+        "STUDIO_SERIES_PUT",
+        "Make or change a recurring event",
+        "Setlists",
+        "Makes recurring event `id` in the org (a weekly service, a youth night), or changes the one with that id: `name`, the `days` it meets (weekday names, `sunday`, or numbers, 0 for Sunday), and optionally `size` (songs a set), `room`, `starts` and `call` (times, `10:30`), `hue` (0 to 359) and `note` (what one of its days is called, `wednesday: Wednesday night`). Its sets are made with STUDIO_SET_CREATE's `series`."
+    );
+    meta!(
+        LIBRARY,
+        "STUDIO_LIBRARY",
+        "Library",
+        "Setlists",
+        "The org's song library: each song's `id`, `title`, `artist`, `key` and `tempo`, those whose title or artist has `query` in it when given."
+    );
+    meta!(
+        LIBRARY_SONG_PUT,
+        "STUDIO_LIBRARY_SONG_PUT",
+        "Add a song to the library",
+        "Setlists",
+        "Adds the song `title` to the org's library, with its `artist`, `key` and `tempo` (BPM) when given, or changes those of the song already there with that title (its id is the title's slug). Answers its `id` and whether it was `added`. STUDIO_SET_SONG_ADD then adds it to a set by its title."
     );
     meta!(
         SET_SONGS,
@@ -481,13 +509,75 @@ mod imp {
     }
     #[derive(Facet)]
     struct CreateArgs {
-        title: String,
+        #[facet(default)]
+        title: Option<String>,
         #[facet(default)]
         date: Option<String>,
         #[facet(default)]
         kind: Option<String>,
         #[facet(default)]
         series: Option<String>,
+        #[facet(default)]
+        starts: Option<String>,
+        #[facet(default)]
+        call: Option<String>,
+        #[facet(default)]
+        place: Option<String>,
+        #[facet(default)]
+        notes: Option<String>,
+        #[facet(default)]
+        size: Option<usize>,
+    }
+    #[derive(Facet)]
+    struct UpdateArgs {
+        id: String,
+        #[facet(default)]
+        title: Option<String>,
+        #[facet(default)]
+        date: Option<String>,
+        #[facet(default)]
+        starts: Option<String>,
+        #[facet(default)]
+        call: Option<String>,
+        #[facet(default)]
+        place: Option<String>,
+        #[facet(default)]
+        notes: Option<String>,
+        #[facet(default)]
+        size: Option<usize>,
+    }
+    #[derive(Facet)]
+    struct SeriesArgs {
+        id: String,
+        name: String,
+        days: Vec<String>,
+        #[facet(default)]
+        size: Option<usize>,
+        #[facet(default)]
+        room: Option<String>,
+        #[facet(default)]
+        starts: Option<String>,
+        #[facet(default)]
+        call: Option<String>,
+        #[facet(default)]
+        hue: Option<u32>,
+        #[facet(default)]
+        note: Option<String>,
+    }
+    #[derive(Facet)]
+    struct LibraryArgs {
+        #[facet(default)]
+        query: Option<String>,
+    }
+    #[derive(Facet)]
+    struct SongPutArgs {
+        title: String,
+        #[facet(default)]
+        artist: Option<String>,
+        #[facet(default)]
+        key: Option<String>,
+        #[facet(default)]
+        tempo: Option<u32>,
     }
     #[derive(Facet)]
     struct SetArgs {
@@ -687,6 +777,10 @@ mod imp {
             forward::<SeekArgs>(&list, &SEEK, M, true);
             forward::<()>(&list, &SETS, R, false);
             forward::<CreateArgs>(&list, &SET_CREATE, M, true);
+            forward::<UpdateArgs>(&list, &SET_UPDATE, M, true);
+            forward::<SeriesArgs>(&list, &SERIES_PUT, M, true);
+            forward::<LibraryArgs>(&list, &LIBRARY, R, true);
+            forward::<SongPutArgs>(&list, &LIBRARY_SONG_PUT, M, true);
             forward::<SetArgs>(&list, &SET_SONGS, R, true);
             forward::<AddArgs>(&list, &SET_SONG_ADD, M, true);
             forward::<EntryArgs>(&list, &SET_SONG_REMOVE, Effect::Destructive, true);
@@ -1144,16 +1238,186 @@ mod imp {
                         return Err(format!("no kind {k} (service, rehearsal, show, template)"));
                     }
                 };
-                let info = setlist::Info {
-                    id: crate::sets::new_id(),
+                let given = setlist::Given {
                     title: a.title,
-                    kind,
-                    date: a.date.unwrap_or_default(),
-                    series: a.series.unwrap_or_default(),
-                    ..Default::default()
+                    starts: a.starts,
+                    call: a.call,
+                    place: a.place,
+                    notes: a.notes,
+                    size: a.size,
+                };
+                let series = a.series.filter(|s| !s.trim().is_empty());
+                let info = match series {
+                    // A recurring event's meeting: one set a day, whoever makes it.
+                    Some(series) => {
+                        if !index.ready() {
+                            return Err(format!(
+                                "{}'s sets are still loading: ask again in a moment",
+                                index.org
+                            ));
+                        }
+                        let event = index.series_of(&series).ok_or_else(|| {
+                            format!(
+                                "no recurring event {series} in {} (STUDIO_SERIES_PUT makes one)",
+                                index.org
+                            )
+                        })?;
+                        let day = a
+                            .date
+                            .as_deref()
+                            .and_then(setlist::parse_day)
+                            .ok_or("a meeting needs its `date` (YYYY-MM-DD)")?;
+                        let id = setlist::meeting_id(&series, day);
+                        if index.face(&id).is_some() {
+                            return Ok(json!({ "id": id, "already": true }));
+                        }
+                        setlist::Info {
+                            kind,
+                            ..given.over(event.meeting(day))
+                        }
+                    }
+                    None => {
+                        let mut info = given.over(setlist::Info {
+                            id: crate::sets::new_id(),
+                            kind,
+                            date: a.date.unwrap_or_default(),
+                            ..Default::default()
+                        });
+                        if info.title.trim().is_empty() {
+                            return Err(
+                                "a set needs its `title` (or a recurring event's `series`)".into(),
+                            );
+                        }
+                        info.title = info.title.trim().to_string();
+                        info
+                    }
                 };
                 let id = crate::sets::create(&index.org, &info, None, index);
                 Ok(json!({ "id": id }))
+            }
+            "STUDIO_SET_UPDATE" => {
+                let a: UpdateArgs = args(raw)?;
+                if index.face(&a.id).is_none() {
+                    return Err(format!(
+                        "no set {} in {} (STUDIO_SETS lists them)",
+                        a.id, index.org
+                    ));
+                }
+                let doc = set_doc(&index.org, &a.id);
+                let mut info = setlist::Given {
+                    title: a.title,
+                    starts: a.starts,
+                    call: a.call,
+                    place: a.place,
+                    notes: a.notes,
+                    size: a.size,
+                }
+                .over(setlist::info(&doc));
+                if let Some(d) = a.date.filter(|d| !d.trim().is_empty()) {
+                    let day = setlist::parse_day(&d)
+                        .ok_or_else(|| format!("{d} is not a date (YYYY-MM-DD)"))?;
+                    info.date = day.iso();
+                }
+                setlist::put_info(&doc, &info).map_err(|e| e.to_string())?;
+                edited(&doc, index);
+                Ok(json!({
+                    "id": info.id, "title": info.title, "date": info.date, "starts": info.starts,
+                    "call": info.call, "place": info.place, "notes": info.notes,
+                    "size": info.size, "series": info.series,
+                }))
+            }
+            "STUDIO_SERIES_PUT" => {
+                let a: SeriesArgs = args(raw)?;
+                let id = a.id.trim().to_string();
+                if id.is_empty() || id.contains(['/', '_']) {
+                    return Err(format!(
+                        "{:?} is not a recurring event's id (no `/` or `_`: a meeting's id is `<id>_<date>`)",
+                        a.id
+                    ));
+                }
+                let mut days = Vec::new();
+                for d in &a.days {
+                    let n = setlist::weekday(d).ok_or_else(|| format!("{d} is not a weekday"))?;
+                    if !days.contains(&n) {
+                        days.push(n);
+                    }
+                }
+                if days.is_empty() {
+                    return Err("a recurring event meets on at least one of `days`".into());
+                }
+                let note = match a.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                    None => None,
+                    Some(n) => {
+                        let (d, name) = n
+                            .split_once(':')
+                            .ok_or_else(|| format!("{n}: a note is `<weekday>: <name>`"))?;
+                        let d =
+                            setlist::weekday(d).ok_or_else(|| format!("{d} is not a weekday"))?;
+                        Some((d, name.trim().to_string()))
+                    }
+                };
+                let had = index.series_of(&id).unwrap_or_default();
+                let x = setlist::Series {
+                    id: id.clone(),
+                    name: a.name.trim().to_string(),
+                    days,
+                    hue: a.hue.map_or(had.hue, |h| h % 360),
+                    size: a.size.unwrap_or(if had.size > 0 { had.size } else { 4 }),
+                    room: a.room.unwrap_or(had.room),
+                    starts: a.starts.unwrap_or(had.starts),
+                    call: a.call.unwrap_or(had.call),
+                    note: note.or(had.note),
+                    group: had.group,
+                };
+                index.put_series(&x)?;
+                Ok(json!({ "id": x.id, "name": x.name, "every": x.every(), "size": x.size }))
+            }
+            "STUDIO_LIBRARY" => {
+                let a: LibraryArgs = args(raw)?;
+                let q = a.query.unwrap_or_default().to_lowercase();
+                Ok(Value::Array(
+                    library
+                        .entries()
+                        .iter()
+                        .filter(|s| {
+                            q.is_empty()
+                                || s.title.to_lowercase().contains(&q)
+                                || s.artist.as_deref().is_some_and(|x| x.to_lowercase().contains(&q))
+                        })
+                        .map(|s| json!({
+                            "id": s.id, "title": s.title, "artist": s.artist, "key": s.key, "tempo": s.tempo,
+                        }))
+                        .collect(),
+                ))
+            }
+            "STUDIO_LIBRARY_SONG_PUT" => {
+                let a: SongPutArgs = args(raw)?;
+                let title = a.title.trim().to_string();
+                let id = session_sync::slug::slugify(&title);
+                if id.is_empty() {
+                    return Err(format!("{:?} is not a song's title", a.title));
+                }
+                let had = library.get(&id);
+                let added = had.is_none();
+                let given =
+                    |v: Option<String>| v.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+                let mut e = had.unwrap_or_else(|| crate::songs::Entry {
+                    id: id.clone(),
+                    title: title.clone(),
+                    ..Default::default()
+                });
+                e.title = title;
+                if let Some(v) = given(a.artist) {
+                    e.artist = Some(v);
+                }
+                if let Some(v) = given(a.key) {
+                    e.key = Some(v);
+                }
+                if let Some(t) = a.tempo.filter(|t| *t > 0) {
+                    e.tempo = Some(t);
+                }
+                library.put(&e);
+                Ok(json!({ "id": e.id, "added": added }))
             }
             "STUDIO_SET_SONGS" => {
                 let a: SetArgs = args(raw)?;

@@ -9,6 +9,9 @@
 //! - `org_invites`: Seam 1 on desktop for an org's people, an owner
 //!   inviting, a second account joining and being removed, on the same
 //!   harness (`just test-org-invites`);
+//! - `setlists`: Seam 1 on desktop for an org's setlists over MCP, a
+//!   recurring event, the library and a meeting's set, against a real
+//!   Drive node (`just test-setlists`);
 //! - `web_room`: Seam 2 with a browser member, the web build joining a
 //!   room a desktop engine leads, by its link, and following the leader,
 //!   observed from the leader's MCP (`just test-web-room`).
@@ -18,5 +21,6 @@
 mod first_run;
 mod org_create;
 mod org_invites;
+mod setlists;
 mod web_boot;
 mod web_room;
