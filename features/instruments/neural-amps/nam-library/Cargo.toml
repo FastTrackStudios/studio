@@ -1,0 +1,29 @@
+[package]
+name = "nam-library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The NAM and IR library: the catalogue, sha256 ids, TONE3000 provenance, .nam probes into a similarity space, NAM plug-in chunk rewrite"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+base64 = "0.22.1"
+# Today's Studio's pin (see rig-dsp's note on its valverig-nam).
+neural-amp-modeler = { git = "https://github.com/FastTrackStudios/neural-amp-modeler-rs", rev = "bd6a156e5280d9ba30a8f50f5d39b0310feb8780" }
+regex = "1"
+sample-stream = { workspace = true, default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+sound-space = { workspace = true }
+sound-tags = { workspace = true }
+thiserror = "2.0"
+tracing = { workspace = true, features = ["std"] }
+walkdir = "2"
+
+[dev-dependencies]
+# The restored tests write into temporary folders.
+tempfile = "3.8"

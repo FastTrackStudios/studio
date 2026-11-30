@@ -40,6 +40,7 @@ audio-item-document = { path = "features/items/audio/audio-item-document" }
 audio-item-player = { path = "features/items/audio/audio-item-player" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
+cradle-mix = { path = "features/instruments/drums/cradle-mix" }
 daslight = { path = "features/lighting/daslight/daslight" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 dmx = { path = "foundation/dmx" }
@@ -69,6 +70,7 @@ lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
 logic = { path = "features/project/import/logic" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
+macro-modulation = { path = "features/instruments/shared/macro-modulation" }
 media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }
 media-store = { path = "features/project/media/media-store" }
@@ -78,8 +80,10 @@ midi = { path = "foundation/midi" }
 modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
 multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
 music-catalog = { path = "features/music/shared/music-catalog" }
+nam-library = { path = "features/instruments/neural-amps/nam-library" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
+plugin-processors = { path = "features/instruments/shared/plugin-processors" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 processor-conformance = { path = "foundation/processor-conformance" }
@@ -88,10 +92,15 @@ project-conformance = { path = "features/project/document/project-conformance" }
 project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
+rig-dsp = { path = "features/instruments/shared/rig-dsp" }
 rpp = { path = "features/project/import/rpp" }
+sample-stream = { path = "features/instruments/shared/sample-stream" }
+sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
+sound-space = { path = "features/instruments/rig-browser/sound-space" }
+sound-tags = { path = "features/instruments/shared/sound-tags" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
@@ -105,6 +114,7 @@ transport = { path = "features/project/transport/transport" }
 transport-conformance = { path = "features/project/transport/transport-conformance" }
 transport-engine = { path = "features/project/transport/transport-engine" }
 transport-fake = { path = "features/project/transport/transport-fake" }
+valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 video = { path = "foundation/video" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
 

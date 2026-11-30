@@ -1,0 +1,38 @@
+[package]
+name = "rig-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A rig's chain, run: lanes of blocks split sample-accurately at every change, the lock-free graph swap, macros and the rig state"
+
+[package.metadata.style]
+kind = "library"
+
+# Moved from today's `signal-core` (crates/studio-engine/signal/core), features as they were.
+[features]
+default = ["std", "fx", "nam", "offline"]
+# The in-process session registry and `std::error::Error` impls.
+std = ["plugin-processors/std"]
+# The plugins' effects as blocks (plugin-processors). Gain is always there.
+fx = ["std", "plugin-processors/files", "plugin-processors/gate", "plugin-processors/saturate", "plugin-processors/eq", "plugin-processors/comp", "plugin-processors/delay", "plugin-processors/reverb", "plugin-processors/trigger", "plugin-processors/transient"]
+# Offline blocks' analyses (the vocal leveler's, the aligner's search), run on
+# the control thread. Their apply stages are always there.
+offline = ["std", "dep:vocal-leveling-dsp"]
+# The NAM amp block (neural-amp-modeler, pure Rust).
+nam = ["std", "dep:neural-amp-modeler"]
+
+[dependencies]
+dsp-core = { workspace = true }
+libm = "0.2"
+# Today's Studio's pin. Its valverig-nam comes from crates.io here: today's
+# vendored copy only adds x86 wide registers, bit for bit the same output.
+neural-amp-modeler = { git = "https://github.com/FastTrackStudios/neural-amp-modeler-rs", rev = "bd6a156e5280d9ba30a8f50f5d39b0310feb8780", optional = true }
+plugin-processors = { workspace = true, default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tracing = { workspace = true, features = ["std"] }
+vocal-leveling-dsp = { workspace = true, optional = true }
+
+[dev-dependencies]
+rig-dsp = { path = ".", features = ["std", "fx", "nam", "offline"] }
