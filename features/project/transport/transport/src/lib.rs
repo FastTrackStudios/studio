@@ -13,19 +13,24 @@
 //!   a port: where each run of frames sits on the timeline. A metronome or a
 //!   player follows it with [`Follow`], and the graph delays it like any
 //!   other media.
+//! - [`TransportPreferences`]: this device's own choice of what Stop does
+//!   with the cursor ([`StopBehaviour`]), with [`play_started`] and
+//!   [`after_stop`] (old `SESSION_STOP_BEHAVIOUR`).
 //!
 //! Positions are [`Samples`] on the timeline at the engine's [`SampleRate`].
 //! Beats come from one tempo for now; a tempo map is a later contract.
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod stop;
 mod timeline;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use time::{Beats, SampleRate, Samples, Seconds};
 
-pub use timeline::{Follow, Run, Timeline, TimelineEvent};
+pub use self::stop::{StopBehaviour, TransportPreferenceAction, TransportPreferences, after_stop, play_started, preference_action_schema};
+pub use self::timeline::{Follow, Run, Timeline, TimelineEvent};
 
 /// The transport, as everything outside the engine sees it: the HTTP
 /// server, the CLI, an agent, a test. Code that holds a [`TransportRef`]

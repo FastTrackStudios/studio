@@ -9,7 +9,12 @@ description = "Render: what a render request is, where a whole song ends, the fi
 [package.metadata.style]
 kind = "contract"
 
+[features]
+# `FakeListening`, for other crates' tests.
+fake = ["architect/fake"]
+
 [dependencies]
+architect.workspace = true
 track.workspace = true
 marker.workspace = true
 serde.workspace = true
@@ -17,4 +22,5 @@ schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+architect = { workspace = true, features = ["fake"] }
 serde_json.workspace = true

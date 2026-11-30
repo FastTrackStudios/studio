@@ -1,0 +1,162 @@
+//! Starting and stopping a recording: the command old `TRANSPORT_RECORD`
+//! gave (`on` true or false, toggled when left out). Start records the
+//! armed tracks from where the transport is; stop finishes the recording,
+//! whose [`Finished::takes`] are placed as ordinary item and comping
+//! actions.
+//!
+//! The recorder's state is the engine's, not the document's: a recording
+//! in progress is never saved or synced; what it leaves (the takes) is.
+
+use alloc::vec::Vec;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use track::TrackId;
+
+use crate::{Event, Finished, InProgress, RecordingError, RecordingSettings, Start, Step};
+
+/// Whether a recording is under way.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "recorder", rename_all = "snake_case")]
+pub enum Recorder {
+    #[default]
+    Idle,
+    Recording { recording: InProgress },
+}
+
+/// What the recorder needs to know when it's told to start or stop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecorderContext<'a> {
+    pub settings: &'a RecordingSettings,
+    /// The armed tracks, in track order (the mixer's `armed`).
+    pub armed: Vec<TrackId>,
+    /// Where the transport is, in seconds.
+    pub at: f64,
+    /// How long a measure is there, in seconds (for the pre-roll).
+    pub measure_seconds: f64,
+}
+
+/// What starting or stopping leads to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RecorderStep {
+    /// Under way: play from `play_from` (the pre-roll before it).
+    Started(Start),
+    /// Done: what it captured, to be placed as takes.
+    Stopped(Finished),
+}
+
+impl Recorder {
+    /// Whether it records now.
+    pub fn recording(&self) -> bool {
+        matches!(self, Recorder::Recording { .. })
+    }
+
+    /// What `action` does, or why it's refused: start is refused while
+    /// recording, with no track armed, or past a punch's end; stop is
+    /// refused when not recording.
+    pub fn apply(&self, action: &RecorderAction, context: RecorderContext<'_>) -> Result<RecorderStep, RecordingError> {
+        match (action, self) {
+            (RecorderAction::StartRecording, Recorder::Recording { .. }) => Err(RecordingError::AlreadyRecording),
+            (RecorderAction::StartRecording, Recorder::Idle) => {
+                InProgress::start(context.settings, context.armed, context.at, context.measure_seconds).map(RecorderStep::Started)
+            }
+            (RecorderAction::StopRecording, Recorder::Idle) => Err(RecordingError::NotRecording),
+            (RecorderAction::StopRecording, Recorder::Recording { recording }) => match recording.on(Event::Stop { at: context.at })? {
+                Step::Finished(finished) => Ok(RecorderStep::Stopped(finished)),
+                Step::Running(_) => unreachable!("a stop always finishes a recording"),
+            },
+        }
+    }
+}
+
+/// Start or stop recording. As JSON `{"action": "start_recording"}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum RecorderAction {
+    /// Record the armed tracks from where the transport is.
+    StartRecording,
+    /// Stop: each armed track's recording becomes a take.
+    StopRecording,
+}
+
+/// The JSON Schema of [`RecorderAction`].
+pub fn recorder_action_schema() -> schemars::Schema {
+    schemars::schema_for!(RecorderAction)
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use super::*;
+    use crate::{Pass, RecordMode};
+
+    fn context(settings: &RecordingSettings, armed: Vec<TrackId>, at: f64) -> RecorderContext<'_> {
+        RecorderContext {
+            settings,
+            armed,
+            at,
+            measure_seconds: 2.0,
+        }
+    }
+
+    #[test]
+    fn start_recording_then_stop_finishes_it() {
+        let settings = RecordingSettings::default();
+        let RecorderStep::Started(start) = Recorder::Idle
+            .apply(&RecorderAction::StartRecording, context(&settings, vec![TrackId(1)], 4.0))
+            .unwrap()
+        else {
+            panic!("started")
+        };
+        let recorder = Recorder::Recording { recording: start.recording };
+        assert!(recorder.recording());
+        let stopped = recorder.apply(&RecorderAction::StopRecording, context(&settings, vec![], 10.0)).unwrap();
+        assert_eq!(
+            stopped,
+            RecorderStep::Stopped(Finished {
+                tracks: vec![TrackId(1)],
+                passes: vec![Pass { start: 4.0, end: 10.0 }]
+            })
+        );
+    }
+
+    #[test]
+    fn start_is_refused_while_recording_with_nothing_armed_or_past_a_punch() {
+        let settings = RecordingSettings::default();
+        let RecorderStep::Started(start) = Recorder::Idle
+            .apply(&RecorderAction::StartRecording, context(&settings, vec![TrackId(1)], 0.0))
+            .unwrap()
+        else {
+            panic!("started")
+        };
+        let recording = Recorder::Recording { recording: start.recording };
+        assert_eq!(
+            recording.apply(&RecorderAction::StartRecording, context(&settings, vec![TrackId(1)], 1.0)),
+            Err(RecordingError::AlreadyRecording)
+        );
+        assert_eq!(
+            Recorder::Idle.apply(&RecorderAction::StartRecording, context(&settings, vec![], 1.0)),
+            Err(RecordingError::NothingArmed)
+        );
+        let punch = RecordingSettings {
+            mode: RecordMode::Punch { start: 1.0, end: 2.0 },
+            ..RecordingSettings::default()
+        };
+        assert!(matches!(
+            Recorder::Idle.apply(&RecorderAction::StartRecording, context(&punch, vec![TrackId(1)], 3.0)),
+            Err(RecordingError::PunchPassed { .. })
+        ));
+    }
+
+    #[test]
+    fn stop_is_refused_when_not_recording() {
+        assert_eq!(
+            Recorder::Idle.apply(&RecorderAction::StopRecording, context(&RecordingSettings::default(), vec![], 1.0)),
+            Err(RecordingError::NotRecording)
+        );
+        let json: RecorderAction = serde_json::from_str(r#"{"action": "stop_recording"}"#).unwrap();
+        assert_eq!(json, RecorderAction::StopRecording);
+        assert!(recorder_action_schema().as_object().is_some());
+    }
+}

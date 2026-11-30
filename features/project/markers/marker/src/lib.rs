@@ -13,10 +13,18 @@
 //! that's chosen by whoever adds one (as tracks' are) instead of a GUID
 //! and REAPER's index side by side; REAPER's number is kept as `number`.
 //!
-//! **Not here** (the old engine has them; each has a home): per-track marks
-//! and track regions with their edit kinds (`TRACK_MARKS`…), points of
-//! interest (`POI_*`), section kinds and the song markers `MARKER_INSERT`
-//! makes (`=START`, `SONGSTART`…: names here, their meaning the arranger's).
+//! - [`TrackMarks`] and [`TrackMarkAction`]: each track's own regions (with
+//!   how their stretch is edited: [`EditKind`]) and markers (old
+//!   `TRACK_MARKS`…), in `track_marks`.
+//! - [`PointsOfInterest`] and [`PointOfInterestAction`]: places to check,
+//!   each with a note and done (old `POI_*`), in `points`.
+//!
+//! Each is document state of its own with its own action enum, so the
+//! ruler's [`MarkerAction`] is unchanged.
+//!
+//! **Not here** (the old engine has them; each has a home): section kinds
+//! and the song markers `MARKER_INSERT` makes (`=START`, `SONGSTART`…:
+//! names here, their meaning the arranger's).
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -26,6 +34,16 @@ use alloc::{string::String, vec::Vec};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+mod points;
+mod track_marks;
+
+pub use self::points::{
+    PointOfInterest, PointOfInterestAction, PointOfInterestError, PointsOfInterest, SAME_PLACE, point_of_interest_action_schema,
+};
+pub use self::track_marks::{
+    Division, EditKind, OneTrack, Origin, TrackMarkAction, TrackMarkError, TrackMarker, TrackMarks, TrackRegion, track_mark_action_schema,
+};
 
 /// A marker or a region. Chosen by whoever adds it, so two people adding
 /// at once never pick the same one. Markers and regions share the space.

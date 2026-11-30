@@ -30,6 +30,10 @@
 //!   it's kept out. [`Health::after_crash`]: blocked after
 //!   [`CRASHES_TO_BLOCK`] crashes.
 //! - [`PluginHost`]: the service.
+//! - [`EffectListing`], [`ParameterListing`] and [`PluginQuery`]: a track's
+//!   effects and an effect's parameters as listed (`FX_LIST`, `FX_PARAMS`),
+//!   and [`Reloading`]: a rebuilt bundle swapped in under its instances
+//!   (`FX_RELOAD`).
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -506,6 +510,9 @@ pub trait PluginHost {
     /// Keep `id` out, or (`blocked: false`) let it back in, fine.
     fn set_blocked(&self, id: PluginId, blocked: bool);
 }
+
+mod listing;
+pub use self::listing::*;
 
 #[cfg(test)]
 mod tests;

@@ -1,10 +1,11 @@
 //! What every [`PluginHost`] promises, built-in or hosted. Each
 //! implementation, the fake included, runs these with
 //! `plugin_host_conformance::suite!(<make one>, <a plug-in it has>)` in a
-//! test: the plug-in has at least one parameter and an editor.
+//! test: the plug-in has at least one parameter and an editor. The host
+//! also reloads rebuilt bundles ([`Reloading`]).
 
 use parameters::{Normalized, ParameterId};
-use plugin_host::{Health, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost, PluginId};
+use plugin_host::{Health, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost, PluginId, ReloadError, Reloading};
 
 /// A scan finds the plug-in, lists it, and describes it as `describe` does;
 /// an id it doesn't have is refused.
@@ -125,6 +126,29 @@ pub fn it_opens_and_closes_its_editor<H: PluginHost>(new: impl Fn() -> H, plugin
     assert_eq!(host.close_editor(instance), Err(PluginError::EditorClosed));
 }
 
+/// A path that isn't a bundle it has is refused; so is a bundle with no
+/// instance. Reloading a bundle keeps each instance: the same id, its
+/// lifecycle and every value. (A built-in plug-in has no bundle: only the
+/// first refusal is checked for it.)
+pub fn it_reloads_a_bundle_keeping_each_instance<H: PluginHost + Reloading>(new: impl Fn() -> H, plugin: PluginId) {
+    let host = new();
+    let nowhere = "/no/such/bundle.clap".to_string();
+    assert_eq!(host.reload(nowhere.clone()), Err(ReloadError::NotABundle { path: nowhere }));
+    let Some(path) = host.describe(plugin.clone()).unwrap().path else {
+        return;
+    };
+    assert_eq!(host.reload(path.clone()), Err(ReloadError::NoInstances { path: path.clone() }));
+    let instance = host.instantiate(plugin).unwrap();
+    let first = host.parameters(instance).unwrap()[0].id.clone();
+    host.set_value(instance, first.clone(), Normalized::new(0.25)).unwrap();
+    let (value, lifecycle) = (host.value(instance, first.clone()), host.instance(instance).unwrap().lifecycle);
+    let report = host.reload(path.clone()).unwrap();
+    assert_eq!((report.path.as_str(), report.instances, report.reloaded), (path.as_str(), 1, 1));
+    assert!(report.failed.is_empty());
+    assert_eq!(host.value(instance, first), value, "its values are kept");
+    assert_eq!(host.instance(instance).unwrap().lifecycle, lifecycle, "its lifecycle is kept");
+}
+
 /// Every promise above as a `#[test]` of its own, in a module called
 /// `conformance`. Give it a way to make a host and a plug-in it has.
 #[macro_export]
@@ -163,6 +187,11 @@ macro_rules! suite {
             #[test]
             fn it_opens_and_closes_its_editor() {
                 $crate::it_opens_and_closes_its_editor($new, $plugin);
+            }
+
+            #[test]
+            fn it_reloads_a_bundle_keeping_each_instance() {
+                $crate::it_reloads_a_bundle_keeping_each_instance($new, $plugin);
             }
         }
     };

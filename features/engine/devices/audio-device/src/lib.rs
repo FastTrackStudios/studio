@@ -7,13 +7,17 @@
 //! and how many times it glitched in its [`Status`].
 //!
 //! Every implementation keeps the promises in `audio-device-conformance`;
-//! [`fake::FakeDevice`] is for tests of code that holds a device.
+//! [`fake::FakeDevice`] is for tests of code that holds a device. Which
+//! output to open is [`OutputChoice`], changed by [`OutputAction`].
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
 
 pub mod fake;
+mod output;
+
+pub use self::output::{OutputAction, OutputChoice, output_action_schema};
 
 use alloc::{boxed::Box, string::String};
 
