@@ -85,6 +85,7 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
+   0 plugin-instance
    1 plugin-processors
    4 preset-browser
    1 pro-tools

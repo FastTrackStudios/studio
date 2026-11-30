@@ -111,6 +111,7 @@ pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
 plugin-editor = { path = "features/engine/plugin-hosting/plugin-editor" }
 plugin-faces = { path = "features/ui/kit/plugin-faces" }
+plugin-instance = { path = "features/instruments/shared/plugin-instance" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
 preset-browser = { path = "features/engine/plugin-hosting/preset-browser" }
 pro-tools = { path = "features/project/import/pro-tools" }

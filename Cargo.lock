@@ -10048,6 +10048,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-instance"
+version = "0.1.0"
+dependencies = [
+ "facet",
+ "tracing",
+]
+
+[[package]]
 name = "plugin-processors"
 version = "0.1.0"
 dependencies = [
