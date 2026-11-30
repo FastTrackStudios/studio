@@ -13137,6 +13137,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "synth-dsp"
+version = "0.1.0"
+dependencies = [
+ "plugin-instance",
+ "realfft",
+ "sampler-dsp",
+ "signal-model",
+ "tracing",
+]
+
+[[package]]
 name = "sysctl"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

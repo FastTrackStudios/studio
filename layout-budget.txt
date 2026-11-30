@@ -27,7 +27,7 @@
    1 dock-model
    3 drum-trigger-dsp
    0 drum-trigger-view
-  33 dsp-core
+  34 dsp-core
   13 dynamics-dsp
    0 dynamics-view
   12 effect-stack
@@ -64,7 +64,7 @@
    1 lyrics
    0 lyrics-view
    0 mackie-control
-   3 macro-modulation
+   4 macro-modulation
    7 marker
    8 media
    1 media-conformance
@@ -86,7 +86,7 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-   2 plugin-instance
+   3 plugin-instance
    1 plugin-processors
    4 preset-browser
    1 pro-tools
@@ -101,24 +101,25 @@
    9 routing
    4 rpp
    2 rpp-to-project
-   5 sample-stream
+   6 sample-stream
    1 sampler-bank
-   2 sampler-dsp
+   3 sampler-dsp
    0 sampler-engine
   13 saturation-dsp
    0 saturation-view
    0 signal-dsp
    0 signal-grid
-   2 signal-model
+   3 signal-model
    2 signal-support
    0 signal-widgets
    4 song-map
    2 sound-card
    1 sound-space
-   7 sound-tags
+   8 sound-tags
    0 stretch-dsp
    1 studio-engine
-  11 studio-utils
+  12 studio-utils
+   0 synth-dsp
    2 system-clock
    5 telemetry
    0 tempo-detect

@@ -145,6 +145,7 @@ sound-tags = { path = "features/signal/tags/sound-tags" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 studio-engine = { path = "apps/studio-engine" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
+synth-dsp = { path = "features/instruments/synth/synth-dsp" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }
