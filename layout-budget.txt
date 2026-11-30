@@ -1,7 +1,7 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    1 ableton
-   3 action-call
+   5 action-call
    2 actions
    0 alignment-dsp
    0 analysis-dsp
@@ -13,7 +13,7 @@
    6 audio-item
    2 audio-item-document
    2 audio-item-player
-   7 automation
+   8 automation
    5 carrier
    1 carrier-conformance
    0 carrier-fake
@@ -22,6 +22,7 @@
    0 clap-extensions
   11 color-palette
    4 components
+   3 control-surface
    0 cradle-mix
    0 daslight
   13 delay-dsp
@@ -42,13 +43,14 @@
    3 eq-view
    1 finale-import
   12 fts-audio-ui
-   8 fx-chain
+   9 fx-chain
    0 gdtf
    2 graph-engine
    0 hits-dsp
    1 interchange
-  14 item
-   0 key-bindings
+  15 item
+   3 key-bindings
+   0 key-profiles
    1 keyboard-focus
    5 keyflow-lang
    0 keyflow-lsp
@@ -69,7 +71,7 @@
    0 lyrics-view
    0 mackie-control
    3 macro-modulation
-   9 marker
+  10 marker
    9 media
    1 media-conformance
    2 media-store
@@ -77,7 +79,7 @@
   11 mic-modeling-dsp
    0 mic-modeling-view
    1 midi
-   8 mixer
+   9 mixer
   11 modulation-dsp
    0 modulation-view
    1 multiband-dsp
@@ -93,15 +95,15 @@
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  31 processor
+  32 processor
    5 processor-conformance
-   6 project
+   7 project
    1 project-conformance
    0 project-conversion
    2 project-document
   13 reverb-dsp
    0 reverb-view
-  10 routing
+  11 routing
    4 rpp
    2 rpp-to-project
    3 sample-stream
@@ -127,14 +129,14 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-   9 tempo-map
+  10 tempo-map
   14 theme
-  38 time
+  39 time
    2 time-conformance
    0 timecode
    4 timeline
    0 timeline-state
-  19 track
+  20 track
    1 track-conformance
    2 track-fader
    2 transient-dsp

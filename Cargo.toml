@@ -51,6 +51,7 @@ chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
 color-palette = { path = "features/music/shared/color-palette" }
 components = { path = "features/ui/kit/components" }
+control-surface = { path = "features/control/control-surfaces/control-surface" }
 cradle-mix = { path = "features/instruments/drums/cradle-mix" }
 daslight = { path = "features/lighting/daslight/daslight" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
@@ -77,6 +78,7 @@ hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
+key-profiles = { path = "features/control/key-bindings/key-profiles" }
 keyboard-focus = { path = "features/ui/kit/keyboard-focus" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 light-beams = { path = "features/lighting/fixtures/light-beams" }

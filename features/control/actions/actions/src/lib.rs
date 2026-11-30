@@ -14,6 +14,8 @@
 //! - [`Request`]: an action and who it's by ([`session::Author`]): the
 //!   identity the document keys undo on. A request that names nobody is
 //!   [`session::Author::LOCAL`]'s.
+//! - [`is_action`]: whether a name is an action, which key bindings and
+//!   control surfaces ask before they hold one.
 //! - [`Refusal`]: why any action was refused, as its own contract's error,
 //!   with the contract's name beside it, so an error read back is the
 //!   right contract's even where two contracts share a word
@@ -160,6 +162,13 @@ pub(crate) fn resolve<'a>(catalog: &'a [Entry], name: &str) -> Result<&'a Entry,
     }
 }
 
+/// Whether `name` is an action: `contract.action`, or a bare action one
+/// contract has. What key bindings and control surfaces ask before they
+/// bind a name (`key_bindings::KeyBindings::apply`).
+pub fn is_action(name: &str) -> bool {
+    resolve(CATALOG, name).is_ok()
+}
+
 impl Action {
     /// The action a call names, checked: an unknown name, an ambiguous
     /// one, or arguments its contract won't take are refused, naming it.
@@ -218,6 +227,8 @@ impl Action {
             | Action::Sync(_)
             | Action::Connection(_)
             | Action::TransportLink(_)
+            | Action::KeyBindings(_)
+            | Action::ControlSurface(_)
             | Action::Read(_) => return None,
         })
     }
@@ -296,6 +307,10 @@ pub enum Refusal {
     Connection(carrier::CarrierError),
     #[error(transparent)]
     TransportLink(transport_link::LinkError),
+    #[error(transparent)]
+    KeyBindings(key_bindings::KeyError),
+    #[error(transparent)]
+    ControlSurface(control_surface::SurfaceError),
     /// Not an action that can run here.
     #[error(transparent)]
     #[serde(rename = "actions")]
@@ -336,6 +351,8 @@ from_errors!(
     Sync(sync::SyncError),
     Connection(carrier::CarrierError),
     TransportLink(transport_link::LinkError),
+    KeyBindings(key_bindings::KeyError),
+    ControlSurface(control_surface::SurfaceError),
     Action(ActionError)
 );
 
@@ -583,6 +600,21 @@ actions! {
         FreeClock "free_clock" Changes,
         SetClockOffset "set_clock_offset" Changes,
         SetFrameRate "set_frame_rate" Changes,
+    }
+    KeyBindings("key_bindings", key_bindings::KeyAction) {
+        AddProfile "add_profile" Changes,
+        RemoveProfile "remove_profile" Changes,
+        UseProfile "use_profile" Changes,
+        BindKeys "bind_keys" Changes,
+        UnbindKeys "unbind_keys" Changes,
+    }
+    ControlSurface("control_surface", control_surface::SurfaceAction) {
+        AddSurface "add_surface" Changes,
+        RemoveSurface "remove_surface" Changes,
+        MapControl "map_control" Changes,
+        UnmapControl "unmap_control" Changes,
+        BankSurface "bank_surface" Changes,
+        GoToZone "go_to_zone" Changes,
     }
     Read("read", read::ReadAction) {
         GetProject "get_project" Reads,

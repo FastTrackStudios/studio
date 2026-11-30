@@ -209,3 +209,30 @@ fn every_contracts_action_reads_back_as_written() {
         assert_eq!(again, read, "{json}");
     }
 }
+
+#[test]
+fn key_bindings_and_surfaces_ask_the_catalog_whether_an_action_exists() {
+    use key_bindings::{Binding, Context, KeyAction, KeyBindings, KeyError, Keys};
+    let bindings = KeyBindings::default()
+        .apply(&KeyAction::AddProfile { name: "Mine".into() }, &is_action)
+        .unwrap();
+    let bind = |name: &str| {
+        bindings.apply(
+            &KeyAction::BindKeys {
+                profile: "Mine".into(),
+                binding: Binding {
+                    keys: Keys::parse("<space>").unwrap(),
+                    context: Context::Global,
+                    run: Call::new(name),
+                    description: None,
+                },
+            },
+            &is_action,
+        )
+    };
+    assert!(bind("transport.play").is_ok());
+    assert!(bind("play").is_ok());
+    assert_eq!(bind("transport.fly"), Err(KeyError::UnknownAction { name: "transport.fly".into() }));
+    let refusal = Refusal::from(KeyError::NoKeys);
+    assert_eq!(serde_json::to_value(&refusal).unwrap(), serde_json::json!({"contract": "key_bindings", "error": "no_keys"}));
+}

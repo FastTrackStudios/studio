@@ -435,7 +435,9 @@ impl Engine {
             | Action::Session(_)
             | Action::Sync(_)
             | Action::Connection(_)
-            | Action::TransportLink(_) => Err(Refusal::Action(ActionError::NotServed {
+            | Action::TransportLink(_)
+            | Action::KeyBindings(_)
+            | Action::ControlSurface(_) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
         }
