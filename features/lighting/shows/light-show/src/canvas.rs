@@ -30,7 +30,7 @@ const fn wrapping_u32_of(value: f32) -> u32 {
     value as i64 as u32
 }
 use crate::step::{Play, SpeedMasters, Timing};
-use lighting_vocabulary::{Attribute, ChanId};
+use fixture::{Attribute, ChanId};
 use serde::{Deserialize, Serialize};
 
 /// An RGB colour, 0..=1 per channel, linear.

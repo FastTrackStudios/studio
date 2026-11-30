@@ -8,7 +8,8 @@
 //! redesign, when they're wanted.
 
 use crate::color::{Intent, Rgb};
-use lighting_vocabulary::{ChanId, Vec3};
+use fixture::ChanId;
+use patch::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

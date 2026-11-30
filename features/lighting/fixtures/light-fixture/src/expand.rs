@@ -37,7 +37,7 @@ pub struct Resolved {
     pub ranges: Vec<Range>,
     pub default: Option<u8>,
     /// The output curve, when the chart gives one.
-    pub curve: Option<lighting_vocabulary::Curve>,
+    pub curve: Option<fixture::Curve>,
 }
 
 /// Something a chart said that could not be flattened.

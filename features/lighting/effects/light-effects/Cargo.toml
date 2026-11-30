@@ -10,7 +10,8 @@ description = "The effect library: 139 effects and 12 bundles, written against r
 kind = "library"
 
 [dependencies]
-lighting-vocabulary.workspace = true
+fixture.workspace = true
+patch.workspace = true
 light-colour.workspace = true
 light-patch.workspace = true
 light-show.workspace = true

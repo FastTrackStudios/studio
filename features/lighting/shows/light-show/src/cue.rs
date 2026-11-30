@@ -32,7 +32,8 @@ use crate::num::{f32_of_f64, float_of};
 use crate::recipe::{Expansion, Recipe, RecipeRef, Show, expand_recipe, expand_recipe_full};
 use crate::step::Ease;
 use crate::tricks::Fan;
-use lighting_vocabulary::{Attribute, ChanId, Vec3};
+use fixture::{Attribute, ChanId};
+use patch::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -2942,7 +2943,7 @@ fn blend_intents(prev: &HashMap<ChanId, Intent>, next: &HashMap<ChanId, Intent>,
         (
             chan,
             Attribute::ColorAdd {
-                channel: lighting_vocabulary::ColorChannel::Red,
+                channel: fixture::ColorChannel::Red,
             },
         )
     };
@@ -4034,7 +4035,7 @@ mod tests {
 
     fn red() -> Attribute {
         Attribute::ColorAdd {
-            channel: lighting_vocabulary::ColorChannel::Red,
+            channel: fixture::ColorChannel::Red,
         }
     }
 
@@ -4831,7 +4832,7 @@ mod wave2_tests {
     use crate::recipe::RecipeApply;
     use crate::selection::{FixtureInfo, Rig, Selection};
     use crate::step::{Speed, Step, Timing};
-    use lighting_vocabulary::{Placement, Quat};
+    use patch::{Placement, Quat};
 
     fn v(x: f64, y: f64, z: f64) -> Vec3 {
         Vec3 { x, y, z }
@@ -5382,7 +5383,7 @@ mod focus_and_position_tests {
     use crate::recipe::RecipeApply;
     use crate::selection::{FixtureInfo, Rig, Selection};
     use crate::step::{Speed, Step, Timing};
-    use lighting_vocabulary::{Placement, Quat};
+    use patch::{Placement, Quat};
 
     fn v(x: f64, y: f64, z: f64) -> Vec3 {
         Vec3 { x, y, z }
@@ -5602,7 +5603,7 @@ mod arrival_tests {
 
     fn red() -> Attribute {
         Attribute::ColorAdd {
-            channel: lighting_vocabulary::ColorChannel::Red,
+            channel: fixture::ColorChannel::Red,
         }
     }
 

@@ -3662,6 +3662,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dmx-out"
+version = "0.1.0"
+
+[[package]]
+name = "dmx-out-conformance"
+version = "0.1.0"
+
+[[package]]
+name = "dmx-out-fake"
+version = "0.1.0"
+
+[[package]]
 name = "doc-comment"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4523,6 +4535,16 @@ name = "fixedbitset"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
+
+[[package]]
+name = "fixture"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "flacenc"
@@ -7149,7 +7171,8 @@ dependencies = [
 name = "light-colour"
 version = "0.1.0"
 dependencies = [
- "lighting-vocabulary",
+ "fixture",
+ "patch",
  "serde",
  "serde_json",
 ]
@@ -7158,11 +7181,12 @@ dependencies = [
 name = "light-effects"
 version = "0.1.0"
 dependencies = [
+ "fixture",
  "light-colour",
  "light-patch",
  "light-show",
  "lighting-data",
- "lighting-vocabulary",
+ "patch",
  "serde",
  "serde_json",
  "song-map",
@@ -7172,8 +7196,8 @@ dependencies = [
 name = "light-fixture"
 version = "0.1.0"
 dependencies = [
+ "fixture",
  "lighting-data",
- "lighting-vocabulary",
  "serde",
  "serde_json",
 ]
@@ -7182,8 +7206,9 @@ dependencies = [
 name = "light-patch"
 version = "0.1.0"
 dependencies = [
+ "fixture",
  "lighting-data",
- "lighting-vocabulary",
+ "patch",
  "serde",
  "serde_json",
 ]
@@ -7192,12 +7217,13 @@ dependencies = [
 name = "light-playback"
 version = "0.1.0"
 dependencies = [
+ "fixture",
  "light-colour",
  "light-effects",
  "light-patch",
  "light-show",
  "lighting-data",
- "lighting-vocabulary",
+ "patch",
  "serde",
  "serde_json",
  "song-map",
@@ -7207,10 +7233,11 @@ dependencies = [
 name = "light-show"
 version = "0.1.0"
 dependencies = [
+ "fixture",
  "light-colour",
  "light-patch",
  "lighting-data",
- "lighting-vocabulary",
+ "patch",
  "serde",
  "serde_json",
  "song-map",
@@ -7222,13 +7249,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chord-chart",
+ "fixture",
  "light-colour",
  "light-effects",
  "light-patch",
  "light-playback",
  "light-show",
  "lighting-data",
- "lighting-vocabulary",
  "serde",
  "serde_json",
  "song-map",
@@ -7239,12 +7266,16 @@ name = "lighting-data"
 version = "0.1.0"
 
 [[package]]
+name = "lighting-item"
+version = "0.1.0"
+
+[[package]]
+name = "lighting-item-document"
+version = "0.1.0"
+
+[[package]]
 name = "lighting-vocabulary"
 version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "linebender_resource_handle"
@@ -9660,6 +9691,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
+name = "patch"
+version = "0.1.0"
+dependencies = [
+ "fixture",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "pathfinder_geometry"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11933,6 +11975,10 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "show"
+version = "0.1.0"
 
 [[package]]
 name = "signal-dsp"

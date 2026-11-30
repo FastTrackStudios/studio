@@ -34,7 +34,7 @@ use crate::num::float_of;
 use crate::recipe::{Recipe, RecipeApply, Show, expand_recipe};
 use crate::selection::{Selection, resolve};
 use crate::step::Speed;
-use lighting_vocabulary::{Attribute, ChanId, ColorChannel};
+use fixture::{Attribute, ChanId, ColorChannel};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -1980,7 +1980,7 @@ mod tests {
 
         let mut out = base();
         let red = Attribute::ColorAdd {
-            channel: lighting_vocabulary::ColorChannel::Red,
+            channel: fixture::ColorChannel::Red,
         };
         out.insert((1, red.clone()), 0.0);
         p.apply_to(&mut out, &show(&groups), 0.0);
@@ -3098,7 +3098,7 @@ mod tests {
             },
         );
         let red = Attribute::ColorAdd {
-            channel: lighting_vocabulary::ColorChannel::Red,
+            channel: fixture::ColorChannel::Red,
         };
         let mut out = base();
         out.insert((1, Attribute::Dimmer), 0.3);

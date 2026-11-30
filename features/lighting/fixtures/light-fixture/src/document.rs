@@ -222,7 +222,7 @@ pub struct Channel {
     /// also what makes HTP between two different fixture types compare
     /// like with like.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub curve: Option<lighting_vocabulary::Curve>,
+    pub curve: Option<fixture::Curve>,
     #[serde(flatten)]
     pub extra: Extra,
 }

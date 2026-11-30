@@ -24,7 +24,7 @@ use super::{
 };
 use crate::bump::{self, Kind};
 use crate::step::Ease;
-use lighting_vocabulary::ColorChannel;
+use fixture::ColorChannel;
 
 const FAMILY: &str = "one-shot";
 

@@ -283,7 +283,7 @@ mod tests {
     fn the_snake_visits_the_whole_wall() {
         use light_patch::selection::{FixtureInfo, Rig};
         use light_show::{Show, expand_recipe};
-        use lighting_vocabulary::{Placement, Quat, Vec3};
+        use patch::{Placement, Quat, Vec3};
 
         let mut heads = Vec::new();
         let mut chan = 1;

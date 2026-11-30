@@ -10,7 +10,8 @@ description = "Addressing the rig: selections, groups, tricks (block, wings, shu
 kind = "library"
 
 [dependencies]
-lighting-vocabulary.workspace = true
+fixture.workspace = true
+patch.workspace = true
 serde = { version = "1.0", features = ["derive"] }
 serde_json.workspace = true
 

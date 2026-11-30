@@ -33,7 +33,7 @@ use super::{
 };
 use crate::step::Ease;
 use crate::tricks::InvertStyle;
-use lighting_vocabulary::Vec3;
+use patch::Vec3;
 
 const FAMILY: &str = "movement";
 
@@ -777,7 +777,7 @@ mod tests {
         use crate::preset::{FocusPointPreset, Palettes};
         use crate::recipe::{Show, expand_recipe_full};
         use crate::selection::{FixtureInfo, Rig};
-        use lighting_vocabulary::{Placement, Quat};
+        use patch::{Placement, Quat};
         let drum_ring = &room()["drum ring"];
         for step in &drum_ring.steps {
             assert!(matches!(&step.apply[0], RecipeApply::FocusPoint(crate::preset::Ref::Named(n)) if n == "Drums"));

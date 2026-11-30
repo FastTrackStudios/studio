@@ -15,7 +15,7 @@
 use crate::cue::CuePlayer;
 use crate::programmer::Transport;
 use crate::recipe::Show;
-use lighting_vocabulary::{Attribute, ChanId};
+use fixture::{Attribute, ChanId};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 

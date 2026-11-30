@@ -10,7 +10,7 @@ description = "Show authoring: a song map to cues (generate, move-in-black), the
 kind = "library"
 
 [dependencies]
-lighting-vocabulary.workspace = true
+fixture.workspace = true
 light-colour.workspace = true
 light-patch.workspace = true
 light-show.workspace = true

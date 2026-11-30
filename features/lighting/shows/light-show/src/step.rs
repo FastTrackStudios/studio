@@ -555,7 +555,7 @@ pub fn locate(steps: &[Step], cycles: f32) -> (usize, usize, f32) {
 pub mod transform {
     use super::Step;
     use crate::recipe::RecipeApply;
-    use lighting_vocabulary::Attribute;
+    use fixture::Attribute;
 
     /// The table played backwards.
     ///
@@ -689,7 +689,7 @@ impl Waveform {
     /// The step table for this shape swinging `size` either side of
     /// `base` on `attr`.
     #[must_use]
-    pub fn steps(self, attr: &lighting_vocabulary::Attribute, base: f32, size: f32, relative: bool) -> Vec<Step> {
+    pub fn steps(self, attr: &fixture::Attribute, base: f32, size: f32, relative: bool) -> Vec<Step> {
         // The snap-back on a ramp is a step of near-zero width rather
         // than a true discontinuity — 2% of the cycle, which reads as
         // instant and keeps the model to one mechanism.
@@ -886,7 +886,7 @@ mod tests {
     // r[verify effects.step.ease]
     #[test]
     fn a_sine_waveform_is_two_fully_eased_steps() {
-        let steps = Waveform::Sine.steps(&lighting_vocabulary::Attribute::Dimmer, 0.5, 0.5, false);
+        let steps = Waveform::Sine.steps(&fixture::Attribute::Dimmer, 0.5, 0.5, false);
         assert_eq!(steps.len(), 2);
         assert!(steps.iter().all(|s| s.transition == 1.0 && s.ease == Ease::Sine));
     }
@@ -911,7 +911,7 @@ mod tests {
             Waveform::RampUp,
             Waveform::RampDown,
         ] {
-            let steps = shape.steps(&lighting_vocabulary::Attribute::Dimmer, 0.5, 0.3, false);
+            let steps = shape.steps(&fixture::Attribute::Dimmer, 0.5, 0.3, false);
             // The value at cycle 0 is what the cycle wraps *from*: for
             // an eased shape that is the last step, for a ramp up the
             // snap step listed first. Either way it is `base - size`.
@@ -921,7 +921,7 @@ mod tests {
             };
             assert!((at_zero - 0.2).abs() < 1e-6, "{shape:?} starts at {at_zero}");
         }
-        let sine = Waveform::Sine.steps(&lighting_vocabulary::Attribute::Dimmer, 0.5, 0.3, false);
+        let sine = Waveform::Sine.steps(&fixture::Attribute::Dimmer, 0.5, 0.3, false);
         assert!((level(&sine[0]) - 0.8).abs() < 1e-6, "high listed first");
     }
 
@@ -1288,7 +1288,7 @@ mod transform_tests {
     use super::transform::*;
     use super::*;
     use crate::recipe::RecipeApply;
-    use lighting_vocabulary::Attribute;
+    use fixture::Attribute;
 
     /// A sixteen-point circle of radius `r`: pan a sine, tilt a quarter
     /// ahead.

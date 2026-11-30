@@ -1,0 +1,18 @@
+[package]
+name = "fixture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Fixture types as the engine addresses them (modes as channel maps, colour, beam, movement), the fixtures a show has, and the actions on its fixture library"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

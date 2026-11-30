@@ -26,4 +26,6 @@ pub use tricks::{Trick, Units};
 // Imported so `crate::Vec3` reads as it always has (not re-exported:
 // users depend on lighting-vocabulary themselves).
 #[allow(unused_imports)]
-use lighting_vocabulary::{Attribute, ChanId, ColorChannel, PatchEntry, Placement, Quat, Vec3};
+use fixture::{Attribute, ChanId, ColorChannel};
+#[allow(unused_imports)]
+use patch::{PatchEntry, Placement, Quat, Vec3};

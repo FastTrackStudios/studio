@@ -10,6 +10,7 @@ description = "Colour as intent (RGB, xy, CCT and Duv, gels), presets and splits
 kind = "library"
 
 [dependencies]
-lighting-vocabulary.workspace = true
+fixture.workspace = true
+patch.workspace = true
 serde = { version = "1.0", features = ["derive"] }
 serde_json.workspace = true

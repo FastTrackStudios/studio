@@ -64,7 +64,9 @@ use light_patch::{
 #[allow(unused_imports)]
 use light_patch::{focus, group, selection, tricks};
 #[allow(unused_imports)]
-use lighting_vocabulary::{Attribute, ChanId, ColorChannel, PatchEntry, Placement, Quat, Vec3};
+use fixture::{Attribute, ChanId, ColorChannel};
+#[allow(unused_imports)]
+use patch::{PatchEntry, Placement, Quat, Vec3};
 #[allow(unused_imports)]
 use song_map as music;
 #[allow(unused_imports)]
