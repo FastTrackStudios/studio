@@ -11,6 +11,11 @@
 //! [`Timeline`] port and sends each message on its frame. It never reads the
 //! document and never allocates, frees, locks or waits.
 //!
+//! **Chasing.** Starting to play, a seek and a loop going round start every
+//! note under the new place on its first frame, at its own velocity, as
+//! REAPER does with "chase MIDI note-ons". An edit doesn't: a note muted and
+//! unmuted while the playhead is inside it waits for its next start.
+//!
 //! **No note is left hanging.** The schedule ends every note at the item's
 //! end (and at the end of a looped item's content, each time round). The
 //! processor keeps which notes it has started (a fixed bit set) and ends
@@ -26,8 +31,8 @@
 //! events no instrument is sent. A program change and channel pressure use
 //! two of the three bytes; the third is 0.
 //!
-//! **Not yet:** chasing (a seek into the middle of a note doesn't start it,
-//! as REAPER doesn't by default); a MIDI item's rate other than through its
+//! **Not yet:** chasing controllers (a seek doesn't send the last value of
+//! each controller before it); a MIDI item's rate other than through its
 //! ruler (an item played at rate 2 plays its content twice as fast, as
 //! `Placed` says); pooled content.
 
@@ -55,6 +60,8 @@ pub struct Span {
     pub end: i64,
     pub channel: u8,
     pub pitch: u8,
+    /// Its note-on's velocity, for starting it partway through (chasing).
+    pub velocity: u8,
 }
 
 /// What the processor plays: every message in the order it's sent (by
@@ -68,6 +75,14 @@ pub struct Schedule {
 }
 
 impl Schedule {
+    /// The notes under `at` that started before it: what a jump to `at`
+    /// starts (chasing). Real-time safe; looks at every note that starts
+    /// before `at`, so it costs what the song holds up to there, once a jump.
+    fn under(&self, at: i64) -> impl Iterator<Item = &Span> {
+        let started = self.notes.partition_point(|span| span.start < at);
+        self.notes[..started].iter().filter(move |span| span.end > at)
+    }
+
     /// Whether a note on `channel` and `pitch` that started before `at` is
     /// still meant to sound on `at`: one of its spans holds it, and the
     /// span's note-off is still to come.
@@ -176,6 +191,7 @@ fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Son
                 end: off,
                 channel: channel & 0x0f,
                 pitch: pitch & 0x7f,
+                velocity: note.velocity & 0x7f,
             });
         }
         for event in content.events.values() {
@@ -288,8 +304,16 @@ impl Processor for MidiItemPlayerProcessor {
             let position = run.position.0;
             let jumped = !run.playing || *next != Some(position);
             if jumped || *owed {
-                // Stopped, sought, gone round a loop: everything ends here.
+                // Stopped, sought, gone round a loop: everything ends here…
                 *owed = !playing.release(out, run.offset, |_, _| false);
+                // …and, playing, every note under the playhead starts here.
+                if jumped && run.playing {
+                    for span in schedule.under(position) {
+                        if out.push(MidiEvent::note_on(run.offset, span.channel, span.pitch, span.velocity)) {
+                            playing.note_on(span.channel, span.pitch);
+                        }
+                    }
+                }
             } else if changed {
                 *owed = !playing.release(out, run.offset, |channel, pitch| schedule.holds(channel, pitch, position));
             }
