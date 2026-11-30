@@ -10,6 +10,7 @@ description = "Delay: fourteen styles (tape, BBD, digital, pitch, multitap, spec
 kind = "library"
 
 [dependencies]
+delay.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }
 pitch-dsp.workspace = true
 

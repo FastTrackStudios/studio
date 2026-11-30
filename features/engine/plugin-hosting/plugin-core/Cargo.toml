@@ -18,7 +18,7 @@ meters = ["dsp-core/meter", "dep:nice-plug-dioxus", "dep:parking_lot"]
 # `<feature>-dsp` library now (to redirect to the `<feature>` contracts).
 fx-stack = ["dep:effect-stack", "dep:parking_lot"]
 fx-comp = ["fx-stack", "dep:dynamics-dsp", "dsp-core/audio"]
-fx-delay = ["fx-stack", "dep:delay-dsp", "dsp-core/audio"]
+fx-delay = ["fx-stack", "dep:delay", "dep:delay-dsp", "dsp-core/audio"]
 fx-eq = ["fx-stack", "dep:eq-dsp", "dsp-core/audio"]
 fx-limiter = []
 fx-mic = ["dep:mic-modeling-dsp"]
@@ -35,6 +35,7 @@ crossbeam-channel = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
 dsp-core.workspace = true
 dynamics-dsp = { workspace = true, optional = true }
+delay = { workspace = true, optional = true }
 delay-dsp = { workspace = true, optional = true }
 eq-dsp = { workspace = true, optional = true }
 mic-modeling-dsp = { workspace = true, optional = true }

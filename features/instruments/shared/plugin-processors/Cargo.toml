@@ -23,12 +23,13 @@ transient = ["dep:transient-dsp"]
 saturate = ["dep:saturation-dsp"]
 eq = ["std", "dep:eq-dsp", "dsp-core/audio"]
 comp = ["std", "dep:dynamics-dsp"]
-delay = ["std", "dep:delay-dsp", "dsp-core/audio"]
+delay = ["std", "dep:delay", "dep:delay-dsp", "dsp-core/audio"]
 reverb = ["std", "dep:reverb", "dep:reverb-dsp", "dsp-core/audio"]
 # Drum hit detection (a kit's trigger lanes).
 trigger = ["std", "dep:drum-trigger-dsp", "dsp-core/audio"]
 
 [dependencies]
+delay = { workspace = true, optional = true }
 delay-dsp = { workspace = true, optional = true }
 drum-trigger-dsp = { workspace = true, optional = true }
 dsp-core = { workspace = true }

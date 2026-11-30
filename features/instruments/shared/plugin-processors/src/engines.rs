@@ -637,7 +637,7 @@ pub mod delay {
     use alloc::vec::Vec;
 
     use delay_dsp::chain::DelayChain;
-    use delay_dsp::engine::DelayStyle;
+    use delay::DelayStyle;
     use dsp_core::audio::{AudioConfig, Processor as _};
     use dsp_core::num::narrow;
 

@@ -56,6 +56,7 @@ components = { path = "features/ui/kit/components" }
 control-surface = { path = "features/control/control-surfaces/control-surface" }
 cradle-mix = { path = "features/instruments/drums/cradle-mix" }
 daslight = { path = "features/lighting/daslight/daslight" }
+delay = { path = "features/dsp/delay/delay" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 delay-view = { path = "features/dsp/delay/delay-view" }
 dmx = { path = "foundation/dmx" }

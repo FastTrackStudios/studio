@@ -3136,9 +3136,17 @@ version = "0.1.3"
 source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
 
 [[package]]
+name = "delay"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "delay-dsp"
 version = "0.1.0"
 dependencies = [
+ "delay",
  "dsp-core",
  "pitch-dsp",
 ]
@@ -3152,15 +3160,15 @@ dependencies = [
  "blitz-dom",
  "bytemuck",
  "crossbeam-channel",
- "delay-dsp",
+ "delay",
  "dioxus",
  "dioxus-native-dom",
- "dsp-core",
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
@@ -4087,8 +4095,6 @@ dependencies = [
  "anyrender",
  "atomic_float",
  "dioxus",
- "drum-trigger-dsp",
- "dsp-core",
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
@@ -8651,11 +8657,9 @@ version = "0.1.0"
 dependencies = [
  "anyrender",
  "dioxus",
- "dsp-core",
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
- "mic-modeling-dsp",
  "nice-plug",
  "nice-plug-dioxus",
  "peniko 0.6.1",
@@ -10869,6 +10873,7 @@ version = "0.1.0"
 dependencies = [
  "atomic_float",
  "crossbeam-channel",
+ "delay",
  "delay-dsp",
  "dioxus",
  "dsp-core",
@@ -10951,6 +10956,7 @@ dependencies = [
 name = "plugin-processors"
 version = "0.1.0"
 dependencies = [
+ "delay",
  "delay-dsp",
  "drum-trigger-dsp",
  "dsp-core",

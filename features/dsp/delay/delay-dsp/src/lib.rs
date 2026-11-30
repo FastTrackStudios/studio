@@ -14,7 +14,6 @@
 // even though they are allowed workspace-wide off the audio thread.
 #![deny(clippy::disallowed_methods)]
 
-pub mod profiles;
 
 pub mod bbd_core;
 pub mod bbd_delay;
@@ -36,7 +35,8 @@ pub mod spectral_delay;
 pub mod tape_delay;
 pub mod tilt;
 
-pub use self::engine::{DelayEngine, DelayStyle};
+pub use self::engine::DelayEngine;
+
 pub use self::modulation::WobbleShape;
 pub use bbd_delay::BbdVoice;
 pub use chain::{DelayChain, HeadMode, TapDivision};

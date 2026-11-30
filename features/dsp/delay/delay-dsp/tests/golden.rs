@@ -18,7 +18,8 @@
 //! output, so a reference vector that changes tells you *which* repeat moved.
 
 use delay_dsp::chain::{DelayChain, StereoMode};
-use delay_dsp::engine::{DelayEngine, DelayStyle};
+use delay::DelayStyle;
+use delay_dsp::engine::DelayEngine;
 use dsp_core::golden;
 use dsp_core::golden::{Golden, signal};
 
@@ -418,4 +419,13 @@ fn processing_allocates_nothing() {
     run(&mut sink, &mut left, &mut right);
     dsp_core::golden::assert_no_alloc(|| run(&mut sink, &mut left, &mut right));
     assert!(sink.is_finite());
+}
+
+/// The `delay` contract states the synced times' note values by number (it
+/// can't name `dsp-core`'s table): the numbers are that table's.
+#[test]
+fn the_contracts_note_values_are_dsp_cores() {
+    use dsp_core::time::{Flavour, MusicalTime, NoteValue};
+    assert_eq!(delay::NOTE_VALUES as usize, MusicalTime::COUNT);
+    assert_eq!(delay::DEFAULT_NOTE as usize, MusicalTime::new(NoteValue::Eighth, Flavour::Dotted).index());
 }

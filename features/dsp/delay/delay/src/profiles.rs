@@ -1,4 +1,4 @@
-//! Delay profiles — the six families a delay comes in, and which engine each
+//! Delay profiles (moved from `delay-dsp`) — the six families a delay comes in, and which engine each
 //! one is.
 //!
 //! `delay-dsp` ships fourteen engines, which is a list of implementations. The
@@ -221,6 +221,8 @@ pub fn rail_click_target(current_index: usize, clicked_category: usize) -> usize
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec::Vec;
+
     use super::*;
 
     #[test]

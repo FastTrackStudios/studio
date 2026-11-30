@@ -27,6 +27,7 @@
    3 control-surface
    0 cradle-mix
    0 daslight
+  15 delay
   14 delay-dsp
    0 delay-view
    3 dmx
@@ -36,7 +37,7 @@
    0 dmx-out-fake
    0 dock
    1 dock-model
-   4 drum-trigger-dsp
+   3 drum-trigger-dsp
    0 drum-trigger-view
   39 dsp-core
   14 dynamics-dsp
@@ -116,7 +117,7 @@
    0 nam-library
    0 nam-plugin-chunk
    2 offline-device
-  44 parameters
+  46 parameters
   12 patch
    0 pitch-detection-dsp
   16 pitch-dsp
