@@ -277,6 +277,8 @@ impl Action {
             | Action::LightingItem(_)
             | Action::VideoCapture(_)
             | Action::Recorder(_)
+            | Action::Effects(_)
+            | Action::Presets(_)
             | Action::TransportPreferences(_)
             | Action::Room(_)
             | Action::Listen(_)
@@ -438,6 +440,10 @@ pub enum Refusal {
     #[error(transparent)]
     AutomationItems(automation::AutomationItemError),
     #[error(transparent)]
+    Effects(effect_chains::EffectsError),
+    #[error(transparent)]
+    Presets(signal::SignalError),
+    #[error(transparent)]
     Room(room::RoomError),
     #[error(transparent)]
     Listen(render::ListenError),
@@ -529,6 +535,8 @@ from_errors!(
     MidiDevice(midi_device::MidiDeviceError),
     PluginHost(plugin_host::PluginError),
     SetPlayback(set_playback::SetError),
+    Effects(effect_chains::EffectsError),
+    Presets(signal::SignalError),
     Room(room::RoomError),
     Listen(render::ListenError),
     Streaming(media_streaming::StreamingError),
@@ -657,6 +665,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "show",
         "lighting_item",
         "grouped",
+        "effects",
         "track_marks",
         "points_of_interest",
         "mix_variants",
@@ -1247,6 +1256,65 @@ actions! {
     }
     LiveTracks("live_tracks", render_ahead::LiveTrackAction, render_ahead::LiveTrackAction) {
         SetTrackRenderLive "set_track_render_live" Changes,
+    }
+    Effects("effects", effect_chains::EffectsAction => action, signal::ChainAction) {
+        AddBlock "add_block" Changes,
+        RemoveBlock "remove_block" Destroys,
+        MoveBlock "move_block" Changes,
+        ReplaceBlock "replace_block" Changes,
+        RenameBlock "rename_block" Changes,
+        BypassBlock "bypass_block" Changes,
+        SetBlockUnloaded "set_block_unloaded" Changes,
+        SetBlockWet "set_block_wet" Changes,
+        SetBlockAlgorithm "set_block_algorithm" Changes,
+        SetBlockParameter "set_block_parameter" Changes,
+        ResetBlockParameter "reset_block_parameter" Changes,
+        SetBlockState "set_block_state" Changes,
+        SetBlockKey "set_block_key" Changes,
+        SetBlockAsset "set_block_asset" Changes,
+        SetBlockPhase "set_block_phase" Changes,
+        SetBlockAnalysis "set_block_analysis" Changes,
+        MarkAnalysisStale "mark_analysis_stale" Changes,
+        CreateModule "create_module" Changes,
+        SetBlockModule "set_block_module" Changes,
+        UngroupModule "ungroup_module" Changes,
+        RemoveModule "remove_module" Destroys,
+        RenameModule "rename_module" Changes,
+        BypassModule "bypass_module" Changes,
+        MoveModule "move_module" Changes,
+        AddLayer "add_layer" Changes,
+        RemoveLayer "remove_layer" Destroys,
+        RenameLayer "rename_layer" Changes,
+        MoveLayer "move_layer" Changes,
+        SetLayerGain "set_layer_gain" Changes,
+        MuteLayer "mute_layer" Changes,
+        SetLayerOutput "set_layer_output" Changes,
+        AddLayerSend "add_layer_send" Changes,
+        RemoveLayerSend "remove_layer_send" Destroys,
+        SetLayerTrigger "set_layer_trigger" Changes,
+        BypassPhase "bypass_phase" Changes,
+        SetPhaseMakeup "set_phase_makeup" Changes,
+        BypassChain "bypass_chain" Changes,
+        RenameChain "rename_chain" Changes,
+        ReplaceChain "replace_chain" Changes,
+        AddMacro "add_macro" Changes,
+        RemoveMacro "remove_macro" Destroys,
+        RenameMacro "rename_macro" Changes,
+        AssignMacro "assign_macro" Changes,
+        UnassignMacro "unassign_macro" Changes,
+        SetMacro "set_macro" Changes,
+    }
+    Presets("presets", signal::PresetAction, signal::PresetAction) {
+        SaveBlockPreset "save_block_preset" Changes,
+        SaveModulePreset "save_module_preset" Changes,
+        SaveLayerPreset "save_layer_preset" Changes,
+        SaveChainPreset "save_chain_preset" Changes,
+        LoadBlockPreset "load_block_preset" Changes,
+        LoadModulePreset "load_module_preset" Changes,
+        LoadLayerPreset "load_layer_preset" Changes,
+        LoadChainPreset "load_chain_preset" Changes,
+        RenamePreset "rename_preset" Changes,
+        DeletePreset "delete_preset" Destroys,
     }
     TransportPreferences("transport_preferences", transport::TransportPreferenceAction, transport::TransportPreferenceAction) {
         SetStopBehaviour "set_stop_behaviour" Changes,

@@ -725,6 +725,10 @@ impl Engine {
             | Action::VideoCapture(_)
             // A recorder's: the engine records nothing yet.
             | Action::Recorder(_)
+            // The project's effects are fx-chain slots still: its signal
+            // chains, and the user's preset library, aren't held here yet.
+            | Action::Effects(_)
+            | Action::Presets(_)
             // Services the engine doesn't hold yet (rooms, listening,
             // streaming, plug-in reloading, history, the song's files,
             // jobs), a window's or a device's (workspace, docks, windows,

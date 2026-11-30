@@ -244,15 +244,15 @@ action	SESSION_VERSIONS	covered: project_file_read.list_versions	with unsaved
 action	SESSION_WINDOW_TARGET	covered: windows.target_window, windows.note_window	the engine's View of its windows
 action	SETLIST_DOWNLOAD	missing: setlist
 action	SETLIST_DOWNLOADING	missing: setlist
-action	SIGNAL_ANALYSIS	missing: signal
-action	SIGNAL_ANALYZE	missing: signal
-action	SIGNAL_BLOCK_SET	missing: signal
-action	SIGNAL_BYPASS	missing: signal
-action	SIGNAL_CHAIN	missing: signal
-action	SIGNAL_FEED	missing: signal
-action	SIGNAL_KIT	missing: signal
-action	SIGNAL_RUN	missing: signal
-action	SIGNAL_SESSION	missing: signal
+action	SIGNAL_ANALYSIS	missing: signal	a read of a block's analysis (Block::analysis): the project holds fx-chain slots until the swap to signal chains, and no read gives a chain yet
+action	SIGNAL_ANALYZE	missing: signal	the analysis is an offline render (signal-dsp::offline) no action runs yet; its result lands with effects.set_block_analysis
+action	SIGNAL_BLOCK_SET	covered: effects.set_block_parameter, effects.bypass_block	one set_block_parameter per parameter, and the bypass; a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
+action	SIGNAL_BYPASS	covered: effects.bypass_chain	bypass_chain on each chain on the song; a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
+action	SIGNAL_CHAIN	missing: signal	a read of a track's signal chain: the project holds fx-chain slots until the swap (read.get_project gives those today)
+action	SIGNAL_FEED	not carried: live meters and values are the processor's measurements, read from the engine's meters, not actions
+action	SIGNAL_KIT	covered: effects.replace_chain	replace_chain on each of the kit's tracks; making its sends is routing's; a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
+action	SIGNAL_RUN	covered: effects.bypass_block, effects.set_block_algorithm, effects.bypass_phase, effects.set_phase_makeup, effects.add_block, effects.remove_block, effects.move_block, presets.load_chain_preset	each of Signal's own actions is an action now (SIGNAL_SET, _BLOCK_ADD, _BLOCK_REMOVE, _BLOCK_MOVE, _PRESET_LOAD); a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
+action	SIGNAL_SESSION	missing: signal	a read of every chain that is a port of a shared session (SignalState::instance): as SIGNAL_CHAIN
 action	SLICES_LIST	covered: edit_read.slices	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	SONG_INFO	covered: read.get_project, project_file_read.get_song_file	tempo, meter, tracks, items, markers are the project's; title and file are project-file's; the key is the KEY track's (see SONG_KEY)
 action	SONG_KEY	covered: song_key.change_song_key, item.set_pitch, song_chart.set_chart	one step: every key change moved, each pitched track's items (song_key::plan) given the interval, the chart transposed
@@ -301,7 +301,7 @@ engine-mcp	watch	missing: actions	proposed actions::Happened, a subscription fro
 studio-mcp	actions	covered: read.list_actions
 studio-mcp	balance	covered: listen.measure_mix	render::balance: loudest first against a reference, rel_db and share_db; `under`/`depth` pick the tracks (front end)
 studio-mcp	batch	missing: actions	proposed actions::Batch; old was not atomic yet one undo step (not carried); parallel and $ref are the MCP front end's
-studio-mcp	block_measure	missing: signal
+studio-mcp	block_measure	not carried: as SIGNAL_FEED: a block's meter readings are measurements, not an action
 studio-mcp	changes	covered: project_history_read.list_changes
 studio-mcp	describe	covered: read.list_actions
 studio-mcp	drums_fundamental	covered: edit_read.fundamental	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
@@ -332,8 +332,8 @@ studio-mcp	sections	covered: read.get_project
 studio-mcp	session_mode	covered: workspace.set_mode
 studio-mcp	session_open	missing: setlist
 studio-mcp	session_tree	covered: read.get_project
-studio-mcp	signal_block	missing: signal
-studio-mcp	signal_block_set	missing: signal
-studio-mcp	signal_run	missing: signal
+studio-mcp	signal_block	missing: signal	a read of one block (Layer::block): as SIGNAL_CHAIN
+studio-mcp	signal_block_set	covered: effects.set_block_parameter, effects.bypass_block	as SIGNAL_BLOCK_SET
+studio-mcp	signal_run	covered: effects.bypass_block, effects.set_block_algorithm, effects.bypass_phase, effects.set_phase_makeup, effects.add_block, effects.remove_block, effects.move_block, presets.load_chain_preset	as SIGNAL_RUN
 studio-mcp	track_set	covered: mixer.set_volume, mixer.set_pan, mixer.set_mute, mixer.set_solo, mixer.set_polarity, mixer.set_monitoring
 studio-mcp	watch	missing: actions	proposed actions::Happened, a subscription from a revision

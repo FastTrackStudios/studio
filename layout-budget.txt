@@ -47,7 +47,7 @@
    2 edit-classes-dsp
    0 edit-plan-dsp
   23 editing
-   7 effect-chains
+   8 effect-chains
    2 effect-slot
   12 effect-stack
    0 engine
@@ -183,7 +183,7 @@
    0 set-playback-fake
   25 show
    0 show-player
-  15 signal
+  16 signal
    3 signal-dsp
    2 signal-engine
    6 signal-fx-chain
