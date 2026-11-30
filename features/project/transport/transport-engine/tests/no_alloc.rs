@@ -10,6 +10,16 @@ use transport_engine::transport;
 
 architect::rt::count_allocations!();
 
+/// Tells the driving thread to stop when dropped, so a failing check ends
+/// the test instead of leaving the scope waiting for that thread forever.
+struct StopWhenDropped<'a>(&'a AtomicBool);
+
+impl Drop for StopWhenDropped<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 #[test]
 fn processing_allocates_nothing_while_the_transport_is_driven() {
     let rate = SampleRate::constant(48_000);
@@ -40,16 +50,15 @@ fn processing_allocates_nothing_while_the_transport_is_driven() {
                 let _ = controller.execute(*action);
             }
         });
-        let blocks = architect::rt::assert_no_alloc(|| {
+        let _stop = StopWhenDropped(&done);
+        architect::rt::assert_no_alloc(|| {
             let mut block = Block::new(0, 256, rate);
             for _ in 0..20_000 {
                 rig.run(&mut processor, &block);
                 block = block.next();
             }
             block.start / 256
-        });
-        done.store(true, Ordering::Relaxed);
-        blocks
+        })
     });
     assert_eq!(blocks, 20_000);
 }

@@ -73,6 +73,19 @@ fn render(blocks: u32, timeline: impl Fn(u32) -> Vec<TimelineEvent>) -> Vec<f32>
     left
 }
 
+/// `left` is `frames` long, silent but for a click on each of `onsets`.
+/// A failure names the first frame that's wrong, not every sample.
+fn assert_clicks(left: &[f32], frames: usize, onsets: &[usize]) {
+    let expected = expected(frames, onsets);
+    assert_eq!(left.len(), frames);
+    let wrong = left.iter().zip(&expected).position(|(got, want)| got != want);
+    assert_eq!(
+        wrong.map(|n| (n, left[n], expected[n])),
+        None,
+        "(frame, got, wanted): clicks wanted on {onsets:?}"
+    );
+}
+
 /// The frames where a click starts: the output is the expected one exactly.
 fn onsets(left: &[f32]) -> Vec<usize> {
     (0..left.len())
@@ -89,7 +102,7 @@ fn it_passes_the_processor_checks() {
 fn every_beat_clicks_on_its_own_frame() {
     // 120 bpm at 48 kHz: a beat every 24,000 samples. Two seconds of blocks.
     let left = render(188, |n| vec![playing(0, i64::from(n * FRAMES), 120.0)]);
-    assert_eq!(left, expected(188 * 512, &[0, 24_000, 48_000, 72_000, 96_000]));
+    assert_clicks(&left, 188 * 512, &[0, 24_000, 48_000, 72_000, 96_000]);
 }
 
 #[test]
@@ -110,7 +123,7 @@ fn its_measured_latency_is_its_declared_latency() {
 fn a_beat_between_samples_clicks_on_the_frame_after() {
     // 130 bpm: 22,153.846… samples a beat, so beat 1 clicks on 22,154 and beat 2 on 44,308.
     let left = render(100, |n| vec![playing(0, i64::from(n * FRAMES), 130.0)]);
-    assert_eq!(left, expected(100 * 512, &[0, 22_154, 44_308]));
+    assert_clicks(&left, 100 * 512, &[0, 22_154, 44_308]);
 }
 
 #[test]
@@ -124,7 +137,7 @@ fn it_follows_a_jump_inside_a_block() {
             vec![]
         }
     });
-    assert_eq!(left, expected(1_024, &[310]));
+    assert_clicks(&left, 1_024, &[310]);
 }
 
 #[test]
@@ -153,6 +166,6 @@ fn a_click_sounding_when_the_transport_stops_dies_away_as_usual() {
             ..playing(0, i64::from(n * FRAMES), 120.0)
         }]
     });
-    assert_eq!(left, expected(1_536, &[0]));
+    assert_clicks(&left, 1_536, &[0]);
     assert_eq!(onsets(&left), [0]);
 }
