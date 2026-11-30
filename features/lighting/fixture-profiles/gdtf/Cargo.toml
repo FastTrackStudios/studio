@@ -1,0 +1,19 @@
+[package]
+name = "gdtf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+description = "Vendored, patched fork of gdtf 0.3.0 (https://github.com/cpdt/gdtf-rs): the GDTF fixture description model. See FTS-PATCH.md"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+quick-xml = { version = "0.41", features = ["serialize", "overlapped-lists"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_path_to_error = "0.1"
+thiserror = { workspace = true, features = ["std"] }
+uuid = { version = "1", features = ["serde"] }
+zip = { version = "8.6", features = ["deflate"], default-features = false }
