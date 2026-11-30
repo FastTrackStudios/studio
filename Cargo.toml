@@ -28,6 +28,7 @@ contract-allow = ["architect", "serde", "thiserror"]
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
 engraver = { path = "features/music/engraving/engraver" }
+finale-import = { path = "features/music/finale-import/finale-import" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }

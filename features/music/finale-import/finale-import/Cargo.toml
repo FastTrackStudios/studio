@@ -1,0 +1,33 @@
+[package]
+name = "finale-import"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Finale .musx and MusicXML scores: import, parts laid out page by page, and recognising engraved music in vector PDFs"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+# PDF export of parts (the engraver's `pdf` tier).
+default = ["pdf"]
+pdf = ["engraver/pdf"]
+
+[dependencies]
+chord-chart = { workspace = true, features = ["serde"] }
+keyflow-lang = { workspace = true, features = ["musicxml"] }
+engraver = { workspace = true, features = ["svg"] }
+tracing.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json.workspace = true
+musicxml = "1.1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+flate2 = "1"
+roxmltree = "0.20"
+regex = "1"
+lopdf = "0.36"
+kurbo = "0.13"
+skrifa = "0.26"
+peniko = "0.6"

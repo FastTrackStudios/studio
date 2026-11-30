@@ -156,6 +156,7 @@ pub mod timesig;
 pub mod tuplet;
 
 // Re-exports for convenient access
+pub use self::lyrics::{LyricsParams, LyricsPlacement, SyllabicType, layout_lyrics, layout_lyrics_dash, layout_melisma};
 pub use accidentals_layout::{AccidentalInfo, AccidentalLayoutConfig, AccidentalPlacement, layout_accidentals};
 pub use articulation::{
     ArticulationAlign, ArticulationAnchor, ArticulationConfig, ArticulationContext, ArticulationInput, ArticulationLayout,
@@ -176,7 +177,6 @@ pub use harmony::{
     parse_chord, smufl,
 };
 pub use keysig::{ClefContext, KeySigParams, KeySigType, layout_keysig};
-pub use self::lyrics::{LyricsParams, LyricsPlacement, SyllabicType, layout_lyrics, layout_lyrics_dash, layout_melisma};
 pub use measure::{MeasureParams, layout_measure, layout_system};
 pub use note::{Accidental, NoteDuration, NoteHeadType, NoteParams, layout_note, note_shape};
 pub use rehearsal_mark::{
