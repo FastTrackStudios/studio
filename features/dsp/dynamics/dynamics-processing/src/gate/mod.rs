@@ -24,7 +24,7 @@
 pub mod engine;
 pub mod filter;
 
-pub use engine::{
+pub use self::engine::{
     DEBLEED_RELEASE_MS, DETECTOR_RELEASE_MS, DrumGate, GHOST_OFFSET_DB, HOLD_MS, KEY_HIGH_PASS_HZ, KEY_LOW_PASS_HZ, Mode, OUTPUT_LAW_SLOPE,
     Settings, db_to_gain, debleed_exponent, output_gain,
 };

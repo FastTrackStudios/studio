@@ -11,7 +11,7 @@ kind = "library"
 
 [dependencies]
 dsp-core = { workspace = true, features = ["audio"] }
-pitch.workspace = true
+pitch-shifting.workspace = true
 
 [dev-dependencies]
 dsp-core = { workspace = true, features = ["audio", "golden"] }

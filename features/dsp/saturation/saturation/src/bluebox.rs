@@ -317,6 +317,7 @@ impl Curves {
     fn new(exact: bool) -> Self {
         #[cfg(feature = "std")]
         {
+            // layout:allow(static) curve tables computed once and never changed
             static TABLES: std::sync::OnceLock<Curves> = std::sync::OnceLock::new();
             let mut curves = TABLES.get_or_init(Self::tabulate).clone();
             curves.exact = exact;

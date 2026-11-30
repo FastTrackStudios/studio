@@ -1,7 +1,7 @@
 use dsp_core::Channel;
-use dynamics::comp::components::{Compressor, Envelope, HardKnee, PeakDetector, Transparent};
-use dynamics::comp::{CompressorConfig, Error, GenericControls, La2aControls, Model, ProcessSpec};
-use dynamics::comp::{HermiteCubicSmoother, StateFuncHypothesis};
+use dynamics_processing::comp::components::{Compressor, Envelope, HardKnee, PeakDetector, Transparent};
+use dynamics_processing::comp::{CompressorConfig, Error, GenericControls, La2aControls, Model, ProcessSpec};
+use dynamics_processing::comp::{HermiteCubicSmoother, StateFuncHypothesis};
 dsp_core::install_counting_allocator!();
 
 #[test]
@@ -162,7 +162,7 @@ fn prepared_updates_preserve_history_and_reject_topology_changes() {
 
 #[test]
 fn reserved_lookahead_edits_do_not_allocate() {
-    let mut chain = dynamics::comp::CompChain::new();
+    let mut chain = dynamics_processing::comp::CompChain::new();
     chain.reserve_lookahead(20.0);
     dsp_core::golden::assert_no_alloc(|| {
         for delay in [20.0, 0.0, 3.0, 20.0] {
@@ -182,7 +182,7 @@ fn the_host_chain_runs_the_selected_model_and_reports_its_reduction() {
     }));
     let prepared = controls.prepare(ProcessSpec::new(48000.0, 512).unwrap()).unwrap();
     let mut direct = prepared.processor();
-    let mut chain = dynamics::comp::CompChain::new();
+    let mut chain = dynamics_processing::comp::CompChain::new();
     dsp_core::golden::assert_no_alloc(|| chain.set_model(&prepared));
     chain.reset();
     for _ in 0..4800 {

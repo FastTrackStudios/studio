@@ -19,7 +19,7 @@ pub mod presets;
 pub mod ssl_bus;
 pub mod urei_1176;
 
-pub use self::core::{Constraint, ParamMapping, Profile, ProfileControl};
+pub(crate) use self::core::{Constraint, ParamMapping, Profile, ProfileControl};
 pub use cl1b::Cl1bProfile;
 pub use control::ControlProfile;
 pub use dbx160::Dbx160Profile;

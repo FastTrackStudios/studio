@@ -32,7 +32,7 @@ color-palette = { path = "features/music/shared/color-palette" }
 delay = { path = "features/dsp/delay/delay" }
 drum-trigger = { path = "features/dsp/drum-trigger/drum-trigger" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
-dynamics = { path = "features/dsp/dynamics/dynamics" }
+dynamics-processing = { path = "features/dsp/dynamics/dynamics-processing" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }
 eq = { path = "features/dsp/eq/eq" }
@@ -44,7 +44,7 @@ mic-modeling = { path = "features/dsp/mic-modeling/mic-modeling" }
 modulation = { path = "features/dsp/modulation/modulation" }
 multiband = { path = "features/dsp/multiband/multiband" }
 music-catalog = { path = "features/music/shared/music-catalog" }
-pitch = { path = "features/dsp/pitch/pitch" }
+pitch-shifting = { path = "features/dsp/pitch/pitch-shifting" }
 reverb = { path = "features/dsp/reverb/reverb" }
 saturation = { path = "features/dsp/saturation/saturation" }
 studio-engine = { path = "apps/studio-engine" }

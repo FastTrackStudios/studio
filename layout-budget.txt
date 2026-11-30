@@ -7,7 +7,7 @@
    0 delay
    0 drum-trigger
   13 dsp-core
-   0 dynamics
+   0 dynamics-processing
    0 effect-stack
    0 engine
    2 engraver
@@ -22,7 +22,7 @@
    0 modulation
    0 multiband
    7 music-catalog
-   2 pitch
+   2 pitch-shifting
    0 reverb
    0 saturation
    1 studio-engine

@@ -18,7 +18,7 @@ use crate::primitives::allpass_diffuser::AllpassDiffuser;
 use crate::primitives::one_pole::Lp1;
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::delay_line::DelayLine;
-use pitch::pog::{OctaveShift, PolyOctave};
+use pitch_shifting::pog::{OctaveShift, PolyOctave};
 
 /// Number of delay lines per channel.
 const NUM_LINES: usize = 4;

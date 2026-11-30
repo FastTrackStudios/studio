@@ -1302,7 +1302,7 @@ name = "delay"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
- "pitch",
+ "pitch-shifting",
 ]
 
 [[package]]
@@ -1516,7 +1516,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1d926b4d407d372f141f93bb444696142c29d32962ccbd3531117cf3aa0bfa9"
 
 [[package]]
-name = "dynamics"
+name = "dynamics-processing"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
@@ -4879,7 +4879,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
-name = "pitch"
+name = "pitch-shifting"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
@@ -5565,7 +5565,7 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "dsp-core",
- "pitch",
+ "pitch-shifting",
  "realfft",
  "symphonium",
  "thiserror 2.0.21",

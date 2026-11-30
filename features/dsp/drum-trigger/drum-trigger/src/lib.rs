@@ -96,7 +96,3 @@ pub use chain::TriggerChain;
 pub use detector::{DetectAlgorithm, DetectMode, TriggerDetector};
 pub use sampler::{MixMode, Sample, Sampler, VelocityLayer};
 pub use velocity::{VelocityCurve, VelocityMapper};
-
-// Re-exported so shells can size buffers / report latency without a direct
-// audiocore-dsp dep.
-pub use dsp_core::audio::{AudioConfig, Processor};

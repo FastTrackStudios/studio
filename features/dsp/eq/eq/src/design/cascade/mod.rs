@@ -157,6 +157,7 @@ pub fn compute_cascade_peak_with_slope(
 /// a process-wide lock and allocates every time a coefficient is designed.
 fn trace_bell_inputs() -> bool {
     use std::sync::OnceLock;
+    // layout:allow(static) a debug env switch, read once and never changed
     static ON: OnceLock<bool> = OnceLock::new();
     #[expect(clippy::disallowed_methods, reason = "read exactly once through OnceLock, not per call")]
     *ON.get_or_init(|| std::env::var("FTSEQ_TRACE_BELL_INPUTS").is_ok())

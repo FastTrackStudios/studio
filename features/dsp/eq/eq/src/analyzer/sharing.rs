@@ -66,6 +66,7 @@ impl SharedSpectrum {
     }
 }
 
+// layout:allow(static) the cross-instance analyser registry, ported as it was; a real shared mutable instance, to be handed in by the assembly when the processor lands
 static REGISTRY: Lazy<Mutex<HashMap<InstanceId, Arc<SharedSpectrum>>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 
 /// Register (or fetch the existing) shared slot for an instance.

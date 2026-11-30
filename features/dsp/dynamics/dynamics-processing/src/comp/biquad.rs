@@ -13,7 +13,7 @@
 
 use std::f64::consts::PI;
 
-pub use dsp_core::audio::biquad::Biquad;
+pub(crate) use dsp_core::audio::biquad::Biquad;
 
 /// Compute low-pass biquad filter coefficients from cutoff frequency.
 ///

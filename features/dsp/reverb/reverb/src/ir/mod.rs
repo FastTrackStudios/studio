@@ -20,8 +20,8 @@ pub mod library;
 pub mod prepared;
 pub mod transforms;
 
+pub use self::engine::{ImpulseReshaper, IrEngine, IrJob, IrResult, ReshapeJob};
 pub use asset::{IrAsset, IrLoadError};
-pub use engine::{ImpulseReshaper, IrEngine, IrJob, IrResult, ReshapeJob};
 pub use library::{IrEntry, IrLibrary};
 pub use prepared::{IrTrash, PreparedIr, PreparedIrPair};
 pub use transforms::{ChannelLayout, IrTransforms};

@@ -54,6 +54,7 @@ struct Plan {
 /// its own scratch), and a rig holds a hundred shifters: each building its
 /// own twiddle tables was ~0.4 MB apiece.
 fn shared_plans() -> &'static (Vec<Plan>, usize) {
+    // layout:allow(static) FFT plans shared by every shifter, built once and never changed
     static PLANS: std::sync::OnceLock<(Vec<Plan>, usize)> = std::sync::OnceLock::new();
     PLANS.get_or_init(|| {
         let mut planner = RealFftPlanner::<f64>::new();

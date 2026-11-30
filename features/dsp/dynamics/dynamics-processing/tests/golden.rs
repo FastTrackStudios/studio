@@ -17,10 +17,10 @@
 
 use dsp_core::golden;
 use dsp_core::golden::{Golden, signal};
-use dynamics::comp::chain::CompChain;
-use dynamics::comp::multiband::MultiBandCompressor;
-use dynamics::comp::styles::CompressionStyle;
-use dynamics::comp::{ProC3Compressor, gain_curve::GainCurve};
+use dynamics_processing::comp::chain::CompChain;
+use dynamics_processing::comp::multiband::MultiBandCompressor;
+use dynamics_processing::comp::styles::CompressionStyle;
+use dynamics_processing::comp::{ProC3Compressor, gain_curve::GainCurve};
 
 dsp_core::install_counting_allocator!();
 

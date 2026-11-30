@@ -1,6 +1,6 @@
 //! Measured applied-gain parity with the captured loud/quiet stimulus.
 //! Fit uses PR 2/7, 3/7, 5/7, 1; PR 4/7 and 6/7 test interpolation.
-use dynamics::comp::la2a::La2a;
+use dynamics_processing::comp::la2a::La2a;
 
 #[test]
 fn captured_release_including_makeup_and_residual_compression() {

@@ -47,4 +47,4 @@ pub mod dynamics;
 pub mod tremolo;
 
 /// Re-export the modulator toolkit so wrappers can drive trigger modes.
-pub use dsp_core::modulation as fts_modulation;
+pub(crate) use dsp_core::modulation as fts_modulation;

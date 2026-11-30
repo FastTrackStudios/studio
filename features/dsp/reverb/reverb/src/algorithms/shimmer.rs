@@ -32,7 +32,7 @@ use crate::primitives::one_pole::Lp1;
 use dsp_core::audio::biquad::{Biquad, FilterType};
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::one_pole::OnePoleHp;
-use pitch::spectral::SpectralShifter;
+use pitch_shifting::spectral::SpectralShifter;
 
 pub struct Shimmer {
     // Reverb tank

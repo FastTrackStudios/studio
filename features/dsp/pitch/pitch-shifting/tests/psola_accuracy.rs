@@ -19,7 +19,7 @@ fn psola_is_cents_accurate_at_small_and_moderate_shifts() {
     for st in [-0.467f64, -2.0, 2.0, 5.0, -5.0] {
         // Only the engine under test: `new()` builds and prepares all nine,
         // the spectral shifter's FFTs among them, for each of the five.
-        let mut chain = pitch::chain::PitchChain::only(pitch::chain::Algorithm::Psola);
+        let mut chain = pitch_shifting::chain::PitchChain::only(pitch_shifting::chain::Algorithm::Psola);
         chain.semitones = st;
         chain.mix = 1.0;
         chain.update(AudioConfig {
@@ -53,9 +53,9 @@ fn psola_is_cents_accurate_at_small_and_moderate_shifts() {
 #[test]
 #[ignore = "a report that asserts nothing; run with --run-ignored only --no-capture"]
 fn print_psola_vs_wsola_cents() {
-    for algo in [pitch::chain::Algorithm::Psola, pitch::chain::Algorithm::Wsola] {
+    for algo in [pitch_shifting::chain::Algorithm::Psola, pitch_shifting::chain::Algorithm::Wsola] {
         for st in [-0.467f64, -2.0, 2.0] {
-            let mut chain = pitch::chain::PitchChain::only(algo);
+            let mut chain = pitch_shifting::chain::PitchChain::only(algo);
             chain.semitones = st;
             chain.mix = 1.0;
             chain.update(AudioConfig {

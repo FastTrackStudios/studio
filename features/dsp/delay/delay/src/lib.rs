@@ -36,13 +36,13 @@ pub mod spectral_delay;
 pub mod tape_delay;
 pub mod tilt;
 
+pub use self::engine::{DelayEngine, DelayStyle};
+pub use self::modulation::WobbleShape;
 pub use bbd_delay::BbdVoice;
 pub use chain::{DelayChain, HeadMode, TapDivision};
 pub use drum_delay::{DrumHead, DrumSpacing, GOLDEN_HEADS, HeadPlayback, SILVER_HEADS};
-pub use engine::{DelayEngine, DelayStyle};
 pub use filter_delay::{FilterLfoShape, FilterLocation};
 pub use lofi_delay::LoFiFilterShape;
-pub use modulation::WobbleShape;
 pub use multitap_delay::{FeedbackMode, MAX_TAPS, Tap, TapFilter, TapGrid, TapPreset};
 pub use oilcan_delay::OilCanHeads;
 pub use pitch_delay::{IceInterval, IceSlice};
