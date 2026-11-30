@@ -1,0 +1,22 @@
+[package]
+name = "signal-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A signal chain on the engine: one processor that owns a chain (lanes of blocks, its macros and swaps) and runs it"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+audio.workspace = true
+midi.workspace = true
+processor.workspace = true
+signal-dsp.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["rt"] }
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

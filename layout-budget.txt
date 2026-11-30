@@ -3,7 +3,7 @@
    1 ableton
    0 alignment-dsp
    0 analysis-dsp
-  12 audio
+  13 audio
    0 audio-controls
    5 audio-device
    2 audio-device-conformance
@@ -19,21 +19,21 @@
    4 components
    0 cradle-mix
    0 daslight
-  13 delay-dsp
+  14 delay-dsp
    0 delay-view
    2 dmx
    0 dmx-artnet
    0 dock
    1 dock-model
-   3 drum-trigger-dsp
+   4 drum-trigger-dsp
    0 drum-trigger-view
-  35 dsp-core
-  13 dynamics-dsp
+  36 dsp-core
+  14 dynamics-dsp
    0 dynamics-view
   12 effect-stack
    0 engine
    3 engraver
-  15 eq-dsp
+  16 eq-dsp
    3 eq-view
    1 finale-import
   12 fts-audio-ui
@@ -72,7 +72,7 @@
    2 metronome
   11 mic-modeling-dsp
    0 mic-modeling-view
-   3 midi
+   4 midi
    7 mixer
   11 modulation-dsp
    0 modulation-view
@@ -82,21 +82,21 @@
    0 nam-plugin-chunk
    2 offline-device
    0 pitch-detection-dsp
-  15 pitch-dsp
+  16 pitch-dsp
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
    4 plugin-instance
-   1 plugin-processors
+   2 plugin-processors
    4 preset-browser
    1 pro-tools
-  31 processor
-   7 processor-conformance
+  32 processor
+   8 processor-conformance
    5 project
    1 project-conformance
    0 project-conversion
    2 project-document
-  13 reverb-dsp
+  14 reverb-dsp
    0 reverb-view
    9 routing
    4 rpp
@@ -105,9 +105,10 @@
    1 sampler-bank
    4 sampler-dsp
    0 sampler-engine
-  13 saturation-dsp
+  14 saturation-dsp
    0 saturation-view
-   0 signal-dsp
+   1 signal-dsp
+   0 signal-engine
    0 signal-grid
    4 signal-model
    2 signal-support
@@ -126,7 +127,7 @@
    0 tempo-detect
    8 tempo-map
   14 theme
-  38 time
+  39 time
    2 time-conformance
    0 timecode
    0 timeline
@@ -134,7 +135,7 @@
   17 track
    1 track-conformance
    2 track-fader
-   2 transient-dsp
+   3 transient-dsp
    7 transport
    0 transport-bar
    2 transport-conformance
@@ -143,5 +144,5 @@
    0 transport-sync
    0 valverig-nam
    2 video
-   1 vocal-leveling-dsp
+   2 vocal-leveling-dsp
    0 xtask

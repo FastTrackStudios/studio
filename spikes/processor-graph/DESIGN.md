@@ -216,7 +216,7 @@ The cost, and the alternative kept for later:
 
 ### 3. A rig (a guitar or keys chain) inside a node
 
-**Decided: a rig is one processor that owns its own chain, in its own implementation crate (`instruments/shared/rig-engine`). It is not a sub-graph run by `graph-engine`.** Why:
+**Decided: a rig is one processor that owns its own chain, in its own implementation crate (`signal/chain/signal-engine`; "rig" is now *signal*). It is not a sub-graph run by `graph-engine`.** Built: `signal-engine` wraps `signal-dsp`'s processor (today's `signal-core`), which already takes graphs, swaps and parameter changes through its own rings and cuts its blocks at every change; its ports are `in` (audio), `midi` and `out` (audio), and it declares its installed chain's latency. Why:
 - **The rig splits blocks for its parameters; the graph doesn't.** Today's `signal-core` splits the host block at every parameter, macro or MIDI change (and at 1,024 frames), so changes are sample-accurate. That's a property of the chain, not the engine. Splitting the whole graph at every change of any parameter would cost every processor for one processor's needs.
 - **Macros are the rig's state.** Eight macros modulating parameters across many blocks belong to the chain and its controller, not to a general graph.
 - **Inside, it's all audio** (lanes of blocks, plus parallel lanes that sum). The typed ports, the media table and per-connection copying buy nothing there. A hand-written chain costs about 5 ns per block per stage against the graph's 110 ns (the benchmark).
@@ -256,7 +256,7 @@ This design keeps per-connection compensation and extends it to every media. It 
    - mark weakness 2 as "proven small" and add a new one: the graph copies buffers per connection, which is 8.8% of a 64-frame block at 1,000 processors;
    - the budget counts implementations used only as dev-dependencies of an assembly as recompiling 0 crates, so a test-only assembly makes the toys look free. The real assembly takes them as normal dependencies.
 6. **Lookahead goes in the plan:** it is declared latency (this file's "Three findings"). The plan's weakness list doesn't mention it today.
-7. **A rig is one processor**, owning its chain, in `instruments/shared/rig-engine`. The parity inventory notes the plan lacks that crate. It should share the planning arithmetic with `graph-engine` through a `graph-plan` library.
+7. **A rig is one processor**, owning its chain, in `signal/chain/signal-engine` (built). The parity inventory notes the plan lacked that crate. It should share the planning arithmetic with `graph-engine` through a `graph-plan` library.
 
 ## Still unproven
 

@@ -134,6 +134,7 @@ sampler-engine = { path = "features/instruments/sampler/sampler-engine" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 saturation-view = { path = "features/dsp/saturation/saturation-view" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
+signal-engine = { path = "features/signal/chain/signal-engine" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
 signal-support = { path = "features/signal/chain/signal-support" }

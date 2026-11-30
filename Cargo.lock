@@ -12000,6 +12000,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "processor",
+ "processor-conformance",
+ "signal-dsp",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "signal-grid"
 version = "0.1.0"
 dependencies = [
