@@ -1414,6 +1414,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "daslight"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "roxmltree 0.21.2",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "dasp_frame"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1609,6 +1621,14 @@ name = "dmx"
 version = "0.1.0"
 dependencies = [
  "processor",
+]
+
+[[package]]
+name = "dmx-artnet"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2420,6 +2440,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gdtf"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "serde",
+ "serde_path_to_error",
+ "thiserror 2.0.21",
+ "uuid",
+ "zip 8.6.0",
+]
+
+[[package]]
 name = "gemm"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2766,6 +2798,12 @@ dependencies = [
  "log",
  "xml-rs",
 ]
+
+[[package]]
+name = "glam"
+version = "0.34.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "627003914c6057c9c8f0832ee4f870b5a4f599d0cfa83f4072675114860cd0ff"
 
 [[package]]
 name = "glifo"
@@ -3651,6 +3689,114 @@ dependencies = [
  "libc",
  "plain",
  "redox_syscall 0.9.5",
+]
+
+[[package]]
+name = "light-beams"
+version = "0.1.0"
+dependencies = [
+ "glam",
+]
+
+[[package]]
+name = "light-colour"
+version = "0.1.0"
+dependencies = [
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "light-effects"
+version = "0.1.0"
+dependencies = [
+ "light-colour",
+ "light-patch",
+ "light-show",
+ "lighting-data",
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+ "song-map",
+]
+
+[[package]]
+name = "light-fixture"
+version = "0.1.0"
+dependencies = [
+ "lighting-data",
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "light-patch"
+version = "0.1.0"
+dependencies = [
+ "lighting-data",
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "light-playback"
+version = "0.1.0"
+dependencies = [
+ "light-colour",
+ "light-effects",
+ "light-patch",
+ "light-show",
+ "lighting-data",
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+ "song-map",
+]
+
+[[package]]
+name = "light-show"
+version = "0.1.0"
+dependencies = [
+ "light-colour",
+ "light-patch",
+ "lighting-data",
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+ "song-map",
+]
+
+[[package]]
+name = "light-show-authoring"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chord-chart",
+ "light-colour",
+ "light-effects",
+ "light-patch",
+ "light-playback",
+ "light-show",
+ "lighting-data",
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+ "song-map",
+]
+
+[[package]]
+name = "lighting-data"
+version = "0.1.0"
+
+[[package]]
+name = "lighting-vocabulary"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5496,6 +5642,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1"
 dependencies = [
  "memchr",
+ "serde",
 ]
 
 [[package]]
@@ -5962,6 +6109,15 @@ name = "roxmltree"
 version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
+
+[[package]]
+name = "roxmltree"
+version = "0.21.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9da7f59328b09405b181fee1018925fad50f157afb43c0c0f5c522c256dd5907"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "rtrb"
@@ -6552,6 +6708,14 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "song-map"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -9018,6 +9182,20 @@ dependencies = [
  "indexmap",
  "memchr",
  "typed-path",
+]
+
+[[package]]
+name = "zip"
+version = "8.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d04a6b5381502aa6087c94c669499eb1602eb9c5e8198e534de571f7154809b"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "indexmap",
+ "memchr",
+ "typed-path",
+ "zopfli",
 ]
 
 [[package]]

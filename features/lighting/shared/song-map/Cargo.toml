@@ -1,0 +1,16 @@
+[package]
+name = "song-map"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Musical time for lighting: bars and beats, the tempo map, sections and positions relative to a section"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+
+[dev-dependencies]
+serde_json.workspace = true

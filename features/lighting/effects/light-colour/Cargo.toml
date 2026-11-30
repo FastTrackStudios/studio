@@ -1,0 +1,15 @@
+[package]
+name = "light-colour"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Colour as intent (RGB, xy, CCT and Duv, gels), presets and splits, solved onto whatever emitters a fixture has"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+lighting-vocabulary.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+serde_json.workspace = true

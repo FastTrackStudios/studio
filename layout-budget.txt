@@ -4,10 +4,12 @@
    0 analysis
    6 audio
    4 audio-device
-   6 chord-chart
-   8 color-palette
+   7 chord-chart
+   9 color-palette
+   0 daslight
    0 delay
    0 dmx
+   0 dmx-artnet
    0 drum-trigger
   13 dsp-core
    0 dynamics-processing
@@ -16,10 +18,21 @@
    2 engraver
    2 eq
    1 finale-import
+   0 gdtf
    2 graph-engine
    4 keyflow-lang
    0 keyflow-lsp
    0 kf
+   0 light-beams
+   4 light-colour
+   2 light-effects
+   0 light-fixture
+   4 light-patch
+   1 light-playback
+   3 light-show
+   0 light-show-authoring
+   0 lighting-data
+   7 lighting-vocabulary
    1 lyric-alignment
    0 lyrics
    2 metronome
@@ -27,12 +40,13 @@
    0 midi
    0 modulation
    0 multiband
-   7 music-catalog
+   8 music-catalog
    2 offline-device
    2 pitch-shifting
   15 processor
    0 reverb
    0 saturation
+   4 song-map
    2 sound-card
    1 studio-engine
    2 system-clock
