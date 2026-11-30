@@ -14691,6 +14691,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "video-device"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "video-device-conformance"
+version = "0.1.0"
+dependencies = [
+ "video-device",
+]
+
+[[package]]
+name = "video-edit-list"
+version = "0.1.0"
+
+[[package]]
+name = "video-item"
+version = "0.1.0"
+
+[[package]]
+name = "video-item-document"
+version = "0.1.0"
+
+[[package]]
 name = "vocal-leveling-dsp"
 version = "0.1.0"
 dependencies = [

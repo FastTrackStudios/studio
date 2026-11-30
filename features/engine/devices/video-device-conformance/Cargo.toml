@@ -1,0 +1,13 @@
+[package]
+name = "video-device-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What every video capture device promises: the tests each implementation of video_device::VideoDevice runs, the fake included"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+video-device.workspace = true
