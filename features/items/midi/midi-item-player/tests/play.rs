@@ -1,0 +1,361 @@
+//! The player, by hand: `process` called block by block with the
+//! transport's timeline on its input, every message's frame compared with
+//! the frame the test works out itself. No device, thread or sleep.
+
+use item::{Item, ItemId, Song};
+use midi::{Midi, MidiEvent};
+use midi_item::{Body, Event, EventId, Message, MidiItem, Note, NoteId};
+use midi_item_player::{MidiItemPlayer, MidiItemPlayerController, MidiItemPlayerProcessor, schedule};
+use processor::{Format, Rig};
+use tempo_map::{TempoMap, TempoPoint, TimeSignature};
+use time::{Block, SampleRate, Samples};
+use timebase::Timebases;
+use track::TrackId;
+use transport::{Timeline, TimelineEvent};
+
+const RATE: SampleRate = SampleRate::constant(48_000);
+const MAX: u32 = 1_024;
+const FORMAT: Format = Format {
+    max_frames: MAX,
+    channels: 0,
+    events: 64,
+};
+/// A quarter note, in ticks.
+const Q: i64 = 960;
+
+fn on(pitch: u8) -> [u8; 3] {
+    MidiEvent::note_on(0, 0, pitch, 100).bytes
+}
+
+fn off(pitch: u8) -> [u8; 3] {
+    MidiEvent::note_off(0, 0, pitch).bytes
+}
+
+/// A MIDI item at `position` for `length` seconds holding `notes`
+/// (start, length in ticks, pitch), velocity 100.
+fn midi(position: f64, length: f64, notes: &[(i64, i64, u8)]) -> Item {
+    let mut content = MidiItem::new();
+    for (n, (start, ticks, pitch)) in notes.iter().enumerate() {
+        content.notes.insert(NoteId(n as u64), Note::new(*start, *ticks, *pitch, 100));
+    }
+    content.item(ItemId(1), TrackId(1), position, length)
+}
+
+fn constant() -> TempoMap {
+    TempoMap::constant(120.0, TimeSignature::COMMON)
+}
+
+/// The player and the transport it follows, run by hand.
+struct Player {
+    controller: MidiItemPlayerController,
+    processor: MidiItemPlayerProcessor,
+    rig: Rig,
+    /// The timeline position of the next block's first frame.
+    at: i64,
+    playing: bool,
+    block: Block,
+}
+
+impl Player {
+    fn new(frames: u32) -> Player {
+        let (controller, processor) = MidiItemPlayer::pair();
+        let rig = Rig::new(&processor, &FORMAT);
+        Player {
+            controller,
+            processor,
+            rig,
+            at: 0,
+            playing: true,
+            block: Block::new(0, frames, RATE),
+        }
+    }
+
+    fn follow(&self, items: &[Item], tempo: &TempoMap) {
+        let timebases = Timebases::default();
+        let items: Vec<&Item> = items.iter().collect();
+        self.controller.play(schedule(&items, &Song { tempo, timebases: &timebases }, RATE));
+    }
+
+    /// One block with these timeline events (offset, position); the
+    /// messages it sent, each on its timeline frame (`None` where the block
+    /// was stopped: the frame the playhead stood on).
+    fn block_with(&mut self, events: &[(u32, i64)]) -> Vec<(i64, [u8; 3])> {
+        self.rig.clear_inputs(self.block.frames);
+        let input = self.rig.input::<Timeline>(0).expect("a timeline input");
+        for (offset, position) in events {
+            assert!(input.push(TimelineEvent {
+                offset: *offset,
+                position: Samples(*position),
+                playing: self.playing,
+                bpm: 120.0,
+                metronome: false,
+            }));
+        }
+        self.rig.run(&mut self.processor, &self.block);
+        let out = self.rig.output::<Midi>(0).expect("a MIDI output");
+        // Where each frame of the block sits: from the last event at or before it.
+        let place = |offset: u32| {
+            let (from, position) = events.iter().rev().find(|(at, _)| *at <= offset).copied().unwrap_or((0, self.at));
+            if self.playing { position + i64::from(offset - from) } else { position }
+        };
+        let heard = out.iter().map(|event| (place(event.offset), event.bytes)).collect();
+        let (last, position) = events.last().copied().unwrap_or((0, self.at));
+        self.at = if self.playing { position + i64::from(self.block.frames - last) } else { position };
+        self.block = self.block.next();
+        heard
+    }
+
+    /// Blocks until the timeline reaches `until`; every message sent.
+    fn run_to(&mut self, until: i64) -> Vec<(i64, [u8; 3])> {
+        let mut heard = Vec::new();
+        while self.at < until {
+            let at = self.at;
+            heard.extend(self.block_with(&[(0, at)]));
+        }
+        heard
+    }
+
+    fn sounding(&self) -> u32 {
+        self.controller.sounding()
+    }
+}
+
+#[test]
+fn a_note_at_one_second_lands_on_frame_48000_in_any_block_size() {
+    // Beat 2 at 120 bpm is 1.000 s; it lasts a beat, so it ends at 1.5 s.
+    let item = midi(0.0, 4.0, &[(2 * Q, Q, 60)]);
+    // 32, 64 and 100 put a block boundary exactly on the note; 256 and 1024 don't.
+    for frames in [32, 64, 100, 256, 1_000, 1_024] {
+        let mut player = Player::new(frames);
+        player.follow(std::slice::from_ref(&item), &constant());
+        assert_eq!(
+            player.run_to(4 * 48_000),
+            [(48_000, on(60)), (72_000, off(60))],
+            "blocks of {frames}"
+        );
+        assert_eq!(player.sounding(), 0);
+    }
+}
+
+#[test]
+fn a_tempo_change_inside_the_item_moves_every_note_after_it() {
+    // 120 bpm, then 60 from 1 s (beat 2): beats 0, 1, 2 at 0, 0.5, 1 s; beat
+    // 3 at 2 s, beat 4 at 3 s. Each note lasts half a beat.
+    let tempo = TempoMap::from_points(120.0, TimeSignature::COMMON, [TempoPoint::new(1.0, 60.0)]);
+    let notes: Vec<(i64, i64, u8)> = (0..5).map(|beat| (beat * Q, Q / 2, 60 + beat as u8)).collect();
+    let mut player = Player::new(256);
+    player.follow(&[midi(0.0, 4.0, &notes)], &tempo);
+    let heard = player.run_to(4 * 48_000);
+    let seconds = |s: f64| (s * 48_000.0) as i64;
+    let expected: Vec<(i64, [u8; 3])> = [
+        (0.0, 0.25),
+        (0.5, 0.75),
+        (1.0, 1.5),
+        (2.0, 2.5),
+        (3.0, 3.5),
+    ]
+    .iter()
+    .zip(60..)
+    .flat_map(|((start, end), pitch)| [(seconds(*start), on(pitch)), (seconds(*end), off(pitch))])
+    .collect();
+    let mut sorted = expected;
+    sorted.sort_by_key(|(frame, _)| *frame);
+    assert_eq!(heard, sorted);
+}
+
+#[test]
+fn the_items_start_offset_and_end_cut_what_plays() {
+    // At 0.5 s, 0.25 s into its content, for 1 s. A note at content beat 0 is
+    // before the item; one at content beat 1 (0.5 s) plays at 0.75 s; one at
+    // content beat 2 (1.25 s) runs past the item's end (1.5 s) and ends
+    // with it; one on content beat 2.5 would start on the item's end, and
+    // doesn't play.
+    let mut item = midi(0.5, 1.0, &[(0, Q, 59), (Q, Q / 4, 60), (2 * Q, 4 * Q, 62), (5 * Q / 2, Q, 63)]);
+    item.offset = 0.25;
+    let mut player = Player::new(64);
+    player.follow(&[item], &constant());
+    assert_eq!(
+        player.run_to(3 * 48_000),
+        [
+            (36_000, on(60)),
+            (42_000, off(60)),
+            (60_000, on(62)),
+            (72_000, off(62)),
+        ]
+    );
+    assert_eq!(player.sounding(), 0, "nothing hangs past the item");
+}
+
+#[test]
+fn a_looped_item_plays_its_content_again_each_time_round_cut_at_the_loop() {
+    // Content two beats (1 s) long; the item lasts 2.5 s, looping it. A note
+    // on beat 1.5 lasting a beat is cut at the end of each lap.
+    let mut item = midi(0.0, 2.5, &[(0, Q / 2, 60), (3 * Q / 2, Q, 64)]);
+    item.loop_source = true;
+    item.data.insert("length".into(), item::KindValue::Number((2 * Q) as f64));
+    let mut player = Player::new(256);
+    player.follow(&[item], &constant());
+    let heard = player.run_to(3 * 48_000);
+    let mut expected = Vec::new();
+    for lap in 0..3_i64 {
+        let start = lap * 48_000;
+        expected.extend([(start, on(60)), (start + 12_000, off(60))]);
+        if lap < 2 {
+            expected.extend([(start + 36_000, on(64)), (start + 48_000, off(64))]);
+        }
+    }
+    expected.sort_by_key(|(frame, bytes)| (*frame, bytes[0] & 0xf0 != 0x80));
+    assert_eq!(heard, expected);
+}
+
+#[test]
+fn a_note_repeated_as_another_ends_restarts_and_a_note_shorter_than_a_frame_still_ends() {
+    // Two notes of one pitch back to back, then one a tick long at 960 ticks
+    // to the quarter: a tick at 120 bpm is half a millisecond, 25 frames.
+    let item = midi(0.0, 2.0, &[(0, Q, 60), (Q, Q, 60)]);
+    let mut player = Player::new(128);
+    player.follow(&[item], &constant());
+    assert_eq!(
+        player.run_to(2 * 48_000),
+        [(0, on(60)), (24_000, off(60)), (24_000, on(60)), (48_000, off(60))]
+    );
+    let sliver = schedule(
+        &[&Item {
+            rate: 100.0,
+            ..midi(0.0, 1.0, &[(0, 1, 61)])
+        }],
+        &Song {
+            tempo: &constant(),
+            timebases: &Timebases::default(),
+        },
+        SampleRate::constant(1_000),
+    );
+    let frames: Vec<i64> = sliver.events.iter().map(|event| event.frame).collect();
+    assert_eq!(frames, [0, 1], "its note-off comes a frame after its note-on, never before");
+}
+
+#[test]
+fn stopping_ends_every_sounding_note_and_playing_on_doesnt_restart_or_end_it_again() {
+    let item = midi(0.0, 4.0, &[(0, 4 * Q, 60), (0, 4 * Q, 64)]);
+    let mut player = Player::new(256);
+    player.follow(&[item], &constant());
+    assert_eq!(player.run_to(24_064), [(0, on(60)), (0, on(64))]);
+    assert_eq!(player.sounding(), 2);
+    player.playing = false;
+    assert_eq!(player.block_with(&[(0, 24_064)]), [(24_064, off(60)), (24_064, off(64))], "on the stop's first frame");
+    assert_eq!(player.sounding(), 0);
+    player.playing = true;
+    assert_eq!(player.run_to(4 * 48_000), [], "no chasing, and no second note-off at its end");
+}
+
+#[test]
+fn seeking_and_a_loop_going_round_end_every_sounding_note_on_the_frame_they_jump() {
+    let item = midi(0.0, 4.0, &[(0, Q, 60), (2 * Q, Q, 62)]);
+    let mut player = Player::new(256);
+    player.follow(&[item], &constant());
+    assert_eq!(player.run_to(256), [(0, on(60))]);
+    // A loop going round on frame 100 of a block, back to 47,950: note 60
+    // ends there, and note 62 starts 50 frames later, on 48,000.
+    let heard = player.block_with(&[(0, 256), (100, 47_950)]);
+    assert_eq!(heard, [(47_950, off(60)), (48_000, on(62))]);
+    // A seek, at a block's start, to 10 s: note 62 ends on its first frame.
+    assert_eq!(player.block_with(&[(0, 480_000)]), [(480_000, off(62))]);
+    assert_eq!(player.sounding(), 0);
+}
+
+#[test]
+fn muting_or_removing_a_sounding_note_ends_it_and_an_edit_elsewhere_leaves_it_be() {
+    let held = midi(0.0, 4.0, &[(0, 4 * Q, 60)]);
+    let other = Item {
+        id: ItemId(2),
+        ..midi(3.0, 1.0, &[(0, Q, 72)])
+    };
+    let mut player = Player::new(256);
+    player.follow(std::slice::from_ref(&held), &constant());
+    assert_eq!(player.run_to(512), [(0, on(60))]);
+    // An item added somewhere else: the note carries on.
+    player.follow(&[held.clone(), other.clone()], &constant());
+    assert_eq!(player.run_to(1_024), []);
+    assert_eq!(player.sounding(), 1);
+    // The note's item muted: it ends on the next block's first frame.
+    let muted = Item { muted: true, ..held.clone() };
+    player.follow(&[muted, other.clone()], &constant());
+    assert_eq!(player.block_with(&[(0, 1_024)]), [(1_024, off(60))]);
+    // Unmuted again: no chasing, so it waits for its next start (none), and
+    // never ends twice.
+    player.follow(&[held, other], &constant());
+    assert_eq!(player.run_to(4 * 48_000), [(144_000, on(72)), (168_000, off(72))]);
+    assert_eq!(player.sounding(), 0);
+}
+
+#[test]
+fn channel_messages_come_before_a_note_on_on_the_same_frame_and_what_doesnt_fit_isnt_sent() {
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note { channel: 3, ..Note::new(Q, Q, 60, 90) });
+    content.notes.insert(NoteId(2), Note { muted: true, ..Note::new(0, Q, 61, 90) });
+    let events = [
+        (Q, Message::Program { program: 5 }),
+        (Q, Message::Controller { controller: 7, value: 100 }),
+        (0, Message::PitchBend { value: -8192 }),
+        (0, Message::PitchBend { value: 8191 }),
+        (Q / 2, Message::ChannelPressure { pressure: 40 }),
+        (Q / 2, Message::PolyPressure { note: 60, pressure: 41 }),
+    ];
+    for (n, (at, message)) in events.into_iter().enumerate() {
+        let body = Body::Channel {
+            channel: 3,
+            message,
+            shape: Default::default(),
+        };
+        content.events.insert(EventId(n as u64), Event { at, body });
+    }
+    content.events.insert(EventId(9), Event {
+        at: 0,
+        body: Body::Sysex { bytes: vec![0xf0, 0x7e, 0xf7] },
+    });
+    let item = content.item(ItemId(1), TrackId(1), 0.0, 2.0);
+    let played = schedule(
+        &[&item],
+        &Song {
+            tempo: &constant(),
+            timebases: &Timebases::default(),
+        },
+        RATE,
+    );
+    let sent: Vec<(i64, [u8; 3])> = played.events.iter().map(|event| (event.frame, event.bytes)).collect();
+    assert_eq!(
+        sent,
+        [
+            (0, [0xe3, 0x00, 0x00]),
+            (0, [0xe3, 0x7f, 0x7f]),
+            (12_000, [0xd3, 40, 0]),
+            (12_000, [0xa3, 60, 41]),
+            (24_000, [0xc3, 5, 0]),
+            (24_000, [0xb3, 7, 100]),
+            (24_000, [0x93, 60, 90]),
+            (48_000, [0x83, 60, 0]),
+        ],
+        "the muted note and the sysex aren't sent"
+    );
+}
+
+#[test]
+fn a_muted_item_plays_nothing_and_nothing_plays_while_stopped() {
+    let item = Item {
+        muted: true,
+        ..midi(0.0, 1.0, &[(0, Q, 60)])
+    };
+    let played = schedule(
+        &[&item],
+        &Song {
+            tempo: &constant(),
+            timebases: &Timebases::default(),
+        },
+        RATE,
+    );
+    assert!(played.events.is_empty());
+    let mut player = Player::new(256);
+    player.follow(&[midi(0.0, 1.0, &[(0, Q, 60)])], &constant());
+    player.playing = false;
+    assert_eq!(player.block_with(&[(0, 0)]), []);
+}

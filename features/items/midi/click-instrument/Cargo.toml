@@ -1,0 +1,22 @@
+[package]
+name = "click-instrument"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Turns the click as MIDI into the metronome's click: each click note sounds on its own frame, as loud as its velocity"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+midi-conventions.workspace = true
+processor.workspace = true
+midi.workspace = true
+audio.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true
+architect = { workspace = true, features = ["rt"] }

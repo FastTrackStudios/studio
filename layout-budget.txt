@@ -6,7 +6,7 @@
    0 alignment-dsp
    2 amp-sim-dsp
    0 analysis-dsp
-  14 audio
+  16 audio
    2 audio-controls
    5 audio-device
    2 audio-device-conformance
@@ -21,15 +21,16 @@
   10 chord-chart
    0 chord-chart-view
    0 clap-extensions
+   2 click-instrument
   12 color-palette
-  45 comping
+  47 comping
    4 components
    3 control-surface
    0 cradle-mix
    0 daslight
   14 delay-dsp
    0 delay-view
-   3 dmx
+   5 dmx
    0 dmx-artnet
    3 dmx-out
    2 dmx-out-conformance
@@ -62,7 +63,7 @@
   16 group
    0 hits-dsp
    1 interchange
-  44 item
+  46 item
    3 key-bindings
    0 key-profiles
    1 keyboard-focus
@@ -96,14 +97,15 @@
    2 metronome
   11 mic-modeling-dsp
    0 mic-modeling-view
-   9 midi
-   0 midi-conventions
+  12 midi
+   4 midi-conventions
    5 midi-device
    1 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-   6 midi-item
-   0 midi-item-document
+   9 midi-item
+   2 midi-item-document
+   2 midi-item-player
   16 mix-snapshot
   21 mixer
    1 mixer-view
@@ -130,8 +132,8 @@
    2 plugin-processors
    4 preset-browser
    1 pro-tools
-  71 processor
-   8 processor-conformance
+  73 processor
+  10 processor-conformance
   15 project
    3 project-conformance
    0 project-conversion
@@ -183,23 +185,23 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-  48 tempo-map
+  50 tempo-map
   14 theme
-  82 time
+  84 time
    2 time-conformance
-  45 timebase
+  47 timebase
    0 timecode
    8 timeline
    1 timeline-editing
    0 timeline-state
    0 timeline-view
    1 timeline-view-model
-  52 track
+  54 track
    2 track-conformance
    2 track-fader
    0 track-template
    3 transient-dsp
-  10 transport
+  12 transport
    0 transport-bar
    2 transport-conformance
    2 transport-engine
@@ -207,7 +209,7 @@
    4 transport-link
    0 transport-sync
    0 valverig-nam
-   2 video
+   4 video
    8 video-device
    0 video-device-conformance
    0 video-edit-list

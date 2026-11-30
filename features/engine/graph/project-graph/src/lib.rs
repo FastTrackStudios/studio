@@ -4,14 +4,25 @@
 //!
 //! ```text
 //! transport ──timeline──▶ metronome ─────────────────────────────────────────▶ outlet
-//!           ──timeline──▶ player (per track, per kind) ──▶ effects ──▶ fader ──▶ its folder's entry, or the master
+//!           ──timeline──▶ player (per track, per kind it holds)
+//!                           ├─audio──▶ effects ──▶ fader ──▶ its folder's entry, or the master
+//!                           ├─midi───▶ the track's MIDI outlet
+//!                           │          and its first instrument, else its click (when it holds the click)
+//!                           ├─dmx────▶ the lighting outlet (one, every track merged)
+//!                           └─video──▶ the track's video outlet
 //! master's effects ──▶ master ──▶ outlet
 //! ```
 //!
-//! - **A track** is a [`Role::Player`] for each kind of item the engine
-//!   plays, into its effect chain ([`Role::Effect`], in chain order, the
-//!   ones that sound: enabled, online, and ones the engine can make), into
-//!   its [`Role::Fader`].
+//! - **A track** has a [`Role::Player`] for each kind of item it holds that
+//!   the engine plays, into its effect chain ([`Role::Effect`], in chain
+//!   order, the ones that sound: enabled, online, and ones the engine can
+//!   make), into its [`Role::Fader`]. A track holding nothing of a kind has
+//!   no player for it.
+//! - **A player's outputs are routed by their media** ([`Destination`]):
+//!   a kind declares its outputs (`item::KindPlayer::outputs`), and this
+//!   is the one place that says where each media goes. A port the graph
+//!   can't carry there is refused when the graph is built, as a value
+//!   (`graph::Description::check`, [`processor::ConnectError`]).
 //! - **Where a fader goes** is `mixer`'s rule and the old engine's `share`:
 //!   while its parent send is on, into its folder's **entry** (the first of
 //!   the folder's effects, else its fader) or, at the top, the master's
@@ -21,16 +32,21 @@
 //! - **Not yet** (each is a missing processor, not a missing rule): sends
 //!   (`routing`'s sends aren't played), an item's own effects, a track's
 //!   input and the monitoring chain (heard while recording or monitoring,
-//!   never rendered).
+//!   never rendered), a track's MIDI muted with its fader, MIDI sends.
 //!
 //! Moved from `apps/studio-engine` (`Mix::follow`, `route` and `strip`),
 //! where it was spread over the code that made the processors.
 
+use audio::Audio;
+use dmx::Dmx;
 use fx_chain::{Chain, Slot, SlotId};
 use graph::Description;
+use midi::Midi;
 use mixer::Pass;
+use processor::{Kind, Port};
 use project::ProjectState;
 use track::TrackId;
+use video::Video;
 
 /// What a node is for: the assembly makes each one's processor from this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -40,7 +56,7 @@ pub enum Role {
     Metronome,
     /// The master's fader, into the outlet.
     Master,
-    /// What the device plays.
+    /// What the device plays: the graph's audio outlet.
     Outlet,
     /// A track's fader (volume, pan, mute).
     Fader(TrackId),
@@ -48,22 +64,78 @@ pub enum Role {
     Player { track: TrackId, kind: &'static str },
     /// An effect in a chain.
     Effect(SlotId),
+    /// A track's MIDI as it leaves the track: what its players make,
+    /// merged. What a MIDI output (or a test) reads.
+    MidiOutlet(TrackId),
+    /// The click's sound, on a track that holds the click as MIDI
+    /// (`midi_conventions::Role::Click`) and no instrument that takes it:
+    /// the one instrument the engine has built in until a track can hold
+    /// one. Its sound goes where the track's players' does.
+    Click(TrackId),
+    /// Every track's DMX, merged: what a lighting output reads.
+    LightingOutlet,
+    /// A track's picture. A picture input takes one source, so it's one
+    /// per track.
+    VideoOutlet(TrackId),
+}
+
+/// Where a player output of each media goes. The one table of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Destination {
+    /// Into the track's effects, else its fader, as sound.
+    Fader,
+    /// To the track's MIDI outlet, and its first instrument (else its click).
+    Midi,
+    /// To the one lighting outlet.
+    Lighting,
+    /// To the track's video outlet.
+    Video,
+}
+
+impl Destination {
+    /// Where an output of media `kind` goes; `None` for media this engine
+    /// has nowhere for (such an output is left unconnected, and the
+    /// assembly's test refuses a kind that declares one).
+    pub fn of(kind: Kind) -> Option<Destination> {
+        if kind.is::<Audio>() {
+            Some(Destination::Fader)
+        } else if kind.is::<Midi>() {
+            Some(Destination::Midi)
+        } else if kind.is::<Dmx>() {
+            Some(Destination::Lighting)
+        } else if kind.is::<Video>() {
+            Some(Destination::Video)
+        } else {
+            None
+        }
+    }
+}
+
+/// A kind of item the engine can play, and what its player produces.
+#[derive(Debug, Clone, Copy)]
+pub struct Plays {
+    pub kind: &'static str,
+    pub outputs: &'static [Port],
 }
 
 /// What the engine can make, beside the roles it always has.
 pub struct Makes<'a> {
     /// The kinds of item that have a player, in the order they're made.
-    pub players: &'a [&'static str],
+    pub players: &'a [Plays],
     /// Whether the engine can make this effect.
     pub effect: &'a dyn Fn(&Slot) -> bool,
+    /// Whether an effect it makes takes MIDI on an input called `midi` (an
+    /// instrument): a track's MIDI goes into the first in its chain.
+    pub takes_midi: &'a dyn Fn(&Slot) -> bool,
 }
 
 impl<'a> Makes<'a> {
     /// No effects: the engine before plug-in hosting.
-    pub const fn players(players: &'a [&'static str]) -> Makes<'a> {
+    pub const fn players(players: &'a [Plays]) -> Makes<'a> {
         Makes {
             players,
             effect: &|_| false,
+            takes_midi: &|_| false,
         }
     }
 }
@@ -84,39 +156,75 @@ pub fn fixed() -> Description<Role> {
     description
 }
 
+/// Whether `track` holds the click as MIDI: a MIDI item whose role is the click.
+fn holds_the_click(project: &ProjectState, track: TrackId) -> bool {
+    project
+        .items
+        .on(track)
+        .any(|item| item.kind == midi_item::KIND && midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Click))
+}
+
 /// The graph `project` plays through, on an engine that `makes` these.
 /// Nodes are in the order they're best made (each track's fader, then its
 /// players, then its effects), connections in the order they merge.
 pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> {
     let mut description = fixed();
-    let sounding = |chain: Chain| -> Vec<SlotId> {
+    let sounding = |chain: Chain| -> Vec<&Slot> {
         project
             .fx
             .slots(chain)
             .iter()
             .filter(|slot| slot.enabled && !slot.offline && (makes.effect)(slot))
-            .map(|slot| slot.id)
             .collect()
     };
-    let entry = |chain: Chain, fader: Role| sounding(chain).first().map_or(fader, |slot| Role::Effect(*slot));
+    let entry = |chain: Chain, fader: Role| sounding(chain).first().map_or(fader, |slot| Role::Effect(slot.id));
 
-    let master_effects = sounding(Chain::Master);
+    let master_effects: Vec<SlotId> = sounding(Chain::Master).iter().map(|slot| slot.id).collect();
     chain(&mut description, &master_effects, Role::Master);
     let master_entry = entry(Chain::Master, Role::Master);
 
     for track in project.tracks.all() {
         let fader = Role::Fader(track.id);
         description.node(fader);
-        for kind in makes.players {
-            description.node(Role::Player { track: track.id, kind });
+        let plays: Vec<&Plays> = makes
+            .players
+            .iter()
+            .filter(|plays| project.items.on(track.id).any(|item| item.kind == plays.kind))
+            .collect();
+        for plays in &plays {
+            description.node(Role::Player { track: track.id, kind: plays.kind });
         }
-        let effects = sounding(Chain::Track(track.id));
+        let slots = sounding(Chain::Track(track.id));
+        let effects: Vec<SlotId> = slots.iter().map(|slot| slot.id).collect();
         let into = effects.first().map_or(fader, |slot| Role::Effect(*slot));
-        for kind in makes.players {
-            let player = Role::Player { track: track.id, kind };
-            description
-                .connect(Role::Transport, "timeline", player, "timeline")
-                .connect(player, "out", into, "in");
+        let instrument = slots.iter().find(|slot| (makes.takes_midi)(slot)).map(|slot| Role::Effect(slot.id));
+        let click = (instrument.is_none() && holds_the_click(project, track.id)).then_some(Role::Click(track.id));
+        for plays in &plays {
+            let player = Role::Player { track: track.id, kind: plays.kind };
+            description.connect(Role::Transport, "timeline", player, "timeline");
+            for port in plays.outputs {
+                match Destination::of(port.kind) {
+                    Some(Destination::Fader) => {
+                        description.connect(player, port.name, into, "in");
+                    }
+                    Some(Destination::Midi) => {
+                        description.connect(player, port.name, Role::MidiOutlet(track.id), "in");
+                        if let Some(instrument) = instrument {
+                            description.connect(player, port.name, instrument, "midi");
+                        }
+                        if let Some(click) = click {
+                            description.connect(player, port.name, click, "midi").connect(click, "out", into, "in");
+                        }
+                    }
+                    Some(Destination::Lighting) => {
+                        description.connect(player, port.name, Role::LightingOutlet, "in");
+                    }
+                    Some(Destination::Video) => {
+                        description.connect(player, port.name, Role::VideoOutlet(track.id), "in");
+                    }
+                    None => {}
+                }
+            }
         }
         chain(&mut description, &effects, fader);
     }

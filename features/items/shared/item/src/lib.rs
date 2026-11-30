@@ -43,10 +43,11 @@ extern crate alloc;
 use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec::Vec};
 
 use comping::LaneId;
-use processor::Processor;
+use processor::{Direction, Port, Processor};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use timebase::{BeatPlace, Placed, Ruler, Timebase};
+use tempo_map::TempoMap;
+use timebase::{BeatPlace, Placed, Ruler, Timebase, Timebases};
 use track::TrackId;
 
 /// An item. Chosen by whoever adds it, so two people never pick the same.
@@ -1059,13 +1060,39 @@ pub trait KindDocument: Send + Sync {
 
 /// A kind's player part: makes a player for one track's items of the kind.
 // conformance:none. A registry part: each player is a processor, tested
-// frame by frame and against `processor-conformance` in its own crate.
+// frame by frame and against `processor-conformance` in its own crate;
+// that its processor has the outputs it declares is
+// [`ItemKinds::missing_parts`].
 pub trait KindPlayer: Send + Sync {
     /// The kind it plays.
     fn kind(&self) -> &'static str;
-    /// A new player: the processor for the graph (a `timeline` input and an
-    /// audio `out`), and the handle that tells it what to play.
+    /// What its player produces: its processor's output ports, each with
+    /// its media (`audio`, `midi`, `dmx`, `video`). Whoever builds the
+    /// graph routes each by its media, without making a player first: audio
+    /// to the track's fader, MIDI to the track's MIDI, DMX to the lighting
+    /// outlet, video to a video outlet (`project-graph`).
+    fn outputs(&self) -> &'static [Port];
+    /// A new player: the processor for the graph (a `timeline` input and
+    /// the [`outputs`](Self::outputs) it declares), and the handle that
+    /// tells it what to play.
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>);
+}
+
+/// What a player follows besides its items: the song's tempo map and every
+/// track's timebase, as values, so a player that counts in beats (MIDI)
+/// turns them into frames on the control side and never reads the document.
+#[derive(Debug, Clone, Copy)]
+pub struct Song<'a> {
+    pub tempo: &'a TempoMap,
+    pub timebases: &'a Timebases,
+}
+
+impl Song<'_> {
+    /// `item` as the timebase rules see it: its timebase resolved (its own,
+    /// its track's, the project's).
+    pub fn placed(&self, item: &Item) -> Placed {
+        item.placed(self.timebases.resolve(item.timebase, item.track))
+    }
 }
 
 /// Tells one player what to play. Called on the control side whenever the
@@ -1073,8 +1100,9 @@ pub trait KindPlayer: Send + Sync {
 // conformance:none. What a player plays is checked frame by frame in its
 // own crate; nothing comes back through this trait to check.
 pub trait ItemPlayer: Send + Sync {
-    /// Play these items from now on: one track's items of this kind.
-    fn follow(&self, items: &[&Item]);
+    /// Play these items from now on: one track's items of this kind, on
+    /// `song`'s tempo map.
+    fn follow(&self, items: &[&Item], song: &Song<'_>);
 }
 
 /// Every kind the engine knows, each with its parts. Filled by the
@@ -1111,8 +1139,9 @@ impl ItemKinds {
         self.document(&item.kind).is_some_and(|part| part.is_valid(&item.data))
     }
 
-    /// Every part a registered kind lacks, as a sentence each. Empty when
-    /// every kind is whole.
+    /// Every part a registered kind lacks, as a sentence each, and every
+    /// player whose processor lacks an output its part declares (the graph
+    /// would route it and find no such port). Empty when every kind is whole.
     pub fn missing_parts(&self) -> Vec<String> {
         let documents = self.documents.iter().map(|part| part.kind());
         let players = self.players.iter().map(|part| part.kind());
@@ -1126,6 +1155,17 @@ impl ItemKinds {
                 .filter(|kind| !documents.clone().any(|other| other == *kind))
                 .map(|kind| format!("the {kind} kind has a player but no document part")),
         );
+        for part in &self.players {
+            let (processor, _) = part.player();
+            let made: Vec<&Port> = processor.ports().iter().filter(|port| port.direction == Direction::Output).collect();
+            let declared = part.outputs();
+            if declared.len() != made.len() || declared.iter().any(|port| !made.contains(&port)) {
+                missing.push(format!(
+                    "the {} kind's player declares outputs its processor doesn't have",
+                    part.kind()
+                ));
+            }
+        }
         missing
     }
 }
