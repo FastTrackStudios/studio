@@ -55,6 +55,7 @@
    0 multiband-dsp
    8 music-catalog
    0 nam-library
+   0 nam-plugin-chunk
    2 offline-device
    4 pitch-dsp
    1 plugin-processors

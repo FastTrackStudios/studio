@@ -1,4 +1,16 @@
-use crate::NamError;
+//! The NAM plug-in's state inside a REAPER project: decode a NAM VST3/CLAP
+//! chunk, rewrite its model and IR paths, encode it again. Moved from
+//! `nam-library`'s `vst_chunk` (today's `signal-nam`) as it was.
+
+/// Stand-in for `nam_library::NamError`: the one variant this module returns.
+#[derive(Debug, thiserror::Error)]
+pub enum NamError {
+    /// A parse or serialization error (base64, JSON, WAV headers, etc.).
+    #[error("parse error: {0}")]
+    ParseError(String),
+}
+
+
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 
 /// Decoded NAM VST3 plugin state.

@@ -81,6 +81,7 @@ modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
 multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
 music-catalog = { path = "features/music/shared/music-catalog" }
 nam-library = { path = "features/instruments/neural-amps/nam-library" }
+nam-plugin-chunk = { path = "features/project/import/nam-plugin-chunk" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }

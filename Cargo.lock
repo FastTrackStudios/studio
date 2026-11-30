@@ -5214,7 +5214,6 @@ dependencies = [
 name = "nam-library"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "neural-amp-modeler",
  "regex",
  "sample-stream",
@@ -5227,6 +5226,14 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "walkdir",
+]
+
+[[package]]
+name = "nam-plugin-chunk"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
