@@ -4132,6 +4132,9 @@ dependencies = [
 [[package]]
 name = "edit-plan-dsp"
 version = "0.1.0"
+dependencies = [
+ "editing",
+]
 
 [[package]]
 name = "editing"
@@ -4478,6 +4481,14 @@ dependencies = [
 [[package]]
 name = "event-dsp"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "edit-classes-dsp",
+ "editing",
+ "serde_json",
+ "tempfile",
+ "vocal-leveling-dsp",
+]
 
 [[package]]
 name = "extended"
@@ -10547,6 +10558,11 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 [[package]]
 name = "placement-dsp"
 version = "0.1.0"
+dependencies = [
+ "editing",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "plain"
@@ -11140,6 +11156,13 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 [[package]]
 name = "quantize-dsp"
 version = "0.1.0"
+dependencies = [
+ "edit-classes-dsp",
+ "editing",
+ "num-traits",
+ "serde",
+ "vocal-leveling-dsp",
+]
 
 [[package]]
 name = "quick-error"
@@ -12960,8 +12983,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "slicing-dsp"
+version = "0.1.0"
+dependencies = [
+ "comping",
+ "editing",
+ "item",
+ "track",
+]
+
+[[package]]
 name = "slip-dsp"
 version = "0.1.0"
+dependencies = [
+ "editing",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "slotmap"
