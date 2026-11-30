@@ -1,0 +1,118 @@
+//! Every click, drag and key on the arrangement, as the action it asks for.
+//!
+//! Old Studio's arrangement called the engine (`transport.set_position`,
+//! `items.deselect_all` then `handle.select`, `envelope.show_in_lane`,
+//! `transport.play_stop`). Here each is a pure function from what the
+//! arrangement shows to an [`Edit`], which the view hands to its `execute`.
+
+use automation::{AutomationAction, EnvelopeId};
+use item::ItemId;
+use timeline::{MAX_ZOOM, MIN_ZOOM, Pick, TimelineAction, View};
+use track::TrackId;
+use transport::TransportAction;
+
+use crate::Edit;
+
+/// A plain click on the ruler (or the marker and region bands) at `x`
+/// pixels into the canvas: the playhead goes there (old `seek_to_seconds`,
+/// REAPER's `MM_CTX_RULER_CLK`). Never before the start.
+pub fn seek(x: f32, pixels_per_second: f32) -> Edit {
+    let seconds = (f64::from(x) / f64::from(pixels_per_second.max(f32::EPSILON))).max(0.0);
+    TransportAction::Seek { seconds }.into()
+}
+
+/// A plain click on an item: it, and nothing else, selected (old
+/// `select_only_item`, REAPER's `MM_CTX_ITEMLOWER_CLK`); a click on an
+/// empty lane clears the item selection. With the modifier, the item is
+/// toggled in or out of the selection instead.
+pub fn select_item(item: Option<ItemId>, add: bool) -> Edit {
+    match item {
+        Some(item) => TimelineAction::SelectItems {
+            items: vec![item],
+            how: if add { Pick::Toggle } else { Pick::Only },
+        },
+        None => TimelineAction::SelectItems {
+            items: Vec::new(),
+            how: Pick::Only,
+        },
+    }
+    .into()
+}
+
+/// An envelope lane dragged to `height` pixels: its new height, never
+/// below REAPER's floor (old `show_in_lane(height)`).
+pub fn resize_lane(id: EnvelopeId, height: f32) -> Edit {
+    let height = height.max(crate::ENVELOPE_LANE_MIN_H).round() as u32;
+    crate::Edit::Project(AutomationAction::SetLaneHeight { id, height: Some(height) }.into())
+}
+
+/// The fewest and most pixels a second the arrangement's zoom buttons and
+/// wheel go to (old arrangement's clamp), inside the contract's.
+pub const ZOOM_RANGE: (f64, f64) = (2.0, 4000.0);
+
+/// The zoom (pixels a second) the arrangement starts at, and goes back to.
+pub const DEFAULT_ZOOM: f64 = 40.0;
+
+/// Zoom by `factor` (the buttons: 0.8 out, 1.25 in; the wheel: 0.9, 1.1),
+/// kept inside [`ZOOM_RANGE`].
+pub fn zoom_by(view: &View, factor: f64) -> Edit {
+    let zoom = (view.zoom * factor).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1).clamp(MIN_ZOOM, MAX_ZOOM);
+    TimelineAction::SetZoom { zoom }.into()
+}
+
+/// Back to the zoom the arrangement starts at.
+pub fn zoom_reset() -> Edit {
+    TimelineAction::SetZoom { zoom: DEFAULT_ZOOM }.into()
+}
+
+/// Select the next (`step` 1) or previous (−1) track from the one
+/// selected first, or the first track when none is (old `40285`/`40286`,
+/// j and k). Stops at either end.
+pub fn step_track_selection(tracks: &[TrackId], selected: &[TrackId], step: i32) -> Option<Edit> {
+    if tracks.is_empty() {
+        return None;
+    }
+    let at = selected.first().and_then(|first| tracks.iter().position(|track| track == first));
+    let next = match at {
+        Some(at) => (at as i64 + i64::from(step)).clamp(0, tracks.len() as i64 - 1) as usize,
+        None => 0,
+    };
+    Some(
+        TimelineAction::SelectTracks {
+            tracks: vec![tracks[next]],
+            how: Pick::Only,
+        }
+        .into(),
+    )
+}
+
+/// What one of a keybind profile's REAPER action ids asks of the
+/// transport and the edit cursor: the subset with a standalone equivalent
+/// (old `execute_transport_action`). `None` for every other id, and for
+/// the ones no contract can do yet (`40073` play/pause and `1013` record:
+/// the `transport` contract has neither).
+///
+/// `playing` and `edit_cursor` are what's shown; `bar` is a bar's length
+/// in seconds.
+pub fn transport_command(action_id: &str, playing: bool, edit_cursor: f64, bar: f64) -> Option<Edit> {
+    Some(match action_id {
+        // Play/Stop.
+        "40044" if playing => TransportAction::Stop.into(),
+        "40044" => TransportAction::Play.into(),
+        // Go to the start of the project.
+        "40042" | "40161" => TransportAction::Seek { seconds: 0.0 }.into(),
+        // The edit cursor to the previous or next bar.
+        "40838" => TimelineAction::SetEditCursor {
+            at: (edit_cursor - bar).max(0.0),
+        }
+        .into(),
+        "40837" => TimelineAction::SetEditCursor { at: edit_cursor + bar }.into(),
+        _ => return None,
+    })
+}
+
+/// A bar's length in seconds at `bpm` quarter notes a minute and
+/// `beats_per_bar` quarter-note beats (old `240 / bpm` for 4/4).
+pub fn bar_seconds(bpm: f64, beats_per_bar: u32) -> f64 {
+    f64::from(beats_per_bar.max(1)) * 60.0 / bpm.max(1.0)
+}

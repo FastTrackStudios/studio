@@ -1,0 +1,12 @@
+[package]
+name = "level-scale"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The level scale every view draws a fader and a meter to: dB to fader position and back, the marks and the meter's zones"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]

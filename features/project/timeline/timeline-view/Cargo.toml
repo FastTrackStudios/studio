@@ -1,0 +1,30 @@
+[package]
+name = "timeline-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The arrangement: ruler, marker and region lanes, track lanes with their items and envelope lanes, and the track panel beside them; each gesture a contract action"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+timeline-view-model.workspace = true
+mixer-view-model.workspace = true
+mixer-view.workspace = true
+project.workspace = true
+mixer.workspace = true
+timeline.workspace = true
+strip-art.workspace = true
+audio-controls.workspace = true
+dioxus.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true
+item.workspace = true
+audio-item.workspace = true
+marker.workspace = true
+track.workspace = true
+automation.workspace = true

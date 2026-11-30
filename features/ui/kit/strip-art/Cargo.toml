@@ -1,0 +1,16 @@
+[package]
+name = "strip-art"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The mixer's and track panel's chrome as Dioxus SVG components (faders, knobs, buttons, meters, plates), and the palette they are coloured from"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+level-scale.workspace = true
+dioxus.workspace = true
+facet.workspace = true
+facet-styx.workspace = true

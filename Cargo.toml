@@ -75,6 +75,7 @@ item = { path = "features/items/shared/item" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
 keyboard-focus = { path = "features/ui/kit/keyboard-focus" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
+level-scale = { path = "features/ui/kit/level-scale" }
 light-beams = { path = "features/lighting/fixtures/light-beams" }
 light-colour = { path = "features/lighting/effects/light-colour" }
 light-effects = { path = "features/lighting/effects/light-effects" }
@@ -99,7 +100,10 @@ metronome = { path = "features/project/transport/metronome" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
 mic-modeling-view = { path = "features/dsp/mic-modeling/mic-modeling-view" }
 midi = { path = "foundation/midi" }
+midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
 mixer = { path = "features/project/mixer/mixer" }
+mixer-view = { path = "features/project/mixer/mixer-view" }
+mixer-view-model = { path = "features/project/mixer/mixer-view-model" }
 modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
 modulation-view = { path = "features/dsp/modulation/modulation-view" }
 multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
@@ -140,6 +144,7 @@ sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-tags = { path = "features/signal/tags/sound-tags" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
+strip-art = { path = "features/ui/kit/strip-art" }
 studio-engine = { path = "apps/studio-engine" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 system-clock = { path = "features/engine/clock/system-clock" }
@@ -151,7 +156,10 @@ time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
 timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
+timeline-editing = { path = "features/ui/kit/timeline-editing" }
 timeline-state = { path = "features/project/transport/timeline-state" }
+timeline-view = { path = "features/project/timeline/timeline-view" }
+timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 track = { path = "features/project/tracks/track" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }
