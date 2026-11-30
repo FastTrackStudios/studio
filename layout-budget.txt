@@ -12,6 +12,9 @@
    2 audio-item-document
    2 audio-item-player
    6 automation
+   2 carrier
+   1 carrier-conformance
+   0 carrier-fake
    9 chord-chart
    0 chord-chart-view
    0 clap-extensions

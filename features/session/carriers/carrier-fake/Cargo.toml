@@ -1,0 +1,19 @@
+[package]
+name = "carrier-fake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A carrier for tests: peers on one in-memory network that delivers at once, and can be told to lose a share of what's sent"
+
+[package.metadata.style]
+kind = "fake"
+
+[dependencies]
+carrier.workspace = true
+
+[dev-dependencies]
+carrier-conformance.workspace = true
+# A session over the lossy network: documents kept identical through it.
+sync.workspace = true
+sync-fake.workspace = true
