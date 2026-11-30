@@ -1,0 +1,21 @@
+[package]
+name = "sound-space"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The sound similarity space: features of each sample, a 2D map by PCA and t-SNE, classes, nearest neighbours, the .space folder"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+bhtsne = "0.5"
+facet = { version = "0.50.0-rc.7", features = ["reflect"] }
+rayon = "1.12"
+realfft = "3.0"
+sample-stream = { workspace = true, default-features = false, features = ["load"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tracing = { workspace = true, features = ["std"] }
+walkdir = "2"
