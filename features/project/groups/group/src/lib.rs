@@ -338,6 +338,15 @@ impl Groups {
         (first.max(1)..=last.min(SLOTS)).map(GroupId).find(|id| !self.groups.contains_key(id))
     }
 
+    /// The actions that make these groups from none.
+    pub fn building_actions(&self) -> Vec<GroupAction> {
+        let mut out: Vec<GroupAction> = self.all().map(|(id, group)| GroupAction::PutGroup { id, group: group.clone() }).collect();
+        if !self.ganging {
+            out.push(GroupAction::SetGanging { on: false });
+        }
+        out
+    }
+
     /// The groups without `track`: what removing a track does here.
     pub fn without_track(&self, track: TrackId) -> Groups {
         let mut next = self.clone();
@@ -633,6 +642,17 @@ impl Groups {
                 }
             }
             GroupAction::SetGanging { on } => next.ganging = *on,
+            GroupAction::PutGroup { id, group } => {
+                if !(1..=SLOTS).contains(&id.0) {
+                    return Err(GroupError::SlotOutOfRange { id: *id });
+                }
+                if let Some(track) = group.members.keys().find(|track| tracks.get(**track).is_none()) {
+                    return Err(GroupError::NoSuchTrack { track: *track });
+                }
+                let mut group = group.clone();
+                group.tidy();
+                next.groups.insert(*id, group);
+            }
         }
         if let Some(track) = next.vca_loop() {
             return Err(GroupError::VcaLoop { track });
@@ -695,6 +715,9 @@ pub enum GroupAction {
     UnassignVca { id: GroupId, track: TrackId },
     /// Whether moving a grouped control moves its group.
     SetGanging { on: bool },
+    /// Put a whole group in a slot, replacing what's there: what a project
+    /// is built or imported with.
+    PutGroup { id: GroupId, group: Group },
 }
 
 /// Why a group action was refused.

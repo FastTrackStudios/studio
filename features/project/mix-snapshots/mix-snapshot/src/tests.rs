@@ -383,6 +383,27 @@ fn compare_toggles_between_a_snapshot_and_the_mix_as_it_was() {
     );
 }
 
+#[test]
+fn keep_stores_a_snapshot_as_it_is_and_building_makes_them_again() {
+    let song = Song::new();
+    let snapshots = take(&take(&MixSnapshots::default(), &song, 1, "A"), &song, 2, "B");
+    let built = snapshots
+        .building_actions()
+        .iter()
+        .fold(MixSnapshots::default(), |built, action| built.apply(action, song.mix()).expect("allowed").0);
+    assert_eq!(built.all().collect::<Vec<_>>(), snapshots.all().collect::<Vec<_>>());
+    let again = KeepSnapshot {
+        id: s(1),
+        snapshot: snapshots.get(s(1)).expect("there").clone(),
+    };
+    assert_eq!(snapshots.apply(&again, song.mix()).map(|_| ()), Err(SnapshotError::SnapshotExists { id: s(1) }));
+    let same_name = KeepSnapshot {
+        id: s(3),
+        snapshot: snapshots.get(s(1)).expect("there").clone(),
+    };
+    assert_eq!(snapshots.apply(&same_name, song.mix()).map(|_| ()), Err(SnapshotError::NameTaken));
+}
+
 // ── differences ───────────────────────────────────────────────────────
 
 #[test]

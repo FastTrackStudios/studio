@@ -333,6 +333,28 @@ pub struct Mixer {
     pub master_outputs: Vec<MasterOutput>,
 }
 
+/// The mixer's own settings, as a description or a document holds them
+/// apart from the strips.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Settings {
+    #[serde(default)]
+    pub pan_mode: PanMode,
+    #[serde(default = "unity")]
+    pub pan_law: f64,
+    #[serde(default)]
+    pub solo_mode: SoloMode,
+    #[serde(default)]
+    pub exclusive_solo: bool,
+    #[serde(default = "first_outputs")]
+    pub master_outputs: Vec<MasterOutput>,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Mixer::default().settings()
+    }
+}
+
 impl Default for Mixer {
     /// Every strip the default, balance at 0 dB, solo in place, the master
     /// to the first two outputs.
@@ -371,6 +393,52 @@ impl Mixer {
             }
         }
         mixer
+    }
+
+    /// Its settings.
+    pub fn settings(&self) -> Settings {
+        Settings {
+            pan_mode: self.pan_mode,
+            pan_law: self.pan_law,
+            solo_mode: self.solo_mode,
+            exclusive_solo: self.exclusive_solo,
+            master_outputs: self.master_outputs.clone(),
+        }
+    }
+
+    /// This mixer with `settings`, a law out of range put back to 0 dB and
+    /// an output that can't be dropped.
+    pub fn with_settings(mut self, settings: Settings) -> Mixer {
+        self.pan_mode = settings.pan_mode;
+        self.pan_law = if check_pan_law(settings.pan_law).is_ok() { settings.pan_law } else { 1.0 };
+        self.solo_mode = settings.solo_mode;
+        self.exclusive_solo = settings.exclusive_solo;
+        self.master_outputs = settings.master_outputs.into_iter().filter(|output| check_output(output).is_ok()).collect();
+        self
+    }
+
+    /// The actions that take this mixer's settings to `to`'s.
+    pub fn settings_actions(&self, to: &Settings) -> Vec<MixerAction> {
+        let from = self.settings();
+        let mut out = Vec::new();
+        if from.pan_mode != to.pan_mode || from.pan_law != to.pan_law {
+            out.push(MixerAction::SetDefaultPanning {
+                mode: to.pan_mode,
+                law: to.pan_law,
+            });
+        }
+        if from.solo_mode != to.solo_mode {
+            out.push(MixerAction::SetSoloMode { mode: to.solo_mode });
+        }
+        if from.exclusive_solo != to.exclusive_solo {
+            out.push(MixerAction::SetExclusiveSolo { on: to.exclusive_solo });
+        }
+        if from.master_outputs != to.master_outputs {
+            out.push(MixerAction::SetMasterOutputs {
+                outputs: to.master_outputs.clone(),
+            });
+        }
+        out
     }
 
     /// This mixer with these looks, those for tracks not in `tracks` left

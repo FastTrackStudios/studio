@@ -368,6 +368,26 @@ fn from_parts_drops_bad_slots_and_missing_tracks() {
 }
 
 #[test]
+fn put_group_and_building_actions_make_the_groups_again() {
+    let groups = ok(&ok(&vca(), SetGanging { on: false }), SetModifier { id: g(20), track: t(1), modifier: Modifier::VcaPreFx, on: true });
+    let built = groups.building_actions().into_iter().fold(Groups::default(), |built, action| ok(&built, action));
+    assert_eq!(built, groups);
+    let group = groups.get(g(20)).expect("there").clone();
+    assert_eq!(apply(&Groups::default(), PutGroup { id: g(0), group: group.clone() }), Err(GroupError::SlotOutOfRange { id: g(0) }));
+    let stray = Group {
+        members: [(t(9), Member::new(Role::Lead))].into(),
+        ..Group::new("x")
+    };
+    assert_eq!(apply(&Groups::default(), PutGroup { id: g(1), group: stray }), Err(GroupError::NoSuchTrack { track: t(9) }));
+    let mutual_vca = Group {
+        linked: [Family::Vca].into(),
+        members: [(t(1), Member::new(Role::Both))].into(),
+        ..Group::new("x")
+    };
+    assert_eq!(apply(&Groups::default(), PutGroup { id: g(1), group: mutual_vca }), Err(GroupError::VcaLoop { track: t(1) }));
+}
+
+#[test]
 fn json_reads_as_written() {
     let action: GroupAction = serde_json::from_str(r#"{"action":"add_member","id":3,"track":7,"role":"follow"}"#).expect("reads");
     assert_eq!(action, AddMember { id: g(3), track: t(7), role: Role::Follow });

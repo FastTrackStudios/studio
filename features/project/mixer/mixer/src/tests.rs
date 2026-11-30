@@ -436,3 +436,18 @@ fn json_without_the_new_fields_reads_as_the_defaults() {
     let action: MixerAction = serde_json::from_str(r#"{"action":"set_width","id":"master","width":0.5}"#).expect("reads");
     assert_eq!(action, SetWidth { id: StripId::MASTER, width: 0.5 });
 }
+
+#[test]
+fn settings_go_out_and_come_back() {
+    let mixer = after(SetDefaultPanning { mode: PanMode::StereoPan, law: 0.5 });
+    let mixer = apply(&mixer, SetSoloMode { mode: SoloMode::IgnoreRouting }).expect("allowed");
+    let settings = mixer.settings();
+    assert_eq!(Mixer::default().with_settings(settings.clone()).settings(), settings);
+    let rebuilt = Mixer::default()
+        .settings_actions(&settings)
+        .into_iter()
+        .fold(Mixer::default(), |mixer, action| apply(&mixer, action).expect("allowed"));
+    assert_eq!(rebuilt.settings(), settings);
+    let wild = Settings { pan_law: 9.0, ..Settings::default() };
+    assert_eq!(Mixer::default().with_settings(wild).pan_law, 1.0);
+}

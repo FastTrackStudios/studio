@@ -507,6 +507,12 @@ impl MixSnapshots {
         self.all().find(|(_, snapshot)| snapshot.name == name).map(|(id, _)| id)
     }
 
+    /// The actions that make these snapshots from none: each kept as it
+    /// is, in order. (The head and a compare in progress aren't kept.)
+    pub fn building_actions(&self) -> Vec<SnapshotAction> {
+        self.all().map(|(id, snapshot)| SnapshotAction::KeepSnapshot { id, snapshot: snapshot.clone() }).collect()
+    }
+
     /// The snapshots from whatever a merged document holds: each id once,
     /// the order fixed to hold exactly the snapshots there are.
     pub fn from_parts(snapshots: impl IntoIterator<Item = (SnapshotId, Snapshot)>, head: Option<SnapshotId>) -> MixSnapshots {
@@ -601,6 +607,17 @@ impl MixSnapshots {
                 next.order.retain(|other| other != id);
                 next.order.insert(*to as usize, *id);
             }
+            SnapshotAction::KeepSnapshot { id, snapshot } => {
+                if self.snapshots.contains_key(id) {
+                    return Err(SnapshotError::SnapshotExists { id: *id });
+                }
+                check_name(&snapshot.name)?;
+                if self.named(&snapshot.name).is_some() {
+                    return Err(SnapshotError::NameTaken);
+                }
+                next.order.push(*id);
+                next.snapshots.insert(*id, snapshot.clone());
+            }
             SnapshotAction::CompareSnapshot { id } => {
                 let snapshot = get(*id)?;
                 match &self.comparing {
@@ -666,6 +683,9 @@ pub enum SnapshotAction {
     MoveSnapshot { id: SnapshotId, to: u32 },
     /// Hear a snapshot against the mix as it was; again, back.
     CompareSnapshot { id: SnapshotId },
+    /// Keep a snapshot as it is, at the end of the list: what a project
+    /// is built or imported with.
+    KeepSnapshot { id: SnapshotId, snapshot: Snapshot },
 }
 
 /// Why a snapshot action was refused.
