@@ -31,3 +31,7 @@ rebuilds:
 # Run the engine. It exports to the collector on :4318 (OTEL_SDK_DISABLED=true to stop it)
 engine:
     cargo run --bin engine
+
+# Null every reference session against the old engine's render, and print the table (needs the renders: thebattleship)
+reference:
+    cargo test --workspace --test reference -- --ignored --nocapture

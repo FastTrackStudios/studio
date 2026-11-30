@@ -21,6 +21,9 @@ item.workspace = true
 audio-item.workspace = true
 media.workspace = true
 project.workspace = true
+# Reading a REAPER project, and opening it as the project's actions.
+rpp.workspace = true
+rpp-to-project.workspace = true
 # Metric names.
 telemetry.workspace = true
 # Implementations: named here and nowhere else.

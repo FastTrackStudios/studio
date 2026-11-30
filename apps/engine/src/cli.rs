@@ -75,7 +75,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ["do", name, ..] => act(action(name, args.get(2..).unwrap_or_default())),
         ["open", file] => {
             let path = std::fs::canonicalize(file).map_err(|why| format!("{file}: {why}"))?;
-            request("/open", Some(&json!({ "path": path }))).map(drop)
+            let text = request("/open", Some(&json!({ "path": path })))?.text().map_err(|why| why.to_string())?;
+            let answer: Value = serde_json::from_str(&text).map_err(|why| why.to_string())?;
+            let not_carried = answer["not_carried"].as_array().cloned().unwrap_or_default();
+            if !not_carried.is_empty() {
+                println!("opened; not carried ({}):", not_carried.len());
+            }
+            for entry in &not_carried {
+                println!("  {}", entry["said"].as_str().unwrap_or_default());
+            }
+            Ok(())
         }
         ["status"] => {
             let status = json_of("/status")?;
@@ -110,15 +119,19 @@ pub fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         ["render", ..] => {
-            let seconds: f64 = flag(args, "--seconds").and_then(|s| s.parse().ok()).ok_or("render --seconds <n> --out <file.wav>")?;
-            let out = flag(args, "--out").ok_or("render --seconds <n> --out <file.wav>")?;
-            let response = request("/render", Some(&json!({ "seconds": seconds })))?;
-            let micros: f64 = response.headers().get("x-render-micros").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0.0);
+            let out = flag(args, "--out").ok_or("render [--seconds <n>] --out <file.wav>")?;
+            let body = match flag(args, "--seconds") {
+                Some(seconds) => json!({ "seconds": seconds.parse::<f64>().map_err(|_| format!("{seconds} isn't a number of seconds"))? }),
+                None => json!({}),
+            };
+            let response = request("/render", Some(&body))?;
+            let header = |name: &str| -> f64 { response.headers().get(name).and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0.0) };
+            let (micros, seconds) = (header("x-render-micros"), header("x-render-seconds"));
             let wav = response.bytes().map_err(|why| why.to_string())?;
             std::fs::write(out, &wav).map_err(|why| format!("writing {out}: {why}"))?;
             println!("rendered {seconds} s to {out} in {:.1} ms ({:.0}× real time)", micros / 1_000.0, seconds * 1e6 / micros.max(1.0));
             Ok(())
         }
-        _ => Err("usage: engine [serve] | play | stop | seek <seconds> | status | stats | open <song.json> | render --seconds <n> --out <file.wav> | do <action> [field=value…] | actions".into()),
+        _ => Err("usage: engine [serve] | play | stop | seek <seconds> | status | stats | open <song.rpp|song.json> | render [--seconds <n>] --out <file.wav> | do <action> [field=value…] | actions".into()),
     }
 }

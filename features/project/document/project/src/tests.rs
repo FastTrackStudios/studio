@@ -157,3 +157,20 @@ fn every_action_reads_as_json_and_the_schema_lists_them_all() {
     let refusal = serde_json::to_value(ProjectError::Project(ProjectRefusal::NothingToUndo)).unwrap();
     assert_eq!(refusal["error"], "nothing_to_undo");
 }
+
+/// The old engine's whole-song render ran from 0 to where the last item
+/// ends, muted ones included, rounded to the nearest frame
+/// (`engine-listen/src/mix_measure.rs:954` and `:326` at `6985ad98f`).
+#[test]
+fn the_song_ends_where_its_last_item_does_muted_or_not() {
+    assert_eq!((ProjectState::default().end(), ProjectState::default().song_frames(48_000)), (0.0, 0));
+    let mut late = Item::new(ItemId(12), TrackId(1), "audio", 15.0, 1.0);
+    late.muted = true;
+    let project = ProjectState::from_parts([track(1)], [item(10, 1), late]);
+    assert_eq!(project.end(), 16.0);
+    assert_eq!(project.song_frames(48_000), 768_000);
+    let odd = ProjectState::from_parts([track(1)], [Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.000_01)]);
+    assert_eq!(odd.song_frames(48_000), 48_000, "0.48 of a frame rounds down");
+    let odd = ProjectState::from_parts([track(1)], [Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.000_011)]);
+    assert_eq!(odd.song_frames(48_000), 48_001, "0.528 of a frame rounds up");
+}

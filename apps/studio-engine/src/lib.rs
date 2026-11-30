@@ -37,6 +37,7 @@ use offline_device::OfflineDevice;
 use processor::Format;
 use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState};
 use project_document::ProjectDocument;
+use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sound_card::SoundCard;
@@ -181,6 +182,8 @@ pub enum RenderError {
     Graph(#[from] GraphError),
     #[error("writing the WAV: {0}")]
     Wav(#[from] hound::Error),
+    #[error("the transport: {0}")]
+    Transport(#[from] TransportError),
 }
 
 /// Why a project file didn't open.
@@ -190,6 +193,8 @@ pub enum OpenError {
     Read { path: String, why: std::io::Error },
     #[error("{path} isn't a project description: {why}")]
     NotAProject { path: String, why: serde_json::Error },
+    #[error("{path} isn't a REAPER project: {why}")]
+    NotAReaperProject { path: String, why: String },
     #[error(transparent)]
     Refused(#[from] ProjectError),
 }
@@ -345,20 +350,34 @@ impl Engine {
         }
     }
 
-    /// Open the project described in the JSON file at `path`: its media
-    /// found from the file's folder, and the project replaced as one step.
-    pub fn open(&self, path: &Path) -> Result<(), OpenError> {
+    /// Open the project at `path`: a REAPER project (`.rpp`), or the JSON
+    /// description of one. Its media is found from the file's folder, and
+    /// the project is replaced as one step. Gives back what the file holds
+    /// that the project can't yet (nothing, for a description).
+    pub fn open(&self, path: &Path) -> Result<Vec<NotCarried>, OpenError> {
         let shown = path.display().to_string();
         let text = std::fs::read_to_string(path).map_err(|why| OpenError::Read { path: shown.clone(), why })?;
-        let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
+        let is_reaper = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rpp"));
+        let (building, not_carried) = if is_reaper {
+            let file = rpp::parse_project_text(&text).map_err(|why| OpenError::NotAReaperProject {
+                path: shown,
+                why: why.to_string(),
+            })?;
+            let opened = rpp_to_project::open(&file);
+            (opened.actions, opened.not_carried)
+        } else {
+            let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
+            (opened.building_actions(), Vec::new())
+        };
         let folder = path
             .parent()
             .map(|folder| folder.to_string_lossy().into_owned())
             .unwrap_or_default();
         self.media.set_folder(if folder.is_empty() { ".".into() } else { folder });
         let mut actions = self.project.state().clearing_actions();
-        actions.extend(opened.building_actions());
-        Ok(self.project.execute_all(actions)?)
+        actions.extend(building);
+        self.project.execute_all(actions)?;
+        Ok(not_carried)
     }
 
     /// Every meter, in the order things run: the whole graph, each
@@ -422,6 +441,33 @@ impl Engine {
         };
         offline.render_into(frames, samples)?;
         Ok(())
+    }
+
+    /// Render the whole song as a 32-bit float WAV file, as the old
+    /// engine's `MIX_RENDER` did: from 0 to where the last item ends
+    /// ([`ProjectState::song_frames`]), the project only (the metronome is
+    /// off for it, then as it was), the transport stopped after. Gives the
+    /// file and how many frames it holds.
+    pub fn render_song_wav(&self) -> Result<(Vec<u8>, u64), RenderError> {
+        let frames = self.project.state().song_frames(self.config.rate.hz());
+        let metronome = self.transport.state().metronome;
+        self.stop()?;
+        self.transport.execute(TransportAction::SetMetronome { on: false })?;
+        self.transport.execute(TransportAction::Seek { seconds: 0.0 })?;
+        self.transport.execute(TransportAction::Play)?;
+        let rendered = self.render_wav(frames);
+        self.stop()?;
+        self.transport.execute(TransportAction::SetMetronome { on: metronome })?;
+        Ok((rendered?, frames))
+    }
+
+    /// Stop, whether or not it's playing: the state read back can lag the
+    /// actions sent on the offline output, so "not playing" is stopped.
+    fn stop(&self) -> Result<(), TransportError> {
+        match self.transport.execute(TransportAction::Stop) {
+            Ok(()) | Err(TransportError::NotPlaying) => Ok(()),
+            Err(why) => Err(why),
+        }
     }
 
     /// Render the next `frames` frames as a 32-bit float WAV file, as fast

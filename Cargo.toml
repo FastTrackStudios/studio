@@ -89,6 +89,7 @@ project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 rpp = { path = "features/project/import/rpp" }
+rpp-to-project = { path = "features/project/import/rpp-to-project" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
