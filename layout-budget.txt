@@ -45,7 +45,7 @@
    0 graph-fake
    0 hits-dsp
    1 interchange
-  13 item
+  14 item
    0 key-bindings
    1 keyboard-focus
    5 keyflow-lang
@@ -74,8 +74,11 @@
    2 metronome
   11 mic-modeling-dsp
    0 mic-modeling-view
-   1 midi
-   8 mixer
+   4 midi
+   2 midi-device
+   1 midi-device-conformance
+   0 midi-device-fake
+   9 mixer
   11 modulation-dsp
    0 modulation-view
    1 multiband-dsp
@@ -83,30 +86,38 @@
    0 nam-library
    0 nam-plugin-chunk
    2 offline-device
+   3 parameters
    0 pitch-detection-dsp
   15 pitch-dsp
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
+   2 plugin-host
+   1 plugin-host-conformance
+   0 plugin-host-fake
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  33 processor
+  37 processor
    5 processor-conformance
    6 project
    1 project-conformance
    0 project-conversion
    2 project-document
    2 project-graph
+   7 recording
   13 reverb-dsp
    0 reverb-view
-  10 routing
+  11 routing
    4 rpp
    2 rpp-to-project
    3 sample-stream
    0 sampler-dsp
   13 saturation-dsp
    0 saturation-view
+   2 set-playback
+   1 set-playback-conformance
+   0 set-playback-fake
    0 signal-dsp
    0 signal-grid
    2 signal-model
@@ -124,12 +135,12 @@
    0 tempo-detect
    9 tempo-map
   14 theme
-  40 time
+  47 time
    2 time-conformance
    0 timecode
    0 timeline
    0 timeline-state
-  18 track
+  19 track
    1 track-conformance
    2 track-fader
    2 transient-dsp

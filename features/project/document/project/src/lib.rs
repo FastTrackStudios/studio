@@ -35,6 +35,7 @@ use fx_chain::{ChainSlots, FxAction, FxChains, FxError};
 use item::{Item, ItemAction, ItemError, Items};
 use marker::{MarkerAction, MarkerError, Marks};
 use mixer::{Mixer, MixerAction, MixerError, Strip, StripId};
+use recording::{RecordingAction, RecordingError, RecordingSettings};
 use routing::{Routing, RoutingAction, RoutingError, Send};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,8 @@ pub struct ProjectState {
     pub mixer: Mixer,
     pub fx: FxChains,
     pub automation: Automation,
+    /// How it records.
+    pub recording: RecordingSettings,
 }
 
 /// A track and its channel strip, as a description has them: one object.
@@ -96,6 +99,8 @@ pub struct Parts {
     pub fx: Vec<ChainSlots>,
     #[serde(default)]
     pub envelopes: Vec<Envelope>,
+    #[serde(default)]
+    pub recording: RecordingSettings,
 }
 
 impl From<Parts> for ProjectState {
@@ -120,6 +125,7 @@ impl From<Parts> for ProjectState {
             mixer,
             fx,
             automation: Automation::default(),
+            recording: parts.recording,
         };
         project.automation = Automation::from_envelopes(parts.envelopes).retain_targets(|target| project.has_target(target));
         project
@@ -146,6 +152,7 @@ impl From<ProjectState> for Parts {
             master: project.mixer.master,
             fx: project.fx.chains().to_vec(),
             envelopes: project.automation.envelopes().to_vec(),
+            recording: project.recording,
         }
     }
 }
@@ -249,6 +256,7 @@ impl ProjectState {
                 }
                 next.automation = self.automation.apply(action)?;
             }
+            ProjectAction::Recording(action) => next.recording = self.recording.apply(action)?,
             ProjectAction::History(_) => {}
         }
         Ok(next)
@@ -333,6 +341,7 @@ impl ProjectState {
                 .iter()
                 .map(|envelope| AutomationAction::AddEnvelope { envelope: envelope.clone() }.into()),
         );
+        actions.extend(RecordingSettings::default().actions_to(&self.recording).into_iter().map(ProjectAction::from));
         actions
     }
 
@@ -385,6 +394,7 @@ impl ProjectState {
             );
         }
         actions.extend(strip_actions(StripId::MASTER, &self.mixer.master, &Strip::default()));
+        actions.extend(self.recording.actions_to(&RecordingSettings::default()).into_iter().map(ProjectAction::from));
         actions
     }
 }
@@ -467,6 +477,7 @@ pub enum ProjectAction {
     Mixer(MixerAction),
     Fx(FxAction),
     Automation(AutomationAction),
+    Recording(RecordingAction),
     History(HistoryAction),
 }
 
@@ -487,7 +498,8 @@ from_actions!(
     Routing(RoutingAction),
     Mixer(MixerAction),
     Fx(FxAction),
-    Automation(AutomationAction)
+    Automation(AutomationAction),
+    Recording(RecordingAction)
 );
 
 /// How an action relates to undo.
@@ -592,6 +604,13 @@ impl ProjectAction {
                 A::WritePoints { .. } => "Write automation",
                 A::ClearPoints { .. } => "Clear automation",
             },
+            ProjectAction::Recording(action) => match action {
+                RecordingAction::SetRecordMode { .. } => "Record mode",
+                RecordingAction::SetTakeLanePolicy { .. } => "Take lanes",
+                RecordingAction::SetPreRoll { .. } | RecordingAction::DoublePreRoll | RecordingAction::HalvePreRoll => "Pre-roll",
+                RecordingAction::SetCountIn { .. } => "Count-in",
+                RecordingAction::SetRecordOffset { .. } => "Record offset",
+            },
         })
     }
 }
@@ -618,6 +637,8 @@ pub enum ProjectError {
     Fx(#[from] FxError),
     #[error(transparent)]
     Automation(#[from] AutomationError),
+    #[error(transparent)]
+    Recording(#[from] RecordingError),
     #[error(transparent)]
     Project(#[from] ProjectRefusal),
 }

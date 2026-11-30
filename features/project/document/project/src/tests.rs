@@ -367,3 +367,16 @@ fn an_envelope_is_refused_on_a_parameter_that_isnt_there() {
     let pan = Envelope::new(EnvelopeId(9), Target::Pan(TrackId(2)));
     assert!(full().apply(&AutomationAction::AddEnvelope { envelope: pan }.into()).is_ok());
 }
+
+#[test]
+fn how_it_records_is_set_by_its_actions_and_rebuilt_with_the_project() {
+    let action: ProjectAction = serde_json::from_str(r#"{"action": "set_pre_roll", "measures": 2}"#).unwrap();
+    assert!(matches!(action, ProjectAction::Recording(_)));
+    assert_eq!(action.undo(), Undo::Step("Pre-roll"));
+    let recording = song().apply(&action).unwrap();
+    assert_eq!(recording.recording.pre_roll.measures, 2.0);
+    let rebuilt = ProjectState::default().apply_all(&recording.building_actions()).unwrap();
+    assert_eq!(rebuilt.recording, recording.recording);
+    let cleared = recording.apply_all(&recording.clearing_actions()).unwrap();
+    assert_eq!(cleared.recording, recording::RecordingSettings::default());
+}

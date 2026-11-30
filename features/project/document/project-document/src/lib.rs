@@ -44,6 +44,7 @@ const ITEMS: &str = "items";
 const DATA: &str = "data";
 const SONG: &str = "song";
 const TEMPO: &str = "tempo";
+const RECORDING: &str = "recording";
 const RULER_LANES: &str = "ruler-lanes";
 const MASTER: &str = "master";
 const MARKERS: &str = "markers";
@@ -386,6 +387,7 @@ fn view(doc: &LoroDoc) -> ProjectState {
         .collect();
     let song = doc.get_map(SONG);
     let tempo = song.get(TEMPO).and_then(|value| read_record::<TempoMap>(&value.into_value().ok()?)).unwrap_or_default();
+    let recording = song.get(RECORDING).and_then(|value| read_record(&value.into_value().ok()?)).unwrap_or_default();
     let lanes: Vec<String> = song
         .get(RULER_LANES)
         .and_then(|value| read_record(&value.into_value().ok()?))
@@ -411,6 +413,7 @@ fn view(doc: &LoroDoc) -> ProjectState {
         master,
         fx: chains,
         envelopes: read_records::<Envelope>(doc, ENVELOPES).into_iter().map(|(_, envelope)| envelope).collect(),
+        recording,
     }
     .into()
 }
@@ -558,6 +561,9 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
     let song = doc.get_map(SONG);
     if before.tempo != after.tempo || song.get(TEMPO).is_none() && after.tempo != TempoMap::default() {
         song.insert(TEMPO, to_loro(&serde_json::to_value(&after.tempo).expect("a tempo map serializes")))?;
+    }
+    if before.recording != after.recording {
+        song.insert(RECORDING, to_loro(&serde_json::to_value(after.recording).expect("recording settings serialize")))?;
     }
     if before.marks.lanes() != after.marks.lanes() {
         song.insert(RULER_LANES, to_loro(&serde_json::to_value(after.marks.lanes()).expect("names serialize")))?;
