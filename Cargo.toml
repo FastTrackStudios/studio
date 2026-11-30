@@ -131,6 +131,7 @@ project-conformance = { path = "features/project/document/project-conformance" }
 project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
 project-graph = { path = "features/engine/graph/project-graph" }
+recording = { path = "features/project/recording/recording" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 reverb-view = { path = "features/dsp/reverb/reverb-view" }
 routing = { path = "features/project/routing/routing" }
