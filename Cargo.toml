@@ -75,6 +75,7 @@ project-conversion = { path = "features/project/import/project-conversion" }
 reverb = { path = "features/dsp/reverb/reverb" }
 rpp = { path = "features/project/import/rpp" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
+sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
 saturation = { path = "features/dsp/saturation/saturation" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }

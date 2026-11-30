@@ -51,7 +51,8 @@
    0 project-conversion
    0 reverb
    1 rpp
-   0 sample-stream
+   1 sample-stream
+   0 sampler-dsp
    0 saturation
    4 song-map
    2 sound-card
