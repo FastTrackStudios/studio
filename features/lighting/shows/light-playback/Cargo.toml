@@ -10,7 +10,9 @@ description = "The playback priority stack (Show < Look < Movers < Song; HTP dim
 kind = "library"
 
 [dependencies]
-lighting-vocabulary.workspace = true
+show.workspace = true
+fixture.workspace = true
+patch.workspace = true
 light-colour.workspace = true
 light-patch.workspace = true
 light-show.workspace = true

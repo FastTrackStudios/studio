@@ -53,14 +53,14 @@ pub use expand::{Complaint, Resolved};
 pub use library::Library;
 pub use wheel::Slot;
 
-use lighting_vocabulary::ChannelMap;
+use fixture::ChannelMap;
 
 impl FixtureType {
     /// The channel map for one of this type's modes — the thing the
     /// encoder addresses bytes through.
     ///
     /// Offsets are 0-based from the fixture's start address, which is
-    /// what [`lighting_vocabulary::ChannelMap`] means by an offset; the
+    /// what [`fixture::ChannelMap`] means by an offset; the
     /// document's channel numbers are 1-based, which is what a manual
     /// and a console both mean by a channel. The conversion happens
     /// here and nowhere else.
@@ -76,7 +76,7 @@ impl FixtureType {
     pub fn channel_map(&self, mode: &str) -> (ChannelMap, Vec<Complaint>) {
         let (resolved, complaints) = expand::mode(mode, &self.modes);
         let footprint = resolved.iter().map(|r| r.number).max().unwrap_or(0);
-        let channels: Vec<(u16, lighting_vocabulary::Attribute)> = resolved
+        let channels: Vec<(u16, fixture::Attribute)> = resolved
             .iter()
             .filter_map(|r| {
                 // A 1-based channel of 0 is a document error, not an
@@ -324,15 +324,15 @@ mod hint_tests {
         let (map, complaints) = doc.channel_map("2ch");
         assert!(complaints.is_empty(), "{complaints:?}");
         assert_eq!(
-            map.curve_of(&lighting_vocabulary::Attribute::Dimmer),
-            &lighting_vocabulary::Curve::Range { lo: 0, hi: 200 }
+            map.curve_of(&fixture::Attribute::Dimmer),
+            &fixture::Curve::Range { lo: 0, hi: 200 }
         );
         // Full sends 200, not 255.
-        assert_eq!(map.curve_of(&lighting_vocabulary::Attribute::Dimmer).apply(1.0), 200);
+        assert_eq!(map.curve_of(&fixture::Attribute::Dimmer).apply(1.0), 200);
         // And a channel with no curve is linear.
         assert_eq!(
-            map.curve_of(&lighting_vocabulary::Attribute::Strobe),
-            &lighting_vocabulary::Curve::Linear
+            map.curve_of(&fixture::Attribute::Strobe),
+            &fixture::Curve::Linear
         );
     }
 }

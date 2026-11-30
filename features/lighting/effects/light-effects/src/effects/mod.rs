@@ -226,14 +226,14 @@ pub(super) fn hue(name: &str) -> Step {
 }
 
 /// A relative push on one colour emitter.
-pub(super) const fn add_chan(channel: lighting_vocabulary::ColorChannel) -> Attribute {
+pub(super) const fn add_chan(channel: fixture::ColorChannel) -> Attribute {
     Attribute::ColorAdd { channel }
 }
 
 /// Every emitter and the level together, so a lift reads as white
 /// through whatever colour is under it.
 pub(super) fn every_emitter(v: f32) -> Vec<(Attribute, f32)> {
-    use lighting_vocabulary::ColorChannel;
+    use fixture::ColorChannel;
     vec![
         (Attribute::Dimmer, v),
         (add_chan(ColorChannel::Red), v),

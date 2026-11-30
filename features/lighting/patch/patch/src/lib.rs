@@ -1,0 +1,658 @@
+//! The patch: where each fixture of a show is on the wire and in the room,
+//! its groups, and the named points the movers focus on. Values and pure
+//! functions, so the patch sheet, the encoder, the stage and every test
+//! agree on who is at which address.
+//!
+//! - [`Vec3`], [`Quat`], [`Placement`], [`DmxAddress`], [`PatchEntry`]:
+//!   moved here from `lighting-vocabulary` (old `ignition-proto`), with
+//!   the same JSON.
+//! - [`Group`], [`Selection`], [`Where`], [`Order`], [`Axis`], [`Cmp`],
+//!   [`Dir`]: moved here from `light-patch`; resolving a selection against
+//!   the rig stays there (`light_patch::selection::resolve`).
+//! - [`Patch`]: every fixture with its addresses, placement, label and
+//!   gel, the groups, the focus points, and the venue's name.
+//! - [`PatchAction`] and [`Patch::apply`]: what can be done to it and when
+//!   it's refused.
+//!
+//! **The addressing rule**, from the old spec (`docs/lighting/spec/
+//! patch.md`) and the Daslight writer's check (`daslight/src/patch.rs`,
+//! `Patch::check`): a fixture's span starts at 1 or more and ends by 512,
+//! and two spans in one universe that overlap are a **conflict**. An
+//! address past the universe is always refused. A conflict is refused too,
+//! unless the action says `force` (`r[patch.conflict]`: "a patch is often
+//! briefly wrong on the way to being right", so it may be kept, and
+//! [`Patch::conflicts`] reports it on both fixtures). A venue read from
+//! disk keeps whatever conflicts it has, reported, never dropped.
+//!
+//! **Unpatched** fixtures have no address and stay in the show, in their
+//! groups (`r[patch.unpatched]`). A fixture may have several addresses
+//! (`r[patch.multipatch]`): four house pars on one address are one
+//! fixture in the show and four on the wire.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+mod selection;
+mod space;
+
+use alloc::{
+    collections::BTreeMap,
+    string::{String, ToString},
+    vec::Vec,
+};
+
+use fixture::{Fixture, FixtureError, FixtureLibrary};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// A fixture's channel number (the `fixture` contract's).
+pub type ChanId = fixture::ChanId;
+pub use selection::{Axis, Cmp, Dir, Order, Selection, Where};
+pub use space::{DmxAddress, PatchEntry, Placement, Quat, Vec3};
+
+/// Channels in a universe.
+pub const UNIVERSE: u16 = fixture::UNIVERSE;
+
+/// A named, reusable, **ordered** set of fixtures: an Eos group, a grandMA3
+/// group pool entry (moved from `light-patch/src/group.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+// r[impl groups.order-is-data] - membership is an ordered Vec, not a set
+// r[impl groups.order-is-stable]
+pub struct Group {
+    pub name: String,
+    pub chans: Vec<ChanId>,
+}
+
+/// Finds a group by exact name: case-sensitive, matching Eos's own group
+/// labels verbatim.
+#[must_use]
+pub fn find_group<'a>(groups: &'a [Group], name: &str) -> Option<&'a Group> {
+    groups.iter().find(|g| g.name == name)
+}
+
+/// A named point in the room that movers focus on (a "position" palette:
+/// the drum riser, the lectern), in the venue's metres.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FocusPoint {
+    pub name: String,
+    pub at: Vec3,
+}
+
+/// One fixture of the show, as the patch sheet has it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Patched {
+    pub fixture: Fixture,
+    /// Where it is on the wire; empty is unpatched, several is a multipatch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<DmxAddress>,
+    /// How it's hung; `None` for one not placed in the room yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<Placement>,
+    /// The operator's own words for it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub gel: String,
+    /// What a `Tag` selection matches: `mover`, `wash`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+impl Patched {
+    /// An unpatched, unplaced fixture.
+    pub fn new(fixture: Fixture) -> Patched {
+        Patched {
+            fixture,
+            addresses: Vec::new(),
+            placement: None,
+            label: String::new(),
+            gel: String::new(),
+            tags: Vec::new(),
+        }
+    }
+}
+
+/// Two fixtures whose spans overlap in one universe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Conflict {
+    pub universe: u16,
+    pub first: ChanId,
+    pub second: ChanId,
+}
+
+/// A fixture's span on the wire: `start..=end`, 1-based.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Span {
+    universe: u16,
+    start: u16,
+    end: u16,
+}
+
+impl Span {
+    fn overlaps(self, other: Span) -> bool {
+        self.universe == other.universe && self.start <= other.end && other.start <= self.end
+    }
+}
+
+/// The show's patch.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Patch {
+    /// The venue it was made for: `norco`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub venue: String,
+    #[serde(default)]
+    fixtures: BTreeMap<ChanId, Patched>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    groups: Vec<Group>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    focus_points: Vec<FocusPoint>,
+}
+
+impl Patch {
+    /// A patch from what a venue's files hold. Nothing is refused here: a
+    /// venue loads with its conflicts and unknown types, and the sheet
+    /// reports them ([`Patch::conflicts`], [`Patch::problems`]). A second
+    /// fixture with one channel number replaces the first.
+    pub fn from_parts(
+        venue: impl Into<String>,
+        fixtures: impl IntoIterator<Item = Patched>,
+        groups: impl IntoIterator<Item = Group>,
+        focus_points: impl IntoIterator<Item = FocusPoint>,
+    ) -> Patch {
+        Patch {
+            venue: venue.into(),
+            fixtures: fixtures.into_iter().map(|patched| (patched.fixture.chan, patched)).collect(),
+            groups: groups.into_iter().collect(),
+            focus_points: focus_points.into_iter().collect(),
+        }
+    }
+
+    #[must_use]
+    pub fn get(&self, chan: ChanId) -> Option<&Patched> {
+        self.fixtures.get(&chan)
+    }
+
+    /// Every fixture, by channel number.
+    pub fn fixtures(&self) -> impl Iterator<Item = &Patched> {
+        self.fixtures.values()
+    }
+
+    #[must_use]
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
+    #[must_use]
+    pub fn focus_points(&self) -> &[FocusPoint] {
+        &self.focus_points
+    }
+
+    /// Whether any fixture is of the type `name` (so removing it from the
+    /// library would leave that fixture with no type).
+    #[must_use]
+    pub fn uses_type(&self, library: &FixtureLibrary, name: &str) -> bool {
+        let Some(wanted) = library.get(name) else { return false };
+        self.fixtures
+            .values()
+            .any(|p| library.get(&p.fixture.fixture_type).is_some_and(|t| t.name == wanted.name))
+    }
+
+    /// Every span on the wire with its fixture; a fixture whose type or
+    /// mode isn't known has none.
+    fn spans(&self, library: &FixtureLibrary) -> Vec<(ChanId, Span)> {
+        self.fixtures
+            .values()
+            .filter_map(|p| Some((p, library.check_fixture(&p.fixture).ok()?.channels.footprint)))
+            .flat_map(|(p, footprint)| {
+                p.addresses.iter().map(move |address| {
+                    let span = Span {
+                        universe: address.universe,
+                        start: address.start_channel,
+                        end: address.start_channel.saturating_add(footprint).saturating_sub(1),
+                    };
+                    (p.fixture.chan, span)
+                })
+            })
+            .collect()
+    }
+
+    /// Every pair of fixtures whose spans overlap in a universe, in channel
+    /// order (`r[patch.conflict]`). A fixture multipatched onto itself is
+    /// not a conflict.
+    #[must_use]
+    pub fn conflicts(&self, library: &FixtureLibrary) -> Vec<Conflict> {
+        let spans = self.spans(library);
+        let mut conflicts = Vec::new();
+        for (i, (first, a)) in spans.iter().enumerate() {
+            for (second, b) in spans.iter().skip(i + 1) {
+                if first != second && a.overlaps(*b) {
+                    conflicts.push(Conflict {
+                        universe: a.universe,
+                        first: *first.min(second),
+                        second: *first.max(second),
+                    });
+                }
+            }
+        }
+        conflicts.sort_by_key(|c| (c.first, c.second, c.universe));
+        conflicts.dedup();
+        conflicts
+    }
+
+    /// What occupies each of `universe`'s 512 channels (`r[patch.occupancy]`):
+    /// index 0 is channel 1. On a conflict the higher channel number shows.
+    #[must_use]
+    pub fn occupancy(&self, library: &FixtureLibrary, universe: u16) -> Vec<Option<ChanId>> {
+        let mut channels = alloc::vec![None; usize::from(UNIVERSE)];
+        for (chan, span) in self.spans(library).into_iter().filter(|(_, s)| s.universe == universe) {
+            for channel in span.start..=span.end.min(UNIVERSE) {
+                if let Some(slot) = channels.get_mut(usize::from(channel) - 1) {
+                    *slot = Some(chan);
+                }
+            }
+        }
+        channels
+    }
+
+    /// The first address in `universe` with `footprint` free channels
+    /// (`r[patch.address]`: "next free address" as the default target).
+    #[must_use]
+    pub fn next_free(&self, library: &FixtureLibrary, universe: u16, footprint: u16) -> Option<DmxAddress> {
+        let occupied = self.occupancy(library, universe);
+        let footprint = usize::from(footprint.max(1));
+        (0..occupied.len())
+            .find(|&start| occupied.get(start..start + footprint).is_some_and(|run| run.iter().all(Option::is_none)))
+            .and_then(|start| u16::try_from(start + 1).ok())
+            .map(|start_channel| DmxAddress { universe, start_channel })
+    }
+
+    /// Fixtures, group members and selections that name what isn't there:
+    /// a type or mode the library lacks, a group member with no fixture.
+    #[must_use]
+    pub fn problems(&self, library: &FixtureLibrary) -> Vec<PatchError> {
+        let types = self.fixtures.values().filter_map(|p| library.check_fixture(&p.fixture).err().map(PatchError::Fixture));
+        let members = self.groups.iter().flat_map(|g| {
+            g.chans
+                .iter()
+                .filter(|chan| !self.fixtures.contains_key(chan))
+                .map(|&chan| PatchError::NoSuchFixture { chan })
+        });
+        types.chain(members).collect()
+    }
+
+    fn patched(&self, chan: ChanId) -> Result<&Patched, PatchError> {
+        self.fixtures.get(&chan).ok_or(PatchError::NoSuchFixture { chan })
+    }
+
+    /// Whether `addresses` fit the wire for `fixture` (each starts at 1 or
+    /// more, in a universe from 1, ends by 512) and, unless `force`,
+    /// overlap no other fixture.
+    fn check_addresses(&self, library: &FixtureLibrary, fixture: &Fixture, addresses: &[DmxAddress], force: bool) -> Result<(), PatchError> {
+        let footprint = library.check_fixture(fixture)?.channels.footprint;
+        for address in addresses {
+            let end = u32::from(address.start_channel) + u32::from(footprint) - 1;
+            if address.universe == 0 || address.start_channel == 0 || end > u32::from(UNIVERSE) {
+                return Err(PatchError::PastTheUniverse {
+                    chan: fixture.chan,
+                    address: *address,
+                    footprint,
+                });
+            }
+        }
+        if force {
+            return Ok(());
+        }
+        let mine = addresses.iter().map(|address| Span {
+            universe: address.universe,
+            start: address.start_channel,
+            end: address.start_channel + footprint - 1,
+        });
+        let others = self.spans(library);
+        for span in mine {
+            if let Some((with, _)) = others.iter().find(|(other, s)| *other != fixture.chan && s.overlaps(span)) {
+                return Err(PatchError::Conflict {
+                    chan: fixture.chan,
+                    with: *with,
+                    universe: span.universe,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn check_group(&self, group: &Group) -> Result<(), PatchError> {
+        if group.name.trim().is_empty() {
+            return Err(PatchError::NoGroupName);
+        }
+        match group.chans.iter().find(|chan| !self.fixtures.contains_key(chan)) {
+            Some(&chan) => Err(PatchError::NoSuchFixture { chan }),
+            None => Ok(()),
+        }
+    }
+
+    fn group_index(&self, name: &str) -> Result<usize, PatchError> {
+        self.groups
+            .iter()
+            .position(|g| g.name == name)
+            .ok_or_else(|| PatchError::NoSuchGroup { name: name.to_string() })
+    }
+
+    /// The patch after `action`, against the show's fixture `library`, or
+    /// why it's refused.
+    pub fn apply(&self, library: &FixtureLibrary, action: &PatchAction) -> Result<Patch, PatchError> {
+        let mut next = self.clone();
+        match action {
+            PatchAction::AddFixture { fixture, address, force } => {
+                if fixture.chan == 0 {
+                    return Err(PatchError::ChannelZero);
+                }
+                if self.fixtures.contains_key(&fixture.chan) {
+                    return Err(PatchError::ChanTaken { chan: fixture.chan });
+                }
+                library.check_fixture(fixture)?;
+                let addresses: Vec<DmxAddress> = address.iter().copied().collect();
+                self.check_addresses(library, fixture, &addresses, *force)?;
+                next.fixtures.insert(
+                    fixture.chan,
+                    Patched {
+                        addresses,
+                        ..Patched::new(fixture.clone())
+                    },
+                );
+            }
+            PatchAction::AddFixtures { fixture, count, start, force } => {
+                // The console idiom `10@2.20`: `count` fixtures from channel
+                // `fixture.chan`, addressed one after another from `start`.
+                let footprint = library.check_fixture(fixture)?.channels.footprint;
+                let mut step = self.clone();
+                for n in 0..*count {
+                    let chan = fixture.chan + n;
+                    let address = DmxAddress {
+                        universe: start.universe,
+                        start_channel: u16::try_from(u32::from(start.start_channel) + n * u32::from(footprint)).unwrap_or(u16::MAX),
+                    };
+                    let one = PatchAction::AddFixture {
+                        fixture: Fixture {
+                            chan,
+                            ..fixture.clone()
+                        },
+                        address: Some(address),
+                        force: *force,
+                    };
+                    step = step.apply(library, &one)?;
+                }
+                next = step;
+            }
+            PatchAction::RemoveFixture { chan } => {
+                self.patched(*chan)?;
+                next.fixtures.remove(chan);
+                for group in &mut next.groups {
+                    group.chans.retain(|c| c != chan);
+                }
+            }
+            PatchAction::SetAddresses { chan, addresses, force } => {
+                let patched = self.patched(*chan)?;
+                self.check_addresses(library, &patched.fixture, addresses, *force)?;
+                if let Some(p) = next.fixtures.get_mut(chan) {
+                    p.addresses.clone_from(addresses);
+                }
+            }
+            PatchAction::SetType {
+                chan,
+                fixture_type,
+                mode,
+                force,
+            } => {
+                let patched = self.patched(*chan)?;
+                let fixture = Fixture {
+                    fixture_type: fixture_type.clone(),
+                    mode: mode.clone(),
+                    ..patched.fixture.clone()
+                };
+                self.check_addresses(library, &fixture, &patched.addresses, *force)?;
+                if let Some(p) = next.fixtures.get_mut(chan) {
+                    p.fixture = fixture;
+                }
+            }
+            PatchAction::Renumber { chan, to } => {
+                let patched = self.patched(*chan)?.clone();
+                if *to == 0 {
+                    return Err(PatchError::ChannelZero);
+                }
+                if to != chan && self.fixtures.contains_key(to) {
+                    return Err(PatchError::ChanTaken { chan: *to });
+                }
+                next.fixtures.remove(chan);
+                next.fixtures.insert(
+                    *to,
+                    Patched {
+                        fixture: Fixture {
+                            chan: *to,
+                            ..patched.fixture.clone()
+                        },
+                        ..patched
+                    },
+                );
+                for c in next.groups.iter_mut().flat_map(|g| g.chans.iter_mut()).filter(|c| *c == chan) {
+                    *c = *to;
+                }
+            }
+            PatchAction::SetName { chan, name } => {
+                self.patched(*chan)?;
+                if let Some(p) = next.fixtures.get_mut(chan) {
+                    p.fixture.name.clone_from(name);
+                }
+            }
+            PatchAction::SetLabel { chan, label } => {
+                self.patched(*chan)?;
+                if let Some(p) = next.fixtures.get_mut(chan) {
+                    p.label.clone_from(label);
+                }
+            }
+            PatchAction::SetGel { chan, gel } => {
+                self.patched(*chan)?;
+                if let Some(p) = next.fixtures.get_mut(chan) {
+                    p.gel.clone_from(gel);
+                }
+            }
+            PatchAction::SetTags { chan, tags } => {
+                self.patched(*chan)?;
+                if let Some(p) = next.fixtures.get_mut(chan) {
+                    p.tags.clone_from(tags);
+                }
+            }
+            PatchAction::SetPlacement { chan, placement } => {
+                self.patched(*chan)?;
+                if let Some(placement) = placement {
+                    check_placement(*chan, placement)?;
+                }
+                if let Some(p) = next.fixtures.get_mut(chan) {
+                    p.placement.clone_from(placement);
+                }
+            }
+            PatchAction::AddGroup { group } => {
+                self.check_group(group)?;
+                if find_group(&self.groups, &group.name).is_some() {
+                    return Err(PatchError::GroupNameTaken { name: group.name.clone() });
+                }
+                next.groups.push(group.clone());
+            }
+            PatchAction::SetGroup { name, chans } => {
+                let at = self.group_index(name)?;
+                let group = Group {
+                    name: name.clone(),
+                    chans: chans.clone(),
+                };
+                self.check_group(&group)?;
+                if let Some(slot) = next.groups.get_mut(at) {
+                    *slot = group;
+                }
+            }
+            PatchAction::RenameGroup { name, to } => {
+                let at = self.group_index(name)?;
+                if to.trim().is_empty() {
+                    return Err(PatchError::NoGroupName);
+                }
+                if to != name && find_group(&self.groups, to).is_some() {
+                    return Err(PatchError::GroupNameTaken { name: to.clone() });
+                }
+                if let Some(group) = next.groups.get_mut(at) {
+                    group.name.clone_from(to);
+                }
+            }
+            PatchAction::RemoveGroup { name } => {
+                let at = self.group_index(name)?;
+                next.groups.remove(at);
+            }
+            PatchAction::MoveGroup { name, to } => {
+                let at = self.group_index(name)?;
+                let group = next.groups.remove(at);
+                next.groups.insert((*to).min(next.groups.len()), group);
+            }
+            PatchAction::SetFocusPoint { point } => {
+                if point.name.trim().is_empty() {
+                    return Err(PatchError::NoFocusPointName);
+                }
+                if !(point.at.x.is_finite() && point.at.y.is_finite() && point.at.z.is_finite()) {
+                    return Err(PatchError::NotFinite);
+                }
+                match next.focus_points.iter_mut().find(|p| p.name == point.name) {
+                    Some(existing) => *existing = point.clone(),
+                    None => next.focus_points.push(point.clone()),
+                }
+            }
+            PatchAction::RemoveFocusPoint { name } => {
+                let at = self
+                    .focus_points
+                    .iter()
+                    .position(|p| &p.name == name)
+                    .ok_or_else(|| PatchError::NoSuchFocusPoint { name: name.clone() })?;
+                next.focus_points.remove(at);
+            }
+            PatchAction::SetVenue { venue } => next.venue.clone_from(venue),
+        }
+        Ok(next)
+    }
+}
+
+/// A hang is one fact: a finite position and a unit quaternion
+/// (`r[patch.orientation-is-whole]`). Anything else would draw the fixture
+/// bolted on at a false angle and offset every pan and tilt.
+fn check_placement(chan: ChanId, placement: &Placement) -> Result<(), PatchError> {
+    let (p, q) = (placement.position, placement.orientation);
+    let finite = [p.x, p.y, p.z, q.w, q.x, q.y, q.z].iter().all(|v| v.is_finite());
+    let norm = q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z;
+    if !finite {
+        return Err(PatchError::NotFinite);
+    }
+    if (norm - 1.0).abs() > 1e-3 {
+        return Err(PatchError::NotARotation { chan });
+    }
+    Ok(())
+}
+
+/// Everything anyone can do to a patch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum PatchAction {
+    /// Add a fixture to the show, at an address or unpatched.
+    AddFixture {
+        fixture: Fixture,
+        #[serde(default)]
+        address: Option<DmxAddress>,
+        /// Keep it even if it overlaps another (reported as a conflict).
+        #[serde(default)]
+        force: bool,
+    },
+    /// The console's `10@2.20`: `count` fixtures numbered from
+    /// `fixture.chan`, addressed back to back from `start`.
+    AddFixtures {
+        fixture: Fixture,
+        count: u32,
+        start: DmxAddress,
+        #[serde(default)]
+        force: bool,
+    },
+    /// Take a fixture out of the show (and out of its groups).
+    RemoveFixture { chan: ChanId },
+    /// Put a fixture on the wire at these addresses; none unpatches it and
+    /// keeps it in the show.
+    SetAddresses {
+        chan: ChanId,
+        addresses: Vec<DmxAddress>,
+        #[serde(default)]
+        force: bool,
+    },
+    /// Change a fixture's type or mode, keeping its addresses.
+    SetType {
+        chan: ChanId,
+        fixture_type: String,
+        mode: String,
+        #[serde(default)]
+        force: bool,
+    },
+    /// Give a fixture another channel number (its groups follow).
+    Renumber { chan: ChanId, to: ChanId },
+    SetName { chan: ChanId, name: String },
+    SetLabel { chan: ChanId, label: String },
+    SetGel { chan: ChanId, gel: String },
+    SetTags { chan: ChanId, tags: Vec<String> },
+    /// Hang a fixture somewhere in the room, or take it down.
+    SetPlacement {
+        chan: ChanId,
+        #[serde(default)]
+        placement: Option<Placement>,
+    },
+    AddGroup { group: Group },
+    /// Set a group's members, in order.
+    SetGroup { name: String, chans: Vec<ChanId> },
+    RenameGroup { name: String, to: String },
+    RemoveGroup { name: String },
+    /// Move a group to `to` in the pool.
+    MoveGroup { name: String, to: usize },
+    /// Add a focus point, or move the one with its name.
+    SetFocusPoint { point: FocusPoint },
+    RemoveFocusPoint { name: String },
+    SetVenue { venue: String },
+}
+
+/// Why a patch action was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum PatchError {
+    #[error("there's no fixture {chan}")]
+    NoSuchFixture { chan: ChanId },
+    #[error("there's already a fixture {chan}")]
+    ChanTaken { chan: ChanId },
+    #[error("fixture numbers start at 1")]
+    ChannelZero,
+    #[error("fixture {chan} at {}.{} is {footprint} channels: outside universe channels 1 to 512", address.universe, address.start_channel)]
+    PastTheUniverse { chan: ChanId, address: DmxAddress, footprint: u16 },
+    #[error("fixture {chan} overlaps fixture {with} in universe {universe}")]
+    Conflict { chan: ChanId, with: ChanId, universe: u16 },
+    #[error(transparent)]
+    Fixture(#[from] FixtureError),
+    #[error("a group needs a name")]
+    NoGroupName,
+    #[error("there's already a group called {name}")]
+    GroupNameTaken { name: String },
+    #[error("there's no group {name}")]
+    NoSuchGroup { name: String },
+    #[error("a focus point needs a name")]
+    NoFocusPointName,
+    #[error("there's no focus point {name}")]
+    NoSuchFocusPoint { name: String },
+    #[error("a position or rotation isn't a finite number")]
+    NotFinite,
+    #[error("fixture {chan}'s orientation isn't a rotation (a unit quaternion)")]
+    NotARotation { chan: ChanId },
+}
+
+/// The JSON Schema of [`PatchAction`], for the command line's and MCP's lists.
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(PatchAction)
+}
+
+#[cfg(test)]
+mod tests;

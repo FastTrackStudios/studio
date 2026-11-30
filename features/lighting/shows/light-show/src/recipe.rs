@@ -30,7 +30,8 @@ use crate::preset::{ColorPreset, ColorSplit, Palettes, Ref};
 use crate::programmer::AttrFilter;
 use crate::selection::{Rig, Selection, resolve};
 use crate::step::{Play, Speed, SpeedMasters, Step, Timing, Waveform, locate};
-use lighting_vocabulary::{Attribute, ChanId, ColorChannel, Vec3};
+use fixture::{Attribute, ChanId, ColorChannel};
+use patch::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -73,7 +74,7 @@ pub enum RecipeApply {
     /// rest of this module.
     // r[impl focus.point]
     // r[impl focus.two-kinds] - point
-    FocusPoint(Ref<lighting_vocabulary::Vec3>),
+    FocusPoint(Ref<patch::Vec3>),
     /// A shared world-space *direction* rather than a shared point, so
     /// every fixture in the group ends up beam-parallel with the others
     /// instead of converging. Not expressible as a `FocusPoint` at any
@@ -81,7 +82,7 @@ pub enum RecipeApply {
     /// same as `FocusPoint`.
     // r[impl focus.orientation]
     // r[impl focus.two-kinds] - orientation
-    FocusDirection(lighting_vocabulary::Vec3),
+    FocusDirection(patch::Vec3),
     /// A focus *pattern*: the aim point walks from `from` to `to` across
     /// the selection, so the first unit looks at one end and the last at
     /// the other. Interpolating the *point* rather than the pan/tilt is
@@ -93,8 +94,8 @@ pub enum RecipeApply {
     // r[impl focus.pattern.fan]
     // r[impl focus.pattern.order-is-the-selection]
     FocusFan {
-        from: Ref<lighting_vocabulary::Vec3>,
-        to: Ref<lighting_vocabulary::Vec3>,
+        from: Ref<patch::Vec3>,
+        to: Ref<patch::Vec3>,
     },
     /// Up to five (or any number of) aims placed evenly along the
     /// selection, every unit's point interpolated between the two
@@ -105,7 +106,7 @@ pub enum RecipeApply {
     // r[impl focus.magic]
     // r[impl tricks.keyframes] - the focus form
     // r[impl focus.pattern.order-is-the-selection]
-    FocusKeyframes(Vec<Ref<lighting_vocabulary::Vec3>>),
+    FocusKeyframes(Vec<Ref<patch::Vec3>>),
     /// A **relative offset in metres** to the point the fixture is aimed
     /// at — added to the point *before* it is solved to pan/tilt, so the
     /// same metre is a different angle for every head and the same shape
@@ -120,7 +121,7 @@ pub enum RecipeApply {
     /// fixture with no point aim ignores it. Several in one step sum.
     // r[impl focus.delta]
     // r[impl focus.orbit-in-metres]
-    FocusDelta(lighting_vocabulary::Vec3),
+    FocusDelta(patch::Vec3),
     /// A **splay**: every fixture leans outward from `origin` (a named
     /// focus marker, or the room's zero) along `axis`, by
     /// `degrees_per_metre` for each metre of its own real offset. An
@@ -144,12 +145,12 @@ pub enum RecipeApply {
     // r[impl focus.pattern.per-fixture]
     FocusPerFixture {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        aims: BTreeMap<ChanId, lighting_vocabulary::Vec3>,
+        aims: BTreeMap<ChanId, patch::Vec3>,
         /// Per `manufacturer model`, for a fixture with no own entry.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        models: BTreeMap<String, lighting_vocabulary::Vec3>,
+        models: BTreeMap<String, patch::Vec3>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        default: Option<lighting_vocabulary::Vec3>,
+        default: Option<patch::Vec3>,
     },
     /// A point that constrains only some axes. An axis left `None` is
     /// taken from the fixture's *own* position — "this height and this
@@ -175,7 +176,7 @@ pub enum RecipeApply {
     // r[impl focus.marker-moving] - resolved through `Show::focus`, so an override moves it
     FocusRelative {
         origin: String,
-        offset: lighting_vocabulary::Vec3,
+        offset: patch::Vec3,
     },
     /// A per-unit random generator — fire, candle, an electrical fault,
     /// a sparkle whose density is a fader. See [`Random`]: a pure
@@ -1641,9 +1642,9 @@ fn distribute_color(colors: &[ColorPreset], distribute: Distribute, slot: Slot) 
 }
 
 /// The point `fraction` of the way from `from` to `to`.
-fn lerp_vec3(from: lighting_vocabulary::Vec3, to: lighting_vocabulary::Vec3, f: f32) -> lighting_vocabulary::Vec3 {
+fn lerp_vec3(from: patch::Vec3, to: patch::Vec3, f: f32) -> patch::Vec3 {
     let f = f64::from(f);
-    lighting_vocabulary::Vec3 {
+    patch::Vec3 {
         x: (to.x - from.x).mul_add(f, from.x),
         y: (to.y - from.y).mul_add(f, from.y),
         z: (to.z - from.z).mul_add(f, from.z),
@@ -2586,7 +2587,7 @@ mod tests {
     use crate::num::{chan_of, float64_of};
     use crate::selection::{FixtureInfo, Rig};
     use crate::step::{Ease, Speed};
-    use lighting_vocabulary::{Placement, Quat, Vec3};
+    use patch::{Placement, Quat, Vec3};
 
     fn groups() -> Vec<Group> {
         vec![Group {
@@ -2875,7 +2876,7 @@ mod tests {
     fn reordering_the_selection_turns_the_chase_around() {
         use crate::selection::Axis;
         use crate::selection::{Dir, FixtureInfo, Order, Rig};
-        use lighting_vocabulary::{Placement, Quat, Vec3};
+        use patch::{Placement, Quat, Vec3};
 
         let at = |chan, x| FixtureInfo {
             chan,
@@ -3068,7 +3069,7 @@ mod tests {
     #[test]
     fn a_blocked_pair_shares_a_moment_and_still_aims_individually() {
         use crate::selection::{FixtureInfo, Rig};
-        use lighting_vocabulary::{Placement, Quat, Vec3};
+        use patch::{Placement, Quat, Vec3};
 
         let head = |chan, x| FixtureInfo {
             chan,
@@ -4224,7 +4225,7 @@ mod scope_and_marker_tests {
     use crate::color::Rgb;
     use crate::preset::{FocusPointPreset, Scope};
     use crate::selection::{FixtureInfo, Rig};
-    use lighting_vocabulary::{Placement, Quat};
+    use patch::{Placement, Quat};
 
     fn v(x: f64, y: f64, z: f64) -> Vec3 {
         Vec3 { x, y, z }
@@ -4400,7 +4401,7 @@ mod grid_tests {
     use crate::num::{chan_of, float64_of};
     use crate::selection::{Axis, FixtureInfo, Rig};
     use crate::tricks::{GridAxes, Trick, apply_all, apply_all_grid, inverted};
-    use lighting_vocabulary::{Placement, Quat, Vec3};
+    use patch::{Placement, Quat, Vec3};
 
     fn fixture(chan: ChanId, x: f64, y: f64) -> FixtureInfo {
         FixtureInfo {
@@ -4548,7 +4549,7 @@ mod grid_tests {
     fn a_z_invert_reverses_the_upper_truss() {
         use crate::selection::{FixtureInfo, Rig};
         use crate::tricks::{InvertStyle, Trick};
-        use lighting_vocabulary::{Placement, Quat, Vec3};
+        use patch::{Placement, Quat, Vec3};
         let head = |chan: u32, x: f64, z: f64| FixtureInfo {
             chan,
             placement: Some(Placement {
@@ -4827,7 +4828,7 @@ mod pattern_and_control_tests {
     use crate::preset::FocusPointPreset;
     use crate::selection::{Axis, FixtureInfo, Rig};
     use crate::step::{Speed, Timing};
-    use lighting_vocabulary::{Placement, Quat};
+    use patch::{Placement, Quat};
 
     fn v(x: f64, y: f64, z: f64) -> Vec3 {
         Vec3 { x, y, z }

@@ -23,7 +23,7 @@ use super::{
 };
 use crate::preset::Ref;
 use crate::recipe::Distribute;
-use lighting_vocabulary::ColorChannel;
+use fixture::ColorChannel;
 
 const FAMILY: &str = "colour";
 

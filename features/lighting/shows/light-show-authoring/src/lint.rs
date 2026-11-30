@@ -11,13 +11,14 @@
 //! Every finding names the rule by the guide's number, so a reader can
 //! go from a line of output to the paragraph that explains it.
 
+use song_map::Resolve;
 use std::collections::{BTreeMap, BTreeSet};
 
 use light_colour::preset::{ColorSplit, Ref};
 use light_patch::Selection;
 use light_show::cue::MibMode;
 use light_show::{Cue, CueList, Recipe, RecipeApply, RecipeRef, Trigger};
-use lighting_vocabulary::Attribute;
+use fixture::Attribute;
 use song_map::{Bars, SongMap};
 
 use crate::generate::{Kind, kind_of};
@@ -1224,7 +1225,7 @@ fn is_texture(trigger: &Trigger) -> bool {
             return false;
         };
         for (attr, value) in pairs {
-            if *attr != lighting_vocabulary::Attribute::Dimmer || value.abs() > TEXTURE_DEPTH {
+            if *attr != fixture::Attribute::Dimmer || value.abs() > TEXTURE_DEPTH {
                 return false;
             }
             any = true;

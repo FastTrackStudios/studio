@@ -26,7 +26,7 @@ use crate::programmer::{AttrFilter, FADERS, Programmer};
 use crate::recipe::{Band, Random, Recipe, RecipeApply, RecipeRef, Show};
 use crate::selection::Selection;
 use crate::step::Speed;
-use lighting_vocabulary::Attribute;
+use fixture::Attribute;
 use std::collections::BTreeMap;
 
 /// Something a macro asked for that the programmer cannot do itself,
@@ -501,7 +501,7 @@ mod tests {
     use crate::profile::Bundle;
     use crate::selection::EMPTY_RIG;
     use crate::step::{SpeedMasters, Step, Timing};
-    use lighting_vocabulary::ChanId;
+    use fixture::ChanId;
     use std::collections::HashMap;
 
     /// One group, bound as every role a test names.
@@ -912,7 +912,7 @@ mod protected_from_the_show {
     use crate::cue::{Cue, CuePlayer};
     use crate::group::Group;
     use crate::selection::EMPTY_RIG;
-    use lighting_vocabulary::ChanId;
+    use fixture::ChanId;
     use std::collections::HashMap;
 
     /// The house on its own group; every other role on the pars.

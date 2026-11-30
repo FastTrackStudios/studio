@@ -31,7 +31,7 @@ use light_patch::selection::Roles;
 use light_patch::{Group, Selection, Trick};
 use light_show::recipe::{Emit, Show, expand_recipe};
 use light_show::{Recipe, RecipeApply, Speed, Step, Timing};
-use lighting_vocabulary::Attribute;
+use fixture::Attribute;
 use std::collections::BTreeMap;
 
 /// The profile's colours, which every venue inherits.

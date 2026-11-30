@@ -29,7 +29,7 @@ use crate::Attribute;
 use crate::recipe::{Recipe, RecipeApply};
 use crate::selection::Selection;
 use crate::step::{Speed, Step, Timing};
-use lighting_vocabulary::ColorChannel;
+use fixture::ColorChannel;
 
 /// How a bump behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

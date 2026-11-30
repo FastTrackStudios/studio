@@ -10,7 +10,9 @@ description = "The show and its cues: cue lists, tracking, timing, triggers, rec
 kind = "library"
 
 [dependencies]
-lighting-vocabulary.workspace = true
+show.workspace = true
+fixture.workspace = true
+patch.workspace = true
 light-colour.workspace = true
 light-patch.workspace = true
 song-map.workspace = true

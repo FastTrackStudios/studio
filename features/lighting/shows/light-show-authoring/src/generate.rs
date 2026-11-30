@@ -21,7 +21,7 @@ use light_colour::preset::Ref;
 use light_patch::Selection;
 use light_patch::selection::{Axis, Cmp, Dir, Order, Where};
 use light_show::{Cue, CueList, Recipe, RecipeApply, Speed, Timing, Waveform};
-use lighting_vocabulary::Attribute;
+use fixture::Attribute;
 use song_map::{Section, SongMap};
 
 /// What part of a song a section is.

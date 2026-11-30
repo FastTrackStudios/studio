@@ -10,5 +10,9 @@ description = "DMX out over sACN (E1.31) and Art-Net: one socket set, either pro
 kind = "impl"
 
 [dependencies]
+dmx-out.workspace = true
 serde = { version = "1.0", features = ["derive"] }
 serde_json.workspace = true
+
+[dev-dependencies]
+dmx-out-conformance.workspace = true

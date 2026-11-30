@@ -7,24 +7,12 @@
 //! them into these; this type itself has no venue-file or JSON-shape
 //! knowledge, just the resolved `(name, chans)` pairs `recipe.rs` targets.
 
-use lighting_vocabulary::ChanId;
-use serde::{Deserialize, Serialize};
+/// Moved up into the `patch` contract.
+pub type Group = patch::Group;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-// r[impl groups.order-is-data] - membership is an ordered Vec, not a set
-// r[impl groups.order-is-stable]
-pub struct Group {
-    pub name: String,
-    pub chans: Vec<ChanId>,
-}
-
-/// Finds a group by exact name — case-sensitive, matching Eos's own group
-/// labels verbatim.
-///
-/// Unlike `fixture_profile.rs`'s manufacturer/model matching, group names
-/// in the live show file are operator-authored and exact by convention,
-/// e.g. "OH Movers", not something worth fuzzy-matching.
+/// Finds a group by exact name: case-sensitive, matching Eos's own group
+/// labels verbatim (operator-authored, not worth fuzzy-matching).
 #[must_use]
 pub fn find<'a>(groups: &'a [Group], name: &str) -> Option<&'a Group> {
-    groups.iter().find(|g| g.name == name)
+    patch::find_group(groups, name)
 }

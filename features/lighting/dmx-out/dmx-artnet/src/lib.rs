@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 pub mod artnet;
 pub mod proto;
 pub mod sacn;
+pub mod service;
 
 pub use artnet::PortAddress;
 pub use proto::*;

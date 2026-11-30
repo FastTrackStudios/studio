@@ -16,6 +16,7 @@ pub mod cook;
 pub mod easyview;
 pub mod fixups;
 pub mod fx;
+pub mod item;
 pub mod library;
 pub mod patch;
 pub mod profile;

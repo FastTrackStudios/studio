@@ -2,7 +2,7 @@
 //! Point" preset actually computes.
 //!
 //! Given a fixture's real hung position and mount orientation
-//! (`lighting_vocabulary::Placement` — already exists, extracted from the live
+//! (`patch::Placement` — already exists, extracted from the live
 //! rig), solve for the Pan/Tilt values that aim its beam at an arbitrary
 //! XYZ location in the room.
 //!
@@ -24,7 +24,7 @@
 //! correction specific to one rendering asset, not a statement about the
 //! real physical/DMX convention a focus-point calculation should target.
 
-use lighting_vocabulary::{Quat, Vec3};
+use patch::{Quat, Vec3};
 
 fn v_sub(a: Vec3, b: Vec3) -> Vec3 {
     Vec3 {
@@ -319,7 +319,7 @@ pub fn resolve_focus_delta(chan: crate::ChanId, base_point: Vec3, delta: Vec3, r
 mod delta_tests {
     use super::*;
     use crate::selection::{FixtureInfo, Rig};
-    use lighting_vocabulary::Placement;
+    use patch::Placement;
 
     fn rig() -> Rig {
         Rig::new(vec![FixtureInfo {

@@ -18,4 +18,6 @@ pub use preset::{ColorPreset, ColorSplit, Distribute, FocusPointPreset, Palettes
 // every other crate of the domain (not re-exported: users depend on
 // lighting-vocabulary themselves).
 #[allow(unused_imports)]
-use lighting_vocabulary::{Attribute, ChanId, ColorChannel, PatchEntry, Placement, Quat, Vec3};
+use fixture::{Attribute, ChanId, ColorChannel};
+#[allow(unused_imports)]
+use patch::{PatchEntry, Placement, Quat, Vec3};

@@ -25,6 +25,7 @@
 //! the whole design is for.
 
 use crate::music::{Bars, Position, SongMap};
+use song_map::Resolve;
 use crate::recipe::{Emit, Recipe, Show, expand_recipe};
 use crate::{Attribute, ChanId};
 

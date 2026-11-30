@@ -6,7 +6,7 @@
 //! has to re-derive the argument.
 
 #[cfg(test)]
-use lighting_vocabulary::ChanId;
+use fixture::ChanId;
 
 /// A small count — a loop index, a step number, a fixture count — as a
 /// float. Every call site is bounded well below the 2^24 where an

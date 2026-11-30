@@ -16,7 +16,7 @@
 // r[impl patch.type-vocabulary] - the manual's own words, resolved on the way in
 // r[impl patch.type-unknown-channel] - an unresolved name keeps its byte and its name
 
-use lighting_vocabulary::{Attribute, ColorChannel};
+use fixture::{Attribute, ColorChannel};
 
 /// A resolved channel function — the vocabulary entry a prose name
 /// landed on, or the prose itself when nothing matched.

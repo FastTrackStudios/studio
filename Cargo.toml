@@ -53,6 +53,9 @@ delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 delay-view = { path = "features/dsp/delay/delay-view" }
 dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
+dmx-out = { path = "features/lighting/dmx-out/dmx-out" }
+dmx-out-conformance = { path = "features/lighting/dmx-out/dmx-out-conformance" }
+dmx-out-fake = { path = "features/lighting/dmx-out/dmx-out-fake" }
 dock = { path = "features/ui/kit/dock" }
 dock-model = { path = "features/ui/kit/dock-model" }
 drum-trigger-dsp = { path = "features/dsp/drum-trigger/drum-trigger-dsp" }
@@ -65,6 +68,7 @@ engraver = { path = "features/music/engraving/engraver" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 finale-import = { path = "features/music/finale-import/finale-import" }
+fixture = { path = "features/lighting/fixtures/fixture" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 fx-chain = { path = "features/project/fx-chain/fx-chain" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
@@ -85,6 +89,8 @@ light-playback = { path = "features/lighting/shows/light-playback" }
 light-show = { path = "features/lighting/shows/light-show" }
 light-show-authoring = { path = "features/lighting/shows/light-show-authoring" }
 lighting-data = { path = "features/lighting/shared/lighting-data" }
+lighting-item = { path = "features/items/lighting-cues/lighting-item" }
+lighting-item-document = { path = "features/items/lighting-cues/lighting-item-document" }
 lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
 logic = { path = "features/project/import/logic" }
 loro-project = { path = "features/project/document/loro-project" }
@@ -112,6 +118,7 @@ music-catalog = { path = "features/music/shared/music-catalog" }
 nam-library = { path = "features/instruments/neural-amps/nam-library" }
 nam-plugin-chunk = { path = "features/project/import/nam-plugin-chunk" }
 offline-device = { path = "features/engine/devices/offline-device" }
+patch = { path = "features/lighting/patch/patch" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
@@ -137,6 +144,8 @@ saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 saturation-view = { path = "features/dsp/saturation/saturation-view" }
 session-history = { path = "features/project/document/session-history" }
 session-text = { path = "features/project/document/session-text" }
+show = { path = "features/lighting/shows/show" }
+show-player = { path = "features/lighting/shows/show-player" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }

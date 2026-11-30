@@ -1330,7 +1330,7 @@ mod tests {
     }
 
     use crate::selection::FixtureInfo;
-    use lighting_vocabulary::{Placement, Quat, Vec3};
+    use patch::{Placement, Quat, Vec3};
 
     fn fixture(chan: ChanId, x: f64, y: f64, z: f64) -> FixtureInfo {
         FixtureInfo {
@@ -1981,7 +1981,7 @@ mod tests {
     #[test]
     fn a_lower_and_an_upper_truss_are_two_layers_in_selection_order() {
         use crate::selection::{FixtureInfo, Rig};
-        use lighting_vocabulary::{Placement, Quat, Vec3};
+        use patch::{Placement, Quat, Vec3};
         let head = |chan: u32, x: f64, z: f64| FixtureInfo {
             chan,
             placement: Some(Placement {
