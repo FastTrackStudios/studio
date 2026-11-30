@@ -50,7 +50,7 @@ use media::MediaId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
-pub use video_device::FrameRate;
+use video_device::FrameRate;
 
 pub use action::{VideoItemAction, VideoItemError, action_schema, keep_linked};
 pub use picture::{Crop, FadeTo, Fit, Orientation};

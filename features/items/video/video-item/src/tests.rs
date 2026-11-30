@@ -4,7 +4,7 @@ use std::{string::ToString, vec::Vec};
 use audio_item::AudioItem;
 use item::{Fade, Item, ItemAction, ItemError, ItemId, Items, KindData, KindValue};
 use track::TrackId;
-use video_device::{CaptureFormat, PixelFormat};
+use video_device::{CaptureFormat, FrameRate, PixelFormat};
 
 use crate::{
     action::{linked, video_of},
