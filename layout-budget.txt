@@ -9,6 +9,7 @@
    5 audio-item
    2 audio-item-document
    2 audio-item-player
+   0 automation
    7 chord-chart
    9 color-palette
    0 cradle-mix
@@ -24,11 +25,11 @@
    2 engraver
    4 eq-dsp
    1 finale-import
-   0 fx-chain
+   1 fx-chain
    0 gdtf
    2 graph-engine
    1 interchange
-  10 item
+  11 item
    4 keyflow-lang
    0 keyflow-lsp
    0 kf
@@ -62,7 +63,7 @@
    4 pitch-dsp
    1 plugin-processors
    1 pro-tools
-  27 processor
+  28 processor
    5 processor-conformance
    5 project
    1 project-conformance
@@ -70,7 +71,7 @@
    2 project-document
    2 reverb-dsp
    0 rig-dsp
-   1 routing
+   2 routing
    4 rpp
    2 rpp-to-project
    3 sample-stream
@@ -84,9 +85,9 @@
    2 system-clock
    5 telemetry
    5 tempo-map
-  34 time
+  35 time
    2 time-conformance
-  15 track
+  16 track
    1 track-conformance
    2 track-fader
    2 transient-dsp
