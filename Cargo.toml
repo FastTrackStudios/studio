@@ -20,20 +20,26 @@ publish = false
 [workspace.metadata.style]
 folders = "features"
 # Outside crates a contract may depend on. `architect` is the service macro;
-# a contract uses it with no features, so it stays no_std.
-contract-allow = ["architect", "serde", "thiserror"]
+# a contract uses it with no features, so it stays no_std. `schemars` lists
+# an action enum's variants for the CLI and MCP, so those can't drift from it.
+contract-allow = ["architect", "schemars", "serde", "thiserror"]
 
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 audio = { path = "foundation/audio" }
 dmx = { path = "foundation/dmx" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
+metronome = { path = "features/project/transport/metronome" }
 midi = { path = "foundation/midi" }
 processor = { path = "foundation/processor" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 time = { path = "foundation/time" }
+transport = { path = "features/project/transport/transport" }
+transport-conformance = { path = "features/project/transport/transport-conformance" }
+transport-engine = { path = "features/project/transport/transport-engine" }
+transport-fake = { path = "features/project/transport/transport-fake" }
 video = { path = "foundation/video" }
 
 # ── outside crates ──
@@ -47,6 +53,9 @@ serde = { version = "1", default-features = false, features = ["derive", "alloc"
 schemars = { version = "1", default-features = false, features = ["derive"] }
 # The real-time side.
 rtrb = "0.4"
+tokio = { version = "1", default-features = false }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 divan = "0.1"
 serde_json = "1"
 tracing = "0.1"
