@@ -137,10 +137,10 @@
    0 transport-sync
    0 valverig-nam
    2 video
-   4 video-device
+   7 video-device
    0 video-device-conformance
    0 video-edit-list
-   2 video-item
+   5 video-item
    0 video-item-document
    1 vocal-leveling-dsp
    0 xtask

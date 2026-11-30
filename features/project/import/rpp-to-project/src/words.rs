@@ -43,6 +43,7 @@ impl fmt::Display for What {
             What::ItemsOutsideTracks { count } => write!(f, "{count} items outside any track: left out"),
             What::Midi => write!(f, "a MIDI item: left out"),
             What::NoAudio { source } => write!(f, "no audio to play ({source}): left out"),
+            What::VideoSound => write!(f, "a video item: its picture is carried, its sound isn't yet"),
             What::Undecoded { format } => write!(f, "{format} media: kept, but silent until the store decodes it"),
             What::Takes { count } => write!(f, "{count} takes: only the playing one is kept"),
             What::PlayRate { rate } => write!(f, "play rate {rate}: kept, but silent until stretching is built"),

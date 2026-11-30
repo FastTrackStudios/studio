@@ -11219,6 +11219,7 @@ dependencies = [
  "serde_json",
  "tempo-map",
  "track",
+ "video-item",
 ]
 
 [[package]]
@@ -12530,6 +12531,7 @@ dependencies = [
  "transport",
  "transport-engine",
  "video",
+ "video-item",
 ]
 
 [[package]]

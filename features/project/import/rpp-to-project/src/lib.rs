@@ -21,6 +21,7 @@
 //! is applied. Where it dropped something silently, this says so instead.
 
 use audio_item::{AudioItem, ChannelMode};
+use video_item::VideoItem;
 use fx_chain::Chain;
 use item::{Fade, Item, ItemId};
 use project::{Parts, ProjectAction, ProjectState, TrackEntry};
@@ -115,8 +116,12 @@ pub enum What {
     ItemsOutsideTracks { count: usize },
     /// A MIDI item (`items/midi`).
     Midi,
-    /// An item with no audio to play: empty, video, a section of another source, or no source.
+    /// An item with no audio to play: empty, a section of another source, or no source.
     NoAudio { source: String },
+    /// A video item's sound: REAPER plays a video file's sound from the
+    /// item itself; here it's an audio item linked to it, which the media
+    /// store can't decode from a video file yet (`items/video`).
+    VideoSound,
     /// Media in a format the media store doesn't decode yet (`project/media`).
     Undecoded { format: String },
     /// More takes than the one playing (`take`).
@@ -193,7 +198,7 @@ pub fn open(file: &ReaperProject) -> Opened {
                 at: item.position,
             };
             let next = ItemId(parts.items.len() as u64 + 1);
-            if let Some(item) = audio_item(item, next, id, &place, &mut notes) {
+            if let Some(item) = carried_item(item, next, id, &place, &mut notes) {
                 parts.items.push(item);
             }
         }
@@ -293,9 +298,9 @@ fn playing_take(item: &rpp::Item) -> Option<&Take> {
     item.takes.iter().find(|take| take.is_selected).or(item.takes.first())
 }
 
-/// An audio item from a REAPER item, or `None` (with a note) when it isn't
-/// one the project can hold.
-fn audio_item(from: &rpp::Item, id: ItemId, track: TrackId, place: &Place, notes: &mut Notes) -> Option<Item> {
+/// An audio or video item from a REAPER item, or `None` (with a note)
+/// when it isn't one the project can hold.
+fn carried_item(from: &rpp::Item, id: ItemId, track: TrackId, place: &Place, notes: &mut Notes) -> Option<Item> {
     if from.takes.len() > 1 {
         notes.add(place, What::Takes { count: from.takes.len() });
     }
@@ -314,15 +319,21 @@ fn audio_item(from: &rpp::Item, id: ItemId, track: TrackId, place: &Place, notes
             notes.add(place, What::Midi);
             return None;
         }
-        other @ (SourceType::Empty | SourceType::Video | SourceType::Section | SourceType::Unknown(_)) => {
+        // Picture only: a video item, with what the file is found by a decoder later.
+        SourceType::Video => notes.add(place, What::VideoSound),
+        other @ (SourceType::Empty | SourceType::Section | SourceType::Unknown(_)) => {
             notes.add(place, What::NoAudio { source: format!("{other:?}") });
             return None;
         }
     }
-    let audio = AudioItem {
-        gain: take_gain(from, take, place, notes),
-        channels: channel_mode(&take.channel_mode, place, notes),
-        ..AudioItem::new(source.file_path.clone())
+    let kind = match source.source_type {
+        SourceType::Video => VideoItem::new(source.file_path.clone()).item(id, track, from.position, from.length),
+        _ => AudioItem {
+            gain: take_gain(from, take, place, notes),
+            channels: channel_mode(&take.channel_mode, place, notes),
+            ..AudioItem::new(source.file_path.clone())
+        }
+        .item(id, track, from.position, from.length),
     };
     let mut item = Item {
         rate: take_rate(take, place, notes),
@@ -330,7 +341,7 @@ fn audio_item(from: &rpp::Item, id: ItemId, track: TrackId, place: &Place, notes
         fade_in: fade(from.fade_in.as_ref(), End::In, place, notes),
         fade_out: fade(from.fade_out.as_ref(), End::Out, place, notes),
         muted: from.mute.as_ref().is_some_and(|mute| mute.muted),
-        ..audio.item(id, track, from.position, from.length)
+        ..kind
     };
     if item.offset < 0.0 {
         before_its_source(&mut item, place, notes);

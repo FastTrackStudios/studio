@@ -23,6 +23,7 @@ fx-chain.workspace = true
 automation.workspace = true
 item.workspace = true
 audio-item.workspace = true
+video-item.workspace = true
 media.workspace = true
 # "Not carried", as JSON for the engine's HTTP and MCP answers.
 serde.workspace = true

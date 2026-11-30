@@ -158,6 +158,7 @@ fn item_actions() -> Vec<ProjectAction> {
         }
         .into(),
         ItemAction::SetRate { id: ItemId(11), rate: 0.5 }.into(),
+        ItemAction::SlipItem { id: ItemId(11), by: 0.1 }.into(),
         ItemAction::SetItemMute {
             id: ItemId(10),
             muted: true,

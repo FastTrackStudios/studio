@@ -34,6 +34,7 @@ use audio_device::{AudioDevice, DeviceError, Status};
 use audio_item::{AudioItemAction, AudioItemError};
 use audio_item_document::AudioItemDocument;
 use audio_item_player::AudioItems;
+use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use graph_engine::{GraphController, GraphError, NodeId};
 use item::{ItemKinds, ItemPlayer};
 use media::{MediaStore, MediaStoreRef};
@@ -94,6 +95,7 @@ pub enum EngineAction {
     Transport(TransportAction),
     Project(ProjectAction),
     AudioItem(AudioItemAction),
+    VideoItem(VideoItemAction),
 }
 
 /// Why an action was refused: its own contract's error.
@@ -106,6 +108,8 @@ pub enum EngineError {
     Project(#[from] ProjectError),
     #[error(transparent)]
     AudioItem(#[from] AudioItemError),
+    #[error(transparent)]
+    VideoItem(#[from] VideoItemError),
 }
 
 /// The JSON Schema of every action: the command line's and MCP's lists.
@@ -391,10 +395,22 @@ impl Engine {
     pub fn execute(&self, action: EngineAction) -> Result<(), EngineError> {
         match action {
             EngineAction::Transport(action) => Ok(self.transport.execute(action)?),
+            // An item linked to another (a picture and its sound) takes it along.
+            EngineAction::Project(ProjectAction::Item(action)) => {
+                let actions = keep_linked(&self.project.state().items, &action);
+                match actions.len() {
+                    1 => Ok(self.project.execute(action.into())?),
+                    _ => Ok(self.project.execute_all(actions.into_iter().map(Into::into).collect())?),
+                }
+            }
             EngineAction::Project(action) => Ok(self.project.execute(action)?),
             EngineAction::AudioItem(action) => {
                 let action = action.to_item_action(&self.project.state().items)?;
                 Ok(self.project.execute(action.into())?)
+            }
+            EngineAction::VideoItem(action) => {
+                let actions = action.to_item_actions(&self.project.state().items)?;
+                Ok(self.project.execute_all(actions.into_iter().map(Into::into).collect())?)
             }
         }
     }

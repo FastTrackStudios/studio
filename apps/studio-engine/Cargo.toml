@@ -20,6 +20,7 @@ track.workspace = true
 mixer.workspace = true
 item.workspace = true
 audio-item.workspace = true
+video-item.workspace = true
 media.workspace = true
 project.workspace = true
 # Reading a REAPER project, and opening it as the project's actions.
