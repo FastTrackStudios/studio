@@ -24,7 +24,12 @@ fn a_sixteen_track_three_minute_project_renders() {
     std::fs::create_dir_all(&folder).unwrap();
     // Four pieces of media, two seconds each, stereo.
     for m in 0..4_u32 {
-        let spec = hound::WavSpec { channels: 2, sample_rate: 48_000, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
         let mut writer = hound::WavWriter::create(folder.join(format!("{m}.wav")), spec).unwrap();
         for n in 0..96_000_u32 {
             let sample = ((n * (m + 3)) % 199) as f32 / 199.0 - 0.5;
@@ -33,7 +38,9 @@ fn a_sixteen_track_three_minute_project_renders() {
         }
         writer.finalize().unwrap();
     }
-    let tracks: Vec<_> = (1..=TRACKS).map(|t| serde_json::json!({"id": t, "name": format!("Track {t}"), "gain": 0.25})).collect();
+    let tracks: Vec<_> = (1..=TRACKS)
+        .map(|t| serde_json::json!({"id": t, "name": format!("Track {t}"), "gain": 0.25}))
+        .collect();
     let items: Vec<_> = (1..=TRACKS)
         .flat_map(|t| (0..SECONDS / ITEM_SECONDS).map(move |n| (t, n)))
         .map(|(t, n)| {
@@ -45,11 +52,18 @@ fn a_sixteen_track_three_minute_project_renders() {
     let path = folder.join("song.json");
     std::fs::write(&path, serde_json::json!({"tracks": tracks, "items": items}).to_string()).unwrap();
 
-    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 256, ..Config::default() }).unwrap();
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 256,
+        ..Config::default()
+    })
+    .unwrap();
     let opened = Instant::now();
     engine.open(&path).unwrap();
     let open_ms = opened.elapsed().as_secs_f64() * 1e3;
-    engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: false })).unwrap();
+    engine
+        .execute(EngineAction::Transport(TransportAction::SetMetronome { on: false }))
+        .unwrap();
     engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
     let frames = SECONDS * 48_000;
     let mut samples = Vec::with_capacity(frames as usize * 2);
@@ -58,9 +72,15 @@ fn a_sixteen_track_three_minute_project_renders() {
     let took = began.elapsed().as_secs_f64();
     assert!(samples.iter().any(|sample| *sample != 0.0));
 
-    println!("{} items on {TRACKS} tracks; opened (document, 4 media decoded, graph built) in {open_ms:.1} ms", items.len());
+    println!(
+        "{} items on {TRACKS} tracks; opened (document, 4 media decoded, graph built) in {open_ms:.1} ms",
+        items.len()
+    );
     println!("rendered {SECONDS} s in {:.3} s: {:.0}x real time", took, SECONDS as f64 / took);
-    println!("{:<18} {:>8} {:>8} {:>10} {:>10} {:>10} {:>6}", "", "load", "peak", "mean", "99% under", "longest", "over");
+    println!(
+        "{:<18} {:>8} {:>8} {:>10} {:>10} {:>10} {:>6}",
+        "", "load", "peak", "mean", "99% under", "longest", "over"
+    );
     let mut seen = std::collections::BTreeMap::<&str, (u32, f64, f64, f64)>::new();
     for meter in engine.meters() {
         let s = meter.stats;
@@ -69,10 +89,18 @@ fn a_sixteen_track_three_minute_project_renders() {
             meter.name, s.load_percent, s.peak_load_percent, s.mean_micros, s.p99_micros, s.max_micros, s.over_budget
         );
         let entry = seen.entry(meter.name).or_default();
-        *entry = (entry.0 + 1, entry.1.max(s.load_percent), entry.2 + s.mean_micros, entry.3.max(s.max_micros));
+        *entry = (
+            entry.0 + 1,
+            entry.1.max(s.load_percent),
+            entry.2 + s.mean_micros,
+            entry.3.max(s.max_micros),
+        );
     }
     for (name, (count, load, mean, longest)) in seen.iter().filter(|(_, (count, ..))| *count > 1) {
-        println!("{name}: {count} of them, mean {:.2} µs a block each, highest load {load:.3}%, longest {longest:.1} µs", mean / f64::from(*count));
+        println!(
+            "{name}: {count} of them, mean {:.2} µs a block each, highest load {load:.3}%, longest {longest:.1} µs",
+            mean / f64::from(*count)
+        );
     }
     // Ours, made above.
     std::fs::remove_dir_all(&folder).unwrap();
