@@ -156,6 +156,13 @@ opentelemetry = "0.33"
 opentelemetry_sdk = "0.33"
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace", "metrics", "internal-logs"] }
 
+# ── Patches ──
+# neural-amp-modeler (rig-dsp, nam-library) runs every capture on valverig-nam;
+# today's Studio patches it to its vendored copy, which adds wide x86 registers
+# with bit-for-bit the same output (FTS-PATCH.md in that folder).
+[patch.crates-io]
+valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
+
 # ── Profiles: today's Studio's, so kache keys for the crates both use match ──
 # (FastTrackStudios/studio main, Cargo.toml). Change them only fleet-wide.
 
