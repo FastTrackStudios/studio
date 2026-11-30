@@ -98,6 +98,7 @@ sound-card = { path = "features/engine/devices/sound-card" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
+theme = { path = "features/ui/kit/theme" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
 track = { path = "features/project/tracks/track" }
