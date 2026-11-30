@@ -497,6 +497,7 @@ impl Engine {
             | Action::Group(_)
             | Action::MixSnapshot(_)
             | Action::Timebase(_)
+            | Action::Editing(_)
             | Action::History(_) => {
                 let project = action.project().expect("each of these is a project action");
                 // Through `execute`, so an item linked to another takes it along.
@@ -520,7 +521,10 @@ impl Engine {
             | Action::ControlSurface(_)
             | Action::MidiDevice(_)
             | Action::PluginHost(_)
-            | Action::SetPlayback(_) => Err(Refusal::Action(ActionError::NotServed {
+            | Action::SetPlayback(_)
+            // Computed edits and their reads: an editing engine's, not built yet.
+            | Action::Edit(_)
+            | Action::EditRead(_) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
         }

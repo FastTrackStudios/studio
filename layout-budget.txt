@@ -43,7 +43,7 @@
    0 dynamics-view
    2 edit-classes-dsp
    0 edit-plan-dsp
-   7 editing
+  23 editing
   12 effect-stack
    0 engine
    3 engraver

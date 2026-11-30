@@ -45,9 +45,9 @@ use alloc::{
 use core::fmt;
 
 use action_call::{Call, CallError, Value};
+use project::lanes;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use project::lanes;
 use session::{Author, Permission};
 
 /// Reading what the engine holds: the actions that change nothing.
@@ -196,7 +196,10 @@ impl Action {
     /// Its catalog entry.
     pub fn entry(&self) -> &'static Entry {
         let name = self.name();
-        CATALOG.iter().find(|entry| entry.name == name).expect("every action is in the catalog: the table makes both")
+        CATALOG
+            .iter()
+            .find(|entry| entry.name == name)
+            .expect("every action is in the catalog: the table makes both")
     }
 
     /// The session permission it needs from whoever asks
@@ -226,12 +229,15 @@ impl Action {
             Action::Group(action) => P::Group(action.clone()),
             Action::MixSnapshot(action) => P::Snapshot(action.clone()),
             Action::Timebase(action) => P::Timebase(action.clone()),
+            Action::Editing(action) => P::Editing(action.clone()),
             Action::History(action) => P::History(*action),
             Action::Transport(_)
             | Action::Timeline(_)
             | Action::AudioItem(_)
             | Action::MidiItem(_)
             | Action::VideoItem(_)
+            | Action::Edit(_)
+            | Action::EditRead(_)
             | Action::Session(_)
             | Action::Sync(_)
             | Action::Connection(_)
@@ -314,6 +320,11 @@ pub enum Refusal {
     MixSnapshot(mix_snapshot::SnapshotError),
     #[error(transparent)]
     Timebase(timebase::TimebaseError),
+    #[error(transparent)]
+    Editing(editing::EditingError),
+    /// A computed edit's or a read's refusal.
+    #[error(transparent)]
+    Edit(editing::RequestError),
     /// The project's own rule, undo and redo included.
     #[error(transparent)]
     Project(project::ProjectRefusal),
@@ -366,6 +377,7 @@ impl From<project::ProjectError> for Refusal {
             E::Group(why) => Refusal::Group(why),
             E::Snapshot(why) => Refusal::MixSnapshot(why),
             E::Timebase(why) => Refusal::Timebase(why),
+            E::Editing(why) => Refusal::Editing(why),
             E::Project(why) => Refusal::Project(why),
         }
     }
@@ -386,6 +398,7 @@ from_errors!(
     AudioItem(audio_item::AudioItemError),
     MidiItem(midi_item::MidiItemError),
     VideoItem(video_item::VideoItemError),
+    Edit(editing::RequestError),
     Session(session::SessionError),
     Sync(sync::SyncError),
     Connection(carrier::CarrierError),
@@ -404,8 +417,12 @@ from_errors!(
 /// here), [`CATALOG`], reading each contract's action from a [`Value`], and
 /// `From` each contract's action.
 macro_rules! inner {
-    ($action:ident) => { $action };
-    ($action:ident, $field:ident) => { &$action.$field };
+    ($action:ident) => {
+        $action
+    };
+    ($action:ident, $field:ident) => {
+        &$action.$field
+    };
 }
 
 macro_rules! actions {
@@ -476,8 +493,26 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         true
     }
     let edits = [
-        "track", "item", "tempo", "marker", "routing", "mixer", "fx", "automation", "comping", "takes", "recording", "group",
-        "mix_snapshot", "timebase", "history", "audio_item", "midi_item", "video_item",
+        "track",
+        "item",
+        "tempo",
+        "marker",
+        "routing",
+        "mixer",
+        "fx",
+        "automation",
+        "comping",
+        "takes",
+        "recording",
+        "group",
+        "mix_snapshot",
+        "timebase",
+        "editing",
+        "edit",
+        "history",
+        "audio_item",
+        "midi_item",
+        "video_item",
     ];
     let mut n = 0;
     while n < edits.len() {
@@ -702,6 +737,70 @@ actions! {
         MoveSnapshot "move_snapshot" Changes,
         CompareSnapshot "compare_snapshot" Changes,
         KeepSnapshot "keep_snapshot" Changes,
+    }
+    Editing("editing", editing::EditingAction, editing::EditingAction) {
+        AddEditGroup "add_edit_group" Changes,
+        RemoveEditGroup "remove_edit_group" Destroys,
+        RenameEditGroup "rename_edit_group" Changes,
+        SetGroupTracks "set_group_tracks" Changes,
+        SetTrackLanes "set_track_lanes" Changes,
+        LinkGroup "link_group" Changes,
+        SetPreset "set_preset" Changes,
+        SetSettings "set_settings" Changes,
+        SetDetectSettings "set_detect_settings" Changes,
+        SetNoteMap "set_note_map" Changes,
+        SetPlan "set_plan" Changes,
+        AddEvent "add_event" Changes,
+        RemoveEditEvents "remove_edit_events" Destroys,
+        MoveEvent "move_event" Changes,
+        MarkEvents "mark_events" Changes,
+        RenameEvents "rename_events" Changes,
+        ReplaceFound "replace_found" Changes,
+        SetPlaced "set_placed" Changes,
+        AddZone "add_zone" Changes,
+        EditZone "edit_zone" Changes,
+        RemoveZone "remove_zone" Destroys,
+        ReplaceFoundZones "replace_found_zones" Changes,
+    }
+    Edit("edit", editing::EditRequest, editing::EditRequest) {
+        SetUpLanes "set_up_lanes" Changes,
+        Detect "detect" Changes,
+        AddSnappedEvent "add_snapped_event" Changes,
+        Apply "apply" Changes,
+        Fix "fix" Changes,
+        Plan "plan" Changes,
+        QuantizeEvents "quantize_events" Changes,
+        Requantize "requantize" Changes,
+        Revert "revert" Changes,
+        Place "place" Changes,
+        Stretch "stretch" Changes,
+        Delete "delete" Destroys,
+        RemoveSpan "remove_span" Destroys,
+        Level "level" Changes,
+        FindZones "find_zones" Changes,
+        GridFromNotes "grid_from_notes" Changes,
+        EventsToNotes "events_to_notes" Changes,
+        KeyFromEvents "key_from_events" Changes,
+        RenewIds "renew_ids" Changes,
+        Bench "bench" Changes,
+    }
+    EditRead("edit_read", editing::EditQuery, editing::EditQuery) {
+        Events "events" Reads,
+        Explain "explain" Reads,
+        Audit "audit" Reads,
+        Bars "bars" Reads,
+        Slices "slices" Reads,
+        Review "review" Reads,
+        Compare "compare" Reads,
+        Groove "groove" Reads,
+        NotesInStep "notes_in_step" Reads,
+        NoteMap "note_map" Reads,
+        Fundamental "fundamental" Reads,
+        Settings "settings" Reads,
+        DetectSettings "detect_settings" Reads,
+        Zones "zones" Reads,
+        ChangeList "change_list" Reads,
+        Scope "scope" Reads,
     }
     History("history", project::HistoryAction, project::HistoryAction) {
         Undo "undo" Changes,

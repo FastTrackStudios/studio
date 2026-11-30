@@ -254,6 +254,36 @@ fn song() -> ProjectState {
             .into(),
         ])
         .expect("the mixing is allowed");
+    let mut kit = editing::EditGroup::new(editing::EditGroupId(1), "Kit", editing::Preset::plain());
+    kit.tracks = vec![editing::GroupTrack::new(TrackId(2), [editing::ClassLabel::new("Kick")])];
+    kit.events = vec![editing::Event::new(
+        editing::EventId::new("k1"),
+        editing::ClassLabel::new("Kick"),
+        1.5,
+    )];
+    kit.zones = vec![editing::Zone {
+        id: editing::ZoneId(1),
+        start: 4.0,
+        end: 6.0,
+        kind: editing::ZoneKind::Fill,
+        origin: editing::ZoneOrigin::Manual,
+        note: String::new(),
+        grid: None,
+    }];
+    song = song
+        .apply_all(&[
+            editing::EditingAction::AddEditGroup { group: kit }.into(),
+            editing::EditingAction::SetTrackLanes {
+                id: editing::EditGroupId(1),
+                track: TrackId(2),
+                lanes: Some(editing::EditLanes {
+                    source: comping::LaneId(1),
+                    edit: comping::LaneId(2),
+                }),
+            }
+            .into(),
+        ])
+        .expect("the edit group is allowed");
     song
 }
 
@@ -396,6 +426,9 @@ fn the_view_isnt_written() {
         "effects",
         "envelopes",
         "groups",
+        "editing",
+        "edit-events",
+        "edit-zones",
         "mix-snapshots"
     ]);
     for view in ["playhead", "selection", "zoom", "scroll"] {
@@ -560,6 +593,67 @@ fn a_number_a_parameter_a_target_a_route_and_a_comps_order_are_each_one_action()
             owner: Owner::Track(TrackId(2)),
             action: CompingAction::MoveComp { id: CompId(2), to: 0 },
         })
+    );
+}
+
+/// An event marked, a zone approved, a group renamed: one line, one action each.
+#[test]
+fn an_edit_groups_events_and_zones_are_edited_one_action_each() {
+    use editing::{EditGroupId, EditingAction as E, EventId, EventMark, ZoneChange, ZoneId, ZoneOrigin};
+    let song = song();
+    let text = to_text(&song);
+    let event = text
+        .lines()
+        .find(|line| line.contains("id \"k1\""))
+        .expect("the event's line")
+        .to_owned();
+    let ghosted = text.replace(&event, &event.replace("flags ()", "flags (\"ghost\")"));
+    assert_eq!(
+        import(&ghosted, &song),
+        Ok(vec![
+            E::MarkEvents {
+                id: EditGroupId(1),
+                ids: vec![EventId::new("k1")],
+                mark: EventMark {
+                    ghost: Some(true),
+                    ..EventMark::default()
+                },
+            }
+            .into()
+        ]),
+        "{event}"
+    );
+    let zone = text
+        .lines()
+        .find(|line| line.contains("kind \"Fill\""))
+        .expect("the zone's line")
+        .to_owned();
+    let approved = text.replace(&zone, &zone.replace("origin \"Manual\"", "origin \"Approved\""));
+    assert_eq!(
+        import(&approved, &song),
+        Ok(vec![
+            E::EditZone {
+                id: EditGroupId(1),
+                zone: ZoneId(1),
+                change: ZoneChange {
+                    origin: Some(ZoneOrigin::Approved),
+                    ..ZoneChange::default()
+                },
+            }
+            .into()
+        ]),
+        "{zone}"
+    );
+    let renamed = text.replace("name \"Kit\"", "name \"Drums\"");
+    assert_eq!(
+        import(&renamed, &song),
+        Ok(vec![
+            E::RenameEditGroup {
+                id: EditGroupId(1),
+                name: "Drums".into()
+            }
+            .into()
+        ])
     );
 }
 
@@ -1316,14 +1410,158 @@ fn with_snapshots(project: ProjectState, (seeds, head): (Vec<SnapshotSeed>, Opti
     ProjectState::from(parts)
 }
 
+/// Edit groups from seeds: each over tracks no earlier group has, its
+/// tracks' lanes where they have two, some settings, a note map, a plan
+/// step, events (some riding an earlier one) and zones.
+#[derive(Debug, Clone)]
+struct EditSeed {
+    name: String,
+    tracks: Vec<(prop::sample::Index, bool, bool, f64, bool)>,
+    grid: u32,
+    strength: f64,
+    note: Option<u8>,
+    planned: bool,
+    events: Vec<(f64, u8, f64, [bool; 3], u8, String, Option<f64>, Option<u8>, bool)>,
+    zones: Vec<(f64, f64, u8, u8, Option<u32>)>,
+}
+
+fn edit_seeds() -> impl Strategy<Value = Vec<EditSeed>> {
+    let one = (
+        name(),
+        proptest::collection::vec(
+            (
+                any::<prop::sample::Index>(),
+                any::<bool>(),
+                any::<bool>(),
+                0.0..=1.0f64,
+                any::<bool>(),
+            ),
+            0..3,
+        ),
+        (1u32..33, 0.0..=1.0f64, proptest::option::of(1u8..128), any::<bool>()),
+        proptest::collection::vec(
+            (
+                0.0..100.0f64,
+                0u8..3,
+                0.0..=1.0f64,
+                any::<[bool; 3]>(),
+                0u8..3,
+                prop_oneof![Just(String::new()), name()],
+                proptest::option::of(0.0..100.0f64),
+                proptest::option::of(1u8..128),
+                any::<bool>(),
+            ),
+            0..5,
+        ),
+        proptest::collection::vec((0.0..100.0f64, 0.01..10.0f64, 0u8..3, 0u8..4, proptest::option::of(1u32..33)), 0..3),
+    )
+        .prop_map(|(name, tracks, (grid, strength, note, planned), events, zones)| EditSeed {
+            name,
+            tracks,
+            grid,
+            strength,
+            note,
+            planned,
+            events,
+            zones,
+        });
+    proptest::collection::vec(one, 0..3)
+}
+
+fn with_editing(project: ProjectState, seeds: Vec<EditSeed>) -> ProjectState {
+    use editing::{
+        ClassLabel, EditGroup, EditGroupId, EditLanes, Event, EventId, Flag, GroupTrack, Origin, PlanStep, Preset, Ride, RideKind, Zone,
+        ZoneId, ZoneKind, ZoneOrigin,
+    };
+    use project::lanes::Owner;
+    let classes = ["Kick", "Snare", "Bass"];
+    let mut taken = std::collections::BTreeSet::new();
+    let mut groups = Vec::new();
+    for (n, seed) in seeds.into_iter().enumerate() {
+        let mut group = EditGroup::new(EditGroupId(n as u64 + 1), seed.name, Preset::plain());
+        for (which, key, reference, weight, laned) in seed.tracks {
+            let all = project.tracks.all();
+            if all.is_empty() {
+                break;
+            }
+            let track = all[which.index(all.len())].id;
+            if !taken.insert(track) {
+                continue;
+            }
+            let mut entry = GroupTrack::new(track, [ClassLabel::new(classes[n % 3])]);
+            (entry.key, entry.reference, entry.weight) = (key, reference, weight);
+            let lanes = project.comping(Owner::Track(track));
+            if laned && lanes.lanes().len() >= 2 {
+                entry.lanes = Some(EditLanes {
+                    source: lanes.lanes()[0].id,
+                    edit: lanes.lanes()[1].id,
+                });
+            }
+            group.tracks.push(entry);
+        }
+        group.settings.grid = seed.grid;
+        group.settings.strength = seed.strength;
+        if let Some(note) = seed.note {
+            group.note_map.insert(ClassLabel::new("Kick"), note);
+        }
+        if seed.planned {
+            group.plan = vec![PlanStep {
+                lock: Some(ClassLabel::new("Kick")),
+                ..PlanStep::default()
+            }];
+        }
+        for (e, (at, class, confidence, [ghost, bleed, rides], origin, note, placed, velocity, pair)) in seed.events.into_iter().enumerate()
+        {
+            let mut event = Event::new(EventId::new(format!("e{e}")), ClassLabel::new(classes[class as usize]), at);
+            event.confidence = confidence;
+            if ghost {
+                event.flags.insert(Flag::Ghost);
+            }
+            if bleed {
+                event.flags.insert(Flag::Bleed);
+            }
+            event.origin = [Origin::Auto, Origin::Manual, Origin::Approved][origin as usize];
+            event.note = note;
+            event.placed = placed;
+            event.velocity = velocity;
+            if rides && e > 0 {
+                let kind = if pair { RideKind::Pair } else { RideKind::Grace };
+                if kind == RideKind::Pair {
+                    event.flags.insert(Flag::Pair);
+                }
+                event.ride = Some(Ride {
+                    leader: EventId::new(format!("e{}", e - 1)),
+                    kind,
+                });
+            }
+            group.events.push(event);
+        }
+        for (z, (start, length, kind, origin, grid)) in seed.zones.into_iter().enumerate() {
+            group.zones.push(Zone {
+                id: ZoneId(z as u64 + 1),
+                start,
+                end: start + length,
+                kind: [ZoneKind::Fill, ZoneKind::Protect, ZoneKind::Grid][kind as usize],
+                origin: [ZoneOrigin::Auto, ZoneOrigin::Manual, ZoneOrigin::Approved, ZoneOrigin::Rejected][origin as usize],
+                note: String::new(),
+                grid,
+            });
+        }
+        groups.push(group);
+    }
+    let mut parts = Parts::from(project);
+    parts.editing = editing::Editing::from_groups(groups);
+    ProjectState::from(parts)
+}
+
 fn project() -> impl Strategy<Value = ProjectState> {
-    (parts(), comping_seed(), recording_settings(), mixing(), group_seeds(), snapshot_seeds(), 0u8..4).prop_map(
-        |(mut parts, seed, recording, settings, groups, snapshots, timebase)| {
+    (parts(), comping_seed(), recording_settings(), mixing(), group_seeds(), snapshot_seeds(), 0u8..4, edit_seeds()).prop_map(
+        |(mut parts, seed, recording, settings, groups, snapshots, timebase, edits)| {
             parts.recording = recording;
             parts.timebase = [timebase::Timebase::Time, timebase::Timebase::Beats, timebase::Timebase::BeatsPosition, timebase::Timebase::BeatsStretch]
                 [timebase as usize];
             let parts = with_mixing(parts, settings, groups);
-            with_snapshots(with_comping(parts, seed), snapshots)
+            with_editing(with_snapshots(with_comping(parts, seed), snapshots), edits)
         },
     )
 }

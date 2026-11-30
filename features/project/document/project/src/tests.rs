@@ -1017,3 +1017,128 @@ fn an_envelope_is_retargeted_only_onto_a_parameter_that_is_there() {
         Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere }))
     );
 }
+
+// ── edit groups ─────────────────────────────────────────────────────────
+
+mod edit_groups {
+    extern crate std;
+    use std::vec;
+
+    use comping::{CompingAction as C, Lane, LaneId};
+    use editing::{EditGroup, EditGroupId, EditLanes, EditingAction as E, GroupTrack, Preset};
+    use track::{TrackAction, TrackError, TrackId};
+
+    use crate::{
+        ProjectAction, ProjectError, ProjectRefusal, ProjectState,
+        lanes::{LaneAction, Owner},
+    };
+
+    const G: EditGroupId = EditGroupId(1);
+
+    /// Track 1 with lanes 1 and 2, track 2 with none, and a group of both.
+    fn grouped() -> ProjectState {
+        let tracks = [track::Track::new(TrackId(1), "Kick"), track::Track::new(TrackId(2), "Snare")];
+        let mut project = ProjectState::from_parts(tracks, []);
+        for lane in [1, 2] {
+            project = project
+                .apply(&ProjectAction::Lanes(LaneAction {
+                    owner: Owner::Track(TrackId(1)),
+                    action: C::AddLane {
+                        lane: Lane::new(LaneId(lane), ""),
+                        at: None,
+                    },
+                }))
+                .unwrap();
+        }
+        let mut group = EditGroup::new(G, "Drums", Preset::plain());
+        group.tracks = vec![GroupTrack::new(TrackId(1), []), GroupTrack::new(TrackId(2), [])];
+        project.apply(&E::AddEditGroup { group }.into()).unwrap()
+    }
+
+    fn lanes() -> EditLanes {
+        EditLanes {
+            source: LaneId(1),
+            edit: LaneId(2),
+        }
+    }
+
+    #[test]
+    fn a_groups_tracks_must_be_tracks_and_its_lanes_their_lanes() {
+        let mut group = EditGroup::new(EditGroupId(2), "Bass", Preset::plain());
+        group.tracks = vec![GroupTrack::new(TrackId(9), [])];
+        assert_eq!(
+            grouped().apply(&E::AddEditGroup { group }.into()),
+            Err(ProjectError::Track(TrackError::NoSuchTrack { id: TrackId(9) }))
+        );
+        let laned = grouped()
+            .apply(
+                &E::SetTrackLanes {
+                    id: G,
+                    track: TrackId(1),
+                    lanes: Some(lanes()),
+                }
+                .into(),
+            )
+            .unwrap();
+        assert_eq!(laned.editing.group(G).unwrap().tracks[0].lanes, Some(lanes()));
+        assert_eq!(
+            grouped().apply(
+                &E::SetTrackLanes {
+                    id: G,
+                    track: TrackId(2),
+                    lanes: Some(lanes())
+                }
+                .into()
+            ),
+            Err(ProjectError::Project(ProjectRefusal::NoSuchLane {
+                owner: Owner::Track(TrackId(2)),
+                lane: LaneId(1)
+            }))
+        );
+    }
+
+    #[test]
+    fn a_removed_track_leaves_its_group_and_a_removed_lane_its_track() {
+        let laned = grouped()
+            .apply(
+                &E::SetTrackLanes {
+                    id: G,
+                    track: TrackId(1),
+                    lanes: Some(lanes()),
+                }
+                .into(),
+            )
+            .unwrap();
+        let unlaned = laned
+            .apply(&ProjectAction::Lanes(LaneAction {
+                owner: Owner::Track(TrackId(1)),
+                action: C::RemoveLane { id: LaneId(2) },
+            }))
+            .unwrap();
+        assert_eq!(unlaned.editing.group(G).unwrap().tracks[0].lanes, None);
+        let removed = laned.apply(&TrackAction::RemoveTrack { id: TrackId(2) }.into()).unwrap();
+        let tracks: vec::Vec<TrackId> = removed.editing.group(G).unwrap().tracks.iter().map(|t| t.track).collect();
+        assert_eq!(tracks, [TrackId(1)]);
+    }
+
+    #[test]
+    fn edit_groups_are_built_and_cleared_with_the_project() {
+        let project = grouped()
+            .apply(
+                &E::SetTrackLanes {
+                    id: G,
+                    track: TrackId(1),
+                    lanes: Some(lanes()),
+                }
+                .into(),
+            )
+            .unwrap();
+        let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();
+        assert_eq!(built, project);
+        let cleared = project.apply_all(&project.clearing_actions()).unwrap();
+        assert!(cleared.editing.groups().is_empty());
+        // And through its description: made valid against its tracks.
+        let parts = crate::Parts::from(project.clone());
+        assert_eq!(ProjectState::from(parts), project);
+    }
+}

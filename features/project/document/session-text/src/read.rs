@@ -70,6 +70,10 @@ pub struct Read {
     pub groups: Vec<(GroupId, Group, Place)>,
     /// Each snapshot as written, and where.
     pub snapshots: Vec<(SnapshotId, Snapshot, Place)>,
+    /// Each edit group as written (its events and zones in it), and where;
+    /// where each of its events and zones is.
+    pub editing: Vec<(editing::EditGroup, Place)>,
+    pub edit_places: BTreeMap<(u64, String), Place>,
     /// Where each owner's comping is.
     pub owners: BTreeMap<Owner, Place>,
     pub tempo: Place,
@@ -506,6 +510,40 @@ impl<'t> Reader<'t> {
             data.insert((*name).to_string(), value);
         }
         Ok(data)
+    }
+
+    /// A line written by the mirror, read as `T`, without the keys in
+    /// `besides` (the line's own, like `group`).
+    fn mirrored<T: serde::de::DeserializeOwned>(&self, value: &Value, what: &'static str, besides: &[&str]) -> Result<(T, Place)> {
+        let place = self.place(value.span);
+        let mut form = crate::mirror::to_json(value).map_err(|why| self.unread(value, what, why))?;
+        if let Some(fields) = form.as_object_mut() {
+            for key in besides {
+                fields.remove(*key);
+            }
+        }
+        let read = crate::mirror::read(form).map_err(|why| self.unread(value, what, why))?;
+        Ok((read, place))
+    }
+
+    fn unread(&self, line: &Value, what: &'static str, why: crate::mirror::Unread<'_>) -> TextError {
+        match why {
+            crate::mirror::Unread::Here(at, expected) => self.error(
+                at.span,
+                Problem::Expected {
+                    what: expected,
+                    found: shown(at),
+                },
+            ),
+            crate::mirror::Unread::Refused(why) => self.error(line.span, Problem::Invalid { what, why }),
+        }
+    }
+
+    /// The `group` an event's or a zone's line names.
+    fn group_of(&self, value: &Value) -> Result<(u64, Place)> {
+        let mut fields = self.fields(value, "an event or zone of an edit group ({group 1, id …})")?;
+        let group = self.whole(self.required(&mut fields, "group")?, "an edit group's id")?;
+        Ok((group, self.place(value.span)))
     }
 
     /// `1` to `5` stars, or `down`.
@@ -1214,7 +1252,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 19] = [
+const SECTIONS: [&str; 22] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1234,6 +1272,9 @@ const SECTIONS: [&str; 19] = [
     "envelopes",
     "groups",
     "mix-snapshots",
+    "editing",
+    "edit-events",
+    "edit-zones",
 ];
 
 /// Read session text. An entry with no id gets the next one free of
@@ -1276,6 +1317,68 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
             None => Vec::new(),
         })
     };
+    for line in list(&reader, &mut root, "editing")? {
+        let (mut group, place) = reader.mirrored::<editing::EditGroup>(&line, "edit group", &[])?;
+        group.events.clear();
+        group.zones.clear();
+        if out.editing.iter().any(|(other, _)| other.id == group.id) {
+            return Err(reader.error(
+                line.span,
+                Problem::Repeated {
+                    what: "edit group",
+                    id: group.id.0,
+                },
+            ));
+        }
+        out.editing.push((group, place));
+    }
+    for line in list(&reader, &mut root, "edit-events")? {
+        let (group, place) = reader.group_of(&line)?;
+        let (event, _) = reader.mirrored::<editing::Event>(&line, "edit event", &["group"])?;
+        let Some((into, _)) = out.editing.iter_mut().find(|(other, _)| other.id.0 == group) else {
+            return Err(reader.error(
+                line.span,
+                Problem::NotKept {
+                    what: "edit event",
+                    why: "its group isn't there",
+                },
+            ));
+        };
+        if out.edit_places.insert((group, format!("event {}", event.id.0)), place).is_some() {
+            return Err(reader.error(
+                line.span,
+                Problem::NotKept {
+                    what: "edit event",
+                    why: "another event of its group has its id",
+                },
+            ));
+        }
+        into.events.push(event);
+    }
+    for line in list(&reader, &mut root, "edit-zones")? {
+        let (group, place) = reader.group_of(&line)?;
+        let (zone, _) = reader.mirrored::<editing::Zone>(&line, "edit zone", &["group"])?;
+        let Some((into, _)) = out.editing.iter_mut().find(|(other, _)| other.id.0 == group) else {
+            return Err(reader.error(
+                line.span,
+                Problem::NotKept {
+                    what: "edit zone",
+                    why: "its group isn't there",
+                },
+            ));
+        };
+        if out.edit_places.insert((group, format!("zone {}", zone.id.0)), place).is_some() {
+            return Err(reader.error(
+                line.span,
+                Problem::Repeated {
+                    what: "edit zone",
+                    id: zone.id.0,
+                },
+            ));
+        }
+        into.zones.push(zone);
+    }
+    out.parts.editing = editing::Editing::from_groups(out.editing.iter().map(|(group, _)| group.clone()));
     if let Some(timebase) = root.take("timebase") {
         out.parts.timebase = reader.word(timebase)?;
     }

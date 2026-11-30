@@ -107,6 +107,7 @@ dependencies = [
  "carrier",
  "comping",
  "control-surface",
+ "editing",
  "fx-chain",
  "group",
  "item",
@@ -8164,6 +8165,7 @@ version = "0.1.0"
 dependencies = [
  "automation",
  "comping",
+ "editing",
  "fx-chain",
  "group",
  "item",
@@ -11280,6 +11282,7 @@ dependencies = [
  "architect",
  "automation",
  "comping",
+ "editing",
  "fx-chain",
  "group",
  "item",
@@ -11304,6 +11307,7 @@ version = "0.1.0"
 dependencies = [
  "automation",
  "comping",
+ "editing",
  "fx-chain",
  "group",
  "item",
@@ -11333,6 +11337,7 @@ name = "project-document"
 version = "0.1.0"
 dependencies = [
  "comping",
+ "editing",
  "group",
  "item",
  "loro",
@@ -12973,6 +12978,7 @@ version = "0.1.0"
 dependencies = [
  "automation",
  "comping",
+ "editing",
  "fx-chain",
  "group",
  "item",
@@ -12984,6 +12990,8 @@ dependencies = [
  "proptest",
  "recording",
  "routing",
+ "serde",
+ "serde_json",
  "styx-tree",
  "tempo-map",
  "thiserror 2.0.21",

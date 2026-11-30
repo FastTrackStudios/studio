@@ -22,7 +22,7 @@ use routing::{Channels, Destination, MidiRoute, Send, Tap};
 use tempo_map::{TempoPoint, TempoShape, TimeSignature};
 use track::Track;
 
-use crate::{VERSION, words::Word};
+use crate::{VERSION, mirror, words::Word};
 
 /// One `{field value, …}` line being built.
 struct Line(Vec<String>);
@@ -789,6 +789,25 @@ fn envelope(envelope: &Envelope) -> String {
     line.done()
 }
 
+/// An edit group's own line: everything but its events and zones (their
+/// own lines), as its serde form (`mirror`).
+fn edit_group(group: &editing::EditGroup) -> String {
+    let mut form = serde_json::to_value(group).expect("our own values serialize");
+    let fields = form.as_object_mut().expect("a group is an object");
+    fields.remove("events");
+    fields.remove("zones");
+    mirror::json(&form)
+}
+
+/// An event's or a zone's line: its serde form, with its group's id.
+fn in_group(group: editing::EditGroupId, value: &impl serde::Serialize) -> String {
+    let mut form = serde_json::to_value(value).expect("our own values serialize");
+    form.as_object_mut()
+        .expect("an event or zone is an object")
+        .insert("group".into(), group.0.into());
+    mirror::json(&form)
+}
+
 /// A `name (` … `)` list, one entry per line.
 fn list(out: &mut String, name: &str, lines: impl IntoIterator<Item = String>) {
     let lines: Vec<String> = lines.into_iter().collect();
@@ -823,6 +842,7 @@ pub fn to_text(project: &ProjectState) -> String {
         groups,
         snapshots,
         timebase,
+        editing,
     } = Parts::from(project.clone());
     let mut out = String::new();
     let _ = writeln!(out, "// A Studio session. Edit it and import it: what changed is applied as one undo step.");
@@ -854,6 +874,23 @@ pub fn to_text(project: &ProjectState) -> String {
     list(&mut out, "effects", fx.iter().flat_map(|chains| chains.slots.iter().map(|slot| effect(chains.chain, slot))));
     list(&mut out, "envelopes", envelopes.iter().map(envelope));
     list(&mut out, "groups", groups.all().map(|(id, slot)| group(id, slot)));
+    list(&mut out, "editing", editing.groups().iter().map(edit_group));
+    list(
+        &mut out,
+        "edit-events",
+        editing
+            .groups()
+            .iter()
+            .flat_map(|group| group.events.iter().map(|event| in_group(group.id, event))),
+    );
+    list(
+        &mut out,
+        "edit-zones",
+        editing
+            .groups()
+            .iter()
+            .flat_map(|group| group.zones.iter().map(|zone| in_group(group.id, zone))),
+    );
     list(
         &mut out,
         "mix-snapshots",

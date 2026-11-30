@@ -68,6 +68,10 @@ const SNAPSHOT_ORDER: &str = "mix-snapshot-order";
 const MIXING: &str = "mixing";
 const GANGING: &str = "ganging";
 const SNAPSHOT_HEAD: &str = "mix-snapshot-head";
+const EDIT_GROUPS: &str = "edit-groups";
+const EDIT_GROUP_ORDER: &str = "edit-group-order";
+const EDIT_EVENTS: &str = "edit-events";
+const EDIT_ZONES: &str = "edit-zones";
 
 /// One copy of the project as a Loro document, with its own undo: what
 /// `project-document` and `session-history` each hold behind a lock.
@@ -401,8 +405,81 @@ fn view(doc: &LoroDoc) -> ProjectState {
         groups,
         snapshots: MixSnapshots::from_parts(snapshots, head),
         timebase,
+        editing: read_editing(doc),
     }
     .into()
+}
+
+/// The edit groups: each group's own fields by its id, in their order;
+/// its events and zones each a record of their own, keyed `group/id`.
+fn read_editing(doc: &LoroDoc) -> editing::Editing {
+    let mut events: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+    for (key, event) in read_records::<serde_json::Value>(doc, EDIT_EVENTS) {
+        if let Some((group, _)) = key.split_once('/') {
+            events.entry(group.into()).or_default().push(event);
+        }
+    }
+    let mut zones: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+    for (key, zone) in read_records::<serde_json::Value>(doc, EDIT_ZONES) {
+        if let Some((group, _)) = key.split_once('/') {
+            zones.entry(group.into()).or_default().push(zone);
+        }
+    }
+    let groups: Vec<(String, serde_json::Value)> = read_records(doc, EDIT_GROUPS);
+    let groups = in_order(
+        &read_list(doc, EDIT_GROUP_ORDER),
+        groups.into_iter().map(|(key, group)| (key.clone(), (key, group))).collect(),
+    );
+    editing::Editing::from_groups(groups.into_iter().filter_map(|(key, mut group)| {
+        let fields = group.as_object_mut()?;
+        fields.insert("events".into(), serde_json::Value::Array(events.remove(&key).unwrap_or_default()));
+        fields.insert("zones".into(), serde_json::Value::Array(zones.remove(&key).unwrap_or_default()));
+        // A record a merge left unreadable is left out.
+        serde_json::from_value::<editing::EditGroup>(group).ok()
+    }))
+}
+
+/// A group's own fields: everything but its events and zones.
+fn edit_group_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .editing
+        .groups()
+        .iter()
+        .map(|group| {
+            let mut fields = fields_of(group);
+            fields.remove("events");
+            fields.remove("zones");
+            (group.id.0.to_string(), fields)
+        })
+        .collect()
+}
+
+fn edit_event_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .editing
+        .groups()
+        .iter()
+        .flat_map(|group| {
+            group
+                .events
+                .iter()
+                .map(move |event| (format!("{}/{}", group.id.0, event.id.0), fields_of(event)))
+        })
+        .collect()
+}
+
+fn edit_zone_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .editing
+        .groups()
+        .iter()
+        .flat_map(|group| {
+            group
+                .zones
+                .iter()
+                .map(move |zone| (format!("{}/{}", group.id.0, zone.id.0), fields_of(zone)))
+        })
+        .collect()
 }
 
 fn read_items(doc: &LoroDoc) -> Vec<Item> {
@@ -675,6 +752,23 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
     }
     if before.snapshots.head != after.snapshots.head || song.get(SNAPSHOT_HEAD).is_none() && after.snapshots.head.is_some() {
         song.insert(SNAPSHOT_HEAD, to_loro(&serde_json::to_value(after.snapshots.head).expect("an id serializes")))?;
+    }
+    // Edit groups: a group's fields one per fact, each event and zone a
+    // record of its own (thousands a song), so two people marking two
+    // events both keep their change.
+    if before.editing != after.editing {
+        write_records(&doc.get_map(EDIT_GROUPS), &edit_group_records(before), &edit_group_records(after))?;
+        write_order(
+            &doc.get_movable_list(EDIT_GROUP_ORDER),
+            &after
+                .editing
+                .groups()
+                .iter()
+                .map(|group| group.id.0.to_string())
+                .collect::<Vec<_>>(),
+        )?;
+        write_records(&doc.get_map(EDIT_EVENTS), &edit_event_records(before), &edit_event_records(after))?;
+        write_records(&doc.get_map(EDIT_ZONES), &edit_zone_records(before), &edit_zone_records(after))?;
     }
     Ok(())
 }

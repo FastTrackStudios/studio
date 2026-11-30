@@ -9,6 +9,9 @@
 //! change rounding differently, a parameter the target no longer sets),
 //! it's removed and added whole instead.
 
+extern crate alloc;
+use std::collections as alloc_map;
+
 use automation::{AutomationAction, Envelope};
 use fx_chain::{FxAction, Slot};
 use comping::{Choice, Comp, Comping, CompingAction, Edge, LaneId};
@@ -55,6 +58,7 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.envelopes(to);
     plan.groups(to);
     plan.snapshots(to);
+    plan.editing(to);
     if plan.state == *to {
         plan.actions
     } else {
@@ -592,6 +596,247 @@ impl Plan {
             let will = to.timebases.track(track.id);
             if self.state.timebases.track(track.id) != will {
                 self.push(TimebaseAction::SetTrackTimebase { track: track.id, timebase: will });
+            }
+        }
+    }
+
+    /// Each edit group: gone ones removed, new ones added whole, a changed
+    /// one by its own actions (name, tracks, link, preset, settings, note
+    /// map, plan; each event and zone), added again whole where those don't
+    /// make it exactly; then put in the target's order.
+    fn editing(&mut self, to: &ProjectState) {
+        use editing::{DetectPatch, EditingAction as E, Patch};
+        let gone: Vec<_> = self
+            .state
+            .editing
+            .groups()
+            .iter()
+            .map(|g| g.id)
+            .filter(|id| to.editing.group(*id).is_none())
+            .collect();
+        for id in gone {
+            self.push(E::RemoveEditGroup { id });
+        }
+        // Tracks leaving a group let go first: a track is in one group only,
+        // and the group it goes to may come before.
+        for group in to.editing.groups() {
+            let Some(now) = self.state.editing.group(group.id).cloned() else {
+                continue;
+            };
+            if now.tracks.iter().any(|t| !group.has(t.track)) {
+                let kept = now.tracks.iter().filter(|t| group.has(t.track)).cloned().collect();
+                self.push(E::SetGroupTracks {
+                    id: group.id,
+                    tracks: kept,
+                });
+            }
+        }
+        for group in to.editing.groups() {
+            let id = group.id;
+            let Some(now) = self.state.editing.group(id).cloned() else {
+                self.push(E::AddEditGroup { group: group.clone() });
+                continue;
+            };
+            if now == *group {
+                continue;
+            }
+            let mut edits: Vec<E> = Vec::new();
+            if now.name != group.name {
+                edits.push(E::RenameEditGroup {
+                    id,
+                    name: group.name.clone(),
+                });
+            }
+            if now.tracks != group.tracks {
+                let lanes_only = now.tracks.len() == group.tracks.len()
+                    && now.tracks.iter().zip(&group.tracks).all(|(a, b)| {
+                        editing::GroupTrack {
+                            lanes: b.lanes,
+                            ..a.clone()
+                        } == *b
+                    });
+                if lanes_only {
+                    for (a, b) in now.tracks.iter().zip(&group.tracks).filter(|(a, b)| a.lanes != b.lanes) {
+                        edits.push(E::SetTrackLanes {
+                            id,
+                            track: a.track,
+                            lanes: b.lanes,
+                        });
+                    }
+                } else {
+                    edits.push(E::SetGroupTracks {
+                        id,
+                        tracks: group.tracks.clone(),
+                    });
+                }
+            }
+            if now.linked != group.linked {
+                edits.push(E::LinkGroup { id, slot: group.linked });
+            }
+            if now.preset != group.preset {
+                edits.push(E::SetPreset {
+                    id,
+                    preset: group.preset.clone(),
+                });
+            }
+            if now.settings != group.settings {
+                // Every field, as a patch (a field the target clears isn't one a
+                // patch can clear: then the group is added again whole).
+                let patch: Patch =
+                    serde_json::from_value(serde_json::to_value(&group.settings).expect("settings serialize")).unwrap_or_default();
+                edits.push(E::SetSettings { id, patch, reset: false });
+            }
+            if now.detect != group.detect {
+                let patch: DetectPatch =
+                    serde_json::from_value(serde_json::to_value(group.detect).expect("settings serialize")).unwrap_or_default();
+                edits.push(E::SetDetectSettings { id, patch });
+            }
+            if now.note_map != group.note_map {
+                let mut set: alloc_map::BTreeMap<editing::ClassLabel, u8> = group
+                    .note_map
+                    .iter()
+                    .filter(|(class, note)| now.note_map.get(*class) != Some(*note))
+                    .map(|(class, note)| (class.clone(), *note))
+                    .collect();
+                set.extend(
+                    now.note_map
+                        .keys()
+                        .filter(|class| !group.note_map.contains_key(*class))
+                        .map(|class| (class.clone(), 0)),
+                );
+                edits.push(E::SetNoteMap { id, set, clear: false });
+            }
+            if now.plan != group.plan {
+                edits.push(E::SetPlan {
+                    id,
+                    steps: group.plan.clone(),
+                });
+            }
+            // Events: the gone ones in one removal, each changed one by its
+            // move, mark and placing, new ones added.
+            let gone: Vec<editing::EventId> = now
+                .events
+                .iter()
+                .filter(|e| group.event(&e.id).is_none())
+                .map(|e| e.id.clone())
+                .collect();
+            let mut again: Vec<editing::EventId> = Vec::new();
+            let mut placed = alloc_map::BTreeMap::new();
+            for event in &group.events {
+                let Some(was) = now.event(&event.id) else { continue };
+                if was == event {
+                    continue;
+                }
+                if was.at != event.at {
+                    edits.push(E::MoveEvent {
+                        id,
+                        event: event.id.clone(),
+                        to: editing::Shift::To { seconds: event.at },
+                    });
+                }
+                let mut mark = editing::EventMark::default();
+                let moved = was.at != event.at;
+                let origin = if moved { editing::Origin::Manual } else { was.origin };
+                if origin != event.origin {
+                    mark.approve = Some(event.origin == editing::Origin::Approved);
+                }
+                for (flag, into) in [(editing::Flag::Ghost, &mut mark.ghost), (editing::Flag::Bleed, &mut mark.bleed)] {
+                    if was.flags.contains(&flag) != event.flags.contains(&flag) {
+                        *into = Some(event.flags.contains(&flag));
+                    }
+                }
+                if was.note != event.note {
+                    mark.note = Some(event.note.clone());
+                }
+                if was.ride != event.ride {
+                    match &event.ride {
+                        Some(ride) => mark.ride = Some(ride.clone()),
+                        None => mark.no_ride = true,
+                    }
+                }
+                if mark != editing::EventMark::default() {
+                    edits.push(E::MarkEvents {
+                        id,
+                        ids: alloc::vec![event.id.clone()],
+                        mark,
+                    });
+                }
+                if was.placed != event.placed {
+                    placed.insert(event.id.clone(), event.placed);
+                }
+                // What no action sets (its class, take, peak, confidence…):
+                // the event removed and added again.
+                let reachable = editing::Event {
+                    at: event.at,
+                    origin: event.origin,
+                    flags: event.flags.clone(),
+                    note: event.note.clone(),
+                    ride: event.ride.clone(),
+                    placed: event.placed,
+                    ..was.clone()
+                };
+                if reachable != *event {
+                    again.push(event.id.clone());
+                }
+            }
+            if !placed.is_empty() {
+                edits.push(E::SetPlaced { id, placed });
+            }
+            let mut removed = gone;
+            removed.extend(again.iter().cloned());
+            if !removed.is_empty() {
+                // Removed first, so a re-added event isn't marked before it's back.
+                edits.insert(0, E::RemoveEditEvents { id, ids: removed });
+            }
+            for event in group.events.iter().filter(|e| now.event(&e.id).is_none() || again.contains(&e.id)) {
+                edits.push(E::AddEvent { id, event: event.clone() });
+            }
+            for zone in now.zones.iter().filter(|z| group.zone(z.id).is_none()) {
+                edits.push(E::RemoveZone { id, zone: zone.id });
+            }
+            for zone in &group.zones {
+                match now.zone(zone.id) {
+                    None => edits.push(E::AddZone { id, zone: zone.clone() }),
+                    Some(was) if was == zone => {}
+                    Some(was) => {
+                        let mut change = editing::ZoneChange::default();
+                        if was.origin != zone.origin {
+                            change.origin = Some(zone.origin);
+                        }
+                        if was.kind != zone.kind {
+                            change.kind = Some(zone.kind);
+                        }
+                        if was.start != zone.start {
+                            change.start = Some(zone.start);
+                        }
+                        if was.end != zone.end {
+                            change.end = Some(zone.end);
+                        }
+                        if was.note != zone.note {
+                            change.note = Some(zone.note.clone());
+                        }
+                        if was.grid != zone.grid {
+                            change.grid = Some(zone.grid);
+                        }
+                        edits.push(E::EditZone { id, zone: zone.id, change });
+                    }
+                }
+            }
+            let edits: Vec<ProjectAction> = edits.into_iter().map(ProjectAction::from).collect();
+            if !self.attempt(edits, |state| state.editing.group(id) == Some(group)) {
+                self.attempt(
+                    alloc::vec![E::RemoveEditGroup { id }.into(), E::AddEditGroup { group: group.clone() }.into()],
+                    |_| true,
+                );
+            }
+        }
+        // In the target's order: from the first out of place, added again.
+        let order: Vec<_> = to.editing.groups().iter().map(|g| g.id).collect();
+        let now: Vec<_> = self.state.editing.groups().iter().map(|g| g.id).collect();
+        if let Some(first) = order.iter().zip(&now).position(|(a, b)| a != b) {
+            for group in &to.editing.groups()[first..] {
+                self.push(E::RemoveEditGroup { id: group.id });
+                self.push(E::AddEditGroup { group: group.clone() });
             }
         }
     }

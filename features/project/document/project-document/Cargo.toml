@@ -24,6 +24,7 @@ marker.workspace = true
 mixer.workspace = true
 routing.workspace = true
 comping.workspace = true
+editing.workspace = true
 timebase.workspace = true
 tempo-map.workspace = true
 group.workspace = true

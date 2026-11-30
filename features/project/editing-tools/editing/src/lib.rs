@@ -323,7 +323,10 @@ impl EditGroup {
     }
 
     fn event_mut(&mut self, id: &EventId) -> Result<&mut Event, EditingError> {
-        self.events.iter_mut().find(|e| &e.id == id).ok_or_else(|| EditingError::NoSuchEvent { id: id.clone() })
+        self.events
+            .iter_mut()
+            .find(|e| &e.id == id)
+            .ok_or_else(|| EditingError::NoSuchEvent { id: id.clone() })
     }
 
     fn sort(&mut self) {
@@ -379,12 +382,22 @@ impl Shift {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum EditingAction {
     /// Make an edit group.
-    AddGroup { group: EditGroup },
+    AddEditGroup {
+        group: EditGroup,
+    },
     /// Forget an edit group, its events and zones (its tracks and items stay).
-    RemoveGroup { id: EditGroupId },
-    RenameGroup { id: EditGroupId, name: String },
+    RemoveEditGroup {
+        id: EditGroupId,
+    },
+    RenameEditGroup {
+        id: EditGroupId,
+        name: String,
+    },
     /// Set which tracks the group cuts as one, and each one's part.
-    SetGroupTracks { id: EditGroupId, tracks: Vec<GroupTrack> },
+    SetGroupTracks {
+        id: EditGroupId,
+        tracks: Vec<GroupTrack>,
+    },
     /// Record a track's lanes around an edit, or forget them.
     SetTrackLanes {
         id: EditGroupId,
@@ -399,7 +412,10 @@ pub enum EditingAction {
         slot: Option<u32>,
     },
     /// Edit the group as another material.
-    SetPreset { id: EditGroupId, preset: Preset },
+    SetPreset {
+        id: EditGroupId,
+        preset: Preset,
+    },
     /// Change edit settings (`reset` first goes back to the preset's).
     SetSettings {
         id: EditGroupId,
@@ -408,7 +424,10 @@ pub enum EditingAction {
         #[serde(default)]
         reset: bool,
     },
-    SetDetectSettings { id: EditGroupId, patch: DetectPatch },
+    SetDetectSettings {
+        id: EditGroupId,
+        patch: DetectPatch,
+    },
     /// Set classes to written note numbers by hand (0 takes one out);
     /// `clear` lets go of the hand's map first.
     SetNoteMap {
@@ -419,17 +438,37 @@ pub enum EditingAction {
         clear: bool,
     },
     /// Keep a region plan with the song.
-    SetPlan { id: EditGroupId, steps: Vec<PlanStep> },
+    SetPlan {
+        id: EditGroupId,
+        steps: Vec<PlanStep>,
+    },
     /// Add one event (placed by hand: [`Origin::Manual`] unless said).
-    AddEvent { id: EditGroupId, event: Event },
+    AddEvent {
+        id: EditGroupId,
+        event: Event,
+    },
     /// Forget events: their markers go, their sound stays.
-    RemoveEvents { id: EditGroupId, ids: Vec<EventId> },
+    RemoveEditEvents {
+        id: EditGroupId,
+        ids: Vec<EventId>,
+    },
     /// Move an event's recorded time; it becomes hand-placed.
-    MoveEvent { id: EditGroupId, event: EventId, to: Shift },
+    MoveEvent {
+        id: EditGroupId,
+        event: EventId,
+        to: Shift,
+    },
     /// Set what is known about some events.
-    MarkEvents { id: EditGroupId, ids: Vec<EventId>, mark: EventMark },
+    MarkEvents {
+        id: EditGroupId,
+        ids: Vec<EventId>,
+        mark: EventMark,
+    },
     /// Give events new ids, keeping everything else (old `HITS_RENEW_IDS`).
-    RenameEvents { id: EditGroupId, renames: BTreeMap<EventId, EventId> },
+    RenameEvents {
+        id: EditGroupId,
+        renames: BTreeMap<EventId, EventId>,
+    },
     /// A detection's result: the found ([`Origin::Auto`]) events of
     /// `classes` (all when empty) inside `span` (everywhere when none)
     /// replaced by `events`; hand-placed and approved ones kept, and any
@@ -444,10 +483,23 @@ pub enum EditingAction {
         events: Vec<Event>,
     },
     /// Remember (or forget, `None`) where a hand placed events to play.
-    SetPlaced { id: EditGroupId, placed: BTreeMap<EventId, Option<f64>> },
-    AddZone { id: EditGroupId, zone: Zone },
-    EditZone { id: EditGroupId, zone: ZoneId, change: ZoneChange },
-    RemoveZone { id: EditGroupId, zone: ZoneId },
+    SetPlaced {
+        id: EditGroupId,
+        placed: BTreeMap<EventId, Option<f64>>,
+    },
+    AddZone {
+        id: EditGroupId,
+        zone: Zone,
+    },
+    EditZone {
+        id: EditGroupId,
+        zone: ZoneId,
+        change: ZoneChange,
+    },
+    RemoveZone {
+        id: EditGroupId,
+        zone: ZoneId,
+    },
     /// What finding found: the [`ZoneOrigin::Auto`] zones of `kind` inside
     /// `span` replaced by `zones`, none laid over a decided zone.
     ReplaceFoundZones {
@@ -498,13 +550,21 @@ pub enum EditingError {
 }
 
 fn check_time(at: f64) -> Result<(), EditingError> {
-    if at.is_finite() { Ok(()) } else { Err(EditingError::NotATime { at }) }
+    if at.is_finite() {
+        Ok(())
+    } else {
+        Err(EditingError::NotATime { at })
+    }
 }
 
 fn check_span(from: f64, to: f64) -> Result<(), EditingError> {
     check_time(from)?;
     check_time(to)?;
-    if to > from { Ok(()) } else { Err(EditingError::EmptySpan { from, to }) }
+    if to > from {
+        Ok(())
+    } else {
+        Err(EditingError::EmptySpan { from, to })
+    }
 }
 
 fn check_grid(grid: Option<u32>) -> Result<(), EditingError> {
@@ -517,7 +577,9 @@ fn check_grid(grid: Option<u32>) -> Result<(), EditingError> {
 fn check_event(event: &Event) -> Result<(), EditingError> {
     check_time(event.at)?;
     if !(0.0..=1.0).contains(&event.confidence) {
-        return Err(EditingError::BadConfidence { confidence: event.confidence });
+        return Err(EditingError::BadConfidence {
+            confidence: event.confidence,
+        });
     }
     if let Some(ride) = &event.ride
         && ride.leader == event.id
@@ -533,6 +595,57 @@ fn check_zone(zone: &Zone) -> Result<(), EditingError> {
 }
 
 impl Editing {
+    /// The editing state from whatever a merged document or an importer
+    /// holds, made valid by the rules the actions keep: a repeated group,
+    /// a track twice or in an earlier group, a weight out of range, an
+    /// event or zone that isn't one or repeats an id, each dropped; events
+    /// and zones in their order.
+    #[must_use]
+    pub fn from_groups(groups: impl IntoIterator<Item = EditGroup>) -> Editing {
+        let mut kept = Editing::default();
+        for mut group in groups {
+            if kept.group(group.id).is_some() {
+                continue;
+            }
+            let mut seen = BTreeSet::new();
+            group
+                .tracks
+                .retain(|t| seen.insert(t.track) && (0.0..=1.0).contains(&t.weight) && kept.group_of(t.track).is_none());
+            let mut ids = BTreeSet::new();
+            group
+                .events
+                .retain(|event| check_event(event).is_ok() && ids.insert(event.id.clone()));
+            let mut zones = BTreeSet::new();
+            group.zones.retain(|zone| check_zone(zone).is_ok() && zones.insert(zone.id));
+            group.sort();
+            kept.groups.push(group);
+        }
+        kept
+    }
+
+    /// Without `track`: what removing it from the project does here.
+    #[must_use]
+    pub fn without_track(&self, track: TrackId) -> Editing {
+        let mut next = self.clone();
+        for group in &mut next.groups {
+            group.tracks.retain(|t| t.track != track);
+        }
+        next
+    }
+
+    /// Each group track's lanes kept only where `keep(track, lanes)` says
+    /// they're still there: what removing a lane does here.
+    #[must_use]
+    pub fn retain_lanes(&self, keep: impl Fn(TrackId, &EditLanes) -> bool) -> Editing {
+        let mut next = self.clone();
+        for t in next.groups.iter_mut().flat_map(|group| group.tracks.iter_mut()) {
+            if t.lanes.as_ref().is_some_and(|lanes| !keep(t.track, lanes)) {
+                t.lanes = None;
+            }
+        }
+        next
+    }
+
     /// The groups, in the order they were made.
     #[must_use]
     pub fn groups(&self) -> &[EditGroup] {
@@ -564,7 +677,10 @@ impl Editing {
                 return Err(EditingError::BadWeight { weight: t.weight });
             }
             if let Some(other) = self.groups.iter().find(|g| g.id != id && g.has(t.track)) {
-                return Err(EditingError::TrackInAnotherGroup { track: t.track, group: other.id });
+                return Err(EditingError::TrackInAnotherGroup {
+                    track: t.track,
+                    group: other.id,
+                });
             }
         }
         Ok(())
@@ -574,7 +690,7 @@ impl Editing {
     pub fn apply(&self, action: &EditingAction) -> Result<Editing, EditingError> {
         let mut next = self.clone();
         match action {
-            EditingAction::AddGroup { group } => {
+            EditingAction::AddEditGroup { group } => {
                 if self.group(group.id).is_some() {
                     return Err(EditingError::GroupExists { id: group.id });
                 }
@@ -597,11 +713,11 @@ impl Editing {
                 group.sort();
                 next.groups.push(group);
             }
-            EditingAction::RemoveGroup { id } => {
+            EditingAction::RemoveEditGroup { id } => {
                 next.group_mut(*id)?;
                 next.groups.retain(|g| g.id != *id);
             }
-            EditingAction::RenameGroup { id, name } => next.group_mut(*id)?.name.clone_from(name),
+            EditingAction::RenameEditGroup { id, name } => next.group_mut(*id)?.name.clone_from(name),
             EditingAction::SetGroupTracks { id, tracks } => {
                 next.group_mut(*id)?;
                 self.check_tracks(*id, tracks)?;
@@ -609,14 +725,22 @@ impl Editing {
             }
             EditingAction::SetTrackLanes { id, track, lanes } => {
                 let group = next.group_mut(*id)?;
-                let at = group.tracks.iter_mut().find(|t| t.track == *track).ok_or(EditingError::NotInGroup { track: *track })?;
+                let at = group
+                    .tracks
+                    .iter_mut()
+                    .find(|t| t.track == *track)
+                    .ok_or(EditingError::NotInGroup { track: *track })?;
                 at.lanes = *lanes;
             }
             EditingAction::LinkGroup { id, slot } => next.group_mut(*id)?.linked = *slot,
             EditingAction::SetPreset { id, preset } => next.group_mut(*id)?.preset = preset.clone(),
             EditingAction::SetSettings { id, patch, reset } => {
                 let group = next.group_mut(*id)?;
-                let base = if *reset { Settings::default().with(&group.preset.settings) } else { group.settings.clone() };
+                let base = if *reset {
+                    Settings::default().with(&group.preset.settings)
+                } else {
+                    group.settings.clone()
+                };
                 group.settings = base.with(patch);
             }
             EditingAction::SetDetectSettings { id, patch } => {
@@ -657,12 +781,14 @@ impl Editing {
                     return Err(EditingError::EventExists { id: event.id.clone() });
                 }
                 if let Some(ride) = &event.ride {
-                    group.event(&ride.leader).ok_or_else(|| EditingError::NoSuchEvent { id: ride.leader.clone() })?;
+                    group
+                        .event(&ride.leader)
+                        .ok_or_else(|| EditingError::NoSuchEvent { id: ride.leader.clone() })?;
                 }
                 group.events.push(event.clone());
                 group.sort();
             }
-            EditingAction::RemoveEvents { id, ids } => {
+            EditingAction::RemoveEditEvents { id, ids } => {
                 let group = next.group_mut(*id)?;
                 for event in ids {
                     group.event_mut(event)?;
@@ -691,7 +817,9 @@ impl Editing {
                     if ids.contains(&ride.leader) {
                         return Err(EditingError::RidesItself { id: ride.leader.clone() });
                     }
-                    group.event(&ride.leader).ok_or_else(|| EditingError::NoSuchEvent { id: ride.leader.clone() })?;
+                    group
+                        .event(&ride.leader)
+                        .ok_or_else(|| EditingError::NoSuchEvent { id: ride.leader.clone() })?;
                 }
                 for event in ids {
                     let e = group.event_mut(event)?;
@@ -751,7 +879,10 @@ impl Editing {
                     if !covered(event) {
                         continue;
                     }
-                    let kept = group.events.iter().any(|k| k.class == event.class && (k.at - event.at).abs() < 0.001);
+                    let kept = group
+                        .events
+                        .iter()
+                        .any(|k| k.class == event.class && (k.at - event.at).abs() < 0.001);
                     if kept {
                         continue;
                     }
@@ -788,7 +919,11 @@ impl Editing {
             }
             EditingAction::EditZone { id, zone, change } => {
                 let group = next.group_mut(*id)?;
-                let at = group.zones.iter_mut().find(|z| z.id == *zone).ok_or(EditingError::NoSuchZone { id: *zone })?;
+                let at = group
+                    .zones
+                    .iter_mut()
+                    .find(|z| z.id == *zone)
+                    .ok_or(EditingError::NoSuchZone { id: *zone })?;
                 let mut changed = at.clone();
                 if let Some(origin) = change.origin {
                     changed.origin = origin;
@@ -834,7 +969,10 @@ impl Editing {
                     if group.zone(zone.id).is_some() {
                         return Err(EditingError::ZoneExists { id: zone.id });
                     }
-                    group.zones.push(Zone { origin: ZoneOrigin::Auto, ..zone.clone() });
+                    group.zones.push(Zone {
+                        origin: ZoneOrigin::Auto,
+                        ..zone.clone()
+                    });
                 }
                 group.sort();
             }

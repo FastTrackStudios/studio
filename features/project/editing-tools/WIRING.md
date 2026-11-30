@@ -1,9 +1,14 @@
-# Wiring the editing tools into the project (not done yet)
+# Wiring the editing tools into the project (done)
 
-This is left for the integrator. When this branch was written, `project`,
-`project-document`, `loro-project`, `session-text` and `apps/studio-engine` were
-being integrated on `rw/integrate-contracts`, so none of them were touched here.
-What each one needs:
+Wired on `rw/wire-remaining`: the state is in `project`, stored by
+`loro-project`, written and imported by `session-text` (the `editing`,
+`edit-events` and `edit-zones` sections), and named in the `actions` table
+(`editing.*`, `edit.*`, `edit_read.*`). To keep every bare name unique the
+Rust names changed: `AddEditGroup`, `RemoveEditGroup`, `RenameEditGroup`,
+`RemoveEditEvents`, `AddSnappedEvent`, `QuantizeEvents`; `EditRequest` and
+`EditQuery` are tagged `action`, as the dispatch is. The engine answers
+`edit.*` and `edit_read.*` as not served until an editing engine is built.
+What was asked for, kept as the record:
 
 ## `project` (the contract)
 
@@ -70,9 +75,9 @@ as the old `HITS_LIST compact` did.
 
 ```
 Editing("editing", editing::EditingAction) {
-    AddGroup "add_group" Changes,
-    RemoveGroup "remove_group" Destroys,
-    RenameGroup "rename_group" Changes,
+    AddEditGroup "add_edit_group" Changes,
+    RemoveEditGroup "remove_edit_group" Destroys,
+    RenameEditGroup "rename_edit_group" Changes,
     SetGroupTracks "set_group_tracks" Changes,
     SetTrackLanes "set_track_lanes" Changes,
     LinkGroup "link_group" Changes,
@@ -82,7 +87,7 @@ Editing("editing", editing::EditingAction) {
     SetNoteMap "set_note_map" Changes,
     SetPlan "set_plan" Changes,
     AddEvent "add_event" Changes,
-    RemoveEvents "remove_events" Destroys,
+    RemoveEditEvents "remove_edit_events" Destroys,
     MoveEvent "move_event" Changes,
     MarkEvents "mark_events" Changes,
     RenameEvents "rename_events" Changes,
@@ -96,11 +101,11 @@ Editing("editing", editing::EditingAction) {
 EditRequest("edit", editing::EditRequest) {
     SetUpLanes "set_up_lanes" Changes,
     Detect "detect" Changes,
-    AddEvent "add_event" Changes,
+    AddSnappedEvent "add_snapped_event" Changes,
     Apply "apply" Changes,
     Fix "fix" Changes,
     Plan "plan" Changes,          // Reads unless `apply`
-    Quantize "quantize" Changes,
+    QuantizeEvents "quantize_events" Changes,
     Requantize "requantize" Changes,
     Revert "revert" Changes,
     Place "place" Changes,

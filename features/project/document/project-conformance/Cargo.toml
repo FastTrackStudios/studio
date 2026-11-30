@@ -14,6 +14,7 @@ project.workspace = true
 track.workspace = true
 item.workspace = true
 comping.workspace = true
+editing.workspace = true
 tempo-map.workspace = true
 timebase.workspace = true
 marker.workspace = true

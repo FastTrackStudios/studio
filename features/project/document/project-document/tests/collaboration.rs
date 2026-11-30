@@ -357,3 +357,36 @@ fn every_item_field_is_stored_and_read_back() {
     other.import_all(&[copy.missing_from(&other.version())]);
     assert_eq!(other.state().timebases.track(TrackId(2)), Some(timebase::Timebase::Time));
 }
+
+#[test]
+fn two_people_marking_two_events_of_one_edit_group_both_keep_their_mark() {
+    use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction as E, Event, EventId, EventMark, GroupTrack, Preset};
+    let (cody, carter) = two_copies();
+    let g = EditGroupId(1);
+    let mut group = EditGroup::new(g, "Kit", Preset::plain());
+    group.tracks = vec![GroupTrack::new(TrackId(1), [ClassLabel::new("Kick")])];
+    group.events = vec![
+        Event::new(EventId::new("a"), ClassLabel::new("Kick"), 1.0),
+        Event::new(EventId::new("b"), ClassLabel::new("Kick"), 2.0),
+    ];
+    cody.execute_all(&[E::AddEditGroup { group }.into()]).unwrap();
+    sync(&cody, &carter);
+    let ghost = |id: &str| E::MarkEvents {
+        id: g,
+        ids: vec![EventId::new(id)],
+        mark: EventMark {
+            ghost: Some(true),
+            ..EventMark::default()
+        },
+    };
+    cody.execute_all(&[ghost("a").into()]).unwrap();
+    carter.execute_all(&[ghost("b").into()]).unwrap();
+    sync(&cody, &carter);
+    assert_eq!(cody.state(), carter.state());
+    let marked = cody.state();
+    let group = marked.editing.group(g).unwrap();
+    assert!(
+        group.events.iter().all(|event| event.flags.contains(&editing::Flag::Ghost)),
+        "both marks kept"
+    );
+}

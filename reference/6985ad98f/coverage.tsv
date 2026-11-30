@@ -41,36 +41,36 @@ action	COMP_KEEP	missing: comping
 action	COMP_MAIN	missing: comping
 action	COMP_SEAMS	missing: comping
 action	COMP_SEAM_TRIM	missing: comping
-action	DRUMS_APPLY	missing: drum-edit
-action	DRUMS_BARS	missing: drum-edit
-action	DRUMS_BENCH	missing: drum-edit
-action	DRUMS_COMPARE	missing: drum-edit
-action	DRUMS_EDIT_EXPORT	missing: drum-edit
-action	DRUMS_EDIT_LANES	missing: drum-edit
-action	DRUMS_EDIT_SET	missing: drum-edit
-action	DRUMS_EDIT_SETTINGS	missing: drum-edit
-action	DRUMS_FIX	missing: drum-edit
-action	DRUMS_FUNDAMENTAL	missing: drum-edit
-action	DRUMS_GROOVE	missing: drum-edit
+action	DRUMS_APPLY	covered: edit.apply	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_BARS	covered: edit_read.bars	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_BENCH	covered: edit.bench	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_COMPARE	covered: edit_read.compare	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_EDIT_EXPORT	covered: edit_read.change_list	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_EDIT_LANES	covered: edit.set_up_lanes	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_EDIT_SET	covered: editing.set_settings	a general action, run by the engine; the drum behaviour is the drums preset
+action	DRUMS_EDIT_SETTINGS	covered: edit_read.settings	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_FIX	covered: edit.fix	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_FUNDAMENTAL	covered: edit_read.fundamental	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_GROOVE	covered: edit_read.groove	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	DRUMS_GROUP	missing: drum-mix	the golden template's kit folder
-action	DRUMS_HITS_CHECK	missing: drum-edit
-action	DRUMS_HITS_MIDI	missing: drum-edit
-action	DRUMS_LEVEL	missing: drum-edit
-action	DRUMS_PLAN	missing: drum-edit
+action	DRUMS_HITS_CHECK	covered: edit_read.notes_in_step	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_HITS_MIDI	covered: edit.events_to_notes	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_LEVEL	missing: item	the edit is edit.level (with the drums preset's consistency), but its outcome is take volume changes, and item has no take volume envelope yet
+action	DRUMS_PLAN	covered: edit.plan	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	DRUMS_PLAY_LANE	covered: comping.play_lane	per track; every drum track at once is one call per track
 action	DRUMS_REFERENCE	missing: midi-item	the drum part's notes
-action	DRUMS_REFERENCE_MAP	missing: drum-edit
-action	DRUMS_REMOVE	missing: drum-edit
-action	DRUMS_REQUANTIZE	missing: drum-edit
-action	DRUMS_REVERT	missing: drum-edit
-action	DRUMS_REVIEW	missing: drum-edit
+action	DRUMS_REFERENCE_MAP	covered: edit_read.note_map, editing.set_note_map	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_REMOVE	covered: edit.remove_span	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_REQUANTIZE	covered: edit.requantize	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_REVERT	covered: edit.revert	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	DRUMS_REVIEW	covered: edit_read.review	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	DRUMS_TRIGGERS	missing: drum-mix	finds the trigger tracks by the template's names
-action	DRUMS_TRIGGERS_FROM_MICS	missing: drum-edit
+action	DRUMS_TRIGGERS_FROM_MICS	covered: edit.key_from_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	DRUMS_VERBS	missing: drum-mix	the golden template's reverb returns
-action	EDIT_LEVEL	missing: editing-tools
-action	EDIT_QUANTIZE	missing: editing-tools
-action	EDIT_REVERT	missing: editing-tools
-action	EDIT_SCOPE	missing: editing-tools
+action	EDIT_LEVEL	missing: item	the edit is edit.level (with the drums preset's consistency), but its outcome is take volume changes, and item has no take volume envelope yet
+action	EDIT_QUANTIZE	covered: edit.quantize_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	EDIT_REVERT	covered: edit.revert	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	EDIT_SCOPE	covered: edit_read.scope	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	ENGINE_EXT_DEV	missing: extensions
 action	ENGINE_EXT_DEV_END	missing: extensions
 action	ENGINE_EXT_LIST	missing: extensions
@@ -88,19 +88,19 @@ action	FX_SET	covered: fx.set_parameter	by index or normalized value; by name or
 action	FX_STATE	covered: read.get_project	an effect's state is in the project (set_effect_state)
 action	FX_STATE_SET	covered: fx.set_effect_state
 action	FX_UNAUTOMATE	covered: automation.clear_points, automation.remove_envelope
-action	HITS_ADD	missing: drum-edit
-action	HITS_AUDIT	missing: drum-edit
-action	HITS_DELETE	missing: drum-edit
-action	HITS_DETECT	missing: drum-edit
-action	HITS_EXPLAIN	missing: drum-edit
-action	HITS_LIST	missing: drum-edit
-action	HITS_MARK	missing: drum-edit
-action	HITS_MOVE	missing: drum-edit
-action	HITS_PLACE	missing: drum-edit
-action	HITS_REMOVE	missing: drum-edit
-action	HITS_RENEW_IDS	missing: drum-edit
-action	HITS_SETTINGS	missing: drum-edit
-action	HITS_STRETCH	missing: drum-edit
+action	HITS_ADD	covered: edit.add_snapped_event, editing.add_event	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_AUDIT	covered: edit_read.audit	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_DELETE	covered: edit.delete	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_DETECT	covered: edit.detect, editing.replace_found	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_EXPLAIN	covered: edit_read.explain	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_LIST	covered: edit_read.events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_MARK	covered: editing.mark_events	a general action, run by the engine; the drum behaviour is the drums preset
+action	HITS_MOVE	covered: editing.move_event	a general action, run by the engine; the drum behaviour is the drums preset
+action	HITS_PLACE	covered: edit.place, editing.set_placed	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_REMOVE	covered: editing.remove_edit_events	a general action, run by the engine; the drum behaviour is the drums preset
+action	HITS_RENEW_IDS	covered: edit.renew_ids, editing.rename_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_SETTINGS	covered: editing.set_detect_settings, edit_read.detect_settings	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	HITS_STRETCH	covered: edit.stretch	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	ITEMS_DELETE	covered: item.remove_item
 action	ITEMS_SELECT	covered: timeline.select_items
 action	ITEMS_SET	covered: item.move_item, item.trim_item, item.set_rate, item.set_fades, item.set_item_mute, audio_item.set_item_gain
@@ -144,7 +144,7 @@ action	POI_LIST	missing: marker
 action	POI_REMOVE	missing: marker
 action	POI_STEP	missing: marker
 action	POI_TOGGLE	missing: marker
-action	QUANTIZE	missing: drum-edit
+action	QUANTIZE	covered: edit.quantize_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	RENDER_WORKER	not carried: where the old engine's renders ran (a worker process of its own); the new engine renders offline in its own graph
 action	ROOM	missing: rooms	who is here and their roles are read.get_session; the room's id, link and what's loaded are the room's
 action	ROOMS	missing: rooms
@@ -253,7 +253,7 @@ action	SIGNAL_FEED	missing: signal
 action	SIGNAL_KIT	missing: signal
 action	SIGNAL_RUN	missing: signal
 action	SIGNAL_SESSION	missing: signal
-action	SLICES_LIST	missing: drum-edit
+action	SLICES_LIST	covered: edit_read.slices	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	SONG_INFO	missing: project-file	tempo and meter are read.get_project; the title and file aren't in the project
 action	SONG_KEY	missing: item	a key, and the pitch it puts on items
 action	TAKES_RANK	covered: item.rate_take	a whole take; a rating over part of a take (a take region) is not carried yet
@@ -268,7 +268,7 @@ action	TRACK_ARM	covered: mixer.set_record_arm, mixer.set_input
 action	TRACK_COMP_FROM_LANE	covered: comping.add_comp_area, comping.comp_whole_lane	a swipe onto the track's comp; a folder's tracks at once is one call per track
 action	TRACK_COPY_TO_LANE	covered: item.add_item	the copy as a new item with its lane
 action	TRACK_DOUBLE	not carried: the fixed instruments' part model (a part doubled keeps its rig), dropped by the owner
-action	TRACK_GRID_FROM_MIDI	missing: drum-edit
+action	TRACK_GRID_FROM_MIDI	covered: edit.grid_from_notes, editing.replace_found_zones	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	TRACK_ITEMS	covered: read.get_project
 action	TRACK_LANE_STEP	covered: comping.play_next_lane	per track; a folder or group is one call per track
 action	TRACK_MARKERS_SET	missing: marker	a track's own markers
@@ -289,10 +289,10 @@ action	VOCAL_LEVEL	missing: vocal-leveling
 action	VOCAL_LEVELER	missing: vocal-leveling
 action	VOCAL_LEVELER_SET	missing: vocal-leveling
 action	VOCAL_RELEVEL	missing: vocal-leveling
-action	ZONES_ADD	missing: drum-edit
-action	ZONES_EDIT	missing: drum-edit
-action	ZONES_FIND	missing: drum-edit
-action	ZONES_LIST	missing: drum-edit
+action	ZONES_ADD	covered: editing.add_zone	a general action, run by the engine; the drum behaviour is the drums preset
+action	ZONES_EDIT	covered: editing.edit_zone	a general action, run by the engine; the drum behaviour is the drums preset
+action	ZONES_FIND	covered: edit.find_zones, editing.replace_found_zones	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+action	ZONES_LIST	covered: edit_read.zones	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 engine-mcp	actions	covered: read.list_actions
 engine-mcp	batch	missing: actions	several actions as one call
 engine-mcp	describe	covered: read.list_actions	the engine's MCP lists each action with its schema
@@ -304,13 +304,13 @@ studio-mcp	batch	missing: actions	several actions as one undo step
 studio-mcp	block_measure	missing: signal
 studio-mcp	changes	missing: history
 studio-mcp	describe	covered: read.list_actions
-studio-mcp	drums_fundamental	missing: drum-edit
-studio-mcp	drums_level	missing: drum-edit
+studio-mcp	drums_fundamental	covered: edit_read.fundamental	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+studio-mcp	drums_level	missing: item	the edit is edit.level (with the drums preset's consistency), but its outcome is take volume changes, and item has no take volume envelope yet
 studio-mcp	engine_status	missing: audio-device	the engine's GET /status, as a route
 studio-mcp	fx_params	missing: plugin-hosting
 studio-mcp	fx_set	covered: fx.set_parameter	by index or normalized value; by name or text is the host's
-studio-mcp	hits_list	missing: drum-edit
-studio-mcp	hits_mark	missing: drum-edit
+studio-mcp	hits_list	covered: edit_read.events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
+studio-mcp	hits_mark	covered: editing.mark_events	a general action, run by the engine; the drum behaviour is the drums preset
 studio-mcp	job	missing: jobs
 studio-mcp	job_cancel	missing: jobs
 studio-mcp	jobs	missing: jobs

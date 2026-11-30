@@ -17,6 +17,7 @@ loro.workspace = true
 tempo-map.workspace = true
 comping.workspace = true
 timebase.workspace = true
+editing.workspace = true
 group.workspace = true
 mix-snapshot.workspace = true
 marker.workspace = true

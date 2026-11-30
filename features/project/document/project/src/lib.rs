@@ -47,13 +47,14 @@ use alloc::{string::String, vec::Vec};
 pub mod lanes;
 
 use automation::{Automation, AutomationAction, AutomationError, Envelope, Target};
+use editing::{Editing, EditingAction, EditingError};
 use fx_chain::{ChainSlots, FxAction, FxChains, FxError};
 use group::{GroupAction, GroupError, Groups};
 use item::{Item, ItemAction, ItemError, Items};
 use marker::{MarkerAction, MarkerError, Marks};
-use recording::{RecordingAction, RecordingError, RecordingSettings};
 use mix_snapshot::{Change, Mix, MixSnapshots, SnapshotAction, SnapshotError};
 use mixer::{Look, Mixer, MixerAction, MixerError, Strip, StripId};
+use recording::{RecordingAction, RecordingError, RecordingSettings};
 use routing::{Routing, RoutingAction, RoutingError, Send};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -84,6 +85,8 @@ pub struct ProjectState {
     pub snapshots: MixSnapshots,
     /// The project's default item timebase and each track's override.
     pub timebases: Timebases,
+    /// The edit groups: tracks edited as one, their events, zones and settings.
+    pub editing: Editing,
 }
 
 /// A track, its channel strip and its look, as a description has them:
@@ -147,6 +150,9 @@ pub struct Parts {
     pub groups: Groups,
     #[serde(default)]
     pub snapshots: MixSnapshots,
+    /// The edit groups, each made valid against the tracks and their lanes.
+    #[serde(default)]
+    pub editing: Editing,
     /// The items' timebase where neither they nor their track say.
     #[serde(default)]
     pub timebase: Timebase,
@@ -170,9 +176,18 @@ impl From<Parts> for ProjectState {
         let timebases = Timebases::from_parts(parts.timebase, overrides, &tracks);
         let items = Items::from_items(parts.items);
         let routing = Routing::from_parts(parts.sends, parts.parent_send_off, &tracks);
-        let mixer = Mixer::from_parts(parts.master, strips, &tracks).with_looks(looks, &tracks).with_settings(parts.mixing);
-        let groups = Groups::from_parts(parts.groups.all().map(|(id, group)| (id, group.clone())), parts.groups.ganging, &tracks);
-        let snapshots = MixSnapshots::from_parts(parts.snapshots.all().map(|(id, snapshot)| (id, snapshot.clone())), parts.snapshots.head);
+        let mixer = Mixer::from_parts(parts.master, strips, &tracks)
+            .with_looks(looks, &tracks)
+            .with_settings(parts.mixing);
+        let groups = Groups::from_parts(
+            parts.groups.all().map(|(id, group)| (id, group.clone())),
+            parts.groups.ganging,
+            &tracks,
+        );
+        let snapshots = MixSnapshots::from_parts(
+            parts.snapshots.all().map(|(id, snapshot)| (id, snapshot.clone())),
+            parts.snapshots.head,
+        );
         let fx = FxChains::from_parts(parts.fx, &tracks, &items);
         let mut project = ProjectState {
             tracks,
@@ -188,6 +203,7 @@ impl From<Parts> for ProjectState {
             groups,
             snapshots,
             timebases,
+            editing: Editing::from_groups(parts.editing.groups().iter().cloned()),
         };
         for owned in parts.compings {
             if project.has_owner(owned.owner) && project.compings.get(owned.owner).is_none() {
@@ -196,12 +212,27 @@ impl From<Parts> for ProjectState {
         }
         // An item on a lane its track doesn't have is on none.
         let items = project.items.all().iter().cloned().map(|mut item| {
-            if item.lane.is_some_and(|lane| !project.compings.has_lane(Owner::Track(item.track), lane)) {
+            if item
+                .lane
+                .is_some_and(|lane| !project.compings.has_lane(Owner::Track(item.track), lane))
+            {
                 item.lane = None;
             }
             item
         });
         project.items = Items::from_items(items.collect::<Vec<_>>());
+        // An edit group's tracks are tracks, its lanes their lanes.
+        let gone: Vec<TrackId> = project
+            .editing
+            .groups()
+            .iter()
+            .flat_map(|group| group.tracks.iter().map(|t| t.track))
+            .filter(|track| project.tracks.get(*track).is_none())
+            .collect();
+        for track in gone {
+            project.editing = project.editing.without_track(track);
+        }
+        project.editing = project.editing.retain_lanes(|track, lanes| project.has_edit_lanes(track, lanes));
         project.automation = Automation::from_envelopes(parts.envelopes).retain_targets(|target| project.has_target(target));
         // A beats item's beats are the truth: its seconds follow from them
         // and the tempo map, so a tempo edit and a move merged from two
@@ -240,6 +271,7 @@ impl From<ProjectState> for Parts {
             groups: project.groups,
             snapshots: project.snapshots,
             timebase: project.timebases.project,
+            editing: project.editing,
         }
     }
 }
@@ -276,6 +308,12 @@ impl ProjectState {
         }
     }
 
+    /// Whether both lanes an edit works between are `track`'s.
+    pub fn has_edit_lanes(&self, track: TrackId, lanes: &editing::EditLanes) -> bool {
+        let owner = Owner::Track(track);
+        self.compings.has_lane(owner, lanes.source) && self.compings.has_lane(owner, lanes.edit)
+    }
+
     /// Drop what depends on something that's gone: sends and strips of
     /// removed tracks, chains of removed tracks and items, envelopes on
     /// any of those.
@@ -285,11 +323,18 @@ impl ProjectState {
             self.mixer = self.mixer.without_track(gone.id);
             self.groups = self.groups.without_track(gone.id);
             self.timebases = self.timebases.clone().without_track(gone.id);
+            self.editing = self.editing.without_track(gone.id);
         }
         self.fx = self.fx.with_owners(&self.tracks, &self.items);
         let automation = self.automation.retain_targets(|target| self.has_target(target));
         self.automation = automation;
-        let owners: Vec<Owner> = self.compings.all().iter().map(|owned| owned.owner).filter(|owner| !self.has_owner(*owner)).collect();
+        let owners: Vec<Owner> = self
+            .compings
+            .all()
+            .iter()
+            .map(|owned| owned.owner)
+            .filter(|owner| !self.has_owner(*owner))
+            .collect();
         self.compings.retain(|owner| !owners.contains(&owner));
         self
     }
@@ -302,7 +347,13 @@ impl ProjectState {
             ProjectAction::Track(action) => {
                 next.tracks = self.tracks.apply(action)?;
                 // A removed track takes its items with it.
-                next.items = Items::from_items(self.items.all().iter().filter(|item| next.tracks.get(item.track).is_some()).cloned());
+                next.items = Items::from_items(
+                    self.items
+                        .all()
+                        .iter()
+                        .filter(|item| next.tracks.get(item.track).is_some())
+                        .cloned(),
+                );
                 next = next.settle(&self.tracks);
                 // A folder move mustn't close a loop through a send.
                 next.routing.check(&next.tracks)?;
@@ -407,7 +458,42 @@ impl ProjectState {
                 }
                 next.automation = self.automation.apply(action)?;
             }
-            ProjectAction::Lanes(action) => next = self.apply_lanes(action)?,
+            ProjectAction::Lanes(action) => {
+                next = self.apply_lanes(action)?;
+                // A lane gone takes it out of any group track that edits between it.
+                let editing = next.editing.retain_lanes(|track, lanes| next.has_edit_lanes(track, lanes));
+                next.editing = editing;
+            }
+            ProjectAction::Editing(action) => {
+                let tracks: Vec<TrackId> = match action {
+                    EditingAction::AddEditGroup { group } => group.tracks.iter().map(|t| t.track).collect(),
+                    EditingAction::SetGroupTracks { tracks, .. } => tracks.iter().map(|t| t.track).collect(),
+                    _ => Vec::new(),
+                };
+                if let Some(id) = tracks.into_iter().find(|track| self.tracks.get(*track).is_none()) {
+                    return Err(TrackError::NoSuchTrack { id }.into());
+                }
+                let lanes = match action {
+                    EditingAction::AddEditGroup { group } => group.tracks.iter().filter_map(|t| Some((t.track, t.lanes?))).collect(),
+                    EditingAction::SetGroupTracks { tracks, .. } => tracks.iter().filter_map(|t| Some((t.track, t.lanes?))).collect(),
+                    EditingAction::SetTrackLanes {
+                        track, lanes: Some(lanes), ..
+                    } => alloc::vec![(*track, *lanes)],
+                    _ => Vec::new(),
+                };
+                for (track, lanes) in lanes {
+                    for lane in [lanes.source, lanes.edit] {
+                        if !self.compings.has_lane(Owner::Track(track), lane) {
+                            return Err(ProjectRefusal::NoSuchLane {
+                                owner: Owner::Track(track),
+                                lane,
+                            }
+                            .into());
+                        }
+                    }
+                }
+                next.editing = self.editing.apply(action)?;
+            }
             ProjectAction::Takes(action) => next = self.apply_takes(action)?,
             ProjectAction::Recording(action) => next.recording = self.recording.apply(action)?,
             ProjectAction::History(_) => {}
@@ -473,14 +559,20 @@ impl ProjectState {
             }
             .into()
         }));
-        actions.extend(tracks.iter().enumerate().filter(|(_, track)| track.parent.is_some()).map(|(n, track)| {
-            TrackAction::MoveTrack {
-                id: track.id,
-                to: n as u32,
-                parent: track.parent,
-            }
-            .into()
-        }));
+        actions.extend(
+            tracks
+                .iter()
+                .enumerate()
+                .filter(|(_, track)| track.parent.is_some())
+                .map(|(n, track)| {
+                    TrackAction::MoveTrack {
+                        id: track.id,
+                        to: n as u32,
+                        parent: track.parent,
+                    }
+                    .into()
+                }),
+        );
         let owned = |track: bool| {
             self.compings
                 .all()
@@ -518,17 +610,39 @@ impl ProjectState {
             }
             .into()
         }));
-        actions.extend(self.items.all().iter().map(|item| ItemAction::AddItem { item: item.clone() }.into()));
+        actions.extend(
+            self.items
+                .all()
+                .iter()
+                .map(|item| ItemAction::AddItem { item: item.clone() }.into()),
+        );
         actions.extend(owned(false));
-        actions.extend(self.marks.markers().iter().map(|marker| MarkerAction::AddMarker { marker: marker.clone() }.into()));
-        actions.extend(self.marks.regions().iter().map(|region| MarkerAction::AddRegion { region: region.clone() }.into()));
-        actions.extend(self.marks.lanes().iter().enumerate().filter(|(_, name)| !name.is_empty()).map(|(lane, name)| {
-            MarkerAction::NameRulerLane {
-                lane: lane as u32,
-                name: name.clone(),
-            }
-            .into()
-        }));
+        actions.extend(
+            self.marks
+                .markers()
+                .iter()
+                .map(|marker| MarkerAction::AddMarker { marker: marker.clone() }.into()),
+        );
+        actions.extend(
+            self.marks
+                .regions()
+                .iter()
+                .map(|region| MarkerAction::AddRegion { region: region.clone() }.into()),
+        );
+        actions.extend(
+            self.marks
+                .lanes()
+                .iter()
+                .enumerate()
+                .filter(|(_, name)| !name.is_empty())
+                .map(|(lane, name)| {
+                    MarkerAction::NameRulerLane {
+                        lane: lane as u32,
+                        name: name.clone(),
+                    }
+                    .into()
+                }),
+        );
         // Parent sends off first: a send may only be loop-free because one is.
         actions.extend(
             self.routing
@@ -536,7 +650,12 @@ impl ProjectState {
                 .iter()
                 .map(|track| RoutingAction::SetParentSend { track: *track, on: false }.into()),
         );
-        actions.extend(self.routing.sends().iter().map(|send| RoutingAction::AddSend { send: send.clone() }.into()));
+        actions.extend(
+            self.routing
+                .sends()
+                .iter()
+                .map(|send| RoutingAction::AddSend { send: send.clone() }.into()),
+        );
         actions.extend(strip_actions(StripId::MASTER, &Strip::default(), &self.mixer.master));
         for (track, strip) in self.mixer.strips() {
             actions.extend(strip_actions(track.into(), &Strip::default(), strip));
@@ -546,10 +665,21 @@ impl ProjectState {
                 actions.push(MixerAction::SetColor { id, color: look.color }.into());
             }
             if look.icon.is_some() {
-                actions.push(MixerAction::SetIcon { id, icon: look.icon.clone() }.into());
+                actions.push(
+                    MixerAction::SetIcon {
+                        id,
+                        icon: look.icon.clone(),
+                    }
+                    .into(),
+                );
             }
         }
-        actions.extend(Mixer::default().settings_actions(&self.mixer.settings()).into_iter().map(ProjectAction::from));
+        actions.extend(
+            Mixer::default()
+                .settings_actions(&self.mixer.settings())
+                .into_iter()
+                .map(ProjectAction::from),
+        );
         actions.extend(self.groups.building_actions().into_iter().map(ProjectAction::from));
         for chain in self.fx.chains() {
             actions.extend(chain.slots.iter().map(|slot| {
@@ -561,14 +691,26 @@ impl ProjectState {
                 .into()
             }));
         }
+        actions.extend(self.automation.envelopes().iter().map(|envelope| {
+            AutomationAction::AddEnvelope {
+                envelope: envelope.clone(),
+            }
+            .into()
+        }));
         actions.extend(
-            self.automation
-                .envelopes()
-                .iter()
-                .map(|envelope| AutomationAction::AddEnvelope { envelope: envelope.clone() }.into()),
+            RecordingSettings::default()
+                .actions_to(&self.recording)
+                .into_iter()
+                .map(ProjectAction::from),
         );
-        actions.extend(RecordingSettings::default().actions_to(&self.recording).into_iter().map(ProjectAction::from));
         actions.extend(self.snapshots.building_actions().into_iter().map(ProjectAction::from));
+        // Edit groups last: their tracks and their tracks' lanes are there by then.
+        actions.extend(
+            self.editing
+                .groups()
+                .iter()
+                .map(|group| EditingAction::AddEditGroup { group: group.clone() }.into()),
+        );
         actions
     }
 
@@ -580,6 +722,12 @@ impl ProjectState {
     pub fn clearing_actions(&self) -> Vec<ProjectAction> {
         let mut actions: Vec<ProjectAction> = Vec::new();
         actions.extend(self.snapshots.all().map(|(id, _)| SnapshotAction::DeleteSnapshot { id }.into()));
+        actions.extend(
+            self.editing
+                .groups()
+                .iter()
+                .map(|group| EditingAction::RemoveEditGroup { id: group.id }.into()),
+        );
         actions.extend(self.groups.all().map(|(id, _)| GroupAction::DeleteGroup { id }.into()));
         if !self.groups.ganging {
             actions.push(GroupAction::SetGanging { on: true }.into());
@@ -593,9 +741,24 @@ impl ProjectState {
         for chain in self.fx.chains() {
             actions.extend(chain.slots.iter().map(|slot| FxAction::RemoveEffect { id: slot.id }.into()));
         }
-        actions.extend(self.routing.sends().iter().map(|send| RoutingAction::RemoveSend { id: send.id }.into()));
-        actions.extend(self.marks.markers().iter().map(|marker| MarkerAction::RemoveMarker { id: marker.id }.into()));
-        actions.extend(self.marks.regions().iter().map(|region| MarkerAction::RemoveRegion { id: region.id }.into()));
+        actions.extend(
+            self.routing
+                .sends()
+                .iter()
+                .map(|send| RoutingAction::RemoveSend { id: send.id }.into()),
+        );
+        actions.extend(
+            self.marks
+                .markers()
+                .iter()
+                .map(|marker| MarkerAction::RemoveMarker { id: marker.id }.into()),
+        );
+        actions.extend(
+            self.marks
+                .regions()
+                .iter()
+                .map(|region| MarkerAction::RemoveRegion { id: region.id }.into()),
+        );
         actions.extend((0..self.marks.lanes().len()).map(|lane| {
             MarkerAction::NameRulerLane {
                 lane: lane as u32,
@@ -611,7 +774,11 @@ impl ProjectState {
                 .partition(|track| !left.iter().any(|other| other.parent == Some(track.id)));
             // Folders are a tree (`Tracks` keeps them one), so each round has a leaf.
             assert!(!leaves.is_empty(), "folders form a tree");
-            actions.extend(leaves.iter().map(|track| ProjectAction::from(TrackAction::RemoveTrack { id: track.id })));
+            actions.extend(
+                leaves
+                    .iter()
+                    .map(|track| ProjectAction::from(TrackAction::RemoveTrack { id: track.id })),
+            );
             left = folders;
         }
         if self.tempo != TempoMap::default() {
@@ -626,8 +793,18 @@ impl ProjectState {
             );
         }
         actions.extend(strip_actions(StripId::MASTER, &self.mixer.master, &Strip::default()));
-        actions.extend(self.recording.actions_to(&RecordingSettings::default()).into_iter().map(ProjectAction::from));
-        actions.extend(self.mixer.settings_actions(&mixer::Settings::default()).into_iter().map(ProjectAction::from));
+        actions.extend(
+            self.recording
+                .actions_to(&RecordingSettings::default())
+                .into_iter()
+                .map(ProjectAction::from),
+        );
+        actions.extend(
+            self.mixer
+                .settings_actions(&mixer::Settings::default())
+                .into_iter()
+                .map(ProjectAction::from),
+        );
         if self.timebases.project != Timebase::default() {
             actions.push(
                 TimebaseAction::SetProjectTimebase {
@@ -674,7 +851,10 @@ pub fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction
     }
     if let StripId::Track(track) = id {
         if from.solo_safe != to.solo_safe {
-            actions.push(MixerAction::SetSoloSafe { id: track, safe: to.solo_safe });
+            actions.push(MixerAction::SetSoloSafe {
+                id: track,
+                safe: to.solo_safe,
+            });
         }
         if from.parent_offset != to.parent_offset {
             actions.push(MixerAction::SetParentOffset {
@@ -683,10 +863,16 @@ pub fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction
             });
         }
         if from.soloed != to.soloed {
-            actions.push(MixerAction::SetSolo { id: track, soloed: to.soloed });
+            actions.push(MixerAction::SetSolo {
+                id: track,
+                soloed: to.soloed,
+            });
         }
         if from.armed != to.armed {
-            actions.push(MixerAction::SetRecordArm { id: track, armed: to.armed });
+            actions.push(MixerAction::SetRecordArm {
+                id: track,
+                armed: to.armed,
+            });
         }
         if from.monitoring != to.monitoring {
             actions.push(MixerAction::SetMonitoring {
@@ -695,7 +881,10 @@ pub fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction
             });
         }
         if from.input != to.input {
-            actions.push(MixerAction::SetInput { id: track, input: to.input });
+            actions.push(MixerAction::SetInput {
+                id: track,
+                input: to.input,
+            });
         }
     }
     actions.into_iter().map(ProjectAction::from).collect()
@@ -745,7 +934,9 @@ pub enum ProjectAction {
     Mixer(MixerAction),
     /// A mixer gesture with its groups: the action and what it does to
     /// every track that follows the one it moves (`{"grouped": {...}}`).
-    Grouped { grouped: MixerAction },
+    Grouped {
+        grouped: MixerAction,
+    },
     Group(GroupAction),
     Snapshot(SnapshotAction),
     Fx(FxAction),
@@ -754,6 +945,7 @@ pub enum ProjectAction {
     Takes(TakesAction),
     Recording(RecordingAction),
     Timebase(TimebaseAction),
+    Editing(EditingAction),
     History(HistoryAction),
 }
 
@@ -780,7 +972,8 @@ from_actions!(
     Lanes(LaneAction),
     Takes(TakesAction),
     Recording(RecordingAction),
-    Timebase(TimebaseAction)
+    Timebase(TimebaseAction),
+    Editing(EditingAction)
 );
 
 impl From<Change> for ProjectAction {
@@ -806,8 +999,8 @@ impl ProjectAction {
     /// How this action relates to undo, and what its step is called.
     pub fn undo(&self) -> Undo {
         use {
-            AutomationAction as A, FxAction as F, GroupAction as G, ItemAction as I, MarkerAction as M, MixerAction as X, RoutingAction as R,
-            SnapshotAction as S, TempoAction as E, TrackAction as T,
+            AutomationAction as A, FxAction as F, GroupAction as G, ItemAction as I, MarkerAction as M, MixerAction as X,
+            RoutingAction as R, SnapshotAction as S, TempoAction as E, TrackAction as T,
         };
         Undo::Step(match self {
             ProjectAction::History(_) => return Undo::History,
@@ -933,6 +1126,30 @@ impl ProjectAction {
             ProjectAction::Takes(TakesAction::ExplodeTakes { .. }) => "Explode takes to lanes",
             ProjectAction::Takes(TakesAction::ImplodeTakes { .. }) => "Implode lanes to takes",
             ProjectAction::Timebase(_) => "Timebase",
+            ProjectAction::Editing(action) => match action {
+                EditingAction::AddEditGroup { .. } => "Add edit group",
+                EditingAction::RemoveEditGroup { .. } => "Remove edit group",
+                EditingAction::RenameEditGroup { .. }
+                | EditingAction::SetGroupTracks { .. }
+                | EditingAction::SetTrackLanes { .. }
+                | EditingAction::LinkGroup { .. } => "Edit group",
+                EditingAction::SetPreset { .. }
+                | EditingAction::SetSettings { .. }
+                | EditingAction::SetDetectSettings { .. }
+                | EditingAction::SetNoteMap { .. }
+                | EditingAction::SetPlan { .. } => "Edit settings",
+                EditingAction::AddEvent { .. }
+                | EditingAction::RemoveEditEvents { .. }
+                | EditingAction::MoveEvent { .. }
+                | EditingAction::MarkEvents { .. }
+                | EditingAction::RenameEvents { .. }
+                | EditingAction::ReplaceFound { .. }
+                | EditingAction::SetPlaced { .. } => "Edit events",
+                EditingAction::AddZone { .. }
+                | EditingAction::EditZone { .. }
+                | EditingAction::RemoveZone { .. }
+                | EditingAction::ReplaceFoundZones { .. } => "Edit zones",
+            },
             ProjectAction::Automation(action) => match action {
                 A::AddEnvelope { .. } => "Add envelope",
                 A::RemoveEnvelope { .. } => "Remove envelope",
@@ -987,6 +1204,8 @@ pub enum ProjectError {
     Recording(#[from] RecordingError),
     #[error(transparent)]
     Timebase(#[from] TimebaseError),
+    #[error(transparent)]
+    Editing(#[from] EditingError),
     #[error(transparent)]
     Project(#[from] ProjectRefusal),
 }

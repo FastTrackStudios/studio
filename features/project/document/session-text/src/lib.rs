@@ -25,6 +25,7 @@
 //! (`timeline`: the playhead, the selection, the zoom) are never saved.
 
 mod diff;
+mod mirror;
 mod read;
 mod words;
 mod write;
@@ -71,6 +72,8 @@ pub enum Problem {
     Repeated { what: &'static str, id: u64 },
     #[error("the project can't hold this {what} as written: {why}")]
     NotKept { what: &'static str, why: &'static str },
+    #[error("this {what} doesn't read: {why}")]
+    Invalid { what: &'static str, why: String },
     #[error("refused: {why}")]
     Refused { why: ProjectError },
 }
@@ -124,7 +127,11 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         }
         Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) => item_gone(*item),
         Target::Parameter { slot, .. } => {
-            !slots.contains(slot) || parts.fx.iter().any(|c| chain_gone(c.chain) && c.slots.iter().any(|s| s.id == *slot))
+            !slots.contains(slot)
+                || parts
+                    .fx
+                    .iter()
+                    .any(|c| chain_gone(c.chain) && c.slots.iter().any(|s| s.id == *slot))
         }
         Target::MasterVolume | Target::MasterPan => false,
         Target::Volume(_)
@@ -147,7 +154,11 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
     for entry in &parts.tracks {
         let id = entry.track.id;
         if project.tracks.get(id) != Some(&entry.track) {
-            return Err(refuse(at(Kind::Track, id.0), "track", "its parent isn't a track, or makes a loop of folders"));
+            return Err(refuse(
+                at(Kind::Track, id.0),
+                "track",
+                "its parent isn't a track, or makes a loop of folders",
+            ));
         }
         if project.timebases.track(id) != entry.timebase {
             return Err(refuse(at(Kind::Track, id.0), "track", "its timebase isn't one"));
@@ -157,7 +168,11 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         }
     }
     if project.mixer.master != parts.master {
-        return Err(refuse(read.master, "master", "a level or pan is out of range, or it arms, monitors or has an input"));
+        return Err(refuse(
+            read.master,
+            "master",
+            "a level or pan is out of range, or it arms, monitors or has an input",
+        ));
     }
     for item in &parts.items {
         if !project.tracks.get(item.track).is_some() {
@@ -176,26 +191,40 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
             return Err(refuse(at(Kind::Marker, marker.id.0), "marker", "its time isn't a time"));
         }
     }
-    if parts.marks.markers().len() + parts.marks.regions().len()
-        != read.places.keys().filter(|(kind, _)| *kind == Kind::Marker).count()
-    {
+    if parts.marks.markers().len() + parts.marks.regions().len() != read.places.keys().filter(|(kind, _)| *kind == Kind::Marker).count() {
         let place = read
             .places
             .iter()
-            .find(|((kind, id), _)| *kind == Kind::Marker && project.marks.marker(marker::MarkId(*id)).is_none() && project.marks.region(marker::MarkId(*id)).is_none())
+            .find(|((kind, id), _)| {
+                *kind == Kind::Marker
+                    && project.marks.marker(marker::MarkId(*id)).is_none()
+                    && project.marks.region(marker::MarkId(*id)).is_none()
+            })
             .map(|(_, place)| *place)
             .unwrap_or_default();
-        return Err(refuse(place, "marker or region", "its times aren't times, or a region ends before it starts"));
+        return Err(refuse(
+            place,
+            "marker or region",
+            "its times aren't times, or a region ends before it starts",
+        ));
     }
     for send in parts.sends.iter().filter(|send| !send_gone(send)) {
         if project.routing.send(send.id) != Some(send) {
-            return Err(refuse(at(Kind::Send, send.id.0), "send", "a track isn't there, it makes a feedback loop, or a value is out of range"));
+            return Err(refuse(
+                at(Kind::Send, send.id.0),
+                "send",
+                "a track isn't there, it makes a feedback loop, or a value is out of range",
+            ));
         }
     }
     for chains in parts.fx.iter().filter(|chains| !chain_gone(chains.chain)) {
         for slot in &chains.slots {
             if project.fx.slot(slot.id) != Some((chains.chain, slot)) {
-                return Err(refuse(at(Kind::Effect, slot.id.0), "effect", "what it's on isn't there, it names no effect, or a value is out of range"));
+                return Err(refuse(
+                    at(Kind::Effect, slot.id.0),
+                    "effect",
+                    "what it's on isn't there, it names no effect, or a value is out of range",
+                ));
             }
         }
     }
@@ -229,11 +258,32 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
             return Err(refuse(*place, "mix snapshot", "it isn't kept as written"));
         }
     }
+    for (written, place) in &read.editing {
+        let mut written = written.clone();
+        // A track the text removed leaves its edit group, as the contract's removal takes it.
+        written.tracks.retain(|t| !track_gone(t.track));
+        let normal = editing::Editing::from_groups([written.clone()]);
+        let normal = normal.group(written.id).expect("one group made");
+        let whole = normal.tracks.len() == written.tracks.len()
+            && normal.events.len() == written.events.len()
+            && normal.zones.len() == written.zones.len();
+        if !whole || project.editing.group(written.id) != Some(normal) {
+            return Err(refuse(
+                *place,
+                "edit group",
+                "a track isn't there or is in another group, a lane isn't its track's, or an event or zone isn't one",
+            ));
+        }
+    }
     for envelope in parts.envelopes.iter().filter(|envelope| !target_gone(&envelope.target)) {
         let mut sorted = envelope.clone();
         sorted.points.sort_by(|a, b| a.at.total_cmp(&b.at));
         if project.automation.get(envelope.id) != Some(&sorted) {
-            return Err(refuse(at(Kind::Envelope, envelope.id.0), "envelope", "what it moves isn't there, another envelope moves it, or a point is out of range"));
+            return Err(refuse(
+                at(Kind::Envelope, envelope.id.0),
+                "envelope",
+                "what it moves isn't there, another envelope moves it, or a point is out of range",
+            ));
         }
     }
     Ok(project)

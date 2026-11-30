@@ -100,6 +100,15 @@ envelopes (
 groups (
     {id 1, name Rhythm, members ({track 1, role lead} {track 3, role follow, modifiers (volume-reverse)})}
 )
+editing (
+    {id 1, detect {crest_db 5, key_under_db 24, retrig_ms 40, trust "Auto"}, name "Kit", note_map {}, plan (), preset {classes ({contains (), detects true, label "Event", order 0, slot_bank 0, splits_members false, tokens ()}), detect {}, group_folders (), key_tokens (), name "plain", parked (), settings {}}, settings {fills "Skip", grid 8, grid_scan false, lead_ms 5, strength 1, sure_ms 15, target "Guided", tolerance_ms 3, window_ms 30, xfade_ms 5}, tracks ({classes ("Kick"), key false, lanes {edit 2, source 1}, reference false, track 2, weight 1})}
+)
+edit-events (
+    {group 1, id "k1", at 1.5, class "Kick", confidence 1, flags (), heard "unknown", note "", origin "auto", peak_db 0, take ""}
+)
+edit-zones (
+    {group 1, id 1, end 6, kind "Fill", note "", origin "Manual", start 4}
+)
 mix-snapshots (
     {id 1, name Verse, head true, scope (3), only (volume pan), strips ({track 3, mix {gain 0dB, pan 0, width 1, mute false, solo false, invert false}})}
 )
@@ -137,6 +146,14 @@ mix-snapshots (
   from its start), `lock`, `group`, `loop`, `reverse`, `pitch`
   (semitones), `preserve-pitch`, `stretch` markers `((position source
   [slope]) …)`, `color` and `notes`.
+- **Edit groups** (`editing`): one line per group (its tracks and the
+  lanes each is cut between, its link, preset, settings, detection
+  settings, note map and plan), then `edit-events` and `edit-zones`, one
+  line each, each naming its `group`: so marking one event is one line
+  and one action. These are written as the contract's own serde form
+  (field names as its `Deserialize` reads them, strings quoted, every
+  field there, a field with no value left out): the state is too deep to
+  lay out by hand, and this way no field can be missed.
 - **Recording** is one line: the mode (`normal`, or `punch`/`loop` with
   its `start` and `end`, project seconds), where takes go (`lanes
   lowest-free` or `always-new`), the pre-roll in measures and its
@@ -171,6 +188,11 @@ in a value it holds) needs it in the text, and two checks make sure it gets it:
    every project it passes through, and round-trips each through the text.
    Add the contract's actions to the conformance suite (where they belong
    anyway) and the text is checked against them.
+
+State too deep to lay out by hand can be written as its serde form
+(`mirror.rs`: complete by construction, read back through the type's own
+`Deserialize`); a line per thing that's edited on its own, so one edit is
+one line.
 
 Then, in `session-text`: a section (or fields) in `write.rs`, the same in
 `read.rs` (and in `SECTIONS`), what the contracts' rules would drop refused

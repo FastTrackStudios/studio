@@ -44,7 +44,7 @@ argument becomes `EditOutcome::mark`, a restore point the host sets first. A
 | `DRUMS_REVERT` | `EditRequest::Revert` | `where` (spans or sections), `hold`, `keep_manual` |
 | `DRUMS_REVIEW` | `EditQuery::Review` | `where`, `fills`, `limit` (40) |
 | `DRUMS_TRIGGERS_FROM_MICS` | `EditRequest::KeyFromEvents` | `classes` (old `pieces`). The output is MIDI notes on each class's note (the owner's decision: triggers are MIDI), not a WAV of clicks |
-| `HITS_ADD` | `EditRequest::AddEvent` (snapped) → `EditingAction::AddEvent` | `class` (old `piece`), `at` (old `time`), `now`, `snap`, `note` |
+| `HITS_ADD` | `EditRequest::AddSnappedEvent` → `EditingAction::AddEvent` | `class` (old `piece`), `at` (old `time`), `now`, `snap`, `note` |
 | `HITS_AUDIT` | `EditQuery::Audit` | `span` |
 | `HITS_DELETE` | `EditRequest::Delete` | `ids` |
 | `HITS_DETECT` | `EditRequest::Detect` → `EditingAction::ReplaceFound` | `span`, `classes` (old `pieces`), `all_takes`, `settings` (old `trust`, `threshold_db`, `crest_db`, `retrig_ms`, `trigger_under_db` → `key_under_db`) |
@@ -53,11 +53,11 @@ argument becomes `EditOutcome::mark`, a restore point the host sets first. A
 | `HITS_MARK` | `EditingAction::MarkEvents` | `mark {approve, ghost, bleed, note, ride: {leader, kind: Grace (old grace_of) / Pair (old flam_with)}, no_ride (old no_flam)}` |
 | `HITS_MOVE` | `EditingAction::MoveEvent` | `to: To {seconds}` (old `time`) or `By {ms}` (old `by_ms`) |
 | `HITS_PLACE` | `EditRequest::Place` (+ `EditingAction::SetPlaced` in its outcome) | `ids` (old `id`/`ids`), `to`, `snap` |
-| `HITS_REMOVE` | `EditingAction::RemoveEvents` | `ids` |
+| `HITS_REMOVE` | `EditingAction::RemoveEditEvents` | `ids` |
 | `HITS_RENEW_IDS` | `EditRequest::RenewIds` → `EditingAction::RenameEvents` | — |
 | `HITS_SETTINGS` | `EditingAction::SetDetectSettings` (with values); `EditQuery::DetectSettings` (none given) | old `trust` `Trigger`/`Mic` read as `Key`/`Signal` |
 | `HITS_STRETCH` | `EditRequest::Stretch` | `id`, `to`. Refuses rates outside 0.1–4× and slices shorter than their attack (`RequestError::RateOutOfRange`, `ShorterThanItsAttack`) |
-| `QUANTIZE` | `EditRequest::Quantize` | `where` (sections or spans), `settings` (every old setting), `lock: "Kick"`, `plan` |
+| `QUANTIZE` | `EditRequest::QuantizeEvents` | `where` (sections or spans), `settings` (every old setting), `lock: "Kick"`, `plan` |
 | `SLICES_LIST` | `EditQuery::Slices` | `span`, `track`, `flagged` |
 | `TRACK_GRID_FROM_MIDI` | `EditRequest::GridFromNotes` → `EditingAction::ReplaceFoundZones {kind: Grid}` | `span`; approve or reject with `EditZone` |
 | `ZONES_ADD` | `EditingAction::AddZone` | `kind: Fill` or `Protect` (old `Exception`) |
@@ -69,7 +69,7 @@ argument becomes `EditOutcome::mark`, a restore point the host sets first. A
 | `hits_list` (MCP) | `EditQuery::Events` | as `HITS_LIST` |
 | `hits_mark` (MCP) | `EditingAction::MarkEvents` | as `HITS_MARK` |
 | `EDIT_SCOPE` | `EditQuery::Scope` (`scope::group_of`) | the tracks pick the edit group, not a `Drums` folder profile |
-| `EDIT_QUANTIZE` | `EditRequest::Quantize` | the group comes from `scope::group_of`; otherwise as `QUANTIZE` |
+| `EDIT_QUANTIZE` | `EditRequest::QuantizeEvents` | the group comes from `scope::group_of`; otherwise as `QUANTIZE` |
 | `EDIT_REVERT` | `EditRequest::Revert` | as `DRUMS_REVERT`; a stretch is required (`RequestError::NeedsAStretch`) |
 | `EDIT_LEVEL` | `EditRequest::Level` | as `DRUMS_LEVEL`, over the selection's `where` |
 

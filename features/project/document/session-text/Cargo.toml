@@ -16,6 +16,9 @@ item.workspace = true
 comping.workspace = true
 recording.workspace = true
 timebase.workspace = true
+editing.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
 group.workspace = true
 mix-snapshot.workspace = true
 tempo-map.workspace = true

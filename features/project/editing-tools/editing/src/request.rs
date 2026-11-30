@@ -156,9 +156,10 @@ pub enum BenchFrom {
     Targets,
 }
 
-/// Every computed edit. As JSON `{"edit": "quantize", "group": 1, ...}`.
+/// Every computed edit. As JSON `{"action": "quantize", "group": 1, ...}`,
+/// as every contract's action is (the dispatch reads them all by name).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "edit", rename_all = "snake_case")]
+#[serde(tag = "action", rename_all = "snake_case")]
 pub enum EditRequest {
     /// Give every track a source lane (the comp that plays) and an edit
     /// lane holding a copy of it, playing; `reset` copies the source onto
@@ -184,7 +185,7 @@ pub enum EditRequest {
     /// Place an event by hand where `at` is recorded (or, `now`, where it
     /// plays), snapped to the attack on its first source unless not.
     /// Old `HITS_ADD`.
-    AddEvent {
+    AddSnappedEvent {
         group: EditGroupId,
         class: ClassLabel,
         at: f64,
@@ -219,7 +220,7 @@ pub enum EditRequest {
     /// Cut every track a lead before each event and move them together so
     /// each event lands on its target, seams crossfaded. Old `QUANTIZE`,
     /// `EDIT_QUANTIZE`.
-    Quantize {
+    QuantizeEvents {
         group: EditGroupId,
         #[serde(default, rename = "where")]
         place: Where,
@@ -347,9 +348,9 @@ fn one() -> u32 {
     1
 }
 
-/// Every read. As JSON `{"read": "events", "group": 1}`.
+/// Every read. As JSON `{"action": "events", "group": 1}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "read", rename_all = "snake_case")]
+#[serde(tag = "action", rename_all = "snake_case")]
 pub enum EditQuery {
     /// The events (old `HITS_LIST`, `hits_list`).
     Events {
@@ -539,11 +540,11 @@ impl EditRequest {
         match self {
             EditRequest::SetUpLanes { group, .. }
             | EditRequest::Detect { group, .. }
-            | EditRequest::AddEvent { group, .. }
+            | EditRequest::AddSnappedEvent { group, .. }
             | EditRequest::Apply { group, .. }
             | EditRequest::Fix { group, .. }
             | EditRequest::Plan { group, .. }
-            | EditRequest::Quantize { group, .. }
+            | EditRequest::QuantizeEvents { group, .. }
             | EditRequest::Requantize { group, .. }
             | EditRequest::Revert { group, .. }
             | EditRequest::Place { group, .. }
@@ -566,7 +567,7 @@ impl EditRequest {
         match self {
             EditRequest::Apply { .. }
             | EditRequest::Fix { .. }
-            | EditRequest::Quantize { .. }
+            | EditRequest::QuantizeEvents { .. }
             | EditRequest::Requantize { .. }
             | EditRequest::Revert { .. }
             | EditRequest::Place { .. }
@@ -576,7 +577,7 @@ impl EditRequest {
             EditRequest::Plan { apply, .. } => *apply,
             EditRequest::SetUpLanes { .. }
             | EditRequest::Detect { .. }
-            | EditRequest::AddEvent { .. }
+            | EditRequest::AddSnappedEvent { .. }
             | EditRequest::Level { .. }
             | EditRequest::FindZones { .. }
             | EditRequest::GridFromNotes { .. }
@@ -616,7 +617,7 @@ impl EditRequest {
             | EditRequest::KeyFromEvents { .. } => Ok(()),
             EditRequest::FindZones { span: Some(span), .. } | EditRequest::GridFromNotes { span: Some(span), .. } => check_span(*span),
             EditRequest::Detect { span, .. } => span.map_or(Ok(()), check_span),
-            EditRequest::AddEvent { at, .. } => {
+            EditRequest::AddSnappedEvent { at, .. } => {
                 if at.is_finite() {
                     Ok(())
                 } else {
@@ -655,7 +656,7 @@ impl EditRequest {
                 }
             }
             EditRequest::Plan { place, .. } => check_where(place),
-            EditRequest::Quantize { place, plan, .. } => {
+            EditRequest::QuantizeEvents { place, plan, .. } => {
                 check_where(place)?;
                 plan.iter().try_for_each(|step| check_where(&step.place))
             }

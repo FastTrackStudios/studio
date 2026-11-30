@@ -139,6 +139,7 @@ fn actions() -> Vec<ProjectAction> {
     actions.extend(lane_actions());
     actions.extend(mixing_actions());
     actions.extend(small_actions());
+    actions.extend(editing_actions());
     actions.extend(item_actions());
     actions.push(TrackAction::RemoveTrack { id: TrackId(1) }.into());
     actions
@@ -290,6 +291,101 @@ fn small_actions() -> Vec<ProjectAction> {
             owner: Owner::Track(TrackId(1)),
             action: CompingAction::MoveComp { id: CompId(1), to: 0 },
         }),
+    ]
+}
+
+/// An edit group of both tracks: its lanes, settings, note map, an event
+/// added, marked and moved, a zone added and changed, an event removed.
+fn editing_actions() -> Vec<ProjectAction> {
+    use editing::{
+        ClassLabel, EditGroup, EditGroupId, EditLanes, EditingAction as E, Event, EventId, EventMark, GroupTrack, Patch, Preset, Shift,
+        Zone, ZoneChange, ZoneId, ZoneKind, ZoneOrigin,
+    };
+    let g = EditGroupId(1);
+    let mut group = EditGroup::new(g, "Kit", Preset::plain());
+    group.tracks = vec![
+        GroupTrack::new(TrackId(1), [ClassLabel::new("Kick")]),
+        GroupTrack::new(TrackId(2), [ClassLabel::new("Snare")]),
+    ];
+    group.events = vec![Event::new(EventId::new("k1"), ClassLabel::new("Kick"), 1.0)];
+    vec![
+        E::AddEditGroup { group }.into(),
+        E::SetTrackLanes {
+            id: g,
+            track: TrackId(1),
+            lanes: Some(EditLanes {
+                source: comping::LaneId(1),
+                edit: comping::LaneId(2),
+            }),
+        }
+        .into(),
+        E::RenameEditGroup {
+            id: g,
+            name: "Drums".into(),
+        }
+        .into(),
+        E::SetSettings {
+            id: g,
+            patch: Patch {
+                grid: Some(16),
+                ..Patch::default()
+            },
+            reset: false,
+        }
+        .into(),
+        E::SetNoteMap {
+            id: g,
+            set: [(ClassLabel::new("Kick"), 36)].into(),
+            clear: false,
+        }
+        .into(),
+        E::AddEvent {
+            id: g,
+            event: Event::new(EventId::new("s1"), ClassLabel::new("Snare"), 2.0),
+        }
+        .into(),
+        E::MarkEvents {
+            id: g,
+            ids: vec![EventId::new("s1")],
+            mark: EventMark {
+                ghost: Some(true),
+                ..EventMark::default()
+            },
+        }
+        .into(),
+        E::MoveEvent {
+            id: g,
+            event: EventId::new("k1"),
+            to: Shift::By { ms: 5.0 },
+        }
+        .into(),
+        E::AddZone {
+            id: g,
+            zone: Zone {
+                id: ZoneId(1),
+                start: 4.0,
+                end: 6.0,
+                kind: ZoneKind::Fill,
+                origin: ZoneOrigin::Manual,
+                note: String::new(),
+                grid: None,
+            },
+        }
+        .into(),
+        E::EditZone {
+            id: g,
+            zone: ZoneId(1),
+            change: ZoneChange {
+                origin: Some(ZoneOrigin::Approved),
+                ..ZoneChange::default()
+            },
+        }
+        .into(),
+        E::RemoveEditEvents {
+            id: g,
+            ids: vec![EventId::new("k1")],
+        }
+        .into(),
     ]
 }
 
