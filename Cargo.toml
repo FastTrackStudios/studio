@@ -128,6 +128,7 @@ routing = { path = "features/project/routing/routing" }
 rpp = { path = "features/project/import/rpp" }
 rpp-to-project = { path = "features/project/import/rpp-to-project" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
+sampler-bank = { path = "features/instruments/sampler/sampler-bank" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 saturation-view = { path = "features/dsp/saturation/saturation-view" }

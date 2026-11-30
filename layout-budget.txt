@@ -27,7 +27,7 @@
    1 dock-model
    3 drum-trigger-dsp
    0 drum-trigger-view
-  31 dsp-core
+  32 dsp-core
   13 dynamics-dsp
    0 dynamics-view
   12 effect-stack
@@ -45,7 +45,7 @@
   12 item
    0 key-bindings
    1 keyboard-focus
-   0 keyflow-annotate
+   1 keyflow-annotate
    5 keyflow-lang
    0 keyflow-lsp
    0 kf
@@ -86,7 +86,7 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-   0 plugin-instance
+   1 plugin-instance
    1 plugin-processors
    4 preset-browser
    1 pro-tools
@@ -101,22 +101,23 @@
    9 routing
    4 rpp
    2 rpp-to-project
-   3 sample-stream
-   0 sampler-dsp
+   4 sample-stream
+   0 sampler-bank
+   1 sampler-dsp
   13 saturation-dsp
    0 saturation-view
    0 signal-dsp
    0 signal-grid
    2 signal-model
-   0 signal-support
+   1 signal-support
    0 signal-widgets
    4 song-map
    2 sound-card
    1 sound-space
-   5 sound-tags
+   6 sound-tags
    0 stretch-dsp
    1 studio-engine
-   9 studio-utils
+  10 studio-utils
    2 system-clock
    5 telemetry
    0 tempo-detect

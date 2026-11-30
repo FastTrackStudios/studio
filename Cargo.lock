@@ -11492,6 +11492,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "sampler-bank"
+version = "0.1.0"
+dependencies = [
+ "dsp-core",
+ "eyre",
+ "facet",
+ "facet-styx",
+ "hound",
+ "keyflow-annotate",
+ "neural-amp-modeler",
+ "plugin-instance",
+ "sample-stream",
+ "sampler-dsp",
+ "sha2",
+ "signal-support",
+ "studio-utils",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "sampler-dsp"
 version = "0.1.0"
 dependencies = [
