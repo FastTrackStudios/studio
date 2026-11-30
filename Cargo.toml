@@ -46,6 +46,7 @@ studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 time = { path = "foundation/time" }
+vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
 
 # ── outside crates ──
 # The service and processor macros, and the layout check, pinned by tag like

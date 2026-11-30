@@ -3,7 +3,7 @@
    6 chord-chart
    8 color-palette
    0 delay
-   7 dsp-core
+   8 dsp-core
    0 dynamics
    0 effect-stack
    0 engine
@@ -24,4 +24,5 @@
    2 system-clock
    3 telemetry
    3 time
+   0 vocal-leveling
    0 xtask
