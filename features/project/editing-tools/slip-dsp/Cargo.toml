@@ -4,10 +4,12 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "TODO: what a person would call it, in one line"
+description = "Slipping a group's events into place as one set: the apply's solve, change lists matched after a new detection, corrections by bar and beat"
 
 [package.metadata.style]
 kind = "library"
 
 [dependencies]
 editing.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true

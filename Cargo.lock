@@ -4134,6 +4134,9 @@ name = "edit-plan-dsp"
 version = "0.1.0"
 dependencies = [
  "editing",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -4487,6 +4490,7 @@ dependencies = [
  "editing",
  "serde_json",
  "tempfile",
+ "track",
  "vocal-leveling-dsp",
 ]
 
