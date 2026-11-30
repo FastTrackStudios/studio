@@ -1,0 +1,23 @@
+[package]
+name = "video-item"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The video kind of item: its media, linked sound and simple picture edits, frame-exact time, which item is on top, and recording into the session; its actions and their rule"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+item.workspace = true
+track.workspace = true
+media.workspace = true
+audio-item.workspace = true
+video-device.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

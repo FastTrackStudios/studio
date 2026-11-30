@@ -947,7 +947,7 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
     let placed = now.track == to.track && now.position == to.position && length == to.length;
     if placed && now.offset != to.offset {
         // Only where its content starts: slipped under it.
-        edits.push(ItemAction::SlipItem { id, offset: to.offset });
+        edits.push(ItemAction::SetItemOffset { id, offset: to.offset });
     } else if now.offset != to.offset || length != to.length {
         let start = now.position + (to.offset - now.offset) / to.rate;
         edits.push(ItemAction::TrimItem {

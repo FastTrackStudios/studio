@@ -218,6 +218,11 @@ transport-link = { path = "features/session/transport-link/transport-link" }
 transport-sync = { path = "features/session/transport-link/transport-sync" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 video = { path = "foundation/video" }
+video-device = { path = "features/engine/devices/video-device" }
+video-device-conformance = { path = "features/engine/devices/video-device-conformance" }
+video-edit-list = { path = "features/items/video/video-edit-list" }
+video-item = { path = "features/items/video/video-item" }
+video-item-document = { path = "features/items/video/video-item-document" }
 vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
 
 # ── outside crates ──

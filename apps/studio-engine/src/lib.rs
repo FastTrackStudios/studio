@@ -35,6 +35,7 @@ use audio_item_document::AudioItemDocument;
 use audio_item_player::AudioItems;
 use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::GraphController;
+use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use item::{ItemKinds, ItemPlayer};
 use media::{MediaStore, MediaStoreRef};
 use metronome::Metronome;
@@ -96,6 +97,7 @@ pub enum EngineAction {
     Project(ProjectAction),
     AudioItem(AudioItemAction),
     MidiItem(MidiItemAction),
+    VideoItem(VideoItemAction),
 }
 
 /// Why an action was refused: its own contract's error.
@@ -110,6 +112,8 @@ pub enum EngineError {
     AudioItem(#[from] AudioItemError),
     #[error(transparent)]
     MidiItem(#[from] MidiItemError),
+    #[error(transparent)]
+    VideoItem(#[from] VideoItemError),
 }
 
 /// The JSON Schema of every action: the command line's and MCP's lists.
@@ -442,6 +446,14 @@ impl Engine {
     pub fn execute(&self, action: EngineAction) -> Result<(), EngineError> {
         match action {
             EngineAction::Transport(action) => Ok(self.transport.execute(action)?),
+            // An item linked to another (a picture and its sound) takes it along.
+            EngineAction::Project(ProjectAction::Item(action)) => {
+                let actions = keep_linked(&self.project.state().items, &action);
+                match actions.len() {
+                    1 => Ok(self.project.execute(action.into())?),
+                    _ => Ok(self.project.execute_all(actions.into_iter().map(Into::into).collect())?),
+                }
+            }
             EngineAction::Project(action) => Ok(self.project.execute(action)?),
             EngineAction::AudioItem(action) => {
                 let action = action.to_item_action(&self.project.state().items)?;
@@ -453,6 +465,10 @@ impl Engine {
                 let state = self.project.state();
                 let actions = action.to_item_actions(&state.items, &state.tempo)?;
                 Ok(self.project.execute_all(actions.into_iter().map(ProjectAction::from).collect())?)
+            }
+            EngineAction::VideoItem(action) => {
+                let actions = action.to_item_actions(&self.project.state().items)?;
+                Ok(self.project.execute_all(actions.into_iter().map(Into::into).collect())?)
             }
         }
     }
@@ -483,11 +499,13 @@ impl Engine {
             | Action::Timebase(_)
             | Action::History(_) => {
                 let project = action.project().expect("each of these is a project action");
-                self.project.execute(project).map(|()| None).map_err(Refusal::from)
+                // Through `execute`, so an item linked to another takes it along.
+                self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
             }
             Action::Transport(action) => self.transport.execute(action.clone()).map(|()| None).map_err(Refusal::from),
             Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
+            Action::VideoItem(action) => self.execute(EngineAction::VideoItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
@@ -683,6 +701,7 @@ impl From<EngineError> for actions::Refusal {
             EngineError::Project(why) => why.into(),
             EngineError::AudioItem(why) => why.into(),
             EngineError::MidiItem(why) => why.into(),
+            EngineError::VideoItem(why) => why.into(),
         }
     }
 }

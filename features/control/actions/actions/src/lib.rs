@@ -231,6 +231,7 @@ impl Action {
             | Action::Timeline(_)
             | Action::AudioItem(_)
             | Action::MidiItem(_)
+            | Action::VideoItem(_)
             | Action::Session(_)
             | Action::Sync(_)
             | Action::Connection(_)
@@ -323,6 +324,8 @@ pub enum Refusal {
     #[error(transparent)]
     MidiItem(midi_item::MidiItemError),
     #[error(transparent)]
+    VideoItem(video_item::VideoItemError),
+    #[error(transparent)]
     Session(session::SessionError),
     #[error(transparent)]
     Sync(sync::SyncError),
@@ -382,6 +385,7 @@ from_errors!(
     Timeline(timeline::TimelineError),
     AudioItem(audio_item::AudioItemError),
     MidiItem(midi_item::MidiItemError),
+    VideoItem(video_item::VideoItemError),
     Session(session::SessionError),
     Sync(sync::SyncError),
     Connection(carrier::CarrierError),
@@ -473,7 +477,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
     }
     let edits = [
         "track", "item", "tempo", "marker", "routing", "mixer", "fx", "automation", "comping", "takes", "recording", "group",
-        "mix_snapshot", "timebase", "history", "audio_item", "midi_item",
+        "mix_snapshot", "timebase", "history", "audio_item", "midi_item", "video_item",
     ];
     let mut n = 0;
     while n < edits.len() {
@@ -519,6 +523,7 @@ actions! {
         SetItemData "set_item_data" Changes,
         SetFadeShape "set_fade_shape" Changes,
         SlipItem "slip_item" Changes,
+        SetItemOffset "set_item_offset" Changes,
         SetItemTimebase "set_item_timebase" Changes,
         SetItemRuler "set_item_ruler" Changes,
         SetSnapOffset "set_snap_offset" Changes,
@@ -743,6 +748,21 @@ actions! {
         EraseLane "erase_lane" Destroys,
         SetContentLength "set_content_length" Changes,
         JoinItems "join_items" Changes,
+    }
+    VideoItem("video_item", video_item::VideoItemAction, video_item::VideoItemAction) {
+        SetVideoSource "set_video_source" Changes,
+        MoveVideo "move_video" Changes,
+        TrimVideo "trim_video" Changes,
+        SlipVideo "slip_video" Changes,
+        SplitVideo "split_video" Changes,
+        SetVideoRate "set_video_rate" Changes,
+        SetVideoFades "set_video_fades" Changes,
+        SetOpacity "set_opacity" Changes,
+        SetCrop "set_crop" Changes,
+        SetFit "set_fit" Changes,
+        SetOrientation "set_orientation" Changes,
+        LinkAudio "link_audio" Changes,
+        UnlinkAudio "unlink_audio" Changes,
     }
     Timebase("timebase", timebase::TimebaseAction, timebase::TimebaseAction) {
         SetProjectTimebase "set_project_timebase" Changes,

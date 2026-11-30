@@ -653,6 +653,20 @@ impl Items {
                     return Err(ItemError::FadesDontFit { id: *id });
                 }
             }
+            ItemAction::SlipItem { id, by } => {
+                let item = next.item_mut(*id)?;
+                // The content slides under the edges, its stretch markers and
+                // every take's content with it (as a trim or a split moves them).
+                let content = by * item.rate;
+                item.shift_content(content);
+                for marker in &mut item.stretch_markers {
+                    marker.source += content;
+                }
+                if !(item.offset >= -1e-9) || item.takes.iter().any(|take| !(take.offset >= -1e-9)) {
+                    return Err(ItemError::BeforeItsContent { id: *id });
+                }
+                item.offset = item.offset.max(0.0);
+            }
             ItemAction::SetItemMute { id, muted } => next.item_mut(*id)?.muted = *muted,
             ItemAction::SetItemData { id, data } => next.item_mut(*id)?.data.clone_from(data),
             ItemAction::SetItemLane { id, lane } => next.item_mut(*id)?.lane = *lane,
@@ -729,7 +743,7 @@ impl Items {
                 };
                 (fade.shape, fade.curve) = (*shape, *curve);
             }
-            ItemAction::SlipItem { id, offset } => {
+            ItemAction::SetItemOffset { id, offset } => {
                 let item = next.item_mut(*id)?;
                 if !(*offset >= 0.0 && offset.is_finite()) {
                     return Err(ItemError::BeforeItsContent { id: *id });
@@ -833,6 +847,7 @@ impl ItemAction {
             | ItemAction::SetFades { id, .. }
             | ItemAction::SetFadeShape { id, .. }
             | ItemAction::SlipItem { id, .. }
+            | ItemAction::SetItemOffset { id, .. }
             | ItemAction::SetItemTimebase { id, .. }
             | ItemAction::SetItemRuler { id, .. }
             | ItemAction::AddStretchMarker { id, .. }
@@ -891,6 +906,9 @@ pub enum ItemAction {
     SetRate { id: ItemId, rate: f64 },
     /// Set an item's fade in and fade out, in seconds.
     SetFades { id: ItemId, fade_in: f64, fade_out: f64 },
+    /// Slide an item's content under its edges by `by` seconds of the
+    /// timeline: later content shows when `by` is positive. Its edges stay.
+    SlipItem { id: ItemId, by: f64 },
     /// Mute or unmute an item.
     SetItemMute { id: ItemId, muted: bool },
     /// Replace an item's kind-specific fields. Each kind's own actions come down to this.
@@ -929,8 +947,9 @@ pub enum ItemAction {
     },
     /// Set the shape of an item's fade in or out, and how it bends (−1 to 1).
     SetFadeShape { id: ItemId, end: FadeEnd, shape: FadeShape, curve: f64 },
-    /// Slip an item's content under it: start `offset` seconds into its content; the item stays where it is.
-    SlipItem { id: ItemId, offset: f64 },
+    /// Set where an item's content starts: `offset` seconds into it; the
+    /// item stays where it is (what `slip_item` does by an amount, to a place).
+    SetItemOffset { id: ItemId, offset: f64 },
     /// Set an item's own timebase, or `null` to use its track's.
     SetItemTimebase { id: ItemId, timebase: Option<Timebase> },
     /// Set what an item's content is measured in: seconds, the project's beats, or its own tempo and meter.

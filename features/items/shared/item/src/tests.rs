@@ -290,8 +290,9 @@ fn an_item_reads_as_json_with_its_kinds_fields() {
     assert_eq!(item.data["gain"], KindValue::Number(0.5));
     assert_eq!(item.data["reversed"], KindValue::Flag(false));
     let schema = serde_json::to_value(action_schema()).unwrap();
-    // 9, comping's lane and take actions (7) and the timebase and item gaps' (16).
-    assert_eq!(schema["oneOf"].as_array().unwrap().len(), 32, "every action is listed");
+    // 9, comping's lane and take actions (7), the timebase and item gaps'
+    // (16, its absolute slip named set_item_offset), video's slip_item (1).
+    assert_eq!(schema["oneOf"].as_array().unwrap().len(), 33, "every action is listed");
     assert!(item.preserve_pitch && !item.locked && item.timebase.is_none(), "the new fields have their defaults");
 }
 
@@ -583,8 +584,8 @@ fn each_new_action_sets_its_field() {
         curve: -0.5,
     });
     assert_eq!((shaped.fade_out.shape, shaped.fade_out.curve, shaped.fade_in.shape), (FadeShape::SlowStartEnd, -0.5, FadeShape::Linear));
-    assert_eq!(after(SlipItem { id: id(1), offset: 3.0 }).offset, 3.0);
-    assert_eq!((after(SlipItem { id: id(1), offset: 3.0 }).position, after(SlipItem { id: id(1), offset: 3.0 }).length), (10.0, 4.0), "the item stays");
+    assert_eq!(after(SetItemOffset { id: id(1), offset: 3.0 }).offset, 3.0);
+    assert_eq!((after(SetItemOffset { id: id(1), offset: 3.0 }).position, after(SetItemOffset { id: id(1), offset: 3.0 }).length), (10.0, 4.0), "the item stays");
     assert_eq!(after(SetItemTimebase { id: id(1), timebase: Some(Timebase::Beats) }).timebase, Some(Timebase::Beats));
     let own = Ruler::Own { bpm: 90.0, signature: tempo_map::TimeSignature::COMMON };
     assert_eq!(after(SetItemRuler { id: id(1), ruler: own }).ruler, own);
@@ -625,7 +626,7 @@ fn the_new_actions_refuse_what_they_cant_hold() {
         refused(SetFadeShape { id: id(1), end: FadeEnd::In, shape: FadeShape::Linear, curve: 2.0 }),
         ItemError::CurveOutOfRange { curve: 2.0 }
     );
-    assert_eq!(refused(SlipItem { id: id(1), offset: -1.0 }), ItemError::BeforeItsContent { id: id(1) });
+    assert_eq!(refused(SetItemOffset { id: id(1), offset: -1.0 }), ItemError::BeforeItsContent { id: id(1) });
     assert_eq!(
         refused(SetItemRuler { id: id(1), ruler: Ruler::Own { bpm: 0.0, signature: tempo_map::TimeSignature::COMMON } }),
         ItemError::BadRuler
@@ -650,7 +651,7 @@ fn a_locked_item_cant_be_moved_reshaped_or_retimed_but_can_be_muted_coloured_and
         SplitItem { id: id(1), at: 12.0, new_id: id(2) },
         SetRate { id: id(1), rate: 2.0 },
         SetFades { id: id(1), fade_in: 0.0, fade_out: 0.0 },
-        SlipItem { id: id(1), offset: 0.0 },
+        SetItemOffset { id: id(1), offset: 0.0 },
         SetItemTimebase { id: id(1), timebase: None },
         AddStretchMarker { id: id(1), marker: StretchMarker::new(1.0, 3.0) },
     ] {
@@ -693,7 +694,7 @@ fn stretch_markers_stay_in_order_and_follow_trims_splits_and_slips() {
     let split = with.apply(&SplitItem { id: id(1), at: 12.0, new_id: id(2) }).unwrap();
     assert_eq!(markers(&split, 2)[1].position, 1.0);
     // Slipping moves the content under the item, markers with it.
-    let slipped = with.apply(&SlipItem { id: id(1), offset: 2.5 }).unwrap();
+    let slipped = with.apply(&SetItemOffset { id: id(1), offset: 2.5 }).unwrap();
     assert_eq!(markers(&slipped, 1)[0].source, 3.5);
 }
 
@@ -717,4 +718,16 @@ fn a_merged_item_with_a_bad_new_field_is_left_out() {
     ] {
         assert!(Items::from_items([bad]).all().is_empty());
     }
+}
+
+#[test]
+fn slip_moves_the_content_under_the_edges_or_is_refused_before_it() {
+    let slipped = after(SlipItem { id: id(1), by: 0.5 });
+    assert_eq!((slipped.position, slipped.length, slipped.offset), (10.0, 4.0, 2.5));
+    let faster = Items::from_items([Item { rate: 2.0, ..faded() }]);
+    let slipped = faster.apply(&SlipItem { id: id(1), by: -1.0 }).unwrap();
+    assert_eq!(slipped.get(id(1)).unwrap().offset, 0.0, "a second of timeline is two of content at rate 2");
+    assert_eq!(items().apply(&SlipItem { id: id(1), by: -2.5 }), Err(ItemError::BeforeItsContent { id: id(1) }));
+    assert_eq!(items().apply(&SlipItem { id: id(1), by: f64::NAN }), Err(ItemError::BeforeItsContent { id: id(1) }));
+    assert_eq!(items().apply(&SlipItem { id: id(9), by: 0.0 }), Err(ItemError::NoSuchItem { id: id(9) }));
 }

@@ -22,6 +22,7 @@ item.workspace = true
 audio-item.workspace = true
 # MIDI edits, turned into item actions (no MIDI player yet, so no kind registered).
 midi-item.workspace = true
+video-item.workspace = true
 media.workspace = true
 project.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.

@@ -133,6 +133,7 @@ dependencies = [
  "track",
  "transport",
  "transport-link",
+ "video-item",
 ]
 
 [[package]]
@@ -12132,6 +12133,7 @@ dependencies = [
  "tempo-map",
  "timebase",
  "track",
+ "video-item",
 ]
 
 [[package]]
@@ -13642,6 +13644,7 @@ dependencies = [
  "transport",
  "transport-engine",
  "video",
+ "video-item",
 ]
 
 [[package]]
@@ -16154,6 +16157,57 @@ name = "video"
 version = "0.1.0"
 dependencies = [
  "processor",
+]
+
+[[package]]
+name = "video-device"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "video-device-conformance"
+version = "0.1.0"
+dependencies = [
+ "video-device",
+]
+
+[[package]]
+name = "video-edit-list"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "media",
+ "track",
+ "video-device",
+ "video-item",
+]
+
+[[package]]
+name = "video-item"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "item",
+ "media",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+ "video-device",
+]
+
+[[package]]
+name = "video-item-document"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "track",
+ "video-item",
 ]
 
 [[package]]

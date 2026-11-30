@@ -1,0 +1,17 @@
+[package]
+name = "video-edit-list"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The timeline's picture edit handed to other software: an edit decision list worked out from the project, written as a CMX3600 EDL"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+item.workspace = true
+track.workspace = true
+media.workspace = true
+video-item.workspace = true
+video-device.workspace = true

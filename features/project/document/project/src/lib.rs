@@ -315,6 +315,7 @@ impl ProjectState {
                     | ItemAction::TrimItem { .. }
                     | ItemAction::SplitItem { .. }
                     | ItemAction::SetRate { .. }
+                    | ItemAction::SlipItem { .. }
                     | ItemAction::SetFades { .. }
                     | ItemAction::SetItemMute { .. }
                     | ItemAction::SetItemData { .. }
@@ -326,7 +327,7 @@ impl ProjectState {
                     | ItemAction::MoveTakeMarker { .. }
                     | ItemAction::RemoveTakeMarker { .. }
                     | ItemAction::SetFadeShape { .. }
-                    | ItemAction::SlipItem { .. }
+                    | ItemAction::SetItemOffset { .. }
                     | ItemAction::SetItemTimebase { .. }
                     | ItemAction::SetItemRuler { .. }
                     | ItemAction::SetSnapOffset { .. }
@@ -823,6 +824,7 @@ impl ProjectAction {
                 I::TrimItem { .. } => "Trim item",
                 I::SplitItem { .. } => "Split item",
                 I::SetRate { .. } => "Item rate",
+                I::SlipItem { .. } => "Slip item",
                 I::SetFades { .. } => "Item fades",
                 I::SetItemMute { .. } => "Mute item",
                 I::SetItemData { .. } => "Edit item",
@@ -831,7 +833,7 @@ impl ProjectAction {
                 I::RateTake { .. } => "Rate take",
                 I::AddTakeMarker { .. } | I::MoveTakeMarker { .. } | I::RemoveTakeMarker { .. } => "Take marker",
                 I::SetFadeShape { .. } => "Fade shape",
-                I::SlipItem { .. } => "Slip item",
+                I::SetItemOffset { .. } => "Item offset",
                 I::SetItemTimebase { .. } => "Item timebase",
                 I::SetItemRuler { .. } => "Item tempo",
                 I::SetSnapOffset { .. } => "Snap offset",

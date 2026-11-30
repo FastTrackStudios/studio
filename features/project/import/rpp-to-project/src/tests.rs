@@ -466,3 +466,18 @@ fn stretch_markers_are_carried() {
     assert_eq!(whats(&notes), [&What::StretchMarkers { count: 2 }]);
     assert_eq!(markers, &[item::StretchMarker::new(0.0, 0.0), item::StretchMarker { slope: 0.25, ..item::StretchMarker::new(1.0, 1.5) }]);
 }
+
+/// REAPER's video items are carried as video items (picture only for now,
+/// what the file is left for a decoder), keeping their place, slip, rate,
+/// fades and mute.
+#[test]
+fn a_video_item_is_carried_as_a_video_item() {
+    let text = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"V\"\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      FADEIN 0 0.5 0 0 0 0 0\n      NAME clip\n      SOFFS 3\n      <SOURCE VIDEO\n        FILE \"Media/clip.mp4\"\n      >\n    >\n  >\n>\n";
+    let (state, notes) = opened(text);
+    let item = &state.items.all()[0];
+    assert_eq!(item.kind, video_item::KIND);
+    assert_eq!((item.position, item.length, item.offset, item.fade_in.seconds), (1.0, 2.0, 3.0, 0.5));
+    let video = VideoItem::of(item).expect("a video item");
+    assert_eq!((video.source.0.as_str(), video.info, video.audio), ("Media/clip.mp4", None, None));
+    assert_eq!(whats(&notes), [&What::VideoSound]);
+}

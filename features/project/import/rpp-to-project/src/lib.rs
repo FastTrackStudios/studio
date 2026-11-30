@@ -23,6 +23,7 @@
 //! is applied. Where it dropped something silently, this says so instead.
 
 use audio_item::{AudioItem, ChannelMode};
+use video_item::VideoItem;
 use fx_chain::Chain;
 use comping::{Comping, LaneId};
 use item::{Fade, FadeShape, Item, ItemId, StretchMarker};
@@ -123,13 +124,17 @@ pub enum What {
     /// A MIDI item: carried, with its notes and events, but silent until
     /// its player is built (`items/midi`).
     Midi,
-    /// An item with no audio to play: empty, video, a section of another source, or no source.
+    /// An item with no audio to play: empty, a section of another source, or no source.
     NoAudio { source: String },
+    /// A video item's sound: REAPER plays a video file's sound from the
+    /// item itself; here it's an audio item linked to it, which the media
+    /// store can't decode from a video file yet (`items/video`).
+    VideoSound,
     /// Media in a format the media store doesn't decode yet (`project/media`).
     Undecoded { format: String },
     /// A take at a rate other than its item's playing take: it plays at the item's.
     TakeRate { rate: f64 },
-    /// A MIDI item's takes beyond the one playing: no MIDI take content yet.
+    /// A MIDI or video item's takes beyond the one playing: no take content for them yet.
     Takes { count: usize },
     /// More than one fixed lane plays (`LANESOLO`): the first is chosen.
     SeveralLanesPlay { count: usize },
@@ -335,7 +340,7 @@ fn playing_take(item: &rpp::Item) -> Option<&Take> {
     item.takes.iter().find(|take| take.is_selected).or(item.takes.first())
 }
 
-/// An audio or MIDI item from a REAPER item, and the comping of its takes
+/// An audio, MIDI or video item from a REAPER item, and the comping of its takes
 /// when it has more than one; or `None` (with a note) when it isn't one
 /// the project can hold.
 fn carried_item(
@@ -372,7 +377,20 @@ fn carried_item(
             };
             return common(from, take, &mut item, place, notes).then_some((item, None));
         }
-        other @ (SourceType::Empty | SourceType::Video | SourceType::Section | SourceType::Unknown(_)) => {
+        // Picture only: a video item, with what the file is found by a decoder later.
+        SourceType::Video => {
+            notes.add(place, What::VideoSound);
+            // A video item's other takes: no video take content yet.
+            if from.takes.len() > 1 {
+                notes.add(place, What::Takes { count: from.takes.len() });
+            }
+            let mut item = Item {
+                lane,
+                ..VideoItem::new(source.file_path.clone()).item(id, track, from.position, from.length)
+            };
+            return common(from, take, &mut item, place, notes).then_some((item, None));
+        }
+        other @ (SourceType::Empty | SourceType::Section | SourceType::Unknown(_)) => {
             notes.add(place, What::NoAudio { source: format!("{other:?}") });
             return None;
         }
