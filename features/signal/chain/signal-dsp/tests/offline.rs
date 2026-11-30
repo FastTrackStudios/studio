@@ -15,8 +15,14 @@ use signal_dsp::graph::{self, BuildOptions};
 use signal_dsp::host::NoHost;
 use signal_dsp::offline::align::{self, AlignApply};
 use signal_dsp::offline::level::{self, Amounts, Knobs, Segment};
-use signal_dsp::offline::{Analysis, Curve, Playback, Range, State};
-use signal_dsp::state::{BlockSpec, Preset};
+use signal::offline::Analysis;
+use signal_dsp::offline::CurveAt;
+use signal::offline::Curve;
+use signal::offline::Playback;
+use signal::offline::Range;
+use signal::offline::State;
+use signal::Block as BlockSpec;
+use signal::Chain as Preset;
 use signal_dsp::{BlockFactory, BuiltinFactory, Processor};
 
 // ── Counting allocations on this thread ─────────────────────────────────

@@ -67,13 +67,12 @@ pub mod state;
 mod util;
 pub mod wav;
 
-pub use crate::block::{Backend, BlockFactory, BlockKind, BlockStatus, BuiltinFactory, ChainBlock, HostedPlugin};
+pub use crate::block::{Backend, BlockFactory, BlockStatus, BuiltinFactory, ChainBlock, HostedPlugin};
 pub use crate::engine::{Controller, Processor, processor_pair};
 pub use crate::midi::MidiEvent;
 pub use graph::{BuildOptions, BuildReport, Graph};
 pub use host::{NoHost, SignalHost};
-pub use platform::{Platform, Platforms};
-pub use state::SignalState;
+pub use state::StateBlob;
 
 /// The most channels a Signal instance takes in or gives out: a kit's
 /// mics in, its stems out.

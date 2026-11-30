@@ -14,6 +14,7 @@ use crate::algorithm::{
 };
 use crate::algorithms;
 use crate::ir::engine::{ProcessedIr, ReshapeJob};
+use crate::algorithm::EngineTraits;
 use crate::ir::prepared::PreparedIrPair;
 use dsp_core::audio::envelope::EnvelopeFollower;
 use dsp_core::audio::smoothing::ParamSmoother;
@@ -82,10 +83,10 @@ pub struct ChainParamSurface {
 }
 
 /// Number of Post EQ bands (`fx.reverb.post-eq`).
-pub const POST_EQ_BANDS: usize = 6;
+pub const POST_EQ_BANDS: usize = reverb::POST_EQ_BANDS;
 
 /// Longest pre-delay the chain holds, in seconds — BigSky's 1.5 s.
-pub const MAX_PREDELAY_S: f64 = 1.5;
+pub const MAX_PREDELAY_S: f64 = reverb::MAX_PREDELAY_S;
 
 /// One Post EQ band — the 6-band EQ on the final reverb sound
 /// (`fx.reverb.post-eq`, docs/spec/fx/embedded-eq.md).
@@ -774,7 +775,7 @@ impl ReverbChain {
 
     /// The reverberation-time range the active engine's `decay` spans.
     #[must_use]
-    pub const fn decay_seconds_range(&self) -> Option<(f64, f64)> {
+    pub fn decay_seconds_range(&self) -> Option<(f64, f64)> {
         self.algorithm_type.t60_range(self.variant)
     }
 

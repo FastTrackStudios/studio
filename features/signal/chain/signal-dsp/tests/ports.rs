@@ -8,8 +8,9 @@ use std::sync::Arc;
 use signal_dsp::graph::{self, BuildOptions};
 use signal_dsp::host::NoHost;
 use signal_dsp::kit::{KitPieces, drum_kit};
-use signal_dsp::session::{HitBus, Session, SessionId};
-use signal_dsp::state::Preset;
+use signal_dsp::session::{HitBus, Session};
+use signal::SessionId;
+use signal::Chain as Preset;
 use signal_dsp::{BlockFactory, BuiltinFactory, Processor};
 
 const SR: f32 = 48_000.0;
@@ -190,10 +191,14 @@ fn wav16(samples: &[f32]) -> Vec<u8> {
 /// span once more: the sample plays each hit once, as from fresh.
 #[test]
 fn a_reset_port_hears_no_hit_from_before_it() {
-    use signal_dsp::host::{AssetRef, MemoryHost};
-    use signal_dsp::state::{BlockSpec, LaneSpec, TriggerSpec};
+    use signal_dsp::host::MemoryHost;
+    use signal::AssetRef;
+    use signal::Block as BlockSpec;
+    use signal::Layer as LaneSpec;
+    use signal::Trigger as TriggerSpec;
     let host = MemoryHost::default().with("kick.wav", wav16(&[0.5; 100]));
     let preset = Preset {
+        bypass: false,
         name: "Kick".into(),
         inputs: 1,
         outputs: 2,
@@ -536,12 +541,12 @@ impl plugin_processors::BlockProcessor for CountHits {
 }
 
 impl BlockFactory for Counting {
-    fn runs_on(&self, kind: &signal_dsp::BlockKind) -> Option<signal_dsp::Platforms> {
+    fn runs_on(&self, kind: &signal::BlockKind) -> Option<signal::platform::Platforms> {
         BuiltinFactory.runs_on(kind)
     }
     fn build(
         &self,
-        spec: &signal_dsp::state::BlockSpec,
+        spec: &signal::Block,
         cx: &signal_dsp::block::BuildContext<'_>,
     ) -> Result<signal_dsp::block::Built, signal_dsp::block::Unavailable> {
         let mut built = BuiltinFactory.build(spec, cx)?;
@@ -671,8 +676,8 @@ fn a_partial_render_in_a_long_gap_of_placed_hits_is_the_full_one() {
 fn a_gate_keyed_by_a_track_outside_its_preset_plays_the_placed_hits() {
     let mut preset = Preset::passthrough();
     preset.lanes[0].blocks = vec![
-        signal_dsp::state::BlockSpec::signal("gate", "gate")
-            .phase(signal_dsp::state::Phase::Rescue)
+        signal::Block::signal("gate", "gate")
+            .phase(signal::Phase::Rescue)
             .algorithm("drum")
             .key(TRIG),
     ];

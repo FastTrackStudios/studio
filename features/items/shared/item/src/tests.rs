@@ -296,17 +296,48 @@ fn an_item_reads_as_json_with_its_kinds_fields() {
     assert!(item.preserve_pitch && !item.locked && item.timebase.is_none(), "the new fields have their defaults");
 }
 
-struct Silent;
+/// A processor with one output, of media `M` (the test's own two below).
+struct Silent(&'static [Port]);
 impl Processor for Silent {
     fn name(&self) -> &'static str {
         "silent"
     }
     fn ports(&self) -> &[Port] {
-        &[]
+        self.0
     }
     fn process(&mut self, _: &Block, _: &Inputs<'_>, _: &mut Outputs<'_>) {}
 }
-struct Kind(&'static str);
+
+/// Two media, defined here so the registry is tested with plain values.
+struct Sound;
+struct Light;
+macro_rules! media {
+    ($media:ident, $name:literal) => {
+        impl processor::Media for $media {
+            const NAME: &'static str = $name;
+            const FAN_IN: bool = true;
+            type Buffer = ();
+            type Delay = ();
+            fn buffer(_: &processor::Format) {}
+            fn clear(_: &mut (), _: u32) {}
+            fn merge(_: &mut (), _: &(), _: u32) {}
+            fn delay_line(_: u32, _: &processor::Format) {}
+            fn delay(_: &mut (), _: &mut (), _: u32) {}
+        }
+    };
+}
+media!(Sound, "sound");
+media!(Light, "light");
+const SOUND: &[Port] = &[Port::output::<Sound>("out")];
+const LIGHT: &[Port] = &[Port::output::<Light>("out")];
+
+/// A kind whose player declares `declared` and makes a processor with `made`.
+struct Kind(&'static str, &'static [Port], &'static [Port]);
+impl Kind {
+    const fn whole(name: &'static str) -> Kind {
+        Kind(name, SOUND, SOUND)
+    }
+}
 impl KindDocument for Kind {
     fn kind(&self) -> &'static str {
         self.0
@@ -319,19 +350,22 @@ impl KindPlayer for Kind {
     fn kind(&self) -> &'static str {
         self.0
     }
+    fn outputs(&self) -> &'static [Port] {
+        self.1
+    }
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
-        (Box::new(Silent), Box::new(Kind(self.0)))
+        (Box::new(Silent(self.2)), Box::new(Kind::whole(self.0)))
     }
 }
 impl ItemPlayer for Kind {
-    fn follow(&self, _: &[&Item]) {}
+    fn follow(&self, _: &[&Item], _: &Song<'_>) {}
 }
 
 #[test]
 fn a_kind_missing_a_part_is_named() {
-    let whole = ItemKinds::default().with_document(Kind("audio")).with_player(Kind("audio"));
+    let whole = ItemKinds::default().with_document(Kind::whole("audio")).with_player(Kind::whole("audio"));
     assert!(whole.missing_parts().is_empty());
-    let half = whole.with_document(Kind("cue")).with_player(Kind("video"));
+    let half = whole.with_document(Kind::whole("cue")).with_player(Kind::whole("video"));
     assert_eq!(
         half.missing_parts(),
         vec![
@@ -342,8 +376,40 @@ fn a_kind_missing_a_part_is_named() {
 }
 
 #[test]
+fn a_player_that_doesnt_make_the_outputs_it_declares_is_named() {
+    let lying = ItemKinds::default()
+        .with_document(Kind::whole("cue"))
+        .with_player(Kind("cue", LIGHT, SOUND));
+    assert_eq!(
+        lying.missing_parts(),
+        ["the cue kind's player declares outputs its processor doesn't have".to_string()]
+    );
+    let none = ItemKinds::default()
+        .with_document(Kind::whole("cue"))
+        .with_player(Kind("cue", &[], SOUND));
+    assert_eq!(none.missing_parts().len(), 1, "an output it makes and doesn't declare is never routed");
+    let light = ItemKinds::default().with_document(Kind::whole("cue")).with_player(Kind("cue", LIGHT, LIGHT));
+    assert!(light.missing_parts().is_empty(), "a kind may produce any media");
+}
+
+#[test]
+fn a_song_places_an_item_by_its_own_timebase_else_its_tracks_else_the_projects() {
+    let tempo = tempo_map::TempoMap::default();
+    let tracks = track::Tracks::from_tracks([track::Track::new(TrackId(1), "one")]);
+    let timebases = Timebases::from_parts(Timebase::Beats, [(TrackId(1), Timebase::BeatsPosition)], &tracks);
+    let song = Song { tempo: &tempo, timebases: &timebases };
+    let mut item = Item::new(ItemId(1), TrackId(1), "cue", 1.0, 1.0);
+    assert_eq!(song.placed(&item).timebase, Timebase::BeatsPosition, "its track's");
+    item.timebase = Some(Timebase::Time);
+    assert_eq!(song.placed(&item).timebase, Timebase::Time, "its own");
+    item.track = TrackId(2);
+    item.timebase = None;
+    assert_eq!(song.placed(&item).timebase, Timebase::Beats, "a track with none: the project's");
+}
+
+#[test]
 fn an_item_plays_when_its_kind_is_known_and_its_fields_are_valid() {
-    let kinds = ItemKinds::default().with_document(Kind("audio"));
+    let kinds = ItemKinds::default().with_document(Kind::whole("audio"));
     let mut item = faded();
     assert!(!kinds.plays(&item), "no source");
     item.data.insert("source".to_string(), KindValue::Text("a.wav".to_string()));

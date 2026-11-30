@@ -27,6 +27,10 @@
 //!   among the track's take lanes (comping's), or a new lane made by
 //!   comping's own `add_lane`, and the item's `lane` set.
 //!
+//! - [`Recorder`] and [`RecorderAction`]: starting and stopping a
+//!   recording (old `TRANSPORT_RECORD`), the engine's state, not the
+//!   document's.
+//!
 //! Old Studio: `daw/standalone/src/recording.rs`, `daw-proto`'s
 //! `transport.rs` (`RecordMode`) and `preroll.rs`, at `6985ad98f`.
 #![no_std]
@@ -46,6 +50,10 @@ use mixer::{Monitoring, Strip};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
+
+mod recorder;
+
+pub use self::recorder::{Recorder, RecorderAction, RecorderContext, RecorderStep, recorder_action_schema};
 
 /// What recording does with time.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
@@ -446,54 +454,6 @@ impl InProgress {
     /// Whether the click should sound now for the count-in.
     pub fn counting_in(&self) -> bool {
         matches!(self.phase, Phase::Lead { count_in: true, .. })
-    }
-}
-
-/// Starting and stopping a recording (old `TRANSPORT_RECORD`): the
-/// recorder's, not the document's. As JSON `{"action": "toggle_recording"}`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "action", rename_all = "snake_case")]
-pub enum RecorderAction {
-    /// Record the armed tracks from where the transport is, by the
-    /// project's settings ([`InProgress::start`]).
-    StartRecording,
-    /// End the recording where the transport is ([`Event::Stop`]).
-    StopRecording,
-    /// Start when idle, stop when recording: the record button.
-    ToggleRecording,
-}
-
-/// What a recorder action led to.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Recorded {
-    Started(Start),
-    Stopped(Finished),
-}
-
-impl RecorderAction {
-    /// The action on the recording in progress, if any, with the transport
-    /// at `at` seconds (a measure `measure_seconds` long there), or why
-    /// it's refused: a start while recording, a stop while not, and what
-    /// [`InProgress::start`] and [`InProgress::on`] refuse.
-    pub fn apply(
-        self,
-        recording: Option<&InProgress>,
-        settings: &RecordingSettings,
-        armed: Vec<TrackId>,
-        at: f64,
-        measure_seconds: f64,
-    ) -> Result<Recorded, RecordingError> {
-        match (self, recording) {
-            (RecorderAction::StartRecording, Some(_)) => Err(RecordingError::AlreadyRecording),
-            (RecorderAction::StopRecording, None) => Err(RecordingError::NotRecording),
-            (RecorderAction::StartRecording | RecorderAction::ToggleRecording, None) => {
-                InProgress::start(settings, armed, at, measure_seconds).map(Recorded::Started)
-            }
-            (RecorderAction::StopRecording | RecorderAction::ToggleRecording, Some(recording)) => match recording.on(Event::Stop { at })? {
-                Step::Finished(finished) => Ok(Recorded::Stopped(finished)),
-                Step::Running(_) => unreachable!("a stop finishes the recording"),
-            },
-        }
     }
 }
 

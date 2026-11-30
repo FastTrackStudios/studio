@@ -180,7 +180,7 @@ fn dirs_home() -> Option<PathBuf> {
 #[derive(Params)]
 pub struct ReverbStageParams {
     /// Which of the seven families' profiles is active, as an index into
-    /// [`reverb_dsp::profiles::PROFILES`]. A parameter because the space is worth
+    /// [`reverb::profiles::PROFILES`]. A parameter because the space is worth
     /// automating; see [`Self::profile_id`] for what a session actually saves.
     #[id = "profile"]
     pub profile: IntParam,
@@ -571,14 +571,14 @@ impl ReverbStageParams {
         Self {
             profile: IntParam::new(
                 "Space",
-                reverb_dsp::profiles::profile_index("hall_concert").unwrap_or(0) as i32,
+                reverb::profiles::profile_index("hall_concert").unwrap_or(0) as i32,
                 IntRange::Linear {
                     min: 0,
-                    max: (reverb_dsp::profiles::PROFILES.len() - 1) as i32,
+                    max: (reverb::profiles::PROFILES.len() - 1) as i32,
                 },
             )
             .with_value_to_string(Arc::new(|v| {
-                reverb_dsp::profiles::PROFILES
+                reverb::profiles::PROFILES
                     .get(v.max(0) as usize)
                     .map_or_else(|| "—".to_string(), |p| p.name.to_string())
             })),
@@ -809,19 +809,19 @@ impl ReverbStageParams {
     /// index, which is what a pre-id session has.
     pub fn resolved_profile_index(&self) -> usize {
         let id = self.profile_id.read();
-        reverb_dsp::profiles::profile_index(&id).unwrap_or_else(|| {
-            (self.profile.value().max(0) as usize).min(reverb_dsp::profiles::PROFILES.len() - 1)
+        reverb::profiles::profile_index(&id).unwrap_or_else(|| {
+            (self.profile.value().max(0) as usize).min(reverb::profiles::PROFILES.len() - 1)
         })
     }
 
     /// The active profile.
-    pub fn resolved_profile(&self) -> &'static reverb_dsp::profiles::Profile {
-        &reverb_dsp::profiles::PROFILES[self.resolved_profile_index()]
+    pub fn resolved_profile(&self) -> &'static reverb::profiles::Profile {
+        &reverb::profiles::PROFILES[self.resolved_profile_index()]
     }
 
     /// Record the id for `index` — call wherever the profile changes.
     pub fn store_profile_id(&self, index: usize) {
-        let id = reverb_dsp::profiles::PROFILES
+        let id = reverb::profiles::PROFILES
             .get(index)
             .map_or("hall_concert", |p| p.id);
         *self.profile_id.write() = id.to_string();
@@ -913,13 +913,13 @@ impl crate::fx::stack_host::StackHost for ReverbParams {
     }
 
     fn style_badge(&self, index: usize) -> String {
-        reverb_dsp::profiles::PROFILES
+        reverb::profiles::PROFILES
             .get(index)
             .map_or_else(|| "RVB".to_string(), |p| profile_badge(p.id))
     }
 
     fn style_name(&self, index: usize) -> String {
-        reverb_dsp::profiles::PROFILES
+        reverb::profiles::PROFILES
             .get(index)
             .map_or_else(|| "—".to_string(), |p| p.name.to_string())
     }

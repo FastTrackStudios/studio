@@ -1,0 +1,17 @@
+[package]
+name = "face"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Form factors (a grid block, an FX lane, a pedal, an amp head, a rack unit, a 500-series module, a panel, a mini), the registry by which a processor's view says which it has a face for, and the generic face every processor has"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+parameters.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true

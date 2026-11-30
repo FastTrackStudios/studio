@@ -299,3 +299,51 @@ fn json_round_trips() {
         assert_eq!(Shape::from_reaper(shape.to_reaper()), shape);
     }
 }
+
+mod address {
+    use parameters::{Address, Holder};
+
+    use super::*;
+
+    fn every_kind() -> Vec<Target> {
+        let (t, s, i) = (TrackId(1), routing::SendId(2), ItemId(3));
+        vec![
+            Target::Volume(t),
+            Target::VolumePreFx(t),
+            Target::Pan(t),
+            Target::PanPreFx(t),
+            Target::Width(t),
+            Target::WidthPreFx(t),
+            Target::Mute(t),
+            Target::SendVolume(s),
+            Target::SendPan(s),
+            Target::SendMute(s),
+            Target::ItemVolume(i),
+            Target::ItemPan(i),
+            Target::ItemMute(i),
+            Target::ItemPitch(i),
+            Target::MasterVolume,
+            Target::MasterPan,
+            Target::Parameter { slot: SlotId(7), index: 3 },
+            Target::Other { track: t, name: "TRIMENV".into() },
+            Target::Other { track: t, name: "volume".into() },
+        ]
+    }
+
+    #[test]
+    fn every_target_is_an_address_and_back() {
+        for target in every_kind() {
+            assert_eq!(Target::from_address(&target.address()), Some(target.clone()), "{target:?}");
+        }
+        assert_eq!(Target::Volume(TrackId(1)).address(), Address::new(Holder::Track(1), "volume"));
+        assert_eq!(Target::Parameter { slot: SlotId(7), index: 3 }.address(), Address::new(Holder::Slot(7), 3));
+    }
+
+    #[test]
+    fn an_address_no_envelope_moves_is_none() {
+        assert_eq!(Target::from_address(&Address::new(Holder::Track(1), 3)), None);
+        assert_eq!(Target::from_address(&Address::new(Holder::Track(1), "Main|7|3")), None);
+        assert_eq!(Target::from_address(&Address::new(Holder::Master, "width")), None);
+        assert_eq!(Target::from_address(&Address::new(Holder::Slot(7), "gain")), None);
+    }
+}

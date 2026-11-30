@@ -27,7 +27,7 @@
 use dsp_core::audio::{AudioConfig, Processor};
 use dsp_core::golden;
 use dsp_core::golden::{Golden, signal};
-use reverb_dsp::AlgorithmType;
+use reverb::AlgorithmType;
 use reverb_dsp::chain::ReverbChain;
 
 dsp_core::install_counting_allocator!();

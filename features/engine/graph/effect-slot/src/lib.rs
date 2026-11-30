@@ -1,0 +1,201 @@
+//! An effect slot in the graph. The assembly makes the effect's own
+//! processor (a built-in, a hosted plug-in's, a signal chain) and puts it in
+//! an [`EffectSlot`], which the graph runs in its place: same name, same
+//! ports, same latency. What the slot adds is what `fx_chain::Slot` says
+//! beside the effect:
+//!
+//! - **Wet**: `out = wet × effect + (1 − wet) × dry`, the dry sound taken
+//!   from the slot's `in` and **delayed by the effect's latency**, so the
+//!   two are aligned (a 64-frame effect at half wet doesn't comb).
+//! - **Bypass, without a click**: bypassing moves the effect's share to 0
+//!   over [`FADE_SECONDS`] (10 ms), a straight line, frame by frame; turning
+//!   it back on moves it back the same way. Wet changes move the same way,
+//!   so nothing steps. A bypassed effect keeps running (a reverb's tail
+//!   and an instrument's voices stay where they'd be) and keeps its
+//!   latency, so bypassing never moves the rest of the graph.
+//! - Exactly the effect at full share, exactly the dry sound at none: the
+//!   mix is only worked out while the share is between.
+//!
+//! An instrument takes no sound in, so its dry sound is silence: bypassed,
+//! it fades out. [`Unavailable`] is the node for an effect the engine
+//! couldn't make (not found, its host gone): it passes its sound through,
+//! named "unavailable" in the meters, so a missing plug-in is heard as a
+//! dry track and seen, never a silent drop.
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering},
+};
+
+use audio::Audio;
+use midi::Midi;
+use processor::{Direction, Inputs, Outputs, Port, Processor};
+use time::{Block, SampleRate};
+
+/// How long bypassing (and a wet change) takes, in seconds.
+pub const FADE_SECONDS: f64 = 0.01;
+
+/// What the slot is told: how much of the effect is heard, 0 to 1 (its
+/// wet, or 0 while bypassed).
+#[derive(Clone)]
+pub struct EffectSlotController {
+    share: Arc<AtomicU32>,
+}
+
+impl EffectSlotController {
+    /// Follow the slot: on and `wet`, or bypassed. Never waits.
+    pub fn follow(&self, enabled: bool, wet: f64) {
+        let share = if enabled { wet.clamp(0.0, 1.0) as f32 } else { 0.0 };
+        self.share.store(share.to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// An effect in its slot.
+pub struct EffectSlot {
+    effect: Box<dyn Processor>,
+    share: Arc<AtomicU32>,
+    /// The share heard on the last frame.
+    now: f32,
+    /// How far the share moves in a frame.
+    step: f32,
+    /// Which input is the sound in, and which output the sound out.
+    sound_in: Option<usize>,
+    sound_out: Option<usize>,
+    /// The dry sound, one line per channel, the effect's latency long.
+    lines: Vec<Vec<f32>>,
+    at: usize,
+}
+
+/// Where the port called `name`, of sound, sits among the ports facing
+/// `direction`.
+fn sound_port(ports: &[Port], direction: Direction, name: &str) -> Option<usize> {
+    let mut facing = ports.iter().filter(|port| port.direction == direction);
+    facing.position(|port| port.name == name && port.kind.is::<Audio>())
+}
+
+impl EffectSlot {
+    /// `effect` in a slot at `rate`, for up to `channels` channels, its
+    /// share starting at `enabled` and `wet` (no fade at the start).
+    pub fn new(effect: Box<dyn Processor>, rate: SampleRate, channels: u16, enabled: bool, wet: f64) -> (EffectSlotController, EffectSlot) {
+        let controller = EffectSlotController {
+            share: Arc::new(AtomicU32::new(0)),
+        };
+        controller.follow(enabled, wet);
+        let latency = effect.latency() as usize;
+        let ports = effect.ports();
+        let slot = EffectSlot {
+            sound_in: sound_port(ports, Direction::Input, "in"),
+            sound_out: sound_port(ports, Direction::Output, "out"),
+            now: f32::from_bits(controller.share.load(Ordering::Relaxed)),
+            step: (1.0 / (FADE_SECONDS * f64::from(rate.hz()))).min(1.0) as f32,
+            lines: (0..channels).map(|_| vec![0.0; latency]).collect(),
+            at: 0,
+            share: controller.share.clone(),
+            effect,
+        };
+        (controller, slot)
+    }
+}
+
+impl Processor for EffectSlot {
+    fn name(&self) -> &'static str {
+        self.effect.name()
+    }
+
+    fn ports(&self) -> &[Port] {
+        self.effect.ports()
+    }
+
+    fn latency(&self) -> u32 {
+        self.effect.latency()
+    }
+
+    /// One block. Real-time safe.
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        self.effect.process(block, inputs, outputs);
+        let target = f32::from_bits(self.share.load(Ordering::Relaxed));
+        let dry = self.sound_in.and_then(|n| inputs.get::<Audio>(n));
+        let Some(out) = self.sound_out.and_then(|n| outputs.get_mut::<Audio>(n)) else { return };
+        let frames = (block.frames as usize).min(out.frames());
+        let length = self.lines.first().map_or(0, Vec::len);
+        let settled = self.now == target && target == 1.0;
+        for k in 0..frames {
+            if self.now != target {
+                self.now = if self.now < target {
+                    (self.now + self.step).min(target)
+                } else {
+                    (self.now - self.step).max(target)
+                };
+            }
+            let share = self.now;
+            for (channel, line) in self.lines.iter_mut().enumerate().take(out.channels()) {
+                let input = dry.map_or(0.0, |dry| dry.channel(channel.min(dry.channels().saturating_sub(1))).get(k).copied().unwrap_or(0.0));
+                // The dry sound as it was the effect's latency ago.
+                let delayed = if length == 0 {
+                    input
+                } else {
+                    let old = line[self.at];
+                    line[self.at] = input;
+                    old
+                };
+                if settled || share == 1.0 {
+                    continue;
+                }
+                let Some(sample) = out.channel_mut(channel).get_mut(k) else { continue };
+                *sample = if share == 0.0 { delayed } else { *sample * share + delayed * (1.0 - share) };
+            }
+            if length > 0 {
+                self.at = (self.at + 1) % length;
+            }
+        }
+    }
+}
+
+/// The node for an effect that couldn't be made: whatever sound comes in
+/// passes through, and it has the ports the slot was wired for (an
+/// instrument's `midi`, with no sound in, plays silence).
+pub struct Unavailable {
+    ports: &'static [Port],
+}
+
+const THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+const BOTH: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+
+impl Unavailable {
+    /// In place of an effect taking sound, MIDI, or both.
+    pub const fn new(sound_in: bool, midi_in: bool) -> Unavailable {
+        Unavailable {
+            ports: match (sound_in, midi_in) {
+                (true, true) => BOTH,
+                (false, true) => INSTRUMENT,
+                (_, false) => THROUGH,
+            },
+        }
+    }
+}
+
+impl Default for Unavailable {
+    /// In place of an effect.
+    fn default() -> Unavailable {
+        Unavailable::new(true, false)
+    }
+}
+
+impl Processor for Unavailable {
+    fn name(&self) -> &'static str {
+        "unavailable"
+    }
+
+    fn ports(&self) -> &[Port] {
+        self.ports
+    }
+
+    /// One block: a copy. Real-time safe.
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let sound_in = sound_port(self.ports, Direction::Input, "in");
+        if let (Some(input), Some(out)) = (sound_in.and_then(|n| inputs.get::<Audio>(n)), outputs.get_mut::<Audio>(0)) {
+            <Audio as processor::Media>::merge(out, input, block.frames);
+        }
+    }
+}

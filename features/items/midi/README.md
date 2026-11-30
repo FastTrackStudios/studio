@@ -11,8 +11,10 @@ the same item.
 | `midi-item` | contract | a MIDI item's content (notes, channel messages, note expression, sysex, text and key events, in ticks) and the MIDI editor's 28 edits, each with its refusals |
 | `midi-item-document` | impl | the kind's document part: which stored items are MIDI items the engine can play |
 | `midi-conventions` | library | the note numbers, velocities, text events and data keys below, as typed values |
+| `midi-item-player` | impl | the kind's player part: a track's MIDI items as `foundation/midi` events on the exact frame |
+| `click-instrument` | impl | the click's sound for the click as MIDI, until a track can hold an instrument |
 
-There is no MIDI player yet; see the end of this page.
+The player is at the end of this page.
 
 ## Positions and tempo
 
@@ -145,19 +147,28 @@ To port a generator (guide, click, chart → MIDI), write an implementation
 that builds `midi_item::MidiItem`s with `midi_conventions` and adds them
 with the item and MIDI item actions.
 
-## What a MIDI player will need
+## The player
 
-These were not built here:
+`midi-item-player` turns ticks into frames on the control side, through
+each item's timebase and ruler (`timebase::Placed::time_of_content_beats`)
+and the tempo map, handed to it as a value in `item::Song` with every
+`ItemPlayer::follow`. The processor only sends what the schedule says, on
+its frame. Notes end at the item's end and at each lap of a looped item;
+every sounding note ends on a stop, a seek, a loop going round, and when an
+edit mutes or removes it. A note at 1.000 s lands on frame 48,000 at 48 kHz
+in blocks of 32, 64, 100, 256, 1,000 and 1,024 (`tests/play.rs`).
 
-- A processor that turns a track's MIDI items into `foundation/midi` events
-  on the frame. It needs the tempo map, because ticks become seconds through
-  the item's ruler: `timebase::Placed::time_of_content_beats`.
-  `item::ItemPlayer::follow` hands over items only, so the player also needs
-  a way to be given the tempo map, or the timeline input has to carry beats.
-- Notes cut off at the item's end and at a loop. Every note still sounding
-  gets a note-off on stop, seek and mute.
-- 3-byte events only in `foundation/midi`. Sysex, and note expression for
-  CLAP or VST3, need a wider event.
-- The tests old Studio's parity list asks for (`parity/project.md:610-623`):
-  a note at 1.000 s lands on frame 48,000 at 48 kHz in any block size, and an
-  SMF round trip of keyflow's four `.mid` files.
+Where a track's MIDI goes is `project-graph`'s: to the track's MIDI outlet,
+and into the first effect slot that takes MIDI (an instrument); with none,
+a track holding the click (`role = click`) gets the built-in click
+instrument, so the click as MIDI is heard (`apps/studio-engine/tests/midi.rs`).
+
+Still missing:
+
+- Sysex and note expression aren't sent: `foundation/midi`'s event is three
+  bytes. Carrying them needs a wider event (a sysex is any length; an
+  expression is a note id, a dimension and an `f64`), most simply a second
+  media kind beside `Midi` for CLAP/VST3 note expression.
+- Chasing: a seek into the middle of a note doesn't start it.
+- A track's MIDI isn't muted with its fader.
+- The SMF round trip of keyflow's four `.mid` files (`parity/project.md:610-623`).

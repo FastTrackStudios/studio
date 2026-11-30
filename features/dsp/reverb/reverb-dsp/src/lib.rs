@@ -30,8 +30,6 @@
 // even though they are allowed workspace-wide off the audio thread.
 #![deny(clippy::disallowed_methods)]
 
-pub mod profiles;
-
 pub mod algorithm;
 pub mod algorithms;
 pub mod analysis;
@@ -41,9 +39,10 @@ pub mod ir;
 pub mod primitives;
 
 pub use algorithm::{
-    AlgorithmParams, AlgorithmType, BloomParams, ChamberColor, ChamberParams, ChoirVoice, ChoraleParams, ChoraleResonance, ChoraleVowel,
+    AlgorithmParams, BloomParams, ChamberColor, ChamberParams, ChoirVoice, ChoraleParams, ChoraleResonance, ChoraleVowel,
     CloudParams, ConvolutionModParams, HallParams, ImpulseDirection, ImpulseParams, ImpulseTail, IrSlot, MagnetoHeads, MagnetoParams,
     MagnetoSpacing, NlShape, NonLinearParams, ReverbAlgorithm, ReverbVoice, ShimmerFeedbackMode, ShimmerParams, SpringDwell, SpringParams,
     SwellType,
 };
 pub use chain::{InfiniteMode, ReverbChain};
+

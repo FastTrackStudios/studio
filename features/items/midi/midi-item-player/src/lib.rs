@@ -1,0 +1,390 @@
+//! Plays one track's MIDI items, to the frame.
+//!
+//! A controller/processor pair, as `audio-item-player` is. The
+//! **controller** follows the project: given a track's MIDI items and the
+//! song ([`item::Song`]: its tempo map and timebases, as values), it works
+//! out a [`Schedule`] on the control side, every message on the timeline
+//! frame it plays on, and publishes it. Ticks become frames there, through
+//! each item's timebase and ruler ([`timebase::Placed::time_of_content_beats`]),
+//! so a tempo change inside an item is the tempo map's business and the
+//! processor never counts beats. The **processor** follows the transport's
+//! [`Timeline`] port and sends each message on its frame. It never reads the
+//! document and never allocates, frees, locks or waits.
+//!
+//! **Chasing.** Starting to play, a seek and a loop going round start every
+//! note under the new place on its first frame, at its own velocity, as
+//! REAPER does with "chase MIDI note-ons". An edit doesn't: a note muted and
+//! unmuted while the playhead is inside it waits for its next start.
+//!
+//! **No note is left hanging.** The schedule ends every note at the item's
+//! end (and at the end of a looped item's content, each time round). The
+//! processor keeps which notes it has started (a fixed bit set) and ends
+//! every one on the first frame of a run that isn't where the last one left
+//! off: a stop, a seek, a loop going round. When the schedule changes while
+//! notes sound, a note the new schedule still holds under the playhead
+//! carries on, and any other (muted, removed, moved away) is ended at once.
+//!
+//! **What fits in a 3-byte event** (`foundation/midi`): notes, controllers,
+//! pitch bend, program change, channel and poly pressure. **Not carried**:
+//! sysex (any length) and note expression (a note id, a dimension and an
+//! `f64`), which need a wider event; text and key events, which are meta
+//! events no instrument is sent. A program change and channel pressure use
+//! two of the three bytes; the third is 0.
+//!
+//! **Not yet:** chasing controllers (a seek doesn't send the last value of
+//! each controller before it); a MIDI item's rate other than through its
+//! ruler (an item played at rate 2 plays its content twice as fast, as
+//! `Placed` says); pooled content.
+
+use item::{Item, ItemPlayer, KindPlayer, Song};
+use midi::{Midi, MidiEvent};
+use midi_item::{Body, Message, MidiItem, TICKS_PER_QUARTER};
+use processor::{Inputs, Outputs, Port, Processor};
+use time::{Block, Beats, SampleRate, Seconds};
+use timebase::{Placed, Ruler};
+use transport::{Follow, Timeline};
+
+/// One message on a frame of the timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timed {
+    /// The timeline frame it plays on.
+    pub frame: i64,
+    pub bytes: [u8; 3],
+}
+
+/// One note's place on the timeline: from its first frame to the frame its
+/// note-off is sent on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub start: i64,
+    pub end: i64,
+    pub channel: u8,
+    pub pitch: u8,
+    /// Its note-on's velocity, for starting it partway through (chasing).
+    pub velocity: u8,
+}
+
+/// What the processor plays: every message in the order it's sent (by
+/// frame; on one frame note-offs first, then other channel messages, then
+/// note-ons, so a note repeated on the frame another ends restarts), and
+/// every note's span, by start.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Schedule {
+    pub events: Vec<Timed>,
+    pub notes: Vec<Span>,
+}
+
+impl Schedule {
+    /// The notes under `at` that started before it: what a jump to `at`
+    /// starts (chasing). Real-time safe; looks at every note that starts
+    /// before `at`, so it costs what the song holds up to there, once a jump.
+    fn under(&self, at: i64) -> impl Iterator<Item = &Span> {
+        let started = self.notes.partition_point(|span| span.start < at);
+        self.notes[..started].iter().filter(move |span| span.end > at)
+    }
+
+    /// Whether a note on `channel` and `pitch` that started before `at` is
+    /// still meant to sound on `at`: one of its spans holds it, and the
+    /// span's note-off is still to come.
+    fn holds(&self, channel: u8, pitch: u8, at: i64) -> bool {
+        let started = self.notes.partition_point(|span| span.start < at);
+        self.notes[..started]
+            .iter()
+            .any(|span| span.channel == channel && span.pitch == pitch && span.end >= at)
+    }
+}
+
+/// The order of messages on one frame.
+fn rank(bytes: [u8; 3]) -> u8 {
+    match bytes[0] & 0xf0 {
+        0x80 => 0,
+        0x90 => 2,
+        _ => 1,
+    }
+}
+
+/// The three bytes of a channel message.
+fn message_bytes(channel: u8, message: Message) -> [u8; 3] {
+    let channel = channel & 0x0f;
+    match message {
+        Message::Controller { controller, value } => [0xb0 | channel, controller & 0x7f, value & 0x7f],
+        Message::PitchBend { value } => {
+            let bend = (i32::from(value) + 8192).clamp(0, 16_383) as u16;
+            [0xe0 | channel, (bend & 0x7f) as u8, (bend >> 7) as u8]
+        }
+        Message::Program { program } => [0xc0 | channel, program & 0x7f, 0],
+        Message::ChannelPressure { pressure } => [0xd0 | channel, pressure & 0x7f, 0],
+        Message::PolyPressure { note, pressure } => [0xa0 | channel, note & 0x7f, pressure & 0x7f],
+    }
+}
+
+/// The schedule for one track's MIDI items, on `song` at `rate`. Muted items
+/// and muted notes play nothing; anything outside its item is cut at the
+/// item's edges (a note that starts before its item isn't played; one that
+/// runs past it ends with it).
+pub fn schedule(items: &[&Item], song: &Song<'_>, rate: SampleRate) -> Schedule {
+    let mut schedule = Schedule::default();
+    for item in items.iter().filter(|item| !item.muted) {
+        if let Some(content) = MidiItem::of(item) {
+            add_item(&mut schedule, item, &content, song, rate);
+        }
+    }
+    schedule.events.sort_by_key(|event| (event.frame, rank(event.bytes)));
+    schedule.notes.sort_by_key(|span| span.start);
+    schedule
+}
+
+/// `item`'s content into `schedule`.
+fn add_item(schedule: &mut Schedule, item: &Item, content: &MidiItem, song: &Song<'_>, rate: SampleRate) {
+    // MIDI counts in beats: content stored with a time ruler (as an import
+    // may leave it) is the project's beats.
+    let placed = Placed {
+        ruler: match item.ruler {
+            Ruler::Time => Ruler::Project,
+            ruler => ruler,
+        },
+        ..song.placed(item)
+    };
+    let tempo = song.tempo;
+    let frame = |seconds: Seconds| rate.samples(seconds).0;
+    let (first, end) = (frame(Seconds(item.position)), frame(Seconds(item.end())));
+    let beat_of = |ticks: f64| Beats(ticks / TICKS_PER_QUARTER as f64);
+    let at = |ticks: f64| placed.time_of_content_beats(tempo, beat_of(ticks)).map(frame);
+    let content_ticks = |seconds: f64| {
+        placed
+            .content_beats_at(tempo, Seconds(seconds))
+            .map_or(0.0, |beats| beats.0 * TICKS_PER_QUARTER as f64)
+    };
+
+    // Each time round the content: once, or for a looped item every lap
+    // that overlaps the item.
+    let lap = if content.length > 0 { content.length } else { content.end() };
+    let laps = if item.loop_source && lap > 0 {
+        let from = (content_ticks(item.position) / lap as f64).floor() as i64;
+        let to = (content_ticks(item.end()) / lap as f64).ceil() as i64;
+        from.max(0)..to.max(from.max(0) + 1)
+    } else {
+        0..1
+    };
+    let lapping = item.loop_source && lap > 0;
+    for n in laps {
+        let base = (n * lap) as f64;
+        for note in content.notes.values().filter(|note| !note.muted) {
+            if lapping && note.start >= lap {
+                continue;
+            }
+            let Some(on) = at(base + note.start as f64).filter(|on| (first..end).contains(on)) else { continue };
+            let until = if lapping { note.end().min(lap) } else { note.end() };
+            // At least a frame long, so its note-off never comes before its note-on.
+            let off = at(base + until as f64).unwrap_or(end).min(end).max(on + 1);
+            let (channel, pitch) = (note.channel, note.pitch);
+            schedule.events.push(Timed {
+                frame: on,
+                bytes: MidiEvent::note_on(0, channel, pitch, note.velocity).bytes,
+            });
+            schedule.events.push(Timed {
+                frame: off,
+                bytes: MidiEvent::note_off(0, channel, pitch).bytes,
+            });
+            schedule.notes.push(Span {
+                start: on,
+                end: off,
+                channel: channel & 0x0f,
+                pitch: pitch & 0x7f,
+                velocity: note.velocity & 0x7f,
+            });
+        }
+        for event in content.events.values() {
+            let Body::Channel { channel, message, .. } = event.body else { continue };
+            if lapping && event.at >= lap {
+                continue;
+            }
+            if let Some(frame) = at(base + event.at as f64).filter(|frame| (first..end).contains(frame)) {
+                schedule.events.push(Timed {
+                    frame,
+                    bytes: message_bytes(channel, message),
+                });
+            }
+        }
+    }
+}
+
+/// Which notes are sounding: a bit per pitch, per channel.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sounding([u128; 16]);
+
+impl Sounding {
+    fn note_on(&mut self, channel: u8, pitch: u8) {
+        self.0[usize::from(channel & 0x0f)] |= 1 << (pitch & 0x7f);
+    }
+
+    fn note_off(&mut self, channel: u8, pitch: u8) {
+        self.0[usize::from(channel & 0x0f)] &= !(1 << (pitch & 0x7f));
+    }
+
+    fn is_on(&self, channel: u8, pitch: u8) -> bool {
+        self.0[usize::from(channel & 0x0f)] & (1 << (pitch & 0x7f)) != 0
+    }
+
+    /// How many notes are sounding.
+    pub fn count(&self) -> u32 {
+        self.0.iter().map(|bits| bits.count_ones()).sum()
+    }
+
+    /// Send a note-off on `offset` for every sounding note `keep` doesn't
+    /// keep. One that doesn't fit in `out` stays sounding, to be ended at the
+    /// next chance. Whether every one that had to end did. Real-time safe.
+    fn release(&mut self, out: &mut processor::Events<MidiEvent>, offset: u32, keep: impl Fn(u8, u8) -> bool) -> bool {
+        let mut all = true;
+        for channel in 0..16_u8 {
+            let mut bits = self.0[usize::from(channel)];
+            while bits != 0 {
+                let pitch = bits.trailing_zeros() as u8;
+                bits &= bits - 1;
+                if keep(channel, pitch) {
+                    continue;
+                }
+                if out.push(MidiEvent::note_off(offset, channel, pitch)) {
+                    self.note_off(channel, pitch);
+                } else {
+                    all = false;
+                }
+            }
+        }
+        all
+    }
+}
+
+/// The MIDI items of one track, played.
+#[architect::processor(name = "midi items")]
+pub struct MidiItemPlayer {
+    /// What to play: published by the controller, read by the processor.
+    #[value]
+    #[init(Schedule::default())]
+    schedule: Schedule,
+    /// Where the transport was, carried from block to block.
+    #[init(Follow::default())]
+    follow: Follow,
+    /// The notes it has started and not ended.
+    #[init(Sounding::default())]
+    playing: Sounding,
+    /// The timeline frame the next run starts on if the playhead moves on
+    /// without a jump; `None` while stopped.
+    #[init(None)]
+    next: Option<i64>,
+    /// Notes that had to end and found no room in the block: ended first
+    /// thing in the next.
+    #[init(false)]
+    owed: bool,
+    /// How many notes were sounding at the end of the last block.
+    #[measure]
+    pub sounding: u32,
+}
+
+const PORTS: &[Port] = &[Port::input::<Timeline>("timeline"), Port::output::<Midi>("out")];
+
+impl Processor for MidiItemPlayerProcessor {
+    fn name(&self) -> &'static str {
+        "midi items"
+    }
+
+    fn ports(&self) -> &[Port] {
+        PORTS
+    }
+
+    /// One block. Real-time safe.
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let (Some(timeline), Some(out)) = (inputs.get::<Timeline>(0), outputs.get_mut::<Midi>(0)) else {
+            return;
+        };
+        let mut changed = self.schedule.updated();
+        let schedule: &Schedule = self.schedule.read();
+        let (playing, next, owed) = (&mut self.playing, &mut self.next, &mut self.owed);
+        self.follow.block(timeline, block.frames, |run| {
+            let position = run.position.0;
+            let jumped = !run.playing || *next != Some(position);
+            if jumped || *owed {
+                // Stopped, sought, gone round a loop: everything ends here…
+                *owed = !playing.release(out, run.offset, |_, _| false);
+                // …and, playing, every note under the playhead starts here.
+                if jumped && run.playing {
+                    for span in schedule.under(position) {
+                        if out.push(MidiEvent::note_on(run.offset, span.channel, span.pitch, span.velocity)) {
+                            playing.note_on(span.channel, span.pitch);
+                        }
+                    }
+                }
+            } else if changed {
+                *owed = !playing.release(out, run.offset, |channel, pitch| schedule.holds(channel, pitch, position));
+            }
+            changed = false;
+            if !run.playing {
+                *next = None;
+                return;
+            }
+            let until = position + i64::from(run.frames);
+            let from = schedule.events.partition_point(|event| event.frame < position);
+            for event in schedule.events[from..].iter().take_while(|event| event.frame < until) {
+                let midi = MidiEvent {
+                    offset: run.offset + (event.frame - position) as u32,
+                    bytes: event.bytes,
+                };
+                let (status, channel, pitch) = (event.bytes[0] & 0xf0, event.bytes[0] & 0x0f, event.bytes[1]);
+                if status == 0x80 && !playing.is_on(channel, pitch) {
+                    continue; // already ended by a jump or an edit
+                }
+                if out.push(midi) {
+                    match status {
+                        0x90 => playing.note_on(channel, pitch),
+                        0x80 => playing.note_off(channel, pitch),
+                        _ => {}
+                    }
+                }
+            }
+            *next = Some(until);
+        });
+        self.sounding.set(self.playing.count());
+    }
+}
+
+impl MidiItemPlayerController {
+    /// Play `schedule` from the next block on. Never waits; the schedule
+    /// it replaces is freed here, on the control side.
+    pub fn play(&self, schedule: Schedule) {
+        self.set_schedule_with(|playing| *playing = schedule);
+    }
+}
+
+/// The MIDI kind's player part, registered in the engine's
+/// [`item::ItemKinds`]: a player per track, into the track's MIDI.
+pub struct MidiItems {
+    pub rate: SampleRate,
+}
+
+impl KindPlayer for MidiItems {
+    fn kind(&self) -> &'static str {
+        midi_item::KIND
+    }
+
+    /// MIDI, into its track's MIDI outlet and instrument.
+    fn outputs(&self) -> &'static [Port] {
+        &PORTS[1..]
+    }
+
+    fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
+        let (controller, processor) = MidiItemPlayer::pair();
+        (Box::new(processor), Box::new(Follower { controller, rate: self.rate }))
+    }
+}
+
+/// Follows one track's MIDI items.
+struct Follower {
+    controller: MidiItemPlayerController,
+    rate: SampleRate,
+}
+
+impl ItemPlayer for Follower {
+    fn follow(&self, items: &[&Item], song: &Song<'_>) {
+        self.controller.play(schedule(items, song, self.rate));
+    }
+}

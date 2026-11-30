@@ -45,59 +45,7 @@ use crate::param::ParamSpec;
 use crate::platform::Platforms;
 use crate::state::BlockSpec;
 
-/// What a block is.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum BlockKind {
-    /// One of Signal's own, by name (`eq`, `comp`, `nam`, `cab`, …),
-    /// compiled in unless overridden by its CLAP.
-    Signal(String),
-    /// A third-party plugin hosted inside Signal: always the CLAP backend.
-    Plugin(PluginRef),
-}
-
-/// A third-party plugin, as a preset names it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct PluginRef {
-    pub format: PluginFormat,
-    /// The plugin's own id (a CLAP id, a VST3 class id).
-    pub id: String,
-    /// What a person calls it: "Valhalla Supermassive".
-    pub name: String,
-    /// The versions the preset was made with ("2.x").
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-}
-
-/// A plugin format.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PluginFormat {
-    Clap,
-    Vst3,
-    /// AUv3 on iOS and macOS: a later possibility.
-    Auv3,
-}
-
-impl PluginFormat {
-    /// Where the format can load at all.
-    #[must_use]
-    pub const fn platforms(self) -> Platforms {
-        match self {
-            Self::Clap | Self::Vst3 => Platforms::DESKTOP,
-            Self::Auv3 => Platforms::only(crate::Platform::Ios).with(crate::Platform::Macos),
-        }
-    }
-}
-
-impl fmt::Display for BlockKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Signal(name) => f.write_str(name),
-            Self::Plugin(p) => write!(f, "{} ({:?})", p.name, p.format),
-        }
-    }
-}
+pub(crate) use signal::BlockKind;
 
 // ── Parameters: one schema, either backend ──────────────────────────────
 
@@ -308,6 +256,10 @@ pub struct ChainBlock {
     /// Whether the last piece ran through it (not bypassed, its phase on):
     /// its named outputs hold that piece only then.
     ran: bool,
+    /// How much of it is heard (`signal::Block::wet`), and the dry piece
+    /// kept to mix under it: allocated when it's set, never in `process`.
+    wet: f32,
+    dry: (Vec<f32>, Vec<f32>),
 }
 
 impl ChainBlock {
@@ -331,6 +283,8 @@ impl ChainBlock {
             bypass: false,
             status,
             ran: false,
+            wet: 1.0,
+            dry: (Vec::new(), Vec::new()),
         };
         block.replay_params();
         block
@@ -521,12 +475,39 @@ impl ChainBlock {
         self.ran = false;
     }
 
+    /// Hear `wet` of it (0 dry to 1 all of it) over pieces of up to
+    /// `max_block` frames. Control thread: it allocates the dry copy.
+    pub fn set_wet(&mut self, wet: f32, max_block: usize) {
+        self.wet = wet.clamp(0.0, 1.0);
+        let frames = if self.wet < 1.0 { max_block } else { 0 };
+        self.dry = (alloc::vec![0.0; frames], alloc::vec![0.0; frames]);
+    }
+
     /// Process one piece in place.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.ran = !self.bypass;
         if self.bypass {
             return;
         }
+        let n = left.len().min(right.len());
+        let mixed = self.wet < 1.0 && self.dry.0.len() >= n;
+        if mixed {
+            self.dry.0[..n].copy_from_slice(&left[..n]);
+            self.dry.1[..n].copy_from_slice(&right[..n]);
+        }
+        self.run(left, right);
+        if mixed {
+            let (w, d) = (self.wet, 1.0 - self.wet);
+            for (out, dry) in left[..n].iter_mut().zip(&self.dry.0[..n]) {
+                *out = *out * w + *dry * d;
+            }
+            for (out, dry) in right[..n].iter_mut().zip(&self.dry.1[..n]) {
+                *out = *out * w + *dry * d;
+            }
+        }
+    }
+
+    fn run(&mut self, left: &mut [f32], right: &mut [f32]) {
         match &mut self.backend {
             Backend::Linked(p) => p.process(left, right),
             Backend::Clap(h) => {

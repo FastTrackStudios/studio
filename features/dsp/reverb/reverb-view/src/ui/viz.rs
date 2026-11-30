@@ -29,11 +29,11 @@ use lane::faded;
 
 /// Which machine is making the space.
 ///
-/// Re-exported rather than redefined: [`reverb_dsp::algorithm::Family`] already says a
+/// Re-exported rather than redefined: [`reverb::Family`] already says a
 /// reverb's family "is not a preset — it is a different machine, and anything
 /// that draws one should say which before it says anything else". This is the
 /// drawing half of that sentence.
-pub(crate) use reverb_dsp::algorithm::Family;
+pub(crate) use reverb::Family;
 
 /// The family of the algorithm at `index` in the editor's algorithm list.
 ///
@@ -41,7 +41,7 @@ pub(crate) use reverb_dsp::algorithm::Family;
 /// table; the effect that owns the table owns the mapping.
 #[must_use]
 pub fn family_of_algorithm(index: u32) -> Family {
-    reverb_dsp::algorithm::AlgorithmType::ALL
+    reverb::AlgorithmType::ALL
         .get(index as usize)
         .map_or(Family::Hall, |a| a.family())
 }

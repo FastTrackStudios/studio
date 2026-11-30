@@ -19,11 +19,12 @@ saturate-viz = []
 saturate-native = ["saturate-ui", "dep:plugin-core", "plugin-core/fx-saturate", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-saturate", "dep:theme", "dep:atomic_float", "dep:eq-view", "eq-view/eq-ui", "eq-view/eq-native", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot"]
 
 [dependencies]
-# To redirect to the `saturation` contract once it exists: the face reads the
-# effect's parameters and profiles from the library today.
+# Kept: the face draws each profile's transfer curve by running the engine's
+# own stage (`saturation_dsp::profiles::apply`, `DigitalStage`): the same
+# maths as the sound. Its profile tables move to a `saturation` contract
+# later. `multiband-dsp` for its band count (`MAX_BANDS`).
 saturation-dsp.workspace = true
 multiband-dsp.workspace = true
-eq-dsp.workspace = true
 dsp-core.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true

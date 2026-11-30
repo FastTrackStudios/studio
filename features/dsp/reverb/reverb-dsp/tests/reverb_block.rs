@@ -8,7 +8,8 @@
 //! delays, vintage reads, jitter) so the fallbacks are crossed too.
 
 use dsp_core::golden::signal::{noise, widen};
-use reverb_dsp::algorithm::{AlgorithmParams, AlgorithmType, ReverbAlgorithm};
+use reverb::AlgorithmType;
+use reverb_dsp::algorithm::{AlgorithmParams, ReverbAlgorithm};
 use reverb_dsp::algorithms;
 use reverb_dsp::primitives::fdn::{Fdn, MixMatrix};
 use reverb_dsp::primitives::modulated_allpass::ModulatedAllpass;

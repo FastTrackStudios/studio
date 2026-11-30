@@ -1,0 +1,13 @@
+[package]
+name = "comping-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Comping a group from its takes: phrases, seams cleared of hits, the main take's stay-or-leave, a comp's seams and how far each may move"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+comping.workspace = true

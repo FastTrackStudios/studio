@@ -5,7 +5,8 @@ use dsp_core::modulation::curves::CurveType;
 use dsp_core::modulation::tempo::SyncDivision;
 use dsp_core::modulation::{Modulator, Point};
 use dsp_core::num;
-use reverb_dsp::{AlgorithmType, ReverbChain};
+use reverb::AlgorithmType;
+use reverb_dsp::ReverbChain;
 
 const SR: f64 = 48000.0;
 

@@ -1,0 +1,18 @@
+[package]
+name = "room"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Rooms: an organization's lasting place to play together, its one link, its leader, what is loaded into it, and its guests"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -459,6 +459,7 @@ impl Graph {
     pub fn empty() -> Self {
         crate::graph::build(
             &crate::state::Preset {
+                bypass: false,
                 name: alloc::string::String::new(),
                 inputs: 0,
                 outputs: 0,

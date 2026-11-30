@@ -20,15 +20,28 @@
 //! file has mute the other way up (1 plays): the importer turns it over,
 //! as the old loader did (`project_loader.rs:1096`).
 //!
-//! **Not here:** automation items and pools (`AutomationItem`, `played`),
-//! what touch, latch and write do while playing (the engine's), the
+//! - [`AutomationItems`]: pieces of curve kept in pools and placed on
+//!   envelopes as items; [`AutomationItemAction`] and
+//!   [`AutomationItems::apply`] (`items.rs`). [`by_section`]: a move made
+//!   section by section, as points or pooled items.
+//!
+//! **Not here:** what touch, latch and write do while playing (the engine's), the
 //! global override, the vocal leveler's stages.
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
 
+mod address;
+pub mod by_section;
+mod items;
 mod maths;
+
+pub use self::address::OTHER;
+pub use self::items::{
+    AutomationItem, AutomationItemAction, AutomationItemError, AutomationItemId, AutomationItems, Pool, PoolId, curve_between,
+    item_action_schema,
+};
 
 use alloc::{string::String, vec::Vec};
 
@@ -554,3 +567,5 @@ pub fn action_schema() -> schemars::Schema {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod items_tests;

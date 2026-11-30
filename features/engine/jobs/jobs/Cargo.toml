@@ -1,0 +1,24 @@
+[package]
+name = "jobs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Jobs: long work done in the background, how far along each is, and stopping one that can stop"
+
+[package.metadata.style]
+kind = "contract"
+
+[features]
+# `FakeJobs`, for other crates' tests.
+fake = ["architect/fake"]
+
+[dependencies]
+architect.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["fake"] }
+serde_json.workspace = true

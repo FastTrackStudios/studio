@@ -20,8 +20,12 @@ track.workspace = true
 mixer.workspace = true
 item.workspace = true
 audio-item.workspace = true
-# MIDI edits, turned into item actions (no MIDI player yet, so no kind registered).
+# MIDI edits, turned into item actions.
 midi-item.workspace = true
+# The media a player may produce, each with its outlet.
+midi.workspace = true
+dmx.workspace = true
+video.workspace = true
 video-item.workspace = true
 # Its actions, dispatched (the kinds registry is not touched here).
 lighting-item.workspace = true
@@ -47,6 +51,25 @@ sound-card.workspace = true
 track-fader.workspace = true
 audio-item-document.workspace = true
 audio-item-player.workspace = true
+midi-item-document.workspace = true
+midi-item-player.workspace = true
+click-instrument.workspace = true
+# Effects: each slot in its node (bypass, wet, latency-aligned dry), the
+# chains it names, the built-in effects and instruments, and plug-in hosting.
+effect-slot.workspace = true
+fx-chain.workspace = true
+parameters.workspace = true
+plugin-host.workspace = true
+reverb-engine.workspace = true
+reverb.workspace = true
+reverb-dsp.workspace = true
+synth-engine.workspace = true
+synth-dsp.workspace = true
+sampler-engine.workspace = true
+sampler-bank.workspace = true
+signal-engine.workspace = true
+signal.workspace = true
+signal-dsp.workspace = true
 media-store.workspace = true
 session-history.workspace = true
 # `Traced`: a span round every service call, added once, here. `BlockStats`
@@ -67,13 +90,14 @@ patch.workspace = true
 # A request as a front end sends it.
 action-call.workspace = true
 comping.workspace = true
+# Hosted effects through the fake host's two made-up plug-ins (tests/effects.rs).
+plugin-host-fake.workspace = true
+# The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
+tempfile = "3.8"
 routing.workspace = true
 time-conformance.workspace = true
-# The graph tests (tests/graph): every media kind through one graph, with
-# the spike's toy processors as test-only modules.
-midi.workspace = true
-dmx.workspace = true
-video.workspace = true
+midi-conventions.workspace = true
+tempo-map.workspace = true
 divan.workspace = true
 
 [[bench]]

@@ -10,8 +10,12 @@
 //! change what each player is told to play. Where each track goes (its
 //! folder, the master, nowhere) is decided there, not here.
 //!
-//! One player per track per kind of item, from the kinds registered in
-//! [`kinds`]. What a player is told to play is what sounds: each item
+//! One player per track per kind of item it holds, from the kinds
+//! registered in [`kinds`], its outputs routed by their media
+//! (`project-graph`): sound to the track's fader, MIDI to the track's MIDI
+//! outlet and instrument (the built-in click instrument on a track holding
+//! the click), DMX to the lighting outlet, pictures to the track's video
+//! outlet. What a player is told to play is what sounds: each item
 //! through its takes and its track's lanes (`comping`), cut by its kind's
 //! rule (`audio_item::comp::pieces`). Every action, from every front end,
 //! comes through [`Engine::run`] as one `actions::Request`: any contract's
@@ -26,6 +30,10 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+mod effects;
+
+pub use effects::{EffectStatus, Hosting, Unmade};
+
 use architect::{Traced, rt::BlockStats};
 use audio::{Audio, AudioBuffer};
 use audio_device::{AudioDevice, DeviceError, Status};
@@ -34,16 +42,25 @@ use lighting_item::{LightingItemAction, LightingItemError};
 use midi_item::{MidiItemAction, MidiItemError};
 use audio_item_document::AudioItemDocument;
 use audio_item_player::AudioItems;
+use effect_slot::{EffectSlot, EffectSlotController};
+use fx_chain::{ParamValue, Slot, SlotId};
 use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::GraphController;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
-use item::{ItemKinds, ItemPlayer};
+use item::{ItemKinds, ItemPlayer, Song};
 use media::{MediaStore, MediaStoreRef};
+use click_instrument::ClickInstrument;
+use dmx::Dmx;
 use metronome::Metronome;
+use midi::Midi;
+use midi_item_document::MidiItemDocument;
+use midi_item_player::MidiItems;
+use video::Video;
 use offline_device::OfflineDevice;
 use processor::Format;
 use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState, lanes::Owner};
-use project_graph::{Makes, Role};
+use plugin_host::{InstanceId, PluginHost};
+use project_graph::{Makes, Plays, Role};
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
 use session_history::{Opened, SessionError, SessionHistory};
@@ -72,7 +89,8 @@ pub struct Config {
     pub block_frames: u32,
     pub channels: u16,
     pub bpm: f64,
-    /// The most processors the graph holds: two per track, and a few.
+    /// The most processors the graph holds: a fader per track, a player per
+    /// kind of item a track holds, a MIDI outlet per track holding MIDI, and a few.
     pub capacity: usize,
 }
 
@@ -127,11 +145,20 @@ pub fn action_schema() -> schemars::Schema {
 
 /// Every kind of item the engine plays, each with its parts. A kind with a
 /// document part and no player fails the assembly's test.
+///
+/// Not registered yet, each for want of what plays it: video (a decoder
+/// service: what its player must be is in `video-item`'s crate docs) and
+/// lighting cues (the show engine: `lighting-item`'s). The graph already
+/// routes what each would produce.
 pub fn kinds(media: &MediaStoreRef, rate: SampleRate) -> ItemKinds {
-    ItemKinds::default().with_document(AudioItemDocument).with_player(AudioItems {
-        media: media.clone(),
-        rate,
-    })
+    ItemKinds::default()
+        .with_document(AudioItemDocument)
+        .with_player(AudioItems {
+            media: media.clone(),
+            rate,
+        })
+        .with_document(MidiItemDocument)
+        .with_player(MidiItems { rate })
 }
 
 /// Everything the engine is made of, as the contracts' handles.
@@ -174,8 +201,39 @@ struct Mix {
     master: TrackFaderController,
     faders: BTreeMap<TrackId, TrackFaderController>,
     players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
+    /// The rate the click instrument is made for.
+    rate: SampleRate,
+    /// Every effect slot in the graph, by slot.
+    effects: BTreeMap<SlotId, EffectNode>,
+    /// What makes hosted plug-ins' sound, when a host runs.
+    hosting: Option<Hosting>,
+    /// What effects are made for: the longest block, and its channels.
+    max_frames: u32,
+    channels: u16,
     /// Changes made but not yet handed to the real-time side.
     uncommitted: bool,
+}
+
+/// One effect slot in the graph.
+struct EffectNode {
+    /// The slot as its effect was made from (its effect and state) and as
+    /// its parameters were last followed.
+    made: Slot,
+    /// Bypass and wet; none for an effect that couldn't be made.
+    controller: Option<EffectSlotController>,
+    parameters: Box<dyn Fn(&[ParamValue]) + Send + Sync>,
+    /// Its hosted instance, released when the slot goes.
+    instance: Option<InstanceId>,
+    status: EffectStatus,
+}
+
+/// What one slot's effect is, as reported.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EffectReport {
+    pub slot: SlotId,
+    pub effect: String,
+    #[serde(flatten)]
+    pub status: EffectStatus,
 }
 
 /// One processor's meter, as reported: which processor, and its numbers.
@@ -267,8 +325,14 @@ pub enum OpenError {
     Refused(#[from] ProjectError),
 }
 
-/// Build the engine and open its output.
+/// Build the engine and open its output, with no plug-in host: every hosted
+/// effect is unavailable (its sound passes through).
 pub fn start(config: Config) -> Result<Engine, DeviceError> {
+    start_hosting(config, None)
+}
+
+/// Build the engine and open its output, hosting plug-ins through `hosting`.
+pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine, DeviceError> {
     let format = Format {
         max_frames: config.block_frames,
         channels: config.channels,
@@ -309,6 +373,11 @@ pub fn start(config: Config) -> Result<Engine, DeviceError> {
         master,
         faders: BTreeMap::new(),
         players: BTreeMap::new(),
+        rate: config.rate,
+        effects: BTreeMap::new(),
+        hosting,
+        max_frames: config.block_frames,
+        channels: config.channels,
         uncommitted: false,
     }));
     let session = SessionHistory::new(1);
@@ -354,11 +423,43 @@ impl Mix {
     /// (only what changed), tell each fader its track's mix and each player
     /// its items.
     fn follow(&mut self, project: &ProjectState) {
-        let kinds: Vec<&'static str> = self.kinds.players().map(|kind| kind.kind()).collect();
-        let next = project_graph::describe(project, &Makes::players(&kinds));
+        let plays: Vec<Plays> = self
+            .kinds
+            .players()
+            .map(|part| Plays {
+                kind: part.kind(),
+                outputs: part.outputs(),
+            })
+            .collect();
+        let hosting = self.hosting.as_ref();
+        let takes = |slot: &Slot| Some(effects::takes(slot, hosting));
+        let next = project_graph::describe(project, &Makes { players: &plays, effect: &takes });
+        // A slot given another effect (or state) is made again.
+        let remade: Vec<Role> = self
+            .effects
+            .iter()
+            .filter(|(id, node)| {
+                project
+                    .fx
+                    .slot(**id)
+                    .is_some_and(|(_, slot)| slot.effect != node.made.effect || slot.state != node.made.state)
+            })
+            .map(|(id, _)| Role::Effect(*id))
+            .collect();
+        if !remade.is_empty() {
+            let gone = Changes {
+                remove: remade,
+                add: Vec::new(),
+                disconnect: Vec::new(),
+                connect: Vec::new(),
+            };
+            self.change(&gone, project).expect("removing nodes the graph holds");
+            self.applied = self.applied.with(&gone);
+            self.uncommitted = true;
+        }
         let changes = self.applied.changes_to(&next);
         if !changes.is_empty() {
-            self.change(&changes).expect("project-graph describes a graph that builds, and it has room");
+            self.change(&changes, project).expect("project-graph describes a graph that builds, and it has room");
             self.applied = next;
             self.uncommitted = true;
         }
@@ -371,7 +472,29 @@ impl Mix {
         for (id, fader) in &self.faders {
             fader.follow(project.mixer.mix(&project.tracks, &project.routing, *id));
         }
+        for (id, node) in &mut self.effects {
+            let Some((_, slot)) = project.fx.slot(*id) else { continue };
+            if let Some(controller) = &node.controller {
+                controller.follow(slot.enabled, slot.wet);
+            }
+            if slot.params != node.made.params {
+                (node.parameters)(&slot.params);
+                node.made.params.clone_from(&slot.params);
+            }
+        }
+        let song = Song {
+            tempo: &project.tempo,
+            timebases: &project.timebases,
+        };
         for ((id, kind), player) in &self.players {
+            let muted = plays
+                .iter()
+                .find(|plays| plays.kind == *kind)
+                .is_some_and(|plays| project_graph::muted_with_its_fader(project, *id, plays));
+            if muted {
+                player.follow(&[], &song);
+                continue;
+            }
             let on_track = project.items.on(*id).filter(|item| item.kind == *kind);
             // What sounds: each item through its takes and the track's
             // lanes, cut by the kind's own rule (only audio has one yet).
@@ -382,12 +505,12 @@ impl Mix {
                 on_track.cloned().collect()
             };
             let items: Vec<&item::Item> = sounding.iter().filter(|item| self.kinds.plays(item)).collect();
-            player.follow(&items);
+            player.follow(&items, &song);
         }
     }
 
     /// Make `changes`: break, remove, add, connect.
-    fn change(&mut self, changes: &Changes<Role>) -> Result<(), GraphError> {
+    fn change(&mut self, changes: &Changes<Role>, project: &ProjectState) -> Result<(), GraphError> {
         for connection in &changes.disconnect {
             self.graph
                 .disconnect(self.nodes[&connection.from], connection.output, self.nodes[&connection.to], connection.input)?;
@@ -403,11 +526,25 @@ impl Mix {
                 Role::Player { track, kind } => {
                     self.players.remove(&(track, kind));
                 }
-                Role::Transport | Role::Metronome | Role::Master | Role::Outlet | Role::Effect(_) => {}
+                Role::Effect(slot) => {
+                    let instance = self.effects.remove(&slot).and_then(|node| node.instance);
+                    if let (Some(instance), Some(hosting)) = (instance, &self.hosting) {
+                        // Gone from the graph already; a host that lost it has nothing to free.
+                        let _ = hosting.host.release(instance);
+                    }
+                }
+                Role::Transport
+                | Role::Metronome
+                | Role::Master
+                | Role::Outlet
+                | Role::MidiOutlet(_)
+                | Role::Click(_)
+                | Role::LightingOutlet
+                | Role::VideoOutlet(_) => {}
             }
         }
         for role in &changes.add {
-            let node = self.make(*role)?;
+            let node = self.make(*role, project)?;
             self.nodes.insert(*role, node);
         }
         for connection in &changes.connect {
@@ -418,7 +555,7 @@ impl Mix {
     }
 
     /// Make the processor for `role` and add it to the graph.
-    fn make(&mut self, role: Role) -> Result<NodeId, GraphError> {
+    fn make(&mut self, role: Role, project: &ProjectState) -> Result<NodeId, GraphError> {
         match role {
             Role::Fader(track) => {
                 let (fader, processor) = TrackFader::pair(mixer::Mix::SILENT);
@@ -435,10 +572,49 @@ impl Mix {
                 self.players.insert((track, kind), player);
                 self.graph.add_boxed(processor)
             }
+            Role::MidiOutlet(_) => self.graph.add_outlet::<Midi>(),
+            Role::LightingOutlet => self.graph.add_outlet::<Dmx>(),
+            Role::VideoOutlet(_) => self.graph.add_outlet::<Video>(),
+            Role::Click(_) => self.graph.add(ClickInstrument::new(self.rate)),
             Role::Transport | Role::Metronome | Role::Master | Role::Outlet => {
                 unreachable!("the engine's own processors are made once, by `wire`")
             }
-            Role::Effect(_) => unreachable!("no effect is described: `Makes::players` makes none"),
+            Role::Effect(id) => {
+                let (_, slot) = project.fx.slot(id).expect("an effect is described only for a slot the project has");
+                let hosting = self.hosting.as_ref();
+                let making = effects::Making {
+                    rate: self.rate,
+                    max_frames: self.max_frames,
+                };
+                let (processor, node) = match effects::make(slot, hosting, making) {
+                    Ok(made) => {
+                        let (controller, processor) = EffectSlot::new(made.processor, self.rate, self.channels, slot.enabled, slot.wet);
+                        let status = EffectStatus::Ready {
+                            name: processor::Processor::name(&processor),
+                            latency: processor::Processor::latency(&processor),
+                        };
+                        (Box::new(processor) as Box<dyn processor::Processor>, EffectNode {
+                            made: Slot { params: Vec::new(), ..slot.clone() },
+                            controller: Some(controller),
+                            parameters: made.parameters,
+                            instance: made.instance,
+                            status,
+                        })
+                    }
+                    Err(why) => {
+                        tracing::warn!(slot = id.0, effect = %slot.effect.0, %why, "effect unavailable: its sound passes through");
+                        (effects::unavailable(effects::takes(slot, hosting)), EffectNode {
+                            made: slot.clone(),
+                            controller: None,
+                            parameters: Box::new(|_| {}),
+                            instance: None,
+                            status: EffectStatus::Unavailable { why },
+                        })
+                    }
+                };
+                self.effects.insert(id, node);
+                self.graph.add_boxed(processor)
+            }
         }
     }
 }
@@ -608,6 +784,20 @@ impl Engine {
     fn media_in(&self, folder: &Path) {
         let folder = folder.to_string_lossy().into_owned();
         self.media.set_folder(if folder.is_empty() { ".".into() } else { folder });
+    }
+
+    /// What every effect slot in the graph is: playing (its processor's
+    /// name and latency) or unavailable (and why), in slot order.
+    pub fn effects(&self) -> Vec<EffectReport> {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.effects
+            .iter()
+            .map(|(slot, node)| EffectReport {
+                slot: *slot,
+                effect: node.made.effect.0.clone(),
+                status: node.status.clone(),
+            })
+            .collect()
     }
 
     /// Every meter, in the order things run: the whole graph, each

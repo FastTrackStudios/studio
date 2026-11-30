@@ -1,0 +1,260 @@
+//! Which processor a slot's effect is: the assembly's registry. An effect id
+//! (`fx_chain::EffectId`) is a `plugin_host::PluginId`: `fts:` ids are
+//! Studio's own, made here; every other format goes to the plug-in host,
+//! which describes it, makes an instance, and (its implementation, not its
+//! service) gives the instance's sound. Whatever can't be made is put in the
+//! graph as [`effect_slot::Unavailable`], its sound passing through, and
+//! reported as [`EffectStatus::Unavailable`] with why: never dropped
+//! silently, never a panic.
+//!
+//! Studio's own (an `fts:` id not listed here goes to the host, which may
+//! serve built-ins of its own):
+//!
+//! | id | what | takes |
+//! |---|---|---|
+//! | `fts:reverb` | `reverb-engine` (plate) | sound |
+//! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
+//! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
+//! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON) | sound and MIDI |
+//! | `fts:gain`, `fts:eq`, `fts:comp`, `fts:delay`, `fts:gate`, `fts:drive`, `fts:transient` | that one signal block, run by `signal-engine` | sound |
+
+use std::{path::Path, sync::Arc};
+
+use effect_slot::Unavailable;
+use fx_chain::{ParamValue, Slot};
+use parameters::{Normalized, ParameterId};
+use plugin_host::{Format, InstanceAction, InstanceId, PluginError, PluginHost, PluginHostRef, PluginId};
+use processor::Processor;
+use project_graph::Takes;
+use reverb::AlgorithmType;
+use serde::Serialize;
+use time::SampleRate;
+
+/// The signal blocks a slot can hold on their own, as `fts:<name>`.
+const BLOCKS: &[&str] = &["gain", "eq", "comp", "delay", "gate", "drive", "transient"];
+
+/// What makes hosted plug-ins' sound: the host, and its implementation's
+/// way to an instance's processor (the service has none: `plugin-host`).
+pub struct Hosting {
+    pub host: PluginHostRef,
+    #[allow(clippy::type_complexity)]
+    pub sound: Box<dyn Fn(InstanceId, f32) -> Result<Box<dyn Processor>, PluginError> + Send + Sync>,
+}
+
+/// Why a slot's effect couldn't be made.
+#[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
+#[serde(tag = "unmade", rename_all = "snake_case")]
+pub enum Unmade {
+    #[error(transparent)]
+    NotAnEffectId { error: PluginError },
+    #[error("there's no built-in effect {id}")]
+    NoSuchBuiltIn { id: String },
+    #[error("no plug-in host is running, so {id} can't be loaded")]
+    NoHost { id: String },
+    #[error("the host: {error}")]
+    Host { error: PluginError },
+    #[error("{id} didn't build: {why}")]
+    Failed { id: String, why: String },
+}
+
+/// What a slot's effect is in the graph.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum EffectStatus {
+    /// Playing: its processor's name and declared latency.
+    Ready { name: &'static str, latency: u32 },
+    /// Not found or failed: its sound passes through.
+    Unavailable { why: Unmade },
+}
+
+/// A slot's effect, made: the processor for the graph, and what follows the
+/// slot's parameter values into it.
+pub struct Made {
+    pub processor: Box<dyn Processor>,
+    pub parameters: Box<dyn Fn(&[ParamValue]) + Send + Sync>,
+    /// The hosted instance, to release when the slot goes.
+    pub instance: Option<InstanceId>,
+}
+
+/// What the engine makes effects for.
+#[derive(Clone, Copy)]
+pub struct Making {
+    pub rate: SampleRate,
+    pub max_frames: u32,
+}
+
+/// What `slot`'s effect takes in, without making it: `Takes::Audio` for one
+/// that can't be made (its node passes sound through).
+pub fn takes(slot: &Slot, hosting: Option<&Hosting>) -> Takes {
+    let Ok(id) = PluginId::parse(&slot.effect.0) else { return Takes::Audio };
+    if id.format == Format::BuiltIn {
+        match id.id.as_str() {
+            "synth" | "sampler" => return Takes::Midi,
+            "signal" => return Takes::AudioAndMidi,
+            name if name == "reverb" || BLOCKS.contains(&name) => return Takes::Audio,
+            // Another built-in: the host's to describe, if one runs.
+            _ => {}
+        }
+    }
+    let Some(described) = hosting.and_then(|hosting| hosting.host.describe(id).ok()) else { return Takes::Audio };
+    let sound_in = described.ports.audio_in.iter().any(|port| port.main);
+    match (sound_in, described.ports.midi_in) {
+        (true, true) => Takes::AudioAndMidi,
+        (false, true) => Takes::Midi,
+        (_, false) => Takes::Audio,
+    }
+}
+
+/// Make `slot`'s effect, or say why not.
+pub fn make(slot: &Slot, hosting: Option<&Hosting>, making: Making) -> Result<Made, Unmade> {
+    let id = PluginId::parse(&slot.effect.0).map_err(|error| Unmade::NotAnEffectId { error })?;
+    if id.format == Format::BuiltIn {
+        match (built_in(&id.id, slot, making), hosting) {
+            // A built-in this registry doesn't make may be the host's.
+            (Err(Unmade::NoSuchBuiltIn { .. }), Some(hosting)) => return hosted(id, hosting, making),
+            (made, _) => return made,
+        }
+    }
+    let hosting = hosting.ok_or_else(|| Unmade::NoHost { id: id.to_string() })?;
+    hosted(id, hosting, making)
+}
+
+/// The node in its place when it can't be made: the ports it was wired for.
+pub fn unavailable(takes: Takes) -> Box<dyn Processor> {
+    Box::new(Unavailable::new(takes.audio(), takes.midi()))
+}
+
+fn ignore_parameters() -> Box<dyn Fn(&[ParamValue]) + Send + Sync> {
+    Box::new(|_| {})
+}
+
+fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
+    let failed = |why: String| Unmade::Failed {
+        id: slot.effect.0.clone(),
+        why,
+    };
+    let processor: Box<dyn Processor> = match name {
+        "reverb" => {
+            let (controller, processor) = reverb_engine::Reverb::new(AlgorithmType::Plate, making.rate, making.max_frames);
+            return Ok(Made {
+                processor: Box::new(processor),
+                parameters: Box::new(move |values: &[ParamValue]| {
+                    for value in values {
+                        // An index the reverb doesn't have is ignored, as a
+                        // plug-in ignores a parameter it doesn't have.
+                        let _ = controller.set_index(value.index, Normalized::new(value.value));
+                    }
+                }),
+                instance: None,
+            });
+        }
+        "synth" => {
+            let (controller, processor) = synth_engine::Synth::new(making.max_frames, making.rate.hz() as f32);
+            let oscillator = synth_dsp::NativeOscillator::new(making.rate.hz());
+            controller.play(Box::new(oscillator)).map_err(|_| failed("its generator wasn't taken".into()))?;
+            // The controller frees what comes back; the processor holds the generator.
+            Box::new(processor)
+        }
+        "sampler" => {
+            let spec = slot.state.as_deref().ok_or_else(|| failed("its state names no instrument".into()))?;
+            let spec = Path::new(spec);
+            let mut bank = sampler_bank::SamplerBank::new(making.rate.hz());
+            bank.load_instrument("slot", spec, spec.parent(), "", "").map_err(|why| failed(why.to_string()))?;
+            bank.preload_instrument("slot").map_err(|why| failed(why.to_string()))?;
+            let (controller, processor) = sampler_engine::Sampler::new(making.max_frames);
+            controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
+            Box::new(processor)
+        }
+        "signal" => {
+            let text = slot.state.as_deref().ok_or_else(|| failed("its state holds no chain".into()))?;
+            let preset: signal::Chain = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
+            signal_chain(&preset, making).map_err(failed)?
+        }
+        block if BLOCKS.contains(&block) => signal_chain(&one_block(block), making).map_err(failed)?,
+        other => return Err(Unmade::NoSuchBuiltIn { id: format!("fts:{other}") }),
+    };
+    Ok(Made {
+        processor,
+        parameters: ignore_parameters(),
+        instance: None,
+    })
+}
+
+/// A chain of one signal block, `name`, at its defaults.
+pub fn one_block(name: &str) -> signal::Chain {
+    signal::Chain {
+        name: name.into(),
+        inputs: 2,
+        outputs: 2,
+        lanes: vec![signal::Layer {
+            name: "Main".into(),
+            input: vec![0, 1],
+            output: 0,
+            blocks: vec![signal::Block::signal(name, name)],
+            ..signal::Layer::default()
+        }],
+        macros: Vec::new(),
+        bypass: false,
+    }
+}
+
+/// `preset` built and installed in a signal chain on the engine. Every block
+/// must build: one that doesn't is a failure, not a quieter chain.
+fn signal_chain(preset: &signal::Chain, making: Making) -> Result<Box<dyn Processor>, String> {
+    let factories: [&dyn signal_dsp::BlockFactory; 1] = [&signal_dsp::BuiltinFactory];
+    let options = signal_dsp::BuildOptions {
+        sample_rate: making.rate.hz() as f32,
+        max_block: making.max_frames as usize,
+        port: None,
+        factories: &factories,
+        host: &signal_dsp::NoHost,
+    };
+    let (graph, report) = signal_dsp::graph::build(preset, &options);
+    if !report.all_active() {
+        return Err(format!("{:?}", report.blocks));
+    }
+    let (_controller, mut chain) = signal_engine::new(making.max_frames);
+    // A new chain holds no graph, so nothing is replaced.
+    let _ = chain.install(graph);
+    Ok(Box::new(chain))
+}
+
+fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmade> {
+    let host_error = |error| Unmade::Host { error };
+    let host = &hosting.host;
+    host.describe(id.clone()).map_err(host_error)?;
+    let instance = host.instantiate(id).map_err(host_error)?;
+    let started = host
+        .execute(
+            instance,
+            InstanceAction::Activate {
+                rate: making.rate.hz(),
+                max_frames: making.max_frames,
+            },
+        )
+        .and_then(|()| host.execute(instance, InstanceAction::StartProcessing))
+        .and_then(|()| (hosting.sound)(instance, making.rate.hz() as f32));
+    let processor = match started {
+        Ok(processor) => processor,
+        Err(error) => {
+            // Its instance is of no use: let it go before saying why.
+            let _ = host.release(instance);
+            return Err(Unmade::Host { error });
+        }
+    };
+    let parameters = host.parameters(instance).map_err(host_error)?;
+    let ids: Vec<ParameterId> = parameters.into_iter().map(|parameter| parameter.id).collect();
+    let host = Arc::clone(host);
+    Ok(Made {
+        processor,
+        parameters: Box::new(move |values: &[ParamValue]| {
+            for value in values {
+                if let Some(id) = ids.get(value.index as usize) {
+                    // A value the plug-in refuses leaves it as it was.
+                    let _ = host.set_value(instance, id.clone(), Normalized::new(value.value));
+                }
+            }
+        }),
+        instance: Some(instance),
+    })
+}

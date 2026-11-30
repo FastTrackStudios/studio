@@ -15,6 +15,18 @@ project.workspace = true
 track.workspace = true
 mixer.workspace = true
 fx-chain.workspace = true
+# Routing a player's outputs by their media.
+processor.workspace = true
+audio.workspace = true
+midi.workspace = true
+dmx.workspace = true
+video.workspace = true
+# Which track holds the click as MIDI: a MIDI item whose role is the click.
+midi-item.workspace = true
+midi-conventions.workspace = true
 
 [dev-dependencies]
 routing.workspace = true
+item.workspace = true
+# The timeline port, for checking a described graph's ports.
+transport.workspace = true

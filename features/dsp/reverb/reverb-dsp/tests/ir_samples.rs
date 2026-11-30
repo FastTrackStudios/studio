@@ -19,7 +19,8 @@ use reverb_dsp::ir::asset::IrAsset;
 use reverb_dsp::ir::engine::IrEngine;
 use reverb_dsp::ir::prepared::PreparedIrPair;
 use reverb_dsp::ir::transforms::IrTransforms;
-use reverb_dsp::{AlgorithmType, ReverbChain};
+use reverb::AlgorithmType;
+use reverb_dsp::ReverbChain;
 
 const SR: f64 = 48000.0;
 

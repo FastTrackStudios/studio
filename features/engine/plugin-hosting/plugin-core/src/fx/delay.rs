@@ -52,7 +52,7 @@ pub const MAX_STAGES: usize = 8;
 #[derive(Params)]
 pub struct DelayStageParams {
     /// Which of the seven families' profiles is active, as an index into
-    /// [`delay_dsp::profiles::PROFILES`]. A parameter because the space is worth
+    /// [`delay::profiles::PROFILES`]. A parameter because the space is worth
     /// automating; see [`Self::profile_id`] for what a session actually saves.
     #[id = "profile"]
     pub profile: IntParam,
@@ -215,14 +215,14 @@ impl DelayStageParams {
         Self {
             profile: IntParam::new(
                 "Space",
-                delay_dsp::profiles::profile_index("digital").unwrap_or(0) as i32,
+                delay::profiles::profile_index("digital").unwrap_or(0) as i32,
                 IntRange::Linear {
                     min: 0,
-                    max: (delay_dsp::profiles::PROFILES.len() - 1) as i32,
+                    max: (delay::profiles::PROFILES.len() - 1) as i32,
                 },
             )
             .with_value_to_string(Arc::new(|v| {
-                delay_dsp::profiles::PROFILES
+                delay::profiles::PROFILES
                     .get(v.max(0) as usize)
                     .map_or_else(|| "—".to_string(), |p| p.name.to_string())
             })),
@@ -383,19 +383,19 @@ impl DelayStageParams {
     /// index, which is what a pre-id session has.
     pub fn resolved_profile_index(&self) -> usize {
         let id = self.profile_id.read();
-        delay_dsp::profiles::profile_index(&id).unwrap_or_else(|| {
-            (self.profile.value().max(0) as usize).min(delay_dsp::profiles::PROFILES.len() - 1)
+        delay::profiles::profile_index(&id).unwrap_or_else(|| {
+            (self.profile.value().max(0) as usize).min(delay::profiles::PROFILES.len() - 1)
         })
     }
 
     /// The active profile.
-    pub fn resolved_profile(&self) -> &'static delay_dsp::profiles::Profile {
-        &delay_dsp::profiles::PROFILES[self.resolved_profile_index()]
+    pub fn resolved_profile(&self) -> &'static delay::profiles::Profile {
+        &delay::profiles::PROFILES[self.resolved_profile_index()]
     }
 
     /// Record the id for `index` — call wherever the profile changes.
     pub fn store_profile_id(&self, index: usize) {
-        let id = delay_dsp::profiles::PROFILES
+        let id = delay::profiles::PROFILES
             .get(index)
             .map_or("digital", |p| p.id);
         *self.profile_id.write() = id.to_string();
@@ -467,13 +467,13 @@ impl crate::fx::stack_host::StackHost for DelayParams {
     }
 
     fn style_badge(&self, index: usize) -> String {
-        delay_dsp::profiles::PROFILES
+        delay::profiles::PROFILES
             .get(index)
             .map_or_else(|| "DLY".to_string(), |p| profile_badge(p.id))
     }
 
     fn style_name(&self, index: usize) -> String {
-        delay_dsp::profiles::PROFILES
+        delay::profiles::PROFILES
             .get(index)
             .map_or_else(|| "—".to_string(), |p| p.name.to_string())
     }

@@ -1,0 +1,17 @@
+[package]
+name = "performance-meter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What the performance meter and the audio health read: the engine's and each track's load, the callback's timing, the render ahead's progress and what the audio sources hold"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

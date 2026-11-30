@@ -463,7 +463,15 @@ fn undoing_each_action_restores_the_render_from_before_it() {
 }
 
 /// The assembly test the plan's weakness 3 asks for: every kind of item the
-/// engine knows has a document part and a player.
+/// engine knows has a document part and a player, its player makes the
+/// outputs it declares, and the graph has somewhere for each.
+///
+/// Registered: audio and MIDI. Not registered, each for want of what plays
+/// it (the graph already routes what each would produce):
+/// - video: its player needs a decoder service, which doesn't exist yet
+///   (what the player must be is in `video-item`'s crate docs);
+/// - lighting cues: its player is the show engine (`show-engine`), which
+///   doesn't exist yet (`lighting-item`'s crate docs).
 #[test]
 fn every_kind_of_item_has_all_its_parts() {
     let engine = studio_engine::start(Config {
@@ -473,13 +481,29 @@ fn every_kind_of_item_has_all_its_parts() {
     .unwrap();
     let kinds = studio_engine::kinds(&engine.media, engine.config.rate);
     assert_eq!(kinds.missing_parts(), Vec::<String>::new());
-    assert!(kinds.document(audio_item::KIND).is_some() && kinds.players().any(|player| player.kind() == audio_item::KIND));
+    for kind in [audio_item::KIND, midi_item::KIND] {
+        assert!(kinds.document(kind).is_some() && kinds.players().any(|player| player.kind() == kind), "{kind}");
+    }
+    for kind in [video_item::KIND, "lighting"] {
+        assert!(kinds.document(kind).is_none(), "{kind} isn't registered until something plays it");
+    }
+    for player in kinds.players() {
+        for port in player.outputs() {
+            assert!(
+                project_graph::Destination::of(port.kind).is_some(),
+                "the {} kind's `{}` carries {}, which the graph has nowhere for",
+                player.kind(),
+                port.name,
+                port.kind.name()
+            );
+        }
+    }
 }
 
 /// Video items are stored, edited and undone like any item, and a picture
 /// and its sound move together whichever of the two is moved. (Nothing
-/// shows them yet: the video kind has no player until the graph has a
-/// video outlet, so it isn't among `kinds`.)
+/// shows them yet: the video kind has no player until there's a decoder
+/// service, so it isn't among `kinds`.)
 #[test]
 fn a_picture_and_its_sound_move_together_and_undo_as_one() {
     let engine = studio_engine::start(Config {

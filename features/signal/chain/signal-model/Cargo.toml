@@ -22,6 +22,7 @@ loro = { version = "1.12", default-features = false, optional = true }
 macro-modulation = { workspace = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", optional = true }
+signal = { workspace = true }
 sound-tags = { workspace = true }
 studio-utils = { workspace = true }
 thiserror = "2.0"
@@ -36,6 +37,8 @@ facet-styx = "5.0.0-rc.7"
 proptest = "1"
 signal-model = { path = ".", features = ["doc"] }
 serde_json = "1.0"
+macro-modulation = { workspace = true }
+serde = { version = "1.0", features = ["derive"] }
 
 # The restored Loro document tests (b79cf3475^), as they were.
 [[test]]

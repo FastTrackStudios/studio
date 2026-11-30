@@ -1,0 +1,26 @@
+[package]
+name = "midi-item-player"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Plays one track's MIDI items as MIDI events on the exact frame, through the item's timebase and the song's tempo map, with no note left hanging"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+item.workspace = true
+midi-item.workspace = true
+timebase.workspace = true
+transport.workspace = true
+processor.workspace = true
+midi.workspace = true
+time.workspace = true
+architect = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+tempo-map.workspace = true
+track.workspace = true
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

@@ -16,6 +16,12 @@
 //! - [`CompingAction`] and [`Comping::apply`]: everything a person does
 //!   when comping, and when each is refused.
 //! - [`Comping::segments`]: the resolve: which lane is chosen where.
+//! - [`CompHolds`] and [`CompHoldAction`]: what a group's comp holds to,
+//!   its main take and the stretches kept as comped (`COMP_KEEP`,
+//!   `COMP_MAIN`).
+//! - [`CompAnalysisAction`]: the reads that rank takes, survey seams and
+//!   propose the best comp; what they propose is done with the actions
+//!   above (`COMP_CANDIDATES`, `COMP_SEAMS`, `COMP_BEST`).
 //!
 //! Times are in whatever the owner counts in (a track's in project
 //! seconds, an item's from its own start): comping only compares them.
@@ -722,5 +728,16 @@ pub fn action_schema() -> schemars::Schema {
     schemars::schema_for!(CompingAction)
 }
 
+mod analysis;
+mod holds;
+
+pub use self::analysis::{
+    BestCompChoice, CompAnalysisAction, CompAnalysisAnswer, CompAnalysisError, Hit, PHRASE_BARS, SeamSurvey, Stretch, StretchRanking, TakeRank,
+    analysis_action_schema,
+};
+pub use self::holds::{CompHoldAction, CompHoldError, CompHolds, GRAIN, Kept, Take, hold_action_schema};
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod holds_tests;

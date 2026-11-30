@@ -22,10 +22,10 @@ eq-panel = ["dep:components", "dep:plugin-core", "plugin-core/editor", "dep:fts-
 eq-native = ["dep:plugin-core", "plugin-core/fx-eq", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/editor", "dep:theme", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:preset-browser", "preset-browser/ui", "eq-graph", "eq-panel"]
 
 [dependencies]
-# To redirect to the `eq` contract once it exists: the face reads the EQ's
-# parameters, profiles and analyser from the library today.
+# Kept: the graph draws the response with the EQ's own filters
+# (`eq_dsp::PreparedFilter`), the same maths as the sound. Its profiles and
+# the analyser's snapshot move to an `eq` contract later.
 eq-dsp.workspace = true
-dsp-core.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true
 peniko.workspace = true

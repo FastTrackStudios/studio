@@ -23,6 +23,7 @@ offline = ["std", "dep:vocal-leveling-dsp"]
 nam = ["std", "dep:neural-amp-modeler"]
 
 [dependencies]
+signal.workspace = true
 dsp-core = { workspace = true }
 libm = "0.2"
 # Today's Studio's pin. Its valverig-nam comes from crates.io here: today's

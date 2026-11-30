@@ -217,7 +217,7 @@ fn persist_keys_keep_their_names() {
 fn a_pre_stack_session_loads_into_stage_one() {
     let saved = ReverbParams::default();
     saved.stage(0).store_profile_id(
-        reverb_dsp::profiles::profile_index("plate_classic").expect("plate_classic exists"),
+        reverb::profiles::profile_index("plate_classic").expect("plate_classic exists"),
     );
     *saved.stage(0).ir_path.write() = "/irs/hall.wav".to_string();
     let state: std::collections::BTreeMap<String, String> = saved

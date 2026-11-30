@@ -411,6 +411,7 @@ pub fn drum_kit(pieces: &KitPieces) -> Preset {
         .collect();
     lanes.push(hits);
     Preset {
+        bypass: false,
         name: String::from("Drum Kit"),
         inputs: 20,
         outputs: 2,

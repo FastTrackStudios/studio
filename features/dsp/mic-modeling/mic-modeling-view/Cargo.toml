@@ -17,10 +17,8 @@ default = []
 mic-ui = ["dep:plugin-core", "plugin-core/fx-mic", "plugin-core/editor", "dep:dioxus", "dep:fts-audio-ui", "dep:nice-plug", "dep:nice-plug-dioxus"]
 
 [dependencies]
-# To redirect to the `mic-modeling` contract once it exists: the face reads the
-# effect's parameters and profiles from the library today.
-mic-modeling-dsp.workspace = true
-dsp-core.workspace = true
+# Neither the DSP nor `dsp-core`: the face reads its parameters from the
+# plug-in's tree (`plugin-core`, under the native feature).
 anyrender.workspace = true
 kurbo.workspace = true
 peniko.workspace = true

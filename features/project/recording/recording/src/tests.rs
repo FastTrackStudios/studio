@@ -462,34 +462,30 @@ fn a_track_with_no_lanes_gets_its_first() {
 #[test]
 fn the_record_button_starts_and_stops_and_each_refusal_says_why() {
     let normal = settings(RecordMode::Normal, 0.0);
-    let armed = || vec![TrackId(1)];
-    let Ok(Recorded::Started(start)) = RecorderAction::ToggleRecording.apply(None, &normal, armed(), 2.0, 2.0) else {
+    let at = |armed: Vec<TrackId>, at: f64| RecorderContext {
+        settings: &normal,
+        armed,
+        at,
+        measure_seconds: 2.0,
+    };
+    let Ok(RecorderStep::Started(start)) = Recorder::Idle.apply(&RecorderAction::ToggleRecording, at(vec![T1], 2.0)) else {
         panic!("a toggle when idle starts");
     };
     assert_eq!((start.play_from, start.recording.capturing()), (2.0, true));
-    let running = start.recording;
+    let running = Recorder::Recording { recording: start.recording };
+    assert_eq!(running.apply(&RecorderAction::StartRecording, at(vec![T1], 3.0)), Err(RecordingError::AlreadyRecording));
     assert_eq!(
-        RecorderAction::StartRecording.apply(Some(&running), &normal, armed(), 3.0, 2.0),
-        Err(RecordingError::AlreadyRecording)
-    );
-    assert_eq!(
-        RecorderAction::ToggleRecording.apply(Some(&running), &normal, armed(), 5.0, 2.0),
-        Ok(Recorded::Stopped(Finished {
-            tracks: armed(),
+        running.apply(&RecorderAction::ToggleRecording, at(vec![T1], 5.0)),
+        Ok(RecorderStep::Stopped(Finished {
+            tracks: vec![T1],
             passes: vec![Pass { start: 2.0, end: 5.0 }],
         })),
         "a toggle while recording stops, closing its pass"
     );
+    assert_eq!(Recorder::Idle.apply(&RecorderAction::StopRecording, at(vec![T1], 5.0)), Err(RecordingError::NotRecording));
+    assert_eq!(Recorder::Idle.apply(&RecorderAction::ToggleRecording, at(vec![], 0.0)), Err(RecordingError::NothingArmed));
     assert_eq!(
-        RecorderAction::StopRecording.apply(None, &normal, armed(), 5.0, 2.0),
-        Err(RecordingError::NotRecording)
-    );
-    assert_eq!(
-        RecorderAction::StartRecording.apply(None, &normal, vec![], 0.0, 2.0),
-        Err(RecordingError::NothingArmed)
-    );
-    assert_eq!(
-        RecorderAction::StopRecording.apply(Some(&running), &normal, armed(), 1.0, 2.0),
+        running.apply(&RecorderAction::StopRecording, at(vec![T1], 1.0)),
         Err(RecordingError::Backwards { from: 2.0, to: 1.0 })
     );
 }
