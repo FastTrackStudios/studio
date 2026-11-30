@@ -14,7 +14,7 @@
 //! wow is not locked to its rate; an envelope wah draws a flat line because
 //! nothing periodic drives it at all.
 
-use modulation_dsp::profiles::Character;
+use modulation::profiles::Character;
 use dioxus::prelude::*;
 use fts_audio_ui::ParamHandle;
 use fts_audio_ui::hardware::knob::{HardwareKnob, KnobStyle};
@@ -128,8 +128,8 @@ pub static WAH: ModDesign = ModDesign {
 
 #[must_use]
 pub fn design_for(profile_id: &str) -> &'static ModDesign {
-    match modulation_dsp::profiles::category_of(profile_id)
-        .map(|(c, _)| modulation_dsp::profiles::CATEGORIES[c].id)
+    match modulation::profiles::category_of(profile_id)
+        .map(|(c, _)| modulation::profiles::CATEGORIES[c].id)
     {
         Some("chorus") => &CHORUS,
         Some("flanger") => &FLANGER,
@@ -182,11 +182,11 @@ pub struct Placed {
 /// Generated rather than tabulated, because which circuit knobs exist is a
 /// per-profile fact: a Clean chorus has three and a Juno has four, and a
 /// static table would eventually place a knob the profile does not wire.
-/// [`modulation_dsp::profiles::Voicing::knobs`] is the single source for that.
+/// [`modulation::profiles::Voicing::knobs`] is the single source for that.
 #[must_use]
 pub fn placed_controls(profile_id: &str) -> Vec<Placed> {
-    let profile = modulation_dsp::profiles::profile_by_id(profile_id)
-        .unwrap_or(&modulation_dsp::profiles::PROFILES[0]);
+    let profile = modulation::profiles::profile_by_id(profile_id)
+        .unwrap_or(&modulation::profiles::PROFILES[0]);
     let legends = knob_legends(profile_id);
 
     let mut controls: Vec<(&'static str, String)> =
@@ -262,8 +262,8 @@ pub fn ModFace(
 ) -> Element {
     let _ = frame;
     let design = design_for(&profile_id);
-    let profile = modulation_dsp::profiles::profile_by_id(&profile_id)
-        .unwrap_or(&modulation_dsp::profiles::PROFILES[0]);
+    let profile = modulation::profiles::profile_by_id(&profile_id)
+        .unwrap_or(&modulation::profiles::PROFILES[0]);
     let scale = fts_audio_ui::hardware::panel::panel_scale(W, H, fts_audio_ui::shell::RAIL_W);
 
     let value = |name: &str, fallback: f32| {
@@ -286,7 +286,7 @@ pub fn ModFace(
     };
     // Only a tremolo and a wah run on a trigger clock; a chorus's sweep is
     // its own, and a Sync switch on it would flip and change nothing.
-    let clocked = profile.voicing.circuit.chain() != modulation_dsp::profiles::Chain::Delay;
+    let clocked = profile.voicing.circuit.chain() != modulation::profiles::Chain::Delay;
     let synced = clocked && controls.clock != modulation_dsp::profiles::Clock::Free;
 
     let placed = placed_controls(&profile_id);
@@ -318,7 +318,7 @@ pub fn ModFace(
             }
             Silkscreen {
                 scale, x: 150.0, y: 60.0, width: 280.0,
-                text: modulation_dsp::profiles::CATEGORIES
+                text: modulation::profiles::CATEGORIES
                     .iter()
                     .find(|c| c.profiles.contains(&profile.id))
                     .map_or("Modulation", |c| c.label)
@@ -402,8 +402,8 @@ fn ShapeView(
     let depth = f64::from(controls.depth);
     let glow = depth.mul_add(0.5, 0.4).min(0.95);
 
-    let profile = modulation_dsp::profiles::profile_by_id(&profile_id)
-        .unwrap_or(&modulation_dsp::profiles::PROFILES[0]);
+    let profile = modulation::profiles::profile_by_id(&profile_id)
+        .unwrap_or(&modulation::profiles::PROFILES[0]);
     let mut samples = [0.0f64; 180];
     modulation_dsp::profiles::shape(profile, &controls, &mut samples);
 

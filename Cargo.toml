@@ -157,7 +157,9 @@ mix-variants = { path = "features/project/mix-snapshots/mix-variants" }
 mixer = { path = "features/project/mixer/mixer" }
 mixer-view = { path = "features/project/mixer/mixer-view" }
 mixer-view-model = { path = "features/project/mixer/mixer-view-model" }
+modulation = { path = "features/dsp/modulation/modulation" }
 modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
+modulation-engine = { path = "features/dsp/modulation/modulation-engine" }
 modulation-view = { path = "features/dsp/modulation/modulation-view" }
 multiband = { path = "features/dsp/multiband/multiband" }
 multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
@@ -168,8 +170,10 @@ offline-device = { path = "features/engine/devices/offline-device" }
 parameters = { path = "foundation/parameters" }
 patch = { path = "features/lighting/patch/patch" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
+pitch = { path = "features/dsp/pitch/pitch" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
+pitch-engine = { path = "features/dsp/pitch/pitch-engine" }
 placement-dsp = { path = "features/project/editing-tools/placement-dsp" }
 plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
 plugin-editor = { path = "features/engine/plugin-hosting/plugin-editor" }

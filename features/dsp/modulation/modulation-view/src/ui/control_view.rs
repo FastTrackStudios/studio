@@ -109,7 +109,7 @@ pub fn App() -> Element {
         // Keep the automatable index in step with the persisted id.
         if params.profile.value().max(0) as usize != profile_index {
             let ptr = params.profile.as_ptr();
-            let count = modulation_dsp::profiles::PROFILES.len();
+            let count = modulation::profiles::PROFILES.len();
             let normalized = if count > 1 {
                 profile_index as f32 / (count - 1) as f32
             } else {
@@ -156,8 +156,8 @@ pub fn App() -> Element {
 
     // One rail entry per family, badged with the space that is active in it.
     let active_category =
-        modulation_dsp::profiles::category_of(profile.id).map_or(0, |(c, _)| c);
-    let items: Vec<ShellItem> = modulation_dsp::profiles::CATEGORIES
+        modulation::profiles::category_of(profile.id).map_or(0, |(c, _)| c);
+    let items: Vec<ShellItem> = modulation::profiles::CATEGORIES
         .iter()
         .enumerate()
         .map(|(index, category)| {
@@ -170,7 +170,7 @@ pub fn App() -> Element {
             // which one is showing — clicking cycles them, and nothing else
             // on the rail admits that.
             let at = if index == active_category {
-                modulation_dsp::profiles::category_of(profile.id).map_or(0, |(_, v)| v)
+                modulation::profiles::category_of(profile.id).map_or(0, |(_, v)| v)
             } else {
                 0
             };
@@ -183,7 +183,7 @@ pub fn App() -> Element {
     let profile_handle = param_handle(params.profile.as_ptr(), ctx);
     let params_for_id = ui.params.clone();
     let params_for_form = ui.params.clone();
-    let profile_count = modulation_dsp::profiles::PROFILES.len();
+    let profile_count = modulation::profiles::PROFILES.len();
     let accent = design.accent.to_string();
     let accent_for_form = accent.clone();
 
@@ -200,7 +200,7 @@ pub fn App() -> Element {
                 selected: active_category,
                 accent: accent,
                 on_select: move |category: usize| {
-                    let index = modulation_dsp::profiles::rail_click_target(profile_index, category);
+                    let index = modulation::profiles::rail_click_target(profile_index, category);
                     let normalized = if profile_count > 1 {
                         index as f32 / (profile_count - 1) as f32
                     } else {

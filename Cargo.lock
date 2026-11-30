@@ -9086,10 +9086,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "modulation"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "modulation-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "modulation",
+]
+
+[[package]]
+name = "modulation-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "modulation",
+ "modulation-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -9105,9 +9129,11 @@ dependencies = [
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
+ "modulation",
  "modulation-dsp",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
@@ -10949,6 +10975,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
+name = "pitch"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "serde",
+]
+
+[[package]]
 name = "pitch-detection-dsp"
 version = "0.1.0"
 dependencies = [
@@ -10962,8 +10996,25 @@ name = "pitch-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "pitch",
  "realfft",
  "serde",
+]
+
+[[package]]
+name = "pitch-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "parameters",
+ "pitch",
+ "pitch-dsp",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -11070,6 +11121,7 @@ dependencies = [
  "fontique 0.12.0",
  "fts-audio-ui",
  "mic-modeling-dsp",
+ "modulation",
  "modulation-dsp",
  "nice-plug",
  "nice-plug-dioxus",
@@ -14175,8 +14227,10 @@ dependencies = [
  "midi-item-document",
  "midi-item-player",
  "mixer",
+ "modulation-engine",
  "offline-device",
  "parameters",
+ "pitch-engine",
  "plugin-host",
  "plugin-host-fake",
  "processor",

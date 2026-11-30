@@ -9,28 +9,17 @@
 
 use std::f64::consts::PI;
 
-/// Wah filter mode — controls the LP/BP/HP mix.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WahMode {
-    /// Classic wah — bandpass-dominant with some lowpass bleed.
-    Classic,
-    /// Mutron — bandpass-only, sharp vocal resonance.
-    Mutron,
-    /// Low-pass wah — darker sweep.
-    Lowpass,
-    /// Phase-like — mixed HP/BP for phaser-ish response.
-    Phaser,
-}
+// Named in the `modulation` contract.
+pub(crate) use modulation::WahMode;
 
-impl WahMode {
-    /// LP, BP, HP mix weights for this mode.
-    const fn mix_weights(&self) -> (f64, f64, f64) {
-        match self {
-            Self::Classic => (0.2, 0.8, 0.0),
-            Self::Mutron => (0.0, 1.0, 0.0),
-            Self::Lowpass => (1.0, 0.2, 0.0),
-            Self::Phaser => (0.0, 0.5, 0.5),
-        }
+/// LP, BP, HP mix weights for `mode` (the DSP's side of the contract's
+/// [`WahMode`]).
+const fn mix_weights(mode: WahMode) -> (f64, f64, f64) {
+    match mode {
+        WahMode::Classic => (0.2, 0.8, 0.0),
+        WahMode::Mutron => (0.0, 1.0, 0.0),
+        WahMode::Lowpass => (1.0, 0.2, 0.0),
+        WahMode::Phaser => (0.0, 0.5, 0.5),
     }
 }
 
@@ -135,7 +124,7 @@ impl WahFilter {
     #[inline]
     pub fn tick(&mut self, sample: f64, ch: usize) -> f64 {
         let ch = ch.min(1);
-        let (lp_gain, bp_gain, hp_gain) = self.mode.mix_weights();
+        let (lp_gain, bp_gain, hp_gain) = mix_weights(self.mode);
         let n = self.stages.clamp(1, 4);
 
         let mut smp = sample;
