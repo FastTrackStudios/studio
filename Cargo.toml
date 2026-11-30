@@ -29,6 +29,7 @@ analysis = { path = "features/dsp/analysis/analysis" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
 delay = { path = "features/dsp/delay/delay" }
+drum-trigger = { path = "features/dsp/drum-trigger/drum-trigger" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
 dynamics = { path = "features/dsp/dynamics/dynamics" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }

@@ -4,12 +4,13 @@
    6 chord-chart
    8 color-palette
    0 delay
-   9 dsp-core
+   0 drum-trigger
+  10 dsp-core
    0 dynamics
    0 effect-stack
    0 engine
    2 engraver
-   1 eq
+   2 eq
    1 finale-import
    4 keyflow-lang
    0 keyflow-lsp
