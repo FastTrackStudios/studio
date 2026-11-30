@@ -13770,6 +13770,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "transport-bar"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "lucide-dioxus",
+]
+
+[[package]]
 name = "transport-conformance"
 version = "0.1.0"
 dependencies = [

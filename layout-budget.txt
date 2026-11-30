@@ -117,6 +117,7 @@
    2 track-fader
    2 transient-dsp
    7 transport
+   0 transport-bar
    2 transport-conformance
    2 transport-engine
    0 transport-fake
