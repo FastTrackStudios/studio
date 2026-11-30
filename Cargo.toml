@@ -100,6 +100,7 @@ stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
+tempo-detect = { path = "features/project/tempo/tempo-detect" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
 timecode = { path = "features/session/transport-link/timecode" }

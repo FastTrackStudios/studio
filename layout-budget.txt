@@ -74,6 +74,7 @@
    1 studio-engine
    2 system-clock
    5 telemetry
+   0 tempo-detect
   29 time
    2 time-conformance
    0 timecode
