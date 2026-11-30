@@ -325,6 +325,14 @@ impl FxChains {
                 check_value(*value)?;
                 next.slot_mut(*id)?.set_param(*index, *value);
             }
+            FxAction::RemoveParameter { id, index } => {
+                let slot = next.slot_mut(*id)?;
+                let at = slot
+                    .params
+                    .binary_search_by_key(index, |param| param.index)
+                    .map_err(|_| FxError::NoSuchParameter { id: *id, index: *index })?;
+                slot.params.remove(at);
+            }
             FxAction::SetEffectState { id, state } => {
                 let slot = next.slot_mut(*id)?;
                 slot.state.clone_from(state);
@@ -389,6 +397,9 @@ pub enum FxAction {
     SetEffectWet { id: SlotId, wet: f64 },
     /// Set one of an effect's parameters, normalized 0 to 1.
     SetParameter { id: SlotId, index: u32, value: f64 },
+    /// Let go of the value set on one of an effect's parameters: what its
+    /// state (or the effect's default) says applies again.
+    RemoveParameter { id: SlotId, index: u32 },
     /// Load a state into an effect: the values set over the old one go.
     SetEffectState {
         id: SlotId,
@@ -413,6 +424,8 @@ pub enum FxError {
     OutOfRange { to: u32, count: u32 },
     #[error("a wet of {wet} is outside 0 to 1")]
     WetOutOfRange { wet: f64 },
+    #[error("effect {} has no value set on parameter {index}", id.0)]
+    NoSuchParameter { id: SlotId, index: u32 },
     #[error("a parameter value of {value} is outside 0 to 1")]
     ValueOutOfRange { value: f64 },
 }

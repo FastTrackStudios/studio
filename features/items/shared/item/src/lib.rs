@@ -221,8 +221,8 @@ pub struct Item {
     #[serde(default)]
     pub lane: Option<LaneId>,
     /// Its takes' own content and marks, by the lane of the item's comping
-    /// each is; a take with none here plays the item's own `offset` and
-    /// `data`. In lane order is the comping's business, not this list's.
+    /// each is, in lane order (every action keeps them so); a take with none
+    /// here plays the item's own `offset` and `data`.
     #[serde(default)]
     pub takes: Vec<Take>,
     /// Its own timebase, or `None` for its track's (`timebase::resolve`).
@@ -429,11 +429,12 @@ impl Item {
 
     /// The take on `lane`, made from the item's own content if it has none.
     fn take_mut(&mut self, lane: LaneId) -> &mut Take {
-        let at = match self.takes.iter().position(|take| take.lane == lane) {
-            Some(at) => at,
-            None => {
-                self.takes.push(Take::new(lane, self.offset, self.data.clone()));
-                self.takes.len() - 1
+        // Takes are kept in lane order, however they're made.
+        let at = match self.takes.binary_search_by_key(&lane, |take| take.lane) {
+            Ok(at) => at,
+            Err(at) => {
+                self.takes.insert(at, Take::new(lane, self.offset, self.data.clone()));
+                at
             }
         };
         &mut self.takes[at]
@@ -540,7 +541,16 @@ impl Items {
     /// The items to show and play, from whatever a merged document holds:
     /// invalid ones are left out, a repeated id keeps its first.
     pub fn from_items(items: impl IntoIterator<Item = Item>) -> Items {
-        let mut list: Vec<Item> = items.into_iter().filter(Item::is_valid).collect();
+        let mut list: Vec<Item> = items
+            .into_iter()
+            .filter(Item::is_valid)
+            .map(|mut item| {
+                // One rule for takes' order, whatever a merge or an importer left: by lane.
+                item.takes.sort_by_key(|take| take.lane);
+                item.takes.dedup_by_key(|take| take.lane);
+                item
+            })
+            .collect();
         list.sort_by_key(|item| item.id);
         list.dedup_by_key(|item| item.id);
         Items { list }

@@ -126,6 +126,18 @@ fn rename_and_move_a_lane() {
 }
 
 #[test]
+fn move_a_comp() {
+    let two = apply(CreateComp { id: c(11), name: "C2".to_string() }).unwrap();
+    let ids = |comping: &Comping| comping.comps().iter().map(|comp| comp.id.0).collect::<std::vec::Vec<_>>();
+    assert_eq!(ids(&two), [10, 11]);
+    let moved = two.apply(&MoveComp { id: c(11), to: 0 }).unwrap();
+    assert_eq!(ids(&moved), [11, 10]);
+    assert_eq!(moved.active(), two.active(), "what plays is the same comp");
+    assert_eq!(two.apply(&MoveComp { id: c(11), to: 2 }), Err(CompingError::OutOfRange { to: 2, count: 2 }));
+    assert_eq!(two.apply(&MoveComp { id: c(9), to: 0 }), Err(CompingError::NoSuchComp { id: c(9) }));
+}
+
+#[test]
 fn the_record_lane() {
     assert_eq!(apply(SetRecordLane { lane: Some(l(1)) }).unwrap().record_lane(), Some(l(1)));
     assert_eq!(apply(SetRecordLane { lane: None }).unwrap().record_lane(), None);

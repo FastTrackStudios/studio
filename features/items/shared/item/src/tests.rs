@@ -731,3 +731,32 @@ fn slip_moves_the_content_under_the_edges_or_is_refused_before_it() {
     assert_eq!(items().apply(&SlipItem { id: id(1), by: f64::NAN }), Err(ItemError::BeforeItsContent { id: id(1) }));
     assert_eq!(items().apply(&SlipItem { id: id(9), by: 0.0 }), Err(ItemError::NoSuchItem { id: id(9) }));
 }
+
+#[test]
+fn takes_are_kept_in_lane_order_however_they_are_made() {
+    use comping::LaneId;
+    let items = Items::from_items([faded()]);
+    // Rated first on lane 7, then set on lane 3, then a marker on lane 5.
+    let items = items.apply(&RateTake { id: id(1), lane: LaneId(7), rating: Some(Rating::Up(2)) }).unwrap();
+    let items = items.apply(&SetTake { id: id(1), take: Take::new(LaneId(3), 0.0, KindData::new()) }).unwrap();
+    let items = items
+        .apply(&AddTakeMarker {
+            id: id(1),
+            lane: LaneId(5),
+            marker: TakeMarker { id: TakeMarkerId(1), at: 0.5, name: "x".into(), color: None },
+        })
+        .unwrap();
+    let lanes: Vec<u64> = items.get(id(1)).unwrap().takes.iter().map(|take| take.lane.0).collect();
+    assert_eq!(lanes, [3, 5, 7]);
+    // And whatever a merge leaves, read back in that order, each lane once.
+    let mut merged = faded();
+    merged.takes = vec![Take::new(LaneId(9), 0.0, KindData::new()), Take::new(LaneId(2), 0.0, KindData::new()), Take::new(LaneId(9), 1.0, KindData::new())];
+    let lanes: Vec<u64> = Items::from_items([merged]).all()[0].takes.iter().map(|take| take.lane.0).collect();
+    assert_eq!(lanes, [2, 9]);
+}
+
+#[test]
+fn a_rating_is_valid_from_one_to_five_stars_or_down() {
+    assert!(Rating::Up(1).is_valid() && Rating::Up(5).is_valid() && Rating::Down.is_valid());
+    assert!(!Rating::Up(0).is_valid() && !Rating::Up(6).is_valid());
+}

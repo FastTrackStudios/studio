@@ -225,6 +225,27 @@ fn from_parts_makes_anything_valid() {
 }
 
 #[test]
+fn a_marker_and_a_region_are_numbered_and_unnumbered() {
+    let numbered = song().apply(&SetMarkerNumber { id: id(2), number: Some(7) }).unwrap();
+    assert_eq!(numbered.marker(id(2)).unwrap().number, Some(7));
+    let unnumbered = numbered.apply(&SetMarkerNumber { id: id(2), number: None }).unwrap();
+    assert_eq!(unnumbered.marker(id(2)).unwrap().number, None);
+    let region = song().apply(&SetRegionNumber { id: id(10), number: Some(3) }).unwrap();
+    assert_eq!(region.region(id(10)).unwrap().number, Some(3));
+    assert_eq!(song().apply(&SetMarkerNumber { id: id(10), number: Some(1) }), Err(MarkerError::NoSuchMarker { id: id(10) }), "10 is a region");
+    assert_eq!(song().apply(&SetRegionNumber { id: id(1), number: Some(1) }), Err(MarkerError::NoSuchRegion { id: id(1) }), "1 is a marker");
+}
+
+#[test]
+fn from_parts_drops_unnamed_lanes_at_the_end_as_naming_one_empty_does() {
+    let marks = Marks::from_parts([], [], ["".to_string(), "Sections".to_string(), String::new(), String::new()]);
+    assert_eq!(marks.lanes(), ["", "Sections"]);
+    let unnamed = marks.apply(&NameRulerLane { lane: 1, name: String::new() }).unwrap();
+    assert!(unnamed.lanes().is_empty(), "the same rule as the action's");
+    assert!(Marks::from_parts([], [], [String::new()]).lanes().is_empty());
+}
+
+#[test]
 fn json_round_trips() {
     let json = serde_json::to_string(&song()).unwrap();
     let back: Marks = serde_json::from_str(&json).unwrap();

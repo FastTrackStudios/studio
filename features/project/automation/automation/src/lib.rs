@@ -413,6 +413,15 @@ impl Automation {
                 next.envelopes.retain(|envelope| envelope.id != *id);
             }
             AutomationAction::SetEnvelopeMode { id, mode } => next.envelope_mut(*id)?.mode = *mode,
+            AutomationAction::SetEnvelopeTarget { id, target } => {
+                if let Some(other) = self.on(target).filter(|other| other.id != *id) {
+                    return Err(AutomationError::TargetTaken { id: other.id });
+                }
+                let envelope = next.envelope_mut(*id)?;
+                envelope.target = target.clone();
+                // Its points stay, so they must be values the new parameter takes.
+                envelope.check()?;
+            }
             AutomationAction::ShowEnvelope { id, visible } => next.envelope_mut(*id)?.visible = *visible,
             AutomationAction::SetEnvelopeArmed { id, armed } => next.envelope_mut(*id)?.armed = *armed,
             AutomationAction::SetLaneHeight { id, height } => next.envelope_mut(*id)?.height = *height,
@@ -483,6 +492,9 @@ pub enum AutomationAction {
     RemoveEnvelope { id: EnvelopeId },
     /// Set how an envelope plays and writes.
     SetEnvelopeMode { id: EnvelopeId, mode: Mode },
+    /// Make an envelope move another parameter, its points kept (they must
+    /// be in the new one's range). One envelope per parameter.
+    SetEnvelopeTarget { id: EnvelopeId, target: Target },
     /// Show an envelope in a lane of its own, or hide it.
     ShowEnvelope { id: EnvelopeId, visible: bool },
     /// Arm an envelope to be written, or disarm it.

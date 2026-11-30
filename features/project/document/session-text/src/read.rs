@@ -1436,9 +1436,7 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     for (n, envelope) in out.parts.envelopes.iter_mut().enumerate() {
         envelope.id = EnvelopeId(name(Kind::Envelope, n, envelope.id.0));
     }
-    // Each take onto its item, in the text's order: the contract's own
-    // order isn't one rule (setting a take sorts by lane, rating a new one
-    // appends it), so the order kept is the order written.
+    // Each take onto its item, in lane order: the contract's one rule for it.
     for (item, take, place) in takes {
         let at = |problem| TextError {
             line: place.line,
@@ -1458,6 +1456,7 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
             }));
         }
         on.takes.push(take);
+        on.takes.sort_by_key(|take| take.lane);
     }
     out.parts.marks = marker::Marks::from_parts(markers, regions, lanes);
     // Groups and snapshots: each made valid by its own contract's rule

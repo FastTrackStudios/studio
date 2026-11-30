@@ -104,9 +104,7 @@ impl Plan {
             .automation
             .envelopes()
             .iter()
-            // One moving something else now is a different envelope: out
-            // of the way before another takes its target.
-            .filter(|e| to.automation.get(e.id).is_none_or(|will| will.target != e.target))
+            .filter(|e| to.automation.get(e.id).is_none())
             .map(|e| e.id)
             .collect();
         for id in gone_envelopes {
@@ -123,18 +121,26 @@ impl Plan {
         for id in gone_effects {
             self.push(FxAction::RemoveEffect { id });
         }
-        let gone_sends: Vec<_> = self
-            .state
-            .routing
-            .sends()
-            .iter()
-            // One on a different route is a different send: out of the way
-            // before a new one could close a loop with it.
-            .filter(|s| to.routing.send(s.id).is_none_or(|will| will.from != s.from || !same_place(&will.to, &s.to)))
-            .map(|s| s.id)
-            .collect();
-        for id in gone_sends {
-            self.push(RoutingAction::RemoveSend { id });
+        // A send the target routes elsewhere is rerouted now, before
+        // parent sends and folders change (its old route may be what would
+        // make a loop of them); one whose new route can't be made yet is
+        // taken out, and added again with the other sends.
+        let sends: Vec<routing::Send> = self.state.routing.sends().to_vec();
+        for send in sends {
+            match to.routing.send(send.id) {
+                None => self.push(RoutingAction::RemoveSend { id: send.id }),
+                Some(will) if will.from != send.from || !same_place(&will.to, &send.to) => {
+                    let reroute = RoutingAction::SetSendRoute {
+                        id: send.id,
+                        from: will.from,
+                        to: will.to,
+                    };
+                    if !self.attempt(vec![reroute.into()], |_| true) {
+                        self.push(RoutingAction::RemoveSend { id: send.id });
+                    }
+                }
+                Some(_) => {}
+            }
         }
         let gone_markers: Vec<_> = self
             .state
@@ -516,9 +522,15 @@ impl Plan {
                     self.lanes(owner, CompingAction::MoveLane { id: lane.id, to: n as u32 });
                 }
             }
+            for (n, comp) in want.comps().iter().enumerate() {
+                let at = self.state.comping(owner).comps().iter().position(|other| other.id == comp.id);
+                if at.is_some_and(|at| at != n) {
+                    self.lanes(owner, CompingAction::MoveComp { id: comp.id, to: n as u32 });
+                }
+            }
             let now = self.state.comping(owner);
             if now.comps() != want.comps() {
-                // No action reorders comps: made again, in order.
+                // What edits didn't make exactly: made again, in order.
                 let mut again: Vec<CompingAction> = now.comps().iter().map(|comp| CompingAction::DeleteComp { id: comp.id }).collect();
                 again.extend(want.comps().iter().flat_map(building));
                 if want.record_lane().is_some() {
@@ -559,26 +571,13 @@ impl Plan {
                     Some(_) | None => edits.push(ItemAction::SetTake { id, take: take.clone() }.into()),
                 }
             }
-            let done = |state: &ProjectState| state.items.get(id).map(|i| &i.takes) == Some(&item.takes);
-            if !self.attempt(edits, done) {
-                // Takes in an order no take action leaves them in: the item
-                // added again whole, and its own lanes with it.
-                let mut again: Vec<ProjectAction> =
-                    vec![ItemAction::RemoveItem { id }.into(), ItemAction::AddItem { item: item.clone() }.into()];
-                let owner = Owner::Item(id);
-                let want = to.comping(owner);
-                let mut lanes: Vec<CompingAction> =
-                    want.lanes().iter().map(|lane| CompingAction::AddLane { lane: lane.clone(), at: None }).collect();
-                lanes.extend(want.comps().iter().flat_map(building));
-                if want.record_lane().is_some() {
-                    lanes.push(CompingAction::SetRecordLane { lane: want.record_lane() });
-                }
-                if want.active().is_some() {
-                    lanes.push(choose(want.active()));
-                }
-                again.extend(lanes.into_iter().map(|action| ProjectAction::from(LaneAction { owner, action })));
-                self.attempt(again, done);
+            // A locked item's takes are its content too: unlocked for them.
+            if now.locked && edits.iter().any(|edit| matches!(edit, ProjectAction::Item(edit) if edit.moves_or_reshapes().is_some())) {
+                edits.insert(0, ItemAction::SetItemLock { id, locked: false }.into());
+                edits.push(ItemAction::SetItemLock { id, locked: true }.into());
             }
+            let done = |state: &ProjectState| state.items.get(id).map(|i| &i.takes) == Some(&item.takes);
+            self.attempt(edits, done);
         }
     }
 
@@ -756,6 +755,36 @@ impl Plan {
     }
 
     fn envelopes(&mut self, to: &ProjectState) {
+        // Retargets first, in waves: each onto a parameter free by then.
+        loop {
+            let mut moved = false;
+            for envelope in to.automation.envelopes() {
+                let free = self.state.automation.on(&envelope.target).is_none();
+                let changes = self.state.automation.get(envelope.id).is_some_and(|now| now.target != envelope.target);
+                if changes && free {
+                    let retarget = AutomationAction::SetEnvelopeTarget {
+                        id: envelope.id,
+                        target: envelope.target.clone(),
+                    };
+                    moved |= self.attempt(vec![retarget.into()], |_| true);
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+        // What's left moves round a cycle (two swapping parameters): out of
+        // the way, added again below.
+        let cycling: Vec<_> = to
+            .automation
+            .envelopes()
+            .iter()
+            .filter(|envelope| self.state.automation.get(envelope.id).is_some_and(|now| now.target != envelope.target))
+            .map(|envelope| envelope.id)
+            .collect();
+        for id in cycling {
+            self.push(AutomationAction::RemoveEnvelope { id });
+        }
         for envelope in to.automation.envelopes() {
             let Some(now) = self.state.automation.get(envelope.id).cloned() else {
                 self.push(AutomationAction::AddEnvelope {
@@ -1045,7 +1074,7 @@ fn marker_edits(now: &Marker, to: &Marker) -> Vec<ProjectAction> {
     let id = to.id;
     let mut edits: Vec<MarkerAction> = Vec::new();
     if now.number != to.number {
-        return Vec::new(); // no action renumbers: removed and added
+        edits.push(MarkerAction::SetMarkerNumber { id, number: to.number });
     }
     if now.at != to.at {
         edits.push(MarkerAction::MoveMarker { id, at: to.at });
@@ -1066,7 +1095,7 @@ fn region_edits(now: &Region, to: &Region) -> Vec<ProjectAction> {
     let id = to.id;
     let mut edits: Vec<MarkerAction> = Vec::new();
     if now.number != to.number {
-        return Vec::new(); // no action renumbers: removed and added
+        edits.push(MarkerAction::SetRegionNumber { id, number: to.number });
     }
     if now.start != to.start || now.end != to.end {
         edits.push(MarkerAction::SetRegionBounds {
@@ -1105,10 +1134,10 @@ fn destination_channels(to: &Destination) -> routing::Channels {
 
 fn send_edits(now: &Send, to: &Send) -> Vec<ProjectAction> {
     let id = to.id;
-    if now.from != to.from || !same_place(&now.to, &to.to) {
-        return Vec::new(); // a different route: removed and added
-    }
     let mut edits: Vec<RoutingAction> = Vec::new();
+    if now.from != to.from || !same_place(&now.to, &to.to) {
+        edits.push(RoutingAction::SetSendRoute { id, from: to.from, to: to.to });
+    }
     if now.gain != to.gain {
         edits.push(RoutingAction::SetSendLevel { id, gain: to.gain });
     }
@@ -1180,15 +1209,18 @@ fn slot_edits(now: &Slot, to: &Slot) -> Vec<ProjectAction> {
             });
         }
     }
+    for param in params.iter().filter(|param| !to.params.iter().any(|kept| kept.index == param.index)) {
+        edits.push(FxAction::RemoveParameter { id, index: param.index });
+    }
     edits.into_iter().map(ProjectAction::from).collect()
 }
 
 fn envelope_edits(now: &Envelope, to: &Envelope) -> Vec<ProjectAction> {
     let id = to.id;
-    if now.target != to.target {
-        return Vec::new(); // moves something else: removed and added
-    }
     let mut edits: Vec<AutomationAction> = Vec::new();
+    if now.target != to.target {
+        edits.push(AutomationAction::SetEnvelopeTarget { id, target: to.target.clone() });
+    }
     if now.mode != to.mode {
         edits.push(AutomationAction::SetEnvelopeMode { id, mode: to.mode });
     }

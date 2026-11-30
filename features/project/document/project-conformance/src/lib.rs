@@ -138,6 +138,7 @@ fn actions() -> Vec<ProjectAction> {
     ];
     actions.extend(lane_actions());
     actions.extend(mixing_actions());
+    actions.extend(small_actions());
     actions.extend(item_actions());
     actions.push(TrackAction::RemoveTrack { id: TrackId(1) }.into());
     actions
@@ -256,6 +257,39 @@ fn mixing_actions() -> Vec<ProjectAction> {
         .into(),
         SnapshotAction::RecallSnapshot { id: SnapshotId(1), only: None }.into(),
         GroupAction::SetGanging { on: false }.into(),
+    ]
+}
+
+/// A marker numbered, a parameter's value let go, an envelope moved to
+/// another parameter, a send rerouted, a comp moved.
+fn small_actions() -> Vec<ProjectAction> {
+    use comping::{CompId, CompingAction};
+    use project::lanes::{LaneAction, Owner};
+    vec![
+        MarkerAction::SetMarkerNumber {
+            id: MarkId(1),
+            number: Some(4),
+        }
+        .into(),
+        FxAction::RemoveParameter { id: SlotId(1), index: 3 }.into(),
+        AutomationAction::SetEnvelopeTarget {
+            id: EnvelopeId(1),
+            target: Target::Pan(TrackId(2)),
+        }
+        .into(),
+        RoutingAction::SetSendRoute {
+            id: SendId(1),
+            from: TrackId(2),
+            to: routing::Destination::Track {
+                track: TrackId(1),
+                channels: routing::Channels::STEREO,
+            },
+        }
+        .into(),
+        ProjectAction::Lanes(LaneAction {
+            owner: Owner::Track(TrackId(1)),
+            action: CompingAction::MoveComp { id: CompId(1), to: 0 },
+        }),
     ]
 }
 

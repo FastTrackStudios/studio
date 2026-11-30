@@ -100,6 +100,21 @@ fn add_envelope_on_a_free_target() {
 }
 
 #[test]
+fn an_envelope_is_retargeted_with_its_points_or_refused() {
+    let retargeted = apply(SetEnvelopeTarget { id: e(1), target: Target::Pan(TrackId(1)) }).unwrap();
+    assert_eq!(retargeted.on(&Target::Pan(TrackId(1))).unwrap().id, e(1));
+    assert!(retargeted.on(&Target::Volume(TrackId(1))).is_none(), "the old parameter is free");
+    assert_eq!(times(&retargeted, 1), [0.0, 4.0], "its points kept");
+    assert_eq!(
+        apply(SetEnvelopeTarget { id: e(1), target: Target::Parameter { slot: SlotId(7), index: 3 } }),
+        Err(AutomationError::TargetTaken { id: e(2) })
+    );
+    assert_eq!(apply(SetEnvelopeTarget { id: e(9), target: Target::Pan(TrackId(1)) }), Err(AutomationError::NoSuchEnvelope { id: e(9) }));
+    // Onto its own target: nothing changes.
+    assert_eq!(apply(SetEnvelopeTarget { id: e(1), target: Target::Volume(TrackId(1)) }), Ok(automation()));
+}
+
+#[test]
 fn add_envelope_is_refused_on_a_taken_target_or_id_or_with_bad_points() {
     assert_eq!(
         apply(AddEnvelope {

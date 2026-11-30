@@ -140,6 +140,32 @@ fn add_send_is_refused_for_a_taken_id_a_missing_track_or_bad_values() {
 }
 
 #[test]
+fn a_send_is_rerouted_with_its_settings_or_refused_where_it_would_feed_back() {
+    let louder = apply(SetSendLevel { id: s(10), gain: 0.5 }).unwrap();
+    let rerouted = louder
+        .apply(&tracks(), &SetSendRoute {
+            id: s(10),
+            from: t(2),
+            to: Destination::Track { track: t(5), channels: Channels::STEREO },
+        })
+        .unwrap();
+    let send = rerouted.send(s(10)).unwrap();
+    assert_eq!((send.from, send.to_track_id(), send.gain), (t(2), Some(t(5)), 0.5), "the level kept");
+    assert_eq!(ids(&rerouted), [10, 11, 12]);
+    let to_hardware = apply(SetSendRoute { id: s(11), from: t(4), to: Destination::Hardware { outputs: Channels::STEREO } }).unwrap();
+    assert_eq!(to_hardware.send(s(11)).unwrap().to_track_id(), None);
+    // The mix bus back into the snare's verb chain: a loop.
+    assert_eq!(
+        apply(SetSendRoute { id: s(12), from: t(5), to: Destination::Track { track: t(3), channels: Channels::STEREO } }),
+        Err(RoutingError::Feedback { from: t(5), to: t(3) })
+    );
+    // Rerouting a send never trips over itself.
+    assert!(apply(SetSendRoute { id: s(11), from: t(4), to: Destination::Track { track: t(5), channels: Channels::STEREO } }).is_ok());
+    assert_eq!(apply(SetSendRoute { id: s(99), from: t(1), to: Destination::Hardware { outputs: Channels::STEREO } }), Err(RoutingError::NoSuchSend { id: s(99) }));
+    assert_eq!(apply(SetSendRoute { id: s(10), from: t(9), to: Destination::Hardware { outputs: Channels::STEREO } }), Err(RoutingError::NoSuchTrack { id: t(9) }));
+}
+
+#[test]
 fn remove_send() {
     assert_eq!(ids(&apply(RemoveSend { id: s(11) }).unwrap()), [10, 12]);
     assert_eq!(apply(RemoveSend { id: s(99) }), Err(RoutingError::NoSuchSend { id: s(99) }));

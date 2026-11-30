@@ -518,6 +518,51 @@ fn every_kind_of_edit_lands_exactly() {
     .into()));
 }
 
+/// Each of these text edits was a removal and an addition before its
+/// contract had the action; now it's that one action.
+#[test]
+fn a_number_a_parameter_a_target_a_route_and_a_comps_order_are_each_one_action() {
+    use comping::{CompId, CompingAction};
+    use project::lanes::{LaneAction, Owner};
+    let song = song();
+    let text = to_text(&song);
+    let one = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from} in:\n{text}");
+        let actions = import(&text.replace(from, to), &song).unwrap();
+        assert_eq!(actions.len(), 1, "{from} -> {to}: {actions:?}");
+        actions.into_iter().next().unwrap()
+    };
+    assert_eq!(
+        one("lane 1, number 3}", "lane 1, number 4}"),
+        MarkerAction::SetMarkerNumber { id: MarkId(1), number: Some(4) }.into()
+    );
+    assert_eq!(
+        one("wet 0.5, params ((3 0.75)),", "wet 0.5,"),
+        FxAction::RemoveParameter { id: SlotId(1), index: 3 }.into()
+    );
+    assert_eq!(
+        one("{id 1, target @volume(1),", "{id 1, target @pan(1),"),
+        AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(1)) }.into()
+    );
+    assert_eq!(
+        one("{id 1, from 1, to @track(3),", "{id 1, from 2, to @track(3),"),
+        RoutingAction::SetSendRoute {
+            id: SendId(1),
+            from: TrackId(2),
+            to: Destination::Track { track: TrackId(3), channels: Channels::STEREO },
+        }
+        .into()
+    );
+    let comps = "comps ({id 1, name Best, areas ((0 1.5 1 0 0.25) (1.5 4 2))} {id 2, areas ()})";
+    assert_eq!(
+        one(comps, "comps ({id 2, areas ()} {id 1, name Best, areas ((0 1.5 1 0 0.25) (1.5 4 2))})"),
+        ProjectAction::Lanes(LaneAction {
+            owner: Owner::Track(TrackId(2)),
+            action: CompingAction::MoveComp { id: CompId(2), to: 0 },
+        })
+    );
+}
+
 #[test]
 fn an_import_from_nothing_builds_the_project() {
     let song = song();

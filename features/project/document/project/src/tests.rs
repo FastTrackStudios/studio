@@ -993,3 +993,27 @@ fn a_merged_beats_item_takes_its_seconds_from_its_beats() {
     let item = merged.items.get(ItemId(10)).unwrap();
     assert_eq!((item.position, item.length), (4.0, 4.0));
 }
+
+/// Moving an envelope onto a parameter that isn't there is refused as
+/// adding one there is: the project's rule, not automation's.
+#[test]
+fn an_envelope_is_retargeted_only_onto_a_parameter_that_is_there() {
+    use automation::{AutomationAction, Envelope, Target};
+    let with = song()
+        .apply(
+            &AutomationAction::AddEnvelope {
+                envelope: Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))),
+            }
+            .into(),
+        )
+        .unwrap();
+    let moved = with
+        .apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(2)) }.into())
+        .unwrap();
+    assert!(moved.automation.on(&Target::Pan(TrackId(2))).is_some());
+    let nowhere = Target::Pan(TrackId(9));
+    assert_eq!(
+        with.apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: nowhere.clone() }.into()),
+        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere }))
+    );
+}

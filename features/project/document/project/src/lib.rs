@@ -397,13 +397,13 @@ impl ProjectState {
                 next = next.settle(&self.tracks);
             }
             ProjectAction::Automation(action) => {
-                if let AutomationAction::AddEnvelope { envelope } = action
-                    && !self.has_target(&envelope.target)
-                {
-                    return Err(ProjectRefusal::NoSuchTarget {
-                        target: envelope.target.clone(),
-                    }
-                    .into());
+                let target = match action {
+                    AutomationAction::AddEnvelope { envelope } => Some(&envelope.target),
+                    AutomationAction::SetEnvelopeTarget { target, .. } => Some(target),
+                    _ => None,
+                };
+                if let Some(target) = target.filter(|target| !self.has_target(target)) {
+                    return Err(ProjectRefusal::NoSuchTarget { target: target.clone() }.into());
                 }
                 next.automation = self.automation.apply(action)?;
             }
@@ -860,6 +860,7 @@ impl ProjectAction {
                 M::RemoveMarker { .. } => "Remove marker",
                 M::MoveMarker { .. } => "Move marker",
                 M::RenameMarker { .. } => "Rename marker",
+                M::SetMarkerNumber { .. } | M::SetRegionNumber { .. } => "Number mark",
                 M::SetMarkerColor { .. } | M::SetRegionColor { .. } => "Colour",
                 M::SetMarkerLane { .. } | M::SetRegionLane { .. } => "Ruler lane",
                 M::AddRegion { .. } => "Add region",
@@ -871,6 +872,7 @@ impl ProjectAction {
             ProjectAction::Routing(action) => match action {
                 R::AddSend { .. } => "Add send",
                 R::RemoveSend { .. } => "Remove send",
+                R::SetSendRoute { .. } => "Reroute send",
                 R::SetSendLevel { .. } => "Send level",
                 R::SetSendPan { .. } => "Send pan",
                 R::SetSendMute { .. } => "Mute send",
@@ -924,7 +926,7 @@ impl ProjectAction {
                 F::SetEffectEnabled { .. } => "Bypass effect",
                 F::SetEffectOffline { .. } => "Effect offline",
                 F::SetEffectWet { .. } => "Effect wet",
-                F::SetParameter { .. } => "Effect parameter",
+                F::SetParameter { .. } | F::RemoveParameter { .. } => "Effect parameter",
                 F::SetEffectState { .. } => "Effect state",
             },
             ProjectAction::Lanes(action) => lanes::undo_name(&action.action),
@@ -935,6 +937,7 @@ impl ProjectAction {
                 A::AddEnvelope { .. } => "Add envelope",
                 A::RemoveEnvelope { .. } => "Remove envelope",
                 A::SetEnvelopeMode { .. } => "Automation mode",
+                A::SetEnvelopeTarget { .. } => "Envelope target",
                 A::ShowEnvelope { .. } | A::SetLaneHeight { .. } => "Automation lane",
                 A::SetEnvelopeArmed { .. } => "Arm envelope",
                 A::AddPoint { .. } | A::RemovePoint { .. } | A::SetPoint { .. } => "Edit automation",

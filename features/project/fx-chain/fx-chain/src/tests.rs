@@ -288,6 +288,25 @@ fn set_parameter_keeps_values_in_index_order() {
 }
 
 #[test]
+fn remove_parameter_lets_go_of_one_value_and_is_refused_for_one_not_set() {
+    let set = apply(SetParameter {
+        id: s(11),
+        index: 4,
+        value: 0.75,
+    })
+    .unwrap();
+    let set = set.apply(&tracks(), &items(), &SetParameter { id: s(11), index: 1, value: 0.25 }).unwrap();
+    let removed = set.apply(&tracks(), &items(), &RemoveParameter { id: s(11), index: 4 }).unwrap();
+    let comp = slot(&removed, 11);
+    assert_eq!((comp.param(4), comp.param(1)), (None, Some(0.25)), "only that one");
+    assert_eq!(
+        removed.apply(&tracks(), &items(), &RemoveParameter { id: s(11), index: 4 }),
+        Err(FxError::NoSuchParameter { id: s(11), index: 4 })
+    );
+    assert_eq!(apply(RemoveParameter { id: s(99), index: 0 }), Err(FxError::NoSuchSlot { id: s(99) }));
+}
+
+#[test]
 fn set_state_lets_go_of_the_values_set_over_the_old_one() {
     let set = apply(SetParameter {
         id: s(11),
