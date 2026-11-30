@@ -1024,6 +1024,7 @@ dependencies = [
 name = "audio-item"
 version = "0.1.0"
 dependencies = [
+ "comping",
  "item",
  "media",
  "schemars",
@@ -2280,6 +2281,16 @@ dependencies = [
  "ryu",
  "serde",
  "static_assertions",
+]
+
+[[package]]
+name = "comping"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -6785,6 +6796,7 @@ checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 name = "item"
 version = "0.1.0"
 dependencies = [
+ "comping",
  "processor",
  "schemars",
  "serde",
@@ -7869,6 +7881,7 @@ name = "loro-project"
 version = "0.1.0"
 dependencies = [
  "automation",
+ "comping",
  "fx-chain",
  "item",
  "loro",
@@ -10796,6 +10809,7 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "automation",
+ "comping",
  "fx-chain",
  "item",
  "marker",
@@ -10814,6 +10828,7 @@ name = "project-conformance"
 version = "0.1.0"
 dependencies = [
  "automation",
+ "comping",
  "fx-chain",
  "item",
  "marker",
@@ -10839,6 +10854,7 @@ dependencies = [
 name = "project-document"
 version = "0.1.0"
 dependencies = [
+ "comping",
  "item",
  "loro",
  "loro-project",
@@ -11665,6 +11681,7 @@ version = "0.1.0"
 dependencies = [
  "audio-item",
  "automation",
+ "comping",
  "fx-chain",
  "item",
  "marker",
@@ -13067,6 +13084,7 @@ dependencies = [
  "audio-item",
  "audio-item-document",
  "audio-item-player",
+ "comping",
  "divan",
  "dmx",
  "graph-engine",

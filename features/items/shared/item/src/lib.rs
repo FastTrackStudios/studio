@@ -12,11 +12,22 @@
 //! Where an item starts in its content (`offset`) is here, not in a kind:
 //! trimming the start and splitting both move it, for every kind.
 //!
-//! **Not here yet** (today's Items and Takes services have them): takes and
-//! the active take (`take`, step 7: one take per item until then), take
-//! markers and stretch markers, pitch and preserve-pitch (`stretch`), fade
-//! shapes other than linear, snap offset, lock, group, fixed lane, loop
-//! source, beat-attach mode, auto-stretch, colour, label, volume envelope.
+//! **Lanes and takes** are `comping`'s, the same system for both: an item
+//! sits on one of its track's lanes ([`Item::lane`]); an item's takes are
+//! the lanes of a `Comping` the project keeps for the item, and which take
+//! sounds is that comping's choice. What's truly a take's own is here,
+//! keyed by its lane: where it starts in its content, the kind's fields
+//! for it, its rating and its markers ([`Take`]). A take's name is its
+//! lane's. An item's comping counts in the item's **content seconds**
+//! ([`Item::content_time`]), so moving, trimming and splitting leave its
+//! areas where they were in the content.
+//!
+//! **Not here yet** (today's Items service has them): stretch markers,
+//! pitch and preserve-pitch (`stretch`), fade shapes other than linear,
+//! snap offset, lock, group, loop source, beat-attach mode, auto-stretch,
+//! colour, label, volume envelope; a take's own volume, pan and channel
+//! mode (its kind's fields can carry them); drum-hit marks on take
+//! markers (the drums' own).
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -24,6 +35,7 @@ extern crate alloc;
 
 use alloc::{boxed::Box, collections::BTreeMap, format, string::String, vec::Vec};
 
+use comping::LaneId;
 use processor::Processor;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -109,6 +121,107 @@ pub struct Item {
     /// The kind's own fields.
     #[serde(default)]
     pub data: KindData,
+    /// Which of its track's lanes it sits on; none when the track has no
+    /// lanes (it always plays).
+    #[serde(default)]
+    pub lane: Option<LaneId>,
+    /// Its takes' own content and marks, by the lane of the item's comping
+    /// each is; a take with none here plays the item's own `offset` and
+    /// `data`. In lane order is the comping's business, not this list's.
+    #[serde(default)]
+    pub takes: Vec<Take>,
+}
+
+/// How a take is rated: REAPER's rank markers (`TakeRating`, `item/take.rs`
+/// at `6985ad98f`): `:)` to `:)))))` up, `:(` down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Rating {
+    /// 1 to 5 stars.
+    Up(u8),
+    Down,
+}
+
+impl Rating {
+    /// From a REAPER rank marker's name (`TakeRating::from_marker_name`).
+    pub fn from_marker_name(name: &str) -> Option<Rating> {
+        let rest = name.trim().strip_prefix(':')?;
+        if rest.is_empty() {
+            None
+        } else if rest.bytes().all(|byte| byte == b')') {
+            Some(Rating::Up(rest.len().clamp(1, 5) as u8))
+        } else if rest.bytes().all(|byte| byte == b'(') {
+            Some(Rating::Down)
+        } else {
+            None
+        }
+    }
+
+    /// As a REAPER rank marker's name.
+    pub fn to_marker_name(self) -> String {
+        match self {
+            Rating::Up(stars) => format!(":{}", ")".repeat(usize::from(stars.clamp(1, 5)))),
+            Rating::Down => String::from(":("),
+        }
+    }
+
+    fn is_valid(self) -> bool {
+        match self {
+            Rating::Up(stars) => (1..=5).contains(&stars),
+            Rating::Down => true,
+        }
+    }
+}
+
+/// A take marker. Chosen by whoever adds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct TakeMarkerId(pub u64);
+
+/// A mark on a take's content: at a place in the recording, so it stays
+/// put however the item is cut, slipped or moved (`TakeMarker`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TakeMarker {
+    pub id: TakeMarkerId,
+    /// Seconds into the take's content.
+    pub at: f64,
+    #[serde(default)]
+    pub name: String,
+    /// `0xRRGGBB`, or the default.
+    #[serde(default)]
+    pub color: Option<u32>,
+}
+
+/// What's a take's own: its content's start, the kind's fields for it,
+/// its rating and its marks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Take {
+    /// The lane of the item's comping this take is.
+    pub lane: LaneId,
+    /// How far into its content the item starts, for this take.
+    #[serde(default)]
+    pub offset: f64,
+    /// The kind's own fields for this take (its source, its gain…).
+    #[serde(default)]
+    pub data: KindData,
+    #[serde(default)]
+    pub rating: Option<Rating>,
+    /// In content order.
+    #[serde(default)]
+    pub markers: Vec<TakeMarker>,
+}
+
+impl Take {
+    /// A take on `lane` playing `data` from `offset`.
+    pub fn new(lane: LaneId, offset: f64, data: KindData) -> Take {
+        Take {
+            lane,
+            offset,
+            data,
+            rating: None,
+            markers: Vec::new(),
+        }
+    }
 }
 
 fn normal_rate() -> f64 {
@@ -131,6 +244,50 @@ impl Item {
             fade_out: Fade::NONE,
             muted: false,
             data: KindData::new(),
+            lane: None,
+            takes: Vec::new(),
+        }
+    }
+
+    /// Where timeline time `at` is in the item's content, in seconds: the
+    /// clock its comping counts in.
+    pub fn content_time(&self, at: f64) -> f64 {
+        self.offset + (at - self.position) * self.rate
+    }
+
+    /// Where content time `at` is on the timeline.
+    pub fn timeline_time(&self, at: f64) -> f64 {
+        self.position + (at - self.offset) / self.rate
+    }
+
+    /// The take on `lane`, if it has content of its own.
+    pub fn take(&self, lane: LaneId) -> Option<&Take> {
+        self.takes.iter().find(|take| take.lane == lane)
+    }
+
+    /// What `lane` plays: its take's offset and fields, or the item's own.
+    pub fn content(&self, lane: LaneId) -> (f64, &KindData) {
+        self.take(lane).map_or((self.offset, &self.data), |take| (take.offset, &take.data))
+    }
+
+    /// The take on `lane`, made from the item's own content if it has none.
+    fn take_mut(&mut self, lane: LaneId) -> &mut Take {
+        let at = match self.takes.iter().position(|take| take.lane == lane) {
+            Some(at) => at,
+            None => {
+                self.takes.push(Take::new(lane, self.offset, self.data.clone()));
+                self.takes.len() - 1
+            }
+        };
+        &mut self.takes[at]
+    }
+
+    /// Move where the item starts in its content by `by` seconds, and
+    /// every take's with it (a trim or a split moves them all).
+    fn shift_content(&mut self, by: f64) {
+        self.offset += by;
+        for take in &mut self.takes {
+            take.offset += by;
         }
     }
 
@@ -233,11 +390,14 @@ impl Items {
                 if start.partial_cmp(end) != Some(core::cmp::Ordering::Less) {
                     return Err(ItemError::NotOnTheTimeline { id: *id });
                 }
-                item.offset += (start - item.position) * item.rate;
-                if item.offset < -1e-9 {
+                item.shift_content((start - item.position) * item.rate);
+                if item.offset < -1e-9 || item.takes.iter().any(|take| take.offset < -1e-9) {
                     return Err(ItemError::BeforeItsContent { id: *id });
                 }
                 item.offset = item.offset.max(0.0);
+                for take in &mut item.takes {
+                    take.offset = take.offset.max(0.0);
+                }
                 (item.position, item.length) = (*start, end - start);
                 check(item)?;
             }
@@ -256,7 +416,7 @@ impl Items {
                 second.id = *new_id;
                 second.position = *at;
                 second.length = item.end() - at;
-                second.offset = item.offset + (at - item.position) * item.rate;
+                second.shift_content((at - item.position) * item.rate);
                 second.fade_in = Fade::NONE;
                 item.length = at - item.position;
                 item.fade_out = Fade::NONE;
@@ -285,9 +445,77 @@ impl Items {
             }
             ItemAction::SetItemMute { id, muted } => next.item_mut(*id)?.muted = *muted,
             ItemAction::SetItemData { id, data } => next.item_mut(*id)?.data.clone_from(data),
+            ItemAction::SetItemLane { id, lane } => next.item_mut(*id)?.lane = *lane,
+            ItemAction::SetTake { id, take } => {
+                if !(take.offset >= 0.0 && take.offset.is_finite()) {
+                    return Err(ItemError::BeforeItsContent { id: *id });
+                }
+                if take.rating.is_some_and(|rating| !rating.is_valid()) {
+                    return Err(ItemError::BadRating);
+                }
+                let item = next.item_mut(*id)?;
+                item.takes.retain(|other| other.lane != take.lane);
+                item.takes.push(take.clone());
+                item.takes.sort_by_key(|take| take.lane);
+            }
+            ItemAction::ClearTake { id, lane } => {
+                let item = next.item_mut(*id)?;
+                if item.take(*lane).is_none() {
+                    return Err(ItemError::NoSuchTake { id: *id, lane: *lane });
+                }
+                item.takes.retain(|take| take.lane != *lane);
+            }
+            ItemAction::RateTake { id, lane, rating } => {
+                if rating.is_some_and(|rating| !rating.is_valid()) {
+                    return Err(ItemError::BadRating);
+                }
+                next.item_mut(*id)?.take_mut(*lane).rating = *rating;
+            }
+            ItemAction::AddTakeMarker { id, lane, marker } => {
+                check_mark(marker.at)?;
+                let take = next.item_mut(*id)?.take_mut(*lane);
+                if take.markers.iter().any(|other| other.id == marker.id) {
+                    return Err(ItemError::TakeMarkerExists { marker: marker.id });
+                }
+                take.markers.push(marker.clone());
+                take.markers.sort_by(|a, b| a.at.total_cmp(&b.at));
+            }
+            ItemAction::MoveTakeMarker { id, lane, marker, at } => {
+                check_mark(*at)?;
+                let item = next.item_mut(*id)?;
+                let take = item
+                    .takes
+                    .iter_mut()
+                    .find(|take| take.lane == *lane)
+                    .ok_or(ItemError::NoSuchTake { id: *id, lane: *lane })?;
+                let mark = take
+                    .markers
+                    .iter_mut()
+                    .find(|mark| mark.id == *marker)
+                    .ok_or(ItemError::NoSuchTakeMarker { marker: *marker })?;
+                mark.at = *at;
+                take.markers.sort_by(|a, b| a.at.total_cmp(&b.at));
+            }
+            ItemAction::RemoveTakeMarker { id, lane, marker } => {
+                let item = next.item_mut(*id)?;
+                let take = item
+                    .takes
+                    .iter_mut()
+                    .find(|take| take.lane == *lane)
+                    .ok_or(ItemError::NoSuchTake { id: *id, lane: *lane })?;
+                if !take.markers.iter().any(|mark| mark.id == *marker) {
+                    return Err(ItemError::NoSuchTakeMarker { marker: *marker });
+                }
+                take.markers.retain(|mark| mark.id != *marker);
+            }
         }
         Ok(next)
     }
+}
+
+/// A take marker sits at a place in the content: never before its start.
+fn check_mark(at: f64) -> Result<(), ItemError> {
+    if at >= 0.0 && at.is_finite() { Ok(()) } else { Err(ItemError::BadTakeMarker { at }) }
 }
 
 fn check(item: &Item) -> Result<(), ItemError> {
@@ -321,6 +549,38 @@ pub enum ItemAction {
     SetItemMute { id: ItemId, muted: bool },
     /// Replace an item's kind-specific fields. Each kind's own actions come down to this.
     SetItemData { id: ItemId, data: KindData },
+    /// Put an item on one of its track's lanes, or on none. (Whether the
+    /// lane is there is the project's rule.)
+    SetItemLane {
+        id: ItemId,
+        #[serde(default)]
+        lane: Option<LaneId>,
+    },
+    /// Set a take's own content and marks (by its lane), replacing any it had.
+    SetTake { id: ItemId, take: Take },
+    /// Forget a take's own content: its lane plays the item's own again.
+    ClearTake { id: ItemId, lane: LaneId },
+    /// Rate a take, or clear its rating.
+    RateTake {
+        id: ItemId,
+        lane: LaneId,
+        #[serde(default)]
+        rating: Option<Rating>,
+    },
+    /// Put a marker on a take's content.
+    AddTakeMarker { id: ItemId, lane: LaneId, marker: TakeMarker },
+    /// Move a take marker to `at` seconds into the content.
+    MoveTakeMarker {
+        id: ItemId,
+        lane: LaneId,
+        marker: TakeMarkerId,
+        at: f64,
+    },
+    RemoveTakeMarker {
+        id: ItemId,
+        lane: LaneId,
+        marker: TakeMarkerId,
+    },
 }
 
 /// Why an item action was refused.
@@ -343,6 +603,16 @@ pub enum ItemError {
     RateOutOfRange { rate: f64 },
     #[error("item {}'s fades don't fit in it", id.0)]
     FadesDontFit { id: ItemId },
+    #[error("item {} has no take of its own on lane {}", id.0, lane.0)]
+    NoSuchTake { id: ItemId, lane: LaneId },
+    #[error("a rating is 1 to 5 stars up, or down")]
+    BadRating,
+    #[error("there's no take marker {}", marker.0)]
+    NoSuchTakeMarker { marker: TakeMarkerId },
+    #[error("take marker {} already exists", marker.0)]
+    TakeMarkerExists { marker: TakeMarkerId },
+    #[error("a take marker at {at} s isn't in the content")]
+    BadTakeMarker { at: f64 },
 }
 
 /// The JSON Schema of [`ItemAction`], for the command line's and MCP's lists.

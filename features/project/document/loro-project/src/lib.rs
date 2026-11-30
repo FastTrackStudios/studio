@@ -41,6 +41,7 @@ const TRACKS: &str = "tracks";
 const ORDER: &str = "track-order";
 const ITEMS: &str = "items";
 const DATA: &str = "data";
+const TAKES: &str = "takes";
 const SONG: &str = "song";
 const TEMPO: &str = "tempo";
 const RULER_LANES: &str = "ruler-lanes";
@@ -51,6 +52,7 @@ const SENDS: &str = "sends";
 const EFFECTS: &str = "effects";
 const EFFECT_ORDER: &str = "effect-order";
 const ENVELOPES: &str = "envelopes";
+const COMPINGS: &str = "compings";
 
 /// One copy of the project as a Loro document, with its own undo: what
 /// `project-document` and `session-history` each hold behind a lock.
@@ -346,6 +348,10 @@ fn view(doc: &LoroDoc) -> ProjectState {
         master,
         fx: chains,
         envelopes: read_records::<Envelope>(doc, ENVELOPES).into_iter().map(|(_, envelope)| envelope).collect(),
+        compings: read_records::<comping::Comping>(doc, COMPINGS)
+            .into_iter()
+            .filter_map(|(key, comping)| Some(project::lanes::OwnedComping { owner: owner(&key)?, comping }))
+            .collect(),
     }
     .into()
 }
@@ -377,6 +383,8 @@ fn read_items(doc: &LoroDoc) -> Vec<Item> {
                 fade_out: Fade::linear(number(fields, "fade_out").unwrap_or(0.0)),
                 muted: flag(fields, "muted"),
                 data,
+                lane: number(fields, "lane").map(|lane| comping::LaneId(lane as u64)),
+                takes: fields.get(TAKES).and_then(read_record).unwrap_or_default(),
             })
         })
         .collect()
@@ -397,6 +405,24 @@ fn loro_value(value: &KindValue) -> LoroValue {
         KindValue::Flag(flag) => LoroValue::Bool(*flag),
         KindValue::Number(number) => LoroValue::Double(*number),
         KindValue::Text(text) => LoroValue::from(text.as_str()),
+    }
+}
+
+/// An owner as the document keys its comping: `track:3`, `item:9`.
+fn owner_key(owner: project::lanes::Owner) -> String {
+    match owner {
+        project::lanes::Owner::Track(track) => format!("track:{}", track.0),
+        project::lanes::Owner::Item(item) => format!("item:{}", item.0),
+    }
+}
+
+fn owner(key: &str) -> Option<project::lanes::Owner> {
+    let (kind, id) = key.split_once(':')?;
+    let id: u64 = id.parse().ok()?;
+    match kind {
+        "track" => Some(project::lanes::Owner::Track(TrackId(id))),
+        "item" => Some(project::lanes::Owner::Item(ItemId(id))),
+        _ => None,
     }
 }
 
@@ -456,6 +482,9 @@ fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
         ("fade_in", LoroValue::Double(item.fade_in.seconds)),
         ("fade_out", LoroValue::Double(item.fade_out.seconds)),
         ("muted", LoroValue::Bool(item.muted)),
+        ("lane", item.lane.map_or(LoroValue::Null, |lane| LoroValue::I64(lane.0 as i64))),
+        // A take's content and marks change together: one value.
+        (TAKES, to_loro(&serde_json::to_value(&item.takes).expect("takes serialize"))),
     ]
 }
 
@@ -512,6 +541,17 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
     write_order(&doc.get_movable_list(EFFECT_ORDER), &effect_order(after))?;
     let envelopes = |project: &ProjectState| keyed(project.automation.envelopes().iter().map(|envelope| (envelope.id.0, envelope)));
     write_records(&doc.get_map(ENVELOPES), &envelopes(before), &envelopes(after))?;
+    // An owner's lanes, its comps, its record lane and its choice: one
+    // field each, so a rename and a swipe by two people both survive.
+    let compings = |project: &ProjectState| -> BTreeMap<String, Fields> {
+        project
+            .compings
+            .all()
+            .iter()
+            .map(|owned| (owner_key(owned.owner), fields_of(&owned.comping)))
+            .collect()
+    };
+    write_records(&doc.get_map(COMPINGS), &compings(before), &compings(after))?;
     Ok(())
 }
 

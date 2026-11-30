@@ -11,6 +11,8 @@ kind = "contract"
 
 [dependencies]
 item.workspace = true
+# Segments to cut by, and lane ids.
+comping.workspace = true
 track.workspace = true
 media.workspace = true
 serde.workspace = true

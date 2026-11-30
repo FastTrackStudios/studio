@@ -219,3 +219,11 @@ fn json_round_trips() {
         }
     );
 }
+
+#[test]
+fn show_and_hide_a_track_s_lanes() {
+    let shown = apply(ShowLanes { track: t(1), shown: true }).unwrap();
+    assert_eq!(shown.view.lanes_shown, [t(1)]);
+    assert!(after(&shown, ShowLanes { track: t(1), shown: false }).view.lanes_shown.is_empty());
+    assert!(shown.prune(|_| false, |_| true, |_| true).view.lanes_shown.is_empty(), "forgotten with its track");
+}

@@ -16,6 +16,7 @@ fake = ["architect/fake"]
 [dependencies]
 track.workspace = true
 item.workspace = true
+comping.workspace = true
 tempo-map.workspace = true
 marker.workspace = true
 routing.workspace = true

@@ -250,3 +250,64 @@ fn opening_twice_gives_the_same_actions_and_they_name_no_file_format() {
     assert_eq!(json[0]["place"]["place"], "project");
     assert_eq!(json[0]["what"]["what"], "pan_mode");
 }
+
+/// REAPER 7's fixed lanes and comps, and an item's takes: the rpp crate's
+/// fixture, where lane 4 of track "In" feeds comp lanes 0 and 1.
+const LANES: &str = include_str!("../../rpp/resources/Template-with-takes-lanes.RPP");
+
+fn track_named<'a>(state: &'a ProjectState, name: &str) -> &'a track::Track {
+    state.tracks.all().iter().find(|track| track.name == name).expect(name)
+}
+
+#[test]
+fn fixed_lanes_and_their_comps_are_carried_with_ids_for_indices() {
+    use comping::{Choice, Comping};
+    use project::lanes::Owner;
+    let (state, notes) = opened(LANES);
+    let input = track_named(&state, "In").id;
+    let lanes: Comping = state.comping(Owner::Track(input));
+    let names: Vec<&str> = lanes.lanes().iter().map(|lane| lane.name.as_str()).collect();
+    assert_eq!(names, ["Custom Lane Name", "C1", "1", "2", "3"]);
+    let lane = |n: usize| lanes.lanes()[n].id;
+    assert_eq!(lanes.active(), Some(Choice::Lane(lane(0))), "LANESOLO 1: the first lane plays");
+    let comps: Vec<(&str, Vec<(f64, f64, comping::LaneId, f64)>)> = lanes
+        .comps()
+        .iter()
+        .map(|comp| {
+            (
+                comp.name.as_str(),
+                comp.areas.iter().map(|area| (area.start, area.end, area.lane, area.fade_in)).collect(),
+            )
+        })
+        .collect();
+    let area = vec![(2.0, 5.20533333333333, lane(4), 0.01)];
+    assert_eq!(comps, [("Custom Lane Name", area.clone()), ("C1", area)]);
+    // Every item on In sits on one of its lanes, by id.
+    let on_lanes: Vec<Option<comping::LaneId>> = state.items.on(input).map(|item| item.lane).collect();
+    assert!(on_lanes.iter().all(|lane| lane.is_some_and(|lane| lanes.lane(lane).is_some())), "{on_lanes:?}");
+    assert!(!whats(&notes).iter().any(|what| matches!(what, What::SeveralLanesPlay { .. })));
+}
+
+#[test]
+fn an_item_s_takes_are_its_own_lanes_with_the_selected_one_chosen() {
+    use comping::Choice;
+    use project::lanes::Owner;
+    let (state, _) = opened(LANES);
+    let input = track_named(&state, "In").id;
+    let item = state
+        .items
+        .on(input)
+        .find(|item| state.compings.get(Owner::Item(item.id)).is_some())
+        .expect("the three-take item");
+    let takes = state.comping(Owner::Item(item.id));
+    let names: Vec<&str> = takes.lanes().iter().map(|lane| lane.name.as_str()).collect();
+    assert_eq!(names, ["04-In-250919_0640.wav", "04-In-250919_0641.wav", "04-In-250919_0641-01.wav"]);
+    let third = takes.lanes()[2].id;
+    assert_eq!(takes.active(), Some(Choice::Lane(third)), "TAKE SEL");
+    let source = |lane| AudioItem::from_data(item.content(lane).1).map(|audio| audio.source.0);
+    assert_eq!(source(third).as_deref(), Some("Media/04-In-250919_0641-01.wav"), "the item's own content");
+    assert_eq!(source(takes.lanes()[0].id).as_deref(), Some("Media/04-In-250919_0640.wav"));
+    // And it opens through the document's actions: built again, equal.
+    let built = ProjectState::default().apply_all(&state.building_actions()).unwrap();
+    assert_eq!(built, state);
+}

@@ -260,8 +260,9 @@ fn rendering_allocates_nothing_while_another_thread_edits() {
     let fixture = Fixture::new("edits");
     let engine = Arc::new(playing(&fixture));
     let done = Arc::new(AtomicBool::new(false));
+    let started = Arc::new(AtomicBool::new(false));
     let editor = {
-        let (engine, done) = (engine.clone(), done.clone());
+        let (engine, done, started) = (engine.clone(), done.clone(), started.clone());
         std::thread::spawn(move || {
             let mut edits = 0;
             while !done.load(Ordering::Relaxed) {
@@ -286,10 +287,16 @@ fn rendering_allocates_nothing_while_another_thread_edits() {
                     ))
                     .unwrap();
                 edits += 1;
+                started.store(true, Ordering::Relaxed);
             }
             edits
         })
     };
+    // Render only once edits are coming: four renders can finish before
+    // the first edit lands otherwise. A spin, not a sleep.
+    while !started.load(Ordering::Relaxed) {
+        std::hint::spin_loop();
+    }
     let mut samples = Vec::with_capacity(2 * 96_000);
     architect::rt::assert_no_alloc(|| {
         for _ in 0..4 {
@@ -568,4 +575,100 @@ fn a_folder_s_fader_applies_to_what_is_inside_it_and_a_parent_send_off_is_silent
     ]);
     let quartered: Vec<f32> = alone.iter().map(|sample| sample * 0.25).collect();
     assert_eq!(first_difference(&master, &quartered), None);
+}
+
+/// A comp across two lanes plays each lane where the comp says, the two
+/// crossfading at the join (`audio_item::comp`), to the sample; then one
+/// lane chosen throughout plays that lane's item whole.
+#[test]
+fn a_two_lane_comp_renders_to_hand_worked_samples() {
+    use comping::{Area, CompId, CompingAction as C, Lane, LaneId};
+    use project::lanes::{LaneAction, Owner};
+    let fixture = Fixture::new("comp");
+    let engine = playing(&fixture);
+    let on = |action| ProjectAction::Lanes(LaneAction {
+        owner: Owner::Track(TrackId(1)),
+        action,
+    });
+    let item = |id: u64, lane: u64, source: &str| -> ProjectAction {
+        let mut item = item::Item::new(ItemId(id), TrackId(1), "audio", 0.1, 0.4);
+        item.lane = Some(LaneId(lane));
+        item.data.insert("source".into(), item::KindValue::Text(source.into()));
+        ItemAction::AddItem { item }.into()
+    };
+    let run = |actions: Vec<ProjectAction>| {
+        engine.project.execute_all(actions).expect("allowed");
+        engine
+            .execute(EngineAction::Transport(TransportAction::Seek { seconds: 0.0 }))
+            .unwrap();
+        render(&engine, 28_800)
+    };
+    let comped = run(vec![
+        ItemAction::RemoveItem { id: ItemId(1) }.into(),
+        ItemAction::RemoveItem { id: ItemId(2) }.into(),
+        ItemAction::RemoveItem { id: ItemId(3) }.into(),
+        on(C::AddLane {
+            lane: Lane::new(LaneId(1), "Take 1"),
+            at: None,
+        }),
+        on(C::AddLane {
+            lane: Lane::new(LaneId(2), "Take 2"),
+            at: None,
+        }),
+        item(11, 1, "Media/a.wav"),
+        item(12, 2, "Media/b.wav"),
+        on(C::CreateComp {
+            id: CompId(1),
+            name: "C1".into(),
+        }),
+        on(C::AddCompArea {
+            comp: CompId(1),
+            area: Area {
+                fade_out: 0.01,
+                ..Area::new(0.1, 0.3, LaneId(1))
+            },
+        }),
+        on(C::AddCompArea {
+            comp: CompId(1),
+            area: Area {
+                fade_in: 0.01,
+                ..Area::new(0.3, 0.5, LaneId(2))
+            },
+        }),
+    ]);
+    // In frames: lane 1's item from 4,800 to 14,640 (half the 480-frame
+    // crossfade past the join at 14,400), fading out over its last 480;
+    // lane 2's from 14,160, 9,360 frames into B, fading in over 480.
+    let first = Hand {
+        start: 4_800,
+        length: 9_840,
+        from: 0,
+        fade_in: 0,
+        fade_out: 480,
+        gain: 1.0,
+        b: false,
+    };
+    let second = Hand {
+        start: 14_160,
+        length: 9_840,
+        from: 9_360,
+        fade_in: 480,
+        fade_out: 0,
+        gain: 1.0,
+        b: true,
+    };
+    let expected = by_hand(0, 28_800, &[first, second], &[]);
+    assert_eq!(first_difference(&comped, &expected), None);
+    // Lane 2 chosen throughout: its item, whole.
+    let lane_two = run(vec![on(C::PlayLane { lane: LaneId(2) })]);
+    let whole = Hand {
+        start: 4_800,
+        length: 19_200,
+        from: 0,
+        fade_in: 0,
+        fade_out: 0,
+        gain: 1.0,
+        b: true,
+    };
+    assert_eq!(first_difference(&lane_two, &by_hand(0, 28_800, &[whole], &[])), None);
 }

@@ -11,6 +11,8 @@ kind = "contract"
 
 [dependencies]
 track.workspace = true
+# Which lane an item sits on, and its takes' lanes: nothing else.
+comping.workspace = true
 processor.workspace = true
 serde.workspace = true
 schemars.workspace = true
