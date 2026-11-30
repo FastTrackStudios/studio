@@ -14,6 +14,10 @@ default = ["render"]
 preview = ["render"]
 render = ["dep:engraver"]
 subset = ["render", "dep:allsorts", "dep:ttf-parser"]
+# The editor pane: the editor repository's editor-view and editor-vim.
+view = ["preview", "dep:dioxus", "dep:editor-view", "dep:editor-vim", "dep:futures-channel", "dep:futures-util", "dep:tokio", "dep:gloo-timers"]
+native = ["view", "editor-view/native", "dep:fontique"]
+web = ["view", "editor-view/web"]
 
 [dependencies]
 # The fence-renderer trait this crate implements (the editor's, not ours):
@@ -27,10 +31,27 @@ thiserror.workspace = true
 tracing.workspace = true
 allsorts = { version = "0.16", optional = true }
 ttf-parser = { version = "0.25", optional = true }
+dioxus = { workspace = true, optional = true }
+editor-view = { git = "https://github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528", default-features = false, optional = true }
+editor-vim = { git = "https://github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528", optional = true }
+futures-channel = { version = "0.3", optional = true }
+futures-util = { version = "0.3", optional = true }
 
-# Old Studio's `view`, `native` and `web` features (the editor pane, on the
-# editor repository's editor-view and editor-vim, and their tests) need Blitz
-# and dioxus-native as old Studio patched them, which this workspace does
-# not carry yet. Their code and tests are kept as they were, behind them.
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("view", "native", "web"))'] }
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1.49", features = ["time", "rt"], optional = true }
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gloo-timers = { version = "0.3", features = ["futures"], optional = true }
+
+[dev-dependencies]
+png.workspace = true
+dioxus-test = { git = "https://www.github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528" }
+dioxus-ssr.workspace = true
+tokio = { version = "1.49", features = ["macros", "rt", "time"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+fontique.workspace = true
