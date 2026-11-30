@@ -727,6 +727,17 @@ pub struct Reading {
     pub recording: bool,
     /// The tempo at the play position.
     pub bpm: f64,
+    /// The transport's speed: 1 as recorded, 0.8 a practice at 80 % (each
+    /// take's pitch kept unless it says otherwise). 0: not read yet.
+    pub rate: f64,
+}
+
+impl Reading {
+    /// The speed, 1 when not read yet.
+    #[must_use]
+    pub fn speed(&self) -> f64 {
+        if self.rate > 0.0 { self.rate } else { 1.0 }
+    }
 }
 
 /// The one poller every panel reads — see [`Transport::shared`].
@@ -1139,7 +1150,29 @@ async fn read_transport() -> Option<Reading> {
         looping: transport.is_looping().await.unwrap_or(false),
         recording: transport.is_recording().await.unwrap_or(false),
         bpm: transport.get_tempo().await.unwrap_or(0.0),
+        rate: transport.get_playrate().await.unwrap_or(1.0),
     })
+}
+
+/// The transport's speed (practice speed: 0.5 is half, the pitch kept),
+/// through its action (`SESSION_PLAYRATE`) where the engine is — or, in a
+/// page, on the engine here. Fire and forget, as [`transport`] is.
+pub fn set_speed(rate: f64) {
+    let rate = crate::actions::clamp_speed(rate);
+    #[cfg(feature = "native")]
+    crate::actions::off_the_window(crate::actions::PLAYRATE.id, format!(r#"{{"rate":{rate}}}"#));
+    #[cfg(not(feature = "native"))]
+    wasm_bindgen_futures::spawn_local(async move {
+        let Some(daw) = daw::rpc::Daw::try_get() else {
+            return;
+        };
+        let Ok(project) = daw.current_project().await else {
+            return;
+        };
+        if let Err(error) = project.transport().set_playrate(rate).await {
+            tracing::warn!(error = %error, rate, "the transport refused the speed");
+        }
+    });
 }
 
 /// A dB value as a linear gain. `Track::volume`'s unit.

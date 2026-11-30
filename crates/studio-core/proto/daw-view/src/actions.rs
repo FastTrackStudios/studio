@@ -142,6 +142,28 @@ pub static PLAY_FROM: ActionMeta = meta(
     "",
 );
 
+pub static PLAYRATE: ActionMeta = meta(
+    "SESSION_PLAYRATE",
+    "playrate",
+    "Practice speed",
+    "The transport's speed: `rate` 1 as recorded, 0.8 to practise at 80 %, 1.1 a little faster (0.25 to 4). Every item follows it, each keeping its pitch unless its take is set not to (then varispeed), and the click and the tempo with it. Left out, it only says the speed. Says the speed now.",
+    "Transport",
+    "",
+);
+
+/// The slowest and fastest the transport plays (as it clamps them).
+pub const SPEED_RANGE: (f64, f64) = (0.25, 4.0);
+
+/// A speed into [`SPEED_RANGE`], 1 for anything not a number.
+#[must_use]
+pub fn clamp_speed(rate: f64) -> f64 {
+    if rate.is_finite() {
+        rate.clamp(SPEED_RANGE.0, SPEED_RANGE.1)
+    } else {
+        1.0
+    }
+}
+
 /// The action a press of the transport runs (`crate::engine::transport`):
 /// its id and its arguments, `at` seconds where it takes a time.
 #[must_use]

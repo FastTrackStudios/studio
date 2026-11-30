@@ -14,6 +14,13 @@ pub(crate) struct AtArg {
     at: f64,
 }
 
+/// A transport speed.
+#[derive(Facet)]
+pub(crate) struct SpeedArg {
+    /// 1 as recorded, 0.8 for 80 %; left out, the speed is only said.
+    rate: Option<f64>,
+}
+
 /// The transport's actions: the engine's, not the window's — they run on
 /// it at once, the window or none (headless, hidden, another monitor), and
 /// a window shows what the engine does.
@@ -52,6 +59,22 @@ pub(crate) fn register_transport(list: &ActionList) -> Result<(), architect::act
             Ok(format!("{}: done", meta.display_name))
         })?;
     }
+    list.register(&PLAYRATE, Effect::Mutating, |a: SpeedArg| {
+        let (daw, project) = song()?;
+        if let Some(rate) = a.rate {
+            if !rate.is_finite() || rate <= 0.0 {
+                return Err("`rate` is a speed: 1 as recorded, 0.8 for 80 %".to_owned());
+            }
+            daw_proto::transport::service::Transport::set_playrate(
+                daw,
+                project.clone(),
+                clamp_speed(rate),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        let now = daw_proto::transport::service::Transport::get_playrate(daw, project);
+        Ok(format!("{}: {:.0} %", PLAYRATE.display_name, now * 100.0))
+    })?;
     for (meta, command) in [
         (&SEEK, crate::engine::Move::Seek),
         (&PLAY_FROM, crate::engine::Move::PlayFrom),

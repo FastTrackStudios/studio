@@ -103,6 +103,8 @@ mod presses {
     /// What the window's controls run (`docs/design/actions-everywhere.md`):
     /// each must be on the engine's list, or a press runs nothing.
     const PRESSED: &[&str] = &[
+        // The transport bar's practice speed.
+        "SESSION_PLAYRATE",
         "TRACK_SET",
         "TRACK_ARM",
         "SESSION_SELECT_TRACK",
