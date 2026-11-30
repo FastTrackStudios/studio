@@ -83,6 +83,8 @@ tracing.workspace = true
 comping.workspace = true
 # Hosted effects through the fake host's two made-up plug-ins (tests/effects.rs).
 plugin-host-fake.workspace = true
+# The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
+tempfile = "3.8"
 routing.workspace = true
 time-conformance.workspace = true
 midi-conventions.workspace = true

@@ -13884,6 +13884,7 @@ dependencies = [
  "synth-engine",
  "system-clock",
  "telemetry",
+ "tempfile",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
