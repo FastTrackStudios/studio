@@ -50,6 +50,7 @@ carrier-fake = { path = "features/session/carriers/carrier-fake" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
+click-instrument = { path = "features/items/midi/click-instrument" }
 color-palette = { path = "features/music/shared/color-palette" }
 comping = { path = "features/project/comping/comping" }
 components = { path = "features/ui/kit/components" }
@@ -130,6 +131,7 @@ midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
 midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
 midi-item = { path = "features/items/midi/midi-item" }
 midi-item-document = { path = "features/items/midi/midi-item-document" }
+midi-item-player = { path = "features/items/midi/midi-item-player" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mixer = { path = "features/project/mixer/mixer" }
 mixer-view = { path = "features/project/mixer/mixer-view" }

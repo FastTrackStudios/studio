@@ -1,0 +1,141 @@
+//! `process` never allocates or frees, counted on the thread that runs it,
+//! while another thread changes what it plays as fast as it can: notes start
+//! and end, the playhead loops round every second, and the schedule under
+//! sounding notes keeps changing. Also the cost per message, measured.
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Instant,
+};
+
+use item::{Item, ItemId, Song};
+use midi::Midi;
+use midi_item::{MidiItem, Note, NoteId};
+use midi_item_player::{MidiItemPlayer, schedule};
+use processor::{Format, Rig};
+use tempo_map::{TempoMap, TimeSignature};
+use time::{Block, SampleRate, Samples};
+use timebase::Timebases;
+use track::TrackId;
+use transport::{Timeline, TimelineEvent};
+
+architect::rt::count_allocations!();
+
+const RATE: SampleRate = SampleRate::constant(48_000);
+
+/// `notes` sixteenth notes from `first`, each a sixteenth long, in an item a second long.
+fn sixteenths(id: u64, first: u8, notes: u64) -> Item {
+    let mut content = MidiItem::new();
+    for n in 0..notes {
+        content
+            .notes
+            .insert(NoteId(n), Note::new(n as i64 * 240, 240, first.wrapping_add(n as u8) & 0x7f, 100));
+    }
+    content.item(ItemId(id), TrackId(1), 0.0, 1.0)
+}
+
+fn song_schedule(items: &[Item]) -> midi_item_player::Schedule {
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let timebases = Timebases::default();
+    let items: Vec<&Item> = items.iter().collect();
+    schedule(&items, &Song { tempo: &tempo, timebases: &timebases }, RATE)
+}
+
+#[test]
+fn processing_allocates_nothing_while_the_document_changes() {
+    let (controller, mut processor) = MidiItemPlayer::pair();
+    let format = Format {
+        max_frames: 256,
+        channels: 0,
+        events: 64,
+    };
+    let mut rig = Rig::new(&processor, &format);
+    let done = Arc::new(AtomicBool::new(false));
+    let editor = {
+        let done = done.clone();
+        thread::spawn(move || {
+            let mut n = 0_u64;
+            while !done.load(Ordering::Relaxed) {
+                let items: Vec<Item> = (0..1 + n % 4).map(|i| sixteenths(i, (n % 100) as u8 + i as u8 * 7, 8)).collect();
+                controller.play(song_schedule(&items));
+                n += 1;
+            }
+            n
+        })
+    };
+    let heard = architect::rt::assert_no_alloc(|| {
+        let mut block = Block::new(0, 256, RATE);
+        let mut heard = 0_usize;
+        for n in 0..20_000_i64 {
+            rig.clear_inputs(256);
+            if let Some(input) = rig.input::<Timeline>(0) {
+                input.push(TimelineEvent {
+                    offset: 0,
+                    position: Samples((n * 256) % 48_000),
+                    playing: n % 1_000 < 900,
+                    bpm: 120.0,
+                    metronome: false,
+                });
+            }
+            rig.run(&mut processor, &block);
+            heard += rig.output::<Midi>(0).map_or(0, |out| out.len());
+            block = block.next();
+        }
+        heard
+    });
+    done.store(true, Ordering::Relaxed);
+    let edits = editor.join().expect("the editor finished");
+    assert!(edits > 0 && heard > 0, "it played {heard} messages while {edits} edits were published");
+}
+
+/// What one message costs on the real-time thread: a block of 256 frames
+/// holding 32 notes (64 messages, the most one port holds), run many times.
+/// Prints the number; the bound only catches a gross regression (an
+/// unoptimised build on a busy machine stays far under it).
+#[test]
+fn a_message_costs_well_under_a_microsecond() {
+    let (controller, mut processor) = MidiItemPlayer::pair();
+    let format = Format {
+        max_frames: 256,
+        channels: 0,
+        events: 64,
+    };
+    let mut rig = Rig::new(&processor, &format);
+    // 32 notes a tick long (25 frames at 120 bpm and 48 kHz), four to a
+    // tick, so every note-on and note-off falls inside the first 256 frames.
+    let mut content = MidiItem::new();
+    for n in 0..32_i64 {
+        content.notes.insert(NoteId(n as u64), Note::new(n / 4, 1, 40 + n as u8, 100));
+    }
+    controller.play(song_schedule(&[content.item(ItemId(1), TrackId(1), 0.0, 1.0)]));
+    let block = Block::new(0, 256, RATE);
+    let mut messages = 0_usize;
+    let runs = 20_000;
+    let started = Instant::now();
+    for n in 0..runs {
+        rig.clear_inputs(256);
+        if let Some(input) = rig.input::<Timeline>(0) {
+            // Each block is the same 256 frames: a seek back to 0 every time.
+            input.push(TimelineEvent {
+                offset: 0,
+                position: Samples(0),
+                playing: true,
+                bpm: 120.0,
+                metronome: false,
+            });
+        }
+        rig.run(&mut processor, &block);
+        if n == 0 {
+            messages = rig.output::<Midi>(0).map_or(0, |out| out.len());
+        }
+    }
+    let per_block = started.elapsed().as_nanos() as f64 / f64::from(runs);
+    let per_message = per_block / messages.max(1) as f64;
+    println!("{messages} messages a block: {per_block:.0} ns a block, {per_message:.1} ns a message");
+    assert!(messages >= 32, "the block holds the notes ({messages})");
+    assert!(per_message < 1_000.0, "{per_message:.1} ns a message");
+}

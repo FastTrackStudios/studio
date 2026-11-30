@@ -2246,6 +2246,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bfbf56724aa9eca8afa4fcfadeb479e722935bb2a0900c2d37e0cc477af0688"
 
 [[package]]
+name = "click-instrument"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "midi-conventions",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "clsx"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8738,6 +8751,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "midi-item-player"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "item",
+ "midi",
+ "midi-item",
+ "processor",
+ "processor-conformance",
+ "tempo-map",
+ "time 0.1.0",
+ "timebase",
+ "track",
+ "transport",
+]
+
+[[package]]
 name = "midir"
 version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11353,12 +11383,21 @@ dependencies = [
 name = "project-graph"
 version = "0.1.0"
 dependencies = [
+ "audio",
+ "dmx",
  "fx-chain",
  "graph",
+ "item",
+ "midi",
+ "midi-conventions",
+ "midi-item",
  "mixer",
+ "processor",
  "project",
  "routing",
  "track",
+ "transport",
+ "video",
 ]
 
 [[package]]
@@ -13769,6 +13808,7 @@ dependencies = [
  "audio-item",
  "audio-item-document",
  "audio-item-player",
+ "click-instrument",
  "comping",
  "divan",
  "dmx",
@@ -13780,7 +13820,10 @@ dependencies = [
  "media-store",
  "metronome",
  "midi",
+ "midi-conventions",
  "midi-item",
+ "midi-item-document",
+ "midi-item-player",
  "mixer",
  "offline-device",
  "processor",
@@ -13796,6 +13839,7 @@ dependencies = [
  "sound-card",
  "system-clock",
  "telemetry",
+ "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
  "time-conformance",

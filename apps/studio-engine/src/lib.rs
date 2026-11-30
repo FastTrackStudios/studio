@@ -10,8 +10,12 @@
 //! change what each player is told to play. Where each track goes (its
 //! folder, the master, nowhere) is decided there, not here.
 //!
-//! One player per track per kind of item, from the kinds registered in
-//! [`kinds`]. What a player is told to play is what sounds: each item
+//! One player per track per kind of item it holds, from the kinds
+//! registered in [`kinds`], its outputs routed by their media
+//! (`project-graph`): sound to the track's fader, MIDI to the track's MIDI
+//! outlet and instrument (the built-in click instrument on a track holding
+//! the click), DMX to the lighting outlet, pictures to the track's video
+//! outlet. What a player is told to play is what sounds: each item
 //! through its takes and its track's lanes (`comping`), cut by its kind's
 //! rule (`audio_item::comp::pieces`). Every action, from every front end,
 //! comes through [`Engine::run`] as one `actions::Request`: any contract's
@@ -36,13 +40,19 @@ use audio_item_player::AudioItems;
 use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::GraphController;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
-use item::{ItemKinds, ItemPlayer};
+use item::{ItemKinds, ItemPlayer, Song};
 use media::{MediaStore, MediaStoreRef};
+use click_instrument::ClickInstrument;
+use dmx::Dmx;
 use metronome::Metronome;
+use midi::Midi;
+use midi_item_document::MidiItemDocument;
+use midi_item_player::MidiItems;
+use video::Video;
 use offline_device::OfflineDevice;
 use processor::Format;
 use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState, lanes::Owner};
-use project_graph::{Makes, Role};
+use project_graph::{Makes, Plays, Role};
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
 use session_history::{Opened, SessionError, SessionHistory};
@@ -71,7 +81,8 @@ pub struct Config {
     pub block_frames: u32,
     pub channels: u16,
     pub bpm: f64,
-    /// The most processors the graph holds: two per track, and a few.
+    /// The most processors the graph holds: a fader per track, a player per
+    /// kind of item a track holds, a MIDI outlet per track holding MIDI, and a few.
     pub capacity: usize,
 }
 
@@ -123,11 +134,20 @@ pub fn action_schema() -> schemars::Schema {
 
 /// Every kind of item the engine plays, each with its parts. A kind with a
 /// document part and no player fails the assembly's test.
+///
+/// Not registered yet, each for want of what plays it: video (a decoder
+/// service: what its player must be is in `video-item`'s crate docs) and
+/// lighting cues (the show engine: `lighting-item`'s). The graph already
+/// routes what each would produce.
 pub fn kinds(media: &MediaStoreRef, rate: SampleRate) -> ItemKinds {
-    ItemKinds::default().with_document(AudioItemDocument).with_player(AudioItems {
-        media: media.clone(),
-        rate,
-    })
+    ItemKinds::default()
+        .with_document(AudioItemDocument)
+        .with_player(AudioItems {
+            media: media.clone(),
+            rate,
+        })
+        .with_document(MidiItemDocument)
+        .with_player(MidiItems { rate })
 }
 
 /// Everything the engine is made of, as the contracts' handles.
@@ -170,6 +190,8 @@ struct Mix {
     master: TrackFaderController,
     faders: BTreeMap<TrackId, TrackFaderController>,
     players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
+    /// The rate the click instrument is made for.
+    rate: SampleRate,
     /// Changes made but not yet handed to the real-time side.
     uncommitted: bool,
 }
@@ -305,6 +327,7 @@ pub fn start(config: Config) -> Result<Engine, DeviceError> {
         master,
         faders: BTreeMap::new(),
         players: BTreeMap::new(),
+        rate: config.rate,
         uncommitted: false,
     }));
     let session = SessionHistory::new(1);
@@ -350,8 +373,15 @@ impl Mix {
     /// (only what changed), tell each fader its track's mix and each player
     /// its items.
     fn follow(&mut self, project: &ProjectState) {
-        let kinds: Vec<&'static str> = self.kinds.players().map(|kind| kind.kind()).collect();
-        let next = project_graph::describe(project, &Makes::players(&kinds));
+        let plays: Vec<Plays> = self
+            .kinds
+            .players()
+            .map(|part| Plays {
+                kind: part.kind(),
+                outputs: part.outputs(),
+            })
+            .collect();
+        let next = project_graph::describe(project, &Makes::players(&plays));
         let changes = self.applied.changes_to(&next);
         if !changes.is_empty() {
             self.change(&changes).expect("project-graph describes a graph that builds, and it has room");
@@ -367,6 +397,10 @@ impl Mix {
         for (id, fader) in &self.faders {
             fader.follow(project.mixer.mix(&project.tracks, &project.routing, *id));
         }
+        let song = Song {
+            tempo: &project.tempo,
+            timebases: &project.timebases,
+        };
         for ((id, kind), player) in &self.players {
             let on_track = project.items.on(*id).filter(|item| item.kind == *kind);
             // What sounds: each item through its takes and the track's
@@ -378,7 +412,7 @@ impl Mix {
                 on_track.cloned().collect()
             };
             let items: Vec<&item::Item> = sounding.iter().filter(|item| self.kinds.plays(item)).collect();
-            player.follow(&items);
+            player.follow(&items, &song);
         }
     }
 
@@ -399,7 +433,15 @@ impl Mix {
                 Role::Player { track, kind } => {
                     self.players.remove(&(track, kind));
                 }
-                Role::Transport | Role::Metronome | Role::Master | Role::Outlet | Role::Effect(_) => {}
+                Role::Transport
+                | Role::Metronome
+                | Role::Master
+                | Role::Outlet
+                | Role::Effect(_)
+                | Role::MidiOutlet(_)
+                | Role::Click(_)
+                | Role::LightingOutlet
+                | Role::VideoOutlet(_) => {}
             }
         }
         for role in &changes.add {
@@ -431,6 +473,10 @@ impl Mix {
                 self.players.insert((track, kind), player);
                 self.graph.add_boxed(processor)
             }
+            Role::MidiOutlet(_) => self.graph.add_outlet::<Midi>(),
+            Role::LightingOutlet => self.graph.add_outlet::<Dmx>(),
+            Role::VideoOutlet(_) => self.graph.add_outlet::<Video>(),
+            Role::Click(_) => self.graph.add(ClickInstrument::new(self.rate)),
             Role::Transport | Role::Metronome | Role::Master | Role::Outlet => {
                 unreachable!("the engine's own processors are made once, by `wire`")
             }

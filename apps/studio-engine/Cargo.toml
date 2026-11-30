@@ -20,8 +20,12 @@ track.workspace = true
 mixer.workspace = true
 item.workspace = true
 audio-item.workspace = true
-# MIDI edits, turned into item actions (no MIDI player yet, so no kind registered).
+# MIDI edits, turned into item actions.
 midi-item.workspace = true
+# The media a player may produce, each with its outlet.
+midi.workspace = true
+dmx.workspace = true
+video.workspace = true
 video-item.workspace = true
 media.workspace = true
 project.workspace = true
@@ -45,6 +49,9 @@ sound-card.workspace = true
 track-fader.workspace = true
 audio-item-document.workspace = true
 audio-item-player.workspace = true
+midi-item-document.workspace = true
+midi-item-player.workspace = true
+click-instrument.workspace = true
 media-store.workspace = true
 session-history.workspace = true
 # `Traced`: a span round every service call, added once, here. `BlockStats`
@@ -62,11 +69,8 @@ tracing.workspace = true
 comping.workspace = true
 routing.workspace = true
 time-conformance.workspace = true
-# The graph tests (tests/graph): every media kind through one graph, with
-# the spike's toy processors as test-only modules.
-midi.workspace = true
-dmx.workspace = true
-video.workspace = true
+midi-conventions.workspace = true
+tempo-map.workspace = true
 divan.workspace = true
 
 [[bench]]

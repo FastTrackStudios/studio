@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use audio::{Audio, AudioBuffer};
 use audio_item::{AudioItem, ChannelMode, KIND};
-use item::{Item, ItemPlayer, KindPlayer, fade_level};
+use item::{Item, ItemPlayer, KindPlayer, Song, fade_level};
 use media::{Decoded, MediaStore, MediaStoreRef};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate, Seconds};
@@ -180,6 +180,11 @@ impl KindPlayer for AudioItems {
         KIND
     }
 
+    /// Sound, into its track's fader.
+    fn outputs(&self) -> &'static [Port] {
+        &PORTS[1..]
+    }
+
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
         let (controller, processor) = AudioItemPlayer::pair();
         let follower = Follower {
@@ -199,7 +204,8 @@ struct Follower {
 }
 
 impl ItemPlayer for Follower {
-    fn follow(&self, items: &[&Item]) {
+    /// Audio plays in seconds at rate 1, so the song's tempo isn't needed yet.
+    fn follow(&self, items: &[&Item], _: &Song<'_>) {
         let media = |audio: &AudioItem| {
             // Loaded here, on the control side; loading again is free. Media
             // that can't be loaded leaves its item silent.
