@@ -510,7 +510,13 @@ impl MixSnapshots {
     /// The actions that make these snapshots from none: each kept as it
     /// is, in order. (The head and a compare in progress aren't kept.)
     pub fn building_actions(&self) -> Vec<SnapshotAction> {
-        self.all().map(|(id, snapshot)| SnapshotAction::KeepSnapshot { id, snapshot: snapshot.clone() }).collect()
+        self.all()
+            .map(|(id, snapshot)| SnapshotAction::KeepSnapshot {
+                id,
+                snapshot: snapshot.clone(),
+                head: self.head == Some(id),
+            })
+            .collect()
     }
 
     /// The snapshots from whatever a merged document holds: each id once,
@@ -607,7 +613,7 @@ impl MixSnapshots {
                 next.order.retain(|other| other != id);
                 next.order.insert(*to as usize, *id);
             }
-            SnapshotAction::KeepSnapshot { id, snapshot } => {
+            SnapshotAction::KeepSnapshot { id, snapshot, head } => {
                 if self.snapshots.contains_key(id) {
                     return Err(SnapshotError::SnapshotExists { id: *id });
                 }
@@ -617,6 +623,9 @@ impl MixSnapshots {
                 }
                 next.order.push(*id);
                 next.snapshots.insert(*id, snapshot.clone());
+                if *head {
+                    next.head = Some(*id);
+                }
             }
             SnapshotAction::CompareSnapshot { id } => {
                 let snapshot = get(*id)?;
@@ -685,7 +694,13 @@ pub enum SnapshotAction {
     CompareSnapshot { id: SnapshotId },
     /// Keep a snapshot as it is, at the end of the list: what a project
     /// is built or imported with.
-    KeepSnapshot { id: SnapshotId, snapshot: Snapshot },
+    KeepSnapshot {
+        id: SnapshotId,
+        snapshot: Snapshot,
+        /// It's the head (the one last taken or put back).
+        #[serde(default)]
+        head: bool,
+    },
 }
 
 /// Why a snapshot action was refused.

@@ -392,14 +392,17 @@ fn keep_stores_a_snapshot_as_it_is_and_building_makes_them_again() {
         .iter()
         .fold(MixSnapshots::default(), |built, action| built.apply(action, song.mix()).expect("allowed").0);
     assert_eq!(built.all().collect::<Vec<_>>(), snapshots.all().collect::<Vec<_>>());
+    assert_eq!(built.head, Some(s(2)));
     let again = KeepSnapshot {
         id: s(1),
         snapshot: snapshots.get(s(1)).expect("there").clone(),
+        head: false,
     };
     assert_eq!(snapshots.apply(&again, song.mix()).map(|_| ()), Err(SnapshotError::SnapshotExists { id: s(1) }));
     let same_name = KeepSnapshot {
         id: s(3),
         snapshot: snapshots.get(s(1)).expect("there").clone(),
+        head: false,
     };
     assert_eq!(snapshots.apply(&same_name, song.mix()).map(|_| ()), Err(SnapshotError::NameTaken));
 }
