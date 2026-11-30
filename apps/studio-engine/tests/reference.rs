@@ -101,8 +101,8 @@ const AS_OPENED: Set = Set {
         ),
         (
             "markers-only",
-            "no items, so the new song is 0 frames; the old render is its guide alone to \"Bridge end\" (MIX_RENDER was given \
-             `to`); needs the guide and markers",
+            "the guide only: the old render is its guide alone to \"Bridge end\" (MIX_RENDER was given `to`); the length agrees \
+             now that the song ends at its last region (render::song_end); needs the guide",
         ),
         (
             "multitrack-click",
@@ -128,14 +128,10 @@ const AS_OPENED: Set = Set {
 const PLAIN: Set = Set {
     name: "plain (FTS_SESSION_PREPARE=0: the file alone)",
     folder: "plain/",
-    expected_to_fail: &[
-        (
-            "markers-only",
-            "no items, so the new song is 0 frames; the old render is 12 s of silence to \"Bridge end\" (MIX_RENDER was given \
-             `to`, and `full: true`: its default path wrote 0 frames though it answered 12 s); the difference is silence, the \
-             length isn't; needs the song's end from its markers",
-        ),
-    ],
+    // markers-only passes since the song ends at its last region
+    // (`render::song_end`): 12 s of silence, as the old render to "Bridge
+    // end" was.
+    expected_to_fail: &[],
 };
 
 /// One session's comparison.

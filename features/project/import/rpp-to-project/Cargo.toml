@@ -19,6 +19,7 @@ tempo-map.workspace = true
 marker.workspace = true
 routing.workspace = true
 mixer.workspace = true
+group.workspace = true
 fx-chain.workspace = true
 automation.workspace = true
 item.workspace = true

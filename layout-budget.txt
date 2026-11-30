@@ -40,7 +40,7 @@
    9 fx-chain
    0 gdtf
    2 graph-engine
-   0 group
+   6 group
    0 hits-dsp
    1 interchange
   14 item
@@ -73,7 +73,7 @@
   11 mic-modeling-dsp
    0 mic-modeling-view
    1 midi
-   0 mix-snapshot
+   6 mix-snapshot
   10 mixer
   11 modulation-dsp
    0 modulation-view
@@ -96,7 +96,7 @@
    1 project-conformance
    0 project-conversion
    2 project-document
-   0 render
+   6 render
   13 reverb-dsp
    0 reverb-view
   12 routing

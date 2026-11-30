@@ -8,7 +8,9 @@
 use automation::{Envelope, EnvelopeId, Mode, Point, Shape, Target};
 use fx_chain::{Chain, ChainSlots, EffectId, Slot, SlotId};
 use marker::{MarkId, Marker, Marks, Region};
-use mixer::{Input, Monitoring, Strip};
+use group::Groups;
+use mixer::{Input, Look, MasterOutput, Monitoring, PanMode, Settings, Strip};
+use project::TrackEntry;
 use routing::{Channels, Destination, MidiRoute, Send, SendId, Tap};
 use rpp::{
     FxChainNode, FxPlugin, PluginType, ReaperProject,
@@ -104,8 +106,62 @@ pub(crate) fn master(file: &ReaperProject, notes: &mut Notes) -> Strip {
         gain: gain.clamp(0.0, mixer::MAX_GAIN),
         pan: pan.clamp(-1.0, 1.0),
         muted: properties.master_mute_solo.is_some_and(|bits| bits & 1 != 0),
+        pan_mode: properties.master_pan_mode.and_then(PanMode::from_reaper),
         ..Strip::default()
     }
+}
+
+/// The mixer's settings: the project's pan mode (`PANMODE`) and law
+/// (`PANLAW`, which the reader keeps whole: only 1, 0 dB, is carried), and
+/// the master's hardware output (`MASTERHWOUT`: its first output, as a
+/// pair, and its mute; its level the reader keeps whole, so unity).
+pub(crate) fn mixing(file: &ReaperProject) -> Settings {
+    let properties = &file.properties;
+    let master_outputs = match properties.master_hw_out {
+        Some((output, _, _, _, mute, ..)) if output >= 0 => vec![MasterOutput {
+            outputs: Channels {
+                start: (output & 1023) as u32,
+                count: 2,
+            },
+            muted: mute != 0,
+            ..MasterOutput::default()
+        }],
+        Some(_) | None => Settings::default().master_outputs,
+    };
+    Settings {
+        pan_mode: properties.pan_mode.and_then(PanMode::from_reaper).unwrap_or_default(),
+        master_outputs,
+        ..Settings::default()
+    }
+}
+
+/// A track's look: its colour (`PEAKCOL`, as markers' are read).
+pub(crate) fn look(from: &rpp::Track) -> Look {
+    Look {
+        color: from.peak_color.and_then(color),
+        icon: None,
+    }
+}
+
+/// The groups and VCAs: every track's `GROUP_FLAGS` (slots 1–32) and
+/// `GROUP_FLAGS_HIGH` (33–64), read as the old `TrackGrouping` read them
+/// (`group::from_flags`). The file holds no names the reader keeps.
+pub(crate) fn groups(file: &ReaperProject, tracks: &[TrackEntry]) -> Groups {
+    let flags = file.tracks.iter().enumerate().filter_map(|(n, from)| {
+        if from.group_flags.is_none() && from.group_flags_high.is_none() {
+            return None;
+        }
+        let mut flags: group::Flags = [0; group::FIELDS];
+        for (field, mask) in flags.iter_mut().enumerate() {
+            let low = from.group_flags.as_ref().and_then(|masks| masks.get(field)).copied().unwrap_or(0);
+            let high = from.group_flags_high.as_ref().and_then(|masks| masks.get(field)).copied().unwrap_or(0);
+            *mask = u128::from(low) | (u128::from(high) << 32);
+        }
+        Some((track_id(n), flags))
+    });
+    let found = group::from_flags(flags, []);
+    let tracks = track::Tracks::from_tracks(tracks.iter().map(|entry| entry.track.clone()));
+    Groups::from_parts(found, true, &tracks)
 }
 
 /// A track's strip: `VOLPAN`, `MUTESOLO` (`project_loader.rs:371-383`),
@@ -132,6 +188,19 @@ pub(crate) fn strip(from: &rpp::Track, place: &Place, notes: &mut Notes) -> Stri
             Some(MonitorMode::Off | MonitorMode::Unknown(_)) | None => Monitoring::Off,
         },
         input: record.and_then(|record| input(record.input)),
+        solo_safe: from.mutesolo.as_ref().is_some_and(|mutesolo| mutesolo.solo_defeat),
+        // `VOLPAN`'s third field; -1 is the project's.
+        pan_law: from
+            .volpan
+            .as_ref()
+            .map(|volpan| volpan.pan_law)
+            .filter(|law| (mixer::MIN_PAN_LAW..=mixer::MAX_PAN_LAW).contains(law)),
+        // `MAINSEND`'s second field: which channel of its parent it lands on.
+        parent_offset: from
+            .master_send
+            .as_ref()
+            .and_then(|send| u32::try_from(send.unknown_field_2).ok())
+            .map_or(0, |offset| offset.min(routing::MAX_CHANNELS - 2)),
         ..Strip::default()
     }
 }
