@@ -1,0 +1,13 @@
+[package]
+name = "slicing-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "TODO: what a person would call it, in one line"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+editing.workspace = true

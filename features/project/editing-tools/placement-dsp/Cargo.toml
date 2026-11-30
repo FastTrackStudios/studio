@@ -10,3 +10,4 @@ description = "TODO: what a person would call it, in one line"
 kind = "library"
 
 [dependencies]
+editing.workspace = true
