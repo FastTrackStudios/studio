@@ -10381,6 +10381,7 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "automation",
+ "comping",
  "fx-chain",
  "item",
  "marker",
@@ -10399,6 +10400,7 @@ name = "project-conformance"
 version = "0.1.0"
 dependencies = [
  "automation",
+ "comping",
  "fx-chain",
  "item",
  "marker",

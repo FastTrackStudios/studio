@@ -30,6 +30,8 @@ extern crate alloc;
 
 use alloc::{string::String, vec::Vec};
 
+pub mod lanes;
+
 use automation::{Automation, AutomationAction, AutomationError, Envelope, Target};
 use fx_chain::{ChainSlots, FxAction, FxChains, FxError};
 use item::{Item, ItemAction, ItemError, Items};
@@ -40,6 +42,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tempo_map::{TempoAction, TempoError, TempoMap};
 use track::{Track, TrackAction, TrackError, TrackId, Tracks};
+
+use self::lanes::{Compings, LaneAction, OwnedComping, Owner, TakesAction};
 
 /// The project, as values: what's shown and played.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -53,6 +57,8 @@ pub struct ProjectState {
     pub mixer: Mixer,
     pub fx: FxChains,
     pub automation: Automation,
+    /// Every track's lanes and comps, and every item's takes.
+    pub compings: Compings,
 }
 
 /// A track and its channel strip, as a description has them: one object.
@@ -96,6 +102,9 @@ pub struct Parts {
     pub fx: Vec<ChainSlots>,
     #[serde(default)]
     pub envelopes: Vec<Envelope>,
+    /// Each owner's lanes and comps: a track's, an item's takes.
+    #[serde(default)]
+    pub compings: Vec<OwnedComping>,
 }
 
 impl From<Parts> for ProjectState {
@@ -120,7 +129,21 @@ impl From<Parts> for ProjectState {
             mixer,
             fx,
             automation: Automation::default(),
+            compings: Compings::default(),
         };
+        for owned in parts.compings {
+            if project.has_owner(owned.owner) && project.compings.get(owned.owner).is_none() {
+                project.compings.set(owned.owner, owned.comping);
+            }
+        }
+        // An item on a lane its track doesn't have is on none.
+        let items = project.items.all().iter().cloned().map(|mut item| {
+            if item.lane.is_some_and(|lane| !project.compings.has_lane(Owner::Track(item.track), lane)) {
+                item.lane = None;
+            }
+            item
+        });
+        project.items = Items::from_items(items.collect::<Vec<_>>());
         project.automation = Automation::from_envelopes(parts.envelopes).retain_targets(|target| project.has_target(target));
         project
     }
@@ -146,6 +169,7 @@ impl From<ProjectState> for Parts {
             master: project.mixer.master,
             fx: project.fx.chains().to_vec(),
             envelopes: project.automation.envelopes().to_vec(),
+            compings: project.compings.all().to_vec(),
         }
     }
 }
@@ -193,6 +217,8 @@ impl ProjectState {
         self.fx = self.fx.with_owners(&self.tracks, &self.items);
         let automation = self.automation.retain_targets(|target| self.has_target(target));
         self.automation = automation;
+        let owners: Vec<Owner> = self.compings.all().iter().map(|owned| owned.owner).filter(|owner| !self.has_owner(*owner)).collect();
+        self.compings.retain(|owner| !owners.contains(&owner));
         self
     }
 
@@ -231,7 +257,19 @@ impl ProjectState {
                 if let Some(track) = onto.filter(|track| self.tracks.get(*track).is_none()) {
                     return Err(ProjectRefusal::NoTrackForItem { track }.into());
                 }
+                if let ItemAction::SetTake { id, take } = action {
+                    self.check_take_lane(*id, take.lane)?;
+                }
                 next.items = self.items.apply(action)?;
+                match action {
+                    ItemAction::AddItem { item } => next.check_item_lanes(item.id)?,
+                    ItemAction::MoveItem { id, .. } | ItemAction::SetItemLane { id, .. } => next.check_item_lanes(*id)?,
+                    // The second part has the same takes.
+                    ItemAction::SplitItem { id, new_id, .. } => {
+                        next.compings.set(Owner::Item(*new_id), self.comping(Owner::Item(*id)));
+                    }
+                    _ => {}
+                }
                 next = next.settle(&self.tracks);
             }
             ProjectAction::Tempo(action) => next.tempo = self.tempo.apply(action)?,
@@ -256,6 +294,8 @@ impl ProjectState {
                 }
                 next.automation = self.automation.apply(action)?;
             }
+            ProjectAction::Lanes(action) => next = self.apply_lanes(action)?,
+            ProjectAction::Takes(action) => next = self.apply_takes(action)?,
             ProjectAction::History(_) => {}
         }
         Ok(next)
@@ -292,7 +332,18 @@ impl ProjectState {
             }
             .into()
         }));
+        let owned = |track: bool| {
+            self.compings
+                .all()
+                .iter()
+                .filter(move |owned| matches!(owned.owner, Owner::Track(_)) == track)
+                .flat_map(|owned| lanes::building_actions(owned.owner, &owned.comping))
+                .map(ProjectAction::Lanes)
+        };
+        // A track's lanes before the items on them; an item's takes after it.
+        actions.extend(owned(true));
         actions.extend(self.items.all().iter().map(|item| ItemAction::AddItem { item: item.clone() }.into()));
+        actions.extend(owned(false));
         if self.tempo != TempoMap::default() {
             actions.push(
                 TempoAction::ReplaceTempoMap {
@@ -474,6 +525,8 @@ pub enum ProjectAction {
     Mixer(MixerAction),
     Fx(FxAction),
     Automation(AutomationAction),
+    Lanes(LaneAction),
+    Takes(TakesAction),
     History(HistoryAction),
 }
 
@@ -494,7 +547,9 @@ from_actions!(
     Routing(RoutingAction),
     Mixer(MixerAction),
     Fx(FxAction),
-    Automation(AutomationAction)
+    Automation(AutomationAction),
+    Lanes(LaneAction),
+    Takes(TakesAction)
 );
 
 /// How an action relates to undo.
@@ -593,6 +648,9 @@ impl ProjectAction {
                 F::SetParameter { .. } => "Effect parameter",
                 F::SetEffectState { .. } => "Effect state",
             },
+            ProjectAction::Lanes(action) => lanes::undo_name(&action.action),
+            ProjectAction::Takes(TakesAction::ExplodeTakes { .. }) => "Explode takes to lanes",
+            ProjectAction::Takes(TakesAction::ImplodeTakes { .. }) => "Implode lanes to takes",
             ProjectAction::Automation(action) => match action {
                 A::AddEnvelope { .. } => "Add envelope",
                 A::RemoveEnvelope { .. } => "Remove envelope",
@@ -630,6 +688,8 @@ pub enum ProjectError {
     #[error(transparent)]
     Automation(#[from] AutomationError),
     #[error(transparent)]
+    Comping(#[from] comping::CompingError),
+    #[error(transparent)]
     Project(#[from] ProjectRefusal),
 }
 
@@ -641,6 +701,18 @@ pub enum ProjectRefusal {
     NoTrackForItem { track: TrackId },
     #[error("there's nothing for an envelope on {target:?} to move")]
     NoSuchTarget { target: Target },
+    #[error("there's no {owner:?} to have lanes")]
+    NoSuchOwner { owner: Owner },
+    #[error("{owner:?} has no lane {}", lane.0)]
+    NoSuchLane { owner: Owner, lane: comping::LaneId },
+    #[error("items sit on lane {}: move or remove them first", lane.0)]
+    LaneInUse { lane: comping::LaneId },
+    #[error("item {} has no takes to explode", item.0)]
+    NoTakes { item: item::ItemId },
+    #[error("exploding needs {expected} new item ids, not {got}")]
+    WrongIdCount { expected: u32, got: u32 },
+    #[error("only two or more items exactly over each other on different lanes of one track implode")]
+    CantImplode,
     #[error("there's nothing of yours to undo")]
     NothingToUndo,
     #[error("there's nothing to redo")]
