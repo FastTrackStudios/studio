@@ -3718,6 +3718,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "drum-trigger-view"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "atomic_float",
+ "dioxus",
+ "drum-trigger-dsp",
+ "dsp-core",
+ "fontique 0.12.0",
+ "fts-audio-ui",
+ "kurbo 0.13.1",
+ "nice-plug",
+ "nice-plug-dioxus",
+ "peniko 0.6.1",
+ "plugin-core",
+ "serde_json",
+ "theme",
+]
+
+[[package]]
 name = "dsp-core"
 version = "0.1.0"
 dependencies = [
@@ -7903,6 +7923,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mic-modeling-view"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "dioxus",
+ "dsp-core",
+ "fontique 0.12.0",
+ "fts-audio-ui",
+ "kurbo 0.13.1",
+ "mic-modeling-dsp",
+ "nice-plug",
+ "nice-plug-dioxus",
+ "peniko 0.6.1",
+ "plugin-core",
+ "serde_json",
+]
+
+[[package]]
 name = "midi"
 version = "0.1.0"
 dependencies = [
@@ -8003,6 +8041,32 @@ name = "modulation-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+]
+
+[[package]]
+name = "modulation-view"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "atomic_float",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "dsp-core",
+ "fontique 0.12.0",
+ "fts-audio-ui",
+ "kurbo 0.13.1",
+ "modulation-dsp",
+ "nice-plug",
+ "nice-plug-dioxus",
+ "parking_lot",
+ "peniko 0.6.1",
+ "plugin-core",
+ "plugin-editor",
+ "serde_json",
+ "theme",
+ "vello",
+ "web-time",
 ]
 
 [[package]]
