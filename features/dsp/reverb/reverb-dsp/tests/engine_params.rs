@@ -3,7 +3,7 @@
 //! late stage. All defaults must be bit-transparent against a chain
 //! that never touched the new param structs.
 
-use reverb_dsp::AlgorithmType;
+use reverb::AlgorithmType;
 use reverb_dsp::algorithm::{MagnetoParams, NonLinearParams, ShimmerFeedbackMode, ShimmerParams};
 use reverb_dsp::chain::ReverbChain;
 
@@ -313,4 +313,14 @@ fn nonlinear_late_stage_adds_tail() {
         e_on > e_off * 5.0 && e_on > 1e-12,
         "late stage must ring past the burst: on={e_on:e} off={e_off:e}"
     );
+}
+
+/// The `reverb` contract states the synced times' note values by number
+/// (it can't name `dsp-core`'s table): the numbers are that table's.
+#[test]
+fn the_contracts_note_values_are_dsp_cores() {
+    use dsp_core::time::{Flavour, MusicalTime, NoteValue};
+    assert_eq!(reverb::NOTE_VALUES as usize, MusicalTime::COUNT);
+    assert_eq!(reverb::PREDELAY_DEFAULT_NOTE as usize, MusicalTime::new(NoteValue::Sixteenth, Flavour::Straight).index());
+    assert_eq!(reverb::DECAY_DEFAULT_NOTE as usize, MusicalTime::new(NoteValue::Half, Flavour::Straight).index());
 }

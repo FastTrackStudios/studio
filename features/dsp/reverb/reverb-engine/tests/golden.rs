@@ -9,7 +9,8 @@ use audio::Audio;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::golden::{Golden, signal};
 use processor::{Format, Rig};
-use reverb_dsp::{AlgorithmType, ReverbChain};
+use reverb::AlgorithmType;
+use reverb_dsp::ReverbChain;
 use reverb_engine::Reverb;
 use time::{Block, SampleRate};
 

@@ -244,8 +244,8 @@ pub static SPECIAL: EchoDesign = EchoDesign {
 /// silkscreened and its accent shifted so the variants are still distinct.
 #[must_use]
 pub fn design_for(profile_id: &str) -> &'static EchoDesign {
-    match delay_dsp::profiles::category_of(profile_id)
-        .map(|(c, _)| delay_dsp::profiles::CATEGORIES[c].id)
+    match delay::profiles::category_of(profile_id)
+        .map(|(c, _)| delay::profiles::CATEGORIES[c].id)
     {
         Some("digital") => &DIGITAL,
         Some("tape") => &TAPE,
@@ -259,7 +259,7 @@ pub fn design_for(profile_id: &str) -> &'static EchoDesign {
 /// How lit the centrepiece is for a variant inside its family.
 #[must_use]
 pub fn variant_lift(profile_id: &str) -> f64 {
-    match delay_dsp::profiles::category_of(profile_id) {
+    match delay::profiles::category_of(profile_id) {
         Some((_, index)) => (index as f64).mul_add(0.22, 1.0),
         None => 1.0,
     }
@@ -370,8 +370,8 @@ pub fn EchoFace(
 ) -> Element {
     let _ = frame;
     let design = design_for(&profile_id);
-    let profile = delay_dsp::profiles::profile_by_id(&profile_id)
-        .unwrap_or(&delay_dsp::profiles::PROFILES[0]);
+    let profile = delay::profiles::profile_by_id(&profile_id)
+        .unwrap_or(&delay::profiles::PROFILES[0]);
     let scale = fts_audio_ui::hardware::panel::panel_scale(W, H, fts_audio_ui::shell::RAIL_W);
 
     let value = |name: &str| handles.get(name).map_or(0.5, |h| f64::from(h.normalized()));
@@ -382,7 +382,7 @@ pub fn EchoFace(
     // which put the small knobs' numbers ~20 px lower than the large ones — a
     // ragged row that, on the saturator, dropped SAG/HEAT/TILT straight onto
     // the rule under the curve display.
-    let category_label = delay_dsp::profiles::CATEGORIES
+    let category_label = delay::profiles::CATEGORIES
         .iter()
         .find(|c| c.profiles.contains(&profile.id))
         .map_or("Delay", |c| c.label);

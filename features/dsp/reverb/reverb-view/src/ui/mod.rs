@@ -6,6 +6,7 @@
 //! here.
 
 pub mod faces;
+pub mod forms;
 
 /// The live picture of what the effect is doing — one widget, two painters:
 /// WGSL where the renderer hands over a device, vectors where it does not.
@@ -18,6 +19,8 @@ pub mod viz;
 pub mod control_view;
 #[cfg(feature = "reverb-native")]
 pub mod eq_view;
+#[cfg(feature = "reverb-native")]
+pub mod ir_library;
 #[cfg(feature = "reverb-native")]
 pub(crate) use plugin_core::editor::param_adapter;
 #[cfg(feature = "reverb-native")]

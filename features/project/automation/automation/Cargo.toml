@@ -14,6 +14,7 @@ track.workspace = true
 item.workspace = true
 routing.workspace = true
 fx-chain.workspace = true
+parameters.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

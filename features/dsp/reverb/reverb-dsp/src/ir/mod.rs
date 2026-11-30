@@ -1,4 +1,5 @@
-//! Impulse-response loading, transformation, library and async engine.
+//! Impulse-response loading, transformation and async engine (the file
+//! browser's list is `reverb-view`'s).
 //!
 //! Mirrors the design of REEV-R (<https://github.com/tiagolr/reevr>):
 //! load an IR from disk, apply non-destructive transforms (trim,
@@ -16,12 +17,10 @@
 
 pub mod asset;
 pub mod engine;
-pub mod library;
 pub mod prepared;
 pub mod transforms;
 
 pub use self::engine::{ImpulseReshaper, IrEngine, IrJob, IrResult, ReshapeJob};
 pub use asset::{IrAsset, IrLoadError};
-pub use library::{IrEntry, IrLibrary};
 pub use prepared::{IrTrash, PreparedIr, PreparedIrPair};
 pub use transforms::{ChannelLayout, IrTransforms};

@@ -9,7 +9,8 @@ use std::sync::Arc;
 use signal_dsp::graph::{self, BuildOptions};
 use signal_dsp::host::NoHost;
 use signal_dsp::kit::{KitPieces, drum_kit};
-use signal_dsp::session::{HitBus, Session, SessionId};
+use signal_dsp::session::{HitBus, Session};
+use signal::SessionId;
 use signal_dsp::{BlockFactory, BuiltinFactory};
 
 const SR: f32 = 48_000.0;

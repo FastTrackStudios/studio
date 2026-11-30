@@ -10,6 +10,7 @@ description = "The reverb on the engine: reverb-dsp's chain as a processor, its 
 kind = "impl"
 
 [dependencies]
+reverb.workspace = true
 reverb-dsp.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }
 parameters.workspace = true

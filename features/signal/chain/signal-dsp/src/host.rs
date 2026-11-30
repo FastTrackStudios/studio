@@ -13,28 +13,7 @@ use core::fmt;
 
 use serde::{Deserialize, Serialize};
 
-/// A file a block needs (a NAM capture, a cab IR, a sample): what a preset
-/// stores, and what the host resolves. Captures are private (AGENTS.md), so
-/// a preset only ever names them.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct AssetRef {
-    /// A path, or a host-defined reference (`rig-library:guitar/models/…`).
-    pub path: String,
-    /// The content hash, when the preset knows it: lets a host find the same
-    /// file under another path, and refuse a different one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blake3: Option<String>,
-}
-
-impl AssetRef {
-    #[must_use]
-    pub fn path(path: impl Into<String>) -> Self {
-        Self {
-            path: path.into(),
-            blake3: None,
-        }
-    }
-}
+pub(crate) use signal::AssetRef;
 
 /// Why a host call failed.
 #[derive(Clone, Debug, PartialEq, Eq)]

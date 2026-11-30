@@ -401,8 +401,8 @@ pub fn character_legends(profile_id: &str) -> (&'static str, &'static str) {
 /// tell at a glance which one you are on.
 #[must_use]
 pub fn design_for(profile_id: &str) -> &'static SpaceDesign {
-    match reverb_dsp::profiles::category_of(profile_id)
-        .map(|(c, _)| reverb_dsp::profiles::CATEGORIES[c].id)
+    match reverb::profiles::category_of(profile_id)
+        .map(|(c, _)| reverb::profiles::CATEGORIES[c].id)
     {
         Some("ir") => &IR,
         Some("hall") => &HALL,
@@ -421,7 +421,7 @@ pub fn design_for(profile_id: &str) -> &'static SpaceDesign {
 /// Small, but it means the variants are visibly different and not just re-labelled.
 #[must_use]
 pub fn variant_lift(profile_id: &str) -> f64 {
-    match reverb_dsp::profiles::category_of(profile_id) {
+    match reverb::profiles::category_of(profile_id) {
         Some((_, index)) => (index as f64).mul_add(0.22, 1.0),
         None => 1.0,
     }
@@ -448,8 +448,8 @@ pub fn SpaceFace(
 ) -> Element {
     let _ = frame;
     let design = design_for(&profile_id);
-    let profile = reverb_dsp::profiles::profile_by_id(&profile_id)
-        .unwrap_or(&reverb_dsp::profiles::PROFILES[0]);
+    let profile = reverb::profiles::profile_by_id(&profile_id)
+        .unwrap_or(&reverb::profiles::PROFILES[0]);
     let scale = fts_audio_ui::hardware::panel::panel_scale(W, H, fts_audio_ui::shell::RAIL_W);
 
     // The picture is drawn from the controls, so it moves with them.
@@ -515,7 +515,7 @@ pub fn SpaceFace(
             }
             Silkscreen {
                 scale, x: 150.0, y: 60.0, width: 260.0,
-                text: reverb_dsp::profiles::CATEGORIES
+                text: reverb::profiles::CATEGORIES
                     .iter()
                     .find(|c| c.profiles.contains(&profile.id))
                     .map_or("Reverb", |c| c.label)
@@ -669,7 +669,7 @@ fn IrBrowser(ink: String, accent: String) -> Element {
         if !*scanned.read() {
             scanned.set(true);
             let mut library =
-                reverb_dsp::ir::IrLibrary::new(crate::ui::params::ir_library_root());
+                crate::ui::ir_library::IrLibrary::new(crate::ui::params::ir_library_root());
             let _ = library.rescan();
             entries.set(
                 library

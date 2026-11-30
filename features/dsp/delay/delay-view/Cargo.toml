@@ -19,10 +19,8 @@ delay-viz = ["dep:blitz-dom", "blitz-dom/custom-widget", "dep:bytemuck", "bytemu
 delay-native = ["delay-ui", "dep:plugin-core", "plugin-core/fx-delay", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-delay", "dep:theme", "dep:atomic_float", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot"]
 
 [dependencies]
-# To redirect to the `delay` contract once it exists: the face reads the
-# effect's parameters and profiles from the library today.
-delay-dsp.workspace = true
-dsp-core.workspace = true
+# The delay's parameters and profiles: the contract, not the DSP.
+delay.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true
 peniko.workspace = true
@@ -47,6 +45,7 @@ crossbeam-channel = { workspace = true, optional = true }
 fontique.workspace = true
 
 [dev-dependencies]
+parameters.workspace = true
 nice-plug.workspace = true
 serde_json.workspace = true
 
@@ -55,3 +54,8 @@ name = "param_round_trip"
 path = "tests/param_round_trip.rs"
 required-features = ["delay-native"]
 
+
+[[test]]
+name = "parameters"
+path = "tests/parameters.rs"
+required-features = ["delay-native"]

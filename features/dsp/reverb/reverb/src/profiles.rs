@@ -1,4 +1,4 @@
-//! Reverb profiles — the seven families a reverb comes in, and which engine
+//! Reverb profiles (moved from `reverb-dsp`) — the seven families a reverb comes in, and which engine
 //! each one is.
 //!
 //! `reverb-dsp` ships fifteen algorithms and their variants, which is a list of
@@ -14,7 +14,7 @@
 //! clouds, blooms, swells. Special holds the ones that are effects wearing a
 //! reverb's clothes: shimmer, chorale, magneto, non-linear.
 //!
-//! This crate is pure data: which profiles exist, which family each belongs to,
+//! This module is pure data: which profiles exist, which family each belongs to,
 //! and which engine and variant it selects. No GUI, no framework deps — the
 //! same split `comp-profiles` has, and for the same reason.
 
@@ -320,6 +320,8 @@ pub fn rail_click_target(current_index: usize, clicked_category: usize) -> usize
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec::Vec;
+
     use super::*;
 
     #[test]

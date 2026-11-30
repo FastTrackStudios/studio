@@ -26,7 +26,7 @@ use parameters::{Normalized, ParameterId};
 use plugin_host::{Format, InstanceAction, InstanceId, PluginError, PluginHost, PluginHostRef, PluginId};
 use processor::Processor;
 use project_graph::Takes;
-use reverb_dsp::AlgorithmType;
+use reverb::AlgorithmType;
 use serde::Serialize;
 use time::SampleRate;
 
@@ -167,7 +167,7 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
         }
         "signal" => {
             let text = slot.state.as_deref().ok_or_else(|| failed("its state holds no chain".into()))?;
-            let preset: signal_dsp::state::Preset = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
+            let preset: signal::Chain = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
             signal_chain(&preset, making).map_err(failed)?
         }
         block if BLOCKS.contains(&block) => signal_chain(&one_block(block), making).map_err(failed)?,
@@ -181,25 +181,26 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
 }
 
 /// A chain of one signal block, `name`, at its defaults.
-pub fn one_block(name: &str) -> signal_dsp::state::Preset {
-    signal_dsp::state::Preset {
+pub fn one_block(name: &str) -> signal::Chain {
+    signal::Chain {
         name: name.into(),
         inputs: 2,
         outputs: 2,
-        lanes: vec![signal_dsp::state::LaneSpec {
+        lanes: vec![signal::Layer {
             name: "Main".into(),
             input: vec![0, 1],
             output: 0,
-            blocks: vec![signal_dsp::state::BlockSpec::signal(name, name)],
-            ..signal_dsp::state::LaneSpec::default()
+            blocks: vec![signal::Block::signal(name, name)],
+            ..signal::Layer::default()
         }],
         macros: Vec::new(),
+        bypass: false,
     }
 }
 
 /// `preset` built and installed in a signal chain on the engine. Every block
 /// must build: one that doesn't is a failure, not a quieter chain.
-fn signal_chain(preset: &signal_dsp::state::Preset, making: Making) -> Result<Box<dyn Processor>, String> {
+fn signal_chain(preset: &signal::Chain, making: Making) -> Result<Box<dyn Processor>, String> {
     let factories: [&dyn signal_dsp::BlockFactory; 1] = [&signal_dsp::BuiltinFactory];
     let options = signal_dsp::BuildOptions {
         sample_rate: making.rate.hz() as f32,

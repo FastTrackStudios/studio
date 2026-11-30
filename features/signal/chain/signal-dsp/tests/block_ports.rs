@@ -9,8 +9,13 @@ use plugin_processors::param::ParamSpec;
 use signal_dsp::block::{BuildContext, Built, Unavailable};
 use signal_dsp::graph::{self, BuildOptions};
 use signal_dsp::host::NoHost;
-use signal_dsp::state::{BlockSpec, LaneSpec, Preset, SendSpec};
-use signal_dsp::{Backend, BlockFactory, BlockKind, BuiltinFactory, Platforms, Processor};
+use signal::Block as BlockSpec;
+use signal::Layer as LaneSpec;
+use signal::Chain as Preset;
+use signal::LayerSend as SendSpec;
+use signal_dsp::{Backend, BlockFactory, BuiltinFactory, Processor};
+use signal::BlockKind;
+use signal::platform::Platforms;
 
 const SR: f32 = 48_000.0;
 const MAX: usize = 512;
@@ -121,6 +126,7 @@ fn preset(bypass_piano: bool) -> Preset {
     let mut piano = BlockSpec::signal("piano", "piano");
     piano.bypass = bypass_piano;
     Preset {
+        bypass: false,
         name: "Piano".into(),
         inputs: 2,
         outputs: 4,

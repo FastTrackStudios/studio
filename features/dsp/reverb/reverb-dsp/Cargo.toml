@@ -10,6 +10,7 @@ description = "Reverb: sixteen algorithms, convolution with impulse responses, t
 kind = "library"
 
 [dependencies]
+reverb.workspace = true
 crossbeam-channel = "0.5"
 dsp-core = { workspace = true, features = ["audio", "modulation"] }
 pitch-dsp.workspace = true

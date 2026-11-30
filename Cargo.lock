@@ -1151,6 +1151,7 @@ version = "0.1.0"
 dependencies = [
  "fx-chain",
  "item",
+ "parameters",
  "routing",
  "schemars",
  "serde",
@@ -3157,9 +3158,17 @@ version = "0.1.3"
 source = "git+https://www.github.com/FastTrackStudios/blitz?rev=c995d2722c3c9ece4882d28474b70e71ee7bb277#c995d2722c3c9ece4882d28474b70e71ee7bb277"
 
 [[package]]
+name = "delay"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "delay-dsp"
 version = "0.1.0"
 dependencies = [
+ "delay",
  "dsp-core",
  "pitch-dsp",
 ]
@@ -3173,15 +3182,15 @@ dependencies = [
  "blitz-dom",
  "bytemuck",
  "crossbeam-channel",
- "delay-dsp",
+ "delay",
  "dioxus",
  "dioxus-native-dom",
- "dsp-core",
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
@@ -4108,8 +4117,6 @@ dependencies = [
  "anyrender",
  "atomic_float",
  "dioxus",
- "drum-trigger-dsp",
- "dsp-core",
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
@@ -4194,7 +4201,6 @@ dependencies = [
  "bytemuck",
  "dioxus",
  "dioxus-native-dom",
- "dsp-core",
  "dynamics-dsp",
  "eq-dsp",
  "eq-view",
@@ -4559,7 +4565,6 @@ dependencies = [
  "components",
  "dioxus",
  "dioxus-native",
- "dsp-core",
  "eq-dsp",
  "fontique 0.12.0",
  "fts-audio-ui",
@@ -4638,6 +4643,15 @@ dependencies = [
  "autocfg",
  "indenter",
  "once_cell",
+]
+
+[[package]]
+name = "face"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "parameters",
 ]
 
 [[package]]
@@ -8436,6 +8450,7 @@ version = "0.1.0"
 dependencies = [
  "dsp-core",
  "facet",
+ "parameters",
  "serde",
  "serde_json",
 ]
@@ -8737,11 +8752,9 @@ version = "0.1.0"
 dependencies = [
  "anyrender",
  "dioxus",
- "dsp-core",
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
- "mic-modeling-dsp",
  "nice-plug",
  "nice-plug-dioxus",
  "peniko 0.6.1",
@@ -10997,6 +11010,7 @@ version = "0.1.0"
 dependencies = [
  "atomic_float",
  "crossbeam-channel",
+ "delay",
  "delay-dsp",
  "dioxus",
  "dsp-core",
@@ -11010,6 +11024,7 @@ dependencies = [
  "nice-plug",
  "nice-plug-dioxus",
  "parking_lot",
+ "reverb",
  "reverb-dsp",
  "saturation-dsp",
  "theme",
@@ -11083,6 +11098,7 @@ dependencies = [
 name = "plugin-processors"
 version = "0.1.0"
 dependencies = [
+ "delay",
  "delay-dsp",
  "drum-trigger-dsp",
  "dsp-core",
@@ -11091,6 +11107,7 @@ dependencies = [
  "facet",
  "facet-styx",
  "libm",
+ "reverb",
  "reverb-dsp",
  "saturation-dsp",
  "transient-dsp",
@@ -12230,6 +12247,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "reverb"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "reverb-dsp"
 version = "0.1.0"
 dependencies = [
@@ -12237,6 +12261,7 @@ dependencies = [
  "dsp-core",
  "pitch-dsp",
  "realfft",
+ "reverb",
  "symphonium",
  "thiserror 2.0.21",
 ]
@@ -12251,6 +12276,7 @@ dependencies = [
  "parameters",
  "processor",
  "processor-conformance",
+ "reverb",
  "reverb-dsp",
  "thiserror 2.0.21",
  "time 0.1.0",
@@ -12266,20 +12292,23 @@ dependencies = [
  "bytemuck",
  "dioxus",
  "dioxus-native-dom",
- "dsp-core",
- "eq-dsp",
+ "dioxus-ssr",
  "eq-view",
+ "face",
  "fontique 0.12.0",
  "fts-audio-ui",
+ "futures-channel",
+ "futures-util",
  "kurbo 0.13.1",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
  "plugin-editor",
  "preset-browser",
- "reverb-dsp",
+ "reverb",
  "serde_json",
  "theme",
  "vello",
@@ -12793,7 +12822,6 @@ dependencies = [
  "crossbeam-channel",
  "dioxus",
  "dsp-core",
- "eq-dsp",
  "eq-view",
  "fontique 0.12.0",
  "fts-audio-ui",
@@ -13351,6 +13379,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "plugin-host",
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "signal-dsp"
 version = "0.1.0"
 dependencies = [
@@ -13360,6 +13401,7 @@ dependencies = [
  "plugin-processors",
  "serde",
  "serde_json",
+ "signal",
  "signal-dsp",
  "tracing",
  "vocal-leveling-dsp",
@@ -13376,6 +13418,19 @@ dependencies = [
  "processor-conformance",
  "signal-dsp",
  "time 0.1.0",
+]
+
+[[package]]
+name = "signal-fx-chain"
+version = "0.1.0"
+dependencies = [
+ "fx-chain",
+ "item",
+ "plugin-host",
+ "proptest",
+ "signal",
+ "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]
@@ -13419,6 +13474,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "signal",
  "signal-model",
  "sound-tags",
  "studio-utils",
@@ -14041,6 +14097,7 @@ dependencies = [
  "processor",
  "project",
  "project-graph",
+ "reverb",
  "reverb-dsp",
  "reverb-engine",
  "routing",
@@ -14052,6 +14109,7 @@ dependencies = [
  "serde",
  "serde_json",
  "session-history",
+ "signal",
  "signal-dsp",
  "signal-engine",
  "sound-card",

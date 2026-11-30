@@ -26,7 +26,6 @@ comp-native = ["comp-ui", "dep:plugin-core", "plugin-core/fx-comp", "plugin-core
 # for its side-chain EQ, from eq-dsp).
 dynamics-dsp.workspace = true
 eq-dsp.workspace = true
-dsp-core.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true
 peniko.workspace = true

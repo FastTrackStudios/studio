@@ -15,7 +15,7 @@ use audio::Audio;
 use dsp_core::audio::Processor as _;
 use parameters::{Normalized, ParameterId};
 use processor::{Format, Processor, Rig};
-use reverb_dsp::AlgorithmType;
+use reverb::AlgorithmType;
 use reverb_engine::{Reverb, Settings, ids};
 use time::{Block, SampleRate};
 

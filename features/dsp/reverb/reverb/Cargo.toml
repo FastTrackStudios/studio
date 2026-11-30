@@ -1,0 +1,13 @@
+[package]
+name = "reverb"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The reverb's parameters (ids, names, ranges, units, defaults) and the spaces it offers: its profiles and the engines behind them"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+parameters.workspace = true

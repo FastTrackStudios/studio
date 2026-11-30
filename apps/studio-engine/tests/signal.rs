@@ -14,7 +14,7 @@ use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
 use item::{ItemAction, ItemId};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use project::{Project, ProjectAction};
-use signal_dsp::state::{BlockSpec, LaneSpec, Preset};
+use signal::{Block as BlockSpec, Chain as Preset, Layer as LaneSpec};
 use studio_engine::{Config, EffectStatus, Engine, Output};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
@@ -80,6 +80,7 @@ fn chain_of(blocks: Vec<BlockSpec>) -> String {
             ..LaneSpec::default()
         }],
         macros: Vec::new(),
+        bypass: false,
     })
     .unwrap()
 }

@@ -125,7 +125,7 @@ pub fn App() -> Element {
         // persisted id.
         if stage.profile.value().max(0) as usize != profile_index {
             let ptr = stage.profile.as_ptr();
-            let count = delay_dsp::profiles::PROFILES.len();
+            let count = delay::profiles::PROFILES.len();
             let normalized = if count > 1 {
                 profile_index as f32 / (count - 1) as f32
             } else {
@@ -176,8 +176,8 @@ pub fn App() -> Element {
     .collect();
 
     // One rail entry per family, badged with the space that is active in it.
-    let active_category = delay_dsp::profiles::category_of(profile.id).map_or(0, |(c, _)| c);
-    let items: Vec<ShellItem> = delay_dsp::profiles::CATEGORIES
+    let active_category = delay::profiles::category_of(profile.id).map_or(0, |(c, _)| c);
+    let items: Vec<ShellItem> = delay::profiles::CATEGORIES
         .iter()
         .enumerate()
         .map(|(index, category)| {
@@ -190,7 +190,7 @@ pub fn App() -> Element {
             // which one is showing — clicking cycles them, and nothing else
             // on the rail admits that.
             let at = if index == active_category {
-                delay_dsp::profiles::category_of(profile.id).map_or(0, |(_, v)| v)
+                delay::profiles::category_of(profile.id).map_or(0, |(_, v)| v)
             } else {
                 0
             };
@@ -208,7 +208,7 @@ pub fn App() -> Element {
     let params_for_id = ui.params.clone();
     let strip_host = StackHandle(ui.params.clone());
     let params_for_form = ui.params.clone();
-    let profile_count = delay_dsp::profiles::PROFILES.len();
+    let profile_count = delay::profiles::PROFILES.len();
     let accent = design.accent.to_string();
     let accent_for_form = accent.clone();
 
@@ -225,7 +225,7 @@ pub fn App() -> Element {
                 selected: active_category,
                 accent: accent,
                 on_select_mods: move |(category, mods): (usize, fts_audio_ui::shell::RailModifiers)| {
-                    let index = delay_dsp::profiles::rail_click_target(profile_index, category);
+                    let index = delay::profiles::rail_click_target(profile_index, category);
                     if mods.shift() {
                         // Shift-click STACKS the space instead of replacing
                         // it: serial after the focused stage, or with

@@ -1,4 +1,5 @@
-//! Scan a directory for impulse-response files.
+//! Scan a directory for impulse-response files: the IR browser's list.
+//! Moved from `reverb-dsp` (`ir/library.rs`): it's a file browser, not DSP.
 
 use std::path::{Path, PathBuf};
 

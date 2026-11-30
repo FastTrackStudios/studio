@@ -19,7 +19,8 @@ use audio::Audio;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use parameters::{Normalized, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
-use reverb_dsp::{AlgorithmType, ReverbChain};
+use reverb::AlgorithmType;
+use reverb_dsp::ReverbChain;
 use time::{Block, SampleRate};
 
 /// The reverb's parameters as plain values.

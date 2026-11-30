@@ -32,10 +32,12 @@
 
 extern crate alloc;
 
+mod address;
 pub mod by_section;
 mod items;
 mod maths;
 
+pub use self::address::OTHER;
 pub use self::items::{
     AutomationItem, AutomationItemAction, AutomationItemError, AutomationItemId, AutomationItems, Pool, PoolId, curve_between,
     item_action_schema,

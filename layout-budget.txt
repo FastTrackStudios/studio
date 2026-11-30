@@ -23,12 +23,13 @@
    0 clap-extensions
    2 click-instrument
   12 color-palette
-  50 comping
+  51 comping
    0 comping-dsp
    4 components
    3 control-surface
    0 cradle-mix
    0 daslight
+  17 delay
   16 delay-dsp
    0 delay-view
    5 dmx
@@ -38,7 +39,7 @@
    0 dmx-out-fake
    0 dock
    1 dock-model
-   6 drum-trigger-dsp
+   5 drum-trigger-dsp
    0 drum-trigger-view
   42 dsp-core
   16 dynamics-dsp
@@ -53,10 +54,11 @@
   18 eq-dsp
    3 eq-view
    0 event-dsp
+   1 face
    1 finale-import
   14 fixture
   12 fts-audio-ui
-  20 fx-chain
+  21 fx-chain
    0 gdtf
    6 graph
    2 graph-conformance
@@ -66,7 +68,7 @@
    0 history
    0 hits-dsp
    1 interchange
-  48 item
+  49 item
    2 jobs
    1 jobs-conformance
    0 jobs-fake
@@ -127,7 +129,7 @@
    0 nam-library
    0 nam-plugin-chunk
    2 offline-device
-   7 parameters
+  47 parameters
   12 patch
    0 performance-meter
    0 pitch-detection-dsp
@@ -136,14 +138,14 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-   5 plugin-host
+  14 plugin-host
    1 plugin-host-conformance
    1 plugin-host-fake
    7 plugin-instance
    4 plugin-processors
    4 preset-browser
    1 pro-tools
-  78 processor
+  79 processor
   13 processor-conformance
   15 project
    3 project-conformance
@@ -158,6 +160,7 @@
    0 render-ahead
    1 render-conformance
    0 render-fake
+  18 reverb
   17 reverb-dsp
    2 reverb-engine
    0 reverb-view
@@ -179,8 +182,10 @@
    0 set-playback-fake
    9 show
    0 show-player
+  10 signal
    3 signal-dsp
    2 signal-engine
+   0 signal-fx-chain
    0 signal-grid
    6 signal-model
    5 signal-support
@@ -205,18 +210,18 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-  52 tempo-map
+  53 tempo-map
   14 theme
-  89 time
+  90 time
    2 time-conformance
-  49 timebase
+  50 timebase
    0 timecode
    8 timeline
    1 timeline-editing
    0 timeline-state
    0 timeline-view
    1 timeline-view-model
-  60 track
+  61 track
    2 track-conformance
    2 track-fader
    0 track-template

@@ -3,7 +3,8 @@
 
 use dsp_core::audio::{AudioConfig, Processor};
 use dsp_core::num;
-use reverb_dsp::{AlgorithmType, ReverbChain};
+use reverb::AlgorithmType;
+use reverb_dsp::ReverbChain;
 
 const SR: f64 = 48000.0;
 

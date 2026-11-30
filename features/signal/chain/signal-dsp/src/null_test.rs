@@ -130,6 +130,7 @@ impl NullCase {
             .map(|(m, (_, p))| {
                 let modulate = m % 2 == 1;
                 MacroSpec {
+                    value: Default::default(),
                     name: alloc::format!("{}", p.id),
                     targets: vec![MacroTarget {
                         lane: "Main".into(),
@@ -147,6 +148,7 @@ impl NullCase {
         block.asset = asset;
         block.algorithm = algorithm.map(Into::into);
         let preset = Preset {
+            bypass: false,
             name: alloc::format!("null: {name}"),
             inputs: 2,
             outputs: 2,
