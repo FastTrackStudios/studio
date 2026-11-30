@@ -100,6 +100,7 @@ pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
 plugin-faces = { path = "features/ui/kit/plugin-faces" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
+preset-browser = { path = "features/engine/plugin-hosting/preset-browser" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 processor-conformance = { path = "foundation/processor-conformance" }
