@@ -184,6 +184,24 @@ test-org-create *ARGS:
 test-org-invites *ARGS:
     cargo nextest run --cargo-profile desktop-dev --target {{host}} -p studio-app --features native --test it -E 'test(/^org_invites::/)' --run-ignored only --no-fail-fast {{ARGS}}
 
+# Seam 1 for an org's setlists over MCP: a recurring event made, songs put in the library, a day's meeting made and
+# planned from it, its details changed (apps/studio/tests/it/setlists.rs, a real Drive node: DRIVE_NODE_BIN, else the
+# drive-node on PATH, else Drive's package at the revision Cargo.lock pins). It opens Studio's window, so run it in a
+# desktop session. STUDIO_APP names another Studio; extra arguments go to nextest
+[script]
+test-setlists *ARGS:
+    set -euo pipefail
+    if [ -z "${DRIVE_NODE_BIN:-}" ]; then
+        if command -v drive-node >/dev/null; then
+            DRIVE_NODE_BIN="$(command -v drive-node)"
+        else
+            rev="$(grep -m1 -o 'FastTrackStudios/drive?rev=[0-9a-f]*#[0-9a-f]*' Cargo.lock | cut -d'#' -f2)"
+            DRIVE_NODE_BIN="$(nix build --no-link --print-out-paths "github:FastTrackStudios/drive/$rev#drive-node")/bin/drive-node"
+        fi
+        export DRIVE_NODE_BIN
+    fi
+    cargo nextest run --cargo-profile desktop-dev --target {{host}} -p studio-app --features native --test it -E 'test(/^setlists::/)' --run-ignored only --no-fail-fast {{ARGS}}
+
 # The PR gate on this machine: the static gates, then check and tests for what `cargo rail plan` says the change affects (the pre-push hook runs it)
 ci-local BASE="":
     bash scripts/ci-local.sh {{BASE}}

@@ -897,6 +897,19 @@ impl Studio {
         bin: &Path,
         opened: &Path,
     ) -> Self {
+        let node = stand.origin.replacen("http://", "ws://", 1) + "/sync";
+        Self::on(root, instance, &node, Some((bin, opened)))
+    }
+
+    /// A first-time user's Studio on `root` against the Drive node at
+    /// `node` (`ws://…/sync`), its browser the script in `browser`'s
+    /// folder writing to its file when given (else the system's).
+    pub(super) fn on(
+        root: &Path,
+        instance: &'static str,
+        node: &str,
+        browser: Option<(&Path, &Path)>,
+    ) -> Self {
         let app = std::env::var_os("STUDIO_APP").map_or_else(
             || PathBuf::from(env!("CARGO_BIN_EXE_Studio")),
             PathBuf::from,
@@ -907,21 +920,21 @@ impl Studio {
         for d in [&home, &config, &runtime] {
             std::fs::create_dir_all(d).expect("a folder of the sandbox");
         }
-        let path = format!(
-            "{}:{}",
-            bin.display(),
-            std::env::var("PATH").unwrap_or_default()
-        );
-        let node = stand.origin.replacen("http://", "ws://", 1) + "/sync";
         let mut cmd = Command::new(app);
         cmd.env("HOME", &home)
             .env("XDG_CONFIG_HOME", &config)
             .env("XDG_DATA_HOME", home.join(".local/share"))
             .env("XDG_RUNTIME_DIR", &runtime)
             .env("STUDIO_INSTANCE", instance)
-            .env("DRIVE_NODE", node)
-            .env("PATH", path)
-            .env("FIRST_RUN_OPENED", opened);
+            .env("DRIVE_NODE", node);
+        if let Some((bin, opened)) = browser {
+            let path = format!(
+                "{}:{}",
+                bin.display(),
+                std::env::var("PATH").unwrap_or_default()
+            );
+            cmd.env("PATH", path).env("FIRST_RUN_OPENED", opened);
+        }
         // A first-time user's: nothing of the person running the test.
         for k in [
             "STUDIO_HOME",
@@ -966,7 +979,7 @@ impl Studio {
     }
 
     /// The door, once Studio answers on it.
-    fn door(&mut self, wait: Duration) -> Mcp {
+    pub(super) fn door(&mut self, wait: Duration) -> Mcp {
         until(wait, "Studio's MCP door", || {
             if let Ok(Some(status)) = self.child.try_wait() {
                 panic!("Studio stopped before its door opened: {status}");
