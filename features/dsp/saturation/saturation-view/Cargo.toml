@@ -19,17 +19,13 @@ saturate-viz = []
 saturate-native = ["saturate-ui", "dep:plugin-core", "plugin-core/fx-saturate", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-saturate", "dep:theme", "dep:atomic_float", "dep:eq-view", "eq-view/eq-ui", "eq-view/eq-native", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot"]
 
 [dependencies]
-# Kept: the face draws each profile's transfer curve by running the engine's
-# own stage (`saturation_dsp::profiles::apply`, `DigitalStage`): the same
-# maths as the sound. Its profile tables move to a `saturation` contract
-# later. The `multiband` contract for its band count (`MAX_BANDS`).
 # The saturator's profiles, rail and band count: the contract, not the DSP.
 saturation.workspace = true
 # Kept: the face draws each profile's transfer curve and harmonics by running
 # the engine's own stage (`saturation_dsp::profiles::apply` into a
 # `ClassAPreamp` and a `DigitalStage`, `preamp::analysis`, the measured
 # models' `static_curve`): the same maths as the sound, not a drawing of it.
-# `multiband-dsp` for its band count (`MAX_BANDS`).
+# The `multiband` contract for its band count (`MAX_BANDS`).
 saturation-dsp.workspace = true
 multiband.workspace = true
 dsp-core.workspace = true

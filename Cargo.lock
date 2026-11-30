@@ -226,9 +226,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "250f629c0161ad8107cf89319e990051fae62832fd343083bea452d93e2205fd"
 
 [[package]]
+name = "alignment"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "alignment-dsp"
 version = "0.1.0"
 dependencies = [
+ "alignment",
  "dsp-core",
  "realfft",
 ]
@@ -346,6 +354,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "amp-sim"
+version = "0.1.0"
+dependencies = [
+ "nam",
+ "parameters",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "amp-sim-dsp"
 version = "0.1.0"
 dependencies = [
@@ -361,6 +379,30 @@ dependencies = [
  "studio-utils",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "amp-sim-engine"
+version = "0.1.0"
+dependencies = [
+ "amp-sim",
+ "amp-sim-dsp",
+ "architect",
+ "audio",
+ "hound",
+ "parameters",
+ "plugin-instance",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
+name = "analysis"
+version = "0.1.0"
+dependencies = [
+ "parameters",
 ]
 
 [[package]]
@@ -2380,6 +2422,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "comp"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "comp-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "comp",
+ "dsp-core",
+ "dynamics-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "compact_str"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4117,13 +4182,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "drum-trigger"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "drum-trigger-dsp"
 version = "0.1.0"
 dependencies = [
+ "drum-trigger",
  "dsp-core",
  "eq-dsp",
  "rustfft",
  "symphonia",
+]
+
+[[package]]
+name = "drum-trigger-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "drum-trigger",
+ "drum-trigger-dsp",
+ "dsp-core",
+ "midi",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -4133,11 +4223,13 @@ dependencies = [
  "anyrender",
  "atomic_float",
  "dioxus",
+ "drum-trigger",
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "peniko 0.6.1",
  "plugin-core",
  "serde_json",
@@ -4202,8 +4294,10 @@ checksum = "e1d926b4d407d372f141f93bb444696142c29d32962ccbd3531117cf3aa0bfa9"
 name = "dynamics-dsp"
 version = "0.1.0"
 dependencies = [
+ "comp",
  "dsp-core",
  "eq",
+ "gate",
  "libm",
 ]
 
@@ -4215,6 +4309,7 @@ dependencies = [
  "atomic_float",
  "blitz-dom",
  "bytemuck",
+ "comp",
  "dioxus",
  "dioxus-native-dom",
  "dynamics-dsp",
@@ -4223,8 +4318,10 @@ dependencies = [
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
+ "limiter",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
@@ -5491,6 +5588,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "gate"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "gate-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dynamics-dsp",
+ "gate",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "gdk"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6530,6 +6649,7 @@ dependencies = [
 name = "hits-dsp"
 version = "0.1.0"
 dependencies = [
+ "analysis",
  "hound",
  "num-traits",
  "ort",
@@ -7991,6 +8111,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "limiter"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "limiter-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dynamics-dsp",
+ "limiter",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "linebender_resource_handle"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8781,11 +8923,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "mic-modeling"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "mic-modeling-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "mic-modeling",
  "realfft",
+]
+
+[[package]]
+name = "mic-modeling-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "mic-modeling",
+ "mic-modeling-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -8797,8 +8963,10 @@ dependencies = [
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
+ "mic-modeling",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "peniko 0.6.1",
  "plugin-core",
  "serde_json",
@@ -9318,6 +9486,29 @@ dependencies = [
  "indexmap",
  "rustc-hash 1.1.0",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nam"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "nam-engine"
+version = "0.1.0"
+dependencies = [
+ "amp-sim-dsp",
+ "architect",
+ "audio",
+ "nam",
+ "parameters",
+ "plugin-instance",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -11109,18 +11300,18 @@ name = "plugin-core"
 version = "0.1.0"
 dependencies = [
  "atomic_float",
+ "comp",
  "crossbeam-channel",
  "delay",
  "delay-dsp",
  "dioxus",
  "dsp-core",
- "dynamics-dsp",
  "effect-stack",
  "eq",
  "eq-dsp",
  "fontique 0.12.0",
  "fts-audio-ui",
- "mic-modeling-dsp",
+ "mic-modeling",
  "modulation",
  "modulation-dsp",
  "nice-plug",
@@ -11210,6 +11401,7 @@ dependencies = [
  "eq-dsp",
  "facet",
  "facet-styx",
+ "gate",
  "libm",
  "parameters",
  "reverb",
@@ -12862,6 +13054,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sampler"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "sampler-bank"
 version = "0.1.0"
 dependencies = [
@@ -12903,11 +13102,14 @@ dependencies = [
  "audio",
  "hound",
  "midi",
+ "parameters",
  "processor",
  "processor-conformance",
+ "sampler",
  "sampler-bank",
  "sampler-dsp",
  "tempfile",
+ "thiserror 2.0.21",
  "time 0.1.0",
 ]
 
@@ -14198,6 +14400,8 @@ name = "studio-engine"
 version = "0.1.0"
 dependencies = [
  "actions",
+ "amp-sim",
+ "amp-sim-engine",
  "architect",
  "audio",
  "audio-device",
@@ -14205,22 +14409,30 @@ dependencies = [
  "audio-item-document",
  "audio-item-player",
  "click-instrument",
+ "comp",
+ "comp-engine",
  "comping",
  "delay",
  "delay-engine",
  "divan",
  "dmx",
+ "drum-trigger-engine",
  "effect-slot",
  "eq",
  "eq-engine",
  "fx-chain",
+ "gate",
+ "gate-engine",
  "graph",
  "graph-engine",
  "hound",
  "item",
+ "limiter",
+ "limiter-engine",
  "media",
  "media-store",
  "metronome",
+ "mic-modeling-engine",
  "midi",
  "midi-conventions",
  "midi-item",
@@ -14228,6 +14440,8 @@ dependencies = [
  "midi-item-player",
  "mixer",
  "modulation-engine",
+ "nam",
+ "nam-engine",
  "offline-device",
  "parameters",
  "pitch-engine",
@@ -14242,6 +14456,7 @@ dependencies = [
  "routing",
  "rpp",
  "rpp-to-project",
+ "sampler",
  "sampler-bank",
  "sampler-engine",
  "saturation",
@@ -14254,6 +14469,7 @@ dependencies = [
  "signal-dsp",
  "signal-engine",
  "sound-card",
+ "synth",
  "synth-dsp",
  "synth-engine",
  "system-clock",
@@ -14855,13 +15071,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "synth"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "synth-dsp"
 version = "0.1.0"
 dependencies = [
+ "parameters",
  "plugin-instance",
  "realfft",
  "sampler-dsp",
  "signal-model",
+ "synth",
  "tracing",
 ]
 
@@ -14872,10 +15097,13 @@ dependencies = [
  "architect",
  "audio",
  "midi",
+ "parameters",
  "plugin-instance",
  "processor",
  "processor-conformance",
+ "synth",
  "synth-dsp",
+ "thiserror 2.0.21",
  "time 0.1.0",
 ]
 
@@ -16890,6 +17118,7 @@ name = "vocal-leveling"
 version = "0.1.0"
 dependencies = [
  "item",
+ "parameters",
  "schemars",
  "serde",
  "serde_json",

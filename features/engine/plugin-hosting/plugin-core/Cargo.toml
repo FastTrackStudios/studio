@@ -21,10 +21,8 @@ fx-comp = ["fx-stack", "dep:comp", "dsp-core/audio"]
 fx-delay = ["fx-stack", "dep:delay", "dep:delay-dsp", "dsp-core/audio"]
 fx-eq = ["fx-stack", "dep:eq-dsp", "dep:eq", "dsp-core/audio"]
 fx-limiter = []
-fx-mic = ["dep:mic-modeling-dsp"]
 fx-modulation = ["dep:modulation", "dep:modulation-dsp", "dsp-core/audio", "dep:parking_lot"]
 fx-mic = ["dep:mic-modeling"]
-fx-modulation = ["dep:modulation-dsp", "dsp-core/audio", "dep:parking_lot"]
 fx-reverb = ["fx-stack", "dep:reverb", "dep:reverb-dsp", "dsp-core/audio", "dep:crossbeam-channel"]
 fx-saturate = ["fx-stack", "dep:saturation", "dep:saturation-dsp"]
 
@@ -43,7 +41,6 @@ delay-dsp = { workspace = true, optional = true }
 eq-dsp = { workspace = true, optional = true }
 # The EQ's models (`model_id`, `model_name`).
 eq = { workspace = true, optional = true }
-mic-modeling-dsp = { workspace = true, optional = true }
 # The modulation parameters and profiles (fx/modulation.rs).
 modulation = { workspace = true, optional = true }
 mic-modeling = { workspace = true, optional = true }

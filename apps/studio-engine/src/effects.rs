@@ -12,13 +12,28 @@
 //!
 //! | id | what | takes |
 //! |---|---|---|
-//! | `fts:reverb` | `reverb-engine`: the `reverb` contract's parameters, by number in its list | sound |
-//! | `fts:delay` | `delay-engine`: the `delay` contract's parameters, by number in its list | sound |
-//! | `fts:transient` | `transient-engine`: the `transient` contract's parameters, by number in its list | sound |
+//! | `fts:reverb` | `reverb-engine` | sound |
+//! | `fts:delay` | `delay-engine` | sound |
+//! | `fts:eq` | `eq-engine` (one stage of the FTS EQ) | sound |
+//! | `fts:comp`, `fts:gate`, `fts:limiter` | `comp-engine`, `gate-engine`, `limiter-engine` | sound |
+//! | `fts:saturation` | `saturation-engine` (the profiled saturator) | sound |
+//! | `fts:modulation` | `modulation-engine` (chorus, flanger, vibrato, tremolo, wah) | sound |
+//! | `fts:pitch` | `pitch-engine` (PSOLA, WSOLA, granular, spectral); latency the longest engine's | sound |
+//! | `fts:transient` | `transient-engine` | sound |
+//! | `fts:mic-modeling` | `mic-modeling-engine`; its models from `$FTS_MIC_MODELS` (else `fts/mic-models` under the data folder), unavailable without them | sound |
+//! | `fts:drum-trigger` | `drum-trigger-engine`: its sound through, a note at each hit on its `midi` out (not wired on yet) | sound |
+//! | `fts:nam` | `nam-engine`; the slot's state is the capture's `.nam` path | sound |
+//! | `fts:amp-sim` | `amp-sim-engine`; the slot's state is its rig (`amp_sim::Rig` as JSON: an amp capture and maybe a cabinet IR) | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
 //! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
 //! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON) | sound and MIDI |
-//! | `fts:gain`, `fts:eq`, `fts:comp`, `fts:gate`, `fts:drive` | that one signal block, run by `signal-engine` | sound |
+//! | `fts:gain`, `fts:drive` | that one signal block, run by `signal-engine` | sound |
+//!
+//! Every engine's parameters are its contract's (`reverb::parameters()`, …),
+//! by their number in its list; a slot's values are all of them, so one
+//! taken off the slot goes back to the contract's default (`set_all`).
+//! `fts:drive` is not the saturator: it's the signal block's bare preamp
+//! (one shaper, drive in dB, five parameters of its own).
 
 use std::{path::Path, sync::Arc};
 
@@ -32,10 +47,26 @@ use serde::Serialize;
 use time::SampleRate;
 
 /// The signal blocks a slot can hold on their own, as `fts:<name>`.
-const BLOCKS: &[&str] = &["gain", "eq", "comp", "gate", "drive"];
+const BLOCKS: &[&str] = &["gain", "drive"];
 
-/// The effects with an engine of their own (each an arm of [`built_in`]).
-const ENGINES: &[&str] = &["reverb", "delay", "transient"];
+/// The effects with an engine of their own that take sound (each an arm of
+/// [`built_in`]).
+const ENGINES: &[&str] = &[
+    "reverb",
+    "delay",
+    "eq",
+    "comp",
+    "gate",
+    "limiter",
+    "saturation",
+    "modulation",
+    "pitch",
+    "transient",
+    "mic-modeling",
+    "drum-trigger",
+    "nam",
+    "amp-sim",
+];
 
 /// What makes hosted plug-ins' sound: the host, and its implementation's
 /// way to an instance's processor (the service has none: `plugin-host`).
@@ -132,58 +163,84 @@ fn ignore_parameters() -> Box<dyn Fn(&[ParamValue]) + Send + Sync> {
     Box::new(|_| {})
 }
 
+/// A slot's values as an engine's controller takes them: (number, position).
+fn slot_values(values: &[ParamValue]) -> impl Iterator<Item = (u32, Normalized)> + '_ {
+    values.iter().map(|value| (value.index, Normalized::new(value.value)))
+}
+
+/// An engine made from its `(controller, processor)` pair: its processor,
+/// and its slot's values all set through the controller every time (a value
+/// taken off goes back to the contract's default). A controller that hands
+/// new chains over by command can be busy: that change is dropped, and the
+/// slot's next change sends all again. `collect` frees what came back.
+macro_rules! made {
+    ($pair:expr) => {{
+        let (controller, processor) = $pair;
+        return Ok(Made {
+            processor: Box::new(processor),
+            parameters: Box::new(move |values: &[ParamValue]| {
+                #[allow(clippy::let_unit_value)]
+                let _ = controller.set_all(slot_values(values));
+            }),
+            instance: None,
+        });
+    }};
+    ($pair:expr, collect) => {{
+        let (controller, processor) = $pair;
+        return Ok(Made {
+            processor: Box::new(processor),
+            parameters: Box::new(move |values: &[ParamValue]| {
+                #[allow(clippy::let_unit_value)]
+                let _ = controller.set_all(slot_values(values));
+                controller.collect();
+            }),
+            instance: None,
+        });
+    }};
+}
+
 fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
     let failed = |why: String| Unmade::Failed {
         id: slot.effect.0.clone(),
         why,
     };
     let processor: Box<dyn Processor> = match name {
-        "reverb" => {
-            let (controller, processor) = reverb_engine::Reverb::new(making.rate, making.max_frames);
-            return Ok(Made {
-                processor: Box::new(processor),
-                // The slot's values are all of them: one taken off goes back
-                // to the contract's default. Busy (new chains still on their
-                // way) drops this change; the slot's next change sends all again.
-                parameters: Box::new(move |values: &[ParamValue]| {
-                    let _ = controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
-                    controller.collect();
-                }),
-                instance: None,
-            });
+        "reverb" => made!(reverb_engine::Reverb::new(making.rate, making.max_frames), collect),
+        "delay" => made!(delay_engine::Delay::new(making.rate, making.max_frames), collect),
+        "eq" => made!(eq_engine::Eq::new(making.rate, making.max_frames)),
+        "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames)),
+        "gate" => made!(gate_engine::Gate::new(making.rate)),
+        "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
+        "saturation" => made!(saturation_engine::Saturation::new(making.rate, making.max_frames)),
+        "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
+        "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), collect),
+        "transient" => made!(transient_engine::Transient::new(making.rate)),
+        "mic-modeling" => {
+            // The models are private files, installed where old Studio put them.
+            let env = std::env::var_os;
+            let folder = mic_modeling_engine::models_folder(env("FTS_MIC_MODELS"), env("XDG_DATA_HOME"), env("HOME"));
+            let pair = mic_modeling_engine::Mic::new(making.rate, mic_modeling_engine::installed(folder)).map_err(|why| failed(why.to_string()))?;
+            made!(pair, collect)
         }
-        "delay" => {
-            let (controller, processor) = delay_engine::Delay::new(making.rate, making.max_frames);
-            return Ok(Made {
-                processor: Box::new(processor),
-                // As the reverb's: the slot's values are all of them, and
-                // Busy (a new profile's chains still on their way) drops
-                // this change; the slot's next change sends all again.
-                parameters: Box::new(move |values: &[ParamValue]| {
-                    let _ = controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
-                    controller.collect();
-                }),
-                instance: None,
-            });
+        "drum-trigger" => made!(drum_trigger_engine::Trigger::new(making.rate, making.max_frames), collect),
+        "nam" => {
+            let capture = slot.state.as_deref().ok_or_else(|| failed("its state names no capture".into()))?;
+            let (controller, processor) = nam_engine::NeuralAmp::new(making.rate, making.max_frames);
+            controller.load(Path::new(capture)).map_err(|why| failed(why.to_string()))?;
+            made!((controller, processor), collect)
         }
-        "transient" => {
-            let (controller, processor) = transient_engine::Transient::new(making.rate);
-            return Ok(Made {
-                processor: Box::new(processor),
-                // The slot's values are all of them: one taken off goes back
-                // to the contract's default.
-                parameters: Box::new(move |values: &[ParamValue]| {
-                    controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
-                }),
-                instance: None,
-            });
+        "amp-sim" => {
+            let text = slot.state.as_deref().ok_or_else(|| failed("its state names no rig".into()))?;
+            let rig: amp_sim::Rig = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
+            let (controller, processor) = amp_sim_engine::AmpSim::new(making.rate, making.max_frames);
+            controller.load(&rig).map_err(|why| failed(why.to_string()))?;
+            made!((controller, processor), collect)
         }
         "synth" => {
             let (controller, processor) = synth_engine::Synth::new(making.max_frames, making.rate.hz() as f32);
             let oscillator = synth_dsp::NativeOscillator::new(making.rate.hz());
             controller.play(Box::new(oscillator)).map_err(|_| failed("its generator wasn't taken".into()))?;
-            // The controller frees what comes back; the processor holds the generator.
-            Box::new(processor)
+            made!((controller, processor), collect)
         }
         "sampler" => {
             let spec = slot.state.as_deref().ok_or_else(|| failed("its state names no instrument".into()))?;
@@ -193,7 +250,7 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
             bank.preload_instrument("slot").map_err(|why| failed(why.to_string()))?;
             let (controller, processor) = sampler_engine::Sampler::new(making.max_frames);
             controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
-            Box::new(processor)
+            made!((controller, processor), collect)
         }
         "signal" => {
             let text = slot.state.as_deref().ok_or_else(|| failed("its state holds no chain".into()))?;
