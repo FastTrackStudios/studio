@@ -730,6 +730,9 @@ pub struct Reading {
     /// The transport's speed: 1 as recorded, 0.8 a practice at 80 % (each
     /// take's pitch kept unless it says otherwise). 0: not read yet.
     pub rate: f64,
+    /// The click the song plays to, BPM (`SESSION_CLICK`); 0 at its own
+    /// tempo (or not known here: an engine in another process).
+    pub click: f64,
 }
 
 impl Reading {
@@ -757,6 +760,25 @@ pub fn playhead_of(project: &str) -> Option<(f64, bool)> {
         shared.playhead_samples_f64() / rate,
         shared.play_state().is_advancing(),
     ))
+}
+
+/// The click song `project` plays to, BPM, 0 at its own tempo — read off
+/// its transport in this process.
+#[cfg(feature = "local")]
+#[must_use]
+pub fn click_of(project: &str) -> f64 {
+    let Some(daw) = crate::open::local_engine() else {
+        return 0.0;
+    };
+    let id = daw.transport_engine_for(project).shared.conform_id();
+    daw::standalone::transport_engine::conform::get(id).map_or(0.0, |c| c.bpm)
+}
+
+/// No engine in this process to read a click off.
+#[cfg(not(feature = "local"))]
+#[must_use]
+pub fn click_of(_project: &str) -> f64 {
+    0.0
 }
 
 /// No engine in this process to read a playhead off.
@@ -1151,7 +1173,19 @@ async fn read_transport() -> Option<Reading> {
         recording: transport.is_recording().await.unwrap_or(false),
         bpm: transport.get_tempo().await.unwrap_or(0.0),
         rate: transport.get_playrate().await.unwrap_or(1.0),
+        click: crate::open::current_song().map_or(0.0, |song| click_of(&song)),
     })
+}
+
+/// The song to a static click at `bpm` (its average when `None`), or (`on`
+/// false) at its own tempo: `SESSION_CLICK`, where the engine is.
+#[cfg(feature = "native")]
+pub fn set_click(on: bool, bpm: Option<f64>) {
+    let args = match bpm {
+        Some(bpm) if on => format!(r#"{{"on":true,"bpm":{bpm}}}"#),
+        _ => format!(r#"{{"on":{on}}}"#),
+    };
+    crate::actions::off_the_window(crate::actions::CLICK.id, args);
 }
 
 /// The transport's speed (practice speed: 0.5 is half, the pitch kept),

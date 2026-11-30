@@ -151,6 +151,15 @@ pub static PLAYRATE: ActionMeta = meta(
     "",
 );
 
+pub static CLICK: ActionMeta = meta(
+    "SESSION_CLICK",
+    "click",
+    "Play to a static click",
+    "Play the song to a click at one tempo, or at its own again: `on` true with `bpm` (the setlist's; the song's own average tempo when left out), `on` false for the song's own tempo map. Nothing in the song moves: the playhead runs through the song's own time at the speed that makes each of its beats last 60 / bpm seconds, so every stem and the reference follow, each keeping its pitch, the click on the beat, at the practice speed too. Left out altogether, it only says which. Says which, and the click's BPM.",
+    "Transport",
+    "",
+);
+
 /// The slowest and fastest the transport plays (as it clamps them).
 pub const SPEED_RANGE: (f64, f64) = (0.25, 4.0);
 

@@ -82,6 +82,7 @@ fn publish(reading: &mut Signal<crate::engine::Reading>, now: crate::engine::Rea
         || now.recording != was.recording
         || (now.bpm - was.bpm).abs() > 1e-6
         || (now.rate - was.rate).abs() > 1e-6
+        || (now.click - was.click).abs() > 1e-6
     {
         reading.set(now);
     }
@@ -132,7 +133,8 @@ fn TransportBarView(reading: crate::engine::Reading, big: bool) -> Element {
     let minutes = (r.at / 60.0).floor();
     let seconds = r.at - minutes * 60.0;
     let clock = format!("{minutes:.0}:{seconds:05.2}");
-    let bpm = tempo_text(r.bpm);
+    // To a click, the tempo heard is the click's.
+    let bpm = tempo_text(if r.click > 0.0 { r.click } else { r.bpm });
     // Go to start / Go to end stay at Compact too (the iPad audit's fix
     // 7: a tablet's bottom bar is Compact, and Home / End are a keyboard's);
     // at Narrow they move into the ⋯ overflow beside the bar.beat.
@@ -335,6 +337,7 @@ fn TransportBarView(reading: crate::engine::Reading, big: bool) -> Element {
                     Hairline {}
                 }
                 SpeedCard { rate: r.speed(), big, high: card_high.clone(), card_look: card_look.clone() }
+                ClickCard { click: r.click, big, high: card_high.clone(), card_look: card_look.clone() }
             }
             if density == Density::Full {
                 // Tempo and key as one card, each a small label over its
@@ -450,6 +453,71 @@ fn SpeedCard(rate: f64, big: bool, high: String, card_look: String) -> Element {
                 "+"
             }
         }
+    }
+}
+
+/// The song's own tempo map, or a static click: a press switches (to the
+/// song's average tempo first), − and + move the click a BPM — in blue
+/// while it plays to one. The engine's (`SESSION_CLICK`), so a window
+/// linked to an engine elsewhere shows the map.
+#[component]
+fn ClickCard(click: f64, big: bool, high: String, card_look: String) -> Element {
+    #[cfg(feature = "native")]
+    {
+        let on = click > 0.0;
+        let (label_px, value_px, button_px) = if big { (9, 17, 34) } else { (8, 13, 22) };
+        let ring = if on {
+            format!("box-shadow: inset 0 0 0 1px {LOOP};")
+        } else {
+            String::new()
+        };
+        let ink = if on { LOOP } else { DIM };
+        let text = if on {
+            tempo_text(click)
+        } else {
+            "MAP".to_owned()
+        };
+        rsx! {
+            div {
+                style: "height:{high}; box-sizing:border-box; display:flex; align-items:center; gap:2px; padding:0 4px; {card_look} {ring}",
+                if on {
+                    button {
+                        "aria-label": "Click slower",
+                        title: "The click a BPM slower",
+                        style: speed_button(button_px),
+                        onclick: move |_| crate::engine::set_click(true, Some((click - 1.0).max(1.0))),
+                        "−"
+                    }
+                }
+                div {
+                    title: if on { "Playing to a static click: press for the song's own tempo" } else { "The song's own tempo: press to play it to a static click" },
+                    style: "display:flex; flex-direction:column; justify-content:center; align-items:center; padding:0 6px; min-width:44px; cursor:pointer;",
+                    onclick: move |_| crate::engine::set_click(!on, None),
+                    span {
+                        style: "font-size:{label_px}px; line-height:{label_px + 1}px; letter-spacing:0.8px; font-weight:700; color:{DIM};",
+                        "CLICK"
+                    }
+                    span {
+                        style: "font-size:{value_px}px; line-height:{value_px + 2}px; font-weight:700; color:{ink}; font-family:ui-monospace, monospace; white-space:nowrap;",
+                        "{text}"
+                    }
+                }
+                if on {
+                    button {
+                        "aria-label": "Click faster",
+                        title: "The click a BPM faster",
+                        style: speed_button(button_px),
+                        onclick: move |_| crate::engine::set_click(true, Some(click + 1.0)),
+                        "+"
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = (click, big, high, card_look);
+        rsx! {}
     }
 }
 

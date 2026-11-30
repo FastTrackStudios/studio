@@ -38,6 +38,7 @@
 //! wrap it on the web.
 
 mod automate;
+pub mod click;
 mod envelope;
 #[cfg(test)]
 mod envelope_bench;
@@ -2095,14 +2096,18 @@ impl ProjectRenderer {
                     continue;
                 }
                 let t0 = bpm_grid.beat_to_seconds(beat as f64);
-                if t0 + click_len <= start_seconds || t0 >= end_seconds {
+                // The click lasts 12 ms heard, whatever the speed: that
+                // much song time times the rate.
+                if t0 + click_len * rate.max(1e-9) <= start_seconds || t0 >= end_seconds {
                     continue;
                 }
                 let accent = (beat as u64).is_multiple_of(snap.beats_per_measure as u64);
                 let freq = if accent { 1568.0 } else { 1046.5 }; // G6 / C6
                 let gain = if accent { 0.5 } else { 0.35 };
                 for frame in 0..frames {
-                    let t = start_seconds + frame as f64 * rate * inv_rate - t0;
+                    // Time since the beat, heard (song time over the rate):
+                    // the same pitch and length slowed, sped or conformed.
+                    let t = (start_seconds + frame as f64 * rate * inv_rate - t0) / rate.max(1e-9);
                     if t < 0.0 || t >= click_len {
                         continue;
                     }

@@ -14,6 +14,17 @@ pub(crate) struct AtArg {
     at: f64,
 }
 
+/// The click a song plays to.
+#[derive(Facet)]
+pub(crate) struct ClickArg {
+    /// True: to a click; false: at its own tempo. Left out (with no
+    /// `bpm`): only say which.
+    on: Option<bool>,
+    /// The click's tempo (`on` true implied); the song's average when left
+    /// out.
+    bpm: Option<f64>,
+}
+
 /// A transport speed.
 #[derive(Facet)]
 pub(crate) struct SpeedArg {
@@ -59,6 +70,19 @@ pub(crate) fn register_transport(list: &ActionList) -> Result<(), architect::act
             Ok(format!("{}: done", meta.display_name))
         })?;
     }
+    list.register(&CLICK, Effect::Mutating, |a: ClickArg| {
+        use daw::standalone::audio_engine::render::click::{self, Click};
+        let song = engine_core::song::Song::current().map_err(|e| e.to_string())?;
+        let (daw, guid) = (song.daw(), song.id().as_str().to_owned());
+        let now = match (a.on, a.bpm) {
+            (None, None) => click::click_of(daw, &guid),
+            (on, bpm) => click::play_to_click(daw, &guid, on.unwrap_or(true), bpm)?,
+        };
+        Ok(match now {
+            Click::Own => "the song's own tempo".to_owned(),
+            Click::At(bpm) => format!("a click at {bpm:.1} BPM"),
+        })
+    })?;
     list.register(&PLAYRATE, Effect::Mutating, |a: SpeedArg| {
         let (daw, project) = song()?;
         if let Some(rate) = a.rate {
