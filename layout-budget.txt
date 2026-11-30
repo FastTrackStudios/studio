@@ -6,9 +6,9 @@
    0 alignment-dsp
    4 amp-sim-dsp
    0 analysis-dsp
-  19 audio
+  20 audio
    2 audio-controls
-   5 audio-device
+   6 audio-device
    2 audio-device-conformance
    0 audio-files
   11 audio-item
@@ -65,11 +65,11 @@
    2 graph-engine
    0 graph-fake
   16 group
-   0 history
+   3 history
    0 hits-dsp
    1 interchange
   49 item
-   2 jobs
+   5 jobs
    1 jobs-conformance
    0 jobs-fake
    3 key-bindings
@@ -102,7 +102,7 @@
   14 media
    1 media-conformance
    2 media-store
-   2 media-streaming
+   5 media-streaming
    1 media-streaming-conformance
    0 media-streaming-fake
    2 metronome
@@ -118,7 +118,7 @@
    2 midi-item-document
    2 midi-item-player
   17 mix-snapshot
-   0 mix-variants
+  16 mix-variants
   22 mixer
    1 mixer-view
    3 mixer-view-model
@@ -131,7 +131,7 @@
    2 offline-device
   47 parameters
   28 patch
-   0 performance-meter
+   3 performance-meter
    0 pitch-detection-dsp
   19 pitch-dsp
    0 placement-dsp
@@ -152,19 +152,19 @@
    0 project-conversion
    0 project-document
    0 project-export
-   0 project-file
+   3 project-file
    2 project-graph
    0 quantize-dsp
   16 recording
   18 render
-   0 render-ahead
+  16 render-ahead
    1 render-conformance
    0 render-fake
   18 reverb
   17 reverb-dsp
    2 reverb-engine
    0 reverb-view
-   0 room
+   3 room
   24 routing
    4 rpp
    2 rpp-to-project
@@ -192,8 +192,8 @@
    0 signal-widgets
    0 slicing-dsp
    0 slip-dsp
-   0 song-chart
-   0 song-key
+  16 song-chart
+  16 song-key
    4 song-map
    2 sound-card
    1 sound-space
@@ -240,7 +240,7 @@
    0 video-edit-list
    6 video-item
    0 video-item-document
-   0 vocal-leveling
+  16 vocal-leveling
    6 vocal-leveling-dsp
-   0 workspace
+   3 workspace
    0 xtask

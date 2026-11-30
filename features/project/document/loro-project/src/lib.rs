@@ -88,6 +88,19 @@ const CUE_LISTS: &str = "cue-lists";
 const CUE_LIST_ORDER: &str = "cue-list-order";
 const CUES: &str = "cues";
 const CUE_ORDER: &str = "cue-order";
+const TRACK_REGIONS: &str = "track-regions";
+const TRACK_MARKERS: &str = "track-markers";
+const POINTS: &str = "points-of-interest";
+const VARIANT_GROUPS: &str = "mix-variant-groups";
+const VARIANT_ORDER: &str = "mix-variant-order";
+const VARIANTS_ACTIVE: &str = "mix-variants-active";
+const COMP_HOLDS: &str = "comp-holds";
+const KEY: &str = "key";
+const CHART: &str = "chart";
+const LEVELERS: &str = "levelers";
+const POOLS: &str = "automation-pools";
+const AUTOMATION_ITEMS: &str = "automation-items";
+const LIVE_TRACKS: &str = "live-tracks";
 
 /// One copy of the project as a Loro document, with its own undo: what
 /// `project-document` and `session-history` each hold behind a lock.
@@ -425,8 +438,113 @@ fn view(doc: &LoroDoc) -> ProjectState {
         fixtures: fixture::FixtureLibrary::from_types(read_records::<fixture::FixtureType>(doc, FIXTURE_TYPES).into_iter().map(|(_, t)| t)).0,
         patch: read_patch(doc),
         show: read_show(doc),
+        track_marks: read_track_marks(doc),
+        points_of_interest: marker::PointsOfInterest::from_parts(read_records::<marker::PointOfInterest>(doc, POINTS).into_iter().map(|(_, p)| p)),
+        mix_variants: read_mix_variants(doc),
+        comp_holds: read_records::<comping::CompHolds>(doc, COMP_HOLDS)
+            .into_iter()
+            .filter_map(|(key, holds)| Some((TrackId(key.parse().ok()?), holds)))
+            .collect(),
+        key: song_value(doc, KEY).unwrap_or_default(),
+        chart: song_value(doc, CHART).unwrap_or_default(),
+        levelers: {
+            let levelers: serde_json::Map<String, serde_json::Value> = read_records::<serde_json::Value>(doc, LEVELERS).into_iter().collect();
+            serde_json::from_value(serde_json::Value::Object(levelers)).unwrap_or_default()
+        },
+        automation_items: automation::AutomationItems::from_parts(
+            read_records::<automation::Pool>(doc, POOLS).into_iter().map(|(_, pool)| pool),
+            read_records::<automation::AutomationItem>(doc, AUTOMATION_ITEMS).into_iter().map(|(_, item)| item),
+        ),
+        live_tracks: song_value(doc, LIVE_TRACKS).unwrap_or_default(),
     }
     .into()
+}
+
+/// A value of the song's, or `None` when it isn't there or a merge left it
+/// unreadable.
+fn song_value<T: DeserializeOwned>(doc: &LoroDoc, name: &str) -> Option<T> {
+    doc.get_map(SONG).get(name).and_then(|value| read_record(&value.into_value().ok()?))
+}
+
+/// Each track's regions and markers, a record each keyed `track/id`.
+fn read_track_marks(doc: &LoroDoc) -> marker::TrackMarks {
+    let mut tracks: BTreeMap<TrackId, marker::OneTrack> = BTreeMap::new();
+    let track_of = |key: &str| Some(TrackId(key.split_once('/')?.0.parse().ok()?));
+    for (key, region) in read_records::<marker::TrackRegion>(doc, TRACK_REGIONS) {
+        if let Some(track) = track_of(&key) {
+            tracks.entry(track).or_default().regions.push(region);
+        }
+    }
+    for (key, marker) in read_records::<marker::TrackMarker>(doc, TRACK_MARKERS) {
+        if let Some(track) = track_of(&key) {
+            tracks.entry(track).or_default().markers.push(marker);
+        }
+    }
+    marker::TrackMarks::from_parts(tracks)
+}
+
+/// The variant groups, each a record (its variants with it), in order.
+fn read_mix_variants(doc: &LoroDoc) -> mix_variants::MixVariants {
+    let groups: Vec<(String, (mix_variants::VariantGroupId, mix_variants::VariantGroup))> = read_records::<mix_variants::VariantGroup>(doc, VARIANT_GROUPS)
+        .into_iter()
+        .filter_map(|(key, group)| Some((key.clone(), (mix_variants::VariantGroupId(key.parse().ok()?), group))))
+        .collect();
+    let active = song_value(doc, VARIANTS_ACTIVE);
+    mix_variants::MixVariants::from_parts(in_order(&read_list(doc, VARIANT_ORDER), groups), active)
+}
+
+fn track_mark_records(project: &ProjectState, regions: bool) -> BTreeMap<String, Fields> {
+    project
+        .track_marks
+        .tracks()
+        .flat_map(|(track, marks)| {
+            let (r, m): (Vec<_>, Vec<_>) = (
+                marks.regions.iter().map(|region| (region.id, fields_of(region))).collect(),
+                marks.markers.iter().map(|marker| (marker.id, fields_of(marker))).collect(),
+            );
+            if regions { r } else { m }.into_iter().map(move |(id, fields)| (format!("{}/{}", track.0, id.0), fields))
+        })
+        .collect()
+}
+
+/// Write a song value when it changed (or isn't there yet and isn't the default).
+fn write_song_value<T: Serialize + PartialEq + Default>(doc: &LoroDoc, name: &str, before: &T, after: &T) -> LoroResult<()> {
+    let song = doc.get_map(SONG);
+    if before != after || song.get(name).is_none() && *after != T::default() {
+        song.insert(name, to_loro(&serde_json::to_value(after).expect("our own values serialize")))?;
+    }
+    Ok(())
+}
+
+/// Track marks, points of interest, mix variants, comp holds, the key and
+/// chart, levelers, automation items and render-live tracks.
+fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
+    if before.track_marks != after.track_marks {
+        write_records(&doc.get_map(TRACK_REGIONS), &track_mark_records(before, true), &track_mark_records(after, true))?;
+        write_records(&doc.get_map(TRACK_MARKERS), &track_mark_records(before, false), &track_mark_records(after, false))?;
+    }
+    let points = |project: &ProjectState| keyed(project.points_of_interest.points().iter().map(|p| (p.id.0, p)));
+    write_records(&doc.get_map(POINTS), &points(before), &points(after))?;
+    if before.mix_variants != after.mix_variants {
+        let groups = |project: &ProjectState| keyed(project.mix_variants.all().map(|(id, group)| (id.0, group)));
+        write_records(&doc.get_map(VARIANT_GROUPS), &groups(before), &groups(after))?;
+        write_order(
+            &doc.get_movable_list(VARIANT_ORDER),
+            &after.mix_variants.all().map(|(id, _)| id.0.to_string()).collect::<Vec<_>>(),
+        )?;
+        write_song_value(doc, VARIANTS_ACTIVE, &before.mix_variants.active, &after.mix_variants.active)?;
+    }
+    let holds = |project: &ProjectState| keyed(project.comp_holds.iter().map(|(track, holds)| (track.0, holds)));
+    write_records(&doc.get_map(COMP_HOLDS), &holds(before), &holds(after))?;
+    write_song_value(doc, KEY, &before.key, &after.key)?;
+    write_song_value(doc, CHART, &before.chart, &after.chart)?;
+    let levelers = |project: &ProjectState| keyed(project.levelers.tracks().map(|(track, leveler)| (track.0, leveler)));
+    write_records(&doc.get_map(LEVELERS), &levelers(before), &levelers(after))?;
+    let pools = |project: &ProjectState| keyed(project.automation_items.pools().iter().map(|pool| (pool.id.0, pool)));
+    write_records(&doc.get_map(POOLS), &pools(before), &pools(after))?;
+    let items = |project: &ProjectState| keyed(project.automation_items.items().iter().map(|item| (item.id.0, item)));
+    write_records(&doc.get_map(AUTOMATION_ITEMS), &items(before), &items(after))?;
+    write_song_value(doc, LIVE_TRACKS, &before.live_tracks, &after.live_tracks)
 }
 
 /// The patch: its fixtures by number, its groups and focus points in their
@@ -913,7 +1031,8 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         write_records(&doc.get_map(EDIT_EVENTS), &edit_event_records(before), &edit_event_records(after))?;
         write_records(&doc.get_map(EDIT_ZONES), &edit_zone_records(before), &edit_zone_records(after))?;
     }
-    write_lighting(doc, before, after)
+    write_lighting(doc, before, after)?;
+    write_extras(doc, before, after)
 }
 
 fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {

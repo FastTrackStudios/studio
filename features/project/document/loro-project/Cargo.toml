@@ -21,6 +21,7 @@ editing.workspace = true
 fixture.workspace = true
 patch.workspace = true
 show.workspace = true
+mix-variants.workspace = true
 group.workspace = true
 mix-snapshot.workspace = true
 marker.workspace = true

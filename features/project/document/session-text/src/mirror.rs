@@ -1,8 +1,8 @@
 //! A contract value written as its serde form, field for field: for state
 //! too deep to lay out by hand (an edit group's preset, settings and plan;
 //! a lighting fixture's modes). Every field serde writes is written
-//! (complete by construction), keys in one order (`group`, `list`, `id`,
-//! `chan` and `name` first, then the rest by name), strings always quoted so they never read back as
+//! (complete by construction), keys in one order (`group`, `list`, `track`,
+//! `id`, `chan` and `name` first, then the rest by name), strings always quoted so they never read back as
 //! numbers, numbers exactly, a field with no value (`None`) left out.
 //! Read back through the type's own `Deserialize`.
 
@@ -14,17 +14,38 @@ use crate::write::{number, quoted, text};
 
 /// Keys written before the rest, in this order: what a line hangs on,
 /// its id, its name.
-const FIRST: [&str; 5] = ["group", "list", "id", "chan", "name"];
+const FIRST: [&str; 6] = ["group", "list", "track", "id", "chan", "name"];
 
 /// `value`'s serde form, each number as its own type writes it: an `f32`
 /// field's 0.1 is `0.1`, not the `f64` it widens to (0.10000000149011612),
 /// and reads back as the same `f32`.
 pub fn form(value: &impl serde::Serialize) -> Json {
+    without_nulls(full_form(value))
+}
+
+/// The form with every field, a field with no value (`null`) too.
+fn full_form(value: &impl serde::Serialize) -> Json {
     let text = serde_json::to_string(value).expect("our own values serialize");
     let mut at = 0;
     let form = parse(text.as_bytes(), &mut at);
     debug_assert_eq!(at, text.len(), "one value");
     form
+}
+
+/// The form without its fields that have no value, when the type reads
+/// their absence the same; with them (written `@`) when it doesn't (a send
+/// with no audio, whose absent `audio` reads as stereo).
+pub fn exact_form<T: serde::Serialize + DeserializeOwned + PartialEq>(value: &T) -> Json {
+    let short = form(value);
+    if read::<T>(short.clone()).is_ok_and(|back| back == *value) { short } else { full_form(value) }
+}
+
+fn without_nulls(form: Json) -> Json {
+    match form {
+        Json::Object(fields) => Json::Object(fields.into_iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k, without_nulls(v))).collect()),
+        Json::Array(values) => Json::Array(values.into_iter().map(without_nulls).collect()),
+        other => other,
+    }
 }
 
 /// serde_json's own text read back, its numbers by Rust's exact parser
@@ -97,7 +118,7 @@ pub fn json(value: &Json) -> String {
         Json::String(s) => quoted(s),
         Json::Array(values) => format!("({})", values.iter().map(json).collect::<Vec<_>>().join(" ")),
         Json::Object(fields) => {
-            let mut keys: Vec<&String> = fields.keys().filter(|key| !fields[*key].is_null()).collect();
+            let mut keys: Vec<&String> = fields.keys().collect();
             keys.sort_by_key(|key| (FIRST.iter().position(|first| first == key).unwrap_or(FIRST.len()), key.as_str()));
             let parts: Vec<String> = keys
                 .into_iter()

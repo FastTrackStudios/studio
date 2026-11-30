@@ -687,6 +687,15 @@ impl Engine {
             | Action::Patch(_)
             | Action::Show(_)
             | Action::Grouped(_)
+            | Action::TrackMarks(_)
+            | Action::PointsOfInterest(_)
+            | Action::MixVariants(_)
+            | Action::CompHolds(_)
+            | Action::SongKey(_)
+            | Action::SongChart(_)
+            | Action::VocalLeveling(_)
+            | Action::AutomationItems(_)
+            | Action::LiveTracks(_)
             | Action::History(_) => {
                 let project = action.project().expect("each of these is a project action");
                 // Through `execute`, so an item linked to another takes it along.
@@ -716,6 +725,37 @@ impl Engine {
             | Action::VideoCapture(_)
             // A recorder's: the engine records nothing yet.
             | Action::Recorder(_)
+            // Services the engine doesn't hold yet (rooms, listening,
+            // streaming, plug-in reloading, history, the song's files,
+            // jobs), a window's or a device's (workspace, docks, windows,
+            // the arrangement's page, stop behaviour, render-ahead, the
+            // output), and reads that need them.
+            | Action::TransportPreferences(_)
+            | Action::Room(_)
+            | Action::Listen(_)
+            | Action::Streaming(_)
+            | Action::PluginQuery(_)
+            | Action::Workspace(_)
+            | Action::Dock(_)
+            | Action::Windows(_)
+            | Action::Arrangement(_)
+            | Action::CompAnalysis(_)
+            | Action::ProjectHistory(_)
+            | Action::ProjectHistoryRead(_)
+            | Action::ProjectFile(_)
+            | Action::ProjectFileRead(_)
+            | Action::Jobs(_)
+            | Action::RenderAhead(_)
+            | Action::AudioOutput(_)
+            | Action::MixRead(_)
+            | Action::Read(
+                ReadAction::GetRooms
+                | ReadAction::GetChart
+                | ReadAction::GetChartAt { .. }
+                | ReadAction::GetPerformance { .. }
+                | ReadAction::GetAudioHealth
+                | ReadAction::ResolveSpan { .. },
+            )
             // Computed edits and their reads: an editing engine's, not built yet.
             | Action::Edit(_)
             | Action::EditRead(_) => Err(Refusal::Action(ActionError::NotServed {

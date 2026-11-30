@@ -1242,3 +1242,85 @@ mod lighting {
         assert_eq!(project, lit());
     }
 }
+
+mod the_rest {
+    use item::{Item, ItemAction, ItemId};
+    use marker::{MarkId, TrackMarkAction as T, TrackMarker};
+    use render_ahead::LiveTrackAction;
+    use song_key::{Key, KeyChange, SongKeyAction as K};
+    use track::{Track, TrackAction, TrackError, TrackId};
+    use vocal_leveling::{LevelerAction as L, LeveledItem, Stages};
+
+    use crate::{CompHoldsAction, Parts, ProjectError, ProjectState};
+
+    /// Drums (1) and Bass (2), an item on each; a marker on Bass, Bass
+    /// leveled and live, comp holds on Drums, the song in C.
+    fn song() -> ProjectState {
+        let project = ProjectState::from_parts(
+            [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
+            [Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.0), Item::new(ItemId(2), TrackId(2), "audio", 0.0, 1.0)],
+        );
+        project
+            .apply_all(&[
+                T::AddTrackMarker {
+                    track: TrackId(2),
+                    marker: TrackMarker { id: MarkId(1), at: 1.0, name: "in".into() },
+                }
+                .into(),
+                L::SetLeveledItem {
+                    track: TrackId(2),
+                    leveled: LeveledItem {
+                        item: ItemId(2),
+                        origin: 0.0,
+                        curves: Stages::default(),
+                        bypass: Stages::default(),
+                    },
+                }
+                .into(),
+                LiveTrackAction::SetTrackRenderLive { track: TrackId(2), live: true }.into(),
+                CompHoldsAction {
+                    group: TrackId(1),
+                    action: comping::CompHoldAction::SetMainTake { take: Some(comping::Take("1".into())) },
+                }
+                .into(),
+                K::SetKeyChange {
+                    change: KeyChange {
+                        at: 0.0,
+                        key: Key { root: 0, minor: false, sharps: false },
+                    },
+                }
+                .into(),
+            ])
+            .unwrap()
+    }
+
+    #[test]
+    fn what_hangs_on_a_track_goes_with_it_and_a_missing_one_is_refused() {
+        let gone = song().apply(&TrackAction::RemoveTrack { id: TrackId(2) }.into()).unwrap();
+        assert!(gone.track_marks.is_empty() && gone.levelers.tracks().count() == 0 && gone.live_tracks.tracks().count() == 0);
+        let unleveled = song().apply(&ItemAction::RemoveItem { id: ItemId(2) }.into()).unwrap();
+        assert!(unleveled.levelers.leveler(TrackId(2)).unwrap().items.is_empty(), "a removed item leaves its leveler");
+        assert_eq!(
+            song().apply(&LiveTrackAction::SetTrackRenderLive { track: TrackId(9), live: true }.into()),
+            Err(ProjectError::Track(TrackError::NoSuchTrack { id: TrackId(9) }))
+        );
+    }
+
+    #[test]
+    fn a_change_of_key_pitches_the_pitched_tracks_items_in_the_same_step() {
+        let moved = song().apply(&K::ChangeSongKey { root: 2, sharps: false }.into()).unwrap();
+        assert_eq!(moved.key.key().map(|key| key.root), Some(2));
+        assert_eq!(moved.items.get(ItemId(2)).unwrap().pitch, 2.0, "the bass is pitched");
+        assert_eq!(moved.items.get(ItemId(1)).unwrap().pitch, 0.0, "the drums are left alone");
+    }
+
+    #[test]
+    fn the_rest_is_built_and_cleared_with_the_project() {
+        let project = song();
+        let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();
+        assert_eq!(built, project);
+        let cleared = project.apply_all(&project.clearing_actions()).unwrap();
+        assert!(cleared.track_marks.is_empty() && cleared.comp_holds.is_empty() && cleared.key.changes().is_empty());
+        assert_eq!(ProjectState::from(Parts::from(project.clone())), project);
+    }
+}

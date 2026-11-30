@@ -42,11 +42,18 @@
 
 extern crate alloc;
 
-use alloc::{string::String, vec::Vec};
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
 pub mod lanes;
 
-use automation::{Automation, AutomationAction, AutomationError, Envelope, Target};
+use automation::{Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItemError, AutomationItems, Envelope, Target};
+use comping::{CompHoldAction, CompHoldError, CompHolds};
+use marker::{PointOfInterestAction, PointOfInterestError, PointsOfInterest, TrackMarkAction, TrackMarkError, TrackMarks};
+use mix_variants::{MixVariantAction, MixVariantError, MixVariants};
+use render_ahead::{LiveTrackAction, LiveTracks};
+use song_chart::{SongChart, SongChartAction, SongChartError};
+use song_key::{SongKey, SongKeyAction, SongKeyError};
+use vocal_leveling::{LevelerAction, LevelerError, VocalLevelers};
 use editing::{Editing, EditingAction, EditingError};
 use fixture::{FixtureAction, FixtureError, FixtureLibrary};
 use fx_chain::{ChainSlots, FxAction, FxChains, FxError};
@@ -96,6 +103,25 @@ pub struct ProjectState {
     pub patch: Patch,
     /// The lighting show: its cue lists.
     pub show: ShowDocument,
+    /// Each track's own regions and markers (edit zones, notes).
+    pub track_marks: TrackMarks,
+    /// Places to come back to, with a note, done or not.
+    pub points_of_interest: PointsOfInterest,
+    /// Mixes to choose between, in groups.
+    pub mix_variants: MixVariants,
+    /// What each group comped as one holds (by its folder track): the
+    /// main take and the stretches kept.
+    pub comp_holds: BTreeMap<TrackId, CompHolds>,
+    /// The song's key and its changes.
+    pub key: SongKey,
+    /// The song's chord chart, as text.
+    pub chart: SongChart,
+    /// Each leveled track's leveler.
+    pub levelers: VocalLevelers,
+    /// Pools of automation and the items that play them on envelopes.
+    pub automation_items: AutomationItems,
+    /// Tracks rendered live rather than ahead.
+    pub live_tracks: LiveTracks,
 }
 
 /// A track, its channel strip and its look, as a description has them:
@@ -170,6 +196,26 @@ pub struct Parts {
     pub patch: Patch,
     #[serde(default)]
     pub show: ShowDocument,
+    /// The rest of the song's state, each kept as its contract keeps what
+    /// it reads, against the tracks, items and envelopes there are.
+    #[serde(default)]
+    pub track_marks: TrackMarks,
+    #[serde(default)]
+    pub points_of_interest: PointsOfInterest,
+    #[serde(default)]
+    pub mix_variants: MixVariants,
+    #[serde(default)]
+    pub comp_holds: BTreeMap<TrackId, CompHolds>,
+    #[serde(default)]
+    pub key: SongKey,
+    #[serde(default)]
+    pub chart: SongChart,
+    #[serde(default)]
+    pub levelers: VocalLevelers,
+    #[serde(default)]
+    pub automation_items: AutomationItems,
+    #[serde(default)]
+    pub live_tracks: LiveTracks,
     /// The items' timebase where neither they nor their track say.
     #[serde(default)]
     pub timebase: Timebase,
@@ -229,6 +275,23 @@ impl From<Parts> for ProjectState {
                 parts.patch.focus_points().to_vec(),
             ),
             show: ShowDocument::from_lists(parts.show.name, parts.show.profile, parts.show.venue, parts.show.lists),
+            track_marks: TrackMarks::from_parts(parts.track_marks.tracks().map(|(track, marks)| (track, marks.clone()))),
+            points_of_interest: PointsOfInterest::from_parts(parts.points_of_interest.points().to_vec()),
+            mix_variants: MixVariants::from_parts(
+                parts.mix_variants.all().map(|(id, group)| (id, group.clone())),
+                parts.mix_variants.active,
+            ),
+            comp_holds: parts
+                .comp_holds
+                .into_iter()
+                .map(|(track, holds)| (track, CompHolds::from_parts(holds.main().cloned(), holds.kept().to_vec())))
+                .filter(|(_, holds)| *holds != CompHolds::default())
+                .collect(),
+            key: SongKey::from_changes(parts.key.changes().to_vec()),
+            chart: parts.chart,
+            levelers: parts.levelers,
+            automation_items: AutomationItems::from_parts(parts.automation_items.pools().to_vec(), parts.automation_items.items().to_vec()),
+            live_tracks: LiveTracks::from_tracks(parts.live_tracks.tracks()),
         };
         for owned in parts.compings {
             if project.has_owner(owned.owner) && project.compings.get(owned.owner).is_none() {
@@ -259,6 +322,7 @@ impl From<Parts> for ProjectState {
         }
         project.editing = project.editing.retain_lanes(|track, lanes| project.has_edit_lanes(track, lanes));
         project.automation = Automation::from_envelopes(parts.envelopes).retain_targets(|target| project.has_target(target));
+        project.let_go();
         // A beats item's beats are the truth: its seconds follow from them
         // and the tempo map, so a tempo edit and a move merged from two
         // people come out where both say.
@@ -300,6 +364,15 @@ impl From<ProjectState> for Parts {
             fixtures: project.fixtures,
             patch: project.patch,
             show: project.show,
+            track_marks: project.track_marks,
+            points_of_interest: project.points_of_interest,
+            mix_variants: project.mix_variants,
+            comp_holds: project.comp_holds,
+            key: project.key,
+            chart: project.chart,
+            levelers: project.levelers,
+            automation_items: project.automation_items,
+            live_tracks: project.live_tracks,
         }
     }
 }
@@ -364,7 +437,72 @@ impl ProjectState {
             .filter(|owner| !self.has_owner(*owner))
             .collect();
         self.compings.retain(|owner| !owners.contains(&owner));
+        self.let_go();
         self
+    }
+
+    /// What hangs on a track, an item or an envelope that's gone goes with
+    /// it: its track marks, comp holds, render-live flag, leveler or
+    /// leveled item, and the automation items on the envelope.
+    fn let_go(&mut self) {
+        let gone: Vec<TrackId> = self.track_marks.tracks().map(|(track, _)| track).filter(|t| self.tracks.get(*t).is_none()).collect();
+        for track in gone {
+            self.track_marks = self.track_marks.without_track(track);
+        }
+        let tracks = &self.tracks;
+        self.comp_holds.retain(|track, _| tracks.get(*track).is_some());
+        self.live_tracks = self.live_tracks.retain(|track| tracks.get(track).is_some());
+        let mut unlevel: Vec<LevelerAction> = Vec::new();
+        for (track, leveler) in self.levelers.tracks() {
+            if tracks.get(track).is_none() {
+                unlevel.push(LevelerAction::RemoveLeveler { track });
+                continue;
+            }
+            let items = leveler.items.keys().filter(|item| self.items.get(**item).is_none_or(|i| i.track != track));
+            unlevel.extend(items.map(|item| LevelerAction::RemoveLeveledItem { track, item: *item }));
+        }
+        for action in unlevel {
+            if let Ok(levelers) = self.levelers.apply(&action) {
+                self.levelers = levelers;
+            }
+        }
+        let automation = &self.automation;
+        self.automation_items = self.automation_items.retain_envelopes(|envelope| automation.get(envelope).is_some());
+    }
+
+    /// The mix as it stands, for snapshots and variants.
+    fn mix(&self) -> Mix<'_> {
+        Mix {
+            tracks: &self.tracks,
+            mixer: &self.mixer,
+            routing: &self.routing,
+            fx: &self.fx,
+        }
+    }
+
+    fn track_is_there(&self, track: TrackId) -> Result<(), ProjectError> {
+        match self.tracks.get(track) {
+            Some(_) => Ok(()),
+            None => Err(TrackError::NoSuchTrack { id: track }.into()),
+        }
+    }
+
+    /// The items a change of key pitches: those on the tracks
+    /// `song_key::plan` calls pitched (not percussion, not markup).
+    fn pitched_items(&self) -> Vec<Item> {
+        let tracks: Vec<song_key::PlanTrack<TrackId>> = self
+            .tracks
+            .all()
+            .iter()
+            .map(|track| song_key::PlanTrack {
+                id: track.id,
+                name: track.name.clone(),
+                parent: track.parent,
+                is_folder: self.tracks.all().iter().any(|other| other.parent == Some(track.id)),
+            })
+            .collect();
+        let pitched = song_key::plan(&tracks).pitched;
+        self.items.all().iter().filter(|item| pitched.contains(&item.track)).cloned().collect()
     }
 
     /// The project after `action`, or why it's refused. Undo and redo
@@ -485,6 +623,7 @@ impl ProjectState {
                     return Err(ProjectRefusal::NoSuchTarget { target: target.clone() }.into());
                 }
                 next.automation = self.automation.apply(action)?;
+                next.let_go();
             }
             ProjectAction::Lanes(action) => {
                 next = self.apply_lanes(action)?;
@@ -530,6 +669,75 @@ impl ProjectState {
             }
             ProjectAction::Patch(action) => next.patch = self.patch.apply(&self.fixtures, action)?,
             ProjectAction::Show(action) => next.show = self.show.apply(action)?,
+            ProjectAction::TrackMarks(action) => {
+                self.track_is_there(track_marks_track(action))?;
+                next.track_marks = self.track_marks.apply(action)?;
+            }
+            ProjectAction::PointsOfInterest(action) => next.points_of_interest = self.points_of_interest.apply(action)?,
+            // A variant's switches and an audition's end run on the mix in
+            // the same step; a keep then recalls the kept mix onto it.
+            ProjectAction::MixVariants(action) => {
+                let outcome = self.mix_variants.apply(action, self.mix(), &self.snapshots)?;
+                next.mix_variants = outcome.variants;
+                for change in outcome.silent.changes {
+                    next = next.apply(&change.into())?;
+                }
+                if let Some(put) = outcome.then {
+                    let recall = mix_snapshot::recall(&put.snapshot, Some(&put.only), next.mix());
+                    for change in recall.changes {
+                        next = next.apply(&change.into())?;
+                    }
+                }
+            }
+            ProjectAction::CompHolds(CompHoldsAction { group, action }) => {
+                self.track_is_there(*group)?;
+                let holds = self.comp_holds.get(group).cloned().unwrap_or_default().apply(action)?;
+                if holds == CompHolds::default() {
+                    next.comp_holds.remove(group);
+                } else {
+                    next.comp_holds.insert(*group, holds);
+                }
+            }
+            // A change of the song's key pitches every pitched track's
+            // items by the same interval, in the same step.
+            ProjectAction::SongKey(action) => {
+                next.key = self.key.apply(action)?;
+                if let SongKeyAction::ChangeSongKey { root, .. } = action
+                    && let Some(from) = self.key.key()
+                {
+                    let semitones = f64::from(song_key::interval(from.root, *root));
+                    for item in self.pitched_items() {
+                        let pitch = ItemAction::SetPitch {
+                            id: item.id,
+                            semitones: item.pitch + semitones,
+                        };
+                        next = next.apply(&pitch.into())?;
+                    }
+                }
+            }
+            ProjectAction::SongChart(action) => next.chart = self.chart.apply(action)?,
+            ProjectAction::Levelers(action) => {
+                let track = match action {
+                    LevelerAction::SetLeveledItem { track, leveled } => {
+                        if self.items.get(leveled.item).is_none_or(|item| item.track != *track) {
+                            return Err(ItemError::NoSuchItem { id: leveled.item }.into());
+                        }
+                        *track
+                    }
+                    LevelerAction::RemoveLeveledItem { track, .. }
+                    | LevelerAction::SetLevelerStage { track, .. }
+                    | LevelerAction::SetLevelerExpanded { track, .. }
+                    | LevelerAction::RemoveLeveler { track } => *track,
+                };
+                self.track_is_there(track)?;
+                next.levelers = self.levelers.apply(action)?;
+            }
+            ProjectAction::AutomationItems(action) => next.automation_items = self.automation_items.apply(&self.automation, action)?,
+            ProjectAction::LiveTracks(action) => {
+                let LiveTrackAction::SetTrackRenderLive { track, .. } = action;
+                self.track_is_there(*track)?;
+                next.live_tracks = self.live_tracks.apply(action);
+            }
             ProjectAction::Takes(action) => next = self.apply_takes(action)?,
             ProjectAction::Recording(action) => next.recording = self.recording.apply(action)?,
             ProjectAction::History(_) => {}
@@ -748,6 +956,91 @@ impl ProjectState {
                 .map(|group| EditingAction::AddEditGroup { group: group.clone() }.into()),
         );
         actions.extend(self.lighting_building_actions());
+        actions.extend(self.extras_building_actions());
+        actions
+    }
+
+    /// Track marks, points, variants, comp holds, the key, the chart, the
+    /// levelers, automation items and render-live tracks, from nothing (a
+    /// leveler with no leveled item has no action that makes it alone).
+    fn extras_building_actions(&self) -> Vec<ProjectAction> {
+        let mut actions: Vec<ProjectAction> = Vec::new();
+        for (track, marks) in self.track_marks.tracks() {
+            for region in &marks.regions {
+                actions.push(TrackMarkAction::AddTrackRegion { track, region: region.clone() }.into());
+            }
+            for marker in &marks.markers {
+                actions.push(TrackMarkAction::AddTrackMarker { track, marker: marker.clone() }.into());
+            }
+        }
+        actions.extend(self.points_of_interest.points().iter().map(|point| PointOfInterestAction::AddPointOfInterest { point: point.clone() }.into()));
+        actions.extend(self.mix_variants.building_actions().into_iter().map(ProjectAction::from));
+        for (group, holds) in &self.comp_holds {
+            if let Some(take) = holds.main() {
+                let action = CompHoldAction::SetMainTake { take: Some(take.clone()) };
+                actions.push(CompHoldsAction { group: *group, action }.into());
+            }
+            for kept in holds.kept() {
+                let action = CompHoldAction::KeepCompStretch {
+                    start: kept.start,
+                    end: kept.end,
+                    take: kept.take.clone(),
+                };
+                actions.push(CompHoldsAction { group: *group, action }.into());
+            }
+        }
+        actions.extend(self.key.changes().iter().map(|change| SongKeyAction::SetKeyChange { change: change.clone() }.into()));
+        if let Some(text) = &self.chart.text {
+            actions.push(SongChartAction::SetChart { text: text.clone() }.into());
+        }
+        for (track, leveler) in self.levelers.tracks() {
+            actions.extend(leveler.items.values().map(|leveled| LevelerAction::SetLeveledItem { track, leveled: leveled.clone() }.into()));
+            for stage in vocal_leveling::Stage::ALL {
+                let dial = *leveler.dials.get(stage);
+                if dial != vocal_leveling::Dial::default() {
+                    let (on, amount_percent) = (Some(dial.on), Some(dial.amount_percent));
+                    actions.push(LevelerAction::SetLevelerStage { track, stage: Some(stage), on, amount_percent }.into());
+                }
+            }
+            if leveler.expanded {
+                actions.push(LevelerAction::SetLevelerExpanded { track, expanded: true }.into());
+            }
+        }
+        actions.extend(self.automation_items.pools().iter().map(|pool| AutomationItemAction::AddPool { pool: pool.clone() }.into()));
+        actions.extend(self.automation_items.items().iter().map(|item| AutomationItemAction::AddAutomationItem { item: item.clone() }.into()));
+        actions.extend(self.live_tracks.tracks().map(|track| LiveTrackAction::SetTrackRenderLive { track, live: true }.into()));
+        actions
+    }
+
+    /// The same, taken away.
+    fn extras_clearing_actions(&self) -> Vec<ProjectAction> {
+        let mut actions: Vec<ProjectAction> = Vec::new();
+        actions.extend(self.track_marks.tracks().map(|(track, marks)| {
+            let ids = marks.regions.iter().map(|r| r.id).chain(marks.markers.iter().map(|m| m.id)).collect();
+            TrackMarkAction::RemoveTrackMarks { track, ids }.into()
+        }));
+        let points = self.points_of_interest.points().iter().map(|point| point.id).collect::<Vec<_>>();
+        if !points.is_empty() {
+            actions.push(PointOfInterestAction::RemovePointsOfInterest { ids: points }.into());
+        }
+        actions.extend(self.mix_variants.all().map(|(id, _)| MixVariantAction::EndMixVariants { group: Some(id), drop: true }.into()));
+        for (group, holds) in &self.comp_holds {
+            for kept in holds.kept() {
+                let action = CompHoldAction::ReleaseCompStretch { start: kept.start, end: kept.end };
+                actions.push(CompHoldsAction { group: *group, action }.into());
+            }
+            if holds.main().is_some() {
+                actions.push(CompHoldsAction { group: *group, action: CompHoldAction::SetMainTake { take: None } }.into());
+            }
+        }
+        actions.extend(self.key.changes().iter().map(|change| SongKeyAction::RemoveKeyChange { at: change.at }.into()));
+        if self.chart.text.is_some() {
+            actions.push(SongChartAction::ClearChart.into());
+        }
+        actions.extend(self.levelers.tracks().map(|(track, _)| LevelerAction::RemoveLeveler { track }.into()));
+        actions.extend(self.automation_items.items().iter().map(|item| AutomationItemAction::RemoveAutomationItem { id: item.id }.into()));
+        actions.extend(self.automation_items.pools().iter().map(|pool| AutomationItemAction::RemovePool { pool: pool.id }.into()));
+        actions.extend(self.live_tracks.tracks().map(|track| LiveTrackAction::SetTrackRenderLive { track, live: false }.into()));
         actions
     }
 
@@ -812,7 +1105,7 @@ impl ProjectState {
     /// them. Opening a project runs these and its building actions as one
     /// step, so it's one undo.
     pub fn clearing_actions(&self) -> Vec<ProjectAction> {
-        let mut actions: Vec<ProjectAction> = Vec::new();
+        let mut actions: Vec<ProjectAction> = self.extras_clearing_actions();
         actions.extend(self.snapshots.all().map(|(id, _)| SnapshotAction::DeleteSnapshot { id }.into()));
         actions.extend(self.show.lists.iter().map(|list| ShowAction::RemoveList { list: list.id }.into()));
         for (empty, action) in [
@@ -1058,6 +1351,16 @@ pub enum ProjectAction {
     Fixture(FixtureAction),
     Patch(PatchAction),
     Show(ShowAction),
+    TrackMarks(TrackMarkAction),
+    PointsOfInterest(PointOfInterestAction),
+    MixVariants(MixVariantAction),
+    /// One group comped as one: its holds, by its folder track.
+    CompHolds(CompHoldsAction),
+    SongKey(SongKeyAction),
+    SongChart(SongChartAction),
+    Levelers(LevelerAction),
+    AutomationItems(AutomationItemAction),
+    LiveTracks(LiveTrackAction),
     History(HistoryAction),
 }
 
@@ -1120,8 +1423,39 @@ from_actions!(
     Editing(EditingAction),
     Fixture(FixtureAction),
     Patch(PatchAction),
-    Show(ShowAction)
+    Show(ShowAction),
+    TrackMarks(TrackMarkAction),
+    PointsOfInterest(PointOfInterestAction),
+    MixVariants(MixVariantAction),
+    CompHolds(CompHoldsAction),
+    SongKey(SongKeyAction),
+    SongChart(SongChartAction),
+    Levelers(LevelerAction),
+    AutomationItems(AutomationItemAction),
+    LiveTracks(LiveTrackAction)
 );
+
+/// What a group comped as one holds, changed: `{"group": 3, "action":
+/// {"action": "keep_comp_stretch", …}}`, the group named by its folder track.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompHoldsAction {
+    pub group: TrackId,
+    pub action: CompHoldAction,
+}
+
+/// The track a track-marks action is on.
+fn track_marks_track(action: &TrackMarkAction) -> TrackId {
+    match action {
+        TrackMarkAction::AddTrackMarker { track, .. }
+        | TrackMarkAction::SetTrackMarkers { track, .. }
+        | TrackMarkAction::AddTrackRegion { track, .. }
+        | TrackMarkAction::SetTrackRegionBounds { track, .. }
+        | TrackMarkAction::SetTrackRegionKind { track, .. }
+        | TrackMarkAction::SetTrackRegionNote { track, .. }
+        | TrackMarkAction::SetTrackRegionOrigin { track, .. }
+        | TrackMarkAction::RemoveTrackMarks { track, .. } => *track,
+    }
+}
 
 impl From<Change> for ProjectAction {
     fn from(change: Change) -> ProjectAction {
@@ -1297,6 +1631,30 @@ impl ProjectAction {
                 PatchAction::SetFocusPoint { .. } | PatchAction::RemoveFocusPoint { .. } => "Focus point",
                 PatchAction::SetVenue { .. } => "Venue",
             },
+            ProjectAction::TrackMarks(action) => match action {
+                TrackMarkAction::AddTrackMarker { .. } | TrackMarkAction::SetTrackMarkers { .. } => "Track markers",
+                TrackMarkAction::AddTrackRegion { .. } => "Add track region",
+                TrackMarkAction::RemoveTrackMarks { .. } => "Remove track marks",
+                TrackMarkAction::SetTrackRegionBounds { .. }
+                | TrackMarkAction::SetTrackRegionKind { .. }
+                | TrackMarkAction::SetTrackRegionNote { .. }
+                | TrackMarkAction::SetTrackRegionOrigin { .. } => "Edit track region",
+            },
+            ProjectAction::PointsOfInterest(_) => "Points of interest",
+            ProjectAction::MixVariants(action) => match action {
+                MixVariantAction::KeepMixVariant { .. } => "Keep mix variant",
+                MixVariantAction::SwitchMixVariant { .. } => "Switch mix variant",
+                _ => "Mix variants",
+            },
+            ProjectAction::CompHolds(_) => "Comp holds",
+            ProjectAction::SongKey(action) => match action {
+                SongKeyAction::ChangeSongKey { .. } => "Change key",
+                SongKeyAction::SetKeyChange { .. } | SongKeyAction::RemoveKeyChange { .. } => "Key change",
+            },
+            ProjectAction::SongChart(_) => "Chart",
+            ProjectAction::Levelers(_) => "Vocal leveling",
+            ProjectAction::AutomationItems(_) => "Automation items",
+            ProjectAction::LiveTracks(_) => "Render live",
             ProjectAction::Show(action) => match action {
                 ShowAction::RenameShow { .. } | ShowAction::SetProfile { .. } | ShowAction::SetShowVenue { .. } => "Show",
                 ShowAction::AddList { .. } => "Add cue list",
@@ -1410,6 +1768,22 @@ pub enum ProjectError {
     Patch(#[from] PatchError),
     #[error(transparent)]
     Show(#[from] ShowError),
+    #[error(transparent)]
+    TrackMarks(#[from] TrackMarkError),
+    #[error(transparent)]
+    PointsOfInterest(#[from] PointOfInterestError),
+    #[error(transparent)]
+    MixVariants(#[from] MixVariantError),
+    #[error(transparent)]
+    CompHolds(#[from] CompHoldError),
+    #[error(transparent)]
+    SongKey(#[from] SongKeyError),
+    #[error(transparent)]
+    SongChart(#[from] SongChartError),
+    #[error(transparent)]
+    Levelers(#[from] LevelerError),
+    #[error(transparent)]
+    AutomationItems(#[from] AutomationItemError),
     #[error(transparent)]
     Project(#[from] ProjectRefusal),
 }

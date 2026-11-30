@@ -141,6 +141,7 @@ fn actions() -> Vec<ProjectAction> {
     actions.extend(small_actions());
     actions.extend(editing_actions());
     actions.extend(lighting_actions());
+    actions.extend(extra_actions());
     actions.extend(item_actions());
     actions.push(TrackAction::RemoveTrack { id: TrackId(1) }.into());
     actions
@@ -496,6 +497,155 @@ fn lighting_actions() -> Vec<ProjectAction> {
     ];
     actions.extend(edit.to_item_actions(&items).expect("a lane mutes").into_iter().map(ProjectAction::from));
     actions
+}
+
+/// Track marks, a point of interest, the key (and a change of it, which
+/// pitches the pitched tracks' items), the chart, comp holds, a leveled
+/// item, an automation item on envelope 1, a render-live track, and a group
+/// of mix variants switched, rated and kept. Track 1 goes at the end of
+/// the suite, and what hangs on it with it.
+fn extra_actions() -> Vec<ProjectAction> {
+    use automation::{AutomationItem, AutomationItemAction as A, AutomationItemId, Pool, PoolId};
+    use comping::{CompHoldAction, Take};
+    use marker::{EditKind, Origin, PointOfInterest, PointOfInterestAction as P, TrackMarkAction as T, TrackMarker, TrackRegion};
+    use mix_variants::{MixVariantAction as V, VariantBase, VariantGroupId, VariantId, Which};
+    use project::CompHoldsAction;
+    use render_ahead::LiveTrackAction;
+    use song_chart::SongChartAction;
+    use song_key::{Key, KeyChange, SongKeyAction as K};
+    use vocal_leveling::{LevelerAction as L, LeveledItem, Stage, Stages};
+    let variant = |id, name: &str| V::AddMixVariant {
+        group: None,
+        id: VariantId(id),
+        name: name.into(),
+        note: String::new(),
+        measurements: String::new(),
+        from: VariantBase::Mix,
+        set: vec![],
+    };
+    let hold = |action| CompHoldsAction { group: TrackId(2), action };
+    vec![
+        T::AddTrackRegion {
+            track: TrackId(2),
+            region: TrackRegion {
+                id: MarkId(1),
+                start: 1.0,
+                end: 2.0,
+                kind: EditKind::NoQuantize,
+                origin: Origin::default(),
+                note: String::new(),
+            },
+        }
+        .into(),
+        T::SetTrackRegionNote {
+            track: TrackId(2),
+            id: MarkId(1),
+            note: "leave the flam".into(),
+        }
+        .into(),
+        T::AddTrackMarker {
+            track: TrackId(1),
+            marker: TrackMarker {
+                id: MarkId(2),
+                at: 1.5,
+                name: "fill".into(),
+            },
+        }
+        .into(),
+        P::AddPointOfInterest {
+            point: PointOfInterest {
+                id: MarkId(1),
+                at: 3.0,
+                note: "check the snare".into(),
+                done: false,
+            },
+        }
+        .into(),
+        P::SetPointOfInterestDone { id: MarkId(1), done: true }.into(),
+        K::SetKeyChange {
+            change: KeyChange {
+                at: 0.0,
+                key: Key {
+                    root: 0,
+                    minor: false,
+                    sharps: false,
+                },
+            },
+        }
+        .into(),
+        K::ChangeSongKey { root: 2, sharps: false }.into(),
+        SongChartAction::SetChart { text: "| C | G |".into() }.into(),
+        hold(CompHoldAction::SetMainTake { take: Some(Take("1".into())) }).into(),
+        hold(CompHoldAction::KeepCompStretch {
+            start: 1.0,
+            end: 2.0,
+            take: Take("2".into()),
+        })
+        .into(),
+        L::SetLeveledItem {
+            track: TrackId(1),
+            leveled: LeveledItem {
+                item: ItemId(10),
+                origin: 0.0,
+                curves: Stages::default(),
+                bypass: Stages::default(),
+            },
+        }
+        .into(),
+        L::SetLevelerStage {
+            track: TrackId(1),
+            stage: Some(Stage::Ride),
+            on: Some(false),
+            amount_percent: None,
+        }
+        .into(),
+        A::AddPool {
+            pool: Pool {
+                id: PoolId(1),
+                length: 2.0,
+                points: vec![],
+            },
+        }
+        .into(),
+        A::AddAutomationItem {
+            item: AutomationItem {
+                id: AutomationItemId(1),
+                envelope: EnvelopeId(1),
+                pool: PoolId(1),
+                at: 0.0,
+                length: 4.0,
+                offset: 0.0,
+                loops: true,
+            },
+        }
+        .into(),
+        LiveTrackAction::SetTrackRenderLive { track: TrackId(2), live: true }.into(),
+        V::CreateMixVariantGroup {
+            id: VariantGroupId(1),
+            name: "Chorus".into(),
+            note: String::new(),
+            scope: None,
+            only: None,
+            again: false,
+        }
+        .into(),
+        variant(1, "Wide").into(),
+        variant(2, "Dry").into(),
+        V::SwitchMixVariant {
+            group: None,
+            to: Which::Variant { id: VariantId(2) },
+        }
+        .into(),
+        V::RateMixVariant {
+            group: None,
+            variant: None,
+            stars: Some(4),
+            pick: None,
+            comment: None,
+        }
+        .into(),
+        V::KeepMixVariant { group: None, variant: None }.into(),
+    ]
 }
 
 fn item_actions() -> Vec<ProjectAction> {

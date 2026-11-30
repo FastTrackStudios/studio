@@ -56,7 +56,7 @@ pub mod read {
     use serde::{Deserialize, Serialize};
 
     /// Everything a front end can read. As JSON `{"action": "get_project"}`.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
     #[serde(tag = "action", rename_all = "snake_case")]
     pub enum ReadAction {
         /// The whole project, as its description: every track with its
@@ -70,6 +70,31 @@ pub mod read {
         GetSession,
         /// Every action there is, with its name, effect and schema.
         ListActions,
+        /// The organization's rooms (`room::Rooms`), from the rooms store.
+        GetRooms,
+        /// The song's chart, summed up (`song_chart::ChartSummary`).
+        GetChart,
+        /// The chart's bar at `at` seconds, or where the transport is (`song_chart::ChartPlace`).
+        GetChartAt {
+            #[serde(default)]
+            at: Option<f64>,
+        },
+        /// The engine's latest load, by track (`performance_meter::PerformanceMeter`).
+        GetPerformance {
+            #[serde(default)]
+            sort: performance_meter::TrackSort,
+            #[serde(default)]
+            limit: Option<u32>,
+        },
+        /// The audio device's health (`performance_meter::AudioHealth`), if it has a reading.
+        GetAudioHealth,
+        /// The span a view is asked to frame, and the tracks named
+        /// (`timeline::arrangement::resolve_span`).
+        ResolveSpan {
+            ask: timeline::SpanAsk,
+            #[serde(default)]
+            tracks: alloc::vec::Vec<alloc::string::String>,
+        },
     }
 }
 
@@ -234,6 +259,15 @@ impl Action {
             Action::Patch(action) => P::Patch(action.clone()),
             Action::Show(action) => P::Show(action.clone()),
             Action::Grouped(gesture) => gesture.clone().into(),
+            Action::TrackMarks(action) => P::TrackMarks(action.clone()),
+            Action::PointsOfInterest(action) => P::PointsOfInterest(action.clone()),
+            Action::MixVariants(action) => P::MixVariants(action.clone()),
+            Action::CompHolds(action) => P::CompHolds(action.clone()),
+            Action::SongKey(action) => P::SongKey(action.clone()),
+            Action::SongChart(action) => P::SongChart(action.clone()),
+            Action::VocalLeveling(action) => P::Levelers(action.clone()),
+            Action::AutomationItems(action) => P::AutomationItems(action.clone()),
+            Action::LiveTracks(action) => P::LiveTracks(action.clone()),
             Action::History(action) => P::History(*action),
             Action::Transport(_)
             | Action::Timeline(_)
@@ -243,6 +277,24 @@ impl Action {
             | Action::LightingItem(_)
             | Action::VideoCapture(_)
             | Action::Recorder(_)
+            | Action::TransportPreferences(_)
+            | Action::Room(_)
+            | Action::Listen(_)
+            | Action::Streaming(_)
+            | Action::PluginQuery(_)
+            | Action::Workspace(_)
+            | Action::Dock(_)
+            | Action::Windows(_)
+            | Action::Arrangement(_)
+            | Action::CompAnalysis(_)
+            | Action::ProjectHistory(_)
+            | Action::ProjectHistoryRead(_)
+            | Action::ProjectFile(_)
+            | Action::ProjectFileRead(_)
+            | Action::Jobs(_)
+            | Action::RenderAhead(_)
+            | Action::AudioOutput(_)
+            | Action::MixRead(_)
             | Action::Edit(_)
             | Action::EditRead(_)
             | Action::Session(_)
@@ -369,6 +421,48 @@ pub enum Refusal {
     PluginHost(plugin_host::PluginError),
     #[error(transparent)]
     SetPlayback(set_playback::SetError),
+    #[error(transparent)]
+    TrackMarks(marker::TrackMarkError),
+    #[error(transparent)]
+    PointsOfInterest(marker::PointOfInterestError),
+    #[error(transparent)]
+    MixVariants(mix_variants::MixVariantError),
+    #[error(transparent)]
+    CompHolds(comping::CompHoldError),
+    #[error(transparent)]
+    SongKey(song_key::SongKeyError),
+    #[error(transparent)]
+    SongChart(song_chart::SongChartError),
+    #[error(transparent)]
+    VocalLeveling(vocal_leveling::LevelerError),
+    #[error(transparent)]
+    AutomationItems(automation::AutomationItemError),
+    #[error(transparent)]
+    Room(room::RoomError),
+    #[error(transparent)]
+    Listen(render::ListenError),
+    #[error(transparent)]
+    Streaming(media_streaming::StreamingError),
+    #[error(transparent)]
+    PluginQuery(plugin_host::ReloadError),
+    #[error(transparent)]
+    Workspace(workspace::WorkspaceError),
+    #[error(transparent)]
+    Dock(workspace::DockError),
+    #[error(transparent)]
+    Windows(workspace::WindowsError),
+    #[error(transparent)]
+    Arrangement(timeline::ArrangementError),
+    #[error(transparent)]
+    CompAnalysis(comping::CompAnalysisError),
+    #[error(transparent)]
+    ProjectHistory(history::HistoryError),
+    #[error(transparent)]
+    ProjectFile(project_file::ProjectFileError),
+    #[error(transparent)]
+    Jobs(jobs::JobError),
+    #[error(transparent)]
+    MixRead(mix_variants::MixVariantError),
     /// Not an action that can run here.
     #[error(transparent)]
     #[serde(rename = "actions")]
@@ -396,6 +490,14 @@ impl From<project::ProjectError> for Refusal {
             E::Fixture(why) => Refusal::Fixture(why),
             E::Patch(why) => Refusal::Patch(why),
             E::Show(why) => Refusal::Show(why),
+            E::TrackMarks(why) => Refusal::TrackMarks(why),
+            E::PointsOfInterest(why) => Refusal::PointsOfInterest(why),
+            E::MixVariants(why) => Refusal::MixVariants(why),
+            E::CompHolds(why) => Refusal::CompHolds(why),
+            E::SongKey(why) => Refusal::SongKey(why),
+            E::SongChart(why) => Refusal::SongChart(why),
+            E::Levelers(why) => Refusal::VocalLeveling(why),
+            E::AutomationItems(why) => Refusal::AutomationItems(why),
             E::Project(why) => Refusal::Project(why),
         }
     }
@@ -427,8 +529,30 @@ from_errors!(
     MidiDevice(midi_device::MidiDeviceError),
     PluginHost(plugin_host::PluginError),
     SetPlayback(set_playback::SetError),
+    Room(room::RoomError),
+    Listen(render::ListenError),
+    Streaming(media_streaming::StreamingError),
+    PluginQuery(plugin_host::ReloadError),
+    Workspace(workspace::WorkspaceError),
+    Dock(workspace::DockError),
+    Windows(workspace::WindowsError),
+    Arrangement(timeline::ArrangementError),
+    CompAnalysis(comping::CompAnalysisError),
+    ProjectHistory(history::HistoryError),
+    ProjectFile(project_file::ProjectFileError),
+    Jobs(jobs::JobError),
     Action(ActionError)
 );
+
+/// A comp analysis asked of one group of tracks comped as one, named by
+/// its folder track: `{"action": "rank_takes", "group": 3, …}`. A read the
+/// engine answers; nothing here is stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CompAnalysisRequest {
+    pub group: track::TrackId,
+    #[serde(flatten)]
+    pub action: comping::CompAnalysisAction,
+}
 
 /// The table: every contract's actions, each with its name and effect.
 /// Generates [`Action`], its names and effects (an exhaustive `match` on
@@ -533,6 +657,20 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "show",
         "lighting_item",
         "grouped",
+        "track_marks",
+        "points_of_interest",
+        "mix_variants",
+        "comp_holds",
+        "song_key",
+        "song_chart",
+        "vocal_leveling",
+        "automation_items",
+        "live_tracks",
+        // A recording leaves takes in the document.
+        "recorder",
+        // A reload swaps what everyone hears.
+        "plugin_query",
+        "project_history",
         "history",
         "audio_item",
         "midi_item",
@@ -546,10 +684,11 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         n += 1;
     }
     // Capturing video records, as the transport's record does.
-    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") || is(contract, "video_capture") || is(contract, "recorder") {
+    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") || is(contract, "video_capture") {
         return Some(Permission::Transport);
     }
-    if is(contract, "connection") {
+    // Opening or making a song replaces what everyone has open.
+    if is(contract, "connection") || is(contract, "project_file") {
         return Some(Permission::Load);
     }
     None
@@ -1042,11 +1181,200 @@ actions! {
         QueueSong "queue_song" Changes,
         Unqueue "unqueue" Changes,
     }
+    TrackMarks("track_marks", marker::TrackMarkAction, marker::TrackMarkAction) {
+        AddTrackMarker "add_track_marker" Changes,
+        SetTrackMarkers "set_track_markers" Changes,
+        AddTrackRegion "add_track_region" Changes,
+        SetTrackRegionBounds "set_track_region_bounds" Changes,
+        SetTrackRegionKind "set_track_region_kind" Changes,
+        SetTrackRegionNote "set_track_region_note" Changes,
+        SetTrackRegionOrigin "set_track_region_origin" Changes,
+        RemoveTrackMarks "remove_track_marks" Destroys,
+    }
+    PointsOfInterest("points_of_interest", marker::PointOfInterestAction, marker::PointOfInterestAction) {
+        AddPointOfInterest "add_point_of_interest" Changes,
+        MovePointOfInterest "move_point_of_interest" Changes,
+        SetPointOfInterestNote "set_point_of_interest_note" Changes,
+        SetPointOfInterestDone "set_point_of_interest_done" Changes,
+        RemovePointsOfInterest "remove_points_of_interest" Destroys,
+        RemoveDonePointsOfInterest "remove_done_points_of_interest" Destroys,
+    }
+    MixVariants("mix_variants", mix_variants::MixVariantAction, mix_variants::MixVariantAction) {
+        CreateMixVariantGroup "create_mix_variant_group" Changes,
+        AddMixVariant "add_mix_variant" Changes,
+        SwitchMixVariant "switch_mix_variant" Changes,
+        RateMixVariant "rate_mix_variant" Changes,
+        SetMixVariantsBlind "set_mix_variants_blind" Changes,
+        RevealMixVariants "reveal_mix_variants" Changes,
+        SetMixVariantLoudness "set_mix_variant_loudness" Changes,
+        UnmatchMixVariants "unmatch_mix_variants" Changes,
+        KeepMixVariant "keep_mix_variant" Changes,
+        EndMixVariants "end_mix_variants" Destroys,
+        SetActiveMixVariantGroup "set_active_mix_variant_group" Changes,
+        RestoreMixVariantGroup "restore_mix_variant_group" Changes,
+    }
+    CompHolds("comp_holds", project::CompHoldsAction => action, comping::CompHoldAction) {
+        KeepCompStretch "keep_comp_stretch" Changes,
+        ReleaseCompStretch "release_comp_stretch" Changes,
+        SetMainTake "set_main_take" Changes,
+    }
+    SongKey("song_key", song_key::SongKeyAction, song_key::SongKeyAction) {
+        SetKeyChange "set_key_change" Changes,
+        RemoveKeyChange "remove_key_change" Changes,
+        ChangeSongKey "change_song_key" Changes,
+    }
+    SongChart("song_chart", song_chart::SongChartAction, song_chart::SongChartAction) {
+        SetChart "set_chart" Changes,
+        ClearChart "clear_chart" Destroys,
+    }
+    VocalLeveling("vocal_leveling", vocal_leveling::LevelerAction, vocal_leveling::LevelerAction) {
+        SetLeveledItem "set_leveled_item" Changes,
+        RemoveLeveledItem "remove_leveled_item" Destroys,
+        SetLevelerStage "set_leveler_stage" Changes,
+        SetLevelerExpanded "set_leveler_expanded" Changes,
+        RemoveLeveler "remove_leveler" Destroys,
+    }
+    AutomationItems("automation_items", automation::AutomationItemAction, automation::AutomationItemAction) {
+        AddPool "add_pool" Changes,
+        SetPoolPoints "set_pool_points" Changes,
+        SetPoolLength "set_pool_length" Changes,
+        RemovePool "remove_pool" Destroys,
+        AddAutomationItem "add_automation_item" Changes,
+        MoveAutomationItem "move_automation_item" Changes,
+        SetAutomationItemBounds "set_automation_item_bounds" Changes,
+        SetAutomationItemLoops "set_automation_item_loops" Changes,
+        RemoveAutomationItem "remove_automation_item" Destroys,
+    }
+    LiveTracks("live_tracks", render_ahead::LiveTrackAction, render_ahead::LiveTrackAction) {
+        SetTrackRenderLive "set_track_render_live" Changes,
+    }
+    TransportPreferences("transport_preferences", transport::TransportPreferenceAction, transport::TransportPreferenceAction) {
+        SetStopBehaviour "set_stop_behaviour" Changes,
+    }
+    Room("room", room::RoomAction, room::RoomAction) {
+        CreateRoom "create_room" Changes,
+        LeadRoom "lead_room" Changes,
+        StopLeadingRoom "stop_leading_room" Changes,
+        LoadIntoRoom "load_into_room" Changes,
+        GuestCame "guest_came" Changes,
+    }
+    Listen("listen", render::ListenAction, render::ListenAction) {
+        Listen "listen" Reads,
+        ListenHits "listen_hits" Reads,
+        AlignMics "align_mics" Reads,
+        MeasureMix "measure_mix" Reads,
+        MeasureSections "measure_sections" Reads,
+        RenderPoints "render_points" Reads,
+        RenderMix "render_mix" Reads,
+        OpenLiveTap "open_live_tap" Reads,
+        CloseLiveTap "close_live_tap" Reads,
+        ReadLiveTaps "read_live_taps" Reads,
+        ReadListenCache "read_listen_cache" Reads,
+        SetListenCacheLimit "set_listen_cache_limit" Reads,
+        ForgetListenCache "forget_listen_cache" Reads,
+        ReadTrackSamples "read_track_samples" Reads,
+        ReadTrackPeaks "read_track_peaks" Reads,
+    }
+    Streaming("streaming", media_streaming::StreamingAction, media_streaming::StreamingAction) {
+        ReadStreams "read_streams" Reads,
+        ReadStreamQuality "read_stream_quality" Reads,
+        SetStreamQuality "set_stream_quality" Changes,
+        LoadMultitracks "load_multitracks" Changes,
+        PrepareForSharing "prepare_for_sharing" Changes,
+    }
+    PluginQuery("plugin_query", plugin_host::PluginQuery, plugin_host::PluginQuery) {
+        ListEffects "list_effects" Reads,
+        ListEffectParameters "list_effect_parameters" Reads,
+        ReloadPlugin "reload_plugin" Changes,
+    }
+    Workspace("workspace", workspace::WorkspaceAction, workspace::WorkspaceAction) {
+        SetMode "set_mode" Changes,
+        SetPhase "set_phase" Changes,
+        SetArranging "set_arranging" Changes,
+        SetDocksHidden "set_docks_hidden" Changes,
+        SetEdgeSize "set_edge_size" Changes,
+        SetEdgeShown "set_edge_shown" Changes,
+        SetFormClass "set_form_class" Changes,
+        RecallScreenset "recall_screenset" Changes,
+        SaveScreenset "save_screenset" Changes,
+        SaveScreensetAs "save_screenset_as" Changes,
+    }
+    Dock("dock", workspace::DockAction, workspace::DockAction) {
+        MovePanel "move_panel" Changes,
+        AttachPanel "attach_panel" Changes,
+        OpenPanel "open_panel" Changes,
+        DuplicatePanel "duplicate_panel" Changes,
+        ClosePanel "close_panel" Changes,
+        ShowPanel "show_panel" Changes,
+        MaximizePanel "maximize_panel" Changes,
+        TogglePanelKind "toggle_panel_kind" Changes,
+        SetStackChrome "set_stack_chrome" Changes,
+        SetSplitShare "set_split_share" Changes,
+        SetFloatBounds "set_float_bounds" Changes,
+    }
+    Windows("windows", workspace::WindowsAction, workspace::WindowsAction) {
+        NoteWindow "note_window" Changes,
+        TargetWindow "target_window" Changes,
+    }
+    Arrangement("arrangement", timeline::ArrangementAction, timeline::ArrangementAction) {
+        SetItemStyle "set_item_style" Changes,
+        SetPage "set_page" Changes,
+    }
+    CompAnalysis("comp_analysis", CompAnalysisRequest => action, comping::CompAnalysisAction) {
+        RankTakes "rank_takes" Reads,
+        SurveySeams "survey_seams" Reads,
+        ProposeBestComp "propose_best_comp" Reads,
+    }
+    ProjectHistory("project_history", history::HistoryAction, history::HistoryAction) {
+        BeginHistoryStep "begin_history_step" Changes,
+        EndHistoryStep "end_history_step" Changes,
+        MarkHistory "mark_history" Changes,
+        RemoveHistoryMark "remove_history_mark" Changes,
+        RestoreHistory "restore_history" Changes,
+    }
+    ProjectHistoryRead("project_history_read", history::HistoryQuery, history::HistoryQuery) {
+        ListHistory "list_history" Reads,
+        ListChanges "list_changes" Reads,
+    }
+    ProjectFile("project_file", project_file::ProjectFileAction, project_file::ProjectFileAction) {
+        NewSession "new_session" Changes,
+        OpenSession "open_session" Changes,
+        SaveSession "save_session" Changes,
+        CheckpointSession "checkpoint_session" Changes,
+        BackupSession "backup_session" Changes,
+        PruneCheckpoints "prune_checkpoints" Destroys,
+        CheckSavedSession "check_saved_session" Reads,
+    }
+    ProjectFileRead("project_file_read", project_file::ProjectFileQuery, project_file::ProjectFileQuery) {
+        ListVersions "list_versions" Reads,
+        ListRecent "list_recent" Reads,
+        GetOpening "get_opening" Reads,
+        GetSongFile "get_song_file" Reads,
+    }
+    Jobs("jobs", jobs::JobsAction, jobs::JobsAction) {
+        ListJobs "list_jobs" Reads,
+        CancelJob "cancel_job" Changes,
+    }
+    RenderAhead("render_ahead", render_ahead::RenderAheadAction, render_ahead::RenderAheadAction) {
+        SetRenderAhead "set_render_ahead" Changes,
+    }
+    AudioOutput("audio_output", audio_device::OutputAction, audio_device::OutputAction) {
+        ChooseOutput "choose_output" Changes,
+    }
+    MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
+        CompareMixes "compare_mixes" Reads,
+    }
     Read("read", read::ReadAction, read::ReadAction) {
         GetProject "get_project" Reads,
         GetTransport "get_transport" Reads,
         GetSession "get_session" Reads,
         ListActions "list_actions" Reads,
+        GetRooms "get_rooms" Reads,
+        GetChart "get_chart" Reads,
+        GetChartAt "get_chart_at" Reads,
+        GetPerformance "get_performance" Reads,
+        GetAudioHealth "get_audio_health" Reads,
+        ResolveSpan "resolve_span" Reads,
     }
 }
 

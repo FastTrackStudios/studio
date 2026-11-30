@@ -284,8 +284,340 @@ fn song() -> ProjectState {
             .into(),
         ])
         .expect("the edit group is allowed");
-    song.apply_all(&lighting_actions()).expect("the lighting is allowed")
+    let song = song.apply_all(&lighting_actions()).expect("the lighting is allowed");
+    song.apply_all(&extra_actions()).expect("the rest is allowed")
 }
+/// A region and a marker on the kick's track, a point of interest, the key
+/// with a change, a two-line chart, comp holds on the drums folder, the
+/// kick leveled, an automation item on envelope 1, the bass rendered live,
+/// and a group of two mix variants, one kept.
+fn extra_actions() -> Vec<ProjectAction> {
+    use automation::{AutomationItem, AutomationItemAction as A, AutomationItemId, Pool, PoolId};
+    use comping::{CompHoldAction, Take};
+    use marker::{Division, EditKind, Origin, PointOfInterest, PointOfInterestAction as P, TrackMarkAction as T, TrackMarker, TrackRegion};
+    use mix_variants::{MixVariantAction as V, VariantBase, VariantGroupId, VariantId};
+    use song_key::{Key, KeyChange, SongKeyAction as K};
+    use vocal_leveling::{LevelerAction as L, LeveledItem, Stage, StagePoint, Stages};
+    let variant = |id, name: &str| V::AddMixVariant {
+        group: None,
+        id: VariantId(id),
+        name: name.into(),
+        note: String::new(),
+        measurements: String::new(),
+        from: VariantBase::Mix,
+        set: vec![],
+    };
+    let key = |at, root, minor| KeyChange {
+        at,
+        key: Key { root, minor, sharps: false },
+    };
+    let ride = Stages {
+        ride: vec![StagePoint { t: 0.0, db: -3.0, hold: false }, StagePoint { t: 1.0, db: 1.5, hold: true }],
+        ..Stages::default()
+    };
+    vec![
+        T::AddTrackRegion {
+            track: TrackId(2),
+            region: TrackRegion {
+                id: MarkId(30),
+                start: 2.0,
+                end: 4.0,
+                kind: EditKind::Fill { division: Division::parse("16") },
+                origin: Origin::default(),
+                note: "leave the flam".into(),
+            },
+        }
+        .into(),
+        T::AddTrackMarker {
+            track: TrackId(2),
+            marker: TrackMarker {
+                id: MarkId(31),
+                at: 3.5,
+                name: "flam".into(),
+            },
+        }
+        .into(),
+        P::AddPointOfInterest {
+            point: PointOfInterest {
+                id: MarkId(32),
+                at: 6.0,
+                note: "check the snare".into(),
+                done: false,
+            },
+        }
+        .into(),
+        K::SetKeyChange { change: key(0.0, 9, true) }.into(),
+        K::SetKeyChange { change: key(8.0, 0, false) }.into(),
+        song_chart::SongChartAction::SetChart {
+            text: "| Am | F |\n| C | G |\n".into(),
+        }
+        .into(),
+        project::CompHoldsAction {
+            group: TrackId(1),
+            action: CompHoldAction::KeepCompStretch {
+                start: 1.0,
+                end: 2.0,
+                take: Take("2".into()),
+            },
+        }
+        .into(),
+        L::SetLeveledItem {
+            track: TrackId(2),
+            leveled: LeveledItem {
+                item: ItemId(10),
+                origin: 0.0,
+                curves: ride,
+                bypass: Stages::default(),
+            },
+        }
+        .into(),
+        L::SetLevelerStage {
+            track: TrackId(2),
+            stage: Some(Stage::Gate),
+            on: Some(false),
+            amount_percent: Some(50.0),
+        }
+        .into(),
+        A::AddPool {
+            pool: Pool {
+                id: PoolId(1),
+                length: 2.0,
+                points: vec![Point::new(0.0, 0.5), Point::new(1.0, 1.0)],
+            },
+        }
+        .into(),
+        A::AddAutomationItem {
+            item: AutomationItem {
+                id: AutomationItemId(1),
+                envelope: EnvelopeId(1),
+                pool: PoolId(1),
+                at: 4.0,
+                length: 4.0,
+                offset: 0.0,
+                loops: true,
+            },
+        }
+        .into(),
+        render_ahead::LiveTrackAction::SetTrackRenderLive { track: TrackId(3), live: true }.into(),
+        V::CreateMixVariantGroup {
+            id: VariantGroupId(1),
+            name: "Chorus".into(),
+            note: String::new(),
+            scope: Some([TrackId(3)].into()),
+            only: None,
+            again: false,
+        }
+        .into(),
+        variant(1, "Wide").into(),
+        variant(2, "Dry").into(),
+    ]
+}
+
+/// One step of work on the rest of the song's state: which action, small
+/// numbers, a number and a name.
+type ExtraSeed = (u8, u8, u8, u8, f64, String);
+
+fn extra_seeds() -> impl Strategy<Value = Vec<ExtraSeed>> {
+    proptest::collection::vec((0u8..30, 0u8..8, 0u8..8, 0u8..8, 0.0..10.0f64, prop_oneof![Just(String::new()), name()]), 0..30)
+}
+
+/// That state made by its contracts' own actions, those refused left out.
+fn with_extras(project: ProjectState, seeds: Vec<ExtraSeed>) -> ProjectState {
+    let mut project = project;
+    for seed in seeds {
+        let Some(action) = extra_action(&project, seed) else { continue };
+        if let Ok(next) = project.apply(&action) {
+            project = next;
+        }
+    }
+    project
+}
+
+fn extra_action(project: &ProjectState, (op, a, b, c, x, text): ExtraSeed) -> Option<ProjectAction> {
+    use automation::{AutomationItem, AutomationItemAction as A, AutomationItemId, Pool, PoolId};
+    use comping::{CompHoldAction, Take};
+    use marker::{EditKind, Origin, PointOfInterest, PointOfInterestAction as P, TrackMarkAction as T, TrackMarker, TrackRegion};
+    use mix_variants::{MixVariantAction as V, VariantBase, VariantGroupId, VariantId, Which};
+    use song_key::{Key, KeyChange, SongKeyAction as K};
+    use vocal_leveling::{LevelerAction as L, LeveledItem, Stage, StagePoint, Stages};
+    let tracks = project.tracks.all();
+    let track = (!tracks.is_empty()).then(|| tracks[usize::from(a) % tracks.len()].id);
+    let mark = MarkId(u64::from(b % 6) + 100);
+    let at = (x * 4.0).round() / 4.0;
+    Some(match op {
+        0 | 1 => T::AddTrackRegion {
+            track: track?,
+            region: TrackRegion {
+                id: mark,
+                start: at,
+                end: at + f64::from(c % 4) + 0.5,
+                kind: [EditKind::NoQuantize, EditKind::Note, EditKind::Fill { division: None }][usize::from(c % 3)].clone(),
+                origin: Origin::default(),
+                note: text,
+            },
+        }
+        .into(),
+        2 => T::AddTrackMarker {
+            track: track?,
+            marker: TrackMarker { id: mark, at, name: text },
+        }
+        .into(),
+        3 => T::SetTrackRegionBounds {
+            track: track?,
+            id: mark,
+            start: at,
+            end: at + 1.0,
+        }
+        .into(),
+        4 => T::SetTrackRegionNote { track: track?, id: mark, note: text }.into(),
+        5 => T::RemoveTrackMarks { track: track?, ids: vec![mark] }.into(),
+        6 => P::AddPointOfInterest {
+            point: PointOfInterest {
+                id: mark,
+                at,
+                note: text,
+                done: c % 2 == 0,
+            },
+        }
+        .into(),
+        7 => P::MovePointOfInterest { id: mark, at }.into(),
+        8 => P::SetPointOfInterestDone { id: mark, done: c % 2 == 0 }.into(),
+        9 => P::RemovePointsOfInterest { ids: vec![mark] }.into(),
+        10 => K::SetKeyChange {
+            change: KeyChange {
+                at: f64::from(b % 3) * 4.0,
+                key: Key {
+                    root: c % 12,
+                    minor: a % 2 == 0,
+                    sharps: b % 2 == 0,
+                },
+            },
+        }
+        .into(),
+        11 => K::RemoveKeyChange { at: f64::from(b % 3) * 4.0 }.into(),
+        12 if text.is_empty() => song_chart::SongChartAction::ClearChart.into(),
+        12 => song_chart::SongChartAction::SetChart {
+            text: format!("| {text} |\n| C |"),
+        }
+        .into(),
+        13 => {
+            let action = match c % 3 {
+                0 => CompHoldAction::SetMainTake {
+                    take: (b % 2 == 0).then(|| Take(text.clone())),
+                },
+                1 => CompHoldAction::KeepCompStretch {
+                    start: at,
+                    end: at + 1.0,
+                    take: Take(format!("{b}")),
+                },
+                _ => CompHoldAction::ReleaseCompStretch { start: at, end: at + 1.0 },
+            };
+            project::CompHoldsAction { group: track?, action }.into()
+        }
+        14 | 15 => {
+            let items: Vec<&Item> = project.items.all().iter().collect();
+            let item = items.get(usize::from(b) % items.len().max(1))?;
+            let curves = Stages {
+                ride: vec![StagePoint { t: 0.0, db: -x, hold: c % 2 == 0 }],
+                ..Stages::default()
+            };
+            L::SetLeveledItem {
+                track: item.track,
+                leveled: LeveledItem {
+                    item: item.id,
+                    origin: at,
+                    curves,
+                    bypass: Stages::default(),
+                },
+            }
+            .into()
+        }
+        16 => L::SetLevelerStage {
+            track: track?,
+            stage: Some([Stage::DeEss, Stage::DeBreath, Stage::Ride, Stage::Gate][usize::from(c % 4)]),
+            on: Some(b % 2 == 0),
+            amount_percent: Some(x * 10.0),
+        }
+        .into(),
+        17 => L::SetLevelerExpanded { track: track?, expanded: b % 2 == 0 }.into(),
+        18 => L::RemoveLeveler { track: track? }.into(),
+        19 => A::AddPool {
+            pool: Pool {
+                id: PoolId(u64::from(b % 3) + 1),
+                length: f64::from(c % 4) + 1.0,
+                points: vec![Point::new(0.0, x / 10.0)],
+            },
+        }
+        .into(),
+        20 => {
+            let envelopes = project.automation.envelopes();
+            let envelope = envelopes.get(usize::from(a) % envelopes.len().max(1))?;
+            A::AddAutomationItem {
+                item: AutomationItem {
+                    id: AutomationItemId(u64::from(c % 3) + 1),
+                    envelope: envelope.id,
+                    pool: PoolId(u64::from(b % 3) + 1),
+                    at,
+                    length: f64::from(c % 3) + 1.0,
+                    offset: 0.0,
+                    loops: b % 2 == 0,
+                },
+            }
+            .into()
+        }
+        21 => A::MoveAutomationItem {
+            id: AutomationItemId(u64::from(c % 3) + 1),
+            at,
+        }
+        .into(),
+        22 => A::RemoveAutomationItem {
+            id: AutomationItemId(u64::from(c % 3) + 1),
+        }
+        .into(),
+        23 => render_ahead::LiveTrackAction::SetTrackRenderLive { track: track?, live: b % 2 == 0 }.into(),
+        24 => V::CreateMixVariantGroup {
+            id: VariantGroupId(u64::from(b % 2) + 1),
+            name: format!("Group {}", b % 2),
+            note: text,
+            scope: None,
+            only: None,
+            again: false,
+        }
+        .into(),
+        25 => V::AddMixVariant {
+            group: None,
+            id: VariantId(u64::from(c % 4) + 1),
+            name: format!("V{c}"),
+            note: text,
+            measurements: String::new(),
+            from: VariantBase::Mix,
+            set: vec![],
+        }
+        .into(),
+        26 => V::RateMixVariant {
+            group: None,
+            variant: Some(Which::Variant {
+                id: VariantId(u64::from(c % 4) + 1),
+            }),
+            stars: Some(b % 6),
+            pick: Some(a % 2 == 0),
+            comment: (!text.is_empty()).then_some(text),
+        }
+        .into(),
+        27 => V::SetActiveMixVariantGroup {
+            group: VariantGroupId(u64::from(b % 2) + 1),
+        }
+        .into(),
+        28 => V::EndMixVariants { group: None, drop: b % 2 == 0 }.into(),
+        _ => T::SetTrackRegionOrigin {
+            track: track?,
+            id: mark,
+            origin: Origin::default(),
+        }
+        .into(),
+    })
+}
+
 
 /// A par type with an alias; two pars patched (one hung, one gelled) in a
 /// group, a focus point, a venue; a show with a list of two cues, one with
@@ -780,8 +1112,21 @@ fn the_same_project_is_the_same_bytes_and_text_reads_back_to_itself() {
 #[test]
 fn the_view_isnt_written() {
     let text = to_text(&song());
+    // A heredoc's lines (the chart's) are its section's, up to its end tag.
+    let mut heredoc: Option<String> = None;
     let sections: Vec<&str> = text
         .lines()
+        .filter(|line| match &heredoc {
+            Some(end) if line == end => {
+                heredoc = None;
+                false
+            }
+            Some(_) => false,
+            None => {
+                heredoc = line.split_once("<<").map(|(_, tag)| tag.to_owned());
+                true
+            }
+        })
         .filter(|line| !line.starts_with(' ') && !line.starts_with(')') && !line.starts_with("//"))
         .map(|line| line.split([' ', '(']).next().unwrap())
         .collect();
@@ -815,7 +1160,18 @@ fn the_view_isnt_written() {
         "focus-points",
         "show",
         "cue-lists",
-        "cues"
+        "cues",
+        "track-regions",
+        "track-markers",
+        "points-of-interest",
+        "mix-variants",
+        "comp-holds",
+        "key-changes",
+        "chart",
+        "levelers",
+        "automation-pools",
+        "automation-items",
+        "live-tracks"
     ]);
     for view in ["playhead", "selection", "zoom", "scroll"] {
         assert!(!text.contains(view));
@@ -1079,7 +1435,7 @@ fn bad_text_is_refused_with_where() {
     assert_eq!(error.problem, Problem::Repeated { what: "track", id: 1 });
     assert_eq!(error.line, track_line + 1);
 
-    let error = refusal(&good.replace("items ()", "items (\n    {id 4, track 9, kind audio, at 0, length 1}\n)"));
+    let error = refusal(&good.replace("\nitems ()", "\nitems (\n    {id 4, track 9, kind audio, at 0, length 1}\n)"));
     assert!(matches!(error.problem, Problem::NotKept { what: "item", .. }), "{error}");
 
     let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, pan 3}"));
@@ -1941,13 +2297,13 @@ fn with_editing(project: ProjectState, seeds: Vec<EditSeed>) -> ProjectState {
 }
 
 fn project() -> impl Strategy<Value = ProjectState> {
-    (parts(), comping_seed(), recording_settings(), mixing(), group_seeds(), snapshot_seeds(), 0u8..4, edit_seeds(), light_seeds()).prop_map(
-        |(mut parts, seed, recording, settings, groups, snapshots, timebase, edits, lights)| {
+    (parts(), comping_seed(), recording_settings(), mixing(), group_seeds(), snapshot_seeds(), 0u8..4, edit_seeds(), light_seeds(), extra_seeds()).prop_map(
+        |(mut parts, seed, recording, settings, groups, snapshots, timebase, edits, lights, extras)| {
             parts.recording = recording;
             parts.timebase = [timebase::Timebase::Time, timebase::Timebase::Beats, timebase::Timebase::BeatsPosition, timebase::Timebase::BeatsStretch]
                 [timebase as usize];
             let parts = with_mixing(parts, settings, groups);
-            with_lighting(with_editing(with_snapshots(with_comping(parts, seed), snapshots), edits), lights)
+            with_extras(with_lighting(with_editing(with_snapshots(with_comping(parts, seed), snapshots), edits), lights), extras)
         },
     )
 }
@@ -2154,4 +2510,59 @@ fn a_lighting_items_timeline_is_its_items_data_and_an_edit_to_it_is_its_contract
     let theirs: Vec<ProjectAction> = muted.to_item_actions(&song.items).unwrap().into_iter().map(ProjectAction::from).collect();
     let edited = song.apply_all(&theirs).unwrap();
     assert_eq!(import(&to_text(&edited), &song), Ok(theirs), "the text's edit is the lighting contract's own");
+}
+
+#[test]
+fn the_rest_of_the_songs_state_is_edited_one_action_each() {
+    use automation::{AutomationItemAction as A, AutomationItemId};
+    use marker::{PointOfInterestAction as P, TrackMarkAction as T};
+    use vocal_leveling::{LevelerAction as L, Stage};
+    let song = song();
+    let text = to_text(&song);
+    let edit = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        import(&text.replacen(from, to, 1), &song)
+    };
+    assert_eq!(
+        edit("note \"leave the flam\"", "note \"keep the flam\""),
+        Ok(vec![
+            T::SetTrackRegionNote {
+                track: TrackId(2),
+                id: MarkId(30),
+                note: "keep the flam".into()
+            }
+            .into()
+        ])
+    );
+    assert_eq!(edit("done false", "done true"), Ok(vec![P::SetPointOfInterestDone { id: MarkId(32), done: true }.into()]));
+    let changed = edit("{at 8, key {minor false, root 0,", "{at 8, key {minor false, root 2,").unwrap();
+    assert!(matches!(changed.as_slice(), [ProjectAction::SongKey(song_key::SongKeyAction::SetKeyChange { .. })]), "{changed:?}");
+    let charted = edit("| C | G |", "| C | D |").unwrap();
+    assert!(matches!(charted.as_slice(), [ProjectAction::SongChart(song_chart::SongChartAction::SetChart { .. })]), "{charted:?}");
+    assert_eq!(
+        edit("live-tracks (3)", "live-tracks ()"),
+        Ok(vec![render_ahead::LiveTrackAction::SetTrackRenderLive { track: TrackId(3), live: false }.into()])
+    );
+    assert_eq!(
+        edit("{id 1, at 4, envelope 1", "{id 1, at 6, envelope 1"),
+        Ok(vec![A::MoveAutomationItem { id: AutomationItemId(1), at: 6.0 }.into()])
+    );
+    assert_eq!(
+        edit("gate {amount_percent 50, on false}", "gate {amount_percent 75, on false}"),
+        Ok(vec![
+            L::SetLevelerStage {
+                track: TrackId(2),
+                stage: Some(Stage::Gate),
+                on: Some(false),
+                amount_percent: Some(75.0)
+            }
+            .into()
+        ])
+    );
+    let moved = text.replacen("{track 2, id 30,", "{track 9, id 30,", 1);
+    assert!(
+        matches!(import(&moved, &song), Err(TextError { problem: Problem::NotKept { what: "track mark", .. }, .. })),
+        "a mark on a track that isn't there"
+    );
+    assert!(text.contains("chart <<CHART\n| Am | F |\n| C | G |\nCHART\n"), "a chart is a heredoc");
 }

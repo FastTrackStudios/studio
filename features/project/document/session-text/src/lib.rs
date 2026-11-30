@@ -287,7 +287,74 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         }
     }
     kept_patch(read, current, &project)?;
+    kept_extras(read, current, &project)?;
+    // An audition in progress isn't written: the text leaves it running.
+    let mut project = project;
+    let groups = project.mix_variants.all().map(|(id, group)| {
+        let mut group = group.clone();
+        group.audition = current.mix_variants.get(id).and_then(|now| now.audition.clone());
+        (id, group)
+    });
+    project.mix_variants = mix_variants::MixVariants::from_parts(groups.collect::<Vec<_>>(), project.mix_variants.active);
     Ok(project)
+}
+
+/// What hangs on a track, an item or an envelope the project hasn't got
+/// is refused (unless the text itself removed it from `current`, when it
+/// goes with it): track marks, comp holds, levelers and leveled items,
+/// automation items, render-live tracks; and a group of mix variants or a
+/// comp hold the contract would read differently.
+fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState) -> Result<(), TextError> {
+    let refuse = |key: String, what: &'static str, why: &'static str| {
+        let Place { line, column } = read.lighting.get(&key).copied().unwrap_or_default();
+        TextError {
+            line,
+            column,
+            problem: Problem::NotKept { what, why },
+        }
+    };
+    let track_gone = |track: TrackId| current.tracks.get(track).is_some() && project.tracks.get(track).is_none();
+    let item_gone = |item: ItemId| current.items.get(item).is_some() && project.items.get(item).is_none();
+    let parts = &read.parts;
+    for (track, marks) in parts.track_marks.tracks().filter(|(track, _)| !track_gone(*track)) {
+        if project.track_marks.of(track) != Some(marks) {
+            let id = marks.regions.iter().map(|r| r.id).chain(marks.markers.iter().map(|m| m.id)).next();
+            let key = id.map_or_else(String::new, |id| format!("track mark {}", id.0));
+            return Err(refuse(key, "track mark", "its track isn't there"));
+        }
+    }
+    for (group, holds) in parts.comp_holds.iter().filter(|(track, _)| !track_gone(**track)) {
+        if project.comp_holds.get(group) != Some(holds) {
+            return Err(refuse(format!("comp holds {}", group.0), "comp holds", "its group's track isn't there, or nothing is held"));
+        }
+    }
+    for (track, leveler) in parts.levelers.tracks().filter(|(track, _)| !track_gone(*track)) {
+        let mut expected = leveler.clone();
+        expected.items.retain(|item, _| !item_gone(*item));
+        if project.levelers.leveler(track) != Some(&expected) {
+            return Err(refuse(format!("leveler {}", track.0), "leveler", "its track isn't there, or an item it levels isn't on it"));
+        }
+    }
+    let envelope_gone = |envelope| current.automation.get(envelope).is_some() && project.automation.get(envelope).is_none();
+    for item in parts.automation_items.items().iter().filter(|item| !envelope_gone(item.envelope)) {
+        if project.automation_items.item(item.id) != Some(item) {
+            return Err(refuse(format!("automation item {}", item.id.0), "automation item", "its envelope isn't there"));
+        }
+    }
+    if let Some(track) = parts.live_tracks.tracks().find(|track| !track_gone(*track) && !project.live_tracks.is_live(*track)) {
+        let _ = track;
+        return Err(refuse("live tracks".into(), "live track", "a track it names isn't there"));
+    }
+    for (id, group) in parts.mix_variants.all() {
+        let mut ours = project.mix_variants.get(id).cloned();
+        if let Some(ours) = &mut ours {
+            ours.audition = None;
+        }
+        if ours.as_ref() != Some(group) {
+            return Err(refuse(format!("variant group {}", id.0), "mix variant group", "the contract keeps it differently (a repeated name or id)"));
+        }
+    }
+    Ok(())
 }
 
 /// The patch as written, refused at the first fixture, group or focus

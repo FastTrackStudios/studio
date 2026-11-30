@@ -18,7 +18,16 @@ use comping::{Choice, Comp, Comping, CompingAction, Edge, LaneId};
 use item::{FadeEnd, Item, ItemAction, Take};
 use timebase::TimebaseAction;
 use marker::{Marker, MarkerAction, Region};
+use automation::AutomationItemAction;
+use comping::{CompHoldAction, CompHolds};
 use fixture::{FixtureAction, FixtureType};
+use marker::{MarkId, PointOfInterestAction, TrackMarkAction};
+use mix_variants::MixVariantAction;
+use project::CompHoldsAction;
+use render_ahead::LiveTrackAction;
+use song_chart::SongChartAction;
+use song_key::SongKeyAction;
+use vocal_leveling::LevelerAction;
 use group::{Group, GroupAction, GroupId};
 use patch::{PatchAction, Patched};
 use show::{Cue, CueId, CueList, CueListId, Part, Position, ShowAction};
@@ -63,6 +72,7 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.snapshots(to);
     plan.editing(to);
     plan.lighting(to);
+    plan.extras(to);
     if plan.state == *to {
         plan.actions
     } else {
@@ -1888,5 +1898,288 @@ fn part_edits(list: CueListId, cue: CueId, now: &[Part], will: &[Part]) -> Optio
         without.remove(index);
     }
     (without == will).then(|| vec![ShowAction::RemovePart { list, cue, index }])
+}
+
+// ── track marks, points, variants, holds, key, chart, levelers, automation items, live tracks ──
+
+impl Plan {
+    fn extras(&mut self, to: &ProjectState) {
+        self.track_marks(to);
+        self.points(to);
+        self.comp_holds(to);
+        self.key(to);
+        if self.state.chart != to.chart {
+            match &to.chart.text {
+                Some(text) => self.push(SongChartAction::SetChart { text: text.clone() }),
+                None => self.push(SongChartAction::ClearChart),
+            }
+        }
+        self.levelers(to);
+        self.automation_items(to);
+        let tracks: Vec<TrackId> = self.state.tracks.all().iter().map(|t| t.id).collect();
+        for track in tracks {
+            let live = to.live_tracks.is_live(track);
+            if self.state.live_tracks.is_live(track) != live {
+                self.push(LiveTrackAction::SetTrackRenderLive { track, live });
+            }
+        }
+        self.mix_variants(to);
+    }
+
+    /// Per track: regions edited field by field, added or removed; a
+    /// marker changed is taken out and put back (no action renames one).
+    fn track_marks(&mut self, to: &ProjectState) {
+        let empty = marker::OneTrack::default();
+        let now = self.state.track_marks.clone();
+        let tracks: Vec<TrackId> = now.tracks().map(|(t, _)| t).chain(to.track_marks.tracks().map(|(t, _)| t)).collect();
+        // Every mark gone or changed goes first, so an id can move between tracks.
+        for (track, marks) in now.tracks() {
+            let will = to.track_marks.of(track).unwrap_or(&empty);
+            let gone: Vec<MarkId> = marks
+                .regions
+                .iter()
+                .filter(|r| !will.regions.iter().any(|w| w.id == r.id))
+                .map(|r| r.id)
+                .chain(marks.markers.iter().filter(|m| !will.markers.contains(m)).map(|m| m.id))
+                .collect();
+            if !gone.is_empty() {
+                self.push(TrackMarkAction::RemoveTrackMarks { track, ids: gone });
+            }
+        }
+        for track in tracks {
+            let will = to.track_marks.of(track).unwrap_or(&empty).clone();
+            for region in &will.regions {
+                let had = self.state.track_marks.of(track).and_then(|m| m.regions.iter().find(|r| r.id == region.id)).cloned();
+                let Some(had) = had else {
+                    self.push(TrackMarkAction::AddTrackRegion { track, region: region.clone() });
+                    continue;
+                };
+                let id = region.id;
+                if (had.start, had.end) != (region.start, region.end) {
+                    self.push(TrackMarkAction::SetTrackRegionBounds { track, id, start: region.start, end: region.end });
+                }
+                if had.kind != region.kind {
+                    self.push(TrackMarkAction::SetTrackRegionKind { track, id, kind: region.kind.clone() });
+                }
+                if had.note != region.note {
+                    self.push(TrackMarkAction::SetTrackRegionNote { track, id, note: region.note.clone() });
+                }
+                if had.origin != region.origin {
+                    self.push(TrackMarkAction::SetTrackRegionOrigin { track, id, origin: region.origin });
+                }
+            }
+            for marker in &will.markers {
+                if !self.state.track_marks.of(track).is_some_and(|m| m.markers.contains(marker)) {
+                    self.push(TrackMarkAction::AddTrackMarker { track, marker: marker.clone() });
+                }
+            }
+        }
+    }
+
+    fn points(&mut self, to: &ProjectState) {
+        let gone: Vec<MarkId> = self
+            .state
+            .points_of_interest
+            .points()
+            .iter()
+            .filter(|p| to.points_of_interest.point(p.id).is_none())
+            .map(|p| p.id)
+            .collect();
+        if !gone.is_empty() {
+            self.push(PointOfInterestAction::RemovePointsOfInterest { ids: gone });
+        }
+        for point in to.points_of_interest.points() {
+            let Some(had) = self.state.points_of_interest.point(point.id).cloned() else {
+                self.push(PointOfInterestAction::AddPointOfInterest { point: point.clone() });
+                continue;
+            };
+            let id = point.id;
+            if had.at != point.at {
+                self.push(PointOfInterestAction::MovePointOfInterest { id, at: point.at });
+            }
+            if had.note != point.note {
+                self.push(PointOfInterestAction::SetPointOfInterestNote { id, note: point.note.clone() });
+            }
+            if had.done != point.done {
+                self.push(PointOfInterestAction::SetPointOfInterestDone { id, done: point.done });
+            }
+        }
+    }
+
+    fn comp_holds(&mut self, to: &ProjectState) {
+        let empty = CompHolds::default();
+        let groups: Vec<TrackId> = self.state.comp_holds.keys().chain(to.comp_holds.keys()).copied().collect();
+        for group in groups {
+            let now = self.state.comp_holds.get(&group).cloned().unwrap_or_default();
+            let will = to.comp_holds.get(&group).unwrap_or(&empty);
+            let hold = |action| CompHoldsAction { group, action };
+            for kept in now.kept().iter().filter(|k| !will.kept().contains(k)) {
+                self.push(hold(CompHoldAction::ReleaseCompStretch { start: kept.start, end: kept.end }));
+            }
+            if now.main() != will.main() {
+                self.push(hold(CompHoldAction::SetMainTake { take: will.main().cloned() }));
+            }
+            for kept in will.kept().iter().filter(|k| !now.kept().contains(k)) {
+                let action = CompHoldAction::KeepCompStretch {
+                    start: kept.start,
+                    end: kept.end,
+                    take: kept.take.clone(),
+                };
+                self.push(hold(action));
+            }
+        }
+    }
+
+    /// Key changes by time: gone ones removed, new or changed ones set (a
+    /// change at a time replaces the one there). Never `change_song_key`,
+    /// which would pitch the items too.
+    fn key(&mut self, to: &ProjectState) {
+        let gone: Vec<f64> = self
+            .state
+            .key
+            .changes()
+            .iter()
+            .filter(|c| !to.key.changes().iter().any(|w| w.at == c.at))
+            .map(|c| c.at)
+            .collect();
+        for at in gone {
+            self.push(SongKeyAction::RemoveKeyChange { at });
+        }
+        for change in to.key.changes() {
+            if !self.state.key.changes().contains(change) {
+                self.push(SongKeyAction::SetKeyChange { change: change.clone() });
+            }
+        }
+    }
+
+    fn levelers(&mut self, to: &ProjectState) {
+        let gone: Vec<TrackId> = self.state.levelers.tracks().map(|(t, _)| t).filter(|t| to.levelers.leveler(*t).is_none()).collect();
+        for track in gone {
+            self.push(LevelerAction::RemoveLeveler { track });
+        }
+        for (track, will) in to.levelers.tracks() {
+            let now = self.state.levelers.leveler(track).cloned().unwrap_or_default();
+            if now == *will {
+                continue;
+            }
+            for leveled in will.items.values().filter(|l| now.items.get(&l.item) != Some(*l)) {
+                self.push(LevelerAction::SetLeveledItem { track, leveled: leveled.clone() });
+            }
+            for item in now.items.keys().filter(|item| !will.items.contains_key(item)) {
+                self.push(LevelerAction::RemoveLeveledItem { track, item: *item });
+            }
+            for stage in vocal_leveling::Stage::ALL {
+                let (had, dial) = (*now.dials.get(stage), *will.dials.get(stage));
+                if had != dial {
+                    let (on, amount_percent) = (Some(dial.on), Some(dial.amount_percent));
+                    self.push(LevelerAction::SetLevelerStage { track, stage: Some(stage), on, amount_percent });
+                }
+            }
+            if now.expanded != will.expanded {
+                self.push(LevelerAction::SetLevelerExpanded { track, expanded: will.expanded });
+            }
+        }
+    }
+
+    /// Items gone first, then pools gone, pools added or changed, items
+    /// added or changed (moved, bounded, looped; one moved to another
+    /// envelope or pool is taken out and put back).
+    fn automation_items(&mut self, to: &ProjectState) {
+        let (now, will) = (self.state.automation_items.clone(), &to.automation_items);
+        for item in now.items() {
+            let moved = will.item(item.id).is_some_and(|w| (w.envelope, w.pool) != (item.envelope, item.pool));
+            if will.item(item.id).is_none() || moved {
+                self.push(AutomationItemAction::RemoveAutomationItem { id: item.id });
+            }
+        }
+        for pool in now.pools().iter().filter(|p| will.pool(p.id).is_none()) {
+            self.push(AutomationItemAction::RemovePool { pool: pool.id });
+        }
+        for pool in will.pools() {
+            match self.state.automation_items.pool(pool.id).cloned() {
+                None => self.push(AutomationItemAction::AddPool { pool: pool.clone() }),
+                Some(had) => {
+                    if had.points != pool.points {
+                        self.push(AutomationItemAction::SetPoolPoints { pool: pool.id, points: pool.points.clone() });
+                    }
+                    if had.length != pool.length {
+                        self.push(AutomationItemAction::SetPoolLength { pool: pool.id, length: pool.length });
+                    }
+                }
+            }
+        }
+        for item in will.items() {
+            let id = item.id;
+            match self.state.automation_items.item(id).copied() {
+                None => self.push(AutomationItemAction::AddAutomationItem { item: *item }),
+                Some(had) => {
+                    if (had.length, had.offset) != (item.length, item.offset) {
+                        self.push(AutomationItemAction::SetAutomationItemBounds {
+                            id,
+                            at: item.at,
+                            length: item.length,
+                            offset: item.offset,
+                        });
+                    } else if had.at != item.at {
+                        self.push(AutomationItemAction::MoveAutomationItem { id, at: item.at });
+                    }
+                    if had.loops != item.loops {
+                        self.push(AutomationItemAction::SetAutomationItemLoops { id, loops: item.loops });
+                    }
+                }
+            }
+        }
+    }
+
+    /// A group gone ends (dropped); one new is restored whole; one changed
+    /// is ended and restored (the contract has no edit that sets a group's
+    /// fields as written). Then which group is active.
+    fn mix_variants(&mut self, to: &ProjectState) {
+        let (now, will) = (self.state.mix_variants.clone(), &to.mix_variants);
+        for (id, group) in now.all() {
+            if will.get(id) != Some(group) {
+                self.push(MixVariantAction::EndMixVariants { group: Some(id), drop: true });
+            }
+        }
+        for (id, group) in will.all() {
+            if self.state.mix_variants.get(id).is_none() {
+                let restore = MixVariantAction::RestoreMixVariantGroup {
+                    id,
+                    group: group.clone(),
+                    active: false,
+                };
+                self.push(restore);
+            }
+        }
+        // No action moves a group: from the first out of its place, the
+        // rest end and are restored in order.
+        let order: Vec<_> = self.state.mix_variants.all().map(|(id, _)| id).collect();
+        let wanted: Vec<_> = will.all().map(|(id, _)| id).collect();
+        let kept = order.iter().zip(&wanted).take_while(|(now, will)| now == will).count();
+        if order != wanted {
+            for id in order.iter().skip(kept) {
+                self.push(MixVariantAction::EndMixVariants { group: Some(*id), drop: true });
+            }
+            for (id, group) in will.all().skip(kept) {
+                self.push(MixVariantAction::RestoreMixVariantGroup {
+                    id,
+                    group: group.clone(),
+                    active: false,
+                });
+            }
+        }
+        match (self.state.mix_variants.active, will.active) {
+            (now, Some(group)) if now != Some(group) => self.push(MixVariantAction::SetActiveMixVariantGroup { group }),
+            // No action clears which group is active, but the active one
+            // ended (dropped) clears it: it ends and comes back inactive.
+            (Some(id), None) => {
+                if let Some(group) = will.get(id).cloned() {
+                    self.push(MixVariantAction::EndMixVariants { group: Some(id), drop: true });
+                    self.push(MixVariantAction::RestoreMixVariantGroup { id, group, active: false });
+                }
+            }
+            _ => {}
+        }
+    }
 }
 

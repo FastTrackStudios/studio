@@ -20,6 +20,11 @@ editing.workspace = true
 fixture.workspace = true
 patch.workspace = true
 show.workspace = true
+mix-variants.workspace = true
+song-key.workspace = true
+song-chart.workspace = true
+vocal-leveling.workspace = true
+render-ahead.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 group.workspace = true

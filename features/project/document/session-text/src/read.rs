@@ -1287,7 +1287,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 30] = [
+const SECTIONS: [&str; 41] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1318,6 +1318,17 @@ const SECTIONS: [&str; 30] = [
     "show",
     "cue-lists",
     "cues",
+    "track-regions",
+    "track-markers",
+    "points-of-interest",
+    "mix-variants",
+    "comp-holds",
+    "key-changes",
+    "chart",
+    "levelers",
+    "automation-pools",
+    "automation-items",
+    "live-tracks",
 ];
 
 type Section<'t> = fn(&Reader<'t>, &mut Fields<'t>, &'static str) -> Result<Vec<Value>>;
@@ -1436,6 +1447,149 @@ fn read_lighting<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read,
     Ok(())
 }
 
+/// A line's own number field (`track`, `group`): what it hangs on.
+fn hangs_on(reader: &Reader<'_>, line: &Value, key: &'static str, what: &'static str) -> Result<u64> {
+    reader.whole_of(line, key, what)
+}
+
+/// Track marks, points of interest, mix variants, comp holds, the key, the
+/// chart, levelers, automation items and render-live tracks: each line its
+/// serde form, read through the contract's own types; each place recorded
+/// for `kept`'s refusals.
+fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, list: Section<'t>) -> Result<()> {
+    use std::collections::BTreeMap;
+    let mut marks: BTreeMap<track::TrackId, marker::OneTrack> = BTreeMap::new();
+    for line in list(reader, root, "track-regions")? {
+        let track = hangs_on(reader, &line, "track", "a track region ({track 1, id …})")?;
+        let (region, _) = reader.mirrored::<marker::TrackRegion>(&line, "track region", &["track"])?;
+        reader.place_lighting(out, &line, format!("track mark {}", region.id.0), "track mark")?;
+        marks.entry(track::TrackId(track)).or_default().regions.push(region);
+    }
+    for line in list(reader, root, "track-markers")? {
+        let track = hangs_on(reader, &line, "track", "a track marker ({track 1, id …})")?;
+        let (marker, _) = reader.mirrored::<marker::TrackMarker>(&line, "track marker", &["track"])?;
+        reader.place_lighting(out, &line, format!("track mark {}", marker.id.0), "track mark")?;
+        marks.entry(track::TrackId(track)).or_default().markers.push(marker);
+    }
+    let kept = marker::TrackMarks::from_parts(marks.clone());
+    for (track, one) in &marks {
+        let ids = one.regions.iter().map(|r| r.id).chain(one.markers.iter().map(|m| m.id));
+        let same = kept.of(*track).is_some_and(|k| {
+            one.regions.iter().all(|r| k.regions.contains(r)) && one.markers.iter().all(|m| k.markers.contains(m))
+        });
+        if !same {
+            let place = ids.map(|id| out.lighting.get(&format!("track mark {}", id.0)).copied().unwrap_or_default()).next().unwrap_or_default();
+            return Err(reader.at(place, Problem::NotKept {
+                what: "track mark",
+                why: "a time isn't a time, or a region doesn't end after it starts",
+            }));
+        }
+    }
+    out.parts.track_marks = kept;
+    let mut points = Vec::new();
+    for line in list(reader, root, "points-of-interest")? {
+        let (point, _) = reader.mirrored::<marker::PointOfInterest>(&line, "point of interest", &[])?;
+        reader.place_lighting(out, &line, format!("point {}", point.id.0), "point of interest")?;
+        points.push(point);
+    }
+    let kept = marker::PointsOfInterest::from_parts(points.clone());
+    if let Some(point) = points.iter().find(|p| kept.point(p.id) != Some(*p)) {
+        let place = out.lighting.get(&format!("point {}", point.id.0)).copied().unwrap_or_default();
+        return Err(reader.at(place, Problem::NotKept {
+            what: "point of interest",
+            why: "its time isn't a time",
+        }));
+    }
+    out.parts.points_of_interest = kept;
+    let mut groups = Vec::new();
+    let mut active = None;
+    for line in list(reader, root, "mix-variants")? {
+        let id = hangs_on(reader, &line, "id", "a group of mix variants ({id 1, name …})")?;
+        let mut form = crate::mirror::to_json(&line).map_err(|why| reader.unread(&line, "mix variant group", why))?;
+        let fields = form.as_object_mut().ok_or_else(|| reader.error(line.span, Problem::Missing { field: "id" }))?;
+        fields.remove("id");
+        if fields.remove("active") == Some(serde_json::Value::Bool(true)) {
+            if active.is_some() {
+                return Err(reader.error(line.span, Problem::Repeated { what: "active mix variant group", id }));
+            }
+            active = Some(mix_variants::VariantGroupId(id));
+        }
+        if fields.contains_key("audition") {
+            return Err(reader.error(line.span, Problem::UnknownField { name: "audition".into() }));
+        }
+        let (group, _) = reader.mirrored_form::<mix_variants::VariantGroup>(&line, "mix variant group", form)?;
+        reader.place_lighting(out, &line, format!("variant group {id}"), "mix variant group")?;
+        groups.push((mix_variants::VariantGroupId(id), group));
+    }
+    out.parts.mix_variants = mix_variants::MixVariants::from_parts(groups, active);
+    for line in list(reader, root, "comp-holds")? {
+        let group = hangs_on(reader, &line, "group", "a group's comp holds ({group 3, …})")?;
+        let (holds, _) = reader.mirrored::<comping::CompHolds>(&line, "comp holds", &["group"])?;
+        reader.place_lighting(out, &line, format!("comp holds {group}"), "comp holds")?;
+        out.parts.comp_holds.insert(track::TrackId(group), holds);
+    }
+    let mut changes = Vec::new();
+    for line in list(reader, root, "key-changes")? {
+        let (change, _) = reader.mirrored::<song_key::KeyChange>(&line, "key change", &[])?;
+        reader.place_lighting(out, &line, format!("key change {}", change.at), "key change")?;
+        changes.push(change);
+    }
+    let kept = song_key::SongKey::from_changes(changes.clone());
+    if let Some(change) = changes.iter().find(|c| !kept.changes().contains(c)) {
+        let place = out.lighting.get(&format!("key change {}", change.at)).copied().unwrap_or_default();
+        return Err(reader.at(place, Problem::NotKept {
+            what: "key change",
+            why: "its time isn't a time, its root isn't 0 to 11, or another is at its time",
+        }));
+    }
+    out.parts.key = kept;
+    if let Some(chart) = root.take("chart") {
+        out.lighting.insert("chart".into(), reader.place(chart.span));
+        out.parts.chart.text = Some(reader.text(chart)?.to_owned());
+    }
+    let mut levelers = serde_json::Map::new();
+    for line in list(reader, root, "levelers")? {
+        let track = hangs_on(reader, &line, "track", "a leveler ({track 1, …})")?;
+        let (leveler, _) = reader.mirrored::<vocal_leveling::Leveler>(&line, "leveler", &["track"])?;
+        reader.place_lighting(out, &line, format!("leveler {track}"), "leveler")?;
+        levelers.insert(track.to_string(), serde_json::to_value(leveler).expect("our own values serialize"));
+    }
+    out.parts.levelers = serde_json::from_value(serde_json::Value::Object(levelers)).expect("levelers read as they were written");
+    let mut pools = Vec::new();
+    for line in list(reader, root, "automation-pools")? {
+        let (pool, _) = reader.mirrored::<automation::Pool>(&line, "automation pool", &[])?;
+        reader.place_lighting(out, &line, format!("pool {}", pool.id.0), "automation pool")?;
+        pools.push(pool);
+    }
+    let mut items = Vec::new();
+    for line in list(reader, root, "automation-items")? {
+        let (item, _) = reader.mirrored::<automation::AutomationItem>(&line, "automation item", &[])?;
+        reader.place_lighting(out, &line, format!("automation item {}", item.id.0), "automation item")?;
+        items.push(item);
+    }
+    let kept = automation::AutomationItems::from_parts(pools.clone(), items.clone());
+    let lost_pool = pools.iter().find(|p| kept.pool(p.id) != Some(*p)).map(|p| format!("pool {}", p.id.0));
+    let lost_item = items.iter().find(|i| kept.item(i.id) != Some(*i)).map(|i| format!("automation item {}", i.id.0));
+    if let Some(key) = lost_pool.or(lost_item) {
+        let place = out.lighting.get(&key).copied().unwrap_or_default();
+        return Err(reader.at(place, Problem::NotKept {
+            what: "automation item or pool",
+            why: "a length isn't positive, or its pool isn't there",
+        }));
+    }
+    out.parts.automation_items = kept;
+    if let Some(live) = root.take("live-tracks") {
+        out.lighting.insert("live tracks".into(), reader.place(live.span));
+        let tracks = reader
+            .sequence(live, "track ids ( … )")?
+            .iter()
+            .map(|id| reader.whole(id, "a track's id").map(track::TrackId))
+            .collect::<Result<Vec<_>>>()?;
+        out.parts.live_tracks = render_ahead::LiveTracks::from_tracks(tracks);
+    }
+    Ok(())
+}
+
 /// Read session text. An entry with no id gets the next one free of
 /// `taken`'s and the text's.
 pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
@@ -1539,6 +1693,7 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     }
     out.parts.editing = editing::Editing::from_groups(out.editing.iter().map(|(group, _)| group.clone()));
     read_lighting(&reader, &mut root, &mut out, list)?;
+    read_extras(&reader, &mut root, &mut out, list)?;
     if let Some(timebase) = root.take("timebase") {
         out.parts.timebase = reader.word(timebase)?;
     }
