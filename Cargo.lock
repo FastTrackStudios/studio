@@ -4554,6 +4554,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "fts-audio-ui"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "anyrender_vello",
+ "blitz-dom",
+ "blitz-traits",
+ "bytemuck",
+ "dioxus",
+ "dioxus-native-dom",
+ "dsp-core",
+ "fontique 0.12.0",
+ "gloo-timers",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "pollster",
+ "theme",
+ "tokio",
+ "tracing",
+ "vello",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wgpu 30.0.2",
+ "wgpu_context",
+]
+
+[[package]]
 name = "futf"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -59,6 +59,7 @@ engraver = { path = "features/music/engraving/engraver" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 finale-import = { path = "features/music/finale-import/finale-import" }
+fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }

@@ -23,7 +23,7 @@
    0 dock
    1 dock-model
    2 drum-trigger-dsp
-  18 dsp-core
+  19 dsp-core
    2 dynamics-dsp
    1 effect-stack
    0 engine
@@ -31,6 +31,7 @@
    5 eq-dsp
    0 eq-view
    1 finale-import
+   0 fts-audio-ui
    0 gdtf
    2 graph-engine
    0 hits-dsp
@@ -96,7 +97,7 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-   0 theme
+   1 theme
   30 time
    2 time-conformance
    0 timecode
