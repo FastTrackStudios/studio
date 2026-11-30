@@ -1,0 +1,55 @@
+# The processor-graph spike: typed ports (audio, MIDI, DMX, video) through one
+# graph of `dyn` processors, with delay compensation and every processor
+# metered. Its own workspace, so it collides with nothing else on `rewrite`.
+# DESIGN.md says what was decided and what was measured.
+[workspace]
+resolver = "3"
+members = [
+    "foundation/time",
+    "foundation/processor",
+    "foundation/audio",
+    "foundation/midi",
+    "foundation/dmx",
+    "foundation/video",
+    "features/engine/graph/graph-engine",
+    "features/dsp/gain/gain",
+    "features/dsp/delay/fixed-delay",
+    "features/dsp/dynamics/ducker",
+    "features/instruments/click/click-voice",
+    "features/lighting/cues/cue-player",
+    "features/video/frames/frame-pass",
+    "apps/graph-assembly",
+    "xtask",
+]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[workspace.metadata.style]
+# The only outside crate a contract here uses.
+contract-allow = ["thiserror"]
+folders = "features"
+
+[workspace.dependencies]
+time = { path = "foundation/time" }
+processor = { path = "foundation/processor" }
+audio = { path = "foundation/audio" }
+midi = { path = "foundation/midi" }
+dmx = { path = "foundation/dmx" }
+video = { path = "foundation/video" }
+graph-engine = { path = "features/engine/graph/graph-engine" }
+gain = { path = "features/dsp/gain/gain" }
+fixed-delay = { path = "features/dsp/delay/fixed-delay" }
+ducker = { path = "features/dsp/dynamics/ducker" }
+click-voice = { path = "features/instruments/click/click-voice" }
+cue-player = { path = "features/lighting/cues/cue-player" }
+frame-pass = { path = "features/video/frames/frame-pass" }
+
+architect = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.0" }
+layout = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.0" }
+
+thiserror = { version = "2", default-features = false }
+rtrb = "0.4"
+tracing = "0.1"
+divan = "0.1"

@@ -1,0 +1,12 @@
+[package]
+name = "midi"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "MIDI as a media kind: messages at a frame, merged in time order"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+processor.workspace = true

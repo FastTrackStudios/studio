@@ -1,0 +1,17 @@
+[package]
+name = "frame-pass"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Passes video frame handles through, holding them back by its declared latency"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+time.workspace = true
+processor.workspace = true
+video.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["rt"] }

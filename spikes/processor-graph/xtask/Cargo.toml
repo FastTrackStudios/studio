@@ -1,0 +1,12 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "cargo xtask layout: the style guide's crate-layout check for this spike"
+
+[package.metadata.style]
+kind = "tool"
+
+[dependencies]
+layout.workspace = true

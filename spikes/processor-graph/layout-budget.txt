@@ -1,0 +1,17 @@
+# How many other crates recompile when each crate is edited.
+# Written by `cargo xtask layout --record`. A number here may only go up on purpose.
+   4 audio
+   0 click-voice
+   0 cue-player
+   1 dmx
+   0 ducker
+   0 fixed-delay
+   0 frame-pass
+   0 gain
+   0 graph-assembly
+   0 graph-engine
+   2 midi
+  12 processor
+  13 time
+   1 video
+   0 xtask

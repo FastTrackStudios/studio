@@ -1,0 +1,22 @@
+[package]
+name = "graph-engine"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Runs a graph of dyn processors with typed ports: in order, each one timed, parallel paths delay-compensated"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+time.workspace = true
+processor.workspace = true
+architect = { workspace = true, features = ["rt"] }
+rtrb.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+tracing.workspace = true
+
+[dev-dependencies]
+audio.workspace = true
+dmx.workspace = true
+video.workspace = true

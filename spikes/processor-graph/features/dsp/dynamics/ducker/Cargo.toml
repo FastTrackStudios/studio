@@ -1,0 +1,17 @@
+[package]
+name = "ducker"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Turns audio down while a sidechain input is loud"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+time.workspace = true
+processor.workspace = true
+audio.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["rt"] }
