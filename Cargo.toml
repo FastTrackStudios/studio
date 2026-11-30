@@ -93,6 +93,7 @@ project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 rig-dsp = { path = "features/instruments/shared/rig-dsp" }
+rig-model = { path = "features/instruments/shared/rig-model" }
 rpp = { path = "features/project/import/rpp" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }

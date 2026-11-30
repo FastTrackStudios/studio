@@ -17,7 +17,7 @@
    2 dmx
    0 dmx-artnet
    2 drum-trigger-dsp
-  16 dsp-core
+  17 dsp-core
    2 dynamics-dsp
    1 effect-stack
    0 engine
@@ -44,7 +44,7 @@
    0 logic
    1 lyric-alignment
    0 lyrics
-   0 macro-modulation
+   1 macro-modulation
    7 media
    1 media-conformance
    2 media-store
@@ -67,6 +67,7 @@
    2 project-document
    2 reverb-dsp
    0 rig-dsp
+   0 rig-model
    1 rpp
    3 sample-stream
    0 sampler-dsp
@@ -74,9 +75,9 @@
    4 song-map
    2 sound-card
    1 sound-space
-   2 sound-tags
+   3 sound-tags
    1 studio-engine
-   1 studio-utils
+   2 studio-utils
    2 system-clock
    5 telemetry
   29 time
