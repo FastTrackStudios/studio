@@ -1,7 +1,7 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
-   6 chord-chart
-   8 color-palette
+   7 chord-chart
+   9 color-palette
    0 daslight
    0 dmx-artnet
    0 engine
@@ -12,18 +12,19 @@
    0 keyflow-lsp
    0 kf
    0 light-beams
-   3 light-colour
-   1 light-effects
+   4 light-colour
+   2 light-effects
    0 light-fixture
-   3 light-patch
-   0 light-playback
-   2 light-show
+   4 light-patch
+   1 light-playback
+   3 light-show
+   0 light-show-authoring
    0 lighting-data
-   6 lighting-vocabulary
+   7 lighting-vocabulary
    1 lyric-alignment
    0 lyrics
-   7 music-catalog
-   3 song-map
+   8 music-catalog
+   4 song-map
    1 studio-engine
    2 system-clock
    3 telemetry

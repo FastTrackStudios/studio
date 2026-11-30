@@ -40,6 +40,7 @@ light-fixture = { path = "features/lighting/fixtures/light-fixture" }
 light-patch = { path = "features/lighting/patch/light-patch" }
 light-playback = { path = "features/lighting/shows/light-playback" }
 light-show = { path = "features/lighting/shows/light-show" }
+light-show-authoring = { path = "features/lighting/shows/light-show-authoring" }
 lighting-data = { path = "features/lighting/shared/lighting-data" }
 lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }

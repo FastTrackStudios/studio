@@ -3428,6 +3428,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "light-show-authoring"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chord-chart",
+ "light-colour",
+ "light-effects",
+ "light-patch",
+ "light-playback",
+ "light-show",
+ "lighting-data",
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+ "song-map",
+]
+
+[[package]]
 name = "lighting-data"
 version = "0.1.0"
 
