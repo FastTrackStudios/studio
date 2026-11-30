@@ -3366,6 +3366,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "light-effects"
+version = "0.1.0"
+dependencies = [
+ "light-colour",
+ "light-patch",
+ "light-show",
+ "lighting-data",
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+ "song-map",
+]
+
+[[package]]
 name = "light-fixture"
 version = "0.1.0"
 dependencies = [
@@ -3383,6 +3397,21 @@ dependencies = [
  "lighting-vocabulary",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "light-playback"
+version = "0.1.0"
+dependencies = [
+ "light-colour",
+ "light-effects",
+ "light-patch",
+ "light-show",
+ "lighting-data",
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+ "song-map",
 ]
 
 [[package]]
