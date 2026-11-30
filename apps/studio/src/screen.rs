@@ -35,7 +35,7 @@ use dock_model::dockspace::{Chrome, Dockspace, InstanceId, Place, Side};
 use dock_model::screenset::{FormClass, Screenset, Screensets};
 use mixer_view::MixerPanel;
 use project::ProjectState;
-use session::{Device, Pointer, Tool};
+use session::{Author, Device, Pointer, Presence, Tool};
 use strip_art::art::geometry::tcp::ROW_W;
 use timeline::Timeline;
 use timeline_view::ArrangementView;
@@ -115,7 +115,9 @@ pub struct Screen {
     platform: Platform,
     pub project: Signal<ProjectState>,
     pub timeline: Signal<Timeline>,
-    pub others: Signal<Vec<Device>>,
+    /// Everyone else's presence: what's drawn of them, not when they
+    /// were last heard from, so a heartbeat with nothing new draws nothing.
+    pub others: Signal<Vec<(Author, Presence)>>,
     pub pointer: Signal<Option<Pointer>>,
     pub playhead: Signal<f32>,
     pub transport: Signal<Shown>,
@@ -132,7 +134,7 @@ impl Screen {
     fn new(platform: Platform) -> Screen {
         let (project, timeline, others) = {
             let studio = platform.studio.borrow();
-            (studio.project(), studio.timeline().clone(), studio.others())
+            (studio.project(), studio.timeline().clone(), drawn(&studio.others()))
         };
         let now = (platform.now_ms)();
         Screen {
@@ -168,7 +170,7 @@ impl Screen {
     pub fn redraw(&self) {
         let (project, timeline, others) = {
             let studio = self.platform.studio.borrow();
-            (studio.project(), studio.timeline().clone(), studio.others())
+            (studio.project(), studio.timeline().clone(), drawn(&studio.others()))
         };
         let (mut project_signal, mut timeline_signal, mut others_signal) = (self.project, self.timeline, self.others);
         if *project_signal.peek() != project {
@@ -293,6 +295,11 @@ impl Screen {
             transport.set(shown);
         }
     }
+}
+
+/// What's drawn of everyone else: who, and what they're doing.
+fn drawn(others: &[Device]) -> Vec<(Author, Presence)> {
+    others.iter().map(|device| (device.author, device.presence.clone())).collect()
 }
 
 /// Where the playhead is, in seconds, on frame `now` of the engine's clock.
@@ -484,16 +491,16 @@ fn OthersPointers() -> Element {
     let timeline = screen.timeline.peek().clone();
     let session = screen.studio().borrow().session().clone();
     rsx! {
-        for device in others.iter().filter(|device| device.presence.pointer.is_some()) {
+        for (author, presence) in others.iter().filter(|(_, presence)| presence.pointer.is_some()) {
             {
-                let pointer = device.presence.pointer.expect("filtered: they have one");
-                let person = session.person(device.author.person);
+                let pointer = presence.pointer.expect("filtered: they have one");
+                let person = session.person(author.person);
                 let hue = person.map_or(0, session::Person::hue);
                 let name = person.map_or_else(String::new, |person| person.name.clone());
                 let left = x_of(&timeline, pointer.seconds);
                 rsx! {
                     div {
-                        key: "{device.author.person.0}-{device.author.device.0}",
+                        key: "{author.person.0}-{author.device.0}",
                         style: "display:block; position:absolute; top:0; bottom:0; left:{left}px; width:2px; \
                                 background:hsl({hue} 70% 60%); pointer-events:none;",
                         span {
