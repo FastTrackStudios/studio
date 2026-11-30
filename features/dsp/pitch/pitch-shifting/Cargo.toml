@@ -1,0 +1,19 @@
+[package]
+name = "pitch-shifting"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Pitch shifting: octave divider, PLL, granular, PSOLA, WSOLA, allpass, polyphonic octave, spectral, unison"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+# Rubber Band's FFI; links librubberband.
+rubberband = []
+
+[dependencies]
+dsp-core = { workspace = true, features = ["audio"] }
+realfft = "3.0"
+serde = { version = "1.0", features = ["derive"] }

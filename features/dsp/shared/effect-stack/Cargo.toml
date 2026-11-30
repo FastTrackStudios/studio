@@ -1,0 +1,18 @@
+[package]
+name = "effect-stack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The FX stack: parallel lanes of serial stages, gain-compensated, latency-aligned; every effect is a stack"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+default = ["std"]
+std = []
+
+[dependencies]
+# no_std + alloc; libm for the few float ops core does not provide there.
+libm = { version = "0.2", default-features = false }

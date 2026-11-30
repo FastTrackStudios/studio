@@ -25,18 +25,34 @@ contract-allow = ["architect", "serde", "thiserror"]
 
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
+alignment = { path = "features/dsp/alignment/alignment" }
+analysis = { path = "features/dsp/analysis/analysis" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
+delay = { path = "features/dsp/delay/delay" }
+drum-trigger = { path = "features/dsp/drum-trigger/drum-trigger" }
+dsp-core = { path = "features/dsp/shared/dsp-core" }
+dynamics-processing = { path = "features/dsp/dynamics/dynamics-processing" }
+effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }
+eq = { path = "features/dsp/eq/eq" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
+mic-modeling = { path = "features/dsp/mic-modeling/mic-modeling" }
+modulation = { path = "features/dsp/modulation/modulation" }
+multiband = { path = "features/dsp/multiband/multiband" }
 music-catalog = { path = "features/music/shared/music-catalog" }
+pitch-shifting = { path = "features/dsp/pitch/pitch-shifting" }
+reverb = { path = "features/dsp/reverb/reverb" }
+saturation = { path = "features/dsp/saturation/saturation" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 time = { path = "foundation/time" }
+transient = { path = "features/dsp/transient/transient" }
+vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
 
 # ── outside crates ──
 # The service and processor macros, and the layout check, pinned by tag like

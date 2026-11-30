@@ -1,0 +1,13 @@
+[package]
+name = "modulation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Modulation effects: chorus, flanger and vibrato over nine engines, tremolo, wah, and their profiles"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+dsp-core = { workspace = true, features = ["audio", "modulation"] }
