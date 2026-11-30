@@ -45,6 +45,7 @@
   12 item
    0 key-bindings
    1 keyboard-focus
+   0 keyflow-annotate
    5 keyflow-lang
    0 keyflow-lsp
    0 kf

@@ -1,0 +1,12 @@
+[package]
+name = "keyflow-annotate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The shared articulation, legato and re-bow annotation of a line of notes: what keyflow's orchestra pass and the sampler's document mode both read"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
