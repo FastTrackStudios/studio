@@ -103,13 +103,7 @@ fn run(args: &[String]) -> Result<(), String> {
         open(&engine, path)?;
     }
     let network = studio_assembly::network(0);
-    let copy = studio_assembly::copy(ENGINE.peer());
-    let hub = Rc::new(RefCell::new(Hub::new(
-        engine.clone(),
-        copy.project,
-        copy.shared,
-        studio_assembly::join(&network, ENGINE.peer()),
-    )));
+    let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), studio_assembly::join(&network, ENGINE.peer()))));
     let platforms: Vec<Platform> = (0..options.people)
         .map(|n| {
             let author = Author {

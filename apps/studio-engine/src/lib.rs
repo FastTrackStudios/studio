@@ -63,6 +63,7 @@ use project_graph::{Makes, Plays, Role};
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
 use session_history::{Opened, SessionError, SessionHistory};
+use sync::SharedDocumentRef;
 use serde::{Deserialize, Serialize};
 use sound_card::SoundCard;
 use time::{Block, ClockRef, SampleRate};
@@ -752,6 +753,15 @@ impl Engine {
     /// as one undo step. Gives how many actions it took.
     pub fn import(&self, file: &Path) -> Result<usize, OpenError> {
         Ok(self.session.import(file)?)
+    }
+
+    /// The session's document as the other copies of it see it (a window,
+    /// another device): what it has, what another copy lacks, and taking in
+    /// what arrived. What it takes in is kept in the session's history and
+    /// played, like any step; what the engine is told (command line, HTTP,
+    /// MCP) is in what it has.
+    pub fn shared(&self) -> SharedDocumentRef {
+        Arc::new(Traced(self.session.clone()))
     }
 
     /// The session folder open, if one is.

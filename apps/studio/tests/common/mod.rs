@@ -59,9 +59,8 @@ impl Room {
     /// `lose_one_in` (0: none).
     pub fn new(engine: Arc<Engine>, lose_one_in: u64) -> Room {
         let network = studio_assembly::network(lose_one_in);
-        let copy = studio_assembly::copy(ENGINE.peer());
         let carrier = studio_assembly::join(&network, ENGINE.peer());
-        let hub = Hub::new(engine.clone(), copy.project, copy.shared, carrier);
+        let hub = Hub::new(engine.clone(), carrier);
         Room {
             network,
             engine,

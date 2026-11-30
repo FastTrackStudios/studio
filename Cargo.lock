@@ -14369,6 +14369,7 @@ dependencies = [
 name = "studio"
 version = "0.1.0"
 dependencies = [
+ "action-call",
  "actions",
  "app-shell",
  "app-shell-native",
@@ -14388,7 +14389,6 @@ dependencies = [
  "serde",
  "serde_json",
  "session",
- "session-text",
  "strip-art",
  "studio-assembly",
  "studio-engine",
@@ -14470,6 +14470,7 @@ dependencies = [
  "signal-dsp",
  "signal-engine",
  "sound-card",
+ "sync",
  "synth-dsp",
  "synth-engine",
  "system-clock",

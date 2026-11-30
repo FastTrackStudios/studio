@@ -37,8 +37,6 @@ transport.workspace = true
 track.workspace = true
 mixer.workspace = true
 actions.workspace = true
-# The actions between two projects: how the engine follows the session.
-session-text.workspace = true
 # The screens.
 timeline-view.workspace = true
 timeline-view-model.workspace = true
@@ -67,4 +65,6 @@ item.workspace = true
 audio-item.workspace = true
 tempfile = "3"
 dioxus-ssr.workspace = true
+# A request as the command line sends it.
+action-call.workspace = true
 mixer.workspace = true

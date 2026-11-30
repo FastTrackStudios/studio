@@ -159,3 +159,28 @@ fn everyone_converges_over_a_network_that_loses_a_fifth() {
     // At least a tenth of the deliveries (about three a frame) were lost.
     assert!(lost * 10 >= sent_before_repair * 3, "messages really were lost: {lost} deliveries of {sent_before_repair} frames");
 }
+
+/// An action run on the engine directly, the way `engine do`, HTTP and MCP
+/// run it (`Engine::run`, a named request), is in an open window's project
+/// on the window's next frame: the engine's own document is on the carrier.
+#[test]
+fn an_action_run_on_the_engine_appears_in_an_open_window() {
+    use dioxus::prelude::*;
+    let mut room = room(0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut window = common::Window::open(cody.clone(), Some(room.hub.clone()));
+    window.tick();
+
+    let request = actions::Request::from_value(serde_json::from_value::<action_call::Value>(serde_json::json!({
+        "action": "track.rename_track", "id": 2, "name": "Bass DI"
+    }))
+    .expect("JSON reads as a value"))
+    .expect("a named request, as the command line sends it");
+    room.engine.run(request).expect("the engine runs it");
+    window.tick();
+
+    assert_eq!(cody.borrow().project().tracks.get(TrackId(2)).expect("bass").name, "Bass DI");
+    assert_eq!(window.does(|screen| screen.project.peek().tracks.get(TrackId(2)).map(|t| t.name.clone())), Some("Bass DI".into()), "and on screen");
+    assert!(window.html().contains("Bass DI"));
+}
