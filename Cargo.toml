@@ -33,6 +33,7 @@ ableton = { path = "features/project/import/ableton" }
 alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
+audio-controls = { path = "features/ui/kit/audio-controls" }
 audio-device = { path = "features/engine/devices/audio-device" }
 audio-device-conformance = { path = "features/engine/devices/audio-device-conformance" }
 audio-item = { path = "features/items/audio/audio-item" }

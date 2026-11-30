@@ -1,0 +1,29 @@
+[package]
+name = "audio-controls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Audio parameter widgets: knobs, faders, meters, and the theming they draw with"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.127"
+web-sys = { version = "0.3.98", features = ["Window", "Document", "MouseEvent", "EventTarget"] }
+
+# Old Studio's `hierarchy` (the mixer's folder nesting from daw-proto's
+# folder-depth changes) and `native` (dioxus-native's prelude) features are
+# not here yet: daw-proto is not in this workspace, and dioxus-native needs
+# old Studio's Blitz patches. Their code is kept as it was, behind them.
+[features]
+default = ["web"]
+web = ["dep:dioxus"]
+
+# The two features above, named so their kept code does not warn.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("hierarchy", "native"))'] }

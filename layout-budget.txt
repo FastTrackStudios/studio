@@ -4,6 +4,7 @@
    0 alignment-dsp
    0 analysis-dsp
   10 audio
+   0 audio-controls
    5 audio-device
    2 audio-device-conformance
    4 audio-item
