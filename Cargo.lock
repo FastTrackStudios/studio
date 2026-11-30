@@ -3386,6 +3386,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "light-show"
+version = "0.1.0"
+dependencies = [
+ "light-colour",
+ "light-patch",
+ "lighting-data",
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+ "song-map",
+]
+
+[[package]]
 name = "lighting-data"
 version = "0.1.0"
 
