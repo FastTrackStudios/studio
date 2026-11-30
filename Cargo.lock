@@ -10140,6 +10140,7 @@ dependencies = [
  "preset-browser",
  "serde",
  "serde_json",
+ "studio-utils",
  "tokio",
 ]
 

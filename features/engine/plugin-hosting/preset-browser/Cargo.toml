@@ -10,9 +10,11 @@ description = "Presets: storage, browsing, and its panel"
 kind = "ui"
 
 [features]
-ui = ["dep:dioxus", "dep:fts-audio-ui"]
+ui = ["dep:dioxus", "dep:fts-audio-ui", "dep:studio-utils"]
 
 [dependencies]
+# The Signal home: rig files by their place in it (`studio_utils::home`).
+studio-utils = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
 fts-audio-ui = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }

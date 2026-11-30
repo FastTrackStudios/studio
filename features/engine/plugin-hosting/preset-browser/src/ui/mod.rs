@@ -496,6 +496,6 @@ pub fn library_root(env_var: &str, default: &str) -> std::path::PathBuf {
         Some(dir) => std::path::PathBuf::from(dir),
         // A default in the Signal home (`Libraries/Presets/…`) is found in
         // this machine's (`utils::home`).
-        None => crate::home::located(default),
+        None => studio_utils::home::located(default),
     }
 }

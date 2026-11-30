@@ -108,7 +108,7 @@
    4 sound-tags
    0 stretch-dsp
    1 studio-engine
-   3 studio-utils
+   8 studio-utils
    2 system-clock
    5 telemetry
    0 tempo-detect

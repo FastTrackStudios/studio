@@ -22,12 +22,6 @@
 
 #[cfg(feature = "ui")]
 pub mod ui;
-// old Studio's `utils::home` (where the Signal home is), copied whole: the
-// same file `studio-utils` carries (rw/port-instruments-2); use that crate's
-// once it is on `rewrite`, and drop this one.
-#[cfg(feature = "ui")]
-#[allow(dead_code, reason = "the whole file, copied; the panel uses `located` alone")]
-mod home;
 
 use std::collections::BTreeSet;
 
