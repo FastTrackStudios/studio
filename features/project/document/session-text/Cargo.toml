@@ -17,6 +17,9 @@ comping.workspace = true
 recording.workspace = true
 timebase.workspace = true
 editing.workspace = true
+fixture.workspace = true
+patch.workspace = true
+show.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 group.workspace = true
@@ -37,3 +40,5 @@ styx-tree = "5.0.0-rc.5"
 project-conformance.workspace = true
 # Random valid projects round-trip (the version the workspace already locks).
 proptest = "1"
+# A lighting item: its timeline is its item's data.
+lighting-item.workspace = true

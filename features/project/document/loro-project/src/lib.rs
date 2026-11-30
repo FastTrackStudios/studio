@@ -21,7 +21,11 @@
 //! the mixer's settings, the grouping switch and the snapshot head are
 //! values of the song. The tempo map is one value, as the old session document
 //! kept it, and so are an envelope's points: two people editing one
-//! envelope at once keep the later edit whole.
+//! envelope at once keep the later edit whole. Lighting: each fixture
+//! type (by name), each patched fixture (by number), each cue list and each
+//! cue (`list/cue`) is a record of its own, the patch's groups and focus
+//! points records by name, with movable lists for every order; the patch's
+//! venue and the show's name, profile and venue are records of one.
 //!
 //! Undo is the document's, per copy: each person's copy undoes its own
 //! steps and leaves everyone else's alone. One action, or one batch, is
@@ -72,6 +76,18 @@ const EDIT_GROUPS: &str = "edit-groups";
 const EDIT_GROUP_ORDER: &str = "edit-group-order";
 const EDIT_EVENTS: &str = "edit-events";
 const EDIT_ZONES: &str = "edit-zones";
+const FIXTURE_TYPES: &str = "fixture-types";
+const PATCH: &str = "patch";
+const PATCHED: &str = "patched-fixtures";
+const FIXTURE_GROUPS: &str = "fixture-groups";
+const FIXTURE_GROUP_ORDER: &str = "fixture-group-order";
+const FOCUS_POINTS: &str = "focus-points";
+const FOCUS_POINT_ORDER: &str = "focus-point-order";
+const SHOW: &str = "show";
+const CUE_LISTS: &str = "cue-lists";
+const CUE_LIST_ORDER: &str = "cue-list-order";
+const CUES: &str = "cues";
+const CUE_ORDER: &str = "cue-order";
 
 /// One copy of the project as a Loro document, with its own undo: what
 /// `project-document` and `session-history` each hold behind a lock.
@@ -406,8 +422,135 @@ fn view(doc: &LoroDoc) -> ProjectState {
         snapshots: MixSnapshots::from_parts(snapshots, head),
         timebase,
         editing: read_editing(doc),
+        fixtures: fixture::FixtureLibrary::from_types(read_records::<fixture::FixtureType>(doc, FIXTURE_TYPES).into_iter().map(|(_, t)| t)).0,
+        patch: read_patch(doc),
+        show: read_show(doc),
     }
     .into()
+}
+
+/// The patch: its fixtures by number, its groups and focus points in their
+/// order, its venue a record of one.
+fn read_patch(doc: &LoroDoc) -> patch::Patch {
+    #[derive(Deserialize, Default)]
+    struct Venue {
+        #[serde(default)]
+        venue: String,
+    }
+    let venue: Venue = read_record(&doc.get_map(PATCH).get_deep_value()).unwrap_or_default();
+    let groups = in_order(&read_list(doc, FIXTURE_GROUP_ORDER), read_records::<patch::Group>(doc, FIXTURE_GROUPS));
+    let points = in_order(&read_list(doc, FOCUS_POINT_ORDER), read_records::<patch::FocusPoint>(doc, FOCUS_POINTS));
+    let fixtures = read_records::<patch::Patched>(doc, PATCHED).into_iter().map(|(_, patched)| patched);
+    patch::Patch::from_parts(venue.venue, fixtures, groups, points)
+}
+
+/// The show: its own fields a record of one, its lists in order, each
+/// cue a record keyed `list/cue`, in one order across the lists.
+fn read_show(doc: &LoroDoc) -> show::ShowDocument {
+    let own: serde_json::Value = from_loro(&doc.get_map(SHOW).get_deep_value());
+    let field = |name: &str| own.get(name).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+    let cues: Vec<(String, (String, serde_json::Value))> = read_records::<serde_json::Value>(doc, CUES)
+        .into_iter()
+        .map(|(key, cue)| (key.clone(), (key, cue)))
+        .collect();
+    let mut by_list: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+    for (key, cue) in in_order(&read_list(doc, CUE_ORDER), cues) {
+        if let Some((list, _)) = key.split_once('/') {
+            by_list.entry(list.into()).or_default().push(cue);
+        }
+    }
+    let lists: Vec<(String, serde_json::Value)> = read_records(doc, CUE_LISTS);
+    let lists = in_order(&read_list(doc, CUE_LIST_ORDER), lists.into_iter().map(|(key, list)| (key.clone(), (key, list))).collect());
+    let lists = lists.into_iter().filter_map(|(key, mut list)| {
+        let cues = by_list.remove(&key).unwrap_or_default();
+        list.as_object_mut()?.insert("cues".into(), serde_json::Value::Array(cues));
+        // A record a merge left unreadable is left out.
+        serde_json::from_value::<show::CueList>(list).ok()
+    });
+    show::ShowDocument::from_lists(field("name"), field("profile"), field("venue"), lists.collect::<Vec<_>>())
+}
+
+fn fixture_type_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project.fixtures.types().map(|t| (fixture::normalize(&t.name), fields_of(t))).collect()
+}
+
+fn named<'a, T: Serialize + 'a>(records: impl IntoIterator<Item = (&'a str, &'a T)>) -> BTreeMap<String, Fields> {
+    records.into_iter().map(|(name, record)| (name.to_owned(), fields_of(record))).collect()
+}
+
+/// A cue list's own fields: everything but its cues.
+fn cue_list_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .show
+        .lists
+        .iter()
+        .map(|list| {
+            let mut fields = fields_of(list);
+            fields.remove("cues");
+            (list.id.0.to_string(), fields)
+        })
+        .collect()
+}
+
+fn cue_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .show
+        .lists
+        .iter()
+        .flat_map(|list| list.cues.iter().map(move |cue| (format!("{}/{}", list.id.0, cue.id.0), fields_of(cue))))
+        .collect()
+}
+
+/// The show's own fields: its name, profile and venue.
+fn show_fields(project: &ProjectState) -> Fields {
+    let mut fields = fields_of(&project.show);
+    fields.remove("lists");
+    fields
+}
+
+fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
+    if before.fixtures != after.fixtures {
+        write_records(&doc.get_map(FIXTURE_TYPES), &fixture_type_records(before), &fixture_type_records(after))?;
+    }
+    if before.patch != after.patch {
+        let (was, will) = (&before.patch, &after.patch);
+        if was.venue != will.venue {
+            doc.get_map(PATCH).insert("venue", will.venue.as_str())?;
+        }
+        let fixtures = |patch: &patch::Patch| keyed(patch.fixtures().map(|p| (u64::from(p.fixture.chan), p)));
+        write_records(&doc.get_map(PATCHED), &fixtures(was), &fixtures(will))?;
+        let groups = |patch: &patch::Patch| named(patch.groups().iter().map(|g| (g.name.as_str(), g)));
+        write_records(&doc.get_map(FIXTURE_GROUPS), &groups(was), &groups(will))?;
+        write_order(
+            &doc.get_movable_list(FIXTURE_GROUP_ORDER),
+            &will.groups().iter().map(|g| g.name.clone()).collect::<Vec<_>>(),
+        )?;
+        let points = |patch: &patch::Patch| named(patch.focus_points().iter().map(|p| (p.name.as_str(), p)));
+        write_records(&doc.get_map(FOCUS_POINTS), &points(was), &points(will))?;
+        write_order(
+            &doc.get_movable_list(FOCUS_POINT_ORDER),
+            &will.focus_points().iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+        )?;
+    }
+    if before.show != after.show {
+        let own = doc.get_map(SHOW);
+        let had = (!own.is_empty()).then(|| show_fields(before));
+        write_fields(&own, had.as_ref(), &show_fields(after))?;
+        write_records(&doc.get_map(CUE_LISTS), &cue_list_records(before), &cue_list_records(after))?;
+        write_order(
+            &doc.get_movable_list(CUE_LIST_ORDER),
+            &after.show.lists.iter().map(|list| list.id.0.to_string()).collect::<Vec<_>>(),
+        )?;
+        write_records(&doc.get_map(CUES), &cue_records(before), &cue_records(after))?;
+        let order: Vec<String> = after
+            .show
+            .lists
+            .iter()
+            .flat_map(|list| list.cues.iter().map(move |cue| format!("{}/{}", list.id.0, cue.id.0)))
+            .collect();
+        write_order(&doc.get_movable_list(CUE_ORDER), &order)?;
+    }
+    Ok(())
 }
 
 /// The edit groups: each group's own fields by its id, in their order;
@@ -770,7 +913,7 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         write_records(&doc.get_map(EDIT_EVENTS), &edit_event_records(before), &edit_event_records(after))?;
         write_records(&doc.get_map(EDIT_ZONES), &edit_zone_records(before), &edit_zone_records(after))?;
     }
-    Ok(())
+    write_lighting(doc, before, after)
 }
 
 fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {

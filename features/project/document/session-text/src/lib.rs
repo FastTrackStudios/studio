@@ -286,7 +286,69 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
             ));
         }
     }
+    kept_patch(read, current, &project)?;
     Ok(project)
+}
+
+/// The patch as written, refused at the first fixture, group or focus
+/// point the patch's own actions couldn't make (a type or mode the fixture
+/// types lack, an address past a universe, a hang that isn't a rotation, a
+/// group of fixtures that aren't there), with the patch's reason. What's
+/// unchanged from `current` is left as it is: a venue may load with a type
+/// it doesn't know, and keep it.
+fn kept_patch(read: &read::Read, current: &ProjectState, project: &ProjectState) -> Result<(), TextError> {
+    use patch::{Patch, PatchAction as P};
+    let refuse = |key: String, why: patch::PatchError| {
+        let Place { line, column } = read.lighting.get(&key).copied().unwrap_or_default();
+        TextError {
+            line,
+            column,
+            problem: Problem::Refused { why: why.into() },
+        }
+    };
+    let library = &project.fixtures;
+    for patched in project.patch.fixtures() {
+        let chan = patched.fixture.chan;
+        if current.patch.get(chan) == Some(patched) && current.fixtures.check_fixture(&patched.fixture).is_err() {
+            continue;
+        }
+        Patch::default()
+            .apply(library, &P::AddFixture {
+                fixture: patched.fixture.clone(),
+                address: None,
+                force: true,
+            })
+            .and_then(|made| {
+                made.apply(library, &P::SetAddresses {
+                    chan,
+                    addresses: patched.addresses.clone(),
+                    force: true,
+                })
+            })
+            .and_then(|made| {
+                made.apply(library, &P::SetPlacement {
+                    chan,
+                    placement: patched.placement.clone(),
+                })
+            })
+            .map_err(|why| refuse(format!("fixture {chan}"), why))?;
+    }
+    let fixtures = Patch::from_parts("", project.patch.fixtures().cloned(), [], []);
+    for group in project.patch.groups() {
+        let same = |chan: &u32| current.patch.get(*chan).is_some() == project.patch.get(*chan).is_some();
+        if current.patch.groups().contains(group) && group.chans.iter().all(same) {
+            continue;
+        }
+        fixtures
+            .apply(library, &P::AddFixtureGroup { group: group.clone() })
+            .map_err(|why| refuse(format!("fixture group {}", group.name), why))?;
+    }
+    for point in project.patch.focus_points().iter().filter(|point| !current.patch.focus_points().contains(point)) {
+        Patch::default()
+            .apply(library, &P::SetFocusPoint { point: point.clone() })
+            .map_err(|why| refuse(format!("focus point {}", point.name), why))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

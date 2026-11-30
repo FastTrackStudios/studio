@@ -415,7 +415,7 @@ impl Patch {
                     p.fixture = fixture;
                 }
             }
-            PatchAction::Renumber { chan, to } => {
+            PatchAction::RenumberFixture { chan, to } => {
                 let patched = self.patched(*chan)?.clone();
                 if *to == 0 {
                     return Err(PatchError::ChannelZero);
@@ -471,14 +471,14 @@ impl Patch {
                     p.placement.clone_from(placement);
                 }
             }
-            PatchAction::AddGroup { group } => {
+            PatchAction::AddFixtureGroup { group } => {
                 self.check_group(group)?;
                 if find_group(&self.groups, &group.name).is_some() {
                     return Err(PatchError::GroupNameTaken { name: group.name.clone() });
                 }
                 next.groups.push(group.clone());
             }
-            PatchAction::SetGroup { name, chans } => {
+            PatchAction::SetFixtureGroup { name, chans } => {
                 let at = self.group_index(name)?;
                 let group = Group {
                     name: name.clone(),
@@ -489,7 +489,7 @@ impl Patch {
                     *slot = group;
                 }
             }
-            PatchAction::RenameGroup { name, to } => {
+            PatchAction::RenameFixtureGroup { name, to } => {
                 let at = self.group_index(name)?;
                 if to.trim().is_empty() {
                     return Err(PatchError::NoGroupName);
@@ -501,11 +501,11 @@ impl Patch {
                     group.name.clone_from(to);
                 }
             }
-            PatchAction::RemoveGroup { name } => {
+            PatchAction::RemoveFixtureGroup { name } => {
                 let at = self.group_index(name)?;
                 next.groups.remove(at);
             }
-            PatchAction::MoveGroup { name, to } => {
+            PatchAction::MoveFixtureGroup { name, to } => {
                 let at = self.group_index(name)?;
                 let group = next.groups.remove(at);
                 next.groups.insert((*to).min(next.groups.len()), group);
@@ -533,6 +533,27 @@ impl Patch {
             PatchAction::SetVenue { venue } => next.venue.clone_from(venue),
         }
         Ok(next)
+    }
+
+    /// Whether the fixture types can change from `before` to `after` under
+    /// this patch: every fixture whose type and mode `before` has keeps
+    /// them, and still fits its addresses. Removing or replacing a type a
+    /// fixture uses is the patch's to refuse (`fixture` doesn't know the
+    /// fixtures); a fixture whose type was already unknown isn't asked.
+    pub fn check_library(&self, before: &FixtureLibrary, after: &FixtureLibrary) -> Result<(), PatchError> {
+        for patched in self.fixtures.values().filter(|p| before.check_fixture(&p.fixture).is_ok()) {
+            match after.check_fixture(&patched.fixture) {
+                Err(FixtureError::NoSuchType { .. }) => {
+                    return Err(PatchError::TypeInUse {
+                        name: patched.fixture.fixture_type.clone(),
+                        chan: patched.fixture.chan,
+                    });
+                }
+                Err(why) => return Err(why.into()),
+                Ok(_) => self.check_addresses(after, &patched.fixture, &patched.addresses, true)?,
+            }
+        }
+        Ok(())
     }
 }
 
@@ -593,7 +614,7 @@ pub enum PatchAction {
         force: bool,
     },
     /// Give a fixture another channel number (its groups follow).
-    Renumber { chan: ChanId, to: ChanId },
+    RenumberFixture { chan: ChanId, to: ChanId },
     SetName { chan: ChanId, name: String },
     SetLabel { chan: ChanId, label: String },
     SetGel { chan: ChanId, gel: String },
@@ -604,13 +625,13 @@ pub enum PatchAction {
         #[serde(default)]
         placement: Option<Placement>,
     },
-    AddGroup { group: Group },
+    AddFixtureGroup { group: Group },
     /// Set a group's members, in order.
-    SetGroup { name: String, chans: Vec<ChanId> },
-    RenameGroup { name: String, to: String },
-    RemoveGroup { name: String },
+    SetFixtureGroup { name: String, chans: Vec<ChanId> },
+    RenameFixtureGroup { name: String, to: String },
+    RemoveFixtureGroup { name: String },
     /// Move a group to `to` in the pool.
-    MoveGroup { name: String, to: usize },
+    MoveFixtureGroup { name: String, to: usize },
     /// Add a focus point, or move the one with its name.
     SetFocusPoint { point: FocusPoint },
     RemoveFocusPoint { name: String },
@@ -645,6 +666,8 @@ pub enum PatchError {
     NoSuchFocusPoint { name: String },
     #[error("a position or rotation isn't a finite number")]
     NotFinite,
+    #[error("fixture {chan} is a {name}: its type can't go while a fixture uses it")]
+    TypeInUse { name: String, chan: ChanId },
     #[error("fixture {chan}'s orientation isn't a rotation (a unit quaternion)")]
     NotARotation { chan: ChanId },
 }

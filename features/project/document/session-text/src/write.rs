@@ -792,7 +792,7 @@ fn envelope(envelope: &Envelope) -> String {
 /// An edit group's own line: everything but its events and zones (their
 /// own lines), as its serde form (`mirror`).
 fn edit_group(group: &editing::EditGroup) -> String {
-    let mut form = serde_json::to_value(group).expect("our own values serialize");
+    let mut form = mirror::form(group);
     let fields = form.as_object_mut().expect("a group is an object");
     fields.remove("events");
     fields.remove("zones");
@@ -801,10 +801,37 @@ fn edit_group(group: &editing::EditGroup) -> String {
 
 /// An event's or a zone's line: its serde form, with its group's id.
 fn in_group(group: editing::EditGroupId, value: &impl serde::Serialize) -> String {
-    let mut form = serde_json::to_value(value).expect("our own values serialize");
+    let mut form = mirror::form(value);
     form.as_object_mut()
         .expect("an event or zone is an object")
         .insert("group".into(), group.0.into());
+    mirror::json(&form)
+}
+
+/// A patched fixture's line: its serde form with the fixture's own fields
+/// (`chan`, `fixture_type`, `mode`, `name`) on the line itself.
+fn patched(patched: &patch::Patched) -> String {
+    let mut form = mirror::form(patched);
+    let fields = form.as_object_mut().expect("a patched fixture is an object");
+    if let Some(serde_json::Value::Object(fixture)) = fields.remove("fixture") {
+        fields.extend(fixture);
+    }
+    mirror::json(&form)
+}
+
+/// A value's serde form without `drop`'s fields, and without fields that
+/// are empty text (which read back as their default).
+fn mirrored_without(value: &impl serde::Serialize, drop: &[&str]) -> String {
+    let mut form = mirror::form(value);
+    let fields = form.as_object_mut().expect("an object");
+    fields.retain(|key, value| !drop.contains(&key.as_str()) && value.as_str() != Some(""));
+    mirror::json(&form)
+}
+
+/// A cue's line: its serde form, with its list's id.
+fn cue(list: show::CueListId, cue: &show::Cue) -> String {
+    let mut form = mirror::form(cue);
+    form.as_object_mut().expect("a cue is an object").insert("list".into(), list.0.into());
     mirror::json(&form)
 }
 
@@ -843,6 +870,9 @@ pub fn to_text(project: &ProjectState) -> String {
         snapshots,
         timebase,
         editing,
+        fixtures,
+        patch,
+        show,
     } = Parts::from(project.clone());
     let mut out = String::new();
     let _ = writeln!(out, "// A Studio session. Edit it and import it: what changed is applied as one undo step.");
@@ -896,5 +926,13 @@ pub fn to_text(project: &ProjectState) -> String {
         "mix-snapshots",
         snapshots.all().map(|(id, kept)| snapshot(id, kept, snapshots.head == Some(id))),
     );
+    list(&mut out, "fixture-types", fixtures.types().map(|t| mirror::json(&mirror::form(t))));
+    let _ = writeln!(out, "patch {}", mirrored_without(&patch, &["fixtures", "groups", "focus_points"]));
+    list(&mut out, "fixtures", patch.fixtures().map(patched));
+    list(&mut out, "fixture-groups", patch.groups().iter().map(|g| mirror::json(&mirror::form(g))));
+    list(&mut out, "focus-points", patch.focus_points().iter().map(|p| mirror::json(&mirror::form(p))));
+    let _ = writeln!(out, "show {}", mirrored_without(&show, &["lists"]));
+    list(&mut out, "cue-lists", show.lists.iter().map(|l| mirrored_without(l, &["cues"])));
+    list(&mut out, "cues", show.lists.iter().flat_map(|l| l.cues.iter().map(|c| cue(l.id, c))));
     out
 }

@@ -16,6 +16,9 @@ track.workspace = true
 loro-project.workspace = true
 
 [dev-dependencies]
+fixture.workspace = true
+patch.workspace = true
+show.workspace = true
 # The contracts' promises (tests/conformance.rs).
 project-conformance.workspace = true
 track-conformance.workspace = true

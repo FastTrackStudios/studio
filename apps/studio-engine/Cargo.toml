@@ -23,6 +23,8 @@ audio-item.workspace = true
 # MIDI edits, turned into item actions (no MIDI player yet, so no kind registered).
 midi-item.workspace = true
 video-item.workspace = true
+# Its actions, dispatched (the kinds registry is not touched here).
+lighting-item.workspace = true
 media.workspace = true
 project.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.
@@ -59,6 +61,11 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# Lighting by name: the refusals its contracts give.
+show.workspace = true
+patch.workspace = true
+# A request as a front end sends it.
+action-call.workspace = true
 comping.workspace = true
 routing.workspace = true
 time-conformance.workspace = true

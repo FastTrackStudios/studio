@@ -101,7 +101,7 @@ groups (
     {id 1, name Rhythm, members ({track 1, role lead} {track 3, role follow, modifiers (volume-reverse)})}
 )
 editing (
-    {id 1, detect {crest_db 5, key_under_db 24, retrig_ms 40, trust "Auto"}, name "Kit", note_map {}, plan (), preset {classes ({contains (), detects true, label "Event", order 0, slot_bank 0, splits_members false, tokens ()}), detect {}, group_folders (), key_tokens (), name "plain", parked (), settings {}}, settings {fills "Skip", grid 8, grid_scan false, lead_ms 5, strength 1, sure_ms 15, target "Guided", tolerance_ms 3, window_ms 30, xfade_ms 5}, tracks ({classes ("Kick"), key false, lanes {edit 2, source 1}, reference false, track 2, weight 1})}
+    {id 1, name "Kit", detect {crest_db 5, key_under_db 24, retrig_ms 40, trust "Auto"}, note_map {}, plan (), preset {name "plain", classes ({contains (), detects true, label "Event", order 0, slot_bank 0, splits_members false, tokens ()}), detect {}, group_folders (), key_tokens (), parked (), settings {}}, settings {fills "Skip", grid 8, grid_scan false, lead_ms 5, strength 1, sure_ms 15, target "Guided", tolerance_ms 3, window_ms 30, xfade_ms 5}, tracks ({classes ("Kick"), key false, lanes {edit 2, source 1}, reference false, track 2, weight 1})}
 )
 edit-events (
     {group 1, id "k1", at 1.5, class "Kick", confidence 1, flags (), heard "unknown", note "", origin "auto", peak_db 0, take ""}
@@ -111,6 +111,28 @@ edit-zones (
 )
 mix-snapshots (
     {id 1, name Verse, head true, scope (3), only (volume pan), strips ({track 3, mix {gain 0dB, pan 0, width 1, mute false, solo false, invert false}})}
+)
+fixture-types (
+    {name "Par", aliases ("Uking Par"), beam {}, colour {}, confidence "guessed", modes {7ch {channels {channels ((0 "Dimmer") (1 "Strobe")), footprint 7}}}}
+)
+patch {venue "norco"}
+fixtures (
+    {chan 1, addresses ({start_channel 1, universe 1}), fixture_type "Par", mode "7ch", placement {orientation {w 1, x 0, y 0, z 0}, position {x -2, y 1.5, z 4}}}
+    {chan 2, addresses ({start_channel 8, universe 1}), fixture_type "Par", gel "R02", mode "7ch"}
+)
+fixture-groups (
+    {name "Front", chans (2 1)}
+)
+focus-points (
+    {name "Riser", at {x 0, y 4, z 1}}
+)
+show {name "Tour"}
+cue-lists (
+    {id 1, name "Song"}
+)
+cues (
+    {list 1, id 1, name "Open", block false, fade_secs 2.5, number 1, parts ({effect "wave", part "effect"}), values ({chan 1, attr "Dimmer", value 0.8})}
+    {list 1, id 2, name "Chorus", block false, fade_secs 0, number 2, parts (), values ()}
 )
 ```
 
@@ -153,7 +175,22 @@ mix-snapshots (
   and one action. These are written as the contract's own serde form
   (field names as its `Deserialize` reads them, strings quoted, every
   field there, a field with no value left out): the state is too deep to
-  lay out by hand, and this way no field can be missed.
+  lay out by hand, and this way no field can be missed. A key the type
+  doesn't have is refused, not passed over; numbers are written as their
+  own type writes them (a cue's `f32` level 0.8 is `0.8`).
+- **Lighting**, in the same serde form: `fixture-types` (one line per
+  type, its modes and aliases), `patch` (its venue), `fixtures` (one per
+  patched fixture: its `chan`, `fixture_type` and `mode` on the line, its
+  addresses, hang, label, gel and tags), `fixture-groups` and
+  `focus-points` (in order, by name), `show` (its name, profile and
+  venue), `cue-lists` (in order) and `cues` (one per cue, naming its
+  `list`, in its list's order). A fixture whose type the types don't have
+  is refused unless it's unchanged (a venue may load with one, and keep
+  it), as is an address past a universe, a group of fixtures that aren't
+  there, or a cue the show wouldn't take, each with the contract's own
+  reason. A conflict (two fixtures overlapping) is kept: importing forces
+  it, as the patch allows. A lighting item's timeline is its item's
+  `data`, like any kind's.
 - **Recording** is one line: the mode (`normal`, or `punch`/`loop` with
   its `start` and `end`, project seconds), where takes go (`lanes
   lowest-free` or `always-new`), the pre-roll in measures and its

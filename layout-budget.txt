@@ -51,7 +51,7 @@
    3 eq-view
    0 event-dsp
    1 finale-import
-  14 fixture
+  30 fixture
   12 fts-audio-ui
   19 fx-chain
    0 gdtf
@@ -80,7 +80,7 @@
    3 light-show
    0 light-show-authoring
    6 lighting-data
-   2 lighting-item
+   9 lighting-item
    0 lighting-item-document
    0 logic
    4 loro-project
@@ -116,7 +116,7 @@
    0 nam-plugin-chunk
    2 offline-device
    6 parameters
-  12 patch
+  28 patch
    0 pitch-detection-dsp
   16 pitch-dsp
    0 placement-dsp
@@ -157,7 +157,7 @@
    5 set-playback
    1 set-playback-conformance
    0 set-playback-fake
-   9 show
+  25 show
    0 show-player
    1 signal-dsp
    0 signal-engine

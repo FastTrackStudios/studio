@@ -230,12 +230,16 @@ impl Action {
             Action::MixSnapshot(action) => P::Snapshot(action.clone()),
             Action::Timebase(action) => P::Timebase(action.clone()),
             Action::Editing(action) => P::Editing(action.clone()),
+            Action::Fixture(action) => P::Fixture(action.clone()),
+            Action::Patch(action) => P::Patch(action.clone()),
+            Action::Show(action) => P::Show(action.clone()),
             Action::History(action) => P::History(*action),
             Action::Transport(_)
             | Action::Timeline(_)
             | Action::AudioItem(_)
             | Action::MidiItem(_)
             | Action::VideoItem(_)
+            | Action::LightingItem(_)
             | Action::Edit(_)
             | Action::EditRead(_)
             | Action::Session(_)
@@ -322,6 +326,12 @@ pub enum Refusal {
     Timebase(timebase::TimebaseError),
     #[error(transparent)]
     Editing(editing::EditingError),
+    #[error(transparent)]
+    Fixture(fixture::FixtureError),
+    #[error(transparent)]
+    Patch(patch::PatchError),
+    #[error(transparent)]
+    Show(show::ShowError),
     /// A computed edit's or a read's refusal.
     #[error(transparent)]
     Edit(editing::RequestError),
@@ -336,6 +346,8 @@ pub enum Refusal {
     MidiItem(midi_item::MidiItemError),
     #[error(transparent)]
     VideoItem(video_item::VideoItemError),
+    #[error(transparent)]
+    LightingItem(lighting_item::LightingItemError),
     #[error(transparent)]
     Session(session::SessionError),
     #[error(transparent)]
@@ -378,6 +390,9 @@ impl From<project::ProjectError> for Refusal {
             E::Snapshot(why) => Refusal::MixSnapshot(why),
             E::Timebase(why) => Refusal::Timebase(why),
             E::Editing(why) => Refusal::Editing(why),
+            E::Fixture(why) => Refusal::Fixture(why),
+            E::Patch(why) => Refusal::Patch(why),
+            E::Show(why) => Refusal::Show(why),
             E::Project(why) => Refusal::Project(why),
         }
     }
@@ -398,6 +413,7 @@ from_errors!(
     AudioItem(audio_item::AudioItemError),
     MidiItem(midi_item::MidiItemError),
     VideoItem(video_item::VideoItemError),
+    LightingItem(lighting_item::LightingItemError),
     Edit(editing::RequestError),
     Session(session::SessionError),
     Sync(sync::SyncError),
@@ -509,6 +525,10 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "timebase",
         "editing",
         "edit",
+        "fixture",
+        "patch",
+        "show",
+        "lighting_item",
         "history",
         "audio_item",
         "midi_item",
@@ -761,6 +781,70 @@ actions! {
         EditZone "edit_zone" Changes,
         RemoveZone "remove_zone" Destroys,
         ReplaceFoundZones "replace_found_zones" Changes,
+    }
+    Fixture("fixture", fixture::FixtureAction, fixture::FixtureAction) {
+        AddType "add_type" Changes,
+        ReplaceType "replace_type" Changes,
+        RemoveType "remove_type" Destroys,
+        AddAlias "add_alias" Changes,
+    }
+    Patch("patch", patch::PatchAction, patch::PatchAction) {
+        AddFixture "add_fixture" Changes,
+        AddFixtures "add_fixtures" Changes,
+        RemoveFixture "remove_fixture" Destroys,
+        SetAddresses "set_addresses" Changes,
+        SetType "set_type" Changes,
+        RenumberFixture "renumber_fixture" Changes,
+        SetName "set_name" Changes,
+        SetLabel "set_label" Changes,
+        SetGel "set_gel" Changes,
+        SetTags "set_tags" Changes,
+        SetPlacement "set_placement" Changes,
+        AddFixtureGroup "add_fixture_group" Changes,
+        SetFixtureGroup "set_fixture_group" Changes,
+        RenameFixtureGroup "rename_fixture_group" Changes,
+        RemoveFixtureGroup "remove_fixture_group" Destroys,
+        MoveFixtureGroup "move_fixture_group" Changes,
+        SetFocusPoint "set_focus_point" Changes,
+        RemoveFocusPoint "remove_focus_point" Destroys,
+        SetVenue "set_venue" Changes,
+    }
+    Show("show", show::ShowAction, show::ShowAction) {
+        RenameShow "rename_show" Changes,
+        SetProfile "set_profile" Changes,
+        SetShowVenue "set_show_venue" Changes,
+        AddList "add_list" Changes,
+        RemoveList "remove_list" Destroys,
+        RenameList "rename_list" Changes,
+        SetListPlayback "set_list_playback" Changes,
+        SetTriggers "set_triggers" Changes,
+        AddCue "add_cue" Changes,
+        MoveCue "move_cue" Changes,
+        DeleteCue "delete_cue" Destroys,
+        CopyCue "copy_cue" Changes,
+        RenumberCues "renumber_cues" Changes,
+        SetCueName "set_cue_name" Changes,
+        SetCueNumber "set_cue_number" Changes,
+        SetCueNote "set_cue_note" Changes,
+        SetCueAppearance "set_cue_appearance" Changes,
+        SetTiming "set_timing" Changes,
+        SetTrigger "set_trigger" Changes,
+        SetPosition "set_position" Changes,
+        SetMoveInBlack "set_move_in_black" Changes,
+        SetTracking "set_tracking" Changes,
+        SetRelease "set_release" Changes,
+        SetCommands "set_commands" Changes,
+        SetValues "set_values" Changes,
+        Record "record" Changes,
+        AddPart "add_part" Changes,
+        ReplacePart "replace_part" Changes,
+        RemovePart "remove_part" Destroys,
+        SetEffectParam "set_effect_param" Changes,
+        ReplaceCues "replace_cues" Destroys,
+    }
+    LightingItem("lighting_item", lighting_item::LightingItemAction, lighting_item::LightingItemAction) {
+        EditLighting "edit_lighting" Changes,
+        GroupClips "group_clips" Changes,
     }
     Edit("edit", editing::EditRequest, editing::EditRequest) {
         SetUpLanes "set_up_lanes" Changes,

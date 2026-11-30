@@ -1,8 +1,8 @@
 //! A contract value written as its serde form, field for field: for state
 //! too deep to lay out by hand (an edit group's preset, settings and plan;
 //! a lighting fixture's modes). Every field serde writes is written
-//! (complete by construction), keys in one order (`group` and `id` first,
-//! then the rest by name), strings always quoted so they never read back as
+//! (complete by construction), keys in one order (`group`, `list`, `id`,
+//! `chan` and `name` first, then the rest by name), strings always quoted so they never read back as
 //! numbers, numbers exactly, a field with no value (`None`) left out.
 //! Read back through the type's own `Deserialize`.
 
@@ -12,8 +12,76 @@ use styx_tree::{Payload, ScalarKind, Value};
 
 use crate::write::{number, quoted, text};
 
-/// Keys written before the rest, in this order.
-const FIRST: [&str; 2] = ["group", "id"];
+/// Keys written before the rest, in this order: what a line hangs on,
+/// its id, its name.
+const FIRST: [&str; 5] = ["group", "list", "id", "chan", "name"];
+
+/// `value`'s serde form, each number as its own type writes it: an `f32`
+/// field's 0.1 is `0.1`, not the `f64` it widens to (0.10000000149011612),
+/// and reads back as the same `f32`.
+pub fn form(value: &impl serde::Serialize) -> Json {
+    let text = serde_json::to_string(value).expect("our own values serialize");
+    let mut at = 0;
+    let form = parse(text.as_bytes(), &mut at);
+    debug_assert_eq!(at, text.len(), "one value");
+    form
+}
+
+/// serde_json's own text read back, its numbers by Rust's exact parser
+/// (serde_json's reader rounds some `f64`s to a neighbour).
+fn parse(text: &[u8], at: &mut usize) -> Json {
+    let start = *at;
+    match text[start] {
+        b'{' | b'[' => {
+            let object = text[start] == b'{';
+            *at += 1;
+            let (mut fields, mut values) = (Map::new(), Vec::new());
+            while text[*at] != b'}' && text[*at] != b']' {
+                if object {
+                    let Json::String(key) = parse(text, at) else { unreachable!("a key is text") };
+                    *at += 1; // the colon
+                    fields.insert(key, parse(text, at));
+                } else {
+                    values.push(parse(text, at));
+                }
+                if text[*at] == b',' {
+                    *at += 1;
+                }
+            }
+            *at += 1;
+            if object { Json::Object(fields) } else { Json::Array(values) }
+        }
+        b'"' => {
+            *at += 1;
+            while text[*at] != b'"' {
+                *at += if text[*at] == b'\\' { 2 } else { 1 };
+            }
+            *at += 1;
+            serde_json::from_slice(&text[start..*at]).expect("serde_json reads its own text")
+        }
+        b't' | b'f' | b'n' => {
+            let word = [(&b"true"[..], Json::Bool(true)), (b"false", Json::Bool(false)), (b"null", Json::Null)]
+                .into_iter()
+                .find(|(word, _)| text[start..].starts_with(word))
+                .expect("a JSON word");
+            *at += word.0.len();
+            word.1
+        }
+        _ => {
+            while *at < text.len() && matches!(text[*at], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9') {
+                *at += 1;
+            }
+            let number = std::str::from_utf8(&text[start..*at]).expect("digits");
+            if let Ok(whole) = number.parse::<u64>() {
+                Json::Number(whole.into())
+            } else if let Ok(whole) = number.parse::<i64>() {
+                Json::Number(whole.into())
+            } else {
+                number.parse::<f64>().ok().and_then(Number::from_f64).map_or(Json::Null, Json::Number)
+            }
+        }
+    }
+}
 
 /// A serde form (an object, usually) as one Styx value.
 pub fn json(value: &Json) -> String {
@@ -90,4 +158,27 @@ pub fn to_json(value: &Value) -> Result<Json, Unread<'_>> {
 /// A serde form read as `T`, through `T`'s own rules.
 pub fn read<T: DeserializeOwned>(form: Json) -> Result<T, Unread<'static>> {
     serde_json::from_value(form).map_err(|why| Unread::Refused(why.to_string()))
+}
+
+/// The first key `written` has that `back` (the value read, written again)
+/// doesn't, and that isn't empty (a default the type leaves out): a key
+/// the type doesn't have, which serde would pass over in silence.
+pub fn unknown_key(written: &Json, back: &Json) -> Option<String> {
+    let empty = |value: &Json| match value {
+        Json::Null => true,
+        Json::Bool(flag) => !flag,
+        Json::Number(n) => n.as_f64() == Some(0.0),
+        Json::String(s) => s.is_empty(),
+        Json::Array(values) => values.is_empty(),
+        Json::Object(fields) => fields.is_empty(),
+    };
+    match (written, back) {
+        (Json::Object(written), Json::Object(back)) => written.iter().find_map(|(key, value)| match back.get(key) {
+            None if !empty(value) => Some(key.clone()),
+            None => None,
+            Some(again) => unknown_key(value, again),
+        }),
+        (Json::Array(written), Json::Array(back)) => written.iter().zip(back).find_map(|(value, again)| unknown_key(value, again)),
+        _ => None,
+    }
 }

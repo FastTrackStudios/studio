@@ -18,7 +18,10 @@ use comping::{Choice, Comp, Comping, CompingAction, Edge, LaneId};
 use item::{FadeEnd, Item, ItemAction, Take};
 use timebase::TimebaseAction;
 use marker::{Marker, MarkerAction, Region};
+use fixture::{FixtureAction, FixtureType};
 use group::{Group, GroupAction, GroupId};
+use patch::{PatchAction, Patched};
+use show::{Cue, CueId, CueList, CueListId, Part, Position, ShowAction};
 use mix_snapshot::{Snapshot, SnapshotAction};
 use mixer::{MixerAction, StripId};
 use project::{
@@ -59,6 +62,7 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.groups(to);
     plan.snapshots(to);
     plan.editing(to);
+    plan.lighting(to);
     if plan.state == *to {
         plan.actions
     } else {
@@ -72,6 +76,7 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
 }
 
 /// The project as the actions so far leave it, and the actions.
+#[derive(Clone)]
 struct Plan {
     state: ProjectState,
     actions: Vec<ProjectAction>,
@@ -1499,3 +1504,389 @@ fn envelope_edits(now: &Envelope, to: &Envelope) -> Vec<ProjectAction> {
     }
     edits.into_iter().map(ProjectAction::from).collect()
 }
+
+// ── lighting: the fixture types, the patch, the show ────────────────────
+
+impl Plan {
+    /// Types first (added, or replaced while what uses them still fits),
+    /// then the patch, then the types' removals and what waited for them
+    /// (a type whose name or alias a removed one held), then the patch
+    /// again for the fixtures of those (each pass edits only what still
+    /// differs), then the show.
+    fn lighting(&mut self, to: &ProjectState) {
+        self.fixture_types(to, false);
+        self.patch(to);
+        self.fixture_types(to, true);
+        self.patch(to);
+        self.show(to);
+    }
+
+    fn fixture_types(&mut self, to: &ProjectState, remove: bool) {
+        let key = |t: &FixtureType| fixture::normalize(&t.name);
+        if remove {
+            let gone: Vec<String> = self
+                .state
+                .fixtures
+                .types()
+                .filter(|t| !to.fixtures.types().any(|will| key(will) == key(t)))
+                .map(|t| t.name.clone())
+                .collect();
+            for name in gone {
+                self.push(FixtureAction::RemoveType { name });
+            }
+        }
+        for will in to.fixtures.types() {
+            let now = self.state.fixtures.types().find(|t| key(t) == key(will)).cloned();
+            match now {
+                None => self.push(FixtureAction::AddType { fixture_type: will.clone() }),
+                Some(now) if now != *will => self.push(FixtureAction::ReplaceType {
+                    name: now.name,
+                    fixture_type: will.clone(),
+                }),
+                Some(_) => {}
+            }
+        }
+    }
+
+    fn patch(&mut self, to: &ProjectState) {
+        let will = &to.patch;
+        let gone: Vec<u32> = self
+            .state
+            .patch
+            .fixtures()
+            .map(|p| p.fixture.chan)
+            .filter(|chan| will.get(*chan).is_none())
+            .collect();
+        for chan in gone {
+            self.push(PatchAction::RemoveFixture { chan });
+        }
+        for patched in will.fixtures() {
+            let chan = patched.fixture.chan;
+            let now = match self.state.patch.get(chan) {
+                Some(now) => now.clone(),
+                None => {
+                    self.push(PatchAction::AddFixture {
+                        fixture: patched.fixture.clone(),
+                        address: None,
+                        force: true,
+                    });
+                    Patched::new(patched.fixture.clone())
+                }
+            };
+            for action in fixture_edits(&now, patched) {
+                self.push(action);
+            }
+        }
+        self.fixture_groups(will);
+        let points: Vec<String> = self.state.patch.focus_points().iter().map(|p| p.name.clone()).collect();
+        let wanted: Vec<&str> = will.focus_points().iter().map(|p| p.name.as_str()).collect();
+        // From the first point out of its place, the rest go and come back in order.
+        let kept = points.iter().zip(&wanted).take_while(|(now, will)| now == *will).count();
+        for name in points.iter().skip(kept).cloned() {
+            self.push(PatchAction::RemoveFocusPoint { name });
+        }
+        for (at, point) in will.focus_points().iter().enumerate() {
+            if at >= kept || self.state.patch.focus_points().get(at) != Some(point) {
+                self.push(PatchAction::SetFocusPoint { point: point.clone() });
+            }
+        }
+        if self.state.patch.venue != will.venue {
+            self.push(PatchAction::SetVenue { venue: will.venue.clone() });
+        }
+    }
+
+    /// Groups by name: one renamed (gone under one name, new under another,
+    /// with the same fixtures) is renamed; then added, removed, changed,
+    /// and put in order.
+    fn fixture_groups(&mut self, will: &patch::Patch) {
+        let has = |patch: &patch::Patch, name: &str| patch.groups().iter().any(|g| g.name == name);
+        let mut gone: Vec<patch::Group> = self.state.patch.groups().iter().filter(|g| !has(will, &g.name)).cloned().collect();
+        let new: Vec<&patch::Group> = will.groups().iter().filter(|g| !has(&self.state.patch, &g.name)).collect();
+        for group in new {
+            if let Some(at) = gone.iter().position(|old| old.chans == group.chans) {
+                let old = gone.remove(at);
+                self.push(PatchAction::RenameFixtureGroup {
+                    name: old.name,
+                    to: group.name.clone(),
+                });
+            }
+        }
+        for group in gone {
+            self.push(PatchAction::RemoveFixtureGroup { name: group.name });
+        }
+        for (at, group) in will.groups().iter().enumerate() {
+            match self.state.patch.groups().iter().find(|g| g.name == group.name) {
+                None => self.push(PatchAction::AddFixtureGroup { group: group.clone() }),
+                Some(now) if now.chans != group.chans => self.push(PatchAction::SetFixtureGroup {
+                    name: group.name.clone(),
+                    chans: group.chans.clone(),
+                }),
+                Some(_) => {}
+            }
+            if self.state.patch.groups().iter().position(|g| g.name == group.name) != Some(at) {
+                self.push(PatchAction::MoveFixtureGroup {
+                    name: group.name.clone(),
+                    to: at,
+                });
+            }
+        }
+    }
+
+    fn show(&mut self, to: &ProjectState) {
+        let will = &to.show;
+        let now = self.state.show.clone();
+        if now.name != will.name {
+            self.push(ShowAction::RenameShow { name: will.name.clone() });
+        }
+        if now.profile != will.profile {
+            self.push(ShowAction::SetProfile { profile: will.profile.clone() });
+        }
+        if now.venue != will.venue {
+            self.push(ShowAction::SetShowVenue { venue: will.venue.clone() });
+        }
+        for list in now.lists.iter().filter(|l| will.list(l.id).is_none()) {
+            self.push(ShowAction::RemoveList { list: list.id });
+        }
+        // A cue a list no longer has (gone, or moved to another list) goes
+        // first, so it can come back elsewhere.
+        for list in &now.lists {
+            for cue in &list.cues {
+                if will.list(list.id).is_some_and(|l| l.cue(cue.id).is_none()) {
+                    self.push(ShowAction::DeleteCue { list: list.id, cue: cue.id });
+                }
+            }
+        }
+        // From the first list out of its place, the rest go and come back.
+        let order: Vec<CueListId> = self.state.show.lists.iter().map(|l| l.id).collect();
+        let kept = order.iter().zip(&will.lists).take_while(|(now, will)| **now == will.id).count();
+        for list in order.iter().skip(kept) {
+            self.push(ShowAction::RemoveList { list: *list });
+        }
+        for (at, list) in will.lists.iter().enumerate() {
+            if at >= kept {
+                for action in project::list_building_actions(list) {
+                    self.push(action);
+                }
+            } else {
+                self.cue_list(list);
+            }
+        }
+    }
+
+    /// One list's own fields and its cues, each edit the show's own; a list
+    /// whose edits don't come out exactly gets its cues put in whole.
+    fn cue_list(&mut self, will: &CueList) {
+        let Some(now) = self.state.show.list(will.id).cloned() else { return };
+        let id = will.id;
+        if now.name != will.name {
+            self.push(ShowAction::RenameList { list: id, name: will.name.clone() });
+        }
+        if (now.wrap, now.restart) != (will.wrap, will.restart) {
+            self.push(ShowAction::SetListPlayback {
+                list: id,
+                wrap: will.wrap,
+                restart: will.restart,
+            });
+        }
+        if now.triggers != will.triggers {
+            self.push(ShowAction::SetTriggers {
+                list: id,
+                triggers: will.triggers.clone(),
+            });
+        }
+        if now.cues == will.cues {
+            return;
+        }
+        let before = self.clone();
+        for (at, cue) in will.cues.iter().enumerate() {
+            let now = self.state.show.list(id).and_then(|l| l.cue(cue.id)).map(|(_, c)| c.clone());
+            match now.map(|now| cue_edits(id, &now, cue)) {
+                Some(Some(edits)) => {
+                    for edit in edits {
+                        self.push(edit);
+                    }
+                }
+                Some(None) => {
+                    self.push(ShowAction::DeleteCue { list: id, cue: cue.id });
+                    self.push(ShowAction::AddCue {
+                        list: id,
+                        index: at,
+                        cue: cue.clone(),
+                    });
+                }
+                None => self.push(ShowAction::AddCue {
+                    list: id,
+                    index: at,
+                    cue: cue.clone(),
+                }),
+            }
+        }
+        for (at, cue) in will.cues.iter().enumerate() {
+            if self.state.show.list(id).and_then(|l| l.cue(cue.id)).map(|(i, _)| i) != Some(at) {
+                self.push(ShowAction::MoveCue { list: id, cue: cue.id, index: at });
+            }
+        }
+        if self.state.show.list(id).map(|l| &l.cues) != Some(&will.cues) {
+            *self = before;
+            self.push(ShowAction::ReplaceCues {
+                list: id,
+                cues: will.cues.clone(),
+            });
+        }
+    }
+}
+
+/// A patched fixture's edits, each the patch's own: its type and mode, its
+/// name, addresses (forced: a conflict is kept, and reported), hang,
+/// label, gel and tags.
+fn fixture_edits(now: &Patched, will: &Patched) -> Vec<ProjectAction> {
+    let chan = will.fixture.chan;
+    let mut actions: Vec<ProjectAction> = Vec::new();
+    if (&now.fixture.fixture_type, &now.fixture.mode) != (&will.fixture.fixture_type, &will.fixture.mode) {
+        actions.push(
+            PatchAction::SetType {
+                chan,
+                fixture_type: will.fixture.fixture_type.clone(),
+                mode: will.fixture.mode.clone(),
+                force: true,
+            }
+            .into(),
+        );
+    }
+    if now.fixture.name != will.fixture.name {
+        actions.push(PatchAction::SetName { chan, name: will.fixture.name.clone() }.into());
+    }
+    if now.addresses != will.addresses {
+        let addresses = will.addresses.clone();
+        actions.push(PatchAction::SetAddresses { chan, addresses, force: true }.into());
+    }
+    if now.placement != will.placement {
+        let placement = will.placement.clone();
+        actions.push(PatchAction::SetPlacement { chan, placement }.into());
+    }
+    if now.label != will.label {
+        actions.push(PatchAction::SetLabel { chan, label: will.label.clone() }.into());
+    }
+    if now.gel != will.gel {
+        actions.push(PatchAction::SetGel { chan, gel: will.gel.clone() }.into());
+    }
+    if now.tags != will.tags {
+        actions.push(PatchAction::SetTags { chan, tags: will.tags.clone() }.into());
+    }
+    actions
+}
+
+/// A cue's edits, each the show's own, or `None` when one of its fields
+/// has no action of its own (a fan, a break, per-attribute timing, morph,
+/// a cached bar that isn't its position's): then it's put in whole.
+fn cue_edits(list: CueListId, now: &Cue, will: &Cue) -> Option<Vec<ShowAction>> {
+    let cue = will.id;
+    let resolved = match &will.at {
+        Some(Position::Absolute(bars)) => Some(*bars),
+        _ => None,
+    };
+    let untouched = now.timing_overrides == will.timing_overrides
+        && now.break_ == will.break_
+        && now.fan == will.fan
+        && now.morph == will.morph
+        && (now.resolved == will.resolved || resolved == will.resolved);
+    if !untouched {
+        return None;
+    }
+    let mut edits = Vec::new();
+    if now.name != will.name {
+        edits.push(ShowAction::SetCueName { list, cue, name: will.name.clone() });
+    }
+    if now.number != will.number {
+        edits.push(ShowAction::SetCueNumber { list, cue, number: will.number });
+    }
+    if now.note != will.note {
+        edits.push(ShowAction::SetCueNote { list, cue, note: will.note.clone() });
+    }
+    if now.appearance != will.appearance {
+        edits.push(ShowAction::SetCueAppearance {
+            list,
+            cue,
+            appearance: will.appearance.clone(),
+        });
+    }
+    if (now.fade_secs, now.timing) != (will.fade_secs, will.timing) {
+        edits.push(ShowAction::SetTiming {
+            list,
+            cue,
+            fade_secs: will.fade_secs,
+            timing: will.timing,
+        });
+    }
+    if now.trig != will.trig {
+        edits.push(ShowAction::SetTrigger { list, cue, trig: will.trig.clone() });
+    }
+    if now.at != will.at || now.resolved != will.resolved {
+        edits.push(ShowAction::SetPosition { list, cue, at: will.at.clone() });
+    }
+    if now.mib != will.mib {
+        edits.push(ShowAction::SetMoveInBlack { list, cue, mib: will.mib });
+    }
+    if (now.block, now.assert, now.cue_only) != (will.block, will.assert, will.cue_only) {
+        edits.push(ShowAction::SetTracking {
+            list,
+            cue,
+            block: will.block,
+            assert: will.assert,
+            cue_only: will.cue_only,
+        });
+    }
+    if now.release != will.release {
+        edits.push(ShowAction::SetRelease {
+            list,
+            cue,
+            release: will.release.clone(),
+        });
+    }
+    if now.commands != will.commands {
+        edits.push(ShowAction::SetCommands {
+            list,
+            cue,
+            commands: will.commands.clone(),
+        });
+    }
+    if now.values != will.values {
+        edits.push(ShowAction::SetValues {
+            list,
+            cue,
+            values: will.values.clone(),
+        });
+    }
+    edits.extend(part_edits(list, cue, &now.parts, &will.parts)?);
+    Some(edits)
+}
+
+/// Parts edited in place, added at the end or one taken out; anything
+/// else is the cue put in whole.
+fn part_edits(list: CueListId, cue: CueId, now: &[Part], will: &[Part]) -> Option<Vec<ShowAction>> {
+    if now.len() == will.len() {
+        return Some(
+            now.iter()
+                .zip(will)
+                .enumerate()
+                .filter(|(_, (now, will))| now != will)
+                .map(|(index, (_, part))| ShowAction::ReplacePart {
+                    list,
+                    cue,
+                    index,
+                    part: part.clone(),
+                })
+                .collect(),
+        );
+    }
+    if will.len() > now.len() && will.starts_with(now) {
+        return Some(will[now.len()..].iter().map(|part| ShowAction::AddPart { list, cue, part: part.clone() }).collect());
+    }
+    let index = now.iter().zip(will).take_while(|(a, b)| a == b).count();
+    let mut without = now.to_vec();
+    if will.len() + 1 == now.len() {
+        without.remove(index);
+    }
+    (without == will).then(|| vec![ShowAction::RemovePart { list, cue, index }])
+}
+

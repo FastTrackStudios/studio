@@ -1142,3 +1142,103 @@ mod edit_groups {
         assert_eq!(ProjectState::from(parts), project);
     }
 }
+
+mod lighting {
+    extern crate std;
+    use std::{string::String, vec};
+
+    use fixture::{Attribute, ChannelMap, Fixture, FixtureAction as F, FixtureType};
+    use patch::{DmxAddress, Group, PatchAction as P, PatchError};
+    use show::{Cue, CueId, CueList, CueListId, Json, ShowAction as S};
+
+    use crate::{Parts, ProjectError, ProjectState};
+
+    fn par(chan: u32) -> Fixture {
+        Fixture {
+            chan,
+            fixture_type: "Par".into(),
+            mode: "7ch".into(),
+            name: String::new(),
+        }
+    }
+
+    /// A par type; pars 1 at 1.1 and 2 at 1.4 (a conflict, forced) in group
+    /// "Front"; a show with list 1 holding cues 1 and 2 (both numbered 1).
+    fn lit() -> ProjectState {
+        let par_type = FixtureType::new("Par", "7ch", ChannelMap::new(7, vec![(0, Attribute::Dimmer)]));
+        let mut list = CueList::new(CueListId(1), "Song");
+        list.wrap = true;
+        list.triggers = vec![Json("{}".into())];
+        let numbered = |id| Cue {
+            number: Some(1.0),
+            ..Cue::new(CueId(id), "look")
+        };
+        let mut actions: vec::Vec<crate::ProjectAction> = vec![
+            F::AddType { fixture_type: par_type }.into(),
+            P::SetVenue { venue: "norco".into() }.into(),
+        ];
+        for (chan, start) in [(1, 1), (2, 4)] {
+            actions.push(
+                P::AddFixture {
+                    fixture: par(chan),
+                    address: Some(DmxAddress { universe: 1, start_channel: start }),
+                    force: true,
+                }
+                .into(),
+            );
+        }
+        actions.push(P::SetGel { chan: 2, gel: "R02".into() }.into());
+        actions.push(
+            P::AddFixtureGroup {
+                group: Group {
+                    name: "Front".into(),
+                    chans: vec![2, 1],
+                },
+            }
+            .into(),
+        );
+        actions.push(S::RenameShow { name: "Tour".into() }.into());
+        actions.extend(crate::list_building_actions(&CueList {
+            cues: vec![numbered(1), numbered(2)],
+            ..list
+        }));
+        ProjectState::default().apply_all(&actions).unwrap()
+    }
+
+    #[test]
+    fn a_fixture_type_in_use_stays() {
+        let project = lit();
+        assert_eq!(
+            project.apply(&F::RemoveType { name: "par".into() }.into()),
+            Err(ProjectError::Patch(PatchError::TypeInUse { name: "Par".into(), chan: 1 }))
+        );
+        let unpatched = project
+            .apply_all(&[P::RemoveFixture { chan: 1 }.into(), P::RemoveFixture { chan: 2 }.into()])
+            .unwrap();
+        assert!(unpatched.apply(&F::RemoveType { name: "par".into() }.into()).is_ok());
+        assert!(unpatched.patch.groups()[0].chans.is_empty(), "a removed fixture leaves its group");
+    }
+
+    #[test]
+    fn lighting_is_built_and_cleared_with_the_project() {
+        let project = lit();
+        assert_eq!(project.patch.conflicts(&project.fixtures).len(), 1);
+        let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();
+        assert_eq!(built, project);
+        let cleared = project.apply_all(&project.clearing_actions()).unwrap();
+        assert_eq!((cleared.fixtures, cleared.patch, cleared.show), Default::default());
+        let parts = Parts::from(project.clone());
+        assert_eq!(ProjectState::from(parts), project);
+    }
+
+    #[test]
+    fn a_description_is_kept_as_each_contract_keeps_it() {
+        let mut parts = Parts::from(lit());
+        let mut again = parts.show.lists[0].clone();
+        again.name = "again".into();
+        parts.show.lists.push(again);
+        let project = ProjectState::from(parts);
+        assert_eq!(project.show.lists.len(), 1, "the second list 1 is left out");
+        assert_eq!(project, lit());
+    }
+}

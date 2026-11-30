@@ -242,8 +242,9 @@ impl CueList {
     }
 
     /// The number a cue put at `index` gets: halfway between its
-    /// neighbours, one past the last, one before the first, or 1 (the old
-    /// `CueList::number_for_insert`).
+    /// neighbours, one past the last, one before the first (half the
+    /// first, when that's 1 or less: a number is positive), or 1 (the old
+    /// `CueList::number_for_insert`, which gave 0 before a cue 1).
     #[must_use]
     pub fn number_for_insert(&self, index: usize) -> f32 {
         let before = index.checked_sub(1).map(|i| self.number_of(i));
@@ -251,7 +252,9 @@ impl CueList {
         match (before, after) {
             (Some(b), Some(a)) if a > b => f32::midpoint(b, a),
             (Some(b), _) => b + 1.0,
-            (None, Some(a)) => a - 1.0,
+            // Numbers are positive: before a first cue numbered 1 or less is halfway to 0.
+            (None, Some(a)) if a > 1.0 => a - 1.0,
+            (None, Some(a)) => a / 2.0,
             (None, None) => 1.0,
         }
     }

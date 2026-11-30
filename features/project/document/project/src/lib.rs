@@ -48,16 +48,19 @@ pub mod lanes;
 
 use automation::{Automation, AutomationAction, AutomationError, Envelope, Target};
 use editing::{Editing, EditingAction, EditingError};
+use fixture::{FixtureAction, FixtureError, FixtureLibrary};
 use fx_chain::{ChainSlots, FxAction, FxChains, FxError};
 use group::{GroupAction, GroupError, Groups};
 use item::{Item, ItemAction, ItemError, Items};
 use marker::{MarkerAction, MarkerError, Marks};
 use mix_snapshot::{Change, Mix, MixSnapshots, SnapshotAction, SnapshotError};
 use mixer::{Look, Mixer, MixerAction, MixerError, Strip, StripId};
+use patch::{Patch, PatchAction, PatchError};
 use recording::{RecordingAction, RecordingError, RecordingSettings};
 use routing::{Routing, RoutingAction, RoutingError, Send};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use show::{CueList, ShowAction, ShowDocument, ShowError};
 use tempo_map::{TempoAction, TempoError, TempoMap};
 use timebase::Placed;
 use timebase::{Timebase, TimebaseAction, TimebaseError, Timebases};
@@ -87,6 +90,12 @@ pub struct ProjectState {
     pub timebases: Timebases,
     /// The edit groups: tracks edited as one, their events, zones and settings.
     pub editing: Editing,
+    /// The lighting fixture types the show uses.
+    pub fixtures: FixtureLibrary,
+    /// Where each lighting fixture is on the wire and in the room.
+    pub patch: Patch,
+    /// The lighting show: its cue lists.
+    pub show: ShowDocument,
 }
 
 /// A track, its channel strip and its look, as a description has them:
@@ -153,6 +162,14 @@ pub struct Parts {
     /// The edit groups, each made valid against the tracks and their lanes.
     #[serde(default)]
     pub editing: Editing,
+    /// The lighting fixture types, the patch and the show, each kept as
+    /// its own contract keeps what it reads.
+    #[serde(default)]
+    pub fixtures: FixtureLibrary,
+    #[serde(default)]
+    pub patch: Patch,
+    #[serde(default)]
+    pub show: ShowDocument,
     /// The items' timebase where neither they nor their track say.
     #[serde(default)]
     pub timebase: Timebase,
@@ -204,6 +221,14 @@ impl From<Parts> for ProjectState {
             snapshots,
             timebases,
             editing: Editing::from_groups(parts.editing.groups().iter().cloned()),
+            fixtures: FixtureLibrary::from_types(parts.fixtures.types().cloned()).0,
+            patch: Patch::from_parts(
+                parts.patch.venue.clone(),
+                parts.patch.fixtures().cloned(),
+                parts.patch.groups().to_vec(),
+                parts.patch.focus_points().to_vec(),
+            ),
+            show: ShowDocument::from_lists(parts.show.name, parts.show.profile, parts.show.venue, parts.show.lists),
         };
         for owned in parts.compings {
             if project.has_owner(owned.owner) && project.compings.get(owned.owner).is_none() {
@@ -272,6 +297,9 @@ impl From<ProjectState> for Parts {
             snapshots: project.snapshots,
             timebase: project.timebases.project,
             editing: project.editing,
+            fixtures: project.fixtures,
+            patch: project.patch,
+            show: project.show,
         }
     }
 }
@@ -494,6 +522,14 @@ impl ProjectState {
                 }
                 next.editing = self.editing.apply(action)?;
             }
+            // A type a fixture uses is the patch's to keep.
+            ProjectAction::Fixture(action) => {
+                let fixtures = self.fixtures.apply(action)?;
+                self.patch.check_library(&self.fixtures, &fixtures)?;
+                next.fixtures = fixtures;
+            }
+            ProjectAction::Patch(action) => next.patch = self.patch.apply(&self.fixtures, action)?,
+            ProjectAction::Show(action) => next.show = self.show.apply(action)?,
             ProjectAction::Takes(action) => next = self.apply_takes(action)?,
             ProjectAction::Recording(action) => next.recording = self.recording.apply(action)?,
             ProjectAction::History(_) => {}
@@ -711,6 +747,62 @@ impl ProjectState {
                 .iter()
                 .map(|group| EditingAction::AddEditGroup { group: group.clone() }.into()),
         );
+        actions.extend(self.lighting_building_actions());
+        actions
+    }
+
+    /// The fixture types, the patch and the show, from nothing. A fixture
+    /// is added unpatched and then given its addresses, forced: a patch
+    /// may hold a conflict (reported), which only `force` makes again.
+    fn lighting_building_actions(&self) -> Vec<ProjectAction> {
+        let mut actions: Vec<ProjectAction> = Vec::new();
+        actions.extend(self.fixtures.types().map(|t| FixtureAction::AddType { fixture_type: t.clone() }.into()));
+        if !self.patch.venue.is_empty() {
+            actions.push(PatchAction::SetVenue { venue: self.patch.venue.clone() }.into());
+        }
+        for patched in self.patch.fixtures() {
+            let chan = patched.fixture.chan;
+            actions.push(
+                PatchAction::AddFixture {
+                    fixture: patched.fixture.clone(),
+                    address: None,
+                    force: true,
+                }
+                .into(),
+            );
+            if !patched.addresses.is_empty() {
+                let addresses = patched.addresses.clone();
+                actions.push(PatchAction::SetAddresses { chan, addresses, force: true }.into());
+            }
+            if patched.placement.is_some() {
+                let placement = patched.placement.clone();
+                actions.push(PatchAction::SetPlacement { chan, placement }.into());
+            }
+            if !patched.label.is_empty() {
+                actions.push(PatchAction::SetLabel { chan, label: patched.label.clone() }.into());
+            }
+            if !patched.gel.is_empty() {
+                actions.push(PatchAction::SetGel { chan, gel: patched.gel.clone() }.into());
+            }
+            if !patched.tags.is_empty() {
+                actions.push(PatchAction::SetTags { chan, tags: patched.tags.clone() }.into());
+            }
+        }
+        actions.extend(self.patch.groups().iter().map(|group| PatchAction::AddFixtureGroup { group: group.clone() }.into()));
+        actions.extend(self.patch.focus_points().iter().map(|point| PatchAction::SetFocusPoint { point: point.clone() }.into()));
+        let show = &self.show;
+        if !show.name.is_empty() {
+            actions.push(ShowAction::RenameShow { name: show.name.clone() }.into());
+        }
+        if !show.profile.is_empty() {
+            actions.push(ShowAction::SetProfile { profile: show.profile.clone() }.into());
+        }
+        if !show.venue.is_empty() {
+            actions.push(ShowAction::SetShowVenue { venue: show.venue.clone() }.into());
+        }
+        for list in &show.lists {
+            actions.extend(list_building_actions(list));
+        }
         actions
     }
 
@@ -722,6 +814,23 @@ impl ProjectState {
     pub fn clearing_actions(&self) -> Vec<ProjectAction> {
         let mut actions: Vec<ProjectAction> = Vec::new();
         actions.extend(self.snapshots.all().map(|(id, _)| SnapshotAction::DeleteSnapshot { id }.into()));
+        actions.extend(self.show.lists.iter().map(|list| ShowAction::RemoveList { list: list.id }.into()));
+        for (empty, action) in [
+            (self.show.name.is_empty(), ShowAction::RenameShow { name: String::new() }),
+            (self.show.profile.is_empty(), ShowAction::SetProfile { profile: String::new() }),
+            (self.show.venue.is_empty(), ShowAction::SetShowVenue { venue: String::new() }),
+        ] {
+            if !empty {
+                actions.push(action.into());
+            }
+        }
+        actions.extend(self.patch.fixtures().map(|p| PatchAction::RemoveFixture { chan: p.fixture.chan }.into()));
+        actions.extend(self.patch.groups().iter().map(|g| PatchAction::RemoveFixtureGroup { name: g.name.clone() }.into()));
+        actions.extend(self.patch.focus_points().iter().map(|p| PatchAction::RemoveFocusPoint { name: p.name.clone() }.into()));
+        if !self.patch.venue.is_empty() {
+            actions.push(PatchAction::SetVenue { venue: String::new() }.into());
+        }
+        actions.extend(self.fixtures.types().map(|t| FixtureAction::RemoveType { name: t.name.clone() }.into()));
         actions.extend(
             self.editing
                 .groups()
@@ -946,6 +1055,9 @@ pub enum ProjectAction {
     Recording(RecordingAction),
     Timebase(TimebaseAction),
     Editing(EditingAction),
+    Fixture(FixtureAction),
+    Patch(PatchAction),
+    Show(ShowAction),
     History(HistoryAction),
 }
 
@@ -973,7 +1085,10 @@ from_actions!(
     Takes(TakesAction),
     Recording(RecordingAction),
     Timebase(TimebaseAction),
-    Editing(EditingAction)
+    Editing(EditingAction),
+    Fixture(FixtureAction),
+    Patch(PatchAction),
+    Show(ShowAction)
 );
 
 impl From<Change> for ProjectAction {
@@ -1126,6 +1241,57 @@ impl ProjectAction {
             ProjectAction::Takes(TakesAction::ExplodeTakes { .. }) => "Explode takes to lanes",
             ProjectAction::Takes(TakesAction::ImplodeTakes { .. }) => "Implode lanes to takes",
             ProjectAction::Timebase(_) => "Timebase",
+            ProjectAction::Fixture(action) => match action {
+                FixtureAction::AddType { .. } => "Add fixture type",
+                FixtureAction::ReplaceType { .. } | FixtureAction::AddAlias { .. } => "Edit fixture type",
+                FixtureAction::RemoveType { .. } => "Remove fixture type",
+            },
+            ProjectAction::Patch(action) => match action {
+                PatchAction::AddFixture { .. } | PatchAction::AddFixtures { .. } => "Add fixture",
+                PatchAction::RemoveFixture { .. } => "Remove fixture",
+                PatchAction::SetAddresses { .. } => "Patch fixture",
+                PatchAction::SetType { .. }
+                | PatchAction::RenumberFixture { .. }
+                | PatchAction::SetName { .. }
+                | PatchAction::SetLabel { .. }
+                | PatchAction::SetGel { .. }
+                | PatchAction::SetTags { .. } => "Edit fixture",
+                PatchAction::SetPlacement { .. } => "Hang fixture",
+                PatchAction::AddFixtureGroup { .. }
+                | PatchAction::SetFixtureGroup { .. }
+                | PatchAction::RenameFixtureGroup { .. }
+                | PatchAction::RemoveFixtureGroup { .. }
+                | PatchAction::MoveFixtureGroup { .. } => "Fixture group",
+                PatchAction::SetFocusPoint { .. } | PatchAction::RemoveFocusPoint { .. } => "Focus point",
+                PatchAction::SetVenue { .. } => "Venue",
+            },
+            ProjectAction::Show(action) => match action {
+                ShowAction::RenameShow { .. } | ShowAction::SetProfile { .. } | ShowAction::SetShowVenue { .. } => "Show",
+                ShowAction::AddList { .. } => "Add cue list",
+                ShowAction::RemoveList { .. } => "Remove cue list",
+                ShowAction::RenameList { .. } | ShowAction::SetListPlayback { .. } | ShowAction::SetTriggers { .. } => "Cue list",
+                ShowAction::AddCue { .. } | ShowAction::CopyCue { .. } => "Add cue",
+                ShowAction::DeleteCue { .. } => "Delete cue",
+                ShowAction::MoveCue { .. } => "Move cue",
+                ShowAction::RenumberCues { .. } | ShowAction::SetCueNumber { .. } => "Number cues",
+                ShowAction::Record { .. } => "Record cue",
+                ShowAction::ReplaceCues { .. } => "Replace cues",
+                ShowAction::SetCueName { .. }
+                | ShowAction::SetCueNote { .. }
+                | ShowAction::SetCueAppearance { .. }
+                | ShowAction::SetTiming { .. }
+                | ShowAction::SetTrigger { .. }
+                | ShowAction::SetPosition { .. }
+                | ShowAction::SetMoveInBlack { .. }
+                | ShowAction::SetTracking { .. }
+                | ShowAction::SetRelease { .. }
+                | ShowAction::SetCommands { .. }
+                | ShowAction::SetValues { .. }
+                | ShowAction::AddPart { .. }
+                | ShowAction::ReplacePart { .. }
+                | ShowAction::RemovePart { .. }
+                | ShowAction::SetEffectParam { .. } => "Edit cue",
+            },
             ProjectAction::Editing(action) => match action {
                 EditingAction::AddEditGroup { .. } => "Add edit group",
                 EditingAction::RemoveEditGroup { .. } => "Remove edit group",
@@ -1207,6 +1373,12 @@ pub enum ProjectError {
     #[error(transparent)]
     Editing(#[from] EditingError),
     #[error(transparent)]
+    Fixture(#[from] FixtureError),
+    #[error(transparent)]
+    Patch(#[from] PatchError),
+    #[error(transparent)]
+    Show(#[from] ShowError),
+    #[error(transparent)]
     Project(#[from] ProjectRefusal),
 }
 
@@ -1258,6 +1430,48 @@ pub trait Project {
 /// The JSON Schema of [`ProjectAction`]: every action of every part, and undo and redo.
 pub fn action_schema() -> schemars::Schema {
     schemars::schema_for!(ProjectAction)
+}
+
+/// A cue list from nothing: added, its playback and triggers set, its
+/// cues put in whole (`replace_cues` takes any cue `add_cue` does, numbers
+/// as they are).
+pub fn list_building_actions(list: &CueList) -> Vec<ProjectAction> {
+    let mut actions: Vec<ProjectAction> = alloc::vec![
+        ShowAction::AddList {
+            list: list.id,
+            name: list.name.clone(),
+        }
+        .into()
+    ];
+    if list.wrap || !list.restart.is_first() {
+        actions.push(
+            ShowAction::SetListPlayback {
+                list: list.id,
+                wrap: list.wrap,
+                restart: list.restart,
+            }
+            .into(),
+        );
+    }
+    if !list.triggers.is_empty() {
+        actions.push(
+            ShowAction::SetTriggers {
+                list: list.id,
+                triggers: list.triggers.clone(),
+            }
+            .into(),
+        );
+    }
+    if !list.cues.is_empty() {
+        actions.push(
+            ShowAction::ReplaceCues {
+                list: list.id,
+                cues: list.cues.clone(),
+            }
+            .into(),
+        );
+    }
+    actions
 }
 
 #[cfg(test)]

@@ -140,6 +140,7 @@ fn actions() -> Vec<ProjectAction> {
     actions.extend(mixing_actions());
     actions.extend(small_actions());
     actions.extend(editing_actions());
+    actions.extend(lighting_actions());
     actions.extend(item_actions());
     actions.push(TrackAction::RemoveTrack { id: TrackId(1) }.into());
     actions
@@ -387,6 +388,114 @@ fn editing_actions() -> Vec<ProjectAction> {
         }
         .into(),
     ]
+}
+
+/// A fixture type, two fixtures patched and hung, a group and a focus
+/// point; a show with a cue list, a cue edited and given an effect; and a
+/// lighting item on track 2 with a clip, edited as its contract says (an
+/// item's data).
+fn lighting_actions() -> Vec<ProjectAction> {
+    use fixture::{Attribute, ChannelMap, Fixture, FixtureAction as F, FixtureType};
+    use lighting_item::{Clip, ClipContent, ClipId, Edit, Lane, LaneId, LightingItem, LightingItemAction};
+    use patch::{DmxAddress, FocusPoint, Group, PatchAction as P, Placement, Quat, Vec3};
+    use show::{Cue, CueId, CueListId, CueTiming, Json, ShowAction as S};
+    let fixture = |chan| Fixture {
+        chan,
+        fixture_type: "Par".into(),
+        mode: "7ch".into(),
+        name: String::new(),
+    };
+    let list = CueListId(1);
+    let lit = LightingItem {
+        lanes: vec![Lane::new(LaneId(1), "Wash")],
+        clips: [(ClipId(1), Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, ClipContent::Look { look: "warm".into() }))].into(),
+    };
+    let lighting_item = lit.item(ItemId(30), TrackId(2), 0.0, 2.0);
+    let mut items = item::Items::default();
+    items = items.apply(&ItemAction::AddItem { item: lighting_item.clone() }).expect("a lighting item adds");
+    let edit = LightingItemAction::EditLighting {
+        id: ItemId(30),
+        edit: Edit::SetLaneMuted {
+            lane: LaneId(1),
+            muted: true,
+        },
+    };
+    let mut actions: Vec<ProjectAction> = vec![
+        F::AddType {
+            fixture_type: FixtureType::new("Par", "7ch", ChannelMap::new(7, vec![(0, Attribute::Dimmer)])),
+        }
+        .into(),
+        P::AddFixture {
+            fixture: fixture(1),
+            address: Some(DmxAddress { universe: 1, start_channel: 1 }),
+            force: false,
+        }
+        .into(),
+        P::AddFixture {
+            fixture: fixture(2),
+            address: None,
+            force: false,
+        }
+        .into(),
+        P::SetAddresses {
+            chan: 2,
+            addresses: vec![DmxAddress { universe: 1, start_channel: 8 }],
+            force: false,
+        }
+        .into(),
+        P::SetLabel { chan: 1, label: "SL".into() }.into(),
+        P::SetPlacement {
+            chan: 1,
+            placement: Some(Placement {
+                position: Vec3 { x: 1.0, y: 2.0, z: 3.0 },
+                orientation: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 },
+            }),
+        }
+        .into(),
+        P::AddFixtureGroup {
+            group: Group {
+                name: "Front".into(),
+                chans: vec![1, 2],
+            },
+        }
+        .into(),
+        P::SetFocusPoint {
+            point: FocusPoint {
+                name: "Riser".into(),
+                at: Vec3 { x: 0.0, y: 4.0, z: 1.0 },
+            },
+        }
+        .into(),
+        S::RenameShow { name: "Tour".into() }.into(),
+        S::AddList { list, name: "Song".into() }.into(),
+        S::AddCue {
+            list,
+            index: 0,
+            cue: Cue::new(CueId(1), "Open"),
+        }
+        .into(),
+        S::SetTiming {
+            list,
+            cue: CueId(1),
+            fade_secs: 2.5,
+            timing: CueTiming::default(),
+        }
+        .into(),
+        S::AddPart {
+            list,
+            cue: CueId(1),
+            part: show::effect_part("wave"),
+        }
+        .into(),
+        S::SetTriggers {
+            list,
+            triggers: vec![Json("{\"at\":\"chorus\"}".into())],
+        }
+        .into(),
+        ItemAction::AddItem { item: lighting_item }.into(),
+    ];
+    actions.extend(edit.to_item_actions(&items).expect("a lane mutes").into_iter().map(ProjectAction::from));
+    actions
 }
 
 fn item_actions() -> Vec<ProjectAction> {

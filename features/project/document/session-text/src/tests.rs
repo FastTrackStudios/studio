@@ -284,7 +284,385 @@ fn song() -> ProjectState {
             .into(),
         ])
         .expect("the edit group is allowed");
-    song
+    song.apply_all(&lighting_actions()).expect("the lighting is allowed")
+}
+
+/// A par type with an alias; two pars patched (one hung, one gelled) in a
+/// group, a focus point, a venue; a show with a list of two cues, one with
+/// a level and an effect.
+fn lighting_actions() -> Vec<ProjectAction> {
+    use fixture::{Attribute, ChannelMap, Fixture, FixtureAction as F, FixtureType};
+    use patch::{DmxAddress, FocusPoint, Group, PatchAction as P, Placement, Quat, Vec3};
+    use show::{Cue, CueId, CueListId, CueValue, ShowAction as S};
+    let par = FixtureType {
+        aliases: vec!["Uking Par".into()],
+        ..FixtureType::new("Par", "7ch", ChannelMap::new(7, vec![(0, Attribute::Dimmer), (1, Attribute::Strobe)]))
+    };
+    let fixture = |chan| Fixture {
+        chan,
+        fixture_type: "Par".into(),
+        mode: "7ch".into(),
+        name: String::new(),
+    };
+    let list = CueListId(1);
+    let open = Cue {
+        fade_secs: 2.5,
+        values: vec![CueValue {
+            chan: 1,
+            attr: Attribute::Dimmer,
+            value: 0.8,
+        }],
+        parts: vec![show::effect_part("wave")],
+        ..Cue::new(CueId(1), "Open")
+    };
+    vec![
+        F::AddType { fixture_type: par }.into(),
+        P::SetVenue { venue: "norco".into() }.into(),
+        P::AddFixture {
+            fixture: fixture(1),
+            address: Some(DmxAddress { universe: 1, start_channel: 1 }),
+            force: false,
+        }
+        .into(),
+        P::SetPlacement {
+            chan: 1,
+            placement: Some(Placement {
+                position: Vec3 { x: -2.0, y: 1.5, z: 4.0 },
+                orientation: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 },
+            }),
+        }
+        .into(),
+        P::AddFixture {
+            fixture: fixture(2),
+            address: Some(DmxAddress { universe: 1, start_channel: 8 }),
+            force: false,
+        }
+        .into(),
+        P::SetGel { chan: 2, gel: "R02".into() }.into(),
+        P::AddFixtureGroup {
+            group: Group {
+                name: "Front".into(),
+                chans: vec![2, 1],
+            },
+        }
+        .into(),
+        P::SetFocusPoint {
+            point: FocusPoint {
+                name: "Riser".into(),
+                at: Vec3 { x: 0.0, y: 4.0, z: 1.0 },
+            },
+        }
+        .into(),
+        S::RenameShow { name: "Tour".into() }.into(),
+        S::AddList { list, name: "Song".into() }.into(),
+        S::AddCue { list, index: 0, cue: open }.into(),
+        S::AddCue {
+            list,
+            index: 1,
+            cue: Cue::new(CueId(2), "Chorus"),
+        }
+        .into(),
+    ]
+}
+
+/// One step of lighting work: which action, and the small numbers, the
+/// number and the name it takes.
+type LightSeed = (u8, u8, u8, u8, f64, String);
+
+fn light_seeds() -> impl Strategy<Value = Vec<LightSeed>> {
+    proptest::collection::vec((0u8..24, 0u8..8, 0u8..8, 0u8..8, 0.0..10.0f64, prop_oneof![Just(String::new()), name()]), 0..40)
+}
+
+/// Lighting made by its contracts' own actions, each step the seed says,
+/// those refused left out: every project here is one the actions reach.
+fn with_lighting(project: ProjectState, seeds: Vec<LightSeed>) -> ProjectState {
+    let mut project = project;
+    for seed in seeds {
+        if let Ok(next) = project.apply(&light_action(seed)) {
+            project = next;
+        }
+    }
+    project
+}
+
+fn light_action((op, a, b, c, x, text): LightSeed) -> ProjectAction {
+    use fixture::{Attribute, FixtureAction as F};
+    use patch::{FocusPoint, Group, PatchAction as P, Placement, Quat, Vec3};
+    use show::{Bars, CueId, CueTiming, Json, ListRestart, Part, Position, ShowAction as S, Trig};
+    let types = ["Par", "Wash", "Spot"];
+    let chan = |n: u8| u32::from(n % 6) + 1;
+    let (l, id) = (light_list(a), CueId(u64::from(b % 8) + 1));
+    match op {
+        0 if c % 3 == 0 => F::AddType {
+            fixture_type: light_type(a, b, c, text),
+        }
+        .into(),
+        0 => F::ReplaceType {
+            name: types[usize::from(a % 3)].into(),
+            fixture_type: light_type(a, b, c, text),
+        }
+        .into(),
+        1 => F::RemoveType {
+            name: types[usize::from(a % 3)].into(),
+        }
+        .into(),
+        2 | 3 => P::AddFixture {
+            fixture: light_fixture(a, b, c),
+            address: (c % 3 != 0).then(|| light_address(b, c)),
+            force: op == 3,
+        }
+        .into(),
+        4 => P::RemoveFixture { chan: chan(a) }.into(),
+        5 => P::SetAddresses {
+            chan: chan(a),
+            addresses: (0..b % 3).map(|n| light_address(n, c + n)).collect(),
+            force: c % 2 == 0,
+        }
+        .into(),
+        6 => {
+            let turn = x / 10.0 * std::f64::consts::PI;
+            P::SetPlacement {
+                chan: chan(a),
+                placement: (b % 4 != 0).then(|| Placement {
+                    position: Vec3 { x, y: -x, z: 2.5 },
+                    orientation: Quat {
+                        w: turn.cos(),
+                        x: 0.0,
+                        y: 0.0,
+                        z: turn.sin(),
+                    },
+                }),
+            }
+            .into()
+        }
+        7 => match b % 4 {
+            0 => P::SetLabel { chan: chan(a), label: text }.into(),
+            1 => P::SetGel { chan: chan(a), gel: text }.into(),
+            2 => P::SetName { chan: chan(a), name: text }.into(),
+            _ => P::SetTags {
+                chan: chan(a),
+                tags: vec!["wash".into(); usize::from(c % 2)],
+            }
+            .into(),
+        },
+        8 => {
+            let to = light_fixture(a, b, c);
+            P::SetType {
+                chan: chan(c),
+                fixture_type: to.fixture_type,
+                mode: to.mode,
+                force: true,
+            }
+            .into()
+        }
+        9 => P::RenumberFixture { chan: chan(a), to: chan(b) }.into(),
+        10 => {
+            let name = ["Front", "Back", "Side"][usize::from(a % 3)].to_string();
+            match b % 5 {
+                0 => P::AddFixtureGroup {
+                    group: Group {
+                        name,
+                        chans: (1..=u32::from(c % 4)).collect(),
+                    },
+                }
+                .into(),
+                1 => P::SetFixtureGroup {
+                    name,
+                    chans: (1..=u32::from(c % 4)).rev().collect(),
+                }
+                .into(),
+                2 => P::RenameFixtureGroup {
+                    name,
+                    to: ["Front", "Back", "Side"][usize::from(c % 3)].into(),
+                }
+                .into(),
+                3 => P::MoveFixtureGroup { name, to: usize::from(c % 3) }.into(),
+                _ => P::RemoveFixtureGroup { name }.into(),
+            }
+        }
+        11 => {
+            let name = ["Riser", "Lectern"][usize::from(a % 2)].to_string();
+            if b % 3 == 0 {
+                P::RemoveFocusPoint { name }.into()
+            } else {
+                P::SetFocusPoint {
+                    point: FocusPoint {
+                        name,
+                        at: Vec3 { x, y: 1.0, z: f64::from(c) },
+                    },
+                }
+                .into()
+            }
+        }
+        12 => match a % 4 {
+            0 => P::SetVenue { venue: text }.into(),
+            1 => S::RenameShow { name: text }.into(),
+            2 => S::SetProfile { profile: text }.into(),
+            _ => S::SetShowVenue { venue: text }.into(),
+        },
+        13 => S::AddList { list: l, name: text }.into(),
+        14 => S::RemoveList { list: l }.into(),
+        15 | 16 => S::AddCue {
+            list: l,
+            index: usize::from(c),
+            cue: light_cue(b, x, &text),
+        }
+        .into(),
+        17 => match c % 3 {
+            0 => S::MoveCue { list: l, cue: id, index: usize::from(a) }.into(),
+            1 => S::DeleteCue { list: l, cue: id }.into(),
+            _ => S::CopyCue {
+                list: l,
+                cue: id,
+                index: usize::from(a),
+                new_id: CueId(u64::from(c) + 9),
+            }
+            .into(),
+        },
+        18 => match c % 6 {
+            0 => S::RenumberCues { list: l }.into(),
+            1 => S::SetCueNumber {
+                list: l,
+                cue: id,
+                number: (x > 2.0).then_some((x as f32 * 2.0).round() / 2.0 + 0.5),
+            }
+            .into(),
+            2 => S::SetTiming {
+                list: l,
+                cue: id,
+                fade_secs: x as f32,
+                timing: CueTiming::default(),
+            }
+            .into(),
+            3 => S::SetTrigger {
+                list: l,
+                cue: id,
+                trig: if x > 5.0 { Trig::Follow { beats: x as f32 } } else { Trig::Go },
+            }
+            .into(),
+            4 => S::SetPosition {
+                list: l,
+                cue: id,
+                at: match a % 3 {
+                    0 => None,
+                    1 => Some(Position::Absolute(Bars {
+                        bar: u32::from(a) + 1,
+                        beat: 1.0,
+                    })),
+                    _ => Some(Position::at("Verse", u32::from(a))),
+                },
+            }
+            .into(),
+            _ => S::SetCueNote { list: l, cue: id, note: text }.into(),
+        },
+        19 => match c % 4 {
+            0 => S::AddPart {
+                list: l,
+                cue: id,
+                part: Part::Look { look: "warm".into() },
+            }
+            .into(),
+            1 => S::RemovePart {
+                list: l,
+                cue: id,
+                index: usize::from(a % 2),
+            }
+            .into(),
+            2 => S::SetEffectParam {
+                list: l,
+                cue: id,
+                index: 0,
+                name: "depth".into(),
+                value: (x / 10.0) as f32,
+            }
+            .into(),
+            _ => S::SetValues {
+                list: l,
+                cue: id,
+                values: vec![show::CueValue {
+                    chan: chan(a),
+                    attr: Attribute::Pan,
+                    value: (x / 10.0) as f32,
+                }],
+            }
+            .into(),
+        },
+        20 => S::SetListPlayback {
+            list: l,
+            wrap: b % 2 == 0,
+            restart: [ListRestart::First, ListRestart::Current, ListRestart::Next][usize::from(c % 3)],
+        }
+        .into(),
+        21 => S::SetTriggers {
+            list: l,
+            triggers: vec![Json(format!("{{\"bar\":{c}}}")); usize::from(b % 2)],
+        }
+        .into(),
+        22 => S::ReplaceCues {
+            list: l,
+            cues: (0..b % 3).map(|n| light_cue(c + n * 3, x, &text)).collect(),
+        }
+        .into(),
+        _ => S::RenameList { list: l, name: text }.into(),
+    }
+}
+
+fn light_list(n: u8) -> show::CueListId {
+    show::CueListId(u64::from(n % 3) + 1)
+}
+
+fn light_type(a: u8, b: u8, c: u8, alias: String) -> fixture::FixtureType {
+    use fixture::{Attribute, ChannelMap, FixtureType, Mode};
+    let mut kind = FixtureType::new(["Par", "Wash", "Spot"][usize::from(a % 3)], "1ch", ChannelMap::new(1, vec![(0, Attribute::Dimmer)]));
+    if b % 2 == 0 {
+        let channels = ChannelMap::new(7, vec![(0, Attribute::Dimmer), (6, Attribute::Strobe)]);
+        kind.modes.insert("7ch".into(), Mode { channels, rest: vec![(6, 0)] });
+    }
+    if !alias.is_empty() {
+        kind.aliases = vec![alias];
+    }
+    kind.manufacturer = "Acme".repeat(usize::from(c % 2));
+    kind
+}
+
+fn light_fixture(chan: u8, kind: u8, mode: u8) -> fixture::Fixture {
+    fixture::Fixture {
+        chan: u32::from(chan % 6) + 1,
+        fixture_type: ["Par", "Wash", "Spot"][usize::from(kind % 3)].into(),
+        mode: format!("{}ch", 1 + mode % 2 * 6),
+        name: String::new(),
+    }
+}
+
+fn light_address(a: u8, b: u8) -> patch::DmxAddress {
+    patch::DmxAddress {
+        universe: u16::from(a % 2) + 1,
+        start_channel: u16::from(b % 9) * 64 + 1,
+    }
+}
+
+/// A cue: some with an effect, a number, a fan and morph (fields no action
+/// of its own sets).
+fn light_cue(id: u8, x: f64, name: &str) -> show::Cue {
+    use show::{Cue, CueId, CueValue, Json};
+    let mut cue = Cue::new(CueId(u64::from(id % 8) + 1), name);
+    cue.fade_secs = (x as f32 * 4.0).round() / 4.0;
+    cue.values = vec![CueValue {
+        chan: u32::from(id % 6) + 1,
+        attr: fixture::Attribute::Dimmer,
+        value: (x / 10.0) as f32,
+    }];
+    if id % 3 == 0 {
+        cue.parts = vec![show::effect_part("wave")];
+    }
+    if id % 4 == 1 {
+        cue.number = Some(f32::from(id) + 0.5);
+    }
+    if id % 5 == 2 {
+        cue.morph = true;
+        cue.fan = Some(Json("{\"spread\":1}".into()));
+    }
+    cue
 }
 
 /// Lanes and a comp on the kick's track, the kick on a lane, takes in the
@@ -429,7 +807,15 @@ fn the_view_isnt_written() {
         "editing",
         "edit-events",
         "edit-zones",
-        "mix-snapshots"
+        "mix-snapshots",
+        "fixture-types",
+        "patch",
+        "fixtures",
+        "fixture-groups",
+        "focus-points",
+        "show",
+        "cue-lists",
+        "cues"
     ]);
     for view in ["playhead", "selection", "zoom", "scroll"] {
         assert!(!text.contains(view));
@@ -1555,13 +1941,13 @@ fn with_editing(project: ProjectState, seeds: Vec<EditSeed>) -> ProjectState {
 }
 
 fn project() -> impl Strategy<Value = ProjectState> {
-    (parts(), comping_seed(), recording_settings(), mixing(), group_seeds(), snapshot_seeds(), 0u8..4, edit_seeds()).prop_map(
-        |(mut parts, seed, recording, settings, groups, snapshots, timebase, edits)| {
+    (parts(), comping_seed(), recording_settings(), mixing(), group_seeds(), snapshot_seeds(), 0u8..4, edit_seeds(), light_seeds()).prop_map(
+        |(mut parts, seed, recording, settings, groups, snapshots, timebase, edits, lights)| {
             parts.recording = recording;
             parts.timebase = [timebase::Timebase::Time, timebase::Timebase::Beats, timebase::Timebase::BeatsPosition, timebase::Timebase::BeatsStretch]
                 [timebase as usize];
             let parts = with_mixing(parts, settings, groups);
-            with_editing(with_snapshots(with_comping(parts, seed), snapshots), edits)
+            with_lighting(with_editing(with_snapshots(with_comping(parts, seed), snapshots), edits), lights)
         },
     )
 }
@@ -1607,3 +1993,165 @@ proptest! {
     }
 }
 
+
+#[test]
+fn lighting_is_edited_one_action_each() {
+    use patch::PatchAction as P;
+    use show::{CueId, CueListId, ShowAction as S};
+    let song = song();
+    let text = to_text(&song);
+    let edit = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        import(&text.replacen(from, to, 1), &song)
+    };
+    let list = CueListId(1);
+    assert_eq!(
+        edit("name \"Open\"", "name \"Opening\""),
+        Ok(vec![
+            S::SetCueName {
+                list,
+                cue: CueId(1),
+                name: "Opening".into()
+            }
+            .into()
+        ])
+    );
+    assert_eq!(
+        edit("fade_secs 2.5", "fade_secs 3"),
+        Ok(vec![
+            S::SetTiming {
+                list,
+                cue: CueId(1),
+                fade_secs: 3.0,
+                timing: show::CueTiming::default()
+            }
+            .into()
+        ])
+    );
+    assert_eq!(
+        edit("value 0.8}", "value 0.6}"),
+        Ok(vec![
+            S::SetValues {
+                list,
+                cue: CueId(1),
+                values: vec![show::CueValue {
+                    chan: 1,
+                    attr: fixture::Attribute::Dimmer,
+                    value: 0.6
+                }]
+            }
+            .into()
+        ])
+    );
+    let (open, chorus) = (
+        text.lines().find(|l| l.contains("\"Open\"")).unwrap(),
+        text.lines().find(|l| l.contains("\"Chorus\"")).unwrap(),
+    );
+    let swapped = text.replace(open, "SWAP").replace(chorus, open).replace("SWAP", chorus);
+    assert_eq!(
+        import(&swapped, &song),
+        Ok(vec![
+            S::MoveCue {
+                list,
+                cue: CueId(2),
+                index: 0
+            }
+            .into()
+        ])
+    );
+    assert_eq!(edit("gel \"R02\"", "gel \"R26\""), Ok(vec![P::SetGel { chan: 2, gel: "R26".into() }.into()]));
+    assert_eq!(
+        edit("chans (2 1)", "chans (1 2)"),
+        Ok(vec![
+            P::SetFixtureGroup {
+                name: "Front".into(),
+                chans: vec![1, 2]
+            }
+            .into()
+        ])
+    );
+    assert_eq!(
+        edit("{name \"Front\"", "{name \"Stage\""),
+        Ok(vec![
+            P::RenameFixtureGroup {
+                name: "Front".into(),
+                to: "Stage".into()
+            }
+            .into()
+        ])
+    );
+    assert_eq!(edit("show {name \"Tour\"}", "show {name \"Tour\", profile \"house\"}"), Ok(vec![S::SetProfile { profile: "house".into() }.into()]));
+    let aliased = edit("aliases (\"Uking Par\")", "aliases (\"Uking Par\" \"Par 7\")").unwrap();
+    assert!(matches!(aliased.as_slice(), [ProjectAction::Fixture(fixture::FixtureAction::ReplaceType { .. })]), "{aliased:?}");
+}
+
+#[test]
+fn lighting_the_contracts_would_refuse_is_refused_with_their_reason() {
+    let song = song();
+    let text = to_text(&song);
+    let refused = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        match import(&text.replacen(from, to, 1), &song) {
+            Err(TextError { problem, .. }) => problem,
+            Ok(actions) => panic!("{to} was taken: {actions:?}"),
+        }
+    };
+    assert!(matches!(
+        refused("fade_secs 2.5", "fade_secs -1"),
+        Problem::Refused {
+            why: project::ProjectError::Show(show::ShowError::BadTime { .. })
+        }
+    ));
+    assert!(matches!(
+        refused("fixture_type \"Par\", gel", "fixture_type \"Mover\", gel"),
+        Problem::Refused {
+            why: project::ProjectError::Patch(patch::PatchError::Fixture(fixture::FixtureError::NoSuchType { .. }))
+        }
+    ));
+    assert!(matches!(
+        refused("{start_channel 8, universe 1}", "{start_channel 510, universe 1}"),
+        Problem::Refused {
+            why: project::ProjectError::Patch(patch::PatchError::PastTheUniverse { chan: 2, .. })
+        }
+    ));
+    assert!(matches!(
+        refused("chans (2 1)", "chans (2 9)"),
+        Problem::Refused {
+            why: project::ProjectError::Patch(patch::PatchError::NoSuchFixture { chan: 9 })
+        }
+    ));
+    assert_eq!(refused("gel \"R02\"", "gell \"R02\""), Problem::UnknownField { name: "gell".into() });
+    assert!(matches!(refused("{list 1, id 2,", "{list 4, id 2,"), Problem::NotKept { what: "cue", .. }));
+    // A type a fixture uses can't go from the text either.
+    let typeless = text.replace(text.lines().find(|l| l.contains("\"Uking Par\"")).unwrap(), "");
+    assert!(matches!(
+        import(&typeless, &song),
+        Err(TextError {
+            problem: Problem::Refused {
+                why: project::ProjectError::Patch(patch::PatchError::Fixture(fixture::FixtureError::NoSuchType { .. }))
+            },
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_lighting_items_timeline_is_its_items_data_and_an_edit_to_it_is_its_contracts() {
+    use lighting_item::{Clip, ClipContent, ClipId, Edit, Lane, LaneId, LightingItem, LightingItemAction};
+    let timeline = LightingItem {
+        lanes: vec![Lane::new(LaneId(1), "Wash")],
+        clips: [(ClipId(1), Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, ClipContent::Look { look: "warm".into() }))].into(),
+    };
+    let song = song()
+        .apply(&ItemAction::AddItem { item: timeline.item(ItemId(40), TrackId(1), 0.0, 2.0) }.into())
+        .unwrap();
+    let text = to_text(&song);
+    assert_eq!(from_text(&text), Ok(song.clone()), "written and read back");
+    let muted = LightingItemAction::EditLighting {
+        id: ItemId(40),
+        edit: Edit::SetLaneMuted { lane: LaneId(1), muted: true },
+    };
+    let theirs: Vec<ProjectAction> = muted.to_item_actions(&song.items).unwrap().into_iter().map(ProjectAction::from).collect();
+    let edited = song.apply_all(&theirs).unwrap();
+    assert_eq!(import(&to_text(&edited), &song), Ok(theirs), "the text's edit is the lighting contract's own");
+}
