@@ -15,6 +15,7 @@ use std::time::Instant;
 pub use web_time::Instant;
 
 fn epoch() -> Instant {
+    // layout:allow(static) the process clock epoch, set once and never changed
     static EPOCH: OnceLock<Instant> = OnceLock::new();
     *EPOCH.get_or_init(Instant::now)
 }
