@@ -30,7 +30,7 @@
 
 use crate::desktop::{NOT_VALIDATE, STAMPED};
 use crate::model::{Job, RunsOn, Step, UBUNTU, yaml};
-use crate::steps::{checkout, rig_models, stamp};
+use crate::steps::{checkout, stamp};
 use anyhow::Result;
 
 /// The App Store record (apps/studio/Dioxus.toml's bundle identifier).
@@ -82,12 +82,6 @@ fi
                 .with("clean", false),
         )
         .step(stamp("${{ env.TAG }}").cond(STAMPED))
-        // The guitar rig's release build refuses to compile without its
-        // captures, as for the .dmg.
-        .step(Step::run(
-            "Rig captures (rig-models) linked into the tree",
-            &rig_models("/Volumes/build-disk/development/rig-models", true),
-        ))
         // Taken once, here: the number built is the number recorded.
         .step(
             Step::run(
