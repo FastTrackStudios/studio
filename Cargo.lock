@@ -1383,6 +1383,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dmx-artnet"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "doc-comment"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2092,6 +2100,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c31b6d751ae2c7f11320402d34e41349dd1016f8d5d45e48c4312bc8625af50c"
 dependencies = [
  "byteorder",
+]
+
+[[package]]
+name = "gdtf"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "serde",
+ "serde_path_to_error",
+ "thiserror 2.0.21",
+ "uuid",
+ "zip 8.6.0",
 ]
 
 [[package]]
@@ -3309,6 +3329,25 @@ dependencies = [
  "libc",
  "plain",
  "redox_syscall 0.9.5",
+]
+
+[[package]]
+name = "light-colour"
+version = "0.1.0"
+dependencies = [
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "light-patch"
+version = "0.1.0"
+dependencies = [
+ "lighting-data",
+ "lighting-vocabulary",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5011,6 +5050,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1"
 dependencies = [
  "memchr",
+ "serde",
 ]
 
 [[package]]
@@ -5689,6 +5729,17 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "serde_path_to_error"
+version = "0.1.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457"
+dependencies = [
+ "itoa 1.0.19",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -8110,6 +8161,20 @@ dependencies = [
  "indexmap",
  "memchr",
  "typed-path",
+]
+
+[[package]]
+name = "zip"
+version = "8.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d04a6b5381502aa6087c94c669499eb1602eb9c5e8198e534de571f7154809b"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "indexmap",
+ "memchr",
+ "typed-path",
+ "zopfli",
 ]
 
 [[package]]

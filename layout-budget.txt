@@ -2,14 +2,18 @@
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    6 chord-chart
    8 color-palette
+   0 dmx-artnet
    0 engine
    2 engraver
    1 finale-import
+   0 gdtf
    4 keyflow-lang
    0 keyflow-lsp
    0 kf
+   0 light-colour
+   0 light-patch
    0 lighting-data
-   0 lighting-vocabulary
+   2 lighting-vocabulary
    1 lyric-alignment
    0 lyrics
    7 music-catalog
