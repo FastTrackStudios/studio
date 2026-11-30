@@ -1,0 +1,373 @@
+//! Following an outside clock, or leading one: what the transport keeps in
+//! time with when it isn't its own master.
+//!
+//! - [`Mode`]: who is master. Studio on its own ([`Mode::Free`]), Studio
+//!   following a [`Source`] (MIDI beat clock, MIDI Time Code, LTC, Art-Net
+//!   timecode, an Ableton Link session, another Studio leading on the
+//!   network), or Studio leading others through [`Output`]s.
+//! - [`Link`]: the mode, the offset between the outside clock and the
+//!   song, and the frame rate timecode is read and written at; with its
+//!   actions ([`LinkAction`]) and rule ([`Link::apply`]).
+//! - [`Lock`]: whether a source is being followed, derived from when it
+//!   was last heard ([`Link::lock_at`]), never stored.
+//!
+//! Shaped by the two libraries beside it: `timecode` (the decoders and
+//! encoders of MTC, LTC, Art-Net timecode and MIDI beat clock, whose frame
+//! rates are [`FrameRate`] here, and whose "lost after 250 ms" is
+//! [`LOST_AFTER_MS`]), and `transport-sync` (keeping several transports
+//! playing as one: the shared clock and drift correction a follower runs).
+//! The Link modes are old Studio's `daw-sync` link engine's: Off, Puppet
+//! (follow), Master (lead). Leading is offered only where old Studio could
+//! send: Link, another Studio's lead port (`lead/play`, port 4142), Art-Net
+//! timecode (`artnet_timecode_packet`) and LTC (`encode_ltc_audio`); it
+//! never sent MIDI clock or MTC.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::{string::String, vec::Vec};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// A source not heard from for this long is lost: the frames just stop
+/// arriving when it stops (`timecode`'s `LOST_AFTER`).
+pub const LOST_AFTER_MS: f64 = 250.0;
+
+/// Frames per second, as the three timecode formats name them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FrameRate {
+    /// 24 fps, film.
+    Film24,
+    /// 25 fps, EBU.
+    Ebu25,
+    /// 29.97 fps drop-frame, NTSC.
+    DropFrame2997,
+    /// 30 fps, SMPTE non-drop.
+    #[default]
+    Smpte30,
+}
+
+impl FrameRate {
+    /// The nominal frame count per second: what the frame *number* counts
+    /// up to, which for drop-frame is 30, not 29.97.
+    #[must_use]
+    pub const fn frames_per_second(self) -> u32 {
+        match self {
+            Self::Film24 => 24,
+            Self::Ebu25 => 25,
+            Self::DropFrame2997 | Self::Smpte30 => 30,
+        }
+    }
+
+    /// Real frames per second of wall time.
+    #[must_use]
+    pub fn fps(self) -> f64 {
+        match self {
+            Self::DropFrame2997 => 30.0 / 1.001,
+            Self::Film24 | Self::Ebu25 | Self::Smpte30 => f64::from(self.frames_per_second()),
+        }
+    }
+
+    /// The two-bit rate code MTC and Art-Net share: 0 = 24, 1 = 25,
+    /// 2 = 29.97 drop, 3 = 30.
+    #[must_use]
+    pub const fn from_code(code: u8) -> Self {
+        match code & 0b11 {
+            0 => Self::Film24,
+            1 => Self::Ebu25,
+            2 => Self::DropFrame2997,
+            _ => Self::Smpte30,
+        }
+    }
+
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Film24 => 0,
+            Self::Ebu25 => 1,
+            Self::DropFrame2997 => 2,
+            Self::Smpte30 => 3,
+        }
+    }
+}
+
+/// An outside clock to follow.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Source {
+    /// MIDI beat clock and Song Position Pointer from a MIDI input (what
+    /// Ableton Live sends when its sync output is on). Gives tempo and
+    /// position in beats.
+    MidiClock { port: String },
+    /// MIDI Time Code quarter frames from a MIDI input.
+    Mtc { port: String },
+    /// Linear timecode on an audio input channel, from 0.
+    Ltc { channel: u32 },
+    /// Art-Net timecode on the network (UDP port 6454).
+    ArtNet,
+    /// An Ableton Link session: tempo and beat phase; with `start_stop`,
+    /// play and stop too.
+    Link { start_stop: bool },
+    /// Another Studio leading on the network.
+    Studio,
+}
+
+/// Somewhere Studio's own clock goes when it leads.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Output {
+    /// Drive the Link session's beat and tempo (old `Master`); with
+    /// `start_stop`, its play and stop too.
+    Link { start_stop: bool },
+    /// Lead other Studios on the network.
+    Studio,
+    /// Art-Net timecode, broadcast.
+    ArtNet,
+    /// Linear timecode on an audio output channel, from 0.
+    Ltc { channel: u32 },
+}
+
+/// Who is master.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum Mode {
+    /// Studio keeps its own time, and tells no one.
+    #[default]
+    Free,
+    /// An outside clock is master; Studio follows it.
+    Follow { source: Source },
+    /// Studio is master; these follow it.
+    Lead { outputs: Vec<Output> },
+}
+
+/// Whether the source being followed is heard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Lock {
+    /// Nothing heard yet.
+    Seeking,
+    /// Heard within [`LOST_AFTER_MS`].
+    Locked,
+    /// Was heard, and went quiet: stopped, or the cable came out. The
+    /// transport holds where it is.
+    Lost,
+}
+
+/// How the transport keeps time with the outside.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Link {
+    pub mode: Mode,
+    /// The song's time minus the outside clock's, in seconds: with
+    /// timecode starting at 01:00:00:00 for the song's start, −3600.
+    #[serde(default)]
+    pub offset: f64,
+    /// The rate timecode is read and written at.
+    #[serde(default)]
+    pub frame_rate: FrameRate,
+    /// When the source was last heard, in this machine's clock (ms). A
+    /// Measurement: set by whoever reads the source ([`Link::heard`]).
+    #[serde(default)]
+    pub heard_ms: Option<f64>,
+}
+
+impl Link {
+    /// Whether the source is heard at `now_ms`; `None` when not following.
+    pub fn lock_at(&self, now_ms: f64) -> Option<Lock> {
+        match self.mode {
+            Mode::Follow { .. } => Some(match self.heard_ms {
+                None => Lock::Seeking,
+                Some(heard) if now_ms - heard <= LOST_AFTER_MS => Lock::Locked,
+                Some(_) => Lock::Lost,
+            }),
+            Mode::Free | Mode::Lead { .. } => None,
+        }
+    }
+
+    /// The source was heard at `at_ms`. Nothing changes when not following.
+    pub fn heard(&self, at_ms: f64) -> Link {
+        let mut next = self.clone();
+        if matches!(self.mode, Mode::Follow { .. }) {
+            next.heard_ms = Some(at_ms);
+        }
+        next
+    }
+
+    /// Where the song is when the outside clock says `outside` seconds.
+    pub fn song_seconds(&self, outside: f64) -> f64 {
+        outside + self.offset
+    }
+
+    /// The link after `action`, or why it's refused.
+    pub fn apply(&self, action: &LinkAction) -> Result<Link, LinkError> {
+        let mut next = self.clone();
+        match action {
+            LinkAction::FollowClock { source } => {
+                if let Source::MidiClock { port } | Source::Mtc { port } = source
+                    && port.trim().is_empty()
+                {
+                    return Err(LinkError::NoPort);
+                }
+                next.mode = Mode::Follow { source: source.clone() };
+                // A new source is seeking until it's heard.
+                next.heard_ms = None;
+            }
+            LinkAction::LeadClock { outputs } => {
+                if outputs.is_empty() {
+                    return Err(LinkError::NothingToLead);
+                }
+                for (n, output) in outputs.iter().enumerate() {
+                    if outputs[..n].contains(output) {
+                        return Err(LinkError::OutputTwice { output: output.clone() });
+                    }
+                }
+                next.mode = Mode::Lead { outputs: outputs.clone() };
+                next.heard_ms = None;
+            }
+            LinkAction::FreeClock => {
+                next.mode = Mode::Free;
+                next.heard_ms = None;
+            }
+            LinkAction::SetClockOffset { seconds } => {
+                if !seconds.is_finite() {
+                    return Err(LinkError::NotATime { seconds: *seconds });
+                }
+                next.offset = *seconds;
+            }
+            LinkAction::SetFrameRate { rate } => next.frame_rate = *rate,
+        }
+        Ok(next)
+    }
+}
+
+/// Everything anyone can do to how the transport keeps time with the
+/// outside. As JSON `{"action": "follow_clock", "source": {"kind": "mtc", "port": "IAC"}}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum LinkAction {
+    /// Follow an outside clock.
+    FollowClock { source: Source },
+    /// Lead others through these.
+    LeadClock { outputs: Vec<Output> },
+    /// Keep Studio's own time, following and leading nothing.
+    FreeClock,
+    /// The song's time minus the outside clock's, in seconds.
+    SetClockOffset { seconds: f64 },
+    /// The rate timecode is read and written at.
+    SetFrameRate { rate: FrameRate },
+}
+
+/// Why a link action was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum LinkError {
+    #[error("a MIDI source needs a port")]
+    NoPort,
+    #[error("leading needs somewhere to send the clock")]
+    NothingToLead,
+    #[error("{output:?} is named twice")]
+    OutputTwice { output: Output },
+    #[error("{seconds} isn't a time")]
+    NotATime { seconds: f64 },
+}
+
+/// The JSON Schema of [`LinkAction`], for the command line's and MCP's lists.
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(LinkAction)
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use std::{string::ToString, vec};
+
+    use super::*;
+
+    fn mtc() -> Source {
+        Source::Mtc { port: "IAC Bus 1".to_string() }
+    }
+
+    fn after(link: &Link, action: LinkAction) -> Link {
+        link.apply(&action).expect("allowed")
+    }
+
+    #[test]
+    fn following_a_source_seeks_then_locks_then_loses_it() {
+        let link = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
+        assert_eq!(link.mode, Mode::Follow { source: mtc() });
+        assert_eq!(link.lock_at(0.0), Some(Lock::Seeking));
+        let heard = link.heard(1_000.0);
+        assert_eq!(heard.lock_at(1_200.0), Some(Lock::Locked));
+        assert_eq!(heard.lock_at(1_300.0), Some(Lock::Lost));
+        let other = after(&heard, LinkAction::FollowClock { source: Source::ArtNet });
+        assert_eq!(other.lock_at(1_100.0), Some(Lock::Seeking), "a new source starts over");
+    }
+
+    #[test]
+    fn following_midi_needs_a_port() {
+        for source in [Source::Mtc { port: " ".to_string() }, Source::MidiClock { port: String::new() }] {
+            assert_eq!(Link::default().apply(&LinkAction::FollowClock { source }), Err(LinkError::NoPort));
+        }
+    }
+
+    #[test]
+    fn leading_sends_to_each_output_once() {
+        let outputs = vec![Output::Link { start_stop: true }, Output::Ltc { channel: 7 }];
+        let link = after(&Link::default(), LinkAction::LeadClock { outputs: outputs.clone() });
+        assert_eq!(link.mode, Mode::Lead { outputs });
+        assert_eq!(link.lock_at(0.0), None, "a leader locks to nothing");
+        assert_eq!(link.heard(5.0), link, "hearing changes nothing when leading");
+    }
+
+    #[test]
+    fn leading_nowhere_or_somewhere_twice_is_refused() {
+        assert_eq!(Link::default().apply(&LinkAction::LeadClock { outputs: vec![] }), Err(LinkError::NothingToLead));
+        assert_eq!(
+            Link::default().apply(&LinkAction::LeadClock {
+                outputs: vec![Output::ArtNet, Output::Studio, Output::ArtNet]
+            }),
+            Err(LinkError::OutputTwice { output: Output::ArtNet })
+        );
+    }
+
+    #[test]
+    fn free_follows_and_leads_nothing() {
+        let link = after(&Link::default(), LinkAction::FollowClock { source: Source::Studio }).heard(3.0);
+        let free = after(&link, LinkAction::FreeClock);
+        assert_eq!((free.lock_at(3.0), free.heard_ms, free.mode), (None, None, Mode::Free));
+    }
+
+    #[test]
+    fn the_offset_moves_the_song_against_the_clock() {
+        let link = after(&Link::default(), LinkAction::SetClockOffset { seconds: -3_600.0 });
+        assert_eq!(link.song_seconds(3_612.5), 12.5);
+        assert!(matches!(
+            Link::default().apply(&LinkAction::SetClockOffset { seconds: f64::NAN }),
+            Err(LinkError::NotATime { .. })
+        ));
+        assert!(matches!(
+            Link::default().apply(&LinkAction::SetClockOffset { seconds: f64::INFINITY }),
+            Err(LinkError::NotATime { .. })
+        ));
+    }
+
+    #[test]
+    fn the_frame_rate() {
+        let link = after(&Link::default(), LinkAction::SetFrameRate { rate: FrameRate::Ebu25 });
+        assert_eq!(link.frame_rate, FrameRate::Ebu25);
+        for rate in [FrameRate::Film24, FrameRate::Ebu25, FrameRate::DropFrame2997, FrameRate::Smpte30] {
+            assert_eq!(FrameRate::from_code(rate.code()), rate);
+        }
+        assert!((FrameRate::DropFrame2997.fps() - 29.97).abs() < 0.001);
+        assert_eq!(FrameRate::DropFrame2997.frames_per_second(), 30);
+    }
+
+    #[test]
+    fn as_json() {
+        let action: LinkAction = serde_json::from_str(r#"{"action": "follow_clock", "source": {"kind": "mtc", "port": "IAC Bus 1"}}"#).unwrap();
+        assert_eq!(action, LinkAction::FollowClock { source: mtc() });
+        assert_eq!(serde_json::to_value(LinkError::NoPort).unwrap(), serde_json::json!({"error": "no_port"}));
+    }
+}

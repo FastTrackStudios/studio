@@ -1,6 +1,8 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    1 ableton
+   5 action-call
+   2 actions
    0 alignment-dsp
    0 analysis-dsp
   11 audio
@@ -8,16 +10,20 @@
    5 audio-device
    2 audio-device-conformance
    0 audio-files
-   7 audio-item
+   8 audio-item
    2 audio-item-document
    2 audio-item-player
-  13 automation
+  15 automation
+   5 carrier
+   1 carrier-conformance
+   0 carrier-fake
   10 chord-chart
    0 chord-chart-view
    0 clap-extensions
   12 color-palette
-  24 comping
+  27 comping
    4 components
+   3 control-surface
    0 cradle-mix
    0 daslight
   13 delay-dsp
@@ -42,13 +48,14 @@
    1 finale-import
   14 fixture
   12 fts-audio-ui
-  14 fx-chain
+  16 fx-chain
    0 gdtf
    2 graph-engine
    0 hits-dsp
    1 interchange
-  23 item
-   0 key-bindings
+  26 item
+   3 key-bindings
+   0 key-profiles
    1 keyboard-focus
    5 keyflow-lang
    0 keyflow-lsp
@@ -72,8 +79,8 @@
    0 lyrics-view
    0 mackie-control
    3 macro-modulation
-  14 marker
-  10 media
+  17 marker
+  11 media
    1 media-conformance
    2 media-store
    2 metronome
@@ -81,7 +88,7 @@
    0 mic-modeling-view
    1 midi
    0 midi-editor-view-model
-  14 mixer
+  16 mixer
    1 mixer-view
    3 mixer-view-model
   11 modulation-dsp
@@ -100,21 +107,22 @@
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  41 processor
+  44 processor
    5 processor-conformance
-  12 project
+  14 project
    3 project-conformance
    0 project-conversion
    0 project-document
   13 reverb-dsp
    0 reverb-view
-  16 routing
+  18 routing
    4 rpp
    2 rpp-to-project
    3 sample-stream
    0 sampler-dsp
   13 saturation-dsp
    0 saturation-view
+   3 session
    2 session-history
    3 session-text
    9 show
@@ -132,28 +140,32 @@
    2 strip-art
    1 studio-engine
    9 studio-utils
+   6 sync
+   1 sync-conformance
+   1 sync-fake
    2 system-clock
    5 telemetry
    0 tempo-detect
-  18 tempo-map
+  20 tempo-map
   14 theme
-  48 time
+  51 time
    2 time-conformance
    0 timecode
-   4 timeline
+   8 timeline
    1 timeline-editing
    0 timeline-state
    0 timeline-view
    1 timeline-view-model
-  28 track
+  31 track
    2 track-conformance
    2 track-fader
    2 transient-dsp
-   9 transport
+  10 transport
    0 transport-bar
    2 transport-conformance
    2 transport-engine
    0 transport-fake
+   4 transport-link
    0 transport-sync
    0 valverig-nam
    2 video

@@ -19,62 +19,9 @@ use crate::transport::TransportSource;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Frames per second, as the three formats name them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FrameRate {
-    /// 24 fps, film.
-    Film24,
-    /// 25 fps, EBU.
-    Ebu25,
-    /// 29.97 fps drop-frame, NTSC.
-    DropFrame2997,
-    /// 30 fps, SMPTE non-drop.
-    Smpte30,
-}
-
-impl FrameRate {
-    /// The nominal frame count per second — what the frame *number*
-    /// counts up to, which for drop-frame is 30, not 29.97.
-    #[must_use]
-    pub const fn frames_per_second(self) -> u32 {
-        match self {
-            Self::Film24 => 24,
-            Self::Ebu25 => 25,
-            Self::DropFrame2997 | Self::Smpte30 => 30,
-        }
-    }
-
-    /// Real frames per second of wall time.
-    #[must_use]
-    pub fn fps(self) -> f64 {
-        match self {
-            Self::DropFrame2997 => 30.0 / 1.001,
-            other => f64::from(other.frames_per_second()),
-        }
-    }
-
-    /// The two-bit rate code MTC and Art-Net share: 0 = 24, 1 = 25,
-    /// 2 = 29.97 drop, 3 = 30.
-    #[must_use]
-    pub const fn from_code(code: u8) -> Self {
-        match code & 0b11 {
-            0 => Self::Film24,
-            1 => Self::Ebu25,
-            2 => Self::DropFrame2997,
-            _ => Self::Smpte30,
-        }
-    }
-
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        match self {
-            Self::Film24 => 0,
-            Self::Ebu25 => 1,
-            Self::DropFrame2997 => 2,
-            Self::Smpte30 => 3,
-        }
-    }
-}
+// The frame rates are the transport-link contract's, so whoever sets one
+// (`set_frame_rate`) and the decoders name the same thing.
+use transport_link::FrameRate;
 
 /// One timecode frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

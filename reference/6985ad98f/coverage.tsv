@@ -1,0 +1,339 @@
+# What covers each of the old engine's actions (actions.json) and MCP tools (mcp-tools.json).
+# kind	old	verdict	note
+# verdict: `covered: <contract.action>, …` (every name must be in actions::CATALOG; `(dispatch)` is actions::Request itself),
+#          `missing: <the contract it belongs in>`, or `not carried: <why>`.
+# ACTION-COVERAGE.md is made from this by `cargo test -p actions --test coverage` (UPDATE_COVERAGE=1 rewrites it).
+action	AGENT_RUN	missing: history	an agent's call with if_revision and a named step; who it is by is actions::Request.by
+action	AGENT_STEP_BEGIN	missing: history	a named undo step spanning several calls
+action	AGENT_STEP_END	missing: history	a named undo step spanning several calls
+action	ARRANGE_COPY	covered: item.add_item	copies are new items
+action	ARRANGE_DELETE	covered: item.split_item, item.remove_item	the parts in an area: split at its edges, then removed
+action	ARRANGE_EDIT	covered: item.split_item, item.trim_item, item.remove_item	a razor's carve, as one step
+action	ARRANGE_FADE	covered: item.set_fades
+action	ARRANGE_ITEM_VOLUME	covered: audio_item.set_item_gain
+action	ARRANGE_MARKERS	covered: marker.add_marker, marker.move_marker, marker.remove_marker, marker.add_region, marker.set_region_bounds, marker.remove_region
+action	ARRANGE_MOVE	covered: item.move_item	marks joined to items (carried along in old Studio) aren't in any contract
+action	ARRANGE_SLIP	covered: item.move_item, item.trim_item	a slip is a move and a trim back, as one step
+action	ARRANGE_SPLIT	covered: item.split_item
+action	ARRANGE_TAKE_VOLUME	covered: automation.add_point, automation.set_point, automation.remove_point	the item's volume envelope (automation target item_volume)
+action	ARRANGE_TEMPO	covered: tempo.add_tempo_point, tempo.move_tempo_point, tempo.set_point_tempo, tempo.set_point_signature, tempo.remove_tempo_point
+action	ARRANGE_TRIM	covered: item.trim_item, item.set_rate	a stretch is a rate
+action	AUDIO_PEAKS	missing: media	waveform peaks of a track's audio
+action	AUTOMATION_BY_SECTION	missing: automation	writing a move section by section from the song's sections
+action	AUTOMATION_CLEAR	covered: automation.clear_points
+action	AUTOMATION_ITEM	missing: automation	automation items (pooled envelope pieces)
+action	AUTOMATION_ITEMS_EDIT	missing: automation	automation items
+action	AUTOMATION_LANES	covered: read.get_project	every envelope is in the project
+action	AUTOMATION_LANE_SET	covered: automation.show_envelope, automation.set_envelope_mode, automation.set_lane_height
+action	AUTOMATION_MENU	missing: plugin-hosting	what a track can automate includes each effect's parameter list
+action	AUTOMATION_MODE	covered: automation.set_envelope_mode
+action	AUTOMATION_POINTS_EDIT	covered: automation.add_point, automation.set_point, automation.remove_point
+action	AUTOMATION_SECTIONS	missing: render	levels per section, measured from a render
+action	AUTOMATION_SET_MODE	covered: automation.set_envelope_mode	a track's own mode (no envelope yet) isn't there
+action	AUTOMATION_SHOW	covered: automation.add_envelope, automation.show_envelope
+action	AUTOMATION_WRITE	covered: automation.write_points
+action	CHART_APPLY	missing: chart	tempo, meter and sections from a keyflow chart
+action	COMP_BEST	missing: comping
+action	COMP_CANDIDATES	missing: comping
+action	COMP_CHOOSE	missing: comping
+action	COMP_CYCLE	missing: comping
+action	COMP_KEEP	missing: comping
+action	COMP_MAIN	missing: comping
+action	COMP_SEAMS	missing: comping
+action	COMP_SEAM_TRIM	missing: comping
+action	DRUMS_APPLY	missing: drum-edit
+action	DRUMS_BARS	missing: drum-edit
+action	DRUMS_BENCH	missing: drum-edit
+action	DRUMS_COMPARE	missing: drum-edit
+action	DRUMS_EDIT_EXPORT	missing: drum-edit
+action	DRUMS_EDIT_LANES	missing: drum-edit
+action	DRUMS_EDIT_SET	missing: drum-edit
+action	DRUMS_EDIT_SETTINGS	missing: drum-edit
+action	DRUMS_FIX	missing: drum-edit
+action	DRUMS_FUNDAMENTAL	missing: drum-edit
+action	DRUMS_GROOVE	missing: drum-edit
+action	DRUMS_GROUP	missing: drum-mix	the golden template's kit folder
+action	DRUMS_HITS_CHECK	missing: drum-edit
+action	DRUMS_HITS_MIDI	missing: drum-edit
+action	DRUMS_LEVEL	missing: drum-edit
+action	DRUMS_PLAN	missing: drum-edit
+action	DRUMS_PLAY_LANE	covered: comping.play_lane	per track; every drum track at once is one call per track
+action	DRUMS_REFERENCE	missing: midi-item	the drum part's notes
+action	DRUMS_REFERENCE_MAP	missing: drum-edit
+action	DRUMS_REMOVE	missing: drum-edit
+action	DRUMS_REQUANTIZE	missing: drum-edit
+action	DRUMS_REVERT	missing: drum-edit
+action	DRUMS_REVIEW	missing: drum-edit
+action	DRUMS_TRIGGERS	missing: drum-mix	finds the trigger tracks by the template's names
+action	DRUMS_TRIGGERS_FROM_MICS	missing: drum-edit
+action	DRUMS_VERBS	missing: drum-mix	the golden template's reverb returns
+action	EDIT_LEVEL	missing: editing-tools
+action	EDIT_QUANTIZE	missing: editing-tools
+action	EDIT_REVERT	missing: editing-tools
+action	EDIT_SCOPE	missing: editing-tools
+action	ENGINE_EXT_DEV	missing: extensions
+action	ENGINE_EXT_DEV_END	missing: extensions
+action	ENGINE_EXT_LIST	missing: extensions
+action	ENGINE_EXT_USE	missing: extensions
+action	FX_ADD	covered: fx.add_effect
+action	FX_AUTOMATE	covered: automation.add_envelope, automation.write_points	a parameter target; by a parameter's name is the host's
+action	FX_AUTOMATION	covered: read.get_project
+action	FX_ENABLE	covered: fx.set_effect_enabled
+action	FX_LIST	missing: plugin-hosting	the chain is read.get_project; how many parameters each has is the host's
+action	FX_MOVE	covered: fx.move_effect
+action	FX_PARAMS	missing: plugin-hosting	parameter names and values as the plugin writes them
+action	FX_RELOAD	missing: plugin-hosting
+action	FX_REMOVE	covered: fx.remove_effect
+action	FX_SET	covered: fx.set_parameter	by index or normalized value; by name or the plugin's own words is the host's
+action	FX_STATE	covered: read.get_project	an effect's state is in the project (set_effect_state)
+action	FX_STATE_SET	covered: fx.set_effect_state
+action	FX_UNAUTOMATE	covered: automation.clear_points, automation.remove_envelope
+action	HITS_ADD	missing: drum-edit
+action	HITS_AUDIT	missing: drum-edit
+action	HITS_DELETE	missing: drum-edit
+action	HITS_DETECT	missing: drum-edit
+action	HITS_EXPLAIN	missing: drum-edit
+action	HITS_LIST	missing: drum-edit
+action	HITS_MARK	missing: drum-edit
+action	HITS_MOVE	missing: drum-edit
+action	HITS_PLACE	missing: drum-edit
+action	HITS_REMOVE	missing: drum-edit
+action	HITS_RENEW_IDS	missing: drum-edit
+action	HITS_SETTINGS	missing: drum-edit
+action	HITS_STRETCH	missing: drum-edit
+action	ITEMS_DELETE	covered: item.remove_item
+action	ITEMS_SELECT	covered: timeline.select_items
+action	ITEMS_SET	covered: item.move_item, item.trim_item, item.set_rate, item.set_fades, item.set_item_mute, audio_item.set_item_gain
+action	ITEM_ADD	covered: item.add_item	an audio item playing a file; a fixed lane isn't there (lanes are comping's)
+action	ITEM_SPLIT	covered: item.split_item
+action	LISTEN	missing: render	a point of the mix, rendered and measured
+action	LISTEN_AB	missing: render
+action	LISTEN_ALIGN	missing: render	finding each mic's delay and polarity
+action	LISTEN_BLOCK	missing: render
+action	LISTEN_CACHE	missing: render
+action	LISTEN_HITS	missing: render
+action	LISTEN_LIVE	missing: render	a live tap
+action	LISTEN_LIVE_READ	missing: render
+action	LISTEN_RENDER	missing: render
+action	MARKER_INSERT	covered: marker.add_marker	count-in, start, songstart, songend and end are markers by name
+action	MIX_DIFF	missing: mix-snapshots
+action	MIX_EXPORT	missing: project-export	writing a REAPER project
+action	MIX_MEASURE	missing: render
+action	MIX_RENDER	missing: render	the engine's POST /render renders the whole song, but as a route, not an action
+action	MIX_RESTORE	missing: mix-snapshots
+action	MIX_SNAPSHOT	missing: mix-snapshots
+action	MIX_STATE	covered: read.get_project
+action	MIX_VARIANTS_BLIND	missing: mix-variants
+action	MIX_VARIANTS_CREATE	missing: mix-variants
+action	MIX_VARIANTS_END	missing: mix-variants
+action	MIX_VARIANTS_MATCH	missing: mix-variants
+action	MIX_VARIANTS_STATE	missing: mix-variants
+action	MIX_VARIANT_ADD	missing: mix-variants
+action	MIX_VARIANT_KEEP	missing: mix-variants
+action	MIX_VARIANT_NEXT	missing: mix-variants
+action	MIX_VARIANT_PICK	missing: mix-variants
+action	MIX_VARIANT_PREV	missing: mix-variants
+action	MIX_VARIANT_RATE	missing: mix-variants
+action	MIX_VARIANT_SWITCH	missing: mix-variants
+action	NOTES_WRITE	missing: midi-item
+action	ORGANIZE_PRESS	missing: chart	its marks are marker and tempo actions; regenerating the guide is the chart's
+action	PERF_RECENT	missing: telemetry
+action	POI_ADD	missing: marker	a point of interest: a mark with a note and done
+action	POI_EDIT	missing: marker
+action	POI_LIST	missing: marker
+action	POI_REMOVE	missing: marker
+action	POI_STEP	missing: marker
+action	POI_TOGGLE	missing: marker
+action	QUANTIZE	missing: drum-edit
+action	RENDER_WORKER	not carried: where the old engine's renders ran (a worker process of its own); the new engine renders offline in its own graph
+action	ROOM	missing: rooms	who is here and their roles are read.get_session; the room's id, link and what's loaded are the room's
+action	ROOMS	missing: rooms
+action	ROOM_CREATE	missing: rooms
+action	ROOM_JOIN	covered: connection.connect, session.join, session.follow	connect by the room's link, join as a member, follow the leader
+action	ROOM_LEAD	missing: rooms	hosting is connection.share and leading is session.join as leader; the room's file is the room's
+action	ROOM_LEAVE	covered: session.leave, connection.disconnect
+action	ROOM_LOAD	missing: rooms
+action	SECTION_INSERT	covered: marker.add_region
+action	SENDS_LIST	covered: read.get_project
+action	SEND_ADD	covered: routing.add_send
+action	SEND_REMOVE	covered: routing.remove_send
+action	SEND_SET	covered: routing.set_send_level, routing.set_send_pan, routing.set_send_mute, routing.set_send_tap
+action	SESSION_ACTIONS	covered: read.list_actions
+action	SESSION_ALTERNATIVES	missing: project-file
+action	SESSION_ARRANGE	missing: view
+action	SESSION_AUDIO	missing: audio-device	the engine's GET /status has the device's status, as a route
+action	SESSION_AUDIO_DEVICE	missing: audio-device
+action	SESSION_BACKUP	missing: project-file
+action	SESSION_CHANGES	missing: history
+action	SESSION_CHART	missing: chart
+action	SESSION_CHART_AT	missing: chart
+action	SESSION_CHECKPOINT	missing: project-file
+action	SESSION_CHECKPOINTS_PRUNE	missing: project-file
+action	SESSION_CHECK_SAVED	missing: project-file
+action	SESSION_CLOSE	missing: setlist
+action	SESSION_DOCKS	missing: view
+action	SESSION_DOCK_EDGE	missing: view
+action	SESSION_DOCK_FLOAT	missing: view
+action	SESSION_DOCK_SPLIT	missing: view
+action	SESSION_EDIT_STATE	covered: read.get_session	the edit cursor and time selection are each person's presence
+action	SESSION_FOLD	covered: timeline.fold_track
+action	SESSION_FOLLOWED	missing: setlist	which song's document is open, and where its transport is led from
+action	SESSION_GO_TO_END	covered: timeline.set_edit_cursor	at the song's end (project::ProjectState::end)
+action	SESSION_GO_TO_START	covered: timeline.set_edit_cursor	at 0
+action	SESSION_GROUPING	missing: mixer	groups and VCAs (mixer's "not here")
+action	SESSION_HEAR	missing: setlist	every song by its reference or its stems
+action	SESSION_HISTORY	missing: history
+action	SESSION_HISTORY_RESTORE	missing: history
+action	SESSION_ITEM_STYLE	missing: view
+action	SESSION_JOBS	missing: jobs
+action	SESSION_JOB_CANCEL	missing: jobs
+action	SESSION_LIVE	missing: setlist
+action	SESSION_LOOP	covered: transport.set_looping
+action	SESSION_MARK_KINDS	missing: drum-mix	the golden template's track kinds
+action	SESSION_MODE	missing: view
+action	SESSION_MULTITRACKS	missing: media	streaming
+action	SESSION_NEW	missing: project-file
+action	SESSION_OPEN	missing: project-file	the engine's POST /open opens a file, as a route
+action	SESSION_OPENING	missing: project-file
+action	SESSION_PAGE	missing: view
+action	SESSION_PANEL	missing: view
+action	SESSION_PANEL_CLOSE	missing: view
+action	SESSION_PANEL_MAXIMIZE	missing: view
+action	SESSION_PANEL_MOVE	missing: view
+action	SESSION_PANEL_OPEN	missing: view
+action	SESSION_PANEL_SHOW	missing: view
+action	SESSION_PANEL_TABS	missing: view
+action	SESSION_PERF	missing: telemetry	the engine's GET /stats has every processor's load, as a route
+action	SESSION_PHASE	missing: view
+action	SESSION_PLAY_FROM	covered: transport.seek, transport.play
+action	SESSION_PLAY_PAUSE	covered: transport.play, transport.stop	the toggle is the front end's
+action	SESSION_PLAY_STOP	covered: transport.play, transport.stop	the toggle is the front end's
+action	SESSION_PREPARE	missing: media	proxies for sharing
+action	SESSION_RECENT	missing: project-file
+action	SESSION_REDO	covered: history.redo
+action	SESSION_RENDER_AHEAD	missing: graph
+action	SESSION_SAVE	missing: project-file
+action	SESSION_SCREENSET	missing: view
+action	SESSION_SCREENSET_SAVE	missing: view
+action	SESSION_SCREENSET_SAVE_AS	missing: view
+action	SESSION_SECTIONS	covered: read.get_project
+action	SESSION_SEEK	covered: transport.seek
+action	SESSION_SELECTION	covered: read.get_session
+action	SESSION_SELECT_TRACK	covered: timeline.select_tracks
+action	SESSION_SONG	missing: setlist
+action	SESSION_SONGS	missing: setlist
+action	SESSION_SONG_NEXT	missing: setlist
+action	SESSION_SONG_PREV	missing: setlist
+action	SESSION_SONG_SET	missing: setlist
+action	SESSION_SPAN	missing: view
+action	SESSION_STOP	covered: transport.stop
+action	SESSION_STOP_BEHAVIOUR	missing: transport	return to where play started, or stay
+action	SESSION_STREAMS	missing: media	streaming
+action	SESSION_STREAM_QUALITY	missing: media	streaming
+action	SESSION_TEMPO	covered: read.get_project
+action	SESSION_TOGETHER	missing: connection	a read of the connection (sharing, joined, the invite, how many)
+action	SESSION_TOGETHER_JOIN	covered: connection.connect, session.join
+action	SESSION_TOGETHER_LEAVE	covered: connection.disconnect, session.leave
+action	SESSION_TOGETHER_LOCK	covered: sync.lock, sync.unlock
+action	SESSION_TOGETHER_SHARE	covered: connection.share
+action	SESSION_TOGETHER_TRANSPORT	covered: session.set_together
+action	SESSION_TRACKS	covered: read.get_project
+action	SESSION_TRANSPORT	covered: read.get_transport
+action	SESSION_UNDO	covered: history.undo
+action	SESSION_VERSIONS	missing: project-file
+action	SESSION_WINDOW_TARGET	missing: view
+action	SETLIST_DOWNLOAD	missing: setlist
+action	SETLIST_DOWNLOADING	missing: setlist
+action	SIGNAL_ANALYSIS	missing: signal
+action	SIGNAL_ANALYZE	missing: signal
+action	SIGNAL_BLOCK_SET	missing: signal
+action	SIGNAL_BYPASS	missing: signal
+action	SIGNAL_CHAIN	missing: signal
+action	SIGNAL_FEED	missing: signal
+action	SIGNAL_KIT	missing: signal
+action	SIGNAL_RUN	missing: signal
+action	SIGNAL_SESSION	missing: signal
+action	SLICES_LIST	missing: drum-edit
+action	SONG_INFO	missing: project-file	tempo and meter are read.get_project; the title and file aren't in the project
+action	SONG_KEY	missing: item	a key, and the pitch it puts on items
+action	TAKES_RANK	covered: item.rate_take	a whole take; a rating over part of a take (a take region) is not carried yet
+action	TAKE_NOTE	covered: item.add_take_marker, item.remove_take_marker	a note is a take marker's name
+action	TEMPO_MAP_SET	covered: tempo.replace_tempo_map
+action	TEMPO_SET	covered: tempo.set_tempo_at
+action	TIME_SELECTION_SET	covered: timeline.set_time_selection
+action	TRACK_ADD_ARRANGEMENT	not carried: the fixed instruments' part model (a part, its arrangements and its rig), dropped by the owner
+action	TRACK_ADD_INSTRUMENT	not carried: the fixed instrument templates (drum kit, bass, guitar), dropped by the owner
+action	TRACK_ADD_PART	not carried: the fixed instruments' part model, dropped by the owner
+action	TRACK_ARM	covered: mixer.set_record_arm, mixer.set_input
+action	TRACK_COMP_FROM_LANE	covered: comping.add_comp_area, comping.comp_whole_lane	a swipe onto the track's comp; a folder's tracks at once is one call per track
+action	TRACK_COPY_TO_LANE	covered: item.add_item	the copy as a new item with its lane
+action	TRACK_DOUBLE	not carried: the fixed instruments' part model (a part doubled keeps its rig), dropped by the owner
+action	TRACK_GRID_FROM_MIDI	missing: drum-edit
+action	TRACK_ITEMS	covered: read.get_project
+action	TRACK_LANE_STEP	covered: comping.play_next_lane	per track; a folder or group is one call per track
+action	TRACK_MARKERS_SET	missing: marker	a track's own markers
+action	TRACK_MARKER_ADD	missing: marker	a track's own markers
+action	TRACK_MARKS	missing: marker	a track's own markers and regions
+action	TRACK_MARKS_REMOVE	missing: marker	a track's own markers and regions
+action	TRACK_MOVE	covered: track.move_track, track.add_track	into a folder, made if it isn't there
+action	TRACK_REGION_ADD	missing: marker	a track's own regions
+action	TRACK_REGION_EDIT	missing: marker	a track's own regions
+action	TRACK_RENAME	covered: track.rename_track
+action	TRACK_RENDER_LIVE	missing: graph
+action	TRACK_RESTORE_MIDI	missing: midi-item	a MIDI track's items as a project file has them
+action	TRACK_SAMPLES	missing: render
+action	TRACK_SET	covered: mixer.set_volume, mixer.set_pan, mixer.set_mute, mixer.set_solo, mixer.set_polarity, mixer.set_monitoring
+action	TRACK_SHOW_LANES	covered: timeline.show_lanes	the window's view
+action	TRANSPORT_RECORD	missing: recording
+action	VOCAL_LEVEL	missing: vocal-leveling
+action	VOCAL_LEVELER	missing: vocal-leveling
+action	VOCAL_LEVELER_SET	missing: vocal-leveling
+action	VOCAL_RELEVEL	missing: vocal-leveling
+action	ZONES_ADD	missing: drum-edit
+action	ZONES_EDIT	missing: drum-edit
+action	ZONES_FIND	missing: drum-edit
+action	ZONES_LIST	missing: drum-edit
+engine-mcp	actions	covered: read.list_actions
+engine-mcp	batch	missing: actions	several actions as one call
+engine-mcp	describe	covered: read.list_actions	the engine's MCP lists each action with its schema
+engine-mcp	run	covered: (dispatch)	actions::Request: POST /action, and every action is an MCP tool of its own
+engine-mcp	watch	missing: actions	what happened since a point: a subscription
+studio-mcp	actions	covered: read.list_actions
+studio-mcp	balance	missing: render	LUFS per folder, from a render
+studio-mcp	batch	missing: actions	several actions as one undo step
+studio-mcp	block_measure	missing: signal
+studio-mcp	changes	missing: history
+studio-mcp	describe	covered: read.list_actions
+studio-mcp	drums_fundamental	missing: drum-edit
+studio-mcp	drums_level	missing: drum-edit
+studio-mcp	engine_status	missing: audio-device	the engine's GET /status, as a route
+studio-mcp	fx_params	missing: plugin-hosting
+studio-mcp	fx_set	covered: fx.set_parameter	by index or normalized value; by name or text is the host's
+studio-mcp	hits_list	missing: drum-edit
+studio-mcp	hits_mark	missing: drum-edit
+studio-mcp	job	missing: jobs
+studio-mcp	job_cancel	missing: jobs
+studio-mcp	jobs	missing: jobs
+studio-mcp	listen	missing: render
+studio-mcp	listen_ab	missing: render
+studio-mcp	listen_align	missing: render
+studio-mcp	listen_cache	missing: render
+studio-mcp	listen_hits	missing: render
+studio-mcp	listen_render	missing: render
+studio-mcp	mix_diff	missing: mix-snapshots
+studio-mcp	mix_measure	missing: render
+studio-mcp	mix_restore	missing: mix-snapshots
+studio-mcp	mix_snapshot	missing: mix-snapshots
+studio-mcp	mix_state	covered: read.get_project
+studio-mcp	more	not carried: paging studio-mcp's own long answers; a front end's concern, not an action
+studio-mcp	run	covered: (dispatch)	actions::Request
+studio-mcp	script	not carried: a QuickJS scripting host inside studio-mcp; a client can call the tools itself
+studio-mcp	sections	covered: read.get_project
+studio-mcp	session_mode	missing: view
+studio-mcp	session_open	missing: setlist
+studio-mcp	session_tree	covered: read.get_project
+studio-mcp	signal_block	missing: signal
+studio-mcp	signal_block_set	missing: signal
+studio-mcp	signal_run	missing: signal
+studio-mcp	track_set	covered: mixer.set_volume, mixer.set_pan, mixer.set_mute, mixer.set_solo, mixer.set_polarity, mixer.set_monitoring
+studio-mcp	watch	missing: actions	a subscription

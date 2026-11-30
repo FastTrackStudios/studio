@@ -1,0 +1,244 @@
+//! A carrier moves bytes between the devices in a session, and knows
+//! nothing else: not what a frame is, not what a document is. To a session
+//! it's two channels, bytes out and bytes in, and a list of who's there.
+//!
+//! - [`Carrier`]: the service every transport of bytes offers. daw-lite's
+//!   are a WebSocket to the engine (browser tabs), iroh-gossip (desktops
+//!   and the engine) and a `Vec` (tests); old Studio's were a Unix socket,
+//!   a WebSocket with the engine's token, and a direct iroh dial.
+//! - [`Event`]: what a carrier hands up: a peer came, a peer went, bytes
+//!   arrived.
+//! - [`Connection`]: whether this device shares its session, has joined
+//!   someone's, or is alone, with its actions ([`ConnectionAction`]) and
+//!   rule ([`Connection::apply`]): old `SESSION_TOGETHER_SHARE`, `_JOIN`
+//!   and `_LEAVE` (share, connect, disconnect).
+//!
+//! **What every carrier promises** (`carrier-conformance`): bytes sent to
+//! one peer reach that peer and nobody else; bytes sent to everyone reach
+//! every other peer and not the sender; bytes arrive whole, from empty to
+//! the carrier's largest; everyone hears a peer come and go; and sending to
+//! a peer who isn't there, or more than the largest message, is refused.
+//! Order and delivery are *not* promised: gossip loses and reorders, and
+//! the session repairs (`sync`'s version exchange).
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::{string::String, vec::Vec};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// The most one message holds on old Studio's relay (`FRAME`, 8 MiB): a
+/// carrier may take more, never less, so a session splits nothing smaller.
+pub const SMALLEST_MAX_MESSAGE: usize = 8 * 1024 * 1024;
+
+/// A device on the carrier, as the carrier knows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct PeerId(pub u64);
+
+/// Where bytes go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum To {
+    /// One peer.
+    Peer(PeerId),
+    /// Every peer but this one.
+    Everyone,
+}
+
+/// What a carrier hands up, in the order it happened here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum Event {
+    /// A peer is there: one that came, or (for a newcomer) one that already was.
+    Joined { peer: PeerId },
+    /// A peer went: left, or lost.
+    Left { peer: PeerId },
+    /// Bytes from a peer.
+    Received { from: PeerId, bytes: Vec<u8> },
+}
+
+/// Why a carrier refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum CarrierError {
+    #[error("peer {} isn't there", peer.0)]
+    NoSuchPeer { peer: PeerId },
+    #[error("{bytes} bytes is more than the {max} this carrier sends in one message")]
+    TooLarge { bytes: usize, max: usize },
+    #[error("the carrier has closed")]
+    Closed,
+    #[error("already in a session: leave it first")]
+    AlreadyConnected,
+    #[error("not in a session")]
+    NotConnected,
+    #[error("that invite is empty")]
+    NoInvite,
+}
+
+/// A transport of bytes between the devices in one session.
+#[architect::service]
+pub trait Carrier {
+    /// This device.
+    #[traced(skip)]
+    fn me(&self) -> PeerId;
+
+    /// Every other peer there now.
+    #[traced(skip)]
+    fn peers(&self) -> Vec<PeerId>;
+
+    /// The most bytes one message may hold: at least [`SMALLEST_MAX_MESSAGE`].
+    #[traced(skip)]
+    fn max_message(&self) -> usize;
+
+    /// Send `bytes` to one peer or to everyone else. `Ok` means it's on its
+    /// way, not that it arrived.
+    fn send(&self, to: To, bytes: Vec<u8>) -> Result<(), CarrierError>;
+
+    /// Everything that happened since the last call, oldest first.
+    #[traced(skip)]
+    fn receive(&self) -> Vec<Event>;
+}
+
+/// How to reach someone's session: old Studio's ticket
+/// (`fts-session:<endpoint>/<set>/<pass>`) or a room's link. It may hold a
+/// pass, which is presented, never shown: its `Debug` hides it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct Invite(pub String);
+
+impl core::fmt::Debug for Invite {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Invite(… {} characters)", self.0.chars().count())
+    }
+}
+
+/// Whether this device's session is shared, joined, or its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Connection {
+    /// On its own.
+    #[default]
+    Alone,
+    /// Sharing its session with whoever has its invite.
+    Sharing,
+    /// In someone else's session.
+    Joined { invite: Invite },
+}
+
+impl Connection {
+    /// The connection after `action`, or why it's refused.
+    pub fn apply(&self, action: &ConnectionAction) -> Result<Connection, CarrierError> {
+        match (self, action) {
+            (Connection::Alone, ConnectionAction::Share) => Ok(Connection::Sharing),
+            (Connection::Alone, ConnectionAction::Connect { invite }) => {
+                if invite.0.trim().is_empty() {
+                    return Err(CarrierError::NoInvite);
+                }
+                Ok(Connection::Joined { invite: invite.clone() })
+            }
+            (Connection::Sharing | Connection::Joined { .. }, ConnectionAction::Share | ConnectionAction::Connect { .. }) => {
+                Err(CarrierError::AlreadyConnected)
+            }
+            (Connection::Sharing | Connection::Joined { .. }, ConnectionAction::Disconnect) => Ok(Connection::Alone),
+            (Connection::Alone, ConnectionAction::Disconnect) => Err(CarrierError::NotConnected),
+        }
+    }
+}
+
+/// Everything anyone can do to this device's connection. As JSON
+/// `{"action": "connect", "invite": "fts-session:…"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ConnectionAction {
+    /// Share this session: anyone with its invite may join (old
+    /// `SESSION_TOGETHER_SHARE`).
+    Share,
+    /// Connect to someone's session by its invite (old
+    /// `SESSION_TOGETHER_JOIN`, `ROOM_JOIN`'s link). Joining as a person
+    /// is `session`'s `join`, once connected.
+    Connect { invite: Invite },
+    /// Leave the shared session, or stop sharing it. What was edited
+    /// together stays in the document.
+    Disconnect,
+}
+
+/// The JSON Schema of [`ConnectionAction`], for the command line's and MCP's lists.
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(ConnectionAction)
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use std::{format, string::ToString};
+
+    use super::*;
+
+    fn invite(text: &str) -> Invite {
+        Invite(text.to_string())
+    }
+
+    #[test]
+    fn sharing_and_leaving() {
+        let shared = Connection::Alone.apply(&ConnectionAction::Share).unwrap();
+        assert_eq!(shared, Connection::Sharing);
+        assert_eq!(shared.apply(&ConnectionAction::Disconnect), Ok(Connection::Alone));
+    }
+
+    #[test]
+    fn joining_by_an_invite_and_leaving() {
+        let joined = Connection::Alone
+            .apply(&ConnectionAction::Connect {
+                invite: invite("fts-session:abc/def/pass"),
+            })
+            .unwrap();
+        assert_eq!(
+            joined,
+            Connection::Joined {
+                invite: invite("fts-session:abc/def/pass")
+            }
+        );
+        assert_eq!(joined.apply(&ConnectionAction::Disconnect), Ok(Connection::Alone));
+    }
+
+    #[test]
+    fn connecting_twice_leaving_alone_and_empty_invites_are_refused() {
+        let join = ConnectionAction::Connect { invite: invite("x") };
+        assert_eq!(Connection::Sharing.apply(&join), Err(CarrierError::AlreadyConnected));
+        assert_eq!(Connection::Sharing.apply(&ConnectionAction::Share), Err(CarrierError::AlreadyConnected));
+        assert_eq!(
+            Connection::Joined { invite: invite("x") }.apply(&ConnectionAction::Share),
+            Err(CarrierError::AlreadyConnected)
+        );
+        assert_eq!(Connection::Alone.apply(&ConnectionAction::Disconnect), Err(CarrierError::NotConnected));
+        assert_eq!(
+            Connection::Alone.apply(&ConnectionAction::Connect { invite: invite(" ") }),
+            Err(CarrierError::NoInvite)
+        );
+    }
+
+    #[test]
+    fn an_invite_never_shows_its_pass() {
+        let shown = format!("{:?}", invite("fts-session:abc/def/secret-pass"));
+        assert!(!shown.contains("secret"), "{shown}");
+    }
+
+    #[test]
+    fn as_json() {
+        let action: ConnectionAction = serde_json::from_str(r#"{"action": "connect", "invite": "fts-session:a/b/c"}"#).unwrap();
+        assert_eq!(
+            action,
+            ConnectionAction::Connect {
+                invite: invite("fts-session:a/b/c")
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(CarrierError::NoSuchPeer { peer: PeerId(4) }).unwrap(),
+            serde_json::json!({"error": "no_such_peer", "peer": 4})
+        );
+    }
+}

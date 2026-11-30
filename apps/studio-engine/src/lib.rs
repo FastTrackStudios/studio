@@ -21,8 +21,12 @@
 //! One player per track per kind of item, from the kinds registered in
 //! [`kinds`]. What a player is told to play is what sounds: each item
 //! through its takes and its track's lanes (`comping`), cut by its kind's
-//! rule (`audio_item::comp::pieces`). Every action, from every front end, comes through
-//! [`Engine::execute`] as one [`EngineAction`].
+//! rule (`audio_item::comp::pieces`). Every action, from every front end,
+//! comes through [`Engine::run`] as one `actions::Request`: any contract's
+//! action by its stable name, refused by name when it's unknown, its
+//! refusal naming its contract. ([`Engine::execute`] and [`EngineAction`]
+//! are the same for the actions this engine runs, for code that already
+//! holds one.)
 
 use std::{
     collections::BTreeMap,
@@ -459,6 +463,49 @@ impl Engine {
         }
     }
 
+    /// Run any request, from any front end: an action of any contract,
+    /// by name, and who it's by. What this engine holds runs; a read
+    /// answers with what it read; anything else is refused as not served
+    /// here, by name. Undo is the document's single history today, so the
+    /// request's author isn't used yet (`actions::Request`).
+    pub fn run(&self, request: actions::Request) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        use actions::{Action, ActionError, Refusal, read::ReadAction};
+        let action = request.action;
+        let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
+        match &action {
+            Action::Track(_)
+            | Action::Item(_)
+            | Action::Tempo(_)
+            | Action::Marker(_)
+            | Action::Routing(_)
+            | Action::Mixer(_)
+            | Action::Fx(_)
+            | Action::Automation(_)
+            | Action::Comping(_)
+            | Action::Takes(_)
+            | Action::History(_) => {
+                let project = action.project().expect("each of these is a project action");
+                self.project.execute(project).map(|()| None).map_err(Refusal::from)
+            }
+            Action::Transport(action) => self.transport.execute(action.clone()).map(|()| None).map_err(Refusal::from),
+            Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
+            Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
+            Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
+            Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
+            // Held by a session, a window or a device, not by the engine yet.
+            Action::Read(ReadAction::GetSession)
+            | Action::Timeline(_)
+            | Action::Session(_)
+            | Action::Sync(_)
+            | Action::Connection(_)
+            | Action::TransportLink(_)
+            | Action::KeyBindings(_)
+            | Action::ControlSurface(_) => Err(Refusal::Action(ActionError::NotServed {
+                name: action.name().to_string(),
+            })),
+        }
+    }
+
     /// Open `path`: a session folder (or the `.session` file in one), by
     /// the session's rules; or a REAPER project (`.rpp`) or the JSON
     /// description of one, imported into the session open now as one step.
@@ -624,6 +671,36 @@ impl Engine {
         offline_device::write_wav(&rendered, &mut wav)?;
         Ok(wav.into_inner())
     }
+}
+
+/// A refusal of [`Engine::execute`], naming its contract.
+impl From<EngineError> for actions::Refusal {
+    fn from(why: EngineError) -> actions::Refusal {
+        match why {
+            EngineError::Transport(why) => why.into(),
+            EngineError::Project(why) => why.into(),
+            EngineError::AudioItem(why) => why.into(),
+        }
+    }
+}
+
+/// Every action there is, as the command line and MCP list them: its
+/// name, its effect, the permission it needs, and the schema of what it
+/// takes (its contract's variant).
+pub fn catalog() -> serde_json::Value {
+    let entries: Vec<serde_json::Value> = actions::CATALOG
+        .iter()
+        .map(|entry| {
+            serde_json::json!({
+                "name": entry.name.to_string(),
+                "action": entry.name.action,
+                "contract": entry.name.contract,
+                "effect": entry.effect,
+                "needs": entry.needs,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(entries)
 }
 
 /// An `open` that can't happen is the project's refusal.

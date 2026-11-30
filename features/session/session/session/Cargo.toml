@@ -1,0 +1,20 @@
+[package]
+name = "session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Who is here: people and their devices, joining and leaving, each one's presence in the document's units, who follows whom, roles, and who an edit is by"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+timeline.workspace = true
+track.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

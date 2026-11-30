@@ -1,0 +1,15 @@
+[package]
+name = "sync-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The sync contract's promises, as tests every shared document runs: agreement whatever the order, exactly what's missing, refusals that change nothing, and many copies converging over a lossy network"
+
+# A library only tests use: each implementation of `SharedDocument` takes it
+# as a dev-dependency and runs `suite!`.
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+sync.workspace = true

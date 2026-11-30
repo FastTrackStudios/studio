@@ -22,6 +22,8 @@ item.workspace = true
 audio-item.workspace = true
 media.workspace = true
 project.workspace = true
+# Every action of every contract, by name, and refusals that name their contract.
+actions.workspace = true
 # Reading a REAPER project, and opening it as the project's actions.
 rpp.workspace = true
 rpp-to-project.workspace = true

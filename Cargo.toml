@@ -30,6 +30,8 @@ contract-allow = ["architect", "schemars", "serde", "thiserror"]
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 ableton = { path = "features/project/import/ableton" }
+action-call = { path = "features/control/actions/action-call" }
+actions = { path = "features/control/actions/actions" }
 alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
@@ -41,12 +43,16 @@ audio-item = { path = "features/items/audio/audio-item" }
 audio-item-document = { path = "features/items/audio/audio-item-document" }
 audio-item-player = { path = "features/items/audio/audio-item-player" }
 automation = { path = "features/project/automation/automation" }
+carrier = { path = "features/session/carriers/carrier" }
+carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
+carrier-fake = { path = "features/session/carriers/carrier-fake" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
 color-palette = { path = "features/music/shared/color-palette" }
 comping = { path = "features/project/comping/comping" }
 components = { path = "features/ui/kit/components" }
+control-surface = { path = "features/control/control-surfaces/control-surface" }
 cradle-mix = { path = "features/instruments/drums/cradle-mix" }
 daslight = { path = "features/lighting/daslight/daslight" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
@@ -77,6 +83,7 @@ hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
+key-profiles = { path = "features/control/key-bindings/key-profiles" }
 keyboard-focus = { path = "features/ui/kit/keyboard-focus" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 level-scale = { path = "features/ui/kit/level-scale" }
@@ -145,6 +152,7 @@ session-history = { path = "features/project/document/session-history" }
 session-text = { path = "features/project/document/session-text" }
 show = { path = "features/lighting/shows/show" }
 show-player = { path = "features/lighting/shows/show-player" }
+session = { path = "features/session/session/session" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
@@ -158,6 +166,9 @@ stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }
 studio-engine = { path = "apps/studio-engine" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
+sync = { path = "features/session/sync/sync" }
+sync-conformance = { path = "features/session/sync/sync-conformance" }
+sync-fake = { path = "features/session/sync/sync-fake" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }
@@ -180,6 +191,7 @@ transport-bar = { path = "features/project/transport/transport-bar" }
 transport-conformance = { path = "features/project/transport/transport-conformance" }
 transport-engine = { path = "features/project/transport/transport-engine" }
 transport-fake = { path = "features/project/transport/transport-fake" }
+transport-link = { path = "features/session/transport-link/transport-link" }
 transport-sync = { path = "features/session/transport-link/transport-sync" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 video = { path = "foundation/video" }
