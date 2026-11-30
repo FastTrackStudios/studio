@@ -14045,6 +14045,17 @@ dependencies = [
 [[package]]
 name = "track-template"
 version = "0.1.0"
+dependencies = [
+ "fx-chain",
+ "item",
+ "mixer",
+ "routing",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
 
 [[package]]
 name = "transient-dsp"
