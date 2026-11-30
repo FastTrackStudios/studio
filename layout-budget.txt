@@ -68,6 +68,7 @@
    2 project-document
    2 reverb-dsp
    0 rig-dsp
+   0 routing
    4 rpp
    2 rpp-to-project
    3 sample-stream
@@ -83,7 +84,7 @@
    5 tempo-map
   33 time
    2 time-conformance
-  12 track
+  13 track
    1 track-conformance
    2 track-fader
    2 transient-dsp
