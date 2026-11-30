@@ -35,6 +35,7 @@ analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
 audio-device = { path = "features/engine/devices/audio-device" }
 audio-device-conformance = { path = "features/engine/devices/audio-device-conformance" }
+audio-files = { path = "features/project/media/audio-files" }
 audio-item = { path = "features/items/audio/audio-item" }
 audio-item-document = { path = "features/items/audio/audio-item-document" }
 audio-item-player = { path = "features/items/audio/audio-item-player" }
