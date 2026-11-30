@@ -6,9 +6,9 @@ The plan (`proposals/studio/README.md`, weakness 2 and idea 3) says: `processor`
 
 ```sh
 cd spikes/processor-graph
-cargo test --workspace                         # 80 tests, about 3 s once built
+cargo test --workspace                         # 87 tests, about 3 s once built
 cargo clippy --workspace --all-targets -- -D warnings
-cargo xtask layout                             # 15 crates, budget recorded
+cargo xtask layout                             # 16 crates, budget recorded
 cargo bench -p graph-assembly                  # the overhead benchmark
 ```
 
@@ -23,10 +23,10 @@ cargo bench -p graph-assembly                  # the overhead benchmark
 | `dmx` | contract | `foundation/dmx` | `Dmx`, `DmxEvent { offset, universe, channel, level }`, `Universe` |
 | `video` | contract | `foundation/video` | `Video`, `FrameEvent { offset, frame: FrameHandle }`; one source per input |
 | `graph-engine` | impl | `features/engine/graph/graph-engine` | `graph()`, `GraphController`, `GraphProcessor`, `GraphError`, `Outlet<M>`, `metric` |
-| `gain`, `fixed-delay`, `ducker`, `click-voice`, `cue-player`, `frame-pass` | impl | `features/<area>/<feature>/` | toy processors: audio, audio with latency, a sidechain, MIDI→audio, MIDI/time→DMX, video with latency |
+| `gain`, `fixed-delay`, `ducker`, `click-voice`, `legato-voice`, `cue-player`, `frame-pass` | impl | `features/<area>/<feature>/` | toy processors: audio, audio with latency, a sidechain, MIDI→audio, MIDI→audio with lookahead, MIDI/time/sound→DMX (ports of three kinds), video with latency |
 | `graph-assembly` | assembly | `apps/graph-assembly` | test-only: the all-media graph (`tests/common`), the tests, the benchmark |
 
-Line counts, from `python3 proposals/studio/count.py spikes/processor-graph`: 1,366 lines of code and 1,349 of tests, 79 test functions. The contracts are 613 lines of code, `graph-engine` 528, and the six toys 209 together.
+Line counts, from `python3 proposals/studio/count.py spikes/processor-graph`: 1,445 lines of code and 1,455 of tests, 86 test functions. The contracts are 613 lines of code, `graph-engine` 528, and the seven toys 288 together.
 
 ## The contract, as decided
 
@@ -146,7 +146,7 @@ The bound that keeps it true is `tests/overhead.rs`: 100 processors, 64 frames, 
 
 ### Tests
 
-`cargo test --workspace` exits 0: 80 passed (79 test functions plus one doc-test), about 3 s once built. The longest test is the no-allocation test, at 1.6 s. Nothing sleeps, and nothing uses a device or the network.
+`cargo test --workspace` exits 0: 87 passed (86 test functions plus one doc-test), about 3 s once built. The longest test is the no-allocation test, at 1.6 s. Nothing sleeps, and nothing uses a device or the network.
 
 | What the brief asked for | Test |
 |---|---|
@@ -175,8 +175,63 @@ Each was broken on purpose with `scripts/break-one.sh <file> <old> <new> <cargo 
 | the gain ignores its `#[value]` | `a_fader_s_level_reaches…` | 1.75 instead of 1.25 |
 | events past the block end are lost | `midi_dmx_and_video_are_held_back…` | DMX `[]` instead of `[(1250, 4, 200)]` |
 | overhead bound tightened to 1 ns | `the_graph_costs_little…` | "2.715µs per processor per block" |
+| the legato voice declares latency 0 (but still plays its attack 480 frames late) | `a_voice_that_looks_ahead_starts_10_ms_early…` | `[(2000, 1.25), (2480, 1.0)]` instead of `[(2000, 0.25), (2480, 2.0)]`: the click wasn't held back, so it sounded with the prefire, not the attack |
+| the sound trigger fires on every loud frame | `sound_fires_its_cue_on_the_frame_it_gets_loud…` | `[70, 71, …, 135, 200]` instead of `[70, 200]` |
+| the kick not connected to the cue player's `sound` | `every_media_kind_runs_in_one_graph_on_one_clock` | the channel-3 cue at 1,100 missing |
 
-Layout: `cargo xtask layout` reports "15 crates, every dependency edge allowed, nothing recompiles more than recorded". It was run with `--record` once, in this commit.
+While breaking the last three, `break-one.sh` restored two files from the last commit, which didn't have the new work yet. The work was re-applied from the same edits, and the script now refuses a file that is untracked or has uncommitted changes (seen to refuse).
+
+Layout: `cargo xtask layout` reports "16 crates, every dependency edge allowed, nothing recompiles more than recorded". Adding `legato-voice`, and audio to `cue-player`, made it fail (audio 4→6, midi 2→3, processor 12→13, time 13→14). It was re-recorded on purpose, with the reason in the commit.
+
+## Three findings from the parity inventory
+
+### 1. Lookahead (the sampler's orchestral legato)
+
+**Decided: a processor declares its lookahead as its latency. There is nothing new in the contract.** Today's legato prefire reads coming notes from a `TrackDocument` (`PlayMode::Lookahead`). A processor that only sees its block can't do that, and it doesn't need to:
+- The voice says `latency() = lookahead`, so the graph holds every parallel path back by that much.
+- When it hears a note at frame *t*, it starts the prefire at output frame *t* and plays the attack *lookahead* frames later.
+- After compensation the attack lands where every other path plays that note, and the prefire starts *lookahead* early. Seen from the music, the voice started before the note it was told about.
+
+It works for any source (an item on the timeline, another processor, a keyboard), and compensation already does the rest, including for MIDI, DMX and video.
+
+The test is `latency.rs`, `a_voice_that_looks_ahead_starts_10_ms_early_and_lands_on_time`. The toy `legato-voice` with 480 frames (10 ms) of lookahead and a click voice both get one note at frame 2,000:
+- the legato attack and the click land together on 2,480 (summed to 2.0);
+- the prefire starts on 2,000, 480 frames before them;
+- the graph's latency is 480.
+
+Breaking the declaration made the click sound with the prefire instead of the attack (see the table above).
+
+The cost, and the alternative kept for later:
+- **Playback is later by the lookahead.** Fine when playing a project. A live player hears it too, but a live note can't be known early anyway, and today's code has a live mode without prefire for that case. A voice that looks ahead could switch its latency off for live input, but latency is read once when the voice is added (see "Still unproven").
+- **"Read ahead" from the timeline instead of latency** was rejected for now. The item player would hand an instrument events past the end of the block, on a port marked as reading ahead, and nothing would be added to the graph's latency. But it only works for timeline sources, it puts event offsets past the block into the contract, and the graph would have to work out how far ahead each source must read. It's the right thing to add if a sampler's lookahead (hundreds of milliseconds for some legato libraries) makes playback latency unacceptable. Unproven.
+- The null tests' `SIGNAL_NO_PREFIRE` maps to a lookahead of 0: no prefire, no latency (`with_no_lookahead_there_is_no_prefire`). `SIGNAL_ARRIVAL_SEMANTICS` (whether a note's time is its attack or its prefire) is decided by this design: **the note's time is its attack**, the prefire comes before it.
+
+### 2. A cue player with an audio input
+
+**Done.** The toy `cue-player` now has ports of three kinds: `notes` (MIDI in), `sound` (audio in) and `dmx` (DMX out), checked by `its_ports_are_of_three_kinds`.
+- **The trigger.** `Trigger::Sound(threshold)` fires a cue on the first frame the sound (the loudest channel) rises above the threshold. It fires once per onset, sees an onset on the first frame of a block, and is sample-accurate (`sound_fires_its_cue_on_the_frame_it_gets_loud_and_only_then`).
+- **In the all-media graph,** the kick feeds the cue player's `sound`. Its cue lands on 1,100, the same frame as the kick in the audio output after 100 frames of compensation.
+- **No change was needed** in `processor` or `graph-engine`: mixed kinds were already allowed, and the audio input is compensated like any other.
+- **Sound-reactive recipes** (a level that follows the band's RMS, not just a trigger) are the same port read continuously: one DMX event per block, or per sub-block, at the level's frame. Not built; it needs a lighting-side decision on smoothing and rate.
+
+### 3. A rig (a guitar or keys chain) inside a node
+
+**Decided: a rig is one processor that owns its own chain, in its own implementation crate (`instruments/shared/rig-engine`). It is not a sub-graph run by `graph-engine`.** Why:
+- **The rig splits blocks for its parameters; the graph doesn't.** Today's `signal-core` splits the host block at every parameter, macro or MIDI change (and at 1,024 frames), so changes are sample-accurate. That's a property of the chain, not the engine. Splitting the whole graph at every change of any parameter would cost every processor for one processor's needs.
+- **Macros are the rig's state.** Eight macros modulating parameters across many blocks belong to the chain and its controller, not to a general graph.
+- **Inside, it's all audio** (lanes of blocks, plus parallel lanes that sum). The typed ports, the media table and per-connection copying buy nothing there. A hand-written chain costs about 5 ns per block per stage against the graph's 110 ns (the benchmark).
+- **It composes cleanly with the graph:**
+  - Latency: the rig compensates its own parallel lanes and declares their total as its latency, so the outer graph sees one number.
+  - Metering: the outer graph meters the rig as one processor. The rig times its own blocks and reports them through its controller if wanted.
+  - Swapping a rig's chain: the same crossing as the graph's (a boxed change and a queue back). That's one more reason for architect to provide it (see "What architect needs").
+
+**What it costs:** the rig re-implements ordering and compensation for its lanes. Today that's `signal-core`'s `graph.rs`, 1.8k lines. The cheap way to avoid that duplication is to move `graph-engine`'s `compile.rs` (order, compensation, loop check; 104 lines of pure functions over plain values, doc comments included) into a library crate, `graph-plan`, that both use.
+
+**Nested graphs were considered** (a processor that runs a `GraphProcessor` inside). They would work for the parts that are static. Compensation composes if the inner graph's latency is its declared latency, and metering composes by appending the inner meters. But two things make them wrong for rigs:
+- An inner edit changes the outer node's latency, and latency is read once, when the node is added.
+- Nested graphs still don't split blocks at parameter changes.
+
+The general version of that splitting is the `control` media kind recommended above: a rig takes parameter events on a port and splits its own block at their offsets.
 
 ## What today's engine does (read, not built), and what that settled
 
@@ -200,9 +255,13 @@ This design keeps per-connection compensation and extends it to every media. It 
    - add a `control` media kind (automation as events) to `foundation/`;
    - mark weakness 2 as "proven small" and add a new one: the graph copies buffers per connection, which is 8.8% of a 64-frame block at 1,000 processors;
    - the budget counts implementations used only as dev-dependencies of an assembly as recompiling 0 crates, so a test-only assembly makes the toys look free. The real assembly takes them as normal dependencies.
+6. **Lookahead goes in the plan:** it is declared latency (this file's "Three findings"). The plan's weakness list doesn't mention it today.
+7. **A rig is one processor**, owning its chain, in `instruments/shared/rig-engine`. The parity inventory notes the plan lacks that crate. It should share the planning arithmetic with `graph-engine` through a `graph-plan` library.
 
 ## Still unproven
 
+- **Switching lookahead off for live input.** A sampler would want to drop its prefire latency while someone plays it live. That's the same unbuilt path as a latency that changes.
+- **Read-ahead from the timeline**, for lookahead too long to accept as latency (see "Three findings").
 - **Latency that changes while running** (a plug-in reporting a new latency). The graph reads it once, at add. A change needs a recompile, triggered by something the processor reports (a `#[state]`), and a delay that changes length starts empty. The old engine crossfades it. Not built.
 - **Channel counts per port** (mono into stereo, surround). `Format::channels` is one count for the whole graph.
 - **Feedback with a one-block delay; running across several threads** (the old engine uses a pool of lanes); **in-place buffers** (decision 3).
