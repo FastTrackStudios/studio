@@ -1,5 +1,6 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
+   0 ableton
    0 alignment
    0 analysis
    6 audio
@@ -17,9 +18,11 @@
    2 eq
    1 finale-import
    2 graph-engine
+   0 interchange
    4 keyflow-lang
    0 keyflow-lsp
    0 kf
+   0 logic
    1 lyric-alignment
    0 lyrics
    2 metronome
@@ -30,6 +33,7 @@
    7 music-catalog
    2 offline-device
    2 pitch-shifting
+   0 pro-tools
   15 processor
    0 reverb
    0 rpp
