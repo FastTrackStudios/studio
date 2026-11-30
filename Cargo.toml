@@ -31,6 +31,7 @@ contract-allow = ["architect", "schemars", "serde", "thiserror"]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 ableton = { path = "features/project/import/ableton" }
 alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
+amp-sim-dsp = { path = "features/instruments/amp-sim/amp-sim-dsp" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
 audio-controls = { path = "features/ui/kit/audio-controls" }
@@ -78,6 +79,7 @@ interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
 key-bindings = { path = "features/control/key-bindings/key-bindings" }
 keyboard-focus = { path = "features/ui/kit/keyboard-focus" }
+keyflow-annotate = { path = "features/music/keyflow/keyflow-annotate" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 level-scale = { path = "features/ui/kit/level-scale" }
 light-beams = { path = "features/lighting/fixtures/light-beams" }
@@ -123,6 +125,7 @@ pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
 plugin-editor = { path = "features/engine/plugin-hosting/plugin-editor" }
 plugin-faces = { path = "features/ui/kit/plugin-faces" }
+plugin-instance = { path = "features/instruments/shared/plugin-instance" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
 preset-browser = { path = "features/engine/plugin-hosting/preset-browser" }
 pro-tools = { path = "features/project/import/pro-tools" }
@@ -138,7 +141,9 @@ routing = { path = "features/project/routing/routing" }
 rpp = { path = "features/project/import/rpp" }
 rpp-to-project = { path = "features/project/import/rpp-to-project" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
+sampler-bank = { path = "features/instruments/sampler/sampler-bank" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
+sampler-engine = { path = "features/instruments/sampler/sampler-engine" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 saturation-view = { path = "features/dsp/saturation/saturation-view" }
 session-history = { path = "features/project/document/session-history" }
@@ -146,6 +151,7 @@ session-text = { path = "features/project/document/session-text" }
 show = { path = "features/lighting/shows/show" }
 show-player = { path = "features/lighting/shows/show-player" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
+signal-engine = { path = "features/signal/chain/signal-engine" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
 signal-support = { path = "features/signal/chain/signal-support" }
@@ -158,6 +164,8 @@ stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }
 studio-engine = { path = "apps/studio-engine" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
+synth-dsp = { path = "features/instruments/synth/synth-dsp" }
+synth-engine = { path = "features/instruments/synth/synth-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }

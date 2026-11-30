@@ -2,8 +2,9 @@
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    1 ableton
    0 alignment-dsp
+   2 amp-sim-dsp
    0 analysis-dsp
-  11 audio
+  14 audio
    2 audio-controls
    5 audio-device
    2 audio-device-conformance
@@ -20,7 +21,7 @@
    4 components
    0 cradle-mix
    0 daslight
-  13 delay-dsp
+  14 delay-dsp
    0 delay-view
    3 dmx
    0 dmx-artnet
@@ -29,15 +30,15 @@
    0 dmx-out-fake
    0 dock
    1 dock-model
-   3 drum-trigger-dsp
+   4 drum-trigger-dsp
    0 drum-trigger-view
-  31 dsp-core
-  13 dynamics-dsp
+  37 dsp-core
+  14 dynamics-dsp
    0 dynamics-view
   12 effect-stack
    0 engine
    3 engraver
-  15 eq-dsp
+  16 eq-dsp
    3 eq-view
    1 finale-import
   14 fixture
@@ -50,6 +51,7 @@
   23 item
    0 key-bindings
    1 keyboard-focus
+   2 keyflow-annotate
    5 keyflow-lang
    0 keyflow-lsp
    0 kf
@@ -71,7 +73,7 @@
    1 lyrics
    0 lyrics-view
    0 mackie-control
-   3 macro-modulation
+   5 macro-modulation
   14 marker
   10 media
    1 media-conformance
@@ -79,7 +81,7 @@
    2 metronome
   11 mic-modeling-dsp
    0 mic-modeling-view
-   1 midi
+   4 midi
    0 midi-editor-view-model
   14 mixer
    1 mixer-view
@@ -93,51 +95,57 @@
    2 offline-device
   12 patch
    0 pitch-detection-dsp
-  15 pitch-dsp
+  16 pitch-dsp
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-   1 plugin-processors
+   5 plugin-instance
+   2 plugin-processors
    4 preset-browser
    1 pro-tools
-  41 processor
-   5 processor-conformance
+  44 processor
+   8 processor-conformance
   12 project
    3 project-conformance
    0 project-conversion
    0 project-document
-  13 reverb-dsp
+  14 reverb-dsp
    0 reverb-view
   16 routing
    4 rpp
    2 rpp-to-project
-   3 sample-stream
-   0 sampler-dsp
-  13 saturation-dsp
+   8 sample-stream
+   1 sampler-bank
+   4 sampler-dsp
+   0 sampler-engine
+  14 saturation-dsp
    0 saturation-view
    2 session-history
    3 session-text
    9 show
    0 show-player
-   0 signal-dsp
+   1 signal-dsp
+   0 signal-engine
    0 signal-grid
-   2 signal-model
-   0 signal-support
+   4 signal-model
+   3 signal-support
    0 signal-widgets
    4 song-map
    2 sound-card
    1 sound-space
-   5 sound-tags
+   9 sound-tags
    0 stretch-dsp
    2 strip-art
    1 studio-engine
-   9 studio-utils
+  14 studio-utils
+   1 synth-dsp
+   0 synth-engine
    2 system-clock
    5 telemetry
    0 tempo-detect
   18 tempo-map
   14 theme
-  48 time
+  51 time
    2 time-conformance
    0 timecode
    4 timeline
@@ -148,7 +156,7 @@
   28 track
    2 track-conformance
    2 track-fader
-   2 transient-dsp
+   3 transient-dsp
    9 transport
    0 transport-bar
    2 transport-conformance
@@ -157,5 +165,5 @@
    0 transport-sync
    0 valverig-nam
    2 video
-   1 vocal-leveling-dsp
+   2 vocal-leveling-dsp
    0 xtask

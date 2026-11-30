@@ -1,0 +1,25 @@
+[package]
+name = "sampler-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The sampler on the engine: a processor that owns a sampler bank and plays the MIDI it's handed, to the sample"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+architect = { workspace = true, features = ["rt"] }
+audio.workspace = true
+midi.workspace = true
+processor.workspace = true
+sampler-bank.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+hound = { workspace = true }
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true
+sampler-dsp.workspace = true
+tempfile = "3.8"

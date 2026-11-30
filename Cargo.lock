@@ -297,6 +297,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "amp-sim-dsp"
+version = "0.1.0"
+dependencies = [
+ "dsp-core",
+ "facet",
+ "facet-styx",
+ "hound",
+ "neural-amp-modeler",
+ "plugin-instance",
+ "sample-stream",
+ "sha2",
+ "signal-support",
+ "studio-utils",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "analysis-dsp"
 version = "0.1.0"
 dependencies = [
@@ -7167,6 +7185,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyflow-annotate"
+version = "0.1.0"
+
+[[package]]
 name = "keyflow-lang"
 version = "0.1.0"
 dependencies = [
@@ -10588,6 +10610,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-instance"
+version = "0.1.0"
+dependencies = [
+ "facet",
+ "tracing",
+]
+
+[[package]]
 name = "plugin-processors"
 version = "0.1.0"
 dependencies = [
@@ -12087,6 +12117,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sampler-bank"
+version = "0.1.0"
+dependencies = [
+ "amp-sim-dsp",
+ "eyre",
+ "facet",
+ "facet-styx",
+ "hound",
+ "keyflow-annotate",
+ "plugin-instance",
+ "sample-stream",
+ "sampler-dsp",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "sampler-dsp"
 version = "0.1.0"
 dependencies = [
@@ -12100,6 +12148,22 @@ dependencies = [
  "sound-tags",
  "studio-utils",
  "tracing",
+]
+
+[[package]]
+name = "sampler-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "hound",
+ "midi",
+ "processor",
+ "processor-conformance",
+ "sampler-bank",
+ "sampler-dsp",
+ "tempfile",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -12647,6 +12711,19 @@ dependencies = [
  "signal-dsp",
  "tracing",
  "vocal-leveling-dsp",
+]
+
+[[package]]
+name = "signal-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "processor",
+ "processor-conformance",
+ "signal-dsp",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -13833,6 +13910,31 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "synth-dsp"
+version = "0.1.0"
+dependencies = [
+ "plugin-instance",
+ "realfft",
+ "sampler-dsp",
+ "signal-model",
+ "tracing",
+]
+
+[[package]]
+name = "synth-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "plugin-instance",
+ "processor",
+ "processor-conformance",
+ "synth-dsp",
+ "time 0.1.0",
 ]
 
 [[package]]
