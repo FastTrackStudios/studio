@@ -1,0 +1,18 @@
+[package]
+name = "studio-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Builds the engine: names every implementation, wires each to what it needs, and wraps every service in Traced"
+
+[package.metadata.style]
+kind = "assembly"
+
+[dependencies]
+# Contracts: what the apps are handed.
+time.workspace = true
+# Implementations: named here and nowhere else.
+system-clock.workspace = true
+# `Traced`: a span round every service call, added once, here.
+architect = { workspace = true, features = ["tracing"] }

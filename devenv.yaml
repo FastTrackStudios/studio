@@ -1,0 +1,23 @@
+# The dev environment (devenv 2.4): `devenv shell`, or direnv through .envrc.
+# nixpkgs and rust-overlay are devenv-fleet's pins.json revisions (the same as
+# today's Studio), so this shell's rustc is the same store path as every
+# fleet repo's and CI's. Move them only with devenv-fleet.
+require_version: ">=2.4.0"
+inputs:
+  nixpkgs:
+    url: github:NixOS/nixpkgs/8ce4ef6cb6f871616146b9fe26d2a5ae594e94fe
+  rust-overlay:
+    url: github:oxalica/rust-overlay/5b9f1198b59bcb31c5c3250b332e7d77590e6306
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
+    overlays:
+      - default
+  devenv-fleet:
+    url: github:FastTrackStudios/devenv-fleet/8d18c794bb627377415af2aae3f067d136f6ddfd
+    flake: false
+imports:
+  # Rust 1.99.1, mold, just, cargo-rail, kache as RUSTC_WRAPPER when on PATH.
+  # Not devenv-fleet/telemetry: it runs Teley, and this workspace exports
+  # to the host's collector on :4318 (which forwards to OpenObserve).
+  - devenv-fleet/rust
