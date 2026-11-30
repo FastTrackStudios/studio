@@ -1,14 +1,15 @@
-//! The fake keeps the plug-in host's promises, for its hosted plug-in and
-//! its built-in one alike.
+//! The fake host's promises: the plug-in host's, and the processor
+//! contract's for each plug-in's sound.
 
-mod hosted {
-    use plugin_host_fake::{FakeHost, gain};
-
-    plugin_host_conformance::suite!(FakeHost::new, gain());
+mod gain {
+    processor_conformance::suite!(|| plugin_host_fake::audio::GainSound(std::sync::Arc::default()));
 }
 
-mod built_in {
-    use plugin_host_fake::{FakeHost, tone};
+mod tone {
+    processor_conformance::suite!(|| plugin_host_fake::audio::ToneSound::new(std::sync::Arc::default(), 48_000.0));
+}
 
-    plugin_host_conformance::suite!(FakeHost::new, tone());
+/// The plug-in host's promises, kept by the fake host.
+mod host {
+    plugin_host_conformance::suite!(plugin_host_fake::FakeHost::new, plugin_host_fake::gain());
 }

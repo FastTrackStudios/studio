@@ -4,11 +4,19 @@
 //! "hosted" (`clap:com.example.gain`), one built in (`fts:test-tone`): to a
 //! caller they look the same, which is the point. It keeps the same
 //! promises as a real host (`plugin-host-conformance`).
+//!
+//! It also makes each instance's sound ([`FakeHost::processor`]), as a real
+//! host's implementation would for the assembly: the gain and the tone,
+//! following their values ([`audio`]).
+
+pub mod audio;
 
 use std::{
     collections::BTreeMap,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
+
+use processor::Processor;
 
 use parameters::{Normalized, Parameter, ParameterId, Taper, Unit};
 use plugin_host::{
@@ -91,6 +99,23 @@ fn made() -> Vec<Made> {
 struct Running {
     instance: Instance,
     values: BTreeMap<ParameterId, Normalized>,
+    /// Its values as its sound reads them.
+    live: Arc<audio::Live>,
+}
+
+impl Running {
+    /// Work out what its sound reads from its values.
+    fn publish(&self, parameters: &[Parameter]) {
+        let plain = |id: ParameterId| {
+            let parameter = parameters.iter().find(|parameter| parameter.id == id);
+            parameter.zip(self.values.get(&id)).map(|(parameter, value)| parameter.plain(*value))
+        };
+        let db = plain(ParameterId::Number(0)).unwrap_or(0.0);
+        let invert = plain(ParameterId::Number(1)).unwrap_or(0.0) >= 0.5;
+        let factor = 10f64.powf(db / 20.0) * if invert { -1.0 } else { 1.0 };
+        let pitch = plain(ParameterId::name("pitch")).unwrap_or(440.0);
+        self.live.set(factor as f32, pitch as f32);
+    }
 }
 
 #[derive(Default)]
@@ -134,6 +159,22 @@ impl FakeHost {
         let health = inner.health.get(&plugin).cloned().unwrap_or_default().after_crash(why);
         inner.health.insert(plugin, health);
         Ok(())
+    }
+
+    /// The sound of `instance`, at `rate`: what the assembly puts in the
+    /// graph for it. Refused for an instance that's gone or has crashed.
+    pub fn processor(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
+        let (plugin, live, lifecycle) = self.with_running(instance, |running| {
+            Ok((running.instance.plugin.clone(), running.live.clone(), running.instance.lifecycle.clone()))
+        })?;
+        if let Lifecycle::Crashed { why } = lifecycle {
+            return Err(PluginError::Crashed { why });
+        }
+        if plugin == gain() {
+            Ok(Box::new(audio::GainSound(live)))
+        } else {
+            Ok(Box::new(audio::ToneSound::new(live, rate)))
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -243,20 +284,20 @@ impl PluginHost for FakeHost {
             .iter()
             .map(|parameter| (parameter.id.clone(), parameter.default_position()))
             .collect();
-        inner.instances.insert(
-            instance,
-            Running {
-                instance: Instance {
-                    id: instance,
-                    plugin: id,
-                    lifecycle: Lifecycle::Inactive,
-                    latency: made.latency,
-                    tail: made.tail,
-                    editor: None,
-                },
-                values,
+        let running = Running {
+            instance: Instance {
+                id: instance,
+                plugin: id,
+                lifecycle: Lifecycle::Inactive,
+                latency: made.latency,
+                tail: made.tail,
+                editor: None,
             },
-        );
+            values,
+            live: Arc::default(),
+        };
+        running.publish(&made.parameters);
+        inner.instances.insert(instance, running);
         Ok(instance)
     }
 
@@ -299,8 +340,10 @@ impl PluginHost for FakeHost {
         let described = self.parameter(instance, &parameter)?;
         // On a step, as the plug-in would hold it.
         let value = described.normalize(described.plain(value));
+        let parameters = self.parameters(instance)?;
         self.with_running(instance, |running| {
             running.values.insert(parameter, value);
+            running.publish(&parameters);
             Ok(())
         })
     }
@@ -326,6 +369,7 @@ impl PluginHost for FakeHost {
         let values = decode(&parameters, &state)?;
         self.with_running(instance, |running| {
             running.values.extend(values);
+            running.publish(&parameters);
             Ok(())
         })
     }
@@ -381,5 +425,59 @@ mod tests {
         let host = FakeHost::new();
         let instance = host.instantiate(tone()).unwrap();
         assert!(matches!(host.load_state(instance, State(vec![1, 2, 3])), Err(PluginError::BadState { .. })));
+    }
+}
+
+#[cfg(test)]
+mod sound {
+    use ::audio::Audio;
+    use processor::{Format as Buffers, Rig};
+    use time::{Block, SampleRate};
+
+    use super::*;
+
+    const FORMAT: Buffers = Buffers {
+        max_frames: 128,
+        channels: 2,
+        events: 8,
+    };
+
+    #[test]
+    fn the_gain_follows_its_values_from_the_next_block() {
+        let host = FakeHost::new();
+        let instance = host.instantiate(gain()).unwrap();
+        let mut sound = host.processor(instance, 48_000.0).unwrap();
+        let mut rig = Rig::new(&*sound, &FORMAT);
+        let block = Block::new(0, 128, SampleRate::constant(48_000));
+        let mut run = |rig: &mut Rig| {
+            rig.clear_inputs(128);
+            rig.input::<Audio>(0).unwrap().channel_mut(0).fill(0.5);
+            rig.run(&mut *sound, &block);
+            rig.output::<Audio>(0).unwrap().channel(0)[0]
+        };
+        assert_eq!(run(&mut rig), 0.5, "0 dB");
+        let gain = &host.parameters(instance).unwrap()[0];
+        host.set_value(instance, 0.into(), gain.normalize(-6.0)).unwrap();
+        host.set_value(instance, 1.into(), Normalized::new(1.0)).unwrap();
+        let heard = run(&mut rig);
+        assert!((heard + 0.5 * 10f32.powf(-6.0 / 20.0)).abs() < 1e-6, "{heard}");
+    }
+
+    #[test]
+    fn the_tone_plays_while_a_note_is_held_its_latency_late_and_a_crashed_instance_has_no_sound() {
+        let host = FakeHost::new();
+        let instance = host.instantiate(tone()).unwrap();
+        let mut sound = host.processor(instance, 48_000.0).unwrap();
+        assert_eq!(sound.latency(), host.instance(instance).unwrap().latency.0, "it declares what the host reports");
+        let mut rig = Rig::new(&*sound, &FORMAT);
+        rig.clear_inputs(128);
+        rig.input::<midi::Midi>(0).unwrap().push(midi::MidiEvent::note_on(10, 0, 60, 127));
+        rig.run(&mut *sound, &Block::new(0, 128, SampleRate::constant(48_000)));
+        let left = rig.output::<Audio>(0).unwrap().channel(0);
+        let first = left.iter().position(|sample| *sample != 0.0);
+        // The note on frame 10, heard 64 frames later.
+        assert_eq!(first, Some(10 + 64));
+        host.crash(instance, "test").unwrap();
+        assert!(matches!(host.processor(instance, 48_000.0), Err(PluginError::Crashed { .. })));
     }
 }

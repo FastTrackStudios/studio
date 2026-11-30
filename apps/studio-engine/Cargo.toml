@@ -52,6 +52,20 @@ audio-item-player.workspace = true
 midi-item-document.workspace = true
 midi-item-player.workspace = true
 click-instrument.workspace = true
+# Effects: each slot in its node (bypass, wet, latency-aligned dry), the
+# chains it names, the built-in effects and instruments, and plug-in hosting.
+effect-slot.workspace = true
+fx-chain.workspace = true
+parameters.workspace = true
+plugin-host.workspace = true
+reverb-engine.workspace = true
+reverb-dsp.workspace = true
+synth-engine.workspace = true
+synth-dsp.workspace = true
+sampler-engine.workspace = true
+sampler-bank.workspace = true
+signal-engine.workspace = true
+signal-dsp.workspace = true
 media-store.workspace = true
 session-history.workspace = true
 # `Traced`: a span round every service call, added once, here. `BlockStats`
@@ -67,6 +81,8 @@ tracing.workspace = true
 
 [dev-dependencies]
 comping.workspace = true
+# Hosted effects through the fake host's two made-up plug-ins (tests/effects.rs).
+plugin-host-fake.workspace = true
 routing.workspace = true
 time-conformance.workspace = true
 midi-conventions.workspace = true

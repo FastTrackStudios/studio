@@ -4318,6 +4318,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "effect-slot"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "effect-stack"
 version = "0.1.0"
 dependencies = [
@@ -10952,9 +10964,14 @@ dependencies = [
 name = "plugin-host-fake"
 version = "0.1.0"
 dependencies = [
+ "audio",
+ "midi",
  "parameters",
  "plugin-host",
  "plugin-host-conformance",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -12077,6 +12094,21 @@ dependencies = [
  "realfft",
  "symphonium",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "reverb-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "reverb-dsp",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -13812,6 +13844,8 @@ dependencies = [
  "comping",
  "divan",
  "dmx",
+ "effect-slot",
+ "fx-chain",
  "graph",
  "graph-engine",
  "hound",
@@ -13826,17 +13860,28 @@ dependencies = [
  "midi-item-player",
  "mixer",
  "offline-device",
+ "parameters",
+ "plugin-host",
+ "plugin-host-fake",
  "processor",
  "project",
  "project-graph",
+ "reverb-dsp",
+ "reverb-engine",
  "routing",
  "rpp",
  "rpp-to-project",
+ "sampler-bank",
+ "sampler-engine",
  "schemars",
  "serde",
  "serde_json",
  "session-history",
+ "signal-dsp",
+ "signal-engine",
  "sound-card",
+ "synth-dsp",
+ "synth-engine",
  "system-clock",
  "telemetry",
  "tempo-map",
