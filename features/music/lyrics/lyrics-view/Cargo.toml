@@ -1,0 +1,30 @@
+[package]
+name = "lyrics-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The lyrics panel, in its three views (Audience, Performer, Confidence), over the lyrics model"
+
+[package.metadata.style]
+kind = "ui"
+
+[features]
+# The panel (`view`): Dioxus. On by default so the crate's own build covers
+# it (old Studio's was off by default, for Session's engine, which now reads
+# `lyrics` itself).
+default = ["view"]
+view = ["dep:dioxus", "dep:futures-channel", "dep:futures-util", "dep:web-time", "dep:wasm-bindgen-futures", "dep:gloo-timers"]
+# `Lyrics::from_lrc`: timed lines from a synced `.lrc`.
+lrc = ["lyrics/lrc"]
+
+[dependencies]
+lyrics.workspace = true
+dioxus = { workspace = true, optional = true }
+futures-channel = { version = "0.3", optional = true }
+futures-util = { workspace = true, optional = true }
+web-time = { version = "1", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = { version = "0.4", optional = true }
+gloo-timers = { version = "0.3", features = ["futures"], optional = true }

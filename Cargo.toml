@@ -74,6 +74,7 @@ lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
 logic = { path = "features/project/import/logic" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
+lyrics-view = { path = "features/music/lyrics/lyrics-view" }
 media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }
 media-store = { path = "features/project/media/media-store" }

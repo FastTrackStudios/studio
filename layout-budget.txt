@@ -10,8 +10,8 @@
    4 audio-item
    2 audio-item-document
    2 audio-item-player
-   7 chord-chart
-   9 color-palette
+   8 chord-chart
+  10 color-palette
    0 daslight
    0 delay-dsp
    2 dmx
@@ -47,7 +47,8 @@
    7 lighting-vocabulary
    0 logic
    1 lyric-alignment
-   0 lyrics
+   1 lyrics
+   0 lyrics-view
    7 media
    1 media-conformance
    2 media-store
@@ -56,7 +57,7 @@
    1 midi
    0 modulation-dsp
    1 multiband-dsp
-   8 music-catalog
+   9 music-catalog
    2 offline-device
    2 pitch-dsp
    0 plugin-faces
