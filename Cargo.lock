@@ -7289,6 +7289,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rig-support"
+version = "0.1.0"
+dependencies = [
+ "facet",
+ "facet-styx",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"

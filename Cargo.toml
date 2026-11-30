@@ -96,6 +96,7 @@ reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 rig-dsp = { path = "features/instruments/shared/rig-dsp" }
 rig-grid = { path = "features/instruments/shared/rig-grid" }
 rig-model = { path = "features/instruments/shared/rig-model" }
+rig-support = { path = "features/instruments/shared/rig-support" }
 rpp = { path = "features/project/import/rpp" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }

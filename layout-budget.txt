@@ -70,6 +70,7 @@
    0 rig-dsp
    0 rig-grid
    1 rig-model
+   0 rig-support
    1 rpp
    3 sample-stream
    0 sampler-dsp
