@@ -45,6 +45,7 @@
    1 lyric-alignment
    0 lyrics
    0 macro-modulation
+   0 marker
    8 media
    1 media-conformance
    2 media-store
