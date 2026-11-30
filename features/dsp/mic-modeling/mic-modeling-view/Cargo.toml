@@ -1,0 +1,45 @@
+[package]
+name = "mic-modeling-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The mic modeller's face: its plug-in editor"
+
+[package.metadata.style]
+kind = "ui"
+
+# Old Studio's plugin-ui feature names, kept so the code's cfgs are as they
+# were. `mic-ui` builds dioxus-native, whose network stack needs
+# OpenSSL, which the dev shell does not carry yet.
+[features]
+default = []
+mic-ui = ["dep:plugin-core", "plugin-core/fx-mic", "plugin-core/editor", "dep:dioxus", "dep:fts-audio-ui", "dep:nice-plug", "dep:nice-plug-dioxus"]
+
+[dependencies]
+# To redirect to the `mic-modeling` contract once it exists: the face reads the
+# effect's parameters and profiles from the library today.
+mic-modeling-dsp.workspace = true
+dsp-core.workspace = true
+anyrender.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+dioxus = { workspace = true, optional = true }
+fts-audio-ui = { workspace = true, optional = true }
+plugin-core = { workspace = true, optional = true }
+nice-plug = { workspace = true, optional = true }
+nice-plug-dioxus = { workspace = true, optional = true }
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true
+
+[dev-dependencies]
+nice-plug.workspace = true
+serde_json.workspace = true
+
+[[test]]
+name = "param_round_trip"
+path = "tests/param_round_trip.rs"
+required-features = ["mic-ui"]
+
