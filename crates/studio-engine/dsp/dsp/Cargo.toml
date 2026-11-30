@@ -95,3 +95,164 @@ required-features = ["mic", "reverb"]
 [[example]]
 name = "reverb_costs"
 required-features = ["reverb"]
+
+# The effects' reference renders, restored from b79cf3475^ (it deleted the
+# tests and kept the references). Branch ref/dsp-goldens only: a baseline of
+# the old code, never merged.
+[[test]]
+name = "golden_comp"
+path = "comp/tests/golden.rs"
+required-features = ["comp"]
+
+[[test]]
+name = "golden_delay"
+path = "delay/tests/golden.rs"
+required-features = ["delay"]
+
+[[test]]
+name = "golden_eq"
+path = "eq/tests/golden.rs"
+required-features = ["eq"]
+
+[[test]]
+name = "golden_reverb"
+path = "reverb/tests/golden.rs"
+required-features = ["reverb"]
+
+[[test]]
+name = "golden_saturate"
+path = "saturate/tests/golden.rs"
+required-features = ["saturate"]
+
+# The families' pure-DSP unit and property tests, restored from b79cf3475^
+# (the UI, plugin-parameter and screenshot tests are not: dsp has no UI now).
+
+[[test]]
+name = "eq_api"
+path = "eq/tests/api.rs"
+required-features = ["eq"]
+
+[[test]]
+name = "eq_bandpass"
+path = "eq/tests/bandpass.rs"
+required-features = ["eq"]
+
+[[test]]
+name = "eq_engine"
+path = "eq/tests/engine.rs"
+required-features = ["eq"]
+
+[[test]]
+name = "eq_model"
+path = "eq/tests/model.rs"
+required-features = ["eq"]
+
+[[test]]
+name = "eq_overheads_preset"
+path = "eq/tests/overheads_preset.rs"
+required-features = ["eq"]
+
+[[test]]
+name = "eq_shelf_probe"
+path = "eq/tests/shelf_probe.rs"
+required-features = ["eq"]
+
+[[test]]
+name = "delay_shifter_quality"
+path = "delay/tests/shifter_quality.rs"
+required-features = ["delay"]
+
+[[test]]
+name = "reverb_cloud_character"
+path = "reverb/tests/cloud_character.rs"
+required-features = ["reverb"]
+
+[[test]]
+name = "reverb_conv_mod"
+path = "reverb/tests/conv_mod.rs"
+required-features = ["reverb"]
+
+[[test]]
+name = "reverb_engine_params"
+path = "reverb/tests/engine_params.rs"
+required-features = ["reverb"]
+
+[[test]]
+name = "reverb_generator_params"
+path = "reverb/tests/generator_params.rs"
+required-features = ["reverb"]
+
+[[test]]
+name = "reverb_impulse_params"
+path = "reverb/tests/impulse_params.rs"
+required-features = ["reverb"]
+
+[[test]]
+name = "reverb_ir_metrics"
+path = "reverb/tests/ir_metrics.rs"
+required-features = ["reverb"]
+
+[[test]]
+name = "reverb_ir_samples"
+path = "reverb/tests/ir_samples.rs"
+required-features = ["reverb"]
+
+# reverb/tests/pattern_lanes.rs is restored but not built: it sets
+# `TriggerEngine.sync_index`, which dsp-core replaced with `division:
+# SyncDivision` after b79cf3475^. Making it compile changes the test body, not
+# a path, so it waits for whoever ports it.
+
+[[test]]
+name = "reverb_stability"
+path = "reverb/tests/stability.rs"
+required-features = ["reverb"]
+
+[[test]]
+name = "reverb_true_stereo"
+path = "reverb/tests/true_stereo.rs"
+required-features = ["reverb"]
+
+[[test]]
+name = "reverb_voice_params"
+path = "reverb/tests/voice_params.rs"
+required-features = ["reverb"]
+
+[[test]]
+name = "comp_capture_release"
+path = "comp/tests/capture_release.rs"
+required-features = ["comp"]
+
+[[test]]
+name = "comp_gain_law"
+path = "comp/tests/gain_law.rs"
+required-features = ["comp"]
+
+[[test]]
+name = "comp_model"
+path = "comp/tests/model.rs"
+required-features = ["comp"]
+
+[[test]]
+name = "saturate_bluebox"
+path = "saturate/tests/bluebox.rs"
+required-features = ["saturate"]
+
+[[test]]
+name = "saturate_bluebox_no_alloc"
+path = "saturate/tests/bluebox_no_alloc.rs"
+required-features = ["saturate"]
+
+[[test]]
+name = "saturate_deluxe"
+path = "saturate/tests/deluxe.rs"
+required-features = ["saturate"]
+
+[[test]]
+name = "saturate_shaper_contract"
+path = "saturate/tests/shaper_contract.rs"
+required-features = ["saturate"]
+
+[[test]]
+name = "saturate_gain_comp"
+path = "saturate/tests/gain_comp.rs"
+required-features = ["saturate-profiles", "stack"]
