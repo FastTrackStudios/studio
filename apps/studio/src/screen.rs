@@ -251,7 +251,9 @@ impl Screen {
         self.frames.set(frame);
         let now = self.now();
         if let Some(hub) = &self.platform.hub {
-            hub.borrow_mut().receive();
+            let mut hub = hub.borrow_mut();
+            hub.receive();
+            hub.keep_time(now);
         }
         let arrived = self.platform.studio.borrow_mut().receive(now);
         self.meter.borrow_mut().took_in(arrived.frames);
@@ -340,6 +342,8 @@ pub fn App() -> Element {
     use_dock_provider(sets, class, catalog());
 
     rsx! {
+        // The mixer's controls are written in Tailwind classes: its compiled sheet.
+        style { {mixer_view::TAILWIND_CSS} }
         div {
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:#09090b; color:#e4e4e7; \
                     font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
@@ -372,13 +376,15 @@ fn catalog() -> Catalog {
 /// The one layout: the transport along the top, the arrangement, the mixer below.
 fn screensets() -> Screensets {
     let mut space = Dockspace::empty();
-    for (kind, place) in [
-        ("transport", Place::Edge(Side::Top)),
-        ("arrangement", Place::Center),
-        ("mixer", Place::Edge(Side::Bottom)),
-    ] {
-        space.open(kind, place).expect("an empty dockspace takes each panel once");
+    for kind in catalog().kinds() {
+        let id = space.open(kind.kind, kind.home).expect("an empty dockspace takes each panel once");
+        // The model opens every stack bare; the kind says whether it has tabs.
+        let (_, stack) = space.locate(id).expect("just opened");
+        space.set_chrome(stack, kind.chrome).expect("its own stack");
     }
+    // The transport is one row of buttons; the mixer's strips want room.
+    space.set_edge_size(Side::Top, 64.0);
+    space.set_edge_size(Side::Bottom, 300.0);
     let set = Screenset::new("Studio").with(FormClass::Desk, space);
     let id = set.id;
     let mut sets = Screensets::new(vec![set]);

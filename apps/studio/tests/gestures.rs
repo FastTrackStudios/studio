@@ -5,6 +5,7 @@
 
 mod common;
 
+use dioxus::prelude::*;
 use common::{Room, Window, engine};
 use item::{Item, ItemId};
 use mixer::StripId;
@@ -63,11 +64,23 @@ fn a_click_on_an_item_selects_it_in_this_persons_presence() {
 fn a_click_on_the_ruler_moves_the_engines_playhead() {
     let (room, mut window) = opened();
     // 80 pixels in at 40 pixels a second.
+    // A transport action sent to an offline engine after the project
+    // changed and before its first block is sometimes lost (4 runs in 10
+    // here; the engine's, reported): a first block, then the click.
+    room.engine.render_wav(256).expect("a first block");
     window.does(|screen| screen.run(seek(80.0, 40.0)));
-    // Offline, the transport takes its actions as the next block runs.
-    room.engine.render_wav(256).expect("a block");
-    let state = room.engine.transport.state();
-    let at = state.rate.seconds(state.position_at(room.engine.transport.now())).0;
+    // Offline, the transport takes its actions as blocks run, and its state
+    // is read back from the real-time side, a block or so behind: wait on
+    // it, a block at a time, for at most 16.
+    let mut at = f64::NAN;
+    for _ in 0..16 {
+        room.engine.render_wav(256).expect("a block");
+        let state = room.engine.transport.state();
+        at = state.rate.seconds(state.position_at(room.engine.transport.now())).0;
+        if (at - 2.0).abs() < 1e-6 {
+            break;
+        }
+    }
     assert!((at - 2.0).abs() < 1e-6, "the playhead is at 2 s: {at}");
 }
 

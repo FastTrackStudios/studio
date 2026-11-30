@@ -14,7 +14,7 @@ use std::sync::Arc;
 use carrier::CarrierRef;
 use project::{Project, ProjectRef};
 use session_text::changes;
-use studio_engine::Engine;
+use studio_engine::{Engine, Output};
 use sync::{SharedDocument, SharedDocumentRef};
 
 use crate::link::{Arrived, Link};
@@ -24,7 +24,14 @@ pub struct Hub {
     engine: Arc<Engine>,
     copy: ProjectRef,
     link: Link,
+    /// Offline, when time was last kept, and the frames owed below one.
+    kept: Option<f64>,
+    owed: f64,
+    rendered: Vec<f32>,
 }
+
+/// The most an offline engine renders at once to catch up: a second.
+const MOST_SECONDS: f64 = 1.0;
 
 impl Hub {
     /// Put `engine` in the session through `copy` (a new, empty copy of the
@@ -34,6 +41,9 @@ impl Hub {
             engine,
             copy,
             link: Link::new(shared, carrier),
+            kept: None,
+            owed: 0.0,
+            rendered: Vec::new(),
         };
         hub.engine_changed();
         hub
@@ -51,6 +61,26 @@ impl Hub {
             self.follow();
         }
         arrived
+    }
+
+    /// An engine with no sound card renders only when asked. So that time
+    /// passes for it as for a sound card (the playhead moves, the meters
+    /// read), render what the clock says is due, at `now_ms`. Nothing for
+    /// an engine on a sound card, or the first time.
+    pub fn keep_time(&mut self, now_ms: f64) {
+        if self.engine.config.output != Output::Offline {
+            return;
+        }
+        let Some(last) = self.kept.replace(now_ms) else { return };
+        let seconds = ((now_ms - last) / 1_000.0).clamp(0.0, MOST_SECONDS);
+        self.owed += seconds * f64::from(self.engine.config.rate.hz());
+        let frames = self.owed.floor();
+        self.owed -= frames;
+        if frames >= 1.0
+            && let Err(why) = self.engine.render_into(frames as u64, &mut self.rendered)
+        {
+            tracing::warn!(error = %why, "the offline engine didn't render");
+        }
     }
 
     /// Now and then: say what the copy has, so anyone missing something gets it.
