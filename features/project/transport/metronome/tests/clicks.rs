@@ -3,7 +3,7 @@
 
 use audio::Audio;
 use metronome::{LEVEL, Metronome, PITCH, SECONDS};
-use processor::{Format, Processor, Rig, conformance};
+use processor::{Format, Processor, Rig};
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 
@@ -91,11 +91,6 @@ fn onsets(left: &[f32]) -> Vec<usize> {
     (0..left.len())
         .filter(|n| left[*n] == LEVEL && (*n == 0 || left[n - 1] == 0.0 || left[*n] != left[n - 1]))
         .collect()
-}
-
-#[test]
-fn it_passes_the_processor_checks() {
-    assert_eq!(conformance(&mut Metronome::new(RATE), &FORMAT), Ok(()));
 }
 
 #[test]

@@ -16,8 +16,11 @@ const OUR_CRATES: &str = "# ── our crates";
 
 /// Make the crate, and add it to the root manifest. Returns its folder.
 pub fn create(root: &Path, kind: &str, name: &str, feature: Option<&str>) -> Result<String, String> {
-    let kind =
-        Kind::parse(kind).ok_or_else(|| format!("\"{kind}\" isn't a kind: use contract, library, impl, fake, ui, assembly or app"))?;
+    let kind = Kind::parse(kind)
+        .ok_or_else(|| format!("\"{kind}\" isn't a kind: use contract, library, impl, fake, conformance, ui, assembly or app"))?;
+    if kind == Kind::Conformance && !name.ends_with("-conformance") {
+        return Err(format!("a suite is named for its contract: `<contract>-conformance`, not `{name}`"));
+    }
     let folder = folder(kind, name, feature)?;
     let dir = root.join(&folder);
     if dir.exists() {
@@ -60,8 +63,11 @@ fn folder(kind: Kind, name: &str, feature: Option<&str>) -> Result<String, Strin
         }
     }
     match (kind, feature) {
-        (Kind::Contract, None) => Ok(format!("foundation/{name}")),
-        (Kind::Contract | Kind::Library | Kind::Impl | Kind::Fake | Kind::Ui, Some(feature)) => Ok(format!("features/{feature}/{name}")),
+        // A foundation contract's suite sits beside it.
+        (Kind::Contract | Kind::Conformance, None) => Ok(format!("foundation/{name}")),
+        (Kind::Contract | Kind::Library | Kind::Impl | Kind::Fake | Kind::Conformance | Kind::Ui, Some(feature)) => {
+            Ok(format!("features/{feature}/{name}"))
+        }
         (Kind::Library | Kind::Impl | Kind::Fake | Kind::Ui, None) => Err(format!(
             "a {} lives in a feature: cargo xtask new {} {name} <area>/<feature>",
             kind.name(),
@@ -109,6 +115,7 @@ fn files(kind: Kind, name: &str) -> Vec<(&'static str, String)> {
             "src/lib.rs",
             "//! TODO: which contract this fakes, in memory. It runs that contract's conformance tests.\n",
         ),
+        Kind::Conformance => ("src/lib.rs", CONFORMANCE),
         Kind::Ui => (
             "src/lib.rs",
             "//! TODO: the screen for which idea. Every gesture is a pure function, tested.\n",
@@ -126,6 +133,18 @@ const CONTRACT: &str = "//! TODO: what this contract is: its values, actions, th
 #![no_std]
 #![forbid(unsafe_code)]
 ";
+
+/// A suite: every promise a `pub fn` taking a way to make one, and `suite!`
+/// naming every one, which `cargo xtask layout` checks.
+const CONFORMANCE: &str = r#"//! TODO: which contract's promises these are. Every implementation of it,
+//! fakes included, runs them: `<name>::suite!(<a way to make one>)` in a test.
+
+/// Each promise is a test in the crate that calls this.
+#[macro_export]
+macro_rules! suite {
+    ($new:expr) => {};
+}
+"#;
 
 const APP: &str = r#"//! TODO: what this program is for.
 
@@ -283,7 +302,18 @@ mod tests {
         assert_eq!(app[1].0, "src/main.rs");
         assert!(app[1].1.contains("telemetry::setup::init"));
 
-        for kind in [Kind::Library, Kind::Impl, Kind::Fake, Kind::Ui, Kind::Assembly] {
+        let suite = files(Kind::Conformance, "track-conformance");
+        assert!(suite[0].1.contains("kind = \"conformance\"") && suite[1].1.contains("macro_rules! suite"));
+        assert_eq!(
+            folder(Kind::Conformance, "track-conformance", Some("project/tracks")).unwrap(),
+            "features/project/tracks/track-conformance"
+        );
+        assert_eq!(
+            folder(Kind::Conformance, "time-conformance", None).unwrap(),
+            "foundation/time-conformance"
+        );
+
+        for kind in [Kind::Library, Kind::Impl, Kind::Fake, Kind::Conformance, Kind::Ui, Kind::Assembly] {
             let files = files(kind, "x");
             assert!(files[0].1.contains(&format!("kind = \"{}\"", kind.name())));
             assert!(!files[1].1.contains("no_std"));

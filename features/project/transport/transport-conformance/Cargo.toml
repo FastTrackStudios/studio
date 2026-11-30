@@ -9,7 +9,7 @@ description = "The transport contract's promises, as tests every Transport runs"
 # A library only tests use: each implementation of `Transport` takes it as a
 # dev-dependency and runs `suite!`.
 [package.metadata.style]
-kind = "library"
+kind = "conformance"
 
 [dependencies]
 transport.workspace = true

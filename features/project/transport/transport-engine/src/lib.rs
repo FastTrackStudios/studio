@@ -90,15 +90,6 @@ impl Processor for TransportProcessor {
     }
 }
 
-impl TransportProcessor {
-    /// The state as of the last block. The controller's `state()` reaches it
-    /// once the state pump has run, so a test driving the pair by hand can
-    /// wait for exactly this.
-    pub fn state(&self) -> TransportState {
-        self.state.get()
-    }
-}
-
 impl TransportController {
     /// Run an action. Checked with the same rule the processor applies,
     /// against the state everything already sent will leave, then queued

@@ -40,12 +40,22 @@ impl OfflineDevice {
     /// the config allows, and return what it played. Refused if it isn't
     /// open.
     pub fn render(&mut self, frames: u64) -> Result<Rendered, DeviceError> {
+        let channels = self.status.config.map_or(0, |config| usize::from(config.channels));
+        let mut samples = Vec::with_capacity(usize::try_from(frames).unwrap_or(0).saturating_mul(channels));
+        let start = self.status.frames;
+        let config = self.render_into(frames, &mut samples)?;
+        Ok(Rendered { config, start, samples })
+    }
+
+    /// [`render`](Self::render), appending to `samples`: with room for
+    /// them already, it allocates nothing, so a test can count what the
+    /// real-time side allocates while rendering.
+    pub fn render_into(&mut self, frames: u64, samples: &mut Vec<f32>) -> Result<Config, DeviceError> {
         let (Some((callback, out)), Some(config)) = (&mut self.open, self.status.config) else {
             return Err(DeviceError::NotOpen);
         };
         let channels = usize::from(config.channels);
         let start = self.status.frames;
-        let mut samples = Vec::with_capacity(usize::try_from(frames).unwrap_or(0).saturating_mul(channels));
         while self.status.frames < start + frames {
             let left = start + frames - self.status.frames;
             let length = u32::try_from(left).map_or(config.block_frames, |left| left.min(config.block_frames));
@@ -55,7 +65,7 @@ impl OfflineDevice {
             }
             self.status.frames += u64::from(length);
         }
-        Ok(Rendered { config, start, samples })
+        Ok(config)
     }
 }
 
@@ -100,16 +110,14 @@ pub fn save_wav(rendered: &Rendered, path: &Path) -> Result<(), hound::Error> {
 
 #[cfg(test)]
 mod tests {
-    use audio_device::conformance;
-
     use super::*;
 
-    #[test]
-    fn it_keeps_every_promise_a_device_makes() {
-        conformance::device(&mut OfflineDevice::new(), |device, frames| {
-            device.render(frames).expect("it's open");
-        });
-    }
+    /// The config the tests open with: blocks of at most 100 frames.
+    const CONFIG: Config = Config {
+        rate: time::SampleRate::constant(48_000),
+        block_frames: 100,
+        channels: 2,
+    };
 
     /// A ramp: frame `n` of the clock is `n`, on the left; minus that on the right.
     fn ramp(config: Config) -> OfflineDevice {
@@ -127,7 +135,7 @@ mod tests {
 
     #[test]
     fn it_renders_frame_after_frame_interleaved_and_carries_on_from_there() {
-        let mut device = ramp(conformance::CONFIG);
+        let mut device = ramp(CONFIG);
         let first = device.render(250).unwrap();
         assert_eq!((first.start, first.frames()), (0, 250));
         assert_eq!(first.samples[..6], [0.0, -0.0, 1.0, -1.0, 2.0, -2.0]);
@@ -147,7 +155,7 @@ mod tests {
 
     #[test]
     fn a_wav_file_holds_exactly_what_was_rendered() {
-        let rendered = ramp(conformance::CONFIG).render(1_000).unwrap();
+        let rendered = ramp(CONFIG).render(1_000).unwrap();
         let mut file = io::Cursor::new(Vec::new());
         write_wav(&rendered, &mut file).unwrap();
         file.set_position(0);

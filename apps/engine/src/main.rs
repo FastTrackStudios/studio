@@ -3,15 +3,17 @@
 //! ```text
 //! engine [serve] [--addr 127.0.0.1:7410] [--output card|offline] [--block 256]
 //! engine play | stop | seek <seconds> | status | stats
+//! engine open <song.json>                            a project description, as one step
 //! engine render --seconds <n> --out <file.wav>      (the offline output only)
-//! engine do <action> [field=value…]                   any action, e.g. `do set_tempo bpm=90`
+//! engine do <action> [field=value…]                   any action, e.g. `do set_tempo bpm=90`,
+//!                                                    `do add_track 'track={"id":1,"name":"Kick"}'`
 //! engine actions                                     every action, from the engine's schema
 //! ```
 //!
 //! `serve` runs the engine and serves it over HTTP (routes in `http.rs`) and
 //! MCP (`POST /mcp`). Every other command is a client of a running engine,
 //! at `STUDIO_ENGINE` (default `http://127.0.0.1:7410`). Every front end
-//! sends the same `TransportAction` value to the one `execute`.
+//! sends the same `EngineAction` value to the one `execute`.
 
 mod cli;
 mod http;

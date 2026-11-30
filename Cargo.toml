@@ -19,6 +19,9 @@ publish = false
 # Read by `cargo xtask layout`.
 [workspace.metadata.style]
 folders = "features"
+# The plan's step 0: an implementation is used by assemblies only, so editing
+# one recompiles at most three crates (itself aside), recorded or not.
+impl-recompile-limit = 3
 # Outside crates a contract may depend on. `architect` is the service macro;
 # a contract uses it with no features, so it stays no_std. `schemars` lists
 # an action enum's variants for the CLI and MCP, so those can't drift from it.
@@ -31,6 +34,10 @@ alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
 audio-device = { path = "features/engine/devices/audio-device" }
+audio-device-conformance = { path = "features/engine/devices/audio-device-conformance" }
+audio-item = { path = "features/items/audio/audio-item" }
+audio-item-document = { path = "features/items/audio/audio-item-document" }
+audio-item-player = { path = "features/items/audio/audio-item-player" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
 daslight = { path = "features/lighting/daslight/daslight" }
@@ -47,6 +54,7 @@ finale-import = { path = "features/music/finale-import/finale-import" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
 interchange = { path = "features/project/import/interchange" }
+item = { path = "features/items/shared/item" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 light-beams = { path = "features/lighting/fixtures/light-beams" }
 light-colour = { path = "features/lighting/effects/light-colour" }
@@ -61,6 +69,9 @@ lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
 logic = { path = "features/project/import/logic" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
+media = { path = "features/project/media/media" }
+media-conformance = { path = "features/project/media/media-conformance" }
+media-store = { path = "features/project/media/media-store" }
 metronome = { path = "features/project/transport/metronome" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
 midi = { path = "foundation/midi" }
@@ -71,7 +82,11 @@ offline-device = { path = "features/engine/devices/offline-device" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
+processor-conformance = { path = "foundation/processor-conformance" }
+project = { path = "features/project/document/project" }
+project-conformance = { path = "features/project/document/project-conformance" }
 project-conversion = { path = "features/project/import/project-conversion" }
+project-document = { path = "features/project/document/project-document" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 rpp = { path = "features/project/import/rpp" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
@@ -81,6 +96,10 @@ studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 time = { path = "foundation/time" }
+time-conformance = { path = "foundation/time-conformance" }
+track = { path = "features/project/tracks/track" }
+track-conformance = { path = "features/project/tracks/track-conformance" }
+track-fader = { path = "features/project/tracks/track-fader" }
 transient-dsp = { path = "features/dsp/transient/transient-dsp" }
 transport = { path = "features/project/transport/transport" }
 transport-conformance = { path = "features/project/transport/transport-conformance" }
@@ -92,8 +111,8 @@ vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
 # ── outside crates ──
 # The service and processor macros, and the layout check, pinned by tag like
 # a foundation contract: a change here recompiles every crate that uses them.
-architect = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.0" }
-layout = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.0" }
+architect = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.1" }
+layout = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.1" }
 # Contracts are no_std: these build without std.
 thiserror = { version = "2", default-features = false }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
@@ -111,6 +130,10 @@ cpal = "0.18.2"
 axum = { version = "0.8.9", default-features = false }
 reqwest = { version = "0.13", default-features = false }
 hound = "3.5.1"
+# Media resampled to the engine's rate (today's Studio's version, so kache keys match).
+rubato = "0.16.2"
+# The project document (today's Studio pins 1.18.0; its documents are read by it).
+loro = "=1.18.0"
 serde_json = "1"
 tracing = "0.1"
 tracing-subscriber = "0.3"
@@ -159,6 +182,10 @@ debug = false
 # opentelemetry_sdk's batch span processor counts a span after sending it,
 # so the count can wrap below zero for a moment; with overflow checks that
 # panics. Built as release builds it (today's Studio, same reason).
+# The resampler does per-sample work at load (today's Studio's line).
+[profile.dev.package.rubato]
+opt-level = 3
+
 [profile.dev.package.opentelemetry_sdk]
 overflow-checks = false
 

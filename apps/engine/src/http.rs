@@ -1,8 +1,10 @@
 //! The engine over HTTP, each route a thin wrapper:
 //!
 //! ```text
-//! POST /action    run a TransportAction (the body is the action as JSON)
-//! GET  /status    the transport (and where the playhead is now) and the device
+//! POST /action    run any action (the body is the action as JSON)
+//! POST /open      {"path": "song.json"}: open a project description, as one step
+//! GET  /status    the transport (and where the playhead is now), the project and the device
+//! GET  /project   the project: its tracks and items, as a description
 //! GET  /actions   the JSON Schema of every action
 //! GET  /stats     every processor's meter
 //! POST /render    {"seconds": n}: the next n seconds as a WAV file (offline output)
@@ -21,10 +23,11 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use project::{Project, ProjectError, ProjectRefusal};
 use serde_json::{Value, json};
-use studio_engine::{Config, Engine, Output};
+use studio_engine::{Config, Engine, EngineAction, EngineError, Output};
 use telemetry::metric;
-use transport::{Transport, TransportAction, TransportError};
+use transport::Transport;
 
 /// How `serve` was asked to run.
 pub struct Options {
@@ -73,8 +76,13 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
         tokio::spawn(report(engine.clone()));
         let app = Router::new()
             .route("/action", post(action))
+            .route("/open", post(open))
             .route("/status", get(status))
-            .route("/actions", get(|| async { Json(transport::action_schema()) }))
+            .route(
+                "/project",
+                get(|State(engine): State<Arc<Engine>>| async move { Json(engine.project.state()) }),
+            )
+            .route("/actions", get(|| async { Json(studio_engine::action_schema()) }))
             .route("/stats", get(stats))
             .route("/render", post(render))
             .route("/mcp", post(mcp))
@@ -93,25 +101,37 @@ async fn report(engine: Arc<Engine>) {
     }
 }
 
-type Refused = (StatusCode, Json<TransportError>);
+type Refused = (StatusCode, Json<EngineError>);
 
 /// Every remote front end runs actions here, and here calls `execute`.
-async fn action(State(engine): State<Arc<Engine>>, Json(action): Json<TransportAction>) -> Result<StatusCode, Refused> {
+async fn action(State(engine): State<Arc<Engine>>, Json(action): Json<EngineAction>) -> Result<StatusCode, Refused> {
     engine
-        .transport
         .execute(action)
         .map(|()| StatusCode::NO_CONTENT)
         .map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, Json(why)))
 }
 
+/// Open a project description from a path on the engine's machine. Reading
+/// and loading media take a moment, so on a thread that may block.
+async fn open(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> Result<StatusCode, Refused> {
+    let path = std::path::PathBuf::from(body["path"].as_str().unwrap_or_default());
+    let opened = tokio::task::spawn_blocking(move || engine.open(&path).map_err(EngineError::from)).await;
+    let opened =
+        opened.unwrap_or_else(|panicked| Err(ProjectError::Project(ProjectRefusal::Unreadable { why: panicked.to_string() }).into()));
+    opened
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, Json(why)))
+}
+
 fn status_of(engine: &Engine) -> Value {
-    let (state, now) = (engine.transport.state(), engine.transport.now());
+    let (state, now, project) = (engine.transport.state(), engine.transport.now(), engine.project.state());
     let position = state.position_at(now);
     json!({
         "transport": state,
         "now": now,
         "position_seconds": state.rate.seconds(position).0,
         "position_beats": state.beats(position).0,
+        "project": { "tracks": project.tracks.len(), "items": project.items.all().len() },
         "device": { "name": engine.device_name(), "status": engine.device_status() },
     })
 }
@@ -187,10 +207,13 @@ async fn mcp(State(engine): State<Arc<Engine>>, Json(request): Json<Value>) -> R
 }
 
 /// One tool per action in the schema (its tag is the name, its other fields
-/// the input), and `status`.
+/// the input), and `status`. The schema nests one enum per contract, so
+/// every object whose `action` is a constant is an action, wherever it is.
 fn tools() -> Vec<Value> {
-    let schema = serde_json::to_value(transport::action_schema()).unwrap_or_default();
-    let variants = schema["oneOf"].as_array().cloned().unwrap_or_default();
+    let schema = serde_json::to_value(studio_engine::action_schema()).unwrap_or_default();
+    let mut variants = Vec::new();
+    collect_variants(&schema, &mut variants);
+    let definitions = schema.get("$defs").cloned().unwrap_or_else(|| json!({}));
     let mut tools: Vec<Value> = variants
         .into_iter()
         .filter_map(|mut input| {
@@ -199,15 +222,35 @@ fn tools() -> Vec<Value> {
                 required.retain(|field| field != "action");
             }
             let description = input.as_object_mut()?.remove("description").unwrap_or_default();
+            // Fields that name a shared type (a track, an item) point into these.
+            input["$defs"] = definitions.clone();
             Some(json!({ "name": name, "description": description, "inputSchema": input }))
         })
         .collect();
     tools.push(json!({
         "name": "status",
-        "description": "Where the playhead is, whether it's playing, the tempo, the loop, and the audio device.",
+        "description": "Where the playhead is, whether it's playing, the tempo, the loop, the project's size, and the audio device.",
         "inputSchema": { "type": "object", "properties": {} },
     }));
     tools
+}
+
+/// Every object in `schema` with a constant `action` property.
+fn collect_variants(schema: &Value, into: &mut Vec<Value>) {
+    match schema {
+        Value::Object(fields)
+            if fields
+                .get("properties")
+                .and_then(|p| p.get("action"))
+                .and_then(|a| a.get("const"))
+                .is_some() =>
+        {
+            into.push(schema.clone());
+        }
+        Value::Object(fields) => fields.values().for_each(|value| collect_variants(value, into)),
+        Value::Array(values) => values.iter().for_each(|value| collect_variants(value, into)),
+        _ => {}
+    }
 }
 
 fn call(engine: &Engine, params: &Value) -> Value {
@@ -217,9 +260,9 @@ fn call(engine: &Engine, params: &Value) -> Value {
     }
     let mut action = params["arguments"].as_object().cloned().unwrap_or_default();
     action.insert("action".into(), json!(name));
-    let outcome = serde_json::from_value::<TransportAction>(Value::Object(action))
+    let outcome = serde_json::from_value::<EngineAction>(Value::Object(action))
         .map_err(|why| why.to_string())
-        .and_then(|action| engine.transport.execute(action).map_err(|why| why.to_string()));
+        .and_then(|action| engine.execute(action).map_err(|why| why.to_string()));
     let text = outcome.clone().err().unwrap_or_else(|| "done".into());
     json!({ "content": [{ "type": "text", "text": text }], "isError": outcome.is_err() })
 }

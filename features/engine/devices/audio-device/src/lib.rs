@@ -6,7 +6,7 @@
 //! late it was woken, and a buffer to fill. The device says what it opened
 //! and how many times it glitched in its [`Status`].
 //!
-//! Every implementation keeps the promises in [`conformance`];
+//! Every implementation keeps the promises in `audio-device-conformance`;
 //! [`fake::FakeDevice`] is for tests of code that holds a device.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -82,78 +82,4 @@ pub trait AudioDevice: Send {
     fn open(&mut self, config: Config, callback: Box<dyn Callback>) -> Result<(), DeviceError>;
 
     fn status(&self) -> Status;
-}
-
-/// What every [`AudioDevice`] promises. Each implementation's tests run
-/// these with a way to make it run `frames` frames (an offline device
-/// renders them; a fake runs them).
-pub mod conformance {
-    use alloc::{boxed::Box, sync::Arc};
-    use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
-
-    use time::SampleRate;
-
-    use super::{AudioDevice, Config, DeviceError};
-
-    /// The config every promise opens with: blocks of at most 100 frames.
-    pub const CONFIG: Config = Config {
-        rate: SampleRate::constant(48_000),
-        block_frames: 100,
-        channels: 2,
-    };
-
-    /// What the callback saw, counted without locks.
-    #[derive(Default)]
-    struct Seen {
-        blocks: AtomicU64,
-        frames: AtomicU64,
-        /// Blocks that didn't start where the last one ended, were longer
-        /// than the config says, had the wrong rate, or a short buffer.
-        wrong: AtomicU64,
-    }
-
-    /// Panics, naming the broken promise, if the device doesn't keep them:
-    /// it opens once; then running 1,050 frames calls back with consecutive
-    /// blocks of at most `CONFIG.block_frames`, at its rate, each with a
-    /// buffer of every channel at least that long; and its status says what
-    /// it opened and counts the frames.
-    pub fn device<D: AudioDevice>(device: &mut D, mut run: impl FnMut(&mut D, u64)) {
-        let seen = Arc::new(Seen::default());
-        let counted = seen.clone();
-        let callback = move |block: &time::Block, _: u64, out: &mut audio::AudioBuffer| {
-            let ok = block.start == counted.frames.load(Relaxed)
-                && (1..=CONFIG.block_frames).contains(&block.frames)
-                && block.rate == CONFIG.rate
-                && out.channels() == usize::from(CONFIG.channels)
-                && out.frames() >= block.frames as usize;
-            counted.wrong.fetch_add(u64::from(!ok), Relaxed);
-            counted.blocks.fetch_add(1, Relaxed);
-            counted.frames.fetch_add(u64::from(block.frames), Relaxed);
-        };
-        assert_eq!(device.status().config, None, "a device opens nothing until asked");
-        device
-            .open(CONFIG, Box::new(callback))
-            .expect("the device opens the conformance config");
-        assert_eq!(
-            device.open(CONFIG, Box::new(|_: &time::Block, _: u64, _: &mut audio::AudioBuffer| {})),
-            Err(DeviceError::AlreadyOpen)
-        );
-
-        run(device, 1_050);
-
-        assert_eq!(
-            seen.wrong.load(Relaxed),
-            0,
-            "every block follows the last, at the rate, no longer than configured"
-        );
-        assert!(seen.frames.load(Relaxed) >= 1_050, "it ran the frames asked for");
-        assert!(seen.blocks.load(Relaxed) >= 11, "in blocks of at most 100 frames");
-        let status = device.status();
-        assert_eq!(status.config, Some(CONFIG), "the status says what it opened");
-        assert_eq!(
-            status.frames,
-            seen.frames.load(Relaxed),
-            "the status counts the frames the callback was asked for"
-        );
-    }
 }

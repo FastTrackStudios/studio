@@ -52,7 +52,7 @@ use core::{
 };
 
 pub use events::{Event, EventDelay, Events};
-pub use rig::{Rig, conformance};
+pub use rig::Rig;
 use time::Block;
 
 // ── media: what flows through a port ────────────────────────────────────

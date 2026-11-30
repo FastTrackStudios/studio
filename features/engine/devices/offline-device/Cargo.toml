@@ -14,3 +14,7 @@ audio-device.workspace = true
 audio.workspace = true
 time.workspace = true
 hound.workspace = true
+
+[dev-dependencies]
+# The audio device's promises (tests/conformance.rs).
+audio-device-conformance.workspace = true

@@ -20,5 +20,3 @@ architect.workspace = true
 serde = { workspace = true, optional = true }
 thiserror.workspace = true
 
-[dev-dependencies]
-architect = { workspace = true, features = ["fake"] }

@@ -168,3 +168,82 @@ $ cargo xtask layout --rebuilds
 Every implementation recompiles itself, the assembly and the app (2), as
 the layout wants. `time` and `processor` are the expensive ones, as the
 plan expected: every contract and implementation stands on them.
+
+## Step 2: a project plays (2026-11-30)
+
+Measured on thebattleship (Ryzen 9 9950X3D, 32 threads), devenv shell (Rust
+1.99.1, mold, kache), branch `rw/step2-project`, load average 9 to 13 from
+other workers' builds. Debug build (the dev profile, opt-level 1), as step 1.
+
+### Rendering a generated project
+
+16 tracks at gain 0.25, each with 90 audio items of 2 s back to back (1,440
+items, three minutes), fading in and out over 10 ms, reading four stereo
+float WAVs; metronome off; 256-frame blocks; offline output, rendered with
+`Engine::render_into` (no WAV encoding):
+`cargo test -p studio-engine --test perf -- --ignored --nocapture` (three runs).
+
+| What | Number |
+|---|---|
+| Open: JSON read, 1,456 actions as one step into the document, 4 media decoded, 32 processors added and the graph committed | 217 to 223 ms |
+| Render speed, 180 s | 2.117 to 2.122 s: **85× real time** |
+| The whole block (graph), mean / 99% under / longest | 60 µs / 128 µs / 148 to 388 µs of a 5,333 µs budget (1.13% load) |
+| One track's audio items player (90 items), mean / 99% under | 3.0 µs / 4 µs a block (0.057% load each) |
+| One track fader, mean / 99% under | 0.3 µs / 1 µs a block (0.005% load each) |
+| Blocks over budget, any meter | 0 |
+
+The players scan every item of their track each block; the 16 of them are
+48 µs of the 60. Sorting the schedule by start and keeping a cursor is the
+first thing to do if that ever matters. The rest is per-connection copying
+(plan weakness 10): 33 connections.
+
+### Edit to audible
+
+An edit to the document is heard from the **first block that starts after
+`execute` returns**: on the offline output exactly that block (proved by
+`apps/studio-engine/tests/project.rs`,
+`an_edit_while_playing_lands_on_the_next_block_and_rendering_allocates_nothing`);
+on a sound card, at most one block late (the block in progress finishes
+first): 5.3 ms at 256 frames. The control side's work for one edit to a
+16-track, 1,440-item project is the document diff and a re-follow of every
+track; it isn't timed yet.
+
+### Testing
+
+| What | Time | Command |
+|---|---|---|
+| Step 2's crates and the engine (115 tests), warm | 4.6 s (three runs: 14.7, 4.6, 4.6) | `cargo test -p track -p track-conformance -p track-fader -p item -p audio-item -p audio-item-document -p audio-item-player -p media -p media-conformance -p media-store -p project -p project-conformance -p project-document -p studio-engine -p engine` |
+| Of which: 100 copies, 600 edits, a fifth of messages lost | 3.2 s | `cargo test -p project-document --test collaboration` |
+| Every test in the workspace, warm | 70 s | `just test` |
+
+`just test` is now dominated by other ports' tests (`tests/stability.rs` 21 s,
+`tests/edit_vault.rs` 18 s), not by step 2's.
+
+### What an edit recompiles
+
+```text
+$ cargo xtask layout --rebuilds   (step 0 to 2's crates; the ports' are in layout-budget.txt)
+  29  contract  time
+  25  contract  processor
+  11  contract  track
+  10  contract  audio
+   8  contract  item
+   7  contract  media
+   7  contract  transport
+   5  contract  audio-device
+   5  conformance processor-conformance
+   5  library   telemetry
+   4  contract  audio-item
+   4  contract  project
+   2  impl      audio-item-document, audio-item-player, graph-engine, media-store,
+                metronome, offline-device, project-document, sound-card,
+                system-clock, track-fader, transport-engine
+   2  conformance audio-device-conformance, time-conformance, transport-conformance
+   1  assembly  studio-engine
+   1  conformance media-conformance, project-conformance, track-conformance
+   0  app       engine
+```
+
+Every implementation still recompiles itself, the assembly and the app (2).
+Counts rose with lean-0.1.1, which counts dev edges: a suite, or a crate
+whose tests use a contract, is now a dependent.

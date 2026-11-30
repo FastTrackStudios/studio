@@ -104,7 +104,7 @@ pub struct NodeMeter {
 /// thread.
 pub fn graph(format: Format, capacity: usize) -> (GraphController, GraphProcessor) {
     let (updates, take_updates) = rtrb::RingBuffer::new(CHANGES_IN_FLIGHT);
-    let (give_back, returns) = rtrb::RingBuffer::new(CHANGES_IN_FLIGHT);
+    let (returns, give_back) = rt::give_back(CHANGES_IN_FLIGHT);
     let (thread_meter, thread) = rt::block_meter("graph");
     let (late_meter, late) = rt::block_meter("wake-up lateness");
     let controller = GraphController {
@@ -120,7 +120,6 @@ pub fn graph(format: Format, capacity: usize) -> (GraphController, GraphProcesso
         latency: 0,
         updates,
         returns,
-        pending: 0,
         thread: thread_meter,
         late: late_meter,
         reported: HashMap::new(),
@@ -223,8 +222,8 @@ pub struct GraphController {
     order: Vec<NodeId>,
     latency: u32,
     updates: rtrb::Producer<Box<Update>>,
-    returns: rtrb::Consumer<Box<Update>>,
-    pending: usize,
+    /// Changes in flight, and what comes back from them to be dropped here.
+    returns: rt::Collector<Box<Update>>,
     thread: Meter,
     late: Meter,
     reported: HashMap<Option<NodeId>, BlockStats>,
@@ -262,8 +261,6 @@ impl GraphController {
         let ports = processor.ports().to_vec();
         let latency = processor.latency();
         let (meter, recorder) = rt::block_meter(processor.name());
-        // lean-0.1.1: `set_latency` is `#[doc(hidden)]` in lean-0.1.0; a host
-        // of `dyn` processors needs it public (spikes/processor-graph/architect-changes.patch).
         recorder.set_latency(latency);
         let buffers = |direction| {
             ports
@@ -360,10 +357,9 @@ impl GraphController {
     /// Work out the order and the delays, and hand the graph as it now
     /// stands to the real-time side, which takes it at its next block.
     pub fn commit(&mut self) -> Result<(), GraphError> {
-        self.collect();
-        if self.pending >= CHANGES_IN_FLIGHT {
-            return Err(GraphError::Busy { pending: self.pending });
-        }
+        self.returns
+            .reserve()
+            .map_err(|busy| GraphError::Busy { pending: busy.in_flight })?;
         let nodes: Vec<compile::Node<NodeId>> = self
             .nodes
             .iter()
@@ -417,9 +413,8 @@ impl GraphController {
             },
         });
         if self.updates.push(update).is_err() {
-            unreachable!("fewer than CHANGES_IN_FLIGHT are pending, so the queue has room");
+            unreachable!("fewer than CHANGES_IN_FLIGHT are in flight (reserved above), so the queue has room");
         }
-        self.pending += 1;
         self.free.extend(self.removed.drain(..).map(|id| id.slot));
         self.running = running;
         self.order = plan.order;
@@ -441,13 +436,7 @@ impl GraphController {
     /// this first; call it on a timer too, so memory is freed when nothing
     /// is being changed. Returns how many changes it collected.
     pub fn collect(&mut self) -> usize {
-        let mut collected = 0;
-        while let Ok(update) = self.returns.pop() {
-            drop(update);
-            collected += 1;
-        }
-        self.pending = self.pending.saturating_sub(collected);
-        collected
+        self.returns.collect()
     }
 
     /// How far the graph's outputs are behind its sources, in frames, as of
@@ -515,7 +504,7 @@ pub struct GraphProcessor {
     slots: Vec<Option<Node>>,
     schedule: Schedule,
     updates: rtrb::Consumer<Box<Update>>,
-    returns: rtrb::Producer<Box<Update>>,
+    returns: rt::GiveBack<Box<Update>>,
     thread: BlockRecorder,
     late: BlockRecorder,
     applied: u64,
@@ -588,7 +577,7 @@ impl GraphProcessor {
 /// Take one change in: swap the removed processors out and the new ones in,
 /// swap the schedule, carry over what's in flight in unchanged delays, and
 /// send the box back holding everything replaced.
-fn apply(slots: &mut [Option<Node>], schedule: &mut Schedule, mut update: Box<Update>, returns: &mut rtrb::Producer<Box<Update>>) {
+fn apply(slots: &mut [Option<Node>], schedule: &mut Schedule, mut update: Box<Update>, returns: &mut rt::GiveBack<Box<Update>>) {
     for (slot, held) in update.removals.iter_mut().chain(update.inserts.iter_mut()) {
         if let Some(place) = slots.get_mut(*slot) {
             std::mem::swap(place, held);
@@ -603,11 +592,8 @@ fn apply(slots: &mut [Option<Node>], schedule: &mut Schedule, mut update: Box<Up
             std::mem::swap(&mut link.delay, &mut previous.delay);
         }
     }
-    // The queue back has room for every change in flight, so this only fails
-    // once the controller is gone, when nobody is left to free it anyway.
-    if let Err(rtrb::PushError::Full(update)) = returns.push(update) {
-        drop(update);
-    }
+    // The queue back has room for every change in flight.
+    returns.give(update);
 }
 
 /// One processor's turn: fill its inputs from what feeds them, empty its

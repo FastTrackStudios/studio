@@ -98,5 +98,5 @@ Every service is wrapped in `architect::Traced` once, in its assembly.
 - A recompile count that goes up needs `cargo xtask layout --record` and a
   commit message saying why. Only the integrator records.
 - A change that architect or the layout tool needs goes in the report as the
-  exact change; nobody edits them from here. They're pinned by tag (`lean-0.1.0`).
+  exact change; nobody edits them from here. They're pinned by tag (`lean-0.1.1`).
 - Baselines go in `PERF.md`, each with its command.

@@ -64,12 +64,6 @@ impl AudioDevice for FakeDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::conformance;
-
-    #[test]
-    fn it_keeps_every_promise_a_device_makes() {
-        conformance::device(&mut FakeDevice::new(), |device, frames| device.run(frames).expect("it's open"));
-    }
 
     #[test]
     fn it_runs_only_once_open_and_glitches_when_told() {

@@ -1,0 +1,21 @@
+[package]
+name = "item"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What any kind of thing on a track has (where, how long, rate, fades, which kind), its actions and their rule, and the registry of kinds"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+track.workspace = true
+processor.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+time.workspace = true
+serde_json.workspace = true
