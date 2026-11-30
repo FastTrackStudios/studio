@@ -1,29 +1,388 @@
-//! Studio's keybind files, on top of [`architect_input`].
+//! Key bindings: which keys, where, run which action.
 //!
-//! The keymap engine (chords, trie, processor, which-key model, vim key
-//! notation) is `architect-input`. What stays here is studio's: the
-//! styx keybind format written for REAPER ([`proto`]: `KeybindDef`,
-//! contexts, sections, profiles, overlays, workflows and the
-//! `InputConfigService`), its conversion into a
-//! [`architect_input::KeymapConfig`] ([`bridge`]), profile loading
-//! ([`loader`], [`embedded`]), the shipped default keymap and the user's
-//! keymap file ([`defaults`]). The rendered which-key overlay and the keymap
-//! visualizer (feature `dioxus` in the old crate) stay with the screens, and
-//! the `InputConfigService` RPC trait with the contracts.
+//! - [`Binding`]: a key sequence ([`Keys`], one [`Chord`] or several, as
+//!   `g g`) in a [`Context`] runs an action, by its name and arguments
+//!   (`action_call::Call`: `transport.play`, `{"action": "set_zoom",
+//!   "zoom": 50}`).
+//! - [`Profile`]: a named set of bindings (old Studio shipped five,
+//!   REAPER-shaped, made of 64 files: the `key-profiles` library beside
+//!   this reads them).
+//! - [`KeyBindings`]: every profile and which is in use, with its actions
+//!   ([`KeyAction`]) and rule ([`KeyBindings::apply`]): a binding that
+//!   would take keys already bound in its context, or would make one
+//!   binding's keys the start of another's, is refused as a conflict,
+//!   naming what holds them.
+//! - [`KeyBindings::lookup`]: what keys pressed in a context do: an
+//!   action, the start of longer bindings (which-key waits), or nothing.
+//!   A binding in the context wins over one in [`Context::Global`] (old
+//!   `KeybindContext::matches`, and "later files win" for the layering).
+//!
+//! Which action names exist is `actions`', which is above this crate: so
+//! the rule is given a way to ask (`is_action`), and `actions::is_action`
+//! is that way.
+#![no_std]
+#![forbid(unsafe_code)]
 
-#![deny(unsafe_code)]
-// Ported as is; lints are addressed in the later full pass.
-#![allow(clippy::all, clippy::pedantic)]
+extern crate alloc;
 
-pub mod bridge;
-pub mod defaults;
-pub mod embedded;
-pub mod loader;
-pub mod proto;
-
-pub use bridge::{context_to_when_expr, keymap_config_from_defs, section_to_keymap_config};
-pub use defaults::{LoadError, default_user_config_path, load_default_config, load_user_config};
-pub use loader::{
-    Profile, keymap_from_section_str, list_profiles, load_profile_dir, load_profile_from,
-    load_profile_keymap,
+use alloc::{
+    string::{String, ToString},
+    vec::Vec,
 };
+use core::fmt;
+
+use action_call::Call;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Modifier keys held with a key.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+pub struct Modifiers {
+    #[serde(default)]
+    pub ctrl: bool,
+    #[serde(default)]
+    pub alt: bool,
+    #[serde(default)]
+    pub shift: bool,
+    /// Cmd on a Mac, the Windows or Super key elsewhere.
+    #[serde(default)]
+    pub meta: bool,
+}
+
+/// One key press with its modifiers.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+pub struct Chord {
+    /// The key: a character (`s`, `?`), or a name (`space`, `enter`,
+    /// `escape`, `tab`, `f1`, `left`).
+    pub key: String,
+    #[serde(default, flatten)]
+    pub modifiers: Modifiers,
+}
+
+/// A key sequence: one chord, or several pressed in turn.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct Keys(pub Vec<Chord>);
+
+impl Keys {
+    /// Keys as old Studio's profiles write them (vim's notation): plain
+    /// characters, and `<C-s>`, `<A-S-left>`, `<D-z>`, `<space>` for a
+    /// key with modifiers (`C` ctrl, `A` or `M` alt, `S` shift, `D` meta)
+    /// or a named key. Spaces between chords are ignored. `None` when it
+    /// isn't keys.
+    pub fn parse(notation: &str) -> Option<Keys> {
+        let mut chords = Vec::new();
+        let mut rest = notation.trim();
+        while let Some(first) = rest.chars().next() {
+            if first == ' ' {
+                rest = &rest[1..];
+                continue;
+            }
+            if first == '<'
+                && let Some(end) = rest.find('>')
+                && end > 1
+            {
+                chords.push(chord(&rest[1..end])?);
+                rest = &rest[end + 1..];
+                continue;
+            }
+            chords.push(Chord {
+                key: first.to_string(),
+                modifiers: Modifiers::default(),
+            });
+            rest = &rest[first.len_utf8()..];
+        }
+        (!chords.is_empty()).then_some(Keys(chords))
+    }
+
+    /// Whether these keys start `longer` and are shorter.
+    pub fn starts(&self, longer: &Keys) -> bool {
+        self.0.len() < longer.0.len() && longer.0.starts_with(&self.0)
+    }
+}
+
+/// The inside of `<…>`: modifiers joined by `-`, then the key.
+fn chord(inside: &str) -> Option<Chord> {
+    let (mods, key) = match inside.rsplit_once('-') {
+        // `<C-->`: the key is `-` itself.
+        Some((mods, "")) => (mods.strip_suffix('-').unwrap_or(mods), "-"),
+        Some((mods, key)) => (mods, key),
+        None => ("", inside),
+    };
+    let mut modifiers = Modifiers::default();
+    for one in mods.split('-').filter(|one| !one.is_empty()) {
+        match one {
+            "C" | "c" => modifiers.ctrl = true,
+            "A" | "a" | "M" | "m" => modifiers.alt = true,
+            "S" | "s" => modifiers.shift = true,
+            "D" | "d" => modifiers.meta = true,
+            _ => return None,
+        }
+    }
+    let key = key.to_lowercase_named();
+    (!key.is_empty()).then_some(Chord { key, modifiers })
+}
+
+/// A key's name in one spelling: `CR` and `Enter` are `enter`, `Esc` is
+/// `escape`; a single character stays as it is.
+trait Named {
+    fn to_lowercase_named(&self) -> String;
+}
+
+impl Named for str {
+    fn to_lowercase_named(&self) -> String {
+        if self.chars().count() == 1 {
+            return self.to_string();
+        }
+        let lower = self.to_ascii_lowercase();
+        match lower.as_str() {
+            "cr" | "return" => "enter".to_string(),
+            "esc" => "escape".to_string(),
+            "bs" => "backspace".to_string(),
+            "del" => "delete".to_string(),
+            _ => lower,
+        }
+    }
+}
+
+impl fmt::Display for Keys {
+    /// In the notation [`Keys::parse`] reads.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (n, chord) in self.0.iter().enumerate() {
+            if n > 0 {
+                f.write_str(" ")?;
+            }
+            let Modifiers { ctrl, alt, shift, meta } = chord.modifiers;
+            let named = chord.key.chars().count() > 1;
+            if !(ctrl || alt || shift || meta || named) {
+                f.write_str(&chord.key)?;
+                continue;
+            }
+            f.write_str("<")?;
+            for (held, letter) in [(ctrl, "C-"), (alt, "A-"), (shift, "S-"), (meta, "D-")] {
+                if held {
+                    f.write_str(letter)?;
+                }
+            }
+            write!(f, "{}>", chord.key)?;
+        }
+        Ok(())
+    }
+}
+
+/// Where a binding applies: old Studio's `KeybindContext`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Context {
+    /// Everywhere, unless the place has its own binding for the keys.
+    #[default]
+    Global,
+    /// The arrangement (REAPER's main section).
+    Main,
+    /// The MIDI editor.
+    Midi,
+    /// The MIDI editor inside an item.
+    MidiInline,
+    /// The media browser.
+    MediaExplorer,
+    /// A place a screen names itself.
+    Custom(String),
+}
+
+/// Keys in a context running an action.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Binding {
+    pub keys: Keys,
+    #[serde(default)]
+    pub context: Context,
+    /// The action, by name, with its arguments.
+    pub run: Call,
+    /// What which-key shows for it.
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// A named set of bindings.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Profile {
+    pub name: String,
+    #[serde(default)]
+    pub bindings: Vec<Binding>,
+}
+
+impl Profile {
+    /// The binding that holds `keys` in `context`, or whose keys start or
+    /// are started by them: the one a new binding there would conflict with.
+    pub fn conflict(&self, keys: &Keys, context: &Context) -> Option<&Binding> {
+        self.bindings
+            .iter()
+            .find(|binding| binding.context == *context && (binding.keys == *keys || binding.keys.starts(keys) || keys.starts(&binding.keys)))
+    }
+}
+
+/// What keys pressed in a context do.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Lookup<'a> {
+    /// They run this binding's action.
+    Run(&'a Binding),
+    /// They're the start of longer bindings: wait for the next chord.
+    Prefix,
+    /// Nothing.
+    Miss,
+}
+
+/// Every profile, and which is in use.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeyBindings {
+    profiles: Vec<Profile>,
+    /// The profile in use, if any.
+    #[serde(default)]
+    pub active: Option<String>,
+}
+
+impl KeyBindings {
+    pub fn profiles(&self) -> &[Profile] {
+        &self.profiles
+    }
+
+    pub fn profile(&self, name: &str) -> Option<&Profile> {
+        self.profiles.iter().find(|profile| profile.name == name)
+    }
+
+    /// What `keys` pressed in `context` do with the profile in use: the
+    /// context's own binding first, then a global one.
+    pub fn lookup(&self, context: &Context, keys: &Keys) -> Lookup<'_> {
+        let Some(profile) = self.active.as_deref().and_then(|name| self.profile(name)) else { return Lookup::Miss };
+        let in_context = |context: &Context| {
+            let bound = profile.bindings.iter().filter(move |binding| binding.context == *context);
+            let mut found = Lookup::Miss;
+            for binding in bound {
+                if binding.keys == *keys {
+                    return Lookup::Run(binding);
+                }
+                if keys.starts(&binding.keys) {
+                    found = Lookup::Prefix;
+                }
+            }
+            found
+        };
+        match in_context(context) {
+            Lookup::Miss if *context != Context::Global => in_context(&Context::Global),
+            found => found,
+        }
+    }
+
+    /// The bindings after `action`, or why it's refused. `is_action` says
+    /// whether a name is an action (`actions::is_action`).
+    pub fn apply(&self, action: &KeyAction, is_action: &dyn Fn(&str) -> bool) -> Result<KeyBindings, KeyError> {
+        let mut next = self.clone();
+        let index = |name: &str| self.profiles.iter().position(|profile| profile.name == name).ok_or(KeyError::NoSuchProfile { name: name.to_string() });
+        match action {
+            KeyAction::AddProfile { name } => {
+                if name.trim().is_empty() {
+                    return Err(KeyError::NoName);
+                }
+                if self.profile(name).is_some() {
+                    return Err(KeyError::ProfileExists { name: name.clone() });
+                }
+                next.profiles.push(Profile {
+                    name: name.clone(),
+                    bindings: Vec::new(),
+                });
+            }
+            KeyAction::RemoveProfile { name } => {
+                next.profiles.remove(index(name)?);
+                if next.active.as_deref() == Some(name) {
+                    next.active = None;
+                }
+            }
+            KeyAction::UseProfile { name } => {
+                if let Some(name) = name {
+                    index(name)?;
+                }
+                next.active = name.clone();
+            }
+            KeyAction::BindKeys { profile, binding } => {
+                let at = index(profile)?;
+                if binding.keys.0.is_empty() {
+                    return Err(KeyError::NoKeys);
+                }
+                if !is_action(&binding.run.name) {
+                    return Err(KeyError::UnknownAction {
+                        name: binding.run.name.clone(),
+                    });
+                }
+                if let Some(holder) = self.profiles[at].conflict(&binding.keys, &binding.context) {
+                    return Err(KeyError::Conflict {
+                        keys: holder.keys.to_string(),
+                        context: holder.context.clone(),
+                        bound_to: holder.run.name.clone(),
+                    });
+                }
+                next.profiles[at].bindings.push(binding.clone());
+            }
+            KeyAction::UnbindKeys { profile, keys, context } => {
+                let at = index(profile)?;
+                let bindings = &mut next.profiles[at].bindings;
+                let before = bindings.len();
+                bindings.retain(|binding| !(binding.keys == *keys && binding.context == *context));
+                if bindings.len() == before {
+                    return Err(KeyError::NotBound { keys: keys.to_string() });
+                }
+            }
+        }
+        Ok(next)
+    }
+}
+
+/// Everything anyone can do to key bindings. As JSON
+/// `{"action": "bind_keys", "profile": "Mine", "binding": {"keys": [{"key": "s", "ctrl": true}], "run": {"action": "transport.play"}}}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum KeyAction {
+    /// A new, empty profile.
+    AddProfile { name: String },
+    RemoveProfile { name: String },
+    /// Use a profile's bindings, or none.
+    UseProfile {
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Bind keys in a profile.
+    BindKeys { profile: String, binding: Binding },
+    /// Take a binding out of a profile.
+    UnbindKeys {
+        profile: String,
+        keys: Keys,
+        #[serde(default)]
+        context: Context,
+    },
+}
+
+/// Why a key-binding action was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum KeyError {
+    #[error("there's no profile called {name}")]
+    NoSuchProfile { name: String },
+    #[error("there's already a profile called {name}")]
+    ProfileExists { name: String },
+    #[error("a profile needs a name")]
+    NoName,
+    #[error("a binding needs keys")]
+    NoKeys,
+    #[error("there's no action called {name}")]
+    UnknownAction { name: String },
+    #[error("{keys} in {context:?} already runs {bound_to}, or starts or is started by keys that do")]
+    Conflict { keys: String, context: Context, bound_to: String },
+    #[error("{keys} isn't bound there")]
+    NotBound { keys: String },
+}
+
+/// The JSON Schema of [`KeyAction`], for the command line's and MCP's lists.
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(KeyAction)
+}
+
+#[cfg(test)]
+mod tests;

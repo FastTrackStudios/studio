@@ -389,7 +389,8 @@ fn every_kind_of_action_is_a_tool_over_mcp() {
 }
 
 /// The description's project as REAPER writes it: the same tracks, items,
-/// offsets, fades and gains, its tempo, and a pan mode the mix doesn't have.
+/// offsets, fades and gains, its tempo, and a pan mode (stereo pan, which
+/// the mixer has had since mix-contracts; it doesn't change this render).
 const REAPER_PROJECT: &str = r#"<REAPER_PROJECT 0.1 "7.0/test" 0
   TEMPO 120 4 4 0
   PANMODE 5
@@ -459,7 +460,11 @@ fn a_reaper_project_opens_says_what_it_didnt_carry_and_renders_the_whole_song() 
 
     let engine = Engine::start();
     let said = engine.ok(&["open", rpp.to_str().expect("a UTF-8 path")]);
-    assert!(said.contains("not carried (1)") && said.contains("pan mode 5"), "{said}");
+    // Decided in the merge of mix-contracts: the mixer has pan modes now, so
+    // REAPER's PANMODE 5 is carried (mixing's pan mode, stereo pan), no longer
+    // said as not carried; the later contract's rule wins.
+    assert!(!said.contains("not carried"), "{said}");
+    assert_eq!(engine.get("/project")["mixing"]["pan_mode"], "stereo_pan");
     assert!(engine.ok(&["status"]).contains("2 tracks, 3 items"), "{}", engine.ok(&["status"]));
     let from_reaper = song(&engine, "reaper.wav");
 
@@ -471,7 +476,7 @@ fn a_reaper_project_opens_says_what_it_didnt_carry_and_renders_the_whole_song() 
 
     let answer = engine.mcp(1, "tools/call", json!({ "name": "open", "arguments": { "path": rpp } }));
     assert_eq!(answer["result"]["isError"], false, "{answer}");
-    assert_eq!(answer["result"]["structuredContent"]["not_carried"][0]["what"]["what"], "pan_mode");
+    assert_eq!(answer["result"]["structuredContent"]["not_carried"], json!([]), "the pan mode is carried now");
     // Removing a folder we made: look, then remove only it.
     assert!(folder.join("song.RPP").is_file());
     std::fs::remove_dir_all(&folder).expect("our folder");
@@ -540,4 +545,54 @@ fn a_session_saved_edited_as_text_and_reopened_renders_the_edit_and_undo_takes_i
     // Removing a folder we made: look, then remove only it.
     assert!(folder.join(".session-history").is_file() && louder.is_file());
     std::fs::remove_dir_all(&root).expect("our folder");
+}
+
+/// Every front end's actions go through `actions`: an action nobody has is
+/// refused by its name, not with "did not match any variant"; a refusal
+/// names its own contract, even where two contracts share the word
+/// (`no_such_track`); a name may be full (`mixer.set_mute`) or bare; and a
+/// read answers with what it read.
+#[test]
+fn an_unknown_action_is_refused_by_name_and_a_refusal_names_its_contract() {
+    let engine = Engine::start();
+    let post = |body: Value| -> (u16, Value) {
+        let response = reqwest::blocking::Client::new()
+            .post(format!("{}/action", engine.url))
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .expect("the engine answers");
+        let status = response.status().as_u16();
+        let text = response.text().unwrap_or_default();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    };
+    assert_eq!(
+        post(json!({ "action": "fly" })),
+        (422, json!({ "contract": "actions", "error": "unknown_action", "name": "fly" }))
+    );
+    let (_, mixer) = post(json!({ "action": "mixer.set_mute", "id": 9, "muted": true }));
+    assert_eq!((&mixer["contract"], &mixer["error"]), (&json!("mixer"), &json!("no_such_track")), "{mixer}");
+    let (_, track) = post(json!({ "action": "rename_track", "id": 9, "name": "Keys" }));
+    assert_eq!((&track["contract"], &track["error"]), (&json!("track"), &json!("no_such_track")), "{track}");
+    assert_eq!(post(json!({ "action": "transport.seek", "seconds": 1.0 })).0, 204);
+    let (status, project) = post(json!({ "action": "get_project" }));
+    assert_eq!((status, project["tracks"].clone()), (200, json!([])));
+    let (_, not_here) = post(json!({ "action": "lock" }));
+    assert_eq!(not_here, json!({ "contract": "actions", "error": "not_served", "name": "sync.lock" }));
+
+    let called = engine.mcp(1, "tools/call", json!({ "name": "fly", "arguments": {} }));
+    assert_eq!(
+        (called["result"]["isError"].clone(), called["result"]["content"][0]["text"].clone()),
+        (json!(true), json!("there's no action called fly"))
+    );
+    let tools = engine.mcp(2, "tools/list", json!({}));
+    let remove = tools["result"]["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|tool| tool["name"] == "remove_track")
+        .cloned()
+        .expect("remove_track is a tool");
+    assert_eq!(remove["title"], "track.remove_track");
+    assert_eq!(remove["annotations"]["destructiveHint"], true);
 }

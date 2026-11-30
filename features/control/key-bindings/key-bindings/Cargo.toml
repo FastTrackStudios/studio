@@ -4,16 +4,16 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Studio's key-binding files: the styx keybind format, the 5 embedded key profiles (64 files from reaper-input/config), the shipped default keymap, and the user's keymap file"
+description = "Key bindings: a key chord or sequence in a context runs an action by name with its arguments; profiles; conflicts refused naming what holds the keys"
 
 [package.metadata.style]
-kind = "library"
+kind = "contract"
 
 [dependencies]
-# The keymap engine (chords, trie, processor, which-key, notation): an outside
-# crate from architect's repository, at today's Studio's rev (lean-0.1.1 has no
-# architect-input).
-architect-input = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
-facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
-facet-styx = "5.0.0-rc.7"
-thiserror = { workspace = true, features = ["std"] }
+action-call.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

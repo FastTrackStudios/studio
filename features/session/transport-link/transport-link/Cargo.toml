@@ -1,0 +1,18 @@
+[package]
+name = "transport-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Following an outside clock or leading one: MIDI clock, MTC, LTC, Art-Net timecode, Ableton Link, another Studio; who is master, the lock, the offset, the frame rate"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

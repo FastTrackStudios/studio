@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "The project: its tracks, items, tempo map, marks, routing, mixer, effect chains and automation, every action on them and the rule for each, undo, and the service whoever holds the document implements"
+description = "The project: its tracks, items, tempo map, marks, routing, mixer, groups, mix snapshots, effect chains and automation, every action on them and the rule for each, undo, and the service whoever holds the document implements"
 
 [package.metadata.style]
 kind = "contract"
@@ -23,6 +23,10 @@ routing.workspace = true
 mixer.workspace = true
 fx-chain.workspace = true
 automation.workspace = true
+recording.workspace = true
+group.workspace = true
+mix-snapshot.workspace = true
+render.workspace = true
 architect.workspace = true
 serde.workspace = true
 schemars.workspace = true

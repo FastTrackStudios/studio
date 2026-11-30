@@ -28,13 +28,11 @@
 mod compile;
 mod outlet;
 
-use std::{
-    collections::{BTreeMap, HashMap},
-    fmt,
-};
+use std::collections::{BTreeMap, HashMap};
 
 use architect::rt::{self, BlockRecorder, BlockStats, Meter};
-use processor::{ConnectError, DelayLine, Direction, Format, Inputs, Kind, Media, Outputs, Port, PortBuffer, Processor};
+use graph::{Description, GraphError, NodeId, TooLong};
+use processor::{DelayLine, Direction, Format, Inputs, Kind, Media, Outputs, Port, PortBuffer, Processor};
 use telemetry::metric;
 use time::Block;
 
@@ -44,52 +42,6 @@ pub use outlet::Outlet;
 /// More means the real-time side isn't running, and
 /// [`commit`](GraphController::commit) says [`GraphError::Busy`].
 pub const CHANGES_IN_FLIGHT: usize = 8;
-
-/// A processor in the graph. Stays valid until it's removed; an id is never
-/// reused for another processor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct NodeId {
-    slot: u32,
-    generation: u32,
-}
-
-impl fmt::Display for NodeId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}", self.slot, self.generation)
-    }
-}
-
-/// Why a change to the graph was refused. Every one is found on the control
-/// side, before anything reaches the real-time thread.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum GraphError {
-    #[error("there's no processor {0} in the graph")]
-    UnknownNode(NodeId),
-    #[error("processor {node} has no {direction:?} port called `{port}`")]
-    UnknownPort { node: NodeId, port: String, direction: Direction },
-    #[error(transparent)]
-    Connect(#[from] ConnectError),
-    #[error("a {media} input takes one source: {media} can't be merged")]
-    FanIn { media: &'static str },
-    #[error("that connection would make a loop")]
-    Loop,
-    #[error("those ports are already connected")]
-    AlreadyConnected,
-    #[error("those ports aren't connected")]
-    NotConnected,
-    #[error("the graph holds at most {capacity} processors")]
-    Full { capacity: usize },
-    #[error("{pending} changes are still waiting for the real-time thread")]
-    Busy { pending: usize },
-}
-
-/// A block was longer than the graph was made for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("a block of {frames} frames is longer than the {max} the graph was made for")]
-pub struct TooLong {
-    pub frames: u32,
-    pub max: u32,
-}
 
 /// One processor's meter, and which processor it is (`None` for the meters
 /// that aren't a processor's: the whole graph, and how late it was woken).
@@ -254,10 +206,7 @@ impl GraphController {
             *generation += 1;
             *generation
         });
-        let id = NodeId {
-            slot,
-            generation: generation.expect("a free slot is one the graph was made with"),
-        };
+        let id = NodeId::new(slot, generation.expect("a free slot is one the graph was made with"));
         let ports = processor.ports().to_vec();
         let latency = processor.latency();
         let (meter, recorder) = rt::block_meter(processor.name());
@@ -297,7 +246,7 @@ impl GraphController {
         match self.staged.iter().position(|node| node.id == id) {
             Some(n) => {
                 self.staged.swap_remove(n);
-                self.free.push(id.slot);
+                self.free.push(id.slot());
             }
             None => self.removed.push(id),
         }
@@ -391,7 +340,7 @@ impl GraphController {
                     _ => (None, None),
                 };
                 links.push(Link {
-                    from: edge.from.slot as usize,
+                    from: edge.from.slot() as usize,
                     output: edge.output,
                     input: edge.input,
                     delay: delayed,
@@ -399,14 +348,14 @@ impl GraphController {
                 });
             }
             steps.push(Step {
-                slot: id.slot as usize,
+                slot: id.slot() as usize,
                 links,
             });
         }
 
         let update = Box::new(Update {
-            removals: self.removed.iter().map(|id| (id.slot as usize, None)).collect(),
-            inserts: self.staged.drain(..).map(|node| (node.id.slot as usize, Some(node))).collect(),
+            removals: self.removed.iter().map(|id| (id.slot() as usize, None)).collect(),
+            inserts: self.staged.drain(..).map(|node| (node.id.slot() as usize, Some(node))).collect(),
             schedule: Schedule {
                 steps,
                 latency: plan.latency,
@@ -415,7 +364,7 @@ impl GraphController {
         if self.updates.push(update).is_err() {
             unreachable!("fewer than CHANGES_IN_FLIGHT are in flight (reserved above), so the queue has room");
         }
-        self.free.extend(self.removed.drain(..).map(|id| id.slot));
+        self.free.extend(self.removed.drain(..).map(|id| id.slot()));
         self.running = running;
         self.order = plan.order;
         self.latency = plan.latency;
@@ -495,6 +444,53 @@ impl GraphController {
     }
 }
 
+impl GraphController {
+    /// Port number `n` of `node` facing `direction`, by name.
+    fn port_name(&self, node: NodeId, direction: Direction, n: usize) -> Option<&'static str> {
+        let ports = &self.nodes.get(&node)?.ports;
+        ports.iter().filter(|port| port.direction == direction).nth(n).map(|port| port.name)
+    }
+}
+
+impl graph::Graph for GraphController {
+    fn add(&mut self, processor: Box<dyn Processor>) -> Result<NodeId, GraphError> {
+        self.add_boxed(processor)
+    }
+
+    fn remove(&mut self, node: NodeId) -> Result<(), GraphError> {
+        GraphController::remove(self, node)
+    }
+
+    fn connect(&mut self, from: NodeId, output: &str, to: NodeId, input: &str) -> Result<(), GraphError> {
+        GraphController::connect(self, from, output, to, input)
+    }
+
+    fn disconnect(&mut self, from: NodeId, output: &str, to: NodeId, input: &str) -> Result<(), GraphError> {
+        GraphController::disconnect(self, from, output, to, input)
+    }
+
+    fn commit(&mut self) -> Result<(), GraphError> {
+        GraphController::commit(self)
+    }
+
+    fn description(&self) -> Description<NodeId> {
+        let mut description = Description::new();
+        for id in self.nodes.keys() {
+            description.node(*id);
+        }
+        for edge in &self.edges {
+            let (Some(output), Some(input)) = (
+                self.port_name(edge.from, Direction::Output, edge.output),
+                self.port_name(edge.to, Direction::Input, edge.input),
+            ) else {
+                unreachable!("an edge is made between ports its nodes have, and goes with them");
+            };
+            description.connect(edge.from, output, edge.to, input);
+        }
+        description
+    }
+}
+
 // ── the real-time side ──────────────────────────────────────────────────
 
 /// The real-time half. One thread owns it and calls
@@ -556,7 +552,7 @@ impl GraphProcessor {
     /// Output `port` of `node` as kind `M`, as the last block left it: how
     /// the device loop reads an outlet.
     pub fn output<M: Media>(&self, node: NodeId, port: usize) -> Option<&M::Buffer> {
-        let found = self.slots.get(node.slot as usize)?.as_ref()?;
+        let found = self.slots.get(node.slot() as usize)?.as_ref()?;
         if found.id != node {
             return None;
         }

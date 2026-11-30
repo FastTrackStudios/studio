@@ -3,7 +3,10 @@
 //! word; reading looks the word up among every variant.
 
 use automation::{Mode, Shape};
-use mixer::Monitoring;
+use group::{Family, Modifier, Role};
+use mix_snapshot::Category;
+use mixer::{Monitoring, PanMode, SoloMode};
+use recording::LanePolicy;
 use routing::Tap;
 use tempo_map::TempoShape;
 
@@ -98,6 +101,123 @@ impl Word for Mode {
             Mode::LatchPreview => "latch-preview",
             Mode::Write => "write",
             Mode::Off => "off",
+        }
+    }
+}
+
+impl Word for LanePolicy {
+    const ALL: &'static [Self] = &[LanePolicy::LowestFree, LanePolicy::AlwaysNew];
+    const WHAT: &'static str = "where takes go (lowest-free or always-new)";
+    fn word(self) -> &'static str {
+        match self {
+            LanePolicy::LowestFree => "lowest-free",
+            LanePolicy::AlwaysNew => "always-new",
+        }
+    }
+}
+
+impl Word for PanMode {
+    const ALL: &'static [Self] = &[PanMode::Balance, PanMode::Classic, PanMode::StereoPan, PanMode::DualPan];
+    const WHAT: &'static str = "a pan mode (balance, classic, stereo-pan or dual-pan)";
+    fn word(self) -> &'static str {
+        match self {
+            PanMode::Balance => "balance",
+            PanMode::Classic => "classic",
+            PanMode::StereoPan => "stereo-pan",
+            PanMode::DualPan => "dual-pan",
+        }
+    }
+}
+
+impl Word for SoloMode {
+    const ALL: &'static [Self] = &[SoloMode::InPlace, SoloMode::IgnoreRouting];
+    const WHAT: &'static str = "a solo mode (in-place or ignore-routing)";
+    fn word(self) -> &'static str {
+        match self {
+            SoloMode::InPlace => "in-place",
+            SoloMode::IgnoreRouting => "ignore-routing",
+        }
+    }
+}
+
+impl Word for Family {
+    const ALL: &'static [Self] = &Family::ALL;
+    const WHAT: &'static str =
+        "a family (volume, vca, pan, width, mute, solo, record-arm, polarity, automation-mode or media-edit)";
+    fn word(self) -> &'static str {
+        match self {
+            Family::Volume => "volume",
+            Family::Vca => "vca",
+            Family::Pan => "pan",
+            Family::Width => "width",
+            Family::Mute => "mute",
+            Family::Solo => "solo",
+            Family::RecordArm => "record-arm",
+            Family::Polarity => "polarity",
+            Family::AutomationMode => "automation-mode",
+            Family::MediaEdit => "media-edit",
+        }
+    }
+}
+
+impl Word for Role {
+    const ALL: &'static [Self] = &[Role::Lead, Role::Follow, Role::Both];
+    const WHAT: &'static str = "a role (lead, follow or both)";
+    fn word(self) -> &'static str {
+        match self {
+            Role::Lead => "lead",
+            Role::Follow => "follow",
+            Role::Both => "both",
+        }
+    }
+}
+
+impl Word for Modifier {
+    const ALL: &'static [Self] = &[
+        Modifier::VolumeReverse,
+        Modifier::PanReverse,
+        Modifier::WidthReverse,
+        Modifier::NoLeadWhenFollow,
+        Modifier::VcaPreFx,
+    ];
+    const WHAT: &'static str = "a modifier (volume-reverse, pan-reverse, width-reverse, no-lead-when-follow or vca-pre-fx)";
+    fn word(self) -> &'static str {
+        match self {
+            Modifier::VolumeReverse => "volume-reverse",
+            Modifier::PanReverse => "pan-reverse",
+            Modifier::WidthReverse => "width-reverse",
+            Modifier::NoLeadWhenFollow => "no-lead-when-follow",
+            Modifier::VcaPreFx => "vca-pre-fx",
+        }
+    }
+}
+
+impl Word for Category {
+    const ALL: &'static [Self] = &[
+        Category::Volume,
+        Category::Pan,
+        Category::Width,
+        Category::Mute,
+        Category::Solo,
+        Category::Polarity,
+        Category::Sends,
+        Category::FxEnabled,
+        Category::FxParams,
+        Category::FxState,
+    ];
+    const WHAT: &'static str = "a category (volume, pan, width, mute, solo, polarity, sends, fx-enabled, fx-params or fx-state)";
+    fn word(self) -> &'static str {
+        match self {
+            Category::Volume => "volume",
+            Category::Pan => "pan",
+            Category::Width => "width",
+            Category::Mute => "mute",
+            Category::Solo => "solo",
+            Category::Polarity => "polarity",
+            Category::Sends => "sends",
+            Category::FxEnabled => "fx-enabled",
+            Category::FxParams => "fx-params",
+            Category::FxState => "fx-state",
         }
     }
 }

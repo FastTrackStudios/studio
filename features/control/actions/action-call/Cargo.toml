@@ -1,0 +1,18 @@
+[package]
+name = "action-call"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "An action named but not yet checked: its name and arguments, as a key binding, a surface's button, a command line or an MCP call holds it"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

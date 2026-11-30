@@ -1,0 +1,767 @@
+//! The one place every front end goes through: every action of every
+//! contract under one type, with a stable name, a schema, and what it does.
+//!
+//! - [`Action`]: an action of any contract. As JSON it's the contract's own
+//!   action with its contract's name in front, `{"action":
+//!   "mixer.set_volume", "id": 2, "gain": 0.5}`; the bare `set_volume` is
+//!   read too, because every action's own name is used by one contract
+//!   only (tested). Written back, the contract travels beside it:
+//!   `{"contract": "mixer", "action": "set_volume", …}`.
+//! - [`CATALOG`]: every action there is, each with its stable name
+//!   ([`ActionName`], `mixer.set_volume`), whether it reads, changes or
+//!   destroys ([`Effect`]), and its contract's JSON Schema. The command
+//!   line's list, MCP's tools and the coverage table are all this list.
+//! - [`Request`]: an action and who it's by ([`session::Author`]): the
+//!   identity the document keys undo on. A request that names nobody is
+//!   [`session::Author::LOCAL`]'s.
+//! - [`is_action`]: whether a name is an action, which key bindings and
+//!   control surfaces ask before they hold one.
+//! - [`Refusal`]: why any action was refused, as its own contract's error,
+//!   with the contract's name beside it, so an error read back is the
+//!   right contract's even where two contracts share a word
+//!   (`no_such_track`).
+//!
+//! **The two faults this fixes.** The engine read an action as the first
+//! contract's enum that took it (`#[serde(untagged)]`), so a name nobody
+//! has came back as serde's "data did not match any variant"; here it's
+//! [`ActionError::UnknownAction`], naming it. And an error was written with
+//! no contract and read back as the first contract with that word; here
+//! [`Refusal`] carries its contract.
+//!
+//! **Adding an action** to any contract doesn't compile until its line is
+//! in the table at the bottom of this file: its name and its effect. That
+//! is the list old Studio kept by hand in each crate's `register` (and
+//! missed ids with); here the compiler keeps it whole.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::{
+    borrow::ToOwned,
+    string::{String, ToString},
+    vec::Vec,
+};
+use core::fmt;
+
+use action_call::{Call, CallError, Value};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use project::lanes;
+use session::{Author, Permission};
+
+/// Reading what the engine holds: the actions that change nothing.
+pub mod read {
+    use schemars::JsonSchema;
+    use serde::{Deserialize, Serialize};
+
+    /// Everything a front end can read. As JSON `{"action": "get_project"}`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+    #[serde(tag = "action", rename_all = "snake_case")]
+    pub enum ReadAction {
+        /// The whole project, as its description: every track with its
+        /// strip, every item, the tempo map, marks, sends, effects and
+        /// envelopes (`project::ProjectState`).
+        GetProject,
+        /// The transport: playing or not, where, the tempo, the loop, the
+        /// metronome (`transport::TransportState`).
+        GetTransport,
+        /// Who is here and what each is doing (`session::Session`).
+        GetSession,
+        /// Every action there is, with its name, effect and schema.
+        ListActions,
+    }
+}
+
+/// What an action does to what it touches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Effect {
+    /// Changes nothing.
+    Reads,
+    /// Changes something; a document change is one undo step.
+    Changes,
+    /// Takes away what was recorded or written (an item, a track with
+    /// its items). Undo still brings it back; a front end asks first.
+    Destroys,
+}
+
+/// An action's stable name: its contract's and its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ActionName {
+    pub contract: &'static str,
+    pub action: &'static str,
+}
+
+impl fmt::Display for ActionName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.contract, self.action)
+    }
+}
+
+/// One action there is.
+#[derive(Debug, Clone, Copy)]
+pub struct Entry {
+    pub name: ActionName,
+    pub effect: Effect,
+    /// The JSON Schema of every action of its contract; this one is the
+    /// variant whose `action` is `name.action`.
+    pub schema: fn() -> schemars::Schema,
+    /// The session permission it needs, if any ([`Action::needs`]).
+    pub needs: Option<Permission>,
+}
+
+fn schema_of<T: JsonSchema>() -> schemars::Schema {
+    schemars::schema_for!(T)
+}
+
+/// Why something isn't an action that can run.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum ActionError {
+    #[error("an action is an object, like {{\"action\": \"play\"}}")]
+    NotAnObject,
+    #[error("an action needs its name, in \"action\"")]
+    NoName,
+    #[error("there's no action called {name}")]
+    UnknownAction { name: String },
+    #[error("{name} is the name of more than one action: say which, as {}", candidates.join(" or "))]
+    Ambiguous { name: String, candidates: Vec<String> },
+    #[error("{name}: {why}")]
+    BadArguments { name: String, why: String },
+    #[error("this engine doesn't run {name}")]
+    NotServed { name: String },
+}
+
+impl From<CallError> for ActionError {
+    fn from(why: CallError) -> ActionError {
+        match why {
+            CallError::NotAnObject => ActionError::NotAnObject,
+            CallError::NoName => ActionError::NoName,
+        }
+    }
+}
+
+/// The entry `name` names in `catalog`: `contract.action`, or a bare
+/// action that only one contract has.
+pub(crate) fn resolve<'a>(catalog: &'a [Entry], name: &str) -> Result<&'a Entry, ActionError> {
+    let parsed = action_call::Name::parse(name);
+    let mut found = catalog
+        .iter()
+        .filter(|entry| entry.name.action == parsed.action && parsed.contract.is_none_or(|contract| contract == entry.name.contract));
+    match (found.next(), found.next()) {
+        (Some(entry), None) => Ok(entry),
+        (None, _) => Err(ActionError::UnknownAction { name: name.to_owned() }),
+        (Some(first), Some(second)) => Err(ActionError::Ambiguous {
+            name: name.to_owned(),
+            candidates: [first, second]
+                .into_iter()
+                .chain(found)
+                .map(|entry| entry.name.to_string())
+                .collect(),
+        }),
+    }
+}
+
+/// Whether `name` is an action: `contract.action`, or a bare action one
+/// contract has. What key bindings and control surfaces ask before they
+/// bind a name (`key_bindings::KeyBindings::apply`).
+pub fn is_action(name: &str) -> bool {
+    resolve(CATALOG, name).is_ok()
+}
+
+impl Action {
+    /// The action a call names, checked: an unknown name, an ambiguous
+    /// one, or arguments its contract won't take are refused, naming it.
+    pub fn from_call(call: Call) -> Result<Action, ActionError> {
+        let entry = resolve(CATALOG, &call.name)?;
+        let mut args = call.args;
+        args.insert(action_call::ACTION.to_owned(), Value::Text(entry.name.action.to_owned()));
+        parse(entry.name.contract, Value::Map(args)).map_err(|why| ActionError::BadArguments {
+            name: entry.name.to_string(),
+            why: why.0,
+        })
+    }
+
+    /// The action in a value as a front end sends it.
+    pub fn from_value(value: Value) -> Result<Action, ActionError> {
+        Action::from_call(Call::from_value(value)?)
+    }
+
+    /// What it does.
+    pub fn effect(&self) -> Effect {
+        self.entry().effect
+    }
+
+    /// Its catalog entry.
+    pub fn entry(&self) -> &'static Entry {
+        let name = self.name();
+        CATALOG.iter().find(|entry| entry.name == name).expect("every action is in the catalog: the table makes both")
+    }
+
+    /// The session permission it needs from whoever asks
+    /// ([`session::Session::check`]): editing for anything that changes
+    /// the document, the transport for what everyone hears, nothing for
+    /// what's one's own (presence, one's view, this device's settings).
+    pub fn needs(&self) -> Option<Permission> {
+        self.entry().needs
+    }
+
+    /// The project action this is, for the document; `None` for every
+    /// other contract's.
+    pub fn project(&self) -> Option<project::ProjectAction> {
+        use project::ProjectAction as P;
+        Some(match self {
+            Action::Track(action) => P::Track(action.clone()),
+            Action::Item(action) => P::Item(action.clone()),
+            Action::Tempo(action) => P::Tempo(action.clone()),
+            Action::Marker(action) => P::Marker(action.clone()),
+            Action::Routing(action) => P::Routing(action.clone()),
+            Action::Mixer(action) => P::Mixer(action.clone()),
+            Action::Fx(action) => P::Fx(action.clone()),
+            Action::Automation(action) => P::Automation(action.clone()),
+            Action::Comping(action) => P::Lanes(action.clone()),
+            Action::Takes(action) => P::Takes(action.clone()),
+            Action::Recording(action) => P::Recording(action.clone()),
+            Action::Group(action) => P::Group(action.clone()),
+            Action::MixSnapshot(action) => P::Snapshot(action.clone()),
+            Action::History(action) => P::History(*action),
+            Action::Transport(_)
+            | Action::Timeline(_)
+            | Action::AudioItem(_)
+            | Action::Session(_)
+            | Action::Sync(_)
+            | Action::Connection(_)
+            | Action::TransportLink(_)
+            | Action::KeyBindings(_)
+            | Action::ControlSurface(_)
+            | Action::MidiDevice(_)
+            | Action::PluginHost(_)
+            | Action::SetPlayback(_)
+            | Action::Read(_) => return None,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for Action {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Action, D::Error> {
+        Action::from_value(Value::deserialize(deserializer)?).map_err(|why| serde::de::Error::custom(why.to_string()))
+    }
+}
+
+/// An action and who it's by.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Request {
+    pub by: Author,
+    pub action: Action,
+}
+
+/// The field a request's author travels in, beside the action's own.
+pub const BY: &str = "by";
+
+impl Request {
+    /// The request in a value as a front end sends it: the action, and
+    /// `by` (`{"person": 2, "device": 20}`) when it names its author.
+    pub fn from_value(value: Value) -> Result<Request, ActionError> {
+        let mut call = Call::from_value(value)?;
+        let by = match call.args.remove(BY) {
+            None => Author::LOCAL,
+            Some(by) => Author::deserialize(by).map_err(|why| ActionError::BadArguments {
+                name: BY.to_owned(),
+                why: why.0,
+            })?,
+        };
+        Ok(Request {
+            by,
+            action: Action::from_call(call)?,
+        })
+    }
+}
+
+/// Why an action was refused: its own contract's error, its contract's
+/// name beside it. As JSON `{"contract": "mixer", "error": "no_such_track", "id": 4}`.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "contract", rename_all = "snake_case")]
+pub enum Refusal {
+    #[error(transparent)]
+    Transport(transport::TransportError),
+    #[error(transparent)]
+    Track(track::TrackError),
+    #[error(transparent)]
+    Item(item::ItemError),
+    #[error(transparent)]
+    Tempo(tempo_map::TempoError),
+    #[error(transparent)]
+    Marker(marker::MarkerError),
+    #[error(transparent)]
+    Routing(routing::RoutingError),
+    #[error(transparent)]
+    Mixer(mixer::MixerError),
+    #[error(transparent)]
+    Fx(fx_chain::FxError),
+    #[error(transparent)]
+    Automation(automation::AutomationError),
+    #[error(transparent)]
+    Comping(comping::CompingError),
+    #[error(transparent)]
+    Recording(recording::RecordingError),
+    #[error(transparent)]
+    Group(group::GroupError),
+    #[error(transparent)]
+    MixSnapshot(mix_snapshot::SnapshotError),
+    /// The project's own rule, undo and redo included.
+    #[error(transparent)]
+    Project(project::ProjectRefusal),
+    #[error(transparent)]
+    Timeline(timeline::TimelineError),
+    #[error(transparent)]
+    AudioItem(audio_item::AudioItemError),
+    #[error(transparent)]
+    Session(session::SessionError),
+    #[error(transparent)]
+    Sync(sync::SyncError),
+    #[error(transparent)]
+    Connection(carrier::CarrierError),
+    #[error(transparent)]
+    TransportLink(transport_link::LinkError),
+    #[error(transparent)]
+    KeyBindings(key_bindings::KeyError),
+    #[error(transparent)]
+    ControlSurface(control_surface::SurfaceError),
+    #[error(transparent)]
+    MidiDevice(midi_device::MidiDeviceError),
+    #[error(transparent)]
+    PluginHost(plugin_host::PluginError),
+    #[error(transparent)]
+    SetPlayback(set_playback::SetError),
+    /// Not an action that can run here.
+    #[error(transparent)]
+    #[serde(rename = "actions")]
+    Action(ActionError),
+}
+
+impl From<project::ProjectError> for Refusal {
+    fn from(why: project::ProjectError) -> Refusal {
+        use project::ProjectError as E;
+        match why {
+            E::Track(why) => Refusal::Track(why),
+            E::Item(why) => Refusal::Item(why),
+            E::Tempo(why) => Refusal::Tempo(why),
+            E::Marker(why) => Refusal::Marker(why),
+            E::Routing(why) => Refusal::Routing(why),
+            E::Mixer(why) => Refusal::Mixer(why),
+            E::Fx(why) => Refusal::Fx(why),
+            E::Automation(why) => Refusal::Automation(why),
+            E::Comping(why) => Refusal::Comping(why),
+            E::Recording(why) => Refusal::Recording(why),
+            E::Group(why) => Refusal::Group(why),
+            E::Snapshot(why) => Refusal::MixSnapshot(why),
+            E::Project(why) => Refusal::Project(why),
+        }
+    }
+}
+
+macro_rules! from_errors {
+    ($($variant:ident($error:ty)),*) => {$(
+        impl From<$error> for Refusal {
+            fn from(why: $error) -> Refusal {
+                Refusal::$variant(why)
+            }
+        }
+    )*};
+}
+from_errors!(
+    Transport(transport::TransportError),
+    Timeline(timeline::TimelineError),
+    AudioItem(audio_item::AudioItemError),
+    Session(session::SessionError),
+    Sync(sync::SyncError),
+    Connection(carrier::CarrierError),
+    TransportLink(transport_link::LinkError),
+    KeyBindings(key_bindings::KeyError),
+    ControlSurface(control_surface::SurfaceError),
+    MidiDevice(midi_device::MidiDeviceError),
+    PluginHost(plugin_host::PluginError),
+    SetPlayback(set_playback::SetError),
+    Action(ActionError)
+);
+
+/// The table: every contract's actions, each with its name and effect.
+/// Generates [`Action`], its names and effects (an exhaustive `match` on
+/// every contract's enum, so a new action doesn't compile until it's
+/// here), [`CATALOG`], reading each contract's action from a [`Value`], and
+/// `From` each contract's action.
+macro_rules! inner {
+    ($action:ident) => { $action };
+    ($action:ident, $field:ident) => { &$action.$field };
+}
+
+macro_rules! actions {
+    ($( $variant:ident($contract:literal, $held:ty $(=> $field:ident)?, $krate:ident :: $enum:ident) { $( $action:ident $name:literal $effect:ident, )* } )*) => {
+        /// An action of any contract.
+        #[derive(Debug, Clone, PartialEq, Serialize)]
+        #[serde(tag = "contract")]
+        pub enum Action {
+            $( #[serde(rename = $contract)] $variant($held), )*
+        }
+
+        impl Action {
+            /// Its stable name.
+            pub fn name(&self) -> ActionName {
+                match self {
+                    $( Action::$variant(action) => match inner!(action $(, $field)?) {
+                        $( $krate::$enum::$action { .. } => ActionName { contract: $contract, action: $name }, )*
+                    }, )*
+                }
+            }
+        }
+
+        /// Every action there is, contract by contract, in each contract's order.
+        pub static CATALOG: &[Entry] = &[
+            $( $( Entry {
+                name: ActionName { contract: $contract, action: $name },
+                effect: Effect::$effect,
+                schema: schema_of::<$held>,
+                needs: needs_const($contract),
+            }, )* )*
+        ];
+
+        /// The action `value` holds, read by its contract's own rules.
+        fn parse(contract: &str, value: Value) -> Result<Action, action_call::ValueError> {
+            match contract {
+                $( $contract => <$held as Deserialize>::deserialize(value).map(Action::$variant), )*
+                other => unreachable!("{other} is a contract of the catalog"),
+            }
+        }
+
+        $( impl From<$held> for Action {
+            fn from(action: $held) -> Action {
+                Action::$variant(action)
+            }
+        } )*
+    };
+}
+
+/// The permission each contract's actions need ([`Action::needs`]), as a
+/// `const fn` so the catalog can be a `static`: editing for anything that
+/// changes the document, the transport for what everyone hears, loading
+/// for sharing or joining a session; nothing for what's one's own
+/// (presence, one's view, this device's lock), for reading, or for the
+/// session's own actions (its rule checks roles itself).
+const fn needs_const(contract: &str) -> Option<Permission> {
+    const fn is(a: &str, b: &str) -> bool {
+        let (a, b) = (a.as_bytes(), b.as_bytes());
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut n = 0;
+        while n < a.len() {
+            if a[n] != b[n] {
+                return false;
+            }
+            n += 1;
+        }
+        true
+    }
+    let edits = [
+        "track", "item", "tempo", "marker", "routing", "mixer", "fx", "automation", "comping", "takes", "recording", "group",
+        "mix_snapshot", "history", "audio_item",
+    ];
+    let mut n = 0;
+    while n < edits.len() {
+        if is(contract, edits[n]) {
+            return Some(Permission::Edit);
+        }
+        n += 1;
+    }
+    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") {
+        return Some(Permission::Transport);
+    }
+    if is(contract, "connection") {
+        return Some(Permission::Load);
+    }
+    None
+}
+
+actions! {
+    Transport("transport", transport::TransportAction, transport::TransportAction) {
+        Play "play" Changes,
+        Stop "stop" Changes,
+        Seek "seek" Changes,
+        SetTempo "set_tempo" Changes,
+        SetLoopRange "set_loop_range" Changes,
+        SetLooping "set_looping" Changes,
+        SetMetronome "set_metronome" Changes,
+    }
+    Track("track", track::TrackAction, track::TrackAction) {
+        AddTrack "add_track" Changes,
+        RemoveTrack "remove_track" Destroys,
+        RenameTrack "rename_track" Changes,
+        MoveTrack "move_track" Changes,
+    }
+    Item("item", item::ItemAction, item::ItemAction) {
+        AddItem "add_item" Changes,
+        RemoveItem "remove_item" Destroys,
+        MoveItem "move_item" Changes,
+        TrimItem "trim_item" Changes,
+        SplitItem "split_item" Changes,
+        SetRate "set_rate" Changes,
+        SetFades "set_fades" Changes,
+        SetItemMute "set_item_mute" Changes,
+        SetItemData "set_item_data" Changes,
+        SetItemLane "set_item_lane" Changes,
+        SetTake "set_take" Changes,
+        ClearTake "clear_take" Destroys,
+        RateTake "rate_take" Changes,
+        AddTakeMarker "add_take_marker" Changes,
+        MoveTakeMarker "move_take_marker" Changes,
+        RemoveTakeMarker "remove_take_marker" Changes,
+    }
+    Tempo("tempo", tempo_map::TempoAction, tempo_map::TempoAction) {
+        SetTempoAt "set_tempo_at" Changes,
+        AddTempoPoint "add_tempo_point" Changes,
+        RemoveTempoPoint "remove_tempo_point" Changes,
+        MoveTempoPoint "move_tempo_point" Changes,
+        SetPointTempo "set_point_tempo" Changes,
+        SetPointSignature "set_point_signature" Changes,
+        SetPointShape "set_point_shape" Changes,
+        SetSongTempo "set_song_tempo" Changes,
+        SetSongSignature "set_song_signature" Changes,
+        ReplaceTempoMap "replace_tempo_map" Changes,
+    }
+    Marker("marker", marker::MarkerAction, marker::MarkerAction) {
+        AddMarker "add_marker" Changes,
+        RemoveMarker "remove_marker" Changes,
+        MoveMarker "move_marker" Changes,
+        RenameMarker "rename_marker" Changes,
+        SetMarkerColor "set_marker_color" Changes,
+        SetMarkerLane "set_marker_lane" Changes,
+        AddRegion "add_region" Changes,
+        RemoveRegion "remove_region" Changes,
+        SetRegionBounds "set_region_bounds" Changes,
+        RenameRegion "rename_region" Changes,
+        SetRegionColor "set_region_color" Changes,
+        SetRegionLane "set_region_lane" Changes,
+        NameRulerLane "name_ruler_lane" Changes,
+    }
+    Routing("routing", routing::RoutingAction, routing::RoutingAction) {
+        AddSend "add_send" Changes,
+        RemoveSend "remove_send" Changes,
+        SetSendLevel "set_send_level" Changes,
+        SetSendPan "set_send_pan" Changes,
+        SetSendMute "set_send_mute" Changes,
+        SetSendMono "set_send_mono" Changes,
+        SetSendPolarity "set_send_polarity" Changes,
+        SetSendTap "set_send_tap" Changes,
+        SetSendChannels "set_send_channels" Changes,
+        SetSendMidi "set_send_midi" Changes,
+        SetParentSend "set_parent_send" Changes,
+    }
+    Mixer("mixer", mixer::MixerAction, mixer::MixerAction) {
+        SetVolume "set_volume" Changes,
+        SetPan "set_pan" Changes,
+        SetMute "set_mute" Changes,
+        SetPolarity "set_polarity" Changes,
+        SetSolo "set_solo" Changes,
+        SoloOnly "solo_only" Changes,
+        ClearSolo "clear_solo" Changes,
+        MuteAll "mute_all" Changes,
+        SetRecordArm "set_record_arm" Changes,
+        SetMonitoring "set_monitoring" Changes,
+        SetInput "set_input" Changes,
+        SetWidth "set_width" Changes,
+        SetPanMode "set_pan_mode" Changes,
+        SetPanLaw "set_pan_law" Changes,
+        SetDualPan "set_dual_pan" Changes,
+        SetSoloSafe "set_solo_safe" Changes,
+        SetParentOffset "set_parent_offset" Changes,
+        SetDefaultPanning "set_default_panning" Changes,
+        SetSoloMode "set_solo_mode" Changes,
+        SetExclusiveSolo "set_exclusive_solo" Changes,
+        SetColor "set_color" Changes,
+        SetIcon "set_icon" Changes,
+        SetMasterOutputs "set_master_outputs" Changes,
+    }
+    Fx("fx", fx_chain::FxAction, fx_chain::FxAction) {
+        AddEffect "add_effect" Changes,
+        RemoveEffect "remove_effect" Changes,
+        MoveEffect "move_effect" Changes,
+        ReplaceEffect "replace_effect" Changes,
+        RenameEffect "rename_effect" Changes,
+        SetEffectEnabled "set_effect_enabled" Changes,
+        SetEffectOffline "set_effect_offline" Changes,
+        SetEffectWet "set_effect_wet" Changes,
+        SetParameter "set_parameter" Changes,
+        SetEffectState "set_effect_state" Changes,
+    }
+    Automation("automation", automation::AutomationAction, automation::AutomationAction) {
+        AddEnvelope "add_envelope" Changes,
+        RemoveEnvelope "remove_envelope" Changes,
+        SetEnvelopeMode "set_envelope_mode" Changes,
+        ShowEnvelope "show_envelope" Changes,
+        SetEnvelopeArmed "set_envelope_armed" Changes,
+        SetLaneHeight "set_lane_height" Changes,
+        AddPoint "add_point" Changes,
+        RemovePoint "remove_point" Changes,
+        SetPoint "set_point" Changes,
+        WritePoints "write_points" Changes,
+        ClearPoints "clear_points" Changes,
+    }
+    Comping("comping", lanes::LaneAction => action, comping::CompingAction) {
+        AddLane "add_lane" Changes,
+        RemoveLane "remove_lane" Destroys,
+        RenameLane "rename_lane" Changes,
+        MoveLane "move_lane" Changes,
+        SetRecordLane "set_record_lane" Changes,
+        PlayLane "play_lane" Changes,
+        PlayNextLane "play_next_lane" Changes,
+        CreateComp "create_comp" Changes,
+        DuplicateComp "duplicate_comp" Changes,
+        RenameComp "rename_comp" Changes,
+        DeleteComp "delete_comp" Destroys,
+        SetActiveComp "set_active_comp" Changes,
+        AddCompArea "add_comp_area" Changes,
+        MoveCompAreaEdge "move_comp_area_edge" Changes,
+        SetCompAreaLane "set_comp_area_lane" Changes,
+        SplitCompArea "split_comp_area" Changes,
+        JoinCompAreas "join_comp_areas" Changes,
+        RemoveCompArea "remove_comp_area" Changes,
+        SetCompAreaFades "set_comp_area_fades" Changes,
+        ClearComp "clear_comp" Changes,
+        CompWholeLane "comp_whole_lane" Changes,
+    }
+    Takes("takes", lanes::TakesAction, lanes::TakesAction) {
+        ExplodeTakes "explode_takes" Changes,
+        ImplodeTakes "implode_takes" Changes,
+    }
+    Recording("recording", recording::RecordingAction, recording::RecordingAction) {
+        SetRecordMode "set_record_mode" Changes,
+        SetTakeLanePolicy "set_take_lane_policy" Changes,
+        SetPreRoll "set_pre_roll" Changes,
+        DoublePreRoll "double_pre_roll" Changes,
+        HalvePreRoll "halve_pre_roll" Changes,
+        SetCountIn "set_count_in" Changes,
+        SetRecordOffset "set_record_offset" Changes,
+    }
+    Group("group", group::GroupAction, group::GroupAction) {
+        CreateGroup "create_group" Changes,
+        DeleteGroup "delete_group" Destroys,
+        RenameGroup "rename_group" Changes,
+        SetGroupEnabled "set_group_enabled" Changes,
+        SetLinked "set_linked" Changes,
+        AddMember "add_member" Changes,
+        RemoveMember "remove_member" Changes,
+        SetMemberRole "set_member_role" Changes,
+        SetModifier "set_modifier" Changes,
+        AssignVca "assign_vca" Changes,
+        UnassignVca "unassign_vca" Changes,
+        SetGanging "set_ganging" Changes,
+        PutGroup "put_group" Changes,
+    }
+    MixSnapshot("mix_snapshot", mix_snapshot::SnapshotAction, mix_snapshot::SnapshotAction) {
+        TakeSnapshot "take_snapshot" Changes,
+        RecallSnapshot "recall_snapshot" Changes,
+        UpdateSnapshot "update_snapshot" Changes,
+        RenameSnapshot "rename_snapshot" Changes,
+        DeleteSnapshot "delete_snapshot" Destroys,
+        MoveSnapshot "move_snapshot" Changes,
+        CompareSnapshot "compare_snapshot" Changes,
+        KeepSnapshot "keep_snapshot" Changes,
+    }
+    History("history", project::HistoryAction, project::HistoryAction) {
+        Undo "undo" Changes,
+        Redo "redo" Changes,
+    }
+    Timeline("timeline", timeline::TimelineAction, timeline::TimelineAction) {
+        SetEditCursor "set_edit_cursor" Changes,
+        SetTimeSelection "set_time_selection" Changes,
+        MarkLoopRange "mark_loop_range" Changes,
+        SelectTracks "select_tracks" Changes,
+        SelectItems "select_items" Changes,
+        SelectMarks "select_marks" Changes,
+        ClearSelection "clear_selection" Changes,
+        SetZoom "set_zoom" Changes,
+        ZoomAround "zoom_around" Changes,
+        ScrollTo "scroll_to" Changes,
+        ScrollTracks "scroll_tracks" Changes,
+        FoldTrack "fold_track" Changes,
+        SetTrackHeight "set_track_height" Changes,
+        ShowLanes "show_lanes" Changes,
+        SetSnap "set_snap" Changes,
+        SetFollow "set_follow" Changes,
+    }
+    AudioItem("audio_item", audio_item::AudioItemAction, audio_item::AudioItemAction) {
+        SetSource "set_source" Changes,
+        SetItemGain "set_item_gain" Changes,
+        SetChannelMode "set_channel_mode" Changes,
+    }
+    Session("session", session::SessionAction, session::SessionAction) {
+        Join "join" Changes,
+        Leave "leave" Changes,
+        SetPresence "set_presence" Changes,
+        Follow "follow" Changes,
+        SetRole "set_role" Changes,
+        Rename "rename" Changes,
+        SetTogether "set_together" Changes,
+    }
+    Sync("sync", sync::SyncAction, sync::SyncAction) {
+        Lock "lock" Changes,
+        Unlock "unlock" Changes,
+    }
+    Connection("connection", carrier::ConnectionAction, carrier::ConnectionAction) {
+        Share "share" Changes,
+        Connect "connect" Changes,
+        Disconnect "disconnect" Changes,
+    }
+    TransportLink("transport_link", transport_link::LinkAction, transport_link::LinkAction) {
+        FollowClock "follow_clock" Changes,
+        LeadClock "lead_clock" Changes,
+        FreeClock "free_clock" Changes,
+        SetClockOffset "set_clock_offset" Changes,
+        SetFrameRate "set_frame_rate" Changes,
+    }
+    KeyBindings("key_bindings", key_bindings::KeyAction, key_bindings::KeyAction) {
+        AddProfile "add_profile" Changes,
+        RemoveProfile "remove_profile" Changes,
+        UseProfile "use_profile" Changes,
+        BindKeys "bind_keys" Changes,
+        UnbindKeys "unbind_keys" Changes,
+    }
+    ControlSurface("control_surface", control_surface::SurfaceAction, control_surface::SurfaceAction) {
+        AddSurface "add_surface" Changes,
+        RemoveSurface "remove_surface" Changes,
+        MapControl "map_control" Changes,
+        UnmapControl "unmap_control" Changes,
+        BankSurface "bank_surface" Changes,
+        GoToZone "go_to_zone" Changes,
+    }
+    MidiDevice("midi_device", midi_device::MidiDeviceAction, midi_device::MidiDeviceAction) {
+        EnableInput "enable_input" Changes,
+        SetInputChannels "set_input_channels" Changes,
+        MapInputChannel "map_input_channel" Changes,
+        SetInputSync "set_input_sync" Changes,
+        EnableOutput "enable_output" Changes,
+        SetOutputSync "set_output_sync" Changes,
+    }
+    PluginHost("plugin_host", plugin_host::InstanceAction, plugin_host::InstanceAction) {
+        Activate "activate" Changes,
+        Deactivate "deactivate" Changes,
+        StartProcessing "start_processing" Changes,
+        StopProcessing "stop_processing" Changes,
+    }
+    SetPlayback("set_playback", set_playback::SetAction, set_playback::SetAction) {
+        PlaySong "play_song" Changes,
+        StopSong "stop_song" Changes,
+        QueueSong "queue_song" Changes,
+        Unqueue "unqueue" Changes,
+    }
+    Read("read", read::ReadAction, read::ReadAction) {
+        GetProject "get_project" Reads,
+        GetTransport "get_transport" Reads,
+        GetSession "get_session" Reads,
+        ListActions "list_actions" Reads,
+    }
+}
+
+#[cfg(test)]
+mod tests;

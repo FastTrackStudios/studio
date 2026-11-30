@@ -1,0 +1,15 @@
+[package]
+name = "graph"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The processor graph as values: nodes and typed connections, the rule each keeps, the changes between two graphs, and the service that hands a new graph to the audio thread"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+processor.workspace = true
+thiserror.workspace = true
+

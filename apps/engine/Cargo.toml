@@ -17,6 +17,9 @@ studio-engine.workspace = true
 transport.workspace = true
 project.workspace = true
 time.workspace = true
+# Every action by name, and refusals that name their contract.
+actions.workspace = true
+action-call.workspace = true
 tracing.workspace = true
 axum = { workspace = true, features = ["http1", "json", "tokio"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }

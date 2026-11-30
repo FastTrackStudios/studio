@@ -2,8 +2,9 @@
 //! change it.
 //!
 //! - [`ProjectState`]: the tracks and the items on them, the tempo map, the
-//!   markers and regions, the routing, the mixer's strips, the effect
-//!   chains and the automation, as plain values. As JSON it's also the
+//!   markers and regions, the routing, the mixer's strips, looks and
+//!   settings, the groups and VCAs, the mix snapshots, the effect chains
+//!   and the automation, as plain values. As JSON it's also the
 //!   **neutral description** a project is opened from (`engine open
 //!   song.json`, and every test fixture): `{"tracks": [...], "items":
 //!   [...], ...}`, each track carrying its strip (`gain`, `pan`, `muted`…)
@@ -11,7 +12,11 @@
 //! - [`ProjectAction`]: an action of one of those contracts, or undo/redo,
 //!   and [`ProjectState::apply`]: each part changed by its own contract's
 //!   rule, and what depends on something removed removed with it (a
-//!   track's items, sends, strip, effects and envelopes).
+//!   track's items, sends, strip, effects and envelopes). A grouped gesture
+//!   ([`ProjectAction::Grouped`]) is the gang rule's list of mixer actions
+//!   (`group::Groups::ganged`) and a snapshot recall its list of mixer,
+//!   routing and effect actions (`mix_snapshot::recall`), each one step;
+//!   a plain mixer action moves only its own strip.
 //! - [`Project`]: the service whoever holds the document implements.
 //!
 //! **An importer's seam**: whatever reads another format builds a
@@ -37,9 +42,12 @@ pub mod lanes;
 
 use automation::{Automation, AutomationAction, AutomationError, Envelope, Target};
 use fx_chain::{ChainSlots, FxAction, FxChains, FxError};
+use group::{GroupAction, GroupError, Groups};
 use item::{Item, ItemAction, ItemError, Items};
 use marker::{MarkerAction, MarkerError, Marks};
-use mixer::{Mixer, MixerAction, MixerError, Strip, StripId};
+use recording::{RecordingAction, RecordingError, RecordingSettings};
+use mix_snapshot::{Change, Mix, MixSnapshots, SnapshotAction, SnapshotError};
+use mixer::{Look, Mixer, MixerAction, MixerError, Strip, StripId};
 use routing::{Routing, RoutingAction, RoutingError, Send};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -62,15 +70,22 @@ pub struct ProjectState {
     pub automation: Automation,
     /// Every track's lanes and comps, and every item's takes.
     pub compings: Compings,
+    /// How it records.
+    pub recording: RecordingSettings,
+    pub groups: Groups,
+    pub snapshots: MixSnapshots,
 }
 
-/// A track and its channel strip, as a description has them: one object.
+/// A track, its channel strip and its look, as a description has them:
+/// one object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackEntry {
     #[serde(flatten)]
     pub track: Track,
     #[serde(flatten)]
     pub strip: Strip,
+    #[serde(flatten)]
+    pub look: Look,
 }
 
 impl From<Track> for TrackEntry {
@@ -78,6 +93,7 @@ impl From<Track> for TrackEntry {
         TrackEntry {
             track,
             strip: Strip::default(),
+            look: Look::default(),
         }
     }
 }
@@ -108,6 +124,15 @@ pub struct Parts {
     /// Each owner's lanes and comps: a track's, an item's takes.
     #[serde(default)]
     pub compings: Vec<OwnedComping>,
+    #[serde(default)]
+    pub recording: RecordingSettings,
+    /// The mixer's settings: pan mode and law, solo mode, master outputs.
+    #[serde(default)]
+    pub mixing: mixer::Settings,
+    #[serde(default)]
+    pub groups: Groups,
+    #[serde(default)]
+    pub snapshots: MixSnapshots,
 }
 
 impl From<Parts> for ProjectState {
@@ -118,10 +143,13 @@ impl From<Parts> for ProjectState {
     /// owner is gone is dropped.
     fn from(parts: Parts) -> ProjectState {
         let strips: Vec<(TrackId, Strip)> = parts.tracks.iter().map(|entry| (entry.track.id, entry.strip)).collect();
+        let looks: Vec<(TrackId, Look)> = parts.tracks.iter().map(|entry| (entry.track.id, entry.look.clone())).collect();
         let tracks = Tracks::from_tracks(parts.tracks.into_iter().map(|entry| entry.track));
         let items = Items::from_items(parts.items);
         let routing = Routing::from_parts(parts.sends, parts.parent_send_off, &tracks);
-        let mixer = Mixer::from_parts(parts.master, strips, &tracks);
+        let mixer = Mixer::from_parts(parts.master, strips, &tracks).with_looks(looks, &tracks).with_settings(parts.mixing);
+        let groups = Groups::from_parts(parts.groups.all().map(|(id, group)| (id, group.clone())), parts.groups.ganging, &tracks);
+        let snapshots = MixSnapshots::from_parts(parts.snapshots.all().map(|(id, snapshot)| (id, snapshot.clone())), parts.snapshots.head);
         let fx = FxChains::from_parts(parts.fx, &tracks, &items);
         let mut project = ProjectState {
             tracks,
@@ -133,6 +161,9 @@ impl From<Parts> for ProjectState {
             fx,
             automation: Automation::default(),
             compings: Compings::default(),
+            recording: parts.recording,
+            groups,
+            snapshots,
         };
         for owned in parts.compings {
             if project.has_owner(owned.owner) && project.compings.get(owned.owner).is_none() {
@@ -162,6 +193,7 @@ impl From<ProjectState> for Parts {
                 .map(|track| TrackEntry {
                     track: track.clone(),
                     strip: project.mixer.strip(track.id),
+                    look: project.mixer.look(track.id),
                 })
                 .collect(),
             items: project.items.all().to_vec(),
@@ -173,6 +205,10 @@ impl From<ProjectState> for Parts {
             fx: project.fx.chains().to_vec(),
             envelopes: project.automation.envelopes().to_vec(),
             compings: project.compings.all().to_vec(),
+            recording: project.recording,
+            mixing: project.mixer.settings(),
+            groups: project.groups,
+            snapshots: project.snapshots,
         }
     }
 }
@@ -216,6 +252,7 @@ impl ProjectState {
         for gone in before.all().iter().filter(|track| self.tracks.get(track.id).is_none()) {
             self.routing = self.routing.without_track(gone.id);
             self.mixer = self.mixer.without_track(gone.id);
+            self.groups = self.groups.without_track(gone.id);
         }
         self.fx = self.fx.with_owners(&self.tracks, &self.items);
         let automation = self.automation.retain_targets(|target| self.has_target(target));
@@ -282,6 +319,25 @@ impl ProjectState {
                 next = next.settle(&self.tracks);
             }
             ProjectAction::Mixer(action) => next.mixer = self.mixer.apply(&self.tracks, action)?,
+            ProjectAction::Grouped { grouped } => {
+                for action in self.groups.ganged(&self.mixer, grouped) {
+                    next.mixer = next.mixer.apply(&self.tracks, &action)?;
+                }
+            }
+            ProjectAction::Group(action) => next.groups = self.groups.apply(&self.tracks, action)?,
+            ProjectAction::Snapshot(action) => {
+                let mix = Mix {
+                    tracks: &self.tracks,
+                    mixer: &self.mixer,
+                    routing: &self.routing,
+                    fx: &self.fx,
+                };
+                let (snapshots, recall) = self.snapshots.apply(action, mix)?;
+                next.snapshots = snapshots;
+                for change in recall.changes {
+                    next = next.apply(&change.into())?;
+                }
+            }
             ProjectAction::Fx(action) => {
                 next.fx = self.fx.apply(&self.tracks, &self.items, action)?;
                 next = next.settle(&self.tracks);
@@ -299,6 +355,7 @@ impl ProjectState {
             }
             ProjectAction::Lanes(action) => next = self.apply_lanes(action)?,
             ProjectAction::Takes(action) => next = self.apply_takes(action)?,
+            ProjectAction::Recording(action) => next.recording = self.recording.apply(action)?,
             ProjectAction::History(_) => {}
         }
         Ok(next)
@@ -378,6 +435,16 @@ impl ProjectState {
         for (track, strip) in self.mixer.strips() {
             actions.extend(strip_actions(track.into(), &Strip::default(), strip));
         }
+        for (id, look) in self.mixer.looks() {
+            if look.color.is_some() {
+                actions.push(MixerAction::SetColor { id, color: look.color }.into());
+            }
+            if look.icon.is_some() {
+                actions.push(MixerAction::SetIcon { id, icon: look.icon.clone() }.into());
+            }
+        }
+        actions.extend(Mixer::default().settings_actions(&self.mixer.settings()).into_iter().map(ProjectAction::from));
+        actions.extend(self.groups.building_actions().into_iter().map(ProjectAction::from));
         for chain in self.fx.chains() {
             actions.extend(chain.slots.iter().map(|slot| {
                 FxAction::AddEffect {
@@ -394,6 +461,8 @@ impl ProjectState {
                 .iter()
                 .map(|envelope| AutomationAction::AddEnvelope { envelope: envelope.clone() }.into()),
         );
+        actions.extend(RecordingSettings::default().actions_to(&self.recording).into_iter().map(ProjectAction::from));
+        actions.extend(self.snapshots.building_actions().into_iter().map(ProjectAction::from));
         actions
     }
 
@@ -404,6 +473,11 @@ impl ProjectState {
     /// step, so it's one undo.
     pub fn clearing_actions(&self) -> Vec<ProjectAction> {
         let mut actions: Vec<ProjectAction> = Vec::new();
+        actions.extend(self.snapshots.all().map(|(id, _)| SnapshotAction::DeleteSnapshot { id }.into()));
+        actions.extend(self.groups.all().map(|(id, _)| GroupAction::DeleteGroup { id }.into()));
+        if !self.groups.ganging {
+            actions.push(GroupAction::SetGanging { on: true }.into());
+        }
         actions.extend(
             self.automation
                 .envelopes()
@@ -446,13 +520,15 @@ impl ProjectState {
             );
         }
         actions.extend(strip_actions(StripId::MASTER, &self.mixer.master, &Strip::default()));
+        actions.extend(self.recording.actions_to(&RecordingSettings::default()).into_iter().map(ProjectAction::from));
+        actions.extend(self.mixer.settings_actions(&mixer::Settings::default()).into_iter().map(ProjectAction::from));
         actions
     }
 }
 
 /// The mixer actions that take a strip from `from` to `to`, one per field
 /// that differs. A track's arm, monitoring and input only for a track.
-fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction> {
+pub fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction> {
     let mut actions: Vec<MixerAction> = Vec::new();
     if from.gain != to.gain {
         actions.push(MixerAction::SetVolume { id, gain: to.gain });
@@ -466,7 +542,32 @@ fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction> {
     if from.inverted != to.inverted {
         actions.push(MixerAction::SetPolarity { id, inverted: to.inverted });
     }
+    if from.width != to.width {
+        actions.push(MixerAction::SetWidth { id, width: to.width });
+    }
+    if from.pan_mode != to.pan_mode {
+        actions.push(MixerAction::SetPanMode { id, mode: to.pan_mode });
+    }
+    if from.pan_law != to.pan_law {
+        actions.push(MixerAction::SetPanLaw { id, law: to.pan_law });
+    }
+    if from.dual != to.dual {
+        actions.push(MixerAction::SetDualPan {
+            id,
+            left: to.dual.left,
+            right: to.dual.right,
+        });
+    }
     if let StripId::Track(track) = id {
+        if from.solo_safe != to.solo_safe {
+            actions.push(MixerAction::SetSoloSafe { id: track, safe: to.solo_safe });
+        }
+        if from.parent_offset != to.parent_offset {
+            actions.push(MixerAction::SetParentOffset {
+                id: track,
+                offset: to.parent_offset,
+            });
+        }
         if from.soloed != to.soloed {
             actions.push(MixerAction::SetSolo { id: track, soloed: to.soloed });
         }
@@ -487,12 +588,14 @@ fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction> {
 }
 
 impl ProjectState {
-    /// Where the song ends, in seconds: where its last item ends, muted
-    /// ones too; 0 with no items. A whole-song render runs from 0 to here.
-    /// The old engine's rule (`engine-listen/src/mix_measure.rs:954`,
-    /// `song_end`, at `6985ad98f`).
+    /// Where the song ends, in seconds: `render::song_end`, the latest of
+    /// where its last item ends (muted ones too), its last marker and its
+    /// last region's end, or an `=END` marker; 0 with none of them. A
+    /// whole-song render runs from 0 to here. (The old engine counted
+    /// items only, `engine-listen/src/mix_measure.rs:954` at `6985ad98f`,
+    /// so a song of markers alone rendered nothing.)
     pub fn end(&self) -> f64 {
-        self.items.all().iter().map(Item::end).fold(0.0, f64::max)
+        render::song_end(self.items.all().iter().map(Item::end).fold(0.0, f64::max), &self.marks)
     }
 
     /// How many frames a whole-song render is at `rate`: [`end`](Self::end)
@@ -526,10 +629,16 @@ pub enum ProjectAction {
     Marker(MarkerAction),
     Routing(RoutingAction),
     Mixer(MixerAction),
+    /// A mixer gesture with its groups: the action and what it does to
+    /// every track that follows the one it moves (`{"grouped": {...}}`).
+    Grouped { grouped: MixerAction },
+    Group(GroupAction),
+    Snapshot(SnapshotAction),
     Fx(FxAction),
     Automation(AutomationAction),
     Lanes(LaneAction),
     Takes(TakesAction),
+    Recording(RecordingAction),
     History(HistoryAction),
 }
 
@@ -549,11 +658,24 @@ from_actions!(
     Marker(MarkerAction),
     Routing(RoutingAction),
     Mixer(MixerAction),
+    Group(GroupAction),
+    Snapshot(SnapshotAction),
     Fx(FxAction),
     Automation(AutomationAction),
     Lanes(LaneAction),
-    Takes(TakesAction)
+    Takes(TakesAction),
+    Recording(RecordingAction)
 );
+
+impl From<Change> for ProjectAction {
+    fn from(change: Change) -> ProjectAction {
+        match change {
+            Change::Mixer(action) => action.into(),
+            Change::Routing(action) => action.into(),
+            Change::Fx(action) => action.into(),
+        }
+    }
+}
 
 /// How an action relates to undo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -568,8 +690,8 @@ impl ProjectAction {
     /// How this action relates to undo, and what its step is called.
     pub fn undo(&self) -> Undo {
         use {
-            AutomationAction as A, FxAction as F, ItemAction as I, MarkerAction as M, MixerAction as X, RoutingAction as R,
-            TempoAction as E, TrackAction as T,
+            AutomationAction as A, FxAction as F, GroupAction as G, ItemAction as I, MarkerAction as M, MixerAction as X, RoutingAction as R,
+            SnapshotAction as S, TempoAction as E, TrackAction as T,
         };
         Undo::Step(match self {
             ProjectAction::History(_) => return Undo::History,
@@ -638,6 +760,30 @@ impl ProjectAction {
                 X::SetRecordArm { .. } => "Arm track",
                 X::SetMonitoring { .. } => "Monitoring",
                 X::SetInput { .. } => "Track input",
+                X::SetWidth { .. } => "Track width",
+                X::SetPanMode { .. } | X::SetPanLaw { .. } | X::SetDualPan { .. } | X::SetDefaultPanning { .. } => "Pan mode",
+                X::SetSoloSafe { .. } | X::SetSoloMode { .. } | X::SetExclusiveSolo { .. } => "Solo mode",
+                X::SetParentOffset { .. } => "Parent channel",
+                X::SetColor { .. } => "Track colour",
+                X::SetIcon { .. } => "Track icon",
+                X::SetMasterOutputs { .. } => "Master outputs",
+            },
+            ProjectAction::Grouped { grouped } => return ProjectAction::Mixer(grouped.clone()).undo(),
+            ProjectAction::Group(action) => match action {
+                G::CreateGroup { .. } | G::PutGroup { .. } => "Add group",
+                G::DeleteGroup { .. } => "Remove group",
+                G::RenameGroup { .. } => "Rename group",
+                G::SetGroupEnabled { .. } | G::SetGanging { .. } => "Grouping",
+                G::SetLinked { .. } | G::SetMemberRole { .. } | G::SetModifier { .. } => "Group settings",
+                G::AddMember { .. } | G::RemoveMember { .. } => "Group members",
+                G::AssignVca { .. } | G::UnassignVca { .. } => "VCA",
+            },
+            ProjectAction::Snapshot(action) => match action {
+                S::TakeSnapshot { .. } | S::UpdateSnapshot { .. } | S::KeepSnapshot { .. } => "Take mix snapshot",
+                S::RecallSnapshot { .. } => "Recall mix snapshot",
+                S::CompareSnapshot { .. } => "Compare mix snapshot",
+                S::RenameSnapshot { .. } | S::MoveSnapshot { .. } => "Mix snapshots",
+                S::DeleteSnapshot { .. } => "Remove mix snapshot",
             },
             ProjectAction::Fx(action) => match action {
                 F::AddEffect { .. } => "Add effect",
@@ -664,6 +810,13 @@ impl ProjectAction {
                 A::WritePoints { .. } => "Write automation",
                 A::ClearPoints { .. } => "Clear automation",
             },
+            ProjectAction::Recording(action) => match action {
+                RecordingAction::SetRecordMode { .. } => "Record mode",
+                RecordingAction::SetTakeLanePolicy { .. } => "Take lanes",
+                RecordingAction::SetPreRoll { .. } | RecordingAction::DoublePreRoll | RecordingAction::HalvePreRoll => "Pre-roll",
+                RecordingAction::SetCountIn { .. } => "Count-in",
+                RecordingAction::SetRecordOffset { .. } => "Record offset",
+            },
         })
     }
 }
@@ -687,11 +840,17 @@ pub enum ProjectError {
     #[error(transparent)]
     Mixer(#[from] MixerError),
     #[error(transparent)]
+    Group(#[from] GroupError),
+    #[error(transparent)]
+    Snapshot(#[from] SnapshotError),
+    #[error(transparent)]
     Fx(#[from] FxError),
     #[error(transparent)]
     Automation(#[from] AutomationError),
     #[error(transparent)]
     Comping(#[from] comping::CompingError),
+    #[error(transparent)]
+    Recording(#[from] RecordingError),
     #[error(transparent)]
     Project(#[from] ProjectRefusal),
 }

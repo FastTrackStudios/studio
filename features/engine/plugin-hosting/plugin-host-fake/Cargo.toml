@@ -1,0 +1,17 @@
+[package]
+name = "plugin-host-fake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A plug-in host for tests: two made-up plug-ins, one hosted and one built in, kept by the contract's rules"
+
+[package.metadata.style]
+kind = "fake"
+
+[dependencies]
+plugin-host.workspace = true
+parameters.workspace = true
+
+[dev-dependencies]
+plugin-host-conformance.workspace = true

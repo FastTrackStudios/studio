@@ -1,0 +1,23 @@
+[package]
+name = "recording"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Recording: record modes, take lanes, pre-roll and count-in, latency compensation, the states of a recording in progress, and the takes a finished one leaves"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+track.workspace = true
+# A take placed on its track's lanes, by comping's own actions.
+comping.workspace = true
+item.workspace = true
+mixer.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,0 +1,460 @@
+extern crate std;
+
+use alloc::{vec, vec::Vec};
+
+use item::KindValue;
+use mixer::Input;
+
+use super::*;
+
+const T1: TrackId = TrackId(1);
+const T2: TrackId = TrackId(2);
+
+fn settings(mode: RecordMode, measures: f64) -> RecordingSettings {
+    RecordingSettings {
+        mode,
+        pre_roll: PreRoll { measures, count_in: true },
+        ..RecordingSettings::default()
+    }
+}
+
+fn running(step: Result<Step, RecordingError>) -> InProgress {
+    match step.expect("taken") {
+        Step::Running(recording) => recording,
+        Step::Finished(finished) => panic!("finished early: {finished:?}"),
+    }
+}
+
+fn finished(step: Result<Step, RecordingError>) -> Finished {
+    match step.expect("taken") {
+        Step::Finished(finished) => finished,
+        Step::Running(recording) => panic!("still running: {recording:?}"),
+    }
+}
+
+// ── settings ────────────────────────────────────────────────────────────
+
+#[test]
+fn each_setting_is_set() {
+    let s = RecordingSettings::default();
+    let punch = RecordMode::Punch { start: 4.0, end: 12.0 };
+    assert_eq!(s.apply(&RecordingAction::SetRecordMode { mode: punch }).unwrap().mode, punch);
+    assert_eq!(
+        s.apply(&RecordingAction::SetTakeLanePolicy {
+            policy: LanePolicy::AlwaysNew
+        })
+        .unwrap()
+        .lanes,
+        LanePolicy::AlwaysNew
+    );
+    assert_eq!(s.apply(&RecordingAction::SetPreRoll { measures: 2.0 }).unwrap().pre_roll.measures, 2.0);
+    assert!(s.apply(&RecordingAction::SetCountIn { on: true }).unwrap().pre_roll.count_in);
+    assert_eq!(s.apply(&RecordingAction::SetRecordOffset { frames: -64 }).unwrap().offset_frames, -64);
+}
+
+#[test]
+fn pre_roll_doubles_from_nothing_to_a_measure_and_halves_to_an_eighth() {
+    let none = RecordingSettings::default();
+    let one = none.apply(&RecordingAction::DoublePreRoll).unwrap();
+    assert_eq!(one.pre_roll.measures, 1.0);
+    assert_eq!(one.apply(&RecordingAction::DoublePreRoll).unwrap().pre_roll.measures, 2.0);
+    let mut eighth = one;
+    for _ in 0..3 {
+        eighth = eighth.apply(&RecordingAction::HalvePreRoll).unwrap();
+    }
+    assert_eq!(eighth.pre_roll.measures, 0.125);
+    assert_eq!(
+        eighth.apply(&RecordingAction::HalvePreRoll),
+        Err(RecordingError::PreRollOutOfRange { measures: 0.0625 })
+    );
+    let sixteen = none.apply(&RecordingAction::SetPreRoll { measures: 16.0 }).unwrap();
+    assert_eq!(
+        sixteen.apply(&RecordingAction::DoublePreRoll),
+        Err(RecordingError::PreRollOutOfRange { measures: 32.0 })
+    );
+}
+
+#[test]
+fn a_range_that_isnt_one_is_refused() {
+    let s = RecordingSettings::default();
+    for (start, end) in [(5.0, 5.0), (6.0, 5.0), (-1.0, 2.0), (0.0, f64::NAN)] {
+        for mode in [RecordMode::Punch { start, end }, RecordMode::Loop { start, end }] {
+            assert!(matches!(
+                s.apply(&RecordingAction::SetRecordMode { mode }),
+                Err(RecordingError::BadRange { .. })
+            ));
+        }
+    }
+}
+
+#[test]
+fn a_pre_roll_or_offset_out_of_range_is_refused() {
+    let s = RecordingSettings::default();
+    assert_eq!(
+        s.apply(&RecordingAction::SetPreRoll { measures: -1.0 }),
+        Err(RecordingError::PreRollOutOfRange { measures: -1.0 })
+    );
+    assert!(s.apply(&RecordingAction::SetPreRoll { measures: f64::NAN }).is_err());
+    assert_eq!(
+        s.apply(&RecordingAction::SetRecordOffset { frames: 200_000 }),
+        Err(RecordingError::OffsetOutOfRange { frames: 200_000 })
+    );
+    assert!(s.apply(&RecordingAction::SetRecordOffset { frames: i32::MIN }).is_err());
+}
+
+#[test]
+fn the_actions_to_settings_make_them() {
+    let to = RecordingSettings {
+        mode: RecordMode::Loop { start: 1.0, end: 9.0 },
+        lanes: LanePolicy::AlwaysNew,
+        pre_roll: PreRoll {
+            measures: 2.0,
+            count_in: true,
+        },
+        offset_frames: 32,
+    };
+    let from = RecordingSettings::default();
+    let actions = from.actions_to(&to);
+    assert_eq!(actions.len(), 5);
+    let made = actions.iter().try_fold(from, |settings, action| settings.apply(action)).unwrap();
+    assert_eq!(made, to);
+    assert!(to.actions_to(&to).is_empty());
+}
+
+#[test]
+fn settings_read_back_as_themselves() {
+    let s = settings(RecordMode::Loop { start: 1.0, end: 9.0 }, 2.0);
+    let json = serde_json::to_string(&s).unwrap();
+    assert_eq!(serde_json::from_str::<RecordingSettings>(&json).unwrap(), s);
+    let action: RecordingAction =
+        serde_json::from_str(r#"{"action": "set_record_mode", "mode": {"mode": "punch", "start": 4, "end": 12}}"#).unwrap();
+    assert_eq!(
+        action,
+        RecordingAction::SetRecordMode {
+            mode: RecordMode::Punch { start: 4.0, end: 12.0 }
+        }
+    );
+}
+
+// ── monitoring ──────────────────────────────────────────────────────────
+
+#[test]
+fn an_armed_tracks_input_is_heard_by_its_monitoring() {
+    let strip = |monitoring| Strip {
+        armed: true,
+        monitoring,
+        input: Some(Input::Audio { channel: 0 }),
+        ..Strip::default()
+    };
+    assert!(!hears_input(&strip(Monitoring::Off), false, true));
+    assert!(hears_input(&strip(Monitoring::On), true, false));
+    // Tape-style: heard stopped and recording, not playing back.
+    assert!(hears_input(&strip(Monitoring::Auto), false, false));
+    assert!(hears_input(&strip(Monitoring::Auto), true, true));
+    assert!(!hears_input(&strip(Monitoring::Auto), true, false));
+    let disarmed = Strip {
+        armed: false,
+        ..strip(Monitoring::On)
+    };
+    assert!(!hears_input(&disarmed, false, false));
+    let no_input = Strip {
+        input: None,
+        ..strip(Monitoring::On)
+    };
+    assert!(!hears_input(&no_input, false, false));
+}
+
+// ── a recording in progress ─────────────────────────────────────────────
+
+#[test]
+fn nothing_armed_is_refused() {
+    assert_eq!(
+        InProgress::start(&RecordingSettings::default(), vec![], 0.0, 2.0),
+        Err(RecordingError::NothingArmed)
+    );
+}
+
+#[test]
+fn a_normal_recording_leads_in_by_its_pre_roll_and_records_from_where_it_started() {
+    let start = InProgress::start(&settings(RecordMode::Normal, 1.0), vec![T1], 10.0, 2.0).unwrap();
+    assert_eq!(start.play_from, 8.0, "a measure of 2 s before");
+    assert!(start.recording.counting_in());
+    let rec = running(start.recording.on(Event::Reached { at: 9.0 }));
+    assert!(!rec.capturing());
+    let rec = running(rec.on(Event::Reached { at: 10.5 }));
+    assert_eq!(rec.phase, Phase::Recording { pass: 1, since: 10.0 });
+    let done = finished(rec.on(Event::Stop { at: 14.0 }));
+    assert_eq!(done.passes, [Pass { start: 10.0, end: 14.0 }]);
+}
+
+#[test]
+fn with_no_pre_roll_it_records_at_once() {
+    let start = InProgress::start(&settings(RecordMode::Normal, 0.0), vec![T1], 3.0, 2.0).unwrap();
+    assert_eq!(start.play_from, 3.0);
+    assert_eq!(start.recording.phase, Phase::Recording { pass: 1, since: 3.0 });
+}
+
+#[test]
+fn a_pre_roll_doesnt_go_before_the_start() {
+    let start = InProgress::start(&settings(RecordMode::Normal, 2.0), vec![T1], 1.0, 2.0).unwrap();
+    assert_eq!(start.play_from, 0.0);
+}
+
+#[test]
+fn a_punch_records_only_inside_its_range() {
+    let start = InProgress::start(&settings(RecordMode::Punch { start: 4.0, end: 8.0 }, 1.0), vec![T1, T2], 0.0, 2.0).unwrap();
+    assert_eq!(start.play_from, 2.0);
+    let rec = running(start.recording.on(Event::Reached { at: 5.0 }));
+    assert_eq!(rec.phase, Phase::Recording { pass: 1, since: 4.0 });
+    let rec = running(rec.on(Event::Reached { at: 9.0 }));
+    assert_eq!(rec.phase, Phase::PunchedOut);
+    let done = finished(rec.on(Event::Stop { at: 11.0 }));
+    assert_eq!(done.passes, [Pass { start: 4.0, end: 8.0 }]);
+    assert_eq!(done.tracks, [T1, T2]);
+}
+
+#[test]
+fn a_punch_already_under_way_starts_at_once_and_one_passed_is_refused() {
+    let mode = RecordMode::Punch { start: 4.0, end: 8.0 };
+    let start = InProgress::start(&settings(mode, 1.0), vec![T1], 5.0, 2.0).unwrap();
+    assert_eq!((start.play_from, start.recording.phase), (5.0, Phase::Recording { pass: 1, since: 5.0 }));
+    assert_eq!(
+        InProgress::start(&settings(mode, 1.0), vec![T1], 8.0, 2.0),
+        Err(RecordingError::PunchPassed { at: 8.0, end: 8.0 })
+    );
+}
+
+#[test]
+fn each_loop_pass_is_a_take_of_its_own() {
+    let start = InProgress::start(&settings(RecordMode::Loop { start: 2.0, end: 6.0 }, 0.0), vec![T1], 0.0, 2.0).unwrap();
+    assert_eq!(start.play_from, 2.0);
+    let mut rec = start.recording;
+    for _ in 0..2 {
+        rec = running(rec.on(Event::Reached { at: 5.9 }));
+        rec = running(rec.on(Event::Wrapped { from: 6.0, to: 2.0 }));
+    }
+    assert_eq!(rec.phase, Phase::Recording { pass: 3, since: 2.0 });
+    let done = finished(rec.on(Event::Stop { at: 3.5 }));
+    assert_eq!(
+        done.passes,
+        [
+            Pass { start: 2.0, end: 6.0 },
+            Pass { start: 2.0, end: 6.0 },
+            Pass { start: 2.0, end: 3.5 }
+        ]
+    );
+}
+
+#[test]
+fn stopped_in_the_lead_it_leaves_nothing() {
+    let start = InProgress::start(&settings(RecordMode::Normal, 1.0), vec![T1], 10.0, 2.0).unwrap();
+    let done = finished(start.recording.on(Event::Stop { at: 9.0 }));
+    assert!(done.passes.is_empty());
+    assert!(done.takes(|_| "x.wav".into(), &Compensation::default(), 48_000).is_empty());
+}
+
+#[test]
+fn time_going_backwards_without_a_loop_is_refused() {
+    let start = InProgress::start(&settings(RecordMode::Normal, 0.0), vec![T1], 3.0, 2.0).unwrap();
+    let rec = running(start.recording.on(Event::Reached { at: 5.0 }));
+    assert_eq!(rec.on(Event::Reached { at: 4.0 }), Err(RecordingError::Backwards { from: 5.0, to: 4.0 }));
+    assert_eq!(rec.on(Event::Stop { at: 4.0 }), Err(RecordingError::Backwards { from: 5.0, to: 4.0 }));
+}
+
+// ── what a finished recording leaves ────────────────────────────────────
+
+#[test]
+fn a_finished_loop_leaves_a_take_per_pass_per_track_from_one_file_each() {
+    let done = Finished {
+        tracks: vec![T1, T2],
+        passes: vec![Pass { start: 2.0, end: 6.0 }, Pass { start: 2.0, end: 4.0 }],
+    };
+    let takes = done.takes(|track| format!("Media/track{}-01.wav", track.0), &Compensation::default(), 48_000);
+    assert_eq!(takes.len(), 4);
+    assert_eq!(
+        takes[1],
+        Take {
+            track: T1,
+            media: "Media/track1-01.wav".into(),
+            pass: 2,
+            position: 2.0,
+            length: 2.0,
+            offset: 4.0
+        }
+    );
+    assert_eq!(takes[2].track, T2);
+}
+
+#[test]
+fn the_round_trip_moves_every_take_earlier_in_its_file() {
+    let done = Finished {
+        tracks: vec![T1],
+        passes: vec![Pass { start: 1.0, end: 3.0 }],
+    };
+    let compensation = Compensation {
+        input_frames: 240,
+        output_frames: 240,
+        manual_frames: 480,
+    };
+    assert_eq!(compensation.frames(), 960);
+    let takes = done.takes(|_| "a.wav".into(), &compensation, 48_000);
+    assert_eq!(takes[0].offset, 0.02);
+    let later = Compensation {
+        manual_frames: -48_000,
+        ..Compensation::default()
+    };
+    assert_eq!(done.takes(|_| "a.wav".into(), &later, 48_000)[0].offset, 0.0, "never before the file");
+}
+
+#[test]
+fn a_take_is_an_ordinary_item_of_the_kind_the_recorder_names() {
+    let take = Take {
+        track: T1,
+        media: "Media/Vox-01.wav".into(),
+        pass: 1,
+        position: 4.0,
+        length: 2.5,
+        offset: 0.01,
+    };
+    let data = item::KindData::from([("source".into(), KindValue::Text(take.media.clone()))]);
+    let ItemAction::AddItem { item } = take.add_item(ItemId(7), "audio", data.clone()) else {
+        panic!("a take is added as an item")
+    };
+    assert_eq!((item.id, item.track, item.position, item.length, item.offset), (ItemId(7), T1, 4.0, 2.5, 0.01));
+    assert_eq!((item.kind.as_str(), item.data), ("audio", data));
+}
+
+// ── where a take goes: old recording.rs's tests, ported ─────────────────
+
+#[test]
+fn lowest_free_takes_the_first_lane_empty_over_the_range() {
+    // Lanes 0 and 1 hold the intro (7–21 s); lane 2 is free.
+    let occupied = [(0, 7.0, 21.0), (1, 7.0, 21.0)];
+    let pick = |span| choose_take_lane(&[0, 1, 2], &occupied, span, LanePolicy::LowestFree);
+    assert_eq!(pick((7.0, 21.0)), LaneChoice::Existing(2));
+    assert_eq!(pick((21.0, 49.0)), LaneChoice::Existing(0));
+}
+
+#[test]
+fn lowest_free_makes_a_lane_when_every_take_lane_is_used() {
+    let occupied = [(0, 0.0, 10.0), (1, 5.0, 6.0)];
+    assert_eq!(choose_take_lane(&[0, 1], &occupied, (4.0, 8.0), LanePolicy::LowestFree), LaneChoice::New);
+}
+
+#[test]
+fn a_comp_lane_is_never_a_take_lane() {
+    // Lane 0 is C1, so it isn't offered: the take goes on lane 1.
+    let names = ["C1", "1"];
+    let take_lanes: Vec<u32> = (0..2).filter(|lane| !names_a_comp_or_edit(names[*lane as usize])).collect();
+    assert_eq!(choose_take_lane(&take_lanes, &[], (0.0, 1.0), LanePolicy::LowestFree), LaneChoice::Existing(1));
+}
+
+#[test]
+fn always_new_uses_an_empty_tracks_first_lane_then_new_ones() {
+    assert_eq!(choose_take_lane(&[0], &[], (0.0, 1.0), LanePolicy::AlwaysNew), LaneChoice::Existing(0));
+    assert_eq!(choose_take_lane(&[0, 1], &[(0, 0.0, 1.0)], (5.0, 6.0), LanePolicy::AlwaysNew), LaneChoice::New);
+    assert_eq!(choose_take_lane::<u32>(&[], &[], (0.0, 1.0), LanePolicy::AlwaysNew), LaneChoice::New);
+}
+
+#[test]
+fn touching_spans_do_not_overlap() {
+    assert_eq!(choose_take_lane(&[0], &[(0, 0.0, 7.0)], (7.0, 9.0), LanePolicy::LowestFree), LaneChoice::Existing(0));
+}
+
+#[test]
+fn comp_and_edit_lanes_are_known_by_name() {
+    for name in ["C1", "c12", "COMP", "EDIT"] {
+        assert!(names_a_comp_or_edit(name), "{name}");
+    }
+    for name in ["1", "C", "Chorus"] {
+        assert!(!names_a_comp_or_edit(name), "{name}");
+    }
+}
+
+#[test]
+fn a_new_take_lane_is_named_one_past_the_highest_number() {
+    assert_eq!(next_take_lane_name(&["1", "2"]), "3");
+    assert_eq!(next_take_lane_name(&["Lead", "Harmony"]), "3");
+    assert_eq!(next_take_lane_name(&[]), "1");
+}
+
+#[test]
+fn take_files_are_numbered_past_what_is_there() {
+    let first = take_file_name("Guitar/Clean", |_| false);
+    assert_eq!(first, "Guitar_Clean-01.wav");
+    let second = take_file_name("Guitar/Clean", |name| name == first);
+    assert_eq!(second, "Guitar_Clean-02.wav");
+    assert_eq!(take_file_name("  ", |_| false), "Track-01.wav");
+}
+
+// ── placing a take on comping's lanes ───────────────────────────────────
+
+fn take_at(position: f64, length: f64) -> Take {
+    Take {
+        track: TrackId(1),
+        media: "Vox.wav".into(),
+        pass: 1,
+        position,
+        length,
+        offset: 0.0,
+    }
+}
+
+/// Lanes 1 and 2 (takes), C1 (a comp's, never a take lane); an item on lane 1 over 0..4.
+fn lanes_and_items() -> (Comping, Vec<Item>) {
+    let lanes = Comping::from_parts(
+        [Lane::new(LaneId(1), "1"), Lane::new(LaneId(2), "2"), Lane::new(LaneId(3), "C1")],
+        None,
+        [],
+        None,
+    );
+    let mut on_one = Item::new(ItemId(1), TrackId(1), "audio", 0.0, 4.0);
+    on_one.lane = Some(LaneId(1));
+    (lanes, vec![on_one])
+}
+
+#[test]
+fn a_take_goes_on_the_lowest_take_lane_free_over_it() {
+    let (lanes, items) = lanes_and_items();
+    let placed = take_at(1.0, 2.0).place(ItemId(9), "audio", KindData::new(), &lanes, &items, LanePolicy::LowestFree, LaneId(9));
+    assert_eq!(placed.lane, None, "no new lane: lane 2 is free");
+    let ItemAction::AddItem { item } = placed.item else { panic!("an item") };
+    assert_eq!((item.id, item.lane, item.position), (ItemId(9), Some(LaneId(2)), 1.0));
+    // After the first item, lane 1 is free again.
+    let placed = take_at(5.0, 1.0).place(ItemId(9), "audio", KindData::new(), &lanes, &items, LanePolicy::LowestFree, LaneId(9));
+    assert!(matches!(placed.item, ItemAction::AddItem { item } if item.lane == Some(LaneId(1))));
+}
+
+#[test]
+fn with_no_take_lane_free_comping_gets_a_new_one_named_after_the_last() {
+    let (lanes, mut items) = lanes_and_items();
+    let mut on_two = Item::new(ItemId(2), TrackId(1), "audio", 0.0, 4.0);
+    on_two.lane = Some(LaneId(2));
+    items.push(on_two);
+    let placed = take_at(1.0, 2.0).place(ItemId(9), "audio", KindData::new(), &lanes, &items, LanePolicy::LowestFree, LaneId(7));
+    assert_eq!(
+        placed.lane,
+        Some(CompingAction::AddLane {
+            lane: Lane::new(LaneId(7), "3"),
+            at: None
+        }),
+        "named past the take lanes' numbers; C1 isn't one"
+    );
+    assert!(matches!(placed.item, ItemAction::AddItem { item } if item.lane == Some(LaneId(7))));
+    // Always new: a new lane even with one free.
+    let (lanes, items) = lanes_and_items();
+    let placed = take_at(10.0, 1.0).place(ItemId(9), "audio", KindData::new(), &lanes, &items, LanePolicy::AlwaysNew, LaneId(7));
+    assert!(placed.lane.is_some());
+}
+
+#[test]
+fn a_track_with_no_lanes_gets_its_first() {
+    let placed = take_at(0.0, 1.0).place(ItemId(9), "audio", KindData::new(), &Comping::default(), &[], LanePolicy::LowestFree, LaneId(1));
+    assert_eq!(
+        placed.lane,
+        Some(CompingAction::AddLane {
+            lane: Lane::new(LaneId(1), "1"),
+            at: None
+        })
+    );
+}

@@ -91,9 +91,10 @@ pub enum End {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "what", rename_all = "snake_case")]
 pub enum What {
-    /// A project pan mode other than stereo balance (`PANMODE 3`), the one law the mix has (`project/mixer`).
+    /// A pan mode REAPER has and the mixer doesn't (`project/mixer`).
     PanMode { mode: i32 },
-    /// A pan law other than the default (`project/mixer`).
+    /// A project pan law the reader keeps only the whole part of (`PANLAW`
+    /// is read as a whole number), or one out of range (`project/mixer`).
     PanLaw { law: f64 },
     /// A container of effects (REAPER 7's): the chain here is one effect
     /// after another (`project/fx-chain`, to become the block system's).
@@ -157,6 +158,7 @@ pub fn open(file: &ReaperProject) -> Opened {
         tempo: carry::tempo(file),
         marks: carry::marks(file),
         master: carry::master(file, &mut notes),
+        mixing: carry::mixing(file),
         ..Parts::default()
     };
     let (master_chain, master_envelopes) = carry::chain(
@@ -180,6 +182,7 @@ pub fn open(file: &ReaperProject) -> Opened {
         parts.tracks.push(TrackEntry {
             track: track(from, n, parents[n].map(track_id), &place, &mut notes),
             strip: carry::strip(from, &place, &mut notes),
+            look: carry::look(from),
         });
         let (lanes, lane_ids) = carry::lanes(from, &mut numbers, &place, &mut notes);
         if let Some(comping) = lanes {
@@ -219,6 +222,7 @@ pub fn open(file: &ReaperProject) -> Opened {
     }
     parts.sends = carry::sends(file, &mut notes);
     parts.parent_send_off = carry::parent_send_off(file);
+    parts.groups = carry::groups(file, &parts.tracks);
     let asked = parts.sends.len();
     let project = ProjectState::from(parts);
     if project.routing.sends().len() < asked {
@@ -249,8 +253,10 @@ impl Notes {
 /// What the project as a whole and its master hold.
 fn project_notes(file: &ReaperProject, notes: &mut Notes) {
     let properties = &file.properties;
-    if let Some(mode) = properties.pan_mode.filter(|mode| *mode != 3) {
-        notes.add(&Place::Project, What::PanMode { mode });
+    for mode in [properties.pan_mode, file.properties.master_pan_mode].into_iter().flatten() {
+        if mixer::PanMode::from_reaper(mode).is_none() && mode >= 0 {
+            notes.add(&Place::Project, What::PanMode { mode });
+        }
     }
     if let Some(law) = properties.pan_law.filter(|law| *law != 1) {
         notes.add(&Place::Project, What::PanLaw { law: f64::from(law) });
@@ -291,8 +297,13 @@ pub fn parents(tracks: &[rpp::Track]) -> Vec<Option<usize>> {
 /// A track: its name, in its folder. Its strip, sends, effects and
 /// envelopes are [`carry`]'s; what's noted here is what none of them holds.
 fn track(from: &rpp::Track, n: usize, parent: Option<TrackId>, place: &Place, notes: &mut Notes) -> Track {
-    // -1 is "the project's".
-    if let Some(law) = from.volpan.as_ref().map(|volpan| volpan.pan_law).filter(|law| *law >= 0.0) {
+    // -1 is "the project's"; in range it's carried onto the strip.
+    if let Some(law) = from
+        .volpan
+        .as_ref()
+        .map(|volpan| volpan.pan_law)
+        .filter(|law| *law >= 0.0 && !(mixer::MIN_PAN_LAW..=mixer::MAX_PAN_LAW).contains(law))
+    {
         notes.add(place, What::PanLaw { law });
     }
     if from.freeze.is_some() {

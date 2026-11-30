@@ -245,8 +245,46 @@ fn full() -> ProjectState {
         soloed: true,
         armed: true,
         monitoring: Monitoring::Auto,
+        width: 0.5,
+        pan_mode: Some(mixer::PanMode::StereoPan),
+        pan_law: Some(0.5),
+        solo_safe: true,
+        parent_offset: 2,
         ..Strip::default()
     };
+    parts.tracks[1].look = Look {
+        color: Some(0xFF_00_00),
+        icon: Some("kick.png".into()),
+    };
+    parts.mixing = mixer::Settings {
+        pan_mode: mixer::PanMode::Classic,
+        exclusive_solo: true,
+        ..mixer::Settings::default()
+    };
+    parts.groups = Groups::default()
+        .apply(
+            &Tracks::from_tracks([track(1), track(2), track(3)]),
+            &GroupAction::CreateGroup {
+                id: group::GroupId(1),
+                name: "Rhythm".into(),
+                linked: None,
+            },
+        )
+        .and_then(|groups| {
+            groups.apply(&Tracks::from_tracks([track(1), track(2), track(3)]), &GroupAction::AddMember {
+                id: group::GroupId(1),
+                track: TrackId(3),
+                role: group::Role::Lead,
+            })
+        })
+        .and_then(|groups| {
+            groups.apply(&Tracks::from_tracks([track(1), track(2), track(3)]), &GroupAction::AssignVca {
+                id: group::GroupId(1),
+                track: TrackId(2),
+                lead: false,
+            })
+        })
+        .unwrap();
     parts.fx = vec![
         ChainSlots {
             chain: Chain::Track(TrackId(3)),
@@ -268,6 +306,19 @@ fn full() -> ProjectState {
     ];
     let project: ProjectState = parts.into();
     assert_eq!(project.automation.envelopes().len(), 4);
+    let project = project
+        .apply(
+            &SnapshotAction::TakeSnapshot {
+                id: mix_snapshot::SnapshotId(1),
+                name: "Rough".into(),
+                scope: None,
+                only: None,
+                parent: None,
+            }
+            .into(),
+        )
+        .unwrap();
+    assert_eq!(project.snapshots.all().count(), 1);
     project
 }
 
@@ -749,4 +800,128 @@ mod lane_rules {
             )
         );
     }
+}
+
+#[test]
+fn how_it_records_is_set_by_its_actions_and_rebuilt_with_the_project() {
+    let action: ProjectAction = serde_json::from_str(r#"{"action": "set_pre_roll", "measures": 2}"#).unwrap();
+    assert!(matches!(action, ProjectAction::Recording(_)));
+    assert_eq!(action.undo(), Undo::Step("Pre-roll"));
+    let recording = song().apply(&action).unwrap();
+    assert_eq!(recording.recording.pre_roll.measures, 2.0);
+    let rebuilt = ProjectState::default().apply_all(&recording.building_actions()).unwrap();
+    assert_eq!(rebuilt.recording, recording.recording);
+    let cleared = recording.apply_all(&recording.clearing_actions()).unwrap();
+    assert_eq!(cleared.recording, recording::RecordingSettings::default());
+}
+
+/// A recorded take placed by recording on comping's lanes: the new lane
+/// and the item on it apply as one step, by the project's rules.
+#[test]
+fn a_recorded_take_lands_on_a_new_lane_of_its_track() {
+    use comping::{Comping, LaneId};
+    use lanes::{LaneAction, Owner};
+    let take = recording::Take {
+        track: TrackId(1),
+        media: "Vox.wav".into(),
+        pass: 1,
+        position: 0.0,
+        length: 2.0,
+        offset: 0.0,
+    };
+    let project = song();
+    let placed = take.place(
+        ItemId(50),
+        "audio",
+        Default::default(),
+        &project.compings.get(Owner::Track(TrackId(1))).cloned().unwrap_or_else(Comping::default),
+        project.items.all(),
+        recording::LanePolicy::LowestFree,
+        LaneId(1),
+    );
+    let mut actions: Vec<ProjectAction> = placed
+        .lane
+        .into_iter()
+        .map(|action| ProjectAction::Lanes(LaneAction { owner: Owner::Track(TrackId(1)), action }))
+        .collect();
+    actions.push(placed.item.into());
+    let after = project.apply_all(&actions).expect("the lane, then the item on it");
+    assert_eq!(after.items.get(ItemId(50)).and_then(|item| item.lane), Some(LaneId(1)));
+    assert!(after.compings.has_lane(Owner::Track(TrackId(1)), LaneId(1)));
+}
+
+// ── groups, VCAs, snapshots, looks and the song's end ─────────────────
+
+#[test]
+fn a_grouped_gesture_moves_the_followers_and_a_plain_one_doesnt() {
+    let project = full();
+    let gain = |project: &ProjectState, n| project.mixer.strip(TrackId(n)).gain;
+    // Track 3 leads group 1's volume; track 2 is in it only for the VCA.
+    let rhythm = project.groups.get(group::GroupId(1)).unwrap().clone();
+    let follower = GroupAction::AddMember {
+        id: group::GroupId(1),
+        track: TrackId(1),
+        role: group::Role::Follow,
+    };
+    let project = project.apply(&follower.into()).unwrap();
+    assert!(rhythm.members.contains_key(&TrackId(3)));
+    let plain = project.apply(&MixerAction::SetVolume { id: TrackId(3).into(), gain: 1.0 }.into()).unwrap();
+    assert_eq!(gain(&plain, 1), 1.0, "a plain action moves its own strip");
+    let grouped = ProjectAction::Grouped {
+        grouped: MixerAction::SetVolume { id: TrackId(3).into(), gain: 1.0 },
+    };
+    let moved = project.apply(&grouped).unwrap();
+    assert_eq!(gain(&moved, 3), 1.0);
+    assert_eq!(gain(&moved, 1), 2.0, "the follower by the same ratio");
+    assert_eq!(grouped.undo(), Undo::Step("Track volume"));
+    let json = serde_json::to_string(&grouped).unwrap();
+    assert_eq!(serde_json::from_str::<ProjectAction>(&json).unwrap(), grouped);
+}
+
+#[test]
+fn a_snapshot_recall_is_one_action_and_puts_the_mix_back() {
+    let project = full();
+    let changed = project
+        .apply_all(&[
+            MixerAction::SetVolume { id: TrackId(3).into(), gain: 2.0 }.into(),
+            RoutingAction::SetSendLevel { id: SendId(1), gain: 0.25 }.into(),
+            FxAction::SetEffectEnabled { id: SlotId(1), enabled: false }.into(),
+        ])
+        .unwrap();
+    let recall: ProjectAction = SnapshotAction::RecallSnapshot {
+        id: mix_snapshot::SnapshotId(1),
+        only: None,
+    }
+    .into();
+    let back = changed.apply(&recall).unwrap();
+    assert_eq!(back.mixer, project.mixer);
+    assert_eq!(back.routing, project.routing);
+    assert_eq!(back.fx, project.fx);
+    assert_eq!(back.snapshots.head, Some(mix_snapshot::SnapshotId(1)));
+    assert_eq!(recall.undo(), Undo::Step("Recall mix snapshot"));
+}
+
+#[test]
+fn removing_a_track_takes_it_out_of_its_groups() {
+    let without = full().apply(&TrackAction::RemoveTrack { id: TrackId(3) }.into()).unwrap();
+    assert!(!without.groups.get(group::GroupId(1)).unwrap().members.contains_key(&TrackId(3)));
+    assert!(without.mixer.look(TrackId(3)).color.is_none());
+}
+
+#[test]
+fn group_and_snapshot_refusals_are_the_projects() {
+    let refused = full().apply(&GroupAction::DeleteGroup { id: group::GroupId(9) }.into());
+    assert_eq!(refused, Err(ProjectError::Group(GroupError::NoSuchGroup { id: group::GroupId(9) })));
+    let refused = full().apply(&SnapshotAction::DeleteSnapshot { id: mix_snapshot::SnapshotId(9) }.into());
+    assert_eq!(refused, Err(ProjectError::Snapshot(SnapshotError::NoSuchSnapshot { id: mix_snapshot::SnapshotId(9) })));
+}
+
+/// The reference session `markers-only`: no items, regions to 12 s.
+#[test]
+fn a_song_of_markers_alone_ends_at_its_last_region() {
+    let mut parts = Parts::default();
+    parts.marks = Marks::from_parts([], [Region::new(MarkId(1), 0.0, 8.0, "Verse 1"), Region::new(MarkId(2), 8.0, 12.0, "Bridge")], []);
+    let project: ProjectState = parts.into();
+    assert_eq!(project.end(), 12.0);
+    assert_eq!(project.song_frames(48_000), 576_000);
 }
