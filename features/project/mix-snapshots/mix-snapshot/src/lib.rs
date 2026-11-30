@@ -1,3 +1,695 @@
-//! TODO: what this contract is: its values, actions, the rule for each action, its errors.
+//! Mix snapshots: a named capture of the mix, put back later whole or in
+//! part. Values and pure functions, so the engine, the mixer view, the
+//! command line and every test agree.
+//!
+//! - [`Snapshot`]: what was kept: for the tracks in its scope (and the
+//!   master when it has none), each strip's volume, pan, width, mute, solo
+//!   and polarity, every send from them, and every effect on their chains
+//!   (on or bypassed, its parameter values, its plug-in state); only the
+//!   [`Category`]s it was taken with. The old `MIX_SNAPSHOT`'s `Mix`
+//!   (`engine-mix/src/mix_snapshot.rs:229` at `6985ad98f`), with SWS's nine
+//!   categories and width.
+//! - [`capture`]: the mix as it stands, as a snapshot.
+//! - [`recall`]: **a snapshot put back is a list of ordinary mixer,
+//!   routing and effect actions** ([`Change`]), one per thing that differs,
+//!   so undo and sync need nothing special: the caller runs them with the
+//!   snapshot action as one step. Sends are set again, added where missing
+//!   and taken off where the snapshot has none from that track (the old
+//!   `restore_sends`); what's gone since (a track, an effect) is named in
+//!   [`Recall::missing`], not made again.
+//! - [`differences`]: what differs between two snapshots, or a snapshot and
+//!   the mix (`MIX_DIFF`), as typed values.
+//! - [`MixSnapshots`] and [`SnapshotAction`]: the song's snapshots in their
+//!   order, the one last taken or put back (`head`), and an A/B compare.
+//!   [`MixSnapshots::apply`] takes the mix as it stands ([`Mix`]) and gives
+//!   the new snapshots and the changes to run.
+//!
+//! **Not here:** mix variants (`MIX_VARIANTS_*`: auditions of several
+//! snapshots of one decision, blind labels, votes, loudness matching). They
+//! are built from these pieces (a variant is a scoped snapshot; switching
+//! is [`recall`] without an undo step) and belong to a `mix-variant`
+//! contract beside this one.
 #![no_std]
 #![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    string::String,
+    vec::Vec,
+};
+
+use fx_chain::{Chain, FxAction, FxChains, ParamValue, SlotId};
+use mixer::{Mixer, MixerAction, StripId};
+use routing::{Destination, Routing, RoutingAction, Send, SendId};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use track::{TrackId, Tracks};
+
+/// One snapshot. Chosen by whoever takes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct SnapshotId(pub u64);
+
+/// A part of the mix a snapshot keeps and a recall puts back (SWS
+/// Snapshots' filters, the old `Only`), and width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Category {
+    Volume,
+    Pan,
+    Width,
+    Mute,
+    Solo,
+    Polarity,
+    Sends,
+    FxEnabled,
+    FxParams,
+    FxState,
+}
+
+impl Category {
+    pub const ALL: [Category; 10] = [
+        Category::Volume,
+        Category::Pan,
+        Category::Width,
+        Category::Mute,
+        Category::Solo,
+        Category::Polarity,
+        Category::Sends,
+        Category::FxEnabled,
+        Category::FxParams,
+        Category::FxState,
+    ];
+
+    /// Every category.
+    pub fn all() -> BTreeSet<Category> {
+        Category::ALL.into()
+    }
+
+    /// The three about effects (the old word `fx`).
+    pub fn fx() -> BTreeSet<Category> {
+        [Category::FxEnabled, Category::FxParams, Category::FxState].into()
+    }
+}
+
+/// A strip as a snapshot keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StripMix {
+    pub gain: f64,
+    pub pan: f64,
+    pub width: f64,
+    pub muted: bool,
+    pub soloed: bool,
+    pub inverted: bool,
+}
+
+impl StripMix {
+    fn of(strip: &mixer::Strip) -> StripMix {
+        StripMix {
+            gain: strip.gain,
+            pan: strip.pan,
+            width: strip.width,
+            muted: strip.muted,
+            soloed: strip.soloed,
+            inverted: strip.inverted,
+        }
+    }
+}
+
+/// An effect as a snapshot keeps it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FxMix {
+    pub chain: Chain,
+    /// Its name then, to say which is missing.
+    pub name: String,
+    pub enabled: bool,
+    pub params: Vec<ParamValue>,
+    pub state: Option<String>,
+}
+
+/// One snapshot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Snapshot {
+    pub name: String,
+    /// The tracks it covers (each folder with what's inside it), or none:
+    /// the whole mix and the master.
+    #[serde(default)]
+    pub scope: Option<BTreeSet<TrackId>>,
+    /// What it keeps.
+    #[serde(default = "Category::all")]
+    pub only: BTreeSet<Category>,
+    /// The master's strip, when it has no scope.
+    #[serde(default)]
+    pub master: Option<StripMix>,
+    #[serde(default)]
+    pub strips: BTreeMap<TrackId, StripMix>,
+    /// Every send from a track it covers, with `Sends`.
+    #[serde(default)]
+    pub sends: Vec<Send>,
+    /// Every effect on a chain it covers (the tracks', their input chains',
+    /// and the master's when it has no scope), with any `Fx…` category.
+    #[serde(default)]
+    pub fx: BTreeMap<SlotId, FxMix>,
+    /// The snapshot it was taken from, if any.
+    #[serde(default)]
+    pub parent: Option<SnapshotId>,
+}
+
+/// The mix as it stands: what a snapshot is taken from and put back onto.
+#[derive(Debug, Clone, Copy)]
+pub struct Mix<'a> {
+    pub tracks: &'a Tracks,
+    pub mixer: &'a Mixer,
+    pub routing: &'a Routing,
+    pub fx: &'a FxChains,
+}
+
+/// `roots` and every track inside each, in track order (the old `subtree`).
+pub fn subtree(tracks: &Tracks, roots: &BTreeSet<TrackId>) -> BTreeSet<TrackId> {
+    tracks
+        .all()
+        .iter()
+        .filter(|track| roots.iter().any(|root| tracks.is_within(track.id, *root)))
+        .map(|track| track.id)
+        .collect()
+}
+
+/// Whether a snapshot with `scope` covers `chain`.
+fn covers(scope: Option<&BTreeSet<TrackId>>, tracks: &Tracks, chain: Chain) -> bool {
+    match chain {
+        Chain::Track(track) | Chain::Input(track) => tracks.get(track).is_some() && scope.is_none_or(|scope| scope.contains(&track)),
+        Chain::Master => scope.is_none(),
+        Chain::Item(_) | Chain::Monitoring => false,
+    }
+}
+
+/// The mix as it stands as snapshot `name`: `roots` (each with what's
+/// inside it) or the whole mix, keeping `only` (none: everything).
+pub fn capture(name: String, roots: Option<&BTreeSet<TrackId>>, only: Option<&BTreeSet<Category>>, mix: Mix) -> Snapshot {
+    let scope = roots.map(|roots| subtree(mix.tracks, roots));
+    let only = only.filter(|only| !only.is_empty()).cloned().unwrap_or_else(Category::all);
+    let covered: Vec<TrackId> = mix
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|track| scope.as_ref().is_none_or(|scope| scope.contains(track)))
+        .collect();
+    let sends = if only.contains(&Category::Sends) {
+        mix.routing.sends().iter().filter(|send| covered.contains(&send.from)).cloned().collect()
+    } else {
+        Vec::new()
+    };
+    let fx = if only.is_disjoint(&Category::fx()) {
+        BTreeMap::new()
+    } else {
+        mix.fx
+            .chains()
+            .iter()
+            .filter(|chain| covers(scope.as_ref(), mix.tracks, chain.chain))
+            .flat_map(|chain| {
+                chain.slots.iter().map(|slot| {
+                    (slot.id, FxMix {
+                        chain: chain.chain,
+                        name: slot.name.clone(),
+                        enabled: slot.enabled,
+                        params: slot.params.clone(),
+                        state: slot.state.clone(),
+                    })
+                })
+            })
+            .collect()
+    };
+    Snapshot {
+        name,
+        master: scope.is_none().then(|| StripMix::of(&mix.mixer.master)),
+        strips: covered.iter().map(|track| (*track, StripMix::of(&mix.mixer.strip(*track)))).collect(),
+        sends,
+        fx,
+        scope,
+        only,
+        parent: None,
+    }
+}
+
+/// One ordinary action a recall runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Change {
+    Mixer(MixerAction),
+    Routing(RoutingAction),
+    Fx(FxAction),
+}
+
+/// Something a snapshot has that the mix no longer does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Missing {
+    Track(TrackId),
+    Send(SendId),
+    Effect(SlotId),
+}
+
+/// What putting a snapshot back takes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Recall {
+    /// In order: strips, then sends (taken off, set, added), then effects
+    /// (state, parameters, on or off).
+    pub changes: Vec<Change>,
+    pub missing: Vec<Missing>,
+}
+
+/// The actions that put `snapshot` back onto `mix`: only its scope, only
+/// its categories narrowed by `only` (none: all of them), one action per
+/// thing that differs. Running them makes a [`capture`] of the same scope
+/// and categories equal the snapshot, except for what's [`Missing`].
+pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) -> Recall {
+    let only: BTreeSet<Category> = match only.filter(|only| !only.is_empty()) {
+        Some(only) => snapshot.only.intersection(only).copied().collect(),
+        None => snapshot.only.clone(),
+    };
+    let mut out = Recall::default();
+    if let Some(master) = &snapshot.master {
+        out.changes.extend(strip_changes(StripId::MASTER, &StripMix::of(&mix.mixer.master), master, &only));
+    }
+    for (track, want) in &snapshot.strips {
+        if mix.tracks.get(*track).is_none() {
+            out.missing.push(Missing::Track(*track));
+            continue;
+        }
+        out.changes.extend(strip_changes((*track).into(), &StripMix::of(&mix.mixer.strip(*track)), want, &only));
+    }
+    if only.contains(&Category::Sends) {
+        sends(snapshot, mix, &mut out);
+    }
+    if !only.is_disjoint(&Category::fx()) {
+        for (id, want) in &snapshot.fx {
+            let Some((_, slot)) = mix.fx.slot(*id) else {
+                out.missing.push(Missing::Effect(*id));
+                continue;
+            };
+            let params = only.contains(&Category::FxParams);
+            let new_state = only.contains(&Category::FxState) && slot.state != want.state;
+            // Values set that the snapshot hasn't, or set in another order,
+            // go only by loading a state again (which clears every value).
+            let indexes = |params: &[ParamValue]| params.iter().map(|param| param.index).collect::<Vec<u32>>();
+            let reset = params && indexes(&slot.params) != indexes(&want.params);
+            let state_loaded = new_state || reset;
+            if state_loaded {
+                let state = if new_state { want.state.clone() } else { slot.state.clone() };
+                out.changes.push(Change::Fx(FxAction::SetEffectState { id: *id, state }));
+            }
+            if params {
+                for param in &want.params {
+                    // A state just loaded resets the values set over it.
+                    if state_loaded || slot.param(param.index) != Some(param.value) {
+                        out.changes.push(Change::Fx(FxAction::SetParameter {
+                            id: *id,
+                            index: param.index,
+                            value: param.value,
+                        }));
+                    }
+                }
+            }
+            if only.contains(&Category::FxEnabled) && slot.enabled != want.enabled {
+                out.changes.push(Change::Fx(FxAction::SetEffectEnabled { id: *id, enabled: want.enabled }));
+            }
+        }
+    }
+    out
+}
+
+fn strip_changes(id: StripId, is: &StripMix, want: &StripMix, only: &BTreeSet<Category>) -> Vec<Change> {
+    let mut out: Vec<MixerAction> = Vec::new();
+    let has = |category| only.contains(&category);
+    if has(Category::Volume) && is.gain != want.gain {
+        out.push(MixerAction::SetVolume { id, gain: want.gain });
+    }
+    if has(Category::Pan) && is.pan != want.pan {
+        out.push(MixerAction::SetPan { id, pan: want.pan });
+    }
+    if has(Category::Width) && is.width != want.width {
+        out.push(MixerAction::SetWidth { id, width: want.width });
+    }
+    if has(Category::Mute) && is.muted != want.muted {
+        out.push(MixerAction::SetMute { id, muted: want.muted });
+    }
+    if has(Category::Polarity) && is.inverted != want.inverted {
+        out.push(MixerAction::SetPolarity { id, inverted: want.inverted });
+    }
+    if let StripId::Track(track) = id
+        && has(Category::Solo)
+        && is.soloed != want.soloed
+    {
+        out.push(MixerAction::SetSolo { id: track, soloed: want.soloed });
+    }
+    out.into_iter().map(Change::Mixer).collect()
+}
+
+/// The sends from the tracks a snapshot covers, put back: taken off where
+/// it has none, set where both have one, added where it's missing.
+fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
+    let covered = |track: &TrackId| snapshot.strips.contains_key(track) || snapshot.scope.as_ref().is_some_and(|scope| scope.contains(track));
+    let wanted: BTreeMap<SendId, &Send> = snapshot.sends.iter().map(|send| (send.id, send)).collect();
+    for send in mix.routing.sends().iter().filter(|send| covered(&send.from) && !wanted.contains_key(&send.id)) {
+        out.changes.push(Change::Routing(RoutingAction::RemoveSend { id: send.id }));
+    }
+    let mut adds = Vec::new();
+    for want in &snapshot.sends {
+        let to_track = match want.to {
+            Destination::Track { track, .. } => Some(track),
+            Destination::Hardware { .. } => None,
+        };
+        if [Some(want.from), to_track].into_iter().flatten().any(|track| mix.tracks.get(track).is_none()) {
+            out.missing.push(Missing::Send(want.id));
+            continue;
+        }
+        let Some(is) = mix.routing.send(want.id) else {
+            adds.push(Change::Routing(RoutingAction::AddSend { send: want.clone() }));
+            continue;
+        };
+        if is.from != want.from || is.to != want.to {
+            // Another send now: take it off and add the kept one.
+            out.changes.push(Change::Routing(RoutingAction::RemoveSend { id: want.id }));
+            adds.push(Change::Routing(RoutingAction::AddSend { send: want.clone() }));
+            continue;
+        }
+        let id = want.id;
+        let mut set = |differs: bool, action: RoutingAction| {
+            if differs {
+                out.changes.push(Change::Routing(action));
+            }
+        };
+        set(is.gain != want.gain, RoutingAction::SetSendLevel { id, gain: want.gain });
+        set(is.pan != want.pan, RoutingAction::SetSendPan { id, pan: want.pan });
+        set(is.muted != want.muted, RoutingAction::SetSendMute { id, muted: want.muted });
+        set(is.mono != want.mono, RoutingAction::SetSendMono { id, mono: want.mono });
+        set(is.inverted != want.inverted, RoutingAction::SetSendPolarity { id, inverted: want.inverted });
+        set(is.tap != want.tap, RoutingAction::SetSendTap { id, tap: want.tap });
+        set(is.audio != want.audio, RoutingAction::SetSendChannels { id, audio: want.audio, to: None });
+        set(is.midi != want.midi, RoutingAction::SetSendMidi { id, midi: want.midi });
+    }
+    out.changes.extend(adds);
+}
+
+/// One thing that differs between two mixes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Subject {
+    Strip(StripId),
+    Send(SendId),
+    Effect(SlotId),
+}
+
+/// What differs: in which category, of what.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+pub struct Difference {
+    pub category: Category,
+    pub subject: Subject,
+}
+
+/// What differs from `a` to `b` in the categories both keep, narrowed by
+/// `only` (none: all of them) (`MIX_DIFF`), in order. Something only one
+/// of them has differs; to compare with the mix as it stands, [`capture`]
+/// it with `a`'s scope and categories first.
+pub fn differences(a: &Snapshot, b: &Snapshot, only: Option<&BTreeSet<Category>>) -> Vec<Difference> {
+    let mut kept: BTreeSet<Category> = a.only.intersection(&b.only).copied().collect();
+    if let Some(only) = only.filter(|only| !only.is_empty()) {
+        kept.retain(|category| only.contains(category));
+    }
+    let mut out = BTreeSet::new();
+    let mut note = |category: Category, subject: Subject, differs: bool| {
+        if differs && kept.contains(&category) {
+            out.insert(Difference { category, subject });
+        }
+    };
+    let strips = |snapshot: &Snapshot| -> BTreeMap<StripId, StripMix> {
+        snapshot
+            .master
+            .iter()
+            .map(|master| (StripId::MASTER, *master))
+            .chain(snapshot.strips.iter().map(|(track, strip)| (StripId::Track(*track), *strip)))
+            .collect()
+    };
+    let (sa, sb) = (strips(a), strips(b));
+    for id in sa.keys().chain(sb.keys()).collect::<BTreeSet<_>>() {
+        let subject = Subject::Strip(*id);
+        match (sa.get(id), sb.get(id)) {
+            (Some(x), Some(y)) => {
+                note(Category::Volume, subject, x.gain != y.gain);
+                note(Category::Pan, subject, x.pan != y.pan);
+                note(Category::Width, subject, x.width != y.width);
+                note(Category::Mute, subject, x.muted != y.muted);
+                note(Category::Solo, subject, x.soloed != y.soloed);
+                note(Category::Polarity, subject, x.inverted != y.inverted);
+            }
+            _ => {
+                for category in [Category::Volume, Category::Pan, Category::Width, Category::Mute, Category::Solo, Category::Polarity] {
+                    note(category, subject, true);
+                }
+            }
+        }
+    }
+    let sends = |snapshot: &Snapshot| -> BTreeMap<SendId, Send> { snapshot.sends.iter().map(|send| (send.id, send.clone())).collect() };
+    let (da, db) = (sends(a), sends(b));
+    for id in da.keys().chain(db.keys()).collect::<BTreeSet<_>>() {
+        note(Category::Sends, Subject::Send(*id), da.get(id) != db.get(id));
+    }
+    for id in a.fx.keys().chain(b.fx.keys()).collect::<BTreeSet<_>>() {
+        let subject = Subject::Effect(*id);
+        match (a.fx.get(id), b.fx.get(id)) {
+            (Some(x), Some(y)) => {
+                note(Category::FxEnabled, subject, x.enabled != y.enabled);
+                note(Category::FxParams, subject, x.params != y.params);
+                note(Category::FxState, subject, x.state != y.state);
+            }
+            _ => {
+                for category in Category::fx() {
+                    note(category, subject, true);
+                }
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// The song's snapshots, kept with it (the old ext section `fts.mix`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MixSnapshots {
+    #[serde(default)]
+    snapshots: BTreeMap<SnapshotId, Snapshot>,
+    /// Their order, as a list shows them.
+    #[serde(default)]
+    order: Vec<SnapshotId>,
+    /// The one last taken, put back or updated (`head`).
+    #[serde(default)]
+    pub head: Option<SnapshotId>,
+    /// While comparing: the snapshot being heard, and the mix as it was
+    /// before (the B to its A).
+    #[serde(default)]
+    pub comparing: Option<(SnapshotId, Snapshot)>,
+}
+
+impl MixSnapshots {
+    /// The snapshots in their order.
+    pub fn all(&self) -> impl Iterator<Item = (SnapshotId, &Snapshot)> {
+        self.order.iter().map(|id| (*id, &self.snapshots[id]))
+    }
+
+    pub fn get(&self, id: SnapshotId) -> Option<&Snapshot> {
+        self.snapshots.get(&id)
+    }
+
+    /// The one called `name`.
+    pub fn named(&self, name: &str) -> Option<SnapshotId> {
+        self.all().find(|(_, snapshot)| snapshot.name == name).map(|(id, _)| id)
+    }
+
+    /// The snapshots from whatever a merged document holds: each id once,
+    /// the order fixed to hold exactly the snapshots there are.
+    pub fn from_parts(snapshots: impl IntoIterator<Item = (SnapshotId, Snapshot)>, head: Option<SnapshotId>) -> MixSnapshots {
+        let mut out = MixSnapshots::default();
+        for (id, snapshot) in snapshots {
+            if !out.snapshots.contains_key(&id) {
+                out.order.push(id);
+                out.snapshots.insert(id, snapshot);
+            }
+        }
+        out.head = head.filter(|head| out.snapshots.contains_key(head));
+        out
+    }
+
+    /// The snapshots after `action` on the mix as it stands, and the
+    /// changes to run on the mix with it (as one step), or why it's refused.
+    pub fn apply(&self, action: &SnapshotAction, mix: Mix) -> Result<(MixSnapshots, Recall), SnapshotError> {
+        let mut next = self.clone();
+        let mut recalled = Recall::default();
+        let get = |id: SnapshotId| self.snapshots.get(&id).ok_or(SnapshotError::NoSuchSnapshot { id });
+        match action {
+            SnapshotAction::TakeSnapshot { id, name, scope, only, parent } => {
+                if self.snapshots.contains_key(id) {
+                    return Err(SnapshotError::SnapshotExists { id: *id });
+                }
+                check_name(name)?;
+                if let Some(track) = scope.iter().flatten().find(|track| mix.tracks.get(**track).is_none()) {
+                    return Err(SnapshotError::NoSuchTrack { track: *track });
+                }
+                if let Some(parent) = parent {
+                    get(*parent)?;
+                }
+                let mut snapshot = capture(name.clone(), scope.as_ref(), only.as_ref(), mix);
+                snapshot.parent = parent.or(self.head);
+                // A snapshot of that name is replaced, in its place.
+                let at = match self.named(name) {
+                    Some(old) => {
+                        next.snapshots.remove(&old);
+                        let at = next.order.iter().position(|id| *id == old).expect("ordered");
+                        next.order.remove(at);
+                        at
+                    }
+                    None => next.order.len(),
+                };
+                next.order.insert(at, *id);
+                next.snapshots.insert(*id, snapshot);
+                next.head = Some(*id);
+            }
+            SnapshotAction::RecallSnapshot { id, only } => {
+                recalled = recall(get(*id)?, only.as_ref(), mix);
+                next.head = Some(*id);
+                next.comparing = None;
+            }
+            SnapshotAction::UpdateSnapshot { id } => {
+                let old = get(*id)?;
+                let roots = old.scope.clone();
+                let mut snapshot = capture(old.name.clone(), roots.as_ref(), Some(&old.only), mix);
+                snapshot.parent = old.parent;
+                next.snapshots.insert(*id, snapshot);
+                next.head = Some(*id);
+            }
+            SnapshotAction::RenameSnapshot { id, name } => {
+                get(*id)?;
+                check_name(name)?;
+                if self.named(name).is_some_and(|other| other != *id) {
+                    return Err(SnapshotError::NameTaken);
+                }
+                next.snapshots.get_mut(id).expect("there").name.clone_from(name);
+            }
+            SnapshotAction::DeleteSnapshot { id } => {
+                get(*id)?;
+                next.snapshots.remove(id);
+                next.order.retain(|other| other != id);
+                if next.head == Some(*id) {
+                    next.head = None;
+                }
+                if next.comparing.as_ref().is_some_and(|(comparing, _)| comparing == id) {
+                    next.comparing = None;
+                }
+                for snapshot in next.snapshots.values_mut() {
+                    if snapshot.parent == Some(*id) {
+                        snapshot.parent = None;
+                    }
+                }
+            }
+            SnapshotAction::MoveSnapshot { id, to } => {
+                get(*id)?;
+                let count = self.order.len() as u32;
+                if *to >= count {
+                    return Err(SnapshotError::OutOfRange { to: *to, count });
+                }
+                next.order.retain(|other| other != id);
+                next.order.insert(*to as usize, *id);
+            }
+            SnapshotAction::CompareSnapshot { id } => {
+                let snapshot = get(*id)?;
+                match &self.comparing {
+                    // Pressed again: back to the mix as it was.
+                    Some((comparing, before)) if comparing == id => {
+                        recalled = recall(before, None, mix);
+                        next.comparing = None;
+                    }
+                    // Another while comparing: hear it, keep the same before.
+                    Some((_, before)) => {
+                        recalled = recall(snapshot, None, mix);
+                        next.comparing = Some((*id, before.clone()));
+                    }
+                    None => {
+                        let before = capture(String::new(), snapshot.scope.as_ref(), Some(&snapshot.only), mix);
+                        recalled = recall(snapshot, None, mix);
+                        next.comparing = Some((*id, before));
+                    }
+                }
+            }
+        }
+        Ok((next, recalled))
+    }
+}
+
+fn check_name(name: &str) -> Result<(), SnapshotError> {
+    if name.trim().is_empty() { Err(SnapshotError::EmptyName) } else { Ok(()) }
+}
+
+/// Everything anyone can do to the song's snapshots. As JSON an action is
+/// `{"action": "recall_snapshot", "id": 2, "only": ["volume"]}`.
+///
+/// Covers the old `MIX_SNAPSHOT` (take: `scope`, `only`, `parent`; a name
+/// taken again replaces it), `MIX_RESTORE` (recall, `only`), and `MIX_DIFF`
+/// ([`differences`], a read). Update, rename, delete, order and compare are
+/// SWS Snapshots' and the brief's; the old engine had none of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum SnapshotAction {
+    /// Keep the mix as it stands: `scope`'s tracks (each with what's
+    /// inside it) or everything, `only` these categories (none: all).
+    TakeSnapshot {
+        id: SnapshotId,
+        name: String,
+        #[serde(default)]
+        scope: Option<BTreeSet<TrackId>>,
+        #[serde(default)]
+        only: Option<BTreeSet<Category>>,
+        #[serde(default)]
+        parent: Option<SnapshotId>,
+    },
+    /// Put a snapshot back: its scope, its categories narrowed by `only`.
+    RecallSnapshot {
+        id: SnapshotId,
+        #[serde(default)]
+        only: Option<BTreeSet<Category>>,
+    },
+    /// Keep the mix as it stands in a snapshot, same scope and categories.
+    UpdateSnapshot { id: SnapshotId },
+    RenameSnapshot { id: SnapshotId, name: String },
+    DeleteSnapshot { id: SnapshotId },
+    /// Move a snapshot to place `to` in the list (0 is first).
+    MoveSnapshot { id: SnapshotId, to: u32 },
+    /// Hear a snapshot against the mix as it was; again, back.
+    CompareSnapshot { id: SnapshotId },
+}
+
+/// Why a snapshot action was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum SnapshotError {
+    #[error("there's no snapshot {}", id.0)]
+    NoSuchSnapshot { id: SnapshotId },
+    #[error("snapshot {} is already there", id.0)]
+    SnapshotExists { id: SnapshotId },
+    #[error("a snapshot needs a name")]
+    EmptyName,
+    #[error("another snapshot has that name")]
+    NameTaken,
+    #[error("there's no track {}", track.0)]
+    NoSuchTrack { track: TrackId },
+    #[error("place {to} is past the end of {count}")]
+    OutOfRange { to: u32, count: u32 },
+}
+
+/// The JSON Schema of [`SnapshotAction`], for the command line's and MCP's lists.
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(SnapshotAction)
+}
+
+#[cfg(test)]
+mod tests;

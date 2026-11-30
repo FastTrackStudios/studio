@@ -240,7 +240,7 @@ impl Strip {
 
 /// Which strip: the master's or a track's. As JSON a track's is its id
 /// (`3`), the master's is `"master"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum StripId {
     Track(TrackId),
@@ -248,7 +248,7 @@ pub enum StripId {
 }
 
 /// The word that names the master.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MasterWord {
     Master,

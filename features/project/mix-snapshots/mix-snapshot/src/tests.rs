@@ -1,0 +1,430 @@
+extern crate std;
+use std::vec::Vec;
+
+use fx_chain::{ChainSlots, EffectId, Slot};
+use item::Items;
+use mixer::MixerAction as M;
+use routing::Tap;
+use track::Track;
+
+use super::{SnapshotAction::*, *};
+
+fn t(n: u64) -> TrackId {
+    TrackId(n)
+}
+
+fn s(n: u64) -> SnapshotId {
+    SnapshotId(n)
+}
+
+/// Drums (1) holds kick (2) and snare (3); bass (4) sends to a bus (5).
+fn tracks() -> Tracks {
+    let in_drums = |n| Track {
+        parent: Some(t(1)),
+        ..Track::new(t(n), "t")
+    };
+    Tracks::from_tracks([Track::new(t(1), "Drums"), in_drums(2), in_drums(3), Track::new(t(4), "Bass"), Track::new(t(5), "Bus")])
+}
+
+/// The mix a test changes and puts back.
+#[derive(Debug, Clone, PartialEq)]
+struct Song {
+    tracks: Tracks,
+    mixer: Mixer,
+    routing: Routing,
+    fx: FxChains,
+}
+
+impl Song {
+    fn new() -> Song {
+        let tracks = tracks();
+        let eq = Slot {
+            params: [ParamValue { index: 0, value: 0.25 }, ParamValue { index: 3, value: 0.5 }].to_vec(),
+            state: Some("eq-state".into()),
+            ..Slot::new(SlotId(1), EffectId::new("clap:fts.eq"), "EQ")
+        };
+        let comp = Slot::new(SlotId(2), EffectId::new("clap:fts.comp"), "Comp");
+        let limiter = Slot::new(SlotId(3), EffectId::new("clap:fts.limit"), "Limit");
+        let fx = FxChains::from_parts(
+            [
+                ChainSlots { chain: Chain::Track(t(2)), slots: [eq].to_vec() },
+                ChainSlots { chain: Chain::Track(t(4)), slots: [comp].to_vec() },
+                ChainSlots { chain: Chain::Master, slots: [limiter].to_vec() },
+            ],
+            &tracks,
+            &Items::default(),
+        );
+        let routing = Routing::from_parts([Send::to_track(SendId(1), t(4), t(5)), Send::to_track(SendId(2), t(2), t(5))], [], &tracks);
+        let mut song = Song {
+            tracks,
+            mixer: Mixer::default(),
+            routing,
+            fx,
+        };
+        song.run(&[
+            Change::Mixer(M::SetVolume { id: t(2).into(), gain: 0.5 }),
+            Change::Mixer(M::SetPan { id: t(3).into(), pan: -0.5 }),
+            Change::Mixer(M::SetVolume { id: StripId::MASTER, gain: 0.8 }),
+        ]);
+        song
+    }
+
+    fn mix(&self) -> Mix<'_> {
+        Mix {
+            tracks: &self.tracks,
+            mixer: &self.mixer,
+            routing: &self.routing,
+            fx: &self.fx,
+        }
+    }
+
+    /// Run changes as the project would: each through its own contract.
+    fn run(&mut self, changes: &[Change]) {
+        for change in changes {
+            match change {
+                Change::Mixer(action) => self.mixer = self.mixer.apply(&self.tracks, action).expect("allowed"),
+                Change::Routing(action) => self.routing = self.routing.apply(&self.tracks, action).expect("allowed"),
+                Change::Fx(action) => self.fx = self.fx.apply(&self.tracks, &Items::default(), action).expect("allowed"),
+            }
+        }
+    }
+
+    fn snapshot(&self, roots: Option<&[u64]>, only: Option<&[Category]>) -> Snapshot {
+        let roots: Option<BTreeSet<TrackId>> = roots.map(|roots| roots.iter().map(|n| t(*n)).collect());
+        let only: Option<BTreeSet<Category>> = only.map(|only| only.iter().copied().collect());
+        capture("A".into(), roots.as_ref(), only.as_ref(), self.mix())
+    }
+
+    fn recall(&mut self, snapshot: &Snapshot, only: Option<&[Category]>) -> Recall {
+        let only: Option<BTreeSet<Category>> = only.map(|only| only.iter().copied().collect());
+        let recall = recall(snapshot, only.as_ref(), self.mix());
+        self.run(&recall.changes);
+        recall
+    }
+}
+
+/// Whether two snapshots hold the same mix in what both keep (names and
+/// parents aside).
+fn same(a: &Snapshot, b: &Snapshot) -> bool {
+    differences(a, b, None).is_empty() && a.scope == b.scope
+}
+
+/// Changes touching every category and every kind of thing.
+fn scramble() -> Vec<Change> {
+    [
+        Change::Mixer(M::SetVolume { id: t(2).into(), gain: 2.0 }),
+        Change::Mixer(M::SetPan { id: t(4).into(), pan: 0.75 }),
+        Change::Mixer(M::SetWidth { id: t(3).into(), width: 0.0 }),
+        Change::Mixer(M::SetMute { id: t(1).into(), muted: true }),
+        Change::Mixer(M::SetSolo { id: t(3), soloed: true }),
+        Change::Mixer(M::SetPolarity { id: t(5).into(), inverted: true }),
+        Change::Mixer(M::SetVolume { id: StripId::MASTER, gain: 0.1 }),
+        Change::Routing(RoutingAction::SetSendLevel { id: SendId(1), gain: 0.25 }),
+        Change::Routing(RoutingAction::SetSendTap { id: SendId(1), tap: Tap::PreFx }),
+        Change::Routing(RoutingAction::RemoveSend { id: SendId(2) }),
+        Change::Routing(RoutingAction::AddSend { send: Send::to_track(SendId(9), t(3), t(5)) }),
+        Change::Fx(FxAction::SetParameter { id: SlotId(1), index: 0, value: 0.9 }),
+        Change::Fx(FxAction::SetParameter { id: SlotId(1), index: 7, value: 0.1 }),
+        Change::Fx(FxAction::SetEffectEnabled { id: SlotId(2), enabled: false }),
+        Change::Fx(FxAction::SetEffectState { id: SlotId(3), state: Some("other".into()) }),
+    ]
+    .to_vec()
+}
+
+// ── capture ───────────────────────────────────────────────────────────
+
+#[test]
+fn a_whole_snapshot_keeps_every_strip_send_and_effect_and_the_master() {
+    let snapshot = Song::new().snapshot(None, None);
+    assert_eq!(snapshot.scope, None);
+    assert_eq!(snapshot.only, Category::all());
+    assert_eq!(snapshot.master.expect("unscoped").gain, 0.8);
+    assert_eq!(snapshot.strips.len(), 5);
+    assert_eq!(snapshot.strips[&t(2)].gain, 0.5);
+    assert_eq!(snapshot.sends.len(), 2);
+    assert_eq!(snapshot.fx.keys().copied().collect::<Vec<_>>(), [SlotId(1), SlotId(2), SlotId(3)]);
+    assert_eq!(snapshot.fx[&SlotId(1)].state.as_deref(), Some("eq-state"));
+}
+
+#[test]
+fn a_scoped_snapshot_keeps_its_folders_and_whats_inside_and_not_the_master() {
+    let snapshot = Song::new().snapshot(Some(&[1]), None);
+    assert_eq!(snapshot.scope, Some([t(1), t(2), t(3)].into()));
+    assert_eq!(snapshot.master, None);
+    assert_eq!(snapshot.strips.keys().copied().collect::<Vec<_>>(), [t(1), t(2), t(3)]);
+    assert_eq!(snapshot.sends.iter().map(|send| send.id).collect::<Vec<_>>(), [SendId(2)]);
+    assert_eq!(snapshot.fx.keys().copied().collect::<Vec<_>>(), [SlotId(1)]);
+}
+
+#[test]
+fn a_snapshot_keeps_only_its_categories() {
+    let snapshot = Song::new().snapshot(None, Some(&[Category::Volume]));
+    assert!(snapshot.sends.is_empty());
+    assert!(snapshot.fx.is_empty());
+    let none_given = Song::new().snapshot(None, Some(&[]));
+    assert_eq!(none_given.only, Category::all(), "none is all, as the old `only`");
+}
+
+// ── recall ────────────────────────────────────────────────────────────
+
+/// The brief's check: capture, change, recall: exactly what was kept is
+/// back.
+#[test]
+fn capture_change_recall_restores_exactly_what_was_kept() {
+    let mut song = Song::new();
+    let kept = song.snapshot(None, None);
+    song.run(&scramble());
+    assert_ne!(song.snapshot(None, None), kept);
+    let recall = song.recall(&kept, None);
+    assert!(recall.missing.is_empty());
+    assert_eq!(song.snapshot(None, None), kept);
+    // A second recall has nothing left to do.
+    assert!(super::recall(&kept, None, song.mix()).changes.is_empty());
+}
+
+/// Every subset of categories and scope: a recall of a snapshot restores
+/// that subset and leaves everything else as the changes left it.
+#[test]
+fn a_recall_restores_its_subset_and_nothing_else() {
+    let scopes: [Option<&[u64]>; 3] = [None, Some(&[1]), Some(&[4, 5])];
+    for scope in scopes {
+        for n in 0..(1u32 << Category::ALL.len()) {
+            let only: Vec<Category> = Category::ALL.iter().enumerate().filter(|(bit, _)| n & (1 << bit) != 0).map(|(_, category)| *category).collect();
+            if only.is_empty() {
+                continue;
+            }
+            let mut song = Song::new();
+            let kept = song.snapshot(scope, Some(&only));
+            song.run(&scramble());
+            let changed = song.clone();
+            song.recall(&kept, None);
+            // What was kept is back…
+            assert!(same(&song.snapshot(scope, Some(&only)), &kept), "{scope:?} {only:?}");
+            // …and what wasn't kept is as the changes left it.
+            let rest: Vec<Category> = Category::ALL.iter().copied().filter(|category| !only.contains(category)).collect();
+            // Loading a state clears an effect's values: FxState carries FxParams with it.
+            let rest: Vec<Category> = rest.into_iter().filter(|category| !(only.contains(&Category::FxState) && *category == Category::FxParams)).collect();
+            if !rest.is_empty() {
+                assert!(same(&song.snapshot(scope, Some(&rest)), &changed.snapshot(scope, Some(&rest))), "{scope:?} {only:?}");
+            }
+            let outside: Option<&[u64]> = match scope {
+                None => None,
+                Some(&[1]) => Some(&[4, 5]),
+                Some(_) => Some(&[1]),
+            };
+            if outside.is_some() {
+                assert!(same(&song.snapshot(outside, None), &changed.snapshot(outside, None)), "outside {scope:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_recall_can_be_narrowed_further() {
+    let mut song = Song::new();
+    let kept = song.snapshot(None, None);
+    song.run(&scramble());
+    song.recall(&kept, Some(&[Category::Volume]));
+    assert_eq!(song.mixer.strip(t(2)).gain, 0.5, "volume back");
+    assert_eq!(song.mixer.strip(t(4)).pan, 0.75, "pan left as it was");
+    // Narrowed to something the snapshot doesn't keep: nothing to do.
+    let volume_only = Song::new().snapshot(None, Some(&[Category::Volume]));
+    let recall = recall(&volume_only, Some(&[Category::Pan].into()), song.mix());
+    assert!(recall.changes.is_empty());
+}
+
+#[test]
+fn what_is_gone_is_named_not_made_again() {
+    let kept = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    song.run(&[Change::Fx(FxAction::RemoveEffect { id: SlotId(2) })]);
+    song.tracks = song.tracks.apply(&track::TrackAction::RemoveTrack { id: t(3) }).expect("allowed");
+    song.mixer = song.mixer.without_track(t(3));
+    let recall = recall(&kept, None, song.mix());
+    assert_eq!(recall.missing, [Missing::Track(t(3)), Missing::Effect(SlotId(2))]);
+    assert!(!recall.changes.iter().any(|change| matches!(change, Change::Fx(FxAction::AddEffect { .. }))));
+}
+
+// ── the snapshots and their actions ───────────────────────────────────
+
+fn take(snapshots: &MixSnapshots, song: &Song, id: u64, name: &str) -> MixSnapshots {
+    let action = TakeSnapshot {
+        id: s(id),
+        name: name.into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    snapshots.apply(&action, song.mix()).expect("allowed").0
+}
+
+#[test]
+fn take_a_snapshot_and_it_is_the_head() {
+    let song = Song::new();
+    let snapshots = take(&MixSnapshots::default(), &song, 1, "Rough");
+    let snapshots = take(&snapshots, &song, 2, "Vocal up");
+    assert_eq!(snapshots.head, Some(s(2)));
+    assert_eq!(snapshots.get(s(2)).expect("there").parent, Some(s(1)), "taken from the head");
+    assert_eq!(snapshots.all().map(|(id, _)| id).collect::<Vec<_>>(), [s(1), s(2)]);
+    // A name taken again replaces it, in its place.
+    let again = take(&snapshots, &song, 3, "Rough");
+    assert_eq!(again.all().map(|(id, _)| id).collect::<Vec<_>>(), [s(3), s(2)]);
+}
+
+#[test]
+fn taking_is_refused_on_a_used_id_an_empty_name_or_what_isnt_there() {
+    let song = Song::new();
+    let snapshots = take(&MixSnapshots::default(), &song, 1, "Rough");
+    let refused = |action: SnapshotAction| snapshots.apply(&action, song.mix()).map(|_| ());
+    let named = |id, name: &str| TakeSnapshot {
+        id: s(id),
+        name: name.into(),
+        scope: None,
+        only: None,
+        parent: None,
+    };
+    assert_eq!(refused(named(1, "x")), Err(SnapshotError::SnapshotExists { id: s(1) }));
+    assert_eq!(refused(named(2, " ")), Err(SnapshotError::EmptyName));
+    assert_eq!(
+        refused(TakeSnapshot {
+            id: s(2),
+            name: "x".into(),
+            scope: Some([t(9)].into()),
+            only: None,
+            parent: None
+        }),
+        Err(SnapshotError::NoSuchTrack { track: t(9) })
+    );
+    let parent = TakeSnapshot {
+        id: s(2),
+        name: "x".into(),
+        scope: None,
+        only: None,
+        parent: Some(s(7)),
+    };
+    assert_eq!(refused(parent), Err(SnapshotError::NoSuchSnapshot { id: s(7) }));
+}
+
+#[test]
+fn recall_gives_the_changes_and_moves_the_head() {
+    let mut song = Song::new();
+    let snapshots = take(&MixSnapshots::default(), &song, 1, "Rough");
+    let snapshots = take(&snapshots, &song, 2, "Other");
+    song.run(&scramble());
+    let (snapshots, recall) = snapshots.apply(&RecallSnapshot { id: s(1), only: None }, song.mix()).expect("allowed");
+    assert_eq!(snapshots.head, Some(s(1)));
+    song.run(&recall.changes);
+    assert!(same(&song.snapshot(None, None), snapshots.get(s(1)).expect("there")));
+    assert_eq!(
+        snapshots.apply(&RecallSnapshot { id: s(9), only: None }, song.mix()).map(|_| ()),
+        Err(SnapshotError::NoSuchSnapshot { id: s(9) })
+    );
+}
+
+#[test]
+fn update_keeps_the_mix_as_it_stands_in_the_same_scope() {
+    let mut song = Song::new();
+    let scoped = TakeSnapshot {
+        id: s(1),
+        name: "Drums".into(),
+        scope: Some([t(1)].into()),
+        only: Some([Category::Volume].into()),
+        parent: None,
+    };
+    let (snapshots, _) = MixSnapshots::default().apply(&scoped, song.mix()).expect("allowed");
+    song.run(&scramble());
+    let (snapshots, recall) = snapshots.apply(&UpdateSnapshot { id: s(1) }, song.mix()).expect("allowed");
+    assert!(recall.changes.is_empty());
+    let updated = snapshots.get(s(1)).expect("there");
+    assert_eq!(updated.strips[&t(2)].gain, 2.0);
+    assert_eq!(updated.scope, Some([t(1), t(2), t(3)].into()));
+    assert_eq!(updated.only, [Category::Volume].into());
+    assert_eq!(snapshots.apply(&UpdateSnapshot { id: s(4) }, song.mix()).map(|_| ()), Err(SnapshotError::NoSuchSnapshot { id: s(4) }));
+}
+
+#[test]
+fn rename_delete_and_move() {
+    let song = Song::new();
+    let snapshots = [(1, "A"), (2, "B"), (3, "C")].into_iter().fold(MixSnapshots::default(), |snapshots, (id, name)| take(&snapshots, &song, id, name));
+    let run = |snapshots: &MixSnapshots, action: SnapshotAction| snapshots.apply(&action, song.mix()).map(|(next, _)| next);
+    let renamed = run(&snapshots, RenameSnapshot { id: s(1), name: "Rough".into() }).expect("allowed");
+    assert_eq!(renamed.named("Rough"), Some(s(1)));
+    assert_eq!(run(&snapshots, RenameSnapshot { id: s(1), name: "B".into() }), Err(SnapshotError::NameTaken));
+    assert_eq!(run(&snapshots, RenameSnapshot { id: s(1), name: "".into() }), Err(SnapshotError::EmptyName));
+    assert_eq!(run(&snapshots, RenameSnapshot { id: s(8), name: "x".into() }), Err(SnapshotError::NoSuchSnapshot { id: s(8) }));
+    let moved = run(&snapshots, MoveSnapshot { id: s(3), to: 0 }).expect("allowed");
+    assert_eq!(moved.all().map(|(id, _)| id).collect::<Vec<_>>(), [s(3), s(1), s(2)]);
+    assert_eq!(run(&snapshots, MoveSnapshot { id: s(3), to: 3 }), Err(SnapshotError::OutOfRange { to: 3, count: 3 }));
+    let deleted = run(&snapshots, DeleteSnapshot { id: s(3) }).expect("allowed");
+    assert_eq!(deleted.head, None, "the head went");
+    assert_eq!(deleted.all().count(), 2);
+    let parentless = run(&snapshots, DeleteSnapshot { id: s(1) }).expect("allowed");
+    assert_eq!(parentless.get(s(2)).expect("there").parent, None, "its parent went");
+    assert_eq!(run(&deleted, DeleteSnapshot { id: s(3) }), Err(SnapshotError::NoSuchSnapshot { id: s(3) }));
+}
+
+#[test]
+fn compare_toggles_between_a_snapshot_and_the_mix_as_it_was() {
+    let mut song = Song::new();
+    let snapshots = take(&MixSnapshots::default(), &song, 1, "Rough");
+    song.run(&scramble());
+    let before = song.clone();
+    let (snapshots, a) = snapshots.apply(&CompareSnapshot { id: s(1) }, song.mix()).expect("allowed");
+    song.run(&a.changes);
+    assert!(same(&song.snapshot(None, None), snapshots.get(s(1)).expect("there")), "hearing the snapshot");
+    assert!(snapshots.comparing.is_some());
+    let (snapshots, b) = snapshots.apply(&CompareSnapshot { id: s(1) }, song.mix()).expect("allowed");
+    song.run(&b.changes);
+    assert!(same(&song.snapshot(None, None), &before.snapshot(None, None)), "back to the mix as it was");
+    assert_eq!(snapshots.comparing, None);
+    assert_eq!(
+        snapshots.apply(&CompareSnapshot { id: s(5) }, song.mix()).map(|_| ()),
+        Err(SnapshotError::NoSuchSnapshot { id: s(5) })
+    );
+}
+
+// ── differences ───────────────────────────────────────────────────────
+
+#[test]
+fn differences_name_each_thing_that_differs() {
+    let a = Song::new().snapshot(None, None);
+    let mut song = Song::new();
+    song.run(&[
+        Change::Mixer(M::SetVolume { id: t(2).into(), gain: 1.0 }),
+        Change::Routing(RoutingAction::SetSendMute { id: SendId(1), muted: true }),
+        Change::Fx(FxAction::SetEffectEnabled { id: SlotId(1), enabled: false }),
+    ]);
+    let b = song.snapshot(None, None);
+    assert_eq!(differences(&a, &b, None), [
+        Difference {
+            category: Category::Volume,
+            subject: Subject::Strip(t(2).into())
+        },
+        Difference {
+            category: Category::Sends,
+            subject: Subject::Send(SendId(1))
+        },
+        Difference {
+            category: Category::FxEnabled,
+            subject: Subject::Effect(SlotId(1))
+        },
+    ]);
+    assert_eq!(differences(&a, &b, Some(&[Category::Sends].into())).len(), 1);
+    assert!(differences(&a, &a, None).is_empty());
+}
+
+#[test]
+fn json_reads_as_written() {
+    let action: SnapshotAction = serde_json::from_str(r#"{"action":"recall_snapshot","id":2,"only":["volume","fx_params"]}"#).expect("reads");
+    assert_eq!(action, RecallSnapshot {
+        id: s(2),
+        only: Some([Category::Volume, Category::FxParams].into())
+    });
+    let song = Song::new();
+    let snapshots = take(&MixSnapshots::default(), &song, 1, "Rough");
+    let json = serde_json::to_string(&snapshots).expect("writes");
+    assert_eq!(serde_json::from_str::<MixSnapshots>(&json).expect("reads"), snapshots);
+    let change = serde_json::to_string(&Change::Mixer(M::ClearSolo)).expect("writes");
+    assert_eq!(change, r#"{"action":"clear_solo"}"#, "a change is the ordinary action as it is");
+    assert!(serde_json::to_string(&action_schema()).expect("writes").contains("compare_snapshot"));
+}
