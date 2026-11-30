@@ -5026,6 +5026,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mixer"
+version = "0.1.0"
+dependencies = [
+ "routing",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "mmapio"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

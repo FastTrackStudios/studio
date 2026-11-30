@@ -78,6 +78,7 @@ media-store = { path = "features/project/media/media-store" }
 metronome = { path = "features/project/transport/metronome" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
 midi = { path = "foundation/midi" }
+mixer = { path = "features/project/mixer/mixer" }
 modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
 multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
 music-catalog = { path = "features/music/shared/music-catalog" }
