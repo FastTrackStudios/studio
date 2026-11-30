@@ -80,6 +80,7 @@
   29 time
    2 time-conformance
    0 timecode
+   0 timeline-state
   11 track
    1 track-conformance
    2 track-fader
