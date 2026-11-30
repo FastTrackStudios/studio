@@ -10,6 +10,7 @@ description = "Daslight 5 and myDMX 5 showfiles (.dvc, .ev2): read the patch and
 kind = "library"
 
 [dependencies]
+lighting-item.workspace = true
 roxmltree = "0.21"
 flate2 = "1"
 base64 = "0.22"

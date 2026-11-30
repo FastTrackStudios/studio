@@ -151,6 +151,33 @@ impl Showfile {
         Ok(())
     }
 
+    /// Every scene's name, by its `DASUID`. Only scenes themselves: a
+    /// `<SCENE DASUID=…/>` with no name is a reference to one (a shortcut).
+    #[must_use]
+    pub fn scenes_by_uid(&self) -> std::collections::BTreeMap<String, String> {
+        let mut names = std::collections::BTreeMap::new();
+        for scene in self.root.descendants("SCENE") {
+            if let (Some(uid), Some(name)) = (scene.get("DASUID"), scene.get("NAME")) {
+                names.entry(uid.to_owned()).or_insert_with(|| name.to_owned());
+            }
+        }
+        names
+    }
+
+    /// Every Super Scene: a scene whose rack is a timeline (`RACK
+    /// TYPE="1"`), with its name.
+    #[must_use]
+    pub fn super_scenes(&self) -> Vec<(String, &Element)> {
+        self.root
+            .descendants("SCENE")
+            .into_iter()
+            .filter_map(|scene| {
+                let rack = scene.find("RACKS")?.elements().find(|r| r.name == "RACK" && r.get("TYPE") == Some("1"))?;
+                Some((scene.get("NAME").unwrap_or_default().to_owned(), rack))
+            })
+            .collect()
+    }
+
     /// The names of every scene, by bank.
     #[must_use]
     pub fn scene_names(&self) -> Vec<(String, Vec<String>)> {
