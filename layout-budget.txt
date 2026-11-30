@@ -2,7 +2,7 @@
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    6 chord-chart
    8 color-palette
-   1 dsp-core
+   2 dsp-core
    0 engine
    2 engraver
    0 eq
@@ -13,6 +13,7 @@
    1 lyric-alignment
    0 lyrics
    7 music-catalog
+   0 pitch
    1 studio-engine
    2 system-clock
    3 telemetry

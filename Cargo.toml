@@ -35,6 +35,7 @@ keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
 music-catalog = { path = "features/music/shared/music-catalog" }
+pitch = { path = "features/dsp/pitch/pitch" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
