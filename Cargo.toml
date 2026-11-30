@@ -99,6 +99,7 @@ system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
+timecode = { path = "features/session/transport-link/timecode" }
 track = { path = "features/project/tracks/track" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }

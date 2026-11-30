@@ -1,0 +1,25 @@
+[package]
+name = "timecode"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Following another DAW's clock: MTC, LTC, Art-Net timecode and MIDI beat clock decoders"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+# MIDI Time Code from a MIDI input port. The decoder is always built.
+mtc = ["dep:midir"]
+# MIDI beat clock + Song Position Pointer from a MIDI input port — what
+# Ableton Live sends when its sync output is on.
+midi-clock = ["dep:midir"]
+# LTC from an audio input. The decoder is always built.
+ltc = ["dep:cpal"]
+
+[dependencies]
+midir = { version = "0.11.1", optional = true }
+cpal = { workspace = true, optional = true }
+anyhow = "1"
+tracing = { workspace = true }
