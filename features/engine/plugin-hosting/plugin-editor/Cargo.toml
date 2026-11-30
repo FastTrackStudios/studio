@@ -1,0 +1,21 @@
+[package]
+name = "plugin-editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The plug-in editors' shared side: the FX stack's editor (focus, adding and removing stages, the chip strip) and the editor form a session persists"
+
+[package.metadata.style]
+kind = "ui"
+
+[features]
+editor = ["dep:plugin-core", "dep:fts-audio-ui", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot", "dep:dioxus"]
+
+[dependencies]
+plugin-core = { workspace = true, features = ["editor", "fx-stack"], optional = true }
+fts-audio-ui = { workspace = true, optional = true }
+nice-plug = { workspace = true, optional = true }
+nice-plug-dioxus = { workspace = true, optional = true }
+parking_lot = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }

@@ -9807,6 +9807,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-editor"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "fts-audio-ui",
+ "nice-plug",
+ "nice-plug-dioxus",
+ "parking_lot",
+ "plugin-core",
+]
+
+[[package]]
 name = "plugin-faces"
 version = "0.1.0"
 dependencies = [

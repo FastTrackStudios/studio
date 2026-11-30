@@ -99,6 +99,7 @@ offline-device = { path = "features/engine/devices/offline-device" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
+plugin-editor = { path = "features/engine/plugin-hosting/plugin-editor" }
 plugin-faces = { path = "features/ui/kit/plugin-faces" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
 preset-browser = { path = "features/engine/plugin-hosting/preset-browser" }
