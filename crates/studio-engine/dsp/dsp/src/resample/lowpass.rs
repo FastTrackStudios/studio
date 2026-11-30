@@ -55,6 +55,9 @@ pub(super) struct LowPass {
     oversize: usize,
     /// `m_filter_ratio`: the cutoff built.
     ratio: f64,
+    /// How far (relative) the cutoff may move before the table is rebuilt:
+    /// 0, WDL's exact comparison, unless the caller says otherwise.
+    tolerance: f64,
     ideal: Ideal,
 }
 
@@ -76,6 +79,7 @@ impl LowPass {
             size: 0,
             oversize: 1,
             ratio: -1.0,
+            tolerance: 0.0,
             ideal: Ideal::Uncalced,
         }
     }
@@ -90,6 +94,24 @@ impl LowPass {
     /// `SetRates` changed the rates.
     pub(super) const fn rates_changed(&mut self) {
         self.ideal = Ideal::Uncalced;
+    }
+
+    /// See [`super::Resampler::set_cutoff_tolerance`].
+    pub(super) const fn set_tolerance(&mut self, relative: f64) {
+        self.tolerance = relative;
+    }
+
+    /// Whether the table built is for another cutoff than `filtpos`.
+    #[expect(
+        clippy::float_cmp,
+        reason = "WDL's test: only a changed cutoff rebuilds"
+    )]
+    fn stale(&self, filtpos: f64) -> bool {
+        if self.tolerance > 0.0 && self.ratio > 0.0 {
+            (self.ratio - filtpos).abs() > self.tolerance * filtpos
+        } else {
+            self.ratio != filtpos
+        }
     }
 
     /// The phases of the table built.
@@ -164,10 +186,6 @@ impl LowPass {
     /// `BuildLowPass`: makes sure the table for cutoff `filtpos` (output
     /// rate over input rate; 1 when upsampling) is built. Returns whether it
     /// is the ideal table.
-    #[expect(
-        clippy::float_cmp,
-        reason = "WDL's test: only a changed cutoff rebuilds"
-    )]
     pub(super) fn build(&mut self, filtpos: f64, rates: Rates, fracpos: f64) -> bool {
         let want_size = self.want_size;
         let mut want_interp = self.want_oversize;
@@ -185,7 +203,7 @@ impl LowPass {
         }
         let is_ideal = ideal_phases.is_some();
 
-        if self.ratio != filtpos || self.size != want_size || self.oversize != want_interp {
+        if self.stale(filtpos) || self.size != want_size || self.oversize != want_interp {
             self.oversize = want_interp;
             self.ratio = filtpos;
             let alloc = want_size.saturating_mul(want_interp.saturating_add(1));

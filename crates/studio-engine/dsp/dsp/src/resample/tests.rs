@@ -395,3 +395,67 @@ fn iir_fast_modes_filter_above_the_ratio() {
     // One RBJ stage at a 0.693 × 24 kHz corner: about 5 dB each at 20 kHz.
     assert!(db(plain) - db(iir) > 4.0 && db(iir) - db(iir2) > 4.0);
 }
+
+#[test]
+fn pending_input_says_where_the_next_output_plays() {
+    // A ramp: each input frame is its own index, so an output's value is
+    // the input position it played (linear and sinc alike, away from the
+    // ends).
+    for mode in [Mode::Linear, Mode::Sinc64] {
+        let mut rs = Resampler::new(mode, 1, 512, 2.0);
+        rs.set_rates(44_100.0 * 0.83, 44_100.0);
+        let mut fed = 0_usize;
+        let mut out = vec![0.0; 512];
+        for _ in 0..20 {
+            let next = fed as f64 - rs.pending_input();
+            let slot = rs.prepare(256);
+            let n = slot.len();
+            for (k, s) in slot.iter_mut().enumerate() {
+                *s = (fed + k) as f32;
+            }
+            fed += n;
+            let made = rs.resample_out(&mut out, n, 256);
+            assert!(made > 0);
+            if next > 64.0 {
+                assert!(
+                    (f64::from(out[0]) - next).abs() < 0.01,
+                    "{mode:?}: {} vs {next}",
+                    out[0]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cutoff_tolerance_keeps_the_table_through_a_wobble() {
+    let input = sine(1_000.0, 48_000.0, 48_000, 1);
+    let run = |tolerance: f64| {
+        let mut rs = Resampler::new(Mode::Sinc64, 1, 512, 2.0);
+        rs.set_cutoff_tolerance(tolerance);
+        let mut out = Vec::new();
+        let mut buf = vec![0.0; 512];
+        let mut read = 0;
+        for b in 0..80 {
+            // 1.2× with a drift correction's wobble.
+            let wobble = if b % 2 == 0 { 1.0 + 1e-6 } else { 1.0 - 1e-6 };
+            rs.set_rates(48_000.0 * 1.2 * wobble, 48_000.0);
+            let slot = rs.prepare(256);
+            let n = slot.len();
+            slot.copy_from_slice(&input[read..read + n]);
+            read += n;
+            let made = rs.resample_out(&mut buf, n, 256);
+            out.extend_from_slice(&buf[..made]);
+        }
+        out
+    };
+    let (exact, tolerant) = (run(0.0), run(0.001));
+    assert_eq!(exact.len(), tolerant.len());
+    let worst = exact
+        .iter()
+        .zip(&tolerant)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    std::println!("a 1e-6 wobble's table kept: differs by {worst:e}");
+    assert!(worst < 1e-5, "{worst}");
+}

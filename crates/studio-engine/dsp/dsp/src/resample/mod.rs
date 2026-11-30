@@ -352,6 +352,25 @@ impl Resampler {
         }
     }
 
+    /// Lets the sinc cutoff (which follows the ratio when downsampling)
+    /// move by up to `relative` of itself before the table is rebuilt: for
+    /// varispeed, whose ratio wobbles by a hair every block. 0 (the
+    /// default) rebuilds on any change, as WDL does. The cutoff keeps 3 %
+    /// of headroom below Nyquist, so a tolerance well under that costs
+    /// nothing audible.
+    pub const fn set_cutoff_tolerance(&mut self, relative: f64) {
+        self.lowpass.set_tolerance(relative);
+    }
+
+    /// The input received at or after the position the next output frame
+    /// plays, in input frames (fractional). The next output plays the
+    /// input frame `received − pending_input()`, counting from the first
+    /// frame fed after a [`Resampler::reset`].
+    #[must_use]
+    pub fn pending_input(&self) -> f64 {
+        count_to_f64(self.held) - count_to_f64(self.filt_latency) - self.fracpos
+    }
+
     /// Input received but not yet converted to output, in seconds of input.
     #[must_use]
     pub fn current_latency(&self) -> f64 {
