@@ -108,10 +108,12 @@ dependencies = [
  "comping",
  "control-surface",
  "fx-chain",
+ "group",
  "item",
  "key-bindings",
  "marker",
  "midi-device",
+ "mix-snapshot",
  "mixer",
  "plugin-host",
  "project",
@@ -6114,6 +6116,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "36119f3a540b086b4e436bb2b588cf98a68863470e0e880f4d0842f112a3183a"
 
 [[package]]
+name = "group"
+version = "0.1.0"
+dependencies = [
+ "mixer",
+ "routing",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "gtk"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8078,9 +8093,11 @@ dependencies = [
  "automation",
  "comping",
  "fx-chain",
+ "group",
  "item",
  "loro",
  "marker",
+ "mix-snapshot",
  "mixer",
  "project",
  "routing",
@@ -8707,6 +8724,21 @@ dependencies = [
  "libc",
  "wasi 0.11.1+wasi-snapshot-preview1",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mix-snapshot"
+version = "0.1.0"
+dependencies = [
+ "fx-chain",
+ "item",
+ "mixer",
+ "routing",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]
@@ -11126,10 +11158,13 @@ dependencies = [
  "automation",
  "comping",
  "fx-chain",
+ "group",
  "item",
  "marker",
+ "mix-snapshot",
  "mixer",
  "recording",
+ "render",
  "routing",
  "schemars",
  "serde",
@@ -11146,8 +11181,10 @@ dependencies = [
  "automation",
  "comping",
  "fx-chain",
+ "group",
  "item",
  "marker",
+ "mix-snapshot",
  "mixer",
  "project",
  "routing",
@@ -11171,10 +11208,12 @@ name = "project-document"
 version = "0.1.0"
 dependencies = [
  "comping",
+ "group",
  "item",
  "loro",
  "loro-project",
  "marker",
+ "mix-snapshot",
  "mixer",
  "project",
  "project-conformance",
@@ -11778,6 +11817,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "render"
+version = "0.1.0"
+dependencies = [
+ "marker",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12025,6 +12076,7 @@ dependencies = [
  "automation",
  "comping",
  "fx-chain",
+ "group",
  "item",
  "marker",
  "media",
@@ -12747,8 +12799,10 @@ dependencies = [
  "automation",
  "comping",
  "fx-chain",
+ "group",
  "item",
  "marker",
+ "mix-snapshot",
  "mixer",
  "project",
  "project-conformance",
@@ -15104,6 +15158,21 @@ dependencies = [
  "processor",
  "processor-conformance",
  "time 0.1.0",
+]
+
+[[package]]
+name = "track-template"
+version = "0.1.0"
+dependencies = [
+ "fx-chain",
+ "item",
+ "mixer",
+ "routing",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]

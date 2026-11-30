@@ -467,6 +467,8 @@ impl Engine {
             | Action::Comping(_)
             | Action::Takes(_)
             | Action::Recording(_)
+            | Action::Group(_)
+            | Action::MixSnapshot(_)
             | Action::History(_) => {
                 let project = action.project().expect("each of these is a project action");
                 self.project.execute(project).map(|()| None).map_err(Refusal::from)

@@ -204,6 +204,56 @@ fn song() -> ProjectState {
             recording::RecordingAction::SetRecordOffset { frames: -64 }.into(),
         ])
         .expect("the recording settings are allowed");
+    song = song
+        .apply_all(&[
+            MixerAction::SetWidth {
+                id: TrackId(1).into(),
+                width: 0.5,
+            }
+            .into(),
+            MixerAction::SetColor {
+                id: TrackId(3),
+                color: Some(0x33_66_99),
+            }
+            .into(),
+            MixerAction::SetIcon {
+                id: TrackId(3),
+                icon: Some("bass.png".into()),
+            }
+            .into(),
+            MixerAction::SetDefaultPanning {
+                mode: mixer::PanMode::StereoPan,
+                law: 0.5,
+            }
+            .into(),
+            group::GroupAction::CreateGroup {
+                id: group::GroupId(1),
+                name: "Rhythm".into(),
+                linked: None,
+            }
+            .into(),
+            group::GroupAction::AddMember {
+                id: group::GroupId(1),
+                track: TrackId(1),
+                role: group::Role::Lead,
+            }
+            .into(),
+            group::GroupAction::AddMember {
+                id: group::GroupId(1),
+                track: TrackId(3),
+                role: group::Role::Follow,
+            }
+            .into(),
+            mix_snapshot::SnapshotAction::TakeSnapshot {
+                id: mix_snapshot::SnapshotId(1),
+                name: "Verse".into(),
+                scope: Some([TrackId(3)].into()),
+                only: Some([mix_snapshot::Category::Volume, mix_snapshot::Category::Pan].into()),
+                parent: None,
+            }
+            .into(),
+        ])
+        .expect("the mixing is allowed");
     song
 }
 
@@ -266,6 +316,12 @@ fn everything_the_project_holds_is_written_and_read_back() {
     assert_eq!(read.items.get(ItemId(10)).unwrap().takes.len(), 2);
     assert_eq!(read.items.get(ItemId(10)).unwrap().lane, Some(comping::LaneId(1)));
     assert_eq!(read.recording.pre_roll.measures, 2.0);
+    assert_eq!(read.groups.all().count(), 1);
+    assert_eq!(read.snapshots.all().count(), 1);
+    assert_eq!(read.mixer.look(TrackId(3)).icon.as_deref(), Some("bass.png"));
+    assert!(text.contains("mixing {pan-mode stereo-pan, pan-law 0.5}"), "{text}");
+    assert!(text.contains("{id 1, name Rhythm, members ({track 1, role lead} {track 3, role follow})}"), "{text}");
+    assert!(text.contains("{id 1, name Verse, head true, scope (3), only (volume pan), strips ({track 3, mix {"), "{text}");
     assert!(text.contains("recording {mode punch, start 4, end 8.5, pre-roll 2, count-in true, offset -64}"), "{text}");
 }
 
@@ -327,6 +383,7 @@ fn the_view_isnt_written() {
         "tempo-changes",
         "recording",
         "master",
+        "mixing",
         "tracks",
         "items",
         "takes",
@@ -336,7 +393,9 @@ fn the_view_isnt_written() {
         "ruler-lanes",
         "sends",
         "effects",
-        "envelopes"
+        "envelopes",
+        "groups",
+        "mix-snapshots"
     ]);
     for view in ["playhead", "selection", "zoom", "scroll"] {
         assert!(!text.contains(view));
@@ -351,7 +410,7 @@ fn it_reads_as_a_person_would_write_it() {
     // Unity is left out; a gain whose dB reads back exactly is in dB; one
     // that doesn't (0.7) keeps its exact factor.
     assert!(text.contains("{id 3, name Bass, gain -12.041199826559248dB") || text.contains("{id 3, name Bass, gain 0.25,"), "{text}");
-    assert!(text.contains("{id 1, name Drums, gain -3.098039199714864dB, pan -0.5, solo true, input @audio(4)}"), "{text}");
+    assert!(text.contains("{id 1, name Drums, gain -3.098039199714864dB, pan -0.5, solo true, input @audio(4), width 0.5}"), "{text}");
     assert!(text.contains("ruler-lanes (\"\" \"Sections\")"), "{text}");
     assert!(text.contains("{id 2, name \"Kick \\\"In\\\"\", parent 1}"), "{text}");
     assert!(text.contains("data {gain 0.5, loop true, note \"12\", source \"media/kick 01.wav\"}"), "{text}");
@@ -533,21 +592,47 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
             (0u32..8).prop_map(|channel| Some(Input::Audio { channel })),
             (proptest::option::of(0u8..4), proptest::option::of(0u8..16)).prop_map(|(device, channel)| Some(Input::Midi { device, channel })),
         ],
+        (
+            prop_oneof![Just(1.0), -1.0..=1.0f64],
+            proptest::option::of(prop_oneof![
+                Just(mixer::PanMode::Balance),
+                Just(mixer::PanMode::Classic),
+                Just(mixer::PanMode::StereoPan),
+                Just(mixer::PanMode::DualPan)
+            ]),
+            proptest::option::of(mixer::MIN_PAN_LAW..=mixer::MAX_PAN_LAW),
+            prop_oneof![Just(mixer::DualPan::default()), (-1.0..=1.0f64, -1.0..=1.0f64).prop_map(|(left, right)| mixer::DualPan { left, right })],
+            any::<bool>(),
+            prop_oneof![Just(0u32), 0u32..8],
+        ),
     )
-        .prop_map(move |(gain, pan, [muted, soloed, inverted, armed], monitoring, input)| Strip {
-            gain,
-            pan,
-            muted,
-            soloed: soloed && track,
-            inverted,
-            armed: armed && track,
-            monitoring: if track { monitoring } else { Monitoring::Off },
-            input: if track { input } else { None },
-        })
+        .prop_map(
+            move |(gain, pan, [muted, soloed, inverted, armed], monitoring, input, (width, pan_mode, pan_law, dual, solo_safe, parent_offset))| Strip {
+                gain,
+                pan,
+                muted,
+                soloed: soloed && track,
+                inverted,
+                armed: armed && track,
+                monitoring: if track { monitoring } else { Monitoring::Off },
+                input: if track { input } else { None },
+                width,
+                pan_mode,
+                pan_law,
+                dual,
+                solo_safe: solo_safe && track,
+                parent_offset: if track { parent_offset } else { 0 },
+            },
+        )
+}
+
+/// A track's look.
+fn look() -> impl Strategy<Value = mixer::Look> {
+    (proptest::option::of(0u32..0x0100_0000), proptest::option::of("[a-z]{1,8}\\.png")).prop_map(|(color, icon)| mixer::Look { color, icon })
 }
 
 fn parts() -> impl Strategy<Value = Parts> {
-    let tracks = proptest::collection::vec((name(), any::<prop::sample::Index>(), any::<bool>(), strip(true), any::<bool>()), 0..5);
+    let tracks = proptest::collection::vec((name(), any::<prop::sample::Index>(), any::<bool>(), strip(true), any::<bool>(), look()), 0..5);
     let items = proptest::collection::vec(
         (
             any::<prop::sample::Index>(),
@@ -627,7 +712,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                 master,
                 ..Parts::default()
             };
-            for (n, (name, parent, has_parent, strip, parent_send)) in tracks.iter().enumerate() {
+            for (n, (name, parent, has_parent, strip, parent_send, look)) in tracks.iter().enumerate() {
                 let id = TrackId(n as u64 + 1);
                 let parent = (*has_parent && n > 0).then(|| TrackId(parent.index(n) as u64 + 1));
                 parts.tracks.push(TrackEntry {
@@ -637,6 +722,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                         parent,
                     },
                     strip: *strip,
+                    look: look.clone(),
                 });
                 if !parent_send {
                     parts.parent_send_off.push(id);
@@ -937,11 +1023,148 @@ fn recording_settings() -> impl Strategy<Value = recording::RecordingSettings> {
         })
 }
 
+/// The mixer's settings: pan mode and law, solo mode, exclusive solo, the master's outputs.
+fn mixing() -> impl Strategy<Value = mixer::Settings> {
+    (
+        prop_oneof![
+            Just(mixer::PanMode::Balance),
+            Just(mixer::PanMode::Classic),
+            Just(mixer::PanMode::StereoPan),
+            Just(mixer::PanMode::DualPan)
+        ],
+        prop_oneof![Just(1.0), mixer::MIN_PAN_LAW..=mixer::MAX_PAN_LAW],
+        any::<[bool; 2]>(),
+        proptest::option::of(proptest::collection::vec((0u32..8, 1u32..3, unit(), any::<bool>()), 1..3)),
+    )
+        .prop_map(|(pan_mode, pan_law, [ignore_routing, exclusive_solo], outputs)| {
+            let mut settings = mixer::Settings {
+                pan_mode,
+                pan_law,
+                solo_mode: if ignore_routing { mixer::SoloMode::IgnoreRouting } else { mixer::SoloMode::InPlace },
+                exclusive_solo,
+                ..mixer::Settings::default()
+            };
+            if let Some(outputs) = outputs {
+                settings.master_outputs = outputs
+                    .into_iter()
+                    .map(|(start, count, gain, muted)| mixer::MasterOutput {
+                        outputs: Channels { start, count },
+                        gain,
+                        muted,
+                    })
+                    .collect();
+            }
+            settings
+        })
+}
+
+/// Groups from seeds: slot, name, on, what it links, members (track,
+/// role, one exception, modifiers); then whether groups gang.
+type GroupSeed = (u32, String, bool, Option<Vec<u8>>, Vec<(prop::sample::Index, u8, Option<(u8, Option<u8>)>, Vec<u8>)>);
+
+fn group_seeds() -> impl Strategy<Value = (Vec<GroupSeed>, bool)> {
+    let member = (any::<prop::sample::Index>(), 0u8..3, proptest::option::of((0u8..10, proptest::option::of(0u8..3))), proptest::collection::vec(0u8..5, 0..2));
+    (
+        proptest::collection::vec(
+            (1u32..=128, name(), any::<bool>(), proptest::option::of(proptest::collection::vec(0u8..10, 0..4)), proptest::collection::vec(member, 0..3)),
+            0..3,
+        ),
+        any::<bool>(),
+    )
+}
+
+/// Snapshots from seeds: each taken from the project's own mix by the
+/// contract's `capture`, with a scope and categories; one may be the head.
+type SnapshotSeed = (String, Option<Vec<prop::sample::Index>>, Option<Vec<u8>>);
+
+fn snapshot_seeds() -> impl Strategy<Value = (Vec<SnapshotSeed>, Option<prop::sample::Index>)> {
+    (
+        proptest::collection::vec((name(), proptest::option::of(proptest::collection::vec(any::<prop::sample::Index>(), 0..3)), proptest::option::of(proptest::collection::vec(0u8..10, 1..4))), 0..3),
+        proptest::option::of(any::<prop::sample::Index>()),
+    )
+}
+
+fn with_mixing(mut parts: Parts, settings: mixer::Settings, (groups, ganging): (Vec<GroupSeed>, bool)) -> Parts {
+    use group::{Family, Group, GroupId, Member, Modifier, Role};
+    let roles = [Role::Lead, Role::Follow, Role::Both];
+    let modifiers = [Modifier::VolumeReverse, Modifier::PanReverse, Modifier::WidthReverse, Modifier::NoLeadWhenFollow, Modifier::VcaPreFx];
+    parts.mixing = settings;
+    let tracks = track::Tracks::from_tracks(parts.tracks.iter().map(|entry| entry.track.clone()));
+    let mut made = Vec::new();
+    for (slot, name, enabled, linked, members) in groups {
+        let mut group = Group {
+            name,
+            enabled,
+            linked: linked.map_or_else(Family::gang, |linked| linked.into_iter().map(|n| Family::ALL[n as usize]).collect()),
+            members: Default::default(),
+        };
+        if !parts.tracks.is_empty() {
+            for (track, role, except, flags) in members {
+                let track = parts.tracks[track.index(parts.tracks.len())].track.id;
+                let mut member = Member {
+                    role: roles[role as usize],
+                    except: Default::default(),
+                    modifiers: flags.into_iter().map(|n| modifiers[n as usize]).collect(),
+                };
+                if let Some((family, role)) = except {
+                    member.except.insert(Family::ALL[family as usize], role.map(|role| roles[role as usize]));
+                }
+                group.members.insert(track, member);
+            }
+        }
+        made.push((GroupId(slot), group));
+    }
+    parts.groups = group::Groups::from_parts(made, ganging, &tracks);
+    parts
+}
+
+fn with_snapshots(project: ProjectState, (seeds, head): (Vec<SnapshotSeed>, Option<prop::sample::Index>)) -> ProjectState {
+    use mix_snapshot::{Category, Mix, MixSnapshots, SnapshotId};
+    let categories = [
+        Category::Volume,
+        Category::Pan,
+        Category::Width,
+        Category::Mute,
+        Category::Solo,
+        Category::Polarity,
+        Category::Sends,
+        Category::FxEnabled,
+        Category::FxParams,
+        Category::FxState,
+    ];
+    let mix = Mix {
+        tracks: &project.tracks,
+        mixer: &project.mixer,
+        routing: &project.routing,
+        fx: &project.fx,
+    };
+    let mut names = std::collections::BTreeSet::new();
+    let taken: Vec<(SnapshotId, mix_snapshot::Snapshot)> = seeds
+        .into_iter()
+        // Names are unique, as the contract keeps them.
+        .filter(|(name, ..)| !name.trim().is_empty() && names.insert(name.clone()))
+        .enumerate()
+        .map(|(n, (name, scope, only))| {
+            let all = project.tracks.all();
+            let scope = scope.filter(|_| !all.is_empty()).map(|roots| roots.into_iter().map(|root| all[root.index(all.len())].id).collect());
+            let only = only.map(|only| only.into_iter().map(|n| categories[n as usize]).collect());
+            (SnapshotId(n as u64 + 1), mix_snapshot::capture(name, scope.as_ref(), only.as_ref(), mix))
+        })
+        .collect();
+    let head = head.filter(|_| !taken.is_empty()).map(|head| taken[head.index(taken.len())].0);
+    let mut parts = Parts::from(project);
+    parts.snapshots = MixSnapshots::from_parts(taken, head);
+    ProjectState::from(parts)
+}
+
 fn project() -> impl Strategy<Value = ProjectState> {
-    (parts(), comping_seed(), recording_settings()).prop_map(|(mut parts, seed, recording)| {
-        parts.recording = recording;
-        with_comping(parts, seed)
-    })
+    (parts(), comping_seed(), recording_settings(), mixing(), group_seeds(), snapshot_seeds()).prop_map(
+        |(mut parts, seed, recording, settings, groups, snapshots)| {
+            parts.recording = recording;
+            let parts = with_mixing(parts, settings, groups);
+            with_snapshots(with_comping(parts, seed), snapshots)
+        },
+    )
 }
 
 proptest! {

@@ -24,5 +24,7 @@ marker.workspace = true
 mixer.workspace = true
 routing.workspace = true
 comping.workspace = true
+group.workspace = true
+mix-snapshot.workspace = true
 # A document from an older layout, written by hand.
 loro.workspace = true

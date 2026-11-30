@@ -14,9 +14,11 @@ use fx_chain::{FxAction, Slot};
 use comping::{Choice, Comp, Comping, CompingAction, Edge, LaneId};
 use item::{Item, ItemAction, Take};
 use marker::{Marker, MarkerAction, Region};
-use mixer::{MixerAction, Strip, StripId};
+use group::{Group, GroupAction, GroupId};
+use mix_snapshot::{Snapshot, SnapshotAction};
+use mixer::{MixerAction, StripId};
 use project::{
-    ProjectAction, ProjectState,
+    ProjectAction, ProjectState, strip_actions,
     lanes::{LaneAction, Owner},
 };
 use routing::{Destination, RoutingAction, Send};
@@ -47,6 +49,8 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.sends(to);
     plan.effects(to);
     plan.envelopes(to);
+    plan.groups(to);
+    plan.snapshots(to);
     if plan.state == *to {
         plan.actions
     } else {
@@ -255,6 +259,25 @@ impl Plan {
                 self.push(RoutingAction::SetParentSend { track: track.id, on });
             }
         }
+        // The mixer's settings before the strips (with exclusive solo still
+        // on, a solo would unsolo the others), but exclusive solo turned on
+        // after them (it'd unsolo all but the last).
+        // Exclusive solo is off while solos change (each solo would unsolo
+        // the others), and on again after if the target has it.
+        let solos_change = to
+            .tracks
+            .all()
+            .iter()
+            .any(|track| self.state.mixer.strip(track.id).soloed != to.mixer.strip(track.id).soloed);
+        if solos_change && self.state.mixer.exclusive_solo {
+            self.push(MixerAction::SetExclusiveSolo { on: false });
+        }
+        let settings = self.state.mixer.settings_actions(&to.mixer.settings());
+        let (later, now): (Vec<MixerAction>, Vec<MixerAction>) =
+            settings.into_iter().partition(|action| matches!(action, MixerAction::SetExclusiveSolo { on: true }));
+        for action in now {
+            self.push(action);
+        }
         for track in to.tracks.all() {
             let actions = strip_actions(track.id.into(), &self.state.mixer.strip(track.id), &to.mixer.strip(track.id));
             for action in actions {
@@ -263,6 +286,111 @@ impl Plan {
         }
         for action in strip_actions(StripId::MASTER, &self.state.mixer.master, &to.mixer.master) {
             self.push(action);
+        }
+        for action in later {
+            self.push(action);
+        }
+        for track in to.tracks.all() {
+            let (now, will) = (self.state.mixer.look(track.id), to.mixer.look(track.id));
+            if now.color != will.color {
+                self.push(MixerAction::SetColor { id: track.id, color: will.color });
+            }
+            if now.icon != will.icon {
+                self.push(MixerAction::SetIcon { id: track.id, icon: will.icon.clone() });
+            }
+        }
+    }
+
+    /// Each group slot: gone ones deleted, new ones put whole, a changed
+    /// one by its own actions (name, on, what it links, each member's
+    /// role), put whole where those don't make it exactly; then ganging.
+    fn groups(&mut self, to: &ProjectState) {
+        let gone: Vec<GroupId> = self.state.groups.all().map(|(id, _)| id).filter(|id| to.groups.get(*id).is_none()).collect();
+        for id in gone {
+            self.push(GroupAction::DeleteGroup { id });
+        }
+        for (id, group) in to.groups.all() {
+            let Some(now) = self.state.groups.get(id).cloned() else {
+                self.push(GroupAction::PutGroup { id, group: group.clone() });
+                continue;
+            };
+            if now == *group {
+                continue;
+            }
+            let done = |state: &ProjectState| state.groups.get(id) == Some(group);
+            if !self.attempt(group_edits(id, &now, group), done) {
+                self.push(GroupAction::PutGroup { id, group: group.clone() });
+            }
+        }
+        if self.state.groups.ganging != to.groups.ganging {
+            self.push(GroupAction::SetGanging { on: to.groups.ganging });
+        }
+    }
+
+    /// Each mix snapshot: gone ones deleted, a renamed one renamed (when
+    /// its new name is free by then: names are unique), the rest that
+    /// differ (no action sets a snapshot's contents but taking it from the
+    /// mix) deleted and kept again as written; then put in order.
+    fn snapshots(&mut self, to: &ProjectState) {
+        let will = &to.snapshots;
+        let now = self.state.snapshots.clone();
+        let is_head = |snapshots: &mix_snapshot::MixSnapshots, id| snapshots.head == Some(id);
+        let mut renames = Vec::new();
+        let mut again = Vec::new();
+        for (id, snapshot) in will.all() {
+            match now.get(id) {
+                None => again.push(id),
+                Some(have) if have == snapshot && is_head(&now, id) == is_head(will, id) => {}
+                Some(have)
+                    if Snapshot { name: snapshot.name.clone(), ..have.clone() } == *snapshot && is_head(&now, id) == is_head(will, id) =>
+                {
+                    renames.push(id)
+                }
+                Some(_) => again.push(id),
+            }
+        }
+        // A rename onto a name another snapshot still has is made by keeping it again.
+        let names_after_deletes = |kept: &[mix_snapshot::SnapshotId]| -> Vec<String> {
+            now.all().filter(|(id, _)| will.get(*id).is_some() && !kept.contains(id)).map(|(_, s)| s.name.clone()).collect()
+        };
+        let mut deleted: Vec<mix_snapshot::SnapshotId> = now.all().map(|(id, _)| id).filter(|id| will.get(*id).is_none()).collect();
+        deleted.extend(again.iter().filter(|id| now.get(**id).is_some()));
+        let taken = names_after_deletes(&deleted);
+        let (fine, clash): (Vec<_>, Vec<_>) = renames
+            .into_iter()
+            .partition(|id| !taken.contains(&will.get(*id).expect("a target snapshot").name));
+        for id in &clash {
+            deleted.push(*id);
+            again.push(*id);
+        }
+        for id in deleted {
+            self.push(SnapshotAction::DeleteSnapshot { id });
+        }
+        for id in fine {
+            let name = will.get(id).expect("a target snapshot").name.clone();
+            self.push(SnapshotAction::RenameSnapshot { id, name });
+        }
+        for (id, snapshot) in will.all().filter(|(id, _)| again.contains(id)) {
+            self.push(SnapshotAction::KeepSnapshot {
+                id,
+                snapshot: snapshot.clone(),
+                head: is_head(will, id),
+            });
+        }
+        for (n, (id, _)) in will.all().enumerate() {
+            if self.state.snapshots.all().position(|(other, _)| other == id) != Some(n) {
+                self.push(SnapshotAction::MoveSnapshot { id, to: n as u32 });
+            }
+        }
+        if self.state.snapshots.head != will.head && will.head.is_none() {
+            // Nothing clears the head but a snapshot kept again without it.
+            if let Some(id) = self.state.snapshots.head {
+                let kept = self.state.snapshots.get(id).cloned().expect("the head is a snapshot");
+                let at = self.state.snapshots.all().position(|(other, _)| other == id).unwrap_or(0) as u32;
+                self.push(SnapshotAction::DeleteSnapshot { id });
+                self.push(SnapshotAction::KeepSnapshot { id, snapshot: kept, head: false });
+                self.push(SnapshotAction::MoveSnapshot { id, to: at });
+            }
         }
     }
 
@@ -288,6 +416,7 @@ impl Plan {
             }
         }
     }
+
 
     fn lanes(&mut self, owner: Owner, action: CompingAction) {
         self.push(LaneAction { owner, action });
@@ -635,6 +764,59 @@ impl Plan {
     }
 }
 
+/// A group's edits: its name, whether it gangs, what it links, and each
+/// member added, removed or given its role (in every family, then where
+/// it differs, then its modifiers).
+fn group_edits(id: GroupId, now: &Group, to: &Group) -> Vec<ProjectAction> {
+    let mut edits: Vec<GroupAction> = Vec::new();
+    if now.name != to.name {
+        edits.push(GroupAction::RenameGroup { id, name: to.name.clone() });
+    }
+    if now.enabled != to.enabled {
+        edits.push(GroupAction::SetGroupEnabled { id, enabled: to.enabled });
+    }
+    if now.linked != to.linked {
+        edits.push(GroupAction::SetLinked { id, linked: to.linked.clone() });
+    }
+    for track in now.members.keys().filter(|track| !to.members.contains_key(*track)) {
+        edits.push(GroupAction::RemoveMember { id, track: *track });
+    }
+    for (track, member) in &to.members {
+        let have = now.members.get(track);
+        if have == Some(member) {
+            continue;
+        }
+        match have {
+            None => edits.push(GroupAction::AddMember { id, track: *track, role: member.role }),
+            Some(have) if have.role != member.role => edits.push(GroupAction::SetMemberRole {
+                id,
+                track: *track,
+                family: None,
+                role: Some(member.role),
+            }),
+            Some(_) => {}
+        }
+        for (family, role) in &member.except {
+            edits.push(GroupAction::SetMemberRole {
+                id,
+                track: *track,
+                family: Some(*family),
+                role: *role,
+            });
+        }
+        let had = have.map(|have| have.modifiers.clone()).unwrap_or_default();
+        for modifier in member.modifiers.symmetric_difference(&had) {
+            edits.push(GroupAction::SetModifier {
+                id,
+                track: *track,
+                modifier: *modifier,
+                on: member.modifiers.contains(modifier),
+            });
+        }
+    }
+    edits.into_iter().map(ProjectAction::from).collect()
+}
+
 /// A comp made from nothing: created, then each area.
 fn building(comp: &Comp) -> Vec<CompingAction> {
     let mut actions = vec![CompingAction::CreateComp {
@@ -724,41 +906,6 @@ fn comp_edits(comping: &Comping, now: &Comp, to: &Comp) -> Vec<CompingAction> {
     edits
 }
 
-/// The mixer actions that take a strip from `from` to `to`, one per field
-/// that differs. A track's solo, arm, monitoring and input only for a track.
-fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction> {
-    let mut actions: Vec<MixerAction> = Vec::new();
-    if from.gain != to.gain {
-        actions.push(MixerAction::SetVolume { id, gain: to.gain });
-    }
-    if from.pan != to.pan {
-        actions.push(MixerAction::SetPan { id, pan: to.pan });
-    }
-    if from.muted != to.muted {
-        actions.push(MixerAction::SetMute { id, muted: to.muted });
-    }
-    if from.inverted != to.inverted {
-        actions.push(MixerAction::SetPolarity { id, inverted: to.inverted });
-    }
-    if let StripId::Track(track) = id {
-        if from.soloed != to.soloed {
-            actions.push(MixerAction::SetSolo { id: track, soloed: to.soloed });
-        }
-        if from.armed != to.armed {
-            actions.push(MixerAction::SetRecordArm { id: track, armed: to.armed });
-        }
-        if from.monitoring != to.monitoring {
-            actions.push(MixerAction::SetMonitoring {
-                id: track,
-                monitoring: to.monitoring,
-            });
-        }
-        if from.input != to.input {
-            actions.push(MixerAction::SetInput { id: track, input: to.input });
-        }
-    }
-    actions.into_iter().map(ProjectAction::from).collect()
-}
 
 /// An item's edits: its rate (which scales its length and fades), its
 /// content's start and its length (a trim), where it is, its fades, mute

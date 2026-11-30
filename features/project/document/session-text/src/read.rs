@@ -1,14 +1,16 @@
 //! Session text back to the project's parts, every refusal a
 //! [`TextError`] with the line and column it's about.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use automation::{Envelope, EnvelopeId, Point, Shape, Target};
 use fx_chain::{Chain, ChainSlots, EffectId, ParamValue, Slot, SlotId};
 use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
 use item::{Fade, Item, ItemId, KindData, KindValue, Rating, Take, TakeMarker, TakeMarkerId};
 use marker::{MarkId, Marker, Region};
-use mixer::{Input, Monitoring, Strip};
+use group::{Family, Group, GroupId, Groups, Member};
+use mix_snapshot::{Category, FxMix, MixSnapshots, Snapshot, SnapshotId, StripMix};
+use mixer::{DualPan, Input, Look, MasterOutput, Monitoring, Settings, Strip};
 use recording::{RecordMode, RecordingSettings};
 use project::{
     Parts, ProjectState, TrackEntry,
@@ -63,10 +65,16 @@ impl Kind {
 pub struct Read {
     pub parts: Parts,
     pub places: BTreeMap<(Kind, u64), Place>,
+    /// Each group as written, and where.
+    pub groups: Vec<(GroupId, Group, Place)>,
+    /// Each snapshot as written, and where.
+    pub snapshots: Vec<(SnapshotId, Snapshot, Place)>,
     /// Where each owner's comping is.
     pub owners: BTreeMap<Owner, Place>,
     pub tempo: Place,
     pub master: Place,
+    /// Where the mixer's settings are.
+    pub mixing: Place,
 }
 
 /// The ids already taken, by kind, that a new entry's id must miss.
@@ -309,6 +317,30 @@ impl<'t> Reader<'t> {
                 _ => return Err(self.expected(v, WHAT)),
             });
         }
+        if let Some(v) = fields.take("width") {
+            strip.width = self.number(v)?;
+        }
+        if let Some(v) = fields.take("pan-mode") {
+            strip.pan_mode = Some(self.word(v)?);
+        }
+        if let Some(v) = fields.take("pan-law") {
+            strip.pan_law = Some(self.number(v)?);
+        }
+        if let Some(v) = fields.take("dual-pan") {
+            let [left, right] = self.sequence(v, "a dual pan (left right)")? else {
+                return Err(self.expected(v, "a dual pan (left right)"));
+            };
+            strip.dual = DualPan {
+                left: self.number(left)?,
+                right: self.number(right)?,
+            };
+        }
+        if let Some(v) = fields.take("solo-safe") {
+            strip.solo_safe = self.flag(v)?;
+        }
+        if let Some(v) = fields.take("parent-offset") {
+            strip.parent_offset = self.whole(v, "a channel offset")?;
+        }
         Ok(strip)
     }
 
@@ -326,10 +358,15 @@ impl<'t> Reader<'t> {
         {
             parts.parent_send_off.push(id);
         }
+        let look = Look {
+            color: fields.take("color").map(|v| self.color(v)).transpose()?,
+            icon: fields.take("icon").map(|v| self.text(v)).transpose()?,
+        };
         self.finish(fields)?;
         parts.tracks.push(TrackEntry {
             track: Track { id, name, parent },
             strip,
+            look,
         });
         Ok(())
     }
@@ -511,6 +548,196 @@ impl<'t> Reader<'t> {
         Ok((owner, comping, place))
     }
 
+    fn params(&self, value: &Value) -> Result<Vec<ParamValue>> {
+        self.sequence(value, "parameters ((index value) …)")?
+            .iter()
+            .map(|param| {
+                let [index, value] = self.sequence(param, "a parameter (index value)")? else {
+                    return Err(self.expected(param, "a parameter (index value)"));
+                };
+                Ok(ParamValue {
+                    index: self.whole(index, "a parameter's index")?,
+                    value: self.number(value)?,
+                })
+            })
+            .collect()
+    }
+
+    fn output(&self, value: &Value) -> Result<MasterOutput> {
+        let mut fields = self.fields(value, "an output ({start 0, count 2})")?;
+        let outputs = Channels {
+            start: self.whole(self.required(&mut fields, "start")?, "a channel")?,
+            count: self.whole(self.required(&mut fields, "count")?, "a channel count")?,
+        };
+        let mut output = MasterOutput {
+            outputs,
+            gain: 1.0,
+            muted: false,
+        };
+        if let Some(v) = fields.take("gain") {
+            output.gain = self.gain(v)?;
+        }
+        if let Some(v) = fields.take("mute") {
+            output.muted = self.flag(v)?;
+        }
+        self.finish(fields)?;
+        Ok(output)
+    }
+
+    /// The mixer's settings, and whether groups gang.
+    fn mixing(&self, value: &Value) -> Result<(Settings, bool)> {
+        let mut fields = self.fields(value, "the mixer's settings ({pan-mode balance, pan-law 1})")?;
+        let mut settings = Settings::default();
+        if let Some(v) = fields.take("pan-mode") {
+            settings.pan_mode = self.word(v)?;
+        }
+        if let Some(v) = fields.take("pan-law") {
+            settings.pan_law = self.number(v)?;
+        }
+        if let Some(v) = fields.take("solo-mode") {
+            settings.solo_mode = self.word(v)?;
+        }
+        if let Some(v) = fields.take("exclusive-solo") {
+            settings.exclusive_solo = self.flag(v)?;
+        }
+        if let Some(v) = fields.take("outputs") {
+            settings.master_outputs = self
+                .sequence(v, "outputs ({start 0, count 2} …)")?
+                .iter()
+                .map(|output| self.output(output))
+                .collect::<Result<_>>()?;
+        }
+        let ganging = fields.take("ganging").map(|v| self.flag(v)).transpose()?.unwrap_or(true);
+        self.finish(fields)?;
+        Ok((settings, ganging))
+    }
+
+    fn word_set<W: Word + Ord>(&self, value: &Value) -> Result<BTreeSet<W>> {
+        self.sequence(value, "a list of words")?.iter().map(|word| self.word(word)).collect()
+    }
+
+    /// One group slot.
+    fn group(&self, value: &Value) -> Result<(GroupId, Group, Place)> {
+        let mut fields = self.fields(value, "a group ({id 1, name Drums, members ({track 1, role lead})})")?;
+        let place = self.place(fields.span);
+        let id = GroupId(self.whole(self.required(&mut fields, "id")?, "a group's slot (1 to 128)")?);
+        let mut group = Group {
+            name: fields.take("name").map(|v| self.text(v)).transpose()?.unwrap_or_default(),
+            enabled: fields.take("on").map(|v| self.flag(v)).transpose()?.unwrap_or(true),
+            linked: fields.take("linked").map(|v| self.word_set(v)).transpose()?.unwrap_or_else(Family::gang),
+            members: BTreeMap::new(),
+        };
+        if let Some(v) = fields.take("members") {
+            for member in self.sequence(v, "members ({track 1, role lead} …)")? {
+                let mut entry = self.fields(member, "a member ({track 1, role lead})")?;
+                let track = TrackId(self.whole(self.required(&mut entry, "track")?, "a track's id")?);
+                let role = self.word(self.required(&mut entry, "role")?)?;
+                let mut except = BTreeMap::new();
+                if let Some(v) = entry.take("except") {
+                    for pair in self.sequence(v, "exceptions ((family role) …)")? {
+                        const WHAT: &str = "an exception (family role), the role lead, follow, both or none";
+                        let [family, role] = self.sequence(pair, WHAT)? else {
+                            return Err(self.expected(pair, WHAT));
+                        };
+                        let role = match self.scalar(role, WHAT)?.0 {
+                            "none" => None,
+                            _ => Some(self.word(role)?),
+                        };
+                        except.insert(self.word(family)?, role);
+                    }
+                }
+                let modifiers = entry.take("modifiers").map(|v| self.word_set(v)).transpose()?.unwrap_or_default();
+                self.finish(entry)?;
+                if group.members.insert(track, Member { role, except, modifiers }).is_some() {
+                    return Err(self.error(member.span, Problem::Repeated { what: "member", id: track.0 }));
+                }
+            }
+        }
+        self.finish(fields)?;
+        Ok((id, group, place))
+    }
+
+    fn strip_mix(&self, value: &Value) -> Result<StripMix> {
+        let mut fields = self.fields(value, "a strip's mix ({gain 0dB, pan 0, width 1, mute false, solo false, invert false})")?;
+        let mix = StripMix {
+            gain: self.gain(self.required(&mut fields, "gain")?)?,
+            pan: self.number(self.required(&mut fields, "pan")?)?,
+            width: self.number(self.required(&mut fields, "width")?)?,
+            muted: self.flag(self.required(&mut fields, "mute")?)?,
+            soloed: self.flag(self.required(&mut fields, "solo")?)?,
+            inverted: self.flag(self.required(&mut fields, "invert")?)?,
+        };
+        self.finish(fields)?;
+        Ok(mix)
+    }
+
+    /// One mix snapshot: its id, the snapshot, whether it's the head.
+    fn snapshot(&self, value: &Value) -> Result<(SnapshotId, Snapshot, bool, Place)> {
+        let mut fields = self.fields(value, "a mix snapshot ({id 1, name Verse, strips (…)})")?;
+        let place = self.place(fields.span);
+        let id = SnapshotId(self.whole(self.required(&mut fields, "id")?, "a snapshot's id")?);
+        let name = self.text(self.required(&mut fields, "name")?)?;
+        let head = fields.take("head").map(|v| self.flag(v)).transpose()?.unwrap_or(false);
+        let parent = fields.take("parent").map(|v| self.whole(v, "a snapshot's id").map(SnapshotId)).transpose()?;
+        let scope = fields
+            .take("scope")
+            .map(|v| {
+                self.sequence(v, "tracks ((1 2 …))")?
+                    .iter()
+                    .map(|track| self.whole(track, "a track's id").map(TrackId))
+                    .collect::<Result<BTreeSet<_>>>()
+            })
+            .transpose()?;
+        let only = fields.take("only").map(|v| self.word_set(v)).transpose()?.unwrap_or_else(Category::all);
+        let master = fields.take("master").map(|v| self.strip_mix(v)).transpose()?;
+        let mut strips = BTreeMap::new();
+        if let Some(v) = fields.take("strips") {
+            for entry in self.sequence(v, "strips ({track 1, mix {…}} …)")? {
+                let mut kept = self.fields(entry, "a strip ({track 1, mix {…}})")?;
+                let track = TrackId(self.whole(self.required(&mut kept, "track")?, "a track's id")?);
+                let mix = self.strip_mix(self.required(&mut kept, "mix")?)?;
+                self.finish(kept)?;
+                strips.insert(track, mix);
+            }
+        }
+        let sends = match fields.take("sends") {
+            Some(v) => self.sequence(v, "sends (…)")?.iter().map(|send| self.kept_send(send)).collect::<Result<_>>()?,
+            None => Vec::new(),
+        };
+        let mut fx = BTreeMap::new();
+        if let Some(v) = fields.take("fx") {
+            for entry in self.sequence(v, "effects ({slot 1, chain @track(1), name EQ, on true, params ()} …)")? {
+                let mut kept = self.fields(entry, "an effect ({slot 1, chain @track(1), name EQ, on true, params ()})")?;
+                let slot = SlotId(self.whole(self.required(&mut kept, "slot")?, "an effect's id")?);
+                let chain = self.chain(self.required(&mut kept, "chain")?)?;
+                let name = self.text(self.required(&mut kept, "name")?)?;
+                let enabled = self.flag(self.required(&mut kept, "on")?)?;
+                let params = self.params(self.required(&mut kept, "params")?)?;
+                let state = kept.take("state").map(|v| self.text(v)).transpose()?;
+                self.finish(kept)?;
+                fx.insert(slot, FxMix {
+                    chain,
+                    name,
+                    enabled,
+                    params,
+                    state,
+                });
+            }
+        }
+        self.finish(fields)?;
+        let snapshot = Snapshot {
+            name,
+            scope,
+            only,
+            master,
+            strips,
+            sends,
+            fx,
+            parent,
+        };
+        Ok((id, snapshot, head, place))
+    }
+
     /// How the project records, made by the recording contract's own
     /// actions from its defaults, so its rule refuses what it would.
     fn recording(&self, value: &Value) -> Result<RecordingSettings> {
@@ -650,9 +877,20 @@ impl<'t> Reader<'t> {
     }
 
     fn send(&mut self, value: &Value) -> Result<Send> {
-        const TO: &str = "where a send goes (@track(2), @track{id 2, channels {start 0, count 2}} or @hardware{start 0, count 2})";
         let mut fields = self.fields(value, "a send ({id 1, from 1, to @track(2)})")?;
         let id = SendId(self.id(&mut fields, Kind::Send)?);
+        self.send_fields(id, fields)
+    }
+
+    /// A send as a snapshot keeps it: its id written, not one of the project's.
+    fn kept_send(&self, value: &Value) -> Result<Send> {
+        let mut fields = self.fields(value, "a send ({id 1, from 1, to @track(2)})")?;
+        let id = SendId(self.whole(self.required(&mut fields, "id")?, "a send's id")?);
+        self.send_fields(id, fields)
+    }
+
+    fn send_fields(&self, id: SendId, mut fields: Fields<'_>) -> Result<Send> {
+        const TO: &str = "where a send goes (@track(2), @track{id 2, channels {start 0, count 2}} or @hardware{start 0, count 2})";
         let from = TrackId(self.whole(self.required(&mut fields, "from")?, "a track's id")?);
         let to_value = self.required(&mut fields, "to")?;
         let to = match self.tagged(to_value, TO)? {
@@ -759,16 +997,7 @@ impl<'t> Reader<'t> {
             slot.wet = self.number(v)?;
         }
         if let Some(v) = fields.take("params") {
-            for param in self.sequence(v, "parameters ((index value) …)")? {
-                let pair = self.sequence(param, "a parameter (index value)")?;
-                let [index, value] = pair else {
-                    return Err(self.expected(param, "a parameter (index value)"));
-                };
-                slot.params.push(ParamValue {
-                    index: self.whole(index, "a parameter's index")?,
-                    value: self.number(value)?,
-                });
-            }
+            slot.params = self.params(v)?;
         }
         if let Some(v) = fields.take("state") {
             slot.state = Some(self.text(v)?);
@@ -899,12 +1128,13 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 15] = [
+const SECTIONS: [&str; 18] = [
     "version",
     "tempo",
     "tempo-changes",
     "recording",
     "master",
+    "mixing",
     "tracks",
     "items",
     "takes",
@@ -915,6 +1145,8 @@ const SECTIONS: [&str; 15] = [
     "sends",
     "effects",
     "envelopes",
+    "groups",
+    "mix-snapshots",
 ];
 
 /// Read session text. An entry with no id gets the next one free of
@@ -957,6 +1189,47 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
             None => Vec::new(),
         })
     };
+    let mut ganging = true;
+    if let Some(mixing) = root.take("mixing") {
+        out.mixing = reader.place(mixing.span);
+        let (settings, gangs) = reader.mixing(mixing)?;
+        out.parts.mixing = settings;
+        ganging = gangs;
+    }
+    for group in list(&reader, &mut root, "groups")? {
+        let (id, read, place) = reader.group(&group)?;
+        if out.groups.iter().any(|(other, ..)| *other == id) {
+            return Err(reader.error(group.span, Problem::Repeated { what: "group", id: id.0.into() }));
+        }
+        out.groups.push((id, read, place));
+    }
+    let mut head = None;
+    for snapshot in list(&reader, &mut root, "mix-snapshots")? {
+        let (id, read, is_head, place) = reader.snapshot(&snapshot)?;
+        if out.snapshots.iter().any(|(other, ..)| *other == id) {
+            return Err(reader.error(snapshot.span, Problem::Repeated { what: "mix snapshot", id: id.0 }));
+        }
+        if read.name.trim().is_empty() {
+            return Err(reader.error(snapshot.span, Problem::NotKept {
+                what: "mix snapshot",
+                why: "it has no name",
+            }));
+        }
+        // Names are unique: the contract replaces a snapshot by name and refuses a name taken.
+        if out.snapshots.iter().any(|(_, other, _)| other.name == read.name) {
+            return Err(reader.error(snapshot.span, Problem::NotKept {
+                what: "mix snapshot",
+                why: "another snapshot has its name",
+            }));
+        }
+        if is_head {
+            if head.is_some() {
+                return Err(reader.error(snapshot.span, Problem::Repeated { what: "head snapshot", id: id.0 }));
+            }
+            head = Some(id);
+        }
+        out.snapshots.push((id, read, place));
+    }
     if let Some(recording) = root.take("recording") {
         out.parts.recording = reader.recording(recording)?;
     }
@@ -1097,6 +1370,11 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
         on.takes.push(take);
     }
     out.parts.marks = marker::Marks::from_parts(markers, regions, lanes);
+    // Groups and snapshots: each made valid by its own contract's rule
+    // (`kept` refuses what that rule changes).
+    let tracks = track::Tracks::from_tracks(out.parts.tracks.iter().map(|entry| entry.track.clone()));
+    out.parts.groups = Groups::from_parts(out.groups.iter().map(|(id, group, _)| (*id, group.clone())), ganging, &tracks);
+    out.parts.snapshots = MixSnapshots::from_parts(out.snapshots.iter().map(|(id, snapshot, _)| (*id, snapshot.clone())), head);
     out.places = places;
     Ok(out)
 }

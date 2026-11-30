@@ -8,7 +8,9 @@ use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Point, Target};
 use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
 use item::{Fade, Item, ItemAction, ItemError, ItemId};
 use marker::{MarkId, Marker, MarkerAction, Region};
-use mixer::{MixerAction, StripId};
+use group::{GroupAction, GroupId, Role};
+use mix_snapshot::{SnapshotAction, SnapshotId};
+use mixer::{MixerAction, PanMode, StripId};
 use project::{HistoryAction, Project, ProjectAction, ProjectError, ProjectRefusal, ProjectState};
 use routing::{RoutingAction, Send, SendId};
 use tempo_map::{TempoAction, TempoPoint, TimeSignature};
@@ -127,6 +129,7 @@ fn actions() -> Vec<ProjectAction> {
         .into(),
     ];
     actions.extend(lane_actions());
+    actions.extend(mixing_actions());
     actions.extend(item_actions());
     actions.push(TrackAction::RemoveTrack { id: TrackId(1) }.into());
     actions
@@ -156,6 +159,95 @@ fn lane_actions() -> Vec<ProjectAction> {
         on(kick, C::PlayLane { lane: LaneId(6) }),
         TakesAction::ExplodeTakes { item: ItemId(10), new_ids: vec![ItemId(20)] }.into(),
         TakesAction::ImplodeTakes { items: vec![ItemId(10), ItemId(20)] }.into(),
+    ]
+}
+
+/// The mixer's newer controls, groups and a VCA, a grouped gesture, and a
+/// mix snapshot taken, the mix changed, and the snapshot put back.
+fn mixing_actions() -> Vec<ProjectAction> {
+    vec![
+        MixerAction::SetWidth {
+            id: TrackId(1).into(),
+            width: 0.5,
+        }
+        .into(),
+        MixerAction::SetPanMode {
+            id: TrackId(1).into(),
+            mode: Some(PanMode::StereoPan),
+        }
+        .into(),
+        MixerAction::SetColor {
+            id: TrackId(2),
+            color: Some(0x33_66_99),
+        }
+        .into(),
+        MixerAction::SetIcon {
+            id: TrackId(2),
+            icon: Some("bass.png".into()),
+        }
+        .into(),
+        MixerAction::SetDefaultPanning {
+            mode: PanMode::Classic,
+            law: 0.5,
+        }
+        .into(),
+        GroupAction::CreateGroup {
+            id: GroupId(1),
+            name: "Rhythm".into(),
+            linked: None,
+        }
+        .into(),
+        GroupAction::AddMember {
+            id: GroupId(1),
+            track: TrackId(1),
+            role: Role::Lead,
+        }
+        .into(),
+        GroupAction::AddMember {
+            id: GroupId(1),
+            track: TrackId(2),
+            role: Role::Follow,
+        }
+        .into(),
+        GroupAction::CreateGroup {
+            id: GroupId(2),
+            name: "VCA".into(),
+            linked: None,
+        }
+        .into(),
+        GroupAction::AssignVca {
+            id: GroupId(2),
+            track: TrackId(1),
+            lead: true,
+        }
+        .into(),
+        GroupAction::AssignVca {
+            id: GroupId(2),
+            track: TrackId(2),
+            lead: false,
+        }
+        .into(),
+        ProjectAction::Grouped {
+            grouped: MixerAction::SetVolume {
+                id: TrackId(1).into(),
+                gain: 0.5,
+            },
+        },
+        SnapshotAction::TakeSnapshot {
+            id: SnapshotId(1),
+            name: "Rough".into(),
+            scope: None,
+            only: None,
+            parent: None,
+        }
+        .into(),
+        MixerAction::SetVolume {
+            id: TrackId(2).into(),
+            gain: 2.0,
+        }
+        .into(),
+        SnapshotAction::RecallSnapshot { id: SnapshotId(1), only: None }.into(),
+        GroupAction::SetGanging { on: false }.into(),
     ]
 }
 
@@ -287,6 +379,61 @@ pub fn undo_takes_back_one_step_and_redo_brings_it_back<P: Project>(new: impl Fn
     assert_eq!(project.state(), ProjectState::default(), "the whole build was one step");
 }
 
+/// A grouped gesture and a snapshot recall each change several strips in
+/// one step: one undo takes all of it back.
+pub fn a_grouped_gesture_and_a_recall_are_one_step<P: Project>(new: impl Fn() -> P) {
+    let project = new();
+    project.execute_all(song().building_actions()).expect("a valid project builds");
+    for action in &mixing_actions()[5..8] {
+        project.execute(action.clone()).expect("allowed");
+    }
+    let grouped = project.state();
+    project
+        .execute(ProjectAction::Grouped {
+            grouped: MixerAction::SetVolume {
+                id: TrackId(1).into(),
+                gain: 0.5,
+            },
+        })
+        .expect("allowed");
+    assert_eq!(project.state().mixer.strip(TrackId(2)).gain, 0.5, "the follower moved");
+    project.execute(ProjectAction::History(HistoryAction::Undo)).expect("one step");
+    assert_eq!(project.state(), grouped, "both strips back in one undo");
+    project
+        .execute(
+            SnapshotAction::TakeSnapshot {
+                id: SnapshotId(1),
+                name: "Rough".into(),
+                scope: None,
+                only: None,
+                parent: None,
+            }
+            .into(),
+        )
+        .expect("allowed");
+    project
+        .execute_all(vec![
+            MixerAction::SetVolume {
+                id: TrackId(1).into(),
+                gain: 2.0,
+            }
+            .into(),
+            MixerAction::SetPan {
+                id: TrackId(2).into(),
+                pan: 1.0,
+            }
+            .into(),
+        ])
+        .expect("allowed");
+    let changed = project.state();
+    project
+        .execute(SnapshotAction::RecallSnapshot { id: SnapshotId(1), only: None }.into())
+        .expect("allowed");
+    assert_eq!(project.state().mixer, grouped.mixer, "the mix as it was taken");
+    project.execute(ProjectAction::History(HistoryAction::Undo)).expect("one step");
+    assert_eq!(project.state(), changed, "the whole recall taken back in one undo");
+}
+
 /// Every promise above as a `#[test]` of its own, in a module called
 /// `conformance`. Give it `Fn() -> impl Project`, empty.
 #[macro_export]
@@ -310,6 +457,11 @@ macro_rules! suite {
             #[test]
             fn undo_takes_back_one_step_and_redo_brings_it_back() {
                 $crate::undo_takes_back_one_step_and_redo_brings_it_back($new);
+            }
+
+            #[test]
+            fn a_grouped_gesture_and_a_recall_are_one_step() {
+                $crate::a_grouped_gesture_and_a_recall_are_one_step($new);
             }
         }
     };

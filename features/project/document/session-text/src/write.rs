@@ -10,7 +10,9 @@ use fx_chain::{Chain, ParamValue, Slot};
 use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, Take, TakeMarker};
 use marker::{Marker, Region};
 use recording::{LanePolicy, PreRoll, RecordMode, RecordingSettings};
-use mixer::{Input, Monitoring, Strip};
+use group::{Family, Group, GroupId, Member};
+use mix_snapshot::{Category, FxMix, Snapshot, SnapshotId, StripMix};
+use mixer::{DualPan, Input, Look, MasterOutput, Monitoring, Settings, Strip};
 use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
@@ -177,6 +179,12 @@ fn strip(line: &mut Line, strip: &Strip) {
         armed,
         monitoring,
         input,
+        width,
+        pan_mode,
+        pan_law,
+        dual,
+        solo_safe,
+        parent_offset,
     } = *strip;
     line.unless("gain", level, 1.0, gain)
         .unless("pan", pan, 0.0, number)
@@ -194,7 +202,13 @@ fn strip(line: &mut Line, strip: &Strip) {
                 format!("@midi{}", midi.done())
             }
             None => unreachable!("only written when it isn't the default"),
-        });
+        })
+        .unless("width", width, 1.0, number)
+        .unless("pan-mode", pan_mode, None, |mode| mode.map_or_else(String::new, |mode| mode.word().into()))
+        .unless("pan-law", pan_law, None, |law| law.map_or_else(String::new, number))
+        .unless("dual-pan", dual, DualPan::default(), |DualPan { left, right }| format!("({} {})", number(left), number(right)))
+        .unless("solo-safe", solo_safe, false, flag)
+        .unless("parent-offset", parent_offset, 0, |offset| offset.to_string());
 }
 
 // Every value below is taken apart field by field, with no `..`: a field
@@ -205,13 +219,180 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
     let TrackEntry {
         track: Track { id, name, parent },
         strip: track_strip,
+        look: Look { color: shade, icon },
     } = entry;
     let mut line = Line::new();
     line.field("id", id.0.to_string()).field("name", text(name));
     line.unless("parent", *parent, None, |parent| parent.map_or_else(String::new, |p| p.0.to_string()));
     strip(&mut line, track_strip);
-    line.unless("parent-send", parent_send, true, flag);
+    line.unless("parent-send", parent_send, true, flag)
+        .unless("color", *shade, None, |shade| shade.map_or_else(String::new, color))
+        .unless("icon", icon.as_deref(), None, |icon| icon.map_or_else(String::new, quoted));
     line.done()
+}
+
+fn output(output: &MasterOutput) -> String {
+    let MasterOutput {
+        outputs: Channels { start, count },
+        gain: level,
+        muted,
+    } = *output;
+    let mut line = Line::new();
+    line.field("start", start.to_string()).field("count", count.to_string());
+    line.unless("gain", level, 1.0, gain).unless("mute", muted, false, flag);
+    line.done()
+}
+
+/// The mixer's settings and whether groups gang, at their defaults left out.
+fn mixing_line(settings: &Settings, ganging: bool) -> String {
+    let Settings {
+        pan_mode,
+        pan_law,
+        solo_mode,
+        exclusive_solo,
+        master_outputs,
+    } = settings;
+    let default = Settings::default();
+    let mut line = Line::new();
+    line.unless("pan-mode", *pan_mode, default.pan_mode, |mode| mode.word().into())
+        .unless("pan-law", *pan_law, default.pan_law, number)
+        .unless("solo-mode", *solo_mode, default.solo_mode, |mode| mode.word().into())
+        .unless("exclusive-solo", *exclusive_solo, default.exclusive_solo, flag);
+    if *master_outputs != default.master_outputs {
+        line.field("outputs", format!("({})", master_outputs.iter().map(output).collect::<Vec<_>>().join(" ")));
+    }
+    line.unless("ganging", ganging, true, flag);
+    line.done()
+}
+
+/// `(volume pan)`: a set of words.
+fn words<W: Word>(set: impl IntoIterator<Item = W>) -> String {
+    format!("({})", set.into_iter().map(|word| word.word()).collect::<Vec<_>>().join(" "))
+}
+
+/// One group slot: its name, whether it gangs, what it links, its members
+/// (role, the families where theirs differs, modifiers).
+fn group(id: GroupId, group: &Group) -> String {
+    let Group {
+        name,
+        enabled,
+        linked,
+        members,
+    } = group;
+    let mut line = Line::new();
+    line.field("id", id.0.to_string())
+        .unless("name", name.as_str(), "", text)
+        .unless("on", *enabled, true, flag);
+    if *linked != Family::gang() {
+        line.field("linked", words(linked.iter().copied()));
+    }
+    let members: Vec<String> = members
+        .iter()
+        .map(|(track, member)| {
+            let Member { role, except, modifiers } = member;
+            let mut entry = Line::new();
+            entry.field("track", track.0.to_string()).field("role", role.word());
+            if !except.is_empty() {
+                let pairs: Vec<String> = except
+                    .iter()
+                    .map(|(family, role)| format!("({} {})", family.word(), role.map_or("none", |role| role.word())))
+                    .collect();
+                entry.field("except", format!("({})", pairs.join(" ")));
+            }
+            if !modifiers.is_empty() {
+                entry.field("modifiers", words(modifiers.iter().copied()));
+            }
+            entry.done()
+        })
+        .collect();
+    line.field("members", format!("({})", members.join(" ")));
+    line.done()
+}
+
+fn strip_mix(mix: &StripMix) -> String {
+    let StripMix {
+        gain: level,
+        pan,
+        width,
+        muted,
+        soloed,
+        inverted,
+    } = *mix;
+    format!(
+        "{{gain {}, pan {}, width {}, mute {}, solo {}, invert {}}}",
+        gain(level),
+        number(pan),
+        number(width),
+        flag(muted),
+        flag(soloed),
+        flag(inverted)
+    )
+}
+
+/// One mix snapshot, whole: what it covers and what it keeps of each strip,
+/// send and effect.
+fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
+    let Snapshot {
+        name,
+        scope,
+        only,
+        master,
+        strips,
+        sends,
+        fx,
+        parent,
+    } = snapshot;
+    let mut line = Line::new();
+    line.field("id", id.0.to_string()).field("name", text(name));
+    line.unless("head", head, false, flag)
+        .unless("parent", *parent, None, |parent| parent.map_or_else(String::new, |p| p.0.to_string()));
+    if let Some(scope) = scope {
+        line.field("scope", format!("({})", scope.iter().map(|track| track.0.to_string()).collect::<Vec<_>>().join(" ")));
+    }
+    if *only != Category::all() {
+        line.field("only", words(only.iter().copied()));
+    }
+    if let Some(master) = master {
+        line.field("master", strip_mix(master));
+    }
+    let strips: Vec<String> = strips
+        .iter()
+        .map(|(track, mix)| format!("{{track {}, mix {}}}", track.0, strip_mix(mix)))
+        .collect();
+    line.field("strips", format!("({})", strips.join(" ")));
+    if !sends.is_empty() {
+        line.field("sends", format!("({})", sends.iter().map(send).collect::<Vec<_>>().join(" ")));
+    }
+    if !fx.is_empty() {
+        let effects: Vec<String> = fx
+            .iter()
+            .map(|(slot, mix)| {
+                let FxMix {
+                    chain: on,
+                    name,
+                    enabled,
+                    params,
+                    state,
+                } = mix;
+                let mut entry = Line::new();
+                entry
+                    .field("slot", slot.0.to_string())
+                    .field("chain", chain(*on))
+                    .field("name", quoted(name))
+                    .field("on", flag(*enabled))
+                    .field("params", format!("({})", params.iter().map(param).collect::<Vec<_>>().join(" ")));
+                entry.unless("state", state.as_deref(), None, |state| state.map_or_else(String::new, quoted));
+                entry.done()
+            })
+            .collect();
+        line.field("fx", format!("({})", effects.join(" ")));
+    }
+    line.done()
+}
+
+fn param(param: &ParamValue) -> String {
+    let ParamValue { index, value } = *param;
+    format!("({index} {})", number(value))
 }
 
 fn data(values: &KindData) -> String {
@@ -515,13 +696,7 @@ fn effect(chain_of: Chain, slot: &Slot) -> String {
         .unless("offline", *offline, false, flag)
         .unless("wet", *wet, 1.0, number);
     if !params.is_empty() {
-        let params: Vec<String> = params
-            .iter()
-            .map(|param| {
-                let ParamValue { index, value } = *param;
-                format!("({index} {})", number(value))
-            })
-            .collect();
+        let params: Vec<String> = params.iter().map(param).collect();
         line.field("params", format!("({})", params.join(" ")));
     }
     line.unless("state", state.as_deref(), None, |state| state.map_or_else(String::new, quoted));
@@ -592,6 +767,9 @@ pub fn to_text(project: &ProjectState) -> String {
         envelopes,
         compings,
         recording,
+        mixing,
+        groups,
+        snapshots,
     } = Parts::from(project.clone());
     let mut out = String::new();
     let _ = writeln!(out, "// A Studio session. Edit it and import it: what changed is applied as one undo step.");
@@ -602,6 +780,7 @@ pub fn to_text(project: &ProjectState) -> String {
     let mut master_line = Line::new();
     strip(&mut master_line, &master);
     let _ = writeln!(out, "master {}", master_line.done());
+    let _ = writeln!(out, "mixing {}", mixing_line(&mixing, groups.ganging));
     list(
         &mut out,
         "tracks",
@@ -620,5 +799,11 @@ pub fn to_text(project: &ProjectState) -> String {
     list(&mut out, "sends", sends.iter().map(send));
     list(&mut out, "effects", fx.iter().flat_map(|chains| chains.slots.iter().map(|slot| effect(chains.chain, slot))));
     list(&mut out, "envelopes", envelopes.iter().map(envelope));
+    list(&mut out, "groups", groups.all().map(|(id, slot)| group(id, slot)));
+    list(
+        &mut out,
+        "mix-snapshots",
+        snapshots.all().map(|(id, kept)| snapshot(id, kept, snapshots.head == Some(id))),
+    );
     out
 }

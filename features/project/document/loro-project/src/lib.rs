@@ -14,7 +14,12 @@
 //! track's strip and parent send are fields of the track; an item kind's
 //! own fields are under `data`), and the track order and each chain's
 //! effect order are movable lists, so two people reordering at once never
-//! duplicate one. The tempo map is one value, as the old session document
+//! duplicate one. A track's look is fields of the track too; groups and
+//! mix snapshots are maps by id (a group's members, and a snapshot's
+//! contents, one value each: two people editing one group's members at
+//! once keep the later edit whole), the snapshots' order a movable list;
+//! the mixer's settings, the grouping switch and the snapshot head are
+//! values of the song. The tempo map is one value, as the old session document
 //! kept it, and so are an envelope's points: two people editing one
 //! envelope at once keep the later edit whole.
 //!
@@ -29,7 +34,9 @@ use fx_chain::{ChainSlots, Slot};
 use item::{Fade, Item, ItemId, KindData, KindValue};
 use loro::{ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager, VersionVector};
 use marker::{Marker, Marks, Region};
-use mixer::Strip;
+use group::{Group, Groups};
+use mix_snapshot::{MixSnapshots, Snapshot, SnapshotId};
+use mixer::{Look, Strip};
 use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, TrackEntry};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -54,6 +61,12 @@ const EFFECTS: &str = "effects";
 const EFFECT_ORDER: &str = "effect-order";
 const ENVELOPES: &str = "envelopes";
 const COMPINGS: &str = "compings";
+const GROUPS: &str = "groups";
+const SNAPSHOTS: &str = "mix-snapshots";
+const SNAPSHOT_ORDER: &str = "mix-snapshot-order";
+const MIXING: &str = "mixing";
+const GANGING: &str = "ganging";
+const SNAPSHOT_HEAD: &str = "mix-snapshot-head";
 
 /// One copy of the project as a Loro document, with its own undo: what
 /// `project-document` and `session-history` each hold behind a lock.
@@ -267,6 +280,8 @@ struct TrackRecord {
     parent: Option<TrackId>,
     #[serde(flatten)]
     strip: Strip,
+    #[serde(flatten)]
+    look: Look,
     #[serde(default = "yes")]
     parent_send: bool,
 }
@@ -320,6 +335,7 @@ fn view(doc: &LoroDoc) -> ProjectState {
                 parent: record.parent,
             },
             strip: record.strip,
+            look: record.look,
         })
         .collect();
     let song = doc.get_map(SONG);
@@ -330,6 +346,23 @@ fn view(doc: &LoroDoc) -> ProjectState {
         .and_then(|value| read_record(&value.into_value().ok()?))
         .unwrap_or_default();
     let master = read_record(&doc.get_map(MASTER).get_deep_value()).unwrap_or_default();
+    let value = |name: &str| song.get(name).and_then(|value| value.into_value().ok());
+    let mixing = value(MIXING).and_then(|value| read_record(&value)).unwrap_or_default();
+    let ganging = value(GANGING).is_none_or(|value| value != LoroValue::Bool(false));
+    // Made valid against the tracks by `ProjectState::from`.
+    let groups: serde_json::Map<String, serde_json::Value> = read_records::<Group>(doc, GROUPS)
+        .into_iter()
+        .filter_map(|(key, group)| Some((key, serde_json::to_value(group).ok()?)))
+        .collect();
+    let groups: Groups = serde_json::from_value(serde_json::json!({ "groups": groups, "ganging": ganging })).unwrap_or_default();
+    let snapshots: Vec<(SnapshotId, Snapshot)> = in_order(
+        &read_list(doc, SNAPSHOT_ORDER),
+        read_records::<Snapshot>(doc, SNAPSHOTS)
+            .into_iter()
+            .filter_map(|(key, snapshot)| Some((key.clone(), (SnapshotId(key.parse().ok()?), snapshot))))
+            .collect(),
+    );
+    let head = value(SNAPSHOT_HEAD).and_then(|value| read_record::<SnapshotId>(&value));
     let markers = read_records::<Marker>(doc, MARKERS).into_iter().map(|(_, marker)| marker);
     let regions = read_records::<Region>(doc, REGIONS).into_iter().map(|(_, region)| region);
     let effects: Vec<EffectRecord> = in_order(&read_list(doc, EFFECT_ORDER), read_records(doc, EFFECTS));
@@ -355,6 +388,9 @@ fn view(doc: &LoroDoc) -> ProjectState {
             .filter_map(|(key, comping)| Some(project::lanes::OwnedComping { owner: owner(&key)?, comping }))
             .collect(),
         recording,
+        mixing,
+        groups,
+        snapshots: MixSnapshots::from_parts(snapshots, head),
     }
     .into()
 }
@@ -441,6 +477,7 @@ fn track_records(project: &ProjectState) -> BTreeMap<String, Fields> {
                 name: track.name.clone(),
                 parent: track.parent,
                 strip: project.mixer.strip(track.id),
+                look: project.mixer.look(track.id),
                 parent_send: project.routing.parent_send(track.id),
             };
             (track.id.0.to_string(), fields_of(&record))
@@ -558,6 +595,24 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
             .collect()
     };
     write_records(&doc.get_map(COMPINGS), &compings(before), &compings(after))?;
+    let groups = |project: &ProjectState| keyed(project.groups.all().map(|(id, group)| (u64::from(id.0), group)));
+    write_records(&doc.get_map(GROUPS), &groups(before), &groups(after))?;
+    let snapshots = |project: &ProjectState| keyed(project.snapshots.all().map(|(id, snapshot)| (id.0, snapshot)));
+    write_records(&doc.get_map(SNAPSHOTS), &snapshots(before), &snapshots(after))?;
+    write_order(
+        &doc.get_movable_list(SNAPSHOT_ORDER),
+        &after.snapshots.all().map(|(id, _)| id.0.to_string()).collect::<Vec<_>>(),
+    )?;
+    let settings = |project: &ProjectState| project.mixer.settings();
+    if settings(before) != settings(after) || song.get(MIXING).is_none() && settings(after) != mixer::Settings::default() {
+        song.insert(MIXING, to_loro(&serde_json::to_value(settings(after)).expect("settings serialize")))?;
+    }
+    if before.groups.ganging != after.groups.ganging || song.get(GANGING).is_none() && !after.groups.ganging {
+        song.insert(GANGING, after.groups.ganging)?;
+    }
+    if before.snapshots.head != after.snapshots.head || song.get(SNAPSHOT_HEAD).is_none() && after.snapshots.head.is_some() {
+        song.insert(SNAPSHOT_HEAD, to_loro(&serde_json::to_value(after.snapshots.head).expect("an id serializes")))?;
+    }
     Ok(())
 }
 

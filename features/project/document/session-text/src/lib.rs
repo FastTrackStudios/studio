@@ -206,6 +206,26 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
             return Err(refuse(place, "comping", "its track or item isn't there"));
         }
     }
+    if project.mixer.settings() != parts.mixing || project.groups.ganging != parts.groups.ganging {
+        return Err(refuse(read.mixing, "mixer's settings", "a pan law or an output is out of range"));
+    }
+    for (id, group, place) in &read.groups {
+        let mut written = group.clone();
+        // Members on tracks the text removed go with them, as the contract's removal takes them.
+        written.members.retain(|track, _| !track_gone(*track));
+        if project.groups.get(*id) != Some(&written) {
+            return Err(refuse(
+                *place,
+                "group",
+                "its slot isn't 1 to 128, a member's track isn't there, it makes a VCA loop, or it links nothing it names",
+            ));
+        }
+    }
+    for (id, snapshot, place) in &read.snapshots {
+        if project.snapshots.get(*id) != Some(snapshot) {
+            return Err(refuse(*place, "mix snapshot", "it isn't kept as written"));
+        }
+    }
     for envelope in parts.envelopes.iter().filter(|envelope| !target_gone(&envelope.target)) {
         let mut sorted = envelope.clone();
         sorted.points.sort_by(|a, b| a.at.total_cmp(&b.at));

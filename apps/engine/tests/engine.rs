@@ -389,7 +389,8 @@ fn every_kind_of_action_is_a_tool_over_mcp() {
 }
 
 /// The description's project as REAPER writes it: the same tracks, items,
-/// offsets, fades and gains, its tempo, and a pan mode the mix doesn't have.
+/// offsets, fades and gains, its tempo, and a pan mode (stereo pan, which
+/// the mixer has had since mix-contracts; it doesn't change this render).
 const REAPER_PROJECT: &str = r#"<REAPER_PROJECT 0.1 "7.0/test" 0
   TEMPO 120 4 4 0
   PANMODE 5
@@ -459,7 +460,11 @@ fn a_reaper_project_opens_says_what_it_didnt_carry_and_renders_the_whole_song() 
 
     let engine = Engine::start();
     let said = engine.ok(&["open", rpp.to_str().expect("a UTF-8 path")]);
-    assert!(said.contains("not carried (1)") && said.contains("pan mode 5"), "{said}");
+    // Decided in the merge of mix-contracts: the mixer has pan modes now, so
+    // REAPER's PANMODE 5 is carried (mixing's pan mode, stereo pan), no longer
+    // said as not carried; the later contract's rule wins.
+    assert!(!said.contains("not carried"), "{said}");
+    assert_eq!(engine.get("/project")["mixing"]["pan_mode"], "stereo_pan");
     assert!(engine.ok(&["status"]).contains("2 tracks, 3 items"), "{}", engine.ok(&["status"]));
     let from_reaper = song(&engine, "reaper.wav");
 
@@ -471,7 +476,7 @@ fn a_reaper_project_opens_says_what_it_didnt_carry_and_renders_the_whole_song() 
 
     let answer = engine.mcp(1, "tools/call", json!({ "name": "open", "arguments": { "path": rpp } }));
     assert_eq!(answer["result"]["isError"], false, "{answer}");
-    assert_eq!(answer["result"]["structuredContent"]["not_carried"][0]["what"]["what"], "pan_mode");
+    assert_eq!(answer["result"]["structuredContent"]["not_carried"], json!([]), "the pan mode is carried now");
     // Removing a folder we made: look, then remove only it.
     assert!(folder.join("song.RPP").is_file());
     std::fs::remove_dir_all(&folder).expect("our folder");

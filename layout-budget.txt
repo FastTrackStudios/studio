@@ -21,7 +21,7 @@
    0 chord-chart-view
    0 clap-extensions
   12 color-palette
-  29 comping
+  31 comping
    4 components
    3 control-surface
    0 cradle-mix
@@ -48,15 +48,16 @@
    1 finale-import
   14 fixture
   12 fts-audio-ui
-  17 fx-chain
+  19 fx-chain
    0 gdtf
    6 graph
    2 graph-conformance
    2 graph-engine
    0 graph-fake
+  16 group
    0 hits-dsp
    1 interchange
-  28 item
+  30 item
    3 key-bindings
    0 key-profiles
    1 keyboard-focus
@@ -82,7 +83,7 @@
    0 lyrics-view
    0 mackie-control
    3 macro-modulation
-  18 marker
+  19 marker
   11 media
    1 media-conformance
    2 media-store
@@ -94,7 +95,8 @@
    1 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-  18 mixer
+  16 mix-snapshot
+  21 mixer
    1 mixer-view
    3 mixer-view-model
   11 modulation-dsp
@@ -117,7 +119,7 @@
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  52 processor
+  54 processor
    5 processor-conformance
   15 project
    3 project-conformance
@@ -125,9 +127,10 @@
    0 project-document
    2 project-graph
   16 recording
+  16 render
   13 reverb-dsp
    0 reverb-view
-  20 routing
+  23 routing
    4 rpp
    2 rpp-to-project
    3 sample-stream
@@ -163,7 +166,7 @@
    0 tempo-detect
   21 tempo-map
   14 theme
-  62 time
+  64 time
    2 time-conformance
    0 timecode
    8 timeline
@@ -171,9 +174,10 @@
    0 timeline-state
    0 timeline-view
    1 timeline-view-model
-  33 track
+  37 track
    2 track-conformance
    2 track-fader
+   0 track-template
    2 transient-dsp
   10 transport
    0 transport-bar

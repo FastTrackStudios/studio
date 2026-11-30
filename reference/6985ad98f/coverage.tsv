@@ -120,8 +120,8 @@ action	MIX_DIFF	missing: mix-snapshots
 action	MIX_EXPORT	missing: project-export	writing a REAPER project
 action	MIX_MEASURE	missing: render
 action	MIX_RENDER	missing: render	the engine's POST /render renders the whole song, but as a route, not an action
-action	MIX_RESTORE	missing: mix-snapshots
-action	MIX_SNAPSHOT	missing: mix-snapshots
+action	MIX_RESTORE	covered: mix_snapshot.recall_snapshot	its mixer, routing and effect actions in the same step
+action	MIX_SNAPSHOT	covered: mix_snapshot.take_snapshot	a snapshot by id with a name; mix variants (group:variant) are mix-variants'
 action	MIX_STATE	covered: read.get_project
 action	MIX_VARIANTS_BLIND	missing: mix-variants
 action	MIX_VARIANTS_CREATE	missing: mix-variants
@@ -180,7 +180,7 @@ action	SESSION_FOLD	covered: timeline.fold_track
 action	SESSION_FOLLOWED	missing: setlist	which song's document is open, and where its transport is led from
 action	SESSION_GO_TO_END	covered: timeline.set_edit_cursor	at the song's end (project::ProjectState::end)
 action	SESSION_GO_TO_START	covered: timeline.set_edit_cursor	at 0
-action	SESSION_GROUPING	missing: mixer	groups and VCAs (mixer's "not here")
+action	SESSION_GROUPING	covered: group.set_ganging
 action	SESSION_HEAR	missing: setlist	every song by its reference or its stems
 action	SESSION_HISTORY	missing: history
 action	SESSION_HISTORY_RESTORE	missing: history
@@ -322,8 +322,8 @@ studio-mcp	listen_hits	missing: render
 studio-mcp	listen_render	missing: render
 studio-mcp	mix_diff	missing: mix-snapshots
 studio-mcp	mix_measure	missing: render
-studio-mcp	mix_restore	missing: mix-snapshots
-studio-mcp	mix_snapshot	missing: mix-snapshots
+studio-mcp	mix_restore	covered: mix_snapshot.recall_snapshot
+studio-mcp	mix_snapshot	covered: mix_snapshot.take_snapshot
 studio-mcp	mix_state	covered: read.get_project
 studio-mcp	more	not carried: paging studio-mcp's own long answers; a front end's concern, not an action
 studio-mcp	run	covered: (dispatch)	actions::Request

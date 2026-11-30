@@ -60,6 +60,7 @@ tempo-changes (
 )
 recording {mode punch, start 4, end 8.5, pre-roll 2, count-in true}
 master {mute true}
+mixing {pan-mode stereo-pan, pan-law 0.5}
 tracks (
     {id 1, name Drums, gain -3.098039199714864dB, pan -0.5, solo true, input @audio(4)}
     {id 2, name "Kick \"In\"", parent 1}
@@ -95,6 +96,12 @@ envelopes (
     {id 1, target @volume(1), mode latch, visible true, points ((0 0.5) (2 1 bezier -0.5))}
     {id 2, target @parameter(1 3), points ()}
 )
+groups (
+    {id 1, name Rhythm, members ({track 1, role lead} {track 3, role follow, modifiers (volume-reverse)})}
+)
+mix-snapshots (
+    {id 1, name Verse, head true, scope (3), only (volume pan), strips ({track 3, mix {gain 0dB, pan 0, width 1, mute false, solo false, invert false}})}
+)
 ```
 
 - **Times** are seconds: the contracts keep seconds, not bars.
@@ -105,6 +112,21 @@ envelopes (
   point is `(seconds value [shape [tension]])`, in its target's own units.
 - **An item's data** (its kind's own values; for audio, `source` is the
   media file): quoted is text, `true`/`false` a flag, a bare number a number.
+- **The mixer**: a track's and the master's line carry the whole strip
+  (`width`, `pan-mode`, `pan-law`, `dual-pan (left right)`, `solo-safe`,
+  `parent-offset` beside gain and pan) and a track's look (`color`,
+  `icon`); `mixing` is the mixer's settings (default `pan-mode` and
+  `pan-law`, `solo-mode`, `exclusive-solo`, the master's `outputs`) and
+  whether groups gang (`ganging`).
+- **Groups** are one line per slot (1 to 128): name, `on`, what it links
+  (`linked`, every family but the VCA when left out), its members with
+  their role, the families where theirs differs (`except ((pan follow))`)
+  and their modifiers.
+- **Mix snapshots** are one line each, in their order, whole: what they
+  cover (`scope`, the tracks and what's inside them; everything when left
+  out), what they keep (`only`; everything when left out), each strip's
+  mix, sends and effects; `head` marks the one last taken or put back. A
+  compare in progress isn't written (the document doesn't keep it either).
 - **Recording** is one line: the mode (`normal`, or `punch`/`loop` with
   its `start` and `end`, project seconds), where takes go (`lanes
   lowest-free` or `always-new`), the pre-roll in measures and its

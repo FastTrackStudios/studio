@@ -1,0 +1,646 @@
+//! Track templates: a reusable description of one or more tracks, how one
+//! is added to a project, and how incoming tracks are organised into one
+//! by their names (old Studio's golden template and its organize pass).
+//! Values and pure functions; adding or organising is a list of ordinary
+//! track, mixer, routing and effect actions ([`Change`]), so undo and sync
+//! need nothing special.
+//!
+//! - [`TrackTemplate`]: its tracks ([`TemplateTrack`]) in order, each with
+//!   a name, a parent among them, its strip, look, parent send, effects
+//!   and sends to the others, and the word patterns that match incoming
+//!   names to it. [`capture`] makes one from tracks in a project.
+//! - [`insert`]: the template added to a project as new tracks (old
+//!   Studio's `TRACK_ADD_INSTRUMENT` and `FTS_SESSION_CREATE_NEW_*`):
+//!   refused when the folder it goes in already has a track called what a
+//!   top track of the template is.
+//! - [`TrackTemplate::find`]: **the matching rule**, old Studio's
+//!   `monarchy` parser (`music/monarchy/src/parser.rs:67`, at `6985ad98f`):
+//!   a name matches a template track when one of its patterns is in the
+//!   name as a word ([`contains_word`]) and none of its exclusions is; a
+//!   track with no patterns matches only through its children. Of every
+//!   path that matches, the deepest wins; at equal depth, the one where
+//!   more tracks on the path match the name ("808 Kick" is Electronic Kit
+//!   → Kick, not Drum Kit → Kick); top tracks are tried in priority order.
+//! - [`land`] and [`organize`]: **where incoming tracks go**
+//!   (`dynamic-template/src/apply/organize.rs` with monarchy's collapse): a
+//!   template track that one incoming track matches is filled by it (the
+//!   track takes its place and settings: a group of one collapses); one
+//!   that several match becomes a folder holding them; a name that matches
+//!   nothing goes in an `UNSORTED` folder. Only the template tracks
+//!   something lands in (and their folders) are made. Run again, it finds
+//!   them made and changes nothing.
+//!
+//! **Not here:** old Studio's instrument vocabulary itself (the golden
+//! template's ~2,000 patterns in `music-convention` and `dynamic-template`
+//! `groups/`), its metadata fields (performer, section, multi-mic as
+//! sub-folders), bus routing by classification (`buses.rs`) and colouring
+//! by path (`colors.rs`). They are data for this contract, to be written as
+//! a [`TrackTemplate`] (the golden one), not rules.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+mod words;
+
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    string::String,
+    vec,
+    vec::Vec,
+};
+
+use fx_chain::{Chain, FxAction, FxChains, Slot, SlotId};
+use mixer::{Look, Mixer, MixerAction, Strip, StripId};
+use routing::{Routing, RoutingAction, Send, SendId, Tap};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use track::{Track, TrackAction, TrackId, Tracks};
+
+pub use words::contains_word;
+
+/// A track in a template: its place in [`TrackTemplate::tracks`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct TemplateKey(pub u32);
+
+/// A send from one template track to another.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TemplateSend {
+    pub to: TemplateKey,
+    #[serde(default = "unity")]
+    pub gain: f64,
+    #[serde(default)]
+    pub pan: f64,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub tap: Tap,
+}
+
+fn unity() -> f64 {
+    1.0
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// One track of a template.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TemplateTrack {
+    pub name: String,
+    /// Its folder in the template, which comes before it.
+    #[serde(default)]
+    pub parent: Option<TemplateKey>,
+    /// Words that match an incoming name to it. None: it matches only
+    /// through its children (a container).
+    #[serde(default)]
+    pub patterns: Vec<String>,
+    /// Words that stop a name matching it.
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    /// Among top tracks, the higher is tried first.
+    #[serde(default)]
+    pub priority: i32,
+    /// It matches only when its folder matches the name too.
+    #[serde(default)]
+    pub requires_parent_match: bool,
+    #[serde(default)]
+    pub strip: Strip,
+    #[serde(default)]
+    pub look: Look,
+    /// Whether it goes to its folder (or the master).
+    #[serde(default = "yes")]
+    pub parent_send: bool,
+    /// Its effects, as they load (their ids are made fresh when added).
+    #[serde(default)]
+    pub fx: Vec<Slot>,
+    #[serde(default)]
+    pub sends: Vec<TemplateSend>,
+}
+
+impl TemplateTrack {
+    /// A track called `name` at the top, matched by its name.
+    pub fn new(name: impl Into<String>) -> TemplateTrack {
+        let name = name.into();
+        TemplateTrack {
+            patterns: vec![name.clone()],
+            name,
+            parent: None,
+            exclude: Vec::new(),
+            priority: 0,
+            requires_parent_match: false,
+            strip: Strip::default(),
+            look: Look::default(),
+            parent_send: true,
+            fx: Vec::new(),
+            sends: Vec::new(),
+        }
+    }
+
+    /// Whether `name` matches this track alone (monarchy's
+    /// `Group::matches`): no exclusion is in it, and a pattern is (or it
+    /// has none).
+    pub fn matches(&self, name: &str) -> bool {
+        if self.exclude.iter().any(|word| contains_word(name, word)) {
+            return false;
+        }
+        self.patterns.is_empty() || self.patterns.iter().any(|word| contains_word(name, word))
+    }
+}
+
+/// A template: its tracks, each folder before what's in it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TrackTemplate {
+    pub name: String,
+    pub tracks: Vec<TemplateTrack>,
+}
+
+/// The project a template is added to or organises: what it reads.
+#[derive(Debug, Clone, Copy)]
+pub struct Song<'a> {
+    pub tracks: &'a Tracks,
+    pub mixer: &'a Mixer,
+    pub routing: &'a Routing,
+    pub fx: &'a FxChains,
+}
+
+/// One ordinary action adding or organising runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Change {
+    Track(TrackAction),
+    Mixer(MixerAction),
+    Routing(RoutingAction),
+    Fx(FxAction),
+}
+
+/// Where an incoming track goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Landing {
+    /// It takes the template track's place and settings.
+    Fill(TemplateKey),
+    /// Inside the template track, made a folder.
+    Inside(TemplateKey),
+    /// Matched nothing: in the `UNSORTED` folder.
+    Unsorted,
+}
+
+/// What [`organize`] decided and the actions that do it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Organized {
+    pub landings: Vec<(TrackId, Landing)>,
+    pub changes: Vec<Change>,
+}
+
+/// The folder a name that matches nothing goes in (old organize's).
+pub const UNSORTED: &str = "UNSORTED";
+
+impl TrackTemplate {
+    fn track(&self, key: TemplateKey) -> &TemplateTrack {
+        &self.tracks[key.0 as usize]
+    }
+
+    fn keys(&self) -> impl Iterator<Item = TemplateKey> + '_ {
+        (0..self.tracks.len() as u32).map(TemplateKey)
+    }
+
+    /// Its tracks inside `parent` (none: at the top), in order.
+    pub fn children(&self, parent: Option<TemplateKey>) -> impl Iterator<Item = TemplateKey> + '_ {
+        self.keys().filter(move |key| self.track(*key).parent == parent)
+    }
+
+    /// Every track in display order: each folder, then what's in it.
+    pub fn in_order(&self) -> Vec<TemplateKey> {
+        fn walk(template: &TrackTemplate, parent: Option<TemplateKey>, out: &mut Vec<TemplateKey>) {
+            for key in template.children(parent) {
+                out.push(key);
+                walk(template, Some(key), out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(self, None, &mut out);
+        out
+    }
+
+    /// Whether it can be used: every track named, every folder before what's
+    /// in it, every send to one of its tracks.
+    pub fn check(&self) -> Result<(), TemplateError> {
+        if self.tracks.is_empty() {
+            return Err(TemplateError::Empty);
+        }
+        for (n, track) in self.tracks.iter().enumerate() {
+            let key = TemplateKey(n as u32);
+            if track.name.trim().is_empty() {
+                return Err(TemplateError::EmptyName { key });
+            }
+            if track.parent.is_some_and(|parent| parent.0 as usize >= n) {
+                return Err(TemplateError::FolderAfter { key });
+            }
+            if let Some(send) = track.sends.iter().find(|send| send.to.0 as usize >= self.tracks.len() || send.to == key) {
+                return Err(TemplateError::NoSuchSend { key, to: send.to });
+            }
+        }
+        Ok(())
+    }
+
+    /// The template track `name` lands under: its path from the top, or
+    /// none (monarchy's `parse`: the deepest match, then the most
+    /// matching on the path; top tracks by priority, the first kept on a
+    /// tie).
+    pub fn find(&self, name: &str) -> Option<Vec<TemplateKey>> {
+        let mut roots: Vec<TemplateKey> = self.children(None).collect();
+        roots.sort_by_key(|key| core::cmp::Reverse(self.track(*key).priority));
+        let mut best: Option<(usize, usize, Vec<TemplateKey>)> = None;
+        for root in roots {
+            if let Some(path) = self.deepest(root, name, Vec::new()) {
+                let count = self.matching(&path, name);
+                let better = best.as_ref().is_none_or(|(depth, most, _)| path.len() > *depth || (path.len() == *depth && count > *most));
+                if better {
+                    best = Some((path.len(), count, path));
+                }
+            }
+        }
+        best.map(|(_, _, path)| path)
+    }
+
+    fn matching(&self, path: &[TemplateKey], name: &str) -> usize {
+        path.iter().filter(|key| self.track(**key).matches(name)).count()
+    }
+
+    /// monarchy's `find_deepest_matching_group`.
+    fn deepest(&self, key: TemplateKey, name: &str, mut path: Vec<TemplateKey>) -> Option<Vec<TemplateKey>> {
+        let track = self.track(key);
+        path.push(key);
+        let this = track.matches(name);
+        if track.requires_parent_match && path.len() >= 2 && !self.track(path[path.len() - 2]).matches(name) {
+            return None;
+        }
+        let mut deepest: Vec<Vec<TemplateKey>> = Vec::new();
+        for child in self.children(Some(key)) {
+            if self.track(child).requires_parent_match && !this {
+                continue;
+            }
+            if let Some(found) = self.deepest(child, name, path.clone()) {
+                match deepest.first().map(Vec::len) {
+                    Some(depth) if found.len() < depth => {}
+                    Some(depth) if found.len() == depth => deepest.push(found),
+                    _ => deepest = vec![found],
+                }
+            }
+        }
+        // The most matching on the path; on a tie the last, as Rust's
+        // `max_by_key` (which the old one used) gives.
+        if let Some(found) = deepest.into_iter().max_by_key(|found| self.matching(found, name)) {
+            return Some(found);
+        }
+        (this && !track.patterns.is_empty()).then_some(path)
+    }
+}
+
+/// `roots` and everything inside them as a template called `name`: their
+/// names (each its own pattern), folders, strips (unsoloed), looks,
+/// parent sends, track effects and the sends among them.
+pub fn capture(name: impl Into<String>, roots: &BTreeSet<TrackId>, song: Song) -> TrackTemplate {
+    let ids: Vec<TrackId> = song
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|id| roots.iter().any(|root| song.tracks.is_within(*id, *root)))
+        .collect();
+    let key_of = |id: TrackId| ids.iter().position(|kept| *kept == id).map(|n| TemplateKey(n as u32));
+    let tracks = ids
+        .iter()
+        .map(|id| {
+            let track = song.tracks.get(*id).expect("listed");
+            TemplateTrack {
+                parent: track.parent.and_then(key_of),
+                strip: Strip {
+                    soloed: false,
+                    ..song.mixer.strip(*id)
+                },
+                look: song.mixer.look(*id),
+                parent_send: song.routing.parent_send(*id),
+                fx: song.fx.slots(Chain::Track(*id)).to_vec(),
+                sends: song
+                    .routing
+                    .sends_from(*id)
+                    .filter_map(|send| {
+                        Some(TemplateSend {
+                            to: key_of(send.to_track_id()?)?,
+                            gain: send.gain,
+                            pan: send.pan,
+                            muted: send.muted,
+                            tap: send.tap,
+                        })
+                    })
+                    .collect(),
+                ..TemplateTrack::new(track.name.clone())
+            }
+        })
+        .collect();
+    TrackTemplate { name: name.into(), tracks }
+}
+
+/// Fresh ids for what adding makes: tracks, sends, effect slots. Whoever
+/// adds picks them (at random, as for anything added).
+pub type Fresh<'a> = &'a mut dyn FnMut() -> u64;
+
+/// The actions that give `id` the template track's settings: its strip
+/// where it isn't the default, its look, its parent send, its effects.
+fn settings(track: &TemplateTrack, id: TrackId, song: Song, fresh: Fresh) -> Vec<Change> {
+    let mut out = Vec::new();
+    let is = song.mixer.strip(id);
+    let want = track.strip;
+    let default = Strip::default();
+    let strip = StripId::Track(id);
+    let mut set = |differs: bool, action: MixerAction| {
+        if differs {
+            out.push(Change::Mixer(action));
+        }
+    };
+    set(want.gain != default.gain && want.gain != is.gain, MixerAction::SetVolume { id: strip, gain: want.gain });
+    set(want.pan != default.pan && want.pan != is.pan, MixerAction::SetPan { id: strip, pan: want.pan });
+    set(want.width != default.width && want.width != is.width, MixerAction::SetWidth { id: strip, width: want.width });
+    set(want.muted && !is.muted, MixerAction::SetMute { id: strip, muted: true });
+    set(want.inverted && !is.inverted, MixerAction::SetPolarity { id: strip, inverted: true });
+    set(want.pan_mode.is_some() && want.pan_mode != is.pan_mode, MixerAction::SetPanMode { id: strip, mode: want.pan_mode });
+    set(want.pan_law.is_some() && want.pan_law != is.pan_law, MixerAction::SetPanLaw { id: strip, law: want.pan_law });
+    set(want.solo_safe && !is.solo_safe, MixerAction::SetSoloSafe { id, safe: true });
+    let look = song.mixer.look(id);
+    set(track.look.color.is_some() && track.look.color != look.color, MixerAction::SetColor { id, color: track.look.color });
+    set(track.look.icon.is_some() && track.look.icon != look.icon, MixerAction::SetIcon { id, icon: track.look.icon.clone() });
+    if track.parent_send != song.routing.parent_send(id) {
+        out.push(Change::Routing(RoutingAction::SetParentSend { track: id, on: track.parent_send }));
+    }
+    // Effects already there (the same effect, by name) aren't added again.
+    let there = song.fx.slots(Chain::Track(id));
+    for slot in &track.fx {
+        if !there.iter().any(|had| had.effect == slot.effect && had.name == slot.name) {
+            out.push(Change::Fx(FxAction::AddEffect {
+                chain: Chain::Track(id),
+                slot: Slot { id: SlotId(fresh()), ..slot.clone() },
+                at: None,
+            }));
+        }
+    }
+    out
+}
+
+/// The template's sends between the tracks that stand for its tracks, but
+/// those already there.
+fn sends(template: &TrackTemplate, placed: &BTreeMap<TemplateKey, TrackId>, routing: &Routing, fresh: Fresh) -> Vec<Change> {
+    let mut out = Vec::new();
+    for (key, from) in placed {
+        for send in &template.track(*key).sends {
+            let Some(to) = placed.get(&send.to) else { continue };
+            if routing.sends_from(*from).any(|had| had.to_track_id() == Some(*to)) {
+                continue;
+            }
+            out.push(Change::Routing(RoutingAction::AddSend {
+                send: Send {
+                    gain: send.gain,
+                    pan: send.pan,
+                    muted: send.muted,
+                    tap: send.tap,
+                    ..Send::to_track(SendId(fresh()), *from, *to)
+                },
+            }));
+        }
+    }
+    out
+}
+
+/// The template added to `song` as new tracks at the bottom, inside
+/// `parent` (none: at the top). Refused when that folder already has a
+/// track called what one of the template's top tracks is (old Studio's
+/// `TRACK_ADD_INSTRUMENT`), or the template can't be used.
+pub fn insert(template: &TrackTemplate, song: Song, parent: Option<TrackId>, fresh: Fresh) -> Result<Vec<Change>, TemplateError> {
+    template.check()?;
+    if let Some(parent) = parent.filter(|parent| song.tracks.get(*parent).is_none()) {
+        return Err(TemplateError::NoSuchTrack { track: parent });
+    }
+    for root in template.children(None) {
+        let name = &template.track(root).name;
+        if song.tracks.all().iter().any(|track| track.parent == parent && track.name.eq_ignore_ascii_case(name)) {
+            return Err(TemplateError::NameTaken { name: name.clone() });
+        }
+    }
+    let mut placed: BTreeMap<TemplateKey, TrackId> = BTreeMap::new();
+    let mut out = Vec::new();
+    for key in template.in_order() {
+        let track = template.track(key);
+        let id = TrackId(fresh());
+        let in_folder = track.parent.map_or(parent, |folder| placed.get(&folder).copied());
+        out.push(Change::Track(TrackAction::AddTrack {
+            track: Track {
+                parent: in_folder,
+                ..Track::new(id, track.name.clone())
+            },
+        }));
+        out.extend(settings(track, id, song, fresh));
+        placed.insert(key, id);
+    }
+    out.extend(sends(template, &placed, song.routing, fresh));
+    Ok(out)
+}
+
+/// Where each named track goes in `template`: one matching a template
+/// track nobody else matches fills it (if it has no children something
+/// else lands in); several matching one share it as a folder; none,
+/// unsorted.
+pub fn land<'n>(template: &TrackTemplate, names: impl IntoIterator<Item = (TrackId, &'n str)>) -> Vec<(TrackId, Landing)> {
+    let found: Vec<(TrackId, Option<TemplateKey>)> = names.into_iter().map(|(id, name)| (id, template.find(name).and_then(|path| path.last().copied()))).collect();
+    let mut count: BTreeMap<TemplateKey, usize> = BTreeMap::new();
+    for key in found.iter().filter_map(|(_, key)| *key) {
+        *count.entry(key).or_default() += 1;
+    }
+    // A template track something lands below can't be filled: it's a folder.
+    let below = |key: TemplateKey| {
+        count.keys().any(|other| {
+            let mut at = template.track(*other).parent;
+            while let Some(parent) = at {
+                if parent == key {
+                    return true;
+                }
+                at = template.track(parent).parent;
+            }
+            false
+        })
+    };
+    found
+        .into_iter()
+        .map(|(id, key)| {
+            let landing = match key {
+                None => Landing::Unsorted,
+                Some(key) if count[&key] == 1 && !below(key) => Landing::Fill(key),
+                Some(key) => Landing::Inside(key),
+            };
+            (id, landing)
+        })
+        .collect()
+}
+
+/// Organise `incoming` (tracks of `song`) into `template`: where each
+/// lands ([`land`]), and the actions that make the template tracks needed
+/// (reusing those already there: a folder called the same in the same
+/// place), give filled ones their settings, add the sends among them, and
+/// put everything in order: the tracks left alone first as they were,
+/// then the template's, then `UNSORTED`.
+pub fn organize(template: &TrackTemplate, song: Song, incoming: &[TrackId], fresh: Fresh) -> Result<Organized, TemplateError> {
+    template.check()?;
+    if let Some(track) = incoming.iter().find(|track| song.tracks.get(**track).is_none()) {
+        return Err(TemplateError::NoSuchTrack { track: *track });
+    }
+    let all = song.tracks.all();
+    let has_children = |id: TrackId| all.iter().any(|track| track.parent == Some(id));
+    // The template's folders already made, in template order.
+    let mut made: BTreeMap<TemplateKey, TrackId> = BTreeMap::new();
+    for key in template.in_order() {
+        let want = template.track(key);
+        let parent = match want.parent {
+            Some(folder) => match made.get(&folder) {
+                Some(id) => Some(*id),
+                None => continue,
+            },
+            None => None,
+        };
+        if let Some(track) = all.iter().find(|track| track.parent == parent && track.name.eq_ignore_ascii_case(&want.name) && has_children(track.id)) {
+            made.insert(key, track.id);
+        }
+    }
+    let unsorted_folder = all.iter().find(|track| track.parent.is_none() && track.name == UNSORTED).map(|track| track.id);
+    let structure: BTreeSet<TrackId> = made.values().copied().chain(unsorted_folder).collect();
+    let incoming: Vec<TrackId> = incoming.iter().copied().filter(|id| !structure.contains(id)).collect();
+    let names = incoming.iter().map(|id| (*id, song.tracks.get(*id).expect("checked").name.as_str()));
+    let landings = land(template, names);
+
+    // The template tracks needed: each landing's, and their folders.
+    let mut needed: BTreeSet<TemplateKey> = BTreeSet::new();
+    for (_, landing) in &landings {
+        let (Landing::Fill(key) | Landing::Inside(key)) = landing else { continue };
+        let mut at = Some(*key);
+        while let Some(key) = at {
+            needed.insert(key);
+            at = template.track(key).parent;
+        }
+    }
+    let mut changes = Vec::new();
+    let mut placed: BTreeMap<TemplateKey, TrackId> = BTreeMap::new();
+    for key in template.in_order().into_iter().filter(|key| needed.contains(key)) {
+        let want = template.track(key);
+        let parent = want.parent.and_then(|folder| placed.get(&folder).copied());
+        let filler = landings.iter().find(|(_, landing)| *landing == Landing::Fill(key)).map(|(id, _)| *id);
+        let id = match (filler, made.get(&key)) {
+            (Some(id), _) | (None, Some(&id)) => id,
+            (None, None) => {
+                let id = TrackId(fresh());
+                changes.push(Change::Track(TrackAction::AddTrack {
+                    track: Track {
+                        parent,
+                        ..Track::new(id, want.name.clone())
+                    },
+                }));
+                id
+            }
+        };
+        placed.insert(key, id);
+    }
+    // Settings against the song as it is (a new track's strip is the default).
+    for (key, id) in &placed {
+        changes.extend(settings(template.track(*key), *id, song, fresh));
+    }
+    changes.extend(sends(template, &placed, song.routing, fresh));
+    let unsorted: Vec<TrackId> = landings.iter().filter(|(_, landing)| *landing == Landing::Unsorted).map(|(id, _)| *id).collect();
+    let unsorted_folder = match (unsorted.is_empty(), unsorted_folder) {
+        (true, folder) => folder,
+        (false, Some(folder)) => Some(folder),
+        (false, None) => {
+            let id = TrackId(fresh());
+            changes.push(Change::Track(TrackAction::AddTrack { track: Track::new(id, UNSORTED) }));
+            Some(id)
+        }
+    };
+
+    // The order: (track, its folder), top to bottom.
+    let moved: BTreeSet<TrackId> = incoming.iter().copied().chain(placed.values().copied()).chain(unsorted_folder).collect();
+    let mut order: Vec<(TrackId, Option<TrackId>)> = all
+        .iter()
+        .filter(|track| !moved.contains(&track.id) && !moved.iter().any(|folder| song.tracks.is_within(track.id, *folder)))
+        .map(|track| (track.id, track.parent))
+        .collect();
+    fn block(template: &TrackTemplate, parent: Option<TemplateKey>, placed: &BTreeMap<TemplateKey, TrackId>, landings: &[(TrackId, Landing)], song: Song, moved: &BTreeSet<TrackId>, folder: Option<TrackId>, order: &mut Vec<(TrackId, Option<TrackId>)>) {
+        for key in template.children(parent) {
+            let Some(id) = placed.get(&key) else { continue };
+            order.push((*id, folder));
+            block(template, Some(key), placed, landings, song, moved, Some(*id), order);
+            for (track, _) in landings.iter().filter(|(_, landing)| *landing == Landing::Inside(key)) {
+                order.push((*track, Some(*id)));
+                kept_inside(song, *track, moved, order);
+            }
+            // What was already inside it and isn't moving stays inside it.
+            kept_inside(song, *id, moved, order);
+        }
+    }
+    fn kept_inside(song: Song, folder: TrackId, moved: &BTreeSet<TrackId>, order: &mut Vec<(TrackId, Option<TrackId>)>) {
+        for track in song.tracks.all().iter().filter(|track| track.parent == Some(folder) && !moved.contains(&track.id)) {
+            order.push((track.id, Some(folder)));
+            kept_inside(song, track.id, moved, order);
+        }
+    }
+    block(template, None, &placed, &landings, song, &moved, None, &mut order);
+    if let Some(folder) = unsorted_folder {
+        order.push((folder, None));
+        for id in &unsorted {
+            order.push((*id, Some(folder)));
+            kept_inside(song, *id, &moved, &mut order);
+        }
+        kept_inside(song, folder, &moved, &mut order);
+    }
+
+    // Moves that make that order, against the list as the adds leave it.
+    let mut list: Vec<(TrackId, Option<TrackId>)> = all.iter().map(|track| (track.id, track.parent)).collect();
+    for change in &changes {
+        if let Change::Track(TrackAction::AddTrack { track }) = change {
+            list.push((track.id, track.parent));
+        }
+    }
+    for (to, (id, parent)) in order.iter().enumerate() {
+        if list.get(to) == Some(&(*id, *parent)) {
+            continue;
+        }
+        let from = list.iter().position(|(listed, _)| listed == id).expect("every track is in the order once");
+        list.remove(from);
+        list.insert(to, (*id, *parent));
+        changes.push(Change::Track(TrackAction::MoveTrack {
+            id: *id,
+            to: to as u32,
+            parent: *parent,
+        }));
+    }
+    Ok(Organized { landings, changes })
+}
+
+/// Why a template can't be used or added.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum TemplateError {
+    #[error("a template needs a track")]
+    Empty,
+    #[error("template track {} needs a name", key.0)]
+    EmptyName { key: TemplateKey },
+    #[error("template track {} comes before its folder", key.0)]
+    FolderAfter { key: TemplateKey },
+    #[error("template track {} sends to {}, which isn't another of its tracks", key.0, to.0)]
+    NoSuchSend { key: TemplateKey, to: TemplateKey },
+    #[error("there's already a track called {name} there")]
+    NameTaken { name: String },
+    #[error("there's no track {}", track.0)]
+    NoSuchTrack { track: TrackId },
+}
+
+#[cfg(test)]
+mod tests;

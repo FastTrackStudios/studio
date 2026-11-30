@@ -82,6 +82,7 @@ graph = { path = "features/engine/graph/graph" }
 graph-conformance = { path = "features/engine/graph/graph-conformance" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
 graph-fake = { path = "features/engine/graph/graph-fake" }
+group = { path = "features/project/groups/group" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
@@ -120,6 +121,7 @@ midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
 midi-device = { path = "features/engine/devices/midi-device" }
 midi-device-conformance = { path = "features/engine/devices/midi-device-conformance" }
 midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
+mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mixer = { path = "features/project/mixer/mixer" }
 mixer-view = { path = "features/project/mixer/mixer-view" }
 mixer-view-model = { path = "features/project/mixer/mixer-view-model" }
@@ -151,6 +153,7 @@ project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
 project-graph = { path = "features/engine/graph/project-graph" }
 recording = { path = "features/project/recording/recording" }
+render = { path = "features/project/render/render" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 reverb-view = { path = "features/dsp/reverb/reverb-view" }
 routing = { path = "features/project/routing/routing" }
@@ -200,6 +203,7 @@ timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 track = { path = "features/project/tracks/track" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }
+track-template = { path = "features/project/track-templates/track-template" }
 transient-dsp = { path = "features/dsp/transient/transient-dsp" }
 transport = { path = "features/project/transport/transport" }
 transport-bar = { path = "features/project/transport/transport-bar" }

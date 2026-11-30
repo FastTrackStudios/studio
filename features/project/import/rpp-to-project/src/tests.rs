@@ -245,7 +245,7 @@ fn opening_twice_gives_the_same_actions_and_they_name_no_file_format() {
     let first = open(&read(DRUM_KIT));
     assert_eq!(first, open(&read(DRUM_KIT)));
     assert!(first.actions.iter().all(|action| !matches!(action, ProjectAction::History(_))));
-    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  PANMODE 5\n>\n";
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  PANMODE 4\n>\n";
     let json = serde_json::to_value(&open(&read(file)).not_carried).expect("JSON");
     assert_eq!(json[0]["place"]["place"], "project");
     assert_eq!(json[0]["what"]["what"], "pan_mode");
@@ -310,4 +310,70 @@ fn an_item_s_takes_are_its_own_lanes_with_the_selected_one_chosen() {
     // And it opens through the document's actions: built again, equal.
     let built = ProjectState::default().apply_all(&state.building_actions()).unwrap();
     assert_eq!(built, state);
+}
+
+/// Groups and VCAs, solo defeat, a track's pan law, its colour, its parent
+/// send's channel, and the project's and master's pan mode, carried.
+#[test]
+fn groups_vcas_and_the_mixers_settings_are_carried() {
+    // Slot 1: Kick leads volume and mute, Snare follows them. Slot 2: the
+    // VCA track leads the VCA, Kick and Snare follow it (Snare pre-FX).
+    // GROUP_FLAGS fields: 1 volume lead, 2 follow, 5 mute lead, 6 follow,
+    // 21 VCA lead, 22 follow, 23 pre-FX follow.
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0
+  PANMODE 5
+  MASTER_PANMODE 6
+  <TRACK
+    NAME VCA
+    GROUP_FLAGS 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2 0 0 0 0
+  >
+  <TRACK
+    NAME Kick
+    PEAKCOL 16777471
+    VOLPAN 1 0 0.5 -1
+    MUTESOLO 0 0 1
+    MAINSEND 1 2
+    GROUP_FLAGS 1 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2 0 0 0
+  >
+  <TRACK
+    NAME Snare
+    VOLPAN 1 0 -1 -1 1
+    GROUP_FLAGS 0 1 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2 0 0
+  >
+>
+";
+    let (state, notes) = opened(file);
+    assert!(notes.is_empty(), "{notes:#?}");
+    let (vca, kick, snare) = (TrackId(1), TrackId(2), TrackId(3));
+    let slot1 = state.groups.get(group::GroupId(1)).expect("slot 1");
+    assert_eq!(slot1.role(kick, group::Family::Volume), Some(group::Role::Lead));
+    assert_eq!(slot1.role(snare, group::Family::Mute), Some(group::Role::Follow));
+    assert_eq!(slot1.role(snare, group::Family::Pan), None, "pan isn't linked");
+    assert_eq!(state.groups.vca_leads(kick), [vca].into());
+    assert_eq!(state.groups.vca_leads(snare), [vca].into(), "pre-FX follows too");
+    let snare_member = &state.groups.get(group::GroupId(2)).expect("slot 2").members[&snare];
+    assert!(snare_member.modifiers.contains(&group::Modifier::VcaPreFx));
+    let strip = state.mixer.strip(kick);
+    assert!(strip.solo_safe);
+    assert_eq!(strip.pan_law, Some(0.5));
+    assert_eq!(strip.parent_offset, 2);
+    assert_eq!(state.mixer.strip(snare).pan_law, None, "-1 is the project's");
+    assert_eq!(state.mixer.look(kick).color, Some(0xFF));
+    assert_eq!(state.mixer.pan_mode, mixer::PanMode::StereoPan);
+    assert_eq!(state.mixer.master.pan_mode, Some(mixer::PanMode::DualPan));
+    // Grouped as REAPER would: moving Kick's fader moves Snare's.
+    let moved = state
+        .apply(&ProjectAction::Grouped {
+            grouped: mixer::MixerAction::SetVolume { id: kick.into(), gain: 0.5 },
+        })
+        .expect("allowed");
+    assert_eq!(moved.mixer.strip(snare).gain, 0.5);
+}
+
+#[test]
+fn the_reference_sessions_still_open_whole() {
+    for text in [MULTITRACK, DRUM_KIT, WALTZ] {
+        let (state, _) = opened(text);
+        assert_eq!(state.mixer.master_outputs.len(), 1);
+    }
 }

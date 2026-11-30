@@ -223,6 +223,8 @@ impl Action {
             Action::Comping(action) => P::Lanes(action.clone()),
             Action::Takes(action) => P::Takes(action.clone()),
             Action::Recording(action) => P::Recording(action.clone()),
+            Action::Group(action) => P::Group(action.clone()),
+            Action::MixSnapshot(action) => P::Snapshot(action.clone()),
             Action::History(action) => P::History(*action),
             Action::Transport(_)
             | Action::Timeline(_)
@@ -303,6 +305,10 @@ pub enum Refusal {
     Comping(comping::CompingError),
     #[error(transparent)]
     Recording(recording::RecordingError),
+    #[error(transparent)]
+    Group(group::GroupError),
+    #[error(transparent)]
+    MixSnapshot(mix_snapshot::SnapshotError),
     /// The project's own rule, undo and redo included.
     #[error(transparent)]
     Project(project::ProjectRefusal),
@@ -348,6 +354,8 @@ impl From<project::ProjectError> for Refusal {
             E::Automation(why) => Refusal::Automation(why),
             E::Comping(why) => Refusal::Comping(why),
             E::Recording(why) => Refusal::Recording(why),
+            E::Group(why) => Refusal::Group(why),
+            E::Snapshot(why) => Refusal::MixSnapshot(why),
             E::Project(why) => Refusal::Project(why),
         }
     }
@@ -456,8 +464,8 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         true
     }
     let edits = [
-        "track", "item", "tempo", "marker", "routing", "mixer", "fx", "automation", "comping", "takes", "recording", "history",
-        "audio_item",
+        "track", "item", "tempo", "marker", "routing", "mixer", "fx", "automation", "comping", "takes", "recording", "group",
+        "mix_snapshot", "history", "audio_item",
     ];
     let mut n = 0;
     while n < edits.len() {
@@ -561,6 +569,18 @@ actions! {
         SetRecordArm "set_record_arm" Changes,
         SetMonitoring "set_monitoring" Changes,
         SetInput "set_input" Changes,
+        SetWidth "set_width" Changes,
+        SetPanMode "set_pan_mode" Changes,
+        SetPanLaw "set_pan_law" Changes,
+        SetDualPan "set_dual_pan" Changes,
+        SetSoloSafe "set_solo_safe" Changes,
+        SetParentOffset "set_parent_offset" Changes,
+        SetDefaultPanning "set_default_panning" Changes,
+        SetSoloMode "set_solo_mode" Changes,
+        SetExclusiveSolo "set_exclusive_solo" Changes,
+        SetColor "set_color" Changes,
+        SetIcon "set_icon" Changes,
+        SetMasterOutputs "set_master_outputs" Changes,
     }
     Fx("fx", fx_chain::FxAction, fx_chain::FxAction) {
         AddEffect "add_effect" Changes,
@@ -622,6 +642,31 @@ actions! {
         HalvePreRoll "halve_pre_roll" Changes,
         SetCountIn "set_count_in" Changes,
         SetRecordOffset "set_record_offset" Changes,
+    }
+    Group("group", group::GroupAction, group::GroupAction) {
+        CreateGroup "create_group" Changes,
+        DeleteGroup "delete_group" Destroys,
+        RenameGroup "rename_group" Changes,
+        SetGroupEnabled "set_group_enabled" Changes,
+        SetLinked "set_linked" Changes,
+        AddMember "add_member" Changes,
+        RemoveMember "remove_member" Changes,
+        SetMemberRole "set_member_role" Changes,
+        SetModifier "set_modifier" Changes,
+        AssignVca "assign_vca" Changes,
+        UnassignVca "unassign_vca" Changes,
+        SetGanging "set_ganging" Changes,
+        PutGroup "put_group" Changes,
+    }
+    MixSnapshot("mix_snapshot", mix_snapshot::SnapshotAction, mix_snapshot::SnapshotAction) {
+        TakeSnapshot "take_snapshot" Changes,
+        RecallSnapshot "recall_snapshot" Changes,
+        UpdateSnapshot "update_snapshot" Changes,
+        RenameSnapshot "rename_snapshot" Changes,
+        DeleteSnapshot "delete_snapshot" Destroys,
+        MoveSnapshot "move_snapshot" Changes,
+        CompareSnapshot "compare_snapshot" Changes,
+        KeepSnapshot "keep_snapshot" Changes,
     }
     History("history", project::HistoryAction, project::HistoryAction) {
         Undo "undo" Changes,
