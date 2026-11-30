@@ -166,7 +166,7 @@ fn it_plays_seeks_and_renders_a_click_on_the_beat_and_meters_every_processor() {
     let stats = engine.get("/stats");
     let meters = stats["processors"].as_array().expect("a list of meters");
     let names: Vec<&str> = meters.iter().map(|meter| meter["name"].as_str().unwrap_or("?")).collect();
-    assert_eq!(names, ["graph", "transport", "metronome", "outlet", "wake-up lateness"]);
+    assert_eq!(names, ["graph", "transport", "metronome", "track fader", "outlet", "wake-up lateness"], "the track fader is the master's");
     for meter in meters {
         assert!(
             meter["stats"]["blocks"].as_u64() >= Some(94),
@@ -309,6 +309,9 @@ fn a_project_opened_and_the_same_project_built_by_actions_render_the_same() {
     for track in tracks() {
         built.ok(&["do", "add_track", &format!("track={track}")]);
     }
+    // A track's volume and pan are its strip's, set by the mixer's actions.
+    built.ok(&["do", "set_volume", "id=1", "gain=0.5"]);
+    built.ok(&["do", "set_pan", "id=2", "pan=0.5"]);
     let media = format!("{}/Media/", folder.display());
     for item in items(&media) {
         built.ok(&["do", "add_item", &format!("item={item}")]);
@@ -386,9 +389,10 @@ fn every_kind_of_action_is_a_tool_over_mcp() {
 }
 
 /// The description's project as REAPER writes it: the same tracks, items,
-/// offsets, fades and gains, and a tempo the project can't hold yet.
+/// offsets, fades and gains, its tempo, and a pan mode the mix doesn't have.
 const REAPER_PROJECT: &str = r#"<REAPER_PROJECT 0.1 "7.0/test" 0
   TEMPO 120 4 4 0
+  PANMODE 5
   <TRACK
     NAME "Ramp"
     VOLPAN 0.5 0 -1 -1 1
@@ -455,7 +459,7 @@ fn a_reaper_project_opens_says_what_it_didnt_carry_and_renders_the_whole_song() 
 
     let engine = Engine::start();
     let said = engine.ok(&["open", rpp.to_str().expect("a UTF-8 path")]);
-    assert!(said.contains("not carried (1)") && said.contains("tempo 120 bpm in 4/4"), "{said}");
+    assert!(said.contains("not carried (1)") && said.contains("pan mode 5"), "{said}");
     assert!(engine.ok(&["status"]).contains("2 tracks, 3 items"), "{}", engine.ok(&["status"]));
     let from_reaper = song(&engine, "reaper.wav");
 
@@ -467,7 +471,7 @@ fn a_reaper_project_opens_says_what_it_didnt_carry_and_renders_the_whole_song() 
 
     let answer = engine.mcp(1, "tools/call", json!({ "name": "open", "arguments": { "path": rpp } }));
     assert_eq!(answer["result"]["isError"], false, "{answer}");
-    assert_eq!(answer["result"]["structuredContent"]["not_carried"][0]["what"]["what"], "tempo");
+    assert_eq!(answer["result"]["structuredContent"]["not_carried"][0]["what"]["what"], "pan_mode");
     // Removing a folder we made: look, then remove only it.
     assert!(folder.join("song.RPP").is_file());
     std::fs::remove_dir_all(&folder).expect("our folder");

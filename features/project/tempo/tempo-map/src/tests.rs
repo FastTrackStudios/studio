@@ -194,20 +194,20 @@ fn time_to_bars_to_time_round_trips_over_a_ramp_and_a_meter_change() {
 
 #[test]
 fn set_tempo_changes_the_point_there_the_song_or_adds_a_step() {
-    let at_point = song().apply(&SetTempo { at: 10.0, bpm: 90.0 }).unwrap();
+    let at_point = song().apply(&SetTempoAt { at: 10.0, bpm: 90.0 }).unwrap();
     assert_eq!((at_point.points()[0].bpm, at_point.points().len()), (90.0, 2));
-    let at_start = song().apply(&SetTempo { at: 0.0, bpm: 90.0 }).unwrap();
+    let at_start = song().apply(&SetTempoAt { at: 0.0, bpm: 90.0 }).unwrap();
     assert_eq!((at_start.bpm, at_start.points().len()), (90.0, 2));
-    let added = song().apply(&SetTempo { at: 15.0, bpm: 90.0 }).unwrap();
+    let added = song().apply(&SetTempoAt { at: 15.0, bpm: 90.0 }).unwrap();
     assert_eq!(times(&added), [10.0, 15.0, 20.0]);
     assert_eq!(added.points()[1].shape, TempoShape::Hold);
 }
 
 #[test]
 fn set_tempo_is_refused_out_of_range_or_before_the_start() {
-    assert_eq!(song().apply(&SetTempo { at: 1.0, bpm: 0.5 }), Err(TempoError::TempoOutOfRange { bpm: 0.5 }));
-    assert_eq!(song().apply(&SetTempo { at: 1.0, bpm: 961.0 }), Err(TempoError::TempoOutOfRange { bpm: 961.0 }));
-    assert_eq!(song().apply(&SetTempo { at: -1.0, bpm: 90.0 }), Err(TempoError::BeforeTheStart { at: -1.0 }));
+    assert_eq!(song().apply(&SetTempoAt { at: 1.0, bpm: 0.5 }), Err(TempoError::TempoOutOfRange { bpm: 0.5 }));
+    assert_eq!(song().apply(&SetTempoAt { at: 1.0, bpm: 961.0 }), Err(TempoError::TempoOutOfRange { bpm: 961.0 }));
+    assert_eq!(song().apply(&SetTempoAt { at: -1.0, bpm: 90.0 }), Err(TempoError::BeforeTheStart { at: -1.0 }));
 }
 
 #[test]
@@ -387,8 +387,8 @@ fn json_reads_through_from_points_and_round_trips() {
     assert_eq!(times(&map), [10.0, 20.0]);
     let again: TempoMap = serde_json::from_str(&serde_json::to_string(&map).unwrap()).unwrap();
     assert_eq!(again, map);
-    let action: TempoAction = serde_json::from_str(r#"{"action": "set_tempo", "at": 12.5, "bpm": 96}"#).unwrap();
-    assert_eq!(action, SetTempo { at: 12.5, bpm: 96.0 });
+    let action: TempoAction = serde_json::from_str(r#"{"action": "set_tempo_at", "at": 12.5, "bpm": 96}"#).unwrap();
+    assert_eq!(action, SetTempoAt { at: 12.5, bpm: 96.0 });
 }
 
 #[test]

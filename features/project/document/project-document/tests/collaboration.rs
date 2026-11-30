@@ -2,7 +2,10 @@
 //! undo takes back, and a hundred copies converging over a lossy network.
 
 use item::{Item, ItemAction, ItemId, KindValue};
+use marker::{MarkId, Marker, MarkerAction};
+use mixer::MixerAction;
 use project::{HistoryAction, ProjectAction, ProjectState};
+use routing::{RoutingAction, Send, SendId};
 use project_document::ProjectDocument;
 use track::{Track, TrackAction, TrackId};
 
@@ -80,22 +83,26 @@ fn two_people_reordering_at_once_never_duplicate_a_track() {
 #[test]
 fn undo_takes_back_your_own_step_and_leaves_theirs() {
     let (cody, carter) = two_copies();
-    cody.execute_all(&[TrackAction::SetMute {
-        id: TrackId(1),
+    cody.execute_all(&[MixerAction::SetMute {
+        id: TrackId(1).into(),
         muted: true,
     }
     .into()])
         .unwrap();
     carter
-        .execute_all(&[TrackAction::SetVolume { id: TrackId(2), gain: 0.5 }.into()])
+        .execute_all(&[MixerAction::SetVolume {
+            id: TrackId(2).into(),
+            gain: 0.5,
+        }
+        .into()])
         .unwrap();
     sync(&cody, &carter);
     let change = cody.execute_all(&[ProjectAction::History(HistoryAction::Undo)]).unwrap();
     carter.import_all(&[change]);
     for copy in [&cody, &carter] {
-        let tracks = copy.state().tracks;
-        assert!(!tracks.get(TrackId(1)).unwrap().muted, "Cody's mute is taken back");
-        assert_eq!(tracks.get(TrackId(2)).unwrap().gain, 0.5, "Carter's volume stays");
+        let mixer = copy.state().mixer;
+        assert!(!mixer.strip(TrackId(1)).muted, "Cody's mute is taken back");
+        assert_eq!(mixer.strip(TrackId(2)).gain, 0.5, "Carter's volume stays");
     }
 }
 
@@ -104,10 +111,10 @@ fn every_change_reaches_whoever_follows_the_document() {
     let (cody, carter) = two_copies();
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = seen.clone();
-    carter.on_change(move |project| log.lock().unwrap().push(project.tracks.get(TrackId(1)).unwrap().muted));
+    carter.on_change(move |project| log.lock().unwrap().push(project.mixer.strip(TrackId(1)).muted));
     let change = cody
-        .execute_all(&[TrackAction::SetMute {
-            id: TrackId(1),
+        .execute_all(&[MixerAction::SetMute {
+            id: TrackId(1).into(),
             muted: true,
         }
         .into()])
@@ -115,8 +122,8 @@ fn every_change_reaches_whoever_follows_the_document() {
     carter.import_all(&[change]);
     carter.execute_all(&[ProjectAction::History(HistoryAction::Redo)]).unwrap_err();
     carter
-        .execute_all(&[TrackAction::SetMute {
-            id: TrackId(1),
+        .execute_all(&[MixerAction::SetMute {
+            id: TrackId(1).into(),
             muted: false,
         }
         .into()])
@@ -173,9 +180,13 @@ fn a_hundred_copies_converge_over_a_lossy_network() {
                 position: random.below(60) as f64,
             }
             .into(),
-            (7, _) => TrackAction::SetVolume {
-                id: track,
+            (7, _) => MixerAction::SetVolume {
+                id: track.into(),
                 gain: random.below(4) as f64 / 4.0,
+            }
+            .into(),
+            (8, _) => MarkerAction::AddMarker {
+                marker: Marker::new(MarkId(next_item), random.below(60) as f64, "m"),
             }
             .into(),
             _ => ItemAction::RemoveItem {
@@ -213,4 +224,36 @@ fn a_hundred_copies_converge_over_a_lossy_network() {
     assert!(copies.iter().all(|copy| copy.state() == first), "every copy is identical");
     assert!(lost > sent / 10, "messages really were lost: {lost} of {sent}");
     assert!(first.items.all().len() > 10, "and the edits are there");
+}
+
+#[test]
+fn edits_to_different_fields_of_one_send_both_survive() {
+    let (cody, carter) = two_copies();
+    cody.execute_all(&[RoutingAction::AddSend {
+        send: Send::to_track(SendId(1), TrackId(1), TrackId(2)),
+    }
+    .into()])
+        .unwrap();
+    sync(&cody, &carter);
+    cody.execute_all(&[RoutingAction::SetSendLevel { id: SendId(1), gain: 0.5 }.into()]).unwrap();
+    carter.execute_all(&[RoutingAction::SetSendPan { id: SendId(1), pan: -1.0 }.into()]).unwrap();
+    sync(&cody, &carter);
+    assert_eq!(cody.state(), carter.state());
+    let send = cody.state().routing.send(SendId(1)).unwrap().clone();
+    assert_eq!((send.gain, send.pan), (0.5, -1.0));
+}
+
+#[test]
+fn a_document_from_step_two_reads_its_tracks_levels_into_the_mixer() {
+    let doc = loro::LoroDoc::new();
+    let record = doc.get_map("tracks").insert_container("4", loro::LoroMap::new()).unwrap();
+    record.insert("name", "Bass").unwrap();
+    record.insert("gain", 0.5).unwrap();
+    record.insert("muted", true).unwrap();
+    doc.get_movable_list("track-order").insert(0, "4").unwrap();
+    doc.commit();
+    let copy = ProjectDocument::new(9);
+    copy.import_all(&[doc.export(loro::ExportMode::all_updates()).unwrap()]);
+    let strip = copy.state().mixer.strip(TrackId(4));
+    assert_eq!((strip.gain, strip.muted, strip.pan), (0.5, true, 0.0));
 }

@@ -1,0 +1,415 @@
+//! What a REAPER project holds beyond tracks and items, carried onto the
+//! project's parts: the tempo map, markers and regions, the master's
+//! strip, each track's strip, parent send, receives and hardware outputs,
+//! effect chains (each effect as its id and its raw state) and envelopes.
+//! Each rule cites the old loader's where it had one
+//! (`daw/standalone/src/project_loader.rs` at `6985ad98f`).
+
+use automation::{Envelope, EnvelopeId, Mode, Point, Shape, Target};
+use fx_chain::{Chain, ChainSlots, EffectId, Slot, SlotId};
+use marker::{MarkId, Marker, Marks, Region};
+use mixer::{Input, Monitoring, Strip};
+use routing::{Channels, Destination, MidiRoute, Send, SendId, Tap};
+use rpp::{
+    FxChainNode, FxPlugin, PluginType, ReaperProject,
+    facade::{MidiDestinationChannel, MidiSourceChannel},
+    types::{
+        envelope::EnvelopePointShape,
+        track::{MonitorMode, TrackSoloState},
+    },
+};
+use tempo_map::{TempoMap, TimeSignature};
+use track::TrackId;
+
+use crate::{Notes, Place, What, track_id};
+
+/// The tempo map: the project's tempo and meter (`TEMPO`), and every
+/// change (`TEMPOENVEX`'s points), shapes and meters with them.
+pub(crate) fn tempo(file: &ReaperProject) -> TempoMap {
+    let envelope = file.tempo_envelope.as_ref();
+    let (bpm, signature) = match (file.properties.tempo, envelope) {
+        (Some((bpm, numerator, denominator, _)), _) => (bpm, TimeSignature::new(numerator.max(1) as u32, denominator.max(1) as u32)),
+        (None, Some(envelope)) => (
+            envelope.default_tempo,
+            TimeSignature::new(
+                envelope.default_time_signature.0.max(1) as u32,
+                envelope.default_time_signature.1.max(1) as u32,
+            ),
+        ),
+        (None, None) => (120.0, TimeSignature::COMMON),
+    };
+    let points = envelope.map(|envelope| envelope.to_tempo_map().points().to_vec()).unwrap_or_default();
+    TempoMap::from_points(bpm, signature, points)
+}
+
+/// REAPER's colour: its native value with `0x1000000` set when one is
+/// chosen; without the flag, the ruler's own.
+fn color(native: i32) -> Option<u32> {
+    let native = native as u32;
+    (native & 0x0100_0000 != 0).then_some(native & 0x00ff_ffff)
+}
+
+/// Markers and regions, with REAPER's numbers, colours and lanes,
+/// numbered in time order so opening a file twice gives the same ids.
+pub(crate) fn marks(file: &ReaperProject) -> Marks {
+    let in_order = |list: &[rpp::MarkerRegion]| {
+        let mut list: Vec<rpp::MarkerRegion> = list.to_vec();
+        list.sort_by(|a, b| {
+            a.position
+                .total_cmp(&b.position)
+                .then(a.end_position.unwrap_or(a.position).total_cmp(&b.end_position.unwrap_or(b.position)))
+                .then(a.id.cmp(&b.id))
+                .then(a.name.cmp(&b.name))
+        });
+        list
+    };
+    let (markers, regions) = (in_order(&file.markers_regions.markers), in_order(&file.markers_regions.regions));
+    let number = |id: i32| u32::try_from(id).ok();
+    let lane = |lane: Option<i32>| lane.and_then(|lane| u32::try_from(lane).ok());
+    let mut next = 0;
+    let mut id = || {
+        next += 1;
+        MarkId(next)
+    };
+    let markers: Vec<Marker> = markers
+        .iter()
+        .map(|from| Marker {
+            color: color(from.color),
+            lane: lane(from.lane),
+            number: number(from.id),
+            ..Marker::new(id(), from.position, from.name.clone())
+        })
+        .collect();
+    let regions: Vec<Region> = regions
+        .iter()
+        .map(|from| Region {
+            color: color(from.color),
+            lane: lane(from.lane),
+            number: number(from.id),
+            ..Region::new(id(), from.position, from.end_position.unwrap_or(from.position), from.name.clone())
+        })
+        .collect();
+    Marks::from_parts(markers, regions, [])
+}
+
+/// The master's strip: `MASTER_VOLUME`'s volume and pan, and
+/// `MASTERMUTESOLO`'s lowest bit for mute.
+pub(crate) fn master(file: &ReaperProject, notes: &mut Notes) -> Strip {
+    let properties = &file.properties;
+    let (gain, pan) = properties.master_volume.map_or((1.0, 0.0), |(gain, pan, ..)| (gain, pan));
+    if gain > mixer::MAX_GAIN {
+        notes.add(&Place::Master, What::GainClamped { gain });
+    }
+    Strip {
+        gain: gain.clamp(0.0, mixer::MAX_GAIN),
+        pan: pan.clamp(-1.0, 1.0),
+        muted: properties.master_mute_solo.is_some_and(|bits| bits & 1 != 0),
+        ..Strip::default()
+    }
+}
+
+/// A track's strip: `VOLPAN`, `MUTESOLO` (`project_loader.rs:371-383`),
+/// `IPHASE`, and `REC`'s arm, input and monitoring.
+pub(crate) fn strip(from: &rpp::Track, place: &Place, notes: &mut Notes) -> Strip {
+    let (gain, pan) = from.volpan.as_ref().map_or((1.0, 0.0), |volpan| (volpan.volume, volpan.pan));
+    let (muted, soloed) = from.mutesolo.as_ref().map_or((false, false), |mutesolo| {
+        (mutesolo.mute, !matches!(mutesolo.solo, TrackSoloState::NoSolo))
+    });
+    if gain > mixer::MAX_GAIN {
+        notes.add(place, What::GainClamped { gain });
+    }
+    let record = from.record.as_ref();
+    Strip {
+        gain: gain.clamp(0.0, mixer::MAX_GAIN),
+        pan: pan.clamp(-1.0, 1.0),
+        muted,
+        soloed,
+        inverted: from.invert_phase,
+        armed: record.is_some_and(|record| record.armed),
+        monitoring: match record.map(|record| &record.monitor) {
+            Some(MonitorMode::On) => Monitoring::On,
+            Some(MonitorMode::Auto) => Monitoring::Auto,
+            Some(MonitorMode::Off | MonitorMode::Unknown(_)) | None => Monitoring::Off,
+        },
+        input: record.and_then(|record| input(record.input)),
+    }
+}
+
+/// `I_RECINPUT`: below 0 nothing; `& 4096` MIDI (device in bits 5–10, 63
+/// every one; channel in bits 0–4, 0 every one); else audio, the input in
+/// the low 10 bits.
+fn input(field: i32) -> Option<Input> {
+    let field = u32::try_from(field).ok()?;
+    if field & 4096 != 0 {
+        let device = (field >> 5) & 63;
+        let channel = field & 31;
+        return Some(Input::Midi {
+            device: (device != 63).then_some(device as u8),
+            channel: (1..=16).contains(&channel).then_some(channel as u8),
+        });
+    }
+    Some(Input::Audio { channel: field & 1023 })
+}
+
+/// A channel field as REAPER writes it: the first channel (0 is 1/2, 2 is
+/// 3/4), `| 1024` for mono, more pairs above bit 10; below 0, none
+/// (`channels_from_rpp`, `project_loader.rs:1980`).
+fn channels(field: i32) -> Option<Channels> {
+    let field = u32::try_from(field).ok()?;
+    let pairs = (field >> 11) & 0x1f;
+    Some(Channels {
+        start: field & 0x3ff,
+        count: if field & 1024 != 0 { 1 } else { 2 * pairs.max(1) },
+    })
+}
+
+/// Every track's receives as sends from their sources (`AUXRECV`, read as
+/// `project_loader.rs:1280-1300` did), then every hardware output
+/// (`HWOUT`). A receive whose source isn't a track is noted.
+pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> Vec<Send> {
+    let mut sends = Vec::new();
+    let mut next = 0;
+    let mut id = || {
+        next += 1;
+        SendId(next)
+    };
+    for (n, track) in file.tracks.iter().enumerate() {
+        let place = Place::Track {
+            track: n + 1,
+            name: track.name.clone(),
+        };
+        let mut unroutable = 0;
+        for receive in &track.receives {
+            let source = usize::try_from(receive.source_track_index).ok().filter(|source| *source < file.tracks.len());
+            let Some(source) = source else {
+                unroutable += 1;
+                continue;
+            };
+            let mapping = receive.midi_channel_mapping();
+            sends.push(Send {
+                gain: receive.volume,
+                pan: receive.pan,
+                muted: receive.mute,
+                mono: receive.mono_sum,
+                inverted: receive.invert_polarity,
+                tap: Tap::from_reaper(receive.mode),
+                audio: channels(receive.source_audio_channels),
+                midi: (receive.midi_channels >= 0 && receive.midi_channels & 0x1f != 31).then_some(MidiRoute {
+                    from_channel: match mapping.source {
+                        MidiSourceChannel::Channel(channel) => Some(channel),
+                        MidiSourceChannel::All => None,
+                    },
+                    to_channel: match mapping.destination {
+                        MidiDestinationChannel::Channel(channel) => Some(channel),
+                        MidiDestinationChannel::Original => None,
+                    },
+                }),
+                ..Send::new(
+                    id(),
+                    track_id(source),
+                    Destination::Track {
+                        track: track_id(n),
+                        channels: channels(receive.dest_audio_channels).unwrap_or_default(),
+                    },
+                )
+            });
+        }
+        if unroutable > 0 {
+            notes.add(&place, What::Receives { count: unroutable });
+        }
+        for output in &track.hardware_outputs {
+            sends.push(Send {
+                gain: output.volume,
+                pan: output.pan,
+                muted: output.mute,
+                inverted: output.invert_polarity,
+                tap: Tap::from_reaper(output.send_mode),
+                audio: channels(output.send_source_channel),
+                ..Send::new(
+                    id(),
+                    track_id(n),
+                    Destination::Hardware {
+                        outputs: channels(output.output_index).unwrap_or_default(),
+                    },
+                )
+            });
+        }
+    }
+    sends
+}
+
+/// The tracks whose parent send is off (`MAINSEND 0`).
+pub(crate) fn parent_send_off(file: &ReaperProject) -> Vec<TrackId> {
+    file.tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, track)| track.master_send.as_ref().is_some_and(|send| !send.enabled))
+        .map(|(n, _)| track_id(n))
+        .collect()
+}
+
+/// Effect ids and envelopes are numbered as they're met.
+#[derive(Default)]
+pub(crate) struct Numbers {
+    slot: u64,
+    envelope: u64,
+}
+
+impl Numbers {
+    fn slot(&mut self) -> SlotId {
+        self.slot += 1;
+        SlotId(self.slot)
+    }
+
+    fn envelope(&mut self) -> EnvelopeId {
+        self.envelope += 1;
+        EnvelopeId(self.envelope)
+    }
+}
+
+/// An effect's id, as the host will find it: its format and its file
+/// (`vst3:Pro-Q 3.vst3`, `js:utility/volume`).
+fn effect_id(plugin: &FxPlugin) -> EffectId {
+    let format = match &plugin.plugin_type {
+        PluginType::Vst => "vst",
+        PluginType::Vst3 => "vst3",
+        PluginType::Au => "au",
+        PluginType::Js => "js",
+        PluginType::Clap => "clap",
+        PluginType::Video => "video",
+        PluginType::Other(other) => other.as_str(),
+    };
+    let file = if plugin.file.is_empty() { &plugin.name } else { &plugin.file };
+    EffectId::new(format!("{}:{file}", format.to_lowercase()))
+}
+
+/// A chain's effects as slots, and their parameter envelopes. Each slot's
+/// state is the plugin's block as REAPER wrote it, raw. A container
+/// (REAPER 7's) and an effect run in parallel with the one before are
+/// noted: a chain here is one effect after another.
+pub(crate) fn chain(
+    chain: Chain,
+    nodes: &[FxChainNode],
+    numbers: &mut Numbers,
+    place: &Place,
+    notes: &mut Notes,
+) -> (ChainSlots, Vec<Envelope>) {
+    let mut slots = Vec::new();
+    let mut envelopes = Vec::new();
+    for node in nodes {
+        let plugin = match node {
+            FxChainNode::Plugin(plugin) => plugin,
+            FxChainNode::Container(container) => {
+                notes.add(place, What::FxContainer { name: container.name.clone() });
+                continue;
+            }
+        };
+        if plugin.parallel {
+            notes.add(place, What::ParallelFx { name: plugin.name.clone() });
+        }
+        let id = numbers.slot();
+        let state = if plugin.raw_block.is_empty() { plugin.state_data.join("\n") } else { plugin.raw_block.clone() };
+        slots.push(Slot {
+            enabled: !plugin.bypassed,
+            offline: plugin.offline,
+            state: (!state.is_empty()).then_some(state),
+            ..Slot::new(id, effect_id(plugin), plugin.custom_name.clone().unwrap_or_else(|| plugin.name.clone()))
+        });
+        for from in &plugin.param_envelopes {
+            if !from.automation_items.is_empty() {
+                notes.add(place, What::AutomationItems { count: from.automation_items.len() });
+            }
+            // A parameter's envelope runs 0 to its range's top (`range_max`).
+            let scale = if from.range_max > 0.0 { from.range_max } else { 1.0 };
+            envelopes.push(Envelope {
+                points: from.points.iter().map(|point| Point::new(point.time, point.value / scale)).collect(),
+                mode: if from.active { mode(from.mode) } else { Mode::Off },
+                visible: from.visible,
+                armed: from.armed,
+                ..Envelope::new(
+                    numbers.envelope(),
+                    Target::Parameter {
+                        slot: id,
+                        index: from.param.index,
+                    },
+                )
+            });
+        }
+    }
+    (ChainSlots { chain, slots }, envelopes)
+}
+
+/// REAPER's automation mode number (0 trim/read … 4 latch, 5 latch preview).
+fn mode(number: i32) -> Mode {
+    match number {
+        1 => Mode::Read,
+        2 => Mode::Touch,
+        3 => Mode::Write,
+        4 => Mode::Latch,
+        5 => Mode::LatchPreview,
+        _ => Mode::TrimRead,
+    }
+}
+
+/// A track's (or the master's) envelopes, by REAPER's chunk name
+/// (`convert_track_envelope`, `project_loader.rs:1096`): volume and pan
+/// before and after the effects, width, mute (its value turned over:
+/// REAPER's 1 plays); any other kind kept by name. A track envelope has
+/// no mode of its own in the file: one that plays is trim/read.
+pub(crate) fn envelopes(
+    owner: Option<TrackId>,
+    from: &[rpp::Envelope],
+    numbers: &mut Numbers,
+    place: &Place,
+    notes: &mut Notes,
+) -> Vec<Envelope> {
+    let mut envelopes = Vec::new();
+    for envelope in from {
+        let name = envelope.envelope_type.as_str();
+        let target = match (owner, name) {
+            (Some(track), "VOLENV2") => Target::Volume(track),
+            (Some(track), "VOLENV") => Target::VolumePreFx(track),
+            (Some(track), "PANENV2") => Target::Pan(track),
+            (Some(track), "PANENV") => Target::PanPreFx(track),
+            (Some(track), "WIDTHENV2") => Target::Width(track),
+            (Some(track), "WIDTHENV") => Target::WidthPreFx(track),
+            (Some(track), "MUTEENV" | "MUTEENV2") => Target::Mute(track),
+            (Some(track), _) => Target::Other {
+                track,
+                name: name.to_string(),
+            },
+            (None, "VOLENV2" | "VOLENV") => Target::MasterVolume,
+            (None, "PANENV2" | "PANENV") => Target::MasterPan,
+            (None, _) => {
+                notes.add(place, What::Envelopes { count: 1 });
+                continue;
+            }
+        };
+        if !envelope.automation_items.is_empty() {
+            notes.add(place, What::AutomationItems { count: envelope.automation_items.len() });
+        }
+        let mute = matches!(target, Target::Mute(_));
+        let default_shape = Shape::from_reaper(envelope.default_shape);
+        envelopes.push(Envelope {
+            points: envelope
+                .points
+                .iter()
+                .map(|point| Point {
+                    at: point.position,
+                    value: if mute { 1.0 - point.value.clamp(0.0, 1.0) } else { point.value },
+                    shape: match point.shape {
+                        EnvelopePointShape::Default => default_shape,
+                        shape => Shape::from_reaper(shape as i32),
+                    },
+                    tension: point.bezier_tension.unwrap_or(0.0),
+                })
+                .collect(),
+            mode: if envelope.active { Mode::TrimRead } else { Mode::Off },
+            visible: envelope.visible,
+            armed: envelope.armed,
+            height: u32::try_from(envelope.lane_height).ok().filter(|height| *height > 0),
+            ..Envelope::new(numbers.envelope(), target)
+        });
+    }
+    envelopes
+}

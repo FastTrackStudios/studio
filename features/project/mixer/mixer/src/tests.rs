@@ -101,10 +101,10 @@ fn mute_silences_a_strip() {
 }
 
 #[test]
-fn polarity_is_kept_and_left_to_the_fader() {
+fn polarity_turns_the_mix_over() {
     let flipped = after(SetPolarity { id: t(2).into(), inverted: true });
     assert!(flipped.strip(t(2)).inverted);
-    assert_eq!(flipped.mix(&tracks(), &routing(), t(2)), Mix::UNITY);
+    assert_eq!(flipped.mix(&tracks(), &routing(), t(2)), Mix { left: -1.0, right: -1.0 });
     assert_eq!(
         apply(&Mixer::default(), SetPolarity { id: t(9).into(), inverted: true }),
         Err(MixerError::NoSuchTrack { id: t(9) })

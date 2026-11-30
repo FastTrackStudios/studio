@@ -173,6 +173,12 @@ impl Mix {
     /// Unchanged.
     pub const UNITY: Mix = Mix { left: 1.0, right: 1.0 };
 
+    /// A strip's volume panned by its pan, turned over if its polarity is.
+    fn of_strip(strip: &Strip) -> Mix {
+        let sign = if strip.inverted { -1.0 } else { 1.0 };
+        Mix::of(sign * strip.gain, strip.pan)
+    }
+
     /// `gain` panned to `pan` by the [`balance`] law.
     pub fn of(gain: f64, pan: f64) -> Mix {
         let (left, right) = balance(pan);
@@ -258,19 +264,20 @@ impl Mixer {
     }
 
     /// What `track`'s fader does to its sound: muted or [`Pass::Off`] is
-    /// silent; otherwise its volume panned by [`balance`], polarity aside
-    /// (the fader applies it). Where the sound goes is [`pass`](Self::pass).
+    /// silent; otherwise its volume panned by [`balance`], each side's gain
+    /// negative when its polarity is inverted. Where the sound goes is
+    /// [`pass`](Self::pass).
     pub fn mix(&self, tracks: &Tracks, routing: &Routing, track: TrackId) -> Mix {
         let strip = self.strip(track);
         if tracks.get(track).is_none() || strip.muted || self.pass(tracks, routing, track) == Pass::Off {
             return Mix::SILENT;
         }
-        Mix::of(strip.gain, strip.pan)
+        Mix::of_strip(&strip)
     }
 
     /// The master's fader.
     pub fn master_mix(&self) -> Mix {
-        if self.master.muted { Mix::SILENT } else { Mix::of(self.master.gain, self.master.pan) }
+        if self.master.muted { Mix::SILENT } else { Mix::of_strip(&self.master) }
     }
 
     /// What `track` does while something is soloed, [`Pass::On`] when

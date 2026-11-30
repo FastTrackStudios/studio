@@ -49,7 +49,7 @@ fn time_selection_puts_the_cursor_at_its_start_and_clears() {
 #[test]
 fn loop_range() {
     assert_eq!(
-        apply(SetLoopRange {
+        apply(MarkLoopRange {
             range: Some(range(0.0, 2.0))
         })
         .unwrap()
@@ -58,7 +58,7 @@ fn loop_range() {
         Some(range(0.0, 2.0))
     );
     assert_eq!(
-        apply(SetLoopRange {
+        apply(MarkLoopRange {
             range: Some(range(2.0, 2.0))
         }),
         Err(TimelineError::EmptyRange { start: 2.0, end: 2.0 })

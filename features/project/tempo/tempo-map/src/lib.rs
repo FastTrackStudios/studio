@@ -286,7 +286,7 @@ impl TempoMap {
     pub fn apply(&self, action: &TempoAction) -> Result<TempoMap, TempoError> {
         let mut next = self.clone();
         match action {
-            TempoAction::SetTempo { at, bpm } => {
+            TempoAction::SetTempoAt { at, bpm } => {
                 TempoPoint::new(*at, *bpm).check()?;
                 match self.index_at(*at) {
                     Some(index) => next.points[index].bpm = *bpm,
@@ -668,9 +668,9 @@ impl Cursor {
 }
 
 /// Everything anyone can do to the tempo map. As JSON an action is
-/// `{"action": "set_tempo", "at": 12.5, "bpm": 96}`.
+/// `{"action": "set_tempo_at", "at": 12.5, "bpm": 96}`.
 ///
-/// Covers the old `TEMPO_SET` (set_tempo), `TEMPO_MAP_SET`
+/// Covers the old `TEMPO_SET` (set_tempo_at), `TEMPO_MAP_SET`
 /// (replace_tempo_map), `ARRANGE_TEMPO`'s edits (add, move, remove a
 /// point, set its tempo or meter) and the TempoMap service's setters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -678,7 +678,7 @@ impl Cursor {
 pub enum TempoAction {
     /// Set the tempo at `at` seconds: the point there changes, or at the
     /// start the song's own tempo does, or a step is added there.
-    SetTempo { at: f64, bpm: f64 },
+    SetTempoAt { at: f64, bpm: f64 },
     /// Add a tempo change. There mustn't be one at that time already.
     AddTempoPoint { point: TempoPoint },
     /// Take away the `index`th change (from 0, in time order).

@@ -169,7 +169,7 @@ pub struct ChainSlots {
     pub slots: Vec<Slot>,
 }
 
-/// Every chain that has an effect in it.
+/// Every chain that has an effect in it, by owner.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct FxChains {
@@ -242,8 +242,9 @@ impl FxChains {
         let n = match self.chains.iter().position(|chains| chains.chain == chain) {
             Some(n) => n,
             None => {
-                self.chains.push(ChainSlots { chain, slots: Vec::new() });
-                self.chains.len() - 1
+                let n = self.chains.partition_point(|other| other.chain < chain);
+                self.chains.insert(n, ChainSlots { chain, slots: Vec::new() });
+                n
             }
         };
         &mut self.chains[n].slots

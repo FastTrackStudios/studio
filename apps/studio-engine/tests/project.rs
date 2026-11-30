@@ -15,6 +15,7 @@ use std::{
 
 use audio_item::AudioItemAction;
 use item::{ItemAction, ItemId};
+use mixer::MixerAction;
 use project::{HistoryAction, Project, ProjectAction};
 use studio_engine::{Config, Engine, EngineAction, Output};
 use time::SampleRate;
@@ -277,8 +278,8 @@ fn rendering_allocates_nothing_while_another_thread_edits() {
                     .unwrap();
                 engine
                     .execute(EngineAction::Project(
-                        TrackAction::SetVolume {
-                            id: TrackId(1),
+                        MixerAction::SetVolume {
+                            id: TrackId(1).into(),
                             gain: f64::from(edits % 4) / 4.0,
                         }
                         .into(),
@@ -317,6 +318,8 @@ fn every_processor_shows_in_the_meters_and_none_is_over_budget() {
             "audio items",
             "track fader",
             "audio items",
+            "track fader",
+            // The master's.
             "track fader",
             "outlet",
             "wake-up lateness"
@@ -381,22 +384,28 @@ fn undoing_each_action_restores_the_render_from_before_it() {
         project(ItemAction::SetRate { id: ItemId(2), rate: 2.0 }.into()),
         project(ItemAction::RemoveItem { id: ItemId(3) }.into()),
         project(
-            TrackAction::SetVolume {
-                id: TrackId(1),
+            MixerAction::SetVolume {
+                id: TrackId(1).into(),
                 gain: 0.25,
             }
             .into(),
         ),
-        project(TrackAction::SetPan { id: TrackId(2), pan: -1.0 }.into()),
         project(
-            TrackAction::SetMute {
-                id: TrackId(2),
+            MixerAction::SetPan {
+                id: TrackId(2).into(),
+                pan: -1.0,
+            }
+            .into(),
+        ),
+        project(
+            MixerAction::SetMute {
+                id: TrackId(2).into(),
                 muted: true,
             }
             .into(),
         ),
         project(
-            TrackAction::SetSolo {
+            MixerAction::SetSolo {
                 id: TrackId(2),
                 soloed: true,
             }
@@ -496,4 +505,67 @@ fn every_action_is_in_the_schema_once() {
     ] {
         assert_eq!(schema.matches(&format!("\"const\":\"{name}\"")).count(), 1, "{name}");
     }
+}
+
+/// Folders sum: a track inside a folder goes through the folder's fader
+/// (its volume and mute apply to the sum), and with its parent send off
+/// it goes nowhere (sends aren't played yet). The old engine's `share`.
+#[test]
+fn a_folder_s_fader_applies_to_what_is_inside_it_and_a_parent_send_off_is_silent() {
+    let fixture = Fixture::new("folders");
+    let engine = playing(&fixture);
+    let run = |actions: Vec<ProjectAction>| {
+        engine.project.execute_all(actions).expect("allowed");
+        engine
+            .execute(EngineAction::Transport(TransportAction::Seek { seconds: 0.0 }))
+            .unwrap();
+        render(&engine, 28_800)
+    };
+    // Track 2 on its own, with track 1's items gone.
+    let alone = run(vec![
+        ItemAction::RemoveItem { id: ItemId(1) }.into(),
+        ItemAction::RemoveItem { id: ItemId(2) }.into(),
+    ]);
+    assert!(alone.iter().any(|sample| *sample != 0.0), "it plays");
+    // Inside track 1, which is at half gain: half as loud, exactly.
+    let inside = run(vec![
+        TrackAction::MoveTrack {
+            id: TrackId(2),
+            to: 1,
+            parent: Some(TrackId(1)),
+        }
+        .into(),
+    ]);
+    let halved: Vec<f32> = alone.iter().map(|sample| sample * 0.5).collect();
+    assert_eq!(first_difference(&inside, &halved), None, "through the folder's fader");
+    // The folder muted mutes what's inside it.
+    let muted = run(vec![
+        MixerAction::SetMute {
+            id: TrackId(1).into(),
+            muted: true,
+        }
+        .into(),
+    ]);
+    assert!(muted.iter().all(|sample| *sample == 0.0));
+    // Unmuted, but track 2's parent send off: it goes nowhere.
+    let off = run(vec![
+        MixerAction::SetMute {
+            id: TrackId(1).into(),
+            muted: false,
+        }
+        .into(),
+        routing::RoutingAction::SetParentSend { track: TrackId(2), on: false }.into(),
+    ]);
+    assert!(off.iter().all(|sample| *sample == 0.0));
+    // The master's fader applies to everything.
+    let master = run(vec![
+        routing::RoutingAction::SetParentSend { track: TrackId(2), on: true }.into(),
+        MixerAction::SetVolume {
+            id: mixer::StripId::MASTER,
+            gain: 0.5,
+        }
+        .into(),
+    ]);
+    let quartered: Vec<f32> = alone.iter().map(|sample| sample * 0.25).collect();
+    assert_eq!(first_difference(&master, &quartered), None);
 }

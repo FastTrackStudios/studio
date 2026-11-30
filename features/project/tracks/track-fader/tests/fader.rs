@@ -4,7 +4,7 @@
 use audio::Audio;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
-use track::Mix;
+use mixer::Mix;
 use track_fader::TrackFader;
 
 architect::rt::count_allocations!();

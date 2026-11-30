@@ -237,10 +237,22 @@ fn set_midi_carries_and_remaps_a_channel() {
 }
 
 #[test]
+fn a_folder_may_send_to_a_child_whose_parent_send_is_off_and_that_child_stays_off() {
+    let off = apply(SetParentSend { track: t(2), on: false }).unwrap();
+    let into_kick = off
+        .apply(&tracks(), &AddSend { send: Send::to_track(s(13), t(1), t(2)) })
+        .expect("the kick doesn't feed its folder: no loop");
+    assert_eq!(
+        into_kick.apply(&tracks(), &SetParentSend { track: t(2), on: true }),
+        Err(RoutingError::Feedback { from: t(1), to: t(2) })
+    );
+}
+
+#[test]
 fn set_parent_send_on_and_off() {
     assert!(apply(SetParentSend { track: t(5), on: true }).unwrap().parent_send(t(5)));
     let off = apply(SetParentSend { track: t(2), on: false }).unwrap();
-    assert_eq!(off.parent_send_off(), [t(5), t(2)]);
+    assert_eq!(off.parent_send_off(), [t(2), t(5)], "by id");
     assert_eq!(apply(SetParentSend { track: t(9), on: false }), Err(RoutingError::NoSuchTrack { id: t(9) }));
 }
 
@@ -263,7 +275,9 @@ fn check_refuses_a_folder_move_that_closes_a_loop() {
             parent: Some(t(4)),
         })
         .unwrap();
-    assert_eq!(routing().check(&looped), Err(RoutingError::Feedback { from: t(4), to: t(5) }));
+    assert_eq!(routing().check(&looped), Ok(()), "the bus's parent send is off: it doesn't feed the verb");
+    let on = apply(SetParentSend { track: t(5), on: true }).unwrap();
+    assert_eq!(on.check(&looped), Err(RoutingError::Feedback { from: t(4), to: t(5) }));
 }
 
 #[test]

@@ -233,7 +233,7 @@ impl Timeline {
                 }
                 presence.time_selection = *range;
             }
-            TimelineAction::SetLoopRange { range } => {
+            TimelineAction::MarkLoopRange { range } => {
                 if let Some(range) = range {
                     range.check()?;
                 }
@@ -314,7 +314,7 @@ pub enum TimelineAction {
         range: Option<Range>,
     },
     /// Mark a stretch to loop, or none.
-    SetLoopRange {
+    MarkLoopRange {
         #[serde(default)]
         range: Option<Range>,
     },

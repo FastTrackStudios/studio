@@ -16,11 +16,12 @@
 //!
 //! **The rule:** the routing graph never loops. Its edges are every send
 //! between tracks (muted ones too: they can be unmuted) and every track
-//! into its folder (parent send on or off: it can be turned on). A send
-//! that would close a loop is refused (`SEND_ADD`: "Refused when it would
-//! feed back (`to` feeds `from`, or is inside it)"), and so is a folder
-//! move that would ([`Routing::check`], which the project runs after every
-//! track action).
+//! into its folder while its parent send is on (off, it doesn't feed the
+//! folder: REAPER lets a folder send to such a child). A send that would
+//! close a loop is refused (`SEND_ADD`: "Refused when it would feed back
+//! (`to` feeds `from`, or is inside it)"), and so is turning a parent send
+//! on, or a folder move ([`Routing::check`], which the project runs after
+//! every track action), that would.
 //!
 //! **Not here:** the master's own hardware outputs (the master isn't a
 //! track yet), a parent send's channel offset (`MAINSEND`'s second field),
@@ -184,7 +185,8 @@ impl Send {
         Send::new(id, from, Destination::Hardware { outputs: Channels::STEREO })
     }
 
-    fn new(id: SendId, from: TrackId, to: Destination) -> Send {
+    /// A post-fader stereo send at unity, centred, from `from` to `to`.
+    pub fn new(id: SendId, from: TrackId, to: Destination) -> Send {
         Send {
             id,
             from,
@@ -238,9 +240,10 @@ fn check_pan(pan: f64) -> Result<(), RoutingError> {
 /// Every send, and which tracks don't go to their parent.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Routing {
+    /// By id.
     #[serde(default)]
     sends: Vec<Send>,
-    /// Tracks whose parent send is off: they reach their folder (or the
+    /// By id: tracks whose parent send is off: they reach their folder (or the
     /// master) only through their sends. Every other track's is on.
     #[serde(default)]
     parent_send_off: Vec<TrackId>,
@@ -258,15 +261,16 @@ impl Routing {
                 routing.parent_send_off.push(track);
             }
         }
+        routing.parent_send_off.sort();
         for send in sends {
             if routing.send(send.id).is_none() && routing.check_send(&send, tracks).is_ok() {
-                routing.sends.push(send);
+                routing.insert(send);
             }
         }
         routing
     }
 
-    /// Every send, in the order they were added.
+    /// Every send, by id.
     pub fn sends(&self) -> &[Send] {
         &self.sends
     }
@@ -300,7 +304,8 @@ impl Routing {
     }
 
     /// Whether sound from `from` can reach `to` (or `from` is `to`):
-    /// through sends between tracks and folders, whatever's muted.
+    /// through sends between tracks, muted or not, and into folders
+    /// through parent sends that are on.
     pub fn feeds(&self, tracks: &Tracks, from: TrackId, to: TrackId) -> bool {
         let mut seen: Vec<TrackId> = Vec::new();
         let mut left = alloc::vec![from];
@@ -312,7 +317,7 @@ impl Routing {
                 continue;
             }
             seen.push(at);
-            left.extend(tracks.get(at).and_then(|track| track.parent));
+            left.extend(tracks.get(at).and_then(|track| track.parent).filter(|_| self.parent_send(at)));
             left.extend(self.sends_from(at).filter_map(Send::to_track_id));
         }
         false
@@ -364,6 +369,11 @@ impl Routing {
         Ok(())
     }
 
+    fn insert(&mut self, send: Send) {
+        let at = self.sends.partition_point(|other| other.id < send.id);
+        self.sends.insert(at, send);
+    }
+
     fn send_mut(&mut self, id: SendId) -> Result<&mut Send, RoutingError> {
         self.sends
             .iter_mut()
@@ -380,7 +390,7 @@ impl Routing {
                     return Err(RoutingError::SendExists { id: send.id });
                 }
                 self.check_send(send, tracks)?;
-                next.sends.push(send.clone());
+                next.insert(send.clone());
             }
             RoutingAction::RemoveSend { id } => {
                 next.send_mut(*id)?;
@@ -420,7 +430,10 @@ impl Routing {
                 next.parent_send_off.retain(|off| off != track);
                 if !on {
                     next.parent_send_off.push(*track);
+                    next.parent_send_off.sort();
                 }
+                // On again, it mustn't close a loop through a send.
+                next.check(tracks)?;
             }
         }
         Ok(next)

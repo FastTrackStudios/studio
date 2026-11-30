@@ -1,7 +1,15 @@
 extern crate std;
 use std::string::ToString;
 
+use std::{collections::BTreeSet, vec, vec::Vec};
+
+use automation::{EnvelopeId, Point};
+use fx_chain::{Chain, EffectId, Slot, SlotId};
 use item::{Fade, ItemId};
+use marker::{MarkId, Marker, Region};
+use mixer::Monitoring;
+use routing::SendId;
+use tempo_map::{TempoPoint, TimeSignature};
 use track::TrackAction;
 
 use super::*;
@@ -84,8 +92,8 @@ fn undo_and_redo_change_nothing_by_the_rule() {
     assert_eq!(song().apply(&ProjectAction::History(HistoryAction::Undo)), Ok(song()));
     assert_eq!(ProjectAction::History(HistoryAction::Redo).undo(), Undo::History);
     assert_eq!(
-        ProjectAction::from(TrackAction::SetMute {
-            id: TrackId(1),
+        ProjectAction::from(MixerAction::SetMute {
+            id: TrackId(1).into(),
             muted: true
         })
         .undo(),
@@ -96,8 +104,8 @@ fn undo_and_redo_change_nothing_by_the_rule() {
 #[test]
 fn a_batch_is_all_or_the_first_refusal() {
     let batch = [
-        ProjectAction::from(TrackAction::SetMute {
-            id: TrackId(1),
+        ProjectAction::from(MixerAction::SetMute {
+            id: TrackId(1).into(),
             muted: true,
         }),
         ItemAction::RemoveItem { id: ItemId(99) }.into(),
@@ -107,7 +115,7 @@ fn a_batch_is_all_or_the_first_refusal() {
         song().apply_all(&batch),
         Err(ProjectError::Item(ItemError::NoSuchItem { id: ItemId(99) }))
     );
-    assert!(song().apply_all(&batch[..1]).unwrap().tracks.get(TrackId(1)).unwrap().muted);
+    assert!(song().apply_all(&batch[..1]).unwrap().mixer.strip(TrackId(1)).muted);
 }
 
 #[test]
@@ -134,6 +142,7 @@ fn the_description_reads_as_json_and_back() {
     assert_eq!(project.tracks.len(), 2);
     assert_eq!(project.tracks.get(TrackId(2)).unwrap().parent, Some(TrackId(1)));
     assert_eq!(project.items.all().len(), 1);
+    assert_eq!(project.mixer.strip(TrackId(2)).gain, 0.5, "a track's strip is read from it, as step 2 wrote it");
     let again: ProjectState = serde_json::from_str(&serde_json::to_string(&project).unwrap()).unwrap();
     assert_eq!(again, project);
 }
@@ -144,8 +153,14 @@ fn every_action_reads_as_json_and_the_schema_lists_them_all() {
     assert_eq!(parse(r#"{"action": "undo"}"#), ProjectAction::History(HistoryAction::Undo));
     assert!(matches!(
         parse(r#"{"action": "set_solo", "id": 1, "soloed": true}"#),
-        ProjectAction::Track(_)
+        ProjectAction::Mixer(_)
     ));
+    assert!(matches!(parse(r#"{"action": "rename_track", "id": 1, "name": "x"}"#), ProjectAction::Track(_)));
+    assert!(matches!(parse(r#"{"action": "set_tempo_at", "at": 1, "bpm": 90}"#), ProjectAction::Tempo(_)));
+    assert!(matches!(parse(r#"{"action": "move_marker", "id": 1, "at": 2}"#), ProjectAction::Marker(_)));
+    assert!(matches!(parse(r#"{"action": "set_send_level", "id": 1, "gain": 0.5}"#), ProjectAction::Routing(_)));
+    assert!(matches!(parse(r#"{"action": "set_effect_wet", "id": 1, "wet": 0.5}"#), ProjectAction::Fx(_)));
+    assert!(matches!(parse(r#"{"action": "clear_points", "id": 1}"#), ProjectAction::Automation(_)));
     assert!(matches!(
         parse(r#"{"action": "set_fades", "id": 1, "fade_in": 0, "fade_out": 1}"#),
         ProjectAction::Item(_)
@@ -173,4 +188,182 @@ fn the_song_ends_where_its_last_item_does_muted_or_not() {
     assert_eq!(odd.song_frames(48_000), 48_000, "0.48 of a frame rounds down");
     let odd = ProjectState::from_parts([track(1)], [Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.000_011)]);
     assert_eq!(odd.song_frames(48_000), 48_001, "0.528 of a frame rounds up");
+}
+
+/// Untagged, a project action reads as the first part whose action has its
+/// name: two parts with one name would make one of them unreachable.
+#[test]
+fn every_action_name_is_used_once() {
+    let schema = serde_json::to_value(action_schema()).unwrap();
+    let mut names = Vec::new();
+    collect_names(&schema, &mut names);
+    let unique: BTreeSet<&String> = names.iter().collect();
+    assert!(names.len() > 70, "every part's actions are listed: {}", names.len());
+    assert_eq!(unique.len(), names.len(), "{names:?}");
+}
+
+fn collect_names(value: &serde_json::Value, names: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(name) = map.get("properties").and_then(|properties| properties["action"]["const"].as_str()) {
+                names.push(name.to_string());
+            }
+            for (key, inner) in map {
+                if key != "properties" {
+                    collect_names(inner, names);
+                }
+            }
+        }
+        serde_json::Value::Array(values) => values.iter().for_each(|inner| collect_names(inner, names)),
+        _ => {}
+    }
+}
+
+/// Drums (1) holding a kick (3); bass (2). Every part has something in it:
+/// a tempo change, a marker and a region, a send from the kick to the bass
+/// with the bass's parent send off, strips, an effect on the kick and one
+/// on an item, and envelopes on the kick's volume, the send and the effect.
+fn full() -> ProjectState {
+    let mut kick = track(3);
+    kick.parent = Some(TrackId(1));
+    let mut parts: Parts = ProjectState::from_parts([track(1), kick, track(2)], [item(10, 1), item(11, 3)]).into();
+    parts.tempo = TempoMap::from_points(
+        100.0,
+        TimeSignature::new(3, 4),
+        [TempoPoint {
+            signature: Some(TimeSignature::COMMON),
+            ..TempoPoint::new(4.0, 120.0)
+        }],
+    );
+    parts.marks = Marks::from_parts([Marker::new(MarkId(1), 0.0, "=START")], [Region::new(MarkId(2), 2.0, 6.0, "Verse")], ["Sections".into()]);
+    parts.sends = vec![Send::to_track(SendId(1), TrackId(3), TrackId(2))];
+    parts.parent_send_off = vec![TrackId(2)];
+    parts.master.gain = 0.8;
+    parts.tracks[1].strip = Strip {
+        gain: 0.5,
+        pan: -0.25,
+        soloed: true,
+        armed: true,
+        monitoring: Monitoring::Auto,
+        ..Strip::default()
+    };
+    parts.fx = vec![
+        ChainSlots {
+            chain: Chain::Track(TrackId(3)),
+            slots: vec![Slot::new(SlotId(1), EffectId::new("clap:fts.eq"), "EQ")],
+        },
+        ChainSlots {
+            chain: Chain::Item(ItemId(10)),
+            slots: vec![Slot::new(SlotId(2), EffectId::new("clap:fts.pitch"), "Pitch")],
+        },
+    ];
+    parts.envelopes = vec![
+        Envelope {
+            points: vec![Point::new(0.0, 1.0), Point::new(2.0, 0.5)],
+            ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(3)))
+        },
+        Envelope::new(EnvelopeId(2), Target::SendVolume(SendId(1))),
+        Envelope::new(EnvelopeId(3), Target::Parameter { slot: SlotId(1), index: 0 }),
+        Envelope::new(EnvelopeId(4), Target::ItemVolume(ItemId(10))),
+    ];
+    let project: ProjectState = parts.into();
+    assert_eq!(project.automation.envelopes().len(), 4);
+    project
+}
+
+#[test]
+fn every_part_builds_again_and_clears() {
+    let project = full();
+    let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();
+    assert_eq!(built, project);
+    assert_eq!(project.apply_all(&project.clearing_actions()), Ok(ProjectState::default()));
+    let json = serde_json::to_string(&project).unwrap();
+    assert_eq!(serde_json::from_str::<ProjectState>(&json).unwrap(), project);
+}
+
+#[test]
+fn removing_a_track_takes_what_hangs_on_it() {
+    let without_kick = full().apply(&TrackAction::RemoveTrack { id: TrackId(3) }.into()).unwrap();
+    assert!(without_kick.routing.sends().is_empty(), "its send");
+    assert_eq!(without_kick.mixer.strips().count(), 0, "its strip");
+    assert!(without_kick.fx.slots(Chain::Track(TrackId(3))).is_empty(), "its effects");
+    let left: Vec<u64> = without_kick.automation.envelopes().iter().map(|envelope| envelope.id.0).collect();
+    assert_eq!(left, [4], "envelopes on it, its send and its effect go; the item's stays");
+    let without_item = full().apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).unwrap();
+    assert!(without_item.fx.slots(Chain::Item(ItemId(10))).is_empty());
+    assert!(without_item.automation.get(EnvelopeId(4)).is_none());
+}
+
+#[test]
+fn removing_a_send_or_an_effect_takes_its_envelopes() {
+    let no_send = full().apply(&RoutingAction::RemoveSend { id: SendId(1) }.into()).unwrap();
+    assert!(no_send.automation.get(EnvelopeId(2)).is_none());
+    let no_eq = full().apply(&FxAction::RemoveEffect { id: SlotId(1) }.into()).unwrap();
+    assert!(no_eq.automation.get(EnvelopeId(3)).is_none());
+}
+
+#[test]
+fn a_folder_move_that_closes_a_loop_through_a_send_is_refused() {
+    // The kick sends to the bass; with its parent send on, the bass inside
+    // the kick would feed itself. (Off, it doesn't feed the kick: allowed.)
+    let off = full().apply(
+        &TrackAction::MoveTrack {
+            id: TrackId(2),
+            to: 2,
+            parent: Some(TrackId(3)),
+        }
+        .into(),
+    );
+    assert!(off.is_ok());
+    let on = full().apply(&RoutingAction::SetParentSend { track: TrackId(2), on: true }.into()).unwrap();
+    let refused = on.apply(
+        &TrackAction::MoveTrack {
+            id: TrackId(2),
+            to: 2,
+            parent: Some(TrackId(3)),
+        }
+        .into(),
+    );
+    assert_eq!(
+        refused,
+        Err(ProjectError::Routing(RoutingError::Feedback {
+            from: TrackId(3),
+            to: TrackId(2)
+        }))
+    );
+}
+
+#[test]
+fn each_part_is_changed_by_its_own_rule() {
+    let project = full();
+    let faster = project.apply(&TempoAction::SetSongTempo { bpm: 90.0 }.into()).unwrap();
+    assert_eq!(faster.tempo.bpm, 90.0);
+    let moved = project.apply(&MarkerAction::MoveMarker { id: MarkId(1), at: 1.0 }.into()).unwrap();
+    assert_eq!(moved.marks.marker(MarkId(1)).unwrap().at, 1.0);
+    let louder = project.apply(&MixerAction::SetVolume { id: StripId::MASTER, gain: 1.0 }.into()).unwrap();
+    assert_eq!(louder.mixer.master.gain, 1.0);
+    assert_eq!(
+        project.apply(&MixerAction::SetVolume { id: TrackId(9).into(), gain: 1.0 }.into()),
+        Err(ProjectError::Mixer(MixerError::NoSuchTrack { id: TrackId(9) }))
+    );
+    assert_eq!(
+        project.apply(&TempoAction::SetSongTempo { bpm: 0.0 }.into()),
+        Err(ProjectError::Tempo(TempoError::TempoOutOfRange { bpm: 0.0 }))
+    );
+}
+
+#[test]
+fn an_envelope_is_refused_on_a_parameter_that_isnt_there() {
+    let target = Target::Parameter { slot: SlotId(9), index: 0 };
+    assert_eq!(
+        full().apply(
+            &AutomationAction::AddEnvelope {
+                envelope: Envelope::new(EnvelopeId(9), target.clone())
+            }
+            .into()
+        ),
+        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target }))
+    );
+    let pan = Envelope::new(EnvelopeId(9), Target::Pan(TrackId(2)));
+    assert!(full().apply(&AutomationAction::AddEnvelope { envelope: pan }.into()).is_ok());
 }

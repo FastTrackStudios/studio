@@ -325,7 +325,7 @@ fn check_point(target: &Target, point: &Point) -> Result<(), AutomationError> {
     Ok(())
 }
 
-/// Every envelope, one per target.
+/// Every envelope, one per target, by id.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct Automation {
@@ -354,6 +354,7 @@ impl Automation {
             envelope.points.sort_by(|a, b| a.at.total_cmp(&b.at));
             kept.envelopes.push(envelope);
         }
+        kept.envelopes.sort_by_key(|envelope| envelope.id);
         kept
     }
 
@@ -404,7 +405,8 @@ impl Automation {
                 if envelope.points.windows(2).any(|pair| pair[1].at < pair[0].at) {
                     return Err(AutomationError::OutOfOrder);
                 }
-                next.envelopes.push(envelope.clone());
+                let at = next.envelopes.partition_point(|other| other.id < envelope.id);
+                next.envelopes.insert(at, envelope.clone());
             }
             AutomationAction::RemoveEnvelope { id } => {
                 next.envelope_mut(*id)?;

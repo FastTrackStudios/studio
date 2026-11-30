@@ -6598,10 +6598,16 @@ name = "project"
 version = "0.1.0"
 dependencies = [
  "architect",
+ "automation",
+ "fx-chain",
  "item",
+ "marker",
+ "mixer",
+ "routing",
  "schemars",
  "serde",
  "serde_json",
+ "tempo-map",
  "thiserror 2.0.21",
  "track",
 ]
@@ -6610,8 +6616,14 @@ dependencies = [
 name = "project-conformance"
 version = "0.1.0"
 dependencies = [
+ "automation",
+ "fx-chain",
  "item",
+ "marker",
+ "mixer",
  "project",
+ "routing",
+ "tempo-map",
  "track",
 ]
 
@@ -6630,10 +6642,18 @@ dependencies = [
 name = "project-document"
 version = "0.1.0"
 dependencies = [
+ "automation",
+ "fx-chain",
  "item",
  "loro",
+ "marker",
+ "mixer",
  "project",
  "project-conformance",
+ "routing",
+ "serde",
+ "serde_json",
+ "tempo-map",
  "track",
  "track-conformance",
 ]
@@ -7283,12 +7303,18 @@ name = "rpp-to-project"
 version = "0.1.0"
 dependencies = [
  "audio-item",
+ "automation",
+ "fx-chain",
  "item",
+ "marker",
  "media",
+ "mixer",
  "project",
+ "routing",
  "rpp",
  "serde",
  "serde_json",
+ "tempo-map",
  "track",
 ]
 
@@ -8108,10 +8134,12 @@ dependencies = [
  "media-store",
  "metronome",
  "midi",
+ "mixer",
  "offline-device",
  "processor",
  "project",
  "project-document",
+ "routing",
  "rpp",
  "rpp-to-project",
  "schemars",
@@ -9076,10 +9104,10 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "audio",
+ "mixer",
  "processor",
  "processor-conformance",
  "time 0.1.0",
- "track",
 ]
 
 [[package]]
