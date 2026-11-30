@@ -16,46 +16,17 @@ use crate::num::float_of;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// How a step moves toward its own values during its transition.
-///
-/// This is MA3's Accel/Decel in its "Proportional" mode, and it is what
-/// lets a two-step recipe be a *sine* rather than a triangle — which in
-/// turn is why `Waveform` can be sugar over steps instead of a parallel
-/// engine.
-///
-/// `Curve` is the general form: `accel` shapes how the move *leaves* the
-/// previous value and `decel` how it *arrives* at this one, each −1…+1
-/// (MA3's −100…+200 normalised). Negative is softer than linear — the
-/// slope at that end goes to zero at −1 — and positive is harder, twice
-/// the linear slope at +1. `Linear` and `Sine` are kept as the two
-/// spellings everyone reaches for; `Sine` is exactly `Curve` at −1/−1.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-// r[impl effects.step.ease]
-// r[impl effects.step.accel-decel]
-pub enum Ease {
-    #[default]
-    Linear,
-    /// Eases in and out — a full cycle of two `Sine` steps at
-    /// `transition: 1.0` is a sine wave. Sugar for `Curve { -1, -1 }`.
-    Sine,
-    /// `accel` bends the departure, `decel` the arrival; positive is
-    /// harder, negative softer. "Hit hard, fall soft" is `+1 / −1`.
-    Curve { accel: f32, decel: f32 },
+
+/// Shaping a transition by an [`Ease`]. A trait since `Ease` moved up into
+/// the `show` contract, which has no `cos` or `mul_add`; the maths is the
+/// old `Ease::apply`, unchanged.
+pub trait EaseCurve {
+    /// Progress through the transition, shaped.
+    #[must_use]
+    fn apply(self, t: f32) -> f32;
 }
 
-impl Ease {
-    /// The general form of this ease, so the two named ones are visibly
-    /// sugar rather than a second code path.
-    // r[impl effects.step.accel-decel] - Linear and Sine remain expressible as sugar
-    #[must_use]
-    pub const fn as_curve(self) -> (f32, f32) {
-        match self {
-            Self::Linear => (0.0, 0.0),
-            Self::Sine => (-1.0, -1.0),
-            Self::Curve { accel, decel } => (accel.clamp(-1.0, 1.0), decel.clamp(-1.0, 1.0)),
-        }
-    }
-
+impl EaseCurve for Ease {
     /// Progress through the transition, shaped: 0 at the start, 1 at
     /// the end, monotone between.
     ///
@@ -67,8 +38,7 @@ impl Ease {
     /// endpoints so they are always hit exactly. With tangents in 0…2
     /// against a secant of 1 the curve cannot turn back on itself.
     // r[impl effects.step.accel-decel] - the shaping
-    #[must_use]
-    pub fn apply(self, t: f32) -> f32 {
+    fn apply(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
         if self == Self::Linear {
             t
@@ -1545,3 +1515,6 @@ mod transform_tests {
         assert!(json.contains("measure"), "the effect does not carry timing");
     }
 }
+
+// Moved up into the `show` contract; these names keep their old paths.
+pub type Ease = show::Ease;

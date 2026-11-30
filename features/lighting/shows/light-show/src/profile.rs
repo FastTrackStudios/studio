@@ -300,41 +300,7 @@ impl AuthoredLooks {
     }
 }
 
-/// One step of a macro. The verbs an operator's two hands would do,
-/// written down.
-// r[impl profile.macros]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum MacroStep {
-    /// Hold a look by name.
-    Look(String),
-    /// Move a fader on the current page.
-    Fader { index: usize, level: f32 },
-    /// Fire a library effect by name at a level, on the macro layer.
-    Effect { name: String, level: f32 },
-    /// Flash a role. `kind` is a bump label — `bump`, `white`, `boost`,
-    /// `burst` — as `bump::Kind::label` spells it.
-    Flash { role: String, kind: String },
-    /// Wait this many beats of the `Song` master.
-    // r[impl profile.macros.beats]
-    Wait { beats: f32 },
-    /// Let go of everything the macro took.
-    // r[impl profile.macros.release]
-    Release,
-    /// Every intensity to zero, protected roles aside.
-    Blackout,
-    /// DMX output on or off — a request the host carries out.
-    Output(bool),
-}
 
-/// A named list of steps, run with timing.
-// r[impl profile.macros]
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct Macro {
-    #[serde(default)]
-    pub about: String,
-    #[serde(default)]
-    pub steps: Vec<MacroStep>,
-}
 
 /// What a page fader plays.
 // r[impl profile.pages]
@@ -1365,3 +1331,7 @@ mod tests {
         }
     }
 }
+
+// Moved up into the `show` contract; these names keep their old paths.
+pub type MacroStep = show::MacroStep;
+pub type Macro = show::Macro;

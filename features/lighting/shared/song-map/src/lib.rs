@@ -21,45 +21,14 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A position in a song, in bars and beats, counted from 1 the way
-/// musicians count.
-///
-/// `Bars { bar: 22, beat: 1.0 }` is "the downbeat of bar 22". `beat` is
-/// fractional so a hit on the *and* of 3 is `beat: 3.5` rather than a
-/// separate tick unit nobody says out loud.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-// r[impl song.position]
-// r[impl song.position.never-seconds] - the stored form is bars and beats
-pub struct Bars {
-    pub bar: u32,
-    #[serde(default = "one_beat")]
-    pub beat: f64,
-}
+// `Bars` and `Position` moved up into the `show` contract (a cue says
+// where it sits in them); these names keep their old paths.
+pub type Bars = show::Bars;
+pub type Position = show::Position;
 
-#[must_use]
-const fn one_beat() -> f64 {
-    1.0
-}
 
-impl Bars {
-    pub const START: Self = Self { bar: 1, beat: 1.0 };
 
-    #[must_use]
-    pub const fn bar(bar: u32) -> Self {
-        Self { bar, beat: 1.0 }
-    }
 
-    #[must_use]
-    pub const fn new(bar: u32, beat: f64) -> Self {
-        Self { bar, beat }
-    }
-}
-
-impl PartialOrd for Bars {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        (self.bar, self.beat).partial_cmp(&(other.bar, other.beat))
-    }
-}
 
 /// Beats per bar and what a beat is worth.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,7 +143,7 @@ impl TempoMap {
             let until = i
                 .checked_add(1)
                 .and_then(|j| self.points.get(j))
-                .map_or(position, |next| next.at.min_position(position));
+                .map_or(position, |next| min_position(next.at, position));
             let delta = beats_between(point, point.at, until) * 60.0 / point.bpm;
             seconds += delta;
         }
@@ -201,12 +170,10 @@ impl TempoMap {
     }
 }
 
-impl Bars {
-    /// The earlier of two positions.
-    #[must_use]
-    fn min_position(self, other: Self) -> Self {
-        if self < other { self } else { other }
-    }
+/// The earlier of two positions.
+#[must_use]
+fn min_position(a: Bars, b: Bars) -> Bars {
+    if a < b { a } else { b }
 }
 
 /// Beats between two positions, in one tempo point's time signature.
@@ -313,90 +280,29 @@ impl SongMap {
     }
 }
 
-/// Where a cue sits, as the author wrote it.
-///
-/// A show stores this, not the bar it resolves to: "4 bars into `CH 1`"
-/// survives cutting two bars from the verse, and bar 27 does not. The
-/// resolved [`Bars`] is what the engine runs on and is derived on load.
-///
-/// The JSON is deliberately compatible with a bare [`Bars`]: a file
-/// that says `{"bar": 22, "beat": 1.0}` still loads, as `Absolute`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-// r[impl song.relative-position] - the stored form is relative to a section
-pub enum Position {
-    /// A bar number. What the older files say, and what a position
-    /// outside any section has to be.
-    Absolute(Bars),
-    /// The last bar of the `ordinal`th section named `section` — where a
-    /// build lands and a stab goes. Listed before `Relative` because the
-    /// untagged decoder tries variants in order and this one carries a
-    /// marker field the other does not.
-    LastBar {
-        section: String,
-        #[serde(default)]
-        ordinal: usize,
-        /// Always `true`; it is what tells the two relative forms apart
-        /// in JSON.
-        last_bar: bool,
-    },
-    /// `bars` whole bars and a `beat` into the `ordinal`th section named
-    /// `section`.
-    Relative {
-        section: String,
-        #[serde(default)]
-        ordinal: usize,
-        #[serde(default)]
-        bars: u32,
-        #[serde(default = "one_beat")]
-        beat: f64,
-    },
+
+
+/// What a position means against a song map. A trait since `Position`
+/// moved up into the `show` contract; the bodies are the old methods.
+pub trait Resolve: Sized {
+    /// The bar this position lands on in `song`.
+    #[must_use]
+    fn resolve(&self, song: &SongMap) -> Option<Bars>;
+    /// The relative form of an absolute position.
+    #[must_use]
+    fn relative_to(song: &SongMap, at: Bars) -> Self;
 }
 
-impl From<Bars> for Position {
-    fn from(bars: Bars) -> Self {
-        Self::Absolute(bars)
-    }
-}
-
-impl Position {
-    /// `bars` into the first section with this name.
-    #[must_use]
-    pub fn at(section: &str, bars: u32) -> Self {
-        Self::nth(section, 0, bars)
-    }
-
-    /// `bars` into the `ordinal`th section with this name.
-    #[must_use]
-    pub fn nth(section: &str, ordinal: usize, bars: u32) -> Self {
-        Self::Relative {
-            section: section.to_string(),
-            ordinal,
-            bars,
-            beat: 1.0,
-        }
-    }
-
-    /// The last bar of the first section with this name.
-    #[must_use]
-    pub fn last_bar(section: &str) -> Self {
-        Self::LastBar {
-            section: section.to_string(),
-            ordinal: 0,
-            last_bar: true,
-        }
-    }
-
+impl Resolve for Position {
     /// The bar this lands on in a given arrangement, or `None` when the
     /// arrangement has no such section — a cue for a section the song no
     /// longer has is dropped, not placed at bar 1.
     // r[impl song.relative-position.resolved-on-load] - resolution is a function of the map, called by the loader
     // r[impl song.relative-position.duplicate-names] - the ordinal picks the occurrence
-    #[must_use]
-    pub fn resolve(&self, song: &SongMap) -> Option<Bars> {
+    fn resolve(&self, song: &SongMap) -> Option<Bars> {
         match self {
-            Self::Absolute(bars) => Some(*bars),
-            Self::Relative {
+            Position::Absolute(bars) => Some(*bars),
+            Position::Relative {
                 section,
                 ordinal,
                 bars,
@@ -405,7 +311,7 @@ impl Position {
                 let s = song.section_nth(section, *ordinal)?;
                 Some(Bars::new(s.start.bar.saturating_add(*bars), *beat))
             }
-            Self::LastBar { section, ordinal, .. } => {
+            Position::LastBar { section, ordinal, .. } => {
                 let s = song.section_nth(section, *ordinal)?;
                 let section_end_bar = s.bars.ceil();
                 #[expect(
@@ -430,15 +336,14 @@ impl Position {
     ///
     /// This is how positions that arrive absolute — a charted hit, a
     /// hand-placed cue — are written down so they move with the section.
-    #[must_use]
-    pub fn relative_to(song: &SongMap, at: Bars) -> Self {
+    fn relative_to(song: &SongMap, at: Bars) -> Position {
         let Some(index) = song.sections.iter().rposition(|s| s.start <= at && at < s.end(&song.tempo)) else {
-            return Self::Absolute(at);
+            return Position::Absolute(at);
         };
         let Some(section) = song.sections.get(index) else {
-            return Self::Absolute(at);
+            return Position::Absolute(at);
         };
-        Self::Relative {
+        Position::Relative {
             section: section.name.clone(),
             ordinal: song.ordinal_of(index),
             bars: at.bar.saturating_sub(section.start.bar),

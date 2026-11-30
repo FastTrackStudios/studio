@@ -20,6 +20,7 @@
 //! See `docs/spec/recipes.md`, `docs/spec/cues.md`, `docs/spec/profile.md`.
 
 pub mod bump;
+pub mod contract;
 pub mod canvas;
 pub mod cue;
 pub mod library;

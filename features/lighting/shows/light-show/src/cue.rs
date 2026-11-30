@@ -30,22 +30,14 @@ use crate::focus::resolve_focus_delta;
 use crate::music::{Bars, Position, SongMap};
 use crate::num::{f32_of_f64, float_of};
 use crate::recipe::{Expansion, Recipe, RecipeRef, Show, expand_recipe, expand_recipe_full};
-use crate::step::Ease;
+use crate::step::{Ease, EaseCurve};
+use song_map::Resolve;
 use crate::tricks::Fan;
 use fixture::{Attribute, ChanId};
 use patch::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-/// One fixture attribute's value within a cue — `value`'s unit depends on
-/// `attr` (see the module doc): 0.0-1.0 for level-like attributes, degrees
-/// for `Pan`/`Tilt`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CueValue {
-    pub chan: ChanId,
-    pub attr: Attribute,
-    pub value: f32,
-}
 
 /// One step of a show.
 ///
@@ -208,18 +200,6 @@ pub struct Cue {
     pub commands: Vec<String>,
 }
 
-/// A cue's colour in the list, and optionally a short label beside it.
-///
-/// Drawing only. The colour is a CSS string the surface hands straight
-/// to a stylesheet, because the list is the only thing that ever reads
-/// it.
-// r[impl cues.appearance]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Appearance {
-    pub color: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-}
 
 impl Cue {
     /// Where the clock finds this cue: the bar `at` resolved to, an
@@ -263,192 +243,17 @@ impl Cue {
     }
 }
 
-/// The four classes cue timing is written against.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AttrClass {
-    Intensity,
-    Colour,
-    Position,
-    Beam,
-}
 
-impl AttrClass {
-    // r[impl cues.timing.per-attribute] - attribute to class
-    #[must_use]
-    pub const fn of(attr: &Attribute) -> Self {
-        match attr {
-            Attribute::Dimmer => Self::Intensity,
-            Attribute::ColorAdd { .. } | Attribute::ColorWheel { .. } => Self::Colour,
-            Attribute::Pan | Attribute::Tilt | Attribute::PanFine | Attribute::TiltFine => Self::Position,
-            Attribute::Zoom
-            | Attribute::Focus
-            | Attribute::Iris
-            | Attribute::Strobe
-            | Attribute::GoboWheel { .. }
-            | Attribute::Custom(_) => Self::Beam,
-        }
-    }
 
-    const ALL: [Self; 4] = [Self::Intensity, Self::Colour, Self::Position, Self::Beam];
-}
 
-/// A delay per class, in beats, before that class's fade begins.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-// r[impl cues.delay]
-pub struct ClassDelays {
-    #[serde(default)]
-    pub intensity: f32,
-    #[serde(default)]
-    pub colour: f32,
-    #[serde(default)]
-    pub position: f32,
-    #[serde(default)]
-    pub beam: f32,
-}
 
-impl ClassDelays {
-    #[must_use]
-    pub const fn get(&self, class: AttrClass) -> f32 {
-        match class {
-            AttrClass::Intensity => self.intensity,
-            AttrClass::Colour => self.colour,
-            AttrClass::Position => self.position,
-            AttrClass::Beam => self.beam,
-        }
-    }
-}
 
-/// Per-class fades in **beats**; `None` falls back to the cue's
-/// `fade_secs`. `dimmer_out` covers an intensity that is going *down*
-/// (or out), `dimmer_in` one coming up.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-// r[impl cues.timing.per-attribute]
-pub struct CueTiming {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dimmer_in: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dimmer_out: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub position: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub beam: Option<f32>,
-    #[serde(default)]
-    pub delay: ClassDelays,
-    /// The shape of each class's fade — linear, slow, fast, s-curve,
-    /// swing — reusing the step ease. Linear unless said otherwise.
-    // r[impl cues.transition-curve]
-    #[serde(default, skip_serializing_if = "ClassEase::is_default")]
-    pub ease: ClassEase,
-}
 
-/// An ease per class. A mover that swings into place reads as designed;
-/// a straight line reads as generated.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-// r[impl cues.transition-curve]
-pub struct ClassEase {
-    #[serde(default)]
-    pub intensity: Ease,
-    #[serde(default)]
-    pub colour: Ease,
-    #[serde(default)]
-    pub position: Ease,
-    #[serde(default)]
-    pub beam: Ease,
-}
 
-impl ClassEase {
-    fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
 
-    #[must_use]
-    pub const fn get(&self, class: AttrClass) -> Ease {
-        match class {
-            AttrClass::Intensity => self.intensity,
-            AttrClass::Colour => self.colour,
-            AttrClass::Position => self.position,
-            AttrClass::Beam => self.beam,
-        }
-    }
 
-    /// The same ease on every class.
-    #[must_use]
-    pub const fn all(ease: Ease) -> Self {
-        Self {
-            intensity: ease,
-            colour: ease,
-            position: ease,
-            beam: ease,
-        }
-    }
-}
 
-/// The named curves a fade is written with, as sugar over `Ease`.
-///
-/// `Ease` cannot overshoot — its output is clamped to the move — so
-/// `Swing` is the pendulum *arrival*: it leaves softly and lands at
-/// twice the linear slope, which is what a mover swinging into its
-/// mark looks like from the floor. `SCurve` is exactly `Sine`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-// r[impl cues.transition-curve] - the named forms
-pub enum CurveName {
-    #[default]
-    Linear,
-    /// Soft departure, linear arrival.
-    Slow,
-    /// Hard departure, linear arrival.
-    Fast,
-    /// Soft both ends — `Ease::Sine`.
-    SCurve,
-    /// Soft departure, hard arrival.
-    Swing,
-}
 
-impl CurveName {
-    #[must_use]
-    pub const fn ease(self) -> Ease {
-        match self {
-            Self::Linear => Ease::Linear,
-            Self::Slow => Ease::Curve { accel: -1.0, decel: 0.0 },
-            Self::Fast => Ease::Curve { accel: 1.0, decel: 0.0 },
-            Self::SCurve => Ease::Sine,
-            Self::Swing => Ease::Curve { accel: -1.0, decel: 1.0 },
-        }
-    }
-}
-
-impl From<CurveName> for Ease {
-    fn from(name: CurveName) -> Self {
-        name.ease()
-    }
-}
-
-/// Timing for a selection within a cue, looked up before the class
-/// timing for every fixture it resolves to.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-// r[impl cues.timing-overrides]
-pub struct TimingOverride {
-    pub selection: crate::selection::Selection,
-    pub timing: CueTiming,
-}
-
-impl CueTiming {
-    fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-
-    const fn fade_beats(&self, class: AttrClass) -> Option<f32> {
-        match class {
-            AttrClass::Intensity => self.dimmer_in,
-            AttrClass::Colour => self.color,
-            AttrClass::Position => self.position,
-            AttrClass::Beam => self.beam,
-        }
-    }
-}
 
 /// A delay and a fade spread across the fixtures a cue covers, in
 /// beats. A flat `fade` (`0 → 0`, the default) leaves each fixture on
@@ -462,121 +267,14 @@ pub struct CueFan {
     pub fade: Fan,
 }
 
-/// When a dark fixture is moved to where the coming cue wants it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-// r[impl cues.mib.mode]
-pub enum MibMode {
-    /// As soon as the previous cue is taken.
-    Early,
-    /// With the next take *after* the fixture goes dark — the cue that
-    /// darkens it never moves it; the one after does.
-    // r[impl cues.mib.preference] - upon-go beside early and late
-    UponGo,
-    /// Timed to arrive just before this cue, when both cues carry a
-    /// position; otherwise the same as `Early`.
-    #[default]
-    Late,
-    None,
-}
 
-/// Whether a running effect keeps running on a fixture while it is dark
-/// and being pre-positioned.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-// r[impl cues.mib.multistep]
-pub enum MultiStep {
-    /// The effect keeps its phase with the rest of the rig.
-    #[default]
-    Running,
-    /// The effect is frozen where it was when the fixture went dark, and
-    /// resumes when it comes up.
-    Paused,
-}
 
-/// Move-in-black settings on the cue whose fixtures come up from dark.
-///
-/// `mode`, `fade_beats`, `delay_beats`, `multistep` are read from the
-/// cue the fixture comes up *in*; `preference` and `hold` describe the
-/// cue as a dark window — how good a moment it is to move through, and
-/// whether its dark fixtures must stay where they are.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-// r[impl cues.mib.mode]
-// r[impl cues.mib.timing]
-pub struct Mib {
-    #[serde(default)]
-    pub mode: MibMode,
-    /// The pre-position's own fade, in beats.
-    #[serde(default = "one_beat")]
-    pub fade_beats: f32,
-    /// Beats after the previous cue's take before the move starts.
-    #[serde(default)]
-    pub delay_beats: f32,
-    /// How good a moment this cue is to pre-position *into* (0–100).
-    /// Among the cues a fixture is dark through, the best-rated one is
-    /// where the move happens.
-    // r[impl cues.mib.preference]
-    #[serde(default = "fifty")]
-    pub preference: u8,
-    /// The fixtures dark after this cue stay where they are — a light
-    /// that must not move while dark, for a reveal.
-    // r[impl cues.mib.hold]
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub hold: bool,
-    /// Whether an effect on a fixture being pre-positioned keeps running.
-    // r[impl cues.mib.multistep]
-    #[serde(default)]
-    pub multistep: MultiStep,
-}
 
-const fn one_beat() -> f32 {
-    1.0
-}
 
-const fn fifty() -> u8 {
-    50
-}
 
-impl Default for Mib {
-    fn default() -> Self {
-        Self {
-            mode: MibMode::Late,
-            fade_beats: 1.0,
-            delay_beats: 0.0,
-            preference: 50,
-            hold: false,
-            multistep: MultiStep::Running,
-        }
-    }
-}
 
-impl Mib {
-    fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
 
-/// What takes a cue.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-// r[impl cues.trig]
-pub enum Trig {
-    /// The operator.
-    #[default]
-    Go,
-    /// The clock, at a position — the same as `at`.
-    At(Bars),
-    /// `beats` after the previous cue was taken, on wall time at the
-    /// Song tempo, with no transport needed. Follows chain.
-    Follow { beats: f32 },
-    /// A sound event on a named band, which the host reports by
-    /// calling `go` when `pending_sound_trig` names the band it heard.
-    Sound { band: String },
-}
 
-impl Trig {
-    const fn is_go(&self) -> bool {
-        matches!(self, Self::Go)
-    }
-}
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CueList {
@@ -601,41 +299,8 @@ pub struct CueList {
     pub restart: Restart,
 }
 
-/// How a list restarts when re-enabled.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-// r[impl cues.wrap-and-restart]
-pub enum Restart {
-    #[default]
-    First,
-    Current,
-    Next,
-}
 
-impl Restart {
-    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if requires fn(&T) -> bool")]
-    const fn is_first(&self) -> bool {
-        matches!(self, Self::First)
-    }
-}
 
-/// How an edit to a cue is stored against the cues after it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-// r[impl cues.shield]
-pub enum StoreMode {
-    /// The edit tracks forward as any value does.
-    Track,
-    /// The edit stops at the next cue: it restates what the edited
-    /// fixtures had before, for every key the edit changed.
-    CueOnly,
-    /// The edit stops at the first later cue where each edited
-    /// fixture's intensity comes up from zero.
-    ShieldFromZero,
-    /// The edit stops at the first later cue where each edited
-    /// fixture's intensity is above zero.
-    ShieldAboveZero,
-}
 
 impl CueList {
     /// What cue `index` is *called* — its stored number, or its
@@ -694,81 +359,25 @@ impl CueList {
             self.cues.push(edited);
             return;
         }
-        // `index < self.cues.len()` from the guard above; the `else`
-        // arms below can only run if the list shrank concurrently, which
-        // this type never does from under itself, so they never fire.
         let Some(slot) = self.cues.get_mut(index) else {
             return;
         };
         let old = std::mem::replace(slot, edited);
-        if mode == StoreMode::Track {
-            return;
-        }
-        // What the show carried at the end of the old cue, for the keys
-        // the edit touched.
-        let mut carried = direct_state_through(self.cues.get(..index).unwrap_or(&[]));
-        for v in &old.values {
-            carried.insert((v.chan, v.attr.clone()), v.value);
-        }
-        let Some(edited_cue) = self.cues.get(index) else {
-            return;
-        };
-        let changed: Vec<Restated> = edited_cue
-            .values
+        // The rule moved up into the `show` contract, so `Record` there and
+        // this are one rule.
+        let direct: Vec<show::store::Direct<'_>> = self
+            .cues
             .iter()
-            .filter_map(|v| {
-                let key = (v.chan, v.attr.clone());
-                let was = carried.get(&key).copied()?;
-                ((was - v.value).abs() > 1e-6).then_some((key, was))
+            .map(|c| show::store::Direct {
+                block: c.block,
+                cue_only: c.cue_only,
+                values: &c.values,
             })
             .collect();
-        if changed.is_empty() {
-            return;
-        }
-        // Intensity as the list carries it, cue by cue after the edit,
-        // to find each fixture's shielding cue.
-        let mut level = direct_state_through(self.cues.get(..=index).unwrap_or(&[]));
-        let mut restate: HashMap<usize, Vec<Restated>> = HashMap::new();
-        let mut pending = changed;
-        for (j, cue) in self.cues.iter().enumerate().skip(index.saturating_add(1)) {
-            if pending.is_empty() {
-                break;
-            }
-            let before: HashMap<ChanId, f32> = pending
-                .iter()
-                .map(|(key, _)| {
-                    let dim = level.get(&(key.0, Attribute::Dimmer)).copied().unwrap_or(0.0);
-                    (key.0, dim)
-                })
-                .collect();
-            apply_direct_state(&mut level, cue);
-            let (kept, stopped): (Vec<_>, Vec<_>) = pending.into_iter().partition(|(key, _)| {
-                let now = level.get(&(key.0, Attribute::Dimmer)).copied().unwrap_or(0.0);
-                let was = before.get(&key.0).copied().unwrap_or(0.0);
-                let stops = match mode {
-                    StoreMode::CueOnly => true,
-                    StoreMode::ShieldFromZero => was <= 0.0 && now > 0.0,
-                    StoreMode::ShieldAboveZero => now > 0.0,
-                    StoreMode::Track => false,
-                };
-                !stops
-            });
-            pending = kept;
-            restate.entry(j).or_default().extend(stopped);
-        }
-        for (j, keys) in restate {
-            let Some(cue) = self.cues.get_mut(j) else {
-                continue;
-            };
-            for (key, value) in keys {
-                if cue.values.iter().any(|v| (v.chan, &v.attr) == (key.0, &key.1)) {
-                    continue; // the cue sets it itself; nothing to stop
-                }
-                cue.values.push(CueValue {
-                    chan: key.0,
-                    attr: key.1,
-                    value,
-                });
+        let restated = show::store::restatements(&direct, index, &old.values, mode);
+        for (j, value) in restated {
+            if let Some(cue) = self.cues.get_mut(j) {
+                cue.values.push(value);
             }
         }
     }
@@ -1273,31 +882,6 @@ fn renumber(layers: &mut Layers, map: impl Fn(usize) -> usize) {
     }
 }
 
-/// One key a shield restates, and the value it restates.
-type Restated = ((ChanId, Attribute), f32);
-
-/// The direct values a run of cues carries to its end, by the list's
-/// own rules — a block starts over, a cue-only cue is skipped.
-// r[impl cues.shield] - the tracked state the shield reasons about
-fn direct_state_through(cues: &[Cue]) -> HashMap<(ChanId, Attribute), f32> {
-    let mut state = HashMap::new();
-    for cue in cues {
-        if cue.cue_only {
-            continue;
-        }
-        apply_direct_state(&mut state, cue);
-    }
-    state
-}
-
-fn apply_direct_state(state: &mut HashMap<(ChanId, Attribute), f32>, cue: &Cue) {
-    if cue.block {
-        state.clear();
-    }
-    for v in &cue.values {
-        state.insert((v.chan, v.attr.clone()), v.value);
-    }
-}
 
 /// How many overlapping fades to carry before the oldest is forced to
 /// finish. Only reachable by firing GO faster than fades complete,
@@ -6204,3 +5788,21 @@ mod arrival_tests {
         assert_eq!(timing.ease.intensity, Ease::Linear);
     }
 }
+
+// Moved up into the `show` contract; these names keep their old paths.
+pub type CueValue = show::CueValue;
+pub type Appearance = show::Appearance;
+pub type AttrClass = show::AttrClass;
+pub type ClassDelays = show::ClassDelays;
+pub type CueTiming = show::CueTiming;
+pub type ClassEase = show::ClassEase;
+pub type CurveName = show::CurveName;
+pub type TimingOverride = show::TimingOverride;
+pub type MibMode = show::MibMode;
+pub type MultiStep = show::MultiStep;
+pub type Mib = show::Mib;
+pub type Trig = show::Trig;
+pub type StoreMode = show::StoreMode;
+
+// Moved up into the `show` contract; these names keep their old paths.
+pub type Restart = show::ListRestart;

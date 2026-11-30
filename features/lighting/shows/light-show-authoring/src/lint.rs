@@ -11,6 +11,7 @@
 //! Every finding names the rule by the guide's number, so a reader can
 //! go from a line of output to the paragraph that explains it.
 
+use song_map::Resolve;
 use std::collections::{BTreeMap, BTreeSet};
 
 use light_colour::preset::{ColorSplit, Ref};

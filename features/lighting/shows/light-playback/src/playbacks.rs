@@ -16,25 +16,8 @@ use crate::cue::CuePlayer;
 use crate::programmer::Transport;
 use crate::recipe::Show;
 use fixture::{Attribute, ChanId};
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-/// The priority class a playback runs in. Declared in ascending order:
-/// a later variant beats an earlier one on every attribute it asserts.
-///
-/// `Show` is the base — the generic rig look. `Look` steps over it,
-/// `Movers` places the rig over both, and `Song` is the chart, which
-/// sits on top because it is the most specific thing anyone wrote for
-/// tonight. There is no numeric priority; the class *is* the priority,
-/// per `r[playback.playbacks-have-priority]`.
-// r[impl playback.playbacks-have-priority] - the class is the priority; nothing numeric
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum Class {
-    Show,
-    Look,
-    Movers,
-    Song,
-}
 
 /// One cue player and where it sits.
 pub struct Playback {
@@ -554,3 +537,6 @@ mod tests {
         assert_eq!(back, once, "going back to a clock gave a different frame");
     }
 }
+
+// Moved up into the `show` contract; these names keep their old paths.
+pub type Class = show::Class;

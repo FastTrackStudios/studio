@@ -7226,6 +7226,7 @@ dependencies = [
  "patch",
  "serde",
  "serde_json",
+ "show",
  "song-map",
 ]
 
@@ -7240,6 +7241,7 @@ dependencies = [
  "patch",
  "serde",
  "serde_json",
+ "show",
  "song-map",
 ]
 
@@ -11979,6 +11981,29 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 [[package]]
 name = "show"
 version = "0.1.0"
+dependencies = [
+ "fixture",
+ "patch",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "show-player"
+version = "0.1.0"
+dependencies = [
+ "audio",
+ "dmx",
+ "processor",
+ "schemars",
+ "serde",
+ "serde_json",
+ "show",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
 
 [[package]]
 name = "signal-dsp"
@@ -12311,6 +12336,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "show",
 ]
 
 [[package]]
