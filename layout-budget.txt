@@ -55,6 +55,7 @@
    0 multiband-dsp
    8 music-catalog
    2 offline-device
+   0 pitch-detection-dsp
    2 pitch-dsp
    1 pro-tools
   25 processor

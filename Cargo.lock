@@ -6183,6 +6183,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
+name = "pitch-detection-dsp"
+version = "0.1.0"
+dependencies = [
+ "realfft",
+ "serde",
+ "world-sys",
+]
+
+[[package]]
 name = "pitch-dsp"
 version = "0.1.0"
 dependencies = [
@@ -10212,6 +10221,14 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "world-sys"
+version = "0.1.2"
+source = "git+https://github.com/FastTrackStudios/vendor?tag=v0.6.1#ae09c12a6637ca5cd0b1bfe5dbde745b61024950"
+dependencies = [
+ "cc",
+]
 
 [[package]]
 name = "write-fonts"
