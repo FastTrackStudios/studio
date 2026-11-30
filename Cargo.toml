@@ -167,6 +167,7 @@ transport-bar = { path = "features/project/transport/transport-bar" }
 transport-conformance = { path = "features/project/transport/transport-conformance" }
 transport-engine = { path = "features/project/transport/transport-engine" }
 transport-fake = { path = "features/project/transport/transport-fake" }
+transport-link = { path = "features/session/transport-link/transport-link" }
 transport-sync = { path = "features/session/transport-link/transport-sync" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 video = { path = "foundation/video" }

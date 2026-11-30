@@ -1736,6 +1736,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "carrier"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "carrier-conformance"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+]
+
+[[package]]
+name = "carrier-fake"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "carrier-conformance",
+ "sync",
+ "sync-fake",
+]
+
+[[package]]
 name = "cast"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11882,6 +11910,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "session"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "timeline",
+ "track",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13056,6 +13096,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "sync"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sync-conformance"
+version = "0.1.0"
+dependencies = [
+ "sync",
+]
+
+[[package]]
+name = "sync-fake"
+version = "0.1.0"
+dependencies = [
+ "sync",
+ "sync-conformance",
+]
+
+[[package]]
 name = "sync_wrapper"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13458,6 +13524,7 @@ dependencies = [
  "cpal",
  "midir",
  "tracing",
+ "transport-link",
 ]
 
 [[package]]
@@ -14071,6 +14138,16 @@ dependencies = [
  "tokio-stream",
  "transport",
  "transport-conformance",
+]
+
+[[package]]
+name = "transport-link"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

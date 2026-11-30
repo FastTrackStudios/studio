@@ -19,6 +19,8 @@ midi-clock = ["dep:midir"]
 ltc = ["dep:cpal"]
 
 [dependencies]
+# Its frame rates.
+transport-link.workspace = true
 midir = { version = "0.11.1", optional = true }
 cpal = { workspace = true, optional = true }
 anyhow = "1"
