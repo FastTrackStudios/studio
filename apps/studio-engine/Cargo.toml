@@ -65,6 +65,10 @@ synth-engine.workspace = true
 synth-dsp.workspace = true
 sampler-engine.workspace = true
 sampler-bank.workspace = true
+nam-engine.workspace = true
+amp-sim-engine.workspace = true
+# The amp simulator's rig, read from its slot's state.
+amp-sim.workspace = true
 signal-engine.workspace = true
 signal.workspace = true
 signal-dsp.workspace = true
@@ -90,6 +94,7 @@ tempfile = "3.8"
 # The instruments' parameter numbers (tests/instruments.rs).
 synth.workspace = true
 sampler.workspace = true
+nam.workspace = true
 routing.workspace = true
 time-conformance.workspace = true
 midi-conventions.workspace = true

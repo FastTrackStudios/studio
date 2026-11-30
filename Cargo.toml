@@ -33,7 +33,9 @@ ableton = { path = "features/project/import/ableton" }
 action-call = { path = "features/control/actions/action-call" }
 actions = { path = "features/control/actions/actions" }
 alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
+amp-sim = { path = "features/instruments/amp-sim/amp-sim" }
 amp-sim-dsp = { path = "features/instruments/amp-sim/amp-sim-dsp" }
+amp-sim-engine = { path = "features/instruments/amp-sim/amp-sim-engine" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
 audio-controls = { path = "features/ui/kit/audio-controls" }
@@ -152,6 +154,8 @@ modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
 modulation-view = { path = "features/dsp/modulation/modulation-view" }
 multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
 music-catalog = { path = "features/music/shared/music-catalog" }
+nam = { path = "features/instruments/neural-amps/nam" }
+nam-engine = { path = "features/instruments/neural-amps/nam-engine" }
 nam-library = { path = "features/instruments/neural-amps/nam-library" }
 nam-plugin-chunk = { path = "features/project/import/nam-plugin-chunk" }
 offline-device = { path = "features/engine/devices/offline-device" }

@@ -15,6 +15,8 @@
 //! | `fts:reverb` | `reverb-engine`: the `reverb` contract's parameters, by number in its list | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator: the `synth` contract's parameters, by number in its list | MIDI |
 //! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path, its parameters the `sampler` contract's (gain, pan, tuning, envelope), by number in its list | MIDI |
+//! | `fts:nam` | `nam-engine`; the slot's state is the capture's `.nam` path, its parameters the `nam` contract's (input and output trims) | sound |
+//! | `fts:amp-sim` | `amp-sim-engine`; the slot's state is its rig (`amp_sim::Rig` as JSON: an amp capture and maybe a cabinet IR), its parameters the `amp-sim` contract's (the amp's trims) | sound |
 //! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON) | sound and MIDI |
 //! | `fts:gain`, `fts:eq`, `fts:comp`, `fts:delay`, `fts:gate`, `fts:drive`, `fts:transient` | that one signal block, run by `signal-engine` | sound |
 
@@ -90,7 +92,7 @@ pub fn takes(slot: &Slot, hosting: Option<&Hosting>) -> Takes {
         match id.id.as_str() {
             "synth" | "sampler" => return Takes::Midi,
             "signal" => return Takes::AudioAndMidi,
-            name if name == "reverb" || BLOCKS.contains(&name) => return Takes::Audio,
+            name if ["reverb", "nam", "amp-sim"].contains(&name) || BLOCKS.contains(&name) => return Takes::Audio,
             // Another built-in: the host's to describe, if one runs.
             _ => {}
         }
@@ -174,6 +176,37 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
                 processor: Box::new(processor),
                 // The slot's values are all of them: one taken off goes back
                 // to the contract's default (the library's own envelope).
+                parameters: Box::new(move |values: &[ParamValue]| {
+                    controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
+                    controller.collect();
+                }),
+                instance: None,
+            });
+        }
+        "nam" => {
+            let capture = slot.state.as_deref().ok_or_else(|| failed("its state names no capture".into()))?;
+            let (controller, processor) = nam_engine::NeuralAmp::new(making.rate, making.max_frames);
+            controller.load(Path::new(capture)).map_err(|why| failed(why.to_string()))?;
+            return Ok(Made {
+                processor: Box::new(processor),
+                // The slot's values are all of them: one taken off goes back
+                // to the contract's default.
+                parameters: Box::new(move |values: &[ParamValue]| {
+                    controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
+                    controller.collect();
+                }),
+                instance: None,
+            });
+        }
+        "amp-sim" => {
+            let text = slot.state.as_deref().ok_or_else(|| failed("its state names no rig".into()))?;
+            let rig: amp_sim::Rig = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
+            let (controller, processor) = amp_sim_engine::AmpSim::new(making.rate, making.max_frames);
+            controller.load(&rig).map_err(|why| failed(why.to_string()))?;
+            return Ok(Made {
+                processor: Box::new(processor),
+                // The slot's values are all of them: one taken off goes back
+                // to the contract's default.
                 parameters: Box::new(move |values: &[ParamValue]| {
                     controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
                     controller.collect();

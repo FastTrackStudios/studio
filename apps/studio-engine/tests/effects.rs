@@ -326,3 +326,67 @@ fn replacing_a_slots_effect_makes_the_new_one() {
     assert_eq!(statuses(&engine), []);
 }
 
+
+/// A capture written into `folder`: a one-cell LSTM `.nam` with fixed
+/// weights (nam-engine's test capture), so no model file is needed.
+fn capture_in(folder: &std::path::Path) -> std::path::PathBuf {
+    const HIDDEN: usize = 3;
+    let count = 4 * HIDDEN * (1 + HIDDEN) + 4 * HIDDEN + 2 * HIDDEN + HIDDEN + 1;
+    let weights: Vec<String> = (0..count).map(|k| format!("{:.6}", (k as f64 * 0.37).sin() * 0.6)).collect();
+    let path = folder.join("amp.nam");
+    std::fs::write(
+        &path,
+        format!(
+            r#"{{"version": "0.5.4", "architecture": "LSTM", "sample_rate": 48000, "config": {{"num_layers": 1, "input_size": 1, "hidden_size": {HIDDEN}}}, "weights": [{}]}}"#,
+            weights.join(", ")
+        ),
+    )
+    .expect("write the capture");
+    path
+}
+
+fn slot_with(id: u64, effect: &str, state: String) -> Slot {
+    Slot {
+        state: Some(state),
+        ..slot(id, effect)
+    }
+}
+
+/// The level of `samples` from 1,000 to 20,000 (the first click and after), as RMS.
+fn level(samples: &[f32]) -> f64 {
+    let part = &samples[1_000..20_000];
+    (part.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / part.len() as f64).sqrt()
+}
+
+#[test]
+fn the_nam_and_the_amp_simulator_are_built_in_play_their_capture_and_follow_their_trims() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let capture = capture_in(folder.path());
+    let rig = serde_json::to_string(&amp_sim::Rig {
+        amp: capture.display().to_string(),
+        cab: None,
+    })
+    .expect("a rig");
+    for (effect, name, state) in [("fts:nam", "nam", capture.display().to_string()), ("fts:amp-sim", "amp-sim", rig)] {
+        let engine = engine(None);
+        click_track(&engine, 1, 0.0);
+        add(&engine, 1, slot_with(10, effect, state));
+        assert_eq!(statuses(&engine), [EffectStatus::Ready { name, latency: 0 }]);
+        let heard = from_the_start(&engine, 24_000);
+        assert_ne!(heard, dry(24_000), "{effect}: the capture is heard");
+        // The output trim, all the way down: 24 dB quieter.
+        fx(&engine, FxAction::SetParameter { id: SlotId(10), index: nam::number::OUTPUT, value: 0.0 });
+        let down = from_the_start(&engine, 24_000);
+        let ratio = level(&down) / level(&heard);
+        assert!((ratio - 10_f64.powf(-24.0 / 20.0)).abs() < 1e-3, "{effect}: {ratio}");
+    }
+}
+
+#[test]
+fn a_nam_with_no_capture_is_unavailable_and_its_sound_passes_through() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot_with(10, "fts:nam", "/no/such/capture.nam".into()));
+    assert!(matches!(statuses(&engine)[..], [EffectStatus::Unavailable { .. }]));
+    assert_eq!(from_the_start(&engine, 24_000), dry(24_000));
+}

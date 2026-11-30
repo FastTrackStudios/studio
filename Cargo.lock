@@ -346,6 +346,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "amp-sim"
+version = "0.1.0"
+dependencies = [
+ "nam",
+ "parameters",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "amp-sim-dsp"
 version = "0.1.0"
 dependencies = [
@@ -361,6 +371,23 @@ dependencies = [
  "studio-utils",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "amp-sim-engine"
+version = "0.1.0"
+dependencies = [
+ "amp-sim",
+ "amp-sim-dsp",
+ "architect",
+ "audio",
+ "hound",
+ "parameters",
+ "plugin-instance",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -9246,6 +9273,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "nam"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "nam-engine"
+version = "0.1.0"
+dependencies = [
+ "amp-sim-dsp",
+ "architect",
+ "audio",
+ "nam",
+ "parameters",
+ "plugin-instance",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "nam-library"
 version = "0.1.0"
 dependencies = [
@@ -14075,6 +14125,8 @@ name = "studio-engine"
 version = "0.1.0"
 dependencies = [
  "actions",
+ "amp-sim",
+ "amp-sim-engine",
  "architect",
  "audio",
  "audio-device",
@@ -14100,6 +14152,8 @@ dependencies = [
  "midi-item-document",
  "midi-item-player",
  "mixer",
+ "nam",
+ "nam-engine",
  "offline-device",
  "parameters",
  "plugin-host",
