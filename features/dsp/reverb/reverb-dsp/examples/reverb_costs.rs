@@ -18,7 +18,7 @@ use std::io::{Read, Write};
 use std::time::Instant;
 
 use dsp_core::audio::{AudioConfig, Processor as _};
-use reverb_dsp::AlgorithmType;
+use reverb::AlgorithmType;
 use reverb_dsp::chain::ReverbChain;
 
 const SR: f64 = 48_000.0;

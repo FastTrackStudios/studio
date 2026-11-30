@@ -19,6 +19,8 @@ pub mod control_view;
 #[cfg(feature = "reverb-native")]
 pub mod eq_view;
 #[cfg(feature = "reverb-native")]
+pub mod ir_library;
+#[cfg(feature = "reverb-native")]
 pub(crate) use plugin_core::editor::param_adapter;
 #[cfg(feature = "reverb-native")]
 pub mod params;

@@ -377,7 +377,8 @@ pub mod reverb {
 
     use dsp_core::audio::{AudioConfig, Processor as _};
     use dsp_core::num::narrow;
-    use reverb_dsp::{AlgorithmType, ReverbChain};
+    use reverb::AlgorithmType;
+    use reverb_dsp::ReverbChain;
 
     use crate::{BlockProcessor, ParamSpec, Unit};
 

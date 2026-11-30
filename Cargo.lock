@@ -10873,6 +10873,7 @@ dependencies = [
  "nice-plug",
  "nice-plug-dioxus",
  "parking_lot",
+ "reverb",
  "reverb-dsp",
  "saturation-dsp",
  "theme",
@@ -10949,6 +10950,7 @@ dependencies = [
  "facet",
  "facet-styx",
  "libm",
+ "reverb",
  "reverb-dsp",
  "saturation-dsp",
  "transient-dsp",
@@ -12031,6 +12033,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "reverb"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "reverb-dsp"
 version = "0.1.0"
 dependencies = [
@@ -12038,6 +12047,7 @@ dependencies = [
  "dsp-core",
  "pitch-dsp",
  "realfft",
+ "reverb",
  "symphonium",
  "thiserror 2.0.21",
 ]
@@ -12052,20 +12062,19 @@ dependencies = [
  "bytemuck",
  "dioxus",
  "dioxus-native-dom",
- "dsp-core",
- "eq-dsp",
  "eq-view",
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
  "plugin-editor",
  "preset-browser",
- "reverb-dsp",
+ "reverb",
  "serde_json",
  "theme",
  "vello",

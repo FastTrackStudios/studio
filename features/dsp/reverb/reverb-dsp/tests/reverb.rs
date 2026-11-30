@@ -4,7 +4,7 @@
 use dsp_core::assert_golden;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::golden::signal::{noise, widen};
-use reverb_dsp::AlgorithmType;
+use reverb::AlgorithmType;
 use reverb_dsp::chain::ReverbChain;
 
 const SR: f64 = 48_000.0;

@@ -19,11 +19,8 @@ reverb-viz = ["dep:blitz-dom", "blitz-dom/custom-widget", "dep:bytemuck", "bytem
 reverb-native = ["reverb-ui", "dep:plugin-core", "plugin-core/fx-reverb", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-reverb", "dep:theme", "dep:atomic_float", "dep:eq-view", "eq-view/eq-ui", "eq-view/eq-native", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot", "dep:preset-browser", "preset-browser/ui"]
 
 [dependencies]
-# To redirect to the `reverb` contract once it exists: the face reads the
-# effect's parameters and profiles from the library today.
-reverb-dsp.workspace = true
-eq-dsp.workspace = true
-dsp-core.workspace = true
+# The reverb's parameters and spaces: the contract, not the DSP.
+reverb.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true
 peniko.workspace = true
@@ -49,6 +46,7 @@ eq-view = { workspace = true, optional = true, default-features = false }
 fontique.workspace = true
 
 [dev-dependencies]
+parameters.workspace = true
 nice-plug.workspace = true
 serde_json.workspace = true
 
@@ -57,3 +55,8 @@ name = "param_round_trip"
 path = "tests/param_round_trip.rs"
 required-features = ["reverb-native"]
 
+
+[[test]]
+name = "parameters"
+path = "tests/parameters.rs"
+required-features = ["reverb-native"]

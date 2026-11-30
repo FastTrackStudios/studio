@@ -115,7 +115,7 @@
    0 nam-library
    0 nam-plugin-chunk
    2 offline-device
-  30 parameters
+  43 parameters
   12 patch
    0 pitch-detection-dsp
   16 pitch-dsp
@@ -140,6 +140,7 @@
    0 quantize-dsp
   16 recording
   16 render
+  15 reverb
   14 reverb-dsp
    0 reverb-view
   23 routing

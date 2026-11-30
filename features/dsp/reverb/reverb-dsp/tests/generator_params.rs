@@ -3,7 +3,7 @@
 //! bit-transparent; the generators must be audible, pitch-relevant,
 //! and numerically stable when engaged.
 
-use reverb_dsp::AlgorithmType;
+use reverb::AlgorithmType;
 use reverb_dsp::algorithm::{ChoirVoice, ChoraleParams};
 use reverb_dsp::chain::ReverbChain;
 

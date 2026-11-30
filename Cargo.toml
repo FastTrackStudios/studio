@@ -166,6 +166,7 @@ project-graph = { path = "features/engine/graph/project-graph" }
 quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
 recording = { path = "features/project/recording/recording" }
 render = { path = "features/project/render/render" }
+reverb = { path = "features/dsp/reverb/reverb" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 reverb-view = { path = "features/dsp/reverb/reverb-view" }
 routing = { path = "features/project/routing/routing" }

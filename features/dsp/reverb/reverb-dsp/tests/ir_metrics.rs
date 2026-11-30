@@ -18,7 +18,8 @@ use std::f64::consts::PI;
 
 use dsp_core::num;
 use realfft::RealFftPlanner;
-use reverb_dsp::algorithm::{AlgorithmParams, AlgorithmType};
+use reverb::AlgorithmType;
+use reverb_dsp::algorithm::AlgorithmParams;
 use reverb_dsp::algorithms::create;
 
 const SR: f64 = 48000.0;
