@@ -10903,6 +10903,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "reverb-view"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "atomic_float",
+ "blitz-dom",
+ "bytemuck",
+ "dioxus",
+ "dioxus-native-dom",
+ "dsp-core",
+ "eq-dsp",
+ "eq-view",
+ "fontique 0.12.0",
+ "fts-audio-ui",
+ "kurbo 0.13.1",
+ "nice-plug",
+ "nice-plug-dioxus",
+ "parking_lot",
+ "peniko 0.6.1",
+ "plugin-core",
+ "plugin-editor",
+ "preset-browser",
+ "reverb-dsp",
+ "serde_json",
+ "theme",
+ "vello",
+ "web-time",
+]
+
+[[package]]
 name = "rfd"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11319,11 +11349,25 @@ name = "saturation-view"
 version = "0.1.0"
 dependencies = [
  "anyrender",
+ "atomic_float",
+ "crossbeam-channel",
+ "dioxus",
  "dsp-core",
+ "eq-dsp",
+ "eq-view",
+ "fontique 0.12.0",
+ "fts-audio-ui",
  "kurbo 0.13.1",
  "multiband-dsp",
+ "nice-plug",
+ "nice-plug-dioxus",
+ "parking_lot",
  "peniko 0.6.1",
+ "plugin-core",
+ "plugin-editor",
  "saturation-dsp",
+ "serde_json",
+ "theme",
 ]
 
 [[package]]
