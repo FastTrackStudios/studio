@@ -73,7 +73,7 @@
    0 mic-modeling-view
    1 midi
    0 midi-conventions
-   2 midi-item
+   5 midi-item
    0 midi-item-document
    7 mixer
   11 modulation-dsp

@@ -17,6 +17,7 @@ fake = ["architect/fake"]
 track.workspace = true
 item.workspace = true
 tempo-map.workspace = true
+timebase.workspace = true
 marker.workspace = true
 routing.workspace = true
 mixer.workspace = true

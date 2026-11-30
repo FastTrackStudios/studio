@@ -45,6 +45,7 @@ const DATA: &str = "data";
 const SONG: &str = "song";
 const TEMPO: &str = "tempo";
 const RULER_LANES: &str = "ruler-lanes";
+const TIMEBASE: &str = "timebase";
 const MASTER: &str = "master";
 const MARKERS: &str = "markers";
 const REGIONS: &str = "regions";
@@ -331,6 +332,9 @@ struct TrackRecord {
     strip: Strip,
     #[serde(default = "yes")]
     parent_send: bool,
+    /// Its items' timebase, when it isn't the project's.
+    #[serde(default)]
+    timebase: Option<timebase::Timebase>,
 }
 
 fn yes() -> bool {
@@ -382,12 +386,17 @@ fn view(doc: &LoroDoc) -> ProjectState {
                 parent: record.parent,
             },
             strip: record.strip,
+            timebase: record.timebase,
         })
         .collect();
     let song = doc.get_map(SONG);
     let tempo = song.get(TEMPO).and_then(|value| read_record::<TempoMap>(&value.into_value().ok()?)).unwrap_or_default();
     let lanes: Vec<String> = song
         .get(RULER_LANES)
+        .and_then(|value| read_record(&value.into_value().ok()?))
+        .unwrap_or_default();
+    let timebase = song
+        .get(TIMEBASE)
         .and_then(|value| read_record(&value.into_value().ok()?))
         .unwrap_or_default();
     let master = read_record(&doc.get_map(MASTER).get_deep_value()).unwrap_or_default();
@@ -411,6 +420,7 @@ fn view(doc: &LoroDoc) -> ProjectState {
         master,
         fx: chains,
         envelopes: read_records::<Envelope>(doc, ENVELOPES).into_iter().map(|(_, envelope)| envelope).collect(),
+        timebase,
     }
     .into()
 }
@@ -505,6 +515,7 @@ fn track_records(project: &ProjectState) -> BTreeMap<String, Fields> {
                 parent: track.parent,
                 strip: project.mixer.strip(track.id),
                 parent_send: project.routing.parent_send(track.id),
+                timebase: project.timebases.track(track.id),
             };
             (track.id.0.to_string(), fields_of(&record))
         })
@@ -607,6 +618,9 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
     let song = doc.get_map(SONG);
     if before.tempo != after.tempo || song.get(TEMPO).is_none() && after.tempo != TempoMap::default() {
         song.insert(TEMPO, to_loro(&serde_json::to_value(&after.tempo).expect("a tempo map serializes")))?;
+    }
+    if before.timebases.project != after.timebases.project {
+        song.insert(TIMEBASE, json(&after.timebases.project))?;
     }
     if before.marks.lanes() != after.marks.lanes() {
         song.insert(RULER_LANES, to_loro(&serde_json::to_value(after.marks.lanes()).expect("names serialize")))?;

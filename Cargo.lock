@@ -10414,6 +10414,7 @@ dependencies = [
  "serde_json",
  "tempo-map",
  "thiserror 2.0.21",
+ "timebase",
  "track",
 ]
 
@@ -10429,6 +10430,7 @@ dependencies = [
  "project",
  "routing",
  "tempo-map",
+ "timebase",
  "track",
 ]
 
@@ -10459,6 +10461,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempo-map",
+ "timebase",
  "track",
  "track-conformance",
 ]
@@ -11246,6 +11249,7 @@ dependencies = [
  "item",
  "marker",
  "media",
+ "midi-item",
  "mixer",
  "project",
  "routing",
@@ -11253,6 +11257,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempo-map",
+ "timebase",
  "track",
 ]
 

@@ -257,3 +257,64 @@ fn a_document_from_step_two_reads_its_tracks_levels_into_the_mixer() {
     let strip = copy.state().mixer.strip(TrackId(4));
     assert_eq!((strip.gain, strip.muted, strip.pan), (0.5, true, 0.0));
 }
+
+#[test]
+fn a_tempo_edit_and_a_move_of_a_beats_item_merge_onto_its_beats() {
+    let (cody, carter) = two_copies();
+    let beats = ProjectAction::from(timebase::TimebaseAction::SetProjectTimebase {
+        timebase: timebase::Timebase::Beats,
+    });
+    cody.execute_all(&[beats]).unwrap();
+    sync(&cody, &carter);
+    // Cody moves the kick to 2 s (beat 4 at 120); Carter halves the tempo.
+    cody.execute_all(&[ItemAction::MoveItem {
+        id: ItemId(10),
+        track: TrackId(1),
+        position: 2.0,
+    }
+    .into()])
+        .unwrap();
+    carter
+        .execute_all(&[tempo_map::TempoAction::SetSongTempo { bpm: 60.0 }.into()])
+        .unwrap();
+    sync(&cody, &carter);
+    let merged = cody.state();
+    assert_eq!(merged, carter.state());
+    let kick = merged.items.get(ItemId(10)).unwrap();
+    assert_eq!(kick.beats.map(|beats| beats.position), Some(4.0), "the move's beat");
+    assert_eq!(kick.position, 4.0, "beat 4 at the new tempo");
+}
+
+#[test]
+fn every_item_field_is_stored_and_read_back() {
+    let copy = ProjectDocument::new(1);
+    copy.execute_all(&song().building_actions()).unwrap();
+    let id = ItemId(10);
+    copy.execute_all(&[
+        ItemAction::SetFadeShape { id, end: item::FadeEnd::In, shape: item::FadeShape::FastEndSteep, curve: 0.25 }.into(),
+        ItemAction::SetItemTimebase { id, timebase: Some(timebase::Timebase::BeatsStretch) }.into(),
+        ItemAction::SetItemRuler { id, ruler: timebase::Ruler::from_igntempo(true, 90.0, 6, 8) }.into(),
+        ItemAction::SetSnapOffset { id, seconds: 0.5 }.into(),
+        ItemAction::SetItemGroup { id, group: Some(3) }.into(),
+        ItemAction::SetLoopSource { id, looped: true }.into(),
+        ItemAction::SetReverse { id, reversed: true }.into(),
+        ItemAction::SetPitch { id, semitones: -3.0 }.into(),
+        ItemAction::SetPreservePitch { id, preserve: false }.into(),
+        ItemAction::AddStretchMarker { id, marker: item::StretchMarker { slope: 0.5, ..item::StretchMarker::new(0.5, 0.75) } }.into(),
+        ItemAction::SetItemColor { id, color: Some(0x22c55e) }.into(),
+        ItemAction::SetItemNotes { id, notes: "keep".into() }.into(),
+        ItemAction::SetItemLock { id, locked: true }.into(),
+    ])
+    .unwrap();
+    let expected = copy.state();
+    let other = ProjectDocument::new(2);
+    other.import_all(&[copy.missing_from(&other.version())]);
+    assert_eq!(other.state(), expected);
+    let kick = expected.items.get(id).unwrap();
+    assert!(kick.locked && kick.reversed && kick.loop_source && !kick.preserve_pitch && kick.beats.is_some());
+    assert_eq!((kick.fade_in.shape, kick.stretch_markers.len(), kick.color, kick.group), (item::FadeShape::FastEndSteep, 1, Some(0x22c55e), Some(3)));
+    let tracks = ProjectAction::from(timebase::TimebaseAction::SetTrackTimebase { track: TrackId(2), timebase: Some(timebase::Timebase::Time) });
+    copy.execute_all(&[tracks]).unwrap();
+    other.import_all(&[copy.missing_from(&other.version())]);
+    assert_eq!(other.state().timebases.track(TrackId(2)), Some(timebase::Timebase::Time));
+}

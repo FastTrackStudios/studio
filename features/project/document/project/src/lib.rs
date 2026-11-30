@@ -18,6 +18,12 @@
 //! [`ProjectState`] (through [`Parts`]) and runs
 //! [`ProjectState::building_actions`] as one step.
 //!
+//! Items keep their places by their **timebase** (`timebase`): after a
+//! tempo edit an item whose timebase is a beats mode stays on its beats
+//! and its seconds follow; after any other edit its beats are pinned again
+//! from its seconds. The project's default and each track's override are
+//! [`ProjectState::timebases`].
+//!
 //! **Not here yet** (today's document has them; each has a home): takes
 //! and lanes (`take`), ext state, checkpoints and branches, autosave and
 //! the journal, the old `.session` formats and their migration, the drift
@@ -39,6 +45,8 @@ use routing::{Routing, RoutingAction, RoutingError, Send};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tempo_map::{TempoAction, TempoError, TempoMap};
+use timebase::Placed;
+use timebase::{Timebase, TimebaseAction, TimebaseError, Timebases};
 use track::{Track, TrackAction, TrackError, TrackId, Tracks};
 
 /// The project, as values: what's shown and played.
@@ -53,6 +61,8 @@ pub struct ProjectState {
     pub mixer: Mixer,
     pub fx: FxChains,
     pub automation: Automation,
+    /// The project's default item timebase and each track's override.
+    pub timebases: Timebases,
 }
 
 /// A track and its channel strip, as a description has them: one object.
@@ -62,6 +72,9 @@ pub struct TrackEntry {
     pub track: Track,
     #[serde(flatten)]
     pub strip: Strip,
+    /// Its items' timebase, when it isn't the project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timebase: Option<Timebase>,
 }
 
 impl From<Track> for TrackEntry {
@@ -69,6 +82,7 @@ impl From<Track> for TrackEntry {
         TrackEntry {
             track,
             strip: Strip::default(),
+            timebase: None,
         }
     }
 }
@@ -96,6 +110,9 @@ pub struct Parts {
     pub fx: Vec<ChainSlots>,
     #[serde(default)]
     pub envelopes: Vec<Envelope>,
+    /// The items' timebase where neither they nor their track say.
+    #[serde(default)]
+    pub timebase: Timebase,
 }
 
 impl From<Parts> for ProjectState {
@@ -106,7 +123,13 @@ impl From<Parts> for ProjectState {
     /// owner is gone is dropped.
     fn from(parts: Parts) -> ProjectState {
         let strips: Vec<(TrackId, Strip)> = parts.tracks.iter().map(|entry| (entry.track.id, entry.strip)).collect();
+        let overrides: Vec<(TrackId, Timebase)> = parts
+            .tracks
+            .iter()
+            .filter_map(|entry| Some((entry.track.id, entry.timebase?)))
+            .collect();
         let tracks = Tracks::from_tracks(parts.tracks.into_iter().map(|entry| entry.track));
+        let timebases = Timebases::from_parts(parts.timebase, overrides, &tracks);
         let items = Items::from_items(parts.items);
         let routing = Routing::from_parts(parts.sends, parts.parent_send_off, &tracks);
         let mixer = Mixer::from_parts(parts.master, strips, &tracks);
@@ -120,8 +143,14 @@ impl From<Parts> for ProjectState {
             mixer,
             fx,
             automation: Automation::default(),
+            timebases,
         };
         project.automation = Automation::from_envelopes(parts.envelopes).retain_targets(|target| project.has_target(target));
+        // A beats item's beats are the truth: its seconds follow from them
+        // and the tempo map, so a tempo edit and a move merged from two
+        // people come out where both say.
+        let tempo = project.tempo.clone();
+        project.items = project.pinned_items(Some(&tempo));
         project
     }
 }
@@ -136,6 +165,7 @@ impl From<ProjectState> for Parts {
                 .map(|track| TrackEntry {
                     track: track.clone(),
                     strip: project.mixer.strip(track.id),
+                    timebase: project.timebases.track(track.id),
                 })
                 .collect(),
             items: project.items.all().to_vec(),
@@ -146,6 +176,7 @@ impl From<ProjectState> for Parts {
             master: project.mixer.master,
             fx: project.fx.chains().to_vec(),
             envelopes: project.automation.envelopes().to_vec(),
+            timebase: project.timebases.project,
         }
     }
 }
@@ -189,6 +220,7 @@ impl ProjectState {
         for gone in before.all().iter().filter(|track| self.tracks.get(track.id).is_none()) {
             self.routing = self.routing.without_track(gone.id);
             self.mixer = self.mixer.without_track(gone.id);
+            self.timebases = self.timebases.clone().without_track(gone.id);
         }
         self.fx = self.fx.with_owners(&self.tracks, &self.items);
         let automation = self.automation.retain_targets(|target| self.has_target(target));
@@ -243,7 +275,12 @@ impl ProjectState {
                 next.items = self.items.apply(action)?;
                 next = next.settle(&self.tracks);
             }
-            ProjectAction::Tempo(action) => next.tempo = self.tempo.apply(action)?,
+            ProjectAction::Tempo(action) => {
+                next.tempo = self.tempo.apply(action)?;
+                // Items that keep their beats move with them.
+                next.items = next.pinned_items(Some(&self.tempo));
+            }
+            ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,
             ProjectAction::Routing(action) => {
                 next.routing = self.routing.apply(&self.tracks, action)?;
@@ -267,7 +304,42 @@ impl ProjectState {
             }
             ProjectAction::History(_) => {}
         }
+        if !matches!(action, ProjectAction::Tempo(_)) {
+            next.items = next.pinned_items(None);
+        }
         Ok(next)
+    }
+
+    /// The items with their places in beats as their timebases say. After
+    /// a tempo edit (`was` the map before it) a beats item keeps its beats
+    /// and its seconds follow ([`timebase::Placed::retime`]); after any
+    /// other change its beats are pinned again from its seconds, keeping
+    /// the stored ones when they're within a hair. A time item has none.
+    fn pinned_items(&self, was: Option<&TempoMap>) -> Items {
+        const SAME: f64 = 1e-9;
+        let close = |a: f64, b: f64| (a - b).abs() <= SAME;
+        Items::from_items(self.items.all().iter().map(|item| {
+            let timebase = self.timebases.resolve(item.timebase, item.track);
+            let mut item = item.clone();
+            let placed = item.placed(timebase);
+            match was {
+                Some(was) => {
+                    let pinned = Placed {
+                        beats: placed.beats.or_else(|| placed.pin(was)),
+                        ..placed
+                    };
+                    item.set_placed(&pinned.retime(&self.tempo));
+                }
+                None => {
+                    let pin = placed.pin(&self.tempo);
+                    item.beats = match (item.beats, pin) {
+                        (Some(kept), Some(pin)) if close(kept.position, pin.position) && close(kept.length, pin.length) => Some(kept),
+                        (_, pin) => pin,
+                    };
+                }
+            }
+            item
+        }))
     }
 
     /// Every action in turn, as one step: all of them, or the first refusal.
@@ -276,8 +348,8 @@ impl ProjectState {
     }
 
     /// The actions that build this project from an empty one: every track
-    /// at the top level, in order, then each into its folder, every item,
-    /// the tempo map, the marks, the parent sends that are off and the
+    /// at the top level, in order, then each into its folder, the tempo
+    /// map, the timebases, every item, the marks, the parent sends that are off and the
     /// sends, every strip
     /// that isn't the default, every effect, every envelope. Run as one
     /// step, it's one undo.
@@ -301,7 +373,7 @@ impl ProjectState {
             }
             .into()
         }));
-        actions.extend(self.items.all().iter().map(|item| ItemAction::AddItem { item: item.clone() }.into()));
+        // The tempo map before the items: an item added pins its beats on it.
         if self.tempo != TempoMap::default() {
             actions.push(
                 TempoAction::ReplaceTempoMap {
@@ -312,6 +384,22 @@ impl ProjectState {
                 .into(),
             );
         }
+        if self.timebases.project != Timebase::default() {
+            actions.push(
+                TimebaseAction::SetProjectTimebase {
+                    timebase: self.timebases.project,
+                }
+                .into(),
+            );
+        }
+        actions.extend(self.timebases.tracks().map(|(track, timebase)| {
+            TimebaseAction::SetTrackTimebase {
+                track,
+                timebase: Some(timebase),
+            }
+            .into()
+        }));
+        actions.extend(self.items.all().iter().map(|item| ItemAction::AddItem { item: item.clone() }.into()));
         actions.extend(self.marks.markers().iter().map(|marker| MarkerAction::AddMarker { marker: marker.clone() }.into()));
         actions.extend(self.marks.regions().iter().map(|region| MarkerAction::AddRegion { region: region.clone() }.into()));
         actions.extend(self.marks.lanes().iter().enumerate().filter(|(_, name)| !name.is_empty()).map(|(lane, name)| {
@@ -401,6 +489,14 @@ impl ProjectState {
             );
         }
         actions.extend(strip_actions(StripId::MASTER, &self.mixer.master, &Strip::default()));
+        if self.timebases.project != Timebase::default() {
+            actions.push(
+                TimebaseAction::SetProjectTimebase {
+                    timebase: Timebase::default(),
+                }
+                .into(),
+            );
+        }
         actions
     }
 }
@@ -483,6 +579,7 @@ pub enum ProjectAction {
     Mixer(MixerAction),
     Fx(FxAction),
     Automation(AutomationAction),
+    Timebase(TimebaseAction),
     History(HistoryAction),
 }
 
@@ -503,7 +600,8 @@ from_actions!(
     Routing(RoutingAction),
     Mixer(MixerAction),
     Fx(FxAction),
-    Automation(AutomationAction)
+    Automation(AutomationAction),
+    Timebase(TimebaseAction)
 );
 
 /// How an action relates to undo.
@@ -611,6 +709,7 @@ impl ProjectAction {
                 F::SetParameter { .. } => "Effect parameter",
                 F::SetEffectState { .. } => "Effect state",
             },
+            ProjectAction::Timebase(_) => "Timebase",
             ProjectAction::Automation(action) => match action {
                 A::AddEnvelope { .. } => "Add envelope",
                 A::RemoveEnvelope { .. } => "Remove envelope",
@@ -647,6 +746,8 @@ pub enum ProjectError {
     Fx(#[from] FxError),
     #[error(transparent)]
     Automation(#[from] AutomationError),
+    #[error(transparent)]
+    Timebase(#[from] TimebaseError),
     #[error(transparent)]
     Project(#[from] ProjectRefusal),
 }
