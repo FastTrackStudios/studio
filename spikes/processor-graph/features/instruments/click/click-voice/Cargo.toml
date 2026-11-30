@@ -1,0 +1,18 @@
+[package]
+name = "click-voice"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Turns MIDI notes into clicks, on the note's frame"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+time.workspace = true
+processor.workspace = true
+audio.workspace = true
+midi.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["rt"] }

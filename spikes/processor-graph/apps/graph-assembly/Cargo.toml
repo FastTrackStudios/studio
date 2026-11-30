@@ -1,0 +1,33 @@
+[package]
+name = "graph-assembly"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Test-only assembly: wires the toy processors into one graph with every media kind, for the tests and the benchmark"
+
+[package.metadata.style]
+kind = "assembly"
+
+[dependencies]
+time.workspace = true
+processor.workspace = true
+
+[dev-dependencies]
+graph-engine.workspace = true
+audio.workspace = true
+midi.workspace = true
+dmx.workspace = true
+video.workspace = true
+gain.workspace = true
+fixed-delay.workspace = true
+ducker.workspace = true
+click-voice.workspace = true
+legato-voice.workspace = true
+cue-player.workspace = true
+frame-pass.workspace = true
+architect = { workspace = true, features = ["rt"] }
+divan.workspace = true
+
+[[bench]]
+name = "overhead"
+harness = false

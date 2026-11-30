@@ -1,0 +1,12 @@
+[package]
+name = "video"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Video as a media kind: frame handles at a frame; one source per input"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+processor.workspace = true

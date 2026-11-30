@@ -1,0 +1,13 @@
+[package]
+name = "processor"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "The real-time contract: a processor is handed a block of time and its ports' buffers, and declares its latency"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+time.workspace = true
+thiserror.workspace = true
