@@ -337,6 +337,17 @@ pub(crate) struct ItemSnapshot {
     pub(crate) take_volume: f64,
     pub(crate) play_rate: f64,
     pub(crate) start_offset_seconds: f64,
+    /// Who this item is from snapshot to snapshot (its guid and its active
+    /// take's): the warp voice playing it keeps its place across edits.
+    pub(crate) key: u64,
+    /// The algorithm it plays through at any speed but its source's —
+    /// `None`: varispeed (its pitch moves with its speed), for a take that
+    /// does not preserve pitch or a source read a window at a time.
+    pub(crate) warp: Option<super::warp::EngineId>,
+    /// It plays at another speed than its source's (or at another pitch)
+    /// with the transport at speed: through [`warp`](Self::warp) always,
+    /// not only when the transport's rate moves.
+    pub(crate) warped: bool,
     /// The active take's stretch markers, sorted by position. Empty =
     /// unwarped (offset + rate only).
     pub(crate) stretch_markers: Vec<daw_proto::StretchMarker>,
@@ -364,6 +375,43 @@ pub(crate) struct ItemSnapshot {
     /// Per-note expression points (MPE-style). Translated to
     /// `PluginNoteExpression` per block.
     pub(crate) note_expressions: Vec<NoteExpressionSnapshot>,
+}
+
+#[cfg(test)]
+impl ItemSnapshot {
+    /// An item at 0 playing `audio` from its start for `length` seconds,
+    /// as recorded: no fades, envelopes, rate or pitch.
+    pub(crate) fn of(audio: Arc<AudioSource>, length: f64) -> Self {
+        Self {
+            audio: Some(audio),
+            fixed_lane: None,
+            position_seconds: 0.0,
+            length_seconds: length,
+            fade_in_seconds: 0.0,
+            fade_out_seconds: 0.0,
+            fade_in_shape: daw_proto::item::FadeShape::Linear,
+            fade_out_shape: daw_proto::item::FadeShape::Linear,
+            loop_source: false,
+            muted: false,
+            item_volume: 1.0,
+            take_volume: 1.0,
+            play_rate: 1.0,
+            start_offset_seconds: 0.0,
+            key: 1,
+            warp: Some(super::warp::EngineId::PHASE_VOCODER),
+            warped: false,
+            stretch_markers: Vec::new(),
+            channel_mode: 0,
+            take_pitch_semitones: 0.0,
+            take_volume_env: None,
+            take_pan_env: None,
+            take_mute_env: None,
+            take_pitch_env: None,
+            midi_notes: Vec::new(),
+            midi_other: Vec::new(),
+            note_expressions: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -632,20 +680,25 @@ fn snapshot_track(
                 .as_ref()
                 .and_then(|tg| p.stretch_markers.get(tg).cloned())
                 .unwrap_or_default();
-            let (take_volume, play_rate, start_offset, take_pitch, channel_mode) = p
-                .takes
-                .get(ig)
-                .and_then(|tl| tl.takes.get(tl.active_idx as usize))
-                .map(|tk| {
-                    (
-                        tk.volume,
-                        tk.play_rate,
-                        tk.start_offset.as_seconds(),
-                        tk.pitch,
-                        tk.channel_mode,
-                    )
-                })
-                .unwrap_or((1.0, 1.0, 0.0, 0.0, 0));
+            let (take_volume, play_rate, start_offset, take_pitch, channel_mode, preserve_pitch) =
+                p.takes
+                    .get(ig)
+                    .and_then(|tl| tl.takes.get(tl.active_idx as usize))
+                    .map(|tk| {
+                        (
+                            tk.volume,
+                            tk.play_rate,
+                            tk.start_offset.as_seconds(),
+                            tk.pitch,
+                            tk.channel_mode,
+                            tk.preserve_pitch,
+                        )
+                    })
+                    .unwrap_or((1.0, 1.0, 0.0, 0.0, 0, true));
+            let stretch_mode = take_guid_opt
+                .as_ref()
+                .and_then(|tg| p.stretch_modes.get(tg).copied())
+                .unwrap_or_default();
             // Look up each take envelope by `(owner="", EnvelopeKey::Take{..})`
             // — matches the storage convention in automation.rs.
             // Capture take_guid first so the closure can reuse it
@@ -824,16 +877,45 @@ fn snapshot_track(
             // unstretched one: through the map, the mixer's varispeed
             // pitched every drawn-out tail down. Only a take played as
             // recorded otherwise — no rate, pitch or pitch envelope.
+            //
+            // A take that keeps its pitch has its markers rendered so too
+            // under a rate or a pitch: the render is the take at speed, and
+            // the warp voice plays it at the rate (a stretch mode that reads
+            // through the markers in real time leaves them to the voice).
             let plain = (play_rate - 1.0).abs() < 1e-9
                 && take_pitch.abs() < 1e-9
                 && take_pitch_env.is_none();
-            let (audio, start_offset, stretch_markers) =
-                match audio.as_ref().filter(|_| plain).and_then(|a| {
-                    stretch_render::rendered(a, &stretch_markers, item.length.as_seconds())
+            let render_markers = super::warp::renders_markers(stretch_mode);
+            let (audio, start_offset, stretch_markers) = match audio
+                .as_ref()
+                .filter(|_| render_markers && (plain || preserve_pitch))
+                .and_then(|a| {
+                    // Played faster, the item reads further into the take.
+                    let played = item.length.as_seconds() * play_rate.max(1.0);
+                    stretch_render::rendered(a, &stretch_markers, played)
                 }) {
-                    Some(render) => (Some(render), 0.0, Vec::new()),
-                    None => (audio, start_offset, stretch_markers),
-                };
+                Some(render) => (Some(render), 0.0, Vec::new()),
+                None => (audio, start_offset, stretch_markers),
+            };
+            let warp = audio
+                .as_ref()
+                .filter(|a| preserve_pitch && !matches!(***a, AudioSource::Streamed(_)))
+                .map(|_| super::warp::EngineId::for_mode(stretch_mode));
+            let warped = !plain
+                || stretch_markers.windows(2).any(|pair| {
+                    let played = pair[1].position - pair[0].position;
+                    played > 0.0
+                        && ((pair[1].source_position - pair[0].source_position) / played - 1.0)
+                            .abs()
+                            > 1e-6
+                });
+            let key = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                ig.hash(&mut h);
+                take_guid_opt.hash(&mut h);
+                h.finish()
+            };
             items.push(ItemSnapshot {
                 audio,
                 fixed_lane: item.fixed_lane,
@@ -853,6 +935,9 @@ fn snapshot_track(
                     play_rate
                 },
                 start_offset_seconds: start_offset,
+                key,
+                warp,
+                warped,
                 stretch_markers,
                 channel_mode,
                 take_pitch_semitones: take_pitch,

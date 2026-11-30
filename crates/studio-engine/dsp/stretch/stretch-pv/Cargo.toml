@@ -9,6 +9,10 @@ description = "Stereo phase-locked phase vocoder stretch/pitch engine implementi
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Export `daw_stretch_vtable`, for the cdylib a host loads at run time.
+plugin = []
+
 [dependencies]
 realfft = { workspace = true }
 stretch-abi = { workspace = true }

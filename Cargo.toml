@@ -942,6 +942,7 @@ bevy = { git = "https://github.com/bevyengine/bevy", rev = "948cc8270204b46fd373
 daw-allocator = {path = "crates/studio-engine/daw/allocator"}
 daw-clap-ext = {path = "crates/studio-engine/daw/clap-ext"}
 stretch-pv = {path = "crates/studio-engine/dsp/stretch/stretch-pv"}
+stretch-wsola = {path = "crates/studio-engine/dsp/stretch/stretch-wsola"}
 arc-swap = "1.7"
 atomic_float = "1.1"
 memmap2 = "0.9"

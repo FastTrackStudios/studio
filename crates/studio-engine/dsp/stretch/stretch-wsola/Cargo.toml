@@ -9,5 +9,9 @@ description = "Time-domain WSOLA stretch/pitch engine implementing stretch-abi"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Export `daw_stretch_vtable`, for the cdylib a host loads at run time.
+plugin = []
+
 [dependencies]
 stretch-abi = { workspace = true }

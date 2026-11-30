@@ -4,8 +4,14 @@
 //! first-party and third-party stretch engines compile as independent dynamic
 //! libraries (`.so` / `.dylib` / `.dll`) with zero dependency on `daw` or
 //! `studio` internals.
+//!
+//! An [`Engine`] is one implementation of the vtable, wherever it comes
+//! from: linked in ([`Engine::from_static`], the built-in engines) or loaded
+//! from a library (`host::LoadedPlugin`, feature `host`). A [`Voice`] is one
+//! instance of it, playing one stream. The host sees no difference.
 
 use core::ffi::{CStr, c_char, c_void};
+use std::sync::Arc;
 
 pub const ABI_VERSION: u32 = 1;
 pub const VTABLE_SYMBOL: &[u8] = b"daw_stretch_vtable\0";
@@ -167,23 +173,152 @@ unsafe extern "C" fn read_trampoline<S: AudioSource>(
     src.read(start_frame, l, r);
 }
 
+/// One stretch engine: its vtable and what it says it is.
+pub struct Engine {
+    vtable: StretchVTable,
+    meta: EngineMetadata,
+    /// Whatever must outlive the vtable's functions (a loaded library).
+    _keep: Option<Arc<dyn core::any::Any + Send + Sync>>,
+}
+
+impl Engine {
+    /// An engine linked into this binary.
+    ///
+    /// # Safety
+    /// `vtable`'s functions must implement the ABI: `info` returns valid
+    /// NUL-terminated strings that live forever, and the rest take the
+    /// handles `create` makes.
+    pub unsafe fn from_static(vtable: &'static StretchVTable) -> Result<Arc<Self>, String> {
+        unsafe { Self::new(*vtable, None) }
+    }
+
+    /// # Safety
+    /// As [`Engine::from_static`], with `keep` holding alive whatever the
+    /// functions live in.
+    unsafe fn new(
+        vtable: StretchVTable,
+        keep: Option<Arc<dyn core::any::Any + Send + Sync>>,
+    ) -> Result<Arc<Self>, String> {
+        if vtable.abi_version != ABI_VERSION {
+            return Err(format!(
+                "ABI version mismatch: engine={} host={ABI_VERSION}",
+                vtable.abi_version
+            ));
+        }
+        let meta = unsafe { EngineMetadata::from_raw((vtable.info)()) };
+        Ok(Arc::new(Self {
+            vtable,
+            meta,
+            _keep: keep,
+        }))
+    }
+
+    pub fn metadata(&self) -> &EngineMetadata {
+        &self.meta
+    }
+
+    /// A voice of this engine at `sample_rate`. The engine may allocate
+    /// here: call it off the audio thread.
+    pub fn create_voice(self: &Arc<Self>, sample_rate: f64) -> Result<Voice, String> {
+        let handle = unsafe { (self.vtable.create)(sample_rate) };
+        if handle.is_null() {
+            return Err(format!("engine {} returned null voice", self.meta.id));
+        }
+        Ok(Voice {
+            engine: Arc::clone(self),
+            handle,
+        })
+    }
+}
+
+/// One instance of an [`Engine`], playing one stereo stream.
+pub struct Voice {
+    engine: Arc<Engine>,
+    handle: *mut c_void,
+}
+
+// SAFETY: a voice handle is used by one thread at a time (`&mut self`); the
+// ABI's engines keep no thread-bound state.
+unsafe impl Send for Voice {}
+
+impl Voice {
+    pub fn engine(&self) -> &Arc<Engine> {
+        &self.engine
+    }
+
+    pub fn engine_id(&self) -> &str {
+        &self.engine.meta.id
+    }
+
+    pub fn latency_frames(&self) -> usize {
+        unsafe { (self.engine.vtable.latency_frames)(self.handle) }
+    }
+
+    pub fn seek<S: AudioSource>(
+        &mut self,
+        source_frame: f64,
+        ratio: f64,
+        pitch_semitones: f32,
+        source: &mut S,
+    ) {
+        let raw = StretchSource {
+            ctx: (source as *mut S).cast::<c_void>(),
+            read: read_trampoline::<S>,
+        };
+        unsafe {
+            (self.engine.vtable.seek)(self.handle, source_frame, ratio, pitch_semitones, raw);
+        }
+    }
+
+    pub fn render<S: AudioSource>(
+        &mut self,
+        out_left: &mut [f32],
+        out_right: &mut [f32],
+        ratio: f64,
+        pitch_semitones: f32,
+        source: &mut S,
+    ) {
+        let frames = out_left.len().min(out_right.len());
+        let raw = StretchSource {
+            ctx: (source as *mut S).cast::<c_void>(),
+            read: read_trampoline::<S>,
+        };
+        unsafe {
+            (self.engine.vtable.render)(
+                self.handle,
+                out_left.as_mut_ptr(),
+                out_right.as_mut_ptr(),
+                frames,
+                ratio,
+                pitch_semitones,
+                raw,
+            );
+        }
+    }
+}
+
+impl Drop for Voice {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe { (self.engine.vtable.destroy)(self.handle) };
+            self.handle = core::ptr::null_mut();
+        }
+    }
+}
+
 #[cfg(feature = "host")]
 pub mod host {
     use super::*;
     use std::path::{Path, PathBuf};
-    use std::sync::Arc;
+
+    /// A voice of a loaded engine: the same [`Voice`] as a linked one's.
+    pub type DynamicVoice = Voice;
 
     /// A dynamically loaded stretch engine plugin (`.so` / `.dylib` / `.dll`).
     pub struct LoadedPlugin {
-        _lib: libloading::Library,
-        vtable: StretchVTable,
-        meta: EngineMetadata,
+        engine: Arc<Engine>,
         path: PathBuf,
     }
-
-    // SAFETY: The vtable contains static function pointers valid for the lifetime of `_lib`.
-    unsafe impl Send for LoadedPlugin {}
-    unsafe impl Sync for LoadedPlugin {}
 
     impl LoadedPlugin {
         /// Load a stretch engine dynamic library from `path`.
@@ -203,25 +338,21 @@ pub mod host {
                 return Err(format!("{} returned null vtable", path.display()));
             }
             let vtable = unsafe { *ptr };
-            if vtable.abi_version != ABI_VERSION {
-                return Err(format!(
-                    "{} ABI version mismatch: plugin={} host={}",
-                    path.display(),
-                    vtable.abi_version,
-                    ABI_VERSION
-                ));
-            }
-            let meta = unsafe { EngineMetadata::from_raw((vtable.info)()) };
-            Ok(Arc::new(Self {
-                _lib: lib,
-                vtable,
-                meta,
-                path,
-            }))
+            let lib: Arc<dyn core::any::Any + Send + Sync> = Arc::new(lib);
+            // SAFETY: the library stays loaded as long as the engine (and so
+            // every voice of it) lives.
+            let engine = unsafe { Engine::new(vtable, Some(lib)) }
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok(Arc::new(Self { engine, path }))
         }
 
         pub fn metadata(&self) -> &EngineMetadata {
-            &self.meta
+            self.engine.metadata()
+        }
+
+        /// The engine, for a host that treats every engine alike.
+        pub fn engine(&self) -> &Arc<Engine> {
+            &self.engine
         }
 
         pub fn path(&self) -> &Path {
@@ -229,83 +360,7 @@ pub mod host {
         }
 
         pub fn create_voice(self: &Arc<Self>, sample_rate: f64) -> Result<DynamicVoice, String> {
-            let handle = unsafe { (self.vtable.create)(sample_rate) };
-            if handle.is_null() {
-                return Err(format!("engine {} returned null voice", self.meta.id));
-            }
-            Ok(DynamicVoice {
-                plugin: Arc::clone(self),
-                handle,
-            })
-        }
-    }
-
-    /// An instantiated stereo stretch voice backed by a dynamically loaded plugin.
-    pub struct DynamicVoice {
-        plugin: Arc<LoadedPlugin>,
-        handle: *mut c_void,
-    }
-
-    unsafe impl Send for DynamicVoice {}
-
-    impl DynamicVoice {
-        pub fn engine_id(&self) -> &str {
-            &self.plugin.meta.id
-        }
-
-        pub fn latency_frames(&self) -> usize {
-            unsafe { (self.plugin.vtable.latency_frames)(self.handle) }
-        }
-
-        pub fn seek<S: AudioSource>(
-            &mut self,
-            source_frame: f64,
-            ratio: f64,
-            pitch_semitones: f32,
-            source: &mut S,
-        ) {
-            let raw = StretchSource {
-                ctx: (source as *mut S).cast::<c_void>(),
-                read: read_trampoline::<S>,
-            };
-            unsafe {
-                (self.plugin.vtable.seek)(self.handle, source_frame, ratio, pitch_semitones, raw);
-            }
-        }
-
-        pub fn render<S: AudioSource>(
-            &mut self,
-            out_left: &mut [f32],
-            out_right: &mut [f32],
-            ratio: f64,
-            pitch_semitones: f32,
-            source: &mut S,
-        ) {
-            let frames = out_left.len().min(out_right.len());
-            let raw = StretchSource {
-                ctx: (source as *mut S).cast::<c_void>(),
-                read: read_trampoline::<S>,
-            };
-            unsafe {
-                (self.plugin.vtable.render)(
-                    self.handle,
-                    out_left.as_mut_ptr(),
-                    out_right.as_mut_ptr(),
-                    frames,
-                    ratio,
-                    pitch_semitones,
-                    raw,
-                );
-            }
-        }
-    }
-
-    impl Drop for DynamicVoice {
-        fn drop(&mut self) {
-            if !self.handle.is_null() {
-                unsafe { (self.plugin.vtable.destroy)(self.handle) };
-                self.handle = core::ptr::null_mut();
-            }
+            self.engine.create_voice(sample_rate)
         }
     }
 
