@@ -53,11 +53,8 @@ fn action(name: &str, fields: &[String]) -> Value {
     let mut action = Map::from_iter([("action".to_owned(), json!(name))]);
     for field in fields {
         let (key, value) = field.split_once('=').unwrap_or((field, ""));
-        let value = value
-            .parse::<f64>()
-            .map(|n| json!(n))
-            .or_else(|_| value.parse::<bool>().map(|b| json!(b)))
-            .unwrap_or_else(|_| json!(value));
+        // JSON where it is (a number, true, `{"id": 1, …}`), otherwise text.
+        let value = serde_json::from_str::<Value>(value).unwrap_or_else(|_| json!(value));
         action.insert(key.into(), value);
     }
     Value::Object(action)
@@ -76,12 +73,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ["stop"] => act(json!({ "action": "stop" })),
         ["seek", seconds] => act(json!({ "action": "seek", "seconds": seconds.parse::<f64>().map_err(|_| format!("{seconds} isn't a number of seconds"))? })),
         ["do", name, ..] => act(action(name, args.get(2..).unwrap_or_default())),
+        ["open", file] => {
+            let path = std::fs::canonicalize(file).map_err(|why| format!("{file}: {why}"))?;
+            request("/open", Some(&json!({ "path": path }))).map(drop)
+        }
         ["status"] => {
             let status = json_of("/status")?;
             let transport = &status["transport"];
             let playing = if transport["playing"] == json!(true) { "playing" } else { "stopped" };
             println!("{playing} at {:.3} s (beat {:.2}), {} bpm", status["position_seconds"].as_f64().unwrap_or(0.0), status["position_beats"].as_f64().unwrap_or(0.0), transport["bpm"]);
             println!("loop {} {}, metronome {}", if transport["looping"] == json!(true) { "on" } else { "off" }, transport["loop_range"], if transport["metronome"] == json!(true) { "on" } else { "off" });
+            println!("{} tracks, {} items", status["project"]["tracks"], status["project"]["items"]);
             println!("device {}: {}", status["device"]["name"], status["device"]["status"]);
             Ok(())
         }
@@ -117,6 +119,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("rendered {seconds} s to {out} in {:.1} ms ({:.0}× real time)", micros / 1_000.0, seconds * 1e6 / micros.max(1.0));
             Ok(())
         }
-        _ => Err("usage: engine [serve] | play | stop | seek <seconds> | status | stats | render --seconds <n> --out <file.wav> | do <action> [field=value…] | actions".into()),
+        _ => Err("usage: engine [serve] | play | stop | seek <seconds> | status | stats | open <song.json> | render --seconds <n> --out <file.wav> | do <action> [field=value…] | actions".into()),
     }
 }

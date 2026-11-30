@@ -229,3 +229,158 @@ fn its_actions_are_tools_over_mcp() {
     assert_eq!(text["transport"]["anchor"], 96_000, "sought to 2 s");
     assert_eq!(engine.mcp(6, "nonsense", json!({}))["error"]["code"], -32601);
 }
+
+/// Two pieces of media, written as float WAV files, and a description of a
+/// two-track, three-item project using them. Returns the description's path.
+fn project_files(folder: &std::path::Path) -> std::path::PathBuf {
+    std::fs::create_dir_all(folder.join("Media")).expect("our folder");
+    let write = |name: &str, channels: &[Vec<f32>]| {
+        let spec = hound::WavSpec {
+            channels: channels.len() as u16,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut writer = hound::WavWriter::create(folder.join("Media").join(name), spec).expect("a file");
+        for n in 0..channels[0].len() {
+            channels
+                .iter()
+                .for_each(|channel| writer.write_sample(channel[n]).expect("a sample"));
+        }
+        writer.finalize().expect("written");
+    };
+    write("a.wav", &[(0..48_000).map(|n| ((n * 7) % 101) as f32 / 101.0 - 0.5).collect()]);
+    write(
+        "b.wav",
+        &[
+            (0..24_000).map(|n| ((n * 13) % 97) as f32 / 97.0 - 0.5).collect(),
+            vec![0.125; 24_000],
+        ],
+    );
+    let description = folder.join("song.json");
+    std::fs::write(&description, json!({ "tracks": tracks(), "items": items("Media/") }).to_string()).expect("our file");
+    description
+}
+
+fn tracks() -> Vec<Value> {
+    vec![
+        json!({"id": 1, "name": "Ramp", "gain": 0.5}),
+        json!({"id": 2, "name": "Stereo", "pan": 0.5}),
+    ]
+}
+
+/// The items, their media under `media` (a folder, relative or absolute).
+fn items(media: &str) -> Vec<Value> {
+    vec![
+        json!({"id": 1, "track": 1, "kind": "audio", "position": 0.1, "length": 0.5, "offset": 0.05,
+               "fade_in": {"seconds": 0.01}, "fade_out": {"seconds": 0.02}, "data": {"source": format!("{media}a.wav"), "gain": 0.8}}),
+        json!({"id": 2, "track": 1, "kind": "audio", "position": 0.4, "length": 0.2, "data": {"source": format!("{media}a.wav")}}),
+        json!({"id": 3, "track": 2, "kind": "audio", "position": 0.25, "length": 0.3, "offset": 0.1,
+               "fade_in": {"seconds": 0.005}, "data": {"source": format!("{media}b.wav")}}),
+    ]
+}
+
+/// The next `seconds` from the start, metronome off, as samples.
+fn rendered(engine: &Engine, name: &str, seconds: &str) -> Vec<f32> {
+    engine.ok(&["do", "set_metronome", "on=false"]);
+    engine.ok(&["play"]);
+    let wav = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    engine.ok(&["render", "--seconds", seconds, "--out", wav.to_str().expect("a UTF-8 path")]);
+    hound::WavReader::open(&wav)
+        .expect("a WAV file")
+        .samples::<f32>()
+        .map(|sample| sample.expect("a sample"))
+        .collect()
+}
+
+/// (b) A project opened from its description, and the same project built
+/// action by action over HTTP, render the same samples.
+#[test]
+fn a_project_opened_and_the_same_project_built_by_actions_render_the_same() {
+    let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("engine-project-{}", std::process::id()));
+    let description = project_files(&folder);
+
+    let opened = Engine::start();
+    opened.ok(&["open", description.to_str().expect("a UTF-8 path")]);
+    assert!(opened.ok(&["status"]).contains("2 tracks, 3 items"), "{}", opened.ok(&["status"]));
+    let from_file = rendered(&opened, "opened.wav", "0.75");
+
+    let built = Engine::start();
+    for track in tracks() {
+        built.ok(&["do", "add_track", &format!("track={track}")]);
+    }
+    let media = format!("{}/Media/", folder.display());
+    for item in items(&media) {
+        built.ok(&["do", "add_item", &format!("item={item}")]);
+    }
+    let refused = built.cli(&[
+        "do",
+        "add_item",
+        &format!("item={}", json!({"id": 9, "track": 7, "kind": "audio", "position": 0, "length": 1})),
+    ]);
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("no_track_for_item"),
+        "refused as the rule says"
+    );
+    let by_actions = rendered(&built, "built.wav", "0.75");
+
+    assert_eq!(from_file.len(), 72_000, "0.75 s, both sides");
+    assert!(
+        from_file.iter().filter(|sample| **sample != 0.0).count() > 40_000,
+        "it played the project"
+    );
+    assert_eq!(from_file, by_actions, "the same samples, whichever way it was made");
+    let sources = |engine: &Engine| engine.get("/project")["items"].as_array().map_or(0, Vec::len);
+    assert_eq!((sources(&opened), sources(&built)), (3, 3));
+
+    // Undo over HTTP takes back the last item: the render changes.
+    built.ok(&["do", "undo"]);
+    built.ok(&["seek", "0"]);
+    assert_ne!(rendered_again(&built), from_file);
+    // Removing a folder we made: look, then remove only it.
+    assert!(folder.join("song.json").is_file());
+    std::fs::remove_dir_all(&folder).expect("our folder");
+}
+
+fn rendered_again(engine: &Engine) -> Vec<f32> {
+    let wav = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("again.wav");
+    engine.ok(&["render", "--seconds", "0.75", "--out", wav.to_str().expect("a UTF-8 path")]);
+    hound::WavReader::open(&wav)
+        .expect("a WAV file")
+        .samples::<f32>()
+        .map(|sample| sample.expect("a sample"))
+        .collect()
+}
+
+#[test]
+fn every_kind_of_action_is_a_tool_over_mcp() {
+    let engine = Engine::start();
+    let tools = engine.mcp(1, "tools/list", json!({}));
+    let names: Vec<&str> = tools["result"]["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    for name in [
+        "play",
+        "add_track",
+        "set_solo",
+        "add_item",
+        "split_item",
+        "set_item_data",
+        "undo",
+        "redo",
+        "set_item_gain",
+        "set_channel_mode",
+    ] {
+        assert!(names.contains(&name), "{name} is missing from {names:?}");
+    }
+    let added = engine.mcp(
+        2,
+        "tools/call",
+        json!({ "name": "add_track", "arguments": { "track": { "id": 4, "name": "Keys" } } }),
+    );
+    assert_eq!(added["result"]["isError"], false, "{added}");
+    assert_eq!(engine.get("/project")["tracks"][0]["name"], "Keys");
+}

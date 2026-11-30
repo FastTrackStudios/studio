@@ -1,27 +1,49 @@
 //! Builds the engine. The one crate that names implementations: it makes
 //! each one, hands it what it needs, wraps every service in `Traced`, and
-//! adds every processor to the graph, which times each on its own. No logic
-//! lives here, so an implementation edit recompiles this crate and the apps.
+//! adds every processor to the graph, which times each on its own. No
+//! rules live here: every decision is a contract's, so an implementation
+//! edit recompiles this crate and the apps.
 //!
-//! The graph today:
+//! The graph, rebuilt on the control side whenever the project's tracks
+//! change (items only change what each player is told to play):
 //!
 //! ```text
-//! transport ──timeline──▶ metronome ──audio──▶ outlet ──▶ the device
+//! transport ──timeline──▶ metronome ─────────────────────────────▶ outlet ──▶ the device
+//!           ──timeline──▶ audio items (track 1) ──▶ track fader ──▶ outlet
+//!           ──timeline──▶ audio items (track 2) ──▶ track fader ──▶ outlet
 //! ```
+//!
+//! One player per track per kind of item, from the kinds registered in
+//! [`kinds`]. Every action, from every front end, comes through
+//! [`Engine::execute`] as one [`EngineAction`].
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use architect::{Traced, rt::BlockStats};
 use audio::{Audio, AudioBuffer};
 use audio_device::{AudioDevice, DeviceError, Status};
-use graph_engine::{GraphController, GraphError};
+use audio_item::{AudioItemAction, AudioItemError};
+use audio_item_document::AudioItemDocument;
+use audio_item_player::AudioItems;
+use graph_engine::{GraphController, GraphError, NodeId};
+use item::{ItemKinds, ItemPlayer};
+use media::{MediaStore, MediaStoreRef};
 use metronome::Metronome;
 use offline_device::OfflineDevice;
 use processor::Format;
-use serde::Serialize;
+use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState};
+use project_document::ProjectDocument;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use sound_card::SoundCard;
 use time::{Block, ClockRef, SampleRate};
-use transport::{TransportRef, TransportState};
+use track::TrackId;
+use track_fader::{TrackFader, TrackFaderController};
+use transport::{Transport, TransportAction, TransportError, TransportRef, TransportState};
 
 /// Where the engine's sound goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +63,8 @@ pub struct Config {
     pub block_frames: u32,
     pub channels: u16,
     pub bpm: f64,
+    /// The most processors the graph holds: two per track, and a few.
+    pub capacity: usize,
 }
 
 impl Default for Config {
@@ -51,16 +75,55 @@ impl Default for Config {
             block_frames: 256,
             channels: 2,
             bpm: 120.0,
+            capacity: 512,
         }
     }
+}
+
+/// Every action anyone can run on the engine, from any front end. As JSON
+/// each is its own action, `{"action": "play"}`, `{"action": "set_mute", "id": 2, "muted": true}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum EngineAction {
+    Transport(TransportAction),
+    Project(ProjectAction),
+    AudioItem(AudioItemAction),
+}
+
+/// Why an action was refused: its own contract's error.
+#[derive(Debug, Clone, PartialEq, Serialize, thiserror::Error)]
+#[serde(untagged)]
+pub enum EngineError {
+    #[error(transparent)]
+    Transport(#[from] TransportError),
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+    #[error(transparent)]
+    AudioItem(#[from] AudioItemError),
+}
+
+/// The JSON Schema of every action: the command line's and MCP's lists.
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(EngineAction)
+}
+
+/// Every kind of item the engine plays, each with its parts. A kind with a
+/// document part and no player fails the assembly's test.
+pub fn kinds(media: &MediaStoreRef, rate: SampleRate) -> ItemKinds {
+    ItemKinds::default().with_document(AudioItemDocument).with_player(AudioItems {
+        media: media.clone(),
+        rate,
+    })
 }
 
 /// Everything the engine is made of, as the contracts' handles.
 pub struct Engine {
     pub clock: ClockRef,
     pub transport: TransportRef,
+    pub project: ProjectRef,
+    pub media: MediaStoreRef,
     pub config: Config,
-    graph: Mutex<GraphController>,
+    mix: Arc<Mutex<Mix>>,
     device: Mutex<Device>,
 }
 
@@ -78,11 +141,28 @@ impl Device {
     }
 }
 
+/// The graph, and the processors each track has in it.
+struct Mix {
+    graph: GraphController,
+    kinds: ItemKinds,
+    transport: NodeId,
+    outlet: NodeId,
+    tracks: BTreeMap<TrackId, Strip>,
+    /// Changes made but not yet handed to the real-time side.
+    uncommitted: bool,
+}
+
+/// One track's processors: a player per kind, and its fader.
+struct Strip {
+    players: Vec<(NodeId, &'static str, Box<dyn ItemPlayer>)>,
+    fader: (NodeId, TrackFaderController),
+}
+
 /// One processor's meter, as reported: which processor, and its numbers.
 #[derive(Debug, Clone, Serialize)]
 pub struct ProcessorMeter {
-    /// "transport", "metronome", "outlet"; "graph" for the whole block and
-    /// "wake-up lateness" for how late the device woke.
+    /// "transport", "audio items", "track fader"; "graph" for the whole
+    /// block and "wake-up lateness" for how late the device woke.
     pub name: &'static str,
     /// Which node in the graph, for names that repeat.
     pub node: Option<String>,
@@ -97,8 +177,21 @@ pub enum RenderError {
     NotOffline,
     #[error(transparent)]
     Device(#[from] DeviceError),
+    #[error("the graph: {0}")]
+    Graph(#[from] GraphError),
     #[error("writing the WAV: {0}")]
     Wav(#[from] hound::Error),
+}
+
+/// Why a project file didn't open.
+#[derive(Debug, thiserror::Error)]
+pub enum OpenError {
+    #[error("reading {path}: {why}")]
+    Read { path: String, why: std::io::Error },
+    #[error("{path} isn't a project description: {why}")]
+    NotAProject { path: String, why: serde_json::Error },
+    #[error(transparent)]
+    Refused(#[from] ProjectError),
 }
 
 /// Build the engine and open its output.
@@ -108,9 +201,10 @@ pub fn start(config: Config) -> Result<Engine, DeviceError> {
         channels: config.channels,
         events: 64,
     };
-    let (mut graph, mut player) = graph_engine::graph(format, 64);
+    let (mut graph, mut player) = graph_engine::graph(format, config.capacity);
     let (transport, transport_processor) = transport_engine::transport(TransportState::new(config.rate, config.bpm));
-    let outlet = wire(&mut graph, transport_processor, Metronome::new(config.rate)).expect("the engine's own graph is a valid graph");
+    let (transport_node, outlet) =
+        wire(&mut graph, transport_processor, Metronome::new(config.rate)).expect("the engine's own graph is a valid graph");
 
     let callback = move |block: &Block, late_nanos: u64, out: &mut AudioBuffer| {
         player.woke_late(late_nanos, block.budget_nanos());
@@ -131,38 +225,149 @@ pub fn start(config: Config) -> Result<Engine, DeviceError> {
         Device::Offline(offline) => offline.open(device_config, Box::new(callback))?,
     }
 
+    let media: MediaStoreRef = Arc::new(Traced(media_store::FileStore::new(config.rate)));
+    let mix = Arc::new(Mutex::new(Mix {
+        graph,
+        kinds: kinds(&media, config.rate),
+        transport: transport_node,
+        outlet,
+        tracks: BTreeMap::new(),
+        uncommitted: false,
+    }));
+    let document = ProjectDocument::new(1);
+    let following = mix.clone();
+    document.on_change(move |project| following.lock().unwrap_or_else(PoisonError::into_inner).follow(project));
+
     Ok(Engine {
         clock: Arc::new(Traced(system_clock::SystemClock::new())),
         transport: Arc::new(Traced(transport)),
+        project: Arc::new(Traced(document)),
+        media,
         config,
-        graph: Mutex::new(graph),
+        mix,
         device: Mutex::new(device),
     })
 }
 
-/// Add every processor, through the graph's meters, and connect them.
-/// Returns the outlet the device plays.
+/// Add the engine's own processors, through the graph's meters, and
+/// connect them. Returns the transport and the outlet the device plays.
 fn wire(
     graph: &mut GraphController,
     transport: transport_engine::TransportProcessor,
     metronome: Metronome,
-) -> Result<graph_engine::NodeId, GraphError> {
+) -> Result<(NodeId, NodeId), GraphError> {
     let transport = graph.add(transport)?;
     let metronome = graph.add(metronome)?;
     let outlet = graph.add_outlet::<Audio>()?;
     graph.connect(transport, "timeline", metronome, "timeline")?;
     graph.connect(metronome, "out", outlet, "in")?;
     graph.commit()?;
-    Ok(outlet)
+    Ok((transport, outlet))
+}
+
+impl Mix {
+    /// Follow the project: a strip for each track (added and removed as
+    /// tracks are), each fader told its track's mix, each player its items.
+    fn follow(&mut self, project: &ProjectState) {
+        let gone: Vec<TrackId> = self
+            .tracks
+            .keys()
+            .filter(|id| project.tracks.get(**id).is_none())
+            .copied()
+            .collect();
+        for id in gone {
+            if let Some(strip) = self.tracks.remove(&id) {
+                for node in strip.players.iter().map(|(node, ..)| *node).chain([strip.fader.0]) {
+                    self.graph.remove(node).expect("a strip's processors are in the graph");
+                }
+                self.uncommitted = true;
+            }
+        }
+        for track in project.tracks.all() {
+            if !self.tracks.contains_key(&track.id) {
+                let strip = self.strip().expect("the graph has room for every track's processors");
+                self.tracks.insert(track.id, strip);
+                self.uncommitted = true;
+            }
+        }
+        // Busy only while the real-time side hasn't run since several
+        // changes; what's staged goes with the next commit.
+        if self.uncommitted && self.graph.commit().is_ok() {
+            self.uncommitted = false;
+        }
+        for (id, strip) in &self.tracks {
+            strip.fader.1.follow(project.tracks.mix(*id));
+            for (_, kind, player) in &strip.players {
+                let items: Vec<&item::Item> = project
+                    .items
+                    .on(*id)
+                    .filter(|item| item.kind == *kind && self.kinds.plays(item))
+                    .collect();
+                player.follow(&items);
+            }
+        }
+    }
+
+    /// A track's processors, added and connected: the transport into a
+    /// player for every kind, each player into the fader, the fader into
+    /// the outlet.
+    fn strip(&mut self) -> Result<Strip, GraphError> {
+        let (fader, fader_processor) = TrackFader::pair(track::Mix::SILENT);
+        let fader_node = self.graph.add(fader_processor)?;
+        self.graph.connect(fader_node, "out", self.outlet, "in")?;
+        let mut players = Vec::new();
+        for kind in self.kinds.players() {
+            let (processor, player) = kind.player();
+            let node = self.graph.add_boxed(processor)?;
+            self.graph.connect(self.transport, "timeline", node, "timeline")?;
+            self.graph.connect(node, "out", fader_node, "in")?;
+            players.push((node, kind.kind(), player));
+        }
+        Ok(Strip {
+            players,
+            fader: (fader_node, fader),
+        })
+    }
 }
 
 impl Engine {
+    /// Run any action. **Every** front end comes through here: the HTTP
+    /// route, MCP, the command line, a test. An audio item's own action
+    /// becomes the item action its contract says it is.
+    pub fn execute(&self, action: EngineAction) -> Result<(), EngineError> {
+        match action {
+            EngineAction::Transport(action) => Ok(self.transport.execute(action)?),
+            EngineAction::Project(action) => Ok(self.project.execute(action)?),
+            EngineAction::AudioItem(action) => {
+                let action = action.to_item_action(&self.project.state().items)?;
+                Ok(self.project.execute(action.into())?)
+            }
+        }
+    }
+
+    /// Open the project described in the JSON file at `path`: its media
+    /// found from the file's folder, and the project replaced as one step.
+    pub fn open(&self, path: &Path) -> Result<(), OpenError> {
+        let shown = path.display().to_string();
+        let text = std::fs::read_to_string(path).map_err(|why| OpenError::Read { path: shown.clone(), why })?;
+        let opened: ProjectState = serde_json::from_str(&text).map_err(|why| OpenError::NotAProject { path: shown, why })?;
+        let folder = path
+            .parent()
+            .map(|folder| folder.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.media.set_folder(if folder.is_empty() { ".".into() } else { folder });
+        let mut actions = self.project.state().clearing_actions();
+        actions.extend(opened.building_actions());
+        Ok(self.project.execute_all(actions)?)
+    }
+
     /// Every meter, in the order things run: the whole graph, each
     /// processor, how late the device woke.
     pub fn meters(&self) -> Vec<ProcessorMeter> {
-        let graph = self.graph.lock().unwrap_or_else(PoisonError::into_inner);
-        let meters = graph.meters().into_iter();
-        meters
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.graph
+            .meters()
+            .into_iter()
             .map(|meter| ProcessorMeter {
                 name: meter.meter.name(),
                 node: meter.node.map(|node| node.to_string()),
@@ -175,9 +380,10 @@ impl Engine {
     /// Report every meter and the device's xruns as metrics, and free what
     /// the real-time side has finished with. Call it every few seconds.
     pub fn report(&self) {
-        let mut graph = self.graph.lock().unwrap_or_else(PoisonError::into_inner);
-        graph.collect();
-        graph.report();
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.graph.collect();
+        mix.graph.report();
+        drop(mix);
         let status = self.device_status();
         tracing::info!(
             { telemetry::metric::DEVICE_XRUNS } = status.xruns,
@@ -195,9 +401,33 @@ impl Engine {
         self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().status()
     }
 
+    /// Hand the real-time side any graph change still waiting.
+    fn commit(&self) -> Result<(), GraphError> {
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        if mix.uncommitted {
+            mix.graph.commit()?;
+            mix.uncommitted = false;
+        }
+        Ok(())
+    }
+
+    /// Render the next `frames` frames into `samples`, interleaved. With
+    /// room for them already, the rendering thread allocates nothing. Only
+    /// the offline output renders.
+    pub fn render_into(&self, frames: u64, samples: &mut Vec<f32>) -> Result<(), RenderError> {
+        self.commit()?;
+        let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+        let Device::Offline(offline) = &mut *device else {
+            return Err(RenderError::NotOffline);
+        };
+        offline.render_into(frames, samples)?;
+        Ok(())
+    }
+
     /// Render the next `frames` frames as a 32-bit float WAV file, as fast
     /// as the machine can. Only the offline output renders.
     pub fn render_wav(&self, frames: u64) -> Result<Vec<u8>, RenderError> {
+        self.commit()?;
         let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let Device::Offline(offline) = &mut *device else {
             return Err(RenderError::NotOffline);
@@ -206,5 +436,15 @@ impl Engine {
         let mut wav = std::io::Cursor::new(Vec::new());
         offline_device::write_wav(&rendered, &mut wav)?;
         Ok(wav.into_inner())
+    }
+}
+
+/// An `open` that can't happen is the project's refusal.
+impl From<OpenError> for EngineError {
+    fn from(why: OpenError) -> EngineError {
+        match why {
+            OpenError::Refused(refused) => EngineError::Project(refused),
+            other => EngineError::Project(ProjectError::Project(ProjectRefusal::Unreadable { why: other.to_string() })),
+        }
     }
 }

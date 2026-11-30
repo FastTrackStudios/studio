@@ -119,6 +119,11 @@ fn the_building_actions_build_the_project_again() {
     let project = ProjectState::from_parts([track(1), folder, track(2)], [item(10, 1), item(11, 2), faded]);
     let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();
     assert_eq!(built, project);
+    assert_eq!(
+        project.apply_all(&project.clearing_actions()),
+        Ok(ProjectState::default()),
+        "and clear it"
+    );
 }
 
 #[test]

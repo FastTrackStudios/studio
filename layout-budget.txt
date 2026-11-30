@@ -5,9 +5,9 @@
   10 audio
    5 audio-device
    2 audio-device-conformance
-   2 audio-item
-   0 audio-item-document
-   0 audio-item-player
+   4 audio-item
+   2 audio-item-document
+   2 audio-item-player
    6 chord-chart
    8 color-palette
    0 delay
@@ -21,15 +21,15 @@
    2 eq
    1 finale-import
    2 graph-engine
-   6 item
+   8 item
    4 keyflow-lang
    0 keyflow-lsp
    0 kf
    1 lyric-alignment
    0 lyrics
-   5 media
+   7 media
    1 media-conformance
-   0 media-store
+   2 media-store
    2 metronome
    0 mic-modeling
    1 midi
@@ -40,9 +40,9 @@
    2 pitch-shifting
   25 processor
    5 processor-conformance
-   2 project
+   4 project
    1 project-conformance
-   0 project-document
+   2 project-document
    0 reverb
    0 saturation
    2 sound-card
@@ -51,9 +51,9 @@
    5 telemetry
   29 time
    2 time-conformance
-   9 track
+  11 track
    1 track-conformance
-   0 track-fader
+   2 track-fader
    0 transient
    7 transport
    2 transport-conformance

@@ -40,12 +40,22 @@ impl OfflineDevice {
     /// the config allows, and return what it played. Refused if it isn't
     /// open.
     pub fn render(&mut self, frames: u64) -> Result<Rendered, DeviceError> {
+        let channels = self.status.config.map_or(0, |config| usize::from(config.channels));
+        let mut samples = Vec::with_capacity(usize::try_from(frames).unwrap_or(0).saturating_mul(channels));
+        let start = self.status.frames;
+        let config = self.render_into(frames, &mut samples)?;
+        Ok(Rendered { config, start, samples })
+    }
+
+    /// [`render`](Self::render), appending to `samples`: with room for
+    /// them already, it allocates nothing, so a test can count what the
+    /// real-time side allocates while rendering.
+    pub fn render_into(&mut self, frames: u64, samples: &mut Vec<f32>) -> Result<Config, DeviceError> {
         let (Some((callback, out)), Some(config)) = (&mut self.open, self.status.config) else {
             return Err(DeviceError::NotOpen);
         };
         let channels = usize::from(config.channels);
         let start = self.status.frames;
-        let mut samples = Vec::with_capacity(usize::try_from(frames).unwrap_or(0).saturating_mul(channels));
         while self.status.frames < start + frames {
             let left = start + frames - self.status.frames;
             let length = u32::try_from(left).map_or(config.block_frames, |left| left.min(config.block_frames));
@@ -55,7 +65,7 @@ impl OfflineDevice {
             }
             self.status.frames += u64::from(length);
         }
-        Ok(Rendered { config, start, samples })
+        Ok(config)
     }
 }
 

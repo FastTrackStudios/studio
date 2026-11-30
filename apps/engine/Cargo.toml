@@ -15,6 +15,7 @@ telemetry = { workspace = true, features = ["setup"] }
 studio-engine.workspace = true
 # The contracts whose handles the engine is made of.
 transport.workspace = true
+project.workspace = true
 time.workspace = true
 tracing.workspace = true
 axum = { workspace = true, features = ["http1", "json", "tokio"] }

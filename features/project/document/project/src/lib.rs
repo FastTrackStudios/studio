@@ -142,6 +142,31 @@ impl ProjectState {
     }
 }
 
+impl ProjectState {
+    /// The actions that empty this project: every item, then every track,
+    /// tracks inside folders before their folders. Opening a project runs
+    /// these and its building actions as one step, so it's one undo.
+    pub fn clearing_actions(&self) -> Vec<ProjectAction> {
+        let items = self.items.all().iter().map(|item| ItemAction::RemoveItem { id: item.id }.into());
+        let mut left: Vec<&Track> = self.tracks.all().iter().collect();
+        let mut tracks = Vec::new();
+        while !left.is_empty() {
+            let (leaves, folders): (Vec<&Track>, Vec<&Track>) = left
+                .iter()
+                .partition(|track| !left.iter().any(|other| other.parent == Some(track.id)));
+            // Folders are a tree (`Tracks` keeps them one), so each round has a leaf.
+            assert!(!leaves.is_empty(), "folders form a tree");
+            tracks.extend(
+                leaves
+                    .iter()
+                    .map(|track| ProjectAction::from(TrackAction::RemoveTrack { id: track.id })),
+            );
+            left = folders;
+        }
+        items.chain(tracks).collect()
+    }
+}
+
 /// Taking back and doing again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
