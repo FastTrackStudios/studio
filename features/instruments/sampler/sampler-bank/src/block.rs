@@ -570,6 +570,12 @@ impl SamplerBlock {
         self.params.transpose = semitones;
     }
 
+    /// Pitch every voice, sounding and new, by `semitones` plus `cents`
+    /// (`SampleEngine::set_tune`).
+    pub fn set_tune(&mut self, semitones: f32, cents: f32) {
+        self.engine.set_tune(semitones, cents);
+    }
+
     pub fn set_tune_cents(&mut self, cents: i16) {
         self.params.tune_cents = cents;
     }
@@ -754,7 +760,7 @@ fn transposed(note: u8, semitones: i8) -> u8 {
     ((note as i16) + (semitones as i16)).clamp(0, 127) as u8
 }
 
-fn db_to_lin(db: f32) -> f32 {
+pub(crate) fn db_to_lin(db: f32) -> f32 {
     if db == 0.0 {
         1.0
     } else {
@@ -768,7 +774,7 @@ fn db_to_lin(db: f32) -> f32 {
 /// centred stereo layer at 0.7071 (−3 dB) on BOTH channels, so declaring a
 /// layer at its defaults played 3 dB quieter than the implicit default layer
 /// (null-tested against Kontakt: the whole CSS render sat exactly −3.0 dB).
-fn pan_gains(pan: f32) -> (f32, f32) {
+pub(crate) fn pan_gains(pan: f32) -> (f32, f32) {
     let p = pan.clamp(-1.0, 1.0);
     ((1.0 - p).min(1.0), (1.0 + p).min(1.0))
 }

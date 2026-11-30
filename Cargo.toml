@@ -195,6 +195,7 @@ routing = { path = "features/project/routing/routing" }
 rpp = { path = "features/project/import/rpp" }
 rpp-to-project = { path = "features/project/import/rpp-to-project" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
+sampler = { path = "features/instruments/sampler/sampler" }
 sampler-bank = { path = "features/instruments/sampler/sampler-bank" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
 sampler-engine = { path = "features/instruments/sampler/sampler-engine" }

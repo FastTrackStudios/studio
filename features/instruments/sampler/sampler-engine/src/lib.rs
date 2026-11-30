@@ -11,12 +11,21 @@
 //! sent for. It never loads, frees, locks or waits, and allocates nothing
 //! while voices sound and release or banks are swapped, **except when a note
 //! starts**: `sampler-dsp`'s note-on allocates (its envelopes and articulation
-//! strings, about 30 times a note; `tests/no_alloc.rs`), which is voice-engine
-//! work still to do.
+//! strings, about 30 times a note; `tests/no_alloc.rs`), and a voice that
+//! note-on gave heap of its own (played sharp, or with the sampler's own
+//! envelope) frees it when it ends: voice-engine work still to do. Setting
+//! a parameter allocates nothing.
 //!
 //! This is the job today's `SamplerRig` did on the old engine through a
 //! `BankInstrument` that locked the bank on the audio thread and applied a
 //! block's MIDI at its start.
+//!
+//! Its parameters are the `sampler` contract's (`sampler::parameters()`:
+//! gain, pan, tuning, envelope; a parameter's place there is its number on
+//! an effect slot). They're set through the **controller**, which keeps
+//! them as plain values ([`Values`]) and publishes them; the **processor**
+//! takes the newest at the start of a block and hands the bank its
+//! [`Playback`] ([`playback`]), as it does a bank swapped in.
 //!
 //! Ports: `midi` in ([`Midi`]), `out` ([`Audio`], the bank's stereo mix: the
 //! left channel on channel 0, the right on channel 1). Latency: none (the
@@ -25,8 +34,10 @@
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::{Audio, AudioBuffer};
 use midi::Midi;
+use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
-use sampler_bank::SamplerBank;
+use sampler::{PARAMETER_COUNT, number};
+use sampler_bank::{Playback, SamplerBank};
 #[cfg(doc)]
 use sampler_bank::SamplerRig;
 use time::Block;
@@ -37,6 +48,54 @@ const CHANNELS: usize = 16;
 /// How many banks may be on their way at once (sent, or back and not yet
 /// freed).
 const IN_FLIGHT: usize = 4;
+
+/// Every parameter's plain value, in the contract's order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Values(pub [f64; PARAMETER_COUNT]);
+
+impl Default for Values {
+    /// Every parameter at its default: the library as it ships.
+    fn default() -> Values {
+        let mut values = [0.0; PARAMETER_COUNT];
+        for (value, parameter) in values.iter_mut().zip(sampler::parameters()) {
+            *value = parameter.default;
+        }
+        Values(values)
+    }
+}
+
+impl Values {
+    /// Parameter `id`'s value.
+    ///
+    /// # Panics
+    ///
+    /// For an id the contract doesn't have: a bug here, not an input.
+    #[must_use]
+    pub fn get(&self, id: &str) -> f64 {
+        self.0[sampler::position(id).expect("a sampler parameter")]
+    }
+}
+
+/// What `values` have the bank play: the parameters, as `sampler-bank` takes them.
+#[must_use]
+pub fn playback(values: &Values) -> Playback {
+    let at = |number: u32| values.0[number as usize];
+    let set = at(number::ENVELOPE).round() >= 1.0;
+    Playback {
+        gain_db: at(number::GAIN) as f32,
+        pan: at(number::PAN) as f32,
+        tune_semitones: at(number::TUNE) as f32,
+        tune_cents: (at(number::FINE_TUNE) * 100.0) as f32,
+        envelope: set.then(|| (at(number::ATTACK).round() as u32, at(number::RELEASE).round() as u32)),
+    }
+}
+
+/// Why a parameter wasn't set.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum SamplerError {
+    #[error("the sampler has no parameter {id:?}")]
+    NoSuchParameter { id: ParameterId },
+}
 
 /// A bank and, per MIDI channel, the instrument it plays: resolved on the
 /// control side, so the real-time side never clones an id.
@@ -75,6 +134,13 @@ impl Loaded {
 /// The sampler: one bank, played from MIDI.
 #[architect::processor(name = "sampler")]
 pub struct Sampler {
+    /// Its parameters: set on the control side, taken at a block's start.
+    #[value]
+    #[init(Values::default())]
+    values: Values,
+    /// What the control side has set, and the contract's parameters.
+    #[control]
+    held: (Values, Vec<Parameter>),
     /// Banks to play from the next block on, in order.
     #[command(capacity = 4)]
     banks: Box<Loaded>,
@@ -101,7 +167,7 @@ impl Sampler {
     #[must_use]
     pub fn new(max_frames: u32) -> (SamplerController, SamplerProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
-        Sampler::pair(returns, collector, vec![0.0; max_frames as usize * 2])
+        Sampler::pair((Values::default(), sampler::parameters()), returns, collector, vec![0.0; max_frames as usize * 2])
     }
 }
 
@@ -125,6 +191,11 @@ impl Processor for SamplerProcessor {
         if swaps > 0 {
             self.swaps.set(self.swaps.get() + swaps);
         }
+        if (self.values.updated() || swaps > 0)
+            && let Some(loaded) = self.playing.as_deref_mut()
+        {
+            loaded.bank.set_playback(&playback(self.values.read()));
+        }
         let (Some(midi), Some(out)) = (inputs.get::<Midi>(0), outputs.get_mut::<Audio>(0)) else {
             return;
         };
@@ -146,6 +217,56 @@ impl Processor for SamplerProcessor {
 }
 
 impl SamplerController {
+    /// Set parameter `id` to `value` (normalized), heard from the next block.
+    ///
+    /// # Errors
+    ///
+    /// [`SamplerError::NoSuchParameter`] for an id the contract doesn't have.
+    pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), SamplerError> {
+        let mut held = self.held.lock();
+        let at = held
+            .1
+            .iter()
+            .position(|p| p.id == *id)
+            .ok_or_else(|| SamplerError::NoSuchParameter { id: id.clone() })?;
+        held.0.0[at] = held.1[at].plain(value);
+        self.set_values(held.0);
+        Ok(())
+    }
+
+    /// Set parameter number `index` (its place in the contract's list: an
+    /// effect slot's numbering).
+    ///
+    /// # Errors
+    ///
+    /// As [`set`](Self::set).
+    pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), SamplerError> {
+        let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
+        self.set(&id.ok_or(SamplerError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+    }
+
+    /// Set exactly `values` (number, normalized), every other parameter at
+    /// its default: what a slot's list of values means, so a value taken
+    /// off the slot goes back to the contract's default. Numbers it doesn't
+    /// have are ignored, as a plug-in ignores a parameter it doesn't have.
+    pub fn set_all(&self, values: impl IntoIterator<Item = (u32, Normalized)>) {
+        let mut held = self.held.lock();
+        let mut all = Values::default();
+        for (index, value) in values {
+            if let Some(parameter) = held.1.get(index as usize) {
+                all.0[index as usize] = parameter.plain(value);
+            }
+        }
+        held.0 = all;
+        self.set_values(all);
+    }
+
+    /// The parameters as last set.
+    #[must_use]
+    pub fn values(&self) -> Values {
+        self.held.lock().0
+    }
+
     /// Play `bank` from the next block on. The bank it replaces comes back
     /// here and is freed by a later call (or [`collect`](Self::collect)).
     ///

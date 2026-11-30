@@ -12755,6 +12755,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sampler"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "sampler-bank"
 version = "0.1.0"
 dependencies = [
@@ -12796,11 +12803,14 @@ dependencies = [
  "audio",
  "hound",
  "midi",
+ "parameters",
  "processor",
  "processor-conformance",
+ "sampler",
  "sampler-bank",
  "sampler-dsp",
  "tempfile",
+ "thiserror 2.0.21",
  "time 0.1.0",
 ]
 
@@ -14103,6 +14113,7 @@ dependencies = [
  "routing",
  "rpp",
  "rpp-to-project",
+ "sampler",
  "sampler-bank",
  "sampler-engine",
  "schemars",

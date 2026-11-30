@@ -14,7 +14,7 @@
 //! |---|---|---|
 //! | `fts:reverb` | `reverb-engine`: the `reverb` contract's parameters, by number in its list | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator: the `synth` contract's parameters, by number in its list | MIDI |
-//! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
+//! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path, its parameters the `sampler` contract's (gain, pan, tuning, envelope), by number in its list | MIDI |
 //! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON) | sound and MIDI |
 //! | `fts:gain`, `fts:eq`, `fts:comp`, `fts:delay`, `fts:gate`, `fts:drive`, `fts:transient` | that one signal block, run by `signal-engine` | sound |
 
@@ -170,7 +170,16 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
             bank.preload_instrument("slot").map_err(|why| failed(why.to_string()))?;
             let (controller, processor) = sampler_engine::Sampler::new(making.max_frames);
             controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
-            Box::new(processor)
+            return Ok(Made {
+                processor: Box::new(processor),
+                // The slot's values are all of them: one taken off goes back
+                // to the contract's default (the library's own envelope).
+                parameters: Box::new(move |values: &[ParamValue]| {
+                    controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
+                    controller.collect();
+                }),
+                instance: None,
+            });
         }
         "signal" => {
             let text = slot.state.as_deref().ok_or_else(|| failed("its state holds no chain".into()))?;

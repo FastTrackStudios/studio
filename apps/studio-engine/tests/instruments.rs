@@ -3,7 +3,8 @@
 //! a tiny sine generated here, no library), renders offline to exactly what
 //! that instrument plays when it's handed the same notes by hand on the
 //! frames worked out here; an edit to a note is heard from the next block;
-//! the synth's parameters follow its slot's values; and an effect after
+//! the synth's and the sampler's parameters follow their slot's values;
+//! and an effect after
 //! the instrument takes its sound.
 
 use std::path::{Path, PathBuf};
@@ -238,6 +239,30 @@ fn a_midi_item_into_the_sampler_renders_what_the_sampler_plays_on_the_frames_wor
     let onset = first_sound(&heard, 0).unwrap();
     assert!((24_000..24_004).contains(&onset), "the first note starts on 24,000 ({onset})");
     assert_eq!(heard, expected, "frame for frame the sampler handed the notes on their frames");
+}
+
+#[test]
+fn the_samplers_parameters_follow_its_slots_values_by_number_in_the_sampler_contract() {
+    let sine = Sine::new();
+    let engine = engine_with("fts:sampler", Some(sine.spec.display().to_string()));
+    let set = [(sampler::number::GAIN, 0.75), (sampler::number::PAN, 0.2), (sampler::number::TUNE, 0.75)];
+    for (index, value) in set {
+        engine
+            .project
+            .execute(ProjectAction::Fx(FxAction::SetParameter { id: SlotId(10), index, value }))
+            .unwrap();
+    }
+    play(&engine);
+    let heard = left(engine.render_wav(48_000).unwrap());
+    let mut bank = sampler_bank::SamplerBank::new(RATE.hz());
+    bank.load_instrument("slot", &sine.spec, sine.spec.parent(), "", "").unwrap();
+    bank.preload_instrument("slot").unwrap();
+    let (controller, processor) = sampler_engine::Sampler::new(BLOCK);
+    controller.play(bank).unwrap();
+    controller.set_all(set.map(|(index, value)| (index, parameters::Normalized::new(value))));
+    let expected = by_hand(&mut *(Box::new(processor) as Box<dyn Processor>), &by_frame(false), 48_000);
+    assert_ne!(heard, by_hand(&mut *sine.sampler(), &by_frame(false), 48_000), "not the sampler as it ships");
+    assert_eq!(heard, expected, "louder, to the left, an octave up");
 }
 
 #[test]
