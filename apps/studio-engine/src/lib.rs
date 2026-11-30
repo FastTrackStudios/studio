@@ -19,7 +19,9 @@
 //! a soloed bus (`Pass::Feed`), goes nowhere yet: sends aren't played.
 //!
 //! One player per track per kind of item, from the kinds registered in
-//! [`kinds`]. Every action, from every front end, comes through
+//! [`kinds`]. What a player is told to play is what sounds: each item
+//! through its takes and its track's lanes (`comping`), cut by its kind's
+//! rule (`audio_item::comp::pieces`). Every action, from every front end, comes through
 //! [`Engine::execute`] as one [`EngineAction`].
 
 use std::{
@@ -40,7 +42,7 @@ use media::{MediaStore, MediaStoreRef};
 use metronome::Metronome;
 use offline_device::OfflineDevice;
 use processor::Format;
-use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState};
+use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState, lanes::Owner};
 use project_document::ProjectDocument;
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
@@ -317,12 +319,17 @@ impl Mix {
         self.master.1.follow(project.mixer.master_mix());
         for (id, strip) in &self.tracks {
             strip.fader.1.follow(project.mixer.mix(&project.tracks, &project.routing, *id));
+            let lanes = project.compings.get(Owner::Track(*id));
             for (_, kind, player) in &strip.players {
-                let items: Vec<&item::Item> = project
-                    .items
-                    .on(*id)
-                    .filter(|item| item.kind == *kind && self.kinds.plays(item))
-                    .collect();
+                let on_track = project.items.on(*id).filter(|item| item.kind == *kind);
+                // What sounds: each item through its takes and the track's
+                // lanes, cut by the kind's own rule (only audio has one yet).
+                let sounding: Vec<item::Item> = if *kind == audio_item::KIND {
+                    audio_item::comp::pieces(on_track, lanes, |item| project.compings.get(Owner::Item(item)))
+                } else {
+                    on_track.cloned().collect()
+                };
+                let items: Vec<&item::Item> = sounding.iter().filter(|item| self.kinds.plays(item)).collect();
                 player.follow(&items);
             }
         }

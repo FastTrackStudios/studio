@@ -257,3 +257,42 @@ fn a_document_from_step_two_reads_its_tracks_levels_into_the_mixer() {
     let strip = copy.state().mixer.strip(TrackId(4));
     assert_eq!((strip.gain, strip.muted, strip.pan), (0.5, true, 0.0));
 }
+
+#[test]
+fn a_lane_renamed_by_one_and_a_comp_swiped_by_another_both_survive() {
+    use comping::{Area, CompId, CompingAction as C, Lane, LaneId};
+    use project::lanes::{LaneAction, Owner};
+    let on = |action| ProjectAction::Lanes(LaneAction {
+        owner: Owner::Track(TrackId(1)),
+        action,
+    });
+    let (cody, carter) = two_copies();
+    cody.execute_all(&[
+        on(C::AddLane {
+            lane: Lane::new(LaneId(1), "Take 1"),
+            at: None,
+        }),
+        on(C::CreateComp {
+            id: CompId(1),
+            name: "C1".into(),
+        }),
+    ])
+    .unwrap();
+    sync(&cody, &carter);
+    cody.execute_all(&[on(C::RenameLane {
+        id: LaneId(1),
+        name: "Keeper".into(),
+    })])
+    .unwrap();
+    carter
+        .execute_all(&[on(C::AddCompArea {
+            comp: CompId(1),
+            area: Area::new(0.0, 2.0, LaneId(1)),
+        })])
+        .unwrap();
+    sync(&cody, &carter);
+    assert_eq!(cody.state(), carter.state());
+    let comping = cody.state().comping(Owner::Track(TrackId(1)));
+    assert_eq!(comping.lane(LaneId(1)).unwrap().name, "Keeper");
+    assert_eq!(comping.comp(CompId(1)).unwrap().areas.len(), 1);
+}

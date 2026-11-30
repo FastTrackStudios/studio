@@ -126,9 +126,37 @@ fn actions() -> Vec<ProjectAction> {
         }
         .into(),
     ];
+    actions.extend(lane_actions());
     actions.extend(item_actions());
     actions.push(TrackAction::RemoveTrack { id: TrackId(1) }.into());
     actions
+}
+
+/// Lanes on track 1 with the kick on one of them, a comp across them;
+/// takes on the kick, a take chosen, then exploded to lanes and imploded.
+fn lane_actions() -> Vec<ProjectAction> {
+    use comping::{Area, CompId, CompingAction as C, Lane, LaneId};
+    use project::lanes::{LaneAction, Owner, TakesAction};
+    let on = |owner, action| ProjectAction::Lanes(LaneAction { owner, action });
+    let (track, kick) = (Owner::Track(TrackId(1)), Owner::Item(ItemId(10)));
+    vec![
+        on(track, C::AddLane { lane: Lane::new(LaneId(1), "Take 1"), at: None }),
+        on(track, C::AddLane { lane: Lane::new(LaneId(2), "Take 2"), at: None }),
+        ItemAction::SetItemLane { id: ItemId(10), lane: Some(LaneId(1)) }.into(),
+        on(track, C::CreateComp { id: CompId(1), name: "C1".into() }),
+        on(track, C::AddCompArea { comp: CompId(1), area: Area::new(0.0, 2.0, LaneId(1)) }),
+        on(track, C::AddCompArea { comp: CompId(1), area: Area::new(2.0, 4.0, LaneId(2)) }),
+        on(track, C::SetCompAreaFades { comp: CompId(1), index: 0, fade_in: 0.0, fade_out: 0.1 }),
+        on(track, C::RenameLane { id: LaneId(2), name: "Best".into() }),
+        ItemAction::SetItemLane { id: ItemId(10), lane: None }.into(),
+        on(kick, C::AddLane { lane: Lane::new(LaneId(5), "own"), at: None }),
+        on(kick, C::AddLane { lane: Lane::new(LaneId(6), "second"), at: None }),
+        ItemAction::SetTake { id: ItemId(10), take: item::Take::new(LaneId(6), 0.5, Default::default()) }.into(),
+        ItemAction::RateTake { id: ItemId(10), lane: LaneId(6), rating: Some(item::Rating::Up(2)) }.into(),
+        on(kick, C::PlayLane { lane: LaneId(6) }),
+        TakesAction::ExplodeTakes { item: ItemId(10), new_ids: vec![ItemId(20)] }.into(),
+        TakesAction::ImplodeTakes { items: vec![ItemId(10), ItemId(20)] }.into(),
+    ]
 }
 
 fn item_actions() -> Vec<ProjectAction> {

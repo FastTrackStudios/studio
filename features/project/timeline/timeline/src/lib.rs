@@ -104,6 +104,10 @@ pub struct View {
     /// Tracks drawn at a height of their own, in pixels.
     #[serde(default)]
     pub heights: Vec<(TrackId, u32)>,
+    /// Tracks whose lanes are shown, each lane under the last; the rest
+    /// show only what sounds (`TRACK_SHOW_LANES`).
+    #[serde(default)]
+    pub lanes_shown: Vec<TrackId>,
     /// Snapping to the grid and to marks: on by default.
     #[serde(default = "yes")]
     pub snap: bool,
@@ -125,6 +129,7 @@ impl Default for View {
             top: 0.0,
             folded: Vec::new(),
             heights: Vec::new(),
+            lanes_shown: Vec::new(),
             snap: true,
             follow: false,
         }
@@ -213,6 +218,7 @@ impl Timeline {
         next.presence.marks.retain(|id| mark(*id));
         next.view.folded.retain(|id| track(*id));
         next.view.heights.retain(|(id, _)| track(*id));
+        next.view.lanes_shown.retain(|id| track(*id));
         next
     }
 
@@ -285,6 +291,12 @@ impl Timeline {
                     view.heights.push((*track, *height));
                 }
             }
+            TimelineAction::ShowLanes { track, shown } => {
+                view.lanes_shown.retain(|id| id != track);
+                if *shown {
+                    view.lanes_shown.push(*track);
+                }
+            }
             TimelineAction::SetSnap { on } => view.snap = *on,
             TimelineAction::SetFollow { on } => view.follow = *on,
         }
@@ -302,7 +314,7 @@ fn check_zoom(zoom: f64) -> Result<(), TimelineError> {
 /// Covers the old `TIME_SELECTION_SET` (set_time_selection),
 /// `SESSION_SELECT_TRACK` (select_tracks: `add` is `how: add`),
 /// `ITEMS_SELECT`'s edits (select_items, clear_selection), `SESSION_FOLD`
-/// (fold_track), and the window's zoom, scroll, snap and follow.
+/// (fold_track), `TRACK_SHOW_LANES` (show_lanes), and the window's zoom, scroll, snap and follow.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum TimelineAction {
@@ -352,6 +364,8 @@ pub enum TimelineAction {
         #[serde(default)]
         height: Option<u32>,
     },
+    /// Show a track's lanes, or only what sounds.
+    ShowLanes { track: TrackId, shown: bool },
     SetSnap { on: bool },
     SetFollow { on: bool },
 }

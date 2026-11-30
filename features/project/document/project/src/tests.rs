@@ -367,3 +367,386 @@ fn an_envelope_is_refused_on_a_parameter_that_isnt_there() {
     let pan = Envelope::new(EnvelopeId(9), Target::Pan(TrackId(2)));
     assert!(full().apply(&AutomationAction::AddEnvelope { envelope: pan }.into()).is_ok());
 }
+
+// ── lanes, comps and takes ──────────────────────────────────────────────
+
+mod lane_rules {
+    extern crate std;
+    use std::{string::ToString, vec, vec::Vec};
+
+    use comping::{Area, Choice, CompId, CompingAction as C, Lane, LaneId};
+    use item::{Item, ItemAction, ItemId, KindData, KindValue, Take};
+    use track::{Track, TrackId};
+
+    use crate::{
+        ProjectAction, ProjectError, ProjectRefusal, ProjectState,
+        lanes::{LaneAction, Owner, TakesAction},
+    };
+
+    fn l(n: u64) -> LaneId {
+        LaneId(n)
+    }
+
+    fn on(owner: Owner, action: C) -> ProjectAction {
+        ProjectAction::Lanes(LaneAction { owner, action })
+    }
+
+    const TRACK: Owner = Owner::Track(TrackId(1));
+
+    fn source(name: &str) -> KindData {
+        [("source".to_string(), KindValue::Text(name.to_string()))].into_iter().collect()
+    }
+
+    /// Track 1 with lanes 1 and 2, an item on each over 0..10 s.
+    fn laned() -> ProjectState {
+        let mut state = ProjectState::from_parts([Track::new(TrackId(1), "Vox")], []);
+        for action in [
+            on(
+                TRACK,
+                C::AddLane {
+                    lane: Lane::new(l(1), "1"),
+                    at: None,
+                },
+            ),
+            on(
+                TRACK,
+                C::AddLane {
+                    lane: Lane::new(l(2), "2"),
+                    at: None,
+                },
+            ),
+        ] {
+            state = state.apply(&action).unwrap();
+        }
+        for (id, lane, name) in [(10, 1, "a.wav"), (11, 2, "b.wav")] {
+            let item = Item {
+                lane: Some(l(lane)),
+                data: source(name),
+                ..Item::new(ItemId(id), TrackId(1), "audio", 0.0, 10.0)
+            };
+            state = state.apply(&ItemAction::AddItem { item }.into()).unwrap();
+        }
+        state
+    }
+
+    /// One item (10) at 2 s with three takes, lanes 5, 6, 7; take 6 chosen.
+    fn with_takes() -> ProjectState {
+        let mut state = ProjectState::from_parts(
+            [Track::new(TrackId(1), "Gtr")],
+            [Item {
+                data: source("own.wav"),
+                ..Item::new(ItemId(10), TrackId(1), "audio", 2.0, 8.0)
+            }],
+        );
+        let owner = Owner::Item(ItemId(10));
+        for lane in [5, 6, 7] {
+            state = state
+                .apply(&on(
+                    owner,
+                    C::AddLane {
+                        lane: Lane::new(l(lane), std::format!("Take {}", lane - 4)),
+                        at: None,
+                    },
+                ))
+                .unwrap();
+        }
+        for (lane, name) in [(5, "own.wav"), (6, "t2.wav"), (7, "t3.wav")] {
+            state = state
+                .apply(
+                    &ItemAction::SetTake {
+                        id: ItemId(10),
+                        take: Take::new(l(lane), 0.0, source(name)),
+                    }
+                    .into(),
+                )
+                .unwrap();
+        }
+        state.apply(&on(owner, C::PlayLane { lane: l(6) })).unwrap()
+    }
+
+    #[test]
+    fn a_lane_action_needs_its_owner() {
+        let missing = Owner::Track(TrackId(9));
+        assert_eq!(
+            laned().apply(&on(
+                missing,
+                C::AddLane {
+                    lane: Lane::new(l(3), "3"),
+                    at: None
+                }
+            )),
+            Err(ProjectError::Project(ProjectRefusal::NoSuchOwner { owner: missing }))
+        );
+        assert_eq!(
+            laned().apply(&on(TRACK, C::RemoveLane { id: l(9) })),
+            Err(ProjectError::Comping(comping::CompingError::NoSuchLane { id: l(9) }))
+        );
+    }
+
+    #[test]
+    fn an_item_s_lane_must_be_its_track_s() {
+        assert_eq!(
+            laned().apply(
+                &ItemAction::SetItemLane {
+                    id: ItemId(10),
+                    lane: Some(l(9))
+                }
+                .into()
+            ),
+            Err(ProjectError::Project(ProjectRefusal::NoSuchLane { owner: TRACK, lane: l(9) }))
+        );
+        let two = laned().apply(&ItemAction::SetItemLane { id: ItemId(10), lane: Some(l(2)) }.into()).unwrap();
+        assert_eq!(two.items.get(ItemId(10)).unwrap().lane, Some(l(2)));
+        let other = laned().apply(&crate::TrackAction::AddTrack { track: Track::new(TrackId(2), "B") }.into()).unwrap();
+        assert_eq!(
+            other.apply(
+                &ItemAction::MoveItem {
+                    id: ItemId(10),
+                    track: TrackId(2),
+                    position: 0.0
+                }
+                .into()
+            ),
+            Err(ProjectError::Project(ProjectRefusal::NoSuchLane {
+                owner: Owner::Track(TrackId(2)),
+                lane: l(1)
+            })),
+            "a lane is its track's"
+        );
+    }
+
+    #[test]
+    fn a_lane_with_items_on_it_is_not_removed() {
+        assert_eq!(
+            laned().apply(&on(TRACK, C::RemoveLane { id: l(1) })),
+            Err(ProjectError::Project(ProjectRefusal::LaneInUse { lane: l(1) }))
+        );
+        let emptied = laned().apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).unwrap();
+        let removed = emptied.apply(&on(TRACK, C::RemoveLane { id: l(1) })).unwrap();
+        assert_eq!(removed.comping(TRACK).lanes().len(), 1);
+    }
+
+    #[test]
+    fn removing_a_take_lane_takes_its_content() {
+        let state = with_takes().apply(&on(Owner::Item(ItemId(10)), C::RemoveLane { id: l(7) })).unwrap();
+        let item = state.items.get(ItemId(10)).unwrap();
+        assert_eq!(item.takes.iter().map(|take| take.lane).collect::<Vec<_>>(), [l(5), l(6)]);
+    }
+
+    #[test]
+    fn a_take_s_lane_must_be_its_item_s() {
+        assert_eq!(
+            with_takes().apply(
+                &ItemAction::SetTake {
+                    id: ItemId(10),
+                    take: Take::new(l(1), 0.0, KindData::new())
+                }
+                .into()
+            ),
+            Err(ProjectError::Project(ProjectRefusal::NoSuchLane {
+                owner: Owner::Item(ItemId(10)),
+                lane: l(1)
+            }))
+        );
+    }
+
+    #[test]
+    fn a_split_item_keeps_its_takes_and_a_removed_one_takes_them() {
+        let split = with_takes()
+            .apply(
+                &ItemAction::SplitItem {
+                    id: ItemId(10),
+                    at: 5.0,
+                    new_id: ItemId(11),
+                }
+                .into(),
+            )
+            .unwrap();
+        assert_eq!(split.comping(Owner::Item(ItemId(11))), split.comping(Owner::Item(ItemId(10))));
+        let removed = with_takes().apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).unwrap();
+        assert!(removed.compings.all().is_empty());
+    }
+
+    #[test]
+    fn comping_across_a_track_s_lanes_is_stored_and_undoable_like_any_action() {
+        let comped = laned()
+            .apply_all(&[
+                on(
+                    TRACK,
+                    C::CreateComp {
+                        id: CompId(1),
+                        name: "C1".to_string(),
+                    },
+                ),
+                on(
+                    TRACK,
+                    C::AddCompArea {
+                        comp: CompId(1),
+                        area: Area::new(0.0, 4.0, l(1)),
+                    },
+                ),
+                on(
+                    TRACK,
+                    C::AddCompArea {
+                        comp: CompId(1),
+                        area: Area::new(4.0, 10.0, l(2)),
+                    },
+                ),
+            ])
+            .unwrap();
+        assert_eq!(comped.comping(TRACK).segments().len(), 2);
+        assert_eq!(
+            ProjectAction::from(LaneAction {
+                owner: TRACK,
+                action: C::ClearComp { id: CompId(1) }
+            })
+            .undo(),
+            crate::Undo::Step("Remove comp area")
+        );
+    }
+
+    /// Explode then implode gives the item back, take for take; the
+    /// track's lanes come and go with it.
+    #[test]
+    fn explode_and_implode_are_each_other_s_inverse() {
+        let start = with_takes();
+        let exploded = start
+            .apply(
+                &TakesAction::ExplodeTakes {
+                    item: ItemId(10),
+                    new_ids: vec![ItemId(11), ItemId(12)],
+                }
+                .into(),
+            )
+            .unwrap();
+        let on_track = exploded.comping(TRACK);
+        assert_eq!(on_track.lanes().iter().map(|lane| lane.id).collect::<Vec<_>>(), [l(5), l(6), l(7)]);
+        assert_eq!(on_track.active(), Some(Choice::Lane(l(6))), "the item's choice is the track's");
+        let lanes: Vec<(u64, Option<LaneId>, KindValue)> = exploded
+            .items
+            .all()
+            .iter()
+            .map(|item| (item.id.0, item.lane, item.data["source"].clone()))
+            .collect();
+        assert_eq!(
+            lanes,
+            [
+                (10, Some(l(5)), KindValue::Text("own.wav".into())),
+                (11, Some(l(6)), KindValue::Text("t2.wav".into())),
+                (12, Some(l(7)), KindValue::Text("t3.wav".into()))
+            ]
+        );
+        assert!(exploded.compings.get(Owner::Item(ItemId(10))).is_none());
+
+        let imploded = exploded
+            .apply(&TakesAction::ImplodeTakes { items: vec![ItemId(10), ItemId(11), ItemId(12)] }.into())
+            .unwrap();
+        assert_eq!(imploded.comping(Owner::Item(ItemId(10))), start.comping(Owner::Item(ItemId(10))));
+        assert!(imploded.compings.get(TRACK).is_none(), "the track's lanes went back");
+        let (before, after) = (start.items.get(ItemId(10)).unwrap(), imploded.items.get(ItemId(10)).unwrap());
+        for lane in [5, 6, 7] {
+            assert_eq!(before.content(l(lane)), after.content(l(lane)), "take on lane {lane}");
+        }
+        assert_eq!(imploded.items.all().len(), 1);
+        // And the other way: implode three laned items, explode them back.
+        let back = imploded
+            .apply(
+                &TakesAction::ExplodeTakes {
+                    item: ItemId(10),
+                    new_ids: vec![ItemId(11), ItemId(12)],
+                }
+                .into(),
+            )
+            .unwrap();
+        assert_eq!(back, exploded);
+    }
+
+    #[test]
+    fn explode_turns_a_comp_of_takes_into_a_comp_across_lanes() {
+        let comped = with_takes()
+            .apply_all(&[
+                on(
+                    Owner::Item(ItemId(10)),
+                    C::CreateComp {
+                        id: CompId(3),
+                        name: "best".to_string(),
+                    },
+                ),
+                on(
+                    Owner::Item(ItemId(10)),
+                    C::AddCompArea {
+                        comp: CompId(3),
+                        area: Area::new(1.0, 3.0, l(7)),
+                    },
+                ),
+            ])
+            .unwrap();
+        let exploded = comped
+            .apply(
+                &TakesAction::ExplodeTakes {
+                    item: ItemId(10),
+                    new_ids: vec![ItemId(11), ItemId(12)],
+                }
+                .into(),
+            )
+            .unwrap();
+        let on_track = exploded.comping(TRACK);
+        let area = on_track.comp(CompId(3)).unwrap().areas[0];
+        assert_eq!((area.start, area.end, area.lane), (3.0, 5.0, l(7)), "content seconds to the timeline: +2 s");
+        assert_eq!(on_track.active(), Some(Choice::Comp(CompId(3))));
+    }
+
+    #[test]
+    fn explode_and_implode_are_refused_when_they_can_t_be_done() {
+        assert_eq!(
+            laned().apply(&TakesAction::ExplodeTakes { item: ItemId(10), new_ids: vec![] }.into()),
+            Err(ProjectError::Project(ProjectRefusal::NoTakes { item: ItemId(10) }))
+        );
+        assert_eq!(
+            with_takes().apply(&TakesAction::ExplodeTakes { item: ItemId(10), new_ids: vec![ItemId(11)] }.into()),
+            Err(ProjectError::Project(ProjectRefusal::WrongIdCount { expected: 2, got: 1 }))
+        );
+        let moved = laned()
+            .apply(
+                &ItemAction::MoveItem {
+                    id: ItemId(11),
+                    track: TrackId(1),
+                    position: 1.0,
+                }
+                .into(),
+            )
+            .unwrap();
+        assert_eq!(
+            moved.apply(&TakesAction::ImplodeTakes { items: vec![ItemId(10), ItemId(11)] }.into()),
+            Err(ProjectError::Project(ProjectRefusal::CantImplode)),
+            "not exactly over each other"
+        );
+        assert_eq!(
+            laned().apply(&TakesAction::ImplodeTakes { items: vec![ItemId(10)] }.into()),
+            Err(ProjectError::Project(ProjectRefusal::CantImplode))
+        );
+    }
+
+    #[test]
+    fn lanes_and_takes_build_again_clear_and_read_as_json() {
+        for state in [laned(), with_takes()] {
+            let built = ProjectState::default().apply_all(&state.building_actions()).unwrap();
+            assert_eq!(built, state);
+            assert_eq!(state.apply_all(&state.clearing_actions()), Ok(ProjectState::default()));
+            let json = serde_json::to_string(&state).unwrap();
+            assert_eq!(serde_json::from_str::<ProjectState>(&json).unwrap(), state);
+        }
+        let action: ProjectAction =
+            serde_json::from_str(r#"{"action": "add_lane", "owner": {"track": 3}, "lane": {"id": 7, "name": "Take 2"}}"#).unwrap();
+        assert_eq!(
+            action,
+            on(
+                Owner::Track(TrackId(3)),
+                C::AddLane {
+                    lane: Lane::new(l(7), "Take 2"),
+                    at: None
+                }
+            )
+        );
+    }
+}

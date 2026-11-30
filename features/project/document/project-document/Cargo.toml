@@ -14,6 +14,7 @@ project.workspace = true
 track.workspace = true
 item.workspace = true
 loro.workspace = true
+comping.workspace = true
 tempo-map.workspace = true
 marker.workspace = true
 routing.workspace = true

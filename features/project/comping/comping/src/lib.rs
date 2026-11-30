@@ -1,0 +1,713 @@
+//! Comping, for anything that sits on lanes: a set of **lanes**, the
+//! **comps** made from them, and the one **active choice** of what sounds.
+//! It knows nothing about what is on a lane: a lane is an id, a name and a
+//! place in an order. The same [`Comping`] value is a track's fixed lanes,
+//! an item's takes, and later MIDI, automation, lighting cues or charts.
+//!
+//! - [`Lane`]: a stable [`LaneId`] and a name; the order is the list's.
+//!   Indices appear only at a file format's edge (REAPER's `LANENAME`,
+//!   `LINKEDLANE`), never here.
+//! - [`Comp`]: an id, a name and its [`Area`]s in time order, never
+//!   overlapping: each area says "from `start` to `end`, take lane `lane`,
+//!   fading in and out over these lengths".
+//! - [`Choice`]: what sounds. A lane (it sounds throughout: an item's
+//!   active take, or REAPER's playing lane) or a comp (its areas decide,
+//!   and outside them nothing sounds). At most one.
+//! - [`CompingAction`] and [`Comping::apply`]: everything a person does
+//!   when comping, and when each is refused.
+//! - [`Comping::segments`]: the resolve: which lane is chosen where.
+//!
+//! Times are in whatever the owner counts in (a track's in project
+//! seconds, an item's from its own start): comping only compares them.
+//!
+//! **What a kind of content must do to be compable** (none of it here):
+//! 1. say which lane each of its things sits on, by [`LaneId`];
+//! 2. cut its things by [`Segment`]s: keep what lies on a segment's lane
+//!    inside the segment's range, and make of each segment's fades what a
+//!    fade means for it (audio crossfades; MIDI cuts notes at the edge;
+//!    automation and lighting interpolate across the fade);
+//! 3. flatten: turn a comp's cut pieces into ordinary things on one lane.
+//!
+//! The old model this replaces: REAPER's `LaneComping` (`daw-proto
+//! track/lanes.rs` at `6985ad98f`: `record_lane`, `comp_lane`,
+//! `last_comp_lane`, `CompArea {start, end, source_lane, comp_lane,
+//! fade_in, fade_out}`), where a comp was a lane and every reference an
+//! index; and an item's takes with one active (`item/take.rs`).
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::{string::String, vec::Vec};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// A lane. Chosen by whoever adds it, so two people adding at once never
+/// pick the same one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct LaneId(pub u64);
+
+/// A comp. Chosen by whoever makes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct CompId(pub u64);
+
+/// One lane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Lane {
+    pub id: LaneId,
+    #[serde(default)]
+    pub name: String,
+}
+
+impl Lane {
+    pub fn new(id: LaneId, name: impl Into<String>) -> Lane {
+        Lane { id, name: name.into() }
+    }
+}
+
+/// One stretch of a comp: from `start` up to `end`, `lane` sounds, fading
+/// in over `fade_in` and out over `fade_out` (what a fade does is the
+/// kind's business).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Area {
+    pub start: f64,
+    pub end: f64,
+    pub lane: LaneId,
+    #[serde(default)]
+    pub fade_in: f64,
+    #[serde(default)]
+    pub fade_out: f64,
+}
+
+impl Area {
+    /// `lane` from `start` to `end`, no fades.
+    pub fn new(start: f64, end: f64, lane: LaneId) -> Area {
+        Area {
+            start,
+            end,
+            lane,
+            fade_in: 0.0,
+            fade_out: 0.0,
+        }
+    }
+
+    pub fn length(&self) -> f64 {
+        self.end - self.start
+    }
+
+    /// The area with its fades brought to fit: neither negative, and
+    /// together no longer than the area (both shortened alike).
+    fn fitted(mut self) -> Area {
+        self.fade_in = self.fade_in.max(0.0);
+        self.fade_out = self.fade_out.max(0.0);
+        let total = self.fade_in + self.fade_out;
+        if total > self.length() && total > 0.0 {
+            let scale = self.length() / total;
+            self.fade_in *= scale;
+            self.fade_out *= scale;
+        }
+        self
+    }
+}
+
+/// A comp: its areas in time order, never overlapping.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Comp {
+    pub id: CompId,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub areas: Vec<Area>,
+}
+
+impl Comp {
+    pub fn new(id: CompId, name: impl Into<String>) -> Comp {
+        Comp {
+            id,
+            name: name.into(),
+            areas: Vec::new(),
+        }
+    }
+
+    /// The index of the area `at` is in.
+    pub fn area_at(&self, at: f64) -> Option<usize> {
+        self.areas.iter().position(|area| (area.start..area.end).contains(&at))
+    }
+}
+
+/// What sounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Choice {
+    /// One lane, throughout: an item's active take, REAPER's playing lane.
+    Lane(LaneId),
+    /// A comp's areas; outside them, nothing.
+    Comp(CompId),
+}
+
+/// Where a chosen lane sounds: from `start` up to `end` (unbounded for a
+/// lane chosen throughout), with the area's fades.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Segment {
+    pub start: f64,
+    pub end: f64,
+    pub lane: LaneId,
+    pub fade_in: f64,
+    pub fade_out: f64,
+}
+
+/// Lanes, comps and the active choice, for one owner.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(from = "Description")]
+pub struct Comping {
+    /// In order, from the top.
+    lanes: Vec<Lane>,
+    /// The lane new recordings land on.
+    #[serde(default)]
+    record: Option<LaneId>,
+    /// In the order they were made.
+    comps: Vec<Comp>,
+    #[serde(default)]
+    active: Option<Choice>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct Description {
+    #[serde(default)]
+    lanes: Vec<Lane>,
+    #[serde(default)]
+    record: Option<LaneId>,
+    #[serde(default)]
+    comps: Vec<Comp>,
+    #[serde(default)]
+    active: Option<Choice>,
+}
+
+impl From<Description> for Comping {
+    fn from(description: Description) -> Comping {
+        Comping::from_parts(description.lanes, description.record, description.comps, description.active)
+    }
+}
+
+impl Comping {
+    /// The comping to show and play from whatever a merged document or an
+    /// importer holds: a repeated lane or comp id keeps its first; areas
+    /// on a lane that isn't there, empty or not a time are dropped; areas
+    /// are sorted and where two overlap the later in the list wins over
+    /// the part it covers (as a swipe would); fades are fitted; a record
+    /// lane or a choice naming nothing is cleared.
+    pub fn from_parts(
+        lanes: impl IntoIterator<Item = Lane>,
+        record: Option<LaneId>,
+        comps: impl IntoIterator<Item = Comp>,
+        active: Option<Choice>,
+    ) -> Comping {
+        let mut comping = Comping::default();
+        for lane in lanes {
+            if comping.lane(lane.id).is_none() {
+                comping.lanes.push(lane);
+            }
+        }
+        for comp in comps {
+            if comping.comp(comp.id).is_some() {
+                continue;
+            }
+            let mut kept = Comp { areas: Vec::new(), ..comp };
+            for area in comp.areas {
+                if comping.lane(area.lane).is_some() && check_span(area.start, area.end).is_ok() {
+                    swipe(&mut kept.areas, area.fitted());
+                }
+            }
+            comping.comps.push(kept);
+        }
+        comping.record = record.filter(|lane| comping.lane(*lane).is_some());
+        comping.active = active.filter(|choice| comping.has(*choice));
+        comping
+    }
+
+    /// The lanes, from the top.
+    pub fn lanes(&self) -> &[Lane] {
+        &self.lanes
+    }
+
+    pub fn lane(&self, id: LaneId) -> Option<&Lane> {
+        self.lanes.iter().find(|lane| lane.id == id)
+    }
+
+    /// Where a lane is, from the top (0 is first).
+    pub fn lane_index(&self, id: LaneId) -> Option<usize> {
+        self.lanes.iter().position(|lane| lane.id == id)
+    }
+
+    pub fn record_lane(&self) -> Option<LaneId> {
+        self.record
+    }
+
+    pub fn comps(&self) -> &[Comp] {
+        &self.comps
+    }
+
+    pub fn comp(&self, id: CompId) -> Option<&Comp> {
+        self.comps.iter().find(|comp| comp.id == id)
+    }
+
+    pub fn active(&self) -> Option<Choice> {
+        self.active
+    }
+
+    /// The active comp, if a comp is the choice.
+    pub fn active_comp(&self) -> Option<&Comp> {
+        match self.active? {
+            Choice::Comp(id) => self.comp(id),
+            Choice::Lane(_) => None,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lanes.is_empty() && self.comps.is_empty()
+    }
+
+    /// Whether any comp takes from `lane`.
+    pub fn uses(&self, lane: LaneId) -> bool {
+        self.comps.iter().any(|comp| comp.areas.iter().any(|area| area.lane == lane))
+    }
+
+    fn has(&self, choice: Choice) -> bool {
+        match choice {
+            Choice::Lane(lane) => self.lane(lane).is_some(),
+            Choice::Comp(comp) => self.comp(comp).is_some(),
+        }
+    }
+
+    /// Which lane is chosen where: the resolve. A lane chosen throughout
+    /// is one unbounded segment; a comp is its areas, in time order; no
+    /// choice is nothing.
+    pub fn segments(&self) -> Vec<Segment> {
+        match self.active {
+            None => Vec::new(),
+            Some(Choice::Lane(lane)) => alloc::vec![Segment {
+                start: f64::NEG_INFINITY,
+                end: f64::INFINITY,
+                lane,
+                fade_in: 0.0,
+                fade_out: 0.0,
+            }],
+            Some(Choice::Comp(id)) => self.comp(id).map_or_else(Vec::new, |comp| {
+                comp.areas
+                    .iter()
+                    .map(|area| Segment {
+                        start: area.start,
+                        end: area.end,
+                        lane: area.lane,
+                        fade_in: area.fade_in,
+                        fade_out: area.fade_out,
+                    })
+                    .collect()
+            }),
+        }
+    }
+
+    fn lane_exists(&self, id: LaneId) -> Result<(), CompingError> {
+        self.lane(id).map(drop).ok_or(CompingError::NoSuchLane { id })
+    }
+
+    fn comp_mut(&mut self, id: CompId) -> Result<&mut Comp, CompingError> {
+        self.comps.iter_mut().find(|comp| comp.id == id).ok_or(CompingError::NoSuchComp { id })
+    }
+
+    fn area_mut(&mut self, comp: CompId, index: u32) -> Result<&mut Area, CompingError> {
+        self.comp_mut(comp)?
+            .areas
+            .get_mut(index as usize)
+            .ok_or(CompingError::NoSuchArea { comp, index })
+    }
+
+    /// The comping after `action`, or why it's refused.
+    pub fn apply(&self, action: &CompingAction) -> Result<Comping, CompingError> {
+        let mut next = self.clone();
+        match action {
+            CompingAction::AddLane { lane, at } => {
+                if self.lane(lane.id).is_some() {
+                    return Err(CompingError::LaneExists { id: lane.id });
+                }
+                let at = at.map_or(self.lanes.len(), |at| at as usize);
+                if at > self.lanes.len() {
+                    return Err(CompingError::OutOfRange {
+                        to: at as u32,
+                        count: self.lanes.len() as u32,
+                    });
+                }
+                next.lanes.insert(at, lane.clone());
+            }
+            CompingAction::RemoveLane { id } => {
+                self.lane_exists(*id)?;
+                // The comps are repaired: what they took from the lane goes.
+                next.lanes.retain(|lane| lane.id != *id);
+                for comp in &mut next.comps {
+                    comp.areas.retain(|area| area.lane != *id);
+                }
+                if next.record == Some(*id) {
+                    next.record = None;
+                }
+                if next.active == Some(Choice::Lane(*id)) {
+                    next.active = None;
+                }
+            }
+            CompingAction::RenameLane { id, name } => {
+                let at = self.lane_index(*id).ok_or(CompingError::NoSuchLane { id: *id })?;
+                next.lanes[at].name.clone_from(name);
+            }
+            CompingAction::MoveLane { id, to } => {
+                let from = self.lane_index(*id).ok_or(CompingError::NoSuchLane { id: *id })?;
+                if *to as usize >= self.lanes.len() {
+                    return Err(CompingError::OutOfRange {
+                        to: *to,
+                        count: self.lanes.len() as u32,
+                    });
+                }
+                let lane = next.lanes.remove(from);
+                next.lanes.insert(*to as usize, lane);
+            }
+            CompingAction::SetRecordLane { lane } => {
+                if let Some(lane) = lane {
+                    self.lane_exists(*lane)?;
+                }
+                next.record = *lane;
+            }
+            CompingAction::PlayLane { lane } => {
+                self.lane_exists(*lane)?;
+                next.active = Some(Choice::Lane(*lane));
+            }
+            CompingAction::PlayNextLane { back } => {
+                if self.lanes.is_empty() {
+                    return Err(CompingError::NoLanes);
+                }
+                let count = self.lanes.len();
+                let at = match self.active {
+                    Some(Choice::Lane(lane)) => self.lane_index(lane),
+                    _ => None,
+                };
+                let next_at = match (at, back) {
+                    (None, false) => 0,
+                    (None, true) => count - 1,
+                    (Some(at), false) => (at + 1) % count,
+                    (Some(at), true) => (at + count - 1) % count,
+                };
+                next.active = Some(Choice::Lane(next.lanes[next_at].id));
+            }
+            CompingAction::CreateComp { id, name } => {
+                if self.comp(*id).is_some() {
+                    return Err(CompingError::CompExists { id: *id });
+                }
+                next.comps.push(Comp::new(*id, name.clone()));
+                next.active = Some(Choice::Comp(*id));
+            }
+            CompingAction::DuplicateComp { id, new_id, name } => {
+                let original = self.comp(*id).ok_or(CompingError::NoSuchComp { id: *id })?;
+                if self.comp(*new_id).is_some() {
+                    return Err(CompingError::CompExists { id: *new_id });
+                }
+                next.comps.push(Comp {
+                    id: *new_id,
+                    name: name.clone(),
+                    areas: original.areas.clone(),
+                });
+                next.active = Some(Choice::Comp(*new_id));
+            }
+            CompingAction::RenameComp { id, name } => next.comp_mut(*id)?.name.clone_from(name),
+            CompingAction::DeleteComp { id } => {
+                next.comp_mut(*id)?;
+                next.comps.retain(|comp| comp.id != *id);
+                if next.active == Some(Choice::Comp(*id)) {
+                    next.active = None;
+                }
+            }
+            CompingAction::SetActiveComp { id } => {
+                if let Some(id) = id {
+                    next.comp_mut(*id)?;
+                }
+                next.active = id.map(Choice::Comp);
+            }
+            CompingAction::AddCompArea { comp, area } => {
+                self.lane_exists(area.lane)?;
+                check_area(area)?;
+                swipe(&mut next.comp_mut(*comp)?.areas, *area);
+            }
+            CompingAction::MoveCompAreaEdge { comp, index, edge, to } => {
+                check_time(*to)?;
+                let areas = &mut next.comp_mut(*comp)?.areas;
+                let at = *index as usize;
+                let area = *areas.get(at).ok_or(CompingError::NoSuchArea { comp: *comp, index: *index })?;
+                let (moved, neighbour) = match edge {
+                    Edge::Start => (Area { start: *to, ..area }, at.checked_sub(1)),
+                    Edge::End => (Area { end: *to, ..area }, Some(at + 1).filter(|n| *n < areas.len())),
+                };
+                check_span(moved.start, moved.end)?;
+                // A neighbour sharing the edge moves with it; one apart mustn't be crossed.
+                if let Some(n) = neighbour {
+                    let other = areas[n];
+                    let touching = match edge {
+                        Edge::Start => other.end == area.start,
+                        Edge::End => other.start == area.end,
+                    };
+                    let other_moved = match edge {
+                        Edge::Start if touching => Area { end: *to, ..other },
+                        Edge::End if touching => Area { start: *to, ..other },
+                        Edge::Start | Edge::End => other,
+                    };
+                    check_span(other_moved.start, other_moved.end)?;
+                    let overlaps = match edge {
+                        Edge::Start => other_moved.end > moved.start,
+                        Edge::End => other_moved.start < moved.end,
+                    };
+                    if overlaps {
+                        return Err(CompingError::AreasOverlap { comp: *comp });
+                    }
+                    areas[n] = other_moved.fitted();
+                }
+                areas[at] = moved.fitted();
+            }
+            CompingAction::SetCompAreaLane { comp, index, lane } => {
+                self.lane_exists(*lane)?;
+                next.area_mut(*comp, *index)?.lane = *lane;
+            }
+            CompingAction::SplitCompArea { comp, index, at } => {
+                let area = *next.area_mut(*comp, *index)?;
+                if !(*at > area.start && *at < area.end) {
+                    return Err(CompingError::NotInsideArea { at: *at });
+                }
+                let first = Area {
+                    end: *at,
+                    fade_out: 0.0,
+                    ..area
+                }
+                .fitted();
+                let second = Area {
+                    start: *at,
+                    fade_in: 0.0,
+                    ..area
+                }
+                .fitted();
+                let areas = &mut next.comp_mut(*comp)?.areas;
+                areas[*index as usize] = first;
+                areas.insert(*index as usize + 1, second);
+            }
+            CompingAction::JoinCompAreas { comp, index } => {
+                let areas = &mut next.comp_mut(*comp)?.areas;
+                let at = *index as usize;
+                if at + 1 >= areas.len() {
+                    return Err(CompingError::NoSuchArea {
+                        comp: *comp,
+                        index: index + 1,
+                    });
+                }
+                let (first, second) = (areas[at], areas[at + 1]);
+                if first.end != second.start || first.lane != second.lane {
+                    return Err(CompingError::CantJoin { comp: *comp, index: *index });
+                }
+                areas[at] = Area {
+                    end: second.end,
+                    fade_out: second.fade_out,
+                    ..first
+                };
+                areas.remove(at + 1);
+            }
+            CompingAction::RemoveCompArea { comp, index } => {
+                next.area_mut(*comp, *index)?;
+                next.comp_mut(*comp)?.areas.remove(*index as usize);
+            }
+            CompingAction::SetCompAreaFades {
+                comp,
+                index,
+                fade_in,
+                fade_out,
+            } => {
+                let area = next.area_mut(*comp, *index)?;
+                let faded = Area {
+                    fade_in: *fade_in,
+                    fade_out: *fade_out,
+                    ..*area
+                };
+                check_fades(&faded)?;
+                *area = faded;
+            }
+            CompingAction::ClearComp { id } => next.comp_mut(*id)?.areas.clear(),
+            CompingAction::CompWholeLane { comp, lane, start, end } => {
+                self.lane_exists(*lane)?;
+                check_span(*start, *end)?;
+                next.comp_mut(*comp)?.areas = alloc::vec![Area::new(*start, *end, *lane)];
+            }
+        }
+        Ok(next)
+    }
+}
+
+/// Put `area` into `areas` (in time order, not overlapping), cutting away
+/// whatever it covers: a swipe. What's cut keeps the part outside it, its
+/// fades fitted to what's left.
+fn swipe(areas: &mut Vec<Area>, area: Area) {
+    let mut kept: Vec<Area> = Vec::with_capacity(areas.len() + 2);
+    for old in areas.drain(..) {
+        if old.end <= area.start || old.start >= area.end {
+            kept.push(old);
+            continue;
+        }
+        if old.start < area.start {
+            kept.push(Area { end: area.start, ..old }.fitted());
+        }
+        if old.end > area.end {
+            kept.push(Area { start: area.end, ..old }.fitted());
+        }
+    }
+    kept.push(area);
+    kept.sort_by(|a, b| a.start.total_cmp(&b.start));
+    *areas = kept;
+}
+
+fn check_time(at: f64) -> Result<(), CompingError> {
+    if at.is_finite() { Ok(()) } else { Err(CompingError::NotATime { at }) }
+}
+
+fn check_span(start: f64, end: f64) -> Result<(), CompingError> {
+    check_time(start)?;
+    check_time(end)?;
+    if end > start { Ok(()) } else { Err(CompingError::EmptyArea { start, end }) }
+}
+
+fn check_fades(area: &Area) -> Result<(), CompingError> {
+    let ok = area.fade_in >= 0.0 && area.fade_out >= 0.0 && area.fade_in + area.fade_out <= area.length();
+    if ok {
+        Ok(())
+    } else {
+        Err(CompingError::FadesDontFit {
+            fade_in: area.fade_in,
+            fade_out: area.fade_out,
+        })
+    }
+}
+
+fn check_area(area: &Area) -> Result<(), CompingError> {
+    check_span(area.start, area.end)?;
+    check_fades(area)
+}
+
+/// Which end of an area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Edge {
+    Start,
+    End,
+}
+
+/// Everything anyone can do to lanes and comps. As JSON an action is
+/// `{"action": "add_comp_area", "comp": 1, "area": {"start": 2, "end": 4, "lane": 7}}`.
+///
+/// Covers the old Tracks service's `set_lane_count`, `set_lane_name`,
+/// `set_lane_play_mask` (one lane: play_lane), `set_comp_areas`,
+/// `create_comp`, `set_active_comp`; `TRACK_LANE_STEP` (play_next_lane),
+/// `TRACK_COMP_FROM_LANE` (comp_whole_lane), `COMP_CHOOSE`/`COMP_KEEP`'s
+/// edits (add_comp_area).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum CompingAction {
+    /// Add a lane at place `at` (0 is the top; the bottom when not given).
+    AddLane {
+        lane: Lane,
+        #[serde(default)]
+        at: Option<u32>,
+    },
+    /// Remove a lane. Comps lose what they took from it.
+    RemoveLane { id: LaneId },
+    RenameLane { id: LaneId, name: String },
+    /// Move a lane to place `to` (0 is the top).
+    MoveLane { id: LaneId, to: u32 },
+    /// The lane new recordings land on, or none.
+    SetRecordLane {
+        #[serde(default)]
+        lane: Option<LaneId>,
+    },
+    /// Let one lane sound throughout: choose a take.
+    PlayLane { lane: LaneId },
+    /// Choose the next lane down (or, `back`, up), round the end.
+    PlayNextLane {
+        #[serde(default)]
+        back: bool,
+    },
+    /// Make an empty comp and choose it.
+    CreateComp { id: CompId, name: String },
+    /// Copy a comp under a new id and name, and choose the copy.
+    DuplicateComp { id: CompId, new_id: CompId, name: String },
+    RenameComp { id: CompId, name: String },
+    /// Delete a comp; if it was chosen, nothing is.
+    DeleteComp { id: CompId },
+    /// Choose a comp, or (none) nothing.
+    SetActiveComp {
+        #[serde(default)]
+        id: Option<CompId>,
+    },
+    /// Swipe a range on a lane: it replaces whatever the comp had there.
+    AddCompArea { comp: CompId, area: Area },
+    /// Move an area's start or end; a neighbour sharing that edge moves with it.
+    MoveCompAreaEdge { comp: CompId, index: u32, edge: Edge, to: f64 },
+    /// Take an area from another lane.
+    SetCompAreaLane { comp: CompId, index: u32, lane: LaneId },
+    /// Cut an area in two at `at`.
+    SplitCompArea { comp: CompId, index: u32, at: f64 },
+    /// Join area `index` with the next: they must touch and share a lane.
+    JoinCompAreas { comp: CompId, index: u32 },
+    RemoveCompArea { comp: CompId, index: u32 },
+    /// Set an area's crossfade lengths.
+    SetCompAreaFades {
+        comp: CompId,
+        index: u32,
+        fade_in: f64,
+        fade_out: f64,
+    },
+    /// Take every area out of a comp.
+    ClearComp { id: CompId },
+    /// Make a comp one lane from `start` to `end` (the owner's extent).
+    CompWholeLane { comp: CompId, lane: LaneId, start: f64, end: f64 },
+}
+
+/// Why a comping action was refused.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum CompingError {
+    #[error("there's no lane {}", id.0)]
+    NoSuchLane { id: LaneId },
+    #[error("lane {} already exists", id.0)]
+    LaneExists { id: LaneId },
+    #[error("there are no lanes to choose from")]
+    NoLanes,
+    #[error("there's no comp {}", id.0)]
+    NoSuchComp { id: CompId },
+    #[error("comp {} already exists", id.0)]
+    CompExists { id: CompId },
+    #[error("comp {} has no area {index}", comp.0)]
+    NoSuchArea { comp: CompId, index: u32 },
+    #[error("place {to} is past the last of {count}")]
+    OutOfRange { to: u32, count: u32 },
+    #[error("{at} isn't a time")]
+    NotATime { at: f64 },
+    #[error("from {start} to {end} is no stretch of time")]
+    EmptyArea { start: f64, end: f64 },
+    #[error("that would make areas of comp {} overlap", comp.0)]
+    AreasOverlap { comp: CompId },
+    #[error("fades of {fade_in} and {fade_out} don't fit the area")]
+    FadesDontFit { fade_in: f64, fade_out: f64 },
+    #[error("{at} isn't inside the area")]
+    NotInsideArea { at: f64 },
+    #[error("areas {index} and the next of comp {} don't touch on one lane", comp.0)]
+    CantJoin { comp: CompId, index: u32 },
+}
+
+/// The JSON Schema of [`CompingAction`].
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(CompingAction)
+}
+
+#[cfg(test)]
+mod tests;

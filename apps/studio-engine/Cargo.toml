@@ -51,6 +51,7 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+comping.workspace = true
 routing.workspace = true
 time-conformance.workspace = true
 # The graph tests (tests/graph): every media kind through one graph, with

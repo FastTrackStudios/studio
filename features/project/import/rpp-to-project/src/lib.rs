@@ -22,8 +22,12 @@
 
 use audio_item::{AudioItem, ChannelMode};
 use fx_chain::Chain;
+use comping::{Comping, LaneId};
 use item::{Fade, Item, ItemId};
-use project::{Parts, ProjectAction, ProjectState, TrackEntry};
+use project::{
+    Parts, ProjectAction, ProjectState, TrackEntry,
+    lanes::{OwnedComping, Owner},
+};
 use rpp::{
     ReaperProject, SourceType,
     types::{
@@ -107,8 +111,6 @@ pub enum What {
     Feedback { count: usize },
     /// The track is frozen (`project/fx-chain`).
     Frozen,
-    /// Fixed item lanes, comping (`take`).
-    FixedLanes,
     /// A volume above what a track or an item holds (4, about +12 dB).
     GainClamped { gain: f64 },
     /// Items outside any track.
@@ -119,8 +121,10 @@ pub enum What {
     NoAudio { source: String },
     /// Media in a format the media store doesn't decode yet (`project/media`).
     Undecoded { format: String },
-    /// More takes than the one playing (`take`).
-    Takes { count: usize },
+    /// A take at a rate other than its item's playing take: it plays at the item's.
+    TakeRate { rate: f64 },
+    /// More than one fixed lane plays (`LANESOLO`): the first is chosen.
+    SeveralLanesPlay { count: usize },
     /// A play rate other than 1 (`project/stretch-markers`).
     PlayRate { rate: f64 },
     /// A pitch shift, in semitones (`project/stretch-markers`).
@@ -177,6 +181,13 @@ pub fn open(file: &ReaperProject) -> Opened {
             track: track(from, n, parents[n].map(track_id), &place, &mut notes),
             strip: carry::strip(from, &place, &mut notes),
         });
+        let (lanes, lane_ids) = carry::lanes(from, &mut numbers, &place, &mut notes);
+        if let Some(comping) = lanes {
+            parts.compings.push(OwnedComping {
+                owner: Owner::Track(id),
+                comping,
+            });
+        }
         if let Some(chain) = &from.fx_chain {
             let (slots, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, &mut numbers, &place, &mut notes);
             parts.fx.push(slots);
@@ -193,7 +204,15 @@ pub fn open(file: &ReaperProject) -> Opened {
                 at: item.position,
             };
             let next = ItemId(parts.items.len() as u64 + 1);
-            if let Some(item) = audio_item(item, next, id, &place, &mut notes) {
+            // `LANE`: an index into the track's lanes, an id here.
+            let lane = item.lane.and_then(|lane| usize::try_from(lane).ok()).and_then(|lane| lane_ids.get(lane).copied());
+            if let Some((item, takes)) = audio_item(item, next, id, lane, &mut numbers, &place, &mut notes) {
+                if let Some(comping) = takes {
+                    parts.compings.push(OwnedComping {
+                        owner: Owner::Item(item.id),
+                        comping,
+                    });
+                }
                 parts.items.push(item);
             }
         }
@@ -279,9 +298,6 @@ fn track(from: &rpp::Track, n: usize, parent: Option<TrackId>, place: &Place, no
     if from.freeze.is_some() {
         notes.add(place, What::Frozen);
     }
-    if from.fixed_lanes.is_some() {
-        notes.add(place, What::FixedLanes);
-    }
     Track {
         parent,
         ..Track::new(track_id(n), from.name.clone())
@@ -295,16 +311,85 @@ fn playing_take(item: &rpp::Item) -> Option<&Take> {
 
 /// An audio item from a REAPER item, or `None` (with a note) when it isn't
 /// one the project can hold.
-fn audio_item(from: &rpp::Item, id: ItemId, track: TrackId, place: &Place, notes: &mut Notes) -> Option<Item> {
-    if from.takes.len() > 1 {
-        notes.add(place, What::Takes { count: from.takes.len() });
-    }
+fn audio_item(
+    from: &rpp::Item,
+    id: ItemId,
+    track: TrackId,
+    lane: Option<LaneId>,
+    numbers: &mut carry::Numbers,
+    place: &Place,
+    notes: &mut Notes,
+) -> Option<(Item, Option<Comping>)> {
     let take = playing_take(from);
-    let Some(source) = take.and_then(|take| take.source.as_ref()) else {
+    let Some(take) = take.filter(|take| take.source.is_some()) else {
         notes.add(place, What::NoAudio { source: "none".into() });
         return None;
     };
-    let take = take.expect("a source is a take's");
+    let (data, rate) = audio_take(from, take, place, notes)?;
+    let mut item = Item {
+        rate,
+        offset: take.slip_offset,
+        fade_in: fade(from.fade_in.as_ref(), End::In, place, notes),
+        fade_out: fade(from.fade_out.as_ref(), End::Out, place, notes),
+        muted: from.mute.as_ref().is_some_and(|mute| mute.muted),
+        lane,
+        data,
+        ..Item::new(id, track, audio_item::KIND, from.position, from.length)
+    };
+    // Every take: a lane of the item's own comping each, the playing one
+    // chosen; the others' content kept by lane (`TAKE`, `TAKE SEL`).
+    let mut takes = None;
+    if from.takes.len() > 1 {
+        let mut lanes = Vec::new();
+        let mut chosen = None;
+        for (n, other) in from.takes.iter().enumerate() {
+            let lane = numbers.lane();
+            let name = if other.name.is_empty() { format!("Take {}", n + 1) } else { other.name.clone() };
+            lanes.push(comping::Lane::new(lane, name));
+            if std::ptr::eq(other, take) {
+                chosen = Some(lane);
+                continue;
+            }
+            // A take that isn't audio plays nothing: no fields.
+            let content = other.source.is_some().then(|| audio_take(from, other, place, notes)).flatten();
+            if let Some((_, other_rate)) = content.as_ref().filter(|(_, other_rate)| *other_rate != rate) {
+                notes.add(place, What::TakeRate { rate: *other_rate });
+            }
+            let data = content.map(|(data, _)| data).unwrap_or_default();
+            item.takes.push(item::Take::new(lane, other.slip_offset.max(0.0), data));
+        }
+        takes = Some(Comping::from_parts(lanes, None, [], chosen.map(comping::Choice::Lane)));
+    }
+    if item.offset < 0.0 {
+        let before = item.offset;
+        before_its_source(&mut item, place, notes);
+        let by = item.offset - before;
+        for take in &mut item.takes {
+            take.offset += by;
+        }
+    }
+    if from.loop_source {
+        notes.add(place, What::LoopSource);
+    }
+    if !take.stretch_markers.is_empty() {
+        notes.add(place, What::StretchMarkers { count: take.stretch_markers.len() });
+    }
+    let envelopes = take.extra_blocks.iter().filter(|block| is_envelope(block)).count();
+    if envelopes > 0 {
+        notes.add(place, What::Envelopes { count: envelopes });
+    }
+    if !item.is_valid() {
+        notes.add(place, What::Unplayable { length: from.length });
+        return None;
+    }
+    Some((item, takes))
+}
+
+/// What a take plays as audio: the audio kind's fields for it (its
+/// source, the item's gain × its own, its channel mode) and its rate; none
+/// (with a note) when it isn't audio.
+fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -> Option<(item::KindData, f64)> {
+    let source = take.source.as_ref()?;
     match &source.source_type {
         SourceType::Wave | SourceType::OfflineWave => {}
         format @ (SourceType::Flac | SourceType::Mp3 | SourceType::Vorbis) => {
@@ -324,32 +409,8 @@ fn audio_item(from: &rpp::Item, id: ItemId, track: TrackId, place: &Place, notes
         channels: channel_mode(&take.channel_mode, place, notes),
         ..AudioItem::new(source.file_path.clone())
     };
-    let mut item = Item {
-        rate: take_rate(take, place, notes),
-        offset: take.slip_offset,
-        fade_in: fade(from.fade_in.as_ref(), End::In, place, notes),
-        fade_out: fade(from.fade_out.as_ref(), End::Out, place, notes),
-        muted: from.mute.as_ref().is_some_and(|mute| mute.muted),
-        ..audio.item(id, track, from.position, from.length)
-    };
-    if item.offset < 0.0 {
-        before_its_source(&mut item, place, notes);
-    }
-    if from.loop_source {
-        notes.add(place, What::LoopSource);
-    }
-    if !take.stretch_markers.is_empty() {
-        notes.add(place, What::StretchMarkers { count: take.stretch_markers.len() });
-    }
-    let envelopes = take.extra_blocks.iter().filter(|block| is_envelope(block)).count();
-    if envelopes > 0 {
-        notes.add(place, What::Envelopes { count: envelopes });
-    }
-    if !item.is_valid() {
-        notes.add(place, What::Unplayable { length: from.length });
-        return None;
-    }
-    Some(item)
+    let data = audio.item(ItemId(0), TrackId(0), 0.0, 1.0).data;
+    Some((data, take_rate(take, place, notes)))
 }
 
 /// A take's own envelope block: `<VOLENV`, `<PANENV`, `<MUTEENV`, `<PITCHENV`.
