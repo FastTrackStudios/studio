@@ -1,7 +1,7 @@
 //! A track's volume, pan, mute and solo, applied: the smallest honest mixer
 //! for step 2. One per track, between the track's players and the master
 //! outlet. The control side works out the track's [`Mix`] with
-//! [`track::Tracks::mix`] (the contract's one rule, which also knows about
+//! [`mixer::Mixer::mix`] (the contract's one rule, which also knows about
 //! solo on other tracks) and publishes it; the processor multiplies each
 //! side by it. The real mixer (sends, buses, folder summing, metering,
 //! smoothing) is `mixer`, step 4; until then a change of level is a step,
@@ -10,7 +10,7 @@
 use audio::Audio;
 use processor::{Inputs, Outputs, Port, Processor};
 use time::Block;
-use track::Mix;
+use mixer::Mix;
 
 /// One track's fader.
 #[architect::processor(name = "track fader")]

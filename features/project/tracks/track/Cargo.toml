@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Tracks: names, order, folders, volume, pan, mute and solo; their actions and the rule for each"
+description = "Tracks: names, order and folders; their actions and the rule for each"
 
 [package.metadata.style]
 kind = "contract"

@@ -130,11 +130,6 @@ const PLAIN: Set = Set {
     folder: "plain/",
     expected_to_fail: &[
         (
-            "drum-kit",
-            "routing: the two Trig tracks have MAINSEND 0 (no send to their parent), so the old engine keeps them out of the \
-             master; this engine plays them into the mix (its open says so); needs routing (step 4)",
-        ),
-        (
             "markers-only",
             "no items, so the new song is 0 frames; the old render is 12 s of silence to \"Bridge end\" (MIX_RENDER was given \
              `to`, and `full: true`: its default path wrote 0 frames though it answered 12 s); the difference is silence, the \

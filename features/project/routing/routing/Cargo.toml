@@ -1,0 +1,19 @@
+[package]
+name = "routing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Where tracks' sound goes: sends between tracks, sends to hardware outputs, each track's send to its parent; the actions, and the rule that refuses feedback"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+track.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

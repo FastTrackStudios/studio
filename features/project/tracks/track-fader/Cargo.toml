@@ -10,7 +10,7 @@ description = "A track's volume, pan, mute and solo, as a processor: audio in, e
 kind = "impl"
 
 [dependencies]
-track.workspace = true
+mixer.workspace = true
 processor.workspace = true
 audio.workspace = true
 time.workspace = true

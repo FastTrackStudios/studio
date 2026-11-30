@@ -1,0 +1,187 @@
+//! What each track does while something is soloed: the old engine's rule
+//! (`render/graph.rs`, `solo_pass` and `solo_mask`, at `6985ad98f`), over
+//! the routing graph of folders and unmuted sends.
+
+use alloc::{collections::VecDeque, vec, vec::Vec};
+
+use routing::{Routing, Send};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use track::Tracks;
+
+/// What a track does while something is soloed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Pass {
+    /// Silent: not part of what's soloed.
+    Off,
+    /// Plays as it always does: what's soloed, what's inside it, and its
+    /// way to the master.
+    On,
+    /// Plays into what it sends to and nowhere else: its sends run, its
+    /// folder doesn't hear it. A soloed bus hears what feeds it, and what
+    /// feeds it isn't heard beside it.
+    Feed,
+    /// Soloed with no way of its own to be heard (no parent send, no
+    /// hardware out, no send): put straight to the master, so a solo is a
+    /// listen.
+    Monitor,
+}
+
+/// Each track's pass in track order, or `None` when nothing is soloed.
+pub(crate) fn passes(tracks: &Tracks, routing: &Routing, soloed: &[bool]) -> Option<Vec<Pass>> {
+    if !soloed.iter().any(|soloed| *soloed) {
+        return None;
+    }
+    let all = tracks.all();
+    let parents: Vec<Option<usize>> = all
+        .iter()
+        .map(|track| track.parent.and_then(|parent| tracks.index_of(parent)))
+        .collect();
+    let sends: Vec<Vec<usize>> = all
+        .iter()
+        .map(|track| {
+            routing
+                .sends_from(track.id)
+                .filter(|send| !send.muted)
+                .filter_map(Send::to_track_id)
+                .filter_map(|to| tracks.index_of(to))
+                .collect()
+        })
+        .collect();
+    let mut pass = mask(&parents, &sends, soloed);
+    for (n, track) in all.iter().enumerate() {
+        let hardware = routing.sends_from(track.id).any(|send| send.to_track_id().is_none());
+        if soloed[n] && !routing.parent_send(track.id) && !hardware && sends[n].is_empty() {
+            pass[n] = Pass::Monitor;
+        }
+    }
+    Some(pass)
+}
+
+/// The solo mask (`solo_mask`):
+///
+/// - a soloed track plays, and so does everything inside it (soloing a
+///   folder solos what's in it);
+/// - so does every track on the way from those to the master: folders,
+///   and where their unmuted sends go, and on from there. A track on that
+///   path isn't soloed itself: what else feeds the same bus stays silent;
+/// - whatever sends into a soloed track (again and again: a stem into a
+///   bus into a soloed mix bus) plays into it and only into it
+///   ([`Pass::Feed`]). What's inside such a feeder plays into it as usual.
+fn mask(parents: &[Option<usize>], sends: &[Vec<usize>], soloed: &[bool]) -> Vec<Pass> {
+    let n = parents.len();
+    let mut feeds = vec![false; n];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for i in 0..n {
+            if !soloed[i] && !feeds[i] && sends[i].iter().any(|&to| soloed[to] || feeds[to]) {
+                feeds[i] = true;
+                changed = true;
+            }
+        }
+    }
+    // Folders are a tree (`Tracks` keeps them one), so this ends.
+    let inside = |j: usize, of: &[bool]| {
+        let mut at = j;
+        while let Some(parent) = parents[at] {
+            if of[parent] {
+                return true;
+            }
+            at = parent;
+        }
+        false
+    };
+    let mut on: Vec<bool> = (0..n).map(|j| soloed[j] || inside(j, soloed)).collect();
+    let mut queue: VecDeque<usize> = (0..n).filter(|&i| on[i]).collect();
+    while let Some(i) = queue.pop_front() {
+        for to in parents[i].into_iter().chain(sends[i].iter().copied()) {
+            if !on[to] {
+                on[to] = true;
+                queue.push_back(to);
+            }
+        }
+    }
+    (0..n)
+        .map(|j| {
+            if on[j] {
+                Pass::On
+            } else if feeds[j] {
+                Pass::Feed
+            } else if inside(j, &feeds) {
+                Pass::On
+            } else {
+                Pass::Off
+            }
+        })
+        .collect()
+}
+
+/// Ported from `render/graph.rs`'s tests, word for word in what they check.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The live-bus shape: stems inside instrument folders with their
+    /// parent send off, reaching the mix only through a send to a bus in
+    /// a separate BUSES folder.
+    ///
+    /// 0 Drums (folder)   1 Kick -> 5   2 Snare -> 5
+    /// 3 Bass  (folder)   4 Bass -> 6
+    /// 7 BUSES (folder)   5 Drum bus    6 Bass bus
+    fn live_bus() -> (Vec<Option<usize>>, Vec<Vec<usize>>) {
+        let parents = vec![None, Some(0), Some(0), None, Some(3), Some(7), Some(7), None];
+        let sends = vec![vec![], vec![5], vec![5], vec![], vec![6], vec![], vec![], vec![]];
+        (parents, sends)
+    }
+
+    fn solo(which: &[usize]) -> Vec<Pass> {
+        let (parents, sends) = live_bus();
+        let mut soloed = vec![false; parents.len()];
+        for &i in which {
+            soloed[i] = true;
+        }
+        mask(&parents, &sends, &soloed)
+    }
+
+    fn having(mask: &[Pass], pass: Pass) -> Vec<usize> {
+        (0..mask.len()).filter(|&i| mask[i] == pass).collect()
+    }
+
+    #[test]
+    fn a_soloed_stem_reaches_master_through_its_send() {
+        assert_eq!(having(&solo(&[1]), Pass::On), vec![0, 1, 5, 7]);
+        assert!(having(&solo(&[1]), Pass::Feed).is_empty());
+    }
+
+    #[test]
+    fn a_soloed_folder_plays_its_stems_through_their_buses() {
+        assert_eq!(having(&solo(&[0]), Pass::On), vec![0, 1, 2, 5, 7]);
+    }
+
+    #[test]
+    fn a_soloed_bus_hears_what_feeds_it_and_only_through_itself() {
+        let mask = solo(&[5]);
+        assert_eq!(having(&mask, Pass::On), vec![5, 7]);
+        assert_eq!(having(&mask, Pass::Feed), vec![1, 2]);
+        assert_eq!(mask[0], Pass::Off);
+    }
+
+    #[test]
+    fn a_soloed_sub_hears_its_feed_and_nothing_beside() {
+        let parents = [None, Some(0), Some(1), Some(1), Some(0)];
+        let sends = [vec![], vec![4], vec![], vec![], vec![]];
+        let mask = mask(&parents, &sends, &[false, false, false, false, true]);
+        assert_eq!(mask, [Pass::On, Pass::Feed, Pass::On, Pass::On, Pass::On]);
+    }
+
+    #[test]
+    fn a_muted_send_is_not_a_route() {
+        let (parents, mut sends) = live_bus();
+        sends[1].clear();
+        let mut soloed = vec![false; parents.len()];
+        soloed[1] = true;
+        assert_eq!(having(&mask(&parents, &sends, &soloed), Pass::On), vec![0, 1]);
+    }
+}

@@ -2,9 +2,12 @@
 //!
 //! [`open`] reads an [`rpp::ReaperProject`] (whatever file it came from)
 //! and gives back the **project's own actions** that build it from an empty
-//! document: every track, in order and in its folder, then every audio item
-//! with its media reference. Opening a file is applying those actions, so
-//! the document stores what any edit stores and names no file format.
+//! document: every track, in order and in its folder, every audio item with
+//! its media reference, the tempo map, markers and regions, the sends,
+//! parent sends and hardware outputs, every track's strip and the
+//! master's, every effect (its id and its raw state) and every envelope
+//! ([`carry`]). Opening a file is applying those actions, so the document
+//! stores what any edit stores and names no file format.
 //!
 //! Everything else the file holds that changes what is heard or where the
 //! song's parts are, and that the contracts can't hold yet, comes back as a
@@ -18,26 +21,28 @@
 //! is applied. Where it dropped something silently, this says so instead.
 
 use audio_item::{AudioItem, ChannelMode};
+use fx_chain::Chain;
 use item::{Fade, Item, ItemId};
-use project::{ProjectAction, ProjectState};
+use project::{Parts, ProjectAction, ProjectState, TrackEntry};
 use rpp::{
     ReaperProject, SourceType,
     types::{
         item::{ChannelMode as RppChannelMode, FadeCurveType, FadeSettings, Take},
-        track::{FolderState, TrackSoloState},
+        track::FolderState,
     },
 };
 use serde::Serialize;
 use track::{Track, TrackId};
 
+mod carry;
 mod words;
 
 /// A REAPER project, opened.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Opened {
-    /// The actions that build the project from an empty document: every
-    /// track at the top level in order, then each into its folder, then
-    /// every item. Run as one step, opening is one undo.
+    /// The actions that build the project from an empty document
+    /// ([`ProjectState::building_actions`]). Run as one step, opening is
+    /// one undo.
     pub actions: Vec<ProjectAction>,
     /// What the file holds that the project can't yet, in file order.
     pub not_carried: Vec<NotCarried>,
@@ -82,38 +87,28 @@ pub enum End {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "what", rename_all = "snake_case")]
 pub enum What {
-    /// The tempo and time signature (`project/tempo`).
-    Tempo { bpm: f64, numerator: i32, denominator: i32 },
-    /// Tempo or time-signature changes (`project/tempo`).
-    TempoChanges { count: usize },
-    /// Markers (`project/markers`).
-    Markers { count: usize },
-    /// Regions: the song's sections (`project/markers`).
-    Regions { count: usize },
     /// A project pan mode other than stereo balance (`PANMODE 3`), the one law the mix has (`project/mixer`).
     PanMode { mode: i32 },
     /// A pan law other than the default (`project/mixer`).
     PanLaw { law: f64 },
-    /// The master's volume or pan (`project/mixer`).
-    MasterVolume { gain: f64, pan: f64 },
-    /// The master is muted (`project/mixer`).
-    MasterMuted,
-    /// Effects (`project/fx-chain`): how many, and how many of them bypassed.
-    Fx { count: usize, bypassed: usize },
-    /// Envelopes: automation of volume, pan, mute, an effect, the play rate (`project/automation`).
+    /// A container of effects (REAPER 7's): the chain here is one effect
+    /// after another (`project/fx-chain`, to become the block system's).
+    FxContainer { name: String },
+    /// An effect run in parallel with the one before it.
+    ParallelFx { name: String },
+    /// Automation items on an envelope: its own points are kept (`project/automation`).
+    AutomationItems { count: usize },
+    /// A master envelope of a kind the project has no target for (`project/automation`).
     Envelopes { count: usize },
-    /// Sends into this track from others (`project/routing`).
+    /// Receives from something that isn't a track in the file (`project/routing`).
     Receives { count: usize },
-    /// The track doesn't send to its folder or the master (`MAINSEND 0`; `project/routing`).
-    NoParentSend,
-    /// Polarity inverted (`project/mixer`).
-    PolarityInverted,
+    /// Sends the routing refuses: they'd feed back (REAPER's "allow
+    /// feedback in routing"), or a value is out of range (`project/routing`).
+    Feedback { count: usize },
     /// The track is frozen (`project/fx-chain`).
     Frozen,
     /// Fixed item lanes, comping (`take`).
     FixedLanes,
-    /// A folder's own volume, pan, mute or solo (folder summing, `project/mixer`).
-    FolderMix,
     /// A volume above what a track or an item holds (4, about +12 dB).
     GainClamped { gain: f64 },
     /// Items outside any track.
@@ -153,12 +148,43 @@ pub fn open(file: &ReaperProject) -> Opened {
     let mut notes = Notes::default();
     project_notes(file, &mut notes);
     let parents = parents(&file.tracks);
-    let mut tracks = Vec::new();
-    let mut items = Vec::new();
+    let mut numbers = carry::Numbers::default();
+    let mut parts = Parts {
+        tempo: carry::tempo(file),
+        marks: carry::marks(file),
+        master: carry::master(file, &mut notes),
+        ..Parts::default()
+    };
+    let (master_chain, master_envelopes) = carry::chain(
+        Chain::Master,
+        file.fx_chains.iter().flat_map(|chain| &chain.nodes).cloned().collect::<Vec<_>>().as_slice(),
+        &mut numbers,
+        &Place::Master,
+        &mut notes,
+    );
+    parts.fx.push(master_chain);
+    parts.envelopes.extend(master_envelopes);
+    parts
+        .envelopes
+        .extend(carry::envelopes(None, &file.envelopes, &mut numbers, &Place::Master, &mut notes));
     for (n, from) in file.tracks.iter().enumerate() {
         let id = track_id(n);
-        let is_folder = parents.contains(&Some(n));
-        tracks.push(track(from, n, parents[n].map(track_id), is_folder, &mut notes));
+        let place = Place::Track {
+            track: n + 1,
+            name: from.name.clone(),
+        };
+        parts.tracks.push(TrackEntry {
+            track: track(from, n, parents[n].map(track_id), &place, &mut notes),
+            strip: carry::strip(from, &place, &mut notes),
+        });
+        if let Some(chain) = &from.fx_chain {
+            let (slots, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, &mut numbers, &place, &mut notes);
+            parts.fx.push(slots);
+            parts.envelopes.extend(envelopes);
+        }
+        parts
+            .envelopes
+            .extend(carry::envelopes(Some(id), &from.envelopes, &mut numbers, &place, &mut notes));
         for item in &from.items {
             let place = Place::Item {
                 track: n + 1,
@@ -166,14 +192,21 @@ pub fn open(file: &ReaperProject) -> Opened {
                 item: item.name.clone(),
                 at: item.position,
             };
-            let next = ItemId(items.len() as u64 + 1);
+            let next = ItemId(parts.items.len() as u64 + 1);
             if let Some(item) = audio_item(item, next, id, &place, &mut notes) {
-                items.push(item);
+                parts.items.push(item);
             }
         }
     }
+    parts.sends = carry::sends(file, &mut notes);
+    parts.parent_send_off = carry::parent_send_off(file);
+    let asked = parts.sends.len();
+    let project = ProjectState::from(parts);
+    if project.routing.sends().len() < asked {
+        notes.add(&Place::Project, What::Feedback { count: asked - project.routing.sends().len() });
+    }
     Opened {
-        actions: ProjectState::from_parts(tracks, items).building_actions(),
+        actions: project.building_actions(),
         not_carried: notes.list,
     }
 }
@@ -197,19 +230,6 @@ impl Notes {
 /// What the project as a whole and its master hold.
 fn project_notes(file: &ReaperProject, notes: &mut Notes) {
     let properties = &file.properties;
-    if let Some((bpm, numerator, denominator, _)) = properties.tempo {
-        notes.add(&Place::Project, What::Tempo { bpm, numerator, denominator });
-    }
-    if let Some(changes) = file.tempo_envelope.as_ref().filter(|tempo| !tempo.points.is_empty()) {
-        notes.add(&Place::Project, What::TempoChanges { count: changes.points.len() });
-    }
-    let marks = &file.markers_regions;
-    if !marks.markers.is_empty() {
-        notes.add(&Place::Project, What::Markers { count: marks.markers.len() });
-    }
-    if !marks.regions.is_empty() {
-        notes.add(&Place::Project, What::Regions { count: marks.regions.len() });
-    }
     if let Some(mode) = properties.pan_mode.filter(|mode| *mode != 3) {
         notes.add(&Place::Project, What::PanMode { mode });
     }
@@ -219,31 +239,6 @@ fn project_notes(file: &ReaperProject, notes: &mut Notes) {
     if !file.items.is_empty() {
         notes.add(&Place::Project, What::ItemsOutsideTracks { count: file.items.len() });
     }
-    if let Some((gain, pan, ..)) = properties.master_volume.filter(|(gain, pan, ..)| *gain != 1.0 || *pan != 0.0) {
-        notes.add(&Place::Master, What::MasterVolume { gain, pan });
-    }
-    // MASTERMUTESOLO is a bit field; its lowest bit is mute.
-    if properties.master_mute_solo.is_some_and(|bits| bits & 1 != 0) {
-        notes.add(&Place::Master, What::MasterMuted);
-    }
-    let (count, bypassed) = fx_count(file.fx_chains.iter());
-    if count > 0 {
-        notes.add(&Place::Master, What::Fx { count, bypassed });
-    }
-    if !file.envelopes.is_empty() {
-        notes.add(&Place::Master, What::Envelopes { count: file.envelopes.len() });
-    }
-}
-
-/// How many effects the chains hold, and how many of them are bypassed.
-fn fx_count<'a>(chains: impl Iterator<Item = &'a rpp::FxChain>) -> (usize, usize) {
-    chains.flat_map(|chain| &chain.nodes).fold((0, 0), |(count, bypassed), node| {
-        let off = match node {
-            rpp::FxChainNode::Plugin(plugin) => plugin.bypassed,
-            rpp::FxChainNode::Container(container) => container.bypassed,
-        };
-        (count + 1, bypassed + usize::from(off))
-    })
 }
 
 /// Each track's folder, as the number of the folder track (0 is the first).
@@ -274,55 +269,21 @@ pub fn parents(tracks: &[rpp::Track]) -> Vec<Option<usize>> {
     parents
 }
 
-/// A track: its name, volume, pan, mute and solo (`project_loader.rs:371-383`),
-/// in its folder.
-fn track(from: &rpp::Track, n: usize, parent: Option<TrackId>, is_folder: bool, notes: &mut Notes) -> Track {
-    let place = Place::Track {
-        track: n + 1,
-        name: from.name.clone(),
-    };
-    let (gain, pan) = from.volpan.as_ref().map_or((1.0, 0.0), |volpan| (volpan.volume, volpan.pan));
-    let (muted, soloed) = from.mutesolo.as_ref().map_or((false, false), |mutesolo| {
-        (mutesolo.mute, !matches!(mutesolo.solo, TrackSoloState::NoSolo))
-    });
-    if gain > track::MAX_GAIN {
-        notes.add(&place, What::GainClamped { gain });
-    }
+/// A track: its name, in its folder. Its strip, sends, effects and
+/// envelopes are [`carry`]'s; what's noted here is what none of them holds.
+fn track(from: &rpp::Track, n: usize, parent: Option<TrackId>, place: &Place, notes: &mut Notes) -> Track {
     // -1 is "the project's".
     if let Some(law) = from.volpan.as_ref().map(|volpan| volpan.pan_law).filter(|law| *law >= 0.0) {
-        notes.add(&place, What::PanLaw { law });
-    }
-    if is_folder && (gain != 1.0 || pan != 0.0 || muted || soloed) {
-        notes.add(&place, What::FolderMix);
-    }
-    if from.master_send.as_ref().is_some_and(|send| !send.enabled) {
-        notes.add(&place, What::NoParentSend);
-    }
-    if !from.receives.is_empty() {
-        notes.add(&place, What::Receives { count: from.receives.len() });
-    }
-    if from.invert_phase {
-        notes.add(&place, What::PolarityInverted);
-    }
-    let (count, bypassed) = fx_count(from.fx_chain.iter());
-    if count > 0 {
-        notes.add(&place, What::Fx { count, bypassed });
-    }
-    if !from.envelopes.is_empty() {
-        notes.add(&place, What::Envelopes { count: from.envelopes.len() });
+        notes.add(place, What::PanLaw { law });
     }
     if from.freeze.is_some() {
-        notes.add(&place, What::Frozen);
+        notes.add(place, What::Frozen);
     }
     if from.fixed_lanes.is_some() {
-        notes.add(&place, What::FixedLanes);
+        notes.add(place, What::FixedLanes);
     }
     Track {
         parent,
-        gain: gain.clamp(0.0, track::MAX_GAIN),
-        pan: pan.clamp(-1.0, 1.0),
-        muted,
-        soloed,
         ..Track::new(track_id(n), from.name.clone())
     }
 }

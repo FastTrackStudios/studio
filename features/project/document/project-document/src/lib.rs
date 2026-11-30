@@ -7,20 +7,34 @@
 //! difference between before and after. Nothing here names an action, so a
 //! new action, or a new kind of item, needs no code in this crate.
 //!
-//! Laid out so merges come out right: tracks and items are maps by id, one
-//! field per fact (a kind's own fields too, under `data`), and the track
-//! order is a movable list, so two people reordering at once never
-//! duplicate a track.
+//! Laid out so merges come out right: tracks, items, markers, regions,
+//! sends, effects and envelopes are maps by id, one field per fact (a
+//! track's strip and parent send are fields of the track; an item kind's
+//! own fields are under `data`), and the track order and each chain's
+//! effect order are movable lists, so two people reordering at once never
+//! duplicate one. The tempo map is one value, as the old session document
+//! kept it, and so are an envelope's points: two people editing one
+//! envelope at once keep the later edit whole.
 //!
 //! Undo is the document's, per copy: each person's copy undoes its own
 //! steps and leaves everyone else's alone. One action, or one batch, is
 //! one step.
 
-use std::sync::{Mutex, PoisonError};
+use std::{
+    collections::BTreeMap,
+    sync::{Mutex, PoisonError},
+};
 
+use automation::Envelope;
+use fx_chain::{ChainSlots, Slot};
 use item::{Fade, Item, ItemId, KindData, KindValue};
 use loro::{ExportMode, LoroDoc, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager, VersionVector};
-use project::{HistoryAction, ProjectAction, ProjectError, ProjectRefusal, ProjectState};
+use marker::{Marker, Marks, Region};
+use mixer::Strip;
+use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, TrackEntry};
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tempo_map::TempoMap;
 use track::{Track, TrackAction, TrackError, TrackId, Tracks};
 
 /// Where the document keeps things, named once.
@@ -28,6 +42,16 @@ const TRACKS: &str = "tracks";
 const ORDER: &str = "track-order";
 const ITEMS: &str = "items";
 const DATA: &str = "data";
+const SONG: &str = "song";
+const TEMPO: &str = "tempo";
+const RULER_LANES: &str = "ruler-lanes";
+const MASTER: &str = "master";
+const MARKERS: &str = "markers";
+const REGIONS: &str = "regions";
+const SENDS: &str = "sends";
+const EFFECTS: &str = "effects";
+const EFFECT_ORDER: &str = "effect-order";
+const ENVELOPES: &str = "envelopes";
 
 /// Something that wants to know the project changed: the engine.
 type Follower = Box<dyn Fn(&ProjectState) + Send + Sync>;
@@ -180,7 +204,146 @@ impl track::TrackList for ProjectDocument {
     }
 }
 
+// ── records: any value as one field per fact ───────────────────────────
+
+/// A value's fields as the document stores them: each of its JSON
+/// object's fields one Loro value.
+type Fields = BTreeMap<String, LoroValue>;
+
+fn fields_of(value: &impl Serialize) -> Fields {
+    match serde_json::to_value(value).expect("our own values serialize") {
+        serde_json::Value::Object(fields) => fields.iter().map(|(name, value)| (name.clone(), to_loro(value))).collect(),
+        other => unreachable!("a record is an object, not {other}"),
+    }
+}
+
+fn to_loro(value: &serde_json::Value) -> LoroValue {
+    match value {
+        serde_json::Value::Null => LoroValue::Null,
+        serde_json::Value::Bool(flag) => LoroValue::Bool(*flag),
+        serde_json::Value::Number(number) => match number.as_i64() {
+            Some(whole) if !number.is_f64() => LoroValue::I64(whole),
+            _ => LoroValue::Double(number.as_f64().unwrap_or(0.0)),
+        },
+        serde_json::Value::String(text) => LoroValue::from(text.as_str()),
+        serde_json::Value::Array(values) => LoroValue::from(values.iter().map(to_loro).collect::<Vec<_>>()),
+        serde_json::Value::Object(fields) => LoroValue::from(
+            fields
+                .iter()
+                .map(|(name, value)| (name.clone(), to_loro(value)))
+                .collect::<std::collections::HashMap<_, _>>(),
+        ),
+    }
+}
+
+fn from_loro(value: &LoroValue) -> serde_json::Value {
+    match value {
+        LoroValue::Null | LoroValue::Container(_) | LoroValue::Binary(_) => serde_json::Value::Null,
+        LoroValue::Bool(flag) => serde_json::Value::Bool(*flag),
+        LoroValue::I64(whole) => serde_json::Value::from(*whole),
+        LoroValue::Double(number) => serde_json::Number::from_f64(*number).map_or(serde_json::Value::Null, serde_json::Value::Number),
+        LoroValue::String(text) => serde_json::Value::String(text.to_string()),
+        LoroValue::List(values) => serde_json::Value::Array(values.iter().map(from_loro).collect()),
+        LoroValue::Map(fields) => serde_json::Value::Object(fields.iter().map(|(name, value)| (name.clone(), from_loro(value))).collect()),
+    }
+}
+
+/// A record read back, or `None` when a merge left it unreadable.
+fn read_record<T: DeserializeOwned>(value: &LoroValue) -> Option<T> {
+    serde_json::from_value(from_loro(value)).ok()
+}
+
+/// Every record in the map `name`, by key.
+fn read_records<T: DeserializeOwned>(doc: &LoroDoc, name: &str) -> Vec<(String, T)> {
+    let LoroValue::Map(records) = doc.get_map(name).get_deep_value() else {
+        unreachable!("a map's value is a map")
+    };
+    records.iter().filter_map(|(key, value)| Some((key.clone(), read_record(value)?))).collect()
+}
+
+/// Write the fields of `after` that differ from `before` into `record`,
+/// and delete the fields `after` no longer has.
+fn write_fields(record: &LoroMap, before: Option<&Fields>, after: &Fields) -> LoroResult<()> {
+    for (name, value) in after {
+        if before.is_none_or(|before| before.get(name) != Some(value)) {
+            record.insert(name, value.clone())?;
+        }
+    }
+    for name in before.into_iter().flat_map(|before| before.keys()).filter(|name| !after.contains_key(*name)) {
+        record.delete(name)?;
+    }
+    Ok(())
+}
+
+/// Store the difference between two keyed sets of records in `map`: a
+/// changed record field by field, a new one whole, a gone one deleted.
+fn write_records(map: &LoroMap, before: &BTreeMap<String, Fields>, after: &BTreeMap<String, Fields>) -> LoroResult<()> {
+    for (key, fields) in after {
+        let was = before.get(key);
+        if was == Some(fields) {
+            continue;
+        }
+        let record = match (was, map.get(key).and_then(|value| value.into_container().ok()?.into_map().ok())) {
+            (Some(_), Some(record)) => record,
+            _ => map.insert_container(key, LoroMap::new())?,
+        };
+        write_fields(&record, was.filter(|_| map.get(key).is_some()), fields)?;
+    }
+    for gone in before.keys().filter(|key| !after.contains_key(*key)) {
+        map.delete(gone)?;
+    }
+    Ok(())
+}
+
+fn keyed<'a, T: Serialize + 'a>(records: impl IntoIterator<Item = (u64, &'a T)>) -> BTreeMap<String, Fields> {
+    records.into_iter().map(|(id, record)| (id.to_string(), fields_of(record))).collect()
+}
+
+fn read_list(doc: &LoroDoc, name: &str) -> Vec<String> {
+    doc.get_movable_list(name)
+        .to_vec()
+        .into_iter()
+        .filter_map(|id| match id {
+            LoroValue::String(id) => Some(id.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Keys in the order `order` has them, then any it doesn't have yet.
+fn in_order<T>(order: &[String], mut records: Vec<(String, T)>) -> Vec<T> {
+    records.sort_by_key(|(key, _)| order.iter().position(|id| id == key).unwrap_or(usize::MAX));
+    records.into_iter().map(|(_, record)| record).collect()
+}
+
 // ── reading ─────────────────────────────────────────────────────────────
+
+/// A track as the document keeps it: who it is, its strip, and whether it
+/// goes to its parent. Records from before the strip moved to the mixer
+/// (name, parent, gain, pan, muted, soloed) read the same way.
+#[derive(Serialize, Deserialize)]
+struct TrackRecord {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    parent: Option<TrackId>,
+    #[serde(flatten)]
+    strip: Strip,
+    #[serde(default = "yes")]
+    parent_send: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// An effect as the document keeps it: the slot and the chain it's in.
+#[derive(Serialize, Deserialize)]
+struct EffectRecord {
+    chain: fx_chain::Chain,
+    #[serde(flatten)]
+    slot: Slot,
+}
 
 fn number(fields: &loro::LoroMapValue, name: &str) -> Option<f64> {
     match fields.get(name)? {
@@ -201,66 +364,87 @@ fn text(fields: &loro::LoroMapValue, name: &str) -> Option<String> {
     }
 }
 
-/// The project in `doc`, made valid. A track or item missing a field it
-/// can't do without (a merge can leave one) is left out.
+/// The project in `doc`, made valid by the contract's rules. A record
+/// missing a field it can't do without (a merge can leave one) is left out.
 fn view(doc: &LoroDoc) -> ProjectState {
-    let LoroValue::Map(tracks) = doc.get_map(TRACKS).get_deep_value() else {
-        unreachable!("a map's value is a map")
-    };
-    let order: Vec<String> = doc
-        .get_movable_list(ORDER)
-        .to_vec()
+    let tracks: Vec<(String, TrackRecord)> = read_records(doc, TRACKS);
+    let tracks: Vec<(TrackId, TrackRecord)> = in_order(
+        &read_list(doc, ORDER),
+        tracks.into_iter().filter_map(|(key, record)| Some((key.clone(), (TrackId(key.parse().ok()?), record)))).collect(),
+    );
+    let parent_send_off = tracks.iter().filter(|(_, record)| !record.parent_send).map(|(id, _)| *id).collect();
+    let tracks = tracks
         .into_iter()
-        .filter_map(|id| match id {
-            LoroValue::String(id) => Some(id.to_string()),
-            _ => None,
+        .map(|(id, record)| TrackEntry {
+            track: Track {
+                id,
+                name: record.name,
+                parent: record.parent,
+            },
+            strip: record.strip,
         })
         .collect();
-    // In order, then any the order list doesn't have yet.
-    let ids = order
-        .iter()
-        .filter(|id| tracks.contains_key(id.as_str()))
-        .cloned()
-        .chain(tracks.keys().filter(|id| !order.contains(id)).cloned());
-    let tracks = ids.filter_map(|key| {
-        let LoroValue::Map(fields) = tracks.get(&key)? else { return None };
-        Some(Track {
-            id: TrackId(key.parse().ok()?),
-            name: text(fields, "name").unwrap_or_default(),
-            parent: number(fields, "parent").map(|parent| TrackId(parent as u64)),
-            gain: number(fields, "gain").unwrap_or(1.0),
-            pan: number(fields, "pan").unwrap_or(0.0),
-            muted: flag(fields, "muted"),
-            soloed: flag(fields, "soloed"),
-        })
-    });
+    let song = doc.get_map(SONG);
+    let tempo = song.get(TEMPO).and_then(|value| read_record::<TempoMap>(&value.into_value().ok()?)).unwrap_or_default();
+    let lanes: Vec<String> = song
+        .get(RULER_LANES)
+        .and_then(|value| read_record(&value.into_value().ok()?))
+        .unwrap_or_default();
+    let master = read_record(&doc.get_map(MASTER).get_deep_value()).unwrap_or_default();
+    let markers = read_records::<Marker>(doc, MARKERS).into_iter().map(|(_, marker)| marker);
+    let regions = read_records::<Region>(doc, REGIONS).into_iter().map(|(_, region)| region);
+    let effects: Vec<EffectRecord> = in_order(&read_list(doc, EFFECT_ORDER), read_records(doc, EFFECTS));
+    let mut chains: Vec<ChainSlots> = Vec::new();
+    for EffectRecord { chain, slot } in effects {
+        match chains.iter_mut().find(|chains| chains.chain == chain) {
+            Some(chains) => chains.slots.push(slot),
+            None => chains.push(ChainSlots { chain, slots: vec![slot] }),
+        }
+    }
+    Parts {
+        tracks,
+        items: read_items(doc),
+        tempo,
+        marks: Marks::from_parts(markers, regions, lanes),
+        sends: read_records::<routing::Send>(doc, SENDS).into_iter().map(|(_, send)| send).collect(),
+        parent_send_off,
+        master,
+        fx: chains,
+        envelopes: read_records::<Envelope>(doc, ENVELOPES).into_iter().map(|(_, envelope)| envelope).collect(),
+    }
+    .into()
+}
+
+fn read_items(doc: &LoroDoc) -> Vec<Item> {
     let LoroValue::Map(items) = doc.get_map(ITEMS).get_deep_value() else {
         unreachable!("a map's value is a map")
     };
-    let items = items.iter().filter_map(|(key, fields)| {
-        let LoroValue::Map(fields) = fields else { return None };
-        let data = match fields.get(DATA) {
-            Some(LoroValue::Map(data)) => data
-                .iter()
-                .filter_map(|(name, value)| Some((name.clone(), kind_value(value)?)))
-                .collect(),
-            _ => KindData::new(),
-        };
-        Some(Item {
-            id: ItemId(key.parse().ok()?),
-            track: TrackId(number(fields, "track")? as u64),
-            kind: text(fields, "kind")?,
-            position: number(fields, "position")?,
-            length: number(fields, "length")?,
-            offset: number(fields, "offset").unwrap_or(0.0),
-            rate: number(fields, "rate").unwrap_or(1.0),
-            fade_in: Fade::linear(number(fields, "fade_in").unwrap_or(0.0)),
-            fade_out: Fade::linear(number(fields, "fade_out").unwrap_or(0.0)),
-            muted: flag(fields, "muted"),
-            data,
+    items
+        .iter()
+        .filter_map(|(key, fields)| {
+            let LoroValue::Map(fields) = fields else { return None };
+            let data = match fields.get(DATA) {
+                Some(LoroValue::Map(data)) => data
+                    .iter()
+                    .filter_map(|(name, value)| Some((name.clone(), kind_value(value)?)))
+                    .collect(),
+                _ => KindData::new(),
+            };
+            Some(Item {
+                id: ItemId(key.parse().ok()?),
+                track: TrackId(number(fields, "track")? as u64),
+                kind: text(fields, "kind")?,
+                position: number(fields, "position")?,
+                length: number(fields, "length")?,
+                offset: number(fields, "offset").unwrap_or(0.0),
+                rate: number(fields, "rate").unwrap_or(1.0),
+                fade_in: Fade::linear(number(fields, "fade_in").unwrap_or(0.0)),
+                fade_out: Fade::linear(number(fields, "fade_out").unwrap_or(0.0)),
+                muted: flag(fields, "muted"),
+                data,
+            })
         })
-    });
-    ProjectState::from_parts(tracks, items)
+        .collect()
 }
 
 fn kind_value(value: &LoroValue) -> Option<KindValue> {
@@ -283,19 +467,47 @@ fn loro_value(value: &KindValue) -> LoroValue {
 
 // ── writing ─────────────────────────────────────────────────────────────
 
-/// The fields of one record, as the document stores them.
-fn track_fields(track: &Track) -> Vec<(&'static str, LoroValue)> {
-    vec![
-        ("name", LoroValue::from(track.name.as_str())),
-        (
-            "parent",
-            track.parent.map_or(LoroValue::Null, |parent| LoroValue::I64(parent.0 as i64)),
-        ),
-        ("gain", LoroValue::Double(track.gain)),
-        ("pan", LoroValue::Double(track.pan)),
-        ("muted", LoroValue::Bool(track.muted)),
-        ("soloed", LoroValue::Bool(track.soloed)),
-    ]
+fn track_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .tracks
+        .all()
+        .iter()
+        .map(|track| {
+            let record = TrackRecord {
+                name: track.name.clone(),
+                parent: track.parent,
+                strip: project.mixer.strip(track.id),
+                parent_send: project.routing.parent_send(track.id),
+            };
+            (track.id.0.to_string(), fields_of(&record))
+        })
+        .collect()
+}
+
+fn effect_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .fx
+        .chains()
+        .iter()
+        .flat_map(|chains| {
+            chains.slots.iter().map(|slot| {
+                let record = EffectRecord {
+                    chain: chains.chain,
+                    slot: slot.clone(),
+                };
+                (slot.id.0.to_string(), fields_of(&record))
+            })
+        })
+        .collect()
+}
+
+fn effect_order(project: &ProjectState) -> Vec<String> {
+    project
+        .fx
+        .chains()
+        .iter()
+        .flat_map(|chains| chains.slots.iter().map(|slot| slot.id.0.to_string()))
+        .collect()
 }
 
 fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
@@ -334,23 +546,41 @@ fn write_record(
 
 /// Store the difference between two projects. No action is named here.
 /// Only what changed is written, one field per fact, so edits by
-/// different people to different fields both survive a merge.
+/// different people to different fields all survive a merge.
 pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
-    let tracks = doc.get_map(TRACKS);
-    for track in after.tracks.all() {
-        let was = before.tracks.get(track.id);
-        if was != Some(track) {
-            write_record(&tracks, &track.id.0.to_string(), was.map(track_fields), track_fields(track))?;
-        }
-    }
-    for gone in before.tracks.all().iter().filter(|track| after.tracks.get(track.id).is_none()) {
-        tracks.delete(&gone.id.0.to_string())?;
-    }
+    write_records(&doc.get_map(TRACKS), &track_records(before), &track_records(after))?;
     write_order(
         &doc.get_movable_list(ORDER),
         &after.tracks.all().iter().map(|track| track.id.0.to_string()).collect::<Vec<_>>(),
     )?;
+    write_items(doc, before, after)?;
 
+    let song = doc.get_map(SONG);
+    if before.tempo != after.tempo || song.get(TEMPO).is_none() && after.tempo != TempoMap::default() {
+        song.insert(TEMPO, to_loro(&serde_json::to_value(&after.tempo).expect("a tempo map serializes")))?;
+    }
+    if before.marks.lanes() != after.marks.lanes() {
+        song.insert(RULER_LANES, to_loro(&serde_json::to_value(after.marks.lanes()).expect("names serialize")))?;
+    }
+    if before.mixer.master != after.mixer.master {
+        let master = doc.get_map(MASTER);
+        let had = (!master.is_empty()).then(|| fields_of(&before.mixer.master));
+        write_fields(&master, had.as_ref(), &fields_of(&after.mixer.master))?;
+    }
+    let markers = |marks: &Marks| keyed(marks.markers().iter().map(|marker| (marker.id.0, marker)));
+    write_records(&doc.get_map(MARKERS), &markers(&before.marks), &markers(&after.marks))?;
+    let regions = |marks: &Marks| keyed(marks.regions().iter().map(|region| (region.id.0, region)));
+    write_records(&doc.get_map(REGIONS), &regions(&before.marks), &regions(&after.marks))?;
+    let sends = |project: &ProjectState| keyed(project.routing.sends().iter().map(|send| (send.id.0, send)));
+    write_records(&doc.get_map(SENDS), &sends(before), &sends(after))?;
+    write_records(&doc.get_map(EFFECTS), &effect_records(before), &effect_records(after))?;
+    write_order(&doc.get_movable_list(EFFECT_ORDER), &effect_order(after))?;
+    let envelopes = |project: &ProjectState| keyed(project.automation.envelopes().iter().map(|envelope| (envelope.id.0, envelope)));
+    write_records(&doc.get_map(ENVELOPES), &envelopes(before), &envelopes(after))?;
+    Ok(())
+}
+
+fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
     let items = doc.get_map(ITEMS);
     for item in after.items.all() {
         let was = before.items.get(item.id);

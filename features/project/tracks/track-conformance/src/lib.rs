@@ -27,10 +27,6 @@ fn actions() -> Vec<track::TrackAction> {
             id: id(3),
             name: "Bass DI".into(),
         },
-        SetVolume { id: id(2), gain: 0.5 },
-        SetPan { id: id(3), pan: -0.5 },
-        SetMute { id: id(1), muted: true },
-        SetSolo { id: id(3), soloed: true },
         MoveTrack {
             id: id(3),
             to: 0,
@@ -65,7 +61,13 @@ pub fn a_refused_action_changes_nothing<T: TrackList>(new: impl Fn() -> T) {
     let before = list.tracks();
     let refusals = [
         (RemoveTrack { id: id(1) }, TrackError::FolderNotEmpty { id: id(1) }),
-        (SetVolume { id: id(9), gain: 1.0 }, TrackError::NoSuchTrack { id: id(9) }),
+        (
+            RenameTrack {
+                id: id(9),
+                name: "x".into(),
+            },
+            TrackError::NoSuchTrack { id: id(9) },
+        ),
         (
             MoveTrack {
                 id: id(1),

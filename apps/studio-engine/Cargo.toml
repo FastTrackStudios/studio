@@ -17,6 +17,7 @@ audio.workspace = true
 transport.workspace = true
 audio-device.workspace = true
 track.workspace = true
+mixer.workspace = true
 item.workspace = true
 audio-item.workspace = true
 media.workspace = true
@@ -50,6 +51,7 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+routing.workspace = true
 time-conformance.workspace = true
 # The graph tests (tests/graph): every media kind through one graph, with
 # the spike's toy processors as test-only modules.

@@ -4,8 +4,14 @@
 //! implementation runs them with `project_conformance::suite!(<a way to
 //! make an empty one>)`.
 
+use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Point, Target};
+use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
 use item::{Fade, Item, ItemAction, ItemError, ItemId};
+use marker::{MarkId, Marker, MarkerAction, Region};
+use mixer::{MixerAction, StripId};
 use project::{HistoryAction, Project, ProjectAction, ProjectError, ProjectRefusal, ProjectState};
+use routing::{RoutingAction, Send, SendId};
+use tempo_map::{TempoAction, TempoPoint, TimeSignature};
 use track::{Track, TrackAction, TrackId};
 
 fn song() -> ProjectState {
@@ -14,13 +20,119 @@ fn song() -> ProjectState {
     ProjectState::from_parts([Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")], [kick])
 }
 
+/// One of every kind of part's actions, then the items', then removing a
+/// track with everything hanging on it.
 fn actions() -> Vec<ProjectAction> {
-    vec![
-        TrackAction::SetVolume {
-            id: TrackId(2),
+    let mut actions = vec![
+        TempoAction::SetTempoAt { at: 0.0, bpm: 96.0 }.into(),
+        TempoAction::AddTempoPoint {
+            point: TempoPoint {
+                signature: Some(TimeSignature::new(6, 8)),
+                ..TempoPoint::new(8.0, 120.0)
+            },
+        }
+        .into(),
+        MarkerAction::AddMarker {
+            marker: Marker::new(MarkId(1), 0.5, "=START"),
+        }
+        .into(),
+        MarkerAction::AddRegion {
+            region: Region::new(MarkId(2), 1.0, 5.0, "Verse"),
+        }
+        .into(),
+        MarkerAction::SetRegionBounds {
+            id: MarkId(2),
+            start: 1.0,
+            end: 9.0,
+        }
+        .into(),
+        MarkerAction::NameRulerLane {
+            lane: 1,
+            name: "Sections".into(),
+        }
+        .into(),
+        RoutingAction::AddSend {
+            send: Send::to_track(SendId(1), TrackId(1), TrackId(2)),
+        }
+        .into(),
+        RoutingAction::SetSendLevel { id: SendId(1), gain: 0.5 }.into(),
+        RoutingAction::SetParentSend { track: TrackId(1), on: false }.into(),
+        MixerAction::SetVolume {
+            id: TrackId(2).into(),
             gain: 0.25,
         }
         .into(),
+        MixerAction::SetPan {
+            id: TrackId(1).into(),
+            pan: -0.5,
+        }
+        .into(),
+        MixerAction::SetSolo { id: TrackId(1), soloed: true }.into(),
+        MixerAction::SetMute {
+            id: StripId::MASTER,
+            muted: true,
+        }
+        .into(),
+        FxAction::AddEffect {
+            chain: Chain::Track(TrackId(1)),
+            slot: Slot::new(SlotId(1), EffectId::new("clap:fts.eq"), "EQ"),
+            at: None,
+        }
+        .into(),
+        FxAction::AddEffect {
+            chain: Chain::Track(TrackId(1)),
+            slot: Slot::new(SlotId(2), EffectId::new("clap:fts.comp"), "Comp"),
+            at: Some(0),
+        }
+        .into(),
+        FxAction::MoveEffect {
+            id: SlotId(2),
+            to: 1,
+            chain: None,
+        }
+        .into(),
+        FxAction::SetParameter {
+            id: SlotId(1),
+            index: 3,
+            value: 0.75,
+        }
+        .into(),
+        FxAction::SetEffectEnabled {
+            id: SlotId(2),
+            enabled: false,
+        }
+        .into(),
+        AutomationAction::AddEnvelope {
+            envelope: Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))),
+        }
+        .into(),
+        AutomationAction::AddEnvelope {
+            envelope: Envelope::new(EnvelopeId(2), Target::Parameter { slot: SlotId(1), index: 3 }),
+        }
+        .into(),
+        AutomationAction::AddPoint {
+            id: EnvelopeId(1),
+            point: Point::new(1.0, 0.5),
+        }
+        .into(),
+        AutomationAction::WritePoints {
+            id: EnvelopeId(2),
+            points: vec![Point::new(0.0, 0.0), Point::new(2.0, 1.0)],
+        }
+        .into(),
+        AutomationAction::SetEnvelopeMode {
+            id: EnvelopeId(1),
+            mode: Mode::Latch,
+        }
+        .into(),
+    ];
+    actions.extend(item_actions());
+    actions.push(TrackAction::RemoveTrack { id: TrackId(1) }.into());
+    actions
+}
+
+fn item_actions() -> Vec<ProjectAction> {
+    vec![
         ItemAction::MoveItem {
             id: ItemId(10),
             track: TrackId(2),
@@ -57,7 +169,6 @@ fn actions() -> Vec<ProjectAction> {
         }
         .into(),
         ItemAction::RemoveItem { id: ItemId(10) }.into(),
-        TrackAction::RemoveTrack { id: TrackId(2) }.into(),
     ]
 }
 
@@ -89,9 +200,19 @@ pub fn a_refusal_changes_nothing<P: Project>(new: impl Fn() -> P) {
         refused,
         Err(ProjectError::Project(ProjectRefusal::NoTrackForItem { track: TrackId(9) }))
     );
+    let nowhere = Target::Parameter { slot: SlotId(9), index: 0 };
+    assert_eq!(
+        project.execute(
+            AutomationAction::AddEnvelope {
+                envelope: Envelope::new(EnvelopeId(9), nowhere.clone()),
+            }
+            .into()
+        ),
+        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere }))
+    );
     let batch = vec![
-        TrackAction::SetMute {
-            id: TrackId(1),
+        MixerAction::SetMute {
+            id: TrackId(1).into(),
             muted: true,
         }
         .into(),

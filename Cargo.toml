@@ -40,6 +40,7 @@ audio-files = { path = "features/project/media/audio-files" }
 audio-item = { path = "features/items/audio/audio-item" }
 audio-item-document = { path = "features/items/audio/audio-item-document" }
 audio-item-player = { path = "features/items/audio/audio-item-player" }
+automation = { path = "features/project/automation/automation" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
@@ -64,6 +65,7 @@ eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
+fx-chain = { path = "features/project/fx-chain/fx-chain" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
@@ -88,6 +90,7 @@ lyrics = { path = "features/music/lyrics/lyrics" }
 lyrics-view = { path = "features/music/lyrics/lyrics-view" }
 mackie-control = { path = "features/control/control-surfaces/mackie-control" }
 macro-modulation = { path = "features/signal/macros/macro-modulation" }
+marker = { path = "features/project/markers/marker" }
 media = { path = "features/project/media/media" }
 media-conformance = { path = "features/project/media/media-conformance" }
 media-store = { path = "features/project/media/media-store" }
@@ -95,6 +98,7 @@ metronome = { path = "features/project/transport/metronome" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
 mic-modeling-view = { path = "features/dsp/mic-modeling/mic-modeling-view" }
 midi = { path = "foundation/midi" }
+mixer = { path = "features/project/mixer/mixer" }
 modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
 modulation-view = { path = "features/dsp/modulation/modulation-view" }
 multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
@@ -118,6 +122,7 @@ project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 reverb-view = { path = "features/dsp/reverb/reverb-view" }
+routing = { path = "features/project/routing/routing" }
 rpp = { path = "features/project/import/rpp" }
 rpp-to-project = { path = "features/project/import/rpp-to-project" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
@@ -139,10 +144,12 @@ studio-utils = { path = "features/instruments/shared/studio-utils" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }
+tempo-map = { path = "features/project/tempo/tempo-map" }
 theme = { path = "features/ui/kit/theme" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
 timecode = { path = "features/session/transport-link/timecode" }
+timeline = { path = "features/project/timeline/timeline" }
 timeline-state = { path = "features/project/transport/timeline-state" }
 track = { path = "features/project/tracks/track" }
 track-conformance = { path = "features/project/tracks/track-conformance" }

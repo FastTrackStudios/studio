@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-use crate::facade::TempoMapEngine;
-use crate::facade::{Position, PositionInSeconds, TempoPoint, TimeSignature};
+use tempo_map::{TempoMap, TempoPoint, TempoShape, TimeSignature};
+use time::Seconds;
 use crate::primitives::{Token, token::parse_token_line};
 
 /// A tempo/time signature change point
@@ -171,18 +171,17 @@ impl TempoTimePoint {
         }
     }
 
-    /// Convert to the shared daw-proto tempo point representation.
-    pub fn to_proto_point(&self) -> TempoPoint {
+    /// As the tempo map contract has it: its shape from REAPER's number,
+    /// its meter if it sets one. (Selection isn't the document's.)
+    pub fn to_tempo_point(&self) -> TempoPoint {
         TempoPoint {
-            position: Position::from_time(PositionInSeconds::from_seconds(self.position)),
+            at: self.position,
             bpm: self.tempo,
-            time_signature: self
+            signature: self
                 .time_signature()
                 .map(|(num, den)| TimeSignature::new(num.max(1) as u32, den.max(1) as u32)),
-            shape: Some(self.shape),
-            bezier_tension: Some(self.bezier_tension),
-            selected: Some(self.selected),
-            linear: Some(self.shape == 0),
+            shape: TempoShape::from_reaper(Some(self.shape)),
+            tension: self.bezier_tension,
         }
     }
 }
@@ -236,34 +235,35 @@ impl TempoTimeEnvelope {
 
     /// Get the tempo and time signature at a given time position
     pub fn get_at_time(&self, time: f64) -> (f64, (i32, i32)) {
-        let engine = self.to_engine();
-        let ts = engine.time_signature_at(time);
-        (engine.tempo_at(time), (ts.numerator as i32, ts.denominator as i32))
+        let map = self.to_tempo_map();
+        let ts = map.signature_at(Seconds(time));
+        (map.tempo_at(Seconds(time)), (ts.numerator as i32, ts.denominator as i32))
     }
 
-    /// Build the shared tempo-map engine used by standalone and offline analysis.
-    pub fn to_engine(&self) -> TempoMapEngine {
-        TempoMapEngine::new(
+    /// The tempo map, as the contract has it: its maths is the one copy.
+    pub fn to_tempo_map(&self) -> TempoMap {
+        TempoMap::from_points(
             self.default_tempo,
             TimeSignature::new(
                 self.default_time_signature.0.max(1) as u32,
                 self.default_time_signature.1.max(1) as u32,
             ),
-            self.points.iter().map(TempoTimePoint::to_proto_point).collect(),
+            self.points.iter().map(TempoTimePoint::to_tempo_point),
         )
     }
 
     /// Calculate the total number of beats up to a given time
     /// This integrates tempo changes over time
     pub fn beats_at_time(&self, time: f64) -> f64 {
-        self.to_engine().seconds_to_quarter_notes(time)
+        self.to_tempo_map().beats_at(Seconds(time)).0
     }
 
     /// Calculate musical position (measure and beat) at a given time
     /// Returns (measure, beat, beat_fraction) where measure is 1-based
     /// This is more complex because time signatures can change throughout the song
     pub fn musical_position_at_time(&self, time: f64) -> (i32, i32, f64) {
-        let (mut measure, mut beat, mut fraction) = self.to_engine().time_to_musical(time);
+        let at = self.to_tempo_map().bar_at(Seconds(time));
+        let (mut measure, mut beat, mut fraction) = (at.bar, at.beat, at.fraction);
         let current_sig = self.get_at_time(time).1;
 
         // Normalize near-boundary floating point residue.

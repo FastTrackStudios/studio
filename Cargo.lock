@@ -994,6 +994,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "automation"
+version = "0.1.0"
+dependencies = [
+ "fx-chain",
+ "item",
+ "routing",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "axum"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4953,6 +4967,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-chain"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "fxhash"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7783,6 +7809,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "marker"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8040,6 +8076,18 @@ dependencies = [
  "libc",
  "wasi 0.11.1+wasi-snapshot-preview1",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mixer"
+version = "0.1.0"
+dependencies = [
+ "routing",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]
@@ -10320,10 +10368,16 @@ name = "project"
 version = "0.1.0"
 dependencies = [
  "architect",
+ "automation",
+ "fx-chain",
  "item",
+ "marker",
+ "mixer",
+ "routing",
  "schemars",
  "serde",
  "serde_json",
+ "tempo-map",
  "thiserror 2.0.21",
  "track",
 ]
@@ -10332,8 +10386,14 @@ dependencies = [
 name = "project-conformance"
 version = "0.1.0"
 dependencies = [
+ "automation",
+ "fx-chain",
  "item",
+ "marker",
+ "mixer",
  "project",
+ "routing",
+ "tempo-map",
  "track",
 ]
 
@@ -10352,10 +10412,18 @@ dependencies = [
 name = "project-document"
 version = "0.1.0"
 dependencies = [
+ "automation",
+ "fx-chain",
  "item",
  "loro",
+ "marker",
+ "mixer",
  "project",
  "project-conformance",
+ "routing",
+ "serde",
+ "serde_json",
+ "tempo-map",
  "track",
  "track-conformance",
 ]
@@ -11065,6 +11133,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "routing"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "rowan"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11116,7 +11195,9 @@ dependencies = [
  "nom 8.0.0",
  "rayon",
  "serde",
+ "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
  "tracing",
 ]
 
@@ -11125,12 +11206,18 @@ name = "rpp-to-project"
 version = "0.1.0"
 dependencies = [
  "audio-item",
+ "automation",
+ "fx-chain",
  "item",
+ "marker",
  "media",
+ "mixer",
  "project",
+ "routing",
  "rpp",
  "serde",
  "serde_json",
+ "tempo-map",
  "track",
 ]
 
@@ -12420,10 +12507,12 @@ dependencies = [
  "media-store",
  "metronome",
  "midi",
+ "mixer",
  "offline-device",
  "processor",
  "project",
  "project-document",
+ "routing",
  "rpp",
  "rpp-to-project",
  "schemars",
@@ -13161,6 +13250,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tempo-map"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "tendril"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13358,6 +13458,19 @@ dependencies = [
  "cpal",
  "midir",
  "tracing",
+]
+
+[[package]]
+name = "timeline"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "marker",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]
@@ -13891,10 +14004,10 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "audio",
+ "mixer",
  "processor",
  "processor-conformance",
  "time 0.1.0",
- "track",
 ]
 
 [[package]]

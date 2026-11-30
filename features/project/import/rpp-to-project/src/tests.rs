@@ -1,6 +1,11 @@
 use audio_item::{AudioItem, ChannelMode};
 use item::Fade;
+use automation::Target;
+use fx_chain::Chain;
+use mixer::{Input, Monitoring};
 use project::{ProjectAction, ProjectState};
+use routing::{Channels, Destination, Tap};
+use tempo_map::TimeSignature;
 use track::TrackId;
 
 use super::*;
@@ -37,24 +42,16 @@ fn a_multitrack_session_opens_as_three_tracks_of_one_audio_item_each() {
     let (state, notes) = opened(MULTITRACK);
     let names: Vec<&str> = state.tracks.all().iter().map(|track| track.name.as_str()).collect();
     assert_eq!(names, ["Click", "Bass", "Keys"]);
-    assert!(state.tracks.all().iter().all(|track| track.gain == 1.0 && track.parent.is_none()));
+    assert!(state.tracks.all().iter().all(|track| state.mixer.strip(track.id).gain == 1.0 && track.parent.is_none()));
     let items = state.items.all();
     assert_eq!(items.len(), 3);
     for (item, (track, file)) in items.iter().zip([(1, "Media/click.wav"), (2, "Media/bass.wav"), (3, "Media/keys.wav")]) {
         assert_eq!((item.track, item.position, item.length, item.offset), (TrackId(track), 0.0, 16.0, 0.0));
         assert_eq!(AudioItem::from_data(&item.data), Some(AudioItem::new(file)));
     }
-    assert_eq!(
-        whats(&notes),
-        [
-            &What::Tempo {
-                bpm: 120.0,
-                numerator: 4,
-                denominator: 4
-            },
-            &What::Regions { count: 3 }
-        ]
-    );
+    assert_eq!(notes, [], "the tempo and the regions are carried now");
+    assert_eq!((state.tempo.bpm, state.tempo.signature), (120.0, TimeSignature::COMMON));
+    assert_eq!(state.marks.regions().len(), 3);
 }
 
 #[test]
@@ -72,12 +69,15 @@ fn folders_nest_by_the_depth_change_and_a_track_off_its_parent_is_noted() {
     assert_eq!(parent("Snare", 0).as_deref(), Some("Drums"), "and closes Kick after it");
     assert_eq!(parent("Trig", 1).as_deref(), Some("Snare"));
     assert_eq!(parent("OH", 0).as_deref(), Some("Drums"));
-    let off: Vec<String> = notes
+    let off: Vec<String> = state
+        .routing
+        .parent_send_off()
         .iter()
-        .filter(|note| note.what == What::NoParentSend)
-        .map(|note| note.place.to_string())
+        .map(|id| state.tracks.get(*id).expect("a track").name.clone())
         .collect();
-    assert_eq!(off, ["track 6 \"Trig\"", "track 10 \"Trig\""]);
+    assert_eq!(off, ["Trig", "Trig"], "carried: MAINSEND 0 on both triggers");
+    assert_eq!(state.routing.parent_send_off(), [TrackId(6), TrackId(10)]);
+    let _ = notes;
     assert_eq!(state.items.all().len(), 8);
 }
 
@@ -107,10 +107,8 @@ fn the_waltz_second_vox_item_starts_3_6_s_into_its_media() {
     let (state, notes) = opened(WALTZ);
     let offsets: Vec<(f64, f64)> = state.items.all().iter().map(|item| (item.position, item.offset)).collect();
     assert_eq!(offsets, [(0.0, 0.0), (0.0, 0.0), (3.6, 3.6)]);
-    assert_eq!(
-        whats(&notes)[1..],
-        [&What::Markers { count: 1 }, &What::Regions { count: 2 }]
-    );
+    assert_eq!((state.marks.markers().len(), state.marks.regions().len()), (1, 2));
+    assert!(whats(&notes).is_empty(), "{notes:?}");
 }
 
 #[test]
@@ -163,30 +161,92 @@ fn an_item_starting_before_its_source_is_trimmed_to_it() {
 }
 
 #[test]
-fn a_track_s_mix_is_carried_and_what_the_mixer_lacks_is_noted() {
-    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MASTER_VOLUME 0.5 0 -1 -1 1\n  <TRACK\n    NAME Bus\n    VOLPAN 0.5 -0.25 -1 -1 1\n    MUTESOLO 1 1 0\n    IPHASE 1\n    ISBUS 1 1\n  >\n  <TRACK\n    NAME In\n    ISBUS 2 -1\n    AUXRECV 0 0 1 0 0 0 0 0 0 -1:U 0 -1 ''\n  >\n>\n";
+fn a_track_s_mix_and_routing_are_carried() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MASTER_VOLUME 0.5 0 -1 -1 1\n  MASTERMUTESOLO 1\n  <TRACK\n    NAME Bus\n    VOLPAN 0.5 -0.25 -1 -1 1\n    MUTESOLO 1 1 0\n    IPHASE 1\n    ISBUS 1 1\n    REC 1 2 2 0 0 0 0 0\n  >\n  <TRACK\n    NAME In\n    ISBUS 2 -1\n    MAINSEND 0 0\n    AUXRECV 0 3 0.5 -1 1 0 1 2 0 -1:U 0 -1 ''\n    AUXRECV 7 0 1 0 0 0 0 0 0 -1:U 0 -1 ''\n    HWOUT 2 0 0.25 0 0 0 0 -1:U -1\n  >\n>\n";
     let (state, notes) = opened(file);
-    let bus = &state.tracks.all()[0];
-    assert_eq!((bus.gain, bus.pan, bus.muted, bus.soloed), (0.5, -0.25, true, true));
+    let bus = state.mixer.strip(TrackId(1));
+    assert_eq!((bus.gain, bus.pan, bus.muted, bus.soloed, bus.inverted), (0.5, -0.25, true, true, true));
+    assert_eq!((bus.armed, bus.monitoring, bus.input), (true, Monitoring::Auto, Some(Input::Audio { channel: 2 })));
+    assert_eq!((state.mixer.master.gain, state.mixer.master.muted), (0.5, true));
     assert_eq!(state.tracks.all()[1].parent, Some(TrackId(1)));
+    assert!(!state.routing.parent_send(TrackId(2)));
+    // The receive on In from Bus (track 0 in the file) is a send from Bus,
+    // pre-fader (mode 3), its source channels 3/4 (2); and In's hardware
+    // output to outputs 3/4.
+    let sends = state.routing.sends();
+    assert_eq!(sends.len(), 2);
+    assert_eq!((sends[0].from, sends[0].to_track_id(), sends[0].gain, sends[0].pan), (TrackId(1), Some(TrackId(2)), 0.5, -1.0));
+    assert_eq!((sends[0].tap, sends[0].muted, sends[0].inverted), (Tap::PreFader, true, true));
+    assert_eq!(sends[0].audio, Some(Channels { start: 2, count: 2 }));
+    assert_eq!(sends[1].to, Destination::Hardware { outputs: Channels { start: 2, count: 2 } });
+    assert_eq!(sends[1].gain, 0.25);
     let said: Vec<String> = notes.iter().map(ToString::to_string).collect();
-    assert_eq!(
-        said,
-        [
-            "the master: volume 0.5, pan 0: the master plays at unity",
-            "track 1 \"Bus\": a folder's volume, pan, mute or solo: reaches the folder track only, not its tracks",
-            "track 1 \"Bus\": polarity inverted: played as it is",
-            "track 2 \"In\": 1 receives: not routed",
-        ]
-    );
+    assert_eq!(said, ["track 2 \"In\": 1 receives from no track in the file: left out"]);
+}
+
+#[test]
+fn effects_are_carried_as_their_id_and_raw_state_with_their_envelopes() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Vox\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 1 0 0\n      <VST \"VST3: Pro-Q 3 (FabFilter)\" \"Pro-Q 3.vst3\" 0 \"\" 1234<5678> \"\"\n        c3RhdGU=\n      >\n      FXID {1}\n      <PARMENV 2:Gain 0 1 0.5\n        ACT 1 -1\n        VIS 1 1 1\n        ARM 0\n        PT 0 0.25 0\n        PT 2 0.75 0\n      >\n    >\n    <VOLENV2\n      ACT 1 -1\n      VIS 1 1 1\n      LANEHEIGHT 0 0\n      ARM 0\n      DEFSHAPE 0 -1 -1\n      PT 0 1 0\n      PT 4 0.5 0\n    >\n    <MUTEENV\n      ACT 1 -1\n      VIS 0 1 1\n      LANEHEIGHT 0 0\n      ARM 0\n      DEFSHAPE 1 -1 -1\n      PT 0 1 1\n      PT 2 0 1\n    >\n  >\n>\n";
+    let (state, notes) = opened(file);
+    assert_eq!(notes, []);
+    let slots = state.fx.slots(Chain::Track(TrackId(1)));
+    assert_eq!(slots.len(), 1);
+    let eq = &slots[0];
+    assert_eq!(eq.effect.0, "vst3:Pro-Q 3.vst3");
+    assert!(!eq.enabled, "BYPASS 1");
+    assert!(eq.state.as_deref().is_some_and(|state| state.contains("c3RhdGU=")), "{:?}", eq.state);
+    let gain = state.automation.on(&Target::Parameter { slot: eq.id, index: 2 }).expect("the parameter's envelope");
+    assert_eq!(gain.value_at(1.0), Some(0.5));
+    let volume = state.automation.on(&Target::Volume(TrackId(1))).expect("the volume envelope");
+    assert_eq!((volume.value_at(2.0), volume.mode), (Some(0.75), automation::Mode::TrimRead));
+    let mute = state.automation.on(&Target::Mute(TrackId(1))).expect("the mute envelope");
+    assert_eq!((mute.value_at(0.0), mute.value_at(3.0)), (Some(0.0), Some(1.0)), "REAPER's 1 plays: turned over");
+}
+
+/// What the seven reference sessions still hold that isn't carried.
+#[test]
+fn the_reference_sessions_carry_everything_but_what_is_listed() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../reference/6985ad98f/sessions");
+    let mut report = Vec::new();
+    let mut names: Vec<_> = std::fs::read_dir(dir).expect("the sessions").flatten().map(|entry| entry.path()).collect();
+    names.sort();
+    for session in names {
+        let Some(rpp) = std::fs::read_dir(&session)
+            .expect("a session")
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("rpp")))
+        else {
+            continue;
+        };
+        let (state, notes) = opened(&std::fs::read_to_string(&rpp).expect("readable"));
+        let kinds: std::collections::BTreeSet<String> = notes
+            .iter()
+            .map(|note| serde_json::to_value(&note.what).expect("JSON")["what"].as_str().expect("a word").to_string())
+            .collect();
+        report.push(format!(
+            "{}: {} tracks, {} items, {} tempo changes, {} marks, {} sends, {} effects, {} envelopes; not carried: {kinds:?}",
+            session.file_name().expect("a name").to_string_lossy(),
+            state.tracks.len(),
+            state.items.all().len(),
+            state.tempo.points().len(),
+            state.marks.markers().len() + state.marks.regions().len(),
+            state.routing.sends().len(),
+            state.fx.chains().iter().map(|chain| chain.slots.len()).sum::<usize>(),
+            state.automation.envelopes().len(),
+        ));
+    }
+    assert_eq!(report.len(), 7, "{report:#?}");
+    println!("{}", report.join("\n"));
 }
 
 #[test]
 fn opening_twice_gives_the_same_actions_and_they_name_no_file_format() {
     let first = open(&read(DRUM_KIT));
     assert_eq!(first, open(&read(DRUM_KIT)));
-    assert!(first.actions.iter().all(|action| matches!(action, ProjectAction::Track(_) | ProjectAction::Item(_))));
-    let json = serde_json::to_value(&first.not_carried).expect("JSON");
+    assert!(first.actions.iter().all(|action| !matches!(action, ProjectAction::History(_))));
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  PANMODE 5\n>\n";
+    let json = serde_json::to_value(&open(&read(file)).not_carried).expect("JSON");
     assert_eq!(json[0]["place"]["place"], "project");
-    assert_eq!(json[0]["what"]["what"], "tempo");
+    assert_eq!(json[0]["what"]["what"], "pan_mode");
 }

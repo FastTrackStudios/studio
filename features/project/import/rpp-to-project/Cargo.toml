@@ -15,6 +15,12 @@ rpp.workspace = true
 # The contracts the project is opened onto.
 project.workspace = true
 track.workspace = true
+tempo-map.workspace = true
+marker.workspace = true
+routing.workspace = true
+mixer.workspace = true
+fx-chain.workspace = true
+automation.workspace = true
 item.workspace = true
 audio-item.workspace = true
 media.workspace = true
