@@ -1,7 +1,8 @@
 //! `process`, called by hand: the reverb on the engine plays exactly what
-//! reverb-dsp's chain plays called directly, parameter changes included;
-//! its declared latency is what an impulse measures; and nothing is
-//! allocated while another thread changes its parameters.
+//! reverb-dsp's chain plays called directly, parameter and profile changes
+//! included; its declared latency is what an impulse measures; nothing is
+//! allocated on the audio thread while another thread changes its
+//! parameters and profile; and a slot's list of values is the whole truth.
 
 use std::{
     sync::{
@@ -15,8 +16,8 @@ use audio::Audio;
 use dsp_core::audio::Processor as _;
 use parameters::{Normalized, ParameterId};
 use processor::{Format, Processor, Rig};
-use reverb::AlgorithmType;
-use reverb_engine::{Reverb, Settings, ids};
+use reverb::id;
+use reverb_engine::{Reverb, ReverbError, Values};
 use time::{Block, SampleRate};
 
 architect::rt::count_allocations!();
@@ -38,17 +39,21 @@ fn input(n: usize, channel: usize) -> f32 {
     }
 }
 
+fn profile(name: &str) -> f64 {
+    let at = reverb::profiles::profile_index(name).expect("a profile");
+    at as f64 / (reverb::profiles::PROFILES.len() - 1) as f64
+}
+
 /// Run `blocks` blocks through the engine's reverb, setting `changes`
 /// (block, parameter, normalized value) before their block.
-fn through_the_engine(algorithm: AlgorithmType, blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
-    let (controller, mut reverb) = Reverb::new(algorithm, RATE, FRAMES);
+fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
+    let (controller, mut reverb) = Reverb::new(RATE, FRAMES);
     let mut rig = Rig::new(&reverb, &FORMAT);
     let mut out = [Vec::new(), Vec::new()];
     let mut block = Block::new(0, FRAMES, RATE);
     for n in 0..blocks {
-        for (at, id, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            let _ = at;
-            controller.set(&ParameterId::name(*id), Normalized::new(*value)).expect("a reverb parameter");
+        for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
+            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a reverb parameter");
         }
         rig.clear_inputs(FRAMES);
         let sound = rig.input::<Audio>(0).expect("a sound in");
@@ -63,31 +68,29 @@ fn through_the_engine(algorithm: AlgorithmType, blocks: usize, changes: &[(usize
             out.extend_from_slice(played.channel(channel));
         }
         block = block.next();
+        controller.collect();
     }
     out
 }
 
-/// The same, through reverb-dsp's chain called directly.
-fn by_hand(algorithm: AlgorithmType, blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
-    let mut settings = Settings::default();
-    let mut chain = reverb_engine::chain(algorithm, RATE, FRAMES, &settings);
-    let parameters = ids::parameters();
+/// The same, through reverb-dsp's chain called directly: a new chain where
+/// the profile changes, the values written in where anything changes.
+fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
+    let mut values = Values::default();
+    let mut chain = reverb_engine::chain(&values, RATE, FRAMES);
+    let parameters = reverb::parameters();
     let mut out = [Vec::new(), Vec::new()];
     for n in 0..blocks {
-        let mut changed = false;
-        for (_, id, value) in changes.iter().filter(|(at, ..)| *at == n) {
-            let parameter = parameters.iter().find(|p| p.id == ParameterId::name(*id)).unwrap();
-            let plain = parameter.plain(Normalized::new(*value));
-            match *id {
-                ids::MIX => settings.mix = plain,
-                ids::DECAY => settings.decay = plain,
-                ids::PREDELAY => settings.predelay_ms = plain,
-                other => panic!("not used here: {other}"),
-            }
-            changed = true;
+        let before = values;
+        for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
+            let at = reverb::position(name).expect("a reverb parameter");
+            values.0[at] = parameters[at].plain(Normalized::new(*value));
         }
-        if changed {
-            settings.apply(&mut chain);
+        if reverb_engine::rebuilds(&before, &values) {
+            chain = reverb_engine::chain(&values, RATE, FRAMES);
+        }
+        if values != before {
+            reverb_engine::sync(&mut chain, &values);
         }
         let range = n * FRAMES as usize..(n + 1) * FRAMES as usize;
         let mut left: Vec<f64> = range.clone().map(|k| f64::from(input(k, 0))).collect();
@@ -100,16 +103,31 @@ fn by_hand(algorithm: AlgorithmType, blocks: usize, changes: &[(usize, &str, f64
 }
 
 #[test]
-fn it_plays_what_reverb_dsp_plays_called_directly_through_parameter_changes() {
-    let changes = [(10, ids::MIX, 0.8), (20, ids::DECAY, 0.9), (30, ids::PREDELAY, 0.05)];
-    for algorithm in [AlgorithmType::Plate, AlgorithmType::Hall, AlgorithmType::Room] {
-        let engine = through_the_engine(algorithm, 60, &changes);
-        let direct = by_hand(algorithm, 60, &changes);
-        assert!(engine[0].iter().any(|s| s.abs() > 1e-4), "{algorithm:?} played");
-        for channel in 0..2 {
-            if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
-                panic!("{algorithm:?} channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
-            }
+fn the_places_it_reads_are_the_contracts() {
+    for (at, name) in reverb_engine::places() {
+        assert_eq!(reverb::position(name), Some(at), "{name}");
+    }
+}
+
+#[test]
+fn it_plays_what_reverb_dsp_plays_called_directly_through_parameter_and_profile_changes() {
+    let changes = [
+        (10, id::MIX, 0.8),
+        (20, id::DECAY, 0.9),
+        (25, &*reverb::band_id(id::POST_GAIN, 2), 0.8),
+        (30, id::PREDELAY, 0.05),
+        (40, id::PROFILE, profile("plate_classic")),
+        (50, id::SIZE, 0.2),
+        (60, id::PROFILE, profile("room_medium")),
+        (62, id::SIZE, 0.7),
+        (65, id::DECAY_MODE, 0.5),
+    ];
+    let engine = through_the_engine(80, &changes);
+    let direct = by_hand(80, &changes);
+    assert!(engine[0].iter().any(|s| s.abs() > 1e-4), "it played");
+    for channel in 0..2 {
+        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
+            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
         }
     }
 }
@@ -117,8 +135,8 @@ fn it_plays_what_reverb_dsp_plays_called_directly_through_parameter_changes() {
 #[test]
 fn its_declared_latency_is_what_an_impulse_measures() {
     // All dry: the impulse comes out where the reverb puts the dry sound.
-    let (controller, mut reverb) = Reverb::new(AlgorithmType::Plate, RATE, FRAMES);
-    controller.set(&ParameterId::name(ids::MIX), Normalized::new(0.0)).unwrap();
+    let (controller, mut reverb) = Reverb::new(RATE, FRAMES);
+    controller.set(&ParameterId::name(id::MIX), Normalized::new(0.0)).unwrap();
     let mut rig = Rig::new(&reverb, &FORMAT);
     let mut heard = Vec::new();
     let mut block = Block::new(0, FRAMES, RATE);
@@ -140,16 +158,26 @@ fn its_declared_latency_is_what_an_impulse_measures() {
 
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
-    let (controller, _) = Reverb::new(AlgorithmType::Plate, RATE, FRAMES);
-    assert!(controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)).is_err());
-    assert!(controller.set_index(7, Normalized::new(0.5)).is_err());
-    controller.set_index(0, Normalized::new(0.25)).unwrap();
-    assert_eq!(controller.settings().mix, 0.25, "index 0 is the mix");
+    let (controller, _) = Reverb::new(RATE, FRAMES);
+    assert!(matches!(controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)), Err(ReverbError::NoSuchParameter { .. })));
+    assert!(controller.set_index(reverb::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
+    controller.set_index(reverb::position(id::MIX).unwrap() as u32, Normalized::new(0.25)).unwrap();
+    assert_eq!(controller.values().get(id::MIX), 0.25);
 }
 
 #[test]
-fn processing_allocates_nothing_while_another_thread_changes_its_parameters() {
-    let (controller, mut reverb) = Reverb::new(AlgorithmType::Plate, RATE, FRAMES);
+fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
+    let (controller, _) = Reverb::new(RATE, FRAMES);
+    let (mix, decay) = (reverb::position(id::MIX).unwrap() as u32, reverb::position(id::DECAY).unwrap() as u32);
+    controller.set_all([(mix, Normalized::new(1.0)), (decay, Normalized::new(0.9)), (9_999, Normalized::new(0.1))]).unwrap();
+    assert_eq!((controller.values().get(id::MIX), controller.values().get(id::DECAY)), (1.0, 0.9));
+    controller.set_all([(decay, Normalized::new(0.9))]).unwrap();
+    assert_eq!(controller.values().get(id::MIX), 0.5, "the contract's default mix");
+}
+
+#[test]
+fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_profile() {
+    let (controller, mut reverb) = Reverb::new(RATE, FRAMES);
     let done = Arc::new(AtomicBool::new(false));
     let turner = {
         let done = done.clone();
@@ -157,7 +185,10 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters() {
             let mut n = 0_u32;
             while !done.load(Ordering::Relaxed) {
                 let value = Normalized::new(f64::from(n % 100) / 100.0);
-                controller.set_index(n % 7, value).expect("one of its seven");
+                // Every parameter, the profile among them; a profile change
+                // that can't be sent yet waits for the next try.
+                let _ = controller.set_index(n % reverb::PARAMETER_COUNT as u32, value);
+                controller.collect();
                 n += 1;
             }
             n
@@ -183,4 +214,38 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters() {
     done.store(true, Ordering::Relaxed);
     let changes = turner.join().unwrap();
     assert!(changes > 0 && peak > 0.0, "it played while {changes} changes were made");
+}
+
+/// Every profile, every parameter, each set to three values: the audio
+/// thread allocates nothing in the blocks after (where the algorithm would
+/// rebuild itself, the controller has built the chain instead).
+#[test]
+fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
+    let mut allocated = Vec::new();
+    for profile in 0..reverb::profiles::PROFILES.len() {
+        for index in 1..reverb::PARAMETER_COUNT as u32 {
+            for value in [0.0, 0.37, 1.0] {
+                let mut values = Values::default();
+                values.0[0] = profile as f64;
+                let (controller, mut reverb) = Reverb::with_values(values, RATE, FRAMES);
+                let mut rig = Rig::new(&reverb, &FORMAT);
+                let mut block = Block::new(0, FRAMES, RATE);
+                rig.clear_inputs(FRAMES);
+                rig.run(&mut reverb, &block);
+                block = block.next();
+                controller.set_index(index, Normalized::new(value)).expect("a reverb parameter");
+                let ((), calls) = architect::rt::allocator_calls(|| {
+                    for _ in 0..3 {
+                        rig.clear_inputs(FRAMES);
+                        rig.run(&mut reverb, &block);
+                        block = block.next();
+                    }
+                });
+                if calls > 0 {
+                    allocated.push(format!("{} {:?} = {value}: {calls}", reverb::profiles::PROFILES[profile].id, reverb::parameters()[index as usize].id));
+                }
+            }
+        }
+    }
+    assert!(allocated.is_empty(), "{}", allocated.join("\n"));
 }

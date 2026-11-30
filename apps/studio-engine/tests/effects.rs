@@ -298,8 +298,10 @@ fn the_reverb_is_built_in_and_rings_on_after_the_click() {
     // The click lasts 20 ms (960 frames); the reverb rings past it.
     assert!(dry[2_000..24_000].iter().all(|sample| *sample == 0.0));
     assert!(heard[2_000..24_000].iter().any(|sample| sample.abs() > 1e-4), "its tail");
-    // Its mix through the slot's parameters: index 0, all dry.
-    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: 0, value: 0.0 });
+    // Its mix through the slot's parameters: the mix's number in the
+    // `reverb` contract's list, all dry.
+    let mix = reverb::position(reverb::id::MIX).expect("the reverb has a mix") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: mix, value: 0.0 });
     let later = from_the_start(&engine, 48_000);
     assert!(later[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3), "dry once its mix is 0");
 }

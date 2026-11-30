@@ -39,7 +39,7 @@ fn chain(algorithm: AlgorithmType, decay: f64) -> ReverbChain {
 /// An impulse on the left at frame 0 and on the right at frame 1, through
 /// the engine's processor; interleaved, as the reference is.
 fn through_the_engine(chain: ReverbChain) -> Vec<f64> {
-    let (_, mut reverb) = Reverb::with_chain(chain, BLOCK);
+    let (_, mut reverb) = Reverb::with_chain(chain, SampleRate::constant(48_000), BLOCK);
     let format = Format {
         max_frames: BLOCK,
         channels: 2,

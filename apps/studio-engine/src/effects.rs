@@ -12,7 +12,7 @@
 //!
 //! | id | what | takes |
 //! |---|---|---|
-//! | `fts:reverb` | `reverb-engine` (plate) | sound |
+//! | `fts:reverb` | `reverb-engine`: the `reverb` contract's parameters, by number in its list | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
 //! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
 //! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON) | sound and MIDI |
@@ -26,7 +26,6 @@ use parameters::{Normalized, ParameterId};
 use plugin_host::{Format, InstanceAction, InstanceId, PluginError, PluginHost, PluginHostRef, PluginId};
 use processor::Processor;
 use project_graph::Takes;
-use reverb::AlgorithmType;
 use serde::Serialize;
 use time::SampleRate;
 
@@ -135,15 +134,15 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
     };
     let processor: Box<dyn Processor> = match name {
         "reverb" => {
-            let (controller, processor) = reverb_engine::Reverb::new(AlgorithmType::Plate, making.rate, making.max_frames);
+            let (controller, processor) = reverb_engine::Reverb::new(making.rate, making.max_frames);
             return Ok(Made {
                 processor: Box::new(processor),
+                // The slot's values are all of them: one taken off goes back
+                // to the contract's default. Busy (new chains still on their
+                // way) drops this change; the slot's next change sends all again.
                 parameters: Box::new(move |values: &[ParamValue]| {
-                    for value in values {
-                        // An index the reverb doesn't have is ignored, as a
-                        // plug-in ignores a parameter it doesn't have.
-                        let _ = controller.set_index(value.index, Normalized::new(value.value));
-                    }
+                    let _ = controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
+                    controller.collect();
                 }),
                 instance: None,
             });
