@@ -13,8 +13,11 @@ kind = "impl"
 architect = { workspace = true, features = ["rt"] }
 audio.workspace = true
 midi.workspace = true
+parameters.workspace = true
 processor.workspace = true
+sampler.workspace = true
 sampler-bank.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 time.workspace = true
 
 [dev-dependencies]

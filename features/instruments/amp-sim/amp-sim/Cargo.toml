@@ -1,0 +1,19 @@
+[package]
+name = "amp-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The amp simulator's parameters (its amp capture's trims) and the rig it plays: an amp capture and a cabinet, named by data"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+nam.workspace = true
+parameters.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+# A rig as a slot's state holds it (the tests).
+serde_json.workspace = true

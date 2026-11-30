@@ -13,9 +13,12 @@ kind = "impl"
 architect = { workspace = true, features = ["rt"] }
 audio.workspace = true
 midi.workspace = true
+parameters.workspace = true
 plugin-instance.workspace = true
 processor.workspace = true
+synth.workspace = true
 synth-dsp.workspace = true
+thiserror = { workspace = true, features = ["std"] }
 time.workspace = true
 
 [dev-dependencies]

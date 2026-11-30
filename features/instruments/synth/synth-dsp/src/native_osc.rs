@@ -25,30 +25,28 @@ use plugin_instance::{PluginDescriptor, PluginEvents, PluginFormat, PluginParamI
 use crate::native::NativeFilter;
 use sampler_dsp::native::{Adsr, AdsrParams};
 use crate::soundsource::{Soundsource, SoundsourceKind};
+use synth::{Wave, default, number};
 
-/// Waveforms the oscillator can produce.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum OscWave {
-    #[default]
-    Sine,
-    Saw,
-    Square,
-    Triangle,
+/// A wave's shape: its sample at a phase. The waves themselves are the
+/// `synth` contract's ([`Wave`]).
+pub trait WaveShape {
+    /// The wave's value at `phase` (0..1).
+    fn sample(self, phase: f32) -> f32;
 }
 
-impl OscWave {
+impl WaveShape for Wave {
     fn sample(self, phase: f32) -> f32 {
         match self {
-            Self::Sine => (phase * core::f32::consts::TAU).sin(),
-            Self::Saw => 2.0 * phase - 1.0,
-            Self::Square => {
+            Wave::Sine => (phase * core::f32::consts::TAU).sin(),
+            Wave::Saw => 2.0 * phase - 1.0,
+            Wave::Square => {
                 if phase < 0.5 {
                     1.0
                 } else {
                     -1.0
                 }
             }
-            Self::Triangle => 4.0 * (phase - 0.5).abs() - 1.0,
+            Wave::Triangle => 4.0 * (phase - 0.5).abs() - 1.0,
         }
     }
 }
@@ -72,50 +70,58 @@ struct SynthParams {
 }
 
 impl Default for SynthParams {
+    /// The `synth` contract's defaults.
     fn default() -> Self {
         Self {
-            amp: AdsrParams::default(),
-            filter: AdsrParams {
-                attack_s: 0.005,
-                decay_s: 0.3,
-                sustain: 0.7,
-                release_s: 0.2,
+            amp: AdsrParams {
+                attack_s: default::AMP_ATTACK_S as f32,
+                decay_s: default::AMP_DECAY_S as f32,
+                sustain: default::AMP_SUSTAIN as f32,
+                release_s: default::AMP_RELEASE_S as f32,
             },
-            cutoff_norm: 1.0,
-            resonance: 0.0,
-            filter_env_depth: 0.0,
-            bend_range_st: 2.0,
-            vib_rate_hz: 5.0,
-            vib_depth_st: 0.5,
+            filter: AdsrParams {
+                attack_s: default::FILTER_ATTACK_S as f32,
+                decay_s: default::FILTER_DECAY_S as f32,
+                sustain: default::FILTER_SUSTAIN as f32,
+                release_s: default::FILTER_RELEASE_S as f32,
+            },
+            cutoff_norm: NativeFilter::norm_from_cutoff(default::CUTOFF_HZ as f32),
+            resonance: default::RESONANCE as f32,
+            filter_env_depth: default::ENVELOPE_AMOUNT as f32,
+            bend_range_st: default::BEND_RANGE_ST as f32,
+            vib_rate_hz: default::VIBRATO_RATE_HZ as f32,
+            vib_depth_st: default::VIBRATO_DEPTH_ST as f32,
         }
     }
 }
 
-// Parameter ids — the [`Soundsource::params`] surface. Values arrive
-// NORMALIZED 0..1 (the mod-matrix / live-overlay convention) and are mapped
-// onto each parameter's range here.
-const P_AMP_ATTACK: u32 = 0;
-const P_AMP_DECAY: u32 = 1;
-const P_AMP_SUSTAIN: u32 = 2;
-const P_AMP_RELEASE: u32 = 3;
-const P_FLT_ATTACK: u32 = 4;
-const P_FLT_DECAY: u32 = 5;
-const P_FLT_SUSTAIN: u32 = 6;
-const P_FLT_RELEASE: u32 = 7;
-const P_CUTOFF: u32 = 8;
-const P_RESONANCE: u32 = 9;
-const P_ENV_AMT: u32 = 10;
-const P_BEND_RANGE: u32 = 11;
-const P_VIB_RATE: u32 = 12;
-const P_VIB_DEPTH: u32 = 13;
+// Parameter numbers: the [`Soundsource::params`] surface, the `synth`
+// contract's. Values arrive NORMALIZED 0..1 (the mod-matrix / live-overlay
+// convention) and are mapped onto each parameter's range here.
+const P_AMP_ATTACK: u32 = number::AMP_ATTACK;
+const P_AMP_DECAY: u32 = number::AMP_DECAY;
+const P_AMP_SUSTAIN: u32 = number::AMP_SUSTAIN;
+const P_AMP_RELEASE: u32 = number::AMP_RELEASE;
+const P_FLT_ATTACK: u32 = number::FILTER_ATTACK;
+const P_FLT_DECAY: u32 = number::FILTER_DECAY;
+const P_FLT_SUSTAIN: u32 = number::FILTER_SUSTAIN;
+const P_FLT_RELEASE: u32 = number::FILTER_RELEASE;
+const P_CUTOFF: u32 = number::CUTOFF;
+const P_RESONANCE: u32 = number::RESONANCE;
+const P_ENV_AMT: u32 = number::ENVELOPE_AMOUNT;
+const P_BEND_RANGE: u32 = number::BEND_RANGE;
+const P_VIB_RATE: u32 = number::VIBRATO_RATE;
+const P_VIB_DEPTH: u32 = number::VIBRATO_DEPTH;
+const P_WAVE: u32 = number::WAVE;
 
 /// Longest envelope segment the normalized params map onto (seconds).
-const MAX_SEG_S: f32 = 8.0;
+const MAX_SEG_S: f32 = synth::MAX_SEGMENT_S as f32;
 /// Bend-range ceiling (semitones).
-const MAX_BEND_ST: f32 = 24.0;
+const MAX_BEND_ST: f32 = synth::MAX_BEND_ST as f32;
 /// Vibrato ranges.
-const MAX_VIB_HZ: f32 = 12.0;
-const MAX_VIB_ST: f32 = 1.0;
+const MAX_VIB_HZ: f32 = synth::MAX_VIBRATO_HZ as f32;
+const MIN_VIB_HZ: f32 = synth::MIN_VIBRATO_HZ as f32;
+const MAX_VIB_ST: f32 = synth::MAX_VIBRATO_ST as f32;
 
 /// One sounding note — its own oscillator phase, filter and envelopes.
 struct Voice {
@@ -150,7 +156,7 @@ impl Voice {
 /// A polyphonic native oscillator with true per-voice envelopes + filters.
 pub struct NativeOscillator {
     sample_rate: f32,
-    wave: OscWave,
+    wave: Wave,
     params: SynthParams,
     voices: Vec<Voice>,
     /// Current pitch bend in semitones (already range-scaled).
@@ -166,7 +172,7 @@ impl NativeOscillator {
     pub fn new(sample_rate: u32) -> Self {
         Self {
             sample_rate: sample_rate.max(1) as f32,
-            wave: OscWave::Sine,
+            wave: Wave::Sine,
             params: SynthParams::default(),
             voices: Vec::new(),
             bend_st: 0.0,
@@ -176,7 +182,7 @@ impl NativeOscillator {
     }
 
     #[must_use]
-    pub fn with_wave(mut self, wave: OscWave) -> Self {
+    pub fn with_wave(mut self, wave: Wave) -> Self {
         self.wave = wave;
         self
     }
@@ -225,7 +231,7 @@ impl NativeOscillator {
             p.bend_range_st = v.clamp(0.0, MAX_BEND_ST);
         }
         if let Some(v) = block.param_f32("vib_rate") {
-            p.vib_rate_hz = v.clamp(0.1, MAX_VIB_HZ);
+            p.vib_rate_hz = v.clamp(MIN_VIB_HZ, MAX_VIB_HZ);
         }
         if let Some(v) = block.param_f32("vib_depth") {
             p.vib_depth_st = v.clamp(0.0, MAX_VIB_ST);
@@ -327,8 +333,9 @@ impl NativeOscillator {
             P_RESONANCE => p.resonance = v,
             P_ENV_AMT => p.filter_env_depth = v * 2.0 - 1.0,
             P_BEND_RANGE => p.bend_range_st = v * MAX_BEND_ST,
-            P_VIB_RATE => p.vib_rate_hz = (v * MAX_VIB_HZ).max(0.1),
+            P_VIB_RATE => p.vib_rate_hz = (v * MAX_VIB_HZ).max(MIN_VIB_HZ),
             P_VIB_DEPTH => p.vib_depth_st = v * MAX_VIB_ST,
+            P_WAVE => self.wave = Wave::at((v * (Wave::ALL.len() - 1) as f32).round() as usize),
             _ => {}
         }
         if env_changed {
@@ -416,6 +423,11 @@ impl Soundsource for NativeOscillator {
                 P_VIB_DEPTH,
                 "vib_depth",
                 (p.vib_depth_st / MAX_VIB_ST) as f64,
+            ),
+            Self::info(
+                P_WAVE,
+                "wave",
+                Wave::ALL.iter().position(|w| *w == self.wave).unwrap_or(0) as f64 / (Wave::ALL.len() - 1) as f64,
             ),
         ]
     }
@@ -672,7 +684,7 @@ mod tests {
     #[test]
     fn cutoff_param_filters_per_voice() {
         let content = |cutoff_norm: f64| {
-            let mut osc = NativeOscillator::new(48_000).with_wave(OscWave::Saw);
+            let mut osc = NativeOscillator::new(48_000).with_wave(synth::Wave::Saw);
             let params = [(P_CUTOFF, cutoff_norm), (P_RESONANCE, 0.0)];
             let midi = [note_on(93, 110)]; // A6, 1760 Hz — lots to remove
             let mut l = vec![0.0f32; 9600];
