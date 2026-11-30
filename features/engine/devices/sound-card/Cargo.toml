@@ -14,3 +14,7 @@ audio-device.workspace = true
 audio.workspace = true
 time.workspace = true
 cpal.workspace = true
+
+[dev-dependencies]
+# The audio device's promises (tests/conformance.rs), ignored: they open the card.
+audio-device-conformance.workspace = true

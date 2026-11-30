@@ -1,9 +1,9 @@
-//! Calling `process` by hand, with no graph: how every processor is tested,
-//! and the checks every processor passes.
+//! Calling `process` by hand, with no graph: how every processor is tested.
+//! What every processor promises is `processor-conformance`.
 
 use alloc::vec::Vec;
 
-use time::{Block, SampleRate};
+use time::Block;
 
 use crate::{Direction, Format, Inputs, Media, Outputs, PortBuffer, Processor};
 
@@ -55,33 +55,4 @@ impl Rig {
             input.clear(frames);
         }
     }
-}
-
-/// What every processor promises, checked the same way for each: its port
-/// names are unique in each direction, it runs blocks of silence of every
-/// length up to the longest, and running doesn't change its declared
-/// latency (a graph compensated for the one it read). Each processor's
-/// tests call this; the allocation half of the promise is each processor's
-/// own `no_alloc` test.
-pub fn conformance(processor: &mut dyn Processor, format: &Format) -> Result<(), &'static str> {
-    let ports = processor.ports();
-    for (n, port) in ports.iter().enumerate() {
-        if ports[..n]
-            .iter()
-            .any(|earlier| earlier.name == port.name && earlier.direction == port.direction)
-        {
-            return Err("two ports facing the same way share a name");
-        }
-    }
-    let latency = processor.latency();
-    let mut rig = Rig::new(processor, format);
-    let mut block = Block::new(0, 1, SampleRate::constant(48_000));
-    for frames in [1, format.max_frames / 2, format.max_frames] {
-        block = Block::new(block.end(), frames.max(1), block.rate);
-        rig.run(processor, &block);
-    }
-    if processor.latency() != latency {
-        return Err("its declared latency changed while it ran");
-    }
-    Ok(())
 }

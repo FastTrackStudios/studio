@@ -192,24 +192,6 @@ pub trait Clock {
     fn elapsed(&self) -> Seconds;
 }
 
-/// What every [`Clock`] promises. Each implementation's tests run these,
-/// fakes included, so no implementation can drift from the others.
-pub mod conformance {
-    use super::{Clock, Seconds};
-
-    /// Panics, naming the broken promise, if `clock` doesn't keep them.
-    pub fn clock(clock: &impl Clock) {
-        let first = clock.elapsed();
-        assert!(first >= Seconds(0.0), "a clock starts at zero or later, not {first:?}");
-        let mut last = first;
-        for _ in 0..1_000 {
-            let now = clock.elapsed();
-            assert!(now >= last, "a clock never goes backwards: {now:?} after {last:?}");
-            last = now;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,28 +283,5 @@ mod tests {
         assert_eq!(Samples(3) + Samples(4), Samples(7));
         assert_eq!(Seconds(1.5) - Seconds(0.5), Seconds(1.0));
         assert_eq!(Beats(4.0) - Beats(6.0), Beats(-2.0));
-    }
-
-    #[test]
-    fn a_fake_clock_keeps_the_promises() {
-        let fake = FakeClock::new();
-        let mut ticks = 0_u32;
-        fake.on_elapsed(move || {
-            ticks += 1;
-            Seconds(f64::from(ticks) / 1_000.0)
-        });
-        conformance::clock(&fake);
-    }
-
-    #[test]
-    #[should_panic(expected = "never goes backwards")]
-    fn a_clock_that_goes_backwards_fails_conformance() {
-        let fake = FakeClock::new();
-        let mut ticks = 0_u32;
-        fake.on_elapsed(move || {
-            ticks += 1;
-            Seconds(if ticks == 3 { 0.0 } else { f64::from(ticks) })
-        });
-        conformance::clock(&fake);
     }
 }

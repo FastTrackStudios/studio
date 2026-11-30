@@ -319,8 +319,8 @@ dependencies = [
 
 [[package]]
 name = "architect"
-version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/architect?tag=lean-0.1.0#860c453a94180179ecf87b12a674d8712a9ace9b"
+version = "0.1.1"
+source = "git+https://github.com/FastTrackStudios/architect?tag=lean-0.1.1#694f52c3113dd0b1f16da7ab90de2defb6ca0ace"
 dependencies = [
  "architect-macros",
  "futures-core",
@@ -334,8 +334,8 @@ dependencies = [
 
 [[package]]
 name = "architect-macros"
-version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/architect?tag=lean-0.1.0#860c453a94180179ecf87b12a674d8712a9ace9b"
+version = "0.1.1"
+source = "git+https://github.com/FastTrackStudios/architect?tag=lean-0.1.1#694f52c3113dd0b1f16da7ab90de2defb6ca0ace"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -406,6 +406,15 @@ dependencies = [
  "audio",
  "serde",
  "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
+name = "audio-device-conformance"
+version = "0.1.0"
+dependencies = [
+ "audio",
+ "audio-device",
  "time 0.1.0",
 ]
 
@@ -2838,6 +2847,7 @@ dependencies = [
  "audio",
  "dmx",
  "processor",
+ "processor-conformance",
  "rtrb 0.4.1",
  "telemetry",
  "thiserror 2.0.21",
@@ -3597,8 +3607,8 @@ dependencies = [
 
 [[package]]
 name = "layout"
-version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/architect?tag=lean-0.1.0#860c453a94180179ecf87b12a674d8712a9ace9b"
+version = "0.1.1"
+source = "git+https://github.com/FastTrackStudios/architect?tag=lean-0.1.1#694f52c3113dd0b1f16da7ab90de2defb6ca0ace"
 dependencies = [
  "serde_json",
 ]
@@ -3963,6 +3973,7 @@ dependencies = [
  "architect",
  "audio",
  "processor",
+ "processor-conformance",
  "time 0.1.0",
  "transport",
 ]
@@ -4790,6 +4801,7 @@ version = "0.1.0"
 dependencies = [
  "audio",
  "audio-device",
+ "audio-device-conformance",
  "hound",
  "time 0.1.0",
 ]
@@ -5408,6 +5420,14 @@ name = "processor"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
+name = "processor-conformance"
+version = "0.1.0"
+dependencies = [
+ "processor",
  "time 0.1.0",
 ]
 
@@ -6560,6 +6580,7 @@ version = "0.1.0"
 dependencies = [
  "audio",
  "audio-device",
+ "audio-device-conformance",
  "cpal",
  "time 0.1.0",
 ]
@@ -6675,6 +6696,7 @@ dependencies = [
  "telemetry",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "time-conformance",
  "tracing",
  "transport",
  "transport-engine",
@@ -6972,6 +6994,7 @@ name = "system-clock"
 version = "0.1.0"
 dependencies = [
  "time 0.1.0",
+ "time-conformance",
 ]
 
 [[package]]
@@ -7102,6 +7125,13 @@ dependencies = [
  "serde_core",
  "time-core",
  "time-macros",
+]
+
+[[package]]
+name = "time-conformance"
+version = "0.1.0"
+dependencies = [
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -7501,6 +7531,7 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "processor",
+ "processor-conformance",
  "time 0.1.0",
  "tokio",
  "tokio-stream",

@@ -34,6 +34,7 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+time-conformance.workspace = true
 # The graph tests (tests/graph): every media kind through one graph, with
 # the spike's toy processors as test-only modules.
 midi.workspace = true

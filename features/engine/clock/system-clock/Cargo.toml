@@ -11,3 +11,7 @@ kind = "impl"
 
 [dependencies]
 time.workspace = true
+
+[dev-dependencies]
+# The clock's promises (tests/conformance.rs).
+time-conformance.workspace = true

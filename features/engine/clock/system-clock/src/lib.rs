@@ -35,11 +35,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_keeps_every_promise_a_clock_makes() {
-        time::conformance::clock(&SystemClock::new());
-    }
-
-    #[test]
     fn it_starts_from_when_it_was_made() {
         // Generous, so a loaded machine can't fail it: "now", not "hours ago".
         assert!(SystemClock::new().elapsed() < Seconds(5.0));

@@ -100,16 +100,14 @@ pub fn save_wav(rendered: &Rendered, path: &Path) -> Result<(), hound::Error> {
 
 #[cfg(test)]
 mod tests {
-    use audio_device::conformance;
-
     use super::*;
 
-    #[test]
-    fn it_keeps_every_promise_a_device_makes() {
-        conformance::device(&mut OfflineDevice::new(), |device, frames| {
-            device.render(frames).expect("it's open");
-        });
-    }
+    /// The config the tests open with: blocks of at most 100 frames.
+    const CONFIG: Config = Config {
+        rate: time::SampleRate::constant(48_000),
+        block_frames: 100,
+        channels: 2,
+    };
 
     /// A ramp: frame `n` of the clock is `n`, on the left; minus that on the right.
     fn ramp(config: Config) -> OfflineDevice {
@@ -127,7 +125,7 @@ mod tests {
 
     #[test]
     fn it_renders_frame_after_frame_interleaved_and_carries_on_from_there() {
-        let mut device = ramp(conformance::CONFIG);
+        let mut device = ramp(CONFIG);
         let first = device.render(250).unwrap();
         assert_eq!((first.start, first.frames()), (0, 250));
         assert_eq!(first.samples[..6], [0.0, -0.0, 1.0, -1.0, 2.0, -2.0]);
@@ -147,7 +145,7 @@ mod tests {
 
     #[test]
     fn a_wav_file_holds_exactly_what_was_rendered() {
-        let rendered = ramp(conformance::CONFIG).render(1_000).unwrap();
+        let rendered = ramp(CONFIG).render(1_000).unwrap();
         let mut file = io::Cursor::new(Vec::new());
         write_wav(&rendered, &mut file).unwrap();
         file.set_position(0);

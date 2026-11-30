@@ -20,6 +20,7 @@ thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 
 [dev-dependencies]
+processor-conformance.workspace = true
 audio.workspace = true
 dmx.workspace = true
 video.workspace = true

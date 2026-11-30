@@ -1,7 +1,7 @@
 //! The processor, called by hand: what it writes on its timeline port,
 //! frame by frame, and when an action takes effect.
 
-use processor::{Format, Rig, conformance};
+use processor::{Format, Rig};
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent, TransportAction::*, TransportState};
 use transport_engine::transport;
@@ -21,12 +21,6 @@ fn timeline(rig: &Rig) -> Vec<(u32, i64, bool)> {
         .iter()
         .map(|event: &TimelineEvent| (event.offset, event.position.0, event.playing))
         .collect()
-}
-
-#[test]
-fn it_passes_the_processor_checks() {
-    let (_controller, mut processor) = transport(START);
-    assert_eq!(conformance(&mut processor, &FORMAT), Ok(()));
 }
 
 #[test]

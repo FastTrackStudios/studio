@@ -19,6 +19,9 @@ publish = false
 # Read by `cargo xtask layout`.
 [workspace.metadata.style]
 folders = "features"
+# The plan's step 0: an implementation is used by assemblies only, so editing
+# one recompiles at most three crates (itself aside), recorded or not.
+impl-recompile-limit = 3
 # Outside crates a contract may depend on. `architect` is the service macro;
 # a contract uses it with no features, so it stays no_std. `schemars` lists
 # an action enum's variants for the CLI and MCP, so those can't drift from it.
@@ -30,6 +33,7 @@ alignment = { path = "features/dsp/alignment/alignment" }
 analysis = { path = "features/dsp/analysis/analysis" }
 audio = { path = "foundation/audio" }
 audio-device = { path = "features/engine/devices/audio-device" }
+audio-device-conformance = { path = "features/engine/devices/audio-device-conformance" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
 delay = { path = "features/dsp/delay/delay" }
@@ -54,6 +58,7 @@ music-catalog = { path = "features/music/shared/music-catalog" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-shifting = { path = "features/dsp/pitch/pitch-shifting" }
 processor = { path = "foundation/processor" }
+processor-conformance = { path = "foundation/processor-conformance" }
 reverb = { path = "features/dsp/reverb/reverb" }
 saturation = { path = "features/dsp/saturation/saturation" }
 sound-card = { path = "features/engine/devices/sound-card" }
@@ -61,6 +66,7 @@ studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 time = { path = "foundation/time" }
+time-conformance = { path = "foundation/time-conformance" }
 transient = { path = "features/dsp/transient/transient" }
 transport = { path = "features/project/transport/transport" }
 transport-conformance = { path = "features/project/transport/transport-conformance" }
@@ -72,8 +78,8 @@ vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
 # ── outside crates ──
 # The service and processor macros, and the layout check, pinned by tag like
 # a foundation contract: a change here recompiles every crate that uses them.
-architect = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.0" }
-layout = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.0" }
+architect = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.1" }
+layout = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.1" }
 # Contracts are no_std: these build without std.
 thiserror = { version = "2", default-features = false }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }

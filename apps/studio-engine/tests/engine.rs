@@ -31,7 +31,7 @@ fn onsets(left: &[f32]) -> Vec<usize> {
 
 #[test]
 fn the_engine_starts_and_its_clock_keeps_its_promises() {
-    time::conformance::clock(&offline().clock);
+    time_conformance::a_clock_never_goes_backwards(|| offline().clock);
 }
 
 #[test]
