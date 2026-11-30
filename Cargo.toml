@@ -30,9 +30,12 @@ color-palette = { path = "features/music/shared/color-palette" }
 engraver = { path = "features/music/engraving/engraver" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
+lighting-data = { path = "features/lighting/shared/lighting-data" }
+lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
 music-catalog = { path = "features/music/shared/music-catalog" }
+song-map = { path = "features/lighting/shared/song-map" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }

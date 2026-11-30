@@ -8,9 +8,12 @@
    4 keyflow-lang
    0 keyflow-lsp
    0 kf
+   0 lighting-data
+   0 lighting-vocabulary
    1 lyric-alignment
    0 lyrics
    7 music-catalog
+   0 song-map
    1 studio-engine
    2 system-clock
    3 telemetry
