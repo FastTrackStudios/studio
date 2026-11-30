@@ -4783,7 +4783,7 @@ source = "git+https://github.com/FastTrackStudios/neural-amp-modeler-rs?rev=bd6a
 dependencies = [
  "cc",
  "serde_json",
- "valverig-nam",
+ "valverig-nam 0.0.2",
 ]
 
 [[package]]
@@ -8753,6 +8753,15 @@ name = "valverig-nam"
 version = "0.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b433eda144bd0e4e4c8acb001fb66d31148c4152c988c26f5cb2f3961462651"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "valverig-nam"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",

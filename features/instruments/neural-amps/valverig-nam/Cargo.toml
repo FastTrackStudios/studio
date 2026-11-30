@@ -1,0 +1,26 @@
+[package]
+name = "valverig-nam"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+# Vendored upstream (crates.io valverig-nam 0.0.2) with FTS's wide-register
+# patch (FTS-PATCH.md); MIT, its LICENSE kept.
+license = "MIT"
+repository = "https://github.com/ValveRig/valverig-nam"
+description = "Pure-Rust Neural Amp Modeler (.nam) inference, allocation-free in the audio callback"
+
+[package.metadata.style]
+kind = "library"
+
+# As in today's vendored copy: the unit tests read assets/ (models and
+# reference vectors), which were never vendored; they run in the fork's own
+# checkout (FTS-PATCH.md).
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"

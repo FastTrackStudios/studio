@@ -72,6 +72,7 @@
    0 transport-conformance
    2 transport-engine
    0 transport-fake
+   0 valverig-nam
    0 video
    1 vocal-leveling
    0 xtask

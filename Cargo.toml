@@ -69,6 +69,7 @@ midi = { path = "foundation/midi" }
 modulation = { path = "features/dsp/modulation/modulation" }
 multiband = { path = "features/dsp/multiband/multiband" }
 music-catalog = { path = "features/music/shared/music-catalog" }
+valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 nam-library = { path = "features/instruments/neural-amps/nam-library" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-shifting = { path = "features/dsp/pitch/pitch-shifting" }
