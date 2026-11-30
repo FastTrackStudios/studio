@@ -290,6 +290,18 @@ fn an_entry_without_an_id_gets_the_next_free_one() {
     assert!(to_text(&after).contains("{id 4, name Keys}"));
 }
 
+#[test]
+fn the_readmes_example_reads_and_writes_back_as_it_is() {
+    let readme = include_str!("../../README.md");
+    let example = readme
+        .split("```styx\n")
+        .nth(1)
+        .and_then(|rest| rest.split("```").next())
+        .expect("the README has a styx example");
+    let read = from_text(example).unwrap_or_else(|why| panic!("the README's example: {why}"));
+    assert_eq!(to_text(&read), example, "it's what the writer writes");
+}
+
 // ── import ──────────────────────────────────────────────────────────────
 
 #[test]

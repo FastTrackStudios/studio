@@ -1,0 +1,127 @@
+# The project document, and the session folder
+
+| Crate | Kind | What it does |
+|---|---|---|
+| `project` | contract | the project's values, every action, the rule for each, the `Project` service |
+| `project-conformance` | conformance | what every holder of the project promises |
+| `loro-project` | library | the project as a Loro document: its layout, an action stored as the difference it makes, undo per copy |
+| `project-document` | impl | that document in memory, its changes as bytes to send to other copies |
+| `session-text` | library | the project as text, `<name>.session`: written, read back, imported as the actions that make the difference |
+| `session-history` | impl | the session folder: the document kept in `.session-history`, the text written on save |
+
+## A session is a folder
+
+```text
+Song/
+  .session-history   the source of truth: every step, as it happens (Turso, one local file)
+  Song.session       the project as text, written from the history on save
+  Media/kick.wav …   the media, beside them; an item's `source` is relative to the folder
+```
+
+`.session-history` is a SQLite-format file written by embedded Turso. Nothing
+in it goes anywhere else: there's no sync and no network. It holds the Loro
+document as an append-only table of updates (one per step, undo included),
+a snapshot every 64 updates and on each save, and a save point for every
+`.session` written: which update it was written at, and the SHA-256 of its text.
+
+Opening a folder:
+
+| The folder has | It opens as |
+|---|---|
+| a history, and a `.session` whose hash is the last save's | the history |
+| a history, and a `.session` changed since (by hand, by a script) | the history, then the text imported on top: one undo step |
+| a `.session` and no history | a history built from the text (one step) |
+| neither | a new, empty session |
+
+```sh
+engine new Song                 # a new session folder, opened
+engine open Song                # by the rules above
+engine save                     # writes Song/Song.session
+engine import other.session     # its differences from the project now, as one undo step
+engine open song.rpp            # a REAPER project, imported into the open session as one step
+```
+
+The same over HTTP (`POST /new`, `/open`, `/save`, `/import`, each `{"path": …}`) and MCP (tools `new`, `open`, `save`, `import`).
+
+## The format
+
+[Styx](https://styx.bearcove.eu). One section per part of the project, one
+line per thing in it, every thing with an id written with it, every list in
+the order the project keeps it. A field at its default is left out (a gain
+of 0 dB, a pan of 0, `false`, nothing). The same project is always the same
+bytes.
+
+```styx
+// A Studio session. Edit it and import it: what changed is applied as one undo step.
+version 1
+tempo {bpm 96.5, signature 4/4}
+tempo-changes (
+    {at 8, bpm 120, signature 6/8, shape linear, tension 0.25}
+)
+master {mute true}
+tracks (
+    {id 1, name Drums, gain -3.098039199714864dB, pan -0.5, solo true, input @audio(4)}
+    {id 2, name "Kick \"In\"", parent 1}
+    {id 3, name Bass, gain -12.041199826559248dB, monitor auto, input @midi{device 2}, parent-send false}
+)
+items (
+    {id 10, track 2, kind audio, at 1, length 1, rate 2, fade-in 0.125, data {source "Media/kick.wav"}}
+)
+markers (
+    {id 1, at 0.5, name "=START", color #ff8800, lane 1}
+)
+regions (
+    {id 2, start 1, end 9, name "Verse 1"}
+)
+ruler-lanes ("" "Sections")
+sends (
+    {id 1, from 1, to @track(3), gain -6.020599913279624dB, tap pre-fx}
+    {id 2, from 3, to @hardware{start 2, count 2}, mute true, audio @none}
+)
+effects (
+    {id 1, chain @track(1), effect clap:fts.eq, name EQ, wet 0.5, params ((3 0.75)), state "AAEC=="}
+    {id 3, chain @master, effect clap:fts.limit, name Limit, on false}
+)
+envelopes (
+    {id 1, target @volume(1), mode latch, visible true, points ((0 0.5) (2 1 bezier -0.5))}
+    {id 2, target @parameter(1 3), points ()}
+)
+```
+
+- **Times** are seconds: the contracts keep seconds, not bars.
+- **Gains** (a strip's, a send's) are dB when the dB reads back as exactly
+  the same gain, with the fewest digits that do; otherwise the exact factor,
+  a plain number. Either is accepted: `gain -6dB`, `gain 0.5`. `-infdB` is silence.
+- **Pans** are −1 to 1; an effect's wet and parameters 0 to 1; an envelope's
+  point is `(seconds value [shape [tension]])`, in its target's own units.
+- **An item's data** (its kind's own values; for audio, `source` is the
+  media file): quoted is text, `true`/`false` a flag, a bare number a number.
+- **What a thing is on** is a tag: `@track(1)`, `@input(1)`, `@item(10)`,
+  `@master`, `@monitoring` for an effect's chain; `@volume(1)`,
+  `@send-pan(2)`, `@item-pitch(10)`, `@parameter(slot index)`,
+  `@other(track "name")`, `@master-volume` … for an envelope's target.
+- **Not written**: what isn't the document's. Presence and the view (where
+  the playhead is, the selection, the zoom) are never saved.
+
+## Scripting it
+
+Edit the text, then import it (or just open the folder: a changed text is
+imported on open). Importing compares the text with the project now, thing
+by thing, by id:
+
+- the same: no action;
+- a field changed: that contract's own edit (`set_volume`, `rename_track`, `move_item` …);
+- a line gone: the thing removed, and what hangs on it with it (a track's items, sends, effects, envelopes);
+- a line with no `id`: a new thing, given the next free id.
+
+The whole import is one undo step. Text the project can't hold is refused
+with the line and column, and nothing changes.
+
+```sh
+# Drums 3 dB down (a track at 0 dB has no gain field yet; one that has one, edit it)…
+sed -i 's/{id 1, name Drums}/{id 1, name Drums, gain -3dB}/' Song/Song.session
+# …a new track, given its id on import…
+sed -i 's/^tracks (/tracks (\n    {name "Room mics", gain -9dB}/' Song/Song.session
+engine import Song/Song.session        # one undo step; `engine do undo` takes it all back
+engine save                            # the new track's id is in the text now
+```
