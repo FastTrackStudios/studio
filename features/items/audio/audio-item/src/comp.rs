@@ -1,0 +1,315 @@
+//! How audio is cut by comping's segments: the audio kind's side of the
+//! contract `comping` states. Pure, so the player and the arrangement view
+//! draw and hear the same pieces.
+//!
+//! - [`take_pieces`]: one item through its own takes' comping (in its
+//!   content seconds): each piece plays the chosen take's content.
+//! - [`pieces`]: a track's items through the track's lanes' comping, after
+//!   each item's takes: the audible pieces, as ordinary items the player
+//!   already plays (position, length, offset, fades, the take's fields).
+//! - [`flatten`]: a comp's pieces as new items on one lane.
+//!
+//! **What a fade means for audio:** a crossfade centred on the area's
+//! edge. A segment's piece reaches half its fade-in before the segment's
+//! start and half its fade-out past its end, fading linearly across that
+//! stretch, so two areas meeting with equal fades sum to unity across the
+//! join. (The old engine played the items REAPER wrote onto the comp lane
+//! under its lane play mask, `render/node.rs:350` at `6985ad98f`; REAPER
+//! made their crossfades. There was no rule of its own to port, so this
+//! one is chosen and stated here.) Where a piece's end is the item's own
+//! end, the item's own fade is kept.
+
+use alloc::vec::Vec;
+
+use comping::{Comping, LaneId, Segment};
+use item::{Fade, Item, ItemId};
+
+/// `item` kept from `start` to `end` on the timeline, fading in and out
+/// over `fade_in` and `fade_out` where those ends cut it (its own fades
+/// where they don't), or nothing if it isn't there.
+fn cut(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Option<Item> {
+    let from = start.max(item.position);
+    let to = end.min(item.end());
+    if to <= from {
+        return None;
+    }
+    let mut piece = item.clone();
+    let by = (from - item.position) * item.rate;
+    piece.offset += by;
+    for take in &mut piece.takes {
+        take.offset += by;
+    }
+    piece.position = from;
+    piece.length = to - from;
+    piece.fade_in = if start > item.position { Fade::linear(fade_in) } else { item.fade_in };
+    piece.fade_out = if end < item.end() { Fade::linear(fade_out) } else { item.fade_out };
+    // Both shortened alike when they don't fit what's left.
+    let total = piece.fade_in.seconds + piece.fade_out.seconds;
+    if total > piece.length {
+        let scale = piece.length / total;
+        piece.fade_in.seconds *= scale;
+        piece.fade_out.seconds *= scale;
+    }
+    Some(piece)
+}
+
+/// The stretch a segment's piece covers: its range, reaching half of
+/// each fade past it.
+fn reach(segment: &Segment) -> (f64, f64) {
+    (segment.start - segment.fade_in / 2.0, segment.end + segment.fade_out / 2.0)
+}
+
+/// `item` through its takes' comping: one piece per segment, each playing
+/// the chosen take's content (its offset and fields) where the segment
+/// says, in the item's content seconds. With no comping, the item as it
+/// is; with a comping that chooses nothing, silence.
+pub fn take_pieces(item: &Item, takes: Option<&Comping>) -> Vec<Item> {
+    let Some(takes) = takes else { return alloc::vec![item.clone()] };
+    let mut pieces = Vec::new();
+    for segment in takes.segments() {
+        let (offset, data) = item.content(segment.lane);
+        let as_take = Item {
+            offset,
+            data: data.clone(),
+            takes: Vec::new(),
+            ..item.clone()
+        };
+        let (start, end) = reach(&segment);
+        let (start, end) = (item.timeline_time(start), item.timeline_time(end));
+        let scale = 1.0 / item.rate;
+        pieces.extend(cut(&as_take, start, end, segment.fade_in * scale, segment.fade_out * scale));
+    }
+    pieces
+}
+
+/// What sounds of a track's `items`: each through its takes
+/// (`takes(item)`, its own comping if it has one), then through the
+/// track's `lanes`. An item on no lane always sounds; one on a lane sounds
+/// where a segment of the track's choice takes that lane. With no lanes'
+/// comping every item sounds, lane or not.
+pub fn pieces<'i, 'c>(
+    items: impl IntoIterator<Item = &'i Item>,
+    lanes: Option<&Comping>,
+    takes: impl Fn(ItemId) -> Option<&'c Comping>,
+) -> Vec<Item> {
+    let segments = lanes.map(Comping::segments);
+    let mut pieces = Vec::new();
+    for item in items {
+        for piece in take_pieces(item, takes(item.id)) {
+            match (&segments, piece.lane) {
+                (Some(segments), Some(lane)) => {
+                    for segment in segments.iter().filter(|segment| segment.lane == lane) {
+                        let (start, end) = reach(segment);
+                        pieces.extend(cut(&piece, start, end, segment.fade_in, segment.fade_out));
+                    }
+                }
+                _ => pieces.push(piece),
+            }
+        }
+    }
+    pieces
+}
+
+/// The track's active comp made into ordinary items on `onto`: what
+/// [`pieces`] gives for the items on lanes, each with a new id from `ids`,
+/// on the new lane, with no takes. (The caller adds the lane and these
+/// items as one step: flattening is one undo.)
+pub fn flatten<'i, 'c>(
+    items: impl IntoIterator<Item = &'i Item>,
+    lanes: &Comping,
+    takes: impl Fn(ItemId) -> Option<&'c Comping>,
+    onto: LaneId,
+    mut ids: impl FnMut() -> ItemId,
+) -> Vec<Item> {
+    let laned = items.into_iter().filter(|item| item.lane.is_some());
+    pieces(laned, Some(lanes), takes)
+        .into_iter()
+        .map(|piece| Item {
+            id: ids(),
+            lane: Some(onto),
+            takes: Vec::new(),
+            ..piece
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use std::vec;
+
+    use comping::{Area, Choice, Comp, CompId, Lane};
+    use item::{KindData, KindValue, Take};
+    use track::TrackId;
+
+    use super::*;
+
+    fn l(n: u64) -> LaneId {
+        LaneId(n)
+    }
+
+    fn source(name: &str) -> KindData {
+        [("source".into(), KindValue::Text(name.into()))].into_iter().collect()
+    }
+
+    /// An item on lane `lane` from 0 to 10 s playing `name` from its start.
+    fn take(id: u64, lane: u64, name: &str) -> Item {
+        Item {
+            lane: Some(l(lane)),
+            data: source(name),
+            ..Item::new(ItemId(id), TrackId(1), "audio", 0.0, 10.0)
+        }
+    }
+
+    /// Lanes 1 and 2; comp 1 takes lane 1 to 4 s and lane 2 after, with a
+    /// 0.2 s crossfade at the join.
+    fn comp() -> Comping {
+        Comping::from_parts(
+            [Lane::new(l(1), "1"), Lane::new(l(2), "2")],
+            None,
+            [Comp {
+                areas: vec![
+                    Area {
+                        fade_out: 0.2,
+                        ..Area::new(0.0, 4.0, l(1))
+                    },
+                    Area {
+                        fade_in: 0.2,
+                        ..Area::new(4.0, 10.0, l(2))
+                    },
+                ],
+                ..Comp::new(CompId(1), "C1")
+            }],
+            Some(Choice::Comp(CompId(1))),
+        )
+    }
+
+    fn none(_: ItemId) -> Option<&'static Comping> {
+        None
+    }
+
+    /// (position, end, offset, fade in, fade out, source) for each piece.
+    fn shape(pieces: &[Item]) -> Vec<(f64, f64, f64, f64, f64, KindValue)> {
+        pieces
+            .iter()
+            .map(|piece| {
+                (
+                    piece.position,
+                    piece.end(),
+                    piece.offset,
+                    piece.fade_in.seconds,
+                    piece.fade_out.seconds,
+                    piece.data["source"].clone(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_two_lane_comp_crossfades_across_the_join() {
+        let items = [take(1, 1, "a"), take(2, 2, "b")];
+        let comping = comp();
+        let pieces = pieces(&items, Some(&comping), none);
+        let a = KindValue::Text("a".into());
+        let b = KindValue::Text("b".into());
+        assert_eq!(shape(&pieces), [(0.0, 4.1, 0.0, 0.0, 0.2, a), (3.9, 10.0, 3.9, 0.2, 0.0, b)]);
+    }
+
+    #[test]
+    fn a_lane_chosen_throughout_plays_its_items_whole_and_others_not_at_all() {
+        let items = [take(1, 1, "a"), take(2, 2, "b")];
+        let comping = comp().apply(&comping::CompingAction::PlayLane { lane: l(2) }).unwrap();
+        let pieces = pieces(&items, Some(&comping), none);
+        assert_eq!(pieces, [items[1].clone()]);
+    }
+
+    #[test]
+    fn items_on_no_lane_or_on_a_track_without_lanes_always_sound() {
+        let loose = Item { lane: None, ..take(3, 1, "c") };
+        let comping = comp();
+        assert_eq!(pieces([&loose], Some(&comping), none), [loose.clone()]);
+        let laned = take(1, 1, "a");
+        assert_eq!(pieces([&laned], None, none), [laned.clone()]);
+        let nothing = comp().apply(&comping::CompingAction::SetActiveComp { id: None }).unwrap();
+        assert!(pieces([&laned], Some(&nothing), none).is_empty(), "a choice of nothing is silence");
+    }
+
+    /// An item's takes are a comping of its own, in its content seconds: a
+    /// take chosen throughout plays that take's content; a comp of takes
+    /// cuts between them.
+    #[test]
+    fn an_item_plays_its_chosen_take() {
+        let item = Item {
+            offset: 1.0,
+            position: 2.0,
+            takes: vec![Take::new(l(8), 5.0, source("b"))],
+            ..take(1, 1, "a")
+        };
+        let takes = Comping::from_parts([Lane::new(l(7), "own"), Lane::new(l(8), "b")], None, [], Some(Choice::Lane(l(8))));
+        let played = take_pieces(&item, Some(&takes));
+        assert_eq!(shape(&played), [(2.0, 12.0, 5.0, 0.0, 0.0, KindValue::Text("b".into()))]);
+        let own = takes.apply(&comping::CompingAction::PlayLane { lane: l(7) }).unwrap();
+        assert_eq!(shape(&take_pieces(&item, Some(&own))), [(2.0, 12.0, 1.0, 0.0, 0.0, KindValue::Text("a".into()))]);
+        // A comp inside the item: its own content to 4 s into the content
+        // (3 s on the timeline), then take b.
+        let comped = Comping::from_parts(
+            [Lane::new(l(7), "own"), Lane::new(l(8), "b")],
+            None,
+            [Comp {
+                areas: vec![Area::new(0.0, 4.0, l(7)), Area::new(4.0, 20.0, l(8))],
+                ..Comp::new(CompId(1), "c")
+            }],
+            Some(Choice::Comp(CompId(1))),
+        );
+        let cut = take_pieces(&item, Some(&comped));
+        assert_eq!(
+            shape(&cut),
+            [
+                (2.0, 5.0, 1.0, 0.0, 0.0, KindValue::Text("a".into())),
+                (5.0, 12.0, 8.0, 0.0, 0.0, KindValue::Text("b".into()))
+            ]
+        );
+    }
+
+    #[test]
+    fn an_item_s_own_fades_stay_where_its_ends_are_and_cut_fades_fit() {
+        let item = Item {
+            fade_in: Fade::linear(1.0),
+            fade_out: Fade::linear(1.0),
+            ..take(1, 1, "a")
+        };
+        let comping = comp();
+        let first = pieces([&item], Some(&comping), none);
+        assert_eq!((first[0].fade_in.seconds, first[0].fade_out.seconds), (1.0, 0.2));
+        let tiny = Comping::from_parts(
+            [Lane::new(l(1), "1")],
+            None,
+            [Comp {
+                areas: vec![Area {
+                    fade_in: 0.1,
+                    fade_out: 0.1,
+                    ..Area::new(5.0, 5.1, l(1))
+                }],
+                ..Comp::new(CompId(1), "c")
+            }],
+            Some(Choice::Comp(CompId(1))),
+        );
+        let piece = &pieces([&item], Some(&tiny), none)[0];
+        assert!(piece.fade_in.seconds + piece.fade_out.seconds <= piece.length + 1e-12);
+    }
+
+    #[test]
+    fn flatten_makes_the_comp_ordinary_items_on_one_lane() {
+        let items = [take(1, 1, "a"), take(2, 2, "b"), Item { lane: None, ..take(3, 1, "c") }];
+        let mut next = 100;
+        let flat = flatten(&items, &comp(), none, l(9), || {
+            next += 1;
+            ItemId(next)
+        });
+        assert_eq!(flat.iter().map(|item| (item.id.0, item.lane)).collect::<Vec<_>>(), [(101, Some(l(9))), (102, Some(l(9)))]);
+        assert_eq!(flat[1].data["source"], KindValue::Text("b".into()));
+        let comping = comp();
+        let heard = pieces(&items[..2], Some(&comping), none);
+        assert_eq!(shape(&flat), shape(&heard), "the same pieces the comp plays");
+    }
+}

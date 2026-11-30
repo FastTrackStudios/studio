@@ -8,13 +8,17 @@
 //! [`item::ItemAction::SetItemData`], so the project has one way to change
 //! an item and the document names no kind.
 //!
-//! **Not here yet:** takes (one source per item until `take`, step 7),
-//! loop source, reverse, pitch and preserve-pitch (`stretch`), take volume
+//! [`comp`] is how audio is cut by comping's segments: a track's lanes and
+//! an item's takes, both one `comping::Comping`.
+//!
+//! **Not here yet:** loop source, reverse, pitch and preserve-pitch (`stretch`), take volume
 //! envelopes, declicking on jumps.
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
+
+pub mod comp;
 
 use alloc::string::{String, ToString};
 
