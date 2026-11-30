@@ -1,0 +1,54 @@
+[package]
+name = "lyric-alignment"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Lyrics to audio: forced alignment, stem separation, click-grid recovery, karaoke and the timing sidecar"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+# The lean build: the pure-Rust trellis, tokenizer, SI-SDR benchmark, the
+# sidecar format, and the external (shell-out) separator/aligner backends.
+# No native deps. (These were keyflow-lang's `sync*` features; the names stay.)
+default = []
+# Self-contained inference: wav2vec2 (alignment) and HT-Demucs (separation)
+# via ONNX Runtime. Model weights are downloaded separately, never embedded.
+sync-onnx = ["dep:ort", "dep:ndarray"]
+# Download + cache model weights (`kf models pull`). Pure-Rust TLS via ureq.
+sync-download = ["dep:ureq", "dep:sha2"]
+# CUDA execution provider (implies `sync-onnx`); falls back to CPU at runtime.
+sync-cuda = ["sync-onnx", "ort/cuda"]
+# Whisper ASR (candle, pure Rust) — an LM-backed transcription baseline.
+sync-whisper = ["sync-download", "dep:candle-core", "dep:candle-nn", "dep:candle-transformers", "dep:tokenizers", "dep:serde_json", "dep:flate2", "dep:rand"]
+sync-whisper-cuda = ["sync-whisper", "candle-core/cuda", "candle-nn/cuda", "candle-transformers/cuda"]
+
+[dependencies]
+thiserror = { workspace = true, features = ["std"] }
+tracing.workspace = true
+hound = "3.5"
+midly = "0.5"
+facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
+facet-json = "0.50.0-rc.7"
+serde_json = { workspace = true, optional = true }
+flate2 = { version = "1", optional = true }
+ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = [
+    "std",
+    "ndarray",
+    "download-binaries",
+    "copy-dylibs",
+    "tracing",
+] }
+ndarray = { version = "0.16", optional = true }
+ureq = { version = "2.10", optional = true }
+sha2 = { version = "0.10", optional = true }
+candle-core = { version = "0.9", optional = true }
+candle-nn = { version = "0.9", optional = true }
+candle-transformers = { version = "0.9", optional = true }
+tokenizers = { version = "0.21", optional = true, default-features = false, features = ["onig"] }
+rand = { version = "0.8", optional = true }
+
+[dev-dependencies]
+hound = "3.5"

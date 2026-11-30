@@ -52,5 +52,5 @@ pub use types::{ChartSection, ChordInstance, Measure as TypesMeasure};
 // Lyric and chord-syllable alignment re-exports
 pub use chord_syllable_alignment::{ChordAttachmentType, ChordSyllableAligner, ChordSyllableMapping, SectionAlignment};
 pub use lyric_chord_parser::LyricChordParser;
-pub use lyrics::{ChordAttachment, LyricLine, LyricSegment, LyricSourceFormat, LyricSyllable, LyricSyncLevel};
+pub use self::lyrics::{ChordAttachment, LyricLine, LyricSegment, LyricSourceFormat, LyricSyllable, LyricSyncLevel};
 pub use syllable_parser::SyllableParser;

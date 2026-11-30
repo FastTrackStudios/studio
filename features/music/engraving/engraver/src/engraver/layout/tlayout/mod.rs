@@ -176,7 +176,7 @@ pub use harmony::{
     parse_chord, smufl,
 };
 pub use keysig::{ClefContext, KeySigParams, KeySigType, layout_keysig};
-pub use lyrics::{LyricsParams, LyricsPlacement, SyllabicType, layout_lyrics, layout_lyrics_dash, layout_melisma};
+pub use self::lyrics::{LyricsParams, LyricsPlacement, SyllabicType, layout_lyrics, layout_lyrics_dash, layout_melisma};
 pub use measure::{MeasureParams, layout_measure, layout_system};
 pub use note::{Accidental, NoteDuration, NoteHeadType, NoteParams, layout_note, note_shape};
 pub use rehearsal_mark::{

@@ -5,6 +5,7 @@
    0 engine
    0 engraver
    1 keyflow-lang
+   0 lyric-alignment
    0 lyrics
    4 music-catalog
    1 studio-engine
