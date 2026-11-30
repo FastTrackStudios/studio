@@ -4,7 +4,7 @@
 //! through `on_change`. The caller (eq-ui) owns the `Analyzer` and pushes changes
 //! into it via [`eq_dsp::analyzer::Analyzer::set_settings`].
 
-use architect_ui::prelude::{SegmentedControl, SegmentedControlSize, Switch};
+use components::{SegmentedControl, SegmentedControlSize, Switch};
 use plugin_core::prelude::*;
 
 use eq_dsp::analyzer::{AnalyzerSettings, Range, Resolution, Speed};
