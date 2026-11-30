@@ -35,6 +35,7 @@ actions = { path = "features/control/actions/actions" }
 alignment = { path = "features/dsp/alignment/alignment" }
 alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
 amp-sim-dsp = { path = "features/instruments/amp-sim/amp-sim-dsp" }
+analysis = { path = "features/dsp/analysis/analysis" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
 audio-controls = { path = "features/ui/kit/audio-controls" }

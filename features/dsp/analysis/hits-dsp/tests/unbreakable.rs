@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use hits_dsp::calibrate::TOLERANCE;
-use hits_dsp::{Health, Method, Piece, Settings, Trust, agree, detect_kit, samples, spikes};
+use analysis::Trust;
+use hits_dsp::{Health, Method, Piece, Settings, agree, detect_kit, samples, spikes};
 use rayon::prelude::*;
 
 /// Each piece's close mic and trigger, by file prefix.

@@ -15,6 +15,8 @@
 //! Spec: `r[hits.detect.calibrate]`, `r[hits.detect.fusion]`,
 //! `r[hits.detect.no-trigger]`, `r[hits.detect.trigger-health]`.
 
+// Which source a piece's hits come from: the `analysis` contract's.
+use analysis::Trust;
 use rayon::prelude::*;
 
 use crate::bleed::{Other, confident, without_trigger};
@@ -28,18 +30,6 @@ use crate::trigger::{Health, health, spikes};
 pub struct Piece<'a> {
     pub mic: &'a [f32],
     pub trigger: Option<&'a [f32]>,
-}
-
-/// Which source a piece's hits come from.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Trust {
-    /// The trigger when it is working, else the mic alone.
-    #[default]
-    Auto,
-    /// The trigger, even when it disagrees with its mic.
-    Trigger,
-    /// The mic alone, whatever the trigger says.
-    Mic,
 }
 
 /// How a kit is detected.
