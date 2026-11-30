@@ -3657,6 +3657,8 @@ dependencies = [
 name = "dmx-artnet"
 version = "0.1.0"
 dependencies = [
+ "dmx-out",
+ "dmx-out-conformance",
  "serde",
  "serde_json",
 ]
@@ -3664,14 +3666,28 @@ dependencies = [
 [[package]]
 name = "dmx-out"
 version = "0.1.0"
+dependencies = [
+ "architect",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "dmx-out-conformance"
 version = "0.1.0"
+dependencies = [
+ "dmx-out",
+]
 
 [[package]]
 name = "dmx-out-fake"
 version = "0.1.0"
+dependencies = [
+ "dmx-out",
+ "dmx-out-conformance",
+]
 
 [[package]]
 name = "doc-comment"
