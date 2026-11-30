@@ -1,0 +1,22 @@
+[package]
+name = "timeline-editing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Editing time by rows: the grid that follows the zoom, razor areas, snapping, the view gestures and the pointer glyphs the arrangement and the MIDI editor share, and their cursors, selection and clipboard"
+
+[package.metadata.style]
+kind = "library"
+
+# `paint` (the pointer glyphs drawn into a scene) is on by default so the
+# crate's build covers it.
+[features]
+default = ["paint"]
+paint = ["dep:anyrender", "dep:kurbo", "dep:peniko"]
+
+[dependencies]
+web-time.workspace = true
+anyrender = { workspace = true, optional = true }
+kurbo = { workspace = true, optional = true }
+peniko = { workspace = true, optional = true }

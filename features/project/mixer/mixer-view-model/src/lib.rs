@@ -1,0 +1,358 @@
+//! What the mixer's screens read, built from the contracts' values, and
+//! every edit they make, as the contracts' actions.
+//!
+//! The mixer's controls were written against old Studio's wide track
+//! struct (`daw_proto::Track`): a guid, an index, a name, the strip's
+//! values, the folder delta, the FX counts. [`Strip`] is that row, with the
+//! same field names, built by a pure function ([`strips`]) from the
+//! project ([`project::ProjectState`]: tracks, mixer, routing, effect
+//! chains) and the arrangement's presence and view ([`timeline::Timeline`]:
+//! selection, folds). Nothing here holds a document or an engine.
+//!
+//! - [`strips`], [`master`]: the rows, in track order.
+//! - [`visible`]: the rows a shut folder leaves showing, with their depth.
+//! - [`gesture`]: what each press and drag on a strip asks for, as a
+//!   [`ProjectAction`]; the screen hands it to the one `execute` it's given.
+//! - [`fader`]: the fader's taper (old `daw-ui` `controls/fader.rs`).
+//! - [`input`]: what a strip's input field says.
+//!
+//! **Unavailable** (the contracts can't say it yet; each is a fixed value
+//! here, so the screens compile and draw it as "none"): a track's colour
+//! ([`Strip::color`] is `None`), its automation mode ([`AutomationMode`]),
+//! whether it's hidden from the track panel or the mixer (always shown),
+//! fixed lanes and comping, groups and VCAs, and its height and width.
+
+use mixer::{Input, Levels, Monitoring, StripId};
+use project::{ProjectAction, ProjectState};
+use routing::RoutingAction;
+use timeline::{Pick, Timeline, TimelineAction};
+use track::TrackId;
+
+pub mod fader;
+pub mod gesture;
+pub mod input;
+
+/// A track's automation mode as old Studio drew it. **Unavailable**: the
+/// `automation` contract keeps a mode per envelope, not per track, so every
+/// strip reads [`AutomationMode::Unavailable`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AutomationMode {
+    #[default]
+    Unavailable,
+}
+
+/// One channel strip as the mixer draws it: old `daw_proto::Track`'s
+/// fields that the strip reads, under their old names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Strip {
+    /// Which strip: a track's or the master's. What every action names.
+    pub id: StripId,
+    /// The strip as text, the key the screens' stores and test ids use:
+    /// a track's id in decimal, or `master`. (Old Studio's track guid.)
+    pub guid: String,
+    /// Where it is, from the top (0 is first); the master's is 0.
+    pub index: u32,
+    pub name: String,
+    /// **Unavailable**: the `track` contract has no colour yet. Always `None`.
+    pub color: Option<u32>,
+    pub muted: bool,
+    pub soloed: bool,
+    pub armed: bool,
+    /// Picked in this person's presence.
+    pub selected: bool,
+    /// Volume as a gain: 1 is unity.
+    pub volume: f64,
+    /// −1 hard left, 0 centre, 1 hard right.
+    pub pan: f64,
+    /// Polarity inverted.
+    pub phase_inverted: bool,
+    pub automation_mode: AutomationMode,
+    pub input_monitor: Monitoring,
+    /// What it records from, if anything.
+    pub record_input: Option<Input>,
+    /// Whether it goes to its folder (or the master).
+    pub parent_send: bool,
+    /// Its folder, as text, if it's in one.
+    pub parent_guid: Option<String>,
+    /// REAPER's folder delta, as old Studio carried it: how many folders
+    /// open (positive) or close (negative) after this track, in track order.
+    pub folder_depth: i32,
+    /// Whether any track is inside it.
+    pub is_folder: bool,
+    /// How deep it is: 0 at the top.
+    pub depth: u32,
+    pub send_count: u32,
+    pub receive_count: u32,
+    /// Effects on its chain, and on its input chain.
+    pub fx_count: u32,
+    pub input_fx_count: u32,
+    /// Not sounding while something else is soloed (the `mixer` contract's
+    /// solo rule): what an implied-solo strip dims by.
+    pub silenced_by_solo: bool,
+}
+
+impl Strip {
+    /// A track's strip at unity, centred, nothing pressed, in no folder:
+    /// old `daw_proto::Track::new`, for a test or a design sheet that
+    /// draws a strip with no project behind it.
+    pub fn new(track: TrackId, index: u32, name: impl Into<String>) -> Strip {
+        let defaults = mixer::Strip::default();
+        Strip {
+            id: track.into(),
+            guid: guid_of(track.into()),
+            index,
+            name: name.into(),
+            color: None,
+            muted: defaults.muted,
+            soloed: defaults.soloed,
+            armed: defaults.armed,
+            selected: false,
+            volume: defaults.gain,
+            pan: defaults.pan,
+            phase_inverted: defaults.inverted,
+            automation_mode: AutomationMode::Unavailable,
+            input_monitor: defaults.monitoring,
+            record_input: defaults.input,
+            parent_send: true,
+            parent_guid: None,
+            folder_depth: 0,
+            is_folder: false,
+            depth: 0,
+            send_count: 0,
+            receive_count: 0,
+            fx_count: 0,
+            input_fx_count: 0,
+            silenced_by_solo: false,
+        }
+    }
+}
+
+/// The text a strip is keyed by: a track's id in decimal, the master's `master`.
+pub fn guid_of(id: StripId) -> String {
+    match id {
+        StripId::Track(track) => track.0.to_string(),
+        StripId::Master(_) => "master".to_owned(),
+    }
+}
+
+/// The strip a key names, if it names one: the inverse of [`guid_of`].
+pub fn id_of(guid: &str) -> Option<StripId> {
+    if guid == "master" {
+        return Some(StripId::MASTER);
+    }
+    guid.parse().ok().map(|id| StripId::Track(TrackId(id)))
+}
+
+/// How deep `track` is: how many folders it's inside.
+fn depth_of(tracks: &track::Tracks, track: TrackId) -> u32 {
+    let mut depth = 0;
+    let mut at = tracks.get(track).and_then(|track| track.parent);
+    // `Tracks` keeps folders a tree, so this ends; the bound is for safety.
+    while let Some(parent) = at.filter(|_| (depth as usize) < tracks.len()) {
+        depth += 1;
+        at = tracks.get(parent).and_then(|track| track.parent);
+    }
+    depth
+}
+
+/// Every track's strip, in track order, from the project and (if there is
+/// one) the arrangement's timeline: selection from its presence.
+pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip> {
+    let tracks = project.tracks.all();
+    let passes = project.mixer.passes(&project.tracks, &project.routing);
+    let depths: Vec<u32> = tracks.iter().map(|track| depth_of(&project.tracks, track.id)).collect();
+    tracks
+        .iter()
+        .enumerate()
+        .map(|(index, track)| {
+            let strip = project.mixer.strip(track.id);
+            let next_depth = depths.get(index + 1).copied().unwrap_or(0);
+            let input_chain = project.fx.slots(fx_chain::Chain::Input(track.id)).len();
+            Strip {
+                id: track.id.into(),
+                guid: guid_of(track.id.into()),
+                index: index as u32,
+                name: track.name.clone(),
+                color: None,
+                muted: strip.muted,
+                soloed: strip.soloed,
+                armed: strip.armed,
+                selected: timeline.is_some_and(|timeline| timeline.presence.tracks.contains(&track.id)),
+                volume: strip.gain,
+                pan: strip.pan,
+                phase_inverted: strip.inverted,
+                automation_mode: AutomationMode::Unavailable,
+                input_monitor: strip.monitoring,
+                record_input: strip.input,
+                parent_send: project.routing.parent_send(track.id),
+                parent_guid: track.parent.map(|parent| guid_of(parent.into())),
+                folder_depth: next_depth as i32 - depths[index] as i32,
+                is_folder: tracks.iter().any(|other| other.parent == Some(track.id)),
+                depth: depths[index],
+                send_count: project.routing.sends_from(track.id).count() as u32,
+                receive_count: project.routing.receives(track.id).count() as u32,
+                fx_count: project.fx.slots(fx_chain::Chain::Track(track.id)).len() as u32,
+                input_fx_count: input_chain as u32,
+                silenced_by_solo: passes.as_ref().is_some_and(|passes| passes[index] == mixer::Pass::Off),
+            }
+        })
+        .collect()
+}
+
+/// The master's strip.
+pub fn master(project: &ProjectState) -> Strip {
+    let strip = project.mixer.master;
+    Strip {
+        id: StripId::MASTER,
+        guid: guid_of(StripId::MASTER),
+        index: 0,
+        name: "MASTER".to_owned(),
+        color: None,
+        muted: strip.muted,
+        soloed: false,
+        armed: false,
+        selected: false,
+        volume: strip.gain,
+        pan: strip.pan,
+        phase_inverted: strip.inverted,
+        automation_mode: AutomationMode::Unavailable,
+        input_monitor: Monitoring::Off,
+        record_input: None,
+        parent_send: true,
+        parent_guid: None,
+        folder_depth: 0,
+        is_folder: false,
+        depth: 0,
+        send_count: 0,
+        receive_count: 0,
+        fx_count: project.fx.slots(fx_chain::Chain::Master).len() as u32,
+        input_fx_count: 0,
+        silenced_by_solo: false,
+    }
+}
+
+/// The strips a mixer shows when `folded` folders are shut, in order,
+/// with how deep each is. A shut folder's own strip stays; what's inside
+/// it, however deep, goes. (Old `daw_view::folders::FolderState::visible`,
+/// on parents rather than REAPER's deltas.)
+pub fn visible(strips: &[Strip], folded: &[TrackId]) -> (Vec<Strip>, Vec<u32>) {
+    let shut: Vec<String> = folded.iter().map(|track| guid_of((*track).into())).collect();
+    let parent = |guid: &str| strips.iter().find(|strip| strip.guid == guid).and_then(|strip| strip.parent_guid.clone());
+    let hidden = |strip: &Strip| {
+        let mut at = strip.parent_guid.clone();
+        for _ in 0..strips.len() {
+            match at {
+                Some(folder) if shut.contains(&folder) => return true,
+                Some(folder) => at = parent(&folder),
+                None => return false,
+            }
+        }
+        false
+    };
+    strips
+        .iter()
+        .filter(|strip| !hidden(strip))
+        .map(|strip| (strip.clone(), strip.depth))
+        .unzip()
+}
+
+/// What a click on a folder's fold button asks of the timeline.
+pub fn fold(strip: &Strip, timeline: &Timeline) -> Option<TimelineAction> {
+    let StripId::Track(track) = strip.id else { return None };
+    strip.is_folder.then(|| TimelineAction::FoldTrack {
+        track,
+        folded: !timeline.view.is_folded(track),
+    })
+}
+
+/// What a plain click on a strip's name asks of the timeline: this track
+/// selected and nothing else; with the modifier, added to the selection.
+pub fn select(strip: &Strip, add: bool) -> Option<TimelineAction> {
+    let StripId::Track(track) = strip.id else { return None };
+    Some(TimelineAction::SelectTracks {
+        tracks: vec![track],
+        how: if add { Pick::Toggle } else { Pick::Only },
+    })
+}
+
+/// A meter reading for each strip, by key, from the engine's measurement:
+/// what the screens' meters read.
+pub fn levels_by_guid(levels: &[(StripId, Levels)]) -> Vec<(String, Levels)> {
+    levels.iter().map(|(id, levels)| (guid_of(*id), *levels)).collect()
+}
+
+/// A strip's volume as dB, as the readout under it prints it: `-inf` at
+/// silence, one decimal otherwise.
+pub fn db_label(gain: f64) -> String {
+    let db = if gain > 0.0 { 20.0 * gain.log10() } else { -100.0 };
+    if db > -100.0 { format!("{db:.1}") } else { "-inf".to_owned() }
+}
+
+impl From<RoutingAction> for Edit {
+    fn from(action: RoutingAction) -> Edit {
+        Edit::Project(action.into())
+    }
+}
+
+/// An edit a strip asks for: of the project (the document, one undo step),
+/// or of the arrangement's timeline (presence or view, never undone).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Edit {
+    Project(ProjectAction),
+    Timeline(TimelineAction),
+}
+
+/// Why an edit was refused: the project's reason or the timeline's.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum Refusal {
+    #[error(transparent)]
+    Project(#[from] project::ProjectError),
+    #[error(transparent)]
+    Timeline(#[from] timeline::TimelineError),
+}
+
+/// One effect in a chain, as the strip's FX stack lists it: old
+/// `daw_proto::Fx`'s fields the stack reads, under their old names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FxRow {
+    /// The slot, as text: its id in decimal.
+    pub guid: String,
+    pub slot: fx_chain::SlotId,
+    /// Which effect: its format and id (`clap:com.fasttrackstudio.eq`),
+    /// what a registry of embedded GUIs looks it up by.
+    pub plugin_name: String,
+    /// The name shown on it.
+    pub name: String,
+    pub enabled: bool,
+}
+
+/// The effects on `chain`, in order.
+pub fn fx_rows(project: &ProjectState, chain: fx_chain::Chain) -> Vec<FxRow> {
+    project
+        .fx
+        .slots(chain)
+        .iter()
+        .map(|slot| FxRow {
+            guid: slot.id.0.to_string(),
+            slot: slot.id,
+            plugin_name: slot.effect.0.clone(),
+            name: if slot.name.is_empty() { slot.effect.0.clone() } else { slot.name.clone() },
+            enabled: slot.enabled,
+        })
+        .collect()
+}
+
+impl From<mixer::MixerAction> for Edit {
+    fn from(action: mixer::MixerAction) -> Edit {
+        Edit::Project(action.into())
+    }
+}
+
+impl From<TimelineAction> for Edit {
+    fn from(action: TimelineAction) -> Edit {
+        Edit::Timeline(action)
+    }
+}
+
+#[cfg(test)]
+mod tests;

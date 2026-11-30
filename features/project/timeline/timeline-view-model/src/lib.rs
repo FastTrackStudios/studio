@@ -1,0 +1,422 @@
+//! What the arrangement draws, built from the contracts' values, and every
+//! edit it makes, as the contracts' actions.
+//!
+//! Old Studio's arrangement (`daw-ui` `components/arrangement_view.rs`,
+//! `components/tcp.rs`) read `daw_proto::Track`, `Item`, `Marker`,
+//! `Region` and envelope points from a live `daw_control::Daw`. Here each
+//! is a row with the old field names the view reads, built by a pure
+//! function from the project ([`project::ProjectState`]) and the
+//! arrangement's presence and view ([`timeline::Timeline`]):
+//!
+//! - tracks: the mixer's rows ([`mixer_view_model::strips`]): the track
+//!   panel draws the same strip controls the mixer does;
+//! - [`items`]: [`ItemRow`], each item's box (from `item`, `audio-item`);
+//! - [`markers`], [`regions`]: the ruler's marks (from `marker`);
+//! - [`envelope_lanes`]: each track's envelopes in their own lanes, as
+//!   points in seconds and 0 to 1 (from `automation`);
+//! - [`Ruler`]: the tempo the bars are spaced by (from `tempo-map`);
+//! - [`gesture`]: every click and drag, as an [`Edit`].
+//!
+//! **Unavailable** (the contracts can't say it yet; each a fixed value so
+//! the view compiles and draws it as "none"): an item's colour and name
+//! (no take names; an audio item is named by its media), item content
+//! previews (no peaks or MIDI notes: [`ItemPreview`] is never made),
+//! envelopes drawn over the media lane (only own-lane envelopes exist),
+//! automation items, takes and comping, razor areas, the grid.
+
+use std::collections::HashMap;
+
+use automation::{Envelope, Target};
+use item::ItemId;
+use marker::MarkId;
+use project::{ProjectAction, ProjectError, ProjectState};
+use timeline::{Timeline, TimelineAction, TimelineError};
+use track::TrackId;
+use transport::{TransportAction, TransportError};
+
+pub mod gesture;
+
+/// A time on the timeline, in seconds: old `daw_proto`'s position type,
+/// kept so the moved code's `position.as_seconds()` reads as it did.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
+pub struct Seconds(pub f64);
+
+impl Seconds {
+    pub fn as_seconds(&self) -> f64 {
+        self.0
+    }
+
+    /// The old marker and region times were optional (`seconds()`); these
+    /// never are.
+    pub fn seconds(&self) -> Option<f64> {
+        Some(self.0)
+    }
+}
+
+/// A stretch of the timeline: old `daw_proto` regions' `time_range`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TimeRange {
+    pub start: Seconds,
+    pub end: Seconds,
+}
+
+/// One item's box on its lane: old `daw_proto::Item`'s fields the
+/// arrangement reads, under their old names.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemRow {
+    pub id: ItemId,
+    /// The item as text: its id in decimal.
+    pub guid: String,
+    /// Its track, as text (the mixer rows' `guid`).
+    pub track_guid: String,
+    pub position: Seconds,
+    pub length: Seconds,
+    /// What it's called: an audio item by its media's file name, any other
+    /// by its kind. (**Unavailable**: take names.)
+    pub name: String,
+    /// What its box says: its name.
+    pub label: Option<String>,
+    pub muted: bool,
+    /// Picked in this person's presence.
+    pub selected: bool,
+    /// **Unavailable**: items have no colour yet. Always `None`.
+    pub color: Option<u32>,
+    /// Which kind it is: `audio`, `midi`, `cue`.
+    pub kind: String,
+}
+
+/// What an item shows of its content: REAPER's waveform or note preview.
+/// **Unavailable**: no contract offers peaks or MIDI notes yet, so
+/// [`items`] never makes one and every item draws its plain block. Kept so
+/// the moved drawing code compiles, and filled in when a contract does.
+#[derive(Clone, PartialEq, Debug)]
+pub enum ItemPreview {
+    /// Peak amplitudes, 0..1, evenly spaced across the take.
+    Waveform(Vec<f32>),
+    /// MIDI notes, in seconds from the item start.
+    Notes(Vec<NotePreview>),
+}
+
+/// One note in a MIDI preview.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct NotePreview {
+    pub pitch: u8,
+    /// Seconds from the item's start.
+    pub start: f32,
+    /// Seconds.
+    pub length: f32,
+}
+
+/// A marker on the ruler: old `daw_proto::Marker`'s fields by name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkerRow {
+    pub id: MarkId,
+    pub position: Seconds,
+    pub name: String,
+    pub color: Option<u32>,
+    pub selected: bool,
+}
+
+/// A region on the ruler: old `daw_proto::Region`'s fields by name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegionRow {
+    pub id: MarkId,
+    pub time_range: TimeRange,
+    pub name: String,
+    pub color: Option<u32>,
+    pub selected: bool,
+}
+
+/// One envelope's points, ready to draw: old arrangement's
+/// `EnvelopePreview`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct EnvelopePreview {
+    /// Its name, which also decides its colour (volume green, pan amber).
+    pub name: String,
+    /// `(time in seconds, value 0..1)`, in time order.
+    pub points: Vec<(f32, f32)>,
+}
+
+/// An envelope in its own lane under its track: old arrangement's
+/// `EnvelopeLaneView`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct EnvelopeLaneView {
+    pub id: automation::EnvelopeId,
+    pub envelope: EnvelopePreview,
+    /// The lane's height, in pixels.
+    pub height: f32,
+    /// **Unavailable**: the `automation` contract has no automation items
+    /// yet. Always empty.
+    pub automation_items: Vec<AutomationItemView>,
+}
+
+/// An automation item. **Unavailable** (never made): kept so the moved
+/// drawing code compiles.
+#[derive(Clone, PartialEq, Debug)]
+pub struct AutomationItemView {
+    pub name: String,
+    pub start: f32,
+    pub length: f32,
+    pub pooled: bool,
+    pub points: Vec<(f32, f32)>,
+}
+
+/// The height an envelope lane is drawn at when nobody has set one: REAPER's
+/// `envcp_min_height`.
+pub const ENVELOPE_LANE_MIN_H: f32 = 27.0;
+
+/// The item as text.
+pub fn item_guid(id: ItemId) -> String {
+    id.0.to_string()
+}
+
+/// The item a key names, if it names one.
+pub fn item_of(guid: &str) -> Option<ItemId> {
+    guid.parse().ok().map(ItemId)
+}
+
+/// The track a key names, if it names one (not the master).
+pub fn track_of(guid: &str) -> Option<TrackId> {
+    match mixer_view_model::id_of(guid)? {
+        mixer::StripId::Track(track) => Some(track),
+        mixer::StripId::Master(_) => None,
+    }
+}
+
+/// What an item is called: an audio item by its media's file name (the
+/// last part of its path, without the extension), any other by its kind.
+fn item_name(item: &item::Item) -> String {
+    match audio_item::AudioItem::from_data(&item.data) {
+        Some(audio) if item.kind == audio_item::KIND => {
+            let file = audio.source.0.rsplit(['/', '\\']).next().unwrap_or(&audio.source.0);
+            file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_owned()
+        }
+        _ => item.kind.clone(),
+    }
+}
+
+/// Every item's box, in the project's order, selection from the timeline.
+pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow> {
+    project
+        .items
+        .all()
+        .iter()
+        .map(|item| {
+            let name = item_name(item);
+            ItemRow {
+                id: item.id,
+                guid: item_guid(item.id),
+                track_guid: mixer_view_model::guid_of(item.track.into()),
+                position: Seconds(item.position),
+                length: Seconds(item.length),
+                label: Some(name.clone()),
+                name,
+                muted: item.muted,
+                selected: timeline.is_some_and(|timeline| timeline.presence.items.contains(&item.id)),
+                color: None,
+                kind: item.kind.clone(),
+            }
+        })
+        .collect()
+}
+
+/// Every marker, in time order.
+pub fn markers(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<MarkerRow> {
+    let selected = |id: MarkId| timeline.is_some_and(|timeline| timeline.presence.marks.contains(&id));
+    project
+        .marks
+        .markers()
+        .iter()
+        .map(|marker| MarkerRow {
+            id: marker.id,
+            position: Seconds(marker.at),
+            name: marker.name.clone(),
+            color: marker.color,
+            selected: selected(marker.id),
+        })
+        .collect()
+}
+
+/// Every region, in time order.
+pub fn regions(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<RegionRow> {
+    let selected = |id: MarkId| timeline.is_some_and(|timeline| timeline.presence.marks.contains(&id));
+    project
+        .marks
+        .regions()
+        .iter()
+        .map(|region| RegionRow {
+            id: region.id,
+            time_range: TimeRange {
+                start: Seconds(region.start),
+                end: Seconds(region.end),
+            },
+            name: region.name.clone(),
+            color: region.color,
+            selected: selected(region.id),
+        })
+        .collect()
+}
+
+/// What an envelope is called on its lane.
+pub fn envelope_name(project: &ProjectState, target: &Target) -> String {
+    match target {
+        Target::Volume(_) | Target::MasterVolume => "Volume".to_owned(),
+        Target::VolumePreFx(_) => "Volume (Pre-FX)".to_owned(),
+        Target::Pan(_) | Target::MasterPan => "Pan".to_owned(),
+        Target::PanPreFx(_) => "Pan (Pre-FX)".to_owned(),
+        Target::Width(_) => "Width".to_owned(),
+        Target::WidthPreFx(_) => "Width (Pre-FX)".to_owned(),
+        Target::Mute(_) => "Mute".to_owned(),
+        Target::SendVolume(_) => "Send Volume".to_owned(),
+        Target::SendPan(_) => "Send Pan".to_owned(),
+        Target::SendMute(_) => "Send Mute".to_owned(),
+        Target::ItemVolume(_) => "Item Volume".to_owned(),
+        Target::ItemPan(_) => "Item Pan".to_owned(),
+        Target::ItemMute(_) => "Item Mute".to_owned(),
+        Target::ItemPitch(_) => "Item Pitch".to_owned(),
+        Target::Parameter { slot, index } => match project.fx.slot(*slot) {
+            Some((_, slot)) => format!("{} / {}", slot.name, index + 1),
+            None => format!("Parameter {}", index + 1),
+        },
+        Target::Other { name, .. } => name.clone(),
+    }
+}
+
+/// Where `value` sits in the lane, 0 at the bottom and 1 at the top: a
+/// volume on the fader's taper (as REAPER draws a volume envelope), any
+/// other over its range.
+pub fn lane_value(target: &Target, value: f64) -> f64 {
+    match target {
+        Target::Volume(_) | Target::VolumePreFx(_) | Target::SendVolume(_) | Target::ItemVolume(_) | Target::MasterVolume => {
+            mixer_view_model::fader::position(value)
+        }
+        Target::Other { .. } => value.clamp(0.0, 1.0),
+        _ => {
+            let (low, high) = target.range();
+            ((value - low) / (high - low)).clamp(0.0, 1.0)
+        }
+    }
+}
+
+/// An envelope's points, ready to draw.
+pub fn envelope_preview(project: &ProjectState, envelope: &Envelope) -> EnvelopePreview {
+    EnvelopePreview {
+        name: envelope_name(project, &envelope.target),
+        points: envelope
+            .points
+            .iter()
+            .map(|point| (point.at as f32, lane_value(&envelope.target, point.value) as f32))
+            .collect(),
+    }
+}
+
+/// Each track's envelopes shown in their own lanes, by the track's key:
+/// what the arrangement interleaves under each track.
+pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLaneView>> {
+    let mut lanes: HashMap<String, Vec<EnvelopeLaneView>> = HashMap::new();
+    for envelope in project.automation.envelopes().iter().filter(|envelope| envelope.visible) {
+        let track = match &envelope.target {
+            Target::Parameter { slot, .. } => match project.fx.slot(*slot) {
+                Some((fx_chain::Chain::Track(track) | fx_chain::Chain::Input(track), _)) => Some(track),
+                _ => None,
+            },
+            target => target.track(),
+        };
+        let Some(track) = track else { continue };
+        lanes.entry(mixer_view_model::guid_of(track.into())).or_default().push(EnvelopeLaneView {
+            id: envelope.id,
+            envelope: envelope_preview(project, envelope),
+            height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
+            automation_items: Vec::new(),
+        });
+    }
+    lanes
+}
+
+/// What the ruler is spaced by: the song's tempo (the tempo map's first),
+/// and its beats to a bar. (The moved ruler spaces bars by one stride; a
+/// tempo map with changes is drawn at its first tempo, as old Studio's
+/// was.)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ruler {
+    pub bpm: f64,
+    pub beats_per_bar: u32,
+}
+
+/// The ruler for `project`'s tempo map.
+pub fn ruler(project: &ProjectState) -> Ruler {
+    Ruler {
+        bpm: project.tempo.bpm,
+        beats_per_bar: project.tempo.signature.numerator,
+    }
+}
+
+/// An edit the arrangement asks for: of the project (the document, one
+/// undo step), of the timeline (presence or view, never undone), or of the
+/// transport.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Edit {
+    Project(ProjectAction),
+    Timeline(TimelineAction),
+    Transport(TransportAction),
+}
+
+impl From<mixer_view_model::Edit> for Edit {
+    fn from(edit: mixer_view_model::Edit) -> Edit {
+        match edit {
+            mixer_view_model::Edit::Project(action) => Edit::Project(action),
+            mixer_view_model::Edit::Timeline(action) => Edit::Timeline(action),
+        }
+    }
+}
+
+impl From<TimelineAction> for Edit {
+    fn from(action: TimelineAction) -> Edit {
+        Edit::Timeline(action)
+    }
+}
+
+impl From<TransportAction> for Edit {
+    fn from(action: TransportAction) -> Edit {
+        Edit::Transport(action)
+    }
+}
+
+impl From<ProjectAction> for Edit {
+    fn from(action: ProjectAction) -> Edit {
+        Edit::Project(action)
+    }
+}
+
+/// Why an edit was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum Refusal {
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+    #[error(transparent)]
+    Timeline(#[from] TimelineError),
+    #[error(transparent)]
+    Transport(#[from] TransportError),
+}
+
+impl From<mixer_view_model::Refusal> for Refusal {
+    fn from(refusal: mixer_view_model::Refusal) -> Refusal {
+        match refusal {
+            mixer_view_model::Refusal::Project(error) => Refusal::Project(error),
+            mixer_view_model::Refusal::Timeline(error) => Refusal::Timeline(error),
+        }
+    }
+}
+
+/// A refusal of a mixer edit, as the mixer's controls report it. A mixer
+/// edit is the project's or the timeline's, never the transport's.
+pub fn mixer_refusal(refusal: Refusal) -> mixer_view_model::Refusal {
+    match refusal {
+        Refusal::Project(error) => mixer_view_model::Refusal::Project(error),
+        Refusal::Timeline(error) => mixer_view_model::Refusal::Timeline(error),
+        Refusal::Transport(error) => unreachable!("a mixer edit is never the transport's, yet it was refused: {error}"),
+    }
+}
+
+#[cfg(test)]
+mod tests;
