@@ -1,0 +1,29 @@
+[package]
+name = "session-text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The session as readable, scriptable text (<name>.session, in Styx): the project written out, read back, and imported as the actions that make the difference"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+project.workspace = true
+track.workspace = true
+item.workspace = true
+tempo-map.workspace = true
+marker.workspace = true
+routing.workspace = true
+mixer.workspace = true
+fx-chain.workspace = true
+automation.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+# Styx's parser into a tree with spans (the version facet-styx already
+# brings in): every refusal says where.
+styx-tree = "5.0.0-rc.5"
+
+[dev-dependencies]
+# Random valid projects round-trip (the version the workspace already locks).
+proptest = "1"

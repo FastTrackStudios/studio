@@ -7521,6 +7521,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "loro-project"
+version = "0.1.0"
+dependencies = [
+ "automation",
+ "fx-chain",
+ "item",
+ "loro",
+ "marker",
+ "mixer",
+ "project",
+ "routing",
+ "serde",
+ "serde_json",
+ "tempo-map",
+ "track",
+]
+
+[[package]]
 name = "loro-rle"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10412,18 +10430,14 @@ dependencies = [
 name = "project-document"
 version = "0.1.0"
 dependencies = [
- "automation",
- "fx-chain",
  "item",
  "loro",
+ "loro-project",
  "marker",
  "mixer",
  "project",
  "project-conformance",
  "routing",
- "serde",
- "serde_json",
- "tempo-map",
  "track",
  "track-conformance",
 ]
@@ -11879,6 +11893,28 @@ source = "git+https://github.com/nicoburns/stylo?rev=78734bf554bb40af9dc11c0eedb
 dependencies = [
  "serde",
  "stable_deref_trait",
+]
+
+[[package]]
+name = "session-history"
+version = "0.1.0"
+
+[[package]]
+name = "session-text"
+version = "0.1.0"
+dependencies = [
+ "automation",
+ "fx-chain",
+ "item",
+ "marker",
+ "mixer",
+ "project",
+ "proptest",
+ "routing",
+ "styx-tree",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "track",
 ]
 
 [[package]]

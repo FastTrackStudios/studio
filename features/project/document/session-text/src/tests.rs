@@ -1,0 +1,710 @@
+use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Point, Shape, Target};
+use fx_chain::{Chain, ChainSlots, EffectId, FxAction, ParamValue, Slot, SlotId};
+use item::{Fade, Item, ItemAction, ItemId, KindValue};
+use marker::{MarkId, Marker, MarkerAction, Marks, Region};
+use mixer::{Input, MixerAction, Monitoring, Strip, StripId};
+use project::{Parts, ProjectAction, ProjectState, TrackEntry};
+use proptest::prelude::*;
+use routing::{Channels, Destination, MidiRoute, RoutingAction, Send, SendId, Tap};
+use tempo_map::{TempoAction, TempoPoint, TempoShape, TimeSignature};
+use track::{Track, TrackAction, TrackId};
+
+use crate::{Problem, TextError, from_text, import, to_text};
+
+/// A song with one of everything the contracts hold.
+fn song() -> ProjectState {
+    let mut kick = Item::new(ItemId(10), TrackId(2), "audio", 1.0, 2.0);
+    kick.data.insert("source".into(), KindValue::Text("media/kick 01.wav".into()));
+    kick.data.insert("gain".into(), KindValue::Number(0.5));
+    kick.data.insert("loop".into(), KindValue::Flag(true));
+    kick.data.insert("note".into(), KindValue::Text("12".into()));
+    let base = ProjectState::from_parts(
+        [
+            Track::new(TrackId(1), "Drums"),
+            Track::new(TrackId(2), "Kick \"In\""),
+            Track::new(TrackId(3), "Bass"),
+        ],
+        [kick],
+    );
+    let actions: Vec<ProjectAction> = vec![
+        TrackAction::MoveTrack {
+            id: TrackId(2),
+            to: 1,
+            parent: Some(TrackId(1)),
+        }
+        .into(),
+        ItemAction::SetFades {
+            id: ItemId(10),
+            fade_in: 0.25,
+            fade_out: 0.125,
+        }
+        .into(),
+        ItemAction::SetRate { id: ItemId(10), rate: 2.0 }.into(),
+        TempoAction::SetSongTempo { bpm: 96.5 }.into(),
+        TempoAction::AddTempoPoint {
+            point: TempoPoint {
+                signature: Some(TimeSignature::new(6, 8)),
+                shape: TempoShape::Linear,
+                tension: 0.25,
+                ..TempoPoint::new(8.0, 120.0)
+            },
+        }
+        .into(),
+        MarkerAction::AddMarker {
+            marker: Marker {
+                color: Some(0x1ff8800),
+                lane: Some(1),
+                number: Some(3),
+                ..Marker::new(MarkId(1), 0.5, "=START")
+            },
+        }
+        .into(),
+        MarkerAction::AddRegion {
+            region: Region::new(MarkId(2), 1.0, 9.0, "Verse 1"),
+        }
+        .into(),
+        MarkerAction::NameRulerLane {
+            lane: 1,
+            name: "Sections".into(),
+        }
+        .into(),
+        RoutingAction::AddSend {
+            send: Send {
+                gain: 0.5,
+                pan: 0.25,
+                tap: Tap::PreFx,
+                midi: Some(MidiRoute {
+                    from_channel: Some(1),
+                    to_channel: None,
+                }),
+                ..Send::to_track(SendId(1), TrackId(1), TrackId(3))
+            },
+        }
+        .into(),
+        RoutingAction::AddSend {
+            send: Send {
+                to: Destination::Hardware {
+                    outputs: Channels { start: 2, count: 2 },
+                },
+                audio: None,
+                muted: true,
+                ..Send::to_track(SendId(2), TrackId(3), TrackId(1))
+            },
+        }
+        .into(),
+        RoutingAction::SetParentSend { track: TrackId(3), on: false }.into(),
+        MixerAction::SetVolume {
+            id: TrackId(3).into(),
+            gain: 0.25,
+        }
+        .into(),
+        MixerAction::SetVolume {
+            id: TrackId(1).into(),
+            gain: 0.7,
+        }
+        .into(),
+        MixerAction::SetPan {
+            id: TrackId(1).into(),
+            pan: -0.5,
+        }
+        .into(),
+        MixerAction::SetSolo { id: TrackId(1), soloed: true }.into(),
+        MixerAction::SetMonitoring {
+            id: TrackId(3),
+            monitoring: Monitoring::Auto,
+        }
+        .into(),
+        MixerAction::SetInput {
+            id: TrackId(3),
+            input: Some(Input::Midi {
+                device: Some(2),
+                channel: None,
+            }),
+        }
+        .into(),
+        MixerAction::SetInput {
+            id: TrackId(1),
+            input: Some(Input::Audio { channel: 4 }),
+        }
+        .into(),
+        MixerAction::SetMute {
+            id: StripId::MASTER,
+            muted: true,
+        }
+        .into(),
+        FxAction::AddEffect {
+            chain: Chain::Track(TrackId(1)),
+            slot: Slot {
+                state: Some("AAEC\"line\nbreak\"==".into()),
+                wet: 0.5,
+                ..Slot::new(SlotId(1), EffectId::new("clap:fts.eq"), "EQ")
+            },
+            at: None,
+        }
+        .into(),
+        FxAction::AddEffect {
+            chain: Chain::Item(ItemId(10)),
+            slot: Slot::new(SlotId(2), EffectId::new("vst3:Comp"), ""),
+            at: None,
+        }
+        .into(),
+        FxAction::AddEffect {
+            chain: Chain::Master,
+            slot: Slot::new(SlotId(3), EffectId::new("clap:fts.limit"), "Limit"),
+            at: None,
+        }
+        .into(),
+        FxAction::SetParameter {
+            id: SlotId(1),
+            index: 3,
+            value: 0.75,
+        }
+        .into(),
+        FxAction::SetEffectEnabled {
+            id: SlotId(3),
+            enabled: false,
+        }
+        .into(),
+        AutomationAction::AddEnvelope {
+            envelope: Envelope {
+                mode: Mode::Latch,
+                visible: true,
+                height: Some(40),
+                points: vec![Point::new(0.0, 0.5), Point {
+                    shape: Shape::Bezier,
+                    tension: -0.5,
+                    ..Point::new(2.0, 1.0)
+                }],
+                ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
+            },
+        }
+        .into(),
+        AutomationAction::AddEnvelope {
+            envelope: Envelope::new(EnvelopeId(2), Target::Parameter { slot: SlotId(1), index: 3 }),
+        }
+        .into(),
+        AutomationAction::AddEnvelope {
+            envelope: Envelope::new(EnvelopeId(3), Target::Other {
+                track: TrackId(3),
+                name: "Trim Volume".into(),
+            }),
+        }
+        .into(),
+    ];
+    base.apply_all(&actions).expect("every action in the song is allowed")
+}
+
+#[test]
+fn everything_the_project_holds_is_written_and_read_back() {
+    let song = song();
+    let text = to_text(&song);
+    assert_eq!(from_text(&text), Ok(song.clone()), "{text}");
+    // Each part is there, not left at its default by accident.
+    let read = from_text(&text).unwrap();
+    assert_eq!(read.tracks.len(), 3);
+    assert_eq!(read.items.all().len(), 1);
+    assert_eq!(read.tempo.points().len(), 1);
+    assert_eq!(read.marks.markers().len() + read.marks.regions().len(), 2);
+    assert_eq!(read.marks.lanes().len(), 2);
+    assert_eq!(read.routing.sends().len(), 2);
+    assert_eq!(read.routing.parent_send_off(), &[TrackId(3)]);
+    assert!(read.mixer.master.muted);
+    assert_eq!(read.fx.chains().len(), 3);
+    assert_eq!(read.automation.envelopes().len(), 3);
+    assert_eq!(read.items.get(ItemId(10)).unwrap().data["source"], KindValue::Text("media/kick 01.wav".into()));
+}
+
+#[test]
+fn the_same_project_is_the_same_bytes_and_text_reads_back_to_itself() {
+    let song = song();
+    assert_eq!(to_text(&song), to_text(&song.clone()));
+    let text = to_text(&song);
+    assert_eq!(to_text(&from_text(&text).unwrap()), text);
+}
+
+#[test]
+fn the_view_isnt_written() {
+    let text = to_text(&song());
+    let sections: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.starts_with(' ') && !line.starts_with(')') && !line.starts_with("//"))
+        .map(|line| line.split([' ', '(']).next().unwrap())
+        .collect();
+    assert_eq!(sections, [
+        "version",
+        "tempo",
+        "tempo-changes",
+        "master",
+        "tracks",
+        "items",
+        "markers",
+        "regions",
+        "ruler-lanes",
+        "sends",
+        "effects",
+        "envelopes"
+    ]);
+    for view in ["playhead", "selection", "zoom", "scroll"] {
+        assert!(!text.contains(view));
+    }
+}
+
+#[test]
+fn it_reads_as_a_person_would_write_it() {
+    let text = to_text(&song());
+    let mut lines = text.lines().filter(|line| !line.starts_with("//"));
+    assert_eq!(lines.next(), Some("version 1"), "a version line at the top");
+    // Unity is left out; a gain whose dB reads back exactly is in dB; one
+    // that doesn't (0.7) keeps its exact factor.
+    assert!(text.contains("{id 3, name Bass, gain -12.041199826559248dB") || text.contains("{id 3, name Bass, gain 0.25,"), "{text}");
+    assert!(text.contains("{id 1, name Drums, gain -3.098039199714864dB, pan -0.5, solo true, input @audio(4)}"), "{text}");
+    assert!(text.contains("ruler-lanes (\"\" \"Sections\")"), "{text}");
+    assert!(text.contains("{id 2, name \"Kick \\\"In\\\"\", parent 1}"), "{text}");
+    assert!(text.contains("data {gain 0.5, loop true, note \"12\", source \"media/kick 01.wav\"}"), "{text}");
+    // One thing per line.
+    assert!(text.lines().filter(|line| line.starts_with("    {")).count() >= 13);
+}
+
+#[test]
+fn a_gain_written_in_db_reads_as_that_gain() {
+    let mut text = to_text(&ProjectState::from_parts([Track::new(TrackId(1), "One")], []));
+    text = text.replace("{id 1, name One}", "{id 1, name One, gain -6dB}");
+    let read = from_text(&text).unwrap();
+    assert_eq!(read.mixer.strip(TrackId(1)).gain, 10f64.powf(-6.0 / 20.0));
+    assert_eq!(crate::write::gain(1.0), "0dB");
+    assert_eq!(crate::write::gain(0.0), "-infdB");
+    assert_eq!(from_text(&to_text(&read)).unwrap(), read);
+}
+
+#[test]
+fn an_entry_without_an_id_gets_the_next_free_one() {
+    let song = song();
+    let text = to_text(&song).replace("tracks (\n", "tracks (\n    {name Keys}\n    {name Pads, gain -3dB}\n");
+    let actions = import(&text, &song).unwrap();
+    let after = song.apply_all(&actions).unwrap();
+    let keys = after.tracks.all().iter().find(|t| t.name == "Keys").unwrap();
+    let pads = after.tracks.all().iter().find(|t| t.name == "Pads").unwrap();
+    assert_eq!((keys.id, pads.id), (TrackId(4), TrackId(5)));
+    assert_eq!(after.mixer.strip(pads.id).gain, 10f64.powf(-3.0 / 20.0));
+    // Saved again, they have their ids in the text.
+    assert!(to_text(&after).contains("{id 4, name Keys}"));
+}
+
+// ── import ──────────────────────────────────────────────────────────────
+
+#[test]
+fn importing_the_file_just_saved_changes_nothing() {
+    let song = song();
+    assert_eq!(import(&to_text(&song), &song), Ok(Vec::new()));
+}
+
+#[test]
+fn editing_one_gain_is_exactly_one_action() {
+    let song = song();
+    let text = to_text(&song).replace("{id 1, name Drums, gain -3.098039199714864dB,", "{id 1, name Drums, gain -3dB,");
+    assert_eq!(import(&text, &song), Ok(vec![
+        MixerAction::SetVolume {
+            id: TrackId(1).into(),
+            gain: 10f64.powf(-3.0 / 20.0),
+        }
+        .into()
+    ]));
+}
+
+#[test]
+fn removing_a_tracks_line_removes_the_track() {
+    let song = song();
+    let text = to_text(&song);
+    let bass = text.lines().find(|line| line.contains("name Bass")).unwrap();
+    let text = text.replace(&format!("{bass}\n"), "");
+    let actions = import(&text, &song).unwrap();
+    assert!(actions.contains(&TrackAction::RemoveTrack { id: TrackId(3) }.into()), "{actions:?}");
+    let after = song.apply_all(&actions).unwrap();
+    assert!(after.tracks.get(TrackId(3)).is_none());
+    // What hung on it went with it: its sends, and the envelope on it.
+    assert!(after.routing.sends().is_empty());
+    assert!(after.automation.get(EnvelopeId(3)).is_none());
+    assert_eq!(import(&to_text(&after), &after), Ok(Vec::new()));
+}
+
+#[test]
+fn every_kind_of_edit_lands_exactly() {
+    let song = song();
+    let text = to_text(&song)
+        .replace("name Drums", "name Drum-Kit")
+        .replace("{id 2, name \"Kick \\\"In\\\"\", parent 1}", "{id 2, name Kick, parent 3}")
+        .replace("at 1, length", "at 1.5, length")
+        .replace("tempo {bpm 96.5,", "tempo {bpm 100,")
+        .replace("name Verse 1", "name Chorus")
+        .replace("\"Verse 1\"", "Chorus")
+        .replace("effect clap:fts.limit", "effect clap:fts.clip")
+        .replace("params ((3 0.75))", "params ((3 0.5) (4 1))")
+        .replace("points ((0 0.5) (2 1 bezier -0.5))", "points ((0 0.25))");
+    let target = from_text(&text).unwrap();
+    let actions = import(&text, &song).unwrap();
+    assert_eq!(song.apply_all(&actions).unwrap(), target);
+    // Edits, not a rebuild.
+    assert!(actions.len() < 20, "{actions:?}");
+    assert!(actions.contains(&TrackAction::RenameTrack {
+        id: TrackId(1),
+        name: "Drum-Kit".into()
+    }
+    .into()));
+}
+
+#[test]
+fn an_import_from_nothing_builds_the_project() {
+    let song = song();
+    let actions = import(&to_text(&song), &ProjectState::default()).unwrap();
+    assert_eq!(ProjectState::default().apply_all(&actions).unwrap(), song);
+}
+
+// ── refusals ────────────────────────────────────────────────────────────
+
+fn refusal(text: &str) -> TextError {
+    from_text(text).expect_err("refused")
+}
+
+#[test]
+fn bad_text_is_refused_with_where() {
+    let good = to_text(&ProjectState::from_parts([Track::new(TrackId(1), "One")], []));
+    let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, colour red}"));
+    assert_eq!((error.line, error.column), (7, 22), "{error}");
+    assert_eq!(error.problem, Problem::UnknownField { name: "colour".into() });
+
+    let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, gain loud}"));
+    assert!(matches!(error.problem, Problem::Expected { .. }), "{error}");
+    assert_eq!(error.line, 7);
+
+    let error = refusal(&good.replace("version 1", "version 7"));
+    assert_eq!(error.problem, Problem::Version { found: "7".into() });
+
+    let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One"));
+    assert!(matches!(error.problem, Problem::Syntax { .. }), "{error}");
+
+    let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One}\n    {id 1, name Two}"));
+    assert_eq!(error.problem, Problem::Repeated { what: "track", id: 1 });
+    assert_eq!(error.line, 8);
+
+    let error = refusal(&good.replace("items ()", "items (\n    {id 4, track 9, kind audio, at 0, length 1}\n)"));
+    assert!(matches!(error.problem, Problem::NotKept { what: "item", .. }), "{error}");
+
+    let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, pan 3}"));
+    assert!(matches!(error.problem, Problem::NotKept { what: "track", .. }), "{error}");
+
+    let error = refusal("tracks ()\n");
+    assert_eq!(error.problem, Problem::Missing { field: "version" });
+}
+
+// ── random projects ─────────────────────────────────────────────────────
+
+fn name() -> impl Strategy<Value = String> {
+    prop_oneof![
+        "[A-Za-z0-9 _.:#=+\\-]{0,12}",
+        any::<String>().prop_map(|s| s.chars().take(8).collect()),
+        Just("true".to_string()),
+        Just("r#x".to_string()),
+        Just("#1".to_string()),
+        Just("// not a comment".to_string()),
+        Just("12".to_string()),
+    ]
+}
+
+fn unit() -> impl Strategy<Value = f64> {
+    prop_oneof![0.0..=1.0f64, Just(0.0), Just(1.0), Just(0.5)]
+}
+
+fn strip(track: bool) -> impl Strategy<Value = Strip> {
+    (
+        prop_oneof![0.0..=4.0f64, Just(1.0), Just(0.5), Just(0.0)],
+        -1.0..=1.0f64,
+        any::<[bool; 4]>(),
+        prop_oneof![Just(Monitoring::Off), Just(Monitoring::On), Just(Monitoring::Auto)],
+        prop_oneof![
+            Just(None),
+            (0u32..8).prop_map(|channel| Some(Input::Audio { channel })),
+            (proptest::option::of(0u8..4), proptest::option::of(0u8..16)).prop_map(|(device, channel)| Some(Input::Midi { device, channel })),
+        ],
+    )
+        .prop_map(move |(gain, pan, [muted, soloed, inverted, armed], monitoring, input)| Strip {
+            gain,
+            pan,
+            muted,
+            soloed: soloed && track,
+            inverted,
+            armed: armed && track,
+            monitoring: if track { monitoring } else { Monitoring::Off },
+            input: if track { input } else { None },
+        })
+}
+
+fn project() -> impl Strategy<Value = ProjectState> {
+    let tracks = proptest::collection::vec((name(), any::<prop::sample::Index>(), any::<bool>(), strip(true), any::<bool>()), 0..5);
+    let items = proptest::collection::vec(
+        (
+            any::<prop::sample::Index>(),
+            0.0..100.0f64,
+            0.01..10.0f64,
+            0.0..5.0f64,
+            0.5..2.0f64,
+            unit(),
+            unit(),
+            any::<bool>(),
+            proptest::collection::btree_map("[a-z]{1,6}", prop_oneof![
+                any::<bool>().prop_map(KindValue::Flag),
+                (-1e6..1e6f64).prop_map(KindValue::Number),
+                name().prop_map(KindValue::Text),
+            ], 0..3),
+        ),
+        0..5,
+    );
+    let tempo = (
+        30.0..300.0f64,
+        (1u32..13, prop_oneof![Just(2u32), Just(4), Just(8), Just(16)]),
+        proptest::collection::vec((0.1..100.0f64, 30.0..300.0f64, any::<bool>(), 0u8..3, -1.0..1.0f64), 0..3),
+    );
+    let marks = proptest::collection::vec(
+        (
+            0.0..100.0f64,
+            0.0..10.0f64,
+            any::<bool>(),
+            name(),
+            proptest::option::of(any::<u32>()),
+            proptest::option::of(0u32..4),
+            proptest::option::of(0u32..99),
+        ),
+        0..4,
+    );
+    let sends = proptest::collection::vec(
+        (
+            any::<prop::sample::Index>(),
+            any::<prop::sample::Index>(),
+            any::<bool>(),
+            unit(),
+            -1.0..1.0f64,
+            any::<[bool; 3]>(),
+            0u8..3,
+            proptest::option::of((0u32..4, 1u32..4)),
+            proptest::option::of((proptest::option::of(0u8..16), proptest::option::of(0u8..16))),
+        ),
+        0..3,
+    );
+    let effects = proptest::collection::vec(
+        (
+            0u8..5,
+            any::<prop::sample::Index>(),
+            "[a-z]{1,4}:[a-z.]{1,8}",
+            name(),
+            any::<[bool; 2]>(),
+            unit(),
+            proptest::collection::btree_map(0u32..8, unit(), 0..3),
+            proptest::option::of(name()),
+        ),
+        0..4,
+    );
+    let envelopes = proptest::collection::vec(
+        (
+            0u8..6,
+            any::<prop::sample::Index>(),
+            0u8..7,
+            any::<[bool; 2]>(),
+            proptest::option::of(0u32..200),
+            proptest::collection::vec((0.0..100.0f64, unit(), 0u8..6, -1.0..1.0f64), 0..4),
+        ),
+        0..4,
+    );
+    (tracks, items, tempo, marks, sends, effects, envelopes, strip(false), proptest::collection::vec(name(), 0..3)).prop_map(
+        |(tracks, items, tempo, marks, sends, effects, envelopes, master, lanes)| {
+            let mut parts = Parts {
+                master,
+                ..Parts::default()
+            };
+            for (n, (name, parent, has_parent, strip, parent_send)) in tracks.iter().enumerate() {
+                let id = TrackId(n as u64 + 1);
+                let parent = (*has_parent && n > 0).then(|| TrackId(parent.index(n) as u64 + 1));
+                parts.tracks.push(TrackEntry {
+                    track: Track {
+                        id,
+                        name: name.clone(),
+                        parent,
+                    },
+                    strip: *strip,
+                });
+                if !parent_send {
+                    parts.parent_send_off.push(id);
+                }
+            }
+            let track_count = tracks.len();
+            if track_count > 0 {
+                for (n, (track, at, length, offset, rate, fade_in, fade_out, muted, data)) in items.into_iter().enumerate() {
+                    let mut item = Item::new(ItemId(n as u64 + 10), TrackId(track.index(track_count) as u64 + 1), "audio", at, length);
+                    item.offset = offset;
+                    item.rate = rate;
+                    item.fade_in = Fade::linear(fade_in * length / 2.0);
+                    item.fade_out = Fade::linear(fade_out * length / 2.0);
+                    item.muted = muted;
+                    item.data = data;
+                    parts.items.push(item);
+                }
+            }
+            let (bpm, (numerator, denominator), points) = tempo;
+            parts.tempo = tempo_map::TempoMap::default()
+                .apply(&TempoAction::ReplaceTempoMap {
+                    bpm,
+                    signature: TimeSignature::new(numerator, denominator),
+                    points: points
+                        .into_iter()
+                        .map(|(at, bpm, signed, shape, tension)| TempoPoint {
+                            at,
+                            bpm,
+                            signature: signed.then(|| TimeSignature::new(3, 4)),
+                            shape: [TempoShape::Hold, TempoShape::Linear, TempoShape::Bezier][shape as usize],
+                            tension,
+                        })
+                        .collect(),
+                })
+                .expect("a valid tempo map");
+            let (mut markers, mut regions) = (Vec::new(), Vec::new());
+            for (n, (at, length, region, name, color, lane, number)) in marks.into_iter().enumerate() {
+                let id = MarkId(n as u64 + 1);
+                if region {
+                    regions.push(Region {
+                        color,
+                        lane,
+                        number,
+                        ..Region::new(id, at, at + length + 0.01, name)
+                    });
+                } else {
+                    markers.push(Marker {
+                        color,
+                        lane,
+                        number,
+                        ..Marker::new(id, at, name)
+                    });
+                }
+            }
+            let mut lanes = lanes;
+            while lanes.last().is_some_and(String::is_empty) {
+                lanes.pop();
+            }
+            parts.marks = Marks::from_parts(markers, regions, lanes);
+            if track_count > 0 {
+                for (n, (from, to, hardware, gain, pan, [muted, mono, inverted], tap, audio, midi)) in sends.into_iter().enumerate() {
+                    let from = TrackId(from.index(track_count) as u64 + 1);
+                    let to = TrackId(to.index(track_count) as u64 + 1);
+                    let mut send = Send::to_track(SendId(n as u64 + 1), from, to);
+                    if hardware {
+                        send.to = Destination::Hardware {
+                            outputs: Channels { start: 0, count: 2 },
+                        };
+                    }
+                    send.gain = gain;
+                    send.pan = pan;
+                    (send.muted, send.mono, send.inverted) = (muted, mono, inverted);
+                    send.tap = [Tap::PostFader, Tap::PreFader, Tap::PreFx][tap as usize];
+                    send.audio = audio.map(|(start, count)| Channels { start, count });
+                    send.midi = midi.map(|(from_channel, to_channel)| MidiRoute { from_channel, to_channel });
+                    parts.sends.push(send);
+                }
+            }
+            for (n, (chain, owner, effect, name, [enabled, offline], wet, params, state)) in effects.into_iter().enumerate() {
+                let chain = match (chain, track_count, parts.items.len()) {
+                    (0, t, _) if t > 0 => Chain::Track(TrackId(owner.index(t) as u64 + 1)),
+                    (1, t, _) if t > 0 => Chain::Input(TrackId(owner.index(t) as u64 + 1)),
+                    (2, _, i) if i > 0 => Chain::Item(parts.items[owner.index(i)].id),
+                    (3, ..) => Chain::Monitoring,
+                    _ => Chain::Master,
+                };
+                let slot = Slot {
+                    enabled,
+                    offline,
+                    wet,
+                    params: params.into_iter().map(|(index, value)| ParamValue { index, value }).collect(),
+                    state,
+                    ..Slot::new(SlotId(n as u64 + 1), EffectId::new(effect), name)
+                };
+                match parts.fx.iter_mut().find(|c| c.chain == chain) {
+                    Some(chains) => chains.slots.push(slot),
+                    None => parts.fx.push(ChainSlots { chain, slots: vec![slot] }),
+                }
+            }
+            for (n, (kind, owner, mode, [visible, armed], height, points)) in envelopes.into_iter().enumerate() {
+                let target = match (kind, track_count, parts.sends.len()) {
+                    (0, t, _) if t > 0 => Target::Volume(TrackId(owner.index(t) as u64 + 1)),
+                    (1, t, _) if t > 0 => Target::Mute(TrackId(owner.index(t) as u64 + 1)),
+                    (2, _, s) if s > 0 => Target::SendPan(parts.sends[owner.index(s)].id),
+                    (3, t, _) if t > 0 => Target::Other {
+                        track: TrackId(owner.index(t) as u64 + 1),
+                        name: "Width \"x\"".into(),
+                    },
+                    (4, ..) => Target::MasterPan,
+                    _ => Target::MasterVolume,
+                };
+                parts.envelopes.push(Envelope {
+                    mode: [
+                        Mode::TrimRead,
+                        Mode::Read,
+                        Mode::Touch,
+                        Mode::Latch,
+                        Mode::LatchPreview,
+                        Mode::Write,
+                        Mode::Off,
+                    ][mode as usize],
+                    visible,
+                    armed,
+                    height,
+                    points: points
+                        .into_iter()
+                        .map(|(at, value, shape, tension)| Point {
+                            shape: [
+                                Shape::Linear,
+                                Shape::Square,
+                                Shape::SlowStartEnd,
+                                Shape::FastStart,
+                                Shape::FastEnd,
+                                Shape::Bezier,
+                            ][shape as usize],
+                            tension,
+                            ..Point::new(at, value)
+                        })
+                        .collect(),
+                    ..Envelope::new(EnvelopeId(n as u64 + 1), target)
+                });
+            }
+            ProjectState::from(parts)
+        },
+    )
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1024))]
+
+    #[test]
+    fn a_random_project_round_trips(project in project()) {
+        let text = to_text(&project);
+        let read = from_text(&text);
+        prop_assert_eq!(read.as_ref(), Ok(&project), "{}", text);
+        prop_assert_eq!(to_text(&read.unwrap()), text);
+        prop_assert_eq!(import(&to_text(&project), &project), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn an_import_between_two_random_projects_lands_on_the_second(from in project(), to in project()) {
+        let actions = import(&to_text(&to), &from).unwrap();
+        prop_assert_eq!(from.apply_all(&actions), Ok(to));
+    }
+
+    #[test]
+    fn any_text_is_read_or_refused_never_a_panic(text in any::<String>()) {
+        let _ = from_text(&text); // either is fine: it mustn't panic
+    }
+
+    #[test]
+    fn a_saved_file_cut_anywhere_is_read_or_refused(project in project(), cut in any::<prop::sample::Index>()) {
+        let text = to_text(&project);
+        let at = cut.index(text.len() + 1);
+        if text.is_char_boundary(at) {
+            let _ = from_text(&text[..at]); // either is fine: it mustn't panic
+        }
+    }
+}

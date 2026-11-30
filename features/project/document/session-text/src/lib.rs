@@ -1,0 +1,206 @@
+//! The session as text: `<name>.session`, the readable, scriptable file a
+//! session folder holds beside its history. Written from the project on
+//! save ([`to_text`]); read back ([`from_text`]); imported as the actions
+//! that take the project as it is to the project the text describes
+//! ([`import`]), run as one step.
+//!
+//! The syntax is [Styx](https://styx.bearcove.eu): one section per part of
+//! the project, one line per thing in it, every thing with an id written
+//! with it, fields at their defaults left out. Times are seconds (the
+//! contracts keep seconds, not bars), gains are dB when the dB reads back
+//! as exactly the same gain and the exact factor when it doesn't.
+//!
+//! ```text
+//! version 1
+//! tempo {bpm 120, signature 4/4}
+//! tracks (
+//!     {id 1, name Drums, gain -6dB, pan -0.5}
+//! )
+//! items (
+//!     {id 10, track 1, kind audio, at 1, length 2, data {source "kick.wav"}}
+//! )
+//! ```
+//!
+//! Not written: what isn't the document's. Presence and the view
+//! (`timeline`: the playhead, the selection, the zoom) are never saved.
+
+mod diff;
+mod read;
+mod words;
+mod write;
+
+use std::collections::BTreeSet;
+
+use automation::Target;
+use fx_chain::{Chain, SlotId};
+use item::ItemId;
+use project::{ProjectAction, ProjectError, ProjectState};
+use routing::{Destination, Send, SendId};
+use track::TrackId;
+
+pub use diff::changes;
+pub use read::{Kind, Place};
+pub use write::to_text;
+
+/// The format's version: the number on the text's `version` line.
+pub const VERSION: u32 = 1;
+
+/// Why session text was refused, and where.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[error("line {line}, column {column}: {problem}")]
+pub struct TextError {
+    pub line: u32,
+    pub column: u32,
+    pub problem: Problem,
+}
+
+/// What was wrong with the text.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum Problem {
+    #[error("it isn't Styx: {why}")]
+    Syntax { why: String },
+    #[error("it's version {found} of the format; this build reads version {VERSION}")]
+    Version { found: String },
+    #[error("there's no field or section called `{name}` here")]
+    UnknownField { name: String },
+    #[error("`{field}` is missing")]
+    Missing { field: &'static str },
+    #[error("expected {what}, found `{found}`")]
+    Expected { what: &'static str, found: String },
+    #[error("there are two of {what} {id}")]
+    Repeated { what: &'static str, id: u64 },
+    #[error("the project can't hold this {what} as written: {why}")]
+    NotKept { what: &'static str, why: &'static str },
+    #[error("refused: {why}")]
+    Refused { why: ProjectError },
+}
+
+/// Read session text into the project it describes. An entry with no id
+/// gets the next free one.
+pub fn from_text(text: &str) -> Result<ProjectState, TextError> {
+    let read = read::read(text, &ProjectState::default())?;
+    kept(&read, &ProjectState::default())
+}
+
+/// The actions that take `current` to the project `text` describes:
+/// nothing for what's the same, the contract's own edit for a changed
+/// field, a removal for what the text no longer has, an addition for what
+/// it newly has. Run them as one step: one undo.
+pub fn import(text: &str, current: &ProjectState) -> Result<Vec<ProjectAction>, TextError> {
+    let read = read::read(text, current)?;
+    let target = kept(&read, current)?;
+    Ok(changes(current, &target))
+}
+
+/// The project the parts make, refused at the first thing the contracts'
+/// rules drop or change: a track in a loop of folders, a gain out of range,
+/// an item on a track that isn't there. What hangs on something the text
+/// removed from `current` (a removed track's items, sends, effects and
+/// envelopes) goes with it, as the contract's removal takes it.
+fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextError> {
+    let mut parts = read.parts.clone();
+    let tracks: BTreeSet<TrackId> = parts.tracks.iter().map(|entry| entry.track.id).collect();
+    let track_gone = |id: TrackId| current.tracks.get(id).is_some() && !tracks.contains(&id);
+    parts.items.retain(|item| !track_gone(item.track));
+    let items: BTreeSet<ItemId> = parts.items.iter().map(|item| item.id).collect();
+    let item_gone = |id: ItemId| current.items.get(id).is_some() && !items.contains(&id);
+    let sends: BTreeSet<SendId> = parts.sends.iter().map(|send| send.id).collect();
+    let send_gone = |send: &Send| {
+        let to = match send.to {
+            Destination::Track { track, .. } => track_gone(track),
+            Destination::Hardware { .. } => false,
+        };
+        track_gone(send.from) || to
+    };
+    let slots: BTreeSet<SlotId> = parts.fx.iter().flat_map(|c| c.slots.iter().map(|s| s.id)).collect();
+    let chain_gone = |chain: Chain| match chain {
+        Chain::Track(track) | Chain::Input(track) => track_gone(track),
+        Chain::Item(item) => item_gone(item) || current.items.get(item).is_some_and(|item| track_gone(item.track)),
+        Chain::Master | Chain::Monitoring => false,
+    };
+    let target_gone = |target: &Target| match target {
+        Target::SendVolume(send) | Target::SendPan(send) | Target::SendMute(send) => {
+            !sends.contains(send) || parts.sends.iter().any(|s| s.id == *send && send_gone(s))
+        }
+        Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) => item_gone(*item),
+        Target::Parameter { slot, .. } => {
+            !slots.contains(slot) || parts.fx.iter().any(|c| chain_gone(c.chain) && c.slots.iter().any(|s| s.id == *slot))
+        }
+        Target::MasterVolume | Target::MasterPan => false,
+        Target::Volume(_)
+        | Target::VolumePreFx(_)
+        | Target::Pan(_)
+        | Target::PanPreFx(_)
+        | Target::Width(_)
+        | Target::WidthPreFx(_)
+        | Target::Mute(_)
+        | Target::Other { .. } => target.track().is_some_and(track_gone),
+    };
+    let project = ProjectState::from(parts.clone());
+    let parts = &parts;
+    let at = |kind: Kind, id: u64| read.places.get(&(kind, id)).copied().unwrap_or_default();
+    let refuse = |place: Place, what: &'static str, why: &'static str| TextError {
+        line: place.line,
+        column: place.column,
+        problem: Problem::NotKept { what, why },
+    };
+    for entry in &parts.tracks {
+        let id = entry.track.id;
+        if project.tracks.get(id) != Some(&entry.track) {
+            return Err(refuse(at(Kind::Track, id.0), "track", "its parent isn't a track, or makes a loop of folders"));
+        }
+        if project.mixer.strip(id) != entry.strip {
+            return Err(refuse(at(Kind::Track, id.0), "track", "a level, pan or input is out of range"));
+        }
+    }
+    if project.mixer.master != parts.master {
+        return Err(refuse(read.master, "master", "a level or pan is out of range, or it arms, monitors or has an input"));
+    }
+    for item in &parts.items {
+        if !project.tracks.get(item.track).is_some() {
+            return Err(refuse(at(Kind::Item, item.id.0), "item", "its track isn't there"));
+        }
+        if project.items.get(item.id) != Some(item) || !item.is_valid() {
+            return Err(refuse(at(Kind::Item, item.id.0), "item", "it's off the timeline, empty, or its fades don't fit"));
+        }
+    }
+    for marker in parts.marks.markers() {
+        if !marker.at.is_finite() {
+            return Err(refuse(at(Kind::Marker, marker.id.0), "marker", "its time isn't a time"));
+        }
+    }
+    if parts.marks.markers().len() + parts.marks.regions().len()
+        != read.places.keys().filter(|(kind, _)| *kind == Kind::Marker).count()
+    {
+        let place = read
+            .places
+            .iter()
+            .find(|((kind, id), _)| *kind == Kind::Marker && project.marks.marker(marker::MarkId(*id)).is_none() && project.marks.region(marker::MarkId(*id)).is_none())
+            .map(|(_, place)| *place)
+            .unwrap_or_default();
+        return Err(refuse(place, "marker or region", "its times aren't times, or a region ends before it starts"));
+    }
+    for send in parts.sends.iter().filter(|send| !send_gone(send)) {
+        if project.routing.send(send.id) != Some(send) {
+            return Err(refuse(at(Kind::Send, send.id.0), "send", "a track isn't there, it makes a feedback loop, or a value is out of range"));
+        }
+    }
+    for chains in parts.fx.iter().filter(|chains| !chain_gone(chains.chain)) {
+        for slot in &chains.slots {
+            if project.fx.slot(slot.id) != Some((chains.chain, slot)) {
+                return Err(refuse(at(Kind::Effect, slot.id.0), "effect", "what it's on isn't there, it names no effect, or a value is out of range"));
+            }
+        }
+    }
+    for envelope in parts.envelopes.iter().filter(|envelope| !target_gone(&envelope.target)) {
+        let mut sorted = envelope.clone();
+        sorted.points.sort_by(|a, b| a.at.total_cmp(&b.at));
+        if project.automation.get(envelope.id) != Some(&sorted) {
+            return Err(refuse(at(Kind::Envelope, envelope.id.0), "envelope", "what it moves isn't there, another envelope moves it, or a point is out of range"));
+        }
+    }
+    Ok(project)
+}
+
+#[cfg(test)]
+mod tests;

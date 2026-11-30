@@ -1,0 +1,12 @@
+[package]
+name = "session-history"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The session folder: the project's history in Turso (.session-history), the source of truth, and <name>.session written from it on save and imported back"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]

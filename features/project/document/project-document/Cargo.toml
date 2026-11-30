@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "The project as a shared Loro document: every action applied by the contract's rule and stored by diffing, undo per person, changes as bytes to send"
+description = "The project as a shared Loro document in memory: every action applied by the contract's rule and stored by diffing, undo per person, changes as bytes to send"
 
 [package.metadata.style]
 kind = "impl"
@@ -12,19 +12,16 @@ kind = "impl"
 [dependencies]
 project.workspace = true
 track.workspace = true
-item.workspace = true
-loro.workspace = true
-tempo-map.workspace = true
-marker.workspace = true
-routing.workspace = true
-mixer.workspace = true
-fx-chain.workspace = true
-automation.workspace = true
-# Each record's fields, through its JSON form.
-serde = { workspace = true, features = ["std"] }
-serde_json.workspace = true
+# The document's layout, shared with `session-history`.
+loro-project.workspace = true
 
 [dev-dependencies]
 # The contracts' promises (tests/conformance.rs).
 project-conformance.workspace = true
 track-conformance.workspace = true
+item.workspace = true
+marker.workspace = true
+mixer.workspace = true
+routing.workspace = true
+# A document from an older layout, written by hand.
+loro.workspace = true
