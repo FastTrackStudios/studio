@@ -30,6 +30,7 @@ use architect::{Traced, rt::BlockStats};
 use audio::{Audio, AudioBuffer};
 use audio_device::{AudioDevice, DeviceError, Status};
 use audio_item::{AudioItemAction, AudioItemError};
+use midi_item::{MidiItemAction, MidiItemError};
 use audio_item_document::AudioItemDocument;
 use audio_item_player::AudioItems;
 use graph::{Changes, Description, GraphError, NodeId};
@@ -94,6 +95,7 @@ pub enum EngineAction {
     Transport(TransportAction),
     Project(ProjectAction),
     AudioItem(AudioItemAction),
+    MidiItem(MidiItemAction),
 }
 
 /// Why an action was refused: its own contract's error.
@@ -106,6 +108,8 @@ pub enum EngineError {
     Project(#[from] ProjectError),
     #[error(transparent)]
     AudioItem(#[from] AudioItemError),
+    #[error(transparent)]
+    MidiItem(#[from] MidiItemError),
 }
 
 /// The JSON Schema of every action: the command line's and MCP's lists.
@@ -443,6 +447,13 @@ impl Engine {
                 let action = action.to_item_action(&self.project.state().items)?;
                 Ok(self.project.execute(action.into())?)
             }
+            // A MIDI edit is the item actions its contract says, against
+            // the items and the tempo map as they are, run as one step.
+            EngineAction::MidiItem(action) => {
+                let state = self.project.state();
+                let actions = action.to_item_actions(&state.items, &state.tempo)?;
+                Ok(self.project.execute_all(actions.into_iter().map(ProjectAction::from).collect())?)
+            }
         }
     }
 
@@ -469,12 +480,14 @@ impl Engine {
             | Action::Recording(_)
             | Action::Group(_)
             | Action::MixSnapshot(_)
+            | Action::Timebase(_)
             | Action::History(_) => {
                 let project = action.project().expect("each of these is a project action");
                 self.project.execute(project).map(|()| None).map_err(Refusal::from)
             }
             Action::Transport(action) => self.transport.execute(action.clone()).map(|()| None).map_err(Refusal::from),
             Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
+            Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
@@ -669,6 +682,7 @@ impl From<EngineError> for actions::Refusal {
             EngineError::Transport(why) => why.into(),
             EngineError::Project(why) => why.into(),
             EngineError::AudioItem(why) => why.into(),
+            EngineError::MidiItem(why) => why.into(),
         }
     }
 }

@@ -21,7 +21,7 @@
    0 chord-chart-view
    0 clap-extensions
   12 color-palette
-  31 comping
+  34 comping
    4 components
    3 control-surface
    0 cradle-mix
@@ -57,7 +57,7 @@
   16 group
    0 hits-dsp
    1 interchange
-  30 item
+  33 item
    3 key-bindings
    0 key-profiles
    1 keyboard-focus
@@ -91,10 +91,13 @@
   11 mic-modeling-dsp
    0 mic-modeling-view
    6 midi
+   0 midi-conventions
    5 midi-device
    1 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
+   6 midi-item
+   0 midi-item-document
   16 mix-snapshot
   21 mixer
    1 mixer-view
@@ -119,7 +122,7 @@
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  54 processor
+  57 processor
    5 processor-conformance
   15 project
    3 project-conformance
@@ -164,17 +167,18 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-  21 tempo-map
+  37 tempo-map
   14 theme
-  64 time
+  68 time
    2 time-conformance
+  34 timebase
    0 timecode
    8 timeline
    1 timeline-editing
    0 timeline-state
    0 timeline-view
    1 timeline-view-model
-  37 track
+  41 track
    2 track-conformance
    2 track-fader
    0 track-template

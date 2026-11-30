@@ -110,3 +110,43 @@ fn each_action_is_checked_against_the_ones_before_through_the_assembly() {
     assert_eq!(engine.transport.execute(Play), Ok(()));
     assert_eq!(engine.transport.execute(Play), Err(transport::TransportError::AlreadyPlaying));
 }
+
+/// A MIDI edit through the engine is the item actions its contract says,
+/// run as one step: a note added is in the item's content, and one undo
+/// takes it back.
+#[test]
+fn a_midi_edit_runs_as_its_item_actions_in_one_step() {
+    use item::ItemId;
+    use midi_item::{MidiItem, MidiItemAction, NewNote, Note, NoteId};
+    use project::{HistoryAction, Project, ProjectAction};
+    use studio_engine::EngineAction;
+    use track::{Track, TrackAction, TrackId};
+    let engine = offline();
+    let project = |action: ProjectAction| engine.execute(EngineAction::Project(action)).expect("allowed");
+    project(TrackAction::AddTrack { track: Track::new(TrackId(1), "Keys") }.into());
+    let item = MidiItem::default().item(ItemId(1), TrackId(1), 0.0, 2.0);
+    project(item::ItemAction::AddItem { item }.into());
+    let note = Note {
+        start: 0,
+        length: 480,
+        pitch: 60,
+        velocity: 100,
+        channel: 0,
+        muted: false,
+        release: 64,
+    };
+    engine
+        .execute(EngineAction::MidiItem(MidiItemAction::AddNotes {
+            id: ItemId(1),
+            notes: vec![NewNote { id: NoteId(1), note }],
+        }))
+        .expect("a note added");
+    let content = |engine: &studio_engine::Engine| MidiItem::of(engine.project.state().items.get(ItemId(1)).expect("the item")).expect("MIDI");
+    assert_eq!(content(&engine).notes.get(&NoteId(1)), Some(&note));
+    // Refused by the MIDI contract's own rule: no such item.
+    assert!(engine
+        .execute(EngineAction::MidiItem(MidiItemAction::RemoveNotes { id: ItemId(9), notes: vec![NoteId(1)] }))
+        .is_err());
+    project(ProjectAction::History(HistoryAction::Undo));
+    assert!(content(&engine).notes.is_empty(), "one undo takes the edit back");
+}

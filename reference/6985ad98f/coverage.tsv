@@ -135,7 +135,7 @@ action	MIX_VARIANT_PICK	missing: mix-variants
 action	MIX_VARIANT_PREV	missing: mix-variants
 action	MIX_VARIANT_RATE	missing: mix-variants
 action	MIX_VARIANT_SWITCH	missing: mix-variants
-action	NOTES_WRITE	missing: midi-item
+action	NOTES_WRITE	covered: midi_item.remove_notes, midi_item.add_notes, midi_item.remove_events, midi_item.add_events	one step through the engine; the active take is the item's content
 action	ORGANIZE_PRESS	missing: chart	its marks are marker and tempo actions; regenerating the guide is the chart's
 action	PERF_RECENT	missing: telemetry
 action	POI_ADD	missing: marker	a point of interest: a mark with a note and done

@@ -12,7 +12,8 @@
 use automation::{AutomationAction, Envelope};
 use fx_chain::{FxAction, Slot};
 use comping::{Choice, Comp, Comping, CompingAction, Edge, LaneId};
-use item::{Item, ItemAction, Take};
+use item::{FadeEnd, Item, ItemAction, Take};
+use timebase::TimebaseAction;
 use marker::{Marker, MarkerAction, Region};
 use group::{Group, GroupAction, GroupId};
 use mix_snapshot::{Snapshot, SnapshotAction};
@@ -35,13 +36,16 @@ pub fn changes(from: &ProjectState, to: &ProjectState) -> Vec<ProjectAction> {
     plan.removals(to);
     plan.tracks(to);
     plan.mixer(to);
+    // The tempo map and timebases before the items: a tempo edit moves
+    // items on beats, which the item edits then put where the text has them.
+    plan.tempo(&to.tempo);
+    plan.timebases(to);
     // Lanes before what sits on them; lanes go only once nothing does.
     plan.compings_grow(to, |owner| matches!(owner, Owner::Track(_)));
     plan.items(to);
     plan.compings_grow(to, |owner| matches!(owner, Owner::Item(_)));
     plan.takes(to);
     plan.compings_shrink(to);
-    plan.tempo(&to.tempo);
     for action in from.recording.actions_to(&to.recording) {
         plan.push(action);
     }
@@ -578,6 +582,21 @@ impl Plan {
         }
     }
 
+    /// The project's timebase and each track's.
+    fn timebases(&mut self, to: &ProjectState) {
+        if self.state.timebases.project != to.timebases.project {
+            self.push(TimebaseAction::SetProjectTimebase {
+                timebase: to.timebases.project,
+            });
+        }
+        for track in to.tracks.all() {
+            let will = to.timebases.track(track.id);
+            if self.state.timebases.track(track.id) != will {
+                self.push(TimebaseAction::SetTrackTimebase { track: track.id, timebase: will });
+            }
+        }
+    }
+
     fn tempo(&mut self, to: &TempoMap) {
         if self.state.tempo == *to {
             return;
@@ -916,12 +935,20 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
     if now.kind != to.kind {
         return Vec::new(); // never the same item: removed and added
     }
+    // A locked item moves for nobody: unlocked for the edits, locked again after.
+    if now.locked {
+        edits.push(ItemAction::SetItemLock { id, locked: false });
+    }
     let mut length = now.length;
     if now.rate != to.rate {
         edits.push(ItemAction::SetRate { id, rate: to.rate });
         length *= now.rate / to.rate;
     }
-    if now.offset != to.offset || length != to.length {
+    let placed = now.track == to.track && now.position == to.position && length == to.length;
+    if placed && now.offset != to.offset {
+        // Only where its content starts: slipped under it.
+        edits.push(ItemAction::SlipItem { id, offset: to.offset });
+    } else if now.offset != to.offset || length != to.length {
         let start = now.position + (to.offset - now.offset) / to.rate;
         edits.push(ItemAction::TrimItem {
             id,
@@ -929,19 +956,29 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
             end: start + to.length,
         });
     }
-    if now.track != to.track || now.position != to.position || now.offset != to.offset || length != to.length {
+    if !placed {
         edits.push(ItemAction::MoveItem {
             id,
             track: to.track,
             position: to.position,
         });
     }
-    if now.fade_in != to.fade_in || now.fade_out != to.fade_out || now.rate != to.rate {
+    if now.fade_in.seconds != to.fade_in.seconds || now.fade_out.seconds != to.fade_out.seconds || now.rate != to.rate {
         edits.push(ItemAction::SetFades {
             id,
             fade_in: to.fade_in.seconds,
             fade_out: to.fade_out.seconds,
         });
+    }
+    for (end, was, will) in [(FadeEnd::In, now.fade_in, to.fade_in), (FadeEnd::Out, now.fade_out, to.fade_out)] {
+        if (was.shape, was.curve) != (will.shape, will.curve) {
+            edits.push(ItemAction::SetFadeShape {
+                id,
+                end,
+                shape: will.shape,
+                curve: will.curve,
+            });
+        }
     }
     if now.muted != to.muted {
         edits.push(ItemAction::SetItemMute { id, muted: to.muted });
@@ -951,6 +988,55 @@ fn item_edits(now: &Item, to: &Item) -> Vec<ProjectAction> {
     }
     if now.lane != to.lane {
         edits.push(ItemAction::SetItemLane { id, lane: to.lane });
+    }
+    if now.timebase != to.timebase {
+        edits.push(ItemAction::SetItemTimebase { id, timebase: to.timebase });
+    }
+    if now.ruler != to.ruler {
+        edits.push(ItemAction::SetItemRuler { id, ruler: to.ruler });
+    }
+    if now.snap_offset != to.snap_offset {
+        edits.push(ItemAction::SetSnapOffset { id, seconds: to.snap_offset });
+    }
+    if now.group != to.group {
+        edits.push(ItemAction::SetItemGroup { id, group: to.group });
+    }
+    if now.loop_source != to.loop_source {
+        edits.push(ItemAction::SetLoopSource { id, looped: to.loop_source });
+    }
+    if now.reversed != to.reversed {
+        edits.push(ItemAction::SetReverse { id, reversed: to.reversed });
+    }
+    if now.pitch != to.pitch {
+        edits.push(ItemAction::SetPitch { id, semitones: to.pitch });
+    }
+    if now.preserve_pitch != to.preserve_pitch {
+        edits.push(ItemAction::SetPreservePitch { id, preserve: to.preserve_pitch });
+    }
+    if now.stretch_markers != to.stretch_markers {
+        if now.stretch_markers.len() == to.stretch_markers.len() {
+            for (index, (was, will)) in now.stretch_markers.iter().zip(&to.stretch_markers).enumerate() {
+                if was != will {
+                    edits.push(ItemAction::SetStretchMarker {
+                        id,
+                        index: index as u32,
+                        marker: *will,
+                    });
+                }
+            }
+        } else {
+            edits.extend((0..now.stretch_markers.len()).rev().map(|index| ItemAction::RemoveStretchMarker { id, index: index as u32 }));
+            edits.extend(to.stretch_markers.iter().map(|marker| ItemAction::AddStretchMarker { id, marker: *marker }));
+        }
+    }
+    if now.color != to.color {
+        edits.push(ItemAction::SetItemColor { id, color: to.color });
+    }
+    if now.notes != to.notes {
+        edits.push(ItemAction::SetItemNotes { id, notes: to.notes.clone() });
+    }
+    if to.locked {
+        edits.push(ItemAction::SetItemLock { id, locked: true });
     }
     edits.into_iter().map(ProjectAction::from).collect()
 }

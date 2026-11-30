@@ -53,6 +53,7 @@ const SONG: &str = "song";
 const TEMPO: &str = "tempo";
 const RECORDING: &str = "recording";
 const RULER_LANES: &str = "ruler-lanes";
+const TIMEBASE: &str = "timebase";
 const MASTER: &str = "master";
 const MARKERS: &str = "markers";
 const REGIONS: &str = "regions";
@@ -284,6 +285,9 @@ struct TrackRecord {
     look: Look,
     #[serde(default = "yes")]
     parent_send: bool,
+    /// Its items' timebase, when it isn't the project's.
+    #[serde(default)]
+    timebase: Option<timebase::Timebase>,
 }
 
 fn yes() -> bool {
@@ -336,6 +340,7 @@ fn view(doc: &LoroDoc) -> ProjectState {
             },
             strip: record.strip,
             look: record.look,
+            timebase: record.timebase,
         })
         .collect();
     let song = doc.get_map(SONG);
@@ -343,6 +348,10 @@ fn view(doc: &LoroDoc) -> ProjectState {
     let recording = song.get(RECORDING).and_then(|value| read_record(&value.into_value().ok()?)).unwrap_or_default();
     let lanes: Vec<String> = song
         .get(RULER_LANES)
+        .and_then(|value| read_record(&value.into_value().ok()?))
+        .unwrap_or_default();
+    let timebase = song
+        .get(TIMEBASE)
         .and_then(|value| read_record(&value.into_value().ok()?))
         .unwrap_or_default();
     let master = read_record(&doc.get_map(MASTER).get_deep_value()).unwrap_or_default();
@@ -391,6 +400,7 @@ fn view(doc: &LoroDoc) -> ProjectState {
         mixing,
         groups,
         snapshots: MixSnapshots::from_parts(snapshots, head),
+        timebase,
     }
     .into()
 }
@@ -418,15 +428,42 @@ fn read_items(doc: &LoroDoc) -> Vec<Item> {
                 length: number(fields, "length")?,
                 offset: number(fields, "offset").unwrap_or(0.0),
                 rate: number(fields, "rate").unwrap_or(1.0),
-                fade_in: Fade::linear(number(fields, "fade_in").unwrap_or(0.0)),
-                fade_out: Fade::linear(number(fields, "fade_out").unwrap_or(0.0)),
+                fade_in: Fade {
+                    shape: field(fields, "fade_in_shape").unwrap_or_default(),
+                    curve: number(fields, "fade_in_curve").unwrap_or(0.0),
+                    ..Fade::linear(number(fields, "fade_in").unwrap_or(0.0))
+                },
+                fade_out: Fade {
+                    shape: field(fields, "fade_out_shape").unwrap_or_default(),
+                    curve: number(fields, "fade_out_curve").unwrap_or(0.0),
+                    ..Fade::linear(number(fields, "fade_out").unwrap_or(0.0))
+                },
                 muted: flag(fields, "muted"),
                 data,
                 lane: number(fields, "lane").map(|lane| comping::LaneId(lane as u64)),
                 takes: fields.get(TAKES).and_then(read_record).unwrap_or_default(),
+                timebase: field(fields, "timebase").unwrap_or_default(),
+                beats: field(fields, "beats").unwrap_or_default(),
+                ruler: field(fields, "ruler").unwrap_or_default(),
+                snap_offset: number(fields, "snap_offset").unwrap_or(0.0),
+                locked: flag(fields, "locked"),
+                group: number(fields, "group").map(|group| group as u32),
+                loop_source: flag(fields, "loop_source"),
+                reversed: flag(fields, "reversed"),
+                pitch: number(fields, "pitch").unwrap_or(0.0),
+                preserve_pitch: !matches!(fields.get("preserve_pitch"), Some(LoroValue::Bool(false))),
+                stretch_markers: field(fields, "stretch_markers").unwrap_or_default(),
+                color: number(fields, "color").map(|color| color as u32),
+                notes: text(fields, "notes").unwrap_or_default(),
             })
         })
         .collect()
+}
+
+/// A field holding a value of its own (a shape, a ruler, a list), or
+/// `None` when it's missing or a merge left it unreadable.
+fn field<T: DeserializeOwned>(fields: &loro::LoroMapValue, name: &str) -> Option<T> {
+    read_record(fields.get(name)?)
 }
 
 fn kind_value(value: &LoroValue) -> Option<KindValue> {
@@ -479,6 +516,7 @@ fn track_records(project: &ProjectState) -> BTreeMap<String, Fields> {
                 strip: project.mixer.strip(track.id),
                 look: project.mixer.look(track.id),
                 parent_send: project.routing.parent_send(track.id),
+                timebase: project.timebases.track(track.id),
             };
             (track.id.0.to_string(), fields_of(&record))
         })
@@ -525,7 +563,29 @@ fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
         ("lane", item.lane.map_or(LoroValue::Null, |lane| LoroValue::I64(lane.0 as i64))),
         // A take's content and marks change together: one value.
         (TAKES, to_loro(&serde_json::to_value(&item.takes).expect("takes serialize"))),
+        ("fade_in_shape", json(&item.fade_in.shape)),
+        ("fade_in_curve", LoroValue::Double(item.fade_in.curve)),
+        ("fade_out_shape", json(&item.fade_out.shape)),
+        ("fade_out_curve", LoroValue::Double(item.fade_out.curve)),
+        ("timebase", json(&item.timebase)),
+        ("beats", json(&item.beats)),
+        ("ruler", json(&item.ruler)),
+        ("snap_offset", LoroValue::Double(item.snap_offset)),
+        ("locked", LoroValue::Bool(item.locked)),
+        ("group", item.group.map_or(LoroValue::Null, |group| LoroValue::I64(i64::from(group)))),
+        ("loop_source", LoroValue::Bool(item.loop_source)),
+        ("reversed", LoroValue::Bool(item.reversed)),
+        ("pitch", LoroValue::Double(item.pitch)),
+        ("preserve_pitch", LoroValue::Bool(item.preserve_pitch)),
+        // One value: two people moving markers of one item at once keep the later edit whole.
+        ("stretch_markers", json(&item.stretch_markers)),
+        ("color", item.color.map_or(LoroValue::Null, |color| LoroValue::I64(i64::from(color)))),
+        ("notes", LoroValue::from(item.notes.as_str())),
     ]
+}
+
+fn json(value: &impl Serialize) -> LoroValue {
+    to_loro(&serde_json::to_value(value).expect("our own values serialize"))
 }
 
 /// Write the fields of `after` that differ from `before` (all of them for
@@ -565,6 +625,9 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
     }
     if before.recording != after.recording {
         song.insert(RECORDING, to_loro(&serde_json::to_value(after.recording).expect("recording settings serialize")))?;
+    }
+    if before.timebases.project != after.timebases.project {
+        song.insert(TIMEBASE, json(&after.timebases.project))?;
     }
     if before.marks.lanes() != after.marks.lanes() {
         song.insert(RULER_LANES, to_loro(&serde_json::to_value(after.marks.lanes()).expect("names serialize")))?;

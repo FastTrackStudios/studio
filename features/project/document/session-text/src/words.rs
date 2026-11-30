@@ -6,7 +6,9 @@ use automation::{Mode, Shape};
 use group::{Family, Modifier, Role};
 use mix_snapshot::Category;
 use mixer::{Monitoring, PanMode, SoloMode};
+use item::FadeShape;
 use recording::LanePolicy;
+use timebase::Timebase;
 use routing::Tap;
 use tempo_map::TempoShape;
 
@@ -218,6 +220,44 @@ impl Word for Category {
             Category::FxEnabled => "fx-enabled",
             Category::FxParams => "fx-params",
             Category::FxState => "fx-state",
+        }
+    }
+}
+
+impl Word for Timebase {
+    const ALL: &'static [Self] = &[Timebase::Time, Timebase::Beats, Timebase::BeatsPosition, Timebase::BeatsStretch];
+    const WHAT: &'static str = "a timebase (time, beats, beats-position or beats-stretch)";
+    fn word(self) -> &'static str {
+        match self {
+            Timebase::Time => "time",
+            Timebase::Beats => "beats",
+            Timebase::BeatsPosition => "beats-position",
+            Timebase::BeatsStretch => "beats-stretch",
+        }
+    }
+}
+
+impl Word for FadeShape {
+    const ALL: &'static [Self] = &[
+        FadeShape::Linear,
+        FadeShape::FastStart,
+        FadeShape::FastEnd,
+        FadeShape::FastStartSteep,
+        FadeShape::FastEndSteep,
+        FadeShape::SlowStartEnd,
+        FadeShape::SlowStartEndSteep,
+    ];
+    const WHAT: &'static str =
+        "a fade shape (linear, fast-start, fast-end, fast-start-steep, fast-end-steep, slow-start-end or slow-start-end-steep)";
+    fn word(self) -> &'static str {
+        match self {
+            FadeShape::Linear => "linear",
+            FadeShape::FastStart => "fast-start",
+            FadeShape::FastEnd => "fast-end",
+            FadeShape::FastStartSteep => "fast-start-steep",
+            FadeShape::FastEndSteep => "fast-end-steep",
+            FadeShape::SlowStartEnd => "slow-start-end",
+            FadeShape::SlowStartEndSteep => "slow-start-end-steep",
         }
     }
 }

@@ -122,6 +122,9 @@ midi-device = { path = "features/engine/devices/midi-device" }
 midi-device-conformance = { path = "features/engine/devices/midi-device-conformance" }
 midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
+midi-conventions = { path = "features/items/midi/midi-conventions" }
+midi-item = { path = "features/items/midi/midi-item" }
+midi-item-document = { path = "features/items/midi/midi-item-document" }
 mixer = { path = "features/project/mixer/mixer" }
 mixer-view = { path = "features/project/mixer/mixer-view" }
 mixer-view-model = { path = "features/project/mixer/mixer-view-model" }
@@ -194,6 +197,7 @@ tempo-map = { path = "features/project/tempo/tempo-map" }
 theme = { path = "features/ui/kit/theme" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
+timebase = { path = "features/project/tempo/timebase" }
 timecode = { path = "features/session/transport-link/timecode" }
 timeline = { path = "features/project/timeline/timeline" }
 timeline-editing = { path = "features/ui/kit/timeline-editing" }

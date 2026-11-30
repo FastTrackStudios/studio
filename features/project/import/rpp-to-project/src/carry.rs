@@ -46,7 +46,7 @@ pub(crate) fn tempo(file: &ReaperProject) -> TempoMap {
 
 /// REAPER's colour: its native value with `0x1000000` set when one is
 /// chosen; without the flag, the ruler's own.
-fn color(native: i32) -> Option<u32> {
+pub(crate) fn color(native: i32) -> Option<u32> {
     let native = native as u32;
     (native & 0x0100_0000 != 0).then_some(native & 0x00ff_ffff)
 }

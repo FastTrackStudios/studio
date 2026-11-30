@@ -127,18 +127,21 @@ fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
             format!("{place}: gain 8: held at 4"),
             format!("{place}: channel mode ReverseStereo: played as normal"),
             format!("{place}: play rate 2: kept, but silent until stretching is built"),
-            format!("{place}: pitch 3 semitones: not shifted"),
-            format!("{place}: a Square fade in: faded in a straight line"),
-            format!("{place}: loop source: silent past its source's end instead of repeating"),
+            format!("{place}: pitch 3 semitones: kept, but not shifted until pitch shifting is built"),
+            format!("{place}: a FastStart fade in: kept, but faded in a straight line until shapes are built"),
+            format!("{place}: loop source: kept, but silent past its source's end until looping is built"),
         ]
     );
+    assert_eq!((item.pitch, item.preserve_pitch, item.loop_source), (3.0, true, true));
+    assert_eq!(item.fade_in.shape, item::FadeShape::FastStart, "REAPER's item fade shape 1");
 }
 
 #[test]
-fn midi_and_empty_items_are_left_out_and_said_so() {
+fn empty_items_are_left_out_and_midi_ones_kept_and_said_so() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME T\n    <ITEM\n      POSITION 0\n      LENGTH 1\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n      >\n    >\n    <ITEM\n      POSITION 1\n      LENGTH 1\n      <SOURCE EMPTY\n      >\n    >\n    <ITEM\n      POSITION 2\n      LENGTH 0\n      <SOURCE WAVE\n        FILE \"a.wav\"\n      >\n    >\n  >\n>\n";
     let (state, notes) = opened(file);
-    assert!(state.items.all().is_empty());
+    assert_eq!(state.items.all().len(), 1);
+    assert_eq!(state.items.all()[0].kind, midi_item::KIND);
     assert_eq!(
         whats(&notes),
         [
@@ -376,4 +379,90 @@ fn the_reference_sessions_still_open_whole() {
         let (state, _) = opened(text);
         assert_eq!(state.mixer.master_outputs.len(), 1);
     }
+}
+
+/// A MIDI source at 480 ticks a quarter: a C for a quarter, a CC, a pitch
+/// bend, a marker and sysex in `<X>` blocks, an E still open at the end,
+/// and REAPER's all-notes-off at the source's length (two bars).
+const MIDI_ITEM: &str = "<REAPER_PROJECT 0.1 \"7.0\" 0
+  TIMELOCKMODE 1
+  <TRACK
+    NAME Keys
+    BEAT 0
+    <ITEM
+      POSITION 2
+      LENGTH 4
+      SNAPOFFS 0.5
+      BEAT 2
+      COLOR 33489151 B
+      LOOP 1
+      NAME m
+      <SOURCE MIDI
+        HASDATA 1 480 QN
+        E 0 90 3c 64
+        E 0 b0 01 40
+        E 480 80 3c 20
+        E 0 e0 00 60
+        <X 240 0
+          /wZBbTc=
+        >
+        <X 0 0
+          8H4B9w==
+        >
+        E 0 90 40 50
+        E 3120 b0 7b 00
+        IGNTEMPO 1 90.00000000 3 4
+      >
+    >
+  >
+>
+";
+
+#[test]
+fn a_midi_item_carries_its_notes_events_length_and_own_tempo() {
+    let (state, notes) = opened(MIDI_ITEM);
+    let item = &state.items.all()[0];
+    let content = midi_item::MidiItem::of(item).expect("a MIDI item");
+    let mut notes_in: Vec<midi_item::Note> = content.notes.values().copied().collect();
+    notes_in.sort_by_key(|note| note.start);
+    assert_eq!(
+        notes_in,
+        [
+            midi_item::Note { release: 32, ..midi_item::Note::new(0, 960, 60, 100) },
+            midi_item::Note::new(1440, 6240, 64, 80),
+        ],
+        "ticks at 960 a quarter; the open E lasts to the end"
+    );
+    assert_eq!(content.length, 7680, "two bars: REAPER's all-notes-off");
+    let bodies: Vec<&midi_item::Body> = content.events.values().map(|event| &event.body).collect();
+    assert_eq!(bodies.len(), 4, "{bodies:?}");
+    assert!(bodies.contains(&&midi_item::Body::Channel {
+        channel: 0,
+        message: midi_item::Message::PitchBend { value: 4096 },
+        shape: midi_item::CurveShape::Square,
+    }));
+    assert!(bodies.contains(&&midi_item::Body::Text { kind: midi_item::TextKind::Marker, text: "Am7".into() }));
+    assert!(bodies.contains(&&midi_item::Body::Sysex { bytes: vec![0xf0, 0x7e, 0x01, 0xf7] }));
+    assert_eq!(item.ruler, timebase::Ruler::from_igntempo(true, 90.0, 3, 4));
+    assert_eq!(whats(&notes), [&What::Midi, &What::LoopSource]);
+}
+
+#[test]
+fn timebases_snap_offset_and_colour_are_carried() {
+    let (state, _) = opened(MIDI_ITEM);
+    let item = &state.items.all()[0];
+    assert_eq!(state.timebases.project, timebase::Timebase::Beats, "TIMELOCKMODE 1");
+    assert_eq!(state.timebases.track(TrackId(1)), Some(timebase::Timebase::Time), "track BEAT 0");
+    assert_eq!(item.timebase, Some(timebase::Timebase::BeatsPosition), "item BEAT 2");
+    assert_eq!(state.timebases.resolve(item.timebase, item.track), timebase::Timebase::BeatsPosition);
+    assert!(item.beats.is_some());
+    assert_eq!((item.snap_offset, item.color, item.loop_source), (0.5, Some(0xff00ff), true), "COLOR with REAPER's chosen flag");
+}
+
+#[test]
+fn stretch_markers_are_carried() {
+    let (state, notes) = opened(&one_item("      SM 0 0\n      SM 1 1.5 0.25"));
+    let markers = &state.items.all()[0].stretch_markers;
+    assert_eq!(whats(&notes), [&What::StretchMarkers { count: 2 }]);
+    assert_eq!(markers, &[item::StretchMarker::new(0.0, 0.0), item::StretchMarker { slope: 0.25, ..item::StretchMarker::new(1.0, 1.5) }]);
 }

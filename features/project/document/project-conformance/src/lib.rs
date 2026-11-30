@@ -14,6 +14,7 @@ use mixer::{MixerAction, PanMode, StripId};
 use project::{HistoryAction, Project, ProjectAction, ProjectError, ProjectRefusal, ProjectState};
 use routing::{RoutingAction, Send, SendId};
 use tempo_map::{TempoAction, TempoPoint, TimeSignature};
+use timebase::{Timebase, TimebaseAction};
 use track::{Track, TrackAction, TrackId};
 
 fn song() -> ProjectState {
@@ -26,6 +27,13 @@ fn song() -> ProjectState {
 /// track with everything hanging on it.
 fn actions() -> Vec<ProjectAction> {
     let mut actions = vec![
+        // Items on track 1 keep their beats, so the tempo edits move them.
+        TimebaseAction::SetProjectTimebase { timebase: Timebase::Beats }.into(),
+        TimebaseAction::SetTrackTimebase {
+            track: TrackId(2),
+            timebase: Some(Timebase::Time),
+        }
+        .into(),
         TempoAction::SetTempoAt { at: 0.0, bpm: 96.0 }.into(),
         TempoAction::AddTempoPoint {
             point: TempoPoint {
@@ -288,6 +296,31 @@ fn item_actions() -> Vec<ProjectAction> {
             data: Default::default(),
         }
         .into(),
+        ItemAction::SetFadeShape {
+            id: ItemId(11),
+            end: item::FadeEnd::Out,
+            shape: item::FadeShape::SlowStartEnd,
+            curve: 0.5,
+        }
+        .into(),
+        ItemAction::SlipItem { id: ItemId(11), offset: 0.25 }.into(),
+        ItemAction::SetItemTimebase {
+            id: ItemId(11),
+            timebase: Some(Timebase::BeatsPosition),
+        }
+        .into(),
+        ItemAction::AddStretchMarker {
+            id: ItemId(11),
+            marker: item::StretchMarker::new(0.1, 0.4),
+        }
+        .into(),
+        ItemAction::SetPitch { id: ItemId(11), semitones: 2.0 }.into(),
+        ItemAction::SetItemColor {
+            id: ItemId(11),
+            color: Some(0x123456),
+        }
+        .into(),
+        ItemAction::SetItemLock { id: ItemId(11), locked: true }.into(),
         ItemAction::RemoveItem { id: ItemId(10) }.into(),
     ]
 }

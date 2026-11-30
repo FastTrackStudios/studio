@@ -7,7 +7,8 @@ use std::fmt::Write as _;
 use automation::{Envelope, Mode, Point, Shape, Target};
 use comping::{Area, Choice, Comp, Lane};
 use fx_chain::{Chain, ParamValue, Slot};
-use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, Take, TakeMarker};
+use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker};
+use timebase::{BeatPlace, Ruler};
 use marker::{Marker, Region};
 use recording::{LanePolicy, PreRoll, RecordMode, RecordingSettings};
 use group::{Family, Group, GroupId, Member};
@@ -220,6 +221,7 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
         track: Track { id, name, parent },
         strip: track_strip,
         look: Look { color: shade, icon },
+        timebase,
     } = entry;
     let mut line = Line::new();
     line.field("id", id.0.to_string()).field("name", text(name));
@@ -227,7 +229,8 @@ fn track(entry: &TrackEntry, parent_send: bool) -> String {
     strip(&mut line, track_strip);
     line.unless("parent-send", parent_send, true, flag)
         .unless("color", *shade, None, |shade| shade.map_or_else(String::new, color))
-        .unless("icon", icon.as_deref(), None, |icon| icon.map_or_else(String::new, quoted));
+        .unless("icon", icon.as_deref(), None, |icon| icon.map_or_else(String::new, quoted))
+        .unless("timebase", *timebase, None, |timebase| timebase.map_or_else(String::new, |timebase| timebase.word().into()));
     line.done()
 }
 
@@ -407,11 +410,30 @@ fn data(values: &KindData) -> String {
     data.done()
 }
 
-fn fade_seconds(fade: Fade) -> f64 {
-    let Fade { seconds, shape } = fade;
-    // Every fade is linear: a new shape needs a word here first.
-    match shape {
-        FadeShape::Linear => seconds,
+/// A fade's length, and its shape and curve where they aren't linear and 0.
+fn fade(line: &mut Line, end: &str, fade: Fade) {
+    let Fade { seconds, shape, curve } = fade;
+    line.unless(end, seconds, 0.0, number)
+        .unless(&format!("{end}-shape"), shape, FadeShape::Linear, |shape| shape.word().into())
+        .unless(&format!("{end}-curve"), curve, 0.0, number);
+}
+
+/// `(position source [slope])`.
+fn stretch_marker(marker: &StretchMarker) -> String {
+    let StretchMarker { position, source, slope } = *marker;
+    if slope == 0.0 {
+        format!("({} {})", number(position), number(source))
+    } else {
+        format!("({} {} {})", number(position), number(source), number(slope))
+    }
+}
+
+/// What an item's content is measured in: `time`, `project`, or `@own{bpm 90, signature 6/8}`.
+pub fn ruler(ruler: Ruler) -> String {
+    match ruler {
+        Ruler::Time => "time".into(),
+        Ruler::Project => "project".into(),
+        Ruler::Own { bpm, signature: meter } => format!("@own{{bpm {}, signature {}}}", number(bpm), signature(meter)),
     }
 }
 
@@ -431,6 +453,19 @@ fn item(item: &Item) -> String {
         data: values,
         lane,
         takes: _written_in_takes,
+        timebase,
+        beats,
+        ruler: measured,
+        snap_offset,
+        locked,
+        group,
+        loop_source,
+        reversed,
+        pitch,
+        preserve_pitch,
+        stretch_markers,
+        color: shade,
+        notes,
     } = item;
     let mut line = Line::new();
     line.field("id", id.0.to_string())
@@ -439,11 +474,28 @@ fn item(item: &Item) -> String {
         .field("at", number(*position))
         .field("length", number(*length))
         .unless("offset", *offset, 0.0, number)
-        .unless("rate", *rate, 1.0, number)
-        .unless("fade-in", fade_seconds(*fade_in), 0.0, number)
-        .unless("fade-out", fade_seconds(*fade_out), 0.0, number)
-        .unless("mute", *muted, false, flag)
-        .unless("lane", *lane, None, |lane| lane.map_or_else(String::new, |lane| lane.0.to_string()));
+        .unless("rate", *rate, 1.0, number);
+    fade(&mut line, "fade-in", *fade_in);
+    fade(&mut line, "fade-out", *fade_out);
+    line.unless("mute", *muted, false, flag)
+        .unless("lane", *lane, None, |lane| lane.map_or_else(String::new, |lane| lane.0.to_string()))
+        .unless("timebase", *timebase, None, |timebase| timebase.map_or_else(String::new, |timebase| timebase.word().into()))
+        .unless("beats", *beats, None, |beats| {
+            beats.map_or_else(String::new, |BeatPlace { position, length }| format!("{{at {}, length {}}}", number(position), number(length)))
+        })
+        .unless("ruler", *measured, Ruler::Time, ruler)
+        .unless("snap", *snap_offset, 0.0, number)
+        .unless("lock", *locked, false, flag)
+        .unless("group", *group, None, |group| group.map_or_else(String::new, |group| group.to_string()))
+        .unless("loop", *loop_source, false, flag)
+        .unless("reverse", *reversed, false, flag)
+        .unless("pitch", *pitch, 0.0, number)
+        .unless("preserve-pitch", *preserve_pitch, true, flag);
+    if !stretch_markers.is_empty() {
+        line.field("stretch", format!("({})", stretch_markers.iter().map(stretch_marker).collect::<Vec<_>>().join(" ")));
+    }
+    line.unless("color", *shade, None, |shade| shade.map_or_else(String::new, color))
+        .unless("notes", notes.as_str(), "", quoted);
     if !values.is_empty() {
         line.field("data", data(values));
     }
@@ -770,12 +822,14 @@ pub fn to_text(project: &ProjectState) -> String {
         mixing,
         groups,
         snapshots,
+        timebase,
     } = Parts::from(project.clone());
     let mut out = String::new();
     let _ = writeln!(out, "// A Studio session. Edit it and import it: what changed is applied as one undo step.");
     let _ = writeln!(out, "version {VERSION}");
     let _ = writeln!(out, "tempo {{bpm {}, signature {}}}", number(tempo.bpm), signature(tempo.signature));
     list(&mut out, "tempo-changes", tempo.points().iter().map(tempo_point));
+    let _ = writeln!(out, "timebase {}", timebase.word());
     let _ = writeln!(out, "recording {}", recording_line(&recording));
     let mut master_line = Line::new();
     strip(&mut master_line, &master);
