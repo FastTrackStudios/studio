@@ -533,3 +533,39 @@ fn the_windowed_engine_plays_an_item_slowed_its_pitch_kept() {
     let at = last.expect("played");
     assert!((at - played).abs() < 1.0, "source at {at}, not {played}");
 }
+
+/// A render that goes back a little (the render ahead rewinding to an
+/// edit's cut, under the seek distance): the voice seeks rather than
+/// freezing until the map catches it up.
+#[test]
+fn a_voice_taken_back_a_little_seeks_rather_than_freezing() {
+    for kind in [Kind::Stretch(EngineId::PHASE_VOCODER), Kind::Varispeed] {
+        let mut item = ItemSnapshot::of(tone(440.0, 4.0), 8.0);
+        item.play_rate = 0.5;
+        item.warped = true;
+        let pool = Pool::new(SR);
+        let mut voices = Voices::default();
+        let audio = item.audio.clone().expect("audio");
+        let mut render = |start: f64| {
+            let mut bus = StereoBuffer::zeroed(BLOCK, SR);
+            voices.begin();
+            let voice = voices.voice(item.key, kind, &pool, true).expect("voice");
+            mix_item_warped(&mut bus, &audio, &item, voice, start, SR, 1.0);
+            let at = voice.at.expect("played");
+            voices.end(&pool);
+            at
+        };
+        let block = BLOCK as f64 / f64::from(SR);
+        for b in 0..20 {
+            render(f64::from(b) * block);
+        }
+        // Back 10 ms, and on from there.
+        let back = 20.0 * block - 0.01;
+        let at = render(back);
+        let want = (back + block) * 0.5 * f64::from(SR);
+        assert!(
+            (at - want).abs() < 1.0,
+            "{kind:?}: at {at}, the map says {want}"
+        );
+    }
+}

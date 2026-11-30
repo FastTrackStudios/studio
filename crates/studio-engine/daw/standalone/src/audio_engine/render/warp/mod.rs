@@ -168,23 +168,30 @@ impl Voice {
         if frames == 0 {
             return;
         }
+        let n = frames as f64;
+        let nominal = ((to - from) / n).max(0.0);
+        // Where the voice is, if it can catch the map up from there within
+        // the chunk at a sane speed (half to twice the map's). Else it
+        // seeks: a locate, a loop, a render going back to an edit's cut.
+        let near = self.at.filter(|&at| {
+            let catch_up = (to - at) / n;
+            (at - from).abs() <= far && catch_up >= 0.5 * nominal && catch_up <= 2.0 * nominal
+        });
         let (left, right) = (&mut self.left[..frames], &mut self.right[..frames]);
         let engine = match &mut self.body {
             Body::Stretch(engine) => engine,
             Body::Varispeed(vari) => {
-                let at = vari.play(frames, from, to, self.at, far, source, left, right);
+                let at = vari.play(frames, from, to, near, far, source, left, right);
                 self.at = Some(at);
                 return;
             }
         };
-        let n = frames as f64;
-        let nominal = ((to - from) / n).max(0.0);
         // The ABI speaks semitones; `transpose` is a frequency ratio.
         let semitones = (12.0 * f64::from(transpose.max(f32::MIN_POSITIVE)).log2()) as f32;
         let mut source = Bridge(source);
-        let at = match self.at {
-            Some(at) if (at - from).abs() <= far => at,
-            _ => {
+        let at = match near {
+            Some(at) => at,
+            None => {
                 engine.seek(from, nominal, semitones, &mut source);
                 from
             }
