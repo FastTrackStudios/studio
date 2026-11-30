@@ -52,6 +52,8 @@ chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
 click-instrument = { path = "features/items/midi/click-instrument" }
 color-palette = { path = "features/music/shared/color-palette" }
+comp = { path = "features/dsp/dynamics/comp" }
+comp-engine = { path = "features/dsp/dynamics/comp-engine" }
 comping = { path = "features/project/comping/comping" }
 comping-dsp = { path = "features/project/comping/comping-dsp" }
 components = { path = "features/ui/kit/components" }
@@ -90,6 +92,8 @@ finale-import = { path = "features/music/finale-import/finale-import" }
 fixture = { path = "features/lighting/fixtures/fixture" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 fx-chain = { path = "features/project/fx-chain/fx-chain" }
+gate = { path = "features/dsp/dynamics/gate" }
+gate-engine = { path = "features/dsp/dynamics/gate-engine" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph = { path = "features/engine/graph/graph" }
 graph-conformance = { path = "features/engine/graph/graph-conformance" }
@@ -120,6 +124,8 @@ light-show-authoring = { path = "features/lighting/shows/light-show-authoring" }
 lighting-data = { path = "features/lighting/shared/lighting-data" }
 lighting-item = { path = "features/items/lighting-cues/lighting-item" }
 lighting-item-document = { path = "features/items/lighting-cues/lighting-item-document" }
+limiter = { path = "features/dsp/dynamics/limiter" }
+limiter-engine = { path = "features/dsp/dynamics/limiter-engine" }
 logic = { path = "features/project/import/logic" }
 loro-project = { path = "features/project/document/loro-project" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }

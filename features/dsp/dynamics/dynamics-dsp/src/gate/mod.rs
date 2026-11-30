@@ -17,6 +17,9 @@
 //!   below `threshold^a(Debleed)` by a 60 ms peak follower on the gated
 //!   signal — which is why it only bites as the gate closes.
 //!
+//! The modes themselves are the `gate` contract's (`gate::Mode`); what
+//! each means to the filters is [`Voicing`].
+//!
 //! `no_std` + `alloc`; allocation happens in [`DrumGate::new`] only.
 
 #![deny(clippy::disallowed_methods)]
@@ -25,6 +28,6 @@ pub mod engine;
 pub mod filter;
 
 pub use self::engine::{
-    DEBLEED_RELEASE_MS, DETECTOR_RELEASE_MS, DrumGate, GHOST_OFFSET_DB, HOLD_MS, KEY_HIGH_PASS_HZ, KEY_LOW_PASS_HZ, Mode, OUTPUT_LAW_SLOPE,
-    Settings, db_to_gain, debleed_exponent, output_gain,
+    DEBLEED_RELEASE_MS, DETECTOR_RELEASE_MS, DrumGate, GHOST_OFFSET_DB, HOLD_MS, KEY_HIGH_PASS_HZ, KEY_LOW_PASS_HZ, OUTPUT_LAW_SLOPE, Settings,
+    Voicing, db_to_gain, debleed_exponent, output_gain,
 };

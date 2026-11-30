@@ -4,19 +4,23 @@
 //! ([`BlockProcessor::set_key`]): in a kit, the piece's `Trig` channel, so
 //! the gate opens on the drum and not on the bleed.
 
-use dynamics_dsp::gate::{DrumGate, Mode, Settings};
+use dynamics_dsp::gate::{DrumGate, Settings};
+use gate::{Knob, Mode};
 
 use crate::param::{ParamSpec, Unit};
 use crate::{BlockProcessor, ModSourceSpec};
 
-const MODES: &[&str] = &["Kick", "Snare Top", "Snare Bottom", "Toms"];
-
+/// The block's four: the `gate` contract's first four, from its numbers.
 pub const PARAMS: &[ParamSpec] = &[
-    ParamSpec::new("threshold", "Threshold", Unit::Db, -70.0, 0.0, -30.0),
-    ParamSpec::new("reduction", "Reduction", Unit::Db, -80.0, 0.0, -80.0),
-    ParamSpec::new("length", "Length", Unit::Ms, 50.0, 2000.0, 300.0),
-    ParamSpec::choice("mode", "Mode", MODES),
+    spec(&gate::THRESHOLD, Unit::Db),
+    spec(&gate::REDUCTION, Unit::Db),
+    spec(&gate::LENGTH, Unit::Ms),
+    ParamSpec::choice(gate::id::MODE, "Mode", &gate::MODE_NAMES),
 ];
+
+const fn spec(knob: &Knob, unit: Unit) -> ParamSpec {
+    ParamSpec::new(knob.id, knob.name, unit, knob.min as f32, knob.max as f32, knob.default as f32)
+}
 
 pub const SOURCES: &[ModSourceSpec] = &[ModSourceSpec {
     id: "gate",
@@ -122,14 +126,7 @@ impl BlockProcessor for Gate {
             0 => self.settings.threshold_db = v,
             1 => self.settings.reduction_db = v,
             2 => self.settings.length_ms = v,
-            3 => {
-                self.settings.mode = match dsp_core::num::f32_to_index(value) {
-                    1 => Mode::SnareTop,
-                    2 => Mode::SnareBottom,
-                    3 => Mode::Toms,
-                    _ => Mode::Kick,
-                };
-            }
+            3 => self.settings.mode = Mode::from_index(dsp_core::num::f32_to_index(value)),
             _ => return,
         }
         self.gate.set_settings(self.settings);

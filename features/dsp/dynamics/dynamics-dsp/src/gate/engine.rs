@@ -21,64 +21,31 @@ use alloc::vec::Vec;
 use dsp_core::num;
 use dsp_core::{Channel, PerChannel};
 
+use ::gate::Mode;
+
 use crate::gate::filter::Bw5;
 
-/// Drum source the gate is voiced for — the reference's four modes.
-///
-/// A mode is a bundle of fixed constants (no stored knob values): the
-/// look-ahead, the detector's key filter and the de-bleed crossover.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Mode {
-    /// 5 ms look-ahead, key low-pass 1 kHz, crossover 500 Hz.
-    #[default]
-    Kick,
-    /// 1.5 ms look-ahead, key band-pass 130 Hz–1 kHz, crossover 1 kHz.
-    SnareTop,
-    /// 5 ms look-ahead, key band-pass 130 Hz–1 kHz, crossover 500 Hz.
-    SnareBottom,
-    /// 5 ms look-ahead, key band-pass 130 Hz–1 kHz, crossover 1 kHz.
-    Toms,
+/// What a [`Mode`] (the `gate` contract's) means to the filters: the
+/// de-bleed crossover and the key's high-pass.
+pub trait Voicing {
+    /// De-bleed crossover corner, Hz.
+    fn crossover_hz(self) -> f64;
+    /// Key-filter high-pass corner, Hz (`None` for the kick's low-pass-only key).
+    fn key_high_pass_hz(self) -> Option<f64>;
 }
 
-impl Mode {
-    /// All modes, in the reference's parameter order.
-    pub const ALL: [Self; 4] = [Self::Kick, Self::SnareTop, Self::SnareBottom, Self::Toms];
-
-    /// Display name.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
+impl Voicing for Mode {
+    fn crossover_hz(self) -> f64 {
         match self {
-            Self::Kick => "Kick",
-            Self::SnareTop => "Snare Top",
-            Self::SnareBottom => "Snare Bottom",
-            Self::Toms => "Toms",
+            Mode::Kick | Mode::SnareBottom => 500.0,
+            Mode::SnareTop | Mode::Toms => 1000.0,
         }
     }
 
-    /// Look-ahead in milliseconds (the latency the gate reports).
-    #[must_use]
-    pub const fn lookahead_ms(self) -> f64 {
+    fn key_high_pass_hz(self) -> Option<f64> {
         match self {
-            Self::SnareTop => 1.5,
-            Self::Kick | Self::SnareBottom | Self::Toms => 5.0,
-        }
-    }
-
-    /// De-bleed crossover corner, Hz.
-    #[must_use]
-    pub const fn crossover_hz(self) -> f64 {
-        match self {
-            Self::Kick | Self::SnareBottom => 500.0,
-            Self::SnareTop | Self::Toms => 1000.0,
-        }
-    }
-
-    /// Key-filter high-pass corner, Hz (`None` for the kick's low-pass-only key).
-    #[must_use]
-    pub const fn key_high_pass_hz(self) -> Option<f64> {
-        match self {
-            Self::Kick => None,
-            Self::SnareTop | Self::SnareBottom | Self::Toms => Some(KEY_HIGH_PASS_HZ),
+            Mode::Kick => None,
+            Mode::SnareTop | Mode::SnareBottom | Mode::Toms => Some(KEY_HIGH_PASS_HZ),
         }
     }
 }
@@ -96,7 +63,7 @@ pub const DEBLEED_RELEASE_MS: f64 = 60.0;
 /// Threshold offset when Ghost is on, dB.
 pub const GHOST_OFFSET_DB: f64 = -20.0;
 /// Longest look-ahead of any mode, ms (sizes the delay line).
-pub const MAX_LOOKAHEAD_MS: f64 = 5.0;
+pub const MAX_LOOKAHEAD_MS: f64 = ::gate::MAX_LOOKAHEAD_MS;
 
 /// The de-bleed threshold exponent: the HF expander's threshold is
 /// `threshold^a`, i.e. `a · threshold_dB`.

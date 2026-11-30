@@ -3,7 +3,8 @@
 //! Model-specific component composition is available separately in `components`
 //! and `model`. This module retains the host's broader control surface.
 
-use crate::comp::{CompressionStyle, Detector, GainCurve, HermiteCubicSmoother, StateFuncHypothesis};
+use crate::comp::{Detector, GainCurve, HermiteCubicSmoother, StateFuncHypothesis};
+use ::comp::CompressionStyle;
 use dsp_core::{Channel, PerChannel, num};
 
 const PARAM_SMOOTHING_MS: f64 = 10.0;

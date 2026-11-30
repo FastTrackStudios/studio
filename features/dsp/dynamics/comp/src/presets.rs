@@ -1,4 +1,5 @@
-//! Factory preset catalog for FTS Compressor.
+//! Factory preset catalog for FTS Compressor (moved from `dynamics-dsp`'s
+//! `comp::profiles::presets`).
 //!
 //! Presets are parameter snapshots in core-profile terms. Host-specific preset
 //! serialization can consume this catalog without coupling the profile crate to

@@ -6,8 +6,8 @@ use crate::comp::{Biquad, Detector, design_highpass_biquad, design_lowpass_biqua
 use dsp_core::audio::AudioConfig;
 use dsp_core::audio::biquad::{Biquad as EqBiquad, FilterType as EqFilterType};
 
-/// Number of sidechain EQ bands.
-pub const SC_EQ_BANDS: usize = 6;
+/// Number of sidechain EQ bands (the `comp` contract's).
+pub const SC_EQ_BANDS: usize = ::comp::SC_EQ_BANDS;
 
 /// One sidechain EQ band — a curve on the DETECTOR key, not the audio.
 ///

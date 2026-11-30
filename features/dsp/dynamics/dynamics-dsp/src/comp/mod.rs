@@ -46,7 +46,7 @@ pub use detector::Detector;
 pub use gain_curve::GainCurve;
 pub use hermite::{HermiteCubicSmoother, StateFuncHypothesis};
 pub use smoother::GainReductionSmoother;
-pub use styles::{CompressionStyle, StyleCoefficients};
+pub use styles::StyleCoefficients;
 
 pub mod pro_c;
 pub use pro_c::{CHANNELS, ProC3Compressor};

@@ -17,7 +17,7 @@ default = ["std", "files", "gate", "saturate", "eq", "comp", "delay", "reverb", 
 std = []
 # Algorithm files (Styx), Signal's own and downloaded ones.
 files = ["std", "dep:facet", "dep:facet-styx"]
-gate = ["dep:dynamics-dsp"]
+gate = ["dep:dynamics-dsp", "dep:gate"]
 # The transient shaper (attack and sustain). no_std.
 transient = ["dep:transient", "dep:transient-dsp", "dep:parameters"]
 saturate = ["dep:saturation-dsp"]
@@ -37,6 +37,8 @@ dynamics-dsp = { workspace = true, optional = true }
 eq-dsp = { workspace = true, optional = true }
 # The EQ's shape names.
 eq = { workspace = true, optional = true }
+# The gate's parameters' numbers and its modes.
+gate = { workspace = true, optional = true }
 facet = { version = "0.50.0-rc.7", features = ["reflect"], optional = true }
 facet-styx = { version = "5.0.0-rc.7", optional = true }
 libm = "0.2"
