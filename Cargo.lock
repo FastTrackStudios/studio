@@ -11222,6 +11222,7 @@ version = "0.1.0"
 dependencies = [
  "audio-item",
  "automation",
+ "comping",
  "fx-chain",
  "item",
  "marker",

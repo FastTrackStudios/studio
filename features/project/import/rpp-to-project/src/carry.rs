@@ -253,9 +253,21 @@ pub(crate) fn parent_send_off(file: &ReaperProject) -> Vec<TrackId> {
 pub(crate) struct Numbers {
     slot: u64,
     envelope: u64,
+    lane: u64,
+    comp: u64,
 }
 
 impl Numbers {
+    pub(crate) fn lane(&mut self) -> comping::LaneId {
+        self.lane += 1;
+        comping::LaneId(self.lane)
+    }
+
+    fn comp(&mut self) -> comping::CompId {
+        self.comp += 1;
+        comping::CompId(self.comp)
+    }
+
     fn slot(&mut self) -> SlotId {
         self.slot += 1;
         SlotId(self.slot)
@@ -412,4 +424,53 @@ pub(crate) fn envelopes(
         });
     }
     envelopes
+}
+
+/// A track's fixed lanes (REAPER 7): its lanes, each with an id of its
+/// own, named as `LANENAME` has them (an unnamed lane by its number, as
+/// REAPER shows it); `LINKEDLANE`'s areas as comps, one per comp lane,
+/// named as that lane; `LANEREC`'s record lane; and the choice: the lane
+/// `LANESOLO` plays. REAPER's comp lane holds the items it cut and
+/// crossfaded itself, so choosing that lane sounds as REAPER does, and the
+/// comp beside it stays editable. Several playing lanes can't be one
+/// choice: the first is chosen and the rest noted. Gives the comping and
+/// each lane index's id, for the items' `LANE`.
+pub(crate) fn lanes(from: &rpp::Track, numbers: &mut Numbers, place: &Place, notes: &mut Notes) -> (Option<comping::Comping>, Vec<comping::LaneId>) {
+    use comping::{Area, Choice, Comp, Comping, Lane};
+    let state = from.fixed_lane_state();
+    if state.lane_count == 0 {
+        return (None, Vec::new());
+    }
+    let ids: Vec<comping::LaneId> = (0..state.lane_count).map(|_| numbers.lane()).collect();
+    let name = |n: usize| state.lane_names.get(n).cloned().unwrap_or_else(|| (n + 1).to_string());
+    let lanes = ids.iter().enumerate().map(|(n, id)| Lane::new(*id, name(n)));
+    let lane = |n: u32| ids.get(n as usize).copied();
+    let comping = from.lane_comping();
+    let comps: Vec<Comp> = comping
+        .comps(&state.lane_names)
+        .into_iter()
+        .map(|comp| Comp {
+            areas: comp
+                .areas
+                .iter()
+                .filter_map(|area| {
+                    Some(Area {
+                        start: area.start.as_seconds(),
+                        end: area.end.as_seconds(),
+                        lane: lane(area.source_lane)?,
+                        fade_in: area.fade_in.as_seconds(),
+                        fade_out: area.fade_out.as_seconds(),
+                    })
+                })
+                .collect(),
+            ..Comp::new(numbers.comp(), name(comp.lane as usize))
+        })
+        .collect();
+    let playing: Vec<usize> = (0..state.lane_count.min(64) as usize).filter(|n| state.lane_play_mask & (1 << n) != 0).collect();
+    if playing.len() > 1 {
+        notes.add(place, What::SeveralLanesPlay { count: playing.len() });
+    }
+    let choice = playing.first().and_then(|n| lane(*n as u32)).map(Choice::Lane);
+    let record = comping.record_lane.and_then(lane);
+    (Some(Comping::from_parts(lanes, record, comps, choice)), ids)
 }
