@@ -30,7 +30,7 @@
 //! - [`PackDefinition`] -- curated pack definitions for organizing captures by model
 //! - [`scan_directory`] / [`merge_into_catalog`] -- filesystem scanning and catalog updates
 //! - [`import_directory`] -- copy files into the signal-library and update the catalog
-//! - [`rewrite_paths`] / [`rebuild_chunk_with_state`] -- NAM VST3 state chunk manipulation
+//! - NAM VST3 state chunk manipulation: moved to `nam-plugin-chunk` (features/project/import)
 //! - [`resolve_path`] -- cross-machine path resolution for NAM files
 
 use std::collections::HashMap;
@@ -45,7 +45,7 @@ pub mod scanner;
 // Built on signal-space's analysis engine: native-only.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod space;
-pub mod vst_chunk;
+// `vst_chunk` (REAPER NAM-plugin state) moved to features/project/import/nam-plugin-chunk.
 
 // Re-export primary types at crate root for convenience.
 pub use catalog::{CatalogStats, IrPairing, NamCatalog};
@@ -55,10 +55,6 @@ pub use nam_file::{NamFileEntry, NamFileKind, NamMetadata};
 pub use pack::{FileOverride, PackCategory, PackDefinition};
 pub use resolve::{nam_root_from_env, resolve_path, resolve_path_unchecked};
 pub use scanner::{apply_packs, merge_into_catalog, scan_directory, scan_one, sha256_hex};
-pub use vst_chunk::{
-    NamVstChunk, create_default_chunk, decode_chunk, encode_chunk, extract_state_base64,
-    first_base64_segment, rebuild_chunk_with_state, rebuild_clap_chunk_with_state, rewrite_paths,
-};
 
 /// Errors that can occur in nam-manager operations.
 #[derive(Debug, thiserror::Error)]

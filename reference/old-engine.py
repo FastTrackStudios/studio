@@ -37,9 +37,13 @@ import time
 import urllib.request
 from pathlib import Path
 
-# The seven reference projects. `song` is the file opened; `to` is
-# MIX_RENDER's end when the default (the end of the last item) does not
-# exist (markers-only has no items, so it ends at its last region).
+# The reference projects. `song` is the file opened; `to` is MIX_RENDER's
+# end when the default (the end of the last item) does not exist
+# (markers-only has no items, so it ends at its last region). `stage` is
+# the fixture folder when it isn't the name. `arrangement` is made over
+# MCP after the open, as the old fixture test makes it
+# (tests/fixtures/check.rs `arrangements`), and the render is of it.
+# `extra` sessions render only when named.
 SESSIONS = {
     "arrangements": {"song": "arrangements.RPP"},
     "chart-repeats": {"song": "chart-repeats.RPP"},
@@ -48,6 +52,16 @@ SESSIONS = {
     "multitrack-click": {"song": "multitrack-click.RPP"},
     "same-name": {"song": "same-name.RPP"},
     "Waltz": {"song": "Waltz.RPP"},
+    "arrangements-big-chorus": {
+        "song": "arrangements.RPP",
+        "stage": "arrangements",
+        "extra": True,
+        # fixture.toml's [[arrangement]]: SECTION_INSERT's arguments.
+        "arrangement": {
+            "name": "Big Chorus",
+            "insert": {"kind": "chorus", "from": "Verse 1", "to": "Verse 1 end"},
+        },
+    },
 }
 
 # Environment the old harness removes before starting an engine
@@ -90,7 +104,7 @@ def free_port():
 class Engine:
     """One private `daw-extension --engine`."""
 
-    def __init__(self, bin_path, label, home=None):
+    def __init__(self, bin_path, label, home=None, extra_env=None):
         self.sandbox = Path(tempfile.mkdtemp(prefix="refold-", dir="/tmp"))
         root = self.sandbox
         self.dirs = {k: root / k for k in ("run", "data", "engine", "engines", "cache", "config", "home")}
@@ -118,6 +132,7 @@ class Engine:
             # no ~/.config/signal, no ~/.clap.
             env["HOME"] = str(self.dirs["home"])
             env["XDG_CONFIG_HOME"] = str(self.dirs["config"])
+        env.update(extra_env or {})
         self.log_path = root / "engine.out"
         out = open(self.log_path, "wb")
         self.proc = subprocess.Popen(
@@ -232,12 +247,13 @@ def opened(engine):
 def stage(name, sources, media, into):
     """A fresh copy of `name`: its committed files from `sources`, its
     generated WAVs from `media` (the old fixture test's run folders)."""
-    if name == "Waltz":
+    folder = SESSIONS[name].get("stage", name)
+    if folder == "Waltz":
         src = sources / "new" / "from-rpp"
         gen = media / "new-rpp" / "Waltz"
     else:
-        src = sources / "sessions" / name
-        gen = media / name / "sessions" / name
+        src = sources / "sessions" / folder
+        gen = media / folder / "sessions" / folder
     if into.exists():
         shutil.rmtree(into)
     into.mkdir(parents=True)
@@ -257,7 +273,8 @@ def cmd_render(a):
     out = Path(a.out) / a.run
     out.mkdir(parents=True, exist_ok=True)
     work = Path(a.work) / a.run
-    names = a.sessions or list(SESSIONS)
+    names = a.sessions or [n for n, s in SESSIONS.items() if not s.get("extra")]
+    extra_env = dict(kv.split("=", 1) for kv in a.env)
     failed = []
     for name in names:
         song = stage(name, Path(a.sources), Path(a.media), work / name)
@@ -266,11 +283,30 @@ def cmd_render(a):
             wav.unlink()
         engine = None
         try:
-            engine = Engine(a.bin, f"{a.run}-{name}", a.home)
+            engine = Engine(a.bin, f"{a.run}-{name}", a.home, extra_env)
             t0 = time.monotonic()
             engine.run("SESSION_OPEN", {"path": str(song)})
             rows = opened(engine)
             open_s = time.monotonic() - t0
+            steps = [["SESSION_OPEN", {"path": f"<staged>/{name}/{SESSIONS[name]['song']}"}]]
+            arrangement = SESSIONS[name].get("arrangement")
+            if arrangement:
+                # As tests/fixtures/check.rs `arrangements` makes it: a
+                # checkpoint names the branch, the branch is opened, the
+                # section inserted, the branch saved; it stays open.
+                branch = song.with_suffix(".session") / arrangement["name"]
+                for action, args, shown in [
+                    ("SESSION_CHECKPOINT", {"name": arrangement["name"]}, None),
+                    ("SESSION_OPEN", {"path": str(branch)}, {"path": f"<staged>/{name}/{song.stem}.session/{arrangement['name']}"}),
+                    ("SECTION_INSERT", arrangement["insert"], None),
+                    ("SESSION_SAVE", {}, None),
+                ]:
+                    engine.run(action, args)
+                    if action == "SESSION_OPEN":
+                        rows = opened(engine)
+                    steps.append([action, shown or args])
+            tracks = engine.run("SESSION_TRACKS", {})
+            sections = engine.run("SESSION_SECTIONS", {})
             args = {"to_file": str(wav)}
             if "to" in SESSIONS[name]:
                 args["to"] = SESSIONS[name]["to"]
@@ -279,6 +315,10 @@ def cmd_render(a):
             t1 = time.monotonic()
             answer = engine.run("MIX_RENDER", args)
             record = {
+                "env": extra_env,
+                "steps": steps,
+                "tracks": tracks,
+                "sections": sections,
                 "session": name,
                 "song": str(song),
                 "args": args,
@@ -605,29 +645,41 @@ def cmd_manifest(a):
     renders = Path(a.renders)
     cols = ["file", "sha256", "frames", "channels", "rate", "format", "peak", "peak_dbfs",
             "lufs_engine", "true_peak_engine", "seconds", "self_identical", "command"]
+    if a.switches:
+        cols.append("switches")
     lines = ["\t".join(cols)]
-    for name in SESSIONS:
+    for name in [n for n in SESSIONS if (renders / f"{n}.wav").exists()]:
         wav = renders / f"{name}.wav"
         rate, ch, bits, tag, frames, vals, raw = read_wav(wav)
         peak = max((abs(v) for v in vals), default=0.0)
         answer = json.loads((renders / f"{name}.json").read_text())
         same = []
         for other in a.against:
+            if not (Path(other) / f"{name}.wav").exists():
+                continue
             o = read_wav(Path(other) / f"{name}.wav")
             same.append(o[6] == raw and o[:5] == (rate, ch, bits, tag, frames))
         args = json.dumps(answer["args"] | {"to_file": f"<out>/{name}.wav"}, sort_keys=True)
-        lines.append("\t".join(str(x) for x in [
+        steps = answer.get("steps") or [["SESSION_OPEN", {"path": f"<staged>/{name}/{SESSIONS[name]['song']}"}]]
+        command = "; ".join(f"{act} {json.dumps(arg, sort_keys=True, separators=(',', ':'))}" for act, arg in steps) + f"; MIX_RENDER {args}"
+        switches = [f"{k}={v}" for k, v in sorted((answer.get("env") or {}).items())]
+        if answer["args"].get("full"):
+            switches.append("MIX_RENDER full:true")
+        row = [
             f"{name}.wav", sha256(wav), frames, ch, rate, "f32" if tag == 3 else f"pcm{bits}",
             f"{peak:.9g}", f"{20 * math.log10(peak):.4f}" if peak > 0 else "-inf",
             answer["answer"]["lufs"], answer["answer"]["true_peak"], answer["answer"]["seconds"],
             ("yes" if all(same) else "no") + f" ({sum(same)}/{len(same)})",
-            f"SESSION_OPEN {{\"path\":\"<staged>/{name}/{SESSIONS[name]['song']}\"}}; MIX_RENDER {args}",
-        ]))
+            command,
+        ]
+        if a.switches:
+            row.append(", ".join(switches) or "none")
+        lines.append("\t".join(str(x) for x in row))
     Path(a.out).write_text("\n".join(lines) + "\n")
     if a.work:
         work = Path(a.work)
         rows = ["session\tfile\tsha256\tbytes"]
-        for name in SESSIONS:
+        for name in [n for n in SESSIONS if (work / n).is_dir()]:
             for f in sorted((work / name).rglob("*.wav")):
                 rows.append(f"{name}\t{f.relative_to(work / name)}\t{sha256(f)}\t{f.stat().st_size}")
         Path(a.inputs).write_text("\n".join(rows) + "\n")
@@ -645,6 +697,7 @@ def main():
     r.add_argument("--work", required=True, help="where the sessions are staged")
     r.add_argument("--run", required=True)
     r.add_argument("--full", action="store_true", help="MIX_RENDER full: true (no listen cache)")
+    r.add_argument("--env", action="append", default=[], metavar="KEY=VALUE", help="set for the engine (a switch; recorded in each render's .json)")
     r.add_argument("--home", choices=["user", "sandbox"], default="sandbox", help="the engine's HOME: a private empty one (default) or the user's")
     r.add_argument("sessions", nargs="*")
     l = sub.add_parser("lists")
@@ -663,6 +716,7 @@ def main():
     m.add_argument("--out", required=True)
     m.add_argument("--work", help="the staged sessions, for INPUTS.tsv")
     m.add_argument("--inputs")
+    m.add_argument("--switches", action="store_true", help="add a column naming the switches each render was made with")
     a = p.parse_args()
     return {"render": cmd_render, "lists": cmd_lists, "stats": cmd_stats, "compare": cmd_compare, "manifest": cmd_manifest}[a.cmd](a)
 

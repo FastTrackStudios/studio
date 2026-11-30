@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # Redo the old engine's reference renders from a built old tree.
 #
-#   reference/render-old.sh <old-tree> <out-dir> [run-label] [session ...]
+#   reference/render-old.sh <old-tree> <out-dir> [run-label] [options] [session ...]
+#
+# Options go to `old-engine.py render`: `--env KEY=VALUE` sets a switch in
+# the engine's environment (the plain set: `--env FTS_SESSION_PREPARE=0`),
+# `--full` renders with MIX_RENDER `full: true`, `--home user` uses the
+# real HOME. Sessions default to the seven; `arrangements-big-chorus`
+# (the "Big Chorus" arrangement made over MCP) renders only when named.
 #
 # <old-tree> is a checkout of FastTrackStudios/studio at 6985ad98f in
 # which `just test-fixtures` has been run once: that builds
