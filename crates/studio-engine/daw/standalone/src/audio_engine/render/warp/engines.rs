@@ -1,5 +1,6 @@
 //! The stretch engines the warp voices can run: the ones linked into the
-//! engine (stretch-pv, stretch-wsola), then any registered from a library
+//! engine (stretch-pv, stretch-wsola, stretch-windowed), then any
+//! registered from a library
 //! (`stretch_abi::host::LoadedPlugin`: Rubber Band, a third party's).
 //!
 //! Every engine is a `stretch_abi::Engine`, whichever way it arrived, and
@@ -28,6 +29,11 @@ impl EngineId {
     /// chosen by any stretch mode yet: its voice allocates in `render` and
     /// restarts WSOLA every block, so it is not realtime-safe.
     pub(crate) const WSOLA: Self = Self(1);
+    /// stretch-windowed: WDL's simple windowed shifter (REAPER's "Simple
+    /// windowed"), cheap and of low latency. Linked and registered; no
+    /// stretch mode names it yet (daw-proto's `StretchMode` has no "fast"
+    /// mode to map it to).
+    pub(crate) const WINDOWED: Self = Self(2);
 
     /// The engine a take's stretch mode plays it with.
     pub(crate) const fn for_mode(mode: StretchMode) -> Self {
@@ -59,6 +65,7 @@ fn catalogue() -> &'static RwLock<Slots> {
         let linked = [
             (EngineId::PHASE_VOCODER, stretch_pv::vtable()),
             (EngineId::WSOLA, stretch_wsola::vtable()),
+            (EngineId::WINDOWED, stretch_windowed::vtable()),
         ];
         let mut slots: Slots = Vec::with_capacity(MAX_ENGINES);
         for (id, vtable) in linked {

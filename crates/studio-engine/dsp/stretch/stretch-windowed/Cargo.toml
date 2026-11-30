@@ -1,0 +1,17 @@
+[package]
+name = "stretch-windowed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "WDL's simple windowed pitch shifter and stretch, ported to Rust, implementing stretch-abi: cheap, low latency"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Export `daw_stretch_vtable`, for the cdylib a host loads at run time.
+plugin = []
+
+[dependencies]
+stretch-abi = { workspace = true }

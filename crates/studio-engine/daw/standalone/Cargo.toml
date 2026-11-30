@@ -25,6 +25,7 @@ stretch-pv = { workspace = true }
 # engines linked in behind it (more load from libraries at run time).
 stretch-abi = { workspace = true }
 stretch-wsola = { workspace = true }
+stretch-windowed = { workspace = true }
 # Varispeed and sample-rate conversion: WDL's sinc resampler (render/warp/varispeed).
 dsp = { workspace = true, features = ["resample"] }
 # `platform` = the portable async-runtime seam (`architect::platform::{spawn,

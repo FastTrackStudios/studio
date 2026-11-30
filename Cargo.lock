@@ -6729,6 +6729,7 @@ dependencies = [
  "session-format",
  "stretch-abi",
  "stretch-pv",
+ "stretch-windowed",
  "stretch-wsola",
  "tempfile",
  "thiserror 2.0.20",
@@ -24018,6 +24019,13 @@ name = "stretch-pv"
 version = "26.10.3"
 dependencies = [
  "realfft",
+ "stretch-abi",
+]
+
+[[package]]
+name = "stretch-windowed"
+version = "26.10.3"
+dependencies = [
  "stretch-abi",
 ]
 

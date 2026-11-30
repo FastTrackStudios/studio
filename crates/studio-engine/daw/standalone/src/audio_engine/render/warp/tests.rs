@@ -176,6 +176,17 @@ fn a_voice_goes_back_once_its_item_stops() {
 #[test]
 #[ignore = "a measurement, not a check"]
 fn twelve_stems_slowed_cost() {
+    stems_slowed_cost(EngineId::PHASE_VOCODER);
+}
+
+/// The same through the windowed engine: `-- --ignored twelve_stems_windowed`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn twelve_stems_windowed_cost() {
+    stems_slowed_cost(EngineId::WINDOWED);
+}
+
+fn stems_slowed_cost(engine: EngineId) {
     let pool = Pool::new(SR);
     let mut voices = Voices::default();
     let items: Vec<_> = (0..12)
@@ -198,12 +209,7 @@ fn twelve_stems_slowed_cost() {
         for item in &items {
             let audio = item.audio.clone().expect("audio");
             let voice = voices
-                .voice(
-                    item.key,
-                    Kind::Stretch(EngineId::PHASE_VOCODER),
-                    &pool,
-                    true,
-                )
+                .voice(item.key, Kind::Stretch(engine), &pool, true)
                 .expect("voice");
             mix_item_warped(&mut bus, &audio, item, voice, start, SR, rate);
         }
@@ -220,7 +226,7 @@ fn twelve_stems_slowed_cost() {
     let at = |q: f64| times[((times.len() - 1) as f64 * q) as usize];
     let over = times.iter().filter(|&&t| t > budget).count();
     println!(
-        "12 stems at {rate}: {:.1}% of real time; first block (voices made) {:.2} ms; \
+        "12 stems at {rate} ({engine:?}): {:.1}% of real time; first block (voices made) {:.2} ms; \
          blocks p50 {:.2} p99 {:.2} max {:.2} ms of {budget:.2}; {over} of {} over",
         100.0 * total / seconds,
         first.as_secs_f64() * 1e3,
@@ -239,6 +245,10 @@ fn the_linked_engines_are_in_the_catalogue() {
         Some(EngineId::PHASE_VOCODER)
     );
     assert_eq!(engines::find("fts.stretch.wsola"), Some(EngineId::WSOLA));
+    assert_eq!(
+        engines::find("fts.stretch.windowed"),
+        Some(EngineId::WINDOWED)
+    );
     for mode in [
         daw_proto::StretchMode::ProjectDefault,
         daw_proto::StretchMode::Balanced,
@@ -491,4 +501,35 @@ fn twelve_stems_resampled_cost() {
         at(1.0),
         BLOCK as f64 / f64::from(SR) * 1e3
     );
+}
+
+#[test]
+fn the_windowed_engine_plays_an_item_slowed_its_pitch_kept() {
+    let mut item = ItemSnapshot::of(tone(440.0, 4.0), 8.0);
+    item.play_rate = 0.5;
+    item.warped = true;
+    item.warp = Some(EngineId::WINDOWED);
+    let pool = Pool::new(SR);
+    let mut voices = Voices::default();
+    let audio = item.audio.clone().expect("audio");
+    let mut out = Vec::new();
+    let mut last = None;
+    let blocks = (2.0 * f64::from(SR)) as usize / BLOCK;
+    for b in 0..blocks {
+        let start = (b * BLOCK) as f64 / f64::from(SR);
+        let mut bus = StereoBuffer::zeroed(BLOCK, SR);
+        voices.begin();
+        let voice = voices
+            .voice(item.key, Kind::Stretch(EngineId::WINDOWED), &pool, true)
+            .expect("an offline render makes a windowed voice");
+        mix_item_warped(&mut bus, &audio, &item, voice, start, SR, 1.0);
+        last = voice.at;
+        voices.end(&pool);
+        out.extend(bus.samples.chunks(2).map(|f| f[0]));
+    }
+    let hz = frequency(&out);
+    assert!(near(hz, 440.0, 0.02), "{hz} Hz");
+    let played = (blocks * BLOCK) as f64 * 0.5;
+    let at = last.expect("played");
+    assert!((at - played).abs() < 1.0, "source at {at}, not {played}");
 }
