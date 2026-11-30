@@ -97,6 +97,7 @@ nam-library = { path = "features/instruments/neural-amps/nam-library" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
+plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
 plugin-faces = { path = "features/ui/kit/plugin-faces" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
 pro-tools = { path = "features/project/import/pro-tools" }
