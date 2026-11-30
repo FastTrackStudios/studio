@@ -1,0 +1,14 @@
+[package]
+name = "dmx-artnet"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "DMX out over sACN (E1.31) and Art-Net: one socket set, either protocol or both per universe, at a bounded rate, with a loopback sink"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json.workspace = true
