@@ -55,6 +55,7 @@ gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
+key-bindings = { path = "features/control/key-bindings/key-bindings" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 light-beams = { path = "features/lighting/fixtures/light-beams" }
 light-colour = { path = "features/lighting/effects/light-colour" }
