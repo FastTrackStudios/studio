@@ -185,6 +185,7 @@ set-playback-conformance = { path = "features/engine/set-playback/set-playback-c
 set-playback-fake = { path = "features/engine/set-playback/set-playback-fake" }
 show = { path = "features/lighting/shows/show" }
 show-player = { path = "features/lighting/shows/show-player" }
+signal = { path = "features/signal/chain/signal" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-engine = { path = "features/signal/chain/signal-engine" }
 signal-grid = { path = "features/signal/chain/signal-grid" }

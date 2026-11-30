@@ -1,13 +1,25 @@
 //! signal-core end to end: presets built and played, macros on both
 //! backends, blocks that can't run here, the null test, the hot swap.
 
-use signal_dsp::block::{Backend, BlockKind, BlockStatus, ParamChange, PluginFormat, PluginRef, Unavailable};
+use signal_dsp::block::{Backend, BlockStatus, ParamChange, Unavailable};
+use signal::BlockKind;
+use signal::PluginFormat;
+use signal::PluginRef;
 use signal_dsp::engine::{Command, HostParam, HostParamEvent};
 use signal_dsp::graph::{self, BuildOptions};
-use signal_dsp::host::{AssetRef, MemoryHost, NoHost};
+use signal_dsp::host::{MemoryHost, NoHost};
+use signal::AssetRef;
 use signal_dsp::null_test::{self, LoopbackClapFactory, NullCase};
-use signal_dsp::platform::{Platform, Platforms};
-use signal_dsp::state::{BlockSpec, LaneSpec, Preset, SendSpec, SignalState, StateError, TriggerSpec};
+use signal::platform::Platform;
+use signal::platform::Platforms;
+use signal::Block as BlockSpec;
+use signal::Layer as LaneSpec;
+use signal::Chain as Preset;
+use signal::LayerSend as SendSpec;
+use signal::SignalState;
+use signal_dsp::StateBlob;
+use signal::StateError;
+use signal::Trigger as TriggerSpec;
 use signal_dsp::{BlockFactory, BuiltinFactory, Processor, processor_pair, rigs};
 
 const SR: f32 = 48_000.0;
@@ -326,6 +338,7 @@ fn a_kit_piece_triggers_its_sample_and_sums_on_its_bus() {
     // The sample: a 0.5 step for 100 frames.
     let host = MemoryHost::default().with("kick.wav", wav16(&[0.5; 100]));
     let preset = Preset {
+        bypass: false,
         name: "Kick".into(),
         inputs: 3,
         outputs: 2,
@@ -407,6 +420,7 @@ fn a_kit_piece_triggers_its_sample_and_sums_on_its_bus() {
 #[test]
 fn a_routing_loop_is_refused_not_run() {
     let preset = Preset {
+        bypass: false,
         name: "Loop".into(),
         inputs: 2,
         outputs: 2,
@@ -447,9 +461,11 @@ fn a_routing_loop_is_refused_not_run() {
 /// it first in every cycle (the worst order).
 #[test]
 fn a_hit_on_one_track_plays_the_sample_on_another() {
-    use signal_dsp::session::{HitBus, Session, SessionId};
+    use signal_dsp::session::{HitBus, Session};
+    use signal::SessionId;
     let host = MemoryHost::default().with("kick.wav", wav16(&[0.5; 100]));
     let preset = Preset {
+        bypass: false,
         name: "Kick".into(),
         inputs: 2,
         outputs: 2,
@@ -556,7 +572,7 @@ fn kit_builds_in_both_modes(preset: &Preset) {
     for m in &preset.macros {
         for t in &m.targets {
             assert!(
-                t.mode == signal_dsp::state::MacroMode::Modulate && t.min == 0.0,
+                t.mode == signal::MacroMode::Modulate && t.min == 0.0,
                 "{}: macro {} moves {}/{} at rest",
                 preset.name,
                 m.name,
@@ -661,6 +677,7 @@ impl BlockFactory for LateFactory {
 fn parallel_lanes_sum_in_line() {
     let late = |frames: f32| BlockSpec::signal("late", "late").param("frames", frames);
     let preset = Preset {
+        bypass: false,
         name: "Parallel".into(),
         inputs: 1,
         outputs: 2,
@@ -709,8 +726,9 @@ fn parallel_lanes_sum_in_line() {
 /// out of the method's order reported.
 #[test]
 fn phases_are_made_gain_neutral() {
-    use signal_dsp::state::Phase;
+    use signal::Phase;
     let preset = |blocks: Vec<BlockSpec>| Preset {
+        bypass: false,
         name: "Phases".into(),
         inputs: 1,
         outputs: 2,
@@ -775,9 +793,10 @@ fn phases_are_made_gain_neutral() {
 /// A reset clears every tail: a reverb that has rung, reset, is silent.
 #[test]
 fn a_reset_clears_the_reverbs() {
-    use signal_dsp::state::Phase;
+    use signal::Phase;
     for algorithm in ["nonlinear", "plate", "room", "hall"] {
         let preset = Preset {
+            bypass: false,
             name: "Verb".into(),
             inputs: 1,
             outputs: 2,
@@ -813,9 +832,11 @@ fn a_reset_clears_the_reverbs() {
 /// trigger and nothing detected.
 #[test]
 fn placed_hits_play_on_their_frames() {
-    use signal_dsp::session::{HitBus, Session, SessionId};
+    use signal_dsp::session::{HitBus, Session};
+    use signal::SessionId;
     let host = MemoryHost::default().with("kick.wav", wav16(&[0.5; 100]));
     let preset = Preset {
+        bypass: false,
         name: "Kick".into(),
         inputs: 1,
         outputs: 2,

@@ -115,7 +115,7 @@
    0 nam-library
    0 nam-plugin-chunk
    2 offline-device
-   6 parameters
+   9 parameters
   12 patch
    0 pitch-detection-dsp
   16 pitch-dsp
@@ -123,7 +123,7 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-   5 plugin-host
+   8 plugin-host
    1 plugin-host-conformance
    0 plugin-host-fake
    5 plugin-instance
@@ -159,6 +159,7 @@
    0 set-playback-fake
    9 show
    0 show-player
+   2 signal
    1 signal-dsp
    0 signal-engine
    0 signal-grid

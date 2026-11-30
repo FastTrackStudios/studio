@@ -23,6 +23,7 @@ fn target(lane: &str, block: &str, param: &str, mode: MacroMode, min: f32, max: 
 #[must_use]
 pub fn dsp_chain() -> Preset {
     Preset {
+        bypass: false,
         name: "Mix Chain".into(),
         inputs: 2,
         outputs: 2,
@@ -53,10 +54,12 @@ pub fn dsp_chain() -> Preset {
         }],
         macros: vec![
             MacroSpec {
+                value: Default::default(),
                 name: "Tone".into(),
                 targets: vec![target("Main", "eq", "high_gain", MacroMode::Set, -6.0, 6.0)],
             },
             MacroSpec {
+                value: Default::default(),
                 name: "Space".into(),
                 targets: vec![
                     target("Main", "delay", "mix", MacroMode::Modulate, 0.0, 0.3),
@@ -94,6 +97,7 @@ pub fn guitar_rig(amp: AssetRef, cab: AssetRef) -> Preset {
         BlockSpec::signal("reverb", "reverb").algorithm("room").param("mix", 0.12),
     ];
     Preset {
+        bypass: false,
         name: "Guitar Rig".into(),
         inputs: 1,
         outputs: 2,
@@ -109,10 +113,12 @@ pub fn guitar_rig(amp: AssetRef, cab: AssetRef) -> Preset {
         }],
         macros: vec![
             MacroSpec {
+                value: Default::default(),
                 name: "Gain".into(),
                 targets: vec![target("Guitar", "amp", "input", MacroMode::Set, -12.0, 12.0)],
             },
             MacroSpec {
+                value: Default::default(),
                 name: "Ambience".into(),
                 targets: vec![
                     target("Guitar", "delay", "mix", MacroMode::Modulate, 0.0, 0.25),

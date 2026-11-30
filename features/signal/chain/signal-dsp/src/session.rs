@@ -21,29 +21,10 @@
 //! registry. The kit's preset revisions, macro sharing and the
 //! cross-process link come with the drum submixer (signal#26 phase 4).
 
-use alloc::string::String;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use serde::{Deserialize, Serialize};
 
-/// A session's id, saved in each instance's state. Instances with the same
-/// id in one process share one session.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct SessionId(pub String);
-
-/// Which port of the session an instance is: its track's role in the kit
-/// (`Kick/In`, `Kick/Sum`, `Snare/Trig`, `Rooms`).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct PortName(pub String);
-
-/// What an instance in the per-track mode saves: its session, and its port.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SessionLink {
-    pub session: SessionId,
-    pub port: PortName,
-}
+pub(crate) use signal::SessionId;
 
 /// A hit one port published: a piece was struck.
 #[derive(Clone, Copy, Debug, PartialEq)]

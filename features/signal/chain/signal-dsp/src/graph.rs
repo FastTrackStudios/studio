@@ -593,7 +593,13 @@ pub fn build(preset: &Preset, opts: &BuildOptions<'_>) -> (Graph, BuildReport) {
         };
         let mut blocks = Vec::with_capacity(spec.blocks.len());
         for b in &spec.blocks {
-            let block = build_block(b, &cx, opts.factories, &mut report.warnings, &spec.name);
+            let mut block = build_block(b, &cx, opts.factories, &mut report.warnings, &spec.name);
+            // Off with its module, the whole chain, or unloaded; its phase's
+            // switch is the phase group's, below.
+            let module_off = b.module.as_deref().is_some_and(|m| spec.module(m).is_some_and(|m| m.bypass));
+            block.bypass |= preset.bypass || b.unloaded || module_off;
+            #[allow(clippy::cast_possible_truncation)]
+            block.set_wet(b.wet as f32, max_block);
             log_usage(b, block.status());
             report.blocks.push(BlockReport {
                 lane: spec.name.clone(),
