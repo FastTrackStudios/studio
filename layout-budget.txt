@@ -2,6 +2,7 @@
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    1 ableton
    0 alignment-dsp
+   2 amp-sim-dsp
    0 analysis-dsp
   13 audio
    0 audio-controls
@@ -27,7 +28,7 @@
    1 dock-model
    4 drum-trigger-dsp
    0 drum-trigger-view
-  36 dsp-core
+  37 dsp-core
   14 dynamics-dsp
    0 dynamics-view
   12 effect-stack
@@ -86,7 +87,7 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-   4 plugin-instance
+   5 plugin-instance
    2 plugin-processors
    4 preset-browser
    1 pro-tools
@@ -101,7 +102,7 @@
    9 routing
    4 rpp
    2 rpp-to-project
-   7 sample-stream
+   8 sample-stream
    1 sampler-bank
    4 sampler-dsp
    0 sampler-engine
@@ -111,7 +112,7 @@
    0 signal-engine
    0 signal-grid
    4 signal-model
-   2 signal-support
+   3 signal-support
    0 signal-widgets
    4 song-map
    2 sound-card
@@ -119,7 +120,7 @@
    9 sound-tags
    0 stretch-dsp
    1 studio-engine
-  13 studio-utils
+  14 studio-utils
    1 synth-dsp
    0 synth-engine
    2 system-clock

@@ -257,6 +257,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "amp-sim-dsp"
+version = "0.1.0"
+dependencies = [
+ "dsp-core",
+ "facet",
+ "facet-styx",
+ "hound",
+ "neural-amp-modeler",
+ "plugin-instance",
+ "sample-stream",
+ "sha2",
+ "signal-support",
+ "studio-utils",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "analysis-dsp"
 version = "0.1.0"
 dependencies = [
@@ -11495,19 +11513,15 @@ dependencies = [
 name = "sampler-bank"
 version = "0.1.0"
 dependencies = [
- "dsp-core",
+ "amp-sim-dsp",
  "eyre",
  "facet",
  "facet-styx",
  "hound",
  "keyflow-annotate",
- "neural-amp-modeler",
  "plugin-instance",
  "sample-stream",
  "sampler-dsp",
- "sha2",
- "signal-support",
- "studio-utils",
  "tempfile",
  "tracing",
  "tracing-subscriber",

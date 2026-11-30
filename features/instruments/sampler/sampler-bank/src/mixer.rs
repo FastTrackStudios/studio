@@ -8,9 +8,9 @@
 
 use plugin_instance::HostedPlugin;
 
-use crate::convolver::Convolver;
+use amp_sim_dsp::convolver::Convolver;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::nam::NamProcessor;
+use amp_sim_dsp::nam::NamProcessor;
 
 /// Max block size (in frames) we prepare hosted plugins for at install time.
 ///
@@ -44,7 +44,7 @@ pub enum FxBackend {
     #[cfg(not(target_arch = "wasm32"))]
     Nam(NamProcessor),
     /// Built-in cabinet impulse-response convolution (a `BlockKind::Native`
-    /// realization of a Cabinet block). Mono FIR; see [`crate::convolver`].
+    /// realization of a Cabinet block). Mono FIR; see [`amp_sim_dsp::convolver`].
     CabIr(Convolver),
 }
 

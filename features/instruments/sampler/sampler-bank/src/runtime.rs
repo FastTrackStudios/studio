@@ -732,7 +732,7 @@ impl PresetRuntime {
         &mut self,
         model_path: impl AsRef<std::path::Path>,
     ) -> Result<usize, String> {
-        let nam = crate::nam::NamProcessor::load(
+        let nam = amp_sim_dsp::nam::NamProcessor::load(
             model_path,
             self.sample_rate as f64,
             crate::mixer::FX_PREPARE_BLOCK as usize,

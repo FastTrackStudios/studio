@@ -20,19 +20,15 @@ keyflow-orchestra = []
 live-device = []
 
 [dependencies]
-dsp-core = { workspace = true, features = ["audio"] }
+amp-sim-dsp = { workspace = true }
 eyre = "0.6"
 facet = { version = "0.50.0-rc.7", features = ["reflect"] }
 facet-styx = "5.0.0-rc.7"
 hound = { workspace = true }
 keyflow-annotate = { workspace = true }
-neural-amp-modeler = { git = "https://github.com/FastTrackStudios/neural-amp-modeler-rs", rev = "bd6a156e5280d9ba30a8f50f5d39b0310feb8780" }
 plugin-instance = { workspace = true }
 sample-stream = { workspace = true, features = ["load", "engine-core"] }
 sampler-dsp = { workspace = true }
-sha2 = "0.10"
-signal-support = { workspace = true }
-studio-utils = { workspace = true }
 tracing = { workspace = true, features = ["std"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
