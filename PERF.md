@@ -247,3 +247,55 @@ $ cargo xtask layout --rebuilds   (step 0 to 2's crates; the ports' are in layou
 Every implementation still recompiles itself, the assembly and the app (2).
 Counts rose with lean-0.1.1, which counts dev edges: a suite, or a crate
 whose tests use a contract, is now a dependent.
+
+## Step 3: the app (2026-11-30, rw/studio-app)
+
+Thebattleship, dev profile. The window is drawn headless (a `VirtualDom`,
+no display) in every test; frames are ticked by the test.
+
+### Moving the pointer re-renders nothing but the pointer
+
+```text
+$ cargo test -p studio --test rerenders -- --nocapture
+over 120 pointer moves and frames:
+  the mover's window [root 0, arrangement 0, mixer 0, transport 0, pointer 120, others 0]
+  the other window   [root 0, arrangement 0, mixer 0, transport 0, pointer 0,  others 60]
+one edit (add a track): [root 0, arrangement 1, mixer 1, transport 0, pointer 0, others 0]
+```
+
+The other window draws the mover's pointer at the presence rate (every
+other frame, 30 a second). Before `others` held what's drawn rather than the
+session's devices, a heartbeat (`heard_ms` changing) re-rendered it too: 1
+extra render per two seconds per person.
+
+### Two people and the engine over a lossy network
+
+```text
+$ cargo test -p studio --test together everyone -- --nocapture
+convergence: 120 edits by 3 people, the engine following; 95 deliveries lost of the
+157 frames sent (most to 3 others) before repair; 3 heartbeat rounds to agree;
+194 frames sent in all
+```
+
+### Playing offline, through the window's transport action
+
+```text
+$ cargo test -p studio --test app -- --nocapture
+multitrack-click.RPP, 2 s:  graph: 375 blocks, load 0.1%, peak 1.2%, p99 8 us, 0 over budget
+session folder, 1 s:         graph: 188 blocks, load 0.1%, peak 4.8%, p99 32 us, 0 over budget
+```
+
+### The window's own frames, headless, real time
+
+```text
+$ cargo run -p studio -- reference/6985ad98f/sessions/multitrack-click/multitrack-click.RPP --people 2 --offline --headless
+You:   3 tracks, 3 items, 3 regions; 1 others here; 58 fps · frame 17.1 ms, 99% under 17.9, longest 17.9 · 0 long · 0 renders/s · 0 messages/s
+Guest: 3 tracks, 3 items, 3 regions; 1 others here; 57 fps · frame 17.2 ms, 99% under 20.9, longest 20.9 · 0 long · 0 renders/s · 0 messages/s
+```
+
+### Testing
+
+```text
+$ time cargo test -p studio        (built)
+21 tests; 8.4 s wall, of which the tests run 0.2 s
+```

@@ -1,0 +1,18 @@
+[package]
+name = "studio-assembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Names what the app is made of: each person's copy of the project, and the carrier the copies talk over"
+
+[package.metadata.style]
+kind = "assembly"
+
+[dependencies]
+project.workspace = true
+sync.workspace = true
+carrier.workspace = true
+project-document.workspace = true
+carrier-fake.workspace = true
+architect = { workspace = true, features = ["tracing"] }

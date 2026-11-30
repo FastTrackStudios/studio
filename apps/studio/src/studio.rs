@@ -1,0 +1,299 @@
+//! One person's Studio: what a window holds, outside any reactive state
+//! (daw-lite's `Session`, the guide's `collaboration/one-session-every-device.md`).
+//!
+//! - **Document**: this person's own copy of the project. An action runs on
+//!   it at once and its update goes to everyone else. Undo is this copy's,
+//!   so it takes back this person's steps and nobody else's.
+//! - **Presence**: this person's [`Timeline`] presence (selection, edit
+//!   cursor, time selection) and pointer, sent at a steady rate; everyone
+//!   else's in the [`Session`]. Never saved, never undone.
+//! - **View**: this window's zoom, scroll and folds (the timeline's `View`).
+//! - **Room**: the engine's transport, read through its contract.
+//!
+//! Every edit, from every screen, is one named action ([`actions::Request`])
+//! to [`Studio::execute`].
+
+use actions::{Action, ActionError, Refusal, Request, read::ReadAction};
+use carrier::{CarrierRef, To};
+use project::{Project, ProjectAction, ProjectRef, ProjectState};
+use serde_json::Value;
+use session::{Author, Device, DeviceKind, PersonKind, Pointer, Presence, Role, Session, SessionAction, SessionError};
+use sync::{SharedDocument, SharedDocumentRef};
+use timeline::Timeline;
+use transport::{Transport, TransportRef};
+
+use crate::frame::{Frame, Said};
+use crate::link::{Arrived, Link};
+
+/// One person in the session, on one device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Who {
+    pub author: Author,
+    pub name: String,
+    pub role: Role,
+    pub device: DeviceKind,
+}
+
+/// What a Studio is made of: its copy of the project (one object, seen as
+/// the project and as a shared document), the carrier, and the engine's
+/// transport.
+pub struct Parts {
+    pub project: ProjectRef,
+    pub shared: SharedDocumentRef,
+    pub carrier: CarrierRef,
+    pub transport: TransportRef,
+}
+
+/// One person's Studio.
+pub struct Studio {
+    who: Who,
+    project: ProjectRef,
+    link: Link,
+    transport: TransportRef,
+    timeline: Timeline,
+    pointer: Option<Pointer>,
+    session: Session,
+    /// Our presence changed since it was last sent.
+    presence_changed: bool,
+}
+
+impl Studio {
+    /// Join the session as `who`, at `now_ms` on this machine's clock.
+    pub fn new(who: Who, parts: Parts, now_ms: f64) -> Studio {
+        let mut studio = Studio {
+            project: parts.project,
+            link: Link::new(parts.shared, parts.carrier),
+            transport: parts.transport,
+            timeline: Timeline::default(),
+            pointer: None,
+            session: Session::default(),
+            presence_changed: false,
+            who,
+        };
+        let join = studio.join(now_ms);
+        studio.session = studio.session.apply(studio.who.author, &join).expect("a new session takes its first person");
+        studio.heartbeat(now_ms);
+        studio
+    }
+
+    fn join(&self, now_ms: f64) -> SessionAction {
+        SessionAction::Join {
+            name: self.who.name.clone(),
+            kind: PersonKind::Human,
+            role: self.who.role,
+            device: self.who.device,
+            at_ms: now_ms,
+        }
+    }
+
+    pub fn who(&self) -> &Who {
+        &self.who
+    }
+
+    pub fn project(&self) -> ProjectState {
+        self.project.state()
+    }
+
+    pub fn timeline(&self) -> &Timeline {
+        &self.timeline
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    pub fn transport(&self) -> &TransportRef {
+        &self.transport
+    }
+
+    /// Everyone else's devices, and what each is doing.
+    pub fn others(&self) -> Vec<Device> {
+        self.session.devices().iter().filter(|device| device.author != self.who.author).cloned().collect()
+    }
+
+    /// Frames this Studio has sent, ever.
+    pub fn sent(&self) -> u64 {
+        self.link.sent
+    }
+
+    /// Our presence as it is now.
+    pub fn presence(&self) -> Presence {
+        Presence {
+            timeline: self.timeline.presence.clone(),
+            pointer: self.pointer,
+            playhead: None,
+        }
+    }
+
+    // ── the one way anything is done ─────────────────────────────────────
+
+    /// Run one named action, as this person: a project action on our copy
+    /// (its update to everyone), a timeline action on our presence and
+    /// view, a transport action on the engine, a session action on who is
+    /// here. A read answers with what it read. The session's rule decides
+    /// first whether this person may.
+    pub fn execute(&mut self, request: Request, now_ms: f64) -> Result<Option<Value>, Refusal> {
+        let Request { by, action } = request;
+        if by != self.who.author {
+            // A window acts as its own person only.
+            return Err(SessionError::NotHere { author: by }.into());
+        }
+        if let Some(needed) = action.needs() {
+            self.session.check(by, needed)?;
+        }
+        if let Some(project) = action.project() {
+            let before = self.link.shared.version();
+            self.project.execute(project)?;
+            self.link.send_since(before);
+            self.prune();
+            return Ok(None);
+        }
+        let answer = |value: Result<Value, serde_json::Error>| Ok(Some(value.expect("our own values serialize")));
+        match action {
+            Action::Timeline(action) => {
+                self.timeline = self.timeline.apply(&action)?;
+                self.presence_changed = true;
+                Ok(None)
+            }
+            Action::Transport(action) => Ok(self.transport.execute(action).map(|()| None)?),
+            Action::Session(action) => {
+                self.session = self.session.apply(by, &action)?;
+                self.link.send(To::Everyone, &Frame::Session(Said { by, actions: vec![action] }));
+                let _ = now_ms;
+                Ok(None)
+            }
+            Action::Read(ReadAction::GetProject) => answer(serde_json::to_value(self.project.state())),
+            Action::Read(ReadAction::GetTransport) => answer(serde_json::to_value(self.transport.state())),
+            Action::Read(ReadAction::GetSession) => answer(serde_json::to_value(&self.session)),
+            Action::Read(ReadAction::ListActions) => answer(Ok(studio_engine::catalog())),
+            other => Err(ActionError::NotServed {
+                name: other.name().to_string(),
+            }
+            .into()),
+        }
+    }
+
+    /// Where our pointer is, or none when it's left the arrangement. Not
+    /// an action: it changes many times a frame and is sent at a steady
+    /// rate ([`Studio::send_presence`]).
+    pub fn point(&mut self, pointer: Option<Pointer>) {
+        if self.pointer != pointer {
+            self.pointer = pointer;
+            self.presence_changed = true;
+        }
+    }
+
+    /// Drop from our selection and view what's no longer in the project.
+    fn prune(&mut self) {
+        let project = self.project.state();
+        let pruned = self.timeline.prune(
+            |track| project.tracks.get(track).is_some(),
+            |item| project.items.get(item).is_some(),
+            |mark| project.marks.markers().iter().any(|m| m.id == mark) || project.marks.regions().iter().any(|r| r.id == mark),
+        );
+        if pruned != self.timeline {
+            self.timeline = pruned;
+            self.presence_changed = true;
+        }
+    }
+
+    // ── frames ───────────────────────────────────────────────────────────
+
+    /// Take in what arrived: changes to the project, versions to answer,
+    /// others' presence. Someone new is told who we are.
+    pub fn receive(&mut self, now_ms: f64) -> Arrived {
+        let arrived = self.link.take_in();
+        for said in &arrived.said {
+            for action in &said.actions {
+                match self.session.apply(said.by, action) {
+                    Ok(next) => self.session = next,
+                    // Joining again, or presence from someone whose join
+                    // we haven't seen: their next heartbeat says both.
+                    Err(SessionError::AlreadyHere { .. } | SessionError::NotHere { .. }) => {}
+                    Err(why) => tracing::debug!(error = %why, "a session action refused"),
+                }
+            }
+        }
+        for peer in &arrived.joined {
+            let hello = self.hello(now_ms);
+            self.link.send(To::Peer(*peer), &hello);
+            self.link.send(To::Peer(*peer), &Frame::Version(self.link.shared.version()));
+        }
+        if arrived.changed {
+            self.prune();
+        }
+        arrived
+    }
+
+    fn hello(&self, now_ms: f64) -> Frame {
+        Frame::Session(Said {
+            by: self.who.author,
+            actions: vec![
+                self.join(now_ms),
+                SessionAction::SetPresence {
+                    presence: self.presence(),
+                    at_ms: now_ms,
+                },
+            ],
+        })
+    }
+
+    /// Send our presence if it changed. Called at a steady rate (30 times a
+    /// second), however often the pointer moves.
+    pub fn send_presence(&mut self, now_ms: f64) {
+        if !self.presence_changed {
+            return;
+        }
+        self.presence_changed = false;
+        let set = SessionAction::SetPresence {
+            presence: self.presence(),
+            at_ms: now_ms,
+        };
+        if let Ok(next) = self.session.apply(self.who.author, &set) {
+            self.session = next;
+        }
+        let by = self.who.author;
+        self.link.send(To::Everyone, &Frame::Session(Said { by, actions: vec![set] }));
+    }
+
+    /// Now and then (every two seconds): say who we are and what we have,
+    /// so newcomers see us and anything lost is sent again, and forget
+    /// whoever has gone quiet.
+    pub fn heartbeat(&mut self, now_ms: f64) {
+        let hello = self.hello(now_ms);
+        self.link.send(To::Everyone, &hello);
+        self.link.say_version();
+        let set = SessionAction::SetPresence {
+            presence: self.presence(),
+            at_ms: now_ms,
+        };
+        if let Ok(next) = self.session.apply(self.who.author, &set) {
+            self.session = next;
+        }
+        self.session = self.session.expire(now_ms);
+    }
+}
+
+/// A project action as the named action it is, for [`Studio::execute`].
+/// `None` for a grouped mixer edit, which has no name of its own yet (the
+/// action table has no line for it).
+pub fn named(action: ProjectAction) -> Option<Action> {
+    Some(match action {
+        ProjectAction::Track(action) => action.into(),
+        ProjectAction::Item(action) => action.into(),
+        ProjectAction::Tempo(action) => action.into(),
+        ProjectAction::Marker(action) => action.into(),
+        ProjectAction::Routing(action) => action.into(),
+        ProjectAction::Mixer(action) => action.into(),
+        ProjectAction::Group(action) => action.into(),
+        ProjectAction::Snapshot(action) => action.into(),
+        ProjectAction::Fx(action) => action.into(),
+        ProjectAction::Automation(action) => action.into(),
+        ProjectAction::Lanes(action) => action.into(),
+        ProjectAction::Takes(action) => action.into(),
+        ProjectAction::Recording(action) => action.into(),
+        ProjectAction::Timebase(action) => action.into(),
+        ProjectAction::History(action) => action.into(),
+        ProjectAction::Grouped { .. } => return None,
+    })
+}

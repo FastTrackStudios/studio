@@ -35,3 +35,13 @@ engine:
 # Null every reference session against the old engine's render, and print the table (needs the renders: thebattleship)
 reference:
     cargo test --workspace --test reference -- --ignored --nocapture
+
+# The app on a session folder (made if it isn't there) or a .rpp, in a window.
+# The window's loader needs OpenSSL to build (OPENSSL_DIR, or the dev shell's
+# once it carries it); `--people 2` opens a second person's window
+studio path="" *args="":
+    cargo run -p studio --features window -- {{path}} {{args}}
+
+# The same, drawn off screen for two seconds, printing what it showed: no display, no OpenSSL
+studio-headless path="" *args="":
+    cargo run -p studio -- {{path}} --headless {{args}}

@@ -50,6 +50,24 @@ pub mod metric {
     /// Glitches the audio device reported, since the last report.
     pub const DEVICE_XRUNS: &str = "monotonic_counter.device_xruns";
 
+    // ── a screen: one event a second from each window (the guide's
+    // `observability/screens.md`), histograms because several windows
+    // report, split by `platform`, never by person ──
+    /// Frames the window drew in the last second.
+    pub const UI_FRAMES: &str = "histogram.ui_frames";
+    /// The usual time between frames, in milliseconds (the median).
+    pub const UI_FRAME_MS: &str = "histogram.ui_frame_ms";
+    /// 99 in 100 frames came sooner than this, in milliseconds.
+    pub const UI_FRAME_P99_MS: &str = "histogram.ui_frame_p99_ms";
+    /// The longest time between frames, in milliseconds.
+    pub const UI_FRAME_MAX_MS: &str = "histogram.ui_frame_max_ms";
+    /// Frames that took half again as long as usual: each a visible stutter.
+    pub const UI_LONG_FRAMES: &str = "histogram.ui_long_frames";
+    /// How many times the window's root re-rendered.
+    pub const UI_RENDERS: &str = "histogram.ui_renders";
+    /// Frames (messages) the window took in from the session.
+    pub const UI_MESSAGES_IN: &str = "histogram.ui_messages_in";
+
     /// Every name above, for the test that keeps them unique and well formed.
     pub const ALL: &[&str] = &[
         ENGINE_STARTS,
@@ -64,6 +82,13 @@ pub mod metric {
         PROCESSOR_LATENCY_FRAMES,
         GRAPH_LATENCY_FRAMES,
         DEVICE_XRUNS,
+        UI_FRAMES,
+        UI_FRAME_MS,
+        UI_FRAME_P99_MS,
+        UI_FRAME_MAX_MS,
+        UI_LONG_FRAMES,
+        UI_RENDERS,
+        UI_MESSAGES_IN,
     ];
 }
 

@@ -137,11 +137,52 @@ impl LoroProject {
         changes_since(&self.doc, &theirs)
     }
 
+    /// What this copy has that a copy at `their_version` lacks, or `None`
+    /// when they have all of it: the `sync` contract's answer to "here is
+    /// what I have". Empty bytes are a copy with nothing. `Err` for bytes
+    /// that aren't a version, which are never read as "nothing".
+    pub fn updates_since(&self, their_version: &[u8]) -> Result<Option<Vec<u8>>, NotAVersion> {
+        let theirs = if their_version.is_empty() {
+            VersionVector::default()
+        } else {
+            VersionVector::decode(their_version).map_err(|_| NotAVersion)?
+        };
+        if theirs.includes_vv(&self.doc.oplog_vv()) {
+            return Ok(None);
+        }
+        Ok(Some(changes_since(&self.doc, &theirs)))
+    }
+
+    /// Take in changes from other copies one by one: every one that is a
+    /// change is taken in (once, however often it comes), and the index of
+    /// the first that isn't is returned. Loro refuses bytes that aren't
+    /// changes before taking anything of them.
+    pub fn receive(&mut self, changes: &[Vec<u8>]) -> Result<(), RefusedChange> {
+        let mut refused = None;
+        for (index, change) in changes.iter().enumerate() {
+            if self.doc.import(change).is_err() && refused.is_none() {
+                refused = Some(RefusedChange { index });
+            }
+        }
+        refused.map_or(Ok(()), Err)
+    }
+
     /// The whole document, history and all, as one value to keep: what a
     /// new copy imports to be this one.
     pub fn snapshot(&self) -> Vec<u8> {
         self.doc.export(ExportMode::Snapshot).expect("an export of our own document")
     }
+}
+
+/// Bytes given as a version that aren't one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotAVersion;
+
+/// The first of the changes given that isn't a change of this document,
+/// by its place among them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefusedChange {
+    pub index: usize,
 }
 
 /// What undo or redo says when there's nothing to do.

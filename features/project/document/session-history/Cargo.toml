@@ -15,6 +15,8 @@ track.workspace = true
 # The document (shared with project-document) and the text.
 loro-project.workspace = true
 session-text.workspace = true
+# Kept identical with every other copy: what it has, what another lacks.
+sync.workspace = true
 # The history file: Turso, embedded and local only (no `sync` feature, so
 # no network code at all). Old Studio's `session-format` pin, so kache's
 # keys match.
@@ -26,6 +28,8 @@ thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 
 [dev-dependencies]
+sync-conformance.workspace = true
+marker.workspace = true
 # The contracts' promises (tests/conformance.rs).
 project-conformance.workspace = true
 track-conformance.workspace = true

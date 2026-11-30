@@ -12,10 +12,13 @@ kind = "impl"
 [dependencies]
 project.workspace = true
 track.workspace = true
+# Kept identical with every other copy: what it has, what another lacks.
+sync.workspace = true
 # The document's layout, shared with `session-history`.
 loro-project.workspace = true
 
 [dev-dependencies]
+sync-conformance.workspace = true
 # The contracts' promises (tests/conformance.rs).
 project-conformance.workspace = true
 track-conformance.workspace = true

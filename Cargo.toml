@@ -226,6 +226,7 @@ sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-tags = { path = "features/signal/tags/sound-tags" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }
+studio-assembly = { path = "apps/studio-assembly" }
 studio-engine = { path = "apps/studio-engine" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 sync = { path = "features/session/sync/sync" }
@@ -320,6 +321,15 @@ facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
 facet-json = { version = "0.50.0-rc.7" }
 facet-styx = { version = "5.0.0-rc.7" }
 uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
+# The app's window: app-shell (FastTrackStudios/app-shell, the owner's
+# call), at the rev old Studio's `apps/studio` pins. Only the shell and its
+# native side: `app-shell-extensions` at this rev needs old architect
+# (rev eaa969f's architect-extensions, -settings, -views, -scene), which
+# isn't beside lean-0.1.1. app-shell names crates.io's dioxus
+# 0.8.0-alpha.3; the [patch.crates-io] line at the end hands it the git
+# rev the views are built on, as old Studio did.
+app-shell = { git = "https://github.com/FastTrackStudios/app-shell", rev = "46a0d04a9bde95deac00745fa996313c874e9be8" }
+app-shell-native = { git = "https://github.com/FastTrackStudios/app-shell", rev = "46a0d04a9bde95deac00745fa996313c874e9be8" }
 # ── Blitz, dioxus-native and the plug-in editors: old Studio's pins ──
 # Copied from old Studio's root manifest (FastTrackStudios/studio main at
 # 6985ad98f), with the [patch] tables at the end of this file, so the
@@ -413,6 +423,9 @@ debug = false
 # editors' window (copied from FastTrackStudios/studio main at 6985ad98f;
 # its comments there say why each fork exists). ──
 [patch.crates-io]
+# app-shell (apps/studio) is on crates.io's dioxus 0.8.0-alpha.3: this is
+# that version, at the rev every view here is built on (old Studio's line).
+dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41" }
 # neural-amp-modeler (signal-dsp, nam-library) runs every capture on valverig-nam;
 # today's Studio patches it to its vendored copy, which adds wide x86 registers
 # with bit-for-bit the same output (FTS-PATCH.md in that folder).
