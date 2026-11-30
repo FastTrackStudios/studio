@@ -5,6 +5,7 @@
    0 delay
    5 dsp-core
    0 dynamics
+   0 effect-stack
    0 engine
    2 engraver
    1 eq

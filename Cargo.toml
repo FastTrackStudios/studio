@@ -30,6 +30,7 @@ color-palette = { path = "features/music/shared/color-palette" }
 delay = { path = "features/dsp/delay/delay" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
 dynamics = { path = "features/dsp/dynamics/dynamics" }
+effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }
 eq = { path = "features/dsp/eq/eq" }
 finale-import = { path = "features/music/finale-import/finale-import" }
