@@ -1,0 +1,160 @@
+//! `process`, called by hand: the sampler plays each MIDI message on its own
+//! frame, and what it plays is the bank's, and so the voice engine's.
+
+mod support;
+
+use audio::Audio;
+use midi::{Midi, MidiEvent};
+use processor::{Format, Processor, Rig};
+use sampler_engine::Sampler;
+use support::{Fixture, SR};
+use time::{Block, SampleRate};
+
+const FRAMES: u32 = 256;
+const BLOCKS: u32 = 60;
+const FORMAT: Format = Format {
+    max_frames: FRAMES,
+    channels: 2,
+    events: 16,
+};
+
+/// The messages of block `n`: middle C on at frame 100 of the first block,
+/// off at frame 30 of the 41st.
+fn messages(n: u32) -> Vec<MidiEvent> {
+    match n {
+        0 => vec![MidiEvent::note_on(100, 0, 60, 100)],
+        40 => vec![MidiEvent::note_off(30, 0, 60)],
+        _ => Vec::new(),
+    }
+}
+
+/// Play every block through `render(from, to, interleaved)` and `message`,
+/// splitting each block at its messages' frames: (left, right).
+fn by_hand(mut render: impl FnMut(&mut [f32]), mut message: impl FnMut(MidiEvent)) -> (Vec<f32>, Vec<f32>) {
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    let mut scratch = vec![0.0_f32; FRAMES as usize * 2];
+    for n in 0..BLOCKS {
+        let mut at = 0;
+        let mut run = |from: usize, to: usize, left: &mut Vec<f32>, right: &mut Vec<f32>| {
+            let part = &mut scratch[..(to - from) * 2];
+            part.fill(0.0);
+            render(part);
+            for frame in part.chunks_exact(2) {
+                left.push(frame[0]);
+                right.push(frame[1]);
+            }
+        };
+        for event in messages(n) {
+            let offset = event.offset as usize;
+            if offset > at {
+                run(at, offset, &mut left, &mut right);
+                at = offset;
+            }
+            message(event);
+        }
+        run(at, FRAMES as usize, &mut left, &mut right);
+    }
+    (left, right)
+}
+
+/// The processor, played through a `Rig`: (left, right).
+fn through_the_processor(fixture: &Fixture) -> (Vec<f32>, Vec<f32>, u64) {
+    let (controller, mut processor) = Sampler::new(FRAMES);
+    controller.play(fixture.bank()).expect("room for a bank");
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
+    for n in 0..BLOCKS {
+        rig.clear_inputs(FRAMES);
+        let input = rig.input::<Midi>(0).expect("a midi input");
+        for event in messages(n) {
+            input.push(event);
+        }
+        rig.run(&mut processor, &block);
+        let out = rig.output::<Audio>(0).expect("an audio output");
+        left.extend_from_slice(out.channel(0));
+        right.extend_from_slice(out.channel(1));
+        block = block.next();
+    }
+    (left, right, controller.swaps())
+}
+
+#[test]
+fn it_plays_what_the_bank_plays_frame_for_frame() {
+    let fixture = Fixture::new();
+    let (left, right, swaps) = through_the_processor(&fixture);
+    let mut bank = fixture.bank();
+    let (bank_left, bank_right) = {
+        let bank = std::cell::RefCell::new(&mut bank);
+        by_hand(
+            |part| bank.borrow_mut().render(part),
+            |event| {
+                let [status, data1, data2] = event.bytes;
+                bank.borrow_mut().midi_message(status & 0x0f, status & 0xf0, data1, data2);
+            },
+        )
+    };
+    assert_eq!(swaps, 1, "the bank was swapped in once");
+    assert!(left.iter().any(|s| *s != 0.0), "it made sound");
+    assert_eq!(left, bank_left, "left channel");
+    assert_eq!(right, bank_right, "right channel");
+}
+
+#[test]
+fn it_plays_sampler_dsp_voices_from_the_frame_the_note_was_sent() {
+    let fixture = Fixture::new();
+    let (left, right, _) = through_the_processor(&fixture);
+    let mut engine = fixture.engine();
+    let (engine_left, engine_right) = {
+        let engine = std::cell::RefCell::new(&mut engine);
+        by_hand(
+            |part| engine.borrow_mut().render(part),
+            |event| match event.started_note() {
+                Some((note, velocity)) => engine.borrow_mut().note_on(note, velocity),
+                None => engine.borrow_mut().note_off(event.bytes[1]),
+            },
+        )
+    };
+    assert!(left[..100].iter().chain(&right[..100]).all(|s| *s == 0.0), "silent before frame 100");
+    let first = |samples: &[f32]| samples.iter().position(|s| *s != 0.0);
+    assert_eq!(first(&left), first(&engine_left), "it starts on the voice engine's first frame");
+    // The bank adds one gain per channel (its block gain and pan law), and
+    // nothing else: every frame is the voice engine's, times that.
+    for (side, (ours, theirs)) in [(&left, &engine_left), (&right, &engine_right)].into_iter().enumerate() {
+        let loudest = (0..theirs.len()).max_by(|a, b| theirs[*a].abs().total_cmp(&theirs[*b].abs())).expect("frames");
+        let gain = ours[loudest] / theirs[loudest];
+        assert!(gain.is_finite() && gain > 0.0, "channel {side}: gain {gain}");
+        for (n, (a, b)) in ours.iter().zip(theirs.iter()).enumerate() {
+            assert!((a - b * gain).abs() <= 1e-6, "channel {side}, frame {n}: {a} against {b} × {gain}");
+        }
+    }
+}
+
+#[test]
+fn before_it_has_a_bank_it_is_silent_and_says_so() {
+    let (controller, mut processor) = Sampler::new(FRAMES);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    rig.input::<Midi>(0).expect("a midi input").push(MidiEvent::note_on(0, 0, 60, 100));
+    rig.run(&mut processor, &Block::new(0, FRAMES, SampleRate::constant(SR)));
+    let out = rig.output::<Audio>(0).expect("an audio output");
+    assert!(out.channel(0).iter().chain(out.channel(1)).all(|s| *s == 0.0));
+    assert_eq!(controller.swaps(), 0);
+    assert_eq!(processor.latency(), 0, "it declares no latency");
+    assert_eq!(processor.ports().len(), 2);
+}
+
+#[test]
+fn a_replaced_bank_comes_back_to_be_freed_and_the_queue_never_overfills() {
+    let fixture = Fixture::new();
+    let (controller, mut processor) = Sampler::new(FRAMES);
+    let mut rig = Rig::new(&processor, &FORMAT);
+    let block = Block::new(0, FRAMES, SampleRate::constant(SR));
+    for _ in 0..4 {
+        controller.play(fixture.bank()).expect("room");
+    }
+    assert!(controller.play(fixture.bank()).is_err(), "a fifth waits for the real-time side");
+    rig.run(&mut processor, &block);
+    assert_eq!(controller.swaps(), 4);
+    assert_eq!(controller.collect(), 4, "the empty start and three replaced banks came back");
+    controller.play(fixture.bank()).expect("room again");
+}

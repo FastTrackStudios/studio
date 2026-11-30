@@ -1646,6 +1646,31 @@ impl SamplerBank {
         }
     }
 
+    /// The instrument [`midi_message`](Self::midi_message) sends `channel`
+    /// to, borrowed: its explicit channel mapping, else the default
+    /// instrument. For a real-time caller (`sampler-engine`), which may not
+    /// clone the id as `midi_message` does.
+    #[must_use]
+    pub fn channel_instrument(&self, channel: u8) -> Option<&str> {
+        self.midi_channels.get(&channel).or(self.default_instrument.as_ref()).map(String::as_str)
+    }
+
+    /// [`midi_message`](Self::midi_message)'s dispatch for an instrument
+    /// already resolved with [`channel_instrument`](Self::channel_instrument):
+    /// note off, note on (velocity 0 is note off), CC, poly and channel
+    /// aftertouch; anything else is ignored.
+    pub fn midi_message_for(&mut self, id: &str, status: u8, data1: u8, data2: u8) {
+        match status & 0xF0 {
+            0x80 => self.note_off_with_velocity(id, data1, data2),
+            0x90 if data2 == 0 => self.note_off_with_velocity(id, data1, data2),
+            0x90 => self.note_on(id, data1, data2),
+            0xB0 => self.cc(id, data1, data2),
+            0xA0 => self.poly_aftertouch(id, data1, data2),
+            0xD0 => self.channel_aftertouch(id, data1),
+            _ => {}
+        }
+    }
+
     /// Instrument `id`'s engine ports, by name, in order: its first is what
     /// [`render`](Self::render) mixes. Empty for an id that is not an
     /// instrument. Control side (allocates).

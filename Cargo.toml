@@ -130,6 +130,7 @@ rpp-to-project = { path = "features/project/import/rpp-to-project" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
 sampler-bank = { path = "features/instruments/sampler/sampler-bank" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
+sampler-engine = { path = "features/instruments/sampler/sampler-engine" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 saturation-view = { path = "features/dsp/saturation/saturation-view" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }

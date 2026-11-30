@@ -11530,6 +11530,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sampler-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "hound",
+ "midi",
+ "processor",
+ "processor-conformance",
+ "sampler-bank",
+ "sampler-dsp",
+ "tempfile",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "saturation-dsp"
 version = "0.1.0"
 dependencies = [
