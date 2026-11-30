@@ -8685,6 +8685,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "timeline"
+version = "0.1.0"
+dependencies = [
+ "item",
+ "marker",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "tiny-skia"
 version = "0.11.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

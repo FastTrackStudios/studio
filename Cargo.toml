@@ -113,6 +113,7 @@ telemetry = { path = "features/session/telemetry/telemetry" }
 tempo-map = { path = "features/project/tempo/tempo-map" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
+timeline = { path = "features/project/timeline/timeline" }
 track = { path = "features/project/tracks/track" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }

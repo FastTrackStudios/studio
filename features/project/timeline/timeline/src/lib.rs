@@ -1,0 +1,381 @@
+//! What the arrangement shows that isn't the document, kept apart from it
+//! (the guide's `state/kinds.md`):
+//!
+//! - [`Presence`]: what one person is doing, sent live to the others and
+//!   never saved, never undone: the edit cursor, the time selection, the
+//!   loop range they've marked, and what they've selected (tracks, items,
+//!   markers and regions). In the document's units: seconds and ids.
+//! - [`View`]: what belongs to one window and dies with it: zoom, scroll,
+//!   which folders are folded, track heights, snap and follow.
+//! - [`TimelineAction`]: everything anyone can do to them, and
+//!   [`Timeline::apply`]: what each does, and when it's refused.
+//!
+//! The old engine kept these in `daw-timeline` (edit cursor, selection)
+//! and `daw-view`'s window state, and some as actions on the song
+//! (`TIME_SELECTION_SET`, `SESSION_SELECT_TRACK`, `ITEMS_SELECT`,
+//! `SESSION_FOLD`). None of them is the document's any more.
+//!
+//! Ids here may outlive what they name (someone else removes a track you
+//! had selected): [`Timeline::prune`] drops the ones that are gone.
+//!
+//! **Not here:** razor areas, the grid and its divisions, zoom history,
+//! a drag in progress, peers' pointers, envelope point selection.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
+
+use item::ItemId;
+use marker::MarkId;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use track::TrackId;
+
+/// A stretch of the song in seconds, from `start` up to `end`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Range {
+    pub start: f64,
+    pub end: f64,
+}
+
+impl Range {
+    pub fn length(&self) -> f64 {
+        self.end - self.start
+    }
+
+    pub fn contains(&self, at: f64) -> bool {
+        (self.start..self.end).contains(&at)
+    }
+
+    fn check(&self) -> Result<(), TimelineError> {
+        check_time(self.start)?;
+        check_time(self.end)?;
+        if self.end > self.start { Ok(()) } else { Err(TimelineError::EmptyRange { start: self.start, end: self.end }) }
+    }
+}
+
+fn check_time(at: f64) -> Result<(), TimelineError> {
+    if at.is_finite() { Ok(()) } else { Err(TimelineError::NotATime { at }) }
+}
+
+/// What one person is doing in the arrangement.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Presence {
+    /// Where editing happens, in seconds.
+    pub edit_cursor: f64,
+    #[serde(default)]
+    pub time_selection: Option<Range>,
+    /// The stretch they've marked to loop; the transport loops it when
+    /// asked to (its own `set_loop`).
+    #[serde(default)]
+    pub loop_range: Option<Range>,
+    /// Selected tracks, in the order they were picked.
+    #[serde(default)]
+    pub tracks: Vec<TrackId>,
+    #[serde(default)]
+    pub items: Vec<ItemId>,
+    /// Selected markers and regions.
+    #[serde(default)]
+    pub marks: Vec<MarkId>,
+}
+
+/// The fewest and most pixels a second can take: a three-hour song across
+/// a narrow window, a single sample across several pixels.
+pub const MIN_ZOOM: f64 = 0.01;
+pub const MAX_ZOOM: f64 = 200_000.0;
+/// The tallest a track can be drawn, in pixels.
+pub const MAX_HEIGHT: u32 = 4_000;
+
+/// One window's view of the arrangement.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct View {
+    /// Pixels a second.
+    pub zoom: f64,
+    /// The time at the window's left edge, in seconds.
+    pub scroll: f64,
+    /// How far the tracks are scrolled down, in pixels.
+    #[serde(default)]
+    pub top: f64,
+    /// Folders shown shut.
+    #[serde(default)]
+    pub folded: Vec<TrackId>,
+    /// Tracks drawn at a height of their own, in pixels.
+    #[serde(default)]
+    pub heights: Vec<(TrackId, u32)>,
+    /// Snapping to the grid and to marks: on by default.
+    #[serde(default = "yes")]
+    pub snap: bool,
+    /// Scrolling to keep the playhead in sight.
+    #[serde(default)]
+    pub follow: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for View {
+    /// 100 pixels a second from the start, snapping on.
+    fn default() -> View {
+        View {
+            zoom: 100.0,
+            scroll: 0.0,
+            top: 0.0,
+            folded: Vec::new(),
+            heights: Vec::new(),
+            snap: true,
+            follow: false,
+        }
+    }
+}
+
+impl View {
+    /// Where `at` seconds is drawn, in pixels from the window's left edge.
+    pub fn x_of(&self, at: f64) -> f64 {
+        (at - self.scroll) * self.zoom
+    }
+
+    /// The time drawn at `x` pixels from the left edge.
+    pub fn time_at(&self, x: f64) -> f64 {
+        self.scroll + x / self.zoom
+    }
+
+    pub fn is_folded(&self, track: TrackId) -> bool {
+        self.folded.contains(&track)
+    }
+
+    /// The height `track` is drawn at, if it has its own.
+    pub fn height(&self, track: TrackId) -> Option<u32> {
+        self.heights.iter().find(|(id, _)| *id == track).map(|(_, height)| *height)
+    }
+}
+
+/// How a pick changes a selection: a click, Shift, Cmd.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Pick {
+    /// These and nothing else.
+    #[default]
+    Only,
+    /// These as well.
+    Add,
+    /// Not these.
+    Remove,
+    /// Each one in if it was out, out if it was in.
+    Toggle,
+}
+
+fn pick<T: Copy + PartialEq>(selected: &mut Vec<T>, these: &[T], how: Pick) {
+    match how {
+        Pick::Only => {
+            selected.clear();
+            pick(selected, these, Pick::Add);
+        }
+        Pick::Add => {
+            for one in these {
+                if !selected.contains(one) {
+                    selected.push(*one);
+                }
+            }
+        }
+        Pick::Remove => selected.retain(|one| !these.contains(one)),
+        Pick::Toggle => {
+            for one in these {
+                match selected.iter().position(|other| other == one) {
+                    Some(at) => {
+                        selected.remove(at);
+                    }
+                    None => selected.push(*one),
+                }
+            }
+        }
+    }
+}
+
+/// One person's presence and one window's view.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Timeline {
+    #[serde(default)]
+    pub presence: Presence,
+    #[serde(default)]
+    pub view: View,
+}
+
+impl Timeline {
+    /// Forget ids that `exists` says are gone: selected tracks, items and
+    /// marks, folds and heights.
+    pub fn prune(&self, track: impl Fn(TrackId) -> bool, item: impl Fn(ItemId) -> bool, mark: impl Fn(MarkId) -> bool) -> Timeline {
+        let mut next = self.clone();
+        next.presence.tracks.retain(|id| track(*id));
+        next.presence.items.retain(|id| item(*id));
+        next.presence.marks.retain(|id| mark(*id));
+        next.view.folded.retain(|id| track(*id));
+        next.view.heights.retain(|(id, _)| track(*id));
+        next
+    }
+
+    /// The timeline after `action`, or why it's refused.
+    pub fn apply(&self, action: &TimelineAction) -> Result<Timeline, TimelineError> {
+        let mut next = self.clone();
+        let (presence, view) = (&mut next.presence, &mut next.view);
+        match action {
+            TimelineAction::SetEditCursor { at } => {
+                check_time(*at)?;
+                presence.edit_cursor = *at;
+            }
+            TimelineAction::SetTimeSelection { range } => {
+                if let Some(range) = range {
+                    range.check()?;
+                    // As a drag across the ruler: the cursor goes to its start.
+                    presence.edit_cursor = range.start;
+                }
+                presence.time_selection = *range;
+            }
+            TimelineAction::SetLoopRange { range } => {
+                if let Some(range) = range {
+                    range.check()?;
+                }
+                presence.loop_range = *range;
+            }
+            TimelineAction::SelectTracks { tracks, how } => pick(&mut presence.tracks, tracks, *how),
+            TimelineAction::SelectItems { items, how } => pick(&mut presence.items, items, *how),
+            TimelineAction::SelectMarks { marks, how } => pick(&mut presence.marks, marks, *how),
+            TimelineAction::ClearSelection => {
+                presence.tracks.clear();
+                presence.items.clear();
+                presence.marks.clear();
+            }
+            TimelineAction::SetZoom { zoom } => {
+                check_zoom(*zoom)?;
+                view.zoom = *zoom;
+            }
+            TimelineAction::ZoomAround { factor, at } => {
+                check_time(*at)?;
+                let zoom = view.zoom * factor;
+                check_zoom(zoom)?;
+                // `at` stays under the same pixel.
+                let x = view.x_of(*at);
+                view.zoom = zoom;
+                view.scroll = at - x / zoom;
+            }
+            TimelineAction::ScrollTo { at } => {
+                check_time(*at)?;
+                view.scroll = *at;
+            }
+            TimelineAction::ScrollTracks { top } => {
+                if !(top.is_finite() && *top >= 0.0) {
+                    return Err(TimelineError::BadScroll { top: *top });
+                }
+                view.top = *top;
+            }
+            TimelineAction::FoldTrack { track, folded } => {
+                view.folded.retain(|id| id != track);
+                if *folded {
+                    view.folded.push(*track);
+                }
+            }
+            TimelineAction::SetTrackHeight { track, height } => {
+                if let Some(height) = height.filter(|height| !(1..=MAX_HEIGHT).contains(height)) {
+                    return Err(TimelineError::BadHeight { height });
+                }
+                view.heights.retain(|(id, _)| id != track);
+                if let Some(height) = height {
+                    view.heights.push((*track, *height));
+                }
+            }
+            TimelineAction::SetSnap { on } => view.snap = *on,
+            TimelineAction::SetFollow { on } => view.follow = *on,
+        }
+        Ok(next)
+    }
+}
+
+fn check_zoom(zoom: f64) -> Result<(), TimelineError> {
+    if (MIN_ZOOM..=MAX_ZOOM).contains(&zoom) { Ok(()) } else { Err(TimelineError::ZoomOutOfRange { zoom }) }
+}
+
+/// Everything anyone can do to their presence and their window's view.
+/// As JSON an action is `{"action": "set_edit_cursor", "at": 12.5}`.
+///
+/// Covers the old `TIME_SELECTION_SET` (set_time_selection),
+/// `SESSION_SELECT_TRACK` (select_tracks: `add` is `how: add`),
+/// `ITEMS_SELECT`'s edits (select_items, clear_selection), `SESSION_FOLD`
+/// (fold_track), and the window's zoom, scroll, snap and follow.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum TimelineAction {
+    /// Put the edit cursor at `at` seconds.
+    SetEditCursor { at: f64 },
+    /// Select a stretch of time, the edit cursor at its start; none clears it.
+    SetTimeSelection {
+        #[serde(default)]
+        range: Option<Range>,
+    },
+    /// Mark a stretch to loop, or none.
+    SetLoopRange {
+        #[serde(default)]
+        range: Option<Range>,
+    },
+    SelectTracks {
+        tracks: Vec<TrackId>,
+        #[serde(default)]
+        how: Pick,
+    },
+    SelectItems {
+        items: Vec<ItemId>,
+        #[serde(default)]
+        how: Pick,
+    },
+    /// Select markers and regions.
+    SelectMarks {
+        marks: Vec<MarkId>,
+        #[serde(default)]
+        how: Pick,
+    },
+    /// Select nothing: no tracks, items or marks.
+    ClearSelection,
+    /// Set the zoom, in pixels a second.
+    SetZoom { zoom: f64 },
+    /// Zoom by `factor`, keeping `at` seconds under the same pixel.
+    ZoomAround { factor: f64, at: f64 },
+    /// Put `at` seconds at the window's left edge.
+    ScrollTo { at: f64 },
+    /// Scroll the tracks down to `top` pixels.
+    ScrollTracks { top: f64 },
+    /// Shut a folder, or open it.
+    FoldTrack { track: TrackId, folded: bool },
+    /// Draw a track at a height of its own, or the default.
+    SetTrackHeight {
+        track: TrackId,
+        #[serde(default)]
+        height: Option<u32>,
+    },
+    SetSnap { on: bool },
+    SetFollow { on: bool },
+}
+
+/// Why a timeline action was refused.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum TimelineError {
+    #[error("{at} isn't a time")]
+    NotATime { at: f64 },
+    #[error("from {start} s to {end} s is no stretch of time")]
+    EmptyRange { start: f64, end: f64 },
+    #[error("a zoom of {zoom} pixels a second is outside {MIN_ZOOM} to {MAX_ZOOM}")]
+    ZoomOutOfRange { zoom: f64 },
+    #[error("tracks can't be scrolled to {top}")]
+    BadScroll { top: f64 },
+    #[error("a track can't be {height} pixels tall")]
+    BadHeight { height: u32 },
+}
+
+/// The JSON Schema of [`TimelineAction`], for the command line's and MCP's lists.
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(TimelineAction)
+}
+
+#[cfg(test)]
+mod tests;

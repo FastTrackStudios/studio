@@ -1,0 +1,221 @@
+extern crate std;
+use std::vec;
+
+use super::{TimelineAction::*, *};
+
+fn t(n: u64) -> TrackId {
+    TrackId(n)
+}
+
+fn range(start: f64, end: f64) -> Range {
+    Range { start, end }
+}
+
+fn apply(action: TimelineAction) -> Result<Timeline, TimelineError> {
+    Timeline::default().apply(&action)
+}
+
+fn after(timeline: &Timeline, action: TimelineAction) -> Timeline {
+    timeline.apply(&action).expect("allowed")
+}
+
+#[test]
+fn edit_cursor() {
+    assert_eq!(apply(SetEditCursor { at: 12.5 }).unwrap().presence.edit_cursor, 12.5);
+}
+
+#[test]
+fn edit_cursor_is_refused_off_the_timeline() {
+    assert!(matches!(apply(SetEditCursor { at: f64::INFINITY }), Err(TimelineError::NotATime { .. })));
+}
+
+#[test]
+fn time_selection_puts_the_cursor_at_its_start_and_clears() {
+    let selected = apply(SetTimeSelection {
+        range: Some(range(4.0, 8.0)),
+    })
+    .unwrap();
+    assert_eq!((selected.presence.time_selection, selected.presence.edit_cursor), (Some(range(4.0, 8.0)), 4.0));
+    let cleared = after(&selected, SetTimeSelection { range: None });
+    assert_eq!((cleared.presence.time_selection, cleared.presence.edit_cursor), (None, 4.0));
+    assert_eq!(
+        apply(SetTimeSelection {
+            range: Some(range(8.0, 4.0))
+        }),
+        Err(TimelineError::EmptyRange { start: 8.0, end: 4.0 })
+    );
+}
+
+#[test]
+fn loop_range() {
+    assert_eq!(
+        apply(SetLoopRange {
+            range: Some(range(0.0, 2.0))
+        })
+        .unwrap()
+        .presence
+        .loop_range,
+        Some(range(0.0, 2.0))
+    );
+    assert_eq!(
+        apply(SetLoopRange {
+            range: Some(range(2.0, 2.0))
+        }),
+        Err(TimelineError::EmptyRange { start: 2.0, end: 2.0 })
+    );
+}
+
+#[test]
+fn picking_tracks_only_add_remove_and_toggle() {
+    let two = apply(SelectTracks {
+        tracks: vec![t(1), t(2)],
+        how: Pick::Only,
+    })
+    .unwrap();
+    let added = after(
+        &two,
+        SelectTracks {
+            tracks: vec![t(3), t(1)],
+            how: Pick::Add,
+        },
+    );
+    assert_eq!(added.presence.tracks, [t(1), t(2), t(3)]);
+    let removed = after(
+        &added,
+        SelectTracks {
+            tracks: vec![t(2)],
+            how: Pick::Remove,
+        },
+    );
+    assert_eq!(removed.presence.tracks, [t(1), t(3)]);
+    let toggled = after(
+        &removed,
+        SelectTracks {
+            tracks: vec![t(1), t(4)],
+            how: Pick::Toggle,
+        },
+    );
+    assert_eq!(toggled.presence.tracks, [t(3), t(4)]);
+    let only = after(
+        &toggled,
+        SelectTracks {
+            tracks: vec![t(9)],
+            how: Pick::Only,
+        },
+    );
+    assert_eq!(only.presence.tracks, [t(9)]);
+}
+
+#[test]
+fn items_marks_and_clearing() {
+    let items = apply(SelectItems {
+        items: vec![ItemId(5)],
+        how: Pick::Only,
+    })
+    .unwrap();
+    let both = after(
+        &items,
+        SelectMarks {
+            marks: vec![MarkId(7)],
+            how: Pick::Add,
+        },
+    );
+    assert_eq!((both.presence.items.clone(), both.presence.marks.clone()), (vec![ItemId(5)], vec![MarkId(7)]));
+    let cleared = after(&both, ClearSelection);
+    assert!(cleared.presence.items.is_empty() && cleared.presence.marks.is_empty() && cleared.presence.tracks.is_empty());
+}
+
+#[test]
+fn zoom_and_zoom_around_a_point() {
+    assert_eq!(apply(SetZoom { zoom: 50.0 }).unwrap().view.zoom, 50.0);
+    assert_eq!(apply(SetZoom { zoom: 0.0 }), Err(TimelineError::ZoomOutOfRange { zoom: 0.0 }));
+    let scrolled = apply(ScrollTo { at: 10.0 }).unwrap();
+    let x = scrolled.view.x_of(14.0);
+    let zoomed = after(&scrolled, ZoomAround { factor: 2.0, at: 14.0 });
+    assert_eq!((zoomed.view.zoom, zoomed.view.x_of(14.0)), (200.0, x), "14 s stays under the pointer");
+    assert_eq!(zoomed.view.time_at(x), 14.0);
+    assert_eq!(apply(ZoomAround { factor: 1e9, at: 0.0 }), Err(TimelineError::ZoomOutOfRange { zoom: 1e11 }));
+    assert!(matches!(apply(ZoomAround { factor: 2.0, at: f64::NAN }), Err(TimelineError::NotATime { .. })));
+}
+
+#[test]
+fn scrolling() {
+    assert_eq!(apply(ScrollTo { at: -2.0 }).unwrap().view.scroll, -2.0, "into the pre-roll");
+    assert!(matches!(apply(ScrollTo { at: f64::NAN }), Err(TimelineError::NotATime { .. })));
+    assert_eq!(apply(ScrollTracks { top: 120.0 }).unwrap().view.top, 120.0);
+    assert_eq!(apply(ScrollTracks { top: -1.0 }), Err(TimelineError::BadScroll { top: -1.0 }));
+}
+
+#[test]
+fn fold_and_unfold() {
+    let folded = apply(FoldTrack { track: t(1), folded: true }).unwrap();
+    assert!(folded.view.is_folded(t(1)));
+    assert!(!after(&folded, FoldTrack { track: t(1), folded: false }).view.is_folded(t(1)));
+}
+
+#[test]
+fn track_heights() {
+    let tall = apply(SetTrackHeight {
+        track: t(1),
+        height: Some(120),
+    })
+    .unwrap();
+    assert_eq!(tall.view.height(t(1)), Some(120));
+    assert_eq!(after(&tall, SetTrackHeight { track: t(1), height: None }).view.height(t(1)), None);
+    assert_eq!(
+        apply(SetTrackHeight {
+            track: t(1),
+            height: Some(0)
+        }),
+        Err(TimelineError::BadHeight { height: 0 })
+    );
+}
+
+#[test]
+fn snap_and_follow() {
+    assert!(Timeline::default().view.snap, "snap is on by default");
+    assert!(!apply(SetSnap { on: false }).unwrap().view.snap);
+    assert!(apply(SetFollow { on: true }).unwrap().view.follow);
+}
+
+#[test]
+fn prune_forgets_what_is_gone() {
+    let mut timeline = Timeline::default();
+    for action in [
+        SelectTracks {
+            tracks: vec![t(1), t(2)],
+            how: Pick::Only,
+        },
+        SelectItems {
+            items: vec![ItemId(5), ItemId(6)],
+            how: Pick::Only,
+        },
+        FoldTrack { track: t(2), folded: true },
+        SetTrackHeight {
+            track: t(2),
+            height: Some(80),
+        },
+    ] {
+        timeline = after(&timeline, action);
+    }
+    let pruned = timeline.prune(|id| id == t(1), |id| id == ItemId(6), |_| true);
+    assert_eq!((pruned.presence.tracks.clone(), pruned.presence.items.clone()), (vec![t(1)], vec![ItemId(6)]));
+    assert!(pruned.view.folded.is_empty() && pruned.view.heights.is_empty());
+}
+
+#[test]
+fn json_round_trips() {
+    let timeline = apply(SetTimeSelection {
+        range: Some(range(1.0, 2.0)),
+    })
+    .unwrap();
+    assert_eq!(serde_json::from_str::<Timeline>(&serde_json::to_string(&timeline).unwrap()).unwrap(), timeline);
+    let action: TimelineAction = serde_json::from_str(r#"{"action": "select_tracks", "tracks": [3]}"#).unwrap();
+    assert_eq!(
+        action,
+        SelectTracks {
+            tracks: vec![t(3)],
+            how: Pick::Only
+        }
+    );
+}
