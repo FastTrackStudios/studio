@@ -11,19 +11,24 @@ kind = "ui"
 
 [dependencies]
 dioxus = { workspace = true, optional = true }
+dioxus-native = { workspace = true, optional = true }
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.127"
 web-sys = { version = "0.3.98", features = ["Window", "Document", "MouseEvent", "EventTarget"] }
 
 # Old Studio's `hierarchy` (the mixer's folder nesting from daw-proto's
-# folder-depth changes) and `native` (dioxus-native's prelude) features are
-# not here yet: daw-proto is not in this workspace, and dioxus-native needs
-# old Studio's Blitz patches. Their code is kept as it was, behind them.
+# folder-depth changes) is not here yet: daw-proto is not in this workspace,
+# and its replacement is the project contracts. Its code is kept, behind it.
 [features]
 default = ["web"]
 web = ["dep:dioxus"]
+native = ["dep:dioxus-native", "dep:fontique"]
 
-# The two features above, named so their kept code does not warn.
+# `hierarchy`, named so its kept code does not warn.
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("hierarchy", "native"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("hierarchy"))'] }

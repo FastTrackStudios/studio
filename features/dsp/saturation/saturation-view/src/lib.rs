@@ -1,5 +1,5 @@
-//! The saturator's face, drawn: its transfer curve, harmonics and bands as
-//! anyrender command lists (old Studio's `plugin-ui` `saturate::ui::viz`,
-//! moved as is).
+//! The saturator's face: its editor, faces, emphasis panel and the transfer curve, harmonics and bands (old Studio's `plugin-ui`
+//! `saturate::ui`, moved as is).
 
-pub mod viz;
+#[cfg(feature = "saturate-ui")]
+pub mod ui;

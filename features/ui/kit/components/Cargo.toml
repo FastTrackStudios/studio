@@ -1,0 +1,17 @@
+[package]
+name = "components"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The general-purpose components the screens use: button, card, segmented control, select, switch and tabs (from architect-ui, as they were)"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+dioxus-primitives.workspace = true
+lucide-dioxus.workspace = true
+# The class merger (`cn`) they style with.
+theme.workspace = true

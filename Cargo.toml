@@ -44,21 +44,26 @@ chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
 color-palette = { path = "features/music/shared/color-palette" }
+components = { path = "features/ui/kit/components" }
 cradle-mix = { path = "features/instruments/drums/cradle-mix" }
 daslight = { path = "features/lighting/daslight/daslight" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
+delay-view = { path = "features/dsp/delay/delay-view" }
 dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
 dock = { path = "features/ui/kit/dock" }
 dock-model = { path = "features/ui/kit/dock-model" }
 drum-trigger-dsp = { path = "features/dsp/drum-trigger/drum-trigger-dsp" }
+drum-trigger-view = { path = "features/dsp/drum-trigger/drum-trigger-view" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
 dynamics-dsp = { path = "features/dsp/dynamics/dynamics-dsp" }
+dynamics-view = { path = "features/dsp/dynamics/dynamics-view" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 finale-import = { path = "features/music/finale-import/finale-import" }
+fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
@@ -88,8 +93,10 @@ media-conformance = { path = "features/project/media/media-conformance" }
 media-store = { path = "features/project/media/media-store" }
 metronome = { path = "features/project/transport/metronome" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
+mic-modeling-view = { path = "features/dsp/mic-modeling/mic-modeling-view" }
 midi = { path = "foundation/midi" }
 modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
+modulation-view = { path = "features/dsp/modulation/modulation-view" }
 multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
 music-catalog = { path = "features/music/shared/music-catalog" }
 nam-library = { path = "features/instruments/neural-amps/nam-library" }
@@ -97,8 +104,11 @@ nam-plugin-chunk = { path = "features/project/import/nam-plugin-chunk" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
 pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
+plugin-core = { path = "features/engine/plugin-hosting/plugin-core" }
+plugin-editor = { path = "features/engine/plugin-hosting/plugin-editor" }
 plugin-faces = { path = "features/ui/kit/plugin-faces" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
+preset-browser = { path = "features/engine/plugin-hosting/preset-browser" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 processor-conformance = { path = "foundation/processor-conformance" }
@@ -107,6 +117,7 @@ project-conformance = { path = "features/project/document/project-conformance" }
 project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
+reverb-view = { path = "features/dsp/reverb/reverb-view" }
 rpp = { path = "features/project/import/rpp" }
 rpp-to-project = { path = "features/project/import/rpp-to-project" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
@@ -117,6 +128,7 @@ signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
 signal-support = { path = "features/signal/chain/signal-support" }
+signal-widgets = { path = "features/ui/kit/signal-widgets" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
@@ -137,6 +149,7 @@ track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }
 transient-dsp = { path = "features/dsp/transient/transient-dsp" }
 transport = { path = "features/project/transport/transport" }
+transport-bar = { path = "features/project/transport/transport-bar" }
 transport-conformance = { path = "features/project/transport/transport-conformance" }
 transport-engine = { path = "features/project/transport/transport-engine" }
 transport-fake = { path = "features/project/transport/transport-fake" }
@@ -195,12 +208,42 @@ facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
 facet-json = { version = "0.50.0-rc.7" }
 facet-styx = { version = "5.0.0-rc.7" }
 uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
-# ── Patches ──
-# neural-amp-modeler (signal-dsp, nam-library) runs every capture on valverig-nam;
-# today's Studio patches it to its vendored copy, which adds wide x86 registers
-# with bit-for-bit the same output (FTS-PATCH.md in that folder).
-[patch.crates-io]
-valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
+# ── Blitz, dioxus-native and the plug-in editors: old Studio's pins ──
+# Copied from old Studio's root manifest (FastTrackStudios/studio main at
+# 6985ad98f), with the [patch] tables at the end of this file, so the
+# native screens and the plug-in editors build as they did there.
+dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1", default-features = false, features = ["prelude", "system-fonts", "svg", "autofocus", "data-uri", "vello", "accessibility", "hot-reload", "net", "html", "clipboard", "file-dialog", "vello-hybrid", "woff", "apple-font-embolden"] }
+dioxus-native-dom = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41" }
+dioxus-ssr = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41", default-features = false }
+blitz-dom = "=0.3.0-beta.4"
+blitz-paint = "=0.3.0-beta.4"
+blitz-traits = "=0.3.0-beta.4"
+blitz-shell = "=0.3.0-beta.4"
+blitz-html = "=0.3.0-beta.4"
+anyrender_vello = "0.15"
+anyrender_vello_cpu = "0.18"
+vello = "0.11"
+wgpu = { version = "30", features = ["wgsl"] }
+wgpu_context = "0.10"
+naga = "30"
+nice-plug = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }
+nice-plug-core = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }
+nice-plug-dioxus = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }
+# The headless primitives under the kit's components (architect 7e36656's pin).
+dioxus-primitives = { git = "https://github.com/FastTrackStudios/dioxus-components", package = "dioxus-primitives", tag = "fts-upstream-2026-11", default-features = false }
+lucide-dioxus = { git = "https://github.com/FastTrackStudios/lucide", tag = "fts-upstream-2026-11", features = ["all-icons"] }
+bytemuck = "1"
+atomic_float = "1.1"
+crossbeam-channel = "0.5"
+parking_lot = "0.12"
+pollster = "0.4.0"
+futures-timer = "3"
+web-time = "1"
+png = "0.17"
+# Blitz's fonts find fontconfig at run time (dlopen) rather than linking it,
+# as old Studio's frame-editor did: the dev shell carries no fontconfig.pc.
+# Each crate that builds dioxus-native names this on Linux.
+fontique = { version = "0.12", features = ["fontconfig-dlopen"] }
 
 # ── Profiles: today's Studio's, so kache keys for the crates both use match ──
 # (FastTrackStudios/studio main, Cargo.toml). Change them only fleet-wide.
@@ -253,3 +296,46 @@ overflow-checks = false
 [profile.dev.build-override]
 opt-level = 3
 debug = false
+
+# ── [patch] tables: old Studio's, for Blitz, dioxus-native and the plug-in
+# editors' window (copied from FastTrackStudios/studio main at 6985ad98f;
+# its comments there say why each fork exists). ──
+[patch.crates-io]
+# neural-amp-modeler (signal-dsp, nam-library) runs every capture on valverig-nam;
+# today's Studio patches it to its vendored copy, which adds wide x86 registers
+# with bit-for-bit the same output (FTS-PATCH.md in that folder).
+valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
+dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+# nice-plug-dioxus at `fts-baseview-03` is written against baseview 0.3.3.
+baseview = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.6.1" }
+# Blitz from the FTS fork, one revision across all blitz crates, and
+# anyrender from the same one.
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+winit-uikit = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+raw-window-metal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+
+[patch."https://github.com/FastTrackStudios/blitz"]
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+
+[patch."https://github.com/FastTrackStudios/vendor"]
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96" }
+
+[patch."https://github.com/DioxusLabs/dioxus"]
+dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96" }
+dioxus-vdom = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }

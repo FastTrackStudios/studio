@@ -40,7 +40,7 @@ use peniko::{Color, ColorStop, Fill, Gradient};
 /// What kind of machine a stage reads as — the engine's own classification,
 /// decided from its shapers rather than its preset name, so a stage edited
 /// away from its profile is drawn as what it has become.
-use saturation_dsp::preamp::Circuit;
+pub(crate) use saturation_dsp::preamp::Circuit;
 
 /// The rate the probes run the engine at. The pictures are about shape, and
 /// shape does not move between 44.1 and 96 kHz in any way a panel can show.
@@ -1174,7 +1174,7 @@ impl BandView {
 pub struct MultibandSatView {
     /// Crossover frequencies, Hz, low to high. `bands.len() − 1` of them.
     pub crossovers: Vec<f32>,
-    /// Low band first. At most [`multiband_dsp::MAX_BANDS`] are drawn — the
+    /// Low band first. At most [`dsp::multiband::MAX_BANDS`] are drawn — the
     /// splitter carries no more.
     pub bands: Vec<BandView>,
     /// The band being edited, outlined.

@@ -40,7 +40,7 @@
 //! ```
 
 use editor_view::palette::{CommandEntry, CommandKind};
-use keyflow_lang::text::proto::chart::settings::DIRECTIVES;
+use chord_chart::chart::settings::DIRECTIVES;
 
 /// Which group a directive belongs in.
 ///

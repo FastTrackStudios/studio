@@ -1,5 +1,7 @@
-//! The EQ's face, drawn: the spectrum analyser's painters (old Studio's
-//! `plugin-ui` `eq::analyzer::ui`, moved as is). Its settings panel stays
-//! behind `eq-panel`, which waits for the plug-in editor crates.
+//! The EQ's face (old Studio's `plugin-ui` `eq::ui` and `eq::analyzer::ui`,
+//! moved as is): the spectrum analyser's painters, and behind its features
+//! the graph, the panels and the plug-in editor.
 
 pub mod analyzer;
+#[cfg(feature = "eq-ui")]
+pub mod ui;
