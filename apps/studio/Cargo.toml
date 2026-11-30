@@ -14,11 +14,11 @@ name = "studio"
 path = "src/main.rs"
 
 [features]
-default = []
+default = ["window"]
 # The window on screen (app-shell on dioxus-native, Blitz): `just studio`.
-# Off by default: Blitz's loader (blitz-net) builds reqwest with native-tls,
-# so it needs OpenSSL, which the dev shell doesn't carry yet. Without it the
-# app is its screen and its session, tested headless.
+# Blitz's loader (blitz-net) builds reqwest with native-tls; the dev shell
+# gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
+# is its screen and its session, drawn headless (`--headless`).
 window = ["dep:app-shell", "dep:app-shell-native", "dep:fontique"]
 
 [dependencies]

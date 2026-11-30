@@ -68,6 +68,7 @@ impl Options {
                 "--offline" => options.output = Output::Offline,
                 "--headless" => options.headless = true,
                 flag if flag.starts_with("--") => return Err(format!("{flag}? studio [<session folder | song.rpp>] [--people 2] [--offline] [--headless]")),
+                "" => {}
                 path => options.path = Some(PathBuf::from(path)),
             }
         }
