@@ -1,0 +1,160 @@
+//! An audio device with no sound card: it renders when told, as fast as it
+//! can, on the caller's thread, into memory, and [`write_wav`] saves that.
+//! It's what tests and reference renders use. Its clock moves only while it
+//! renders, so it never wakes late and never glitches.
+
+use std::{io, path::Path};
+
+use audio::AudioBuffer;
+use audio_device::{AudioDevice, Callback, Config, DeviceError, Status};
+use time::Block;
+
+/// Renders on demand. Open it, then [`render`](OfflineDevice::render).
+#[derive(Default)]
+pub struct OfflineDevice {
+    open: Option<(Box<dyn Callback>, AudioBuffer)>,
+    status: Status,
+}
+
+/// What a render produced: interleaved samples, frame after frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rendered {
+    pub config: Config,
+    /// The clock at the render's first frame.
+    pub start: u64,
+    pub samples: Vec<f32>,
+}
+
+impl Rendered {
+    pub fn frames(&self) -> usize {
+        self.samples.len() / usize::from(self.config.channels.max(1))
+    }
+}
+
+impl OfflineDevice {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Run the callback for the next `frames` frames, in blocks as long as
+    /// the config allows, and return what it played. Refused if it isn't
+    /// open.
+    pub fn render(&mut self, frames: u64) -> Result<Rendered, DeviceError> {
+        let (Some((callback, out)), Some(config)) = (&mut self.open, self.status.config) else {
+            return Err(DeviceError::NotOpen);
+        };
+        let channels = usize::from(config.channels);
+        let start = self.status.frames;
+        let mut samples = Vec::with_capacity(usize::try_from(frames).unwrap_or(0).saturating_mul(channels));
+        while self.status.frames < start + frames {
+            let left = start + frames - self.status.frames;
+            let length = u32::try_from(left).map_or(config.block_frames, |left| left.min(config.block_frames));
+            callback.block(&Block::new(self.status.frames, length, config.rate), 0, out);
+            for frame in 0..length as usize {
+                samples.extend((0..channels).map(|channel| out.channel(channel).get(frame).copied().unwrap_or(0.0)));
+            }
+            self.status.frames += u64::from(length);
+        }
+        Ok(Rendered { config, start, samples })
+    }
+}
+
+impl AudioDevice for OfflineDevice {
+    fn name(&self) -> String {
+        "offline".into()
+    }
+
+    fn open(&mut self, config: Config, callback: Box<dyn Callback>) -> Result<(), DeviceError> {
+        if self.open.is_some() {
+            return Err(DeviceError::AlreadyOpen);
+        }
+        self.open = Some((callback, AudioBuffer::new(config.channels, config.block_frames)));
+        self.status.config = Some(config);
+        Ok(())
+    }
+
+    fn status(&self) -> Status {
+        self.status
+    }
+}
+
+/// `rendered` as a 32-bit float WAV file, written to `to`.
+pub fn write_wav(rendered: &Rendered, to: impl io::Write + io::Seek) -> Result<(), hound::Error> {
+    let spec = hound::WavSpec {
+        channels: rendered.config.channels,
+        sample_rate: rendered.config.rate.hz(),
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::new(to, spec)?;
+    for sample in &rendered.samples {
+        writer.write_sample(*sample)?;
+    }
+    writer.finalize()
+}
+
+/// [`write_wav`] to a file at `path`.
+pub fn save_wav(rendered: &Rendered, path: &Path) -> Result<(), hound::Error> {
+    write_wav(rendered, io::BufWriter::new(std::fs::File::create(path)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use audio_device::conformance;
+
+    use super::*;
+
+    #[test]
+    fn it_keeps_every_promise_a_device_makes() {
+        conformance::device(&mut OfflineDevice::new(), |device, frames| {
+            device.render(frames).expect("it's open");
+        });
+    }
+
+    /// A ramp: frame `n` of the clock is `n`, on the left; minus that on the right.
+    fn ramp(config: Config) -> OfflineDevice {
+        let mut device = OfflineDevice::new();
+        let callback = |block: &Block, _: u64, out: &mut AudioBuffer| {
+            for n in 0..block.frames as usize {
+                let at = (block.start + n as u64) as f32;
+                out.channel_mut(0)[n] = at;
+                out.channel_mut(1)[n] = -at;
+            }
+        };
+        device.open(config, Box::new(callback)).unwrap();
+        device
+    }
+
+    #[test]
+    fn it_renders_frame_after_frame_interleaved_and_carries_on_from_there() {
+        let mut device = ramp(conformance::CONFIG);
+        let first = device.render(250).unwrap();
+        assert_eq!((first.start, first.frames()), (0, 250));
+        assert_eq!(first.samples[..6], [0.0, -0.0, 1.0, -1.0, 2.0, -2.0]);
+        assert_eq!(first.samples[498..], [249.0, -249.0]);
+        let next = device.render(3).unwrap();
+        assert_eq!(
+            (next.start, next.samples.as_slice()),
+            (250, [250.0, -250.0, 251.0, -251.0, 252.0, -252.0].as_slice())
+        );
+        assert_eq!(device.status().xruns, 0, "rendering offline never glitches");
+    }
+
+    #[test]
+    fn it_renders_only_once_open() {
+        assert_eq!(OfflineDevice::new().render(10), Err(DeviceError::NotOpen));
+    }
+
+    #[test]
+    fn a_wav_file_holds_exactly_what_was_rendered() {
+        let rendered = ramp(conformance::CONFIG).render(1_000).unwrap();
+        let mut file = io::Cursor::new(Vec::new());
+        write_wav(&rendered, &mut file).unwrap();
+        file.set_position(0);
+        let mut reader = hound::WavReader::new(file).unwrap();
+        let spec = reader.spec();
+        assert_eq!((spec.channels, spec.sample_rate, spec.bits_per_sample), (2, 48_000, 32));
+        let read: Vec<f32> = reader.samples::<f32>().map(Result::unwrap).collect();
+        assert_eq!(read, rendered.samples);
+    }
+}

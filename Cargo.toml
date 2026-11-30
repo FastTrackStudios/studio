@@ -27,11 +27,14 @@ contract-allow = ["architect", "schemars", "serde", "thiserror"]
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 audio = { path = "foundation/audio" }
+audio-device = { path = "features/engine/devices/audio-device" }
 dmx = { path = "foundation/dmx" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
 metronome = { path = "features/project/transport/metronome" }
 midi = { path = "foundation/midi" }
+offline-device = { path = "features/engine/devices/offline-device" }
 processor = { path = "foundation/processor" }
+sound-card = { path = "features/engine/devices/sound-card" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
@@ -57,6 +60,9 @@ tokio = { version = "1", default-features = false }
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 divan = "0.1"
+# Devices: the sound card, and WAV files for offline renders (today's Studio's versions).
+cpal = "0.18.2"
+hound = "3.5.1"
 serde_json = "1"
 tracing = "0.1"
 tracing-subscriber = "0.3"
