@@ -15,6 +15,7 @@
    0 chord-chart-view
    0 clap-extensions
   11 color-palette
+   0 components
    0 cradle-mix
    0 daslight
    3 delay-dsp
@@ -99,7 +100,7 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-   3 theme
+   4 theme
   30 time
    2 time-conformance
    0 timecode

@@ -44,6 +44,7 @@ chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
 color-palette = { path = "features/music/shared/color-palette" }
+components = { path = "features/ui/kit/components" }
 cradle-mix = { path = "features/instruments/drums/cradle-mix" }
 daslight = { path = "features/lighting/daslight/daslight" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
@@ -215,6 +216,8 @@ naga = "30"
 nice-plug = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }
 nice-plug-core = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }
 nice-plug-dioxus = { git = "https://github.com/FastTrackStudios/nice-plug.git", branch = "fts-baseview-03" }
+# The headless primitives under the kit's components (architect 7e36656's pin).
+dioxus-primitives = { git = "https://github.com/FastTrackStudios/dioxus-components", package = "dioxus-primitives", tag = "fts-upstream-2026-11", default-features = false }
 lucide-dioxus = { git = "https://github.com/FastTrackStudios/lucide", tag = "fts-upstream-2026-11", features = ["all-icons"] }
 bytemuck = "1"
 atomic_float = "1.1"
