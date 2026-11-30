@@ -11,11 +11,12 @@ kind = "library"
 
 [dependencies]
 fx-chain.workspace = true
+effect-chains.workspace = true
+track.workspace = true
+item.workspace = true
 plugin-host.workspace = true
 signal.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-item.workspace = true
-track.workspace = true
 proptest = "1"

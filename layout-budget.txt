@@ -23,7 +23,7 @@
    0 clap-extensions
    2 click-instrument
   12 color-palette
-  51 comping
+  52 comping
    0 comping-dsp
    4 components
    3 control-surface
@@ -47,6 +47,7 @@
    2 edit-classes-dsp
    0 edit-plan-dsp
   23 editing
+   7 effect-chains
    2 effect-slot
   12 effect-stack
    0 engine
@@ -58,7 +59,7 @@
    1 finale-import
   30 fixture
   12 fts-audio-ui
-  21 fx-chain
+  22 fx-chain
    0 gdtf
    6 graph
    2 graph-conformance
@@ -68,7 +69,7 @@
    3 history
    0 hits-dsp
    1 interchange
-  49 item
+  50 item
    5 jobs
    1 jobs-conformance
    0 jobs-fake
@@ -129,7 +130,7 @@
    0 nam-library
    0 nam-plugin-chunk
    2 offline-device
-  47 parameters
+  48 parameters
   28 patch
    3 performance-meter
    0 pitch-detection-dsp
@@ -138,14 +139,14 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-  14 plugin-host
+  19 plugin-host
    1 plugin-host-conformance
    1 plugin-host-fake
    7 plugin-instance
    4 plugin-processors
    4 preset-browser
    1 pro-tools
-  79 processor
+  80 processor
   13 processor-conformance
   15 project
    3 project-conformance
@@ -182,10 +183,10 @@
    0 set-playback-fake
   25 show
    0 show-player
-  10 signal
+  15 signal
    3 signal-dsp
    2 signal-engine
-   0 signal-fx-chain
+   6 signal-fx-chain
    0 signal-grid
    6 signal-model
    5 signal-support
@@ -210,18 +211,18 @@
    2 system-clock
    5 telemetry
    0 tempo-detect
-  53 tempo-map
+  54 tempo-map
   14 theme
-  90 time
+  91 time
    2 time-conformance
-  50 timebase
+  51 timebase
    0 timecode
    8 timeline
    1 timeline-editing
    0 timeline-state
    0 timeline-view
    1 timeline-view-model
-  61 track
+  62 track
    2 track-conformance
    2 track-fader
    0 track-template

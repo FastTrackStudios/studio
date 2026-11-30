@@ -1017,3 +1017,28 @@ fn chart_text(text: &str) -> String {
         quoted(text)
     }
 }
+
+/// The project's effects as signal chains, as text: a flat chain (one
+/// plain layer) as the `effects` lines a session writes today, block by
+/// block; a chain with more (layers, modules, macros, routing, phases) as
+/// one `signal-chains` line, its serde form with its `owner`.
+pub fn chains_to_text(chains: &effect_chains::EffectChains) -> String {
+    let mut out = String::new();
+    let mut flat = Vec::new();
+    let mut layered = Vec::new();
+    for owned in chains.chains() {
+        match signal_fx_chain::slots_of(&owned.chain) {
+            Ok(slots) => flat.extend(slots.into_iter().map(|slot| effect(owned.owner, &slot))),
+            Err(_) => {
+                let mut form = mirror::exact_form(&owned.chain);
+                form.as_object_mut()
+                    .expect("a chain is an object")
+                    .insert("owner".into(), mirror::form(&owned.owner));
+                layered.push(mirror::json(&form));
+            }
+        }
+    }
+    list(&mut out, "effects", flat);
+    list(&mut out, "signal-chains", layered);
+    out
+}

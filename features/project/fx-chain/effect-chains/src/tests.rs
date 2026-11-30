@@ -1,0 +1,152 @@
+extern crate std;
+
+use alloc::{string::ToString, vec};
+
+use signal::{BlockKind, ChainAction as C, Layer, MAIN};
+use track::TrackId;
+
+use super::*;
+
+fn eq(id: &str) -> Block {
+    Block::new(id, BlockKind::Signal("eq".into()))
+}
+
+fn add(owner: Owner, id: &str) -> EffectsAction {
+    EffectsAction {
+        owner,
+        action: C::AddBlock {
+            layer: MAIN.into(),
+            block: eq(id),
+            at: None,
+        },
+    }
+}
+
+const T1: Owner = Owner::Track(TrackId(1));
+const T2: Owner = Owner::Track(TrackId(2));
+
+fn there(owner: Owner) -> bool {
+    owner != Owner::Track(TrackId(9))
+}
+
+/// Track 1 with blocks 1 and 2; the master with block 3.
+fn chains() -> EffectChains {
+    [add(T1, "1"), add(T1, "2"), add(Owner::Master, "3")]
+        .iter()
+        .fold(EffectChains::default(), |chains, action| chains.apply(action, there).unwrap())
+}
+
+#[test]
+fn a_block_is_added_to_its_owners_chain_which_is_made_on_first_use() {
+    let chains = chains();
+    assert_eq!(chains.chains().len(), 2);
+    let track = chains.chain(T1).unwrap();
+    assert_eq!(track.name, "track 1");
+    let ids: vec::Vec<&str> = track.lanes[0].blocks.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(ids, ["1", "2"]);
+    assert_eq!(chains.block(3).map(|(owner, layer, _)| (owner, layer)), Some((Owner::Master, MAIN)));
+}
+
+#[test]
+fn every_chain_action_runs_on_its_owners_chain() {
+    let bypassed = chains()
+        .apply(
+            &EffectsAction {
+                owner: T1,
+                action: C::BypassBlock {
+                    layer: MAIN.into(),
+                    block: "2".into(),
+                    bypass: true,
+                },
+            },
+            there,
+        )
+        .unwrap();
+    assert!(bypassed.block(2).unwrap().2.bypass);
+    let layered = bypassed
+        .apply(
+            &EffectsAction {
+                owner: T1,
+                action: C::AddLayer {
+                    layer: Layer {
+                        name: "Parallel".into(),
+                        ..Layer::default()
+                    },
+                    at: None,
+                },
+            },
+            there,
+        )
+        .unwrap();
+    assert_eq!(layered.chain(T1).unwrap().lanes.len(), 2, "a chain holds what a slot list can't");
+}
+
+#[test]
+fn ids_are_numbers_unique_across_the_project_and_the_owner_must_be_there() {
+    assert_eq!(chains().apply(&add(T2, "3"), there), Err(EffectsError::BlockExists { block: "3".into() }));
+    assert_eq!(chains().apply(&add(T2, "eq"), there), Err(EffectsError::NotABlockNumber { block: "eq".into() }));
+    assert_eq!(chains().apply(&add(T2, "07"), there), Err(EffectsError::NotABlockNumber { block: "07".into() }));
+    let gone = Owner::Track(TrackId(9));
+    assert_eq!(chains().apply(&add(gone, "4"), there), Err(EffectsError::NoSuchOwner { owner: gone }));
+    assert!(matches!(
+        chains().apply(
+            &EffectsAction {
+                owner: T1,
+                action: C::RemoveBlock {
+                    layer: MAIN.into(),
+                    block: "9".into()
+                }
+            },
+            there
+        ),
+        Err(EffectsError::Signal(SignalError::NoSuchBlock { .. }))
+    ));
+}
+
+#[test]
+fn a_chain_emptied_is_no_chain() {
+    let emptied = [("1", T1), ("2", T1)].iter().fold(chains(), |chains, (block, owner)| {
+        let remove = EffectsAction {
+            owner: *owner,
+            action: C::RemoveBlock {
+                layer: MAIN.into(),
+                block: block.to_string(),
+            },
+        };
+        chains.apply(&remove, there).unwrap()
+    });
+    assert_eq!(emptied.chain(T1), None);
+    assert_eq!(emptied.chains().len(), 1);
+}
+
+#[test]
+fn from_parts_keeps_what_the_actions_would() {
+    let owned = |owner, ids: &[&str]| OwnedChain {
+        owner,
+        chain: Chain::serial(owner_name(owner), ids.iter().map(|id| eq(id)).collect()),
+    };
+    let kept = EffectChains::from_parts(
+        [
+            owned(T1, &["1", "2"]),
+            owned(T1, &["5"]),
+            owned(T2, &["2"]),
+            owned(Owner::Master, &["x"]),
+            owned(Owner::Track(TrackId(9)), &["6"]),
+            owned(Owner::Monitoring, &[]),
+            owned(Owner::Input(TrackId(1)), &["7", "7"]),
+            owned(Owner::Item(item::ItemId(4)), &["8"]),
+        ],
+        there,
+    );
+    let owners: vec::Vec<Owner> = kept.chains().iter().map(|owned| owned.owner).collect();
+    assert_eq!(owners, [T1, Owner::Item(item::ItemId(4))], "a second chain for an owner, a taken id, a name, an owner not there, an empty chain, a repeat: left out");
+    assert_eq!(EffectChains::from_parts(chains().chains().to_vec(), there), chains());
+}
+
+#[test]
+fn an_action_reads_as_written() {
+    let json = serde_json::to_value(add(T1, "4")).unwrap();
+    assert_eq!(json["owner"], serde_json::json!({"track": 1}));
+    assert_eq!(serde_json::from_value::<EffectsAction>(json).unwrap(), add(T1, "4"));
+    assert!(action_schema().as_object().is_some());
+}

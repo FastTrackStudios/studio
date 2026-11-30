@@ -119,3 +119,48 @@ proptest! {
         }
     }
 }
+
+/// Any action on any of three owners: track 1, its input, the master.
+fn any_project_action() -> impl Strategy<Value = FxAction> {
+    let owner = prop_oneof![Just(Owner::Track(TrackId(1))), Just(Owner::Input(TrackId(1))), Just(Owner::Master)];
+    prop_oneof![
+        (owner, 10u64..16, 0u32..4).prop_map(|(chain, n, at)| FxAction::AddEffect { chain, slot: slot(n, "clap:x.gate", "Gate"), at: Some(at) }),
+        any_action(),
+    ]
+}
+
+#[test]
+fn a_projects_slots_are_its_flat_chains_both_ways() {
+    let tracks = Tracks::from_tracks([Track::new(TrackId(1), "Vocal")]);
+    let fx = on_vocal(vocal());
+    let chains = chains_of(&fx).expect("maps");
+    assert_eq!(chains.chain(Owner::Track(TrackId(1))).map(|c| c.name.as_str()), Some("track 1"));
+    assert_eq!(fx_chains_of(&chains, &tracks, &Items::default()), Ok(fx));
+    assert_eq!(chains_of(&FxChains::default()), Ok(EffectChains::default()));
+}
+
+proptest! {
+    /// Each `fx-chain` action on a project and the `effect-chains` action
+    /// it maps to leave the same effects (both ways), and are refused
+    /// together: ids unique across every chain on both sides.
+    #[test]
+    fn a_projects_edit_on_either_side_leaves_the_same_effects(actions in prop::collection::vec(any_project_action(), 0..24)) {
+        let tracks = Tracks::from_tracks([Track::new(TrackId(1), "Vocal")]);
+        let items = Items::default();
+        let there = |_| true;
+        let mut fx = on_vocal(vocal());
+        let mut chains = chains_of(&fx).expect("maps");
+        for action in &actions {
+            let on_fx = fx.apply(&tracks, &items, action);
+            let on_chains = effects_action(&fx, action).map_err(|_| ()).and_then(|mapped| chains.apply(&mapped, there).map_err(|_| ()));
+            prop_assert_eq!(on_fx.is_ok(), on_chains.is_ok(), "{:?}: {:?} / {:?}", action, on_fx, on_chains);
+            if let (Ok(next_fx), Ok(next_chains)) = (on_fx, on_chains) {
+                fx = next_fx;
+                chains = next_chains;
+                prop_assert_eq!(chains_of(&fx).expect("maps"), chains.clone());
+                prop_assert_eq!(fx_chains_of(&chains, &tracks, &items).expect("flat"), fx.clone());
+            }
+        }
+    }
+}
+

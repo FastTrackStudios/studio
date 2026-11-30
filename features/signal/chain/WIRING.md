@@ -44,6 +44,24 @@ slots: a Signal instance's own chain, a rig.
 
 ### The steps, in order
 
+**Where it stands (`rw/wire-remaining`).** Done: step 1 as the contract
+`effect-chains` (`features/project/fx-chain/effect-chains`: `Owner`,
+`OwnedChain`, `EffectChains` in owner order, `EffectsAction { owner, action }`,
+`EffectsError`), with `signal-fx-chain`'s `chains_of`, `fx_chains_of` and
+`effects_action` (a property test: every `FxAction` on a project and its
+mapped action leave the same effects, both ways, refused together); step 3's
+storage (`loro_project::{write_effect_chains, read_effect_chains}`: a
+record per block, one per chain, an order; old slot records read as flat
+chains; tested, merges included); step 4's text
+(`session_text::{chains_to_text, chains_from_text}`: a flat chain is the
+`effects` lines as today, a chain with more is a `signal-chains` line).
+Not done: the project holding `EffectChains` (2), `loro-project`'s
+`write`/`view` and `session-text`'s `to_text`/import using them (3, 4),
+the conformance examples (5), the table's `Effects` group replacing `Fx`
+(6; the `ChainAction` and `PresetAction` names are in the table, not served),
+`project-graph` and the engine (7), the readers (8), and
+`MoveBlockToChain`.
+
 1. **A project-level contract for the chains.** Rename `fx-chain` to
    `effect-chains` (or keep its name). It keeps `Chain` (the owner enum,
    perhaps renamed `Owner`) and `ChainSlots`→`OwnedChain { owner, chain: signal::Chain }`.

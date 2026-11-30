@@ -4352,6 +4352,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "effect-chains"
+version = "0.1.0"
+dependencies = [
+ "fx-chain",
+ "item",
+ "schemars",
+ "serde",
+ "serde_json",
+ "signal",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "effect-slot"
 version = "0.1.0"
 dependencies = [
@@ -8268,6 +8282,7 @@ dependencies = [
  "automation",
  "comping",
  "editing",
+ "effect-chains",
  "fixture",
  "fx-chain",
  "group",
@@ -8283,6 +8298,8 @@ dependencies = [
  "serde",
  "serde_json",
  "show",
+ "signal",
+ "signal-fx-chain",
  "tempo-map",
  "timebase",
  "track",
@@ -13275,6 +13292,7 @@ dependencies = [
  "automation",
  "comping",
  "editing",
+ "effect-chains",
  "fixture",
  "fx-chain",
  "group",
@@ -13294,6 +13312,8 @@ dependencies = [
  "serde",
  "serde_json",
  "show",
+ "signal",
+ "signal-fx-chain",
  "song-chart",
  "song-key",
  "styx-tree",
@@ -13483,6 +13503,7 @@ dependencies = [
 name = "signal-fx-chain"
 version = "0.1.0"
 dependencies = [
+ "effect-chains",
  "fx-chain",
  "item",
  "plugin-host",

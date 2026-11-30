@@ -76,6 +76,7 @@ dynamics-view = { path = "features/dsp/dynamics/dynamics-view" }
 edit-classes-dsp = { path = "features/project/editing-tools/edit-classes-dsp" }
 edit-plan-dsp = { path = "features/project/editing-tools/edit-plan-dsp" }
 editing = { path = "features/project/editing-tools/editing" }
+effect-chains = { path = "features/project/fx-chain/effect-chains" }
 effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }

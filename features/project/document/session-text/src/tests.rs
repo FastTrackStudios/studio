@@ -2566,3 +2566,42 @@ fn the_rest_of_the_songs_state_is_edited_one_action_each() {
     );
     assert!(text.contains("chart <<CHART\n| Am | F |\n| C | G |\nCHART\n"), "a chart is a heredoc");
 }
+
+#[test]
+fn a_flat_chain_is_written_as_effects_are_today_and_a_layered_one_round_trips() {
+    use effect_chains::{EffectsAction, Owner};
+    use signal::{ChainAction, Layer};
+    let song = song();
+    let chains = signal_fx_chain::chains_of(&song.fx).expect("the song's effects map");
+    let text = crate::chains_to_text(&chains);
+    let effects = |text: &str| {
+        let start = text.find("effects (").expect("an effects section");
+        text[start..].split_inclusive('\n').take_while(|line| !line.starts_with(')')).collect::<String>()
+    };
+    assert_eq!(effects(&text), effects(&to_text(&song)), "a flat chain's text is the session's own");
+    assert!(text.contains("signal-chains ()"));
+    assert_eq!(crate::chains_from_text(&text), Ok(chains.clone()));
+    let layered = chains
+        .apply(
+            &EffectsAction {
+                owner: Owner::Track(TrackId(1)),
+                action: ChainAction::AddLayer {
+                    layer: Layer {
+                        name: "Parallel".into(),
+                        gain_db: -6.0,
+                        ..Layer::default()
+                    },
+                    at: None,
+                },
+            },
+            |_| true,
+        )
+        .expect("a layer is added");
+    let text = crate::chains_to_text(&layered);
+    assert!(text.contains("signal-chains (\n    {owner {track 1}"), "{text}");
+    assert_eq!(crate::chains_from_text(&text), Ok(layered));
+    assert!(matches!(
+        crate::chains_from_text("signal-chains (\n    {owner {track 1}, name \"x\", lanes (), colour 3}\n)\n"),
+        Err(TextError { problem: Problem::UnknownField { .. } | Problem::NotKept { .. }, .. })
+    ));
+}

@@ -101,6 +101,9 @@ const LEVELERS: &str = "levelers";
 const POOLS: &str = "automation-pools";
 const AUTOMATION_ITEMS: &str = "automation-items";
 const LIVE_TRACKS: &str = "live-tracks";
+const SIGNAL_CHAINS: &str = "signal-chains";
+const SIGNAL_BLOCKS: &str = "signal-blocks";
+const SIGNAL_BLOCK_ORDER: &str = "signal-block-order";
 
 /// One copy of the project as a Loro document, with its own undo: what
 /// `project-document` and `session-history` each hold behind a lock.
@@ -1099,3 +1102,209 @@ fn write_order(list: &LoroMovableList, ids: &[String]) -> LoroResult<()> {
     }
     Ok(())
 }
+
+// ── the project's effects as signal chains (beside the slots) ───────────
+//
+// Laid out for the move from `fx-chain` slots to `signal` chains: each
+// block a record of its own (its owner, its layer and itself) keyed by its
+// id, so two people editing two effects both keep their change; each
+// chain's own fields (name, layers without their blocks, macros, bypass) a
+// record keyed by its owner; one order for every block. A document with
+// only slot records (every document before the move) reads its slots as
+// flat chains. The project itself still holds `fx-chain` slots: these are
+// used once it holds `effect_chains::EffectChains`.
+
+/// A block as the document keeps it: whose, in which layer, and itself.
+#[derive(Serialize, Deserialize)]
+struct BlockRecord {
+    owner: effect_chains::Owner,
+    layer: String,
+    block: signal::Block,
+}
+
+fn chain_key(owner: effect_chains::Owner) -> String {
+    serde_json::to_string(&owner).expect("an owner serializes")
+}
+
+/// A chain's own fields: everything but its layers' blocks.
+fn chain_records(chains: &effect_chains::EffectChains) -> BTreeMap<String, Fields> {
+    chains
+        .chains()
+        .iter()
+        .map(|owned| {
+            let mut chain = owned.chain.clone();
+            for layer in &mut chain.lanes {
+                layer.blocks.clear();
+            }
+            (chain_key(owned.owner), fields_of(&chain))
+        })
+        .collect()
+}
+
+fn block_records(chains: &effect_chains::EffectChains) -> BTreeMap<String, Fields> {
+    chains
+        .chains()
+        .iter()
+        .flat_map(|owned| {
+            owned.chain.lanes.iter().flat_map(move |layer| {
+                layer.blocks.iter().map(move |block| {
+                    let record = BlockRecord {
+                        owner: owned.owner,
+                        layer: layer.name.clone(),
+                        block: block.clone(),
+                    };
+                    (block.id.clone(), fields_of(&record))
+                })
+            })
+        })
+        .collect()
+}
+
+fn block_order(chains: &effect_chains::EffectChains) -> Vec<String> {
+    chains
+        .chains()
+        .iter()
+        .flat_map(|owned| owned.chain.lanes.iter().flat_map(|layer| layer.blocks.iter().map(|block| block.id.clone())))
+        .collect()
+}
+
+/// Store the difference between two sets of chains.
+pub fn write_effect_chains(doc: &LoroDoc, before: &effect_chains::EffectChains, after: &effect_chains::EffectChains) -> LoroResult<()> {
+    if before == after {
+        return Ok(());
+    }
+    write_records(&doc.get_map(SIGNAL_CHAINS), &chain_records(before), &chain_records(after))?;
+    write_records(&doc.get_map(SIGNAL_BLOCKS), &block_records(before), &block_records(after))?;
+    write_order(&doc.get_movable_list(SIGNAL_BLOCK_ORDER), &block_order(after))
+}
+
+/// The chains the document holds, kept as `EffectChains::from_parts`
+/// keeps them against the owners `there`; a document with none reads its
+/// `fx-chain` slots as flat chains.
+pub fn read_effect_chains(doc: &LoroDoc, there: impl Fn(effect_chains::Owner) -> bool) -> effect_chains::EffectChains {
+    let chains: Vec<(String, signal::Chain)> = read_records(doc, SIGNAL_CHAINS);
+    let blocks: Vec<(String, BlockRecord)> = read_records(doc, SIGNAL_BLOCKS);
+    if chains.is_empty() && blocks.is_empty() {
+        let fx = view(doc).fx;
+        return signal_fx_chain::chains_of(&fx).unwrap_or_default().with_owners(there);
+    }
+    let mut owned: Vec<effect_chains::OwnedChain> = chains
+        .into_iter()
+        .filter_map(|(key, chain)| {
+            Some(effect_chains::OwnedChain {
+                owner: serde_json::from_str(&key).ok()?,
+                chain,
+            })
+        })
+        .collect();
+    for record in in_order(&read_list(doc, SIGNAL_BLOCK_ORDER), blocks) {
+        let at = match owned.iter().position(|o| o.owner == record.owner) {
+            Some(at) => at,
+            None => {
+                owned.push(effect_chains::OwnedChain {
+                    owner: record.owner,
+                    chain: effect_chains::new_chain(record.owner),
+                });
+                owned.len() - 1
+            }
+        };
+        // A block whose layer a merge took away is left out.
+        if let Some(layer) = owned[at].chain.lanes.iter_mut().find(|layer| layer.name == record.layer) {
+            layer.blocks.push(record.block);
+        }
+    }
+    effect_chains::EffectChains::from_parts(owned, there)
+}
+
+#[cfg(test)]
+mod signal_chains {
+    use effect_chains::{EffectChains, EffectsAction, Owner};
+    use fx_chain::{ChainSlots, EffectId, FxAction, Slot, SlotId};
+    use signal::{ChainAction, Layer, MAIN};
+
+    use super::*;
+
+    fn two_tracks() -> ProjectState {
+        ProjectState::from_parts([Track::new(TrackId(1), "Vocal"), Track::new(TrackId(2), "Bass")], [])
+    }
+
+    fn layered() -> EffectChains {
+        let slot = |n| Slot::new(SlotId(n), EffectId::new("clap:fts.eq"), "EQ");
+        let fx = fx_chain::FxChains::from_parts(
+            [
+                ChainSlots { chain: Owner::Track(TrackId(1)), slots: vec![slot(1), slot(2)] },
+                ChainSlots { chain: Owner::Master, slots: vec![slot(3)] },
+            ],
+            &two_tracks().tracks,
+            &two_tracks().items,
+        );
+        let chains = signal_fx_chain::chains_of(&fx).unwrap();
+        let parallel = EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::AddLayer {
+                layer: Layer { name: "Parallel".into(), ..Layer::default() },
+                at: None,
+            },
+        };
+        let chains = chains.apply(&parallel, |_| true).unwrap();
+        let moved = EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::MoveBlock { layer: MAIN.into(), block: "2".into(), to: 0, to_layer: Some("Parallel".into()) },
+        };
+        chains.apply(&moved, |_| true).unwrap()
+    }
+
+    #[test]
+    fn chains_with_layers_are_stored_and_read_back() {
+        let doc = LoroDoc::new();
+        let chains = layered();
+        write_effect_chains(&doc, &EffectChains::default(), &chains).unwrap();
+        assert_eq!(read_effect_chains(&doc, |_| true), chains);
+        let gone = chains.apply(
+            &EffectsAction { owner: Owner::Master, action: ChainAction::RemoveBlock { layer: MAIN.into(), block: "3".into() } },
+            |_| true,
+        ).unwrap();
+        write_effect_chains(&doc, &chains, &gone).unwrap();
+        assert_eq!(read_effect_chains(&doc, |_| true), gone);
+    }
+
+    #[test]
+    fn two_people_editing_two_blocks_both_keep_their_change() {
+        let (one, other) = (LoroDoc::new(), LoroDoc::new());
+        one.set_peer_id(1).unwrap();
+        other.set_peer_id(2).unwrap();
+        let chains = layered();
+        write_effect_chains(&one, &EffectChains::default(), &chains).unwrap();
+        other.import(&one.export(ExportMode::Snapshot).unwrap()).unwrap();
+        let bypass = |block: &str| EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::BypassBlock { layer: MAIN.into(), block: block.into(), bypass: true },
+        };
+        let wet = EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::SetBlockWet { layer: "Parallel".into(), block: "2".into(), wet: 0.5 },
+        };
+        write_effect_chains(&one, &chains, &chains.apply(&bypass("1"), |_| true).unwrap()).unwrap();
+        write_effect_chains(&other, &chains, &chains.apply(&wet, |_| true).unwrap()).unwrap();
+        one.import(&other.export(ExportMode::Snapshot).unwrap()).unwrap();
+        let both = read_effect_chains(&one, |_| true);
+        assert!(both.block(1).unwrap().2.bypass && both.block(2).unwrap().2.wet == 0.5, "both kept");
+    }
+
+    #[test]
+    fn an_old_document_reads_its_slots_as_flat_chains() {
+        let mut old = LoroProject::new(1);
+        let slot = Slot::new(SlotId(7), EffectId::new("clap:fts.comp"), "Comp");
+        let actions = vec![
+            track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into(),
+            FxAction::AddEffect { chain: Owner::Track(TrackId(1)), slot, at: None }.into(),
+            FxAction::AddEffect { chain: Owner::Master, slot: Slot::new(SlotId(8), EffectId::new("clap:fts.limit"), "Limit"), at: None }.into(),
+        ];
+        old.execute_all(&actions).unwrap();
+        let chains = read_effect_chains(&old.doc, |_| true);
+        assert_eq!(chains, signal_fx_chain::chains_of(&old.state().fx).unwrap());
+        assert_eq!(chains.block(7).map(|(owner, layer, _)| (owner, layer)), Some((Owner::Track(TrackId(1)), MAIN)));
+        assert_eq!(chains.block(8).map(|(owner, _, _)| owner), Some(Owner::Master));
+    }
+}
+

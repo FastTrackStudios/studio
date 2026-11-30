@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 76114c2d395de304a3c5846414b65294e805af681ee11404fbe28e17d885b115 # shrinks to actions = [RemoveEffect { id: SlotId(11) }, AddEffect { chain: Master, slot: Slot { id: SlotId(13), effect: EffectId("clap:x.gate"), name: "Gate", enabled: true, offline: false, wet: 1.0, params: [], state: None }, at: Some(0) }, AddEffect { chain: Input(TrackId(1)), slot: Slot { id: SlotId(11), effect: EffectId("clap:x.gate"), name: "Gate", enabled: true, offline: false, wet: 1.0, params: [], state: None }, at: Some(0) }]

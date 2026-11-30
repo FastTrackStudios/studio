@@ -14,7 +14,7 @@ use crate::write::{number, quoted, text};
 
 /// Keys written before the rest, in this order: what a line hangs on,
 /// its id, its name.
-const FIRST: [&str; 6] = ["group", "list", "track", "id", "chan", "name"];
+const FIRST: [&str; 7] = ["owner", "group", "list", "track", "id", "chan", "name"];
 
 /// `value`'s serde form, each number as its own type writes it: an `f32`
 /// field's 0.1 is `0.1`, not the `f64` it widens to (0.10000000149011612),

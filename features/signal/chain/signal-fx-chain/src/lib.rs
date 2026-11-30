@@ -22,7 +22,8 @@
 //! that isn't a slot's number. [`chain_action`] says which `signal` action
 //! each `fx-chain` action is.
 
-use fx_chain::{EffectId, FxAction, ParamValue, Slot, SlotId};
+use effect_chains::{EffectChains, EffectsAction, OwnedChain};
+use fx_chain::{ChainSlots, EffectId, FxAction, FxChains, ParamValue, Slot, SlotId};
 use plugin_host::PluginId;
 use signal::{Block, BlockKind, Chain, ChainAction, MAIN};
 
@@ -215,6 +216,73 @@ pub fn chain_action(action: &FxAction) -> Result<ChainAction, MappingError> {
             block: block(id),
             state: state.clone(),
         },
+    })
+}
+
+/// A project's slot lists as its chains: each owner's slots a flat chain
+/// named for its owner (`effect_chains::new_chain`'s name).
+///
+/// # Errors
+///
+/// [`MappingError::NotAnEffectId`] for a slot whose effect id isn't `format:id`.
+pub fn chains_of(fx: &FxChains) -> Result<EffectChains, MappingError> {
+    let chains = fx
+        .chains()
+        .iter()
+        .map(|owned| {
+            Ok(OwnedChain {
+                owner: owned.chain,
+                chain: chain_of(&effect_chains::owner_name(owned.chain), &owned.slots)?,
+            })
+        })
+        .collect::<Result<Vec<_>, MappingError>>()?;
+    Ok(EffectChains::from_parts(chains, |_| true))
+}
+
+/// A project's chains as slot lists, when every chain is flat, against
+/// the tracks and items there are.
+///
+/// # Errors
+///
+/// [`MappingError`]: a chain with more than a slot list holds.
+pub fn fx_chains_of(chains: &EffectChains, tracks: &track::Tracks, items: &item::Items) -> Result<FxChains, MappingError> {
+    let slots = chains
+        .chains()
+        .iter()
+        .map(|owned| {
+            Ok(ChainSlots {
+                chain: owned.owner,
+                slots: slots_of(&owned.chain)?,
+            })
+        })
+        .collect::<Result<Vec<_>, MappingError>>()?;
+    Ok(FxChains::from_parts(slots, tracks, items))
+}
+
+/// The `effect-chains` action an `fx-chain` action is, on the owner of the
+/// slot it names (`fx`'s), or its own chain for an add.
+///
+/// # Errors
+///
+/// As [`chain_action`]; and [`MappingError::NotASlotId`] for a slot `fx`
+/// doesn't have (its owner unknown).
+pub fn effects_action(fx: &FxChains, action: &FxAction) -> Result<EffectsAction, MappingError> {
+    let owner = match action {
+        FxAction::AddEffect { chain, .. } => *chain,
+        FxAction::RemoveEffect { id }
+        | FxAction::MoveEffect { id, .. }
+        | FxAction::ReplaceEffect { id, .. }
+        | FxAction::RenameEffect { id, .. }
+        | FxAction::SetEffectEnabled { id, .. }
+        | FxAction::SetEffectOffline { id, .. }
+        | FxAction::SetEffectWet { id, .. }
+        | FxAction::SetParameter { id, .. }
+        | FxAction::RemoveParameter { id, .. }
+        | FxAction::SetEffectState { id, .. } => fx.slot(*id).map(|(owner, _)| owner).ok_or(MappingError::NotASlotId { block: id.0.to_string() })?,
+    };
+    Ok(EffectsAction {
+        owner,
+        action: chain_action(action)?,
     })
 }
 

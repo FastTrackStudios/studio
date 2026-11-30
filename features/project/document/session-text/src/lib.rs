@@ -41,7 +41,14 @@ use track::TrackId;
 
 pub use diff::changes;
 pub use read::{Kind, Place};
-pub use write::to_text;
+pub use write::{chains_to_text, to_text};
+
+/// The project's effects as signal chains, read from the text
+/// [`chains_to_text`] writes. (The project still holds `fx-chain` slots;
+/// this is the text its chains will be written as.)
+pub fn chains_from_text(text: &str) -> Result<effect_chains::EffectChains, TextError> {
+    read::read_chains(text)
+}
 
 /// The format's version: the number on the text's `version` line.
 pub const VERSION: u32 = 1;

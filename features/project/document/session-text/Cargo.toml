@@ -25,6 +25,9 @@ song-key.workspace = true
 song-chart.workspace = true
 vocal-leveling.workspace = true
 render-ahead.workspace = true
+effect-chains.workspace = true
+signal.workspace = true
+signal-fx-chain.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
 group.workspace = true
