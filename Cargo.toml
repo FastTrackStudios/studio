@@ -91,7 +91,6 @@ light-show-authoring = { path = "features/lighting/shows/light-show-authoring" }
 lighting-data = { path = "features/lighting/shared/lighting-data" }
 lighting-item = { path = "features/items/lighting-cues/lighting-item" }
 lighting-item-document = { path = "features/items/lighting-cues/lighting-item-document" }
-lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
 logic = { path = "features/project/import/logic" }
 loro-project = { path = "features/project/document/loro-project" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }

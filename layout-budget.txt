@@ -65,7 +65,6 @@
    6 lighting-data
    2 lighting-item
    0 lighting-item-document
-   0 lighting-vocabulary
    0 logic
    4 loro-project
    1 lyric-alignment
