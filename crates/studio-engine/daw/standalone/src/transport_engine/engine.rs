@@ -133,6 +133,10 @@ pub struct TransportShared {
     /// changes.
     tempo_bpm_bits: AtomicU64,
 
+    /// The song played to a static click ([`super::conform`]): its map's
+    /// id, 0 for its own tempo.
+    conform: AtomicU32,
+
     sync: SyncCells,
 }
 
@@ -148,6 +152,7 @@ impl TransportShared {
             loop_end_samples: AtomicI64::new(0),
             playrate_bits: AtomicU64::new(1.0f64.to_bits()),
             tempo_bpm_bits: AtomicU64::new(initial_bpm.to_bits()),
+            conform: AtomicU32::new(0),
             sync: SyncCells {
                 snapshot: SnapshotCell::new(),
                 locate: LocateSlot::default(),
@@ -178,6 +183,7 @@ impl TransportShared {
         }
 
         let playrate = f64::from_bits(self.playrate_bits.load(Ordering::Relaxed));
+        let playrate = self.block_rate(fixed_to_samples(start), frames as usize, playrate);
         // Frames consumed at output rate → timeline samples advanced
         // (playrate > 1 advances faster), fraction carried.
         let end = self.advanced(start, frames as usize, playrate);
@@ -225,8 +231,8 @@ impl TransportShared {
         let sr = f64::from(self.sample_rate().max(1));
         let state = self.play_state();
         let playing0 = state.is_advancing();
-        let rate0 = self.playrate();
         let fixed0 = self.playhead_fixed.load(Ordering::Relaxed);
+        let rate0 = self.block_rate(fixed_to_samples(fixed0), n, self.playrate());
         let seg0 = BlockSegment {
             offset: 0,
             frames: n,
@@ -263,7 +269,7 @@ impl TransportShared {
                 (BlockPlan::single(seg0), end, None)
             }
             Some((generation, loc, offset_f)) => {
-                let rate = loc.rate.clamp(0.25, 4.0);
+                let base = loc.rate.clamp(0.25, 4.0);
                 let k = if offset_f > 0.0 {
                     (offset_f.round() as usize).min(n)
                 } else {
@@ -274,11 +280,13 @@ impl TransportShared {
                 // frame k sits (k - offset_f) frames from it (sub-sample
                 // when the moment falls between frames; the lateness when
                 // it has passed).
+                let first = self.block_rate(target, n - k, base);
                 let start = if loc.playing && offset_f.is_finite() {
-                    (k as f64 - offset_f).mul_add(rate, target)
+                    (k as f64 - offset_f).mul_add(first, target)
                 } else {
                     target
                 };
+                let rate = self.block_rate(start, n - k, base);
                 let seg1 = BlockSegment {
                     offset: k,
                     frames: n - k,
@@ -297,7 +305,7 @@ impl TransportShared {
                 } else {
                     BlockPlan::split(BlockSegment { frames: k, ..seg0 }, seg1)
                 };
-                (plan, end, Some((generation, loc, rate)))
+                (plan, end, Some((generation, loc, base)))
             }
         };
 
@@ -442,6 +450,31 @@ impl TransportShared {
             }
         }
     }
+    /// The speed a block of `frames` from `at` (samples) plays at, with
+    /// the practice speed `playrate`: that, or — the song played to a
+    /// static click — the conform's ([`super::conform::Conform::block_rate`]).
+    /// Lock-free.
+    #[inline]
+    #[must_use]
+    pub fn block_rate(&self, at: f64, frames: usize, playrate: f64) -> f64 {
+        match super::conform::get(self.conform.load(Ordering::Acquire)) {
+            Some(conform) => conform.block_rate(at, frames, playrate),
+            None => playrate,
+        }
+    }
+
+    /// The conform the song plays to (its map's id; 0: its own tempo).
+    #[must_use]
+    pub fn conform_id(&self) -> u32 {
+        self.conform.load(Ordering::Acquire)
+    }
+
+    /// Play the song to a static click (`Some`: a map's id from
+    /// [`super::conform::register`]), or at its own tempo (`None`).
+    pub fn set_conform(&self, id: Option<u32>) {
+        self.conform.store(id.unwrap_or(0), Ordering::Release);
+    }
+
     /// Set varispeed. Clamps to the same 0.25..=4.0 range the proto
     /// service uses.
     #[inline]

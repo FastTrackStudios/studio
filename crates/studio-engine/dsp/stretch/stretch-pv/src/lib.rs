@@ -99,6 +99,17 @@ static VTABLE: StretchVTable = StretchVTable {
     latency_frames,
 };
 
+/// This engine's vtable, for a host that links it in
+/// (`stretch_abi::Engine::from_static`).
+#[must_use]
+pub fn vtable() -> &'static StretchVTable {
+    &VTABLE
+}
+
+/// The symbol a host loading this engine as a library looks for. Only with
+/// the `plugin` feature (the cdylib build): every engine exports the same
+/// name, so two linked into one binary would collide.
+#[cfg(feature = "plugin")]
 #[unsafe(no_mangle)]
 pub extern "C" fn daw_stretch_vtable() -> *const StretchVTable {
     &raw const VTABLE

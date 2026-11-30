@@ -1,5 +1,6 @@
 //! The transport: go to start, play/stop, record, loop, go to end, and
-//! where the song is — bar.beat, clock time, tempo, key.
+//! where the song is — bar.beat, clock time, tempo, key — and the practice
+//! speed (the song slower or faster, its pitch kept).
 //!
 //! It lives in the bottom bar, beside the views, when the arrangement is
 //! showing ([`crate::shell::BottomBar`]'s context) — big, for a finger
@@ -19,6 +20,34 @@ const DIM: &str = "#8b9099";
 const PLAY: &str = "#34d399";
 const REC: &str = "#ef4444";
 const LOOP: &str = "#3aa0ff";
+/// The practice speed, when it is not 100 %.
+const SPEED: &str = "#f59e0b";
+
+/// A step of the speed buttons: 5 %.
+const SPEED_STEP: f64 = 0.05;
+
+/// The speed a step from `rate` (`up` or down), on the 5 % grid.
+fn speed_step(rate: f64, up: bool) -> f64 {
+    // To the next line of the grid that way: on it, a step; between two
+    // (a speed an action set), the nearer one that way.
+    let at = rate / SPEED_STEP;
+    let next = if up {
+        (at + 1e-6).floor() + 1.0
+    } else {
+        (at - 1e-6).ceil() - 1.0
+    };
+    crate::actions::clamp_speed(next * SPEED_STEP)
+}
+
+/// A speed as a person reads it: `80 %`, `100 %`, `72.5 %`.
+fn speed_text(rate: f64) -> String {
+    let pct = rate * 100.0;
+    if (pct - pct.round()).abs() < 0.05 {
+        format!("{:.0} %", pct.round())
+    } else {
+        format!("{pct:.1} %")
+    }
+}
 
 /// The bar.
 #[cfg(feature = "native")]
@@ -52,6 +81,8 @@ fn publish(reading: &mut Signal<crate::engine::Reading>, now: crate::engine::Rea
         || now.looping != was.looping
         || now.recording != was.recording
         || (now.bpm - was.bpm).abs() > 1e-6
+        || (now.rate - was.rate).abs() > 1e-6
+        || (now.click - was.click).abs() > 1e-6
     {
         reading.set(now);
     }
@@ -102,7 +133,8 @@ fn TransportBarView(reading: crate::engine::Reading, big: bool) -> Element {
     let minutes = (r.at / 60.0).floor();
     let seconds = r.at - minutes * 60.0;
     let clock = format!("{minutes:.0}:{seconds:05.2}");
-    let bpm = tempo_text(r.bpm);
+    // To a click, the tempo heard is the click's.
+    let bpm = tempo_text(if r.click > 0.0 { r.click } else { r.bpm });
     // Go to start / Go to end stay at Compact too (the iPad audit's fix
     // 7: a tablet's bottom bar is Compact, and Home / End are a keyboard's);
     // at Narrow they move into the ⋯ overflow beside the bar.beat.
@@ -288,10 +320,24 @@ fn TransportBarView(reading: crate::engine::Reading, big: bool) -> Element {
                                 "Go to end"
                             }
                             div { style: "{overflow_row()} cursor:default; font-family:ui-monospace, monospace;", "{clock}" }
+                            div { style: "{overflow_row()} cursor:default; gap:6px;",
+                                span { style: "flex:1;", "Speed {speed_text(r.speed())}" }
+                                button { "aria-label": "Slower", style: speed_button(48),
+                                    onclick: move |_| crate::engine::set_speed(speed_step(r.speed(), false)), "−" }
+                                button { "aria-label": "Faster", style: speed_button(48),
+                                    onclick: move |_| crate::engine::set_speed(speed_step(r.speed(), true)), "+" }
+                            }
                             div { style: "{overflow_row()} cursor:default;", "{bpm} BPM · {key}" }
                         }
                     }
                 }
+            }
+            if density != Density::Narrow {
+                if big {
+                    Hairline {}
+                }
+                SpeedCard { rate: r.speed(), big, high: card_high.clone(), card_look: card_look.clone() }
+                ClickCard { click: r.click, big, high: card_high.clone(), card_look: card_look.clone() }
             }
             if density == Density::Full {
                 // Tempo and key as one card, each a small label over its
@@ -361,6 +407,126 @@ fn stop_option(on: bool) -> String {
 const KEY_ROOTS: [&str; 12] = [
     "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
 ];
+
+/// The practice speed: slower, the speed (a press puts it back to 100 %),
+/// faster — ringed in amber while it is not 100 %, so a song left slowed
+/// shows it.
+#[component]
+fn SpeedCard(rate: f64, big: bool, high: String, card_look: String) -> Element {
+    let practising = (rate - 1.0).abs() > 1e-6;
+    let (label_px, value_px, button_px) = if big { (9, 17, 34) } else { (8, 13, 22) };
+    let ring = if practising {
+        format!("box-shadow: inset 0 0 0 1px {SPEED};")
+    } else {
+        String::new()
+    };
+    let ink = if practising { SPEED } else { TEXT };
+    let text = speed_text(rate);
+    rsx! {
+        div {
+            style: "height:{high}; box-sizing:border-box; display:flex; align-items:center; gap:2px;                     padding:0 4px; {card_look} {ring}",
+            button {
+                "aria-label": "Slower",
+                title: "Slower: 5 % down (the pitch kept)",
+                style: speed_button(button_px),
+                onclick: move |_| crate::engine::set_speed(speed_step(rate, false)),
+                "−"
+            }
+            div {
+                title: if practising { "Practice speed — press for 100 %" } else { "Speed: as recorded" },
+                style: "display:flex; flex-direction:column; justify-content:center; align-items:center;                         padding:0 4px; min-width:44px; cursor:pointer;",
+                onclick: move |_| crate::engine::set_speed(1.0),
+                span {
+                    style: "font-size:{label_px}px; line-height:{label_px + 1}px; letter-spacing:0.8px; font-weight:700; color:{DIM};",
+                    "SPEED"
+                }
+                span {
+                    style: "font-size:{value_px}px; line-height:{value_px + 2}px; font-weight:700; color:{ink};                             font-family:ui-monospace, monospace; white-space:nowrap;",
+                    "{text}"
+                }
+            }
+            button {
+                "aria-label": "Faster",
+                title: "Faster: 5 % up (the pitch kept)",
+                style: speed_button(button_px),
+                onclick: move |_| crate::engine::set_speed(speed_step(rate, true)),
+                "+"
+            }
+        }
+    }
+}
+
+/// The song's own tempo map, or a static click: a press switches (to the
+/// song's average tempo first), − and + move the click a BPM — in blue
+/// while it plays to one. The engine's (`SESSION_CLICK`), so a window
+/// linked to an engine elsewhere shows the map.
+#[component]
+fn ClickCard(click: f64, big: bool, high: String, card_look: String) -> Element {
+    #[cfg(feature = "native")]
+    {
+        let on = click > 0.0;
+        let (label_px, value_px, button_px) = if big { (9, 17, 34) } else { (8, 13, 22) };
+        let ring = if on {
+            format!("box-shadow: inset 0 0 0 1px {LOOP};")
+        } else {
+            String::new()
+        };
+        let ink = if on { LOOP } else { DIM };
+        let text = if on {
+            tempo_text(click)
+        } else {
+            "MAP".to_owned()
+        };
+        rsx! {
+            div {
+                style: "height:{high}; box-sizing:border-box; display:flex; align-items:center; gap:2px; padding:0 4px; {card_look} {ring}",
+                if on {
+                    button {
+                        "aria-label": "Click slower",
+                        title: "The click a BPM slower",
+                        style: speed_button(button_px),
+                        onclick: move |_| crate::engine::set_click(true, Some((click - 1.0).max(1.0))),
+                        "−"
+                    }
+                }
+                div {
+                    title: if on { "Playing to a static click: press for the song's own tempo" } else { "The song's own tempo: press to play it to a static click" },
+                    style: "display:flex; flex-direction:column; justify-content:center; align-items:center; padding:0 6px; min-width:44px; cursor:pointer;",
+                    onclick: move |_| crate::engine::set_click(!on, None),
+                    span {
+                        style: "font-size:{label_px}px; line-height:{label_px + 1}px; letter-spacing:0.8px; font-weight:700; color:{DIM};",
+                        "CLICK"
+                    }
+                    span {
+                        style: "font-size:{value_px}px; line-height:{value_px + 2}px; font-weight:700; color:{ink}; font-family:ui-monospace, monospace; white-space:nowrap;",
+                        "{text}"
+                    }
+                }
+                if on {
+                    button {
+                        "aria-label": "Click faster",
+                        title: "The click a BPM faster",
+                        style: speed_button(button_px),
+                        onclick: move |_| crate::engine::set_click(true, Some(click + 1.0)),
+                        "+"
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = (click, big, high, card_look);
+        rsx! {}
+    }
+}
+
+/// A − or + of the speed: square, `px` on a side.
+fn speed_button(px: u32) -> String {
+    format!(
+        "width:{px}px; height:{px}px; flex:none; display:flex; align-items:center; justify-content:center;          border:none; border-radius:6px; background:transparent; color:{TEXT}; font-size:16px;          line-height:1; cursor:pointer; padding:0;"
+    )
+}
 
 /// A hairline between the big transport's parts.
 #[component]
@@ -526,5 +692,29 @@ fn Button(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod speed_tests {
+    use super::{speed_step, speed_text};
+
+    #[test]
+    fn the_speed_steps_on_a_five_percent_grid() {
+        assert!((speed_step(1.0, false) - 0.95).abs() < 1e-9);
+        assert!((speed_step(0.8, true) - 0.85).abs() < 1e-9);
+        // Off the grid (set by an action), the next step lands back on it.
+        assert!((speed_step(0.83, true) - 0.85).abs() < 1e-9);
+        assert!((speed_step(0.83, false) - 0.80).abs() < 1e-9);
+        // Never past the transport's range.
+        assert!((speed_step(0.25, false) - 0.25).abs() < 1e-9);
+        assert!((speed_step(4.0, true) - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_speed_reads_as_a_percentage() {
+        assert_eq!(speed_text(1.0), "100 %");
+        assert_eq!(speed_text(0.8), "80 %");
+        assert_eq!(speed_text(0.725), "72.5 %");
     }
 }

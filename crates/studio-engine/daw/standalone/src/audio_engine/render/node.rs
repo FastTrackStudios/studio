@@ -18,7 +18,9 @@ use super::snapshot::TrackSnapshot;
 use super::{
     AUX_PAIRS, EnvelopeCursor, PLUGIN_BUSY_SKIPS, PLUGIN_LOCK_SPINS, RenderSnapshot, Stamp,
     StereoBuffer, add_aux, automate, aux_sized, balance, collect_midi_events_into,
-    collect_note_expressions, envelope, graph, item_mix::mix_item_into_bus, offline, part, pdc,
+    collect_note_expressions, envelope, graph,
+    item_mix::{mix_item_into_bus, mix_item_warped},
+    offline, part, pdc, warp,
 };
 
 /// Where a track's parent share went this block.
@@ -176,6 +178,12 @@ pub(super) struct Block<'a> {
     pub(super) midi_buckets: Cells<Vec<crate::plugin::PluginMidiEvent>>,
     pub(super) stats: Cells<NodeStats>,
     pub(super) workers: Cells<Worker>,
+    /// Each track's warp voices.
+    pub(super) voices: Cells<warp::Voices>,
+    pub(super) warp_pool: &'a warp::Pool,
+    /// Whether a voice the pool has none of may be made here (an offline
+    /// render): a realtime one takes spares only.
+    pub(super) make_voices: bool,
 }
 
 impl Block<'_> {
@@ -340,9 +348,12 @@ impl Block<'_> {
         if passes && !t.items.is_empty() {
             let t_items = Stamp::now();
             // SAFETY: this track's cells.
-            let (bus, dirty) = unsafe { (self.buses.at(ti), self.dirty.at(ti)) };
+            let (bus, dirty, voices) =
+                unsafe { (self.buses.at(ti), self.dirty.at(ti), self.voices.at(ti)) };
             let late = f64::from(self.plan.input[ti]) * rate / f64::from(self.sample_rate);
             let (item_start, item_end) = (start_seconds - late, self.end_seconds - late);
+            let at_speed = (rate - 1.0).abs() < 1e-9;
+            voices.begin();
             for item in &t.items {
                 if item.muted {
                     continue;
@@ -356,16 +367,40 @@ impl Block<'_> {
                     continue;
                 }
                 let Some(audio) = &item.audio else { continue };
-                *dirty |= mix_item_into_bus(
-                    bus,
-                    audio,
-                    item,
-                    item_start,
-                    item_end,
-                    self.sample_rate,
-                    rate,
-                );
+                // Another speed than its source's, its pitch kept: through
+                // a warp voice. Its pitch with its speed, or another sample
+                // rate: through a varispeed voice (sinc). Neither — at speed
+                // and at the output's rate — plays the source as it is. A
+                // pool with none spare: linear varispeed, as before.
+                let exact = !item.warped && at_speed && audio.sample_rate() == self.sample_rate;
+                let kind = match item.warp.filter(|_| item.warped || !at_speed) {
+                    Some(id) => Some(warp::Kind::Stretch(id)),
+                    None => (!exact).then_some(warp::Kind::Varispeed),
+                };
+                let voice = kind
+                    .filter(|_| {
+                        item.position_seconds < item_end
+                            && item.position_seconds + item.length_seconds > item_start
+                    })
+                    .and_then(|kind| {
+                        voices.voice(item.key, kind, self.warp_pool, self.make_voices)
+                    });
+                *dirty |= match voice {
+                    Some(voice) => {
+                        mix_item_warped(bus, audio, item, voice, item_start, self.sample_rate, rate)
+                    }
+                    None => mix_item_into_bus(
+                        bus,
+                        audio,
+                        item,
+                        item_start,
+                        item_end,
+                        self.sample_rate,
+                        rate,
+                    ),
+                };
             }
+            voices.end(self.warp_pool);
             let us = t_items.us();
             if let Some(costs) = self.costs {
                 costs.add_media(ti, us);

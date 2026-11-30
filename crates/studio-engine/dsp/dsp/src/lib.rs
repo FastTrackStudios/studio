@@ -30,6 +30,9 @@ pub mod modulation;
 pub mod multiband;
 #[cfg(feature = "pitch")]
 pub mod pitch;
+/// Sample-rate conversion and varispeed: a port of Cockos WDL's resampler (point, linear, IIR, windowed sinc)
+#[cfg(feature = "resample")]
+pub mod resample;
 #[cfg(feature = "reverb")]
 pub mod reverb;
 #[cfg(feature = "saturate")]

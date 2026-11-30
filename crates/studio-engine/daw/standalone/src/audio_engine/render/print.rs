@@ -199,6 +199,10 @@ impl Print for ItemSnapshot {
         self.take_volume.print(h);
         self.play_rate.print(h);
         self.start_offset_seconds.print(h);
+        // How it plays at another speed: a take switched to keep its
+        // pitch, or to another stretch mode, sounds otherwise.
+        self.warp.map(|id| id.index()).print(h);
+        self.warped.print(h);
         self.stretch_markers.print(h);
         self.channel_mode.print(h);
         self.take_pitch_semitones.print(h);

@@ -38,6 +38,7 @@
 //! wrap it on the web.
 
 mod automate;
+pub mod click;
 mod envelope;
 #[cfg(test)]
 mod envelope_bench;
@@ -56,6 +57,7 @@ mod print;
 mod schedule;
 mod sleep;
 mod snapshot;
+mod warp;
 
 use std::sync::Arc;
 
@@ -414,6 +416,10 @@ struct RenderScratch {
     probe_fill: Vec<u32>,
     /// An offline render's recordings ([`offline::Record`]), one per probe.
     recordings: Vec<Arc<[f32]>>,
+    /// Per track: the warp voices playing its items at another speed
+    /// ([`warp`]). Grows with the track count, never shrinks (a voice
+    /// dropped here would free on the audio thread).
+    voices: Vec<warp::Voices>,
 }
 
 impl RenderScratch {
@@ -452,6 +458,9 @@ impl RenderScratch {
         self.aux_live.resize(n, false);
         self.edges.resize_with(n, node::Edges::default);
         self.stats.resize_with(n, node::NodeStats::default);
+        if self.voices.len() < n {
+            self.voices.resize_with(n, warp::Voices::default);
+        }
         if self.cost.len() != n {
             self.cost.resize(n, 0);
         }
@@ -844,6 +853,9 @@ pub struct ProjectRenderer {
     /// The bank a renderer that does not meter writes into: empty, so
     /// every write is a no-op. Made once here, never on the audio thread.
     no_meters: Arc<crate::metering::Meters>,
+    /// Spare warp voices ([`warp`]): what an item played at another speed
+    /// than its source's is read through.
+    warp_pool: Arc<warp::Pool>,
     /// Each track's chain latency, as last measured ([`pdc`]): shared with
     /// a render ahead's renderer of the same song, so both plan alike.
     latencies: Arc<pdc::ChainLatencies>,
@@ -989,6 +1001,7 @@ impl ProjectRenderer {
             held: std::sync::atomic::AtomicBool::new(false),
             metering: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             no_meters: crate::metering::Meters::empty(),
+            warp_pool: warp::Pool::new(sample_rate),
             latencies: Arc::default(),
             song_latency: std::sync::atomic::AtomicU32::new(0),
             offline: None,
@@ -1094,6 +1107,8 @@ impl ProjectRenderer {
     #[cfg(not(target_arch = "wasm32"))]
     fn go_realtime(&self, pool_name: &str, priority: i32, threads: usize) {
         use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        // The audio thread never makes a warp voice: a thread keeps spares.
+        self.warp_pool.start_refill();
         if threads > 0 {
             let pool = self.lanes.get_or_init(|| {
                 Lanes::Own(parallel::LanePool::named(threads, pool_name, priority))
@@ -1687,6 +1702,7 @@ impl ProjectRenderer {
             probe_start,
             probe_list,
             recordings,
+            voices,
             ..
         } = &mut *scratch;
         // Where this block lands in the recordings: (sample index there,
@@ -1983,6 +1999,11 @@ impl ProjectRenderer {
             midi_buckets: schedule::Cells::new(live_midi_buckets),
             stats: schedule::Cells::new(stats),
             workers: schedule::Cells::new(workers),
+            voices: schedule::Cells::new(voices),
+            warp_pool: &self.warp_pool,
+            // An offline render (a bounce, a test) may make a warp voice
+            // where it needs one; a realtime render takes spares only.
+            make_voices: self.is_offline_render(),
         };
         #[cfg(not(target_arch = "wasm32"))]
         block.render(pool);
@@ -2075,14 +2096,18 @@ impl ProjectRenderer {
                     continue;
                 }
                 let t0 = bpm_grid.beat_to_seconds(beat as f64);
-                if t0 + click_len <= start_seconds || t0 >= end_seconds {
+                // The click lasts 12 ms heard, whatever the speed: that
+                // much song time times the rate.
+                if t0 + click_len * rate.max(1e-9) <= start_seconds || t0 >= end_seconds {
                     continue;
                 }
                 let accent = (beat as u64).is_multiple_of(snap.beats_per_measure as u64);
                 let freq = if accent { 1568.0 } else { 1046.5 }; // G6 / C6
                 let gain = if accent { 0.5 } else { 0.35 };
                 for frame in 0..frames {
-                    let t = start_seconds + frame as f64 * rate * inv_rate - t0;
+                    // Time since the beat, heard (song time over the rate):
+                    // the same pitch and length slowed, sped or conformed.
+                    let t = (start_seconds + frame as f64 * rate * inv_rate - t0) / rate.max(1e-9);
                     if t < 0.0 || t >= click_len {
                         continue;
                     }

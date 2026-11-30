@@ -48,6 +48,7 @@ reverb = [
     "dep:thiserror",
 ]
 reverb-profiles = ["reverb"]
+resample = ["dep:dsp-core", "dep:libm"]
 saturate = ["dep:dsp-core", "dep:libm"]
 saturate-analysis = ["saturate", "std"]
 saturate-profiles = ["saturate", "std"]
@@ -83,9 +84,14 @@ dsp = { path = ".", features = [
     "align", "analyzer", "comp", "comp-profiles", "delay", "delay-profiles",
     "eq", "eq-analyzer", "eq-profiles", "gate", "level", "mic",
     "modulation", "modulation-profiles", "multiband", "pitch",
-    "reverb", "reverb-profiles", "saturate", "saturate-analysis",
+    "reverb", "reverb-profiles", "resample", "saturate", "saturate-analysis",
     "saturate-profiles", "stack", "trigger",
 ] }
+
+[[test]]
+name = "resample_no_alloc"
+path = "resample/tests/no_alloc.rs"
+required-features = ["resample"]
 
 [[test]]
 name = "it"

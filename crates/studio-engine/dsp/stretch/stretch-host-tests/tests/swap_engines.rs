@@ -36,7 +36,7 @@ fn rms(samples: &[f32]) -> f32 {
 }
 
 #[test]
-#[ignore = "needs the stretch-pv and stretch-wsola cdylibs, which cargo test does not build: `cargo build -p stretch-pv -p stretch-wsola` with the same profile first, then run with --ignored"]
+#[ignore = "needs the stretch-pv and stretch-wsola cdylibs, which cargo test does not build: `cargo build -p stretch-pv -p stretch-wsola --features stretch-pv/plugin,stretch-wsola/plugin` with the same profile first, then run with --ignored"]
 fn dlopen_and_hot_swap_pv_and_wsola() {
     let pv_so = plugin_path("stretch_pv");
     let wsola_so = plugin_path("stretch_wsola");

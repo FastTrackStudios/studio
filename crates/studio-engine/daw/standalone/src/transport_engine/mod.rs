@@ -24,12 +24,14 @@
 pub mod block;
 pub mod bundle;
 pub mod clock;
+pub mod conform;
 pub mod engine;
 pub mod tempo_map;
 
 pub use block::{BlockPlan, BlockSegment, ScheduledLocate};
 pub use bundle::{TransportBundle, spawn_subscriber_pump};
 pub use clock::{InstantMusical, InstantSamples, InstantSeconds, SampleClock};
+pub use conform::Conform;
 pub use engine::{
     LoopRegionSamples, PlayStateRepr, TransportEngine, TransportShared, TransportSnapshot,
 };

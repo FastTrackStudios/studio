@@ -53,12 +53,17 @@
 //! did not know of, a changed live set — starts a new run from where the
 //! playhead is. Loops are foreseen: the render ahead knows the device's
 //! block and wraps where the transport will. Anything the plan cannot
-//! follow — stopped, varispeed, a locate landing mid-block — renders whole
-//! in the callback, as before, with the render ahead paused.
+//! follow — stopped, a locate landing mid-block — renders whole in the
+//! callback, as before, with the render ahead paused.
+//!
+//! **Varispeed renders ahead too.** A run has a rate (timeline samples per
+//! output frame, the transport's): its course moves on by `frames × rate`
+//! and wraps a loop where the transport would at that rate. Another rate is
+//! another run, as another block size is.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use audio::io::duplex::EngineStats;
@@ -159,6 +164,15 @@ pub(crate) struct Course {
     pub(crate) at: f64,
     pub(crate) block: usize,
     pub(crate) into_block: usize,
+    /// Timeline samples per output frame (the transport's rate) — or,
+    /// conformed, the practice speed the conform's rate is taken at.
+    pub(crate) rate: f64,
+    /// The song played to a static click: the conform's map
+    /// (`transport_engine::conform`), 0 for none. Its rate is a block's,
+    /// worked out at the block's start as the transport works it out.
+    pub(crate) conform: u32,
+    /// Conformed and part-way into a block: that block's rate.
+    pub(crate) block_rate: f64,
 }
 
 /// A loop the transport wraps at, output-rate samples.
@@ -182,13 +196,25 @@ impl Course {
     /// never runs past the end of the block that wraps the loop; the course
     /// after that block starts where the transport wraps to.
     pub(crate) fn next(self, want: usize, wrap: Option<Wrap>) -> (usize, Course) {
+        let (frames, next, _) = self.next_rated(want, wrap);
+        (frames, next)
+    }
+
+    /// [`next`](Self::next), and the rate the chunk plays at — one rate a
+    /// chunk: conformed, a chunk ends before a block of another rate.
+    pub(crate) fn next_rated(self, want: usize, wrap: Option<Wrap>) -> (usize, Course, f64) {
+        if let Some(conform) = crate::transport_engine::conform::get(self.conform) {
+            return self.next_conformed(conform, want, wrap);
+        }
         let block = self.block.max(1);
         let want = want.max(1);
+        let rate = self.rate;
         let to_boundary = block - self.into_block.min(block - 1);
-        // The end of the first block that ends at or past the loop's end.
+        // The end of the first block that ends at or past the loop's end
+        // (a block spans `block × rate` of the timeline).
         let wrap_after = wrap.filter(|w| w.end > w.start).map(|w| {
-            let first = self.at + to_boundary as f64;
-            let blocks = ((w.end - first) / block as f64).ceil().max(0.0) as usize;
+            let first = (to_boundary as f64).mul_add(rate, self.at);
+            let blocks = ((w.end - first) / (block as f64 * rate)).ceil().max(0.0) as usize;
             (to_boundary + blocks * block, w)
         });
         let frames = match wrap_after {
@@ -197,17 +223,67 @@ impl Course {
         };
         let next = match wrap_after {
             Some((limit, w)) if frames == limit => Course {
-                at: w.wrapped(self.at + limit as f64),
+                at: w.wrapped((limit as f64).mul_add(rate, self.at)),
                 block,
                 into_block: 0,
+                ..self
             },
             _ => Course {
-                at: self.at + frames as f64,
+                at: (frames as f64).mul_add(rate, self.at),
                 block,
                 into_block: (self.into_block + frames) % block,
+                ..self
             },
         };
-        (frames, next)
+        (frames, next, rate)
+    }
+
+    /// [`next_rated`](Self::next_rated) for a song played to a static click:
+    /// a block at a time, each at the rate the transport gives it from its
+    /// start (`Conform::block_rate`), the chunk ending before a block of
+    /// another rate, and at the block that wraps the loop.
+    fn next_conformed(
+        self,
+        conform: &crate::transport_engine::Conform,
+        want: usize,
+        wrap: Option<Wrap>,
+    ) -> (usize, Course, f64) {
+        let block = self.block.max(1);
+        let want = want.max(1);
+        let wrap = wrap.filter(|w| w.end > w.start);
+        let mut course = self;
+        let mut frames = 0;
+        let mut chunk_rate: Option<f64> = None;
+        while frames < want {
+            let rate = if course.into_block == 0 {
+                conform.block_rate(course.at, block, course.rate)
+            } else {
+                course.block_rate
+            };
+            if let Some(r) = chunk_rate
+                && (rate - r).abs() > 1e-12 * r.abs()
+            {
+                break;
+            }
+            chunk_rate = Some(rate);
+            let left_in_block = block - course.into_block.min(block - 1);
+            let take = left_in_block.min(want - frames);
+            // Where the block ends, as the transport adds it up from its
+            // start: the wrap is judged there.
+            let block_start = course.at - course.into_block as f64 * rate;
+            course.at = (take as f64).mul_add(rate, course.at);
+            course.into_block = (course.into_block + take) % block;
+            course.block_rate = rate;
+            frames += take;
+            if course.into_block == 0
+                && let Some(w) = wrap
+                && (block as f64).mul_add(rate, block_start) >= w.end
+            {
+                course.at = w.wrapped(course.at);
+                break;
+            }
+        }
+        (frames, course, chunk_rate.unwrap_or(self.rate))
     }
 
     /// The course `frames` on, wrapping where the transport would.
@@ -235,6 +311,8 @@ struct Chunk {
     first: u64,
     start: f64,
     frames: usize,
+    /// Its timeline samples per frame.
+    rate: f64,
     feed: Feed,
 }
 
@@ -263,6 +341,11 @@ struct Control {
     restart_at: AtomicU64,
     block: AtomicUsize,
     into_block: AtomicUsize,
+    /// The run's rate (f64 bits), its conform's map (0: none) and, part-way
+    /// into a block, that block's rate.
+    rate: AtomicU64,
+    conform: AtomicU32,
+    block_rate: AtomicU64,
     /// The callback renders whole meanwhile, or renders ahead itself:
     /// render nothing.
     paused: AtomicBool,
@@ -291,6 +374,9 @@ impl Default for Control {
             restart_at: AtomicU64::new(0),
             block: AtomicUsize::new(0),
             into_block: AtomicUsize::new(0),
+            rate: AtomicU64::new(1.0_f64.to_bits()),
+            conform: AtomicU32::new(0),
+            block_rate: AtomicU64::new(1.0_f64.to_bits()),
             paused: AtomicBool::new(true),
             idle: AtomicBool::new(true),
             restart_frame: AtomicU64::new(0),
@@ -366,8 +452,12 @@ pub(crate) struct Player {
     generation: u64,
     /// Frames of the run played.
     at: u64,
-    /// The block a run was started for (0: none running).
+    /// The block a run was started for (0: none running), the rate of the
+    /// block playing, and — conformed — the practice speed and the map.
     block: usize,
+    rate: f64,
+    base: f64,
+    conform: u32,
     /// The newest edition, and up to which frame each edition is fresh
     /// (`valid[e % CUTS]`, for the [`CUTS`] newest).
     latest: u64,
@@ -450,6 +540,9 @@ impl Player {
             generation: 0,
             at: 0,
             block: 0,
+            rate: 1.0,
+            base: 1.0,
+            conform: 0,
             latest: 0,
             valid: [u64::MAX; CUTS],
             playing: None,
@@ -469,7 +562,7 @@ impl Player {
     }
 
     /// A new run at `at`, `into_block` frames into a device block of
-    /// `block`: the render ahead stops, and the callback renders the run's
+    /// `block`, at the player's rate: the render ahead stops, and the callback renders the run's
     /// start itself ([`Prime`]) until it hands over.
     fn begin_run(&mut self, at: f64, block: usize, into_block: usize) {
         self.recycle_all();
@@ -484,6 +577,13 @@ impl Player {
                 at,
                 block,
                 into_block,
+                rate: if self.conform == 0 {
+                    self.rate
+                } else {
+                    self.base
+                },
+                conform: self.conform,
+                block_rate: self.rate,
             },
             produced: 0,
             print: None,
@@ -508,6 +608,10 @@ impl Player {
         c.block.store(prime.course.block, Ordering::Relaxed);
         c.into_block
             .store(prime.course.into_block, Ordering::Relaxed);
+        c.rate.store(prime.course.rate.to_bits(), Ordering::Relaxed);
+        c.conform.store(prime.course.conform, Ordering::Relaxed);
+        c.block_rate
+            .store(prime.course.block_rate.to_bits(), Ordering::Relaxed);
         c.restart_frame.store(prime.produced, Ordering::Relaxed);
         c.run_print
             .store(prime.print.unwrap_or(0), Ordering::Relaxed);
@@ -591,8 +695,9 @@ impl Player {
                 return;
             };
             let want = ((to - prime.produced) as usize).min(OWN_FRAMES);
-            let (frames, next) = prime.course.next(want, wrap);
-            let _ = ahead.render_part(prime.course.at, frames, 1.0, Part::Ahead(&mut chunk.feed));
+            let (frames, next, rate) = prime.course.next_rated(want, wrap);
+            let _ = ahead.render_part(prime.course.at, frames, rate, Part::Ahead(&mut chunk.feed));
+            chunk.rate = rate;
             chunk.generation = self.generation;
             chunk.edition = edition;
             chunk.first = prime.produced;
@@ -705,9 +810,14 @@ impl Player {
             let (into, its_start, its_print, edition) = {
                 let c = &self.pending[pick.slot];
                 let into = (frame - c.first) as usize;
-                (into, c.start + into as f64, c.feed.print(), c.edition)
+                (
+                    into,
+                    (into as f64).mul_add(c.rate, c.start),
+                    c.feed.print(),
+                    c.edition,
+                )
             };
-            let expected = start + (frame - self.at) as f64;
+            let expected = ((frame - self.at) as f64).mul_add(self.rate, start);
             let elsewhere = (its_start - expected).abs() >= SAME_FRAME;
             let other_set = print.is_some_and(|p| p != its_print);
             if elsewhere || other_set {
@@ -983,12 +1093,12 @@ impl DualRender {
         // The live renderer's snapshot for this block, and its live set.
         let live_set = self.live.refresh().map(|p| p.live);
         let plain = match plan.segments() {
-            [seg] if seg.playing && seg.rate == 1.0 && seg.frames > 0 => {
-                Some((seg.start_samples, seg.frames))
+            [seg] if seg.playing && seg.rate > 0.0 && seg.frames > 0 => {
+                Some((seg.start_samples, seg.frames, seg.rate))
             }
             _ => None,
         };
-        let Some((start, frames)) = plain else {
+        let Some((start, frames, rate)) = plain else {
             player.pause();
             self.live
                 .render_plan_into(plan, render_stopped, &mut self.out);
@@ -997,7 +1107,24 @@ impl DualRender {
         // A run starts with play, a new block size, or a changed live set:
         // what was rendered ahead was for other buses.
         let changed_set = player.print.is_some() && player.print != live_set;
-        if player.block != frames || changed_set {
+        // Another rate, another run (and its course from here) — but a
+        // song played to a static click changes rate block by block: its
+        // run is the conform's and the practice speed's, and lasts while
+        // they do.
+        let (base, conform) = self
+            .shared
+            .as_deref()
+            .map_or((rate, 0), |s| (s.playrate(), s.conform_id()));
+        #[allow(clippy::float_cmp)]
+        let changed_rate = if conform == 0 {
+            player.conform != 0 || player.rate != rate
+        } else {
+            player.conform != conform || player.base != base
+        };
+        player.rate = rate;
+        player.base = base;
+        player.conform = conform;
+        if player.block != frames || changed_set || changed_rate {
             player.begin_run(start, frames, 0);
         }
         if player.prime.is_none() {
@@ -1006,7 +1133,7 @@ impl DualRender {
                     self.live.render_part_into(
                         start,
                         frames,
-                        1.0,
+                        rate,
                         Part::Live(&player.window),
                         &mut self.out,
                     );
@@ -1022,8 +1149,9 @@ impl DualRender {
 
     /// Every track rendered here, into the dual render's buffer.
     fn whole_block(&mut self, start: f64, frames: usize) {
+        let rate = self.player.as_ref().map_or(1.0, |p| p.rate);
         self.live
-            .render_part_into(start, frames, 1.0, Part::Whole, &mut self.out);
+            .render_part_into(start, frames, rate, Part::Whole, &mut self.out);
     }
 
     /// A block of a run's start: the tracks ahead rendered here, by the
@@ -1091,11 +1219,12 @@ impl DualRender {
         if let Some(prime) = player.prime.as_mut() {
             prime.blocks += 1;
         }
+        let rate = player.rate;
         match player.window(start, frames) {
             Heard::Took(_) => self.live.render_part_into(
                 start,
                 frames,
-                1.0,
+                rate,
                 Part::Live(&player.window),
                 &mut self.out,
             ),
@@ -1273,6 +1402,9 @@ impl Worker {
             at: 0.0,
             block: 1,
             into_block: 0,
+            rate: 1.0,
+            conform: 0,
+            block_rate: 1.0,
         });
         let mut edition = self.control.edition.load(Ordering::Relaxed);
         let mut ahead_print: Option<u64> = None;
@@ -1307,6 +1439,9 @@ impl Worker {
                     at: f64::from_bits(self.control.restart_at.load(Ordering::Relaxed)),
                     block: self.control.block.load(Ordering::Relaxed).max(1),
                     into_block: self.control.into_block.load(Ordering::Relaxed),
+                    rate: f64::from_bits(self.control.rate.load(Ordering::Relaxed)),
+                    conform: self.control.conform.load(Ordering::Relaxed),
+                    block_rate: f64::from_bits(self.control.block_rate.load(Ordering::Relaxed)),
                 });
                 place.produced = self.control.restart_frame.load(Ordering::Relaxed);
                 aim.low = usize::MAX;
@@ -1385,14 +1520,15 @@ impl Worker {
             // Small chunks while little is ready — the frames nearest the
             // playhead first —, big ones once there is slack.
             let want = chunk_size(ahead_by, place.course.block, self.chunk, depth);
-            let (frames, next) = place.course.next(want, self.wrap());
+            let (frames, next, rate) = place.course.next_rated(want, self.wrap());
             let started = Instant::now();
             let _ = self.renderer.render_part(
                 place.course.at,
                 frames,
-                1.0,
+                rate,
                 Part::Ahead(&mut chunk.feed),
             );
+            chunk.rate = rate;
             self.stats
                 .ahead_render_ns
                 .fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
@@ -1447,6 +1583,9 @@ mod tests {
             at,
             block,
             into_block: 0,
+            rate: 1.0,
+            conform: 0,
+            block_rate: 1.0,
         }
     }
 
@@ -1480,6 +1619,101 @@ mod tests {
         assert_eq!((frames, next.at), (512, 1512.0));
     }
 
+    /// At a rate a block spans `block × rate` of the timeline: the course
+    /// wraps where the transport, block by block, does.
+    #[test]
+    fn slowed_a_loop_wraps_where_the_transport_does() {
+        let wrap = Wrap {
+            start: 1000.0,
+            end: 2000.0,
+        };
+        for rate in [0.8, 0.5, 1.25, 0.77] {
+            // The transport: a block at a time, wrapped at the block's end.
+            let (mut at, mut frames) = (1000.0_f64, 0usize);
+            loop {
+                let end = 128.0f64.mul_add(rate, at);
+                frames += 128;
+                if end >= wrap.end {
+                    at = wrap.wrapped(end);
+                    break;
+                }
+                at = end;
+            }
+            let start = Course {
+                rate,
+                ..course(1000.0, 128)
+            };
+            let (got, next) = start.next(1 << 20, Some(wrap));
+            assert_eq!(got, frames, "{rate}: the block that reaches the end");
+            assert!(
+                (next.at - at).abs() < 1e-6,
+                "{rate}: wraps to {} not {at}",
+                next.at
+            );
+            // And without a loop, `frames × rate` on.
+            let (_, straight) = start.next(512, None);
+            assert!((straight.at - 512.0f64.mul_add(rate, 1000.0)).abs() < 1e-9);
+        }
+    }
+
+    /// Conformed, the course lands every block where the transport, block by
+    /// block, does — across the tempo points, at a practice speed, and over
+    /// a loop the blocks wrap.
+    #[test]
+    fn a_conformed_course_lands_where_the_transport_does() {
+        use crate::transport_engine::{InstantSamples, LoopRegionSamples, PlayStateRepr};
+        let id = conformed(110.0);
+        for (playrate, looped) in [(1.0, None), (0.8, None), (1.0, Some((20_000, 70_000)))] {
+            let shared = TransportShared::new(48_000, 120.0);
+            shared.set_playrate(playrate);
+            shared.set_conform(Some(id));
+            if let Some((start, end)) = looped {
+                shared.set_looping(true);
+                shared.set_loop_region(Some(LoopRegionSamples {
+                    start: InstantSamples(start),
+                    end: InstantSamples(end),
+                }));
+            }
+            shared.set_play_state(PlayStateRepr::Playing);
+            let wrap = looped.map(|(s, e)| Wrap {
+                start: s as f64,
+                end: e as f64,
+            });
+            let mut course = Course {
+                rate: playrate,
+                conform: id,
+                ..course(0.0, 128)
+            };
+            let mut worst = 0.0_f64;
+            let (mut ahead_left, mut next_at) = (0usize, 0.0);
+            for b in 0..2_000 {
+                let plan = shared.begin_block(128, b as f64 * 2_666.67, 2_666.67);
+                let seg = plan.first();
+                if ahead_left == 0 {
+                    // A chunk of the course: up to 8 blocks at one rate.
+                    let (frames, next, rate) = course.next_rated(1024, wrap);
+                    // Across a tempo point the blend depends on where the block starts:
+                    // fixed point there, f64 here — a few parts in 1e9.
+                    assert!(
+                        (rate - seg.rate).abs() < 1e-6 * seg.rate,
+                        "block {b}: rate {rate} vs {}",
+                        seg.rate
+                    );
+                    ahead_left = frames / 128;
+                    next_at = course.at;
+                    course = next;
+                }
+                worst = worst.max((next_at - seg.start_samples).abs());
+                next_at += 128.0 * seg.rate;
+                ahead_left -= 1;
+            }
+            assert!(
+                worst < SAME_FRAME,
+                "{playrate} {looped:?}: off by {worst} samples"
+            );
+        }
+    }
+
     /// A course already past the loop's end wraps at its very next block
     /// end, as the transport does.
     #[test]
@@ -1492,6 +1726,9 @@ mod tests {
             at: 600.0,
             block: 128,
             into_block: 28,
+            rate: 1.0,
+            conform: 0,
+            block_rate: 1.0,
         };
         let (frames, next) = start.next(1024, wrap);
         assert_eq!(frames, 100);
@@ -1583,6 +1820,7 @@ mod tests {
             first,
             start: first as f64,
             frames,
+            rate: 1.0,
             feed,
         })
     }
@@ -1766,6 +2004,56 @@ mod tests {
         prefs: Option<AheadPrefs>,
         looped: Option<(i64, i64)>,
         blocks: usize,
+        edit: impl FnMut(&Song<'_>, usize),
+    ) -> Played {
+        play_at(prefs, looped, blocks, 1.0, true, edit)
+    }
+
+    /// A tempo map that moves every quarter second (120, 100, 130, 90 …),
+    /// as `(start_seconds, start_beat, bpm)`, for `seconds`.
+    fn drifting_map(seconds: f64) -> Vec<(f64, f64, f64)> {
+        let tempos = [120.0, 100.0, 130.0, 90.0];
+        let mut map = Vec::new();
+        let (mut at, mut beat) = (0.0, 0.0);
+        let mut k = 0;
+        while at < seconds {
+            let bpm = tempos[k % tempos.len()];
+            map.push((at, beat, bpm));
+            beat += 0.25 * bpm / 60.0;
+            at += 0.25;
+            k += 1;
+        }
+        map
+    }
+
+    /// The song played to a click at `bpm` over [`drifting_map`].
+    fn conformed(bpm: f64) -> u32 {
+        let map =
+            crate::transport_engine::Conform::new(bpm, drifting_map(60.0), 48_000).expect("a map");
+        crate::transport_engine::conform::register(map).expect("room for a map")
+    }
+
+    /// [`play`] with the transport at `rate`, its takes keeping their pitch
+    /// (through the phase vocoder) or not (varispeed through the sinc).
+    fn play_at(
+        prefs: Option<AheadPrefs>,
+        looped: Option<(i64, i64)>,
+        blocks: usize,
+        rate: f64,
+        keep_pitch: bool,
+        edit: impl FnMut(&Song<'_>, usize),
+    ) -> Played {
+        play_conformed(prefs, looped, blocks, rate, keep_pitch, None, edit)
+    }
+
+    /// [`play_at`], played to the click of conform `conform`.
+    fn play_conformed(
+        prefs: Option<AheadPrefs>,
+        looped: Option<(i64, i64)>,
+        blocks: usize,
+        rate: f64,
+        keep_pitch: bool,
+        conform: Option<u32>,
         mut edit: impl FnMut(&Song<'_>, usize),
     ) -> Played {
         use crate::transport_engine::{InstantSamples, LoopRegionSamples, PlayStateRepr};
@@ -1775,7 +2063,7 @@ mod tests {
         // Every take a second long, and moving, so a frame out of place
         // shows. (Its tone by its track's name: the two songs' maps
         // iterate in orders of their own.)
-        let takes: Vec<(String, usize)> = daw
+        let takes: Vec<(String, String, usize)> = daw
             .read_project(&guid, |p| {
                 p.takes
                     .iter()
@@ -1785,12 +2073,28 @@ mod tests {
                             .and_then(|g| p.tracks.iter().find(|t| t.guid == g))
                             .map(|t| t.name.len() * 7 + t.name.as_bytes()[0] as usize)
                             .unwrap_or(1);
-                        tl.takes.iter().map(move |t| (t.guid.clone(), name))
+                        let item = item.clone();
+                        tl.takes
+                            .iter()
+                            .map(move |t| (item.clone(), t.guid.clone(), name))
                     })
                     .collect()
             })
             .unwrap_or_default();
-        for (take, k) in &takes {
+        if !keep_pitch {
+            use daw_proto::Takes;
+            for (item, take, _) in &takes {
+                Takes::set_preserve_pitch(
+                    &daw,
+                    daw_proto::ProjectContext::Project(guid.clone()),
+                    daw_proto::ItemRef::Guid(item.clone()),
+                    daw_proto::TakeRef::Guid(take.clone()),
+                    false,
+                )
+                .expect("the take keeps its pitch no more");
+            }
+        }
+        for (_, take, k) in &takes {
             let samples = (0..48_000)
                 .map(|i| ((i as f32) * 0.0003 * *k as f32).sin() * 0.3)
                 .collect();
@@ -1809,6 +2113,8 @@ mod tests {
                 end: InstantSamples(end),
             }));
         }
+        shared.set_playrate(rate);
+        shared.set_conform(conform);
         shared.set_play_state(PlayStateRepr::Playing);
         let (tracks, kick) = daw
             .read_project(&guid, |p| {
@@ -1946,6 +2252,122 @@ mod tests {
             "the loop was foreseen"
         );
         assert_same_from(&whole.out, &dual.out, 120);
+    }
+
+    /// The transport slowed (practice speed): the render ahead renders at
+    /// the rate too, and the song is the one the whole render plays — to
+    /// the sample, its takes through the sinc varispeed (which a chunk's
+    /// size does not change).
+    #[test]
+    fn played_ahead_slowed_the_song_is_the_same_song() {
+        let whole = play_at(None, None, 160, 0.8, false, no_edit);
+        let dual = play_at(Some(AheadPrefs::default()), None, 160, 0.8, false, no_edit);
+        assert_eq!(
+            dual.count(|s| &s.ahead_underruns),
+            0,
+            "nothing played short"
+        );
+        assert_eq!(
+            dual.count(|s| &s.ahead_restarts),
+            1,
+            "one run, from the first block: rendered ahead, not whole"
+        );
+        assert_same_from(&whole.out, &dual.out, 60);
+    }
+
+    /// Slowed over a loop: the render ahead wraps where the transport does
+    /// at that rate.
+    #[test]
+    fn played_ahead_slowed_a_loop_wraps_where_the_transport_does() {
+        let whole = play_at(None, Some((1_000, 6_000)), 220, 0.8, false, no_edit);
+        let dual = play_at(
+            Some(AheadPrefs::default()),
+            Some((1_000, 6_000)),
+            220,
+            0.8,
+            false,
+            no_edit,
+        );
+        assert_eq!(
+            dual.count(|s| &s.ahead_restarts),
+            1,
+            "the loop was foreseen"
+        );
+        assert_same_from(&whole.out, &dual.out, 120);
+    }
+
+    /// Played to a static click over a map that moves every quarter second:
+    /// the render ahead follows the conform's rate block by block, in one
+    /// run, and the song is the whole render's to the sample (takes through
+    /// the sinc varispeed); over a loop and at a practice speed too.
+    #[test]
+    fn played_ahead_to_a_static_click_the_song_is_the_same_song() {
+        let id = conformed(110.0);
+        for (looped, rate, blocks, from) in [
+            (None, 1.0, 200, 60),
+            (Some((1_000, 30_000)), 1.0, 320, 120),
+            (None, 0.8, 200, 60),
+        ] {
+            let whole = play_conformed(None, looped, blocks, rate, false, Some(id), no_edit);
+            let dual = play_conformed(
+                Some(AheadPrefs::default()),
+                looped,
+                blocks,
+                rate,
+                false,
+                Some(id),
+                no_edit,
+            );
+            assert_eq!(
+                dual.count(|s| &s.ahead_underruns),
+                0,
+                "{looped:?} at {rate}: nothing played short"
+            );
+            assert_eq!(
+                dual.count(|s| &s.ahead_restarts),
+                1,
+                "{looped:?} at {rate}: one run, the rate changing under it"
+            );
+            assert_same_from(&whole.out, &dual.out, from);
+        }
+    }
+
+    /// Slowed with the pitch kept: rendered ahead through the phase vocoder,
+    /// one run, never short, and as smooth as the whole render — every block
+    /// heard, no step between samples bigger than the whole render's (a seam
+    /// between the callback's frames and the render ahead's would jump).
+    /// Not compared to the sample: the vocoder's peaks and onsets are
+    /// discrete choices a chunk's size can tip, the render ahead's chunks are
+    /// not the callback's, and the tones here beat too slowly for a level to
+    /// be compared over a few blocks.
+    #[test]
+    fn played_ahead_slowed_the_pitch_kept_plays_the_song() {
+        let whole = play_at(None, None, 160, 0.8, true, no_edit);
+        let dual = play_at(Some(AheadPrefs::default()), None, 160, 0.8, true, no_edit);
+        assert_eq!(
+            dual.count(|s| &s.ahead_underruns),
+            0,
+            "nothing played short"
+        );
+        assert_eq!(dual.count(|s| &s.ahead_restarts), 1, "rendered ahead");
+        let left = |out: &[f32]| out.iter().step_by(2).copied().collect::<Vec<f32>>();
+        let (w, d) = (left(&whole.out), left(&dual.out));
+        for b in 20..160 {
+            let blk = &d[b * 128..(b + 1) * 128];
+            let rms = (blk.iter().map(|s| s * s).sum::<f32>() / 128.0).sqrt();
+            assert!(rms > 0.01, "block {b} is silent");
+        }
+        let step = |x: &[f32]| {
+            x[20 * 128..]
+                .windows(2)
+                .map(|p| (p[1] - p[0]).abs())
+                .fold(0.0_f32, f32::max)
+        };
+        let (sw, sd) = (step(&w), step(&d));
+        assert!(
+            sd <= sw * 1.5 + 0.01,
+            "a step of {sd}, the whole render's at most {sw}"
+        );
     }
 
     /// A fader moved on a track rendered ahead is heard within the guard
