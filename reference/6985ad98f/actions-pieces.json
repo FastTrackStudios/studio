@@ -1,0 +1,829 @@
+{
+  "pieces": [
+    {
+      "args": {
+        "effect": "read-only"
+      },
+      "rows": 77,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating"
+      },
+      "rows": null,
+      "whole": false
+    },
+    {
+      "args": {
+        "effect": "destructive"
+      },
+      "rows": 4,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "ACTION"
+      },
+      "rows": 19,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "AGENT_"
+      },
+      "rows": 3,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "ARRANGE_"
+      },
+      "rows": 12,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "AUDIO_"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "AUTOMATION_"
+      },
+      "rows": 10,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "AUTO_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "BASS_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "CHART_"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "CLAP"
+      },
+      "rows": 6,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "CLAP_"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "COMP"
+      },
+      "rows": 28,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "COMP_"
+      },
+      "rows": 10,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "COUNT"
+      },
+      "rows": 11,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "DAW_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "DRUMS_"
+      },
+      "rows": 21,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "EDIT"
+      },
+      "rows": 93,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "EDIT_"
+      },
+      "rows": 9,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "END"
+      },
+      "rows": 51,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "ENGINE_"
+      },
+      "rows": 3,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "FTS"
+      },
+      "rows": 8,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "FTS_"
+      },
+      "rows": 2,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "FX_"
+      },
+      "rows": 13,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "GRID"
+      },
+      "rows": 8,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "GROUPING"
+      },
+      "rows": 3,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "GUID"
+      },
+      "rows": 52,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "HIT"
+      },
+      "rows": 31,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "HITS_"
+      },
+      "rows": 19,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "IGNITION_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "ITEMS_"
+      },
+      "rows": 17,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "ITEM_"
+      },
+      "rows": 19,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "JSON"
+      },
+      "rows": 5,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "KEY"
+      },
+      "rows": 8,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "KEYFLOW_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "LISTEN"
+      },
+      "rows": 6,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "LISTEN_"
+      },
+      "rows": 4,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "LOCKING"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "LUFS"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "MARKER_"
+      },
+      "rows": 18,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "MARKS"
+      },
+      "rows": 3,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "MASTER"
+      },
+      "rows": 5,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "MCP"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "MIDI"
+      },
+      "rows": 9,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "MIX_"
+      },
+      "rows": 17,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "NOTES_"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "ORGANIZE_"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "OUTLINED"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "PERF_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "PICK"
+      },
+      "rows": 10,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "PNG"
+      },
+      "rows": 2,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "POI"
+      },
+      "rows": 41,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "POI_"
+      },
+      "rows": 5,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "PREV"
+      },
+      "rows": 9,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "QUANTIZE"
+      },
+      "rows": 16,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "RAZOR"
+      },
+      "rows": 3,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "RBJ"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "REAPER"
+      },
+      "rows": 4,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "RENDER_"
+      },
+      "rows": 3,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "RIG_"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "RIPPLE"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "RMS"
+      },
+      "rows": 2,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "ROOM"
+      },
+      "rows": 9,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "ROOMS"
+      },
+      "rows": 2,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "ROOM_"
+      },
+      "rows": 5,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "RPP"
+      },
+      "rows": 5,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SECTIONS"
+      },
+      "rows": 20,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SECTION_"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SENDS_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SEND_"
+      },
+      "rows": 3,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SESSION"
+      },
+      "rows": null,
+      "whole": false
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SESSION_"
+      },
+      "rows": 88,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SETLIST_"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SIGNAL_"
+      },
+      "rows": 7,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SLICES_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SNAP"
+      },
+      "rows": 21,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SONGEND"
+      },
+      "rows": 4,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SONGSTART"
+      },
+      "rows": 3,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SONG_"
+      },
+      "rows": 5,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "SSL"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "START"
+      },
+      "rows": 36,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "STUDIO_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "TAKES_"
+      },
+      "rows": 2,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "TAKE_"
+      },
+      "rows": 17,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "TEMPO_"
+      },
+      "rows": 18,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "TEST_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "TIME_"
+      },
+      "rows": 3,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "TONE_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "TRACK_"
+      },
+      "rows": 25,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "TRANSPORT_"
+      },
+      "rows": 0,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "VOCAL_"
+      },
+      "rows": 4,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "WAV"
+      },
+      "rows": 6,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "ZONES_"
+      },
+      "rows": 5,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "AIFF"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "DBL"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "FLAC"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "MP3"
+      },
+      "rows": 1,
+      "whole": true
+    },
+    {
+      "args": {
+        "effect": "mutating",
+        "filter": "OCT"
+      },
+      "rows": 1,
+      "whole": true
+    }
+  ],
+  "seeds_not_actions_here": [
+    "AUTO_CROSSFADE",
+    "BASS_RIG",
+    "CLAP_TEST_ECHO",
+    "CLAP_TEST_SLOW",
+    "DAW_ACTIONS",
+    "DAW_AUDIO",
+    "DAW_DECK",
+    "DAW_OPEN",
+    "DAW_READ",
+    "DAW_RUN",
+    "DAW_SONGS",
+    "DAW_STATE",
+    "DAW_STRUCTURE",
+    "DAW_WRITE",
+    "DRUMS_SAMPLES",
+    "DRUMS_SAMPLES_ALIGN",
+    "GRID",
+    "GROUPING",
+    "IGNITION_SESSION_SONG",
+    "IGNITION_SESSION_VIZ",
+    "LOCKING",
+    "OUTLINED",
+    "POI",
+    "RAZOR",
+    "RIG_BLOCKS",
+    "RIG_BLOCK_SET",
+    "RIG_BROWSE",
+    "RIG_LOAD",
+    "RIPPLE",
+    "SNAP",
+    "TEST_OFF_LOOP_QUICK",
+    "TEST_OFF_LOOP_SLOW",
+    "TONE_INSERT",
+    "TONE_SET"
+  ]
+}
