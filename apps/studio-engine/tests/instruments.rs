@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+
 use audio::Audio;
 use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
 use item::{ItemAction, ItemId};
@@ -245,4 +246,68 @@ fn an_effect_after_the_instrument_takes_its_sound() {
     let names: Vec<&str> = engine.meters().iter().map(|meter| meter.name).collect();
     let (synth, reverb) = (names.iter().position(|n| *n == "synth"), names.iter().position(|n| *n == "reverb"));
     assert!(synth < reverb, "the synth runs before the reverb that hears it: {names:?}");
+}
+
+#[test]
+fn muting_a_track_mutes_its_midi_so_a_held_note_doesnt_come_back_when_unmuted() {
+    use std::sync::Arc;
+
+    use mixer::{MixerAction, StripId};
+    // The fake host's tone: silent the moment its note ends (no release),
+    // so what it plays shows exactly whether the note was ended.
+    let host = Arc::new(plugin_host_fake::FakeHost::new());
+    let sound = Arc::clone(&host);
+    let engine = studio_engine::start_hosting(
+        Config {
+            output: Output::Offline,
+            block_frames: BLOCK,
+            ..Config::default()
+        },
+        Some(studio_engine::Hosting {
+            host: Arc::clone(&host) as plugin_host::PluginHostRef,
+            sound: Box::new(move |instance, rate| sound.processor(instance, rate)),
+        }),
+    )
+    .unwrap();
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, 4 * Q, 69, 127));
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Tone"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: content.item(ItemId(1), TrackId(1), 0.0, 2.0),
+            }
+            .into(),
+            ProjectAction::Fx(FxAction::AddEffect {
+                chain: Chain::Track(TrackId(1)),
+                slot: Slot::new(SlotId(10), EffectId::new("fts:test-tone"), "Tone"),
+                at: None,
+            }),
+        ])
+        .unwrap();
+    let mute = |muted| {
+        engine
+            .project
+            .execute(ProjectAction::Mixer(MixerAction::SetMute {
+                id: StripId::Track(TrackId(1)),
+                muted,
+            }))
+            .unwrap();
+    };
+    play(&engine);
+    let before = left(engine.render_wav(47 * 512).unwrap());
+    mute(true);
+    let muted = left(engine.render_wav(47 * 512).unwrap());
+    mute(false);
+    let after = left(engine.render_wav(94 * 512).unwrap());
+    assert!(before[1_000..].iter().any(|sample| sample.abs() > 0.1), "the note sounds");
+    assert!(muted[4_800..].iter().all(|sample| *sample == 0.0), "muted");
+    // The note was ended when the track was muted, and nothing starts it
+    // again (no chasing): silent after unmuting, while the note is still
+    // in the item.
+    assert!(after.iter().all(|sample| *sample == 0.0), "a held note came back");
 }

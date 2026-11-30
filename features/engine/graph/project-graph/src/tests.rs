@@ -543,3 +543,34 @@ fn a_chain_with_an_instrument_keeps_the_graphs_rule_with_real_ports() {
     let wrong = |role: &Role| -> Option<&'static [Port]> { Some(if *role == effect(11) { WRONG } else { ports(role)? }) };
     assert!(matches!(as_effect.check(wrong), Err(graph::GraphError::UnknownPort { port, .. }) if port == "in"));
 }
+
+#[test]
+fn a_muted_or_unsoloed_tracks_midi_is_muted_with_it_and_its_sound_is_left_to_the_fader() {
+    let (audio, midi) = (&EVERY[0], &EVERY[1]);
+    let muted = TrackEntry {
+        strip: Strip { muted: true, ..Strip::default() },
+        ..track(1, None)
+    };
+    let soloed = TrackEntry {
+        strip: Strip { soloed: true, ..Strip::default() },
+        ..track(3, None)
+    };
+    let silent = TrackEntry {
+        strip: Strip { gain: 0.0, ..Strip::default() },
+        ..track(4, None)
+    };
+    let project = ProjectState::from(Parts {
+        tracks: vec![muted.clone(), track(2, None), soloed],
+        ..Parts::default()
+    });
+    let unsoloed = ProjectState::from(Parts {
+        tracks: vec![muted, silent],
+        ..Parts::default()
+    });
+    assert!(muted_with_its_fader(&project, TrackId(1), midi), "muted");
+    assert!(muted_with_its_fader(&project, TrackId(2), midi), "not part of what's soloed");
+    assert!(!muted_with_its_fader(&project, TrackId(3), midi), "soloed");
+    assert!(!muted_with_its_fader(&unsoloed, TrackId(4), midi), "at volume 0, not muted");
+    assert!(!muted_with_its_fader(&project, TrackId(1), audio), "sound is the fader's to mute");
+    assert!(muted_with_its_fader(&project, TrackId(1), &EVERY[2]) && muted_with_its_fader(&project, TrackId(1), &EVERY[3]), "DMX and video too");
+}

@@ -188,6 +188,19 @@ fn entry(effects: &[(&Slot, Takes)], then: Role) -> Role {
         .map_or(then, |(slot, _)| Role::Effect(slot.id))
 }
 
+/// Whether a track's player of a kind that `plays` is told to play nothing,
+/// because the track's fader is shut: the track is muted, or isn't part of
+/// what's soloed ([`Pass::Off`]). Only for a kind that makes no sound of
+/// its own (MIDI, DMX, video): its output doesn't go through the fader, so
+/// its notes and cues stop here, as the old engine muted a track's MIDI with
+/// it. A kind that makes sound is left playing: the fader silences it
+/// without a click. A track at volume 0 isn't muted.
+pub fn muted_with_its_fader(project: &ProjectState, track: TrackId, plays: &Plays) -> bool {
+    let makes_sound = plays.outputs.iter().any(|port| Destination::of(port.kind) == Some(Destination::Fader));
+    !makes_sound
+        && (project.mixer.strip(track).muted || project.mixer.pass(&project.tracks, &project.routing, track) == Pass::Off)
+}
+
 /// The nodes and connections every engine has, whatever the project: the
 /// transport into the metronome, the metronome and the master into the
 /// outlet.

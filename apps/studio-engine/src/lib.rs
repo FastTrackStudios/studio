@@ -483,6 +483,14 @@ impl Mix {
             timebases: &project.timebases,
         };
         for ((id, kind), player) in &self.players {
+            let muted = plays
+                .iter()
+                .find(|plays| plays.kind == *kind)
+                .is_some_and(|plays| project_graph::muted_with_its_fader(project, *id, plays));
+            if muted {
+                player.follow(&[], &song);
+                continue;
+            }
             let on_track = project.items.on(*id).filter(|item| item.kind == *kind);
             // What sounds: each item through its takes and the track's
             // lanes, cut by the kind's own rule (only audio has one yet).
