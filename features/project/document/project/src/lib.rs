@@ -143,6 +143,22 @@ impl ProjectState {
 }
 
 impl ProjectState {
+    /// Where the song ends, in seconds: where its last item ends, muted
+    /// ones too; 0 with no items. A whole-song render runs from 0 to here.
+    /// The old engine's rule (`engine-listen/src/mix_measure.rs:954`,
+    /// `song_end`, at `6985ad98f`).
+    pub fn end(&self) -> f64 {
+        self.items.all().iter().map(Item::end).fold(0.0, f64::max)
+    }
+
+    /// How many frames a whole-song render is at `rate`: [`end`](Self::end)
+    /// in frames, rounded to the nearest (`mix_measure.rs:326`).
+    pub fn song_frames(&self, rate: u32) -> u64 {
+        // `+ 0.5` then truncating rounds a non-negative number to the
+        // nearest; `f64::round` isn't in `core`.
+        (self.end() * f64::from(rate) + 0.5) as u64
+    }
+
     /// The actions that empty this project: every item, then every track,
     /// tracks inside folders before their folders. Opening a project runs
     /// these and its building actions as one step, so it's one undo.

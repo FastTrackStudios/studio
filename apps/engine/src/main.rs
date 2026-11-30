@@ -3,8 +3,9 @@
 //! ```text
 //! engine [serve] [--addr 127.0.0.1:7410] [--output card|offline] [--block 256]
 //! engine play | stop | seek <seconds> | status | stats
-//! engine open <song.json>                            a project description, as one step
-//! engine render --seconds <n> --out <file.wav>      (the offline output only)
+//! engine open <song.rpp|song.json>                  a REAPER project or a description, as one
+//!                                                    step; prints what the file holds that isn't carried
+//! engine render [--seconds <n>] --out <file.wav>    the next n seconds, or the whole song (offline only)
 //! engine do <action> [field=value…]                   any action, e.g. `do set_tempo bpm=90`,
 //!                                                    `do add_track 'track={"id":1,"name":"Kick"}'`
 //! engine actions                                     every action, from the engine's schema

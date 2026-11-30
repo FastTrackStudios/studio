@@ -384,3 +384,91 @@ fn every_kind_of_action_is_a_tool_over_mcp() {
     assert_eq!(added["result"]["isError"], false, "{added}");
     assert_eq!(engine.get("/project")["tracks"][0]["name"], "Keys");
 }
+
+/// The description's project as REAPER writes it: the same tracks, items,
+/// offsets, fades and gains, and a tempo the project can't hold yet.
+const REAPER_PROJECT: &str = r#"<REAPER_PROJECT 0.1 "7.0/test" 0
+  TEMPO 120 4 4 0
+  <TRACK
+    NAME "Ramp"
+    VOLPAN 0.5 0 -1 -1 1
+    <ITEM
+      POSITION 0.1
+      LENGTH 0.5
+      SOFFS 0.05
+      FADEIN 0 0.01 0 0 0 0 0
+      FADEOUT 0 0.02 0 0 0 0 0
+      VOLPAN 0.8 0 1 -1
+      NAME a
+      <SOURCE WAVE
+        FILE "Media/a.wav"
+      >
+    >
+    <ITEM
+      POSITION 0.4
+      LENGTH 0.2
+      NAME a
+      <SOURCE WAVE
+        FILE "Media/a.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "Stereo"
+    VOLPAN 1 0.5 -1 -1 1
+    <ITEM
+      POSITION 0.25
+      LENGTH 0.3
+      SOFFS 0.1
+      FADEIN 0 0.005 0 0 0 0 0
+      NAME b
+      <SOURCE WAVE
+        FILE "Media/b.wav"
+      >
+    >
+  >
+>
+"#;
+
+/// The whole song, `engine render --out` with no length, as samples.
+fn song(engine: &Engine, name: &str) -> Vec<f32> {
+    let wav = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let said = engine.ok(&["render", "--out", wav.to_str().expect("a UTF-8 path")]);
+    assert!(said.contains("rendered 0.6 s"), "{said}");
+    hound::WavReader::open(&wav)
+        .expect("a WAV file")
+        .samples::<f32>()
+        .map(|sample| sample.expect("a sample"))
+        .collect()
+}
+
+/// `engine open song.rpp` opens a REAPER project as the project's actions
+/// and says what it didn't carry; `engine render --out` renders the whole
+/// song, to where its last item ends; and it's the same song, sample for
+/// sample, as the description opened the same way. MCP opens it too.
+#[test]
+fn a_reaper_project_opens_says_what_it_didnt_carry_and_renders_the_whole_song() {
+    let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("engine-reaper-{}", std::process::id()));
+    let description = project_files(&folder);
+    let rpp = folder.join("song.RPP");
+    std::fs::write(&rpp, REAPER_PROJECT).expect("our file");
+
+    let engine = Engine::start();
+    let said = engine.ok(&["open", rpp.to_str().expect("a UTF-8 path")]);
+    assert!(said.contains("not carried (1)") && said.contains("tempo 120 bpm in 4/4"), "{said}");
+    assert!(engine.ok(&["status"]).contains("2 tracks, 3 items"), "{}", engine.ok(&["status"]));
+    let from_reaper = song(&engine, "reaper.wav");
+
+    engine.ok(&["open", description.to_str().expect("a UTF-8 path")]);
+    let from_description = song(&engine, "description.wav");
+    assert_eq!(from_reaper.len(), 2 * 28_800, "0.6 s: where the last item ends");
+    assert!(from_reaper.iter().filter(|sample| **sample != 0.0).count() > 40_000, "it played");
+    assert_eq!(from_reaper, from_description, "the same song");
+
+    let answer = engine.mcp(1, "tools/call", json!({ "name": "open", "arguments": { "path": rpp } }));
+    assert_eq!(answer["result"]["isError"], false, "{answer}");
+    assert_eq!(answer["result"]["structuredContent"]["not_carried"][0]["what"]["what"], "tempo");
+    // Removing a folder we made: look, then remove only it.
+    assert!(folder.join("song.RPP").is_file());
+    std::fs::remove_dir_all(&folder).expect("our folder");
+}

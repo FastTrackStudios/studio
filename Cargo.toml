@@ -94,6 +94,7 @@ project-document = { path = "features/project/document/project-document" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 rig-dsp = { path = "features/instruments/shared/rig-dsp" }
 rpp = { path = "features/project/import/rpp" }
+rpp-to-project = { path = "features/project/import/rpp-to-project" }
 sample-stream = { path = "features/instruments/shared/sample-stream" }
 sampler-dsp = { path = "features/instruments/sampler/sampler-dsp" }
 saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }

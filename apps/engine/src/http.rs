@@ -2,13 +2,15 @@
 //!
 //! ```text
 //! POST /action    run any action (the body is the action as JSON)
-//! POST /open      {"path": "song.json"}: open a project description, as one step
+//! POST /open      {"path": "song.rpp"}: open a REAPER project or a project description, as one
+//!                 step; answers {"not_carried": [...]}, what the file holds that the project can't yet
 //! GET  /status    the transport (and where the playhead is now), the project and the device
 //! GET  /project   the project: its tracks and items, as a description
 //! GET  /actions   the JSON Schema of every action
 //! GET  /stats     every processor's meter
-//! POST /render    {"seconds": n}: the next n seconds as a WAV file (offline output)
-//! POST /mcp       MCP over HTTP: one tool per action, and `status`
+//! POST /render    {"seconds": n}: the next n seconds as a WAV file (offline output);
+//!                 {}: the whole song, from 0 to where its last item ends
+//! POST /mcp       MCP over HTTP: one tool per action, `open` and `status`
 //! ```
 
 use std::{
@@ -111,16 +113,25 @@ async fn action(State(engine): State<Arc<Engine>>, Json(action): Json<EngineActi
         .map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, Json(why)))
 }
 
-/// Open a project description from a path on the engine's machine. Reading
-/// and loading media take a moment, so on a thread that may block.
-async fn open(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> Result<StatusCode, Refused> {
+/// Open a project from a path on the engine's machine. Reading and loading
+/// media take a moment, so on a thread that may block.
+async fn open(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> Result<Json<Value>, Refused> {
     let path = std::path::PathBuf::from(body["path"].as_str().unwrap_or_default());
-    let opened = tokio::task::spawn_blocking(move || engine.open(&path).map_err(EngineError::from)).await;
+    let opened = tokio::task::spawn_blocking(move || opened(&engine, &path)).await;
     let opened =
         opened.unwrap_or_else(|panicked| Err(ProjectError::Project(ProjectRefusal::Unreadable { why: panicked.to_string() }).into()));
-    opened
-        .map(|()| StatusCode::NO_CONTENT)
-        .map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, Json(why)))
+    opened.map(Json).map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, Json(why)))
+}
+
+/// Open `path`, and say what wasn't carried: each entry as it is, and in words.
+fn opened(engine: &Engine, path: &std::path::Path) -> Result<Value, EngineError> {
+    let not_carried = engine.open(path)?;
+    tracing::info!(path = %path.display(), not_carried = not_carried.len(), "opened");
+    let entries: Vec<Value> = not_carried
+        .iter()
+        .map(|entry| json!({ "place": entry.place, "what": entry.what, "said": entry.to_string() }))
+        .collect();
+    Ok(json!({ "not_carried": entries }))
 }
 
 fn status_of(engine: &Engine) -> Value {
@@ -146,15 +157,23 @@ async fn stats(State(engine): State<Arc<Engine>>) -> Json<Value> {
 
 /// Render on a thread that may block: it runs the whole graph, as fast as it can.
 async fn render(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> Response {
-    let Some(seconds) = body["seconds"].as_f64().filter(|seconds| seconds.is_finite() && *seconds > 0.0) else {
-        return (StatusCode::BAD_REQUEST, "give {\"seconds\": n}, more than 0").into_response();
+    let rate = f64::from(engine.config.rate.hz());
+    let seconds = match body.get("seconds") {
+        None => None,
+        Some(seconds) => match seconds.as_f64().filter(|seconds| seconds.is_finite() && *seconds > 0.0) {
+            Some(seconds) => Some(seconds),
+            None => return (StatusCode::BAD_REQUEST, "give {\"seconds\": n}, more than 0, or nothing for the whole song").into_response(),
+        },
     };
-    let frames = (seconds * f64::from(engine.config.rate.hz())) as u64;
     let began = Instant::now();
-    let rendered = tokio::task::spawn_blocking(move || engine.render_wav(frames)).await;
+    let rendered = tokio::task::spawn_blocking(move || match seconds {
+        Some(seconds) => engine.render_wav((seconds * rate) as u64).map(|wav| (wav, seconds)),
+        None => engine.render_song_wav().map(|(wav, frames)| (wav, frames as f64 / rate)),
+    })
+    .await;
     let took = began.elapsed();
     match rendered {
-        Ok(Ok(wav)) => {
+        Ok(Ok((wav, seconds))) => {
             tracing::info!(
                 seconds,
                 render_ms = took.as_secs_f64() * 1_000.0,
@@ -168,6 +187,7 @@ async fn render(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> R
                         "x-render-micros".parse().expect("a valid header name"),
                         took.as_micros().to_string(),
                     ),
+                    ("x-render-seconds".parse().expect("a valid header name"), seconds.to_string()),
                 ],
                 wav,
             )
@@ -228,6 +248,11 @@ fn tools() -> Vec<Value> {
         })
         .collect();
     tools.push(json!({
+        "name": "open",
+        "description": "Open a project from a path on the engine's machine: a REAPER project (.rpp) or a project description (.json), as one step. Answers what the file holds that the project can't yet.",
+        "inputSchema": { "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path"] },
+    }));
+    tools.push(json!({
         "name": "status",
         "description": "Where the playhead is, whether it's playing, the tempo, the loop, the project's size, and the audio device.",
         "inputSchema": { "type": "object", "properties": {} },
@@ -257,6 +282,13 @@ fn call(engine: &Engine, params: &Value) -> Value {
     let name = params["name"].as_str().unwrap_or_default();
     if name == "status" {
         return json!({ "content": [{ "type": "text", "text": status_of(engine).to_string() }], "isError": false });
+    }
+    if name == "open" {
+        let path = std::path::PathBuf::from(params["arguments"]["path"].as_str().unwrap_or_default());
+        return match opened(engine, &path) {
+            Ok(answer) => json!({ "content": [{ "type": "text", "text": answer.to_string() }], "structuredContent": answer, "isError": false }),
+            Err(why) => json!({ "content": [{ "type": "text", "text": why.to_string() }], "isError": true }),
+        };
     }
     let mut action = params["arguments"].as_object().cloned().unwrap_or_default();
     action.insert("action".into(), json!(name));

@@ -7218,6 +7218,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpp-to-project"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "item",
+ "media",
+ "project",
+ "rpp",
+ "serde",
+ "serde_json",
+ "track",
+]
+
+[[package]]
 name = "rtrb"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8037,6 +8051,8 @@ dependencies = [
  "processor",
  "project",
  "project-document",
+ "rpp",
+ "rpp-to-project",
  "schemars",
  "serde",
  "serde_json",
