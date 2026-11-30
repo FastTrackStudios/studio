@@ -29,6 +29,7 @@ chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
 delay = { path = "features/dsp/delay/delay" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
+dynamics = { path = "features/dsp/dynamics/dynamics" }
 engraver = { path = "features/music/engraving/engraver" }
 eq = { path = "features/dsp/eq/eq" }
 finale-import = { path = "features/music/finale-import/finale-import" }
