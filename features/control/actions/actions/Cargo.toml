@@ -1,0 +1,36 @@
+[package]
+name = "actions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Every action of every contract under one type: a stable name for each (mixer.set_volume), its schema, whether it reads, changes or destroys, who it's by, and refusals that name their contract"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+action-call.workspace = true
+# Every contract with actions: the dispatch type gathers them all.
+transport.workspace = true
+track.workspace = true
+item.workspace = true
+tempo-map.workspace = true
+marker.workspace = true
+routing.workspace = true
+mixer.workspace = true
+fx-chain.workspace = true
+automation.workspace = true
+project.workspace = true
+timeline.workspace = true
+audio-item.workspace = true
+session.workspace = true
+sync.workspace = true
+carrier.workspace = true
+transport-link.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

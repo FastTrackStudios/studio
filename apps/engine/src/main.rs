@@ -8,13 +8,13 @@
 //! engine render [--seconds <n>] --out <file.wav>    the next n seconds, or the whole song (offline only)
 //! engine do <action> [field=value…]                   any action, e.g. `do set_tempo bpm=90`,
 //!                                                    `do add_track 'track={"id":1,"name":"Kick"}'`
-//! engine actions                                     every action, from the engine's schema
+//! engine actions                                     every action: name, contract, effect, permission
 //! ```
 //!
 //! `serve` runs the engine and serves it over HTTP (routes in `http.rs`) and
 //! MCP (`POST /mcp`). Every other command is a client of a running engine,
 //! at `STUDIO_ENGINE` (default `http://127.0.0.1:7410`). Every front end
-//! sends the same `EngineAction` value to the one `execute`.
+//! sends the same `actions::Request` to the one `run`.
 
 mod cli;
 mod http;

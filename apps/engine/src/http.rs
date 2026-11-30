@@ -1,16 +1,17 @@
 //! The engine over HTTP, each route a thin wrapper:
 //!
 //! ```text
-//! POST /action    run any action (the body is the action as JSON)
+//! POST /action    run any action (the body is the action as JSON, by its name: `mixer.set_volume`
+//!                 or `set_volume`; `by` names who it's by); a read answers with what it read
 //! POST /open      {"path": "song.rpp"}: open a REAPER project or a project description, as one
 //!                 step; answers {"not_carried": [...]}, what the file holds that the project can't yet
 //! GET  /status    the transport (and where the playhead is now), the project and the device
 //! GET  /project   the project: its tracks and items, as a description
-//! GET  /actions   the JSON Schema of every action
+//! GET  /actions   every action: its name, contract, effect and the permission it needs
 //! GET  /stats     every processor's meter
 //! POST /render    {"seconds": n}: the next n seconds as a WAV file (offline output);
 //!                 {}: the whole song, from 0 to where its last item ends
-//! POST /mcp       MCP over HTTP: one tool per action, `open` and `status`
+//! POST /mcp       MCP over HTTP: one tool per action (its bare name), `open` and `status`
 //! ```
 
 use std::{
@@ -27,7 +28,7 @@ use axum::{
 };
 use project::{Project, ProjectError, ProjectRefusal};
 use serde_json::{Value, json};
-use studio_engine::{Config, Engine, EngineAction, EngineError, Output};
+use studio_engine::{Config, Engine, EngineError, Output};
 use telemetry::metric;
 use transport::Transport;
 
@@ -84,7 +85,7 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
                 "/project",
                 get(|State(engine): State<Arc<Engine>>| async move { Json(engine.project.state()) }),
             )
-            .route("/actions", get(|| async { Json(studio_engine::action_schema()) }))
+            .route("/actions", get(|| async { Json(studio_engine::catalog()) }))
             .route("/stats", get(stats))
             .route("/render", post(render))
             .route("/mcp", post(mcp))
@@ -105,12 +106,21 @@ async fn report(engine: Arc<Engine>) {
 
 type Refused = (StatusCode, Json<EngineError>);
 
-/// Every remote front end runs actions here, and here calls `execute`.
-async fn action(State(engine): State<Arc<Engine>>, Json(action): Json<EngineAction>) -> Result<StatusCode, Refused> {
-    engine
-        .execute(action)
-        .map(|()| StatusCode::NO_CONTENT)
-        .map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, Json(why)))
+/// Every remote front end runs actions here, and here calls `run`. An
+/// action nobody has is refused by name, and every refusal names its
+/// contract (`actions::Refusal`).
+async fn action(State(engine): State<Arc<Engine>>, Json(body): Json<action_call::Value>) -> Response {
+    match ran(&engine, body) {
+        Ok(None) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Some(answer)) => Json(answer).into_response(),
+        Err(why) => (StatusCode::UNPROCESSABLE_ENTITY, Json(why)).into_response(),
+    }
+}
+
+/// A request as a front end sends it, run.
+fn ran(engine: &Engine, body: action_call::Value) -> Result<Option<Value>, actions::Refusal> {
+    let request = actions::Request::from_value(body)?;
+    engine.run(request)
 }
 
 /// Open a project from a path on the engine's machine. Reading and loading
@@ -226,25 +236,36 @@ async fn mcp(State(engine): State<Arc<Engine>>, Json(request): Json<Value>) -> R
     Json(reply).into_response()
 }
 
-/// One tool per action in the schema (its tag is the name, its other fields
-/// the input), and `status`. The schema nests one enum per contract, so
-/// every object whose `action` is a constant is an action, wherever it is.
+/// One tool per action in the catalog (its bare name, which one contract
+/// has; its fields the input, from its contract's schema; whether it reads
+/// or destroys as MCP's hints), and `open` and `status`.
 fn tools() -> Vec<Value> {
-    let schema = serde_json::to_value(studio_engine::action_schema()).unwrap_or_default();
-    let mut variants = Vec::new();
-    collect_variants(&schema, &mut variants);
-    let definitions = schema.get("$defs").cloned().unwrap_or_else(|| json!({}));
-    let mut tools: Vec<Value> = variants
-        .into_iter()
-        .filter_map(|mut input| {
-            let name = input["properties"].as_object_mut()?.remove("action")?["const"].as_str()?.to_owned();
+    let mut tools: Vec<Value> = actions::CATALOG
+        .iter()
+        .filter_map(|entry| {
+            let schema = serde_json::to_value((entry.schema)()).unwrap_or_default();
+            let mut variants = Vec::new();
+            collect_variants(&schema, &mut variants);
+            let mut input = variants
+                .into_iter()
+                .find(|variant| variant["properties"]["action"]["const"] == entry.name.action)?;
+            input["properties"].as_object_mut()?.remove("action");
             if let Some(required) = input["required"].as_array_mut() {
                 required.retain(|field| field != "action");
             }
             let description = input.as_object_mut()?.remove("description").unwrap_or_default();
             // Fields that name a shared type (a track, an item) point into these.
-            input["$defs"] = definitions.clone();
-            Some(json!({ "name": name, "description": description, "inputSchema": input }))
+            input["$defs"] = schema.get("$defs").cloned().unwrap_or_else(|| json!({}));
+            Some(json!({
+                "name": entry.name.action,
+                "title": entry.name.to_string(),
+                "description": description,
+                "inputSchema": input,
+                "annotations": {
+                    "readOnlyHint": entry.effect == actions::Effect::Reads,
+                    "destructiveHint": entry.effect == actions::Effect::Destroys,
+                },
+            }))
         })
         .collect();
     tools.push(json!({
@@ -292,9 +313,19 @@ fn call(engine: &Engine, params: &Value) -> Value {
     }
     let mut action = params["arguments"].as_object().cloned().unwrap_or_default();
     action.insert("action".into(), json!(name));
-    let outcome = serde_json::from_value::<EngineAction>(Value::Object(action))
+    let outcome = serde_json::from_value::<action_call::Value>(Value::Object(action))
         .map_err(|why| why.to_string())
-        .and_then(|action| engine.execute(action).map_err(|why| why.to_string()));
-    let text = outcome.clone().err().unwrap_or_else(|| "done".into());
-    json!({ "content": [{ "type": "text", "text": text }], "isError": outcome.is_err() })
+        .and_then(|body| ran(engine, body).map_err(|why| why.to_string()));
+    match outcome {
+        Ok(None) => json!({ "content": [{ "type": "text", "text": "done" }], "isError": false }),
+        Ok(Some(answer)) => {
+            let mut result = json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": false });
+            // MCP's structured content is an object; a list goes as text only.
+            if answer.is_object() {
+                result["structuredContent"] = answer;
+            }
+            result
+        }
+        Err(why) => json!({ "content": [{ "type": "text", "text": why }], "isError": true }),
+    }
 }

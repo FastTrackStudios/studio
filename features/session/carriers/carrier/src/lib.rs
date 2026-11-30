@@ -11,7 +11,7 @@
 //! - [`Connection`]: whether this device shares its session, has joined
 //!   someone's, or is alone, with its actions ([`ConnectionAction`]) and
 //!   rule ([`Connection::apply`]): old `SESSION_TOGETHER_SHARE`, `_JOIN`
-//!   and `_LEAVE`.
+//!   and `_LEAVE` (share, connect, disconnect).
 //!
 //! **What every carrier promises** (`carrier-conformance`): bytes sent to
 //! one peer reach that peer and nobody else; bytes sent to everyone reach
@@ -134,35 +134,36 @@ impl Connection {
     pub fn apply(&self, action: &ConnectionAction) -> Result<Connection, CarrierError> {
         match (self, action) {
             (Connection::Alone, ConnectionAction::Share) => Ok(Connection::Sharing),
-            (Connection::Alone, ConnectionAction::Join { invite }) => {
+            (Connection::Alone, ConnectionAction::Connect { invite }) => {
                 if invite.0.trim().is_empty() {
                     return Err(CarrierError::NoInvite);
                 }
                 Ok(Connection::Joined { invite: invite.clone() })
             }
-            (Connection::Sharing | Connection::Joined { .. }, ConnectionAction::Share | ConnectionAction::Join { .. }) => {
+            (Connection::Sharing | Connection::Joined { .. }, ConnectionAction::Share | ConnectionAction::Connect { .. }) => {
                 Err(CarrierError::AlreadyConnected)
             }
-            (Connection::Sharing | Connection::Joined { .. }, ConnectionAction::Leave) => Ok(Connection::Alone),
-            (Connection::Alone, ConnectionAction::Leave) => Err(CarrierError::NotConnected),
+            (Connection::Sharing | Connection::Joined { .. }, ConnectionAction::Disconnect) => Ok(Connection::Alone),
+            (Connection::Alone, ConnectionAction::Disconnect) => Err(CarrierError::NotConnected),
         }
     }
 }
 
 /// Everything anyone can do to this device's connection. As JSON
-/// `{"action": "join", "invite": "fts-session:…"}`.
+/// `{"action": "connect", "invite": "fts-session:…"}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ConnectionAction {
     /// Share this session: anyone with its invite may join (old
     /// `SESSION_TOGETHER_SHARE`).
     Share,
-    /// Join someone's session by its invite (old `SESSION_TOGETHER_JOIN`,
-    /// `ROOM_JOIN`'s link).
-    Join { invite: Invite },
-    /// Leave the session, or stop sharing it. What was edited together
-    /// stays in the document.
-    Leave,
+    /// Connect to someone's session by its invite (old
+    /// `SESSION_TOGETHER_JOIN`, `ROOM_JOIN`'s link). Joining as a person
+    /// is `session`'s `join`, once connected.
+    Connect { invite: Invite },
+    /// Leave the shared session, or stop sharing it. What was edited
+    /// together stays in the document.
+    Disconnect,
 }
 
 /// The JSON Schema of [`ConnectionAction`], for the command line's and MCP's lists.
@@ -185,13 +186,13 @@ mod tests {
     fn sharing_and_leaving() {
         let shared = Connection::Alone.apply(&ConnectionAction::Share).unwrap();
         assert_eq!(shared, Connection::Sharing);
-        assert_eq!(shared.apply(&ConnectionAction::Leave), Ok(Connection::Alone));
+        assert_eq!(shared.apply(&ConnectionAction::Disconnect), Ok(Connection::Alone));
     }
 
     #[test]
     fn joining_by_an_invite_and_leaving() {
         let joined = Connection::Alone
-            .apply(&ConnectionAction::Join {
+            .apply(&ConnectionAction::Connect {
                 invite: invite("fts-session:abc/def/pass"),
             })
             .unwrap();
@@ -201,21 +202,21 @@ mod tests {
                 invite: invite("fts-session:abc/def/pass")
             }
         );
-        assert_eq!(joined.apply(&ConnectionAction::Leave), Ok(Connection::Alone));
+        assert_eq!(joined.apply(&ConnectionAction::Disconnect), Ok(Connection::Alone));
     }
 
     #[test]
     fn connecting_twice_leaving_alone_and_empty_invites_are_refused() {
-        let join = ConnectionAction::Join { invite: invite("x") };
+        let join = ConnectionAction::Connect { invite: invite("x") };
         assert_eq!(Connection::Sharing.apply(&join), Err(CarrierError::AlreadyConnected));
         assert_eq!(Connection::Sharing.apply(&ConnectionAction::Share), Err(CarrierError::AlreadyConnected));
         assert_eq!(
             Connection::Joined { invite: invite("x") }.apply(&ConnectionAction::Share),
             Err(CarrierError::AlreadyConnected)
         );
-        assert_eq!(Connection::Alone.apply(&ConnectionAction::Leave), Err(CarrierError::NotConnected));
+        assert_eq!(Connection::Alone.apply(&ConnectionAction::Disconnect), Err(CarrierError::NotConnected));
         assert_eq!(
-            Connection::Alone.apply(&ConnectionAction::Join { invite: invite(" ") }),
+            Connection::Alone.apply(&ConnectionAction::Connect { invite: invite(" ") }),
             Err(CarrierError::NoInvite)
         );
     }
@@ -228,10 +229,10 @@ mod tests {
 
     #[test]
     fn as_json() {
-        let action: ConnectionAction = serde_json::from_str(r#"{"action": "join", "invite": "fts-session:a/b/c"}"#).unwrap();
+        let action: ConnectionAction = serde_json::from_str(r#"{"action": "connect", "invite": "fts-session:a/b/c"}"#).unwrap();
         assert_eq!(
             action,
-            ConnectionAction::Join {
+            ConnectionAction::Connect {
                 invite: invite("fts-session:a/b/c")
             }
         );

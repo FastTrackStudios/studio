@@ -30,6 +30,8 @@ contract-allow = ["architect", "schemars", "serde", "thiserror"]
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 ableton = { path = "features/project/import/ableton" }
+action-call = { path = "features/control/actions/action-call" }
+actions = { path = "features/control/actions/actions" }
 alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }

@@ -204,7 +204,7 @@ impl Link {
     pub fn apply(&self, action: &LinkAction) -> Result<Link, LinkError> {
         let mut next = self.clone();
         match action {
-            LinkAction::Follow { source } => {
+            LinkAction::FollowClock { source } => {
                 if let Source::MidiClock { port } | Source::Mtc { port } = source
                     && port.trim().is_empty()
                 {
@@ -214,7 +214,7 @@ impl Link {
                 // A new source is seeking until it's heard.
                 next.heard_ms = None;
             }
-            LinkAction::Lead { outputs } => {
+            LinkAction::LeadClock { outputs } => {
                 if outputs.is_empty() {
                     return Err(LinkError::NothingToLead);
                 }
@@ -226,11 +226,11 @@ impl Link {
                 next.mode = Mode::Lead { outputs: outputs.clone() };
                 next.heard_ms = None;
             }
-            LinkAction::Free => {
+            LinkAction::FreeClock => {
                 next.mode = Mode::Free;
                 next.heard_ms = None;
             }
-            LinkAction::SetOffset { seconds } => {
+            LinkAction::SetClockOffset { seconds } => {
                 if !seconds.is_finite() {
                     return Err(LinkError::NotATime { seconds: *seconds });
                 }
@@ -243,18 +243,18 @@ impl Link {
 }
 
 /// Everything anyone can do to how the transport keeps time with the
-/// outside. As JSON `{"action": "follow", "source": {"kind": "mtc", "port": "IAC"}}`.
+/// outside. As JSON `{"action": "follow_clock", "source": {"kind": "mtc", "port": "IAC"}}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum LinkAction {
     /// Follow an outside clock.
-    Follow { source: Source },
+    FollowClock { source: Source },
     /// Lead others through these.
-    Lead { outputs: Vec<Output> },
+    LeadClock { outputs: Vec<Output> },
     /// Keep Studio's own time, following and leading nothing.
-    Free,
+    FreeClock,
     /// The song's time minus the outside clock's, in seconds.
-    SetOffset { seconds: f64 },
+    SetClockOffset { seconds: f64 },
     /// The rate timecode is read and written at.
     SetFrameRate { rate: FrameRate },
 }
@@ -295,27 +295,27 @@ mod tests {
 
     #[test]
     fn following_a_source_seeks_then_locks_then_loses_it() {
-        let link = after(&Link::default(), LinkAction::Follow { source: mtc() });
+        let link = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
         assert_eq!(link.mode, Mode::Follow { source: mtc() });
         assert_eq!(link.lock_at(0.0), Some(Lock::Seeking));
         let heard = link.heard(1_000.0);
         assert_eq!(heard.lock_at(1_200.0), Some(Lock::Locked));
         assert_eq!(heard.lock_at(1_300.0), Some(Lock::Lost));
-        let other = after(&heard, LinkAction::Follow { source: Source::ArtNet });
+        let other = after(&heard, LinkAction::FollowClock { source: Source::ArtNet });
         assert_eq!(other.lock_at(1_100.0), Some(Lock::Seeking), "a new source starts over");
     }
 
     #[test]
     fn following_midi_needs_a_port() {
         for source in [Source::Mtc { port: " ".to_string() }, Source::MidiClock { port: String::new() }] {
-            assert_eq!(Link::default().apply(&LinkAction::Follow { source }), Err(LinkError::NoPort));
+            assert_eq!(Link::default().apply(&LinkAction::FollowClock { source }), Err(LinkError::NoPort));
         }
     }
 
     #[test]
     fn leading_sends_to_each_output_once() {
         let outputs = vec![Output::Link { start_stop: true }, Output::Ltc { channel: 7 }];
-        let link = after(&Link::default(), LinkAction::Lead { outputs: outputs.clone() });
+        let link = after(&Link::default(), LinkAction::LeadClock { outputs: outputs.clone() });
         assert_eq!(link.mode, Mode::Lead { outputs });
         assert_eq!(link.lock_at(0.0), None, "a leader locks to nothing");
         assert_eq!(link.heard(5.0), link, "hearing changes nothing when leading");
@@ -323,9 +323,9 @@ mod tests {
 
     #[test]
     fn leading_nowhere_or_somewhere_twice_is_refused() {
-        assert_eq!(Link::default().apply(&LinkAction::Lead { outputs: vec![] }), Err(LinkError::NothingToLead));
+        assert_eq!(Link::default().apply(&LinkAction::LeadClock { outputs: vec![] }), Err(LinkError::NothingToLead));
         assert_eq!(
-            Link::default().apply(&LinkAction::Lead {
+            Link::default().apply(&LinkAction::LeadClock {
                 outputs: vec![Output::ArtNet, Output::Studio, Output::ArtNet]
             }),
             Err(LinkError::OutputTwice { output: Output::ArtNet })
@@ -334,21 +334,21 @@ mod tests {
 
     #[test]
     fn free_follows_and_leads_nothing() {
-        let link = after(&Link::default(), LinkAction::Follow { source: Source::Studio }).heard(3.0);
-        let free = after(&link, LinkAction::Free);
+        let link = after(&Link::default(), LinkAction::FollowClock { source: Source::Studio }).heard(3.0);
+        let free = after(&link, LinkAction::FreeClock);
         assert_eq!((free.lock_at(3.0), free.heard_ms, free.mode), (None, None, Mode::Free));
     }
 
     #[test]
     fn the_offset_moves_the_song_against_the_clock() {
-        let link = after(&Link::default(), LinkAction::SetOffset { seconds: -3_600.0 });
+        let link = after(&Link::default(), LinkAction::SetClockOffset { seconds: -3_600.0 });
         assert_eq!(link.song_seconds(3_612.5), 12.5);
         assert!(matches!(
-            Link::default().apply(&LinkAction::SetOffset { seconds: f64::NAN }),
+            Link::default().apply(&LinkAction::SetClockOffset { seconds: f64::NAN }),
             Err(LinkError::NotATime { .. })
         ));
         assert!(matches!(
-            Link::default().apply(&LinkAction::SetOffset { seconds: f64::INFINITY }),
+            Link::default().apply(&LinkAction::SetClockOffset { seconds: f64::INFINITY }),
             Err(LinkError::NotATime { .. })
         ));
     }
@@ -366,8 +366,8 @@ mod tests {
 
     #[test]
     fn as_json() {
-        let action: LinkAction = serde_json::from_str(r#"{"action": "follow", "source": {"kind": "mtc", "port": "IAC Bus 1"}}"#).unwrap();
-        assert_eq!(action, LinkAction::Follow { source: mtc() });
+        let action: LinkAction = serde_json::from_str(r#"{"action": "follow_clock", "source": {"kind": "mtc", "port": "IAC Bus 1"}}"#).unwrap();
+        assert_eq!(action, LinkAction::FollowClock { source: mtc() });
         assert_eq!(serde_json::to_value(LinkError::NoPort).unwrap(), serde_json::json!({"error": "no_port"}));
     }
 }

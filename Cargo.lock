@@ -88,6 +88,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "action-call"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "actions"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "audio-item",
+ "automation",
+ "carrier",
+ "fx-chain",
+ "item",
+ "marker",
+ "mixer",
+ "project",
+ "routing",
+ "schemars",
+ "serde",
+ "serde_json",
+ "session",
+ "sync",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "timeline",
+ "track",
+ "transport",
+ "transport-link",
+]
+
+[[package]]
 name = "addr2line"
 version = "0.27.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4020,6 +4057,8 @@ dependencies = [
 name = "engine"
 version = "0.1.0"
 dependencies = [
+ "action-call",
+ "actions",
  "axum",
  "hound",
  "project",
@@ -12532,6 +12571,7 @@ dependencies = [
 name = "studio-engine"
 version = "0.1.0"
 dependencies = [
+ "actions",
  "architect",
  "audio",
  "audio-device",

@@ -1,6 +1,8 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    1 ableton
+   3 action-call
+   2 actions
    0 alignment-dsp
    0 analysis-dsp
   10 audio
@@ -8,11 +10,11 @@
    5 audio-device
    2 audio-device-conformance
    0 audio-files
-   5 audio-item
+   6 audio-item
    2 audio-item-document
    2 audio-item-player
-   6 automation
-   2 carrier
+   7 automation
+   5 carrier
    1 carrier-conformance
    0 carrier-fake
    9 chord-chart
@@ -40,12 +42,12 @@
    3 eq-view
    1 finale-import
   12 fts-audio-ui
-   7 fx-chain
+   8 fx-chain
    0 gdtf
    2 graph-engine
    0 hits-dsp
    1 interchange
-  13 item
+  14 item
    0 key-bindings
    1 keyboard-focus
    5 keyflow-lang
@@ -67,15 +69,15 @@
    0 lyrics-view
    0 mackie-control
    3 macro-modulation
-   8 marker
-   8 media
+   9 marker
+   9 media
    1 media-conformance
    2 media-store
    2 metronome
   11 mic-modeling-dsp
    0 mic-modeling-view
    1 midi
-   7 mixer
+   8 mixer
   11 modulation-dsp
    0 modulation-view
    1 multiband-dsp
@@ -91,22 +93,22 @@
    1 plugin-processors
    4 preset-browser
    1 pro-tools
-  30 processor
+  31 processor
    5 processor-conformance
-   5 project
+   6 project
    1 project-conformance
    0 project-conversion
    2 project-document
   13 reverb-dsp
    0 reverb-view
-   9 routing
+  10 routing
    4 rpp
    2 rpp-to-project
    3 sample-stream
    0 sampler-dsp
   13 saturation-dsp
    0 saturation-view
-   0 session
+   3 session
    0 signal-dsp
    0 signal-grid
    2 signal-model
@@ -119,29 +121,29 @@
    0 stretch-dsp
    1 studio-engine
    9 studio-utils
-   3 sync
+   6 sync
    1 sync-conformance
    1 sync-fake
    2 system-clock
    5 telemetry
    0 tempo-detect
-   8 tempo-map
+   9 tempo-map
   14 theme
-  37 time
+  38 time
    2 time-conformance
    0 timecode
-   1 timeline
+   4 timeline
    0 timeline-state
-  18 track
+  19 track
    1 track-conformance
    2 track-fader
    2 transient-dsp
-   7 transport
+   8 transport
    0 transport-bar
    2 transport-conformance
    2 transport-engine
    0 transport-fake
-   1 transport-link
+   4 transport-link
    0 transport-sync
    0 valverig-nam
    2 video

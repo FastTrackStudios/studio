@@ -1,0 +1,211 @@
+extern crate std;
+use std::{collections::BTreeSet, string::String, vec, vec::Vec};
+
+use mixer::{MixerAction, MixerError};
+use track::{TrackError, TrackId};
+use transport::TransportAction;
+
+use super::*;
+
+fn value(json: &str) -> Value {
+    serde_json::from_str(json).expect("JSON")
+}
+
+fn action(json: &str) -> Result<Action, ActionError> {
+    Action::from_value(value(json))
+}
+
+/// Every `"action"` constant in a schema: the names its enum reads.
+fn consts(schema: &serde_json::Value, into: &mut BTreeSet<String>) {
+    match schema {
+        serde_json::Value::Object(fields) => {
+            if let Some(name) = fields.get("properties").and_then(|p| p.get("action")).and_then(|a| a.get("const")).and_then(|c| c.as_str()) {
+                into.insert(name.into());
+            }
+            fields.values().for_each(|value| consts(value, into));
+        }
+        serde_json::Value::Array(values) => values.iter().for_each(|value| consts(value, into)),
+        _ => {}
+    }
+}
+
+#[test]
+fn the_catalog_names_every_action_as_its_contract_reads_it() {
+    let contracts: BTreeSet<&str> = CATALOG.iter().map(|entry| entry.name.contract).collect();
+    for contract in contracts {
+        let entries: Vec<&Entry> = CATALOG.iter().filter(|entry| entry.name.contract == contract).collect();
+        let mut read = BTreeSet::new();
+        consts(&serde_json::to_value((entries[0].schema)()).unwrap(), &mut read);
+        let listed: BTreeSet<String> = entries.iter().map(|entry| entry.name.action.into()).collect();
+        assert_eq!(listed, read, "{contract}: the table's names are the names its enum reads");
+    }
+}
+
+#[test]
+fn every_action_has_one_name_and_every_bare_name_one_contract() {
+    let mut names = BTreeSet::new();
+    let mut bare = BTreeSet::new();
+    for entry in CATALOG {
+        assert!(names.insert(entry.name), "{} twice", entry.name);
+        assert!(bare.insert(entry.name.action), "{} is used by two contracts", entry.name.action);
+    }
+    assert!(CATALOG.len() >= 127, "{} actions", CATALOG.len());
+}
+
+#[test]
+fn an_action_is_read_by_its_full_name_its_bare_name_or_with_its_contract_beside_it() {
+    let expected = Action::Mixer(MixerAction::SetVolume {
+        id: TrackId(2).into(),
+        gain: 0.5,
+    });
+    assert_eq!(action(r#"{"action": "mixer.set_volume", "id": 2, "gain": 0.5}"#), Ok(expected.clone()));
+    assert_eq!(action(r#"{"action": "set_volume", "id": 2, "gain": 0.5}"#), Ok(expected.clone()));
+    assert_eq!(action(r#"{"contract": "mixer", "action": "set_volume", "id": 2, "gain": 0.5}"#), Ok(expected.clone()));
+    assert_eq!(expected.name().to_string(), "mixer.set_volume");
+    // Written back, it reads the same.
+    let written = serde_json::to_value(&expected).unwrap();
+    assert_eq!(written, serde_json::json!({"contract": "mixer", "action": "set_volume", "id": 2, "gain": 0.5}));
+    assert_eq!(serde_json::from_value::<Action>(written).unwrap(), expected);
+}
+
+#[test]
+fn an_unknown_action_is_refused_by_name() {
+    assert_eq!(
+        action(r#"{"action": "set_volumee", "id": 2}"#),
+        Err(ActionError::UnknownAction { name: "set_volumee".into() })
+    );
+    assert_eq!(
+        action(r#"{"action": "transport.set_volume"}"#),
+        Err(ActionError::UnknownAction {
+            name: "transport.set_volume".into()
+        }),
+        "a real action, under the wrong contract"
+    );
+    assert_eq!(
+        action(r#"{"action": "nonsense.play"}"#),
+        Err(ActionError::UnknownAction { name: "nonsense.play".into() })
+    );
+    let said = serde_json::from_str::<Action>(r#"{"action": "fly"}"#).unwrap_err().to_string();
+    assert!(said.contains("there's no action called fly"), "{said}");
+}
+
+#[test]
+fn an_action_that_isnt_an_object_or_has_no_name_is_refused() {
+    assert_eq!(action("[1]"), Err(ActionError::NotAnObject));
+    assert_eq!(action(r#"{"id": 2}"#), Err(ActionError::NoName));
+}
+
+#[test]
+fn bad_arguments_are_refused_naming_the_action_and_why() {
+    let Err(ActionError::BadArguments { name, why }) = action(r#"{"action": "set_volume", "id": 2}"#) else {
+        panic!("refused")
+    };
+    assert_eq!(name, "mixer.set_volume");
+    assert!(why.contains("gain"), "{why}");
+}
+
+#[test]
+fn a_bare_name_two_contracts_had_would_be_refused_as_ambiguous() {
+    let entry = |contract, action| Entry {
+        name: ActionName { contract, action },
+        effect: Effect::Changes,
+        schema: schema_of::<TransportAction>,
+        needs: None,
+    };
+    let catalog = [entry("one", "go"), entry("two", "go"), entry("two", "stay")];
+    assert_eq!(
+        resolve(&catalog, "go").map(|entry| entry.name),
+        Err(ActionError::Ambiguous {
+            name: "go".into(),
+            candidates: vec!["one.go".into(), "two.go".into()]
+        })
+    );
+    assert_eq!(resolve(&catalog, "two.go").map(|entry| entry.name.contract), Ok("two"));
+    assert_eq!(resolve(&catalog, "stay").map(|entry| entry.name.contract), Ok("two"));
+}
+
+#[test]
+fn a_refusal_read_back_is_its_own_contracts() {
+    let mixer = Refusal::Mixer(MixerError::NoSuchTrack { id: TrackId(4) });
+    let track = Refusal::Track(TrackError::NoSuchTrack { id: TrackId(4) });
+    let (mixer_json, track_json) = (serde_json::to_value(&mixer).unwrap(), serde_json::to_value(&track).unwrap());
+    assert_eq!(mixer_json, serde_json::json!({"contract": "mixer", "error": "no_such_track", "id": 4}));
+    assert_eq!(serde_json::from_value::<Refusal>(mixer_json).unwrap(), mixer);
+    assert_eq!(serde_json::from_value::<Refusal>(track_json).unwrap(), track, "the same word, the other contract");
+    let unknown = Refusal::from(ActionError::UnknownAction { name: "fly".into() });
+    assert_eq!(
+        serde_json::to_value(&unknown).unwrap(),
+        serde_json::json!({"contract": "actions", "error": "unknown_action", "name": "fly"})
+    );
+    assert_eq!(
+        Refusal::from(project::ProjectError::Mixer(MixerError::NoSuchTrack { id: TrackId(4) })),
+        mixer,
+        "a project error keeps its contract"
+    );
+}
+
+#[test]
+fn each_action_says_what_it_does() {
+    let effect = |json: &str| action(json).map(|action| action.effect());
+    assert_eq!(effect(r#"{"action": "get_project"}"#), Ok(Effect::Reads));
+    assert_eq!(effect(r#"{"action": "remove_track", "id": 1}"#), Ok(Effect::Destroys));
+    assert_eq!(effect(r#"{"action": "play"}"#), Ok(Effect::Changes));
+    assert!(CATALOG.iter().filter(|entry| entry.name.contract == "read").all(|entry| entry.effect == Effect::Reads));
+}
+
+#[test]
+fn each_action_says_what_permission_it_needs() {
+    let needs = |json: &str| action(json).map(|action| action.needs());
+    assert_eq!(needs(r#"{"action": "undo"}"#), Ok(Some(Permission::Edit)));
+    assert_eq!(needs(r#"{"action": "set_mute", "id": 1, "muted": true}"#), Ok(Some(Permission::Edit)));
+    assert_eq!(needs(r#"{"action": "play"}"#), Ok(Some(Permission::Transport)));
+    assert_eq!(needs(r#"{"action": "share"}"#), Ok(Some(Permission::Load)));
+    assert_eq!(needs(r#"{"action": "set_zoom", "zoom": 50}"#), Ok(None), "your own view");
+    assert_eq!(needs(r#"{"action": "lock"}"#), Ok(None), "this device's");
+    assert_eq!(needs(r#"{"action": "get_transport"}"#), Ok(None));
+}
+
+#[test]
+fn a_document_action_is_the_projects_and_nothing_else_is() {
+    let mute = action(r#"{"action": "set_mute", "id": 1, "muted": true}"#).unwrap();
+    assert!(matches!(mute.project(), Some(project::ProjectAction::Mixer(MixerAction::SetMute { muted: true, .. }))));
+    assert_eq!(action(r#"{"action": "redo"}"#).unwrap().project(), Some(project::ProjectAction::History(project::HistoryAction::Redo)));
+    assert_eq!(Action::from(TransportAction::Play).project(), None);
+}
+
+#[test]
+fn a_request_carries_who_it_is_by() {
+    let request = Request::from_value(value(r#"{"action": "undo", "by": {"person": 2, "device": 20}}"#)).unwrap();
+    assert_eq!(
+        request.by,
+        Author {
+            person: session::PersonId(2),
+            device: session::DeviceId(20)
+        }
+    );
+    assert_eq!(request.action, Action::History(project::HistoryAction::Undo));
+    let anyone = Request::from_value(value(r#"{"action": "undo"}"#)).unwrap();
+    assert_eq!(anyone.by, Author::LOCAL);
+    assert!(matches!(
+        Request::from_value(value(r#"{"action": "undo", "by": "me"}"#)),
+        Err(ActionError::BadArguments { .. })
+    ));
+}
+
+#[test]
+fn every_contracts_action_reads_back_as_written() {
+    for json in [
+        r#"{"action": "seek", "seconds": 2.0}"#,
+        r#"{"action": "add_track", "track": {"id": 4, "name": "Keys"}}"#,
+        r#"{"action": "set_time_selection", "range": {"start": 1.0, "end": 2.0}}"#,
+        r#"{"action": "follow", "whom": 2}"#,
+        r#"{"action": "lock"}"#,
+        r#"{"action": "connect", "invite": "fts-session:a/b/c"}"#,
+        r#"{"action": "follow_clock", "source": {"kind": "art_net"}}"#,
+        r#"{"action": "list_actions"}"#,
+    ] {
+        let read = action(json).unwrap_or_else(|why| panic!("{json}: {why}"));
+        let again: Action = serde_json::from_value(serde_json::to_value(&read).unwrap()).unwrap();
+        assert_eq!(again, read, "{json}");
+    }
+}
