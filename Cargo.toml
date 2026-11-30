@@ -32,6 +32,7 @@ contract-allow = ["architect", "schemars", "serde", "thiserror"]
 ableton = { path = "features/project/import/ableton" }
 action-call = { path = "features/control/actions/action-call" }
 actions = { path = "features/control/actions/actions" }
+alignment = { path = "features/dsp/alignment/alignment" }
 alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
 amp-sim-dsp = { path = "features/instruments/amp-sim/amp-sim-dsp" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }

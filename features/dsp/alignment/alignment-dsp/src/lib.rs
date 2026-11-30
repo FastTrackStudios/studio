@@ -63,6 +63,9 @@ pub use dtw::{CostConfig, WarpConfig};
 pub use features::{FeatureConfig, Features, Frame, extract};
 pub use offset::{Offset, OffsetConfig};
 
+// What the two takes are: the `alignment` contract's.
+use alignment::Material;
+
 /// Everything that shapes an alignment.
 #[derive(Clone, Copy, Debug)]
 pub struct AlignConfig {
@@ -89,24 +92,6 @@ impl Default for AlignConfig {
             warp_enabled: true,
         }
     }
-}
-
-/// What the two takes are, which is the only thing a user should have to
-/// decide.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Material {
-    /// Two mics on one source, or a copy. Rigid shift only.
-    SameSource,
-    /// A deliberate double of a lead vocal. Tight.
-    DoubleTrack,
-    /// Several singers on a harmony part. Looser, so the parts keep some
-    /// of their own phrasing and do not collapse into one voice.
-    BackingVocal,
-    /// Acoustic guitar, piano, strings. Pitch is reliable; voicing is not.
-    HarmonicInstrument,
-    /// Drums, percussion, plucked bass. Transients are everything and
-    /// pitch means nothing.
-    Percussive,
 }
 
 impl AlignConfig {

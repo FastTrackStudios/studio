@@ -7,7 +7,8 @@
 //! has learned to return "no change" scores beautifully on real material
 //! and fails every test here.
 
-use alignment_dsp::{AlignConfig, Features, Material, align, align_audio, extract, features};
+use alignment::Material;
+use alignment_dsp::{AlignConfig, Features, align, align_audio, extract, features};
 
 const SR: f64 = 44_100.0;
 const HOP: usize = 256;
@@ -617,4 +618,15 @@ fn a_take_trimmed_to_its_own_attack_has_an_onset_at_the_first_frame() {
         "nothing arrives at the start of a silent lead-in: {:.3}",
         g.frames[0].delta
     );
+}
+
+/// The contract's default material is a double, and what it asks for is
+/// what `for_material` says a double is.
+#[test]
+fn the_contracts_default_is_the_double_and_every_material_has_settings() {
+    assert_eq!(alignment::DEFAULT_MATERIAL, Material::DoubleTrack);
+    for material in Material::ALL {
+        let cfg = AlignConfig::for_material(material);
+        assert_eq!(cfg.warp_enabled, material != Material::SameSource, "{material:?}");
+    }
 }

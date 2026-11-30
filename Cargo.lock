@@ -226,9 +226,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "250f629c0161ad8107cf89319e990051fae62832fd343083bea452d93e2205fd"
 
 [[package]]
+name = "alignment"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "alignment-dsp"
 version = "0.1.0"
 dependencies = [
+ "alignment",
  "dsp-core",
  "realfft",
 ]
@@ -361,6 +369,13 @@ dependencies = [
  "studio-utils",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "analysis"
+version = "0.1.0"
+dependencies = [
+ "parameters",
 ]
 
 [[package]]
@@ -6515,6 +6530,7 @@ dependencies = [
 name = "hits-dsp"
 version = "0.1.0"
 dependencies = [
+ "analysis",
  "hound",
  "num-traits",
  "ort",
@@ -16779,6 +16795,7 @@ name = "vocal-leveling"
 version = "0.1.0"
 dependencies = [
  "item",
+ "parameters",
  "schemars",
  "serde",
  "serde_json",
