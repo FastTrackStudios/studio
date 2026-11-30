@@ -100,7 +100,7 @@ impl CompUiState {
 }
 
 /// Compression style — the detector/ballistics model. Mirrors
-/// `dynamics_dsp::comp::CompressionStyle` ids 0..=3 (`Reserved` is not exposed).
+/// `comp::CompressionStyle` ids 0..=3 (`Reserved` is not exposed).
 pub const STYLE_LABELS: &[&str] = &["Clean", "FET", "VCA", "Opto"];
 
 /// Character (drive) waveshaper, mirroring `ProC3Compressor::drive_transfer`'s
@@ -108,7 +108,7 @@ pub const STYLE_LABELS: &[&str] = &["Clean", "FET", "VCA", "Opto"];
 /// 4 cubic, 5 hard clip, 6 asymmetric tanh.
 pub const CHARACTER_LABELS: &[&str] = &["Tape", "Tube", "Trans", "Bright", "Cubic", "Clip", "Asym"];
 
-/// Profile names in `dynamics_dsp::comp::profiles::all_profiles()` order — the order the
+/// Profile names in `comp::profiles::PROFILES` order — the order the
 /// `profile` parameter's values are in, so **append only**.
 pub const PROFILE_LABELS: &[&str] = &[
     "Control",
@@ -394,16 +394,16 @@ impl CompStageParams {
     /// build does not know (a project from a newer version).
     pub fn resolved_profile_index(&self) -> usize {
         let id = self.profile_id.read();
-        dynamics_dsp::comp::profiles::profile_index(&id)
+        ::comp::profiles::profile_index(&id)
             .unwrap_or_else(|| self.profile.value().max(0) as usize)
     }
 
     /// Record the id for `index` — call this wherever the profile changes, so
     /// what gets saved is the name and not just the number.
     pub fn store_profile_id(&self, index: usize) {
-        let id = dynamics_dsp::comp::profiles::all_profiles()
+        let id = ::comp::profiles::PROFILES
             .get(index)
-            .map_or("control", |p| p.id());
+            .map_or("control", |p| p.id);
         *self.profile_id.write() = id.to_string();
     }
 }
@@ -420,9 +420,8 @@ impl CompStageParams {
     }
 }
 
-/// Number of sidechain EQ bands — must match `dynamics_dsp::comp::chain::SC_EQ_BANDS`
-/// (pinned by a test in comp-plugin, which links both).
-pub const SC_EQ_BANDS: usize = 6;
+/// Number of sidechain EQ bands — the `comp` contract's.
+pub const SC_EQ_BANDS: usize = ::comp::SC_EQ_BANDS;
 
 /// One sidechain EQ band (`fx.embed-eq.band-params`).
 #[derive(Params)]

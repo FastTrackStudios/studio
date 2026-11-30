@@ -1,4 +1,5 @@
-use dynamics_dsp::comp::{CompressionStyle, GainCurve};
+use comp::CompressionStyle;
+use dynamics_dsp::comp::GainCurve;
 
 #[test]
 fn downward_soft_knee_is_continuous_monotonic_and_never_boosts() {

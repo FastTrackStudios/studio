@@ -19,7 +19,7 @@ use dsp_core::golden;
 use dsp_core::golden::{Golden, signal};
 use dynamics_dsp::comp::chain::CompChain;
 use dynamics_dsp::comp::multiband::MultiBandCompressor;
-use dynamics_dsp::comp::styles::CompressionStyle;
+use comp::CompressionStyle;
 use dynamics_dsp::comp::{ProC3Compressor, gain_curve::GainCurve};
 
 dsp_core::install_counting_allocator!();

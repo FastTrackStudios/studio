@@ -2380,6 +2380,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "comp"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "comp-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "comp",
+ "dsp-core",
+ "dynamics-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "compact_str"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4186,8 +4209,10 @@ checksum = "e1d926b4d407d372f141f93bb444696142c29d32962ccbd3531117cf3aa0bfa9"
 name = "dynamics-dsp"
 version = "0.1.0"
 dependencies = [
+ "comp",
  "dsp-core",
  "eq-dsp",
+ "gate",
  "libm",
 ]
 
@@ -4199,6 +4224,7 @@ dependencies = [
  "atomic_float",
  "blitz-dom",
  "bytemuck",
+ "comp",
  "dioxus",
  "dioxus-native-dom",
  "dynamics-dsp",
@@ -4207,8 +4233,10 @@ dependencies = [
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
+ "limiter",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
@@ -5446,6 +5474,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c31b6d751ae2c7f11320402d34e41349dd1016f8d5d45e48c4312bc8625af50c"
 dependencies = [
  "byteorder",
+]
+
+[[package]]
+name = "gate"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "gate-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dynamics-dsp",
+ "gate",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -7946,6 +7996,28 @@ dependencies = [
  "item",
  "lighting-item",
  "track",
+]
+
+[[package]]
+name = "limiter"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "limiter-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dynamics-dsp",
+ "limiter",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -11009,12 +11081,12 @@ name = "plugin-core"
 version = "0.1.0"
 dependencies = [
  "atomic_float",
+ "comp",
  "crossbeam-channel",
  "delay",
  "delay-dsp",
  "dioxus",
  "dsp-core",
- "dynamics-dsp",
  "effect-stack",
  "eq-dsp",
  "fontique 0.12.0",
@@ -11106,6 +11178,7 @@ dependencies = [
  "eq-dsp",
  "facet",
  "facet-styx",
+ "gate",
  "libm",
  "reverb",
  "reverb-dsp",
@@ -14072,15 +14145,21 @@ dependencies = [
  "audio-item-document",
  "audio-item-player",
  "click-instrument",
+ "comp",
+ "comp-engine",
  "comping",
  "divan",
  "dmx",
  "effect-slot",
  "fx-chain",
+ "gate",
+ "gate-engine",
  "graph",
  "graph-engine",
  "hound",
  "item",
+ "limiter",
+ "limiter-engine",
  "media",
  "media-store",
  "metronome",

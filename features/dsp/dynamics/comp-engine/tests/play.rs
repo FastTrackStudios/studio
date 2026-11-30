@@ -1,0 +1,257 @@
+//! `process`, called by hand: the compressor on the engine plays exactly
+//! what dynamics-dsp's chain plays called directly, parameter and profile
+//! changes included; its declared latency is what an impulse measures;
+//! nothing is allocated on the audio thread while another thread changes
+//! its parameters; and a slot's list of values is the whole truth.
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+};
+
+use audio::Audio;
+use comp::id;
+use comp_engine::{Comp, CompError, Stage, Values};
+use parameters::{Normalized, ParameterId};
+use processor::{Format, Processor, Rig};
+use time::{Block, SampleRate};
+
+architect::rt::count_allocations!();
+
+const RATE: SampleRate = SampleRate::constant(48_000);
+const FRAMES: u32 = 256;
+const FORMAT: Format = Format {
+    max_frames: FRAMES,
+    channels: 2,
+    events: 8,
+};
+
+/// Hits over a bed, different per side: something to compress.
+fn input(n: usize, channel: usize) -> f32 {
+    let bed = (((n * 13 + channel * 7) % 97) as f32 / 97.0 - 0.5) * 0.2;
+    if n % 2_400 < 40 { 0.9 - channel as f32 * 0.2 } else { bed }
+}
+
+fn profile(name: &str) -> f64 {
+    let at = comp::profiles::profile_index(name).expect("a profile");
+    at as f64 / (comp::profiles::PROFILES.len() - 1) as f64
+}
+
+/// Run `blocks` blocks through the engine's compressor, setting `changes`
+/// (block, parameter, normalized value) before their block.
+fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
+    let (controller, mut comp) = Comp::new(RATE, FRAMES);
+    let mut rig = Rig::new(&comp, &FORMAT);
+    let mut out = [Vec::new(), Vec::new()];
+    let mut block = Block::new(0, FRAMES, RATE);
+    for n in 0..blocks {
+        for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
+            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a compressor parameter");
+        }
+        rig.clear_inputs(FRAMES);
+        let sound = rig.input::<Audio>(0).expect("a sound in");
+        for channel in 0..2 {
+            for (k, sample) in sound.channel_mut(channel).iter_mut().enumerate() {
+                *sample = input(n * FRAMES as usize + k, channel);
+            }
+        }
+        rig.run(&mut comp, &block);
+        let played = rig.output::<Audio>(0).expect("a sound out");
+        for (channel, out) in out.iter_mut().enumerate() {
+            out.extend_from_slice(played.channel(channel));
+        }
+        block = block.next();
+    }
+    out
+}
+
+/// The same, through dynamics-dsp's chain called directly: the values
+/// written in where anything changes.
+fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
+    let mut values = Values::default();
+    let mut stage = Stage::new(&values, RATE, FRAMES);
+    let parameters = comp::parameters();
+    let mut out = [Vec::new(), Vec::new()];
+    for n in 0..blocks {
+        let before = values;
+        for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
+            let at = comp::position(name).expect("a compressor parameter");
+            values.0[at] = parameters[at].plain(Normalized::new(*value));
+        }
+        if values != before {
+            stage.sync(&values);
+        }
+        for k in n * FRAMES as usize..(n + 1) * FRAMES as usize {
+            let (mut left, mut right) = (f64::from(input(k, 0)), f64::from(input(k, 1)));
+            stage.chain.process_sample(&mut left, &mut right);
+            out[0].push(left as f32);
+            out[1].push(right as f32);
+        }
+    }
+    out
+}
+
+#[test]
+fn the_places_it_reads_are_the_contracts() {
+    let places = comp_engine::places();
+    for (at, name) in &places {
+        assert_eq!(comp::position(name), Some(*at), "{name}");
+    }
+    // Every parameter the engine reads is placed: all but the two macro
+    // slots, which the face writes through the profile's mapping.
+    assert_eq!(places.len(), comp::PARAMETER_COUNT - 2);
+}
+
+#[test]
+fn it_plays_what_dynamics_dsp_plays_called_directly_through_parameter_and_profile_changes() {
+    let changes = [
+        (5, id::THRESHOLD, 0.4),
+        (10, id::RATIO, 0.6),
+        (15, id::STYLE, 1.0 / 3.0),
+        (20, id::ATTACK, 0.1),
+        (25, &*comp::band_id(id::SC_GAIN, 2), 0.8),
+        (30, id::LOOKAHEAD, 0.4),
+        (35, id::PROFILE, profile("la2a")),
+        (40, id::LA2A_PEAK_REDUCTION, 0.8),
+        (45, id::MIX, 0.6),
+        (50, id::PROFILE, profile("ssl_bus")),
+        (55, id::SIDECHAIN_HIGH_PASS, 0.5),
+        (60, id::DRIVE, 0.5),
+        (62, id::CHARACTER, 0.5),
+        (65, id::RELEASE_SYNC, 1.0),
+    ];
+    let engine = through_the_engine(80, &changes);
+    let direct = by_hand(80, &changes);
+    assert!(engine[0].iter().any(|s| s.abs() > 1e-3), "it played");
+    for channel in 0..2 {
+        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
+            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        }
+    }
+}
+
+#[test]
+fn its_declared_latency_is_what_an_impulse_measures() {
+    for lookahead in [0.0, 0.5, 1.0] {
+        // Below the threshold: the impulse comes out where the delay puts it.
+        let mut values = Values::default();
+        let at = comp::position(id::LOOKAHEAD).unwrap();
+        values.0[at] = comp::parameters()[at].plain(Normalized::new(lookahead));
+        let (_, mut comp) = Comp::with_values(values, RATE, FRAMES);
+        let mut rig = Rig::new(&comp, &FORMAT);
+        let mut heard = Vec::new();
+        let mut block = Block::new(0, FRAMES, RATE);
+        for n in 0..4 {
+            rig.clear_inputs(FRAMES);
+            if n == 1 {
+                for channel in 0..2 {
+                    rig.input::<Audio>(0).unwrap().channel_mut(channel)[100] = 0.01;
+                }
+            }
+            rig.run(&mut comp, &block);
+            heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
+            block = block.next();
+        }
+        let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
+        assert_eq!(peak.0 as u32 - (FRAMES + 100), comp.latency(), "lookahead {lookahead}: the impulse lands at {}", peak.0);
+    }
+    // The longest lookahead the engine holds: 10 ms, 480 frames.
+    let mut values = Values::default();
+    values.0[comp::position(id::LOOKAHEAD).unwrap()] = 20.0;
+    assert_eq!(Comp::with_values(values, RATE, FRAMES).1.latency(), 480);
+}
+
+#[test]
+fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
+    let (controller, _) = Comp::new(RATE, FRAMES);
+    assert!(matches!(controller.set(&ParameterId::name("shimmer"), Normalized::new(0.5)), Err(CompError::NoSuchParameter { .. })));
+    assert!(controller.set_index(comp::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
+    controller.set_index(comp::position(id::MIX).unwrap() as u32, Normalized::new(0.25)).unwrap();
+    assert_eq!(controller.values().get(id::MIX), 0.25);
+}
+
+#[test]
+fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_default() {
+    let (controller, _) = Comp::new(RATE, FRAMES);
+    let (mix, knee) = (comp::position(id::MIX).unwrap() as u32, comp::position(id::KNEE).unwrap() as u32);
+    controller.set_all([(mix, Normalized::new(0.5)), (knee, Normalized::new(0.5)), (9_999, Normalized::new(0.1))]);
+    assert_eq!((controller.values().get(id::MIX), controller.values().get(id::KNEE)), (0.5, 36.0));
+    controller.set_all([(knee, Normalized::new(0.5))]);
+    assert_eq!(controller.values().get(id::MIX), 1.0, "the contract's default mix");
+}
+
+#[test]
+fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_profile() {
+    let (controller, mut comp) = Comp::new(RATE, FRAMES);
+    let done = Arc::new(AtomicBool::new(false));
+    let turner = {
+        let done = done.clone();
+        thread::spawn(move || {
+            let mut n = 0_u32;
+            while !done.load(Ordering::Relaxed) {
+                let value = Normalized::new(f64::from(n % 100) / 100.0);
+                // Every parameter, the profile among them.
+                let _ = controller.set_index(n % comp::PARAMETER_COUNT as u32, value);
+                n += 1;
+            }
+            n
+        })
+    };
+    let mut rig = Rig::new(&comp, &FORMAT);
+    let peak = architect::rt::assert_no_alloc(|| {
+        let mut block = Block::new(0, FRAMES, RATE);
+        let mut peak = 0.0_f32;
+        for n in 0..4_000 {
+            rig.clear_inputs(FRAMES);
+            if let Some(sound) = rig.input::<Audio>(0) {
+                for (k, sample) in sound.channel_mut(0).iter_mut().enumerate() {
+                    *sample = input(n * FRAMES as usize + k, 0);
+                }
+            }
+            rig.run(&mut comp, &block);
+            peak = rig.output::<Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |p, s| p.max(s.abs())));
+            block = block.next();
+        }
+        peak
+    });
+    done.store(true, Ordering::Relaxed);
+    let changes = turner.join().unwrap();
+    assert!(changes > 0 && peak > 0.0, "it played while {changes} changes were made");
+}
+
+/// Every profile, every parameter, each set to three values: the audio
+/// thread allocates nothing in the blocks after.
+#[test]
+fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
+    let mut allocated = Vec::new();
+    let profile_at = comp::position(id::PROFILE).unwrap();
+    for profile in 0..comp::profiles::PROFILES.len() {
+        for index in 0..comp::PARAMETER_COUNT as u32 {
+            for value in [0.0, 0.37, 1.0] {
+                let mut values = Values::default();
+                values.0[profile_at] = profile as f64;
+                let (controller, mut comp) = Comp::with_values(values, RATE, FRAMES);
+                let mut rig = Rig::new(&comp, &FORMAT);
+                let mut block = Block::new(0, FRAMES, RATE);
+                rig.clear_inputs(FRAMES);
+                rig.run(&mut comp, &block);
+                block = block.next();
+                controller.set_index(index, Normalized::new(value)).expect("a compressor parameter");
+                let ((), calls) = architect::rt::allocator_calls(|| {
+                    for _ in 0..3 {
+                        rig.clear_inputs(FRAMES);
+                        rig.run(&mut comp, &block);
+                        block = block.next();
+                    }
+                });
+                if calls > 0 {
+                    allocated.push(format!("{} {:?} = {value}: {calls}", comp::profiles::PROFILES[profile].id, comp::parameters()[index as usize].id));
+                }
+            }
+        }
+    }
+    assert!(allocated.is_empty(), "{}", allocated.join("\n"));
+}

@@ -61,6 +61,9 @@ plugin-host.workspace = true
 reverb-engine.workspace = true
 reverb.workspace = true
 reverb-dsp.workspace = true
+comp-engine.workspace = true
+gate-engine.workspace = true
+limiter-engine.workspace = true
 synth-engine.workspace = true
 synth-dsp.workspace = true
 sampler-engine.workspace = true
@@ -83,6 +86,10 @@ tracing.workspace = true
 
 [dev-dependencies]
 comping.workspace = true
+# The dynamics' parameter numbers (tests/effects.rs).
+comp.workspace = true
+gate.workspace = true
+limiter.workspace = true
 # Hosted effects through the fake host's two made-up plug-ins (tests/effects.rs).
 plugin-host-fake.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).

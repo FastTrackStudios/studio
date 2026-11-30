@@ -6,49 +6,9 @@
 //! 3. Optical - Heavy `atan_approx()` with frequency-dependent shaping, vintage tube character
 //!
 //! The ids are local DSP style ids, not a full reproduction of Pro-C style ids.
+//! The selector itself, [`CompressionStyle`], is the `comp` contract's.
 
-/// Compression style selector
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum CompressionStyle {
-    /// Style 0: Default/Clean - baseline behavior
-    Clean = 0,
-    /// Style 1: FET - Field Effect Transistor emulation
-    Fet = 1,
-    /// Style 2: VCA - Voltage Controlled Amplifier
-    Vca = 2,
-    /// Style 3: Optical - Optical compressor emulation
-    Optical = 3,
-    /// Style 4: Unknown/Reserved
-    Reserved = 4,
-}
-
-impl CompressionStyle {
-    /// Create from integer style ID (0-4)
-    #[must_use]
-    pub const fn from_id(id: i32) -> Self {
-        match id {
-            1 => Self::Fet,
-            2 => Self::Vca,
-            3 => Self::Optical,
-            _ => Self::Clean,
-        }
-    }
-
-    /// Get style ID
-    #[must_use]
-    pub const fn id(&self) -> i32 {
-        // Written out rather than `*self as i32`: the discriminants are the
-        // wire values the plugin's style parameter carries, so they are worth
-        // stating where a reader can check them against the enum above.
-        match self {
-            Self::Clean => 0,
-            Self::Fet => 1,
-            Self::Vca => 2,
-            Self::Optical => 3,
-            Self::Reserved => 4,
-        }
-    }
-}
+use ::comp::CompressionStyle;
 
 /// Style-specific parameters computed by dispatcher
 #[derive(Debug, Clone)]
@@ -150,15 +110,6 @@ const fn compute_style_optical_coefficients() -> StyleCoefficients {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_style_conversion() {
-        assert_eq!(CompressionStyle::from_id(0), CompressionStyle::Clean);
-        assert_eq!(CompressionStyle::from_id(1), CompressionStyle::Fet);
-        assert_eq!(CompressionStyle::from_id(2), CompressionStyle::Vca);
-        assert_eq!(CompressionStyle::from_id(3), CompressionStyle::Optical);
-        assert_eq!(CompressionStyle::Fet.id(), 1);
-    }
 
     #[test]
     fn test_dispatcher() {

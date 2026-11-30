@@ -307,6 +307,41 @@ fn the_reverb_is_built_in_and_rings_on_after_the_click() {
 }
 
 #[test]
+fn the_compressor_gate_and_limiter_are_built_in_and_take_their_slots_values() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:comp"));
+    add(&engine, 1, slot(11, "fts:gate"));
+    add(&engine, 1, slot(12, "fts:limiter"));
+    // The gate's look-ahead on a kick (its default): 5 ms.
+    assert_eq!(
+        statuses(&engine),
+        [
+            EffectStatus::Ready { name: "comp", latency: 0 },
+            EffectStatus::Ready { name: "gate", latency: 240 },
+            EffectStatus::Ready { name: "limiter", latency: 0 },
+        ]
+    );
+    let peak = |heard: &[f32]| heard.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    let open = gate::position(gate::id::REDUCTION).expect("the gate has a reduction") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(11), index: open, value: 1.0 });
+    let loud = peak(&from_the_start(&engine, 24_000));
+    assert!(loud > 0.12, "the click comes through: {loud}");
+    // The limiter's ceiling through the slot: its number in the `limiter`
+    // contract's list, at its lowest (-20 dB).
+    let ceiling = limiter::position(limiter::id::CEILING).expect("the limiter has a ceiling") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(12), index: ceiling, value: 0.0 });
+    let held = peak(&from_the_start(&engine, 24_000));
+    assert!(held <= 0.1 + 1e-6 && held > 0.05, "held under -20 dB: {held}");
+    // And the compressor's makeup, all the way down (-36 dB), is heard on
+    // the second click (the core glides to a new makeup over a few ms).
+    let makeup = comp::position(comp::id::MAKEUP).expect("the compressor has a makeup") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: makeup, value: 0.0 });
+    let quiet = peak(&from_the_start(&engine, 48_000)[24_000..]);
+    assert!(quiet < held * 0.1, "{quiet} against {held}");
+}
+
+#[test]
 fn replacing_a_slots_effect_makes_the_new_one() {
     let host = Arc::new(FakeHost::new());
     let engine = engine(Some(&host));
