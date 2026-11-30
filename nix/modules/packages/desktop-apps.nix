@@ -82,7 +82,18 @@
         version = workspaceVersion;
         cargoArtifacts = null;
         doCheck = false;
-        nativeBuildInputs = guiArgs.nativeBuildInputs ++ [ pkgs.makeWrapper ];
+        # The package is the programs, not the build's target/.
+        doInstallCargoArtifacts = false;
+        nativeBuildInputs = guiArgs.nativeBuildInputs ++ [
+          pkgs.makeWrapper
+          pkgs.removeReferencesTo
+          # What buildPackage does after its install: no store paths of the
+          # vendored sources or the toolchain in the programs (panic
+          # messages name both; they would be its runtime closure, about
+          # 5 GB).
+          config.fts.craneLib.removeReferencesToVendoredSourcesHook
+          config.fts.craneLib.removeReferencesToRustToolchainHook
+        ];
         # bindgen (libspa-sys, pipewire-sys) and openssl-sys, as the dev
         # shell finds them.
         LIBCLANG_PATH = config.fts.shellEnv.LIBCLANG_PATH;
@@ -102,6 +113,13 @@
           install -Dm755 target/${profile}/Studio $app/studio
           for p in ${lib.concatStringsSep " " programs}; do
             install -Dm755 target/${profile}/$p $app/$p
+          done
+          for p in $app/*; do
+            # Only the libraries a program loads: the linker names every
+            # GUI library of the toolchain (WebKitGTK too, which none uses).
+            patchelf --shrink-rpath "$p"
+            # bindgen's include path (libspa-sys), a string in the binary.
+            remove-references-to -t ${pkgs.pipewire.dev} "$p"
           done
           cat >$out/bin/studio <<EOF
           #!${pkgs.runtimeShell}
