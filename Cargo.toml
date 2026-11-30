@@ -27,22 +27,22 @@ contract-allow = ["architect", "schemars", "serde", "thiserror"]
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 ableton = { path = "features/project/import/ableton" }
-alignment = { path = "features/dsp/alignment/alignment" }
-analysis = { path = "features/dsp/analysis/analysis" }
+alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
+analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
 audio-device = { path = "features/engine/devices/audio-device" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 color-palette = { path = "features/music/shared/color-palette" }
 daslight = { path = "features/lighting/daslight/daslight" }
-delay = { path = "features/dsp/delay/delay" }
+delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
-drum-trigger = { path = "features/dsp/drum-trigger/drum-trigger" }
+drum-trigger-dsp = { path = "features/dsp/drum-trigger/drum-trigger-dsp" }
 dsp-core = { path = "features/dsp/shared/dsp-core" }
-dynamics-processing = { path = "features/dsp/dynamics/dynamics-processing" }
+dynamics-dsp = { path = "features/dsp/dynamics/dynamics-dsp" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }
-eq = { path = "features/dsp/eq/eq" }
+eq-dsp = { path = "features/dsp/eq/eq-dsp" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
@@ -62,32 +62,32 @@ logic = { path = "features/project/import/logic" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
 metronome = { path = "features/project/transport/metronome" }
-mic-modeling = { path = "features/dsp/mic-modeling/mic-modeling" }
+mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
 midi = { path = "foundation/midi" }
-modulation = { path = "features/dsp/modulation/modulation" }
-multiband = { path = "features/dsp/multiband/multiband" }
+modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
+multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
 music-catalog = { path = "features/music/shared/music-catalog" }
 offline-device = { path = "features/engine/devices/offline-device" }
-pitch-shifting = { path = "features/dsp/pitch/pitch-shifting" }
+pitch-dsp = { path = "features/dsp/pitch/pitch-dsp" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 project-conversion = { path = "features/project/import/project-conversion" }
-reverb = { path = "features/dsp/reverb/reverb" }
+reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 rpp = { path = "features/project/import/rpp" }
-saturation = { path = "features/dsp/saturation/saturation" }
+saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
 studio-engine = { path = "apps/studio-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 time = { path = "foundation/time" }
-transient = { path = "features/dsp/transient/transient" }
+transient-dsp = { path = "features/dsp/transient/transient-dsp" }
 transport = { path = "features/project/transport/transport" }
 transport-conformance = { path = "features/project/transport/transport-conformance" }
 transport-engine = { path = "features/project/transport/transport-engine" }
 transport-fake = { path = "features/project/transport/transport-fake" }
 video = { path = "foundation/video" }
-vocal-leveling = { path = "features/dsp/vocal-leveling/vocal-leveling" }
+vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
 
 # ── outside crates ──
 # The service and processor macros, and the layout check, pinned by tag like

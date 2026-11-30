@@ -84,7 +84,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "250f629c0161ad8107cf89319e990051fae62832fd343083bea452d93e2205fd"
 
 [[package]]
-name = "alignment"
+name = "alignment-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
@@ -192,7 +192,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "analysis"
+name = "analysis-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
@@ -1549,11 +1549,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da220af51a1a335e9a930beaaef53d261e41ea9eecfb3d973a3ddae1a7284b9c"
 
 [[package]]
-name = "delay"
+name = "delay-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
- "pitch-shifting",
+ "pitch-dsp",
 ]
 
 [[package]]
@@ -1755,11 +1755,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
-name = "drum-trigger"
+name = "drum-trigger-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
- "eq",
+ "eq-dsp",
  "rustfft",
  "symphonia",
 ]
@@ -1813,11 +1813,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1d926b4d407d372f141f93bb444696142c29d32962ccbd3531117cf3aa0bfa9"
 
 [[package]]
-name = "dynamics-processing"
+name = "dynamics-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
- "eq",
+ "eq-dsp",
  "libm",
 ]
 
@@ -1965,7 +1965,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "eq"
+name = "eq-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
@@ -4239,7 +4239,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mic-modeling"
+name = "mic-modeling-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
@@ -4316,7 +4316,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "modulation"
+name = "modulation-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
@@ -4355,7 +4355,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "multiband"
+name = "multiband-dsp"
 version = "0.1.0"
 
 [[package]]
@@ -5470,7 +5470,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
-name = "pitch-shifting"
+name = "pitch-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
@@ -6254,12 +6254,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "reverb"
+name = "reverb-dsp"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "dsp-core",
- "pitch-shifting",
+ "pitch-dsp",
  "realfft",
  "symphonium",
  "thiserror 2.0.21",
@@ -6531,7 +6531,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "saturation"
+name = "saturation-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
@@ -7853,7 +7853,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "transient"
+name = "transient-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
@@ -8355,7 +8355,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vocal-leveling"
+name = "vocal-leveling-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",

@@ -1,23 +1,23 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    1 ableton
-   0 alignment
-   0 analysis
+   0 alignment-dsp
+   0 analysis-dsp
    6 audio
    4 audio-device
    7 chord-chart
    9 color-palette
    0 daslight
-   0 delay
+   0 delay-dsp
    0 dmx
    0 dmx-artnet
-   0 drum-trigger
+   0 drum-trigger-dsp
   13 dsp-core
-   0 dynamics-processing
+   0 dynamics-dsp
    0 effect-stack
    0 engine
    2 engraver
-   2 eq
+   2 eq-dsp
    1 finale-import
    0 gdtf
    2 graph-engine
@@ -39,30 +39,30 @@
    1 lyric-alignment
    0 lyrics
    2 metronome
-   0 mic-modeling
+   0 mic-modeling-dsp
    0 midi
-   0 modulation
-   0 multiband
+   0 modulation-dsp
+   0 multiband-dsp
    8 music-catalog
    2 offline-device
-   2 pitch-shifting
+   2 pitch-dsp
    1 pro-tools
   15 processor
    0 project-conversion
-   0 reverb
+   0 reverb-dsp
    1 rpp
-   0 saturation
+   0 saturation-dsp
    4 song-map
    2 sound-card
    1 studio-engine
    2 system-clock
    5 telemetry
   17 time
-   0 transient
+   0 transient-dsp
    6 transport
    0 transport-conformance
    2 transport-engine
    0 transport-fake
    0 video
-   0 vocal-leveling
+   0 vocal-leveling-dsp
    0 xtask
