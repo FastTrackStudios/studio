@@ -26,6 +26,7 @@ contract-allow = ["architect", "schemars", "serde", "thiserror"]
 
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
+ableton = { path = "features/project/import/ableton" }
 alignment = { path = "features/dsp/alignment/alignment" }
 analysis = { path = "features/dsp/analysis/analysis" }
 audio = { path = "foundation/audio" }
@@ -45,6 +46,7 @@ eq = { path = "features/dsp/eq/eq" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
+interchange = { path = "features/project/import/interchange" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 light-beams = { path = "features/lighting/fixtures/light-beams" }
 light-colour = { path = "features/lighting/effects/light-colour" }
@@ -56,6 +58,7 @@ light-show = { path = "features/lighting/shows/light-show" }
 light-show-authoring = { path = "features/lighting/shows/light-show-authoring" }
 lighting-data = { path = "features/lighting/shared/lighting-data" }
 lighting-vocabulary = { path = "features/lighting/shared/lighting-vocabulary" }
+logic = { path = "features/project/import/logic" }
 lyric-alignment = { path = "features/music/lyrics/lyric-alignment" }
 lyrics = { path = "features/music/lyrics/lyrics" }
 metronome = { path = "features/project/transport/metronome" }
@@ -66,8 +69,11 @@ multiband = { path = "features/dsp/multiband/multiband" }
 music-catalog = { path = "features/music/shared/music-catalog" }
 offline-device = { path = "features/engine/devices/offline-device" }
 pitch-shifting = { path = "features/dsp/pitch/pitch-shifting" }
+pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
+project-conversion = { path = "features/project/import/project-conversion" }
 reverb = { path = "features/dsp/reverb/reverb" }
+rpp = { path = "features/project/import/rpp" }
 saturation = { path = "features/dsp/saturation/saturation" }
 song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }

@@ -1,0 +1,24 @@
+[package]
+name = "interchange"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Interchange formats: AAF and DAWproject, read and write"
+
+[package.metadata.style]
+kind = "library"
+
+[features]
+default = ["aaf", "dawproject"]
+aaf = ["dep:cfb"]
+dawproject = ["dep:roxmltree", "dep:zip"]
+
+[dependencies]
+cfb = { version = "0.10", optional = true }
+roxmltree = { version = "0.20", optional = true }
+thiserror = { workspace = true, features = ["std"] }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
+
+[dev-dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }

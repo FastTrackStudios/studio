@@ -1,0 +1,16 @@
+[package]
+name = "ableton"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Ableton Live sets (.als, .adg, .alc): read and write Live 12 XML, devices, tempo and setlists"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+flate2 = "1"
+quick-xml = "0.41"
+roxmltree = "0.20"
+thiserror = { workspace = true, features = ["std"] }
