@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "The engine process: audio, MIDI, DMX and video out. For now it starts, reports how long that took, and exits"
+description = "The engine process, serving its actions over HTTP and MCP, and the command line that talks to it"
 
 [package.metadata.style]
 kind = "app"
@@ -14,5 +14,16 @@ kind = "app"
 telemetry = { workspace = true, features = ["setup"] }
 studio-engine.workspace = true
 # The contracts whose handles the engine is made of.
+transport.workspace = true
 time.workspace = true
 tracing.workspace = true
+axum = { workspace = true, features = ["http1", "json", "tokio"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "macros"] }
+serde_json.workspace = true
+# The command line's client: already built for the OTLP exporter.
+reqwest = { workspace = true, features = ["blocking"] }
+
+[dev-dependencies]
+hound.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
+serde_json.workspace = true

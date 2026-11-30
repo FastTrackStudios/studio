@@ -13,21 +13,32 @@ kind = "assembly"
 # Contracts: what the apps are handed.
 time.workspace = true
 processor.workspace = true
+audio.workspace = true
+transport.workspace = true
+audio-device.workspace = true
+# Metric names.
+telemetry.workspace = true
 # Implementations: named here and nowhere else.
 system-clock.workspace = true
 graph-engine.workspace = true
-# `Traced`: a span round every service call, added once, here.
-architect = { workspace = true, features = ["tracing"] }
+transport-engine.workspace = true
+metronome.workspace = true
+offline-device.workspace = true
+sound-card.workspace = true
+# `Traced`: a span round every service call, added once, here. `BlockStats`
+# as JSON for whoever reports the meters.
+architect = { workspace = true, features = ["tracing", "rt", "serde"] }
+serde = { workspace = true, features = ["std"] }
+thiserror = { workspace = true, features = ["std"] }
+hound.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 # The graph tests (tests/graph): every media kind through one graph, with
 # the spike's toy processors as test-only modules.
-audio.workspace = true
 midi.workspace = true
 dmx.workspace = true
 video.workspace = true
-telemetry.workspace = true
-architect = { workspace = true, features = ["rt", "tracing"] }
 divan.workspace = true
 
 [[bench]]

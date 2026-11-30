@@ -1,22 +1,22 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
-   4 audio
-   2 audio-device
+   6 audio
+   4 audio-device
    0 dmx
    0 engine
    2 graph-engine
-   0 metronome
+   2 metronome
    0 midi
-   0 offline-device
+   2 offline-device
   15 processor
-   0 sound-card
+   2 sound-card
    1 studio-engine
    2 system-clock
    3 telemetry
   17 time
-   4 transport
+   6 transport
    0 transport-conformance
-   0 transport-engine
+   2 transport-engine
    0 transport-fake
    0 video
    0 xtask

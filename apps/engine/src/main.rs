@@ -1,11 +1,26 @@
-//! The engine process. For now it sets up telemetry, builds the engine,
-//! reports how long that took, and exits. Step 1 gives it a sound card and
-//! actions over HTTP and MCP.
+//! The engine process, and the command line that talks to it.
+//!
+//! ```text
+//! engine [serve] [--addr 127.0.0.1:7410] [--output card|offline] [--block 256]
+//! engine play | stop | seek <seconds> | status | stats
+//! engine render --seconds <n> --out <file.wav>      (the offline output only)
+//! engine do <action> [field=value…]                   any action, e.g. `do set_tempo bpm=90`
+//! engine actions                                     every action, from the engine's schema
+//! ```
+//!
+//! `serve` runs the engine and serves it over HTTP (routes in `http.rs`) and
+//! MCP (`POST /mcp`). Every other command is a client of a running engine,
+//! at `STUDIO_ENGINE` (default `http://127.0.0.1:7410`). Every front end
+//! sends the same `TransportAction` value to the one `execute`.
+
+mod cli;
+mod http;
 
 use std::{process::ExitCode, time::Instant};
 
-use telemetry::metric;
-use time::Clock;
+/// Where the engine listens unless told otherwise: free on the machines it
+/// was chosen on, and not 8191 or 4000 (the demo).
+pub const DEFAULT_ADDR: &str = "127.0.0.1:7410";
 
 fn main() -> ExitCode {
     // An app is where reading the computer's clock is allowed: everything
@@ -19,12 +34,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let engine = studio_engine::build();
-    tracing::info!(
-        { metric::ENGINE_STARTS } = 1_u64,
-        { metric::ENGINE_START_MS } = began.elapsed().as_secs_f64() * 1_000.0,
-        clock_seconds = engine.clock.elapsed().0,
-        "engine started"
-    );
-    ExitCode::SUCCESS
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let outcome = match args.first().map(String::as_str) {
+        None | Some("serve") => http::serve(http::Options::parse(args.get(1..).unwrap_or_default()), began),
+        Some(_) => cli::run(&args),
+    };
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("engine: {why}");
+            ExitCode::FAILURE
+        }
+    }
 }

@@ -1,0 +1,231 @@
+//! The app's test: the real binary, serving on a free port with the offline
+//! output, driven by its own command line and over MCP. It plays, seeks and
+//! renders, and the click's samples land on the beat; the meters report
+//! every processor with nothing over budget.
+
+use std::{
+    io::{BufRead, BufReader},
+    process::{Child, Command, Output, Stdio},
+};
+
+use serde_json::{Value, json};
+
+const BIN: &str = env!("CARGO_BIN_EXE_engine");
+
+/// A running engine. Killed (by its own PID) when dropped.
+struct Engine {
+    child: Child,
+    url: String,
+}
+
+impl Engine {
+    /// `engine serve` on a port the system picks, so it's free.
+    fn start() -> Engine {
+        let child = Command::new(BIN)
+            .args(["serve", "--addr", "127.0.0.1:0", "--output", "offline", "--block", "512"])
+            .env("OTEL_SDK_DISABLED", "true") // no exporting from tests
+            .env("RUST_LOG", "info")
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the engine binary starts");
+        // Made first, so it's killed even if what follows fails.
+        let mut engine = Engine { child, url: String::new() };
+        let stderr = engine.child.stderr.take().expect("stderr is piped");
+        let mut lines = BufReader::new(stderr)
+            .lines()
+            .map_while(Result::ok)
+            .map(|line| without_colour(&line));
+        let listening = lines
+            .by_ref()
+            .find(|line| line.contains("engine listening"))
+            .expect("the engine says where it listens");
+        let address = listening
+            .split("address=")
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .expect("an address");
+        assert!(
+            listening.contains("engine_start_ms="),
+            "it reports how long it took to start: {listening}"
+        );
+        engine.url = format!("http://{address}");
+        // Keep reading, so a full pipe never stops the engine.
+        std::thread::spawn(move || lines.for_each(drop));
+        engine
+    }
+
+    /// Run `engine <args>` against this engine.
+    fn cli(&self, args: &[&str]) -> Output {
+        Command::new(BIN)
+            .args(args)
+            .env("STUDIO_ENGINE", &self.url)
+            .env("OTEL_SDK_DISABLED", "true")
+            .output()
+            .expect("the command line runs")
+    }
+
+    /// `engine <args>`, which must succeed; its standard output.
+    fn ok(&self, args: &[&str]) -> String {
+        let out = self.cli(args);
+        assert!(out.status.success(), "engine {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    fn get(&self, path: &str) -> Value {
+        let text = reqwest::blocking::get(format!("{}{path}", self.url))
+            .and_then(|r| r.text())
+            .expect("the engine answers");
+        serde_json::from_str(&text).expect("JSON")
+    }
+
+    fn mcp(&self, id: u64, method: &str, params: Value) -> Value {
+        let request = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let client = reqwest::blocking::Client::new();
+        let sent = client
+            .post(format!("{}/mcp", self.url))
+            .header("content-type", "application/json")
+            .body(request.to_string())
+            .send();
+        serde_json::from_str(&sent.and_then(|r| r.text()).expect("the engine answers MCP")).expect("JSON")
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // It may have gone already; either way it's stopped and reaped.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// `line` without the terminal's colour codes (`ESC [ … m`).
+fn without_colour(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            chars.by_ref().find(|c| *c == 'm');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The metronome's click, computed here from its definition: 20 ms of a
+/// 1 kHz tone at 0.5, dying away in a straight line.
+fn click(n: usize) -> f32 {
+    let length = 960.0;
+    (0.5 * (1.0 - n as f64 / length) * (std::f64::consts::TAU * 1_000.0 * n as f64 / 48_000.0).cos()) as f32
+}
+
+#[test]
+fn it_plays_seeks_and_renders_a_click_on_the_beat_and_meters_every_processor() {
+    let engine = Engine::start();
+    assert!(engine.ok(&["status"]).contains("stopped at 0.000 s"), "{}", engine.ok(&["status"]));
+
+    engine.ok(&["seek", "0.25"]);
+    engine.ok(&["play"]);
+    let refused = engine.cli(&["play"]);
+    assert!(
+        !refused.status.success() && String::from_utf8_lossy(&refused.stderr).contains("already_playing"),
+        "a second play is refused"
+    );
+
+    // One second from 12,000 on the timeline at 120 bpm: beats at 24,000 and
+    // 48,000, 12,000 and 36,000 frames into the render.
+    let wav = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("engine-render.wav");
+    let said = engine.ok(&["render", "--seconds", "1", "--out", wav.to_str().expect("a UTF-8 path")]);
+    assert!(said.contains("real time"), "{said}");
+    let mut reader = hound::WavReader::open(&wav).expect("a WAV file");
+    assert_eq!((reader.spec().channels, reader.spec().sample_rate), (2, 48_000));
+    let samples: Vec<f32> = reader.samples::<f32>().map(|sample| sample.expect("a sample")).collect();
+    let (left, right): (Vec<f32>, Vec<f32>) = samples.as_chunks::<2>().0.iter().map(|[left, right]| (*left, *right)).unzip();
+    assert_eq!(left.len(), 48_000);
+    assert_eq!(left, right, "both channels click");
+    let mut expected = vec![0.0; 48_000];
+    for onset in [12_000, 36_000] {
+        expected[onset..onset + 960]
+            .iter_mut()
+            .enumerate()
+            .for_each(|(n, sample)| *sample = click(n));
+    }
+    let wrong = left.iter().zip(&expected).position(|(got, want)| got != want);
+    assert_eq!(
+        wrong.map(|n| (n, left[n], expected[n])),
+        None,
+        "(frame, got, wanted): clicks on 12,000 and 36,000 only"
+    );
+
+    assert!(
+        engine.ok(&["status"]).contains("playing at 1.250 s (beat 2.50)"),
+        "{}",
+        engine.ok(&["status"])
+    );
+
+    let stats = engine.get("/stats");
+    let meters = stats["processors"].as_array().expect("a list of meters");
+    let names: Vec<&str> = meters.iter().map(|meter| meter["name"].as_str().unwrap_or("?")).collect();
+    assert_eq!(names, ["graph", "transport", "metronome", "outlet", "wake-up lateness"]);
+    for meter in meters {
+        assert!(
+            meter["stats"]["blocks"].as_u64() >= Some(94),
+            "{} counted every block: {meter}",
+            names[0]
+        );
+        assert_eq!(meter["stats"]["over_budget"], 0, "nothing over budget: {meter}");
+    }
+}
+
+#[test]
+fn its_actions_are_tools_over_mcp() {
+    let engine = Engine::start();
+    let init = engine.mcp(1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
+    assert_eq!(init["result"]["serverInfo"]["name"], "studio-engine");
+
+    let tools = engine.mcp(2, "tools/list", json!({}));
+    let names: Vec<&str> = tools["result"]["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    for name in [
+        "play",
+        "stop",
+        "seek",
+        "set_tempo",
+        "set_loop_range",
+        "set_looping",
+        "set_metronome",
+        "status",
+    ] {
+        assert!(names.contains(&name), "{name} is missing from {names:?}");
+    }
+
+    let called = engine.mcp(3, "tools/call", json!({ "name": "seek", "arguments": { "seconds": 2.0 } }));
+    assert_eq!(called["result"]["isError"], false, "{called}");
+    let refused = engine.mcp(4, "tools/call", json!({ "name": "stop", "arguments": {} }));
+    assert_eq!(
+        (
+            refused["result"]["isError"].clone(),
+            refused["result"]["content"][0]["text"].clone()
+        ),
+        (json!(true), json!("not playing"))
+    );
+    // Time moves on the offline output only while it renders; run one block so the seek lands.
+    engine.ok(&[
+        "render",
+        "--seconds",
+        "0.01",
+        "--out",
+        std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("mcp.wav")
+            .to_str()
+            .unwrap_or("mcp.wav"),
+    ]);
+    let status = engine.mcp(5, "tools/call", json!({ "name": "status", "arguments": {} }));
+    let text: Value = serde_json::from_str(status["result"]["content"][0]["text"].as_str().unwrap_or("{}")).expect("status as JSON");
+    assert_eq!(text["transport"]["anchor"], 96_000, "sought to 2 s");
+    assert_eq!(engine.mcp(6, "nonsense", json!({}))["error"]["code"], -32601);
+}
