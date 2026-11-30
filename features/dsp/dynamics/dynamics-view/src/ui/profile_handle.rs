@@ -4,7 +4,7 @@
 //! engine params on linked curves; the 1176's INPUT writes three; the LA-2A's
 //! GAIN writes one, but only over the slice of its range the unit can reach.
 //! `comp-profiles` already describes all of that as data
-//! ([`eq_dsp::profiles::core::ParamMapping`]); what was missing was a
+//! ([`eq::profiles::core::ParamMapping`]); what was missing was a
 //! [`ParamHandle`] that a widget can turn.
 //!
 //! [`profile_control_handle`] builds one per [`ProfileControl`], so every
@@ -22,7 +22,7 @@
 
 use std::sync::Arc;
 
-use {eq_dsp::profiles::core::{ParamMapping, Profile, ProfileControl}, dynamics_dsp::comp::profiles::map_control_value};
+use {eq::profiles::core::{ParamMapping, Profile, ProfileControl}, dynamics_dsp::comp::profiles::map_control_value};
 use fts_audio_ui::ParamHandle;
 use nice_plug::prelude::ParamPtr;
 use nice_plug_dioxus::prelude::ParamContext;

@@ -4,12 +4,12 @@
 //! switches, and stepped selectors. The active theme determines the
 //! visual presentation (skeuomorphic, minimal, `FastTrack` branded, etc.).
 
-use eq_dsp::profiles::api_550a::Api550aProfile;
-use eq_dsp::profiles::core::{ParamMapping, Profile};
-use eq_dsp::profiles::neve_1073::Neve1073Profile;
-use eq_dsp::profiles::pultec::PultecProfile;
-use eq_dsp::profiles::ssl_e::SslEProfile;
-use eq_dsp::profiles::ssl_g::SslGProfile;
+use eq::profiles::api_550a::Api550aProfile;
+use eq::profiles::core::{ParamMapping, Profile};
+use eq::profiles::neve_1073::Neve1073Profile;
+use eq::profiles::pultec::PultecProfile;
+use eq::profiles::ssl_e::SslEProfile;
+use eq::profiles::ssl_g::SslGProfile;
 use nice_plug_dioxus::prelude::*;
 
 fn control_range_label(mapping: &ParamMapping) -> String {
@@ -99,7 +99,7 @@ pub fn SslGProfileView() -> Element {
 fn hardware_profile_layout(
     name: &'static str,
     id: &'static str,
-    controls: &'static [eq_dsp::profiles::ProfileControl],
+    controls: &'static [eq::profiles::ProfileControl],
     low_label: &'static str,
     low_note: &'static str,
     high_label: &'static str,

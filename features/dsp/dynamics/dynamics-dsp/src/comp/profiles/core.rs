@@ -1,5 +1,5 @@
-//! Profile trait and types — re-exported from eq-profiles core.
+//! Profile trait and types — from the `eq` contract's profiles.
 //!
 //! All plugin categories share the same profile abstraction.
 
-pub(crate) use eq_dsp::profiles::core::{Constraint, ParamMapping, Profile, ProfileControl};
+pub(crate) use eq::profiles::core::{Constraint, ParamMapping, Profile, ProfileControl};

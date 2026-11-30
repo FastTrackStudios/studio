@@ -19,7 +19,7 @@ meters = ["dsp-core/meter", "dep:nice-plug-dioxus", "dep:parking_lot"]
 fx-stack = ["dep:effect-stack", "dep:parking_lot"]
 fx-comp = ["fx-stack", "dep:dynamics-dsp", "dsp-core/audio"]
 fx-delay = ["fx-stack", "dep:delay", "dep:delay-dsp", "dsp-core/audio"]
-fx-eq = ["fx-stack", "dep:eq-dsp", "dsp-core/audio"]
+fx-eq = ["fx-stack", "dep:eq-dsp", "dep:eq", "dsp-core/audio"]
 fx-limiter = []
 fx-mic = ["dep:mic-modeling-dsp"]
 fx-modulation = ["dep:modulation-dsp", "dsp-core/audio", "dep:parking_lot"]
@@ -38,6 +38,8 @@ dynamics-dsp = { workspace = true, optional = true }
 delay = { workspace = true, optional = true }
 delay-dsp = { workspace = true, optional = true }
 eq-dsp = { workspace = true, optional = true }
+# The EQ's models (`model_id`, `model_name`).
+eq = { workspace = true, optional = true }
 mic-modeling-dsp = { workspace = true, optional = true }
 modulation-dsp = { workspace = true, optional = true }
 reverb = { workspace = true, optional = true }

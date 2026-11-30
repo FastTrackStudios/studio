@@ -25,7 +25,7 @@ static API_550A_CONTROLS: [ProfileControl; 6] = [
         label: "Low Frequency",
         mapping: ParamMapping::Stepped {
             param: "api_low_freq",
-            values: &[50.0, 100.0, 200.0, 400.0],
+            values: crate::hardware::API_LOW_HZ,
             labels: &["50", "100", "200", "400"],
         },
     },
@@ -42,7 +42,7 @@ static API_550A_CONTROLS: [ProfileControl; 6] = [
         label: "Mid Frequency",
         mapping: ParamMapping::Stepped {
             param: "api_mid_freq",
-            values: &[400.0, 800.0, 1500.0, 3000.0, 5000.0],
+            values: crate::hardware::API_MID_HZ,
             labels: &["400", "800", "1.5k", "3k", "5k"],
         },
     },
@@ -59,7 +59,7 @@ static API_550A_CONTROLS: [ProfileControl; 6] = [
         label: "High Frequency",
         mapping: ParamMapping::Stepped {
             param: "api_high_freq",
-            values: &[5000.0, 7000.0, 10000.0, 12500.0, 15000.0],
+            values: crate::hardware::API_HIGH_HZ,
             labels: &["5k", "7k", "10k", "12.5k", "15k"],
         },
     },

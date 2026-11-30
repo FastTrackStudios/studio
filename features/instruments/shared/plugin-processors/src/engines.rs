@@ -177,22 +177,8 @@ pub mod eq {
     /// Bands in the engine.
     pub const BANDS: usize = eq_dsp::engine::EQ_BANDS;
 
-    /// The canonical shapes, by index (`eq::design::slope::FilterShape`).
-    pub const SHAPES: &[&str] = &[
-        "Bell",
-        "Low Shelf",
-        "High Shelf",
-        "Low Cut",
-        "High Cut",
-        "Notch",
-        "Band Pass",
-        "Tilt Shelf",
-        "Flat Tilt",
-        "All Pass",
-        "Band Shelf",
-        "Shelf Alt",
-        "Band Pass Alt",
-    ];
+    /// The canonical shapes, by index: the `eq` contract's.
+    pub const SHAPES: &[&str] = ::eq::SHAPES;
 
     /// Per band, in target order.
     const FIELDS: usize = 7;

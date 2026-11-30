@@ -3,7 +3,7 @@
 //! This is a generic renderer that takes a `Profile` definition and creates
 //! appropriate UI controls for each `ProfileControl` entry.
 
-use {eq_dsp::profiles::core::{ParamMapping, Profile}, dynamics_dsp::comp::profiles::map_control_value};
+use {eq::profiles::core::{ParamMapping, Profile}, dynamics_dsp::comp::profiles::map_control_value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProfileSkin {

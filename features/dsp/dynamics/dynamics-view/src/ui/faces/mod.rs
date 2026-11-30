@@ -16,7 +16,7 @@ pub mod units;
 
 use std::sync::Arc;
 
-use eq_dsp::profiles::core::Profile;
+use eq::profiles::core::Profile;
 use fts_audio_ui::ParamHandle;
 use fts_audio_ui::shell::ShellItem;
 use nice_plug_dioxus::prelude::ParamContext;
@@ -96,7 +96,7 @@ pub fn rail_items(profile_index: usize) -> Vec<ShellItem> {
                 .iter()
                 .filter_map(|id| {
                     dynamics_dsp::comp::profiles::profile_by_id(id)
-                        .map(eq_dsp::profiles::core::Profile::name)
+                        .map(eq::profiles::core::Profile::name)
                 })
                 .collect();
             let label = if names.len() > 1 {

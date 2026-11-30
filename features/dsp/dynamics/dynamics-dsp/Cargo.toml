@@ -11,7 +11,8 @@ kind = "library"
 
 [dependencies]
 dsp-core = { workspace = true, features = ["audio"] }
-eq-dsp.workspace = true
+# The profile trait the compressor's profiles implement.
+eq.workspace = true
 libm = { version = "0.2", default-features = false }
 
 [dev-dependencies]

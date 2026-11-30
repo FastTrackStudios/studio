@@ -80,7 +80,9 @@ editing = { path = "features/project/editing-tools/editing" }
 effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
 engraver = { path = "features/music/engraving/engraver" }
+eq = { path = "features/dsp/eq/eq" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
+eq-engine = { path = "features/dsp/eq/eq-engine" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 event-dsp = { path = "features/project/editing-tools/event-dsp" }
 face = { path = "features/ui/kit/face" }
@@ -151,6 +153,7 @@ mixer-view = { path = "features/project/mixer/mixer-view" }
 mixer-view-model = { path = "features/project/mixer/mixer-view-model" }
 modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
 modulation-view = { path = "features/dsp/modulation/modulation-view" }
+multiband = { path = "features/dsp/multiband/multiband" }
 multiband-dsp = { path = "features/dsp/multiband/multiband-dsp" }
 music-catalog = { path = "features/music/shared/music-catalog" }
 nam-library = { path = "features/instruments/neural-amps/nam-library" }

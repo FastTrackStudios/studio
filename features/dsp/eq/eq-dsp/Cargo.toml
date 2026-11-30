@@ -10,6 +10,8 @@ description = "The equalizer: filter designs, the EQ engine, dynamic bands, hard
 kind = "library"
 
 [dependencies]
+# Its tables: the band count, the Pultec's positions.
+eq.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }
 once_cell = "1.20"
 parking_lot = "0.12"

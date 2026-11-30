@@ -2,8 +2,11 @@
 //!
 //! This module defines the core abstraction that all profiles implement.
 
-use std::ops::RangeInclusive;
+use core::ops::RangeInclusive;
 
+// conformance:none. A table, not a service: each implementation returns
+// constant data, and the contract's tests check every profile's (unique ids,
+// a label per step); the compressor's are checked in `dynamics-dsp`.
 /// A hardware profile — defines what controls exist and how they map to DSP params.
 pub trait Profile {
     /// Unique identifier for this profile.

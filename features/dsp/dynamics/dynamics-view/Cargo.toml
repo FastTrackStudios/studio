@@ -22,10 +22,10 @@ comp-native = ["comp-ui", "dep:plugin-core", "plugin-core/fx-comp", "plugin-core
 
 [dependencies]
 # To redirect to the `dynamics` contract once it exists: the face reads the
-# compressor's parameters and profiles from the library today (and the EQ's,
-# for its side-chain EQ, from eq-dsp).
+# compressor's parameters and profiles from the library today. The profile
+# trait is the `eq` contract's.
 dynamics-dsp.workspace = true
-eq-dsp.workspace = true
+eq.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true
 peniko.workspace = true

@@ -22,9 +22,9 @@ saturate-native = ["saturate-ui", "dep:plugin-core", "plugin-core/fx-saturate", 
 # Kept: the face draws each profile's transfer curve by running the engine's
 # own stage (`saturation_dsp::profiles::apply`, `DigitalStage`): the same
 # maths as the sound. Its profile tables move to a `saturation` contract
-# later. `multiband-dsp` for its band count (`MAX_BANDS`).
+# later. The `multiband` contract for its band count (`MAX_BANDS`).
 saturation-dsp.workspace = true
-multiband-dsp.workspace = true
+multiband.workspace = true
 dsp-core.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true

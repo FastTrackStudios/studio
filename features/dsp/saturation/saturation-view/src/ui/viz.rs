@@ -1213,7 +1213,7 @@ fn band_edges(view: &MultibandSatView) -> Vec<(&BandView, Option<f64>, Option<f6
         .bands
         .len()
         .min(cuts.len().saturating_add(1))
-        .min(multiband_dsp::MAX_BANDS);
+        .min(multiband::MAX_BANDS);
     view.bands
         .iter()
         .take(count)
