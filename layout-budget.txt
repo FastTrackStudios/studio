@@ -40,6 +40,7 @@
    7 fx-chain
    0 gdtf
    2 graph-engine
+   0 group
    0 hits-dsp
    1 interchange
   12 item
@@ -72,7 +73,8 @@
   11 mic-modeling-dsp
    0 mic-modeling-view
    1 midi
-   7 mixer
+   0 mix-snapshot
+   8 mixer
   11 modulation-dsp
    0 modulation-view
    1 multiband-dsp
@@ -94,9 +96,10 @@
    1 project-conformance
    0 project-conversion
    2 project-document
+   0 render
   13 reverb-dsp
    0 reverb-view
-   9 routing
+  10 routing
    4 rpp
    2 rpp-to-project
    3 sample-stream
@@ -125,9 +128,10 @@
    0 timecode
    0 timeline
    0 timeline-state
-  17 track
+  18 track
    1 track-conformance
    2 track-fader
+   0 track-template
    2 transient-dsp
    7 transport
    0 transport-bar

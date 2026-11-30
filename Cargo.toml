@@ -68,6 +68,7 @@ fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
 fx-chain = { path = "features/project/fx-chain/fx-chain" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
+group = { path = "features/project/groups/group" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
@@ -98,6 +99,7 @@ metronome = { path = "features/project/transport/metronome" }
 mic-modeling-dsp = { path = "features/dsp/mic-modeling/mic-modeling-dsp" }
 mic-modeling-view = { path = "features/dsp/mic-modeling/mic-modeling-view" }
 midi = { path = "foundation/midi" }
+mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mixer = { path = "features/project/mixer/mixer" }
 modulation-dsp = { path = "features/dsp/modulation/modulation-dsp" }
 modulation-view = { path = "features/dsp/modulation/modulation-view" }
@@ -120,6 +122,7 @@ project = { path = "features/project/document/project" }
 project-conformance = { path = "features/project/document/project-conformance" }
 project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
+render = { path = "features/project/render/render" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 reverb-view = { path = "features/dsp/reverb/reverb-view" }
 routing = { path = "features/project/routing/routing" }
@@ -154,6 +157,7 @@ timeline-state = { path = "features/project/transport/timeline-state" }
 track = { path = "features/project/tracks/track" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }
+track-template = { path = "features/project/track-templates/track-template" }
 transient-dsp = { path = "features/dsp/transient/transient-dsp" }
 transport = { path = "features/project/transport/transport" }
 transport-bar = { path = "features/project/transport/transport-bar" }

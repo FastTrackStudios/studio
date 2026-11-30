@@ -5714,6 +5714,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "36119f3a540b086b4e436bb2b588cf98a68863470e0e880f4d0842f112a3183a"
 
 [[package]]
+name = "group"
+version = "0.1.0"
+dependencies = [
+ "mixer",
+ "routing",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "gtk"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8077,6 +8090,10 @@ dependencies = [
  "wasi 0.11.1+wasi-snapshot-preview1",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "mix-snapshot"
+version = "0.1.0"
 
 [[package]]
 name = "mixer"
@@ -10970,6 +10987,10 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "render"
+version = "0.1.0"
 
 [[package]]
 name = "renderdoc-sys"
@@ -14009,6 +14030,10 @@ dependencies = [
  "processor-conformance",
  "time 0.1.0",
 ]
+
+[[package]]
+name = "track-template"
+version = "0.1.0"
 
 [[package]]
 name = "transient-dsp"
