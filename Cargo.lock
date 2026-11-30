@@ -11026,6 +11026,7 @@ dependencies = [
  "parking_lot",
  "reverb",
  "reverb-dsp",
+ "saturation",
  "saturation-dsp",
  "theme",
 ]
@@ -11109,6 +11110,7 @@ dependencies = [
  "libm",
  "reverb",
  "reverb-dsp",
+ "saturation",
  "saturation-dsp",
  "transient-dsp",
 ]
@@ -12805,12 +12807,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "saturation"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "saturation-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
  "effect-stack",
  "libm",
+ "saturation",
+]
+
+[[package]]
+name = "saturation-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "saturation",
+ "saturation-dsp",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -12829,10 +12855,12 @@ dependencies = [
  "multiband-dsp",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
  "plugin-editor",
+ "saturation",
  "saturation-dsp",
  "serde_json",
  "theme",
@@ -14105,6 +14133,8 @@ dependencies = [
  "rpp-to-project",
  "sampler-bank",
  "sampler-engine",
+ "saturation",
+ "saturation-engine",
  "schemars",
  "serde",
  "serde_json",

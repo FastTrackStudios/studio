@@ -16,6 +16,8 @@ default = ["std"]
 std = []
 
 [dependencies]
+# The profiles, curves and band count: the contract's.
+saturation.workspace = true
 dsp-core.workspace = true
 libm = { version = "0.2", default-features = false }
 

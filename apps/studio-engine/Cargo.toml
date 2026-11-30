@@ -61,6 +61,7 @@ plugin-host.workspace = true
 reverb-engine.workspace = true
 reverb.workspace = true
 reverb-dsp.workspace = true
+saturation-engine.workspace = true
 synth-engine.workspace = true
 synth-dsp.workspace = true
 sampler-engine.workspace = true
@@ -85,6 +86,8 @@ tracing.workspace = true
 comping.workspace = true
 # Hosted effects through the fake host's two made-up plug-ins (tests/effects.rs).
 plugin-host-fake.workspace = true
+# The saturator's parameter numbers (tests/effects.rs).
+saturation.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
 routing.workspace = true

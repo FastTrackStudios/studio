@@ -20,7 +20,7 @@ files = ["std", "dep:facet", "dep:facet-styx"]
 gate = ["dep:dynamics-dsp"]
 # The transient shaper (attack and sustain). no_std.
 transient = ["dep:transient-dsp"]
-saturate = ["dep:saturation-dsp"]
+saturate = ["dep:saturation", "dep:saturation-dsp"]
 eq = ["std", "dep:eq-dsp", "dsp-core/audio"]
 comp = ["std", "dep:dynamics-dsp"]
 delay = ["std", "dep:delay", "dep:delay-dsp", "dsp-core/audio"]
@@ -40,5 +40,6 @@ facet-styx = { version = "5.0.0-rc.7", optional = true }
 libm = "0.2"
 reverb = { workspace = true, optional = true }
 reverb-dsp = { workspace = true, optional = true }
+saturation = { workspace = true, optional = true }
 saturation-dsp = { workspace = true, optional = true }
 transient-dsp = { workspace = true, optional = true }

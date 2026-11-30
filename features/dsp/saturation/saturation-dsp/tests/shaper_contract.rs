@@ -7,7 +7,8 @@
 //! — louder in must never mean quieter out. Neither property was tested, and
 //! `Diode` honours neither.
 
-use saturation_dsp::preamp::SideShaper;
+use saturation::SideShaper;
+use saturation_dsp::preamp::Shape;
 
 const SHAPERS: [(&str, SideShaper); 6] = [
     ("Clean", SideShaper::Clean),

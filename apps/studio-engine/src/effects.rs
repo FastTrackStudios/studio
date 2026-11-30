@@ -13,10 +13,15 @@
 //! | id | what | takes |
 //! |---|---|---|
 //! | `fts:reverb` | `reverb-engine`: the `reverb` contract's parameters, by number in its list | sound |
+//! | `fts:saturation` | `saturation-engine`: the `saturation` contract's parameters, by number in its list | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
 //! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
 //! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON) | sound and MIDI |
 //! | `fts:gain`, `fts:eq`, `fts:comp`, `fts:delay`, `fts:gate`, `fts:drive`, `fts:transient` | that one signal block, run by `signal-engine` | sound |
+//!
+//! `fts:drive` is not the saturator: it's the signal block's bare preamp
+//! (one shaper, drive in dB, five parameters of its own), and
+//! `fts:saturation` is the profiled saturator.
 
 use std::{path::Path, sync::Arc};
 
@@ -90,7 +95,7 @@ pub fn takes(slot: &Slot, hosting: Option<&Hosting>) -> Takes {
         match id.id.as_str() {
             "synth" | "sampler" => return Takes::Midi,
             "signal" => return Takes::AudioAndMidi,
-            name if name == "reverb" || BLOCKS.contains(&name) => return Takes::Audio,
+            name if ["reverb", "saturation"].contains(&name) || BLOCKS.contains(&name) => return Takes::Audio,
             // Another built-in: the host's to describe, if one runs.
             _ => {}
         }
@@ -143,6 +148,18 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
                 parameters: Box::new(move |values: &[ParamValue]| {
                     let _ = controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
                     controller.collect();
+                }),
+                instance: None,
+            });
+        }
+        "saturation" => {
+            let (controller, processor) = saturation_engine::Saturation::new(making.rate, making.max_frames);
+            return Ok(Made {
+                processor: Box::new(processor),
+                // The slot's values are all of them: one taken off goes back
+                // to the contract's default.
+                parameters: Box::new(move |values: &[ParamValue]| {
+                    controller.set_all(values.iter().map(|value| (value.index, Normalized::new(value.value))));
                 }),
                 instance: None,
             });

@@ -158,7 +158,7 @@ pub fn App() -> Element {
         // persisted id.
         if stage.profile.value().max(0) as usize != profile_index {
             let ptr = stage.profile.as_ptr();
-            let count = saturation_dsp::profiles::PROFILES.len();
+            let count = saturation::profiles::PROFILES.len();
             let normalized = if count > 1 {
                 profile_index as f32 / (count - 1) as f32
             } else {
@@ -205,8 +205,8 @@ pub fn App() -> Element {
     .collect();
 
     // One rail entry per family, badged with the space that is active in it.
-    let active_category = saturation_dsp::profiles::category_of(profile.id).map_or(0, |(c, _)| c);
-    let items: Vec<ShellItem> = saturation_dsp::profiles::CATEGORIES
+    let active_category = saturation::profiles::category_of(profile.id).map_or(0, |(c, _)| c);
+    let items: Vec<ShellItem> = saturation::profiles::CATEGORIES
         .iter()
         .enumerate()
         .map(|(index, category)| {
@@ -219,7 +219,7 @@ pub fn App() -> Element {
             // which one is showing — clicking cycles them, and nothing else
             // on the rail admits that.
             let at = if index == active_category {
-                saturation_dsp::profiles::category_of(profile.id).map_or(0, |(_, v)| v)
+                saturation::profiles::category_of(profile.id).map_or(0, |(_, v)| v)
             } else {
                 0
             };
@@ -234,7 +234,7 @@ pub fn App() -> Element {
     let params_for_id = ui.params.clone();
     let strip_host = StackHandle(ui.params.clone());
     let params_for_form = ui.params.clone();
-    let profile_count = saturation_dsp::profiles::PROFILES.len();
+    let profile_count = saturation::profiles::PROFILES.len();
     let accent = design.accent.to_string();
     let accent_for_form = accent.clone();
     let accent_for_eq = accent.clone();
@@ -258,7 +258,7 @@ pub fn App() -> Element {
                 selected: active_category,
                 accent: accent,
                 on_select_mods: move |(category, mods): (usize, fts_audio_ui::shell::RailModifiers)| {
-                    let index = saturation_dsp::profiles::rail_click_target(profile_index, category);
+                    let index = saturation::profiles::rail_click_target(profile_index, category);
                     if mods.shift() {
                         // Shift-click STACKS the circuit instead of replacing
                         // it: serial after the focused stage, or with

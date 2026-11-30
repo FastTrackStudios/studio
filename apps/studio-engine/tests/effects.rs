@@ -307,6 +307,25 @@ fn the_reverb_is_built_in_and_rings_on_after_the_click() {
 }
 
 #[test]
+fn the_saturator_is_built_in_late_by_its_declared_latency_and_dry_at_mix_0() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:saturation"));
+    // The Bluebox's oversampling at 48 kHz, declared on every profile.
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "saturation", latency: 37 }]);
+    let dry = dry(24_000);
+    let heard = from_the_start(&engine, 24_000);
+    assert!(heard[..37].iter().all(|sample| *sample == 0.0));
+    assert_ne!(heard[37..24_000], dry[..23_963], "a triode bends the click");
+    // Its mix through the slot's parameters: the mix's number in the
+    // `saturation` contract's list, all dry: the click itself, 37 frames on.
+    let mix = saturation::position(saturation::id::MIX).expect("the saturator has a mix") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: mix, value: 0.0 });
+    let later = from_the_start(&engine, 24_000);
+    assert_eq!(later[37..24_000], dry[..23_963]);
+}
+
+#[test]
 fn replacing_a_slots_effect_makes_the_new_one() {
     let host = Arc::new(FakeHost::new());
     let engine = engine(Some(&host));
