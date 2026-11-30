@@ -1,3 +1,769 @@
-//! TODO: what this contract is: its values, actions, the rule for each action, its errors.
+//! The lighting kind of item: a piece of a show on a track, built visibly
+//! from pieces on a timeline of its own, as a Daslight / myDMX 5 **Super
+//! Scene** is (`daslight/src/timeline.rs`, and the 186 KB sample show).
+//!
+//! - [`LightingItem`]: the item's inner timeline: [`Lane`]s top to bottom
+//!   and [`Clip`]s on them. A lane is Daslight's `TIMELINE` (locked,
+//!   muted), and may also name a [`Target`] (a group, a role, some
+//!   fixtures): then every clip on it plays on those fixtures. A clip is a
+//!   `BLOCK`: start and length, fade in and out, speed, an offset into its
+//!   content (`POSITION`), loop (`ALLOWLOOP`), and what it plays
+//!   ([`ClipContent`]): a cue from the show, a look (a Daslight scene), a
+//!   catalogue effect with its parameters, a colour/position/beam preset,
+//!   or another lighting item (a Super Scene inside a Super Scene). On top
+//!   of Daslight: an intensity, a blend, and a priority (Daslight's scene
+//!   `LTPPRIORITY`, moved onto the clip).
+//! - **Time is musical**: clip times are beats (quarter notes) from the
+//!   start of the item's content, turned into seconds through the
+//!   project's tempo map (`tempo-map`), so a tempo edit moves every clip
+//!   with the music. (Daslight keeps milliseconds against one grid BPM.)
+//! - [`LightingItem::contributions`]: given the item and a time, what each
+//!   clip contributes (its content, target, where in its content it is,
+//!   its level, blend and priority), in stacking order. The `show`
+//!   cooking turns contributions into fixture values; the view draws the
+//!   same list, so the two agree.
+//! - [`LightingItemAction`]: everything composing does; each comes down to
+//!   [`item::ItemAction::SetItemData`] (and [`item::ItemAction::AddItem`]
+//!   for grouping), as the audio kind's do, so the project document stores
+//!   lighting items like any other and two people editing two clips both
+//!   keep their change.
+//! - [`convert`]: a cue list to a timeline item and back.
 #![no_std]
 #![forbid(unsafe_code)]
+
+extern crate alloc;
+
+pub mod convert;
+mod data;
+mod play;
+
+use alloc::{
+    collections::BTreeMap,
+    string::String,
+    vec::Vec,
+};
+
+use fixture::ChanId;
+use item::{Item, ItemAction, ItemId, Items};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use show::{CueId, CueListId};
+
+pub use play::Contribution;
+
+/// What the lighting kind's items say they are.
+pub const KIND: &str = "lighting";
+/// The slowest and fastest a clip's content plays.
+pub const MIN_SPEED: f64 = 1.0 / 16.0;
+pub const MAX_SPEED: f64 = 16.0;
+/// How deep lighting items may nest inside each other.
+pub const MAX_NESTING: usize = 8;
+
+/// A lane's id within its item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+pub struct LaneId(pub u32);
+
+/// A clip's id within its item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+pub struct ClipId(pub u32);
+
+/// Who a lane or an effect plays on: the forms of `patch::Selection` an
+/// item names directly. (A full selection, with filters and ordering, is
+/// what a cue or a look carries.)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    /// A patch group by name.
+    Group(String),
+    /// A profile role ("Wash", "Movers"), bound per venue.
+    Role(String),
+    /// These fixtures, in this order.
+    Fixtures(Vec<ChanId>),
+}
+
+impl Target {
+    /// The same target as a selection.
+    #[must_use]
+    pub fn selection(&self) -> patch::Selection {
+        match self {
+            Target::Group(name) => patch::Selection::Group(name.clone()),
+            Target::Role(name) => patch::Selection::Role(name.clone()),
+            Target::Fixtures(chans) => patch::Selection::Chans(chans.clone()),
+        }
+    }
+}
+
+/// Which palette a preset is from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PresetKind {
+    Colour,
+    Position,
+    Beam,
+}
+
+/// What a clip plays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "content", rename_all = "snake_case")]
+pub enum ClipContent {
+    /// A cue of the show: its values and parts, as its cue list has it.
+    Cue { list: CueListId, cue: CueId },
+    /// A profile look by name (a Daslight scene).
+    Look { look: String },
+    /// A catalogue effect, with its page parameters (`depth`, `duty`) and
+    /// its loop length in bars.
+    Effect {
+        effect: String,
+        #[serde(default)]
+        bars: Option<f64>,
+        #[serde(default)]
+        params: BTreeMap<String, f64>,
+    },
+    /// A palette entry: a colour, a position, a beam look.
+    Preset { kind: PresetKind, name: String },
+    /// Another lighting item, played inside this one.
+    Item { item: ItemId },
+}
+
+/// How a clip's values meet what's under them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Blend {
+    /// The latest takes over what it sets; dimmers are highest-wins within
+    /// one priority (the show's own rule).
+    #[default]
+    Ltp,
+    /// Highest wins on every level-like attribute.
+    Htp,
+    /// Added to what's under it (a relative layer: a tilt wave on a
+    /// position).
+    Add,
+}
+
+/// One lane of an item's timeline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Lane {
+    pub id: LaneId,
+    pub name: String,
+    /// When set, every clip on the lane plays on these fixtures.
+    pub target: Option<Target>,
+    /// Plays nothing (Daslight's `DASTLMUTED`).
+    pub muted: bool,
+    /// Its clips can't be changed (Daslight's `DASTLLOCKED`).
+    pub locked: bool,
+}
+
+impl Lane {
+    pub fn new(id: LaneId, name: impl Into<String>) -> Lane {
+        Lane {
+            id,
+            name: name.into(),
+            target: None,
+            muted: false,
+            locked: false,
+        }
+    }
+}
+
+/// One clip on a lane. Times are beats from the start of the item's
+/// content.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Clip {
+    pub id: ClipId,
+    pub lane: LaneId,
+    pub start: f64,
+    pub length: f64,
+    pub content: ClipContent,
+    /// How far into its content it starts, in beats of content
+    /// (Daslight's `POSITION`).
+    pub offset: f64,
+    pub fade_in: f64,
+    pub fade_out: f64,
+    /// How fast its content plays: 1 as written, 2 twice as fast.
+    pub speed: f64,
+    /// Where in its cycle a looping effect starts, 0 to 1.
+    pub phase: f64,
+    /// 0 to 1: scales what it does to dimmers.
+    pub intensity: f64,
+    pub blend: Blend,
+    /// Higher is on top: a clip only overrides one at its priority or
+    /// below (Daslight's `LTPPRIORITY`; 2 is its normal).
+    pub priority: u8,
+    /// Its content repeats until the clip ends (Daslight's `ALLOWLOOP`),
+    /// every `loop_beats` beats of content if given, else the content's own
+    /// length (a nested item's).
+    pub looped: bool,
+    pub loop_beats: Option<f64>,
+    pub muted: bool,
+}
+
+impl Clip {
+    /// `content` on `lane` from `start` for `length` beats, at full
+    /// intensity, normal speed, priority 2, no fades.
+    pub fn new(id: ClipId, lane: LaneId, start: f64, length: f64, content: ClipContent) -> Clip {
+        Clip {
+            id,
+            lane,
+            start,
+            length,
+            content,
+            offset: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            speed: 1.0,
+            phase: 0.0,
+            intensity: 1.0,
+            blend: Blend::Ltp,
+            priority: 2,
+            looped: false,
+            loop_beats: None,
+            muted: false,
+        }
+    }
+
+    /// Where it ends, in beats.
+    #[must_use]
+    pub fn end(&self) -> f64 {
+        self.start + self.length
+    }
+
+    fn check(&self) -> Result<(), LightingItemError> {
+        let id = self.id;
+        let finite = [self.start, self.length, self.offset, self.fade_in, self.fade_out, self.speed, self.phase, self.intensity];
+        if finite.iter().any(|v| !v.is_finite()) || self.loop_beats.is_some_and(|b| !b.is_finite()) {
+            return Err(LightingItemError::NotFinite { clip: id });
+        }
+        if self.start < 0.0 || self.offset < 0.0 {
+            return Err(LightingItemError::BeforeTheStart { clip: id });
+        }
+        if self.length <= 0.0 || self.loop_beats.is_some_and(|b| b <= 0.0) {
+            return Err(LightingItemError::Empty { clip: id });
+        }
+        if self.fade_in < 0.0 || self.fade_out < 0.0 || self.fade_in + self.fade_out > self.length {
+            return Err(LightingItemError::FadesDontFit { clip: id });
+        }
+        if !(MIN_SPEED..=MAX_SPEED).contains(&self.speed) {
+            return Err(LightingItemError::SpeedOutOfRange { speed: self.speed });
+        }
+        if !(0.0..=1.0).contains(&self.phase) {
+            return Err(LightingItemError::PhaseOutOfRange { phase: self.phase });
+        }
+        if !(0.0..=1.0).contains(&self.intensity) {
+            return Err(LightingItemError::IntensityOutOfRange { intensity: self.intensity });
+        }
+        check_content(&self.content)
+    }
+}
+
+fn check_content(content: &ClipContent) -> Result<(), LightingItemError> {
+    let name = match content {
+        ClipContent::Look { look } => look,
+        ClipContent::Effect { effect, bars, params } => {
+            if bars.is_some_and(|b| !(b.is_finite() && b > 0.0)) || params.values().any(|v| !v.is_finite()) {
+                return Err(LightingItemError::BadParameter);
+            }
+            effect
+        }
+        ClipContent::Preset { name, .. } => name,
+        ClipContent::Cue { .. } | ClipContent::Item { .. } => return Ok(()),
+    };
+    if name.trim().is_empty() { Err(LightingItemError::NoName) } else { Ok(()) }
+}
+
+/// A lighting item's own fields: its lanes, top to bottom, and its clips.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LightingItem {
+    pub lanes: Vec<Lane>,
+    /// By id.
+    pub clips: BTreeMap<ClipId, Clip>,
+}
+
+impl LightingItem {
+    #[must_use]
+    pub fn lane(&self, id: LaneId) -> Option<&Lane> {
+        self.lanes.iter().find(|lane| lane.id == id)
+    }
+
+    #[must_use]
+    pub fn clip(&self, id: ClipId) -> Option<&Clip> {
+        self.clips.get(&id)
+    }
+
+    /// The clips on `lane`, by start.
+    pub fn clips_on(&self, lane: LaneId) -> impl Iterator<Item = &Clip> {
+        let mut clips: Vec<&Clip> = self.clips.values().filter(|clip| clip.lane == lane).collect();
+        clips.sort_by(|a, b| a.start.total_cmp(&b.start));
+        clips.into_iter()
+    }
+
+    /// Where its last clip ends, in beats: its content's length.
+    #[must_use]
+    pub fn length(&self) -> f64 {
+        self.clips.values().map(Clip::end).fold(0.0, f64::max)
+    }
+
+    /// The fields, read from an item's data. `None` when a field is
+    /// missing, the wrong type or out of range, or a clip's lane is gone.
+    #[must_use]
+    pub fn from_data(data: &item::KindData) -> Option<LightingItem> {
+        data::read(data)
+    }
+
+    /// The fields as an item's data: one field per fact.
+    #[must_use]
+    pub fn to_data(&self) -> item::KindData {
+        data::write(self)
+    }
+
+    /// A lighting item holding this, on `track` at `position` for `length`
+    /// seconds.
+    #[must_use]
+    pub fn item(&self, id: ItemId, track: track::TrackId, position: f64, length: f64) -> Item {
+        Item {
+            data: self.to_data(),
+            ..Item::new(id, track, KIND, position, length)
+        }
+    }
+
+    fn check_overlap(&self, clip: &Clip) -> Result<(), LightingItemError> {
+        let overlapping = self
+            .clips
+            .values()
+            .filter(|other| other.id != clip.id && other.lane == clip.lane)
+            .find(|other| other.start < clip.end() && clip.start < other.end());
+        match overlapping {
+            Some(other) => Err(LightingItemError::ClipsOverlap { clip: clip.id, with: other.id }),
+            None => Ok(()),
+        }
+    }
+
+    fn unlocked(&self, lane: LaneId) -> Result<&Lane, LightingItemError> {
+        let lane = self.lane(lane).ok_or(LightingItemError::NoSuchLane { lane })?;
+        if lane.locked { Err(LightingItemError::LaneLocked { lane: lane.id }) } else { Ok(lane) }
+    }
+
+    fn editable(&self, clip: ClipId) -> Result<&Clip, LightingItemError> {
+        let found = self.clip(clip).ok_or(LightingItemError::NoSuchClip { clip })?;
+        self.unlocked(found.lane)?;
+        Ok(found)
+    }
+
+    /// Put `clip` in, checked: its lane is there and unlocked, its values
+    /// are in range and it overlaps nothing on its lane.
+    fn put(&mut self, clip: Clip) -> Result<(), LightingItemError> {
+        clip.check()?;
+        self.unlocked(clip.lane)?;
+        self.check_overlap(&clip)?;
+        self.clips.insert(clip.id, clip);
+        Ok(())
+    }
+
+    fn lane_index(&self, lane: LaneId) -> Result<usize, LightingItemError> {
+        self.lanes.iter().position(|l| l.id == lane).ok_or(LightingItemError::NoSuchLane { lane })
+    }
+
+    /// This item after `edit`, or why it's refused. Nested items are
+    /// checked by [`LightingItemAction::to_item_actions`], which sees them.
+    pub fn apply(&self, edit: &Edit) -> Result<LightingItem, LightingItemError> {
+        let mut next = self.clone();
+        match edit {
+            Edit::AddLane { lane, name, index } => {
+                if self.lane(*lane).is_some() {
+                    return Err(LightingItemError::LaneTaken { lane: *lane });
+                }
+                next.lanes.insert((*index).min(next.lanes.len()), Lane::new(*lane, name.clone()));
+            }
+            Edit::RemoveLane { lane } => {
+                let at = self.lane_index(*lane)?;
+                self.unlocked(*lane)?;
+                next.lanes.remove(at);
+                next.clips.retain(|_, clip| clip.lane != *lane);
+            }
+            Edit::RenameLane { lane, name } => next.lanes[self.lane_index(*lane)?].name.clone_from(name),
+            Edit::SetLaneTarget { lane, target } => {
+                if let Some(Target::Group(name) | Target::Role(name)) = target
+                    && name.trim().is_empty()
+                {
+                    return Err(LightingItemError::NoName);
+                }
+                next.lanes[self.lane_index(*lane)?].target.clone_from(target);
+            }
+            Edit::MoveLane { lane, index } => {
+                let at = self.lane_index(*lane)?;
+                let moved = next.lanes.remove(at);
+                next.lanes.insert((*index).min(next.lanes.len()), moved);
+            }
+            Edit::SetLaneMuted { lane, muted } => next.lanes[self.lane_index(*lane)?].muted = *muted,
+            Edit::SetLaneLocked { lane, locked } => next.lanes[self.lane_index(*lane)?].locked = *locked,
+            Edit::AddClip { clip } => {
+                if self.clip(clip.id).is_some() {
+                    return Err(LightingItemError::ClipTaken { clip: clip.id });
+                }
+                next.put(clip.clone())?;
+            }
+            Edit::MoveClip { clip, lane, start } => {
+                let moved = Clip {
+                    lane: *lane,
+                    start: *start,
+                    ..self.editable(*clip)?.clone()
+                };
+                next.put(moved)?;
+            }
+            Edit::ResizeClip { clip, start, end } => {
+                // Moving the start keeps the content where it was on the
+                // timeline: the offset moves with it.
+                let old = self.editable(*clip)?;
+                let resized = Clip {
+                    start: *start,
+                    length: end - start,
+                    offset: old.offset + (start - old.start) * old.speed,
+                    ..old.clone()
+                };
+                next.put(resized)?;
+            }
+            Edit::SplitClip { clip, at, new_id } => {
+                let old = self.editable(*clip)?;
+                if self.clip(*new_id).is_some() {
+                    return Err(LightingItemError::ClipTaken { clip: *new_id });
+                }
+                if !(*at > old.start + old.fade_in && *at < old.end() - old.fade_out) {
+                    return Err(LightingItemError::NotInsideClip { clip: *clip, at: *at });
+                }
+                let left = Clip {
+                    length: at - old.start,
+                    fade_out: 0.0,
+                    ..old.clone()
+                };
+                let right = Clip {
+                    id: *new_id,
+                    start: *at,
+                    length: old.end() - at,
+                    offset: old.offset + (at - old.start) * old.speed,
+                    fade_in: 0.0,
+                    ..old.clone()
+                };
+                next.clips.insert(left.id, left);
+                next.put(right)?;
+            }
+            Edit::DuplicateClip { clip, new_id, lane, start } => {
+                let old = self.clip(*clip).ok_or(LightingItemError::NoSuchClip { clip: *clip })?;
+                if self.clip(*new_id).is_some() {
+                    return Err(LightingItemError::ClipTaken { clip: *new_id });
+                }
+                next.put(Clip {
+                    id: *new_id,
+                    lane: *lane,
+                    start: *start,
+                    ..old.clone()
+                })?;
+            }
+            Edit::DeleteClip { clip } => {
+                self.editable(*clip)?;
+                next.clips.remove(clip);
+            }
+            Edit::SetClipContent { clip, content } => {
+                next.put(Clip {
+                    content: content.clone(),
+                    ..self.editable(*clip)?.clone()
+                })?;
+            }
+            Edit::SetClipFades { clip, fade_in, fade_out } => {
+                next.put(Clip {
+                    fade_in: *fade_in,
+                    fade_out: *fade_out,
+                    ..self.editable(*clip)?.clone()
+                })?;
+            }
+            Edit::SetClipSpeed { clip, speed, phase } => {
+                next.put(Clip {
+                    speed: *speed,
+                    phase: *phase,
+                    ..self.editable(*clip)?.clone()
+                })?;
+            }
+            Edit::SetClipIntensity { clip, intensity } => {
+                next.put(Clip {
+                    intensity: *intensity,
+                    ..self.editable(*clip)?.clone()
+                })?;
+            }
+            Edit::SetClipBlend { clip, blend, priority } => {
+                next.put(Clip {
+                    blend: *blend,
+                    priority: *priority,
+                    ..self.editable(*clip)?.clone()
+                })?;
+            }
+            Edit::SetClipLoop { clip, looped, loop_beats } => {
+                next.put(Clip {
+                    looped: *looped,
+                    loop_beats: *loop_beats,
+                    ..self.editable(*clip)?.clone()
+                })?;
+            }
+            Edit::SetClipMuted { clip, muted } => {
+                next.put(Clip {
+                    muted: *muted,
+                    ..self.editable(*clip)?.clone()
+                })?;
+            }
+            Edit::SetEffectParam { clip, name, value } => {
+                if name.trim().is_empty() {
+                    return Err(LightingItemError::NoName);
+                }
+                let mut changed = self.editable(*clip)?.clone();
+                let ClipContent::Effect { params, .. } = &mut changed.content else {
+                    return Err(LightingItemError::NotAnEffect { clip: *clip });
+                };
+                params.insert(name.clone(), *value);
+                next.put(changed)?;
+            }
+        }
+        Ok(next)
+    }
+
+    /// The items this one plays inside itself, directly.
+    pub fn nested(&self) -> impl Iterator<Item = ItemId> + '_ {
+        self.clips.values().filter_map(|clip| match clip.content {
+            ClipContent::Item { item } => Some(item),
+            _ => None,
+        })
+    }
+}
+
+/// One change to a lighting item's timeline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "edit", rename_all = "snake_case")]
+pub enum Edit {
+    /// A new lane at `index` (the bottom if past it).
+    AddLane { lane: LaneId, name: String, index: usize },
+    /// A lane goes, with its clips.
+    RemoveLane { lane: LaneId },
+    RenameLane { lane: LaneId, name: String },
+    /// Who every clip on the lane plays on, or nobody in particular.
+    SetLaneTarget { lane: LaneId, target: Option<Target> },
+    MoveLane { lane: LaneId, index: usize },
+    SetLaneMuted { lane: LaneId, muted: bool },
+    SetLaneLocked { lane: LaneId, locked: bool },
+    AddClip { clip: Clip },
+    /// Onto another lane, or to another start, keeping its length.
+    MoveClip { clip: ClipId, lane: LaneId, start: f64 },
+    /// New start and end; its content stays where it was in time.
+    ResizeClip { clip: ClipId, start: f64, end: f64 },
+    /// Cut in two at `at`; the right half is `new_id`.
+    SplitClip { clip: ClipId, at: f64, new_id: ClipId },
+    DuplicateClip {
+        clip: ClipId,
+        new_id: ClipId,
+        lane: LaneId,
+        start: f64,
+    },
+    DeleteClip { clip: ClipId },
+    /// Play something else.
+    SetClipContent { clip: ClipId, content: ClipContent },
+    SetClipFades { clip: ClipId, fade_in: f64, fade_out: f64 },
+    SetClipSpeed { clip: ClipId, speed: f64, phase: f64 },
+    SetClipIntensity { clip: ClipId, intensity: f64 },
+    SetClipBlend { clip: ClipId, blend: Blend, priority: u8 },
+    SetClipLoop {
+        clip: ClipId,
+        looped: bool,
+        loop_beats: Option<f64>,
+    },
+    SetClipMuted { clip: ClipId, muted: bool },
+    SetEffectParam { clip: ClipId, name: String, value: f64 },
+}
+
+/// Everything anyone can do to lighting items beyond what any item allows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum LightingItemAction {
+    /// Change one lighting item's timeline.
+    EditLighting { id: ItemId, edit: Edit },
+    /// Move `clips` into a new lighting item `new_item`, played by one clip
+    /// `new_clip` on `lane` in their place (Daslight: a Super Scene made
+    /// of blocks). The new item sits on the same track at the same time;
+    /// its clips keep their times relative to the first of them.
+    GroupClips {
+        id: ItemId,
+        clips: Vec<ClipId>,
+        new_item: ItemId,
+        new_clip: ClipId,
+        lane: LaneId,
+    },
+}
+
+/// Why a lighting item action was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum LightingItemError {
+    #[error("there's no item {}", id.0)]
+    NoSuchItem { id: ItemId },
+    #[error("item {} isn't a lighting item", id.0)]
+    NotLighting { id: ItemId },
+    #[error("item {} already exists", id.0)]
+    ItemTaken { id: ItemId },
+    #[error("there's no lane {}", lane.0)]
+    NoSuchLane { lane: LaneId },
+    #[error("there's already a lane {}", lane.0)]
+    LaneTaken { lane: LaneId },
+    #[error("lane {} is locked", lane.0)]
+    LaneLocked { lane: LaneId },
+    #[error("there's no clip {}", clip.0)]
+    NoSuchClip { clip: ClipId },
+    #[error("there's already a clip {}", clip.0)]
+    ClipTaken { clip: ClipId },
+    #[error("clip {} would overlap clip {} on its lane", clip.0, with.0)]
+    ClipsOverlap { clip: ClipId, with: ClipId },
+    #[error("clip {} would start before its item or its content", clip.0)]
+    BeforeTheStart { clip: ClipId },
+    #[error("clip {} would be empty", clip.0)]
+    Empty { clip: ClipId },
+    #[error("clip {}'s fades don't fit in it", clip.0)]
+    FadesDontFit { clip: ClipId },
+    #[error("clip {} has a time that isn't a finite number", clip.0)]
+    NotFinite { clip: ClipId },
+    #[error("a speed of {speed} is outside {MIN_SPEED} to {MAX_SPEED}")]
+    SpeedOutOfRange { speed: f64 },
+    #[error("a phase of {phase} is outside 0 to 1")]
+    PhaseOutOfRange { phase: f64 },
+    #[error("an intensity of {intensity} is outside 0 to 1")]
+    IntensityOutOfRange { intensity: f64 },
+    #[error("{at} isn't inside clip {}, clear of its fades", clip.0)]
+    NotInsideClip { clip: ClipId, at: f64 },
+    #[error("clip {} doesn't play an effect", clip.0)]
+    NotAnEffect { clip: ClipId },
+    #[error("an effect's bars and parameters are finite numbers, its bars above 0")]
+    BadParameter,
+    #[error("a look, effect, preset, group or role needs a name")]
+    NoName,
+    #[error("item {} would end up playing itself", id.0)]
+    PlaysItself { id: ItemId },
+    #[error("lighting items nest at most {MAX_NESTING} deep")]
+    TooDeep,
+    #[error("there are no clips to group")]
+    NothingToGroup,
+}
+
+fn lighting(items: &Items, id: ItemId) -> Result<(&Item, LightingItem), LightingItemError> {
+    let item = items.get(id).ok_or(LightingItemError::NoSuchItem { id })?;
+    let lighting = (item.kind == KIND)
+        .then(|| LightingItem::from_data(&item.data))
+        .flatten()
+        .ok_or(LightingItemError::NotLighting { id })?;
+    Ok((item, lighting))
+}
+
+/// How deep `id` nests, refusing a cycle back to `root` or a nest too deep.
+fn depth(items: &Items, root: ItemId, id: ItemId, level: usize) -> Result<usize, LightingItemError> {
+    if level > MAX_NESTING {
+        return Err(LightingItemError::TooDeep);
+    }
+    if id == root && level > 0 {
+        return Err(LightingItemError::PlaysItself { id: root });
+    }
+    let Ok((_, inner)) = lighting(items, id) else { return Ok(level) };
+    inner.nested().try_fold(level, |deepest, nested| Ok(deepest.max(depth(items, root, nested, level + 1)?)))
+}
+
+impl LightingItemAction {
+    /// What this comes to as actions on items, or why it's refused.
+    pub fn to_item_actions(&self, items: &Items) -> Result<Vec<ItemAction>, LightingItemError> {
+        match self {
+            LightingItemAction::EditLighting { id, edit } => {
+                let (_, lighting_item) = lighting(items, *id)?;
+                let next = lighting_item.apply(edit)?;
+                // A clip that plays an item must play a lighting one, and
+                // not this one, however deep.
+                for nested in next.nested() {
+                    lighting(items, nested)?;
+                    if nested == *id {
+                        return Err(LightingItemError::PlaysItself { id: *id });
+                    }
+                    depth(items, *id, nested, 1)?;
+                }
+                Ok(alloc::vec![ItemAction::SetItemData {
+                    id: *id,
+                    data: next.to_data()
+                }])
+            }
+            LightingItemAction::GroupClips {
+                id,
+                clips,
+                new_item,
+                new_clip,
+                lane,
+            } => {
+                let (item, lighting_item) = lighting(items, *id)?;
+                if items.get(*new_item).is_some() {
+                    return Err(LightingItemError::ItemTaken { id: *new_item });
+                }
+                let grouped: Vec<&Clip> = clips
+                    .iter()
+                    .map(|c| lighting_item.editable(*c))
+                    .collect::<Result<_, _>>()?;
+                let first = grouped.iter().map(|c| c.start).fold(f64::INFINITY, f64::min);
+                let last = grouped.iter().map(|c| c.end()).fold(0.0, f64::max);
+                if grouped.is_empty() {
+                    return Err(LightingItemError::NothingToGroup);
+                }
+                let mut inner = LightingItem::default();
+                for clip in &grouped {
+                    if inner.lane(clip.lane).is_none()
+                        && let Some(lane) = lighting_item.lane(clip.lane)
+                    {
+                        inner.lanes.push(Lane {
+                            locked: false,
+                            ..lane.clone()
+                        });
+                    }
+                    inner.clips.insert(
+                        clip.id,
+                        Clip {
+                            start: clip.start - first,
+                            ..(*clip).clone()
+                        },
+                    );
+                }
+                let mut outer = lighting_item.clone();
+                outer.clips.retain(|c, _| !clips.contains(c));
+                outer.put(Clip::new(*new_clip, *lane, first, last - first, ClipContent::Item { item: *new_item }))?;
+                let nested = Item {
+                    id: *new_item,
+                    data: inner.to_data(),
+                    ..item.clone()
+                };
+                Ok(alloc::vec![
+                    ItemAction::AddItem { item: nested },
+                    ItemAction::SetItemData {
+                        id: *id,
+                        data: outer.to_data()
+                    },
+                ])
+            }
+        }
+    }
+}
+
+/// The JSON Schema of [`LightingItemAction`], for the command line's and MCP's lists.
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(LightingItemAction)
+}
+
+/// A name for a preset kind, as stored.
+pub(crate) fn preset_name(kind: PresetKind) -> &'static str {
+    match kind {
+        PresetKind::Colour => "colour",
+        PresetKind::Position => "position",
+        PresetKind::Beam => "beam",
+    }
+}
+
+pub(crate) fn preset_named(name: &str) -> Option<PresetKind> {
+    [PresetKind::Colour, PresetKind::Position, PresetKind::Beam]
+        .into_iter()
+        .find(|kind| preset_name(*kind) == name)
+}
+
+#[cfg(test)]
+mod tests;

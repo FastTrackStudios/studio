@@ -7286,10 +7286,28 @@ version = "0.1.0"
 [[package]]
 name = "lighting-item"
 version = "0.1.0"
+dependencies = [
+ "fixture",
+ "item",
+ "patch",
+ "schemars",
+ "serde",
+ "serde_json",
+ "show",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "track",
+]
 
 [[package]]
 name = "lighting-item-document"
 version = "0.1.0"
+dependencies = [
+ "item",
+ "lighting-item",
+ "track",
+]
 
 [[package]]
 name = "lighting-vocabulary"
