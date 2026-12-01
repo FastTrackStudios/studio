@@ -194,4 +194,62 @@ mod tests {
         assert_eq!(got, [109.0, 108.0, 107.0, 106.0, 105.0, 104.0, 103.0, 102.0, 101.0, 100.0]);
         assert_eq!(warp.speed(3.0), -1.0);
     }
+
+    use proptest::prelude::*;
+
+    prop_compose! {
+        /// A warp with up to six markers, each span 100 to 10,000 played
+        /// frames onto 10 to 20,000 content frames, slopes −1 to 1, at a
+        /// rate of 0.25 to 4.
+        fn a_warp()(rate in 0.25..4.0f64, offset in 0.0..48_000.0f64,
+                    spans in prop::collection::vec((100.0..10_000.0f64, 10.0..20_000.0f64, -1.0..=1.0f64), 0..6))
+            -> Warp {
+            let (mut played, mut content) = (offset, offset);
+            let mut pins = Vec::new();
+            for (p, c, slope) in spans {
+                pins.push(Pin { played, content, slope });
+                played += p;
+                content += c;
+            }
+            if let Some(last) = pins.last_mut() {
+                last.slope = 0.0;
+            }
+            Warp { offset, rate, pins, reversed: None }
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn it_always_moves_forward_and_its_speed_is_its_slope(warp in a_warp(), k in 0.0..100_000.0f64) {
+            let (a, b) = (warp.forward(k), warp.forward(k + 1.0));
+            prop_assert!(b >= a, "{a} then {b}");
+            let h = 1e-3;
+            let numeric = (warp.forward(k + h) - warp.forward(k - h)) / (2.0 * h);
+            let near_pin = warp.pins.iter().any(|pin| (pin.played / warp.rate - k).abs() < 2.0 * h);
+            prop_assert!(near_pin || (numeric - warp.speed(k)).abs() < 1e-4 * warp.speed(k).max(1.0), "{numeric} against {}", warp.speed(k));
+        }
+
+        #[test]
+        fn its_inverse_finds_the_item_frame(warp in a_warp(), k in 0.0..100_000.0f64) {
+            let back = warp.forward_inverse(warp.forward(k)).expect("a rate above 0");
+            prop_assert!((back - k).abs() < 1e-6 * k.max(1.0), "{k} back as {back}");
+        }
+
+        #[test]
+        fn it_is_continuous_at_every_marker(warp in a_warp()) {
+            for pin in &warp.pins {
+                let k = pin.played / warp.rate;
+                prop_assert!((warp.forward(k) - pin.content).abs() < 1e-6 * pin.content.max(1.0));
+                prop_assert!((warp.forward(k - 1e-9) - warp.forward(k + 1e-9)).abs() < 1e-3);
+            }
+        }
+
+        #[test]
+        fn reversed_is_forward_mirrored(warp in a_warp(), length in 1.0..50_000.0f64, k in 0.0..50_000.0f64) {
+            let k = k.min(length - 1.0);
+            let reversed = Warp { reversed: Some(length), ..warp.clone() };
+            prop_assert_eq!(reversed.at(k), warp.forward(length - 1.0 - k));
+            prop_assert_eq!(reversed.speed(k), -warp.speed(length - 1.0 - k));
+        }
+    }
 }

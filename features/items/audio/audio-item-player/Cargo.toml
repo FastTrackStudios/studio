@@ -22,6 +22,8 @@ architect = { workspace = true, features = ["rt"] }
 stretch-dsp.workspace = true
 
 [dev-dependencies]
+# The warp's properties over any markers (src/warp.rs).
+proptest = "1"
 track.workspace = true
 media = { workspace = true, features = ["fake"] }
 # The processor contract's promises (tests/conformance.rs).

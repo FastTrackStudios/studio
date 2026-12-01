@@ -1275,6 +1275,7 @@ dependencies = [
  "media",
  "processor",
  "processor-conformance",
+ "proptest",
  "stretch-dsp",
  "time 0.1.0",
  "track",

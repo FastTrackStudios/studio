@@ -519,3 +519,20 @@ fn stretch_markers_with_kept_pitch_land_each_marker_where_it_says() {
     // (256) at a time. Within 320 frames (6.7 ms).
     assert!((first - 5_280.0).abs() < 320.0 && (second - 14_640.0).abs() < 320.0, "{first}, {second}");
 }
+
+#[test]
+fn stretch_markers_without_kept_pitch_play_the_warp_s_frames() {
+    // Markers pin content 0 at item 0 and content 200 at item 100: twice
+    // as fast up to frame 100, then unstretched at the item's rate (1).
+    let media = ramp(48_000);
+    let mut item = varispeed(1, 300.0, 1.0);
+    item.stretch_markers = vec![item::StretchMarker::new(0.0, 0.0), item::StretchMarker::new(100.0 / 48_000.0, 200.0 / 48_000.0)];
+    let mut player = Player::new();
+    player.controller.play(clips(&[item], &media));
+    let (left, _) = player.run(300);
+    for k in 0..300usize {
+        let frame = if k <= 100 { 2 * k } else { 200 + (k - 100) };
+        let expected = frame as f32 / 1_000.0;
+        assert!((left[k] - expected).abs() <= 1e-6, "frame {k}: {} against {expected}", left[k]);
+    }
+}
