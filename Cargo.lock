@@ -4163,6 +4163,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dmx-encode"
+version = "0.1.0"
+dependencies = [
+ "fixture",
+ "light-colour",
+ "light-fixture",
+ "lighting-data",
+ "patch",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dmx-out"
 version = "0.1.0"
 dependencies = [

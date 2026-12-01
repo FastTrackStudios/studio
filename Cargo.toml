@@ -70,6 +70,7 @@ delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
 dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
+dmx-encode = { path = "features/lighting/dmx-out/dmx-encode" }
 dmx-out = { path = "features/lighting/dmx-out/dmx-out" }
 dmx-out-conformance = { path = "features/lighting/dmx-out/dmx-out-conformance" }
 dmx-out-fake = { path = "features/lighting/dmx-out/dmx-out-fake" }

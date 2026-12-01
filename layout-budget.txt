@@ -41,6 +41,7 @@
    0 delay-view
    6 dmx
    0 dmx-artnet
+   0 dmx-encode
    3 dmx-out
    2 dmx-out-conformance
    0 dmx-out-fake
@@ -68,7 +69,7 @@
    0 event-dsp
    1 face
    1 finale-import
-  32 fixture
+  33 fixture
   12 fts-audio-ui
   24 fx-chain
   11 gate
@@ -95,14 +96,14 @@
    0 kf
    4 level-scale
    0 light-beams
-   4 light-colour
+   5 light-colour
    2 light-effects
-   0 light-fixture
+   1 light-fixture
    4 light-patch
    1 light-playback
    3 light-show
    0 light-show-authoring
-   6 lighting-data
+   7 lighting-data
   10 lighting-item
    0 lighting-item-document
    5 limiter
@@ -154,7 +155,7 @@
    0 nam-plugin-chunk
    3 offline-device
   91 parameters
-  30 patch
+  31 patch
    4 performance-meter
   23 pitch
    0 pitch-detection-dsp
