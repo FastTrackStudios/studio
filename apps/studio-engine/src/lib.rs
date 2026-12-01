@@ -32,6 +32,7 @@ use std::{
 
 mod effects;
 mod mixdown;
+mod peaks;
 mod prepare;
 
 pub use effects::{EffectStatus, Hosting, Made, Making, Unmade};
@@ -218,6 +219,10 @@ pub struct Engine {
     /// folder made, opened and saved, text imported.
     session: SessionHistory,
     pub media: MediaStoreRef,
+    /// Each media file's peaks, built off the audio thread as audio items
+    /// appear: what the arrangement draws waveforms from.
+    pub peaks: media::PeakStoreRef,
+    peak_builder: Arc<peaks::Builder>,
     /// Computed edits and their reads, worked out against the project and
     /// its media (`editing-engine`).
     pub editor: EditorRef,
@@ -666,6 +671,12 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
     let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
+    let peaks: media::PeakStoreRef = Arc::new(Traced(peak_store::PeakFiles::new(media.clone()).with_jobs(jobs.clone())));
+    let peak_builder = Arc::new(peaks::Builder::start(peaks.clone()));
+    {
+        let builder = peak_builder.clone();
+        session.on_change(move |project| builder.want(project));
+    }
     Ok(Engine {
         clock,
         transport: Arc::new(Traced(transport)),
@@ -680,6 +691,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         mixdown,
         media_folder,
         media,
+        peaks,
+        peak_builder,
         config,
         mix,
         device: Mutex::new(device),
@@ -2536,7 +2549,10 @@ impl Engine {
         let folder = folder.to_string_lossy().into_owned();
         let folder = if folder.is_empty() { ".".into() } else { folder };
         self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&folder);
-        self.media.set_folder(folder);
+        self.media.set_folder(folder.clone());
+        media::PeakStore::set_folder(&*self.peaks, folder);
+        self.peak_builder.forget();
+        self.peak_builder.want(&self.project.state());
     }
 
     /// What every effect slot in the graph is: playing (its processor's

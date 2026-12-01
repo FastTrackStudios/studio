@@ -15839,6 +15839,7 @@ dependencies = [
  "offline-device",
  "parameters",
  "patch",
+ "peak-store",
  "performance-meter",
  "pitch",
  "pitch-engine",

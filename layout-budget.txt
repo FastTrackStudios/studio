@@ -185,7 +185,7 @@
    3 offline-device
  115 parameters
   46 patch
-   0 peak-store
+   3 peak-store
    5 performance-meter
   26 pitch
    0 pitch-detection-dsp
