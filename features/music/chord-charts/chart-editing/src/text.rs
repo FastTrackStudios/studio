@@ -217,7 +217,7 @@ fn write_lane(lines: &[(String, Vec<Stamp>)]) -> String {
             if !line.is_empty() {
                 line.push(' ');
             }
-            line.push_str(&format!("@{}{} {}", stamp.bar, stamp.at, stamp.words).trim_end().to_owned());
+            line.push_str(format!("@{}{} {}", stamp.bar, stamp.at, stamp.words).trim_end());
         }
         if !line.trim().is_empty() {
             out.push_str(&line);
