@@ -64,6 +64,9 @@ pub mod names {
     /// A melody's note as written (`A:316`), its voice first: on the note
     /// when it has a pitch, at its place when not (a rest, a slash).
     pub const MELODY: &str = "keyflow.melody";
+    /// On a chord's root note, on a repeat's later pass: which pass. The
+    /// chord sounds; the chart is read from the first pass.
+    pub const PASS: &str = "keyflow.pass";
     /// On a chord's root note: which chord of its bar it is, written, 0 up.
     pub const ROOT: &str = "keyflow.root";
     /// On a chord's root note: its symbol as the chart wrote it, where that
@@ -181,14 +184,6 @@ fn header_word(section: &chord_chart::ChartSection) -> String {
     }
 }
 
-/// A key as a header writes it: `#A`, `bEb`, `#C#m`.
-fn key_text(key: &chord_chart::Key) -> String {
-    let root = key.root().name.clone();
-    let minor = key.mode == chord_chart::key::ScaleMode::aeolian();
-    let prefix = if root.contains('b') { 'b' } else { '#' };
-    format!("{prefix}{root}{}", if minor { "m" } else { "" })
-}
-
 /// A chart key as a key signature, its tonic as the chart spells it.
 fn signature(key: &chord_chart::Key) -> Option<spelling::KeySignature> {
     let minor = key.mode == chord_chart::key::ScaleMode::aeolian();
@@ -293,18 +288,28 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         write_key(&mut item, 0, k);
     }
     let mut region = spelling::Region::new(key.as_ref().and_then(signature));
-    for bar in bars {
+    // Each key change on the first bar it names (its section's bar, or the
+    // next section's first when it's written after the last).
+    let mut changes: BTreeMap<usize, &chord_chart::Key> = BTreeMap::new();
+    for change in &chart.key_changes {
+        let measure = usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0);
+        let target = bars.iter().position(|b| b.pass == 1 && ((b.section == change.section_index && b.index >= measure) || b.section > change.section_index));
+        if let Some(k) = target {
+            changes.insert(k, &change.to_key);
+        }
+    }
+    for (k, bar) in bars.iter().enumerate() {
         let Some(section) = chart.sections.get(bar.section) else { continue };
         let Some(measure) = section.measures().get(bar.index) else { continue };
         let at = ticks(bar.at);
         let ts = measure.time_signature;
         let per_beat = 4.0 / f64::from(if ts.1 == 0 { 4 } else { ts.1 });
+        if let Some(change) = changes.get(&k) {
+            key = Some((*change).clone());
+            region = spelling::Region::new(signature(change));
+            write_key(&mut item, at, change);
+        }
         if bar.index == 0 && bar.pass == 1 {
-            if let Some(change) = chart.key_changes.iter().find(|k| k.section_index == bar.section) {
-                key = Some(change.to_key.clone());
-                region = spelling::Region::new(signature(&change.to_key));
-                write_key(&mut item, at, &change.to_key);
-            }
             // A split section (`CH 2A`) says its number and letter.
             let word = match (section.section.number, section.section.split_letter) {
                 (Some(number), Some(letter)) => format!("{} {number}{}", header_word(section), letter.to_ascii_uppercase()),
@@ -315,10 +320,15 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
                 values.push(note.clone());
             }
             add(&mut item, at, custom(names::SECTION, values));
-            add(&mut item, at, convention::section(at, &section.section.display_name()).body);
+            let marker = match &section.section.section_type {
+                chord_chart::sections::SectionType::Custom(name) => name.clone(),
+                other => other.abbreviation().to_string(),
+            };
+            add(&mut item, at, convention::section(at, &marker).body);
             write_lanes(&mut item, chart, bar.section, bars);
         }
         if bar.pass != 1 {
+            write_pass(&mut item, chart, measure, key.as_ref(), &mut region, at, bar.pass);
             continue;
         }
         let mut values = vec![format!("{}/{}", ts.0, ts.1)];
@@ -365,6 +375,29 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         }
     }
     item
+}
+
+/// A repeat's later pass of a bar: its chords sound, marked with their pass.
+fn write_pass(item: &mut MidiItem, _chart: &Chart, measure: &chord_chart::chart::types::Measure, key: Option<&chord_chart::Key>, region: &mut spelling::Region, at: i64, pass: u32) {
+    let ts = measure.time_signature;
+    let per_beat = 4.0 / f64::from(if ts.1 == 0 { 4 } else { ts.1 });
+    let mut beat = 0.0;
+    for element in &measure.rhythm_elements {
+        let length = element.duration().to_beats(TimeSignature::new(u32::from(ts.0), u32::from(ts.1)));
+        if let RhythmElement::Chord(chord) = element
+            && chord.full_symbol != "s"
+        {
+            let shift = chord.push_pull.as_ref().map_or(0.0, |(push, amount)| if *push { -amount.to_beats() } else { amount.to_beats() });
+            let start = (at + ticks(beat * per_beat) + ticks(shift)).max(0);
+            let end = (at + ticks((beat + length) * per_beat)).max(start + 1);
+            let first = item.notes.len() as u64;
+            write_chord(item, chord, key, region, start, end - start, 0);
+            if item.notes.len() as u64 > first {
+                item.notation.insert(NoteId(first), vec![Notation::custom(names::PASS, [pass.to_string()])]);
+            }
+        }
+        beat += length;
+    }
 }
 
 fn write_key(item: &mut MidiItem, at: i64, key: &chord_chart::Key) {
@@ -531,7 +564,6 @@ struct Bar {
     /// Played this many times (`xN` at the end of its line).
     repeat: u32,
     section: Option<Vec<String>>,
-    key: Option<String>,
     lanes: Vec<String>,
 }
 
@@ -649,8 +681,12 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
         starts.entry(note.start).or_default().push((id, note));
     }
     for (start, notes) in &starts {
-        let Some((root_id, root)) = notes.iter().find(|(id, _)| item.notation.get(id).is_some_and(|l| l.iter().any(|n| n.name == names::ROOT))).or_else(|| notes.iter().min_by_key(|(_, n)| n.pitch)).copied() else { continue };
+        let marked = |id: &NoteId| item.notation.get(id).is_some_and(|l| l.iter().any(|n| n.name == names::ROOT || n.name == names::PASS));
+        let Some((root_id, root)) = notes.iter().find(|(id, _)| marked(id)).or_else(|| notes.iter().min_by_key(|(_, n)| n.pitch)).copied() else { continue };
         let notation: &[Notation] = item.notation.get(root_id).map_or(&[], Vec::as_slice);
+        if notation.iter().any(|n| n.name == names::PASS) {
+            continue;
+        }
         let written = places.get(start).and_then(|events| {
             events.iter().find_map(|e| match &e.body {
                 Body::Text { kind: TextKind::Text, text } if !text.starts_with(convention::KEY_PREFIX) => Some(text.clone()),
@@ -794,6 +830,11 @@ fn text(
         let before_lines: Vec<String> = before.get(&n).cloned().unwrap_or_default();
         let length_ticks = ticks(quarters(bar.meter));
         let mut line = String::new();
+        if bar.section.is_none()
+            && let Some((_, k)) = keys.iter().find(|(at, _)| *at == bar.at && bar.at != 0)
+        {
+            let _ = write!(line, "{} ", header_key(k));
+        }
         if bar.meter != meter {
             if bars.get(n + 1).map(|b| b.meter) == Some(bar.meter) {
                 let _ = write!(line, "T{}/{} ", bar.meter.0, bar.meter.1);

@@ -26,12 +26,11 @@ use chord_chart::chart::types::ChordInstance;
 use item::KindValue;
 use keyflow_lang::text::bar_times::BarTime;
 use midi_conventions::{Role, chart};
-use midi_item::{EventId, MidiItem, NoteId, TICKS_PER_QUARTER};
+use midi_item::MidiItem;
 use song_key::Key;
 use tempo_map::TempoMap;
 use time::Seconds;
 
-use crate::Section;
 
 /// The Keyflow folder (old `scaffold.rs:83`), first after the Guide.
 pub const FOLDER: &str = "Keyflow";
@@ -127,33 +126,6 @@ pub fn key_name(key: Key) -> String {
     format!("{}{}", key.root_name(), if key.minor { "m" } else { "" })
 }
 
-fn ticks(beats: f64) -> i64 {
-    (beats * TICKS_PER_QUARTER as f64).round() as i64
-}
-
-/// The chart's item content, from 0 in the project's beats: `chords`,
-/// `sections`' names as markers, `keys` (`(beats, key)`) as signatures,
-/// and the chart's `text`.
-pub fn content(chords: &[Voiced], sections: &[Section], keys: &[(f64, Key)], tempo: &TempoMap) -> MidiItem {
-    let mut item = MidiItem::new();
-    for chord in chords {
-        let (start, length) = (ticks(chord.at.max(0.0)), ticks(chord.beats).max(1));
-        for note in chart::chord(chord.root, &chord.intervals, start, length).into_iter().flatten() {
-            item.notes.insert(NoteId(item.notes.len() as u64), note);
-        }
-        item.events.insert(EventId(item.events.len() as u64), chart::symbol(start, &chord.symbol));
-    }
-    for section in sections {
-        let at = ticks(tempo.beats_at(Seconds(section.start)).0);
-        item.events.insert(EventId(item.events.len() as u64), chart::section(at, &section.name));
-    }
-    for (at, key) in keys {
-        for event in chart::key(ticks(*at), signature(*key), key.minor, &key_name(*key)) {
-            item.events.insert(EventId(item.events.len() as u64), event);
-        }
-    }
-    item
-}
 
 /// The chart's item on `track`: `content` from 0 for `length` seconds, its
 /// role the chart's, its source `text`.

@@ -162,8 +162,12 @@ pub fn shape(chart: &Chart) -> Shape {
             Feature::Section,
             format!("{:?} {:?}{:?} {:?} {:?} {}", head.section_type, head.number, head.split_letter, head.comment, head.name, section.measures().len()),
         ));
+        // A key change at the bar it names, counted over the whole chart
+        // (`#D` after a section's last bar is the next one's first).
         for key in chart.key_changes.iter().filter(|k| k.section_index == index) {
-            facts.push((Feature::KeyChange, format!("{} @{:?}", key.to_key, key.position.total_duration)));
+            let before: usize = chart.sections.iter().take(index).map(|s| s.measures().len()).sum();
+            let bar = before + usize::try_from(key.position.total_duration.measure.max(0)).unwrap_or(0);
+            facts.push((Feature::KeyChange, format!("{} @bar {bar} beat {}", key.to_key, key.position.total_duration.beat)));
         }
         for measure in section.measures() {
             bar_facts(measure, &mut facts);

@@ -135,6 +135,9 @@ pub struct Layout {
     pub sections: Vec<Section>,
     /// Its chords on their bars as played, in quarter notes on [`tempo`](Self::tempo).
     pub chords: Vec<midi::Voiced>,
+    /// Its bars where the chart's MIDI has them: the count-in's, then each
+    /// as played, in quarter notes on [`tempo`](Self::tempo).
+    pub bars: Vec<chart_midi::PlacedBar>,
 }
 
 impl Layout {
@@ -183,7 +186,14 @@ fn laid_out(chart: &Chart) -> Result<Layout, NotApplied> {
             key_changes.push(KeyChange { at, key: changed });
         }
     }
+    let beats_at = |at: f64| tempo.beats_at(Seconds(at)).0;
+    let count = chart.sections.first().filter(|s| s.section.section_type.is_compact()).map_or(0, |s| s.measures().len());
+    let mut bars: Vec<chart_midi::PlacedBar> = (0..count)
+        .map(|index| chart_midi::PlacedBar { section: 0, index, pass: 1, at: beats_at(index as f64 * opening.bar_seconds()) })
+        .collect();
+    bars.extend(played.iter().map(|bar| chart_midi::PlacedBar { section: bar.section, index: bar.index, pass: bar.pass, at: beats_at(bar.start) }));
     Ok(Layout {
+        bars,
         title: chart.metadata.title.clone().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
         chords: midi::voiced(chart, &played, &tempo, &keys),
         tempo,
@@ -670,12 +680,11 @@ fn one_item(
     actions
 }
 
-/// The chart's MIDI item on the Keyflow folder's CHORD track.
+/// The chart's MIDI item on the Keyflow folder's CHORD track: the chart
+/// as spelt notes and notation (`chart_midi`) on its bars as played.
 fn chart_item(layout: &Layout, text: &str, state: &ProjectState, folder: TrackId, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
-    let beats = |at: f64| layout.tempo.beats_at(Seconds(at)).0;
-    let mut keys: Vec<(f64, Key)> = layout.key.map(|key| (0.0, key)).into_iter().collect();
-    keys.extend(layout.key_changes.iter().map(|change| (beats(change.at), change.key)));
-    let content = midi::content(&layout.chords, &layout.sections, &keys, &layout.tempo);
+    let Ok(chart) = parse_chart(text) else { return Vec::new() };
+    let content = chart_midi::write(&chart, &layout.bars);
     one_item(state, folder, midi::CHORD_TRACK, midi_conventions::Role::Chart, |track| midi::item(&content, text, ItemId(0), track, layout.song_end), fresh)
 }
 
