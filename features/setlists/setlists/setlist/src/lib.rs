@@ -28,7 +28,7 @@
 //! `features/library/src/model.rs` (`Setlist`: venue; `Entry`: key, bpm,
 //! notes) and the engine's `SESSION_SONG*`, `SESSION_LIVE`,
 //! `SESSION_HEAR`, `SESSION_FOLLOWED`, `SESSION_CLOSE`. What changed is in
-//! the crate's README.
+//! `features/setlists/README.md`.
 #![no_std]
 #![forbid(unsafe_code)]
 
