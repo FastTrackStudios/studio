@@ -84,6 +84,8 @@ const FIXTURE_GROUP_ORDER: &str = "fixture-group-order";
 const FOCUS_POINTS: &str = "focus-points";
 const FOCUS_POINT_ORDER: &str = "focus-point-order";
 const SHOW: &str = "show";
+const SHOW_LIBRARY: &str = "show-library";
+const PATCH_BINDINGS: &str = "patch-bindings";
 const CUE_LISTS: &str = "cue-lists";
 const CUE_LIST_ORDER: &str = "cue-list-order";
 const CUES: &str = "cues";
@@ -641,7 +643,106 @@ fn read_patch(doc: &LoroDoc) -> patch::Patch {
     let groups = in_order(&read_list(doc, FIXTURE_GROUP_ORDER), read_records::<patch::Group>(doc, FIXTURE_GROUPS));
     let points = in_order(&read_list(doc, FOCUS_POINT_ORDER), read_records::<patch::FocusPoint>(doc, FOCUS_POINTS));
     let fixtures = read_records::<patch::Patched>(doc, PATCHED).into_iter().map(|(_, patched)| patched);
-    patch::Patch::from_parts(venue.venue, fixtures, groups, points)
+    let patch = patch::Patch::from_parts(venue.venue, fixtures, groups, points);
+    // Its role bindings, checked when they were stored: a refusal (a merge
+    // left a role unnamed) keeps the patch without them.
+    let bindings = bindings_of(&read_strings(doc, PATCH_BINDINGS));
+    if bindings.is_empty() { patch } else { patch.set_bindings(&bindings).unwrap_or(patch) }
+}
+
+/// A map of strings: each key and its text.
+fn read_strings(doc: &LoroDoc, name: &str) -> BTreeMap<String, String> {
+    match from_loro(&doc.get_map(name).get_deep_value()) {
+        serde_json::Value::Object(entries) => entries.into_iter().filter_map(|(key, value)| Some((key, value.as_str()?.to_owned()))).collect(),
+        _ => BTreeMap::new(),
+    }
+}
+
+/// `before`'s strings made `after`'s in `map`: each changed key set, each
+/// gone key deleted (one record per entry, so two people's entries meet).
+fn write_strings(map: &LoroMap, before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> LoroResult<()> {
+    for (key, value) in after {
+        if before.get(key) != Some(value) {
+            map.insert(key, value.as_str())?;
+        }
+    }
+    for key in before.keys().filter(|key| !after.contains_key(*key)) {
+        map.delete(key)?;
+    }
+    Ok(())
+}
+
+/// The show's library as one string per entry: `effects/<name>` (and
+/// bundles, looks, tricks, beams) its JSON, `colours` the list's,
+/// `palettes` and `name` one each.
+fn library_strings(library: &show::Library) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (kind, entries) in [("effects", &library.effects), ("bundles", &library.bundles), ("looks", &library.looks), ("tricks", &library.tricks), ("beams", &library.beams)] {
+        for (name, json) in entries {
+            out.insert(format!("{kind}/{name}"), json.0.clone());
+        }
+    }
+    if !library.colours.is_empty() {
+        out.insert("colours".into(), serde_json::to_string(&library.colours).expect("strings serialize"));
+    }
+    if let Some(palettes) = &library.palettes {
+        out.insert("palettes".into(), palettes.0.clone());
+    }
+    if !library.name.is_empty() {
+        out.insert("name".into(), library.name.clone());
+    }
+    out
+}
+
+fn library_of(strings: &BTreeMap<String, String>) -> show::Library {
+    let mut library = show::Library::default();
+    for (key, text) in strings {
+        let json = || show::Json(text.clone());
+        match key.split_once('/') {
+            Some(("effects", name)) => drop(library.effects.insert(name.into(), json())),
+            Some(("bundles", name)) => drop(library.bundles.insert(name.into(), json())),
+            Some(("looks", name)) => drop(library.looks.insert(name.into(), json())),
+            Some(("tricks", name)) => drop(library.tricks.insert(name.into(), json())),
+            Some(("beams", name)) => drop(library.beams.insert(name.into(), json())),
+            _ => match key.as_str() {
+                "colours" => library.colours = serde_json::from_str(text).unwrap_or_default(),
+                "palettes" => library.palettes = Some(json()),
+                "name" => library.name.clone_from(text),
+                // A key a later version writes: left as it is.
+                _ => {}
+            },
+        }
+    }
+    library
+}
+
+/// The patch's role bindings as one string per entry: `roles/<role>` its
+/// selection's JSON, `focus/<role>` (and areas, canvases) the name.
+fn binding_strings(bindings: &patch::Bindings) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> =
+        bindings.roles.iter().map(|(role, selection)| (format!("roles/{role}"), serde_json::to_string(selection).expect("a selection serializes"))).collect();
+    for (kind, entries) in [("focus", &bindings.focus), ("areas", &bindings.areas), ("canvases", &bindings.canvases)] {
+        out.extend(entries.iter().map(|(role, name)| (format!("{kind}/{role}"), name.clone())));
+    }
+    out
+}
+
+fn bindings_of(strings: &BTreeMap<String, String>) -> patch::Bindings {
+    let mut bindings = patch::Bindings::default();
+    for (key, text) in strings {
+        match key.split_once('/') {
+            Some(("roles", role)) => {
+                if let Ok(selection) = serde_json::from_str(text) {
+                    bindings.roles.insert(role.into(), selection);
+                }
+            }
+            Some(("focus", role)) => drop(bindings.focus.insert(role.into(), text.clone())),
+            Some(("areas", role)) => drop(bindings.areas.insert(role.into(), text.clone())),
+            Some(("canvases", role)) => drop(bindings.canvases.insert(role.into(), text.clone())),
+            _ => {}
+        }
+    }
+    bindings
 }
 
 /// The show: its own fields a record of one, its lists in order, each
@@ -667,7 +768,11 @@ fn read_show(doc: &LoroDoc) -> show::ShowDocument {
         // A record a merge left unreadable is left out.
         serde_json::from_value::<show::CueList>(list).ok()
     });
-    show::ShowDocument::from_lists(field("name"), field("profile"), field("venue"), lists.collect::<Vec<_>>())
+    let show = show::ShowDocument::from_lists(field("name"), field("profile"), field("venue"), lists.collect::<Vec<_>>());
+    // Its library, checked when it was stored: a refusal keeps the show
+    // without it.
+    let library = library_of(&read_strings(doc, SHOW_LIBRARY));
+    if library.is_empty() { show } else { show.set_library(&library).unwrap_or(show) }
 }
 
 fn fixture_type_records(project: &ProjectState) -> BTreeMap<String, Fields> {
@@ -701,10 +806,12 @@ fn cue_records(project: &ProjectState) -> BTreeMap<String, Fields> {
         .collect()
 }
 
-/// The show's own fields: its name, profile and venue.
+/// The show's own fields: its name, profile and venue (its lists and its
+/// library are records of their own).
 fn show_fields(project: &ProjectState) -> Fields {
     let mut fields = fields_of(&project.show);
     fields.remove("lists");
+    fields.remove("library");
     fields
 }
 
@@ -731,6 +838,9 @@ fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) ->
             &doc.get_movable_list(FOCUS_POINT_ORDER),
             &will.focus_points().iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
         )?;
+        if was.bindings() != will.bindings() {
+            write_strings(&doc.get_map(PATCH_BINDINGS), &binding_strings(was.bindings()), &binding_strings(will.bindings()))?;
+        }
     }
     if before.show != after.show {
         let own = doc.get_map(SHOW);
@@ -749,6 +859,9 @@ fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) ->
             .flat_map(|list| list.cues.iter().map(move |cue| format!("{}/{}", list.id.0, cue.id.0)))
             .collect();
         write_order(&doc.get_movable_list(CUE_ORDER), &order)?;
+        if before.show.library != after.show.library {
+            write_strings(&doc.get_map(SHOW_LIBRARY), &library_strings(&before.show.library), &library_strings(&after.show.library))?;
+        }
     }
     Ok(())
 }

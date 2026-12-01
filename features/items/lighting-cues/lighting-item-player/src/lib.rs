@@ -168,6 +168,8 @@ pub struct LightingSource {
 struct Shared {
     /// Every track's lighting items, as each player last followed them.
     items: BTreeMap<TrackId, Vec<Item>>,
+    /// The cue taken by hand, played over every item (by the leader).
+    hand: Option<(show::CueListId, show::CueId)>,
     tempo: Option<TempoMap>,
     players: Vec<Weak<Core>>,
 }
@@ -190,6 +192,24 @@ impl LightingSource {
             lists: Arc::new(lists(show)),
         });
         *self.lighting.write().unwrap_or_else(PoisonError::into_inner) = lighting;
+    }
+
+    /// Take `hand` by hand over the items from the next frame (none: let
+    /// go of it, so the items show again). Every player builds again.
+    pub fn take_hand(&self, hand: Option<(show::CueListId, show::CueId)>) {
+        let mut shared = self.lock();
+        if shared.hand == hand {
+            return;
+        }
+        shared.hand = hand;
+        drop(shared);
+        self.rebuild();
+    }
+
+    /// The cue taken by hand, if one is.
+    #[must_use]
+    pub fn hand(&self) -> Option<(show::CueListId, show::CueId)> {
+        self.lock().hand
     }
 
     #[must_use]
@@ -218,11 +238,20 @@ impl LightingSource {
         }
         drop(own);
         shared.tempo = Some(tempo.clone());
+        drop(shared);
+        self.rebuild();
+    }
+
+    /// Every player built again from what each last followed: the leader
+    /// every track's items (and the hand take over them), the rest silent.
+    fn rebuild(&self) {
+        let mut shared = self.lock();
         shared.players.retain(|player| player.strong_count() > 0);
+        let Some(tempo) = shared.tempo.clone() else { return };
+        let hand = shared.hand;
         let leader = shared.items.keys().next().copied();
         let all: Vec<Item> = shared.items.values().flatten().cloned().collect();
         let players: Vec<Arc<Core>> = shared.players.iter().filter_map(Weak::upgrade).collect();
-        let tempo = shared.tempo.clone().unwrap_or_else(|| tempo.clone());
         drop(shared);
         let lighting = self.get();
         for player in players {
@@ -235,6 +264,7 @@ impl LightingSource {
                     tempo: &tempo,
                     rate: player.rate,
                     hz: player.hz,
+                    hand,
                 })
             } else {
                 ItemLights::silent(lighting.stage.clone(), player.rate, player.hz)

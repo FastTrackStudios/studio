@@ -41,6 +41,7 @@ fn done(project: &ProjectState, change: &Change) -> ProjectState {
     let actions: Vec<ProjectAction> = match change {
         Change::Item(action) => action.to_item_actions(&project.items).unwrap().into_iter().map(ProjectAction::from).collect(),
         Change::Show(actions) => actions.iter().cloned().map(ProjectAction::from).collect(),
+        Change::Hand(_) => panic!("the engine's, not the document's"),
     };
     project.apply_all(&actions).unwrap()
 }
@@ -103,4 +104,23 @@ fn a_cue_is_placed_at_the_playhead_on_the_first_lane_free_there() {
     let new = placed.clips.iter().find(|c| c.id == ClipId(2)).expect("a new clip");
     assert_eq!((new.lane, new.start, new.length, new.name.as_str()), (HITS, 2.0, PLACED_BEATS, "Aim"), "on beat 2 of Hits (Pars is taken)");
     assert_eq!(place(&placed, &aim), None, "both lanes taken there");
+}
+
+#[test]
+fn a_swatch_on_a_palette_colour_recolours_the_entry_itself() {
+    let sky = r#"{"name":"Sky","red":0.45,"green":0.72,"blue":1.0}"#;
+    let red = r#"{"name":"Red","red":1.0,"green":0.05,"blue":0.03}"#;
+    let library = show::Library { colours: vec![show::Json(sky.into()), show::Json(red.into())], ..show::Library::default() };
+    let project = song().apply(&ShowAction::SetLibrary { library }.into()).unwrap();
+    let editor = editor(&project, ItemId(7), 0.0).unwrap();
+    assert_eq!(palette_css(&editor, "Sky").as_deref(), Some("#73b8ff"));
+    let cue_row = row(&editor);
+    let row = ClipRow { palette: Some("Sky".into()), cue: None, ..cue_row.clone() };
+    let magenta = SWATCHES.iter().find(|s| s.name == "Magenta").unwrap();
+    let after = done(&project, &palette(&editor, &row, magenta).expect("Sky is in the palette"));
+    let again = super::editor(&after, ItemId(7), 0.0).unwrap();
+    assert_eq!(palette_css(&again, "Sky").as_deref(), Some("#ff1acc"), "Sky is magenta now");
+    assert_eq!(palette_css(&again, "Red").as_deref(), Some("#ff0d08"), "the others kept");
+    assert_eq!(palette(&editor, &ClipRow { palette: Some("Nothing".into()), ..row.clone() }, magenta), None, "not in the palette");
+    assert_eq!(palette(&editor, &cue_row, magenta), None, "a cue's clip has no palette colour");
 }

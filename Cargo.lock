@@ -158,6 +158,7 @@ dependencies = [
  "chart",
  "comping",
  "control-surface",
+ "dmx-out",
  "editing",
  "effect-chains",
  "fixture",
@@ -470,6 +471,18 @@ dependencies = [
  "processor-conformance",
  "thiserror 2.0.21",
  "time 0.1.0",
+]
+
+[[package]]
+name = "amp-sim-view"
+version = "0.1.0"
+dependencies = [
+ "amp-sim",
+ "dioxus",
+ "dioxus-ssr",
+ "face",
+ "face-form",
+ "parameters",
 ]
 
 [[package]]
@@ -3621,6 +3634,7 @@ dependencies = [
  "delay",
  "dioxus",
  "dioxus-native-dom",
+ "dioxus-ssr",
  "face",
  "face-form",
  "fontique 0.12.0",
@@ -3633,7 +3647,6 @@ dependencies = [
  "peniko 0.6.1",
  "plugin-core",
  "plugin-editor",
- "plugin-faces",
  "serde_json",
  "theme",
  "vello",
@@ -4783,6 +4796,7 @@ dependencies = [
  "comp",
  "dioxus",
  "dioxus-native-dom",
+ "dioxus-ssr",
  "dynamics-dsp",
  "eq",
  "eq-view",
@@ -4799,7 +4813,6 @@ dependencies = [
  "peniko 0.6.1",
  "plugin-core",
  "plugin-editor",
- "plugin-faces",
  "preset-browser",
  "serde_json",
  "theme",
@@ -5256,6 +5269,7 @@ dependencies = [
  "components",
  "dioxus",
  "dioxus-native",
+ "dioxus-ssr",
  "eq",
  "eq-dsp",
  "face",
@@ -5271,7 +5285,6 @@ dependencies = [
  "peniko 0.6.1",
  "plugin-core",
  "plugin-editor",
- "plugin-faces",
  "preset-browser",
  "serde_json",
  "theme",
@@ -6980,6 +6993,7 @@ dependencies = [
  "graph-conformance",
  "processor",
  "processor-conformance",
+ "realtime-thread",
  "rtrb 0.4.1",
  "telemetry",
  "thiserror 2.0.21",
@@ -8851,6 +8865,7 @@ dependencies = [
  "item",
  "lighting-item",
  "project",
+ "serde_json",
  "show",
  "time 0.1.0",
  "track",
@@ -13028,6 +13043,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "project-to-rpp"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "effect-chains",
+ "item",
+ "marker",
+ "mixer",
+ "project",
+ "rpp",
+ "rpp-to-project",
+ "serde",
+ "tempo-map",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
 name = "proptest"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13584,6 +13617,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "538895ccf2006b473aafbe8d72770e21038961ab67aae34f3c577485fc703a7d"
 dependencies = [
  "rustfft",
+]
+
+[[package]]
+name = "realtime-thread"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -14553,6 +14593,7 @@ dependencies = [
  "atomic_float",
  "crossbeam-channel",
  "dioxus",
+ "dioxus-ssr",
  "dsp-core",
  "eq-view",
  "face",
@@ -14568,7 +14609,6 @@ dependencies = [
  "peniko 0.6.1",
  "plugin-core",
  "plugin-editor",
- "plugin-faces",
  "saturation",
  "saturation-dsp",
  "serde_json",
@@ -15306,6 +15346,7 @@ dependencies = [
  "midi-editor-view",
  "mixer-view",
  "showcase-kit",
+ "signal-view",
  "stage-view",
  "telemetry",
  "timeline-view",
@@ -15483,6 +15524,7 @@ name = "signal-view"
 version = "0.1.0"
 dependencies = [
  "amp-sim",
+ "amp-sim-view",
  "comp",
  "delay",
  "delay-view",
@@ -15504,7 +15546,6 @@ dependencies = [
  "nam",
  "parameters",
  "pitch",
- "plugin-faces",
  "plugin-host",
  "project",
  "reverb",
@@ -16252,12 +16293,15 @@ dependencies = [
  "progress-view",
  "project",
  "recording",
+ "render",
  "serde",
  "serde_json",
  "session",
  "session-link",
  "setlist",
+ "show",
  "showcase-kit",
+ "signal",
  "signal-view",
  "signal-view-model",
  "stage-picture",
@@ -16419,11 +16463,15 @@ dependencies = [
  "preset-library",
  "processor",
  "project",
+ "project-export",
  "project-file",
  "project-graph",
+ "project-to-rpp",
+ "realtime-thread",
  "recorder",
  "recording",
  "render",
+ "render-ahead-player",
  "render-conformance",
  "render-engine",
  "reverb",
@@ -16481,6 +16529,7 @@ dependencies = [
  "time 0.1.0",
  "time-conformance",
  "timebase",
+ "timeline",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -16504,6 +16553,7 @@ dependencies = [
  "video-item-player",
  "video-outlet",
  "video-recorder",
+ "view-fixtures",
 ]
 
 [[package]]
@@ -19476,12 +19526,14 @@ dependencies = [
  "fixture",
  "golden-template",
  "item",
+ "lighting-data",
  "lighting-item",
  "marker",
  "midi-item",
  "mixer",
  "patch",
  "project",
+ "serde_json",
  "show",
  "signal",
  "song-chart",

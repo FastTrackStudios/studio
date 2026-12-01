@@ -112,7 +112,7 @@ impl Options {
                 }
                 "--join" => {
                     let invite = args.next().map(|invite| Invite(invite.clone()));
-                    options.join = Some(invite.ok_or("--join takes the invite another studio said, unix:<socket>")?);
+                    options.join = Some(invite.ok_or("--join takes a hosted session folder, or the invite another studio said (unix:<socket>)")?);
                 }
                 "--headless" => options.headless = true,
                 "--import-to" => {
@@ -159,16 +159,28 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // The launcher: a session folder hosted on this machine already is
     // joined, not opened twice.
     let folder = options.path.as_deref().and_then(session_folder);
-    let joining = match (&options.join, &folder) {
-        (Some(invite), _) => Some(invite.clone()),
-        (None, Some(folder)) => studio_assembly::folder_host(folder).map(|holder| {
-            eprintln!("studio: {} is open in Studio already (process {}): joining it", folder.display(), holder.pid);
-            Invite::socket(&holder.socket.to_string_lossy())
-        }),
-        (None, None) => None,
+    // `--join <session folder>` is the launcher's join, asked for.
+    let folder = folder.or_else(|| options.join.as_ref().map(|invite| PathBuf::from(&invite.0)).filter(|path| path.is_dir()));
+    // Host or join, decided by the folder's lock before anything opens it:
+    // of two Studios started on one folder at once, the one that doesn't
+    // get the lock never opened the folder, and joins the one that did.
+    let (joining, lock) = match (&options.join, &folder) {
+        (_, Some(folder)) => match claim(&network, folder, options.join.is_some())? {
+            Claimed::Host(lock) => (None, Some(lock)),
+            Claimed::Join(invite) => (Some(invite), None),
+        },
+        (Some(invite), None) => {
+            eprintln!("studio: joining by invite: its media is looked for here, not in the host's folder; join by the session folder to see it");
+            (Some(invite.clone()), None)
+        }
+        (None, None) => (None, None),
     };
-    // A joined window's engine stays silent: the host plays.
+    // A joined window's engine stays silent: the host plays. It finds the
+    // session's media where the host does, in the host's folder.
     let engine = Arc::new(start(if joining.is_some() { Output::Offline } else { options.output })?);
+    if let (Some(_), Some(folder)) = (&joining, &folder) {
+        engine.use_media_of(folder);
+    }
     // The configuration, read once: where the songs and setlists are, who one is.
     let (config, accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
         .map_err(|why| format!("the configuration: {why}"))?;
@@ -200,11 +212,6 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let invite = match &joining {
         Some(invite) => invite.clone(),
         None => Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned()),
-    };
-    // Hosting a folder: its lock names this process, now its relay listens.
-    let _lock = match (&joining, &folder) {
-        (None, Some(folder)) => Some(host(folder, &invite)?),
-        _ => None,
     };
     if joining.is_none() {
         eprintln!("studio: hosting the session; another studio joins with `studio {}`", folder.as_deref().map_or_else(|| "--join <invite>".to_owned(), |folder| folder.display().to_string()));
@@ -289,7 +296,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             action: ConnectionAction::Disconnect.into(),
         });
     }
-    drop(_lock);
+    drop(lock);
     ran
 }
 
@@ -305,26 +312,40 @@ fn session_folder(path: &Path) -> Option<PathBuf> {
         .flatten()
 }
 
-/// Take `folder`'s lock for the session shared at `invite`. Another studio
-/// that started hosting it at the same moment won: this one stops, and
-/// started again it joins.
-fn host(folder: &Path, invite: &Invite) -> Result<studio_assembly::FolderLock, String> {
-    let Ok(carrier::Local::Socket(socket)) = invite.local() else {
-        return Err("sharing gave no socket".into());
+/// Whether this process hosts a session folder or joins its host.
+enum Claimed {
+    Host(studio_assembly::FolderLock),
+    Join(Invite),
+}
+
+/// Host `folder`, or join whoever hosts it on this machine. The relay is
+/// readied first (its socket answers), the lock taken naming it, and only
+/// then is the folder opened, by the winner alone; a loser's relay stops
+/// unshared. `only_join`: hosting isn't asked for (`--join <folder>`).
+fn claim(network: &studio_assembly::LocalNetwork, folder: &Path, only_join: bool) -> Result<Claimed, String> {
+    let join = |holder: studio_assembly::FolderHost| {
+        eprintln!("studio: {} is open in Studio already (process {}): joining it", folder.display(), holder.pid);
+        Claimed::Join(Invite::socket(&holder.socket.to_string_lossy()))
     };
+    if let Some(holder) = studio_assembly::folder_host(folder) {
+        return Ok(join(holder));
+    }
+    if only_join {
+        return Err(format!("nobody hosts {} on this machine", folder.display()));
+    }
     std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
-    match studio_assembly::claim_folder(folder, Path::new(&socket)).map_err(|why| format!("{}: {why}", folder.display()))? {
+    let socket = network.ready_to_share().map_err(|why| format!("the session's relay: {why}"))?;
+    match studio_assembly::claim_folder(folder, &socket).map_err(|why| format!("{}: {why}", folder.display()))? {
         studio_assembly::FolderClaim::Host(lock) => {
             if let Some(dead) = &lock.took_over {
                 eprintln!("studio: took {} over from process {}, which had stopped", folder.display(), dead.pid);
             }
-            Ok(lock)
+            Ok(Claimed::Host(lock))
         }
-        studio_assembly::FolderClaim::Join(holder) => Err(format!(
-            "process {} started hosting {} at the same moment; start Studio again to join it",
-            holder.pid,
-            folder.display()
-        )),
+        studio_assembly::FolderClaim::Join(holder) => {
+            network.not_sharing();
+            Ok(join(holder))
+        }
     }
 }
 

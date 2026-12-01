@@ -139,6 +139,23 @@ pub struct AudioHealth {
     pub ahead_stale_ms: f64,
     /// Its render time over the audio it rendered: past 1 it can't keep up.
     pub ahead_load: f64,
+    /// The graph's workers beside the real-time thread, and the priority
+    /// they were given ("audio workgroup ×7", "SCHED_FIFO 59 ×3", or
+    /// "normal (why) ×3": never left unsaid).
+    #[serde(default)]
+    pub workers: u32,
+    #[serde(default)]
+    pub worker_priority: String,
+    /// The audio callback's own thread: what it was given ("the device's"
+    /// where the device's thread is real-time already, as CoreAudio's is).
+    #[serde(default)]
+    pub audio_priority: String,
+    /// Blocks in which the real-time thread waited for a worker's step once
+    /// its own were done, and the longest such wait, ms.
+    #[serde(default)]
+    pub worker_waits: u64,
+    #[serde(default)]
+    pub worker_wait_max_ms: f64,
     pub memory: SourceMemory,
     /// The slowest render of the interval and where its time went.
     #[serde(default)]

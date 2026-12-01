@@ -1687,6 +1687,10 @@ impl Plan {
         if self.state.patch.venue != will.venue {
             self.push(PatchAction::SetVenue { venue: will.venue.clone() });
         }
+        // The role bindings, whole: a changed one is one action.
+        if self.state.patch.bindings() != will.bindings() {
+            self.push(PatchAction::SetBindings { bindings: will.bindings().clone() });
+        }
     }
 
     /// Groups by name: one renamed (gone under one name, new under another,
@@ -1737,6 +1741,10 @@ impl Plan {
         }
         if now.venue != will.venue {
             self.push(ShowAction::SetShowVenue { venue: will.venue.clone() });
+        }
+        // The library, whole: a changed one is one action.
+        if now.library != will.library {
+            self.push(ShowAction::SetLibrary { library: will.library.clone() });
         }
         for list in now.lists.iter().filter(|l| will.list(l.id).is_none()) {
             self.push(ShowAction::RemoveList { list: list.id });

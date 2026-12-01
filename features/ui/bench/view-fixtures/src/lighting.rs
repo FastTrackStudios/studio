@@ -3,7 +3,10 @@
 //! downstage, a cue list of five cues, and a "Lights" track whose lighting
 //! item plays them over the golden multitrack's sixteen seconds (32 beats
 //! at 120): a blue wash, red, amber and blue again on the pars; the heads
-//! sweeping one way and back.
+//! sweeping one way and back (the amber cue chases); the heads coloured
+//! from the palette. The show carries a little of the
+//! default profile (`lighting-data`): its `chase` and five named colours,
+//! the venue binding the profile's Wash to the pars.
 
 use fixture::{Attribute, ChanId, ChannelMap, ColorChannel, Fixture, FixtureAction, FixtureType, Movement};
 use item::{ItemAction, ItemId};
@@ -105,7 +108,7 @@ pub fn cues() -> Vec<Cue> {
     vec![
         cue(1, "Blue wash", "#2f6fff", on(PARS, &rgb(0.1, 0.3, 1.0))),
         cue(2, "Red", "#ff3030", on(PARS, &rgb(1.0, 0.05, 0.05))),
-        cue(3, "Amber", "#ffb030", on(PARS, &rgb(1.0, 0.55, 0.0))),
+        Cue { parts: vec![show::effect_part("chase")], ..cue(3, "Amber", "#ffb030", on(PARS, &rgb(1.0, 0.55, 0.0))) },
         cue(4, "Sweep left", "#e0e0ff", heads(-90.0, 40.0)),
         cue(5, "Sweep right", "#c0d0ff", heads(90.0, 70.0)),
     ]
@@ -125,6 +128,25 @@ pub const PAR_LANE: LaneId = LaneId(1);
 pub const HEAD_LANE: LaneId = LaneId(2);
 /// An empty lane over the pars, for cues placed while the show plays.
 pub const HIT_LANE: LaneId = LaneId(3);
+/// A palette colour on the heads.
+pub const COLOUR_LANE: LaneId = LaneId(4);
+
+/// The palette colours the show carries, from the default profile.
+pub const COLOURS: [&str; 5] = ["Red", "Amber", "Sky", "Blue", "Magenta"];
+
+/// The show's library: the default profile's `chase` and [`COLOURS`].
+pub fn library() -> show::Library {
+    let profile: serde_json::Value = serde_json::from_str(lighting_data::IGNITION_PROFILE).expect("the default profile reads");
+    let chase = profile["effects"]["chase"].to_string();
+    let colours = profile["colors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|colour| COLOURS.contains(&colour["name"].as_str().unwrap_or_default()))
+        .map(|colour| show::Json(colour.to_string()))
+        .collect();
+    show::Library { name: "Studio".into(), effects: [("chase".to_owned(), show::Json(chase))].into(), colours, ..show::Library::default() }
+}
 
 /// The "Lights" item's timeline: on the pars a blue wash (fading in),
 /// red, amber and the blue again (fading out), eight beats each; on the
@@ -136,6 +158,7 @@ pub fn lights() -> LightingItem {
             Lane { target: Some(Target::Group("Pars".into())), ..Lane::new(PAR_LANE, "Pars") },
             Lane { target: Some(Target::Group("Heads".into())), ..Lane::new(HEAD_LANE, "Heads") },
             Lane { target: Some(Target::Group("Pars".into())), ..Lane::new(HIT_LANE, "Hits") },
+            Lane { target: Some(Target::Group("Heads".into())), ..Lane::new(COLOUR_LANE, "Colour") },
         ],
         clips: std::collections::BTreeMap::new(),
     };
@@ -147,6 +170,7 @@ pub fn lights() -> LightingItem {
         Clip { fade_out: 2.0, ..Clip::new(ClipId(4), PAR_LANE, 24.0, 8.0, cue(1)) },
         Clip { fade_in: 2.0, ..Clip::new(ClipId(5), HEAD_LANE, 0.0, 16.0, cue(4)) },
         Clip { fade_in: 4.0, ..Clip::new(ClipId(6), HEAD_LANE, 16.0, 16.0, cue(5)) },
+        Clip::new(ClipId(7), COLOUR_LANE, 0.0, 32.0, ClipContent::Preset { kind: lighting_item::PresetKind::Colour, name: "Sky".into() }),
     ];
     for clip in clips {
         item = item.apply(&Edit::AddClip { clip }).expect("the made-up show's clips fit");
@@ -166,6 +190,10 @@ pub fn lit(project: &ProjectState, seconds: f64) -> Vec<ProjectAction> {
     let item = ItemId(next(&mut used));
     let mut actions = rig();
     actions.extend(show());
+    actions.push(ShowAction::SetLibrary { library: library() }.into());
+    actions.push(
+        PatchAction::SetBindings { bindings: patch::Bindings { roles: [("Wash".to_owned(), patch::Selection::Group("Pars".into()))].into(), ..patch::Bindings::default() } }.into(),
+    );
     actions.push(TrackAction::AddTrack { track: Track::new(track, "Lights") }.into());
     actions.push(ItemAction::AddItem { item: lights().item(item, track, 0.0, seconds) }.into());
     actions

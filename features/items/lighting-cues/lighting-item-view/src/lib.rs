@@ -28,17 +28,11 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a clip's fades", "fade in or out, longer or shorter"),
     ("a clip's speed", "slower or faster"),
     ("a cue placed at the playhead", "press a cue under Place"),
+    ("a chase's rate", "chase slower or faster, the clip whose cue chases picked (its effect's loop length)"),
+    ("a palette colour", "a swatch, a palette colour's clip picked: the entry itself, wherever it's used"),
     (
-        "a chase's rate",
-        "not yet: a chase is an effect of the show's profile, and a project's show can't carry its profile (`show::ShowAction::SetLibrary`, asked for in `features/lighting/WIRING.md` §1, isn't wired), so no chase plays to change",
-    ),
-    (
-        "a palette",
-        "not yet: no show action changes a palette (palettes are the profile's, carried by the same unwired `SetLibrary`)",
-    ),
-    (
-        "the cue list by hand (GO)",
-        "not yet: the show's cue-list player (`show-engine`) isn't in the engine; a song's lights are its lighting items",
+        "the cue list by hand",
+        "GO, Back, Release: a cue taken over the timeline (it takes over what it sets, a dimmer the higher of the two); played by the engine, so filmed in the ignition script, not here",
     ),
 ];
 
@@ -98,7 +92,7 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
         let id = row.id;
         let on = chosen.as_ref().is_some_and(|c| c.id == id);
         let edge = if on { look.accent.clone() } else { "transparent".to_owned() };
-        let dot = row.colour.clone().unwrap_or_else(|| "#8a8f98".to_owned());
+        let dot = row.colour.clone().or_else(|| row.palette.as_deref().and_then(|name| model::palette_css(&editor, name))).unwrap_or_else(|| "#8a8f98".to_owned());
         let level = (row.intensity * 100.0).round();
         let playing = if row.playing { "▸ " } else { "" };
         rsx! {
@@ -121,6 +115,9 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
             rsx! { div { "data-cue-control": "{name}", style: "{button}", onclick: move |_| run(Some(change.clone())), "{name}" } }
         };
         let level = (row.intensity * 100.0).round();
+        let rate = format!("Speed ×{:.2}", row.speed);
+        let chase = row.effects.first().map(|(_, name, bars)| format!("{name}: once every {bars} bars"));
+        let palette = row.palette.clone();
         rsx! {
             div {
                 "data-cue-controls": "",
@@ -139,15 +136,25 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
                     {step("fade out shorter", model::fades(&e, &r, 0.0, -FADE_STEP))}
                 }
                 div {
-                    span { style: "font-size:11px; margin-right:6px;", "Speed ×{row.speed:.2}" }
+                    span { style: "font-size:11px; margin-right:6px;", "{rate}" }
                     {step("slower", model::speed(&e, &r, 0.5))}
                     {step("faster", model::speed(&e, &r, 2.0))}
                 }
-                if row.cue.is_some() {
+                if let (Some(chase), Some(slower), Some(faster)) = (chase.clone(), model::chase_rate(&r, 0.5), model::chase_rate(&r, 2.0)) {
+                    div {
+                        span { style: "font-size:11px; margin-right:6px;", "{chase}" }
+                        {step("chase slower", slower)}
+                        {step("chase faster", faster)}
+                    }
+                }
+                if let Some(name) = palette.clone() {
+                    div { style: "font-size:11px; color:{look.faint}; margin-top:2px;", "Palette colour {name}: recolour it everywhere" }
+                }
+                if row.cue.is_some() || palette.is_some() {
                     div { style: "margin-top:4px;",
                         for swatch in SWATCHES.iter() {
                             {
-                                let change = model::colour(&e, &r, swatch);
+                                let change = if palette.is_some() { model::palette(&e, &r, swatch) } else { model::colour(&e, &r, swatch) };
                                 rsx! {
                                     div {
                                         key: "{swatch.name}",
@@ -177,6 +184,8 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
             }
         }
     });
+    let hand_name = editor.hand.and_then(|(list, cue)| editor.cues.iter().find(|c| c.list == list && c.cue == cue)).map(|c| c.name.clone()).unwrap_or_default();
+    let hand_label = if hand_name.is_empty() { "nothing taken: the timeline plays".to_owned() } else { format!("{hand_name} over the timeline") };
     let refusal = refused().map(|why| rsx! { div { "data-cue-refusal": "", style: "color:#ff6b5e; font-size:12px; padding-top:4px;", "{why}" } });
     rsx! {
         div {
@@ -184,6 +193,15 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
             style: "height:100%; overflow-y:auto; padding:6px 8px; box-sizing:border-box; background:{look.ground}; color:{look.ink}; font-family:Fira Sans, DejaVu Sans, sans-serif;",
             div { style: "font-size:12px; color:{look.faint}; margin-bottom:2px;", "Place a cue at the playhead" }
             div { style: "padding-bottom:4px; border-bottom:1px solid {look.rule}; margin-bottom:6px;", {chips} }
+            div {
+                "data-cue-hand": "",
+                style: "padding-bottom:4px; border-bottom:1px solid {look.rule}; margin-bottom:6px; font-size:11px;",
+                span { style: "color:{look.faint}; margin-right:6px;", "By hand" }
+                div { "data-cue-control": "go", style: "{button}", onclick: move |_| run(Some(Change::Hand(show::HandAction::Go))), "GO" }
+                div { "data-cue-control": "back", style: "{button}", onclick: move |_| run(Some(Change::Hand(show::HandAction::Back))), "Back" }
+                div { "data-cue-control": "release", style: "{button}", onclick: move |_| run(Some(Change::Hand(show::HandAction::Release))), "Release" }
+                span { "data-hand-cue": "{hand_name}", style: "margin-left:6px;", "{hand_label}" }
+            }
             div { style: "font-weight:700; font-size:13px; margin-bottom:4px;", "Cues on the timeline" }
             {rows}
             {controls}

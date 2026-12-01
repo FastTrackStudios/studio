@@ -152,6 +152,7 @@ fn every_frame_of_lighting_items_evaluated_live_is_the_cooks() {
         tempo: &tempo,
         rate: RATE,
         hz: HZ,
+        hand: None,
     });
     let mut changing = 0;
     let mut before = None;

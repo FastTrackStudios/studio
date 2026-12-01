@@ -4,7 +4,8 @@
 //! through the null device (the playhead moves on, sound leaves the
 //! device); a second `studio` started on the same folder joins it through
 //! the launcher (the lock, the socket, the ticket) instead of opening it
-//! twice; a fader moved in one window shows in the other, an item moved in
+//! twice, and draws the same waveforms (it finds the session's media in the
+//! host's folder); a fader moved in one window shows in the other, an item moved in
 //! the other shows in the first; the host stops and quits, the joined
 //! window hears it and ends; both exit cleanly, and the folder holds the
 //! edits, with no lock, socket or ticket left behind.
@@ -216,6 +217,93 @@ fn a_folder_left_locked_by_a_host_that_died_is_hosted_again() {
     assert!(!song.join(".session-host").exists(), "and let go on quitting");
 }
 
+/// Spawn `studio --drive` on `folder` without waiting for it.
+fn spawn(folder: &Path, places: &Places) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_studio"))
+        .arg(folder)
+        .args(["--drive", "--null"])
+        .env("OTEL_SDK_DISABLED", "true")
+        .env("XDG_RUNTIME_DIR", &places.runtime)
+        .env("HOME", &places.home)
+        .env("XDG_CONFIG_HOME", places.home.join("config"))
+        .env("XDG_DATA_HOME", places.home.join("data"))
+        .env("RUST_LOG", "off")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("studio starts")
+}
+
+impl Studio {
+    /// A process spawned already, driven from now on.
+    fn driving(name: &'static str, mut child: Child) -> Studio {
+        let stdin = child.stdin.take().expect("its stdin");
+        let stdout = BufReader::new(child.stdout.take().expect("its stdout"));
+        let (send, lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in stdout.lines().map_while(Result::ok) {
+                if send.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut studio = Studio { name, child, stdin, lines };
+        assert_eq!(studio.next()["event"], "ready", "{name} is ready");
+        studio
+    }
+}
+
+#[test]
+fn two_studios_started_on_one_folder_at_once_leave_one_host_and_one_joined() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = Places::under(root.path());
+    for round in 0..10 {
+        // A new session, made by whichever hosts it.
+        let song = root.path().join(format!("Song {round}"));
+        let (first, second) = (spawn(&song, &places), spawn(&song, &places));
+        let mut both = [Studio::driving("the first", first), Studio::driving("the second", second)];
+        let devices: Vec<String> = both
+            .iter_mut()
+            .map(|studio| {
+                studio.ask(json!({ "cmd": "status" }))["device"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect();
+        let hosts: Vec<usize> = (0..2).filter(|n| devices[*n] == "null").collect();
+        assert_eq!(
+            hosts.len(),
+            1,
+            "round {round}: one hosts (and plays), the other joined: {devices:?}"
+        );
+        let (host, guest) = (hosts[0], 1 - hosts[0]);
+        assert_eq!(devices[guest], "offline", "round {round}");
+        both[guest].shows(json!({ "others": 1 }));
+        let lock = std::fs::read_to_string(song.join(".session-host")).expect("the host's lock");
+        assert!(
+            lock.contains(&format!("pid {}", both[host].child.id())),
+            "round {round}: the lock names the host: {lock}"
+        );
+        let [first, second] = both;
+        let (mut host, mut guest) = if host == 0 { (first, second) } else { (second, first) };
+        assert_eq!(host.ask(json!({ "cmd": "quit" }))["ok"], true);
+        assert_eq!(guest.next()["event"], "host_gone", "round {round}");
+        assert!(host.ends().success() && guest.ends().success(), "round {round}: both exit cleanly");
+        assert!(!song.join(".session-host").exists(), "round {round}: the lock is let go");
+        // The one folder, opened once: it opens again cleanly.
+        let engine = studio_engine::start(Config {
+            output: Output::Offline,
+            ..Config::default()
+        })
+        .expect("an offline engine");
+        engine
+            .open(&song)
+            .unwrap_or_else(|why| panic!("round {round}: the folder reopens: {why}"));
+    }
+}
+
 #[test]
 fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {
     let root = tempfile::tempdir().expect("a folder");
@@ -245,6 +333,16 @@ fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {
     // The second window: the same folder, joined through the launcher.
     let mut guest = Studio::start("the second window", &song, &places, &[]);
     guest.shows(json!({ "tracks": names }));
+    // The same waveforms in both: the second window finds the session's
+    // media in the host's folder, not its own working folder.
+    let hosts = host.shows(json!({ "waveforms": 3 }))["waveforms"].clone();
+    let guests = guest.shows(json!({ "waveforms": 3 }))["waveforms"].clone();
+    assert_eq!(
+        hosts.as_object().map(serde_json::Map::len),
+        Some(3),
+        "the host draws all three files: {hosts}"
+    );
+    assert_eq!(guests, hosts, "the second window draws the same waveforms as the host");
     let guest_status = guest.shows(json!({ "others": 1 }));
     assert_eq!(guest_status["device"], "offline", "a joined window plays nothing itself");
     host.shows(json!({ "others": 1 }));

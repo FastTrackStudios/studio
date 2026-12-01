@@ -1,0 +1,37 @@
+// One short clip per chain gesture, on the guitar rig (a board of pedals,
+// an amp head and its cabinet, a rack): each block drawn in its own face,
+// each gesture the `effects.*` or `presets.*` action it means. What each
+// leaves (every lane's blocks, their bypass and values, the presets kept)
+// is a committed snapshot. The chain played live is the engine's: filmed in
+// the signal script. What the editor can't do yet is on the page with why
+// (`signal_view::GESTURES`).
+interactions (
+    {name "turn a knob", binding "drag it up or down", seconds 2.5, fixture guitar, steps (
+        {at 0.3, does drag, on "the drive knob of block Drive", by "0 -60", lasts 1.0, says "the drive up"}
+    )}
+    {name "a switch", binding "press it: the next choice", seconds 2.0, fixture guitar, steps (
+        {at 0.3, does click, on "the profile switch of block Drive", says "the drive's next profile"}
+    )}
+    {name "bypass a block", binding "its footswitch", seconds 2.0, fixture guitar, steps (
+        {at 0.3, does click, on "the footswitch of block Echo", says "the echo off"}
+    )}
+    {name "add a block", binding "a processor in the browser", seconds 2.0, fixture guitar, expect ("the block delay"), steps (
+        {at 0.3, does click, on "the fts:delay in the browser", says "a delay at the end of the board"}
+    )}
+    {name "move a block", binding "drag its name onto another block", seconds 2.5, fixture guitar, steps (
+        {at 0.3, does drag, on "the name of block Echo", to "the block Drive", lasts 1.0, says "the echo before the drive"}
+    )}
+    {name "remove a block", binding "× on the block", seconds 2.0, fixture guitar, steps (
+        {at 0.3, does click, on "the remove button of block Echo", says "the echo gone"}
+    )}
+    {name "a lane's form", binding "the lane's form button", seconds 2.0, fixture guitar, steps (
+        {at 0.3, does click, on "the form button of lane Board", says "the board as an amp head"}
+    )}
+    {name "the same face in the mixer's insert", binding "an FX slot pressed in the mixer", seconds 2.5, fixture guitar, view mixer, expect ("the strip face of block 1"), steps (
+        {at 0.3, does click, on "the FX slot Drive", says "the drive's slot: its own face, in the strip"}
+        {at 1.2, does drag, on "the drive knob of the strip face of block 1", by "0 -30", lasts 0.8, says "turned there: the same action"}
+    )}
+    {name "save a block preset", binding "Save on the block", seconds 2.0, fixture guitar, expect ("the preset Drive"), steps (
+        {at 0.3, does click, on "the save button of block Drive", says "the drive kept as a preset"}
+    )}
+)

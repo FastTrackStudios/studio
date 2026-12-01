@@ -28,7 +28,7 @@
 mod audio_line;
 mod pool;
 
-pub use pool::workers_for_this_machine;
+pub use pool::{WorkerPriority, WorkerReading, Workers, workers_for_this_machine};
 mod compile;
 mod outlet;
 
@@ -89,6 +89,7 @@ pub fn graph(format: Format, capacity: usize) -> (GraphController, GraphProcesso
 /// schedule order). [`workers_for_this_machine`] says how many suit this
 /// machine.
 pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (GraphController, GraphProcessor) {
+    let pool = pool::Pool::new(workers);
     let (updates, take_updates) = rtrb::RingBuffer::new(CHANGES_IN_FLIGHT);
     let (returns, give_back) = rt::give_back(CHANGES_IN_FLIGHT);
     let (thread_meter, thread) = rt::block_meter("graph");
@@ -111,6 +112,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
         thread: thread_meter,
         late: late_meter,
         reported: HashMap::new(),
+        workers: pool.handle(),
     };
     let processor = GraphProcessor {
         max_frames: format.max_frames,
@@ -121,7 +123,7 @@ pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (G
         thread,
         late,
         applied: 0,
-        pool: pool::Pool::new(workers),
+        pool,
     };
     (controller, processor)
 }
@@ -237,6 +239,7 @@ pub struct GraphController {
     thread: Meter,
     late: Meter,
     reported: HashMap<Option<NodeId>, BlockStats>,
+    workers: pool::Workers,
 }
 
 impl GraphController {
@@ -530,6 +533,12 @@ impl GraphController {
 
     /// Every meter, in the order things run: the whole graph, each processor,
     /// and how late the thread was woken.
+    /// The workers beside the real-time thread: their priority, and what
+    /// they cost it ([`Workers`]).
+    pub fn workers(&self) -> &Workers {
+        &self.workers
+    }
+
     pub fn meters(&self) -> Vec<NodeMeter> {
         let mut meters = vec![NodeMeter {
             node: None,
@@ -711,6 +720,7 @@ impl GraphProcessor {
                 };
                 pool.run(&depth, indices.len());
             }
+            pool.end_block();
         });
         Ok(())
     }

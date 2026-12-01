@@ -134,8 +134,9 @@ showcase-publish:
     just showcase everything --steps --out target/showcase/publish
     just showcase chart --steps --out target/showcase/publish
     just showcase ignition --steps --out target/showcase/publish
+    just showcase signal --out target/showcase/publish
     mkdir -p docs/showcase/steps
-    cp target/showcase/publish/three-clients.gif target/showcase/publish/everything.gif target/showcase/publish/chart.gif target/showcase/publish/ignition.gif docs/showcase/
+    cp target/showcase/publish/three-clients.gif target/showcase/publish/everything.gif target/showcase/publish/chart.gif target/showcase/publish/ignition.gif target/showcase/publish/signal.gif docs/showcase/
     cp target/showcase/publish/everything-*.gif target/showcase/publish/chart-*.gif target/showcase/publish/ignition-*.gif docs/showcase/steps/
     rm -f docs/showcase/steps/everything-start.gif docs/showcase/steps/chart-start.gif docs/showcase/steps/ignition-start.gif
     just gallery --out docs/showcase/gallery
@@ -145,6 +146,8 @@ showcase-publish:
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Ignition" --out docs/showcase/gallery/studio/ignition.png
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Stage following playback" --out docs/showcase/gallery/studio/stage-following-playback.png
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Cue editor" --out docs/showcase/gallery/studio/cue-editor.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Signal, played live" --out docs/showcase/gallery/studio/signal-played-live.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "A chain played live" --out docs/showcase/gallery/studio/a-chain-played-live.png
     just interactions --theme studio --out docs/showcase/interactions
     du -sh docs/showcase
 

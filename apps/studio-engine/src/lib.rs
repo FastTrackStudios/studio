@@ -153,6 +153,12 @@ pub struct Config {
     /// `Some(0)` everything on the real-time thread. The sound is the same
     /// either way, bit for bit.
     pub workers: Option<usize>,
+    /// Whether the workers are made real-time for the device's block (the
+    /// device's audio workgroup or time-constraint on macOS, SCHED_FIFO or
+    /// SCHED_RR on Linux): `None` when the output plays as time passes (a
+    /// sound card, the null device), not offline. What they were given is
+    /// in the audio health (`worker_priority`).
+    pub realtime_workers: Option<bool>,
 }
 
 impl Default for Config {
@@ -169,6 +175,7 @@ impl Default for Config {
             dmx: DmxOutput::Off,
             on_audio_thread: None,
             workers: None,
+            realtime_workers: None,
         }
     }
 }
@@ -312,6 +319,8 @@ pub struct Engine {
     pub config: Config,
     /// How many workers the graph runs on beside the real-time thread.
     workers: usize,
+    /// What the audio callback's thread was given, as the health says it.
+    audio_priority: Arc<Mutex<String>>,
     mix: Arc<Mutex<Mix>>,
     /// Every strip's levels, as readers read them.
     meters: Meters,
@@ -331,6 +340,11 @@ pub struct Engine {
     /// through `session_service`, the same host.
     session_host: session_host::Host,
     session_service: session::SessionHostRef,
+    /// Each person's timeline presence (edit cursor, time selection, loop
+    /// range, selection, razor areas) asked of the engine by a front end
+    /// with no window of its own (an agent, the command line), by author:
+    /// sent to everyone as that person's presence.
+    timelines: Mutex<BTreeMap<session::Author, timeline::Timeline>>,
     /// The preset library: in memory until the app opens its folders.
     presets: Mutex<signal::PresetLibraryRef>,
     /// This device's settings (key bindings, stop behaviour, render-ahead,
@@ -496,6 +510,10 @@ struct Mix {
     /// The open live taps (`listen.open_live_tap`), each placed by
     /// `project_graph::place_taps` on every follow.
     taps: BTreeMap<project_graph::TapPlace, taps::Tapped>,
+    /// How many effects have been made, ever: one made again (a processor
+    /// changed, a chain run as one changed) counts again; a value moved
+    /// live doesn't.
+    made_effects: u64,
 }
 
 /// One effect node in the graph.
@@ -704,7 +722,26 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     let (mut midi_in, midi_in_control) = midi_ports::live::midi_in();
     // The device's input for the tracks' input nodes, written before the graph runs.
     let (mut device_input, input) = device_input::device_input(usize::from(config.inputs), config.block_frames as usize);
+    let period = std::time::Duration::from_secs_f64(f64::from(config.block_frames) / f64::from(config.rate.hz().max(1)));
+    // The audio callback's thread: CoreAudio's is real-time already; on
+    // Linux a sound card's (cpal's) isn't, and makes itself so on its first
+    // block (old Studio's `promote_current_thread`).
+    let promotes_itself = cfg!(target_os = "linux") && matches!(config.output, Output::SoundCard);
+    let audio_priority = Arc::new(Mutex::new(String::from(match config.output {
+        Output::SoundCard if promotes_itself => "not yet asked",
+        Output::SoundCard => "the device's",
+        Output::Null => "normal (the null device's clock)",
+        Output::Offline => "offline (no real-time thread)",
+    })));
+    let said = audio_priority.clone();
+    let mut asked = !promotes_itself;
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
+        if !asked {
+            // Once, on the first block: the thread's own call.
+            asked = true;
+            let promoted = realtime_thread::promote_current(realtime_thread::Role::Audio, period, None);
+            *said.lock().unwrap_or_else(PoisonError::into_inner) = promoted.granted.to_string();
+        }
         tap.push(block.frames, input);
         device_input.write(block.frames, input);
         player.woke_late(late_nanos, block.budget_nanos());
@@ -738,6 +775,18 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         Device::SoundCard(card) => card.open(device_config, Box::new(callback))?,
         Device::Offline(offline) => offline.open(device_config, Box::new(callback))?,
         Device::Null(null) => null.open(device_config, Box::new(callback))?,
+    }
+    // The workers real-time for the device's block, in its workgroup where
+    // it has one; each takes it from its own thread and says what it got.
+    if config.realtime_workers.unwrap_or(matches!(config.output, Output::SoundCard | Output::Null)) {
+        let workgroup = match config.output {
+            Output::SoundCard => realtime_thread::Workgroup::of_default_output().map(Arc::new),
+            Output::Null | Output::Offline => None,
+        };
+        graph.workers().set_priority(Some(graph_engine::WorkerPriority { period, workgroup }));
+        // Each answers from its own thread; the engine starts once they
+        // have, so its first health reading says what they got.
+        graph.workers().settled(std::time::Duration::from_secs(2));
     }
 
     // Playing through a sound card, a long WAV file is read while it plays
@@ -786,6 +835,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         input,
         inputs: BTreeMap::new(),
         taps: BTreeMap::new(),
+        made_effects: 0,
     }));
     // A peer no other engine has: two engines can share one session.
     let session = SessionHistory::new(session_history::fresh_peer());
@@ -856,6 +906,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         streaming,
         config,
         workers,
+        audio_priority,
         mix,
         meters,
         device: warmed(device),
@@ -864,6 +915,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         rooms: Mutex::new(None),
         session_service: Arc::new(Traced(session_host.clone())),
         session_host,
+        timelines: Mutex::default(),
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
         play_started: Mutex::new(None),
@@ -1479,6 +1531,7 @@ impl Mix {
                     rate: self.rate,
                     max_frames: self.max_frames,
                 };
+                self.made_effects += 1;
                 let (processor, node) = match effects::make_caught(&block, hosting, making) {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
@@ -1725,6 +1778,34 @@ impl Engine {
             Action::AudioOutput(output) => self
                 .change_settings(device_settings::DeviceAction::Output(output.clone()))
                 .map(|settings| answer(serde_json::to_value(settings.output))),
+            // The cue list by hand: the cue the show's rule takes, played
+            // over every lighting item from the next frame.
+            Action::Hand(hand) => {
+                let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
+                let next = self.project.state().show.hand(lighting.hand(), *hand).map_err(Refusal::from)?;
+                lighting.take_hand(next);
+                Ok(answer(serde_json::to_value(next)))
+            }
+            // Where the lights go out (WIRING.md 2): refused as not served
+            // when no DMX output is configured.
+            Action::DmxOutput(output) => match self.dmx_out() {
+                Some(out) => {
+                    use dmx_out::DmxOut as _;
+                    out.execute(output.clone()).map(|()| None).map_err(Refusal::from)
+                }
+                None => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
+            },
+            Action::DmxOutputRead(read) => match (self.dmx_out(), read) {
+                (Some(out), dmx_out::OutputRead::ListOutputs) => {
+                    use dmx_out::DmxOut as _;
+                    Ok(answer(serde_json::to_value(out.outputs())))
+                }
+                (Some(out), dmx_out::OutputRead::OutputStatus) => {
+                    use dmx_out::DmxOut as _;
+                    Ok(answer(serde_json::to_value(out.status())))
+                }
+                (None, _) => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
+            },
             Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::Chart(action) => self.execute(EngineAction::Chart(action.clone())).map(|()| None).map_err(Refusal::from),
@@ -1803,19 +1884,28 @@ impl Engine {
                 .map(|()| answer(serde_json::to_value(self.session_service.status())))
                 .map_err(Refusal::Connection),
             Action::Read(ReadAction::GetSession) => Ok(answer(serde_json::to_value(self.session_service.session()))),
-            // Held by a window or a device, not by the engine yet.
+            // A person's presence in the arrangement (edit cursor, time
+            // selection, loop range, selection, razor areas), asked by a
+            // front end with no window: kept for them and sent to everyone.
+            Action::Timeline(act) if act.is_presence() => self.timeline_presence(request.by, act),
+            // One window's own: its view (zoom, scroll, folds, heights,
+            // snap, follow), the arrangement's style and page, its
+            // workspace, docks and windows, and reads that need them.
             Action::Timeline(_)
-            // A block's offline analysis waits on the audio arriving at a
-            // block inside Signal, which nothing taps yet (mixdown.rs).
-            | Action::Analysis(_)
-            | Action::ProjectExport(_)
-            // A window's (workspace, docks, windows, the arrangement's page),
-            // and reads that need them.
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
-            | Action::Read(ReadAction::ResolveSpan { .. }) => Err(Refusal::Action(ActionError::NotServed {
+            | Action::Read(ReadAction::ResolveSpan { .. }) => Err(Refusal::Action(ActionError::WindowsOwn {
+                name: action.name().to_string(),
+            })),
+            // The song as a REAPER project, beside its own file.
+            Action::ProjectExport(project_export::ExportAction::ExportProject { request }) => {
+                self.export_project(request).map(|exported| answer(serde_json::to_value(exported))).map_err(Refusal::ProjectExport)
+            }
+            // A block's offline analysis waits on the audio arriving at a
+            // block inside Signal, which nothing taps yet (mixdown.rs).
+            Action::Analysis(_) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
             // What the render engine doesn't do yet (each with its reason there).
@@ -2405,10 +2495,35 @@ impl Engine {
     }
 
     /// The song's title: its session folder's name, or none yet.
+    /// Write the song as `request` asks (a REAPER project) beside its
+    /// session's text file, so its media paths still find the audio; what
+    /// the file can't hold is said in the answer (`project-to-rpp`).
+    fn export_project(&self, request: &project_export::ExportRequest) -> Result<project_export::Exported, project_export::ExportError> {
+        let opened_from = self.session.text_file();
+        let name = opened_from.as_ref().and_then(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned());
+        let file = project_export::file_name(request, &self.song_title(), name.as_deref())?;
+        let folder = self.session_folder().ok_or(project_export::ExportError::NoFile)?;
+        let state = self.project.state();
+        let written = project_to_rpp::write(&state);
+        let path = folder.join(&file);
+        std::fs::write(&path, &written.text).map_err(|why| project_export::ExportError::Unwritable { why: why.to_string() })?;
+        Ok(project_export::Exported {
+            file: path.display().to_string(),
+            tracks: u32::try_from(state.tracks.len()).unwrap_or(u32::MAX),
+            chained: Vec::new(),
+            not_written: written.not_written.iter().map(ToString::to_string).collect(),
+        })
+    }
+
     fn song_title(&self) -> String {
         self.session_folder()
             .and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))
             .unwrap_or_default()
+    }
+
+    /// The cue taken by hand over the lighting items, if one is.
+    pub fn hand(&self) -> Option<(show::CueListId, show::CueId)> {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.hand()
     }
 
     /// The lights as they leave the engine: every universe the lighting
@@ -2458,13 +2573,36 @@ impl Engine {
         self.media.underruns()
     }
 
+    /// The workers as the health reads them: how many, the priority they
+    /// were given (each the same said once, with how many), the audio
+    /// thread's, and their waits.
+    fn worker_reading(&self) -> engine_readings::Workers {
+        let reading = self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.workers().reading();
+        let mut groups: Vec<(String, usize)> = Vec::new();
+        for granted in &reading.granted {
+            let said = granted.as_ref().map_or_else(|| "normal (not asked)".to_string(), ToString::to_string);
+            match groups.iter_mut().find(|(group, _)| *group == said) {
+                Some((_, count)) => *count += 1,
+                None => groups.push((said, 1)),
+            }
+        }
+        engine_readings::Workers {
+            count: u32::try_from(reading.workers).unwrap_or(u32::MAX),
+            priority: groups.iter().map(|(said, count)| format!("{said} ×{count}")).collect::<Vec<_>>().join(", "),
+            audio_priority: self.audio_priority.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            waits: reading.waits,
+            longest_wait_ns: reading.longest_wait_ns,
+        }
+    }
+
     /// How the real-time thread kept up since the last time this was
     /// asked (`read.get_audio_health`); `None` when no block ran since.
     pub fn audio_health(&self) -> Option<performance_meter::AudioHealth> {
         let readings = self.readings();
         let device = self.reading_device();
         let mut counts = self.readings.lock().unwrap_or_else(PoisonError::into_inner);
-        let (health, next) = counts.1.read(&readings, device);
+        let workers = self.worker_reading();
+        let (health, next) = counts.1.read_with(&readings, device, &workers);
         counts.1 = next;
         health
     }
@@ -3091,6 +3229,35 @@ impl Engine {
         }
     }
 
+    /// `act` on `by`'s timeline presence, and sent to everyone as theirs
+    /// (their pointer and playhead kept). Refused for someone not in the
+    /// session: a presence is a person's (join first).
+    fn timeline_presence(&self, by: session::Author, act: &timeline::TimelineAction) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        let mut timelines = self.timelines.lock().unwrap_or_else(PoisonError::into_inner);
+        let next = timelines.get(&by).cloned().unwrap_or_default().apply(act).map_err(actions::Refusal::Timeline)?;
+        let session = self.session_service.session();
+        let device = session.device(by).ok_or(actions::Refusal::Session(session::SessionError::NotHere { author: by }))?;
+        let presence = session::Presence {
+            timeline: next.presence.clone(),
+            ..device.presence.clone()
+        };
+        let at_ms = device.heard_ms;
+        self.session_service
+            .act(by, session::SessionAction::SetPresence { presence, at_ms })
+            .map_err(actions::Refusal::Session)?;
+        timelines.insert(by, next);
+        Ok(None)
+    }
+
+    /// Find media in `folder`: a session's whose host is another process
+    /// on this machine (a joined window's engine opens no folder of its
+    /// own). Items name media relative to their session's folder, so
+    /// without this a joined engine looks in its working folder and finds
+    /// nothing. It reads what's there and builds peaks the host hasn't.
+    pub fn use_media_of(&self, folder: &Path) {
+        self.media_in(folder);
+    }
+
     fn media_in(&self, folder: &Path) {
         let folder = folder.to_string_lossy().into_owned();
         let folder = if folder.is_empty() { ".".into() } else { folder };
@@ -3378,8 +3545,39 @@ impl Engine {
         })
     }
 
+    /// Offline only: from now on the inputs hear `channels` (one list of
+    /// samples per input, at the engine's rate), round and round, in place
+    /// of the loopback: an instrument at the inputs, so a track monitoring
+    /// its input plays through its chain live with no sound card.
+    pub fn play_at_inputs(&self, channels: Vec<Vec<f32>>) -> Result<(), RenderError> {
+        let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+        let Device::Offline(offline) = &mut *device else {
+            return Err(RenderError::NotOffline);
+        };
+        offline.hear(audio_device::fake::Microphone::looping(channels))?;
+        Ok(())
+    }
+
+    /// How many effects the engine has made, ever: what a change that
+    /// should move a value live (and not make its effect again) is held to.
+    pub fn effects_made(&self) -> u64 {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).made_effects
+    }
+
+    /// The signal presets the engine keeps (the user's and the factory's),
+    /// for a front end's list: what a save added is there at once.
+    pub fn presets(&self) -> signal::Presets {
+        use signal::PresetLibrary as _;
+        self.presets.lock().unwrap_or_else(PoisonError::into_inner).presets()
+    }
+
     fn render_part(&self, frames: u64, samples: &mut Vec<f32>) -> Result<(), RenderError> {
-        self.commit()?;
+        // Changes still waiting for the real-time side are taken by the
+        // blocks rendered now: refusing to render would wait for ever.
+        match self.commit() {
+            Ok(()) | Err(GraphError::Busy { .. }) => {}
+            Err(other) => return Err(other.into()),
+        }
         let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let Device::Offline(offline) = &mut *device else {
             return Err(RenderError::NotOffline);

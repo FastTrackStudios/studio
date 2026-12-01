@@ -10,6 +10,8 @@ description = "Runs a graph of dyn processors with typed ports: in order, each o
 kind = "impl"
 
 [dependencies]
+# The workers made real-time (the device's workgroup, time-constraint, SCHED_FIFO).
+realtime-thread.workspace = true
 time.workspace = true
 processor.workspace = true
 # Sound connections' delays, faded where they change.
@@ -23,6 +25,8 @@ thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 
 [dev-dependencies]
+# What a worker was given (tests/workers.rs).
+realtime-thread.workspace = true
 architect = { workspace = true, features = ["rt"] }
 processor-conformance.workspace = true
 graph-conformance.workspace = true

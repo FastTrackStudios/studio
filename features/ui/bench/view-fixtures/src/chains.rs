@@ -38,15 +38,15 @@ fn on_track(name: &'static str, track: &str, chain: Chain) -> Fixture {
     )
 }
 
-/// A guitar rig: a pedal board (a drive) into an amp head (the amp model
-/// and its cab) into a rack (a reverb), each lane in its own form; a
+/// A guitar rig: a pedal board (a drive, an echo) into an amp head (the amp model,
+/// then the cabinet) into a rack (a reverb), each lane in its own form; a
 /// "Push" macro, not yet assigned.
 pub fn guitar() -> Fixture {
     let chain = Chain {
         name: "Guitar rig".into(),
         lanes: vec![
-            layer("Board", Some("pedal"), Some("Amp"), vec![block("1", "saturation", "Drive")]),
-            layer("Amp", Some("amp_head"), Some("Rack"), vec![block("2", "amp-sim", "Amp"), block("3", "mic-modeling", "Cab")]),
+            layer("Board", Some("pedal"), Some("Amp"), vec![block("1", "saturation", "Drive"), block("5", "delay", "Echo")]),
+            layer("Amp", Some("amp_head"), Some("Rack"), vec![block("2", "amp-sim", "Amp"), block("3", "cab", "Cab")]),
             layer("Rack", Some("rack_2u"), None, vec![block("4", "reverb", "Room")]),
         ],
         macros: vec![Macro { name: "Push".into(), targets: Vec::new(), value: Default::default() }],

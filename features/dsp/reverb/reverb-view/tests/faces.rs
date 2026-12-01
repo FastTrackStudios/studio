@@ -1,6 +1,7 @@
 //! The reverb declares its own faces in the shared form factors: its drawn
-//! space as a 2U rack unit and as its panel; any other form factor is the
-//! generic face, from the `reverb` contract's parameters.
+//! space as a 2U rack unit and as its panel; the kit's hardware, from the
+//! `reverb` contract's parameters, as a pedal, a strip, a block and a head;
+//! the generic face in the rest.
 
 #![cfg(feature = "reverb-ui")]
 
@@ -15,11 +16,22 @@ fn registry() -> Registry {
 }
 
 #[test]
-fn the_reverb_has_its_own_rack_and_panel_faces_and_the_generic_one_elsewhere() {
+fn the_reverb_has_its_own_faces_and_the_generic_one_elsewhere() {
     assert_eq!(PROCESSOR, "fts:reverb", "the id a block names Signal's reverb by");
-    assert_eq!(registry().forms(PROCESSOR), [FormFactor::Rack { units: 2 }, FormFactor::Panel]);
-    assert!(matches!(registry().face(PROCESSOR, FormFactor::Rack { units: 2 }), Resolved::Own(_)));
-    for form in [FormFactor::Block, FormFactor::Pedal, FormFactor::Lane, FormFactor::Mini] {
+    let own = [
+        FormFactor::Rack { units: 2 },
+        FormFactor::Panel,
+        FormFactor::Pedal,
+        FormFactor::Lane,
+        FormFactor::LaneTall,
+        FormFactor::Block,
+        FormFactor::AmpHead,
+    ];
+    assert_eq!(registry().forms(PROCESSOR), own);
+    for form in own {
+        assert!(matches!(registry().face(PROCESSOR, form), Resolved::Own(_)), "{form:?}");
+    }
+    for form in [FormFactor::Mini, FormFactor::Rack { units: 1 }, FormFactor::Series500 { slots: 1 }] {
         assert!(matches!(registry().face(PROCESSOR, form), Resolved::Generic), "{form:?}");
     }
 }
@@ -44,13 +56,14 @@ fn face(form: FormFactor) -> FaceProps {
 }
 
 #[test]
-fn a_pedal_reverb_is_the_generic_face_of_its_contracts_parameters() {
+fn a_pedal_reverb_is_hardware_from_its_contracts_parameters() {
     fn app() -> Element {
         rsx! { ProcessorFace { registry: registry(), processor: PROCESSOR.to_string(), face: face(FormFactor::Pedal) } }
     }
     let html = render(app);
-    assert!(html.contains("face-generic") && html.contains("data-form=\"pedal\""), "{html}");
-    assert!(html.contains("data-parameter=\"profile\"") && html.contains("Concert Hall"), "the space first: {html}");
+    assert!(html.contains("face-hardware") && html.contains("data-form=\"pedal\""), "{html}");
+    assert!(html.contains("data-knob=\"decay\"") && html.contains("data-footswitch"), "its knobs and its footswitch: {html}");
+    assert!(html.contains("data-switch=\"profile\"") && html.contains("Concert Hall"), "its space as a switch: {html}");
 }
 
 #[test]

@@ -580,10 +580,10 @@ fn an_unknown_action_is_refused_by_name_and_a_refusal_names_its_contract() {
     assert_eq!((status, project["tracks"].clone()), (200, json!([])));
     // The lock is the engine's session host's now: served.
     assert_eq!(post(json!({ "action": "lock" })).0, 204);
-    // A window's own state is a front end's to hold, so the engine doesn't
-    // serve it (video capture, the example before, is served now).
+    // A window's own state is a front end's to hold, never sent: the engine
+    // says so, typed (video capture, the example before, is served now).
     let (_, not_here) = post(json!({ "action": "set_docks_hidden", "hidden": true }));
-    assert_eq!(not_here, json!({ "contract": "actions", "error": "not_served", "name": "workspace.set_docks_hidden" }));
+    assert_eq!(not_here, json!({ "contract": "actions", "error": "windows_own", "name": "workspace.set_docks_hidden" }));
 
     let called = engine.mcp(1, "tools/call", json!({ "name": "fly", "arguments": {} }));
     assert_eq!(

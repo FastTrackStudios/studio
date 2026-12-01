@@ -388,8 +388,12 @@ impl Patch {
     /// The patch after `action`, against the show's fixture `library`, or
     /// why it's refused.
     pub fn apply(&self, library: &FixtureLibrary, action: &PatchAction) -> Result<Patch, PatchError> {
+        if let PatchAction::SetBindings { bindings } = action {
+            return self.set_bindings(bindings);
+        }
         let mut next = self.clone();
         match action {
+            PatchAction::SetBindings { .. } => unreachable!("taken above"),
             PatchAction::AddFixture { fixture, address, force } => {
                 if fixture.chan == 0 {
                     return Err(PatchError::ChannelZero);
@@ -683,6 +687,9 @@ pub enum PatchAction {
     SetFocusPoint { point: FocusPoint },
     RemoveFocusPoint { name: String },
     SetVenue { venue: String },
+    /// Bind the profile's roles to this venue's fixtures (its whole binding,
+    /// as its `profile.json` has it). Refused when a role has no name.
+    SetBindings { bindings: Bindings },
 }
 
 /// Why a patch action was refused.

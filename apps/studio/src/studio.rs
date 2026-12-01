@@ -56,6 +56,9 @@ pub struct Studio {
     host: Host,
     transport: TransportRef,
     timeline: Timeline,
+    /// How the arrangement draws items and the page it frames: this
+    /// window's own, never sent.
+    arrangement: timeline::Arrangement,
     pointer: Option<Pointer>,
     /// This window's workspace: its screensets and which is shown. View
     /// state: never in the project, never sent to anyone, gone with the
@@ -192,6 +195,7 @@ impl Studio {
             timeline: Timeline::default(),
             pointer: None,
             workspace: starting_workspace(),
+            arrangement: timeline::Arrangement::default(),
             presence_changed: false,
             who,
         };
@@ -210,6 +214,11 @@ impl Studio {
     /// This window's workspace: its screensets and which is shown.
     pub fn workspace(&self) -> &workspace::Workspace {
         &self.workspace
+    }
+
+    /// The arrangement's item style and page: this window's own.
+    pub fn arrangement(&self) -> &timeline::Arrangement {
+        &self.arrangement
     }
 
     pub fn timeline(&self) -> &Timeline {
@@ -303,6 +312,10 @@ impl Studio {
                 self.prune();
                 Ok(None)
             }
+            // The cue list by hand: the engine's, where the lights are played.
+            // Presets: the engine keeps the library; a load is a project
+            // step it makes, which reaches this copy as any other does.
+            Action::Hand(_) | Action::Presets(_) => self.serve(action),
             // A lighting item's edit comes to edits of its item (its
             // contract's rule), run as one step, as a MIDI edit does.
             Action::LightingItem(action) => {
@@ -335,6 +348,10 @@ impl Studio {
             // The window's own: not the project's, not sent to anyone.
             Action::Workspace(action) => {
                 self.workspace = self.workspace.apply(&action)?;
+                Ok(None)
+            }
+            Action::Arrangement(action) => {
+                self.arrangement = self.arrangement.apply(&action)?;
                 Ok(None)
             }
             Action::Session(action) => {

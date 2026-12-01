@@ -328,3 +328,25 @@ fn the_engine_reads_out_the_lights_it_sends() {
     assert!(universe[0] > 200, "par 1's level: the red cue at full ({})", universe[0]);
     assert!(universe[1] > 200, "par 1's red ({})", universe[1]);
 }
+
+/// Output patching by name (`dmx_output.*`, `dmx_output_read.*`): refused
+/// as not served while no DMX output is set; once one is, a universe is
+/// patched, listed, and refused when it's outside DMX's universes.
+#[test]
+fn dmx_outputs_are_patched_and_listed_by_name() {
+    use studio_engine::{Config, Output as Sound};
+    let engine = studio_engine::start(Config { output: Sound::Offline, ..Config::default() }).unwrap();
+    let run = |name: &str, mut value: serde_json::Value| {
+        value["action"] = serde_json::json!(name);
+        let body: action_call::Value = serde_json::from_value(value).unwrap();
+        engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::from_value(body).unwrap() })
+    };
+    let refused = run("dmx_output_read.list_outputs", serde_json::json!({})).unwrap_err();
+    assert!(refused.to_string().contains("dmx_output_read.list_outputs"), "not served, by name: {refused}");
+    engine.set_dmx_out(Some(std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new())));
+    let output = dmx_out::Output::new(2, dmx_out::OutputKind::Sacn(dmx_out::Sacn::default()));
+    run("dmx_output.add_output", serde_json::json!({ "output": output })).expect("universe 2 goes out");
+    let listed = run("dmx_output_read.list_outputs", serde_json::json!({})).unwrap().unwrap();
+    assert!(listed.to_string().contains("\"universe\":2"), "{listed}");
+    assert!(run("dmx_output.remove_output", serde_json::json!({"universe": 0})).is_err(), "no universe 0");
+}

@@ -68,6 +68,8 @@ tokio-stream.workspace = true
 session.workspace = true
 media.workspace = true
 project.workspace = true
+# A person's presence in the arrangement, asked of the engine by a front end with no window.
+timeline.workspace = true
 # Old Studio's golden template, and preparing a project with it.
 golden-template.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.
@@ -75,6 +77,9 @@ actions.workspace = true
 # Reading a REAPER project, and opening it as the project's actions.
 rpp.workspace = true
 rpp-to-project.workspace = true
+# The song written as a REAPER project (`project_export.export_project`).
+project-to-rpp.workspace = true
+project-export.workspace = true
 # Old Studio's saved songs, imported into a new session folder.
 old-session.workspace = true
 # Metric names.
@@ -82,6 +87,8 @@ telemetry.workspace = true
 # Implementations: named here and nowhere else.
 system-clock.workspace = true
 graph-engine.workspace = true
+# The audio thread made real-time on Linux, the workers' workgroup on macOS.
+realtime-thread.workspace = true
 # The graph a project plays through, and the graph contract it is in.
 graph.workspace = true
 project-graph.workspace = true
@@ -180,6 +187,8 @@ engine-readings.workspace = true
 chart-reader.workspace = true
 chart.workspace = true
 chart-editing.workspace = true
+# The cue list by hand: its rule (which cue GO takes).
+show.workspace = true
 # The chart beside a song, laid over it when it is prepared.
 chart-apply.workspace = true
 # Which MIDI items are music, for the chart derived from the song's notes.
@@ -229,6 +238,8 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# The live fixture: a riff, a capture and a cabinet made up (tests/signal_live.rs).
+view-fixtures.workspace = true
 # The chain editor's edits, run by name (tests/signal_view.rs).
 signal-view-model.workspace = true
 # Video items played with the fake decoder (tests/video_linked.rs).
@@ -276,6 +287,8 @@ tempo-map.workspace = true
 divan.workspace = true
 # A setlist's songs named by id (tests/setlist.rs).
 song.workspace = true
+# The render-ahead feed and live set (tests/old_render_graph.rs).
+render-ahead-player.workspace = true
 # The drums preset (tests/editing.rs).
 edit-classes-dsp.workspace = true
 

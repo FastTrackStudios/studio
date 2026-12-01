@@ -109,7 +109,7 @@ impl Renders {
     }
 }
 
-fn count(which: impl Fn(&Renders) -> &std::cell::Cell<u32>) {
+pub(crate) fn count(which: impl Fn(&Renders) -> &std::cell::Cell<u32>) {
     if let Some(renders) = try_consume_context::<std::rc::Rc<Renders>>() {
         let cell = which(&renders);
         cell.set(cell.get() + 1);

@@ -19,6 +19,7 @@
 //! Splitting `plugin-faces` into per-processor crates is not done here:
 //! `README.md` says how it would go and what stops it.
 
+pub mod hardware;
 mod generic;
 mod registry;
 

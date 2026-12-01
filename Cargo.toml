@@ -42,6 +42,7 @@ alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
 amp-sim = { path = "features/instruments/amp-sim/amp-sim" }
 amp-sim-dsp = { path = "features/instruments/amp-sim/amp-sim-dsp" }
 amp-sim-engine = { path = "features/instruments/amp-sim/amp-sim-engine" }
+amp-sim-view = { path = "features/instruments/amp-sim/amp-sim-view" }
 analysis = { path = "features/dsp/analysis/analysis" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
@@ -255,7 +256,9 @@ project-file = { path = "features/project/project-file/project-file" }
 project-file-conformance = { path = "features/project/project-file/project-file-conformance" }
 project-file-fake = { path = "features/project/project-file/project-file-fake" }
 project-graph = { path = "features/engine/graph/project-graph" }
+project-to-rpp = { path = "features/project/export/project-to-rpp" }
 quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
+realtime-thread = { path = "features/engine/devices/realtime-thread" }
 recorder = { path = "features/project/recording/recorder" }
 recording = { path = "features/project/recording/recording" }
 render = { path = "features/project/render/render" }
