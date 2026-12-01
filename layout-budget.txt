@@ -144,11 +144,11 @@
    4 mackie-control
    9 macro-modulation
   47 marker
-  24 media
+  25 media
    2 media-conformance
    3 media-store
-   6 media-streaming
-   1 media-streaming-conformance
+   7 media-streaming
+   2 media-streaming-conformance
    0 media-streaming-fake
    3 metronome
   16 mic-modeling
@@ -275,6 +275,7 @@
    3 sound-card
    1 sound-space
   13 sound-tags
+   0 streaming-store
    0 stretch-dsp
    7 strip-art
    0 studio

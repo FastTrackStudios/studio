@@ -15523,6 +15523,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
 
 [[package]]
+name = "streaming-store"
+version = "0.1.0"
+dependencies = [
+ "media",
+ "media-streaming",
+ "media-streaming-conformance",
+ "tempfile",
+ "vorbis_rs",
+]
+
+[[package]]
 name = "strength_reduce"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
