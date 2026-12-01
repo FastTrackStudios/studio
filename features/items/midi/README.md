@@ -13,6 +13,8 @@ the same item.
 | `midi-conventions` | library | the note numbers, velocities, text events and data keys below, as typed values |
 | `midi-item-player` | impl | the kind's player part: a track's MIDI items as `foundation/midi` events on the exact frame |
 | `click-instrument` | impl | the click's sound for the click as MIDI, until a track can hold an instrument |
+| `midi-editor-view` | ui | the MIDI editor, made new: one item's piano roll (keys and notes named by the spelling rule, a bar and beat ruler on the item's ruler), its velocity and controller lanes; every gesture one action here, from a pure function in its `model` (bindings in its `GESTURES`, names for scripts in its `POINTING`) |
+| `midi-editor-view-model` | library | old Studio's editor's model, ported before the owner chose a new editor; nothing uses it |
 
 The player is at the end of this page.
 
