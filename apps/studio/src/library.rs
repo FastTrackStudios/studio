@@ -5,7 +5,8 @@
 
 use std::path::Path;
 
-use account::AccountsRef;
+use account::{AccountState, AccountsRef};
+use session::PersonId;
 use studio_config::{Config, ConfigError, Platform};
 use studio_engine::Engine;
 
@@ -26,6 +27,21 @@ pub fn open(
     let config = studio_config::load(env, platform, read)?;
     let accounts = engine.open_library(&config);
     Ok((config, accounts))
+}
+
+/// Who window `n` is in the session, and its name. The first is me: the
+/// account's person when signed in (the same on every device I'm on), my
+/// name either way. Signed out, the local person's number (0) is every
+/// signed-out studio's and the engine's own, so the window keeps this
+/// process's (`seed`) and only takes the name. The others (`--people`) are
+/// stand-ins, called `stand_in`.
+pub fn window(me: &AccountState, n: usize, seed: u64, stand_in: &str) -> (PersonId, String) {
+    let own = PersonId(seed.wrapping_add(n as u64 + 1));
+    match n {
+        0 if me.signed_in => (me.me.person, me.me.name.clone()),
+        0 => (own, me.me.name.clone()),
+        _ => (own, stand_in.to_owned()),
+    }
 }
 
 /// This machine's folders for [`open`].
