@@ -513,6 +513,10 @@ pub struct Pruned {
     pub kept: u32,
     /// Ones it would have let go of but did not: `name: why`.
     pub left: Vec<String>,
+    /// Bytes the song's history gave back: the steps between checkpoints
+    /// it let go of (none for a dry run).
+    #[serde(default)]
+    pub reclaimed_bytes: u64,
 }
 
 /// Which of `song`'s automatic checkpoints to let go of: those past the
@@ -706,6 +710,35 @@ pub enum ProjectFileError {
     AlreadyThere { path: String },
     #[error("{path} couldn't be read or written: {why}")]
     Disk { path: String, why: String },
+    /// What this store can't do yet, and what it waits on.
+    #[error("not yet: {why}")]
+    NotYet { why: String },
+}
+
+/// What a file action came to, besides the files it changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "done", rename_all = "snake_case")]
+pub enum FileDone {
+    /// Done: a song made or opened, a checkpoint forked.
+    Done,
+    /// Saved, to this file.
+    Saved { path: String },
+    Backup(BackupReport),
+    Pruned(Pruned),
+    Checked(SavedCheck),
+}
+
+/// The song's files as a store keeps them: each action checked by
+/// [`ProjectFile::apply`], then the disk work done, and the reads.
+/// `project-file-fake` keeps them in memory; `session-history` in the
+/// session folder.
+#[architect::service(fake)]
+pub trait ProjectFiles {
+    /// Do `action` at `now`.
+    fn run(&self, action: ProjectFileAction, now: When) -> Result<FileDone, ProjectFileError>;
+
+    /// What a reader asked for.
+    fn read(&self, query: ProjectFileQuery) -> ProjectFileAnswer;
 }
 
 /// The JSON Schema of [`ProjectFileAction`], for the command line's and MCP's lists.

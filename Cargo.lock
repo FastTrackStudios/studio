@@ -6951,10 +6951,26 @@ checksum = "1489f81ead4b71a09ddeab6850c0356c0932587637d753f21ee1010ab875b013"
 name = "history"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "history-conformance"
+version = "0.1.0"
+dependencies = [
+ "history",
+]
+
+[[package]]
+name = "history-fake"
+version = "0.1.0"
+dependencies = [
+ "history",
+ "history-conformance",
 ]
 
 [[package]]
@@ -12401,10 +12417,27 @@ dependencies = [
 name = "project-file"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "project-file-conformance"
+version = "0.1.0"
+dependencies = [
+ "project-file",
+ "tempfile",
+]
+
+[[package]]
+name = "project-file-fake"
+version = "0.1.0"
+dependencies = [
+ "project-file",
+ "project-file-conformance",
 ]
 
 [[package]]

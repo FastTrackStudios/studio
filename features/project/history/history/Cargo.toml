@@ -9,10 +9,17 @@ description = "The project's history as values: every step, who made it and with
 [package.metadata.style]
 kind = "contract"
 
+[features]
+# `FakeHistoryStore`, for other crates' tests.
+fake = ["architect/fake"]
+
 [dependencies]
+# The store's service.
+architect.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+architect = { workspace = true, features = ["fake"] }
 serde_json.workspace = true

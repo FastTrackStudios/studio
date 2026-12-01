@@ -92,7 +92,9 @@
    3 graph-engine
    0 graph-fake
   21 group
-   4 history
+   6 history
+   1 history-conformance
+   0 history-fake
    4 hits-dsp
    1 interchange
   69 item
@@ -194,7 +196,9 @@
    0 project-conversion
    2 project-document
    4 project-export
-   4 project-file
+   6 project-file
+   1 project-file-conformance
+   0 project-file-fake
    3 project-graph
    4 quantize-dsp
   21 recording
