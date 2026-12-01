@@ -467,6 +467,8 @@ fn view(doc: &LoroDoc) -> ProjectState {
         sends: read_records::<routing::Send>(doc, SENDS).into_iter().map(|(_, send)| send).collect(),
         parent_send_off,
         master,
+        // Read from the slot records until storage keeps chains (the next step of the swap).
+        effects: Vec::new(),
         fx: chains,
         envelopes: read_records::<Envelope>(doc, ENVELOPES).into_iter().map(|(_, envelope)| envelope).collect(),
         compings: read_records::<comping::Comping>(doc, COMPINGS)

@@ -39,6 +39,7 @@ const HEARD: &[(&str, &str)] = &[
     ("audio_item", "project.rs: a_project_renders_to_exactly_the_samples_worked_out_by_hand"),
     ("comping", "project.rs: a_two_lane_comp_renders_to_hand_worked_samples"),
     ("fx", "effects.rs: effects_run_in_chain_order_and_moving_one_moves_it"),
+    ("effects", "chains.rs: a_reverb_added_and_bypassed_as_a_chain_is_heard_and_then_not"),
     ("midi_item", "instruments.rs: an_edit_to_a_note_is_heard_from_the_next_block"),
 ];
 
@@ -53,8 +54,6 @@ fn proved(by: &str) -> bool {
 /// its full name where its contract's others are served), and the engine
 /// each waits on.
 const WAITS_ON: &[(&str, &str)] = &[
-    // The project's effects are fx-chain slots until the swap (features/signal/chain/WIRING.md).
-    ("effects", "signal chains in the project (the fx-chain → signal swap)"),
     ("presets", "a preset library (signal presets, the user's)"),
     ("analysis", "an offline renderer (signal-dsp's offline analysis)"),
     ("edit", "the editing engine (detection, cutting, quantize)"),

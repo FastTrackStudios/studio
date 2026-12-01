@@ -9348,6 +9348,7 @@ dependencies = [
 name = "mix-snapshot"
 version = "0.1.0"
 dependencies = [
+ "effect-chains",
  "fx-chain",
  "item",
  "mixer",
@@ -9355,6 +9356,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "signal",
  "thiserror 2.0.21",
  "track",
 ]
@@ -9363,6 +9365,7 @@ dependencies = [
 name = "mix-variants"
 version = "0.1.0"
 dependencies = [
+ "effect-chains",
  "fx-chain",
  "item",
  "mix-snapshot",
@@ -11989,6 +11992,7 @@ dependencies = [
  "automation",
  "comping",
  "editing",
+ "effect-chains",
  "fixture",
  "fx-chain",
  "group",
@@ -12007,6 +12011,7 @@ dependencies = [
  "serde",
  "serde_json",
  "show",
+ "signal",
  "song-chart",
  "song-key",
  "tempo-map",

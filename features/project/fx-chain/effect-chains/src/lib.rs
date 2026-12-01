@@ -81,6 +81,8 @@ pub enum EffectsError {
     NotABlockNumber { block: String },
     #[error("there's already a block {block} in the project")]
     BlockExists { block: String },
+    #[error("{text:?} isn't an effect id (`format:id`)")]
+    NotAnEffectId { text: String },
     #[error("{owner:?} has no effects")]
     NoSuchChain { owner: Owner },
     #[error("block {block} isn't an offline block: nothing to analyse")]

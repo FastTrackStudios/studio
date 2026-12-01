@@ -387,7 +387,7 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
                     .field("chain", chain(*on))
                     .field("name", quoted(name))
                     .field("on", flag(*enabled))
-                    .field("params", format!("({})", params.iter().map(param).collect::<Vec<_>>().join(" ")));
+                    .field("params", format!("({})", params.iter().map(|(key, value)| keyed_param(key, *value)).collect::<Vec<_>>().join(" ")));
                 entry.unless("state", state.as_deref(), None, |state| state.map_or_else(String::new, quoted));
                 entry.done()
             })
@@ -395,6 +395,14 @@ fn snapshot(id: SnapshotId, snapshot: &Snapshot, head: bool) -> String {
         line.field("fx", format!("({})", effects.join(" ")));
     }
     line.done()
+}
+
+/// A block's value by key: a numbered parameter's key bare, a named one's quoted.
+fn keyed_param(key: &str, value: f64) -> String {
+    match key.parse::<u32>() {
+        Ok(index) if index.to_string() == key => format!("({index} {})", number(value)),
+        _ => format!("({} {})", quoted(key), number(value)),
+    }
 }
 
 fn param(param: &ParamValue) -> String {
@@ -865,6 +873,9 @@ pub fn to_text(project: &ProjectState) -> String {
         sends,
         parent_send_off,
         master,
+        // Written from the flat chains' slots until the text writes chains
+        // (the next step of the swap).
+        effects: _,
         fx,
         envelopes,
         compings,

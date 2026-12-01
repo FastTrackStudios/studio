@@ -259,6 +259,8 @@ impl Action {
             Action::Patch(action) => P::Patch(action.clone()),
             Action::Show(action) => P::Show(action.clone()),
             Action::Grouped(gesture) => gesture.clone().into(),
+            Action::Effects(action) => P::Effects(action.clone()),
+            Action::EffectsMove(action) => P::EffectsMove(action.clone()),
             Action::TrackMarks(action) => P::TrackMarks(action.clone()),
             Action::PointsOfInterest(action) => P::PointsOfInterest(action.clone()),
             Action::MixVariants(action) => P::MixVariants(action.clone()),
@@ -277,7 +279,6 @@ impl Action {
             | Action::LightingItem(_)
             | Action::VideoCapture(_)
             | Action::Recorder(_)
-            | Action::Effects(_)
             | Action::Watch(_)
             | Action::EffectsRead(_)
             | Action::Analysis(_)
@@ -592,6 +593,7 @@ impl From<project::ProjectError> for Refusal {
             E::Routing(why) => Refusal::Routing(why),
             E::Mixer(why) => Refusal::Mixer(why),
             E::Fx(why) => Refusal::Fx(why),
+            E::Effects(why) => Refusal::Effects(why),
             E::Automation(why) => Refusal::Automation(why),
             E::Comping(why) => Refusal::Comping(why),
             E::Recording(why) => Refusal::Recording(why),
@@ -773,6 +775,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "lighting_item",
         "grouped",
         "effects",
+        "effects_move",
         // An analysis lands in a chain.
         "analysis",
         "track_marks",
@@ -1415,6 +1418,9 @@ actions! {
         AssignMacro "assign_macro" Changes,
         UnassignMacro "unassign_macro" Changes,
         SetMacro "set_macro" Changes,
+    }
+    EffectsMove("effects_move", effect_chains::EffectsMove, effect_chains::EffectsMove) {
+        MoveBlockToChain "move_block_to_chain" Changes,
     }
     EffectsRead("effects_read", effect_chains::EffectsQuery, effect_chains::EffectsQuery) {
         GetChain "get_chain" Reads,

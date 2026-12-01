@@ -722,6 +722,8 @@ impl Engine {
             | Action::Patch(_)
             | Action::Show(_)
             | Action::Grouped(_)
+            | Action::Effects(_)
+            | Action::EffectsMove(_)
             | Action::TrackMarks(_)
             | Action::PointsOfInterest(_)
             | Action::MixVariants(_)
@@ -751,7 +753,7 @@ impl Engine {
                     tracks: &state.tracks,
                     mixer: &state.mixer,
                     routing: &state.routing,
-                    fx: &state.fx,
+                    effects: &state.effects,
                 };
                 let differences = query.answer(&state.mix_variants, &state.snapshots, mix).map_err(Refusal::MixRead)?;
                 Ok(answer(serde_json::to_value(differences)))
@@ -780,7 +782,6 @@ impl Engine {
             | Action::Recorder(_)
             // The project's effects are fx-chain slots still: its signal
             // chains, and the user's preset library, aren't held here yet.
-            | Action::Effects(_)
             | Action::Analysis(_)
             | Action::ProjectExport(_)
             | Action::Presets(_)

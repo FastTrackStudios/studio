@@ -722,6 +722,25 @@ impl<'t> Reader<'t> {
             .collect()
     }
 
+    /// A block's values by key: `((3 0.75) ("gain" 0.5))`, a number for a
+    /// numbered parameter, quoted text for a named one.
+    fn keyed_params(&self, value: &Value) -> Result<BTreeMap<String, f64>> {
+        const WHAT: &str = "a parameter (key value)";
+        self.sequence(value, "parameters ((key value) …)")?
+            .iter()
+            .map(|param| {
+                let [key, value] = self.sequence(param, WHAT)? else {
+                    return Err(self.expected(param, WHAT));
+                };
+                let key = match self.whole::<u32>(key, "a parameter's index") {
+                    Ok(index) => index.to_string(),
+                    Err(_) => self.text(key)?.to_owned(),
+                };
+                Ok((key, self.number(value)?))
+            })
+            .collect()
+    }
+
     fn output(&self, value: &Value) -> Result<MasterOutput> {
         let mut fields = self.fields(value, "an output ({start 0, count 2})")?;
         let outputs = Channels {
@@ -871,7 +890,7 @@ impl<'t> Reader<'t> {
                 let chain = self.chain(self.required(&mut kept, "chain")?)?;
                 let name = self.text(self.required(&mut kept, "name")?)?;
                 let enabled = self.flag(self.required(&mut kept, "on")?)?;
-                let params = self.params(self.required(&mut kept, "params")?)?;
+                let params = self.keyed_params(self.required(&mut kept, "params")?)?;
                 let state = kept.take("state").map(|v| self.text(v)).transpose()?;
                 self.finish(kept)?;
                 fx.insert(slot, FxMix {

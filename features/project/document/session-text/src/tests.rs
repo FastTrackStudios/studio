@@ -2131,7 +2131,7 @@ fn with_snapshots(project: ProjectState, (seeds, head): (Vec<SnapshotSeed>, Opti
         tracks: &project.tracks,
         mixer: &project.mixer,
         routing: &project.routing,
-        fx: &project.fx,
+        effects: &project.effects,
     };
     let mut names = std::collections::BTreeSet::new();
     let taken: Vec<(SnapshotId, mix_snapshot::Snapshot)> = seeds

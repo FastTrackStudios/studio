@@ -317,6 +317,8 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::Group(action) => action.into(),
         ProjectAction::Snapshot(action) => action.into(),
         ProjectAction::Fx(action) => action.into(),
+        ProjectAction::Effects(action) => action.into(),
+        ProjectAction::EffectsMove(action) => action.into(),
         ProjectAction::Automation(action) => action.into(),
         ProjectAction::Lanes(action) => action.into(),
         ProjectAction::Takes(action) => action.into(),

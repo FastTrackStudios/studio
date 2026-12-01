@@ -293,6 +293,20 @@ pub fn effects_action(fx: &FxChains, action: &FxAction) -> Result<EffectsAction,
     })
 }
 
+/// The flat chains as slot lists (a chain with more than one plain layer
+/// holds is left out), against the tracks and items there are: what reads
+/// slots while the rest of the engine moves to chains.
+#[must_use]
+pub fn flat_view(chains: &EffectChains, tracks: &track::Tracks, items: &item::Items) -> FxChains {
+    let flat = chains.chains().iter().filter_map(|owned| {
+        Some(ChainSlots {
+            chain: owned.owner,
+            slots: slots_of(&owned.chain).ok()?,
+        })
+    });
+    FxChains::from_parts(flat.collect::<Vec<_>>(), tracks, items)
+}
+
 /// What an `fx-chain` action is on the chains: an edit of one owner's
 /// chain, or a move into another owner's.
 #[derive(Debug, Clone, PartialEq)]
