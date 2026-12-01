@@ -35,6 +35,7 @@ use timeline::{Timeline, TimelineAction, TimelineError};
 use track::TrackId;
 use transport::{TransportAction, TransportError};
 
+pub mod drag;
 pub mod gesture;
 
 /// A time on the timeline, in seconds: old `daw_proto`'s position type,

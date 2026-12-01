@@ -32,6 +32,8 @@ project.workspace = true
 session.workspace = true
 sync.workspace = true
 carrier.workspace = true
+# What copies send each other (moved out of here: the view bench joins with it).
+session-link.workspace = true
 timeline.workspace = true
 transport.workspace = true
 track.workspace = true

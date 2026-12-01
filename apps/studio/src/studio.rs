@@ -22,8 +22,8 @@ use sync::{SharedDocument, SharedDocumentRef};
 use timeline::Timeline;
 use transport::{Transport, TransportRef};
 
-use crate::frame::{Frame, Said};
-use crate::link::{Arrived, Link};
+use session_link::frame::{Frame, Said};
+use session_link::link::{Arrived, Link};
 
 /// One person in the session, on one device.
 #[derive(Debug, Clone, PartialEq)]
