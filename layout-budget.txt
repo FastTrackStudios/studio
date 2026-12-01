@@ -20,7 +20,7 @@
    7 audio-device
    2 audio-device-conformance
    0 audio-files
-  13 audio-item
+  14 audio-item
    3 audio-item-document
    3 audio-item-player
   22 automation
@@ -38,7 +38,7 @@
   22 comp
    3 comp-engine
   71 comping
-   0 comping-dsp
+   4 comping-dsp
    4 components
    4 control-surface
    0 cradle-mix
@@ -93,7 +93,9 @@
    3 graph-engine
    0 graph-fake
   22 group
-   4 history
+   7 history
+   2 history-conformance
+   0 history-fake
    4 hits-dsp
    1 interchange
   69 item
@@ -195,7 +197,9 @@
    0 project-conversion
    2 project-document
    4 project-export
-   4 project-file
+   7 project-file
+   2 project-file-conformance
+   0 project-file-fake
    3 project-graph
    4 quantize-dsp
   22 recording

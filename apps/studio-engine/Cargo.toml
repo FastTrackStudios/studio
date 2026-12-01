@@ -115,6 +115,9 @@ editing-engine.workspace = true
 # Renders and listens: the render contract's service, and the engine that does it.
 render.workspace = true
 render-engine.workspace = true
+# The history's steps and the song's files, kept by the session.
+history.workspace = true
+project-file.workspace = true
 session-history.workspace = true
 # Setlists: the contract, the files they're kept in, and playing one.
 setlist.workspace = true

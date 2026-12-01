@@ -1,0 +1,216 @@
+//! What a session keeps beside its document: the history's steps and marks,
+//! and the song's versions, checkpoints, backups and pruning.
+
+use std::path::Path;
+
+use history::{By, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Moment, NewStep, RestoreTo, Revision};
+use project::{HistoryAction as Undo, ProjectAction, ProjectState};
+use project_file::{FileDone, ProjectFileAction, ProjectFiles, When};
+use session_history::{SessionHistory, fresh_peer};
+use track::{Track, TrackAction, TrackId};
+
+fn add(session: &SessionHistory, id: u64, name: &str) {
+    session
+        .execute_all(&[ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(id), name),
+        })])
+        .expect("a track");
+    session.record(NewStep {
+        by: By { person: 7, device: 1 },
+        action: Some("track.add_track".into()),
+        label: format!("Add {name}"),
+        when: history::When(1_000 + id as i64),
+        ..NewStep::default()
+    });
+}
+
+fn names(state: &ProjectState) -> Vec<String> {
+    state.tracks.all().iter().map(|t| t.name.clone()).collect()
+}
+
+fn in_folder(folder: &Path) -> SessionHistory {
+    let session = SessionHistory::new(fresh_peer());
+    session.create(folder).expect("a new session");
+    session
+}
+
+mod memory {
+    use super::*;
+
+    history_conformance::suite!(|| SessionHistory::new(fresh_peer()));
+}
+
+mod on_disk {
+    use super::*;
+
+    fn saved(folder: &Path) -> SessionHistory {
+        let session = in_folder(&folder.join("Song"));
+        session.save().expect("saved");
+        session
+    }
+
+    project_file_conformance::suite!(saved);
+}
+
+#[test]
+fn going_back_to_a_mark_is_one_new_step_that_one_undo_takes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = in_folder(&dir.path().join("Song"));
+    add(&session, 1, "Bass");
+    session.apply(HistoryAction::MarkHistory { name: "Labelled".into() }, By::default(), history::When(2_000)).unwrap();
+    let labelled = session.state();
+    add(&session, 2, "Keys");
+    session
+        .execute_all(&[ProjectAction::Track(TrackAction::RenameTrack {
+            id: TrackId(1),
+            name: "Bass DI".into(),
+        })])
+        .unwrap();
+    session.record(NewStep {
+        label: "Rename".into(),
+        ..NewStep::default()
+    });
+    let edited = session.state();
+    assert_ne!(edited, labelled);
+    let restore = HistoryAction::RestoreHistory {
+        to: RestoreTo::Mark { name: "Labelled".into() },
+    };
+    session.apply(restore, By { person: 3, device: 1 }, history::When(3_000)).expect("a restore");
+    assert_eq!(session.state(), labelled, "the project is as it was at the mark");
+    let HistoryAnswer::Changes(changes) = session.answer(HistoryQuery::ListChanges {
+        since: Revision(0),
+        offset: 0,
+        limit: None,
+    }) else {
+        panic!("changes")
+    };
+    assert_eq!(changes.changes.len(), 4, "the steps before are all there, the restore after them");
+    assert_eq!(changes.changes[0].by.person, 7, "each with who made it");
+    session.execute_all(&[ProjectAction::History(Undo::Undo)]).expect("one undo");
+    assert_eq!(session.state(), edited, "one undo takes the restore back");
+}
+
+#[test]
+fn a_named_step_undoes_as_one() {
+    let session = SessionHistory::new(fresh_peer());
+    add(&session, 1, "Bass");
+    let before = session.state();
+    session
+        .apply(
+            HistoryAction::BeginHistoryStep {
+                name: "Agent: build".into(),
+                timeout_s: None,
+            },
+            By::default(),
+            history::When(10),
+        )
+        .unwrap();
+    add(&session, 2, "Keys");
+    add(&session, 3, "Drums");
+    session.apply(HistoryAction::EndHistoryStep { name: "Agent: build".into() }, By::default(), history::When(11)).unwrap();
+    session.execute_all(&[ProjectAction::History(Undo::Undo)]).expect("one undo");
+    assert_eq!(session.state(), before, "both tracks went with one undo");
+}
+
+#[test]
+fn a_checkpoint_outlives_a_prune_and_the_steps_before_it_do_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = in_folder(&folder);
+    for n in 1..=40 {
+        add(&session, n, &format!("Track {n}"));
+    }
+    let checkpoint = session.state();
+    session.run(ProjectFileAction::CheckpointSession { name: "Mix A".into() }, When(5_000)).expect("a checkpoint");
+    add(&session, 41, "After");
+    let after = session.state();
+    let prune = ProjectFileAction::PruneCheckpoints {
+        keep: Some(5),
+        older_than_days: None,
+        dry_run: false,
+    };
+    let Ok(FileDone::Pruned(pruned)) = session.run(prune, When(6_000)) else { panic!("a prune") };
+    eprintln!("a prune gave back {} bytes", pruned.reclaimed_bytes);
+    assert!(pruned.reclaimed_bytes > 0, "{pruned:?}");
+    assert!(pruned.removed.is_empty(), "a person's checkpoint is never pruned");
+    let back = HistoryAction::RestoreHistory {
+        to: RestoreTo::Step { revision: Revision(3) },
+    };
+    assert_eq!(session.apply(back, By::default(), history::When(7_000)), Err(HistoryError::NotRestorable { revision: Revision(3) }));
+    // Opened again, from what the prune kept: the song as it is, the checkpoint still there.
+    drop(session);
+    let again = SessionHistory::new(fresh_peer());
+    again.open(&folder).expect("opened again");
+    assert_eq!(names(&again.state()), names(&after));
+    again
+        .run(
+            ProjectFileAction::OpenSession {
+                name: Some("Mix A".into()),
+                path: None,
+            },
+            When(8_000),
+        )
+        .expect("the checkpoint opens");
+    assert_eq!(names(&again.state()), names(&checkpoint), "the song as it was at the checkpoint");
+}
+
+#[test]
+fn a_backup_is_a_session_of_plain_files_that_opens_as_the_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = in_folder(&dir.path().join("Song"));
+    add(&session, 1, "Bass");
+    add(&session, 2, "Keys");
+    let to = dir.path().join("Copies");
+    let Ok(FileDone::Backup(report)) = session.run(ProjectFileAction::BackupSession { to: Some(to.display().to_string()) }, When(1_764_597_907)) else {
+        panic!("a backup")
+    };
+    assert!(report.check.ok && report.bytes > 0, "{report:?}");
+    assert_eq!(report.path, to.join("Song 2025-12-01 140507").display().to_string());
+    let copy = SessionHistory::new(fresh_peer());
+    assert_eq!(copy.open(Path::new(&report.path)).unwrap(), session_history::Opened::Text, "a history built from its text");
+    assert_eq!(copy.state(), session.state());
+    let again = session.run(ProjectFileAction::BackupSession { to: Some(to.display().to_string()) }, When(1_764_597_907));
+    assert!(matches!(again, Err(project_file::ProjectFileError::AlreadyThere { .. })), "never written over");
+}
+
+/// Where the other process finds the folder.
+const FOLDER: &str = "KEPT_TEST_FOLDER";
+
+#[test]
+fn history_written_by_one_process_is_read_by_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Song");
+    let session = in_folder(&folder);
+    add(&session, 1, "Bass");
+    session.apply(HistoryAction::MarkHistory { name: "Here".into() }, By::default(), history::When(2_000)).unwrap();
+    add(&session, 2, "Keys");
+    drop(session);
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "reads_the_history_another_process_wrote", "--ignored", "--nocapture"])
+        .env(FOLDER, &folder)
+        .status()
+        .expect("the test binary runs again");
+    assert!(status.success(), "the other process read the history");
+}
+
+/// Run by the test above, in a process of its own.
+#[test]
+#[ignore = "run by history_written_by_one_process_is_read_by_another"]
+fn reads_the_history_another_process_wrote() {
+    let folder = std::env::var(FOLDER).expect("run by the test that writes the history");
+    let session = SessionHistory::new(fresh_peer());
+    session.open(Path::new(&folder)).expect("the folder opens");
+    let HistoryAnswer::History(moments) = session.answer(HistoryQuery::ListHistory { offset: 0, limit: None }) else {
+        panic!("the history")
+    };
+    let read: Vec<String> = moments
+        .moments
+        .iter()
+        .map(|m| match m {
+            Moment::Step { label, .. } => label.clone(),
+            Moment::Mark { name, .. } => format!("mark {name}"),
+        })
+        .collect();
+    assert_eq!(read, ["Add Keys", "mark Here", "Add Bass"]);
+    assert_eq!(names(&session.state()), ["Bass", "Keys"]);
+}

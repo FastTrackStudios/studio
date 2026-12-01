@@ -211,6 +211,11 @@ pub struct Engine {
     /// Renders and listens, offline, through a copy of the song
     /// (`render-engine` over [`mixdown::EngineMixdown`]).
     pub listening: render::ListeningRef,
+    /// The history's steps and marks, kept in the session beside the
+    /// document (`session-history`).
+    pub history: history::HistoryStoreRef,
+    /// The song's versions, checkpoints and backups (`session-history`).
+    pub files: project_file::ProjectFilesRef,
     /// What renders and listens play the song through.
     mixdown: Arc<mixdown::EngineMixdown>,
     /// Where relative media is found now, for the copies.
@@ -539,6 +544,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         media_folder: media_folder.clone(),
         config,
     });
+    let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
+    let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
     Ok(Engine {
         clock,
         transport: Arc::new(Traced(transport)),
@@ -546,6 +553,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         session,
         editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()))),
         listening: Arc::new(Traced(render_engine::RenderEngine::new(mixdown.clone()))),
+        history,
+        files,
         mixdown,
         media_folder,
         media,
@@ -842,6 +851,24 @@ impl Engine {
     /// One document step by `by` that ran `names`: numbered, kept, told to
     /// every subscriber. Its revision.
     fn record(&self, by: session::Author, names: Vec<String>, label: Option<String>) -> u64 {
+        use history::HistoryStore as _;
+        self.history.record(history::NewStep {
+            by: history::By {
+                person: by.person.0,
+                device: by.device.0,
+            },
+            action: names.first().cloned(),
+            label: label.clone().unwrap_or_else(|| names.join(", ")),
+            kind: if names.iter().any(|name| name.starts_with("history.")) { history::ChangeKind::Undo } else { history::ChangeKind::Song },
+            when: history::When(now_seconds()),
+            ..history::NewStep::default()
+        });
+        self.record_change(by, names, label)
+    }
+
+    /// A document step in the engine's change log only: one the history
+    /// has kept itself (a restore).
+    fn record_change(&self, by: session::Author, names: Vec<String>, label: Option<String>) -> u64 {
         let mut log = self.changes();
         let revision = log.revision();
         let (next, applied) = log.record(by, names, label);
@@ -989,11 +1016,6 @@ impl Engine {
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
-            | Action::CompAnalysis(_)
-            | Action::ProjectHistory(_)
-            | Action::ProjectHistoryRead(_)
-            | Action::ProjectFile(_)
-            | Action::ProjectFileRead(_)
             | Action::Jobs(_)
             | Action::RenderAhead(_)
             | Action::AudioOutput(_)
@@ -1011,6 +1033,60 @@ impl Engine {
             Action::Listen(_) if render_engine::waiting(&action.name().to_string()).is_some() => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
+            // The history's own actions: a restore moves the document as one step.
+            Action::ProjectHistory(step) => {
+                use history::HistoryStore as _;
+                let by = history::By {
+                    person: request.by.person.0,
+                    device: request.by.device.0,
+                };
+                let revision = self.history.apply(step.clone(), by, history::When(now_seconds())).map_err(Refusal::ProjectHistory)?;
+                if matches!(step, history::HistoryAction::RestoreHistory { .. }) {
+                    self.record_change(request.by, vec![action.name().to_string()], None);
+                }
+                Ok(answer(serde_json::to_value(revision)))
+            }
+            Action::ProjectHistoryRead(query) => {
+                use history::HistoryStore as _;
+                Ok(answer(serde_json::to_value(self.history.answer(query.clone()))))
+            }
+            // The song's files: what opens or makes a session finds its media there.
+            Action::ProjectFile(file) => {
+                use project_file::ProjectFiles as _;
+                let done = self.files.run(file.clone(), project_file::When(now_seconds())).map_err(Refusal::ProjectFile)?;
+                if let Some(folder) = self.session.folder() {
+                    self.media_in(&folder);
+                }
+                Ok(answer(serde_json::to_value(done)))
+            }
+            Action::ProjectFileRead(query) => {
+                use project_file::ProjectFiles as _;
+                Ok(answer(serde_json::to_value(self.files.read(query.clone()))))
+            }
+            // Comp analysis: worked out by the editing engine against the
+            // project and its media; a proposal's comping actions answered,
+            // for the caller to apply as one step.
+            Action::CompAnalysis(analysis) => {
+                analysis.action.check().map_err(Refusal::CompAnalysis)?;
+                let state = self.project.state();
+                let analysed = editing_engine::EditingEngine::new(self.media.clone())
+                    .analyse_comps(&self.song(), Some(analysis.group), state.comp_holds.get(&analysis.group), &analysis.action)
+                    .map_err(Refusal::Edit)?;
+                let actions: Vec<serde_json::Value> = analysed
+                    .actions
+                    .into_iter()
+                    .map(|(track, action)| {
+                        serde_json::to_value(project::lanes::LaneAction {
+                            owner: Owner::Track(track),
+                            action,
+                        })
+                        .expect("our own values serialize")
+                    })
+                    .collect();
+                let mut value = serde_json::to_value(analysed.answer).expect("our own values serialize");
+                value["actions"] = serde_json::Value::Array(actions);
+                Ok(Some(value))
+            }
             // Renders and listens: worked out offline on a copy of the song.
             Action::Listen(listen) => self.listen(listen.clone()).map(Some).map_err(Refusal::Listen),
             // What the editing engine doesn't work out yet (each with its reason there).
@@ -1506,3 +1582,9 @@ impl changes::Changes for Engine {
     }
 }
 
+/// Seconds since 1970, for the history's steps and the song's files.
+fn now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
+}

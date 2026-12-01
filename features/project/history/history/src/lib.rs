@@ -107,7 +107,8 @@ pub struct Step {
     #[serde(default)]
     pub named: Option<String>,
     /// Whether it can still be gone back to: false for a version from
-    /// before the song joined a live set.
+    /// before the song joined a live set, and for a step a prune let go of
+    /// (a checkpoint, `project-file`'s, is what survives a prune).
     #[serde(default = "yes")]
     pub restorable: bool,
     /// The step or mark it brought the document back to, for a restore.
@@ -432,7 +433,10 @@ impl History {
                         format!("Back to step {}: {}", revision.0, step.label)
                     }
                     RestoreTo::Mark { name } => {
-                        next.mark(name).ok_or_else(|| HistoryError::NoSuchMark { name: name.clone() })?;
+                        let mark = next.mark(name).ok_or_else(|| HistoryError::NoSuchMark { name: name.clone() })?;
+                        if next.step(mark.at).is_some_and(|step| !step.restorable) {
+                            return Err(HistoryError::NotRestorable { revision: mark.at });
+                        }
                         format!("Back to {name}")
                     }
                 };
@@ -683,6 +687,35 @@ pub enum HistoryError {
     NoSuchStep { revision: Revision },
     #[error("step {} is from before the song joined a live set: it can't be gone back to", revision.0)]
     NotRestorable { revision: Revision },
+}
+
+/// The history as a store keeps it beside the document: every step kept as
+/// it happens, the history's own actions (a restore moves the document
+/// back as one new step), and the reads. `history-fake` keeps it in
+/// memory; `session-history` beside the document's updates.
+#[architect::service(fake)]
+pub trait HistoryStore {
+    /// Keep a step the document was just moved by; its revision.
+    fn record(&self, step: NewStep) -> Revision;
+
+    /// Do `action` by `by` at `when`: a restore brings the document back
+    /// as one new step. The revision the history is at after it.
+    fn apply(&self, action: HistoryAction, by: By, when: When) -> Result<Revision, HistoryError>;
+
+    /// What a reader asked for.
+    fn answer(&self, query: HistoryQuery) -> HistoryAnswer;
+}
+
+impl History {
+    /// The history with every step up to `revision` kept but no longer
+    /// restorable: what a prune that let go of their changes leaves.
+    pub fn unrestorable_upto(&self, revision: Revision) -> History {
+        let mut next = self.clone();
+        for step in next.steps.iter_mut().filter(|step| step.revision <= revision) {
+            step.restorable = false;
+        }
+        next
+    }
 }
 
 /// The JSON Schema of [`HistoryAction`], for the command line's and MCP's lists.
