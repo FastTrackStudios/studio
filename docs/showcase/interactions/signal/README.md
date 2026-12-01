@@ -6,15 +6,15 @@ One clip per gesture, made by `just interactions` from `apps/showcase/signal-int
 
 | clip | gesture | binding | |
 |---|---|---|---|
-| ![turn a knob](studio/turn-a-knob.gif) | turn a knob  | drag it up or down | done |
-| ![a switch](studio/a-switch.gif) | a switch  | press it: the next choice | done |
-| ![bypass a block](studio/bypass-a-block.gif) | bypass a block  | its footswitch | done |
-| ![add a block](studio/add-a-block.gif) | add a block  | a processor in the browser | done |
-| ![move a block](studio/move-a-block.gif) | move a block  | drag its name onto another block | done |
-| ![remove a block](studio/remove-a-block.gif) | remove a block  | × on the block | done |
-| ![a lane's form](studio/a-lane-s-form.gif) | a lane's form  | the lane's form button | done |
-| ![the same face in the mixer's insert](studio/the-same-face-in-the-mixer-s-insert.gif) | the same face in the mixer's insert  | an FX slot pressed in the mixer | done |
-| ![save a block preset](studio/save-a-block-preset.gif) | save a block preset  | Save on the block | done |
+| ![turn a knob](studio/turn-a-knob.gif) | turn a knob [ableton](ableton/turn-a-knob.gif) [ableton-light](ableton-light/turn-a-knob.gif) [pro-tools](pro-tools/turn-a-knob.gif) [pro-tools-classic](pro-tools-classic/turn-a-knob.gif) | drag it up or down | done |
+| ![a switch](studio/a-switch.gif) | a switch [ableton](ableton/a-switch.gif) [ableton-light](ableton-light/a-switch.gif) [pro-tools](pro-tools/a-switch.gif) [pro-tools-classic](pro-tools-classic/a-switch.gif) | press it: the next choice | done |
+| ![bypass a block](studio/bypass-a-block.gif) | bypass a block [ableton](ableton/bypass-a-block.gif) [ableton-light](ableton-light/bypass-a-block.gif) [pro-tools](pro-tools/bypass-a-block.gif) [pro-tools-classic](pro-tools-classic/bypass-a-block.gif) | its footswitch | done |
+| ![add a block](studio/add-a-block.gif) | add a block [ableton](ableton/add-a-block.gif) [ableton-light](ableton-light/add-a-block.gif) [pro-tools](pro-tools/add-a-block.gif) [pro-tools-classic](pro-tools-classic/add-a-block.gif) | a processor in the browser | done |
+| ![move a block](studio/move-a-block.gif) | move a block [ableton](ableton/move-a-block.gif) [ableton-light](ableton-light/move-a-block.gif) [pro-tools](pro-tools/move-a-block.gif) [pro-tools-classic](pro-tools-classic/move-a-block.gif) | drag its name onto another block | done |
+| ![remove a block](studio/remove-a-block.gif) | remove a block [ableton](ableton/remove-a-block.gif) [ableton-light](ableton-light/remove-a-block.gif) [pro-tools](pro-tools/remove-a-block.gif) [pro-tools-classic](pro-tools-classic/remove-a-block.gif) | × on the block | done |
+| ![a lane's form](studio/a-lane-s-form.gif) | a lane's form [ableton](ableton/a-lane-s-form.gif) [ableton-light](ableton-light/a-lane-s-form.gif) [pro-tools](pro-tools/a-lane-s-form.gif) [pro-tools-classic](pro-tools-classic/a-lane-s-form.gif) | the lane's form button | done |
+| ![the same face in the mixer's insert](studio/the-same-face-in-the-mixer-s-insert.gif) | the same face in the mixer's insert [ableton](ableton/the-same-face-in-the-mixer-s-insert.gif) [ableton-light](ableton-light/the-same-face-in-the-mixer-s-insert.gif) [pro-tools](pro-tools/the-same-face-in-the-mixer-s-insert.gif) [pro-tools-classic](pro-tools-classic/the-same-face-in-the-mixer-s-insert.gif) | an FX slot pressed in the mixer | done |
+| ![save a block preset](studio/save-a-block-preset.gif) | save a block preset [ableton](ableton/save-a-block-preset.gif) [ableton-light](ableton-light/save-a-block-preset.gif) [pro-tools](pro-tools/save-a-block-preset.gif) [pro-tools-classic](pro-tools-classic/save-a-block-preset.gif) | Save on the block | done |
 |  | replace a block  | replace mode, then a processor in the browser | no clip (the view's gestures) |
 |  | save a layer or chain preset  | Save layer, Save chain | no clip (the view's gestures) |
 |  | load a preset  | press it: a block's into the block picked, a layer's into the lane picked, a chain's into the chain | no clip (the view's gestures) |

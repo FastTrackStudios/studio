@@ -68,3 +68,56 @@ fn a_pack_redraws_items_and_moves_mute_with_no_code_change() {
     assert_eq!(mute_x(&view), fts_mute);
     assert!(!view.tree().contains("ABSURD"));
 }
+
+/// What a frame of the arrangement costs, headless through Blitz (the
+/// event, Dioxus's render, style and layout; then a CPU paint, separately):
+/// scrolling a notch a frame, then playing, on the golden session (12
+/// tracks) and on 100 tracks of ten items each. A measurement, not a
+/// check: `cargo test -p timeline-view --test themes frame_times -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, printed: PERF.md has the numbers"]
+fn frame_times() {
+    use std::time::{Duration, Instant};
+    fn line(name: &str, mut times: Vec<Duration>) -> String {
+        times.sort();
+        let ms = |d: Duration| d.as_secs_f64() * 1_000.0;
+        let at = |q: f64| ms(times[((times.len() - 1) as f64 * q).round() as usize]);
+        format!("{name:<9} median {:6.2} ms, p95 {:6.2} ms, max {:6.2} ms ({} frames)", at(0.5), at(0.95), at(1.0), times.len())
+    }
+    for (name, fixture) in [("golden", view_fixtures::golden::golden()), ("100 tracks", view_fixtures::stress(100, 10))] {
+        let tracks = fixture.project.tracks.len();
+        let mut view = Mounted::sized(View::Arrangement, fixture, (1600, 900));
+        let over = (900.0, 500.0);
+        // Warm: the first frames lay out what's new.
+        for _ in 0..5 {
+            view.tick(16.7);
+        }
+        let scroll: Vec<Duration> = (0..60)
+            .map(|n| {
+                let start = Instant::now();
+                view.wheel(over, if n < 30 { 1.0 } else { -1.0 });
+                view.tick(16.7);
+                start.elapsed()
+            })
+            .collect();
+        view.run(timeline_view_model::Edit::Transport(transport::TransportAction::Play)).expect("it plays");
+        let play: Vec<Duration> = (0..60)
+            .map(|_| {
+                let start = Instant::now();
+                view.tick(16.7);
+                start.elapsed()
+            })
+            .collect();
+        let paint: Vec<Duration> = (0..10)
+            .map(|_| {
+                let start = Instant::now();
+                let _ = view.pixels();
+                start.elapsed()
+            })
+            .collect();
+        println!("{name} ({tracks} tracks), 1600×900:");
+        println!("  {}", line("scroll", scroll));
+        println!("  {}", line("play", play));
+        println!("  {}", line("paint cpu", paint));
+    }
+}

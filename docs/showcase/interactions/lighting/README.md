@@ -6,15 +6,15 @@ One clip per gesture, made by `just interactions` from `apps/showcase/lighting-i
 
 | clip | gesture | binding | |
 |---|---|---|---|
-| ![move a lighting item](studio/move-a-lighting-item.gif) | move a lighting item  | drag it in the arrangement | done |
-| ![trim a lighting item](studio/trim-a-lighting-item.gif) | trim a lighting item  | drag its edge | done |
-| ![split a lighting item](studio/split-a-lighting-item.gif) | split a lighting item  | s at the edit cursor, the item selected | done |
-| ![copy a lighting item](studio/copy-a-lighting-item.gif) | copy a lighting item  | alt+drag it | done |
-| ![a cue's colour](studio/a-cue-s-colour.gif) | a cue's colour  | a swatch, its clip picked | done |
-| ![a clip's level](studio/a-clip-s-level.gif) | a clip's level  | level up or down | done |
-| ![a clip's fades](studio/a-clip-s-fades.gif) | a clip's fades  | fade in or out, longer or shorter | done |
-| ![a clip's speed](studio/a-clip-s-speed.gif) | a clip's speed  | slower or faster | done |
-| ![a chase's rate](studio/a-chase-s-rate.gif) | a chase's rate  | chase slower or faster, the clip whose cue chases picked | done |
-| ![a palette colour](studio/a-palette-colour.gif) | a palette colour  | a swatch, a palette colour's clip picked | done |
-| ![a cue placed at the playhead](studio/a-cue-placed-at-the-playhead.gif) | a cue placed at the playhead  | press a cue under Place | done |
+| ![move a lighting item](studio/move-a-lighting-item.gif) | move a lighting item [ableton](ableton/move-a-lighting-item.gif) [ableton-light](ableton-light/move-a-lighting-item.gif) [pro-tools](pro-tools/move-a-lighting-item.gif) [pro-tools-classic](pro-tools-classic/move-a-lighting-item.gif) | drag it in the arrangement | done |
+| ![trim a lighting item](studio/trim-a-lighting-item.gif) | trim a lighting item [ableton](ableton/trim-a-lighting-item.gif) [ableton-light](ableton-light/trim-a-lighting-item.gif) [pro-tools](pro-tools/trim-a-lighting-item.gif) [pro-tools-classic](pro-tools-classic/trim-a-lighting-item.gif) | drag its edge | done |
+| ![split a lighting item](studio/split-a-lighting-item.gif) | split a lighting item [ableton](ableton/split-a-lighting-item.gif) [ableton-light](ableton-light/split-a-lighting-item.gif) [pro-tools](pro-tools/split-a-lighting-item.gif) [pro-tools-classic](pro-tools-classic/split-a-lighting-item.gif) | s at the edit cursor, the item selected | done |
+| ![copy a lighting item](studio/copy-a-lighting-item.gif) | copy a lighting item [ableton](ableton/copy-a-lighting-item.gif) [ableton-light](ableton-light/copy-a-lighting-item.gif) [pro-tools](pro-tools/copy-a-lighting-item.gif) [pro-tools-classic](pro-tools-classic/copy-a-lighting-item.gif) | alt+drag it | done |
+| ![a cue's colour](studio/a-cue-s-colour.gif) | a cue's colour [ableton](ableton/a-cue-s-colour.gif) [ableton-light](ableton-light/a-cue-s-colour.gif) [pro-tools](pro-tools/a-cue-s-colour.gif) [pro-tools-classic](pro-tools-classic/a-cue-s-colour.gif) | a swatch, its clip picked | done |
+| ![a clip's level](studio/a-clip-s-level.gif) | a clip's level [ableton](ableton/a-clip-s-level.gif) [ableton-light](ableton-light/a-clip-s-level.gif) [pro-tools](pro-tools/a-clip-s-level.gif) [pro-tools-classic](pro-tools-classic/a-clip-s-level.gif) | level up or down | done |
+| ![a clip's fades](studio/a-clip-s-fades.gif) | a clip's fades [ableton](ableton/a-clip-s-fades.gif) [ableton-light](ableton-light/a-clip-s-fades.gif) [pro-tools](pro-tools/a-clip-s-fades.gif) [pro-tools-classic](pro-tools-classic/a-clip-s-fades.gif) | fade in or out, longer or shorter | done |
+| ![a clip's speed](studio/a-clip-s-speed.gif) | a clip's speed [ableton](ableton/a-clip-s-speed.gif) [ableton-light](ableton-light/a-clip-s-speed.gif) [pro-tools](pro-tools/a-clip-s-speed.gif) [pro-tools-classic](pro-tools-classic/a-clip-s-speed.gif) | slower or faster | done |
+| ![a chase's rate](studio/a-chase-s-rate.gif) | a chase's rate [ableton](ableton/a-chase-s-rate.gif) [ableton-light](ableton-light/a-chase-s-rate.gif) [pro-tools](pro-tools/a-chase-s-rate.gif) [pro-tools-classic](pro-tools-classic/a-chase-s-rate.gif) | chase slower or faster, the clip whose cue chases picked | done |
+| ![a palette colour](studio/a-palette-colour.gif) | a palette colour [ableton](ableton/a-palette-colour.gif) [ableton-light](ableton-light/a-palette-colour.gif) [pro-tools](pro-tools/a-palette-colour.gif) [pro-tools-classic](pro-tools-classic/a-palette-colour.gif) | a swatch, a palette colour's clip picked | done |
+| ![a cue placed at the playhead](studio/a-cue-placed-at-the-playhead.gif) | a cue placed at the playhead [ableton](ableton/a-cue-placed-at-the-playhead.gif) [ableton-light](ableton-light/a-cue-placed-at-the-playhead.gif) [pro-tools](pro-tools/a-cue-placed-at-the-playhead.gif) [pro-tools-classic](pro-tools-classic/a-cue-placed-at-the-playhead.gif) | press a cue under Place | done |
 |  | the cue list by hand  | GO, Back, Release: a cue taken over the timeline (it takes over what it sets, a dimmer the higher of the two); played by the engine, so filmed in the ignition script, not here | no clip (the view's gestures) |

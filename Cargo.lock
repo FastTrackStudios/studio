@@ -16276,6 +16276,7 @@ dependencies = [
  "face",
  "face-form",
  "fontique 0.12.0",
+ "fts-theme",
  "futures-timer",
  "hound",
  "item",
