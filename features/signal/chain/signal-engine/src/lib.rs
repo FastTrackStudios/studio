@@ -17,14 +17,29 @@
 //! latency differs from the one the graph read needs the node added again;
 //! the engine's graph does not re-read latency while running).
 //!
-//! **Not yet:** host parameter changes as events on a port (the `control`
-//! media kind the spike recommends); for now a chain's parameters change
-//! through its controller's commands.
+//! **A slot's parameters** ([`with_slot`], [`SlotParameters`]): a chain on
+//! an effect slot is numbered as the Signal plug-in exposes itself: 0 the
+//! input gain, 1 the output gain, 2 the bypass, 3 to 10 the eight macros,
+//! then every block's parameters in chain order (layer by layer, block by
+//! block, each block's own list in order). A slot's list of values is all
+//! of them: one taken off goes back to what the chain's preset set (its
+//! block values) or the instance's default (gain 0 dB, on, macros at 0).
+//! Host values cross to the audio thread through atomics and a changed
+//! mask; block values as the chain controller's commands.
+
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU32, Ordering},
+};
 
 use audio::{Audio, AudioBuffer};
 use midi::Midi;
 use processor::{Inputs, Outputs, Port, Processor};
-use signal_dsp::engine::Controller;
+use parameters::Normalized;
+use plugin_processors::param::ParamSpec;
+use signal_dsp::block::ParamChange;
+use signal_dsp::engine::{Command, Controller, HostParam, HostParamEvent};
+use signal_dsp::param::{MACROS, host};
 use signal_dsp::midi::{MidiEvent, MidiMessage};
 use time::Block;
 
@@ -42,6 +57,170 @@ pub struct SignalChain {
     io: [Vec<f32>; CHANNELS],
     /// One block's MIDI, as the chain reads it.
     midi: Vec<MidiEvent>,
+    /// A slot's host values, when it's on one.
+    host: Option<Arc<HostValues>>,
+    /// One block's host value changes, as the chain reads them.
+    events: Vec<HostParamEvent>,
+}
+
+/// The instance's own parameters before the blocks': input gain, output
+/// gain, bypass, the macros.
+pub const HOST_PARAMETERS: usize = 3 + MACROS;
+
+/// The host values a slot sets, as `f32` bits, and which changed since the
+/// audio thread last looked.
+struct HostValues {
+    values: [AtomicU32; HOST_PARAMETERS],
+    changed: AtomicU32,
+}
+
+fn host_param(n: usize) -> (HostParam, ParamSpec) {
+    match n {
+        0 => (HostParam::InputGain, host::INPUT_GAIN),
+        1 => (HostParam::OutputGain, host::OUTPUT_GAIN),
+        2 => (HostParam::Bypass, host::BYPASS),
+        macro_ => (HostParam::Macro((macro_ - 3) as u8), host::macro_spec(macro_ - 3)),
+    }
+}
+
+/// One numbered parameter of a chain slot.
+#[derive(Debug, Clone, Copy)]
+pub enum SlotParameter {
+    /// The instance's own (`n` in `0..HOST_PARAMETERS`).
+    Host { n: usize, spec: ParamSpec },
+    /// A block's, with the value the chain's preset gave it.
+    Block {
+        lane: usize,
+        block: usize,
+        param: usize,
+        spec: ParamSpec,
+        preset: f32,
+    },
+}
+
+impl SlotParameter {
+    /// The plain value it goes back to when the slot sets none.
+    #[must_use]
+    pub fn resting(&self) -> f32 {
+        match self {
+            SlotParameter::Host { spec, .. } => spec.default,
+            SlotParameter::Block { preset, .. } => *preset,
+        }
+    }
+
+    fn spec(&self) -> &ParamSpec {
+        match self {
+            SlotParameter::Host { spec, .. } | SlotParameter::Block { spec, .. } => spec,
+        }
+    }
+}
+
+/// A chain slot's parameters, numbered, and what sets them.
+pub struct SlotParameters {
+    numbered: Vec<SlotParameter>,
+    controller: Mutex<Controller>,
+    host: Arc<HostValues>,
+    /// What each was last set to (plain).
+    set: Mutex<Vec<f32>>,
+}
+
+/// `graph`'s slot parameters, in the slot's numbering.
+#[must_use]
+pub fn numbered(graph: &signal_dsp::Graph) -> Vec<SlotParameter> {
+    let mut all: Vec<SlotParameter> = (0..HOST_PARAMETERS).map(|n| SlotParameter::Host { n, spec: host_param(n).1 }).collect();
+    for lane in 0..graph.lane_count() {
+        for block in 0..graph.block_count(lane) {
+            let Some(chain_block) = graph.block(lane, block) else { continue };
+            let bank = chain_block.params();
+            for (param, spec) in bank.specs().iter().enumerate() {
+                let preset = bank.base(param).unwrap_or(spec.default);
+                all.push(SlotParameter::Block {
+                    lane,
+                    block,
+                    param,
+                    spec: *spec,
+                    preset,
+                });
+            }
+        }
+    }
+    all
+}
+
+impl SlotParameters {
+    /// The slot's parameters, numbered.
+    #[must_use]
+    pub fn numbered(&self) -> &[SlotParameter] {
+        &self.numbered
+    }
+
+    /// Set exactly `values` (number, normalized), every other parameter
+    /// at rest ([`SlotParameter::resting`]). Only what moved is sent; a
+    /// block value the chain's command queue has no room for now is sent
+    /// by the next call. Numbers the chain doesn't have are ignored.
+    pub fn set_all(&self, values: impl IntoIterator<Item = (u32, Normalized)>) {
+        let mut wanted: Vec<f32> = self.numbered.iter().map(SlotParameter::resting).collect();
+        for (n, value) in values {
+            if let Some(parameter) = self.numbered.get(n as usize) {
+                #[allow(clippy::cast_possible_truncation)]
+                let position = value.get() as f32;
+                wanted[n as usize] = parameter.spec().denormalize(position);
+            }
+        }
+        let mut set = self.set.lock().expect("a slot's values aren't poisoned: nothing panics holding them");
+        let mut controller = self.controller.lock().expect("the chain's controller isn't poisoned: nothing panics holding it");
+        for (n, (parameter, plain)) in self.numbered.iter().zip(&wanted).enumerate() {
+            if set[n].to_bits() == plain.to_bits() {
+                continue;
+            }
+            match parameter {
+                SlotParameter::Host { n: at, .. } => {
+                    self.host.values[*at].store(plain.to_bits(), Ordering::Release);
+                    self.host.changed.fetch_or(1 << at, Ordering::AcqRel);
+                }
+                SlotParameter::Block { lane, block, param, .. } => {
+                    let command = Command::Param {
+                        lane: *lane,
+                        block: *block,
+                        param: *param,
+                        change: ParamChange::Set(*plain),
+                    };
+                    if controller.send(command).is_err() {
+                        // No room now: left as it was, so the next call sends it.
+                        continue;
+                    }
+                }
+            }
+            set[n] = *plain;
+        }
+    }
+
+    /// Drop what the chain gave back (replaced graphs, retired commands).
+    pub fn collect(&self) {
+        self.controller.lock().expect("the chain's controller isn't poisoned: nothing panics holding it").collect();
+    }
+}
+
+/// A chain playing `graph` on an effect slot, and its slot's parameters.
+#[must_use]
+pub fn with_slot(max_frames: u32, graph: signal_dsp::Graph) -> (SlotParameters, SignalChain) {
+    let numbered = numbered(&graph);
+    let (controller, mut chain) = new(max_frames);
+    // A new chain holds no graph, so nothing is replaced.
+    let _ = chain.install(graph);
+    let host = Arc::new(HostValues {
+        values: core::array::from_fn(|n| AtomicU32::new(host_param(n).1.default.to_bits())),
+        changed: AtomicU32::new(0),
+    });
+    chain.host = Some(host.clone());
+    let set = numbered.iter().map(SlotParameter::resting).collect();
+    let parameters = SlotParameters {
+        numbered,
+        controller: Mutex::new(controller),
+        host,
+        set: Mutex::new(set),
+    };
+    (parameters, chain)
 }
 
 const PORTS: &[Port] = &[
@@ -61,6 +240,8 @@ pub fn new(max_frames: u32) -> (Controller, SignalChain) {
         chain,
         io: [vec![0.0; frames], vec![0.0; frames]],
         midi: Vec::with_capacity(MESSAGES),
+        host: None,
+        events: Vec::with_capacity(HOST_PARAMETERS),
     };
     (controller, processor)
 }
@@ -130,9 +311,20 @@ impl Processor for SignalChain {
                 self.midi.push(event);
             }
         }
+        self.events.clear();
+        if let Some(host) = &self.host {
+            let changed = host.changed.swap(0, Ordering::AcqRel);
+            for n in (0..HOST_PARAMETERS).filter(|n| changed & (1 << n) != 0) {
+                self.events.push(HostParamEvent {
+                    offset: 0,
+                    param: host_param(n).0,
+                    value: f32::from_bits(host.values[n].load(Ordering::Acquire)),
+                });
+            }
+        }
         let [left, right] = &mut self.io;
         let mut io: [&mut [f32]; CHANNELS] = [&mut left[..frames], &mut right[..frames]];
-        self.chain.process(&mut io, CHANNELS, frames, &self.midi, &[]);
+        self.chain.process(&mut io, CHANNELS, frames, &self.midi, &self.events);
         copy_out(&self.io, out, frames);
     }
 }

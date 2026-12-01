@@ -26,7 +26,7 @@
 //! | `fts:amp-sim` | `amp-sim-engine`; the slot's state is its rig (`amp_sim::Rig` as JSON: an amp capture and maybe a cabinet IR) | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
 //! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
-//! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON) | sound and MIDI |
+//! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON); its parameters numbered as the Signal plug-in's (gains, bypass, macros, then every block's) | sound and MIDI |
 //! | `fts:gain`, `fts:drive` | that one signal block, run by `signal-engine` | sound |
 //!
 //! Every engine's parameters are its contract's (`reverb::parameters()`, …),
@@ -159,10 +159,6 @@ pub fn unavailable(takes: Takes) -> Box<dyn Processor> {
     Box::new(Unavailable::new(takes.audio(), takes.midi()))
 }
 
-fn ignore_parameters() -> Box<dyn Fn(&[ParamValue]) + Send + Sync> {
-    Box::new(|_| {})
-}
-
 /// A slot's values as an engine's controller takes them: (number, position).
 fn slot_values(values: &[ParamValue]) -> impl Iterator<Item = (u32, Normalized)> + '_ {
     values.iter().map(|value| (value.index, Normalized::new(value.value)))
@@ -204,7 +200,7 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
         id: slot.effect.0.clone(),
         why,
     };
-    let processor: Box<dyn Processor> = match name {
+    match name {
         "reverb" => made!(reverb_engine::Reverb::new(making.rate, making.max_frames), collect),
         "delay" => made!(delay_engine::Delay::new(making.rate, making.max_frames), collect),
         "eq" => made!(eq_engine::Eq::new(making.rate, making.max_frames)),
@@ -252,19 +248,17 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
             controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
             made!((controller, processor), collect)
         }
+        // A chain's parameters are numbered as the Signal plug-in exposes
+        // itself (`signal_engine::with_slot`): its gains, bypass and macros,
+        // then every block's.
         "signal" => {
             let text = slot.state.as_deref().ok_or_else(|| failed("its state holds no chain".into()))?;
             let preset: signal::Chain = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
-            signal_chain(&preset, making).map_err(failed)?
+            made!(signal_chain(&preset, making).map_err(failed)?, collect)
         }
-        block if BLOCKS.contains(&block) => signal_chain(&one_block(block), making).map_err(failed)?,
-        other => return Err(Unmade::NoSuchBuiltIn { id: format!("fts:{other}") }),
-    };
-    Ok(Made {
-        processor,
-        parameters: ignore_parameters(),
-        instance: None,
-    })
+        block if BLOCKS.contains(&block) => made!(signal_chain(&one_block(block), making).map_err(failed)?, collect),
+        other => Err(Unmade::NoSuchBuiltIn { id: format!("fts:{other}") }),
+    }
 }
 
 /// A chain of one signal block, `name`, at its defaults.
@@ -285,9 +279,10 @@ pub fn one_block(name: &str) -> signal::Chain {
     }
 }
 
-/// `preset` built and installed in a signal chain on the engine. Every block
-/// must build: one that doesn't is a failure, not a quieter chain.
-fn signal_chain(preset: &signal::Chain, making: Making) -> Result<Box<dyn Processor>, String> {
+/// `preset` built and installed in a signal chain on the engine, and its
+/// slot's parameters. Every block must build: one that doesn't is a
+/// failure, not a quieter chain.
+fn signal_chain(preset: &signal::Chain, making: Making) -> Result<(signal_engine::SlotParameters, signal_engine::SignalChain), String> {
     let factories: [&dyn signal_dsp::BlockFactory; 1] = [&signal_dsp::BuiltinFactory];
     let options = signal_dsp::BuildOptions {
         sample_rate: making.rate.hz() as f32,
@@ -300,10 +295,7 @@ fn signal_chain(preset: &signal::Chain, making: Making) -> Result<Box<dyn Proces
     if !report.all_active() {
         return Err(format!("{:?}", report.blocks));
     }
-    let (_controller, mut chain) = signal_engine::new(making.max_frames);
-    // A new chain holds no graph, so nothing is replaced.
-    let _ = chain.install(graph);
-    Ok(Box::new(chain))
+    Ok(signal_engine::with_slot(making.max_frames, graph))
 }
 
 fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmade> {

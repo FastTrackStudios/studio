@@ -13730,6 +13730,7 @@ dependencies = [
 name = "signal-dsp"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "dsp-core",
  "libm",
  "neural-amp-modeler",
@@ -13749,6 +13750,8 @@ dependencies = [
  "architect",
  "audio",
  "midi",
+ "parameters",
+ "plugin-processors",
  "processor",
  "processor-conformance",
  "signal-dsp",

@@ -530,3 +530,20 @@ fn a_nam_with_no_capture_is_unavailable_and_its_sound_passes_through() {
     assert!(matches!(statuses(&engine)[..], [EffectStatus::Unavailable { .. }]));
     assert_eq!(from_the_start(&engine, 24_000), dry(24_000));
 }
+
+#[test]
+fn a_signal_blocks_slot_follows_its_values_numbered_as_the_signal_plugin() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:gain"));
+    let peak = |samples: &[f32]| samples.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    let loud = peak(&from_the_start(&engine, 4_800));
+    assert!(loud > 0.1, "the click through the gain block");
+    // Number 1 is the instance's output gain: at 0 it's -60 dB.
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: 1, value: 0.0 });
+    let quiet = peak(&from_the_start(&engine, 4_800));
+    assert!(quiet < loud * 0.01, "{quiet} after the output gain went to -60 dB, {loud} before");
+    // Taken off the slot, it's back at 0 dB.
+    fx(&engine, FxAction::RemoveParameter { id: SlotId(10), index: 1 });
+    assert_eq!(peak(&from_the_start(&engine, 4_800)), loud);
+}

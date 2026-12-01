@@ -11,6 +11,8 @@ kind = "impl"
 
 [dependencies]
 audio.workspace = true
+parameters.workspace = true
+plugin-processors = { workspace = true, default-features = false }
 midi.workspace = true
 processor.workspace = true
 signal-dsp.workspace = true
