@@ -102,3 +102,19 @@ fn the_typed_writer_loses_nothing() {
     }
     assert!(differ.is_empty(), "the typed writer lost: {differ:#?}");
 }
+
+/// REAPER's notation events (`TRAC …`, `NOTE …`: type-15 text in a MIDI
+/// source's `<X>` blocks) come back from the typed writer as they were:
+/// the same texts at the same places, in every fixture.
+#[test]
+fn every_fixture_keeps_its_notation_events_through_the_typed_writer() {
+    let mut seen = 0;
+    for path in fixtures() {
+        let text = read(&path);
+        let before = rpp::notation::parse(&text);
+        let after = rpp::notation::parse(&typed(&text, &path).to_rpp_string());
+        assert_eq!(before, after, "{}", path.display());
+        seen += before.len();
+    }
+    assert!(seen >= 4, "key-signatures.RPP holds four: {seen}");
+}
