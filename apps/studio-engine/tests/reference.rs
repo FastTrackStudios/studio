@@ -71,9 +71,6 @@ struct Set {
     folder: &'static str,
     /// Whether the new engine prepares each song after opening it.
     prepare: bool,
-    /// A diagnostic: each send into a bus folded back into the parent send
-    /// it replaced (see [`PREPARED_FOLDED`]).
-    fold_buses: bool,
     expected_to_fail: &'static [(&'static str, &'static str)],
 }
 
@@ -95,7 +92,6 @@ const AS_OPENED: Set = Set {
     name: "as opened (the old engine's guide and template added)",
     folder: "",
     prepare: false,
-    fold_buses: false,
     expected_to_fail: &[
         (
             "arrangements",
@@ -143,7 +139,6 @@ const PLAIN: Set = Set {
     name: "plain (FTS_SESSION_PREPARE=0: the file alone)",
     folder: "plain/",
     prepare: false,
-    fold_buses: false,
     // markers-only passes since the song ends at its last region
     // (`render::song_end`): 12 s of silence, as the old render to "Bridge
     // end" was.
@@ -158,46 +153,15 @@ const PREPARED: Set = Set {
     name: "prepared (the old engine's template, its guide muted, no chart; the new engine with --prepare)",
     folder: "prepared/",
     prepare: true,
-    fold_buses: false,
     expected_to_fail: &[
-        ("arrangements", "silent: every prepared track reaches the master through its group folder's send to its bus (MIX BUS/INST BUS/...), and the graph doesn't play sends yet (project-graph: \"routing's sends aren't played\"); the template's part is in the diagnostic table below"),
-        (
-            "chart-repeats",
-            "silent: every prepared track reaches the master through its group folder's send to its bus (MIX BUS/INST BUS/...), and the graph doesn't play sends yet (project-graph: \"routing's sends aren't played\"); the template's part is in the diagnostic table below; and the old render is 60 s, not 16: MIX_RENDER renders to the last item's end, and the muted guide's items run on",
-        ),
-        ("drum-kit", "silent: every prepared track reaches the master through its group folder's send to its bus (MIX BUS/INST BUS/...), and the graph doesn't play sends yet (project-graph: \"routing's sends aren't played\"); the template's part is in the diagnostic table below"),
-        ("multitrack-click", "silent: every prepared track reaches the master through its group folder's send to its bus (MIX BUS/INST BUS/...), and the graph doesn't play sends yet (project-graph: \"routing's sends aren't played\"); the template's part is in the diagnostic table below"),
-        ("same-name", "silent: every prepared track reaches the master through its group folder's send to its bus (MIX BUS/INST BUS/...), and the graph doesn't play sends yet (project-graph: \"routing's sends aren't played\"); the template's part is in the diagnostic table below"),
-        ("Waltz", "silent: every prepared track reaches the master through its group folder's send to its bus (MIX BUS/INST BUS/...), and the graph doesn't play sends yet (project-graph: \"routing's sends aren't played\"); the template's part is in the diagnostic table below"),
-    ],
-};
-
-/// A diagnostic beside [`PREPARED`], not a set of its own: the same
-/// renders, the new engine's prepared project with each send into a bus
-/// (a post-fader send at unity from a track whose parent send it replaced)
-/// folded back into that parent send. The graph doesn't play sends yet
-/// (`project-graph`: "routing's sends aren't played"), so without this
-/// every prepared song is silent; and with the buses' chains bypassed and
-/// their faders at 0 dB, the bus tree passes its sum through unchanged, so
-/// folding them changes nothing else. What's left is the template's own:
-/// its levels, mutes, returns and effects.
-const PREPARED_FOLDED: Set = Set {
-    name: "prepared, buses folded into parent sends (diagnostic: the graph doesn't play sends yet)",
-    folder: "prepared/",
-    prepare: true,
-    fold_buses: true,
-    expected_to_fail: &[
-        ("arrangements", "a 37-sample delay: the bypassed FTS EQ, Comp and Saturate slots keep their latency in the new graph (effect-slot: \"bypassing never moves the rest of the graph\") and the render doesn't compensate it, where the old engine's bypassed slots added none; with it taken out, the difference is -186.6 dBFS (the click muted, the buses at unity)"),
-        ("chart-repeats", "a 37-sample delay: the bypassed FTS EQ, Comp and Saturate slots keep their latency in the new graph (effect-slot: \"bypassing never moves the rest of the graph\") and the render doesn't compensate it, where the old engine's bypassed slots added none (-198.7 dBFS with it taken out); and the old render is 60 s: the muted guide's items run on"),
+        ("chart-repeats", "the old render is 60 s, not 16: MIX_RENDER renders to the last item's end, and the muted guide's items run on (-198.7 dBFS over the 16 s both have)"),
         (
             "drum-kit",
-            "a 37-sample delay: the bypassed FTS EQ, Comp and Saturate slots keep their latency in the new graph (effect-slot: \"bypassing never moves the rest of the graph\") and the render doesn't compensate it, where the old engine's bypassed slots added none; and, with it taken out, -2.1 dBFS at 3 ms: the golden kit's Sub and Fund, the pieces' verb returns (Kick Room at -23 dB, Snare Plate at -20) and the triggers' keys into the gates' sidechains are all sends, not played; and the rewrite's gate has no key input (it gates the kick and snare on themselves at the old thresholds, -25.9 and -24.9 dB) nor attack, hold or release. The item gains and the kit's fader are the old engine's (to the last digit, and 8 parts in 10^9)",
+            "-13.7 dBFS: the template's drum gates are keyed by the Trig tracks (pre-FX sends into their channels 3/4) and have Attack, Hold and Release; the rewrite's gate has no key input, nor those, so it gates the kick and snare on themselves",
         ),
-        ("multitrack-click", "a 37-sample delay: the bypassed FTS EQ, Comp and Saturate slots keep their latency in the new graph (effect-slot: \"bypassing never moves the rest of the graph\") and the render doesn't compensate it, where the old engine's bypassed slots added none; with it taken out, the difference is -186.6 dBFS"),
-        ("same-name", "a 37-sample delay: the bypassed FTS EQ, Comp and Saturate slots keep their latency in the new graph (effect-slot: \"bypassing never moves the rest of the graph\") and the render doesn't compensate it, where the old engine's bypassed slots added none; with it taken out, -198.7 dBFS: the Bass DI's gain staging is the old engine's to the last digit"),
         (
             "Waltz",
-            "a 37-sample delay: the bypassed FTS EQ, Comp and Saturate slots keep their latency in the new graph (effect-slot: \"bypassing never moves the rest of the graph\") and the render doesn't compensate it, where the old engine's bypassed slots added none; and, with it taken out, -8.0 dBFS: the vocal returns playing in the old render (Slap -6.7 dB, Verb Short -16.5, Long -28.6, Oct- -29.4) are fed by sends from Vox, not played; behind that, the returns' effects' sound (the effects' to match) and the Wide's unison (muted in the old render, unavailable here)",
+            "-12.0 dBFS: the vocal returns (Slap, Verb Short and Long, Oct-) play now, but their effects' sound isn't the old one's yet; and the Wide's unison is unavailable (muted in the old render)",
         ),
     ],
 };
@@ -241,27 +205,7 @@ fn difference(new: &[f32], old: &[f32]) -> f64 {
 
 /// Open the staged session in a fresh offline engine and render the song;
 /// the render is also kept in `keep`, to listen to or compare.
-/// Each send into a bus folded back into the parent send it replaced.
-fn fold_buses(engine: &studio_engine::Engine) {
-    use project::{Project, ProjectAction};
-    use routing::{RoutingAction, Tap};
-    let state = engine.project.state();
-    let golden = golden_template::golden();
-    let is_bus = |id| {
-        state.tracks.get(id).is_some_and(|track| golden.buses.iter().any(|bus| bus.name == track.name || bus.aliases.contains(&track.name)))
-    };
-    let mut actions = Vec::new();
-    for send in state.routing.sends() {
-        let Some(to) = send.to_track_id() else { continue };
-        if is_bus(to) && send.tap == Tap::PostFader && send.gain == 1.0 && !state.routing.parent_send(send.from) {
-            actions.push(ProjectAction::Routing(RoutingAction::RemoveSend { id: send.id }));
-            actions.push(ProjectAction::Routing(RoutingAction::SetParentSend { track: send.from, on: true }));
-        }
-    }
-    engine.project.execute_all(actions).expect("its own sends");
-}
-
-fn render(rpp: &Path, prepare: bool, fold: bool, keep: &Path) -> (Vec<f32>, Vec<String>) {
+fn render(rpp: &Path, prepare: bool, keep: &Path) -> (Vec<f32>, Vec<String>) {
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         rate: SampleRate::constant(RATE),
@@ -278,9 +222,6 @@ fn render(rpp: &Path, prepare: bool, fold: bool, keep: &Path) -> (Vec<f32>, Vec<
     if prepare {
         let prepared = engine.prepare().unwrap_or_else(|why| panic!("{}: preparing: {why}", rpp.display()));
         not_carried.extend(prepared.notes.into_iter().filter(|note| note.contains("not carried") || note.contains("unavailable")));
-    }
-    if fold {
-        fold_buses(&engine);
     }
     let (wav, _) = engine.render_song_wav().expect("the song renders");
     std::fs::write(keep, &wav).expect("our own folder");
@@ -313,8 +254,8 @@ fn compare(set: &Set, kept: &Path) -> Vec<String> {
         let rpp = PathBuf::from(format!("{base}work/renders/{session}/{session}.RPP"));
         let old_wav = std::fs::File::open(format!("{base}renders/{session}.wav")).expect("the reference render");
         let old = samples(std::io::BufReader::new(old_wav));
-        let keep = folder.join(format!("{session}{}.wav", if set.fold_buses { ".folded" } else { "" }));
-        let (new, not_carried) = render(&rpp, set.prepare, set.fold_buses, &keep);
+        let keep = folder.join(format!("{session}.wav"));
+        let (new, not_carried) = render(&rpp, set.prepare, &keep);
         rows.push(Row {
             session,
             new_frames: new.len() / 2,
@@ -384,7 +325,7 @@ fn a_rows_result_fails_the_test_only_when_it_contradicts_its_list() {
 
 #[test]
 fn every_expected_failure_names_a_session_once() {
-    for set in [&AS_OPENED, &PLAIN, &PREPARED, &PREPARED_FOLDED] {
+    for set in [&AS_OPENED, &PLAIN, &PREPARED] {
         for (n, (session, why)) in set.expected_to_fail.iter().enumerate() {
             assert!(SESSIONS.contains(session), "{}: {session} is not a session", set.name);
             assert!(!why.is_empty(), "{}: {session} needs its reason", set.name);
@@ -404,6 +345,5 @@ fn every_reference_session_nulls_against_the_old_engine() {
     let mut wrong = compare(&AS_OPENED, &kept);
     wrong.extend(compare(&PLAIN, &kept));
     wrong.extend(compare(&PREPARED, &kept));
-    wrong.extend(compare(&PREPARED_FOLDED, &kept));
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

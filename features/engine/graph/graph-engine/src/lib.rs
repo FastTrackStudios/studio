@@ -25,12 +25,14 @@
 //! The graph knows no media kind. A port's buffer is made, cleared, merged
 //! and delayed through the [`processor::Kind`] the processor declared.
 
+mod audio_line;
 mod compile;
 mod outlet;
 
 use std::collections::{BTreeMap, HashMap};
 
 use architect::rt::{self, BlockRecorder, BlockStats, Meter};
+use audio::Audio;
 use graph::{Description, GraphError, NodeId, TooLong};
 use processor::{DelayLine, Direction, Format, Inputs, Kind, Media, Outputs, Port, PortBuffer, Processor};
 use telemetry::metric;
@@ -127,6 +129,13 @@ struct Link {
     /// The same connection at another delay: what its line still holds is
     /// moved into this one, so the path jumps by the difference and no more.
     transfer: Option<(usize, usize)>,
+    /// A sound connection's delay, in place of `delay`: one that changes
+    /// fades as the old engine's did ([`audio_line`]), never a cut.
+    audio: Option<audio_line::AudioLine>,
+    /// Whether it has run a block: a change fades only on a connection
+    /// that has played (one the graph hasn't run since starts at its delay,
+    /// as the old engine's primed render did).
+    ran: bool,
 }
 
 struct Delayed {
@@ -364,6 +373,32 @@ impl GraphController {
                 let kind = self.kind(edge);
                 placed.insert(*edge, (s, links.len(), delay));
                 let before = self.placed.get(edge).copied();
+                // Sound: a line that changes its delay without a click.
+                let was = before.map(|(_, _, was)| was);
+                if kind == Some(processor::Kind::of::<Audio>()) && (delay > 0 || was.is_some_and(|was| was != delay)) {
+                    if delay > 0 {
+                        running.insert((*edge, delay), (s, links.len()));
+                    }
+                    let carry = self.running.get(&(*edge, delay)).copied().filter(|_| was == Some(delay));
+                    let (line, transfer) = match was {
+                        Some(was) if was != delay => (
+                            audio_line::AudioLine::changing(was, delay, &self.format),
+                            before.map(|(at, link, _)| (at, link)),
+                        ),
+                        _ => (audio_line::AudioLine::new(delay, &self.format), None),
+                    };
+                    links.push(Link {
+                        from: edge.from.slot() as usize,
+                        output: edge.output,
+                        input: edge.input,
+                        delay: None,
+                        carry,
+                        transfer,
+                        audio: Some(line),
+                        ran: false,
+                    });
+                    continue;
+                }
                 let (delayed, carry) = match (delay, kind) {
                     (1.., Some(kind)) => {
                         running.insert((*edge, delay), (s, links.len()));
@@ -388,6 +423,8 @@ impl GraphController {
                     delay: delayed,
                     carry,
                     transfer,
+                    audio: None,
+                    ran: false,
                 });
             }
             steps.push(Step {
@@ -637,6 +674,22 @@ fn apply(slots: &mut [Option<Node>], schedule: &mut Schedule, mut update: Box<Up
             && let Some(previous) = old.steps.get_mut(s).and_then(|step| step.links.get_mut(l))
         {
             std::mem::swap(&mut link.delay, &mut previous.delay);
+            std::mem::swap(&mut link.audio, &mut previous.audio);
+            link.ran = previous.ran;
+        } else if let Some((s, l)) = link.transfer
+            && let Some(next) = link.audio.as_mut()
+        {
+            match old.steps.get(s).and_then(|step| step.links.get(l)) {
+                // It played: its sound changes over, faded.
+                Some(previous) if previous.ran => {
+                    if let Some(line) = &previous.audio {
+                        next.take_over(line);
+                    }
+                    link.ran = true;
+                }
+                // Never played: nothing to fade from.
+                _ => next.settle(),
+            }
         } else if let Some((s, l)) = link.transfer
             && let Some(Some(previous)) = old.steps.get_mut(s).and_then(|step| step.links.get_mut(l)).map(|link| link.delay.as_mut())
             && let Some(next) = link.delay.as_mut()
@@ -688,6 +741,11 @@ fn run(slots: &mut [Option<Node>], step: &mut Step, block: &Block, budget: u64) 
         let (Some(source), Some(input)) = (from.outputs.get(link.output), to.inputs.get_mut(link.input)) else {
             continue;
         };
+        link.ran = true;
+        if let Some(line) = &mut link.audio {
+            input.merge_from(line.run(source, frames), frames);
+            continue;
+        }
         match &mut link.delay {
             None => input.merge_from(source, frames),
             Some(Delayed { line, scratch }) => {

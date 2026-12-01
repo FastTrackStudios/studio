@@ -151,6 +151,15 @@ pub fn midi_out(slot: &Slot) -> bool {
     PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && PUT_OUT_MIDI.contains(&id.id.as_str()))
 }
 
+/// The built-ins with a `key` input (a sidechain): a send into their
+/// track's channels 3 and up goes there.
+pub const TAKE_A_KEY: &[&str] = &[];
+
+/// Whether `slot`'s effect has a `key` input, without making it.
+pub fn key_in(slot: &Slot) -> bool {
+    PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && TAKE_A_KEY.contains(&id.id.as_str()))
+}
+
 /// Whether `slot`'s effect follows the transport, without making it.
 pub fn timeline(slot: &Slot) -> bool {
     PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && FOLLOW_THE_TRANSPORT.contains(&id.id.as_str()))

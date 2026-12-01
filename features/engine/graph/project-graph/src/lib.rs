@@ -12,6 +12,7 @@
 //!                           ├─dmx────▶ the lighting outlet (one, every track merged)
 //!                           └─video──▶ the track's video outlet
 //! master's effects ──▶ master ──▶ outlet
+//! a track's tap (pre-FX, pre-fader, post-fader) ──▶ send ──▶ a track's entry, an effect's key, or the outlet
 //! ```
 //!
 //! - **A track** has a [`Role::Player`] for each kind of item it holds that
@@ -42,9 +43,18 @@
 //!   track's first instrument (else its click) and its MIDI outlet. A
 //!   send carries every channel as it is (its channel mapping isn't played
 //!   yet).
-//! - **Not yet** (each is a missing processor, not a missing rule): sends'
-//!   sound (`routing`'s sends carry only their MIDI), a send's MIDI channel
-//!   mapping, an item's own effects, a track's input and the monitoring
+//! - **A send's sound** ([`Role::Send`], a fader at the send's level and
+//!   pan) taps its track where the send says (pre-FX, pre-fader or
+//!   post-fader, as the old engine did) and goes into the destination
+//!   track's entry, summed with whatever else arrives there (a bus is a
+//!   track that sums its sends); into channels 3 and up, to the first of
+//!   the destination's effects with a `key` input (a gate's sidechain); a
+//!   hardware send, to the outlet. The graph's latency compensation lines
+//!   a sent copy up with the direct path wherever they meet. A send's
+//!   mono switch isn't played, as the old engine didn't; nor a send from a
+//!   plugin's own outputs (its channels 3 and up).
+//! - **Not yet** (each is a missing processor, not a missing rule): a
+//!   send's MIDI channel mapping, an item's own effects, a track's input and the monitoring
 //!   chain (heard while recording or monitoring, never rendered), a track's
 //!   MIDI muted with its fader, an effect's MIDI into the instruments after
 //!   it on its own track.
@@ -60,6 +70,7 @@ use midi::Midi;
 use mixer::Pass;
 use processor::{Kind, Port};
 use project::ProjectState;
+use routing::{Send, SendId, Tap};
 use track::TrackId;
 use video::Video;
 
@@ -92,6 +103,9 @@ pub enum Role {
     /// A track's picture. A picture input takes one source, so it's one
     /// per track.
     VideoOutlet(TrackId),
+    /// A send's sound: its level and pan applied to what it taps, into
+    /// where it goes (a fader, as the old engine's send was: `mixer::Mix::of`).
+    Send(SendId),
 }
 
 /// Where a player output of each media goes. The one table of it.
@@ -172,6 +186,9 @@ pub struct Makes<'a> {
     /// Whether a slot's effect puts out MIDI on a `midi` output (a drum
     /// trigger): it's part of its track's MIDI.
     pub midi_out: &'a dyn Fn(&Slot) -> bool,
+    /// Whether a slot's effect has a `key` input (a gate's sidechain): a
+    /// send into its track's channels 3 and up goes there.
+    pub key_in: &'a dyn Fn(&Slot) -> bool,
 }
 
 impl<'a> Makes<'a> {
@@ -182,6 +199,7 @@ impl<'a> Makes<'a> {
             effect: &|_| None,
             timeline: &|_| false,
             midi_out: &|_| false,
+            key_in: &|_| false,
         }
     }
 }
@@ -350,7 +368,78 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             description.connect(Role::Fader(track.id), "out", share, "in");
         }
     }
+    sends(&mut description, project, makes);
     description
+}
+
+/// Where a send's sound goes: its destination track's entry (its first
+/// effect that takes sound, else its fader), or, into the destination's
+/// channels 3 and up, the first of its effects with a `key` input (the old
+/// engine's `to_sidechain`: a send into a sidechain, nowhere when nothing
+/// there takes one); a hardware send, the outlet.
+fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Option<(Role, &'static str)> {
+    match send.to {
+        routing::Destination::Track { track, channels } => {
+            let effects = in_graph(project, makes, Chain::Track(track));
+            if channels.start >= 2 {
+                effects.iter().find(|(slot, _)| (makes.key_in)(slot)).map(|(slot, _)| (Role::Effect(slot.id), "key"))
+            } else {
+                Some((entry(&effects, Role::Fader(track)), "in"))
+            }
+        }
+        routing::Destination::Hardware { .. } => Some((Role::Outlet, "in")),
+    }
+}
+
+/// Every send that carries sound (its first pair: a plugin's own outputs
+/// aren't played) as a [`Role::Send`]: what it taps into it, it into its
+/// destination. Its tap, as the old engine's (`render/node.rs`): pre-FX,
+/// what goes into the track's chain (its media, its children, what it
+/// receives); pre-fader, what comes out of the chain into its fader;
+/// post-fader, the fader's output. The destinations are wired first, so a
+/// pre-FX tap takes what the track receives through sends too. A muted
+/// send is in the graph, silent (its level is the assembly's), so muting
+/// one never changes the graph.
+fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Makes<'_>) {
+    let sounding: Vec<(&Send, (Role, &'static str))> = project
+        .routing
+        .sends()
+        .iter()
+        .filter(|send| send.audio.is_some_and(|channels| channels.start == 0))
+        .filter(|send| project.tracks.get(send.from).is_some())
+        .filter_map(|send| destination(project, makes, send).map(|to| (send, to)))
+        .collect();
+    for (send, (to, input)) in &sounding {
+        description.connect(Role::Send(send.id), "out", *to, input);
+    }
+    let taps: Vec<(SendId, Vec<(Role, &'static str)>)> = sounding
+        .iter()
+        .map(|(send, _)| {
+            let track = send.from;
+            let fader = Role::Fader(track);
+            let effects = in_graph(project, makes, Chain::Track(track));
+            let into = |node: Role| -> Vec<(Role, &'static str)> {
+                let chain: Vec<Role> = effects.iter().map(|(slot, _)| Role::Effect(slot.id)).collect();
+                description
+                    .connections()
+                    .iter()
+                    .filter(|c| c.to == node && c.input == "in" && !(node != fader && chain.contains(&c.from)))
+                    .map(|c| (c.from, c.output))
+                    .collect()
+            };
+            let from = match send.tap {
+                Tap::PreFx => into(entry(&effects, fader)),
+                Tap::PreFader => into(fader),
+                Tap::PostFader => vec![(fader, "out")],
+            };
+            (send.id, from)
+        })
+        .collect();
+    for (id, from) in taps {
+        for (node, output) in from {
+            description.connect(node, output, Role::Send(id), "in");
+        }
+    }
 }
 
 /// `effects` in order, the last into `then`. Each effect that takes sound

@@ -18,6 +18,8 @@ transport.workspace = true
 audio-device.workspace = true
 track.workspace = true
 mixer.workspace = true
+# Each send's level and pan.
+routing.workspace = true
 item.workspace = true
 audio-item.workspace = true
 # MIDI edits, turned into item actions.
@@ -179,7 +181,6 @@ marker.workspace = true
 synth.workspace = true
 sampler.workspace = true
 nam.workspace = true
-routing.workspace = true
 time-conformance.workspace = true
 midi-conventions.workspace = true
 tempo-map.workspace = true
