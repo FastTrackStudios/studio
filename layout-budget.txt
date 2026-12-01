@@ -39,12 +39,13 @@
   18 delay-dsp
    3 delay-engine
    0 delay-view
-   9 dmx
-   0 dmx-artnet
+  10 dmx
+   3 dmx-artnet
    6 dmx-encode
-   3 dmx-out
+   7 dmx-out
    2 dmx-out-conformance
-   0 dmx-out-fake
+   2 dmx-out-fake
+   3 dmx-outlet
    1 dock
    2 dock-model
    9 drum-trigger
@@ -173,8 +174,8 @@
    5 plugin-processors
    4 preset-browser
    1 pro-tools
-  98 processor
-  28 processor-conformance
+  99 processor
+  29 processor-conformance
   17 project
    3 project-conformance
    0 project-conversion
@@ -248,7 +249,7 @@
    0 tempo-detect
   59 tempo-map
   14 theme
- 109 time
+ 110 time
    2 time-conformance
   56 timebase
    0 timecode

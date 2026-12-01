@@ -4202,6 +4202,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dmx-outlet"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "dmx",
+ "dmx-out",
+ "dmx-out-fake",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "doc-comment"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14954,7 +14967,11 @@ dependencies = [
  "delay-engine",
  "divan",
  "dmx",
+ "dmx-artnet",
  "dmx-encode",
+ "dmx-out",
+ "dmx-out-fake",
+ "dmx-outlet",
  "drum-trigger-engine",
  "effect-slot",
  "eq",

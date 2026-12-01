@@ -50,7 +50,7 @@ use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use item::{ItemKinds, ItemPlayer, Song};
 use media::{MediaStore, MediaStoreRef};
 use click_instrument::ClickInstrument;
-use dmx::Dmx;
+use dmx_out::DmxOutRef;
 use metronome::Metronome;
 use midi::Midi;
 use midi_item_document::MidiItemDocument;
@@ -83,6 +83,17 @@ pub enum Output {
     Offline,
 }
 
+/// Where the lighting outlet's DMX goes, unless [`Engine::set_dmx_out`] says otherwise.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DmxOutput {
+    /// Nowhere.
+    #[default]
+    Off,
+    /// sACN and Art-Net on the network (`dmx-artnet`), each universe once
+    /// it's patched to an output ([`Engine::dmx_out`]).
+    Network,
+}
+
 /// How to build the engine.
 #[derive(Debug, Clone, Copy)]
 pub struct Config {
@@ -95,6 +106,8 @@ pub struct Config {
     /// The most processors the graph holds: a fader per track, a player per
     /// kind of item a track holds, a MIDI outlet per track holding MIDI, and a few.
     pub capacity: usize,
+    /// Where the lighting goes.
+    pub dmx: DmxOutput,
 }
 
 impl Default for Config {
@@ -106,6 +119,7 @@ impl Default for Config {
             channels: 2,
             bpm: 120.0,
             capacity: 512,
+            dmx: DmxOutput::Off,
         }
     }
 }
@@ -187,6 +201,11 @@ pub struct Engine {
     pub config: Config,
     mix: Arc<Mutex<Mix>>,
     device: Mutex<Device>,
+    /// Where the lighting outlet's universes are offered, and the thread
+    /// that offers them.
+    dmx: dmx_outlet::Target,
+    lights: dmx_outlet::Source,
+    _forwarding: dmx_outlet::Forwarding,
 }
 
 enum Device {
@@ -218,6 +237,8 @@ struct Mix {
     /// What lighting items play against (the patch, fixture types, the
     /// show's cue lists), set from the project before players follow.
     lighting: LightingSource,
+    /// The lighting outlet whose universes are sent, once the graph has one.
+    lights: dmx_outlet::Source,
     /// The rate the click instrument is made for.
     rate: SampleRate,
     /// Every effect slot in the graph, by slot.
@@ -383,10 +404,12 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
 
     let media: MediaStoreRef = Arc::new(Traced(media_store::FileStore::new(config.rate)));
     let lighting = LightingSource::default();
+    let lights = dmx_outlet::Source::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         kinds: kinds_with(&media, config.rate, &lighting),
         lighting,
+        lights: lights.clone(),
         applied: project_graph::fixed(),
         nodes,
         master,
@@ -404,8 +427,16 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let following = mix.clone();
     session.on_change(move |project| following.lock().unwrap_or_else(PoisonError::into_inner).follow(project));
 
+    let clock: ClockRef = Arc::new(Traced(system_clock::SystemClock::new()));
+    let dmx = dmx_outlet::Target::default();
+    if config.dmx == DmxOutput::Network {
+        let network: DmxOutRef = Arc::new(Traced(dmx_artnet::service::ArtnetOut::new("Studio", dmx_artnet::BindAddrs::default())));
+        dmx.set(Some(network));
+    }
+    #[expect(clippy::cast_precision_loss, reason = "a DMX rate is at most 44")]
+    let forwarding = dmx_outlet::Forwarding::start(lights.clone(), dmx.clone(), clock.clone(), show_player::DEFAULT_RATE_HZ as f32);
     Ok(Engine {
-        clock: Arc::new(Traced(system_clock::SystemClock::new())),
+        clock,
         transport: Arc::new(Traced(transport)),
         project: Arc::new(Traced(session.clone())),
         session,
@@ -413,6 +444,9 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         config,
         mix,
         device: Mutex::new(device),
+        dmx,
+        lights,
+        _forwarding: forwarding,
     })
 }
 
@@ -557,14 +591,8 @@ impl Mix {
                         let _ = hosting.host.release(instance);
                     }
                 }
-                Role::Transport
-                | Role::Metronome
-                | Role::Master
-                | Role::Outlet
-                | Role::MidiOutlet(_)
-                | Role::Click(_)
-                | Role::LightingOutlet
-                | Role::VideoOutlet(_) => {}
+                Role::LightingOutlet => self.lights.set(None),
+                Role::Transport | Role::Metronome | Role::Master | Role::Outlet | Role::MidiOutlet(_) | Role::Click(_) | Role::VideoOutlet(_) => {}
             }
         }
         for role in &changes.add {
@@ -597,7 +625,12 @@ impl Mix {
                 self.graph.add_boxed(processor)
             }
             Role::MidiOutlet(_) => self.graph.add_outlet::<Midi>(),
-            Role::LightingOutlet => self.graph.add_outlet::<Dmx>(),
+            // The universes it holds are offered to the DMX output.
+            Role::LightingOutlet => {
+                let (outlet, processor) = dmx_outlet::DmxOutlet::pair();
+                self.lights.set(Some(outlet));
+                self.graph.add(processor)
+            }
             Role::VideoOutlet(_) => self.graph.add_outlet::<Video>(),
             Role::Click(_) => self.graph.add(ClickInstrument::new(self.rate)),
             Role::Transport | Role::Metronome | Role::Master | Role::Outlet => {
@@ -911,6 +944,27 @@ impl Engine {
     /// What the output is called, and what it's doing.
     pub fn device_name(&self) -> String {
         self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().name()
+    }
+
+    /// Where the lighting goes from now on: an output service (the network,
+    /// or an in-memory one in a test), or nowhere.
+    pub fn set_dmx_out(&self, out: Option<DmxOutRef>) {
+        self.dmx.set(out);
+    }
+
+    /// The DMX output the lighting goes to: its outputs listed, a universe
+    /// patched to one (`dmx_out::OutputAction`).
+    pub fn dmx_out(&self) -> Option<DmxOutRef> {
+        self.dmx.get()
+    }
+
+    /// Offer the lighting outlet's universes to the DMX output now, stamped
+    /// `at` seconds (what the forwarding thread does a few dozen times a
+    /// second). Whether there was anything to offer.
+    pub fn send_lights(&self, at: f64) -> bool {
+        let offered = self.lights.lights().is_some() && self.dmx.get().is_some();
+        dmx_outlet::forward_once(&self.lights, &self.dmx, at);
+        offered
     }
 
     pub fn device_status(&self) -> Status {

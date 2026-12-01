@@ -250,3 +250,59 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
         }
     }
 }
+
+/// Out to a rig: the engine (offline) opens the project, plays it, and the
+/// lighting outlet's universe reaches the DMX output it's patched to (the
+/// in-memory one: nothing here touches a network) as the frame under the
+/// playhead the pure function predicts. Then a universe is listed and
+/// unpatched through the same output.
+#[test]
+fn the_lighting_reaches_the_dmx_output_a_universe_is_patched_to() {
+    use dmx_out::{DmxOut, DmxOutRef, Output, OutputAction, OutputKind, Sacn};
+    use project::Project;
+    use studio_engine::{Config, Output as Sound};
+    use transport::Transport;
+
+    let engine = studio_engine::start(Config {
+        output: Sound::Offline,
+        ..Config::default()
+    })
+    .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("lights.json");
+    let project = project_of(&lights());
+    std::fs::write(&path, serde_json::to_string(&project).unwrap()).unwrap();
+    engine.open(&path).unwrap();
+    let opened = engine.project.state();
+    assert_eq!(opened.patch, project.patch, "the patch opened as it was described");
+
+    let out: DmxOutRef = std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new());
+    out.execute(OutputAction::AddOutput {
+        output: Output::new(1, OutputKind::Sacn(Sacn::default())),
+    })
+    .unwrap();
+    engine.set_dmx_out(Some(out.clone()));
+    assert_eq!(engine.dmx_out().unwrap().outputs().all().map(|o| o.universe).collect::<Vec<_>>(), [1], "universe 1 goes out");
+
+    engine.transport.execute(TransportAction::Play).unwrap();
+    // 5 s: the red on Left full, the blue on Right fading out.
+    let mut samples = Vec::with_capacity(2 * 240_000);
+    engine.render_into(240_000, &mut samples).unwrap();
+    let k = (240_000 - 1) * u64::from(HZ) / u64::from(RATE.hz());
+    let want = predicted(&opened, k);
+    assert!(want.iter().any(|level| *level > 0), "something is lit at 5 s");
+    // The outlet's universes reach the control side on their own thread:
+    // offer until they're there (a later time each go, so the limiter lets
+    // a changed frame through), for at most a few seconds.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut at = 10.0;
+    while out.last_sent(1) != Some(want) && std::time::Instant::now() < deadline {
+        engine.send_lights(at);
+        at += 1.0;
+        std::thread::yield_now();
+    }
+    assert_eq!(out.last_sent(1), Some(want), "the frame under the playhead, on the wire");
+
+    engine.dmx_out().unwrap().execute(OutputAction::RemoveOutput { universe: 1 }).unwrap();
+    assert_eq!(engine.dmx_out().unwrap().outputs().all().count(), 0);
+}
