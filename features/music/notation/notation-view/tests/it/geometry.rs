@@ -1,0 +1,101 @@
+//! The geometry the engraved page publishes, over every fixture chart:
+//! each bar of the chart is one anchor, each chord symbol sits at the bar
+//! and beat the chart writes it on, and a press at an anchor finds it.
+
+use std::path::{Path, PathBuf};
+
+use chart::{ChartPage, SlotKind};
+use notation_view::engraving::engrave;
+use notation_view::geometry::Point;
+use tempo_map::{TempoMap, TimeSignature};
+
+fn fixtures() -> Vec<(String, String)> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keyflow/keyflow-lang/fixtures/charts");
+    let mut found: Vec<PathBuf> = std::fs::read_dir(&folder).expect("the fixture charts").flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "kf")).collect();
+    found.sort();
+    found.into_iter().map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&p).unwrap())).collect()
+}
+
+fn page(text: &str) -> ChartPage {
+    chart_editing::page_of(text, &TempoMap::constant(120.0, TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page")
+}
+
+#[test]
+fn every_bar_of_the_chart_is_one_anchor() {
+    for (name, text) in fixtures() {
+        let engraved = engrave(&text, 1).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let bars: Vec<u32> = page(&text).bars().map(|b| b.number).collect();
+        let mut anchored: Vec<u32> = engraved.geometry.of_kind("bar").map(|a| a.num("number") as u32).collect();
+        anchored.sort_unstable();
+        assert_eq!(anchored, bars, "{name}");
+        assert_eq!(engraved.geometry.revision, 1);
+        assert!(engraved.pages.iter().all(|p| p.svg.contains("<svg")), "{name}: each page an SVG");
+    }
+}
+
+#[test]
+fn every_chord_symbol_is_at_the_bar_and_beat_the_chart_writes_it_on() {
+    for (name, text) in fixtures() {
+        let engraved = engrave(&text, 1).unwrap();
+        let page = page(&text);
+        let mut wrong = Vec::new();
+        let mut unjudged = Vec::new();
+        for chord in engraved.geometry.of_kind("chord") {
+            let (bar, beat) = (chord.num("bar") as u32, chord.num("beat"));
+            // A bar whose chord line doesn't fill it is the page's own bug
+            // (keyflow's ChordBar in 6/8 with a push, a pull or triplets:
+            // #956), so it can't judge where a symbol belongs.
+            if page.bar(bar).is_some_and(|b| b.slots.iter().map(|s| s.length).sum::<u32>() != b.beats() * b.beat_ticks()) {
+                unjudged.push(bar);
+                continue;
+            }
+            let written = page.bar(bar).is_some_and(|b| {
+                b.slots.iter().any(|slot| matches!(slot.kind, SlotKind::Chord { .. }) && ((f64::from(slot.at) / f64::from(b.beat_ticks()) + 1.0) - beat).abs() < 0.26)
+            });
+            if !written {
+                wrong.push(format!("{} ({}) at bar {bar} beat {beat}", chord.id, chord.text("written")));
+            }
+        }
+        assert!(wrong.is_empty(), "{name}: symbols with no chord written there: {wrong:#?}");
+        unjudged.dedup();
+        let expected: &[u32] = if name == "steady-ground" { &[10, 24, 34, 45, 56] } else { &[] };
+        assert_eq!(unjudged, expected, "{name}: bars whose page line doesn't fill them (take a bar off when keyflow measures it right)");
+        assert!(engraved.geometry.of_kind("chord").count() > 0, "{name} has chord symbols");
+    }
+}
+
+#[test]
+fn a_press_at_an_anchor_finds_it_and_ids_are_unique() {
+    for (name, text) in fixtures() {
+        let geometry = engrave(&text, 1).unwrap().geometry;
+        let mut ids: Vec<&str> = geometry.anchors.iter().map(|a| a.id.as_str()).collect();
+        ids.sort_unstable();
+        let before = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), before, "{name}: ids are unique");
+        for anchor in &geometry.anchors {
+            let middle = Point { x: anchor.rect.x + anchor.rect.w / 2.0, y: anchor.rect.y + anchor.rect.h / 2.0 };
+            assert!(geometry.at(middle).iter().any(|a| a.id == anchor.id), "{name}: {} is under its own middle", anchor.id);
+        }
+    }
+}
+
+#[test]
+fn ids_survive_an_edit_elsewhere() {
+    let (_, text) = fixtures().into_iter().find(|(name, _)| name == "steady-ground").expect("the number chart");
+    let before = engrave(&text, 1).unwrap().geometry;
+    // A chord changed in the last chorus: the verse's bars and chords keep their ids and boxes.
+    let edited = text.replacen("4 5 1_4. 1_4. 5'\n[lyrics lrc]\n@1 Hold on @3 to the steady @5 ground\n@6 Hold @7 on @8 _", "4 5 1_4. 1_4. 6m\n[lyrics lrc]\n@1 Hold on @3 to the steady @5 ground\n@6 Hold @7 on @8 _", 1);
+    assert_ne!(edited, text, "the edit applies");
+    let after = engrave(&edited, 2).unwrap().geometry;
+    for id in ["bar:1", "bar:5", "chord:5.0", "bar:16"] {
+        assert_eq!(before.get(id).map(|a| a.rect), after.get(id).map(|a| a.rect), "{id}");
+    }
+}
+
+#[test]
+fn a_text_that_does_not_read_is_an_error_not_a_page() {
+    assert!(engrave("Broken\n120bpm 4/4\n\nVS 1\nG\nC\n", 1).is_err());
+}
+
+

@@ -1,0 +1,327 @@
+//! The chart engraved for the screen, and what it publishes: each page as
+//! SVG (put in the window the way every Frame page is), and the geometry of
+//! everything on it (pages, bars, beat slots, chord symbols, the other
+//! marks) with stable ids, in the view's pixels.
+//!
+//! The engraver lays the music out (that is its job, not a theme's: print
+//! equals screen); this module only measures what it laid out. Engraved as
+//! `just charts` engraves (the master rhythm preset, A4 pages), so the page
+//! on screen is the page printed.
+
+use std::sync::OnceLock;
+use std::time::Instant;
+
+use engraver::export::svg::{SvgExportConfig, SvgSerializer};
+use engraver::fonts::ChartFontBundle;
+use engraver::layout::chart::select::{Kind, node_at, selectables};
+use engraver::scene::metadata_keys;
+use keyflow_lang::edit::{ChordBar, Slot};
+use engraver::layout::chart::{ChartLayoutConfig, ChartLayoutEngine, ChartLayoutResult, LayoutMode};
+use engraver::style::MStyle;
+
+use crate::geometry::{Anchor, Geometry, Rect, Value};
+
+/// CSS pixels per point: pages are laid out in points.
+pub const SCALE: f64 = 96.0 / 72.0;
+/// The gap between pages, in pixels.
+pub const PAGE_GAP: f64 = 24.0;
+/// The engraver's ticks of a quarter note.
+const TICKS_PER_QUARTER: i32 = 480;
+
+/// One engraved page, placed in the view.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page {
+    /// Its top in the view, pixels.
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+    /// The page as SVG, sized in pixels.
+    pub svg: String,
+}
+
+/// A chart engraved: its pages and their geometry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Engraved {
+    pub pages: Vec<Page>,
+    pub geometry: Geometry,
+    /// How long the layout and export took, milliseconds.
+    pub millis: f64,
+}
+
+/// The engine, with its fonts and style: built once (the fonts are baked
+/// in, so it can't change).
+fn engine() -> Result<&'static ChartLayoutEngine, String> {
+    // layout:allow(static) the engraving engine, built once from baked-in fonts and never changed
+    static ENGINE: OnceLock<Result<ChartLayoutEngine, String>> = OnceLock::new();
+    ENGINE
+        .get_or_init(|| {
+            let style: &'static MStyle = Box::leak(Box::new(MStyle::new()));
+            ChartFontBundle::shared().map(|fonts| fonts.create_layout_engine(style))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// `text` engraved, with what it publishes. `revision` numbers the
+/// geometry (the caller's count of changes).
+///
+/// # Errors
+///
+/// The text doesn't read as a chart, or the fonts didn't load.
+pub fn engrave(text: &str, revision: u64) -> Result<Engraved, String> {
+    let started = Instant::now();
+    let (chart, _) = keyflow_lang::text::chart::parse_document(text).map_err(|why| why.to_string())?;
+    let config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
+    let layout = engine()?.layout_chart_with_config(&chart, &LayoutMode::paginated_a4(), &config);
+    let mut pages = Vec::new();
+    let mut top = 0.0;
+    for page in &layout.pages {
+        let svg = SvgSerializer::new(SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height)).serialize(&layout.scene);
+        let (width, height) = (page.width * SCALE, page.height * SCALE);
+        pages.push(Page { top, width, height, svg: sized(&svg, width, height) });
+        top += height + PAGE_GAP;
+    }
+    let size = (pages.iter().map(|p| p.width).fold(0.0, f64::max), (top - PAGE_GAP).max(0.0));
+    let geometry = Geometry {
+        view: "keyflow".into(),
+        revision,
+        size,
+        visible: Rect { x: 0.0, y: 0.0, w: size.0, h: size.1 },
+        anchors: anchors(&layout, &pages, text, &chord_lines(&chart)),
+        axes: Vec::new(),
+    };
+    Ok(Engraved { pages, geometry, millis: started.elapsed().as_secs_f64() * 1_000.0 })
+}
+
+/// The SVG's own size set to `width` × `height` pixels (it is written in
+/// points), its view box kept.
+fn sized(svg: &str, width: f64, height: f64) -> String {
+    let Some(open) = svg.find("<svg") else { return svg.to_owned() };
+    let close = svg[open..].find('>').map_or(svg.len(), |at| open + at);
+    let mut head = svg[open..close].to_owned();
+    for (name, value) in [("width", width), ("height", height)] {
+        let key = format!(" {name}=\"");
+        if let Some(at) = head.find(&key) {
+            let start = at + key.len();
+            let end = head[start..].find('"').map_or(head.len(), |e| start + e);
+            head.replace_range(start..end, &format!("{value:.2}"));
+        }
+    }
+    format!("{}{}{}", &svg[..open], head, &svg[close..])
+}
+
+/// Scene coordinates (points, pages offset) to the view's pixels.
+struct Placing<'a> {
+    layout: &'a ChartLayoutResult,
+    pages: &'a [Page],
+}
+
+impl Placing<'_> {
+    /// The page (from 0) a scene point is on.
+    fn page_of(&self, x: f64, y: f64) -> usize {
+        self.layout
+            .pages
+            .iter()
+            .position(|p| x >= p.x_offset && x < p.x_offset + p.width && y >= p.y_offset && y < p.y_offset + p.height)
+            .unwrap_or(0)
+    }
+
+    fn rect(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
+        let n = self.page_of((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        let (page, placed) = (&self.layout.pages[n], &self.pages[n]);
+        Rect { x: (x0 - page.x_offset) * SCALE, y: placed.top + (y0 - page.y_offset) * SCALE, w: (x1 - x0) * SCALE, h: (y1 - y0) * SCALE }
+    }
+}
+
+/// Every anchor of `layout`: pages, bars, beat slots, chord symbols and
+/// the other marks the engraver names.
+///
+/// Ids are stable while the music they name stays where it is: a bar is
+/// its number (`bar:5`), a beat slot and a chord their bar and the tick in
+/// it (`chord:5.240`), so re-engraving after an edit elsewhere keeps them.
+/// Other marks are numbered in reading order (`cue:3`), which an edit that
+/// adds one before them renumbers (#945 gives them notation ids).
+fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[ChordBar]) -> Vec<Anchor> {
+    let placing = Placing { layout, pages };
+    let mut out: Vec<Anchor> = pages
+        .iter()
+        .enumerate()
+        .map(|(n, page)| Anchor {
+            id: format!("page:{}", n + 1),
+            kind: "page".into(),
+            rect: Rect { x: 0.0, y: page.top, w: page.width, h: page.height },
+            parent: None,
+            fields: vec![("number".into(), Value::Num((n + 1) as f64))],
+        })
+        .collect();
+    // Bars and their beat slots, from the layout's own boxes. The count-in
+    // (negative ticks) isn't a bar; a bar its system breaks keeps its
+    // first box.
+    let body = || layout.beat_positions.iter().filter(|b| b.absolute_tick >= 0);
+    for beat in body() {
+        let bar = beat.measure + 1;
+        let id = format!("bar:{bar}");
+        if !out.iter().any(|a| a.id == id) {
+            out.push(Anchor {
+                id: id.clone(),
+                kind: "bar".into(),
+                rect: placing.rect(beat.measure_x0, beat.staff_y, beat.measure_x1, beat.staff_y + beat.staff_height),
+                parent: Some(format!("page:{}", placing.page_of(beat.measure_x0, beat.staff_y) + 1)),
+                fields: vec![
+                    ("number".into(), Value::Num(bar as f64)),
+                    ("beats".into(), Value::Num(f64::from(beat.time_signature.0))),
+                    ("unit".into(), Value::Num(f64::from(beat.time_signature.1))),
+                ],
+            });
+        }
+        let slot = format!("beat:{bar}.{}", beat.tick);
+        if !out.iter().any(|a| a.id == slot) {
+            out.push(Anchor {
+                id: slot,
+                kind: "beat".into(),
+                rect: placing.rect(beat.x, beat.staff_y, beat.x + beat.width.max(1.0), beat.staff_y + beat.staff_height),
+                parent: Some(id),
+                fields: vec![
+                    ("bar".into(), Value::Num(bar as f64)),
+                    ("tick".into(), Value::Num(f64::from(beat.tick))),
+                    ("beat".into(), Value::Num(beat_of(beat.tick, beat.time_signature.1))),
+                ],
+            });
+        }
+    }
+    // The marks the engraver names, each in the bar under it.
+    let mut counts = std::collections::HashMap::<&str, usize>::new();
+    for element in selectables(layout) {
+        if element.kind == Kind::Bar {
+            continue;
+        }
+        let rect = placing.rect(element.bounds.x0, element.bounds.y0, element.bounds.x1, element.bounds.y1);
+        let bar = bar_under(&out, &rect);
+        let kind = element.kind.name();
+        let written = element.span.as_ref().and_then(|span| text.get(span.start..span.start + span.len)).unwrap_or("").trim().to_owned();
+        let (id, mut fields) = match (element.kind, bar) {
+            (Kind::Chord, Some(drawn_in)) => {
+                // Where the chart writes it: the bar it's drawn over, and
+                // its place among that bar's chords as the engraver marked
+                // it (its `measure` counts within the section, so the bar
+                // comes from where it is). A pushed chord drawn in the bar
+                // before (a spillback) is the next bar's first. A node with
+                // neither mark is placed by where it is drawn.
+                let node = element.node.as_deref().and_then(|path| node_at(&layout.scene, path)).map(|(node, _)| node);
+                let spillback = node.is_some_and(|node| node.metadata.get("spillback").is_some_and(|v| v == "true"));
+                let nth = node.and_then(|node| node.get_json_metadata::<chord_chart::ChartPosition>(metadata_keys::CHART_POSITION)).map(|at| at.beat as usize);
+                let by_chart = match (spillback, nth) {
+                    (true, _) => Some((drawn_in + 1, 0, true)),
+                    (false, Some(nth)) => written_by_chart(lines, drawn_in - 1, nth),
+                    (false, None) => None,
+                };
+                let (bar, tick, pushed) = by_chart.unwrap_or_else(|| written_place(&out, drawn_in, tick_under(&out, drawn_in, rect.x), &written));
+                let unit = out.iter().find(|a| a.id == format!("bar:{bar}")).map_or(4.0, |a| a.num("unit"));
+                (
+                    format!("chord:{bar}.{tick}"),
+                    vec![
+                        ("bar".into(), Value::Num(bar as f64)),
+                        ("tick".into(), Value::Num(f64::from(tick))),
+                        ("beat".into(), Value::Num(beat_of(tick, unit as u8))),
+                        ("pushed".into(), Value::Flag(pushed)),
+                    ],
+                )
+            }
+            _ => {
+                let n = counts.entry(kind).or_default();
+                *n += 1;
+                (format!("{kind}:{n}"), bar.map(|bar| vec![("bar".into(), Value::Num(bar as f64))]).unwrap_or_default())
+            }
+        };
+        if out.iter().any(|a| a.id == id) {
+            continue;
+        }
+        if let Some(span) = &element.span {
+            fields.push(("line".into(), Value::Num(f64::from(span.line))));
+            fields.push(("offset".into(), Value::Num(span.start as f64)));
+        }
+        if !written.is_empty() {
+            fields.push(("written".into(), Value::Text(written)));
+        }
+        let parent = fields.iter().find(|(name, _)| name == "bar").and_then(|(_, v)| if let Value::Num(n) = v { Some(*n as usize) } else { None }).or(bar);
+        out.push(Anchor { id, kind: kind.into(), rect, parent: parent.map(|bar| format!("bar:{bar}")), fields });
+    }
+    out
+}
+
+/// Each drawn bar's chord line, as written (keyflow's drawn bars: no
+/// count-in), from the first.
+fn chord_lines(chart: &chord_chart::Chart) -> Vec<ChordBar> {
+    keyflow_lang::edit::bars(chart).into_iter().map(ChordBar::from_measure).collect()
+}
+
+/// Where the `nth` chord of drawn bar `measure` (from 0) is written: the bar
+/// (from 1), the tick in it (the engraver's 480 a quarter) and whether
+/// it's pushed. None when the line has no such chord.
+fn written_by_chart(lines: &[ChordBar], measure: usize, nth: usize) -> Option<(usize, i32, bool)> {
+    let line = lines.get(measure)?;
+    let starts = line.starts();
+    let (at, token) = line.events.iter().enumerate().filter_map(|(i, e)| match &e.slot {
+        Slot::Chord(token) => Some((starts[i], token)),
+        _ => None,
+    }).nth(nth)?;
+    // keyflow's 384 a whole to the engraver's 1920.
+    let tick = i32::try_from(at).ok()? * (TICKS_PER_QUARTER * 4) / keyflow_lang::edit::TICKS_PER_WHOLE as i32;
+    Some((measure + 1, tick, token.trim_start_matches(['>', '.', '!']).starts_with('\'')))
+}
+
+/// Where a chord symbol drawn at `tick` of bar `bar` is written: a pushed
+/// chord (`'D`, an eighth early; `''D` a sixteenth) is drawn where it
+/// sounds, before its beat, and its symbol may fall in the bar before (it
+/// then has no text of its own on the page: a symbol drawn off the beat
+/// with none is a push into the next beat). Returns the bar, the tick in
+/// it and whether it's pushed.
+fn written_place(anchors: &[Anchor], bar: usize, tick: i32, written: &str) -> (usize, i32, bool) {
+    let marks = written.chars().take_while(|c| *c == '\'').count();
+    let unit = anchors.iter().find(|a| a.id == format!("bar:{bar}")).map_or(4.0, |a| a.num("unit")) as u8;
+    let off_beat = beat_of(tick, unit).fract() > 1e-6;
+    if marks == 0 && !(written.is_empty() && off_beat) {
+        return (bar, tick, false);
+    }
+    let early = (TICKS_PER_QUARTER / 2) >> marks.saturating_sub(1).min(3);
+    let at = tick + early;
+    let length = anchors.iter().find(|a| a.id == format!("bar:{bar}")).map_or(4 * TICKS_PER_QUARTER, |a| {
+        (a.num("beats") as i32) * TICKS_PER_QUARTER * 4 / (a.num("unit").max(1.0) as i32)
+    });
+    let next = anchors.iter().any(|a| a.id == format!("bar:{}", bar + 1));
+    if at >= length && next { (bar + 1, at - length, true) } else { (bar, at, true) }
+}
+
+/// The beat (from 1, fractional between beats) `tick` is on, in a meter
+/// whose beat is a `unit` note.
+fn beat_of(tick: i32, unit: u8) -> f64 {
+    let per_beat = TICKS_PER_QUARTER * 4 / i32::from(unit.max(1));
+    f64::from(tick) / f64::from(per_beat) + 1.0
+}
+
+/// The bar whose box the middle of `rect` is over, else the nearest bar of
+/// the same system (a chord symbol sits above its staff).
+fn bar_under(anchors: &[Anchor], rect: &Rect) -> Option<usize> {
+    let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    anchors
+        .iter()
+        .filter(|a| a.kind == "bar" && cx >= a.rect.x && cx < a.rect.x + a.rect.w)
+        .min_by(|a, b| {
+            let gap = |r: &Rect| if cy < r.y { r.y - cy } else if cy > r.y + r.h { cy - r.y - r.h } else { 0.0 };
+            gap(&a.rect).total_cmp(&gap(&b.rect))
+        })
+        .map(|a| a.num("number") as usize)
+}
+
+/// The tick of bar `bar`'s last beat slot starting at or before `x` (a
+/// symbol starts at its beat), else its first.
+fn tick_under(anchors: &[Anchor], bar: usize, x: f64) -> i32 {
+    let parent = format!("bar:{bar}");
+    let slots: Vec<&Anchor> = anchors.iter().filter(|a| a.kind == "beat" && a.parent.as_deref() == Some(parent.as_str())).collect();
+    slots
+        .iter()
+        .filter(|a| a.rect.x <= x + 2.0)
+        .max_by(|a, b| a.rect.x.total_cmp(&b.rect.x))
+        .or_else(|| slots.first())
+        .map_or(0, |a| a.num("tick") as i32)
+}
