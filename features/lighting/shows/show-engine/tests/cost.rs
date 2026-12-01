@@ -1,35 +1,34 @@
-//! What the show engine costs, by fixture count: cooking (control side,
-//! per DMX frame) and playing (real-time side, per block and per DMX frame
-//! that changes). Prints a table for `PERF.md`; the bounds only catch a
-//! gross regression.
+//! What live evaluation costs, by fixture count, for `PERF.md`: building
+//! what plays (the control side, per edit), evaluating a DMX frame (the
+//! lighting tick, worst and mean), and a block on the real-time side (the
+//! processor placing frames the tick evaluated), at 64 and 256 frames.
+//! Prints the table; asserts nothing about time (a loaded machine is
+//! slower, not wrong).
 //!
-//! The rig: `n` RGBW pars (Uking Par, 8 channels, so every frame solves
-//! each par's colour onto its four emitters), 64 to a universe. The show:
-//! a cue a beat for 10 s, each a different colour and level on every par,
+//! The rigs: Bye Bye Bye at Norco (69 fixtures, the shipped profile), and
+//! `n` RGBW pars (Uking Par, 8 channels, so every frame solves each par's
+//! colour onto its four emitters), 64 to a universe, playing a cue a beat
 //! with a quarter-second fade, so every frame changes every par.
 
+mod common;
+
+use std::sync::Arc;
 use std::time::Instant;
 
-use dmx::Dmx;
+use common::{Desk, RATE, Ticking, bye_bye_bye, norco, resolved};
 use dmx_encode::{PatchTable, VenueFixture};
 use fixture::{Attribute, ColorChannel};
 use light_show::{Cue, CueList, CueValue};
-use processor::{Format, Rig};
 use show::{Bars, CueListId, Position};
 use show_cook::Stage;
-use show_engine::{ShowControl, ShowEngine};
+use show_cook::live::{Lights, Playing};
+use show_engine::ShowControl;
 use show_player::PlayerCommand;
 use tempo_map::{TempoMap, TimeSignature};
-use time::{Block, SampleRate, Samples};
-use transport::{Timeline, TimelineEvent};
 
-const RATE: SampleRate = SampleRate::constant(48_000);
-const SECONDS: f64 = 10.0;
+const HZ: u32 = 40;
 
-fn rig(n: u32) -> Stage {
-    let data = lighting_data::root().join("data");
-    let mut library = light_fixture::Library::load_dir(data.join("fixtures"));
-    library.load_aliases(data.join("gdtf/aliases.json"));
+fn pars(n: u32) -> Stage {
     let records: Vec<VenueFixture> = (0..n)
         .map(|i| VenueFixture {
             chan: Some(i + 1),
@@ -40,7 +39,7 @@ fn rig(n: u32) -> Stage {
             ..VenueFixture::default()
         })
         .collect();
-    let table = PatchTable::from_venue(&records, &library);
+    let table = PatchTable::from_venue(&records, &common::fixtures());
     assert_eq!(table.len(), n as usize);
     Stage {
         defaults: table.defaults(),
@@ -49,9 +48,9 @@ fn rig(n: u32) -> Stage {
     }
 }
 
-fn show(n: u32) -> show::CueList {
-    let beats = (SECONDS * 2.0) as u32; // 120 bpm
-    let cues = (0..beats)
+/// A cue a beat for 20 s at 120 bpm, every par a different colour and level.
+fn chase(n: u32) -> CueList {
+    let cues = (0..40_u32)
         .map(|beat| Cue {
             name: format!("{beat}"),
             fade_secs: 0.25,
@@ -71,87 +70,92 @@ fn show(n: u32) -> show::CueList {
             ..Cue::default()
         })
         .collect();
-    let list = CueList {
+    CueList {
         name: "chase".into(),
         cues,
         ..CueList::default()
-    };
-    light_show::contract::list_to_contract(&list, CueListId(1), 1)
+    }
 }
 
 struct Cost {
-    cook_per_frame_us: f64,
-    block_ns: f64,
-    changing_frame_ns: f64,
-    events_per_frame: f64,
+    build_ms: f64,
+    mean_us: f64,
+    worst_us: f64,
+    arena_kib: usize,
+    block_64: (f64, f64),
+    block_256: (f64, f64),
 }
 
-fn measure(stage: Stage, list: show::CueList, tempo: &TempoMap, hz: u32) -> Cost {
-    let (controller, mut processor) = ShowEngine::new();
-    let mut control = ShowControl::new(controller, RATE, SECONDS);
-    control.follow(stage, &[list], tempo, &[]).unwrap();
-    control.command(PlayerCommand::SetRate { hz }).unwrap();
-    let cooking = Instant::now();
+/// Mean and worst of `process` alone, in µs, in blocks of `frames`, the
+/// tick stepped between blocks (as its thread would) outside the timing.
+fn blocks(stage: &Stage, list: &CueList, tempo: &TempoMap, frames: u32, seconds: f64) -> (f64, f64) {
+    let (controller, mut desk) = Desk::with(frames, 8_192, Ticking::AfterEachBlock);
+    let mut control = ShowControl::new(controller, RATE);
+    let contract = light_show::contract::list_to_contract(list, CueListId(1), 1);
+    control.follow(stage.clone(), &[contract], tempo, &[]).unwrap();
     control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
-    assert!(control.wait_cooked(std::time::Duration::from_secs(60)), "cooked");
-    let frames = show_cook::list::frames_for(SECONDS, RATE, hz);
-    let cook_per_frame_us = cooking.elapsed().as_secs_f64() * 1e6 / frames as f64;
-
-    let mut rig = Rig::new(
-        &processor,
-        &Format {
-            max_frames: 256,
-            channels: 1,
-            events: 8_192,
-        },
-    );
-    let blocks = (SECONDS * 48_000.0 / 256.0) as i64;
-    let (mut block, mut events, mut changing, mut changing_ns) = (Block::new(0, 256, RATE), 0_usize, 0_usize, 0_f64);
-    let started = Instant::now();
-    for n in 0..blocks {
-        rig.clear_inputs(256);
-        rig.input::<Timeline>(0).unwrap().push(TimelineEvent {
-            offset: 0,
-            position: Samples(n * 256),
-            playing: true,
-            bpm: 120.0,
-            metronome: false,
-        });
-        let one = Instant::now();
-        rig.run(&mut processor, &block);
-        let took = one.elapsed().as_nanos() as f64;
-        let sent = rig.output::<Dmx>(0).unwrap().len();
-        if sent > 0 {
-            changing += 1;
-            changing_ns += took;
-        }
-        events += sent;
-        block = block.next();
+    let mut tick = desk.tick.take().expect("a tick");
+    let n = (seconds * 48_000.0 / f64::from(frames)) as usize;
+    let (mut total, mut worst) = (0.0_f64, 0.0_f64);
+    for _ in 0..n {
+        let started = Instant::now();
+        desk.block();
+        let took = started.elapsed().as_secs_f64() * 1e6;
+        total += took;
+        worst = worst.max(took);
+        tick.step();
     }
-    let block_ns = started.elapsed().as_nanos() as f64 / blocks as f64;
+    assert!(!desk.sent.is_empty(), "the show played");
+    (total / n as f64, worst)
+}
+
+fn measure(stage: Stage, list: &CueList, tempo: &TempoMap, seconds: f64) -> Cost {
+    let stage = Arc::new(stage);
+    let started = Instant::now();
+    let mut lights = Lights::build(&Playing {
+        stage: stage.clone(),
+        list: Some(list),
+        tempo,
+        rate: RATE,
+        hz: HZ,
+        master: 1.0,
+    });
+    let build_ms = started.elapsed().as_secs_f64() * 1e3;
+    let frames = show_cook::list::frames_for(seconds, RATE, HZ);
+    let (mut total, mut worst) = (0.0_f64, 0.0_f64);
+    for k in 0..frames {
+        let started = Instant::now();
+        lights.evaluate(k, 1.0 / HZ as f32);
+        let took = started.elapsed().as_secs_f64() * 1e6;
+        total += took;
+        worst = worst.max(took);
+    }
     Cost {
-        cook_per_frame_us,
-        block_ns,
-        changing_frame_ns: changing_ns / changing.max(1) as f64,
-        events_per_frame: events as f64 / changing.max(1) as f64,
+        build_ms,
+        mean_us: total / frames as f64,
+        worst_us: worst,
+        arena_kib: lights.room() / 1024,
+        block_64: blocks(&stage, list, tempo, 64, seconds.min(10.0)),
+        block_256: blocks(&stage, list, tempo, 256, seconds.min(10.0)),
     }
 }
 
 #[test]
-fn what_the_show_engine_costs_by_fixture_count() {
+fn what_live_evaluation_costs_by_fixture_count() {
+    println!("| rig | fixtures | build | evaluate a frame: mean | worst | arena | block of 64: mean, worst | block of 256: mean, worst |");
+    println!("|---|---|---|---|---|---|---|---|");
+    let tempo = TempoMap::constant(173.0, TimeSignature::COMMON);
+    let (list, sections) = bye_bye_bye();
+    let song = resolved(&list, &sections, &tempo);
+    let mut rows = vec![("Bye Bye Bye at Norco".to_string(), 69, measure(norco(), &song, &tempo, 60.0))];
     let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
-    println!("| fixtures | universes | cook, per DMX frame | play, per 256-frame block | play, a block with a frame that changes | events in it |");
-    println!("|---|---|---|---|---|---|");
-    for n in [8_u32, 32, 128, 512] {
-        let cost = measure(rig(n), show(n), &tempo, 40);
+    for n in [8_u32, 69, 128, 512] {
+        rows.push((format!("RGBW pars, a cue a beat"), n, measure(pars(n), &chase(n), &tempo, 20.0)));
+    }
+    for (rig, n, cost) in rows {
         println!(
-            "| {n} | {} | {:.0} µs | {:.0} ns | {:.1} µs | {:.0} |",
-            n.div_ceil(64),
-            cost.cook_per_frame_us,
-            cost.block_ns,
-            cost.changing_frame_ns / 1e3,
-            cost.events_per_frame
+            "| {rig} | {n} | {:.0} ms | {:.0} µs | {:.0} µs | {} KiB | {:.1} µs, {:.0} µs | {:.1} µs, {:.0} µs |",
+            cost.build_ms, cost.mean_us, cost.worst_us, cost.arena_kib, cost.block_64.0, cost.block_64.1, cost.block_256.0, cost.block_256.1
         );
-        assert!(cost.changing_frame_ns < 2_000_000.0, "{n} fixtures: {:.0} ns a changing block", cost.changing_frame_ns);
     }
 }

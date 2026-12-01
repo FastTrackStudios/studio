@@ -115,6 +115,37 @@ unsafe impl Allocator for Alloc<'_> {
     }
 }
 
+/// A map in the global allocator that can move to another thread with
+/// what owns it (a [`Map`] can't: its allocator might be an arena, which
+/// stays on one thread). What an evaluator keeps from one frame to the
+/// next, built on the control side.
+#[derive(Debug, Clone)]
+pub struct GlobalMap<K, V>(Map<'static, K, V>);
+
+// SAFETY: a `GlobalMap` is only ever made with `Alloc::Global` (its field
+// is private and `collect` is its one constructor), which holds no
+// reference and allocates from the process's allocator, safe from any
+// thread; so it moves and shares across threads exactly as a
+// `std::collections::HashMap<K, V>` does.
+unsafe impl<K: Send, V: Send> Send for GlobalMap<K, V> {}
+// SAFETY: as above; shared, it only hands out `&Map`, whose allocator is
+// `Alloc::Global`.
+unsafe impl<K: Sync, V: Sync> Sync for GlobalMap<K, V> {}
+
+impl<K: Eq + core::hash::Hash, V> GlobalMap<K, V> {
+    /// The map of `entries`, in the global allocator.
+    pub fn collect(entries: impl IntoIterator<Item = (K, V)>) -> GlobalMap<K, V> {
+        GlobalMap(Alloc::Global.collect_map(entries))
+    }
+
+    /// The map, to read.
+    #[must_use]
+    pub const fn get(&self) -> &Map<'static, K, V> {
+        &self.0
+    }
+}
+
+
 /// An arena with room for `bytes`, made on the control side.
 #[must_use]
 pub fn arena(bytes: usize) -> Arena {

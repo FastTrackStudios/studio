@@ -2,11 +2,13 @@
 //! transport's timeline on its input, its DMX compared frame for frame
 //! with the old runtime's sequence run against the libraries directly
 //! (`common::reference`), on a real show: Bye Bye Bye's shipped cue list
-//! at the Norco venue with the shipped profile. No device, thread or sleep.
+//! at the Norco venue with the shipped profile, the lighting tick inline
+//! and stepped after each block as its thread would. No device, thread or
+//! sleep.
 
 mod common;
 
-use common::{Desk, RATE, bye_bye_bye, full, norco, reference, resolved, state_at};
+use common::{Desk, RATE, Ticking, bye_bye_bye, full, norco, reference, resolved, state_at};
 use show::CueListId;
 use show_engine::{CommandError, ShowControl};
 use show_player::{Follow, PlayerCommand};
@@ -19,24 +21,30 @@ fn tempo() -> TempoMap {
 }
 
 /// A control loaded with Bye Bye Bye at Norco.
-fn loaded(desk_frames: u32) -> (ShowControl, Desk) {
-    let (controller, desk) = Desk::new(desk_frames, 4_096);
-    let mut control = ShowControl::new(controller, RATE, 24.0);
+fn loaded(desk_frames: u32, ticking: Ticking) -> (ShowControl, Desk) {
+    let (controller, desk) = Desk::with(desk_frames, 4_096, ticking);
+    let mut control = ShowControl::new(controller, RATE);
     let (list, sections) = bye_bye_bye();
     let contract = light_show::contract::list_to_contract(&list, CueListId(1), 1);
     control.follow(norco(), &[contract], &tempo(), &sections).expect("the show reads");
     control.command(PlayerCommand::Load { list: CueListId(1) }).expect("the list loads");
-    assert!(control.wait_cooked(std::time::Duration::from_secs(60)), "cooked");
     (control, desk)
 }
 
-/// The preallocated path (cooked on the control side, played by the
-/// processor) equals the old path, frame for frame, on a real show: the
-/// first 20 s of Bye Bye Bye at Norco, 800 frames at 40 Hz, in blocks of
-/// 256 (which never line up with a frame's 1,200 samples).
+/// The live path (built on the control side, each frame evaluated by the
+/// tick, placed by the processor) equals the old path, frame for frame, on
+/// a real show: the first 20 s of Bye Bye Bye at Norco, 800 frames at
+/// 40 Hz, in blocks of 256 (which never line up with a frame's 1,200
+/// samples), the tick inline and stepped between blocks.
 #[test]
-fn the_cooked_show_plays_the_old_runtimes_frames_exactly() {
-    let (control, mut desk) = loaded(256);
+fn the_live_show_plays_the_old_runtimes_frames_exactly() {
+    for ticking in [Ticking::Inline, Ticking::AfterEachBlock] {
+        plays_the_old_runtimes_frames(ticking);
+    }
+}
+
+fn plays_the_old_runtimes_frames(ticking: Ticking) {
+    let (control, mut desk) = loaded(256, ticking);
     let stage = norco();
     let (list, sections) = bye_bye_bye();
     let list = resolved(&list, &sections, &tempo());
@@ -44,12 +52,18 @@ fn the_cooked_show_plays_the_old_runtimes_frames_exactly() {
     let want = reference(&stage, &list, &tempo(), HZ, frames);
     let numbers = stage.table.universes();
     let last = show_player::frame_start(frames, RATE.hz(), HZ) as i64;
+    // A block stopped at the top first, as a transport is before Play: a
+    // tick on its own thread hears where the playhead is from a block,
+    // so the very first block of all has nothing evaluated yet.
+    desk.playing = false;
+    desk.block();
+    desk.playing = true;
     desk.play_to(last);
     let mut lit = 0;
     for (k, want) in want.iter().enumerate() {
         let start = show_player::frame_start(k as u64, RATE.hz(), HZ) as i64;
         let got = state_at(&desk.sent, start, &numbers);
-        assert_eq!(got, full(want, &numbers), "frame {k} (from sample {start})");
+        assert_eq!(got, full(want, &numbers), "frame {k} (from sample {start}), {ticking:?}");
         lit += usize::from(want.iter().any(|(_, levels)| levels.iter().any(|l| *l > 0)));
     }
     assert!(lit > 700, "the show lights the room ({lit} of {frames} frames)");
@@ -65,13 +79,16 @@ fn the_cooked_show_plays_the_old_runtimes_frames_exactly() {
     println!("{hit} frames carry a hit");
     assert!(hit > 0, "the hits light frames ({hit})");
     assert_eq!(control.controller().late(), 0, "every event fitted its block");
+    let missed = control.controller().missed();
+    let first = u64::from(ticking == Ticking::AfterEachBlock);
+    assert!(missed <= first, "{ticking:?}: every frame was ready when due but the first block's ({missed})");
 }
 
 /// A jump sends the frame under the playhead, as if played to there; a
 /// stop holds it; play goes on from there with the frames as played.
 #[test]
 fn a_seek_lands_on_the_played_frame_and_a_stop_holds_it() {
-    let (_control, mut desk) = loaded(512);
+    let (_control, mut desk) = loaded(512, Ticking::AfterEachBlock);
     let stage = norco();
     let (list, sections) = bye_bye_bye();
     let want = reference(&stage, &resolved(&list, &sections, &tempo()), &tempo(), HZ, 800);
@@ -91,30 +108,26 @@ fn a_seek_lands_on_the_played_frame_and_a_stop_holds_it() {
     assert_eq!(desk.sent.len(), sent, "stopped, nothing more is sent");
 }
 
-/// An edit (here: the list released) is sent from the next block.
+/// A change (here: the list released) is on the wire from the next block,
+/// on its first sample.
 #[test]
 fn a_change_reaches_the_wire_from_the_next_block() {
-    let (mut control, mut desk) = loaded(256);
+    let (mut control, mut desk) = loaded(256, Ticking::Inline);
     desk.play_to(common::seconds(10.0));
     let before = desk.sent.len();
     control.command(PlayerCommand::Release).expect("released");
-    assert!(control.wait_cooked(std::time::Duration::from_secs(60)), "cooked");
     let out = desk.block();
     assert!(!out.is_empty() && out.iter().all(|e| e.offset == 0), "the change, on the block's first frame");
     assert!(desk.sent.len() > before);
     let stage = norco();
-    let rest = show_cook::list::at_rest(&stage, RATE, HZ);
-    let mut want = [[0; 512]; show_cook::MAX_UNIVERSES];
-    rest.state_into(0, &mut want);
-    let now = state_at(&desk.sent, i64::MAX, &stage.table.universes());
-    for (slot, number) in stage.table.universes().iter().enumerate() {
-        assert_eq!(now.universe(*number).unwrap(), &want[slot], "universe {number} at rest");
-    }
+    let numbers = stage.table.universes();
+    let rest = reference(&stage, &light_show::CueList::default(), &tempo(), HZ, 1);
+    assert_eq!(state_at(&desk.sent, i64::MAX, &numbers), full(&rest[0], &numbers), "every universe at rest");
 }
 
 #[test]
 fn commands_are_checked() {
-    let (mut control, _desk) = loaded(256);
+    let (mut control, _desk) = loaded(256, Ticking::Inline);
     assert!(matches!(control.command(PlayerCommand::SetRate { hz: 60 }), Err(CommandError::Refused(_))));
     assert_eq!(control.command(PlayerCommand::Load { list: CueListId(9) }), Err(CommandError::NoSuchList { list: CueListId(9) }));
     assert_eq!(

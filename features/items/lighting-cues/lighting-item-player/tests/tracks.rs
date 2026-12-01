@@ -2,7 +2,6 @@
 //! rule (by priority, then the later track on top, a dimmer the higher
 //! within one priority), not "whichever track the outlet merges last".
 
-use std::time::Duration;
 
 use dmx::{Dmx, Universe};
 use dmx_encode::{PatchTable, VenueFixture};
@@ -89,7 +88,7 @@ struct Track {
 }
 
 fn track(source: &LightingSource) -> Track {
-    let (controller, processor) = LightingItemPlayer::new();
+    let (controller, processor) = LightingItemPlayer::offline();
     let rig = Rig::new(
         &processor,
         &Format {
@@ -144,12 +143,11 @@ fn play(one: &mut Track, two: &mut Track, universe: &mut Universe) -> ((u8, u8, 
     )
 }
 
-fn follow(source: &LightingSource, one: &Track, two: &Track, items_one: &[Item], items_two: &[Item]) {
+fn follow(one: &Track, two: &Track, items_one: &[Item], items_two: &[Item]) {
     let (tempo, timebases) = (TempoMap::constant(120.0, TimeSignature::COMMON), Timebases::default());
     let song = Song { tempo: &tempo, timebases: &timebases };
     one.follower.follow(&items_one.iter().collect::<Vec<_>>(), &song);
     two.follower.follow(&items_two.iter().collect::<Vec<_>>(), &song);
-    assert!(source.wait_cooked(Duration::from_secs(30)), "cooked");
 }
 
 #[test]
@@ -162,15 +160,15 @@ fn two_lighting_tracks_stack_by_the_item_rule() {
     // Track 1 red at full, track 2 blue at half, one priority: the colour
     // of both (each sets its own), the dimmer the higher. "Track 2 merged
     // last wins" would have been half, and track 1's red gone.
-    follow(&source, &one, &two, &[item(1, 1, 1, 2)], &[item(2, 2, 2, 2)]);
+    follow(&one, &two, &[item(1, 1, 1, 2)], &[item(2, 2, 2, 2)]);
     let (wire, from_two) = play(&mut one, &mut two, &mut universe);
     assert_eq!(wire, (255, 255, 255));
-    assert_eq!(from_two, 0, "the second track's player sends nothing: the first cooks both");
+    assert_eq!(from_two, 0, "the second track's player sends nothing: the first plays both");
 
     // Track 2's dark at a higher priority is on top: its dimmer wins.
     let mut quiet = item(2, 2, 3, 3);
     quiet.id = ItemId(2);
-    follow(&source, &one, &two, &[item(1, 1, 1, 2)], &[quiet]);
+    follow(&one, &two, &[item(1, 1, 1, 2)], &[quiet]);
     let ((dimmer, red, _), _) = play(&mut one, &mut two, &mut universe);
     assert_eq!(dimmer, 0, "priority 3 takes the dimmer over");
     assert!(red > 200, "track 1's red stays: {red}");

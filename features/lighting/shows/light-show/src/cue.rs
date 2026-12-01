@@ -1834,6 +1834,38 @@ impl CuePlayer {
         self.collapse();
     }
 
+    /// [`tick`](Self::tick) that keeps the fades it finishes in the stack
+    /// instead of dropping them (freeing what they hold): once a stage above
+    /// has arrived they contribute nothing, so the output is the same. What
+    /// a real-time evaluator calls; a `tick` (on the control side) drops
+    /// them later. Allocates and frees nothing.
+    // r[impl cues.fade-is-wall-time]
+    pub fn tick_holding(&mut self, dt_secs: f32) {
+        self.clock += dt_secs;
+        if self.paused {
+            return;
+        }
+        self.wall += dt_secs;
+        for stage in &mut self.stack {
+            stage.elapsed += dt_secs;
+        }
+    }
+
+    /// A player taken once from new (one `go`) put at `secs` of wall time
+    /// after its take: what `tick(secs)` from the take leaves it showing,
+    /// at any `secs`, forward or back. The stages it finished stay in the
+    /// stack (`tick` drops them, and they contribute nothing once one above
+    /// has arrived), so the same player can be put anywhere again: what a
+    /// clip that started a while ago plays, evaluated live. Allocates
+    /// nothing.
+    // r[impl cues.fade-is-wall-time]
+    pub fn set_elapsed(&mut self, secs: f32) {
+        self.wall = secs;
+        for stage in &mut self.stack {
+            stage.elapsed = secs;
+        }
+    }
+
     /// Advances the show clock without advancing any fade — for
     /// snapshotting a running phaser at a chosen moment.
     pub fn advance_clock(&mut self, secs: f32) {

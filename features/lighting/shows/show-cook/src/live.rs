@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 use dmx_encode::{CHANNELS, encode_in};
 use fixture::{Attribute, ChanId};
-use light_arena::{Alloc, Arena, Map};
+use light_arena::{Alloc, Arena, GlobalMap};
 use light_playback::{Class, Playback, Playbacks};
 use light_show::{CueList, CuePlayer, Show, SpeedMasters, TriggerBus};
 use tempo_map::TempoMap;
@@ -76,7 +76,7 @@ impl Frame {
 #[derive(Clone)]
 struct State {
     stage: Arc<Stage>,
-    defaults: Map<'static, (ChanId, Attribute), f32>,
+    defaults: GlobalMap<(ChanId, Attribute), f32>,
     tempo: TempoMap,
     song: Option<song_map::TempoMap>,
     rate: SampleRate,
@@ -95,6 +95,8 @@ struct State {
     /// The timeline time and frame of the last frame evaluated.
     last: Option<f64>,
     last_k: Option<u64>,
+    /// A new hand take was swapped in since the last frame.
+    hand_starts: bool,
 }
 
 /// How far before the cue under the playhead a jump replays the hits, in
@@ -152,7 +154,7 @@ impl Lights {
         };
         let mut triggers = TriggerBus::new(list.triggers.clone());
         triggers.prepare(&show);
-        let defaults = Alloc::Global.collect_map(stage.defaults.iter().map(|(k, v)| (k.clone(), *v)));
+        let defaults = GlobalMap::collect(stage.defaults.iter().map(|(k, v)| (k.clone(), *v)));
         let state = State {
             stage: stage.clone(),
             defaults,
@@ -169,6 +171,7 @@ impl Lights {
             speeds,
             last: None,
             last_k: None,
+            hand_starts: false,
         };
         let frame = Frame::new(&stage.table.universes());
         // How much memory a frame takes: every cue's first frame and the
@@ -207,16 +210,19 @@ impl Lights {
     /// span), `wall_dt` seconds of wall time after the last one (what the
     /// hand take runs on). Allocates nothing.
     pub fn evaluate(&mut self, k: u64, wall_dt: f32) -> &Frame {
-        self.arena.reset();
-        let alloc = Alloc::Arena(&self.arena);
         let state = &mut self.state;
         let at = seconds_of(k, state.rate, state.hz);
         // The time step is the frame grid's, as play-through has it, even
-        // across a jump.
-        let step = k.checked_sub(1).map_or(0.0, |before| at.0 - seconds_of(before, state.rate, state.hz).0);
+        // across a jump; none for the same frame again (the transport
+        // stopped, a hand take running over it).
+        let again = state.last_k == Some(k);
+        let step = match k.checked_sub(1) {
+            Some(before) if !again => at.0 - seconds_of(before, state.rate, state.hz).0,
+            _ => 0.0,
+        };
         #[expect(clippy::cast_possible_truncation, reason = "the show clock and tempo run in f32, as the old runtime's did")]
         let (secs, bpm, dt) = (at.0 as f32, state.tempo.tempo_at(at) as f32, step as f32);
-        let jumped = state.last_k.is_some_and(|last| last + 1 != k && last != k);
+        let jumped = state.last_k.is_some_and(|last| last + 1 != k && !again);
         state.last = Some(at.0);
         state.last_k = Some(k);
         if let Some(song) = state.speeds.get_mut("Song") {
@@ -232,8 +238,10 @@ impl Lights {
             state.current = slot;
         }
         if jumped {
-            state.replay_hits(slot, k, alloc);
+            state.replay_hits(slot, k, &mut self.arena);
         }
+        self.arena.reset();
+        let alloc = Alloc::Arena(&self.arena);
         if let Some(song) = state.speeds.get_mut("Song") {
             *song = bpm;
         }
@@ -250,9 +258,10 @@ impl Lights {
             state.last_cue = index;
         }
         let ringing = state.triggers.output_in(&show, clock);
-        state.playbacks.entries[0].player.tick(dt);
-        state.playbacks.entries[1].player.tick(wall_dt);
-        let (mut values, intents) = state.playbacks.output_in(&show, &state.defaults);
+        state.playbacks.entries[0].player.tick_holding(dt);
+        let wall_dt = if std::mem::take(&mut state.hand_starts) { 0.0 } else { wall_dt };
+        state.playbacks.entries[1].player.tick_holding(wall_dt);
+        let (mut values, intents) = state.playbacks.output_in(&show, state.defaults.get());
         // Hits sum over the show: two landing together are two hits.
         for (key, delta) in ringing {
             *values.entry(key).or_insert(0.0) += delta;
@@ -283,15 +292,24 @@ impl Lights {
         new.triggers.carry_from(&old.triggers);
         new.last_cue = old.last_cue;
         new.last = old.last;
+        new.last_k = old.last_k;
     }
 
-    /// Put `hand` in as the hand take (made on the control side, its time
-    /// already brought to the evaluator's); the one it replaces comes back
-    /// in `hand`, to be freed there. `on` is whether a take plays at all.
-    pub fn take_hand(&mut self, hand: &mut CuePlayer, on: bool) {
+    /// Put `hand` in as the hand take (made on the control side); the one
+    /// it replaces comes back in `hand`, to be freed there. A take that goes
+    /// on from the one playing is first brought to its time: the control
+    /// side made it from a copy a moment behind. Allocates nothing.
+    pub fn take_hand(&mut self, hand: &mut Hand) {
         let entry = &mut self.state.playbacks.entries[1];
-        std::mem::swap(&mut entry.player, hand);
-        entry.enabled = on;
+        let behind = entry.player.clock() - hand.player.clock();
+        if !hand.fresh && entry.enabled && behind > 0.0 {
+            hand.player.tick_holding(behind);
+        }
+        std::mem::swap(&mut entry.player, &mut hand.player);
+        std::mem::swap(&mut entry.enabled, &mut hand.on);
+        // A new take starts at its first frame, not the time since the
+        // frame before it.
+        self.state.hand_starts = hand.fresh;
     }
 
     /// The hand player's clock (seconds since its take began, on wall time).
@@ -299,13 +317,54 @@ impl Lights {
     pub fn hand_clock(&self) -> f32 {
         self.state.playbacks.entries[1].player.clock()
     }
+
+    /// A hand take plays.
+    #[must_use]
+    pub fn hand_on(&self) -> bool {
+        self.state.playbacks.entries[1].enabled
+    }
+}
+
+/// A hand take as the control side hands it over: the hand's cue player
+/// (prepared against the stage), whether a take plays at all, and whether
+/// it starts now (a first GO) or goes on from the one playing.
+#[derive(Debug, Clone)]
+pub struct Hand {
+    pub player: CuePlayer,
+    pub on: bool,
+    pub fresh: bool,
+}
+
+impl crate::tick::Evaluate for Lights {
+    type Hand = Hand;
+    fn evaluate(&mut self, k: u64, wall_dt: f32) -> &Frame {
+        Lights::evaluate(self, k, wall_dt)
+    }
+    fn carry_from(&mut self, older: &mut Self) {
+        Lights::carry_from(self, older);
+    }
+    fn rate_hz(&self) -> (u32, u32) {
+        (self.state.rate.hz(), self.state.hz)
+    }
+    fn take_hand(&mut self, hand: &mut Hand) {
+        Lights::take_hand(self, hand);
+    }
+    fn hand_on(&self) -> bool {
+        Lights::hand_on(self)
+    }
+    fn hand_clock(&self) -> f32 {
+        Lights::hand_clock(self)
+    }
+    fn hand_starts(&self) -> bool {
+        self.state.hand_starts
+    }
 }
 
 impl State {
     /// After a jump to frame `k` (cue slot `slot` under it): the hits as
     /// play-through has them ringing there, the bus replayed from a little
     /// before the cue's first frame. Allocates nothing.
-    fn replay_hits(&mut self, slot: usize, k: u64, alloc: Alloc<'_>) {
+    fn replay_hits(&mut self, slot: usize, k: u64, arena: &mut Arena) {
         let from = self.starts.get(slot).copied().unwrap_or(0).saturating_sub(HIT_TAIL);
         let before = seconds_of(from.saturating_sub(1), self.rate, self.hz);
         self.triggers.locate(bars_at(&self.tempo, before));
@@ -324,9 +383,10 @@ impl State {
                 self.triggers.release();
                 cue = now;
             }
+            arena.reset();
             let show = Show {
                 tempo: self.song.as_ref(),
-                alloc,
+                alloc: Alloc::Arena(arena),
                 ..self.stage.show(&self.speeds)
             };
             self.triggers.retire(&show, secs);

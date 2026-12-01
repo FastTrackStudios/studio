@@ -27,6 +27,7 @@ light-arena.workspace = true
 dmx.workspace = true
 processor.workspace = true
 transport.workspace = true
+rtrb.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 serde = { version = "1.0", features = ["derive"] }

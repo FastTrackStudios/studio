@@ -11,6 +11,8 @@ use light_playback::{Class, Playbacks};
 use light_show::{CueList, CuePlayer};
 use processor::{Format, Rig};
 use show_cook::Stage;
+use show_cook::live::Lights;
+use show_cook::tick::Tick;
 use show_engine::{ShowEngine, ShowEngineController, ShowEngineProcessor};
 use song_map::{Bars, Section, SongMap};
 use tempo_map::TempoMap;
@@ -134,10 +136,22 @@ pub fn reference(stage: &Stage, list: &CueList, tempo: &TempoMap, hz: u32, frame
     out
 }
 
+/// How a desk's lighting tick runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ticking {
+    /// Inside the processor, before each block reads (an offline render).
+    Inline,
+    /// Stepped once after each block, as the tick's thread would between
+    /// blocks: frames are evaluated ahead, from where the last block was.
+    AfterEachBlock,
+}
+
 /// The processor and the transport it follows, run by hand: the transport
 /// plays from timeline 0 at clock 0 unless moved.
 pub struct Desk {
     pub processor: ShowEngineProcessor,
+    /// The tick, when the desk steps it.
+    pub tick: Option<Tick<Lights>>,
     pub rig: Rig,
     pub block: Block,
     /// The timeline position of the next block's first frame.
@@ -148,8 +162,22 @@ pub struct Desk {
 }
 
 impl Desk {
+    /// Blocks of `frames`, ports of `events`, the tick inline.
     pub fn new(frames: u32, events: u32) -> (ShowEngineController, Desk) {
-        let (controller, processor) = ShowEngine::new();
+        Desk::with(frames, events, Ticking::Inline)
+    }
+
+    pub fn with(frames: u32, events: u32, ticking: Ticking) -> (ShowEngineController, Desk) {
+        let (controller, processor, tick) = match ticking {
+            Ticking::Inline => {
+                let (controller, processor) = ShowEngine::offline();
+                (controller, processor, None)
+            }
+            Ticking::AfterEachBlock => {
+                let (controller, processor, tick) = ShowEngine::by_hand();
+                (controller, processor, Some(tick))
+            }
+        };
         let format = Format {
             max_frames: frames,
             channels: 1,
@@ -160,6 +188,7 @@ impl Desk {
             controller,
             Desk {
                 processor,
+                tick,
                 rig,
                 block: Block::new(0, frames, RATE),
                 at: 0,
@@ -190,7 +219,18 @@ impl Desk {
             self.at += i64::from(self.block.frames);
         }
         self.block = self.block.next();
+        if let Some(tick) = &mut self.tick {
+            tick.step();
+        }
         out
+    }
+
+    /// Let the tick take what the control side just handed over, as its
+    /// thread would within a millisecond (inline, the next block does).
+    pub fn settle(&mut self) {
+        if let Some(tick) = &mut self.tick {
+            tick.step();
+        }
     }
 
     /// Blocks until the playhead reaches `until`.

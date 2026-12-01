@@ -69,7 +69,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use show::{CueId, CueListId};
 
-pub use play::Contribution;
+pub use play::{Contribution, ContributionRef, Nested};
 
 /// What the lighting kind's items say they are.
 pub const KIND: &str = "lighting";
@@ -314,6 +314,25 @@ impl LightingItem {
         let mut clips: Vec<&Clip> = self.clips.values().filter(|clip| clip.lane == lane).collect();
         clips.sort_by(|a, b| a.start.total_cmp(&b.start));
         clips.into_iter()
+    }
+
+    /// The clips on `lane`, by start, as [`clips_on`](Self::clips_on) has
+    /// them (two starting together by id), without allocating: each next
+    /// one found by a pass over the clips, for a walk made every frame.
+    pub fn clips_in_order(&self, lane: LaneId) -> impl Iterator<Item = &Clip> {
+        let after = |clip: &Clip, last: Option<&Clip>| {
+            last.is_none_or(|last| clip.start.total_cmp(&last.start).then(clip.id.cmp(&last.id)).is_gt())
+        };
+        let mut last: Option<&Clip> = None;
+        core::iter::from_fn(move || {
+            let next = self
+                .clips
+                .values()
+                .filter(|clip| clip.lane == lane && after(clip, last))
+                .min_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)))?;
+            last = Some(next);
+            Some(next)
+        })
     }
 
     /// Where its last clip ends, in beats: its content's length.

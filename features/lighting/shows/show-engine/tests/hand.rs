@@ -5,9 +5,7 @@
 
 mod common;
 
-use std::time::Duration;
-
-use common::{Desk, RATE, fixtures, state_at};
+use common::{Desk, RATE, Ticking, fixtures, state_at};
 use dmx_encode::{PatchTable, VenueFixture};
 use fixture::{Attribute, ColorChannel};
 use light_show::{Cue, CueList, CueValue};
@@ -79,11 +77,10 @@ fn wire(desk: &Desk, stage: &Stage) -> (u8, u8, u8) {
 }
 
 fn setup(playing: bool) -> (ShowControl, Desk) {
-    let (controller, mut desk) = Desk::new(256, 64);
-    let mut control = ShowControl::new(controller, RATE, 20.0);
+    let (controller, mut desk) = Desk::with(256, 64, Ticking::AfterEachBlock);
+    let mut control = ShowControl::new(controller, RATE);
     control.follow(one_par(), &[list()], &TempoMap::constant(120.0, TimeSignature::COMMON), &[]).unwrap();
     control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
-    assert!(control.wait_cooked(Duration::from_secs(30)));
     // A second in, playing; then, for a stopped desk, stopped there.
     desk.play_to(48_000);
     desk.playing = playing;
@@ -98,10 +95,6 @@ fn run(desk: &mut Desk, seconds: f64) {
     }
 }
 
-fn cooked(control: &ShowControl) {
-    assert!(control.wait_cooked(Duration::from_secs(30)), "cooked");
-}
-
 #[test]
 fn a_go_over_a_running_timeline_show_then_released() {
     let stage = one_par();
@@ -109,21 +102,19 @@ fn a_go_over_a_running_timeline_show_then_released() {
     assert_eq!(wire(&desk, &stage), (102, 255, 0), "the timeline: red at 40 %");
     // GO: the cue after the timeline's (blue at full) over it.
     control.command(PlayerCommand::Go).unwrap();
-    cooked(&control);
     run(&mut desk, 0.1);
     assert_eq!(wire(&desk, &stage), (255, 0, 255), "the hand takes the colour; the higher dimmer wins");
     // GO again: blue at 20 %. The colour is the hand's; the dimmer the timeline's, higher.
     control.command(PlayerCommand::Go).unwrap();
-    cooked(&control);
     run(&mut desk, 0.3);
     assert_eq!(wire(&desk, &stage), (102, 0, 255));
     // Back: blue at full again.
     control.command(PlayerCommand::Back).unwrap();
-    cooked(&control);
     run(&mut desk, 0.3);
     assert_eq!(wire(&desk, &stage), (255, 0, 255));
     // Released: the timeline shows through from the next block.
     control.command(PlayerCommand::Release).unwrap();
+    desk.settle();
     desk.block();
     assert_eq!(wire(&desk, &stage), (102, 255, 0), "the timeline again");
     assert_eq!(control.state().list, Some(CueListId(1)), "the list stays loaded");
@@ -136,7 +127,6 @@ fn a_hand_fade_runs_on_wall_time_with_the_transport_stopped_and_pauses() {
     let parked = desk.at;
     assert_eq!(wire(&desk, &stage).0, 102);
     control.command(PlayerCommand::GoTo { cue: CueId(4) }).unwrap();
-    cooked(&control);
     run(&mut desk, 0.5);
     let half = wire(&desk, &stage).0;
     assert!((120..180).contains(&half), "half way up a one-second fade, the transport stopped: {half}");
@@ -148,11 +138,9 @@ fn a_hand_fade_runs_on_wall_time_with_the_transport_stopped_and_pauses() {
     control.command(PlayerCommand::GoTo { cue: CueId(5) }).unwrap();
     control.command(PlayerCommand::Release).unwrap();
     control.command(PlayerCommand::GoTo { cue: CueId(5) }).unwrap();
-    cooked(&control);
     // 1.2 s of 2: 60 %, above the timeline's 40 % (the higher dimmer wins).
     run(&mut desk, 1.2);
     control.command(PlayerCommand::Pause).unwrap();
-    cooked(&control);
     assert!(control.state().paused);
     run(&mut desk, 0.3);
     let held = wire(&desk, &stage).0;
@@ -160,7 +148,6 @@ fn a_hand_fade_runs_on_wall_time_with_the_transport_stopped_and_pauses() {
     assert_eq!(wire(&desk, &stage).0, held, "paused, the fade holds");
     assert!(held > 102 && held < 255, "part way: {held}");
     control.command(PlayerCommand::Resume).unwrap();
-    cooked(&control);
     run(&mut desk, 2.0);
     assert_eq!(wire(&desk, &stage).0, 255, "resumed, it finishes");
 }
@@ -168,7 +155,7 @@ fn a_hand_fade_runs_on_wall_time_with_the_transport_stopped_and_pauses() {
 #[test]
 fn hand_commands_need_a_list_and_a_take() {
     let (controller, _desk) = Desk::new(256, 64);
-    let mut control = ShowControl::new(controller, RATE, 5.0);
+    let mut control = ShowControl::new(controller, RATE);
     assert_eq!(control.command(PlayerCommand::Go), Err(CommandError::NothingLoaded));
     control.follow(one_par(), &[list()], &TempoMap::constant(120.0, TimeSignature::COMMON), &[]).unwrap();
     control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
