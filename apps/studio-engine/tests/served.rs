@@ -86,6 +86,10 @@ const WAITS_ON: &[(&str, &str)] = &[
     // The performer is a set player too; until it's served as one,
     // perform.* is the way in.
     ("project_export", "an .RPP writer"),
+    // Served once a DMX output is set (Config::dmx, or Engine::set_dmx_out);
+    // the engine here has none (tests/lighting.rs serves them with one).
+    ("dmx_output", "a DMX output (sACN or Art-Net) set for the engine"),
+    ("dmx_output_read", "a DMX output (sACN or Art-Net) set for the engine"),
 ];
 
 /// The engine an action waits on: its own name's entry, else its contract's.
