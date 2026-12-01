@@ -7,7 +7,7 @@
 use item::{ItemAction, ItemId};
 use mackie_control::mcu;
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
-use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
+use midi_item::{MidiItem, Note, NoteId};
 use project::Project as _;
 use serde_json::json;
 use studio_engine::{Config, Output};
