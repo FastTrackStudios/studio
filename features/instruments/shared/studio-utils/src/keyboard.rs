@@ -55,9 +55,9 @@ impl Drop for Claim {
 /// A named switch that holds the keyboard while it is on.
 ///
 /// ```
-/// static RENAMING: utils::keyboard::Flag = utils::keyboard::Flag::new();
+/// static RENAMING: studio_utils::keyboard::Flag = studio_utils::keyboard::Flag::new();
 /// RENAMING.set(true);
-/// assert!(utils::keyboard::typing());
+/// assert!(studio_utils::keyboard::typing());
 /// RENAMING.set(false);
 /// ```
 #[derive(Debug)]

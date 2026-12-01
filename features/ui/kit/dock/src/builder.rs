@@ -3,8 +3,8 @@
 //! # Example
 //!
 //! ```rust
-//! use crate::builder::DockLayoutBuilder;
-//! use crate::panel::PanelId;
+//! use dock::builder::DockLayoutBuilder;
+//! use dock::panel::PanelId;
 //!
 //! let layout = DockLayoutBuilder::horizontal()
 //!     .left(DockLayoutBuilder::tile(PanelId::Navigator))
