@@ -174,6 +174,14 @@ pub enum ChainAction {
     MoveLayer { layer: String, to: u32 },
     SetLayerGain { layer: String, gain_db: f32 },
     MuteLayer { layer: String, mute: bool },
+    /// Show a layer's blocks in another form (a pedalboard, a rack, a
+    /// strip: a form factor's id), or the view's own choice (`None`).
+    /// Changes nothing heard.
+    SetLayerForm {
+        layer: String,
+        #[serde(default)]
+        form: Option<String>,
+    },
     /// Where a layer goes: into layer `to`, or (`None`) to output channel
     /// pair `output`.
     SetLayerOutput {
@@ -741,6 +749,7 @@ impl Chain {
                 next.layer_mut(layer)?.gain_db = *gain_db;
             }
             ChainAction::MuteLayer { layer, mute } => next.layer_mut(layer)?.mute = *mute,
+            ChainAction::SetLayerForm { layer, form } => next.layer_mut(layer)?.form.clone_from(form),
             ChainAction::SetLayerOutput { layer, to, output } => {
                 next.layer_index(layer)?;
                 if let Some(to) = to {
