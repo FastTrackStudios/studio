@@ -115,6 +115,7 @@ fx-chain = { path = "features/project/fx-chain/fx-chain" }
 gate = { path = "features/dsp/dynamics/gate" }
 gate-engine = { path = "features/dsp/dynamics/gate-engine" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
+golden-template = { path = "features/project/track-templates/golden-template" }
 graph = { path = "features/engine/graph/graph" }
 graph-conformance = { path = "features/engine/graph/graph-conformance" }
 graph-engine = { path = "features/engine/graph/graph-engine" }

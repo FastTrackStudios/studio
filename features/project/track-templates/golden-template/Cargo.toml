@@ -1,0 +1,34 @@
+[package]
+name = "golden-template"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Old Studio's golden template as data (golden.styx: its vocabulary, buses and mix rules), and preparing a project with it: one list of ordinary project actions"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+track-template.workspace = true
+project.workspace = true
+track.workspace = true
+mixer.workspace = true
+routing.workspace = true
+fx-chain.workspace = true
+item.workspace = true
+audio-item.workspace = true
+parameters.workspace = true
+# The effects the golden template sets up, by their contracts' parameters.
+reverb.workspace = true
+delay.workspace = true
+comp.workspace = true
+gate.workspace = true
+eq.workspace = true
+saturation.workspace = true
+pitch.workspace = true
+thiserror.workspace = true
+# The file's parser, into a tree with spans (as session-text's and setlist-files').
+styx-tree = "5.0.0-rc.5"
+# A drum's fundamental: the spectrum after each hit (old fundamental.rs).
+realfft = "3.0"
