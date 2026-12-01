@@ -18418,7 +18418,14 @@ dependencies = [
 name = "view-bench"
 version = "0.1.0"
 dependencies = [
+ "project",
+ "rpp",
+ "rpp-to-project",
+ "session-text",
  "telemetry",
+ "timeline",
+ "view-fixtures",
+ "view-shell",
 ]
 
 [[package]]
@@ -18448,6 +18455,24 @@ dependencies = [
 [[package]]
 name = "view-shell"
 version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "dioxus-native",
+ "fontique 0.12.0",
+ "futures-timer",
+ "item",
+ "mixer-view",
+ "mixer-view-model",
+ "progress-view",
+ "project",
+ "timeline",
+ "timeline-view",
+ "timeline-view-model",
+ "tracing",
+ "transport",
+ "transport-bar",
+ "view-fixtures",
+]
 
 [[package]]
 name = "view-test"

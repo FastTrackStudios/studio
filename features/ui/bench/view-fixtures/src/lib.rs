@@ -18,7 +18,7 @@
 
 mod desk;
 
-pub use desk::{Desk, Sent};
+pub use desk::{Desk, RATE, Sent};
 
 use audio_item::AudioItem;
 use comping::{Area, CompId, CompingAction, Lane, LaneId};

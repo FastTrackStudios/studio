@@ -1,0 +1,41 @@
+[package]
+name = "view-shell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The view bench's window: one view (the arrangement, the mixer, the progress bar or the transport) in the thinnest shell, drawn from wherever its project comes from, every edit to one execute, its renders and frames counted"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What a view draws and sends.
+project.workspace = true
+timeline.workspace = true
+transport.workspace = true
+item.workspace = true
+timeline-view-model.workspace = true
+mixer-view-model.workspace = true
+# The fixtures and the desk the default source is.
+view-fixtures.workspace = true
+# The views the bench opens.
+timeline-view.workspace = true
+mixer-view.workspace = true
+progress-view.workspace = true
+transport-bar.workspace = true
+dioxus.workspace = true
+tracing.workspace = true
+# The window on screen (`window`): dioxus-native (Blitz) with only what one
+# view needs: no HTML parser, no network loader, no accessibility tree, no
+# devtools; vello on the GPU. Declared here, not from the workspace line, so
+# the bench builds dioxus-native without the app's extra features.
+dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1", default-features = false, features = ["prelude", "system-fonts", "svg", "vello"], optional = true }
+futures-timer = { workspace = true, optional = true }
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { workspace = true, optional = true }
+
+[features]
+window = ["dep:dioxus-native", "dep:futures-timer", "dep:fontique"]
