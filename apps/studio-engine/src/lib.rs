@@ -2211,6 +2211,30 @@ impl Engine {
         Ok(PrepareReport { actions, notes: prepared.notes })
     }
 
+    /// The guide's generated tracks muted, or heard again, as one step:
+    /// how many changed. Old Studio's prepare with its guide muted is what
+    /// the references' prepared set rendered.
+    pub fn mute_guide(&self, muted: bool) -> Result<usize, PrepareFailed> {
+        let actions = golden_template::mute_guide(&self.project.state(), muted);
+        let changed = actions.len();
+        if changed > 0 {
+            self.project.execute_all(actions)?;
+        }
+        Ok(changed)
+    }
+
+    /// The guide written again for the song as it is now (after its
+    /// sections or tempo changed), as one step: never by itself. How many
+    /// actions it took.
+    pub fn regenerate_guide(&self) -> Result<usize, PrepareFailed> {
+        let actions = prepare::regenerate_guide(&self.project.state(), &self.golden, &self.media)?;
+        let count = actions.len();
+        if count > 0 {
+            self.project.execute_all(actions)?;
+        }
+        Ok(count)
+    }
+
     /// Make a new, empty session in `folder` and open it. Refused if the
     /// folder holds a session already.
     pub fn new_session(&self, folder: &Path) -> Result<SessionOpened, OpenError> {

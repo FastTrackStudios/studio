@@ -72,3 +72,10 @@ pub(crate) fn actions(state: &ProjectState, golden: &Golden, media: &MediaStoreR
     let mut fresh = fresh(state);
     golden_template::prepare(state, golden, &heard, &mut fresh)
 }
+
+/// The guide's actions alone, for the song as it is now.
+pub(crate) fn regenerate_guide(state: &ProjectState, golden: &Golden, media: &MediaStoreRef) -> Result<Vec<project::ProjectAction>, golden_template::PrepareError> {
+    let heard = Media { media, items: &state.items };
+    let mut fresh = fresh(state);
+    golden_template::guide::regenerate(state, &mut fresh, golden, &heard)
+}

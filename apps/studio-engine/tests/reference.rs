@@ -71,6 +71,9 @@ struct Set {
     folder: &'static str,
     /// Whether the new engine prepares each song after opening it.
     prepare: bool,
+    /// With `prepare`: whether the guide it adds is muted (the prepared set's
+    /// old renders had the Guide folder muted; the as-opened ones heard it).
+    guide_muted: bool,
     expected_to_fail: &'static [(&'static str, &'static str)],
 }
 
@@ -91,7 +94,8 @@ struct Set {
 const AS_OPENED: Set = Set {
     name: "as opened (the old engine's guide and template added)",
     folder: "",
-    prepare: false,
+    prepare: true,
+    guide_muted: false,
     expected_to_fail: &[
         (
             "arrangements",
@@ -139,6 +143,7 @@ const PLAIN: Set = Set {
     name: "plain (FTS_SESSION_PREPARE=0: the file alone)",
     folder: "plain/",
     prepare: false,
+    guide_muted: false,
     // markers-only passes since the song ends at its last region
     // (`render::song_end`): 12 s of silence, as the old render to "Bridge
     // end" was.
@@ -153,6 +158,7 @@ const PREPARED: Set = Set {
     name: "prepared (the old engine's template, its guide muted, no chart; the new engine with --prepare)",
     folder: "prepared/",
     prepare: true,
+    guide_muted: true,
     expected_to_fail: &[
         ("chart-repeats", "the old render is 60 s, not 16: MIX_RENDER renders to the last item's end, and the muted guide's items run on (-198.7 dBFS over the 16 s both have)"),
         (
@@ -205,7 +211,7 @@ fn difference(new: &[f32], old: &[f32]) -> f64 {
 
 /// Open the staged session in a fresh offline engine and render the song;
 /// the render is also kept in `keep`, to listen to or compare.
-fn render(rpp: &Path, prepare: bool, keep: &Path) -> (Vec<f32>, Vec<String>) {
+fn render(rpp: &Path, prepare: bool, guide_muted: bool, keep: &Path) -> (Vec<f32>, Vec<String>) {
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         rate: SampleRate::constant(RATE),
@@ -222,6 +228,7 @@ fn render(rpp: &Path, prepare: bool, keep: &Path) -> (Vec<f32>, Vec<String>) {
     if prepare {
         let prepared = engine.prepare().unwrap_or_else(|why| panic!("{}: preparing: {why}", rpp.display()));
         not_carried.extend(prepared.notes.into_iter().filter(|note| note.contains("not carried") || note.contains("unavailable")));
+        engine.mute_guide(guide_muted).unwrap_or_else(|why| panic!("{}: muting the guide: {why}", rpp.display()));
     }
     let (wav, _) = engine.render_song_wav().expect("the song renders");
     std::fs::write(keep, &wav).expect("our own folder");
@@ -255,7 +262,7 @@ fn compare(set: &Set, kept: &Path) -> Vec<String> {
         let old_wav = std::fs::File::open(format!("{base}renders/{session}.wav")).expect("the reference render");
         let old = samples(std::io::BufReader::new(old_wav));
         let keep = folder.join(format!("{session}.wav"));
-        let (new, not_carried) = render(&rpp, set.prepare, &keep);
+        let (new, not_carried) = render(&rpp, set.prepare, set.guide_muted, &keep);
         rows.push(Row {
             session,
             new_frames: new.len() / 2,

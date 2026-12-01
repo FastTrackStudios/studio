@@ -15,7 +15,7 @@
    3 amp-sim-engine
    5 analysis
    0 analysis-dsp
-  43 audio
+  44 audio
    3 audio-controls
   11 audio-device
    2 audio-device-conformance
@@ -31,15 +31,15 @@
    2 changes-conformance
    0 changes-fake
    3 chart-reader
-  14 chord-chart
+  16 chord-chart
    0 chord-chart-view
    0 clap-extensions
    3 clap-host
    3 click-instrument
-  16 color-palette
+  18 color-palette
   26 comp
    3 comp-engine
-  74 comping
+  76 comping
    4 comping-dsp
    4 components
    5 control-surface
@@ -100,12 +100,14 @@
    3 graph-engine
    0 graph-fake
   25 group
+   4 guide
+   3 guide-instrument
    7 history
    2 history-conformance
    0 history-fake
    4 hits-dsp
    1 interchange
-  72 item
+  74 item
    3 job-board
    9 jobs
    2 jobs-conformance
@@ -141,7 +143,7 @@
    0 lyrics-view
    4 mackie-control
    9 macro-modulation
-  40 marker
+  41 marker
   17 media
    1 media-conformance
    3 media-store
@@ -153,13 +155,13 @@
    4 mic-modeling-dsp
    3 mic-modeling-engine
    0 mic-modeling-view
-  18 midi
-   5 midi-conventions
+  19 midi
+   8 midi-conventions
    7 midi-device
    2 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-  11 midi-item
+  14 midi-item
    3 midi-item-document
    3 midi-item-player
    3 midi-ports
@@ -175,7 +177,7 @@
    0 modulation-view
    2 multiband
    0 multiband-dsp
-  15 music-catalog
+  17 music-catalog
    8 nam
    3 nam-engine
    0 nam-library
@@ -200,8 +202,8 @@
    4 preset-browser
    3 preset-library
    1 pro-tools
- 123 processor
-  32 processor-conformance
+ 125 processor
+  33 processor-conformance
    1 progress-view
    2 progress-view-model
   24 project
@@ -287,19 +289,19 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  77 tempo-map
+  79 tempo-map
    2 test-plugins
   14 theme
- 135 time
+ 137 time
    2 time-conformance
-  73 timebase
+  75 timebase
    5 timecode
   17 timeline
    1 timeline-editing
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  89 track
+  91 track
    2 track-conformance
    3 track-fader
    4 track-template

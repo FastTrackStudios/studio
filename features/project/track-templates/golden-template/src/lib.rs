@@ -18,13 +18,14 @@
 
 pub mod effects;
 pub mod file;
+pub mod guide;
 pub mod listen;
 pub mod prepare;
 mod template;
 pub mod text;
 
 pub use file::Golden;
-pub use prepare::{Heard, ItemAudio, PrepareError, Prepared, prepare};
+pub use prepare::{Heard, ItemAudio, PrepareError, Prepared, mute_guide, prepare};
 pub use template::TemplateProblem;
 
 /// The file as shipped.

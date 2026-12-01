@@ -6773,7 +6773,11 @@ dependencies = [
  "eq",
  "fx-chain",
  "gate",
+ "guide",
  "item",
+ "marker",
+ "midi-conventions",
+ "midi-item",
  "mixer",
  "parameters",
  "pitch",
@@ -6938,6 +6942,35 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "guide"
+version = "0.1.0"
+dependencies = [
+ "chord-chart",
+ "item",
+ "marker",
+ "midi-conventions",
+ "midi-item",
+ "proptest",
+ "tempo-map",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
+name = "guide-instrument"
+version = "0.1.0"
+dependencies = [
+ "audio",
+ "hound",
+ "midi",
+ "midi-conventions",
+ "processor",
+ "processor-conformance",
+ "tempfile",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -15711,6 +15744,7 @@ dependencies = [
  "golden-template",
  "graph",
  "graph-engine",
+ "guide-instrument",
  "history",
  "hound",
  "item",
