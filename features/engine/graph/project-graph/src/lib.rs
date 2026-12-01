@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! transport ──timeline──▶ metronome ─────────────────────────────────────────▶ outlet
-//!           ──timeline──▶ player (per track, per kind it holds)
+//!           ──timeline──▶ player (per track, per kind it holds), and its MIDI input (when monitored)
 //!                           ├─audio──▶ effects ──▶ fader ──▶ its folder's entry, or the master
 //!                           ├─midi───▶ the track's MIDI outlet
 //!                           │          and its first instrument, else its click (when it holds the click),
@@ -25,6 +25,14 @@
 //!   sound in) heads what follows it: the effects after it take its sound
 //!   and what came before it, summed. A track's MIDI goes into the first
 //!   effect that takes MIDI.
+//! - **A track's MIDI input** ([`Role::MidiInput`]), while the track's
+//!   input is MIDI and it's monitored: the transport's timeline in, its
+//!   MIDI out routed as a player's MIDI is. What it hears (which device,
+//!   which channel, armed or not) is the engine's to decide.
+//! - **The clock out** ([`Role::ClockOut`]) leads MIDI clock and timecode
+//!   from the transport's timeline. Whether there is one is the computer's
+//!   setting, not the project's, so the engine adds it to what this
+//!   describes.
 //! - **A player's outputs are routed by their media** ([`Destination`]):
 //!   a kind declares its outputs (`item::KindPlayer::outputs`), and this
 //!   is the one place that says where each media goes. A port the graph
@@ -54,7 +62,7 @@
 //!   mono switch isn't played, as the old engine didn't; nor a send from a
 //!   plugin's own outputs (its channels 3 and up).
 //! - **Not yet** (each is a missing processor, not a missing rule): a
-//!   send's MIDI channel mapping, an item's own effects, a track's input and the monitoring
+//!   send's MIDI channel mapping, an item's own effects, a track's audio input and the monitoring
 //!   chain (heard while recording or monitoring, never rendered), a track's
 //!   MIDI muted with its fader, an effect's MIDI into the instruments after
 //!   it on its own track.
@@ -88,6 +96,12 @@ pub enum Role {
     Fader(TrackId),
     /// The player for one kind of item on one track.
     Player { track: TrackId, kind: &'static str },
+    /// A track's MIDI input, while it's monitored: MIDI from a device,
+    /// placed on the timeline; routed as a player's MIDI is.
+    MidiInput(TrackId),
+    /// What leads MIDI clock and timecode to the MIDI outputs, from the
+    /// transport's timeline. Never described here: the engine adds it.
+    ClockOut,
     /// An effect in a chain.
     Effect(SlotId),
     /// A track's MIDI as it leaves the track: what its players make,
@@ -265,6 +279,13 @@ fn holds_the_click(project: &ProjectState, track: TrackId) -> bool {
         .any(|item| item.kind == midi_item::KIND && midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Click))
 }
 
+/// Whether `track` has a MIDI input in the graph: its input is MIDI and
+/// it's monitored (`mixer::Monitoring`, on or automatic).
+pub fn hears_midi_live(project: &ProjectState, track: TrackId) -> bool {
+    let strip = project.mixer.strip(track);
+    matches!(strip.input, Some(mixer::Input::Midi { .. })) && strip.monitoring != mixer::Monitoring::Off
+}
+
 /// The graph `project` plays through, on an engine that `makes` these.
 /// Nodes are in the order they're best made (each track's fader, then its
 /// players, then its effects), connections in the order they merge.
@@ -297,6 +318,18 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             .map(|(slot, _)| Role::Effect(slot.id));
         let click = (instrument.is_none() && holds_the_click(project, track.id)).then_some(Role::Click(track.id));
         let mut sources = Vec::new();
+        // A track's MIDI from wherever it comes: its outlet, its first
+        // instrument, else its click; and through its MIDI sends.
+        let mut route_midi = |description: &mut Description<Role>, from: Role, output: &'static str| {
+            sources.push((from, output));
+            description.connect(from, output, Role::MidiOutlet(track.id), "in");
+            if let Some(instrument) = instrument {
+                description.connect(from, output, instrument, "midi");
+            }
+            if let Some(click) = click {
+                description.connect(from, output, click, "midi").connect(click, "out", into, "in");
+            }
+        };
         for plays in &plays {
             let player = Role::Player { track: track.id, kind: plays.kind };
             description.connect(Role::Transport, "timeline", player, "timeline");
@@ -305,16 +338,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
                     Some(Destination::Fader) => {
                         description.connect(player, port.name, into, "in");
                     }
-                    Some(Destination::Midi) => {
-                        sources.push((player, port.name));
-                        description.connect(player, port.name, Role::MidiOutlet(track.id), "in");
-                        if let Some(instrument) = instrument {
-                            description.connect(player, port.name, instrument, "midi");
-                        }
-                        if let Some(click) = click {
-                            description.connect(player, port.name, click, "midi").connect(click, "out", into, "in");
-                        }
-                    }
+                    Some(Destination::Midi) => route_midi(&mut description, player, port.name),
                     Some(Destination::Lighting) => {
                         description.connect(player, port.name, Role::LightingOutlet, "in");
                     }
@@ -324,6 +348,11 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
                     None => {}
                 }
             }
+        }
+        if hears_midi_live(project, track.id) {
+            let live = Role::MidiInput(track.id);
+            description.node(live).connect(Role::Transport, "timeline", live, "timeline");
+            route_midi(&mut description, live, "out");
         }
         chain(&mut description, &effects, makes, fader);
         for (slot, _) in effects.iter().filter(|(slot, _)| (makes.midi_out)(slot)) {

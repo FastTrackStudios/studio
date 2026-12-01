@@ -647,13 +647,6 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     })
 }
 
-/// A track's MIDI input in the graph: a player of no kind of item.
-const LIVE_MIDI: &str = "midi input";
-
-/// The node that leads MIDI clock and timecode: a player of no kind on no
-/// track (project-graph has no node for it).
-const CLOCK_OUT: Role = Role::Player { track: TrackId(u64::MAX), kind: "clock out" };
-
 /// Leading over MIDI from the graph.
 #[derive(Default)]
 struct Lead {
@@ -715,31 +708,6 @@ struct LinkHost {
     mtc: midi_sync::MtcFollower,
     heard: Option<std::sync::mpsc::Receiver<(u64, Vec<u8>)>>,
     listening: Option<midi_device::PortId>,
-}
-
-/// Every track whose input is MIDI and is monitored gets a node of its
-/// input, fed like a MIDI item's player: the transport's timeline in, its
-/// MIDI out to the track's MIDI outlet and its first instrument.
-/// (project-graph has no node for a live input; this adds one beside what
-/// it describes.)
-fn live_inputs(next: &mut graph::Description<Role>, project: &ProjectState, takes: &dyn Fn(&Slot) -> Option<project_graph::Takes>) {
-    for track in project.tracks.all() {
-        let strip = project.mixer.strip(track.id);
-        if !matches!(strip.input, Some(mixer::Input::Midi { .. })) || strip.monitoring == mixer::Monitoring::Off {
-            continue;
-        }
-        let live = Role::Player { track: track.id, kind: LIVE_MIDI };
-        next.connect(Role::Transport, "timeline", live, "timeline");
-        next.connect(live, "out", Role::MidiOutlet(track.id), "in");
-        let instrument = project
-            .fx
-            .slots(fx_chain::Chain::Track(track.id))
-            .iter()
-            .find(|slot| next.has_node(&Role::Effect(slot.id)) && takes(slot).is_some_and(|takes| takes.midi()));
-        if let Some(instrument) = instrument {
-            next.connect(live, "out", Role::Effect(instrument.id), "midi");
-        }
-    }
 }
 
 /// Tracks' MIDI inputs: the control side of the audio thread's MIDI in.
@@ -858,9 +826,9 @@ impl Mix {
                 key_in: &effects::key_in,
             },
         );
-        live_inputs(&mut next, project, &takes);
+        // Leading a clock is the computer's setting, not the project's.
         if self.lead.leading.clock.is_some() || self.lead.leading.mtc.is_some() {
-            next.connect(Role::Transport, "timeline", CLOCK_OUT, "timeline");
+            next.connect(Role::Transport, "timeline", Role::ClockOut, "timeline");
         }
         // A slot given another effect (or state) is made again.
         let remade: Vec<Role> = self
@@ -975,8 +943,8 @@ impl Mix {
                 Role::Fader(track) => {
                     self.faders.remove(&track);
                 }
-                Role::Player { track, kind } if kind == LIVE_MIDI => self.live.untap(track),
-                role if role == CLOCK_OUT => {
+                Role::MidiInput(track) => self.live.untap(track),
+                Role::ClockOut => {
                     if let Some((out, _)) = self.lead.node.take() {
                         self.live.control.unout(out);
                     }
@@ -1022,7 +990,7 @@ impl Mix {
                 self.sends.insert(send, fader);
                 self.graph.add(processor)
             }
-            role if role == CLOCK_OUT => {
+            Role::ClockOut => {
                 let (out, to) = self.live.control.out().ok_or(GraphError::Full {
                     capacity: midi_ports::live::OUTS,
                 })?;
@@ -1030,7 +998,7 @@ impl Mix {
                 self.lead.node = Some((out, tell));
                 self.graph.add(node)
             }
-            Role::Player { track, kind } if kind == LIVE_MIDI => {
+            Role::MidiInput(track) => {
                 let node = self.live.tap(track, project).ok_or(GraphError::Full {
                     capacity: midi_ports::live::TAPS,
                 })?;
@@ -1549,7 +1517,14 @@ impl Engine {
                         }
                         _ => Part::Other,
                     },
-                    Some(Role::Player { track, .. } | Role::Fader(track) | Role::Click(track) | Role::MidiOutlet(track) | Role::VideoOutlet(track)) => {
+                    Some(
+                        Role::Player { track, .. }
+                        | Role::MidiInput(track)
+                        | Role::Fader(track)
+                        | Role::Click(track)
+                        | Role::MidiOutlet(track)
+                        | Role::VideoOutlet(track),
+                    ) => {
                         Part::Media { track: of_track(*track) }
                     }
                     _ => Part::Other,

@@ -401,6 +401,46 @@ fn a_tracks_midi_goes_into_its_first_instrument_and_the_click_only_where_there_i
     assert_eq!(into(&described, Role::MidiOutlet(TrackId(3))), [midi(3)]);
 }
 
+#[test]
+fn a_monitored_midi_input_is_the_tracks_midi_and_an_unmonitored_one_isn_t_in_the_graph() {
+    let input = |monitoring| Strip {
+        input: Some(mixer::Input::Midi { device: None, channel: None }),
+        monitoring,
+        ..Strip::default()
+    };
+    let with = |id, strip| TrackEntry { strip, ..track(id, None) };
+    let live = ProjectState::from(Parts {
+        tracks: vec![
+            with(1, input(mixer::Monitoring::On)),
+            with(2, input(mixer::Monitoring::Off)),
+            with(3, input(mixer::Monitoring::Auto)),
+            track(4, None),
+        ],
+        items: vec![midi_item(1, 3, Some(midi_conventions::Role::Click))],
+        fx: vec![ChainSlots {
+            chain: Chain::Track(TrackId(1)),
+            slots: vec![slot(10, "clap:eq"), slot(11, "clap:synth")],
+        }],
+        sends: vec![Send {
+            audio: None,
+            midi: Some(routing::MidiRoute::default()),
+            ..Send::to_track(SendId(20), TrackId(1), TrackId(4))
+        }],
+        ..Parts::default()
+    });
+    let makes = Makes { players: EVERY, ..makes() };
+    let described = describe(&live, &makes);
+    let input = |track| Role::MidiInput(TrackId(track));
+    assert!(described.connections().contains(&Connection::new(Role::Transport, "timeline", input(1), "timeline")));
+    assert!(described.connections().contains(&Connection::new(input(1), "out", Role::Effect(SlotId(11)), "midi")), "into its instrument");
+    assert_eq!(into(&described, Role::MidiOutlet(TrackId(1))), [input(1)]);
+    assert_eq!(into(&described, Role::MidiOutlet(TrackId(4))), [input(1)], "and through its MIDI send");
+    assert!(!described.has_node(&input(2)), "not monitored: not in the graph");
+    assert!(!described.has_node(&input(4)), "its input isn't MIDI");
+    assert_eq!(into(&described, Role::Click(TrackId(3))), [Role::Player { track: TrackId(3), kind: "midi" }, input(3)], "the click hears it too");
+    assert!(!described.has_node(&Role::ClockOut), "the engine adds the clock out");
+}
+
 /// The player kinds' ports, and the engine's own, as a graph builder sees
 /// them: what `Description::check` is handed.
 fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
@@ -412,6 +452,8 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
     const CLICK: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
     const TRANSPORT: &[Port] = &[Port::output::<Timeline>("timeline")];
     const METRONOME: &[Port] = &[TIMELINE_IN, Port::output::<Audio>("out")];
+    const LIVE: &[Port] = &[TIMELINE_IN, Port::output::<Midi>("out")];
+    const CLOCK_OUT: &[Port] = &[TIMELINE_IN];
     Some(match role {
         Role::Transport => TRANSPORT,
         Role::Metronome => METRONOME,
@@ -420,6 +462,8 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
         Role::Player { .. } => PLAYER_AUDIO,
         Role::MidiOutlet(_) => MIDI_THROUGH,
         Role::Click(_) => CLICK,
+        Role::MidiInput(_) => LIVE,
+        Role::ClockOut => CLOCK_OUT,
         Role::LightingOutlet | Role::VideoOutlet(_) => return None,
     })
 }
