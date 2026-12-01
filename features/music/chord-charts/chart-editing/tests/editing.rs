@@ -158,3 +158,26 @@ fn an_edit_is_the_chart_items_midi_written_in_place_one_step() {
     assert!(added.iter().any(|a| matches!(a, ProjectAction::Marker(_))), "the sections follow: {added:?}");
     assert_eq!(edit(&ProjectState::default(), "x", &ChartAction::AddBar { after: 0 }, &mut fresh), Err(ChartRefusal::NoChart));
 }
+
+#[test]
+fn a_chord_edit_leaves_the_songs_own_tempo_map_and_a_first_chart_is_its_item() {
+    // A song with its own tempo point and no chart.
+    let song = ProjectState::default()
+        .apply_all(&[ProjectAction::Tempo(tempo_map::TempoAction::AddTempoPoint { point: tempo_map::TempoPoint::new(4.0, 132.0) })])
+        .unwrap();
+    let mut next = 10;
+    let mut fresh = || {
+        next += 1;
+        next
+    };
+    let text = "Song - Studio\n120bpm 4/4 #Eb\n\nVS 4\nEb | Cm | Ab | Bb\n";
+    let begun = chart_editing::begin(&song, "Song", text, &mut fresh).expect("a chart");
+    assert!(!begun.iter().any(|a| matches!(a, ProjectAction::Tempo(_) | ProjectAction::SongChart(_) | ProjectAction::Marker(_))), "only its item: {begun:?}");
+    let charted = song.apply_all(&begun).unwrap();
+    assert!(chart_editing::chart_item(&charted).is_some());
+    assert_eq!(charted.chart.text, None);
+    let edited = edit(&charted, "Song", &ChartAction::SetChord { bar: 2, beat: 1, chord: "Cm7".into() }, &mut fresh).expect("done");
+    let after = charted.apply_all(&edited).unwrap();
+    assert_eq!(after.tempo, song.tempo, "the song's tempo point kept");
+    assert_eq!(line(&page(&after, "Song"), 2), "Cm7@1");
+}

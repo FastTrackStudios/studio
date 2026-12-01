@@ -1671,7 +1671,7 @@ pub fn ArrangementView(
                     if let Some(typing) = retyping() {
                         evt.prevent_default();
                         evt.stop_propagation();
-                        match song_lanes::retype_key(&typing, &evt.key().to_string()) {
+                        match song_lanes::retype_key(&typing, &evt.key().to_string(), &project) {
                             song_lanes::Retyped::Still(next) => retyping.set(Some(next)),
                             song_lanes::Retyped::Done(edit) => {
                                 retyping.set(None);
@@ -2205,6 +2205,15 @@ pub fn ArrangementView(
                                 let song = song_lanes::SongHead::of(&project);
                                 move |what: song_lanes::Retype| retyping.set(Some(song_lanes::Retyping { what, typed: String::new(), song: song.clone() }))
                             },
+                            // A chord typed where the band was double-clicked:
+                            // the chart's chord there, or a first chart.
+                            on_chords: {
+                                let project = project.clone();
+                                move |at: f64| {
+                                    let what = song_lanes::retype_chords_at(&project, at);
+                                    retyping.set(Some(song_lanes::Retyping { what, typed: String::new(), song: song_lanes::SongHead::of(&project) }));
+                                }
+                            },
                         }
 
                         // TCP — sticky to the left; scrolls vertically
@@ -2469,7 +2478,7 @@ fn held_of(evt: &MouseEvent) -> timeline_view_model::bindings::Held {
 fn SongBands(
     tempo: Vec<song_lanes::TempoMark>,
     keys: Vec<song_lanes::KeyMark>,
-    chords: Vec<chart_reader::TimedChord>,
+    chords: Vec<song_lanes::ChordMark>,
     top: f32,
     row_w: f32,
     content_w: f32,
@@ -2479,6 +2488,7 @@ fn SongBands(
     retyping: Option<song_lanes::Retyping>,
     on_add_tempo: EventHandler<f64>,
     on_retype: EventHandler<song_lanes::Retype>,
+    on_chords: EventHandler<f64>,
 ) -> Element {
     let look = use_look();
     let (ground, ink, rule) = (look.ruler.ground.css(), look.ruler.ink_dim.css(), look.ruler.rule.css());
@@ -2572,19 +2582,24 @@ fn SongBands(
             div {
                 "data-song-band": "chords",
                 style: "position:relative; flex:1 1 auto; overflow:hidden;",
-                ondoubleclick: move |_| on_retype.call(song_lanes::Retype::Chords),
+                ondoubleclick: move |evt: MouseEvent| on_chords.call(f64::from(evt.element_coordinates().x as f32 / pixels_per_second.max(f32::EPSILON))),
                 for (n, chord) in chords.iter().enumerate() {
                     div {
                         key: "c{n}",
                         "data-chord": "{chord.name}",
+                        "data-chord-bar": "{chord.bar}",
                         style: "{chip(chord.start as f32 * pixels_per_second, &chord_chip)} pointer-events:none;",
                         "{chord.name}"
                     }
                 }
-                if let Some(typed) = retyping.as_ref().filter(|r| r.what == song_lanes::Retype::Chords).map(|r| r.typed.clone()) {
+                if let Some((at, typed)) = retyping.as_ref().and_then(|r| match r.what {
+                    song_lanes::Retype::Chords => Some((0.0, r.typed.clone())),
+                    song_lanes::Retype::Chord { at, .. } => Some((at, r.typed.clone())),
+                    _ => None,
+                }) {
                     div {
                         "data-chords-typing": "",
-                        style: "{chip(0.0, &chord_chip)} pointer-events:none;",
+                        style: "{chip(at as f32 * pixels_per_second, &chord_chip)} pointer-events:none;",
                         "{typed}|"
                     }
                 }

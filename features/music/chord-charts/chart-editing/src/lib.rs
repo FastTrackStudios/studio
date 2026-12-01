@@ -71,7 +71,40 @@ pub fn edit(project: &ProjectState, title: &str, action: &ChartAction, fresh: &m
     page.check(action)?;
     let edited = edit_text(&text, action)?;
     let applied = chart_apply::apply(&edited, title, project, fresh).map_err(|why| ChartRefusal::DoesNotRead { why: why.to_string() })?;
-    Ok(in_place(project, applied.actions))
+    Ok(in_place(project, applied.actions, Relays::of(action)))
+}
+
+/// A chart for a song that has none, from `text`: its chart item (and the
+/// track it's on), nothing else of the song changed. One step.
+///
+/// # Errors
+///
+/// [`ChartRefusal::DoesNotRead`]: the text isn't a chart.
+pub fn begin(project: &ProjectState, title: &str, text: &str, fresh: &mut dyn FnMut() -> u64) -> Result<Vec<ProjectAction>, ChartRefusal> {
+    let applied = chart_apply::apply(text, title, project, fresh).map_err(|why| ChartRefusal::DoesNotRead { why: why.to_string() })?;
+    Ok(in_place(project, applied.actions, Relays::default()))
+}
+
+/// What of the song an edit lays again besides the chart item: its
+/// sections when bars or sections changed, its key when a key did. Never
+/// its tempo map: no chart edit changes a tempo, and a song's own map
+/// (its tempo points, its meters) stays as it is.
+#[derive(Debug, Clone, Copy, Default)]
+struct Relays {
+    sections: bool,
+    key: bool,
+}
+
+impl Relays {
+    fn of(action: &ChartAction) -> Relays {
+        match action {
+            ChartAction::AddBar { .. } | ChartAction::RemoveBar { .. } | ChartAction::NameSection { .. } | ChartAction::MoveSection { .. } => {
+                Relays { sections: true, key: true }
+            }
+            ChartAction::SetKey { .. } => Relays { sections: false, key: true },
+            ChartAction::SetChord { .. } | ChartAction::SetRest { .. } | ChartAction::SetPush { .. } | ChartAction::SetLyric { .. } => Relays::default(),
+        }
+    }
 }
 
 /// What a song with no title of its own is called on its chart.
@@ -96,14 +129,17 @@ pub fn edit_song(project: &ProjectState, action: &ChartAction) -> Result<Vec<Pro
 }
 
 /// `actions` (what `chart_apply` lays) with the chart kept as MIDI only:
-/// its written text not set (and cleared if the song has one), and the
-/// chart item written again in place of being removed and added.
-fn in_place(project: &ProjectState, actions: Vec<ProjectAction>) -> Vec<ProjectAction> {
+/// its written text not set (and cleared if the song has one), the chart
+/// item written again in place of being removed and added, and of the rest
+/// only what `relays` says.
+fn in_place(project: &ProjectState, actions: Vec<ProjectAction>, relays: Relays) -> Vec<ProjectAction> {
     let old = chart_item(project);
     let mut out = Vec::new();
     for action in actions {
         match action {
-            ProjectAction::SongChart(SongChartAction::SetChart { .. }) => {}
+            ProjectAction::SongChart(_) | ProjectAction::Tempo(_) => {}
+            ProjectAction::Marker(_) if !relays.sections => {}
+            ProjectAction::SongKey(_) if !relays.key => {}
             ProjectAction::Item(ItemAction::RemoveItem { id }) if old.is_some_and(|item| item.id == id) => {}
             ProjectAction::Item(ItemAction::AddItem { item }) if midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart) => match old {
                 Some(old) => {

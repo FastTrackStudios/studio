@@ -94,8 +94,12 @@ pub enum Retype {
     Signature { index: Option<usize> },
     /// The key from `at` seconds.
     Key { at: f64 },
-    /// The song's chords, a bar each from bar 1 ("Eb Cm Ab Bb").
+    /// The song's first chart: its chords, a bar each from bar 1
+    /// ("Eb Cm Ab Bb"), for a song with none.
     Chords,
+    /// The chord on beat `beat` of bar `bar` of the song's chart (drawn
+    /// from `at` seconds): the chart's own edit, as the chart view makes it.
+    Chord { bar: u32, beat: u32, at: f64 },
 }
 
 /// Typing in a song lane: what, and what's typed so far.
@@ -134,17 +138,68 @@ pub fn chart_text(song: &SongHead, typed: &str) -> Option<String> {
     Some(format!("Song - Studio\n{:.0}bpm {}/{}{key}\n\nVS {}\n{}\n", song.bpm, song.meter.0, song.meter.1, chords.len(), chords.join(" | ")))
 }
 
-/// The song's chords as its chart plays them (what the chord band draws),
-/// on the song's tempo map: its written chart's, else its chart item's,
-/// none when it has neither.
-pub fn chord_marks(project: &ProjectState) -> Vec<chart_reader::TimedChord> {
-    let chart_item = project
-        .items
-        .all()
-        .iter()
-        .find(|item| midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart))
-        .and_then(midi_item::MidiItem::of);
-    chart_reader::chords_written(&project.chart, chart_item.as_ref(), Some(&project.tempo))
+/// Past every id the project has (a track, an item, a marker or region).
+fn fresh_after(project: &ProjectState) -> u64 {
+    let tracks = project.tracks.all().iter().map(|track| track.id.0);
+    let items = project.items.all().iter().map(|item| item.id.0);
+    let marks = project.marks.markers().iter().map(|mark| mark.id.0).chain(project.marks.regions().iter().map(|region| region.id.0));
+    tracks.chain(items).chain(marks).max().unwrap_or(0)
+}
+
+/// One chord the chord band draws: its symbol, when it sounds (seconds on
+/// the song), and where it's written in the chart (bar and beat, from 1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChordMark {
+    pub name: String,
+    pub start: f64,
+    pub end: f64,
+    pub bar: u32,
+    pub beat: u32,
+}
+
+/// The song's chords as its chart plays them (what the chord band draws):
+/// the chart's page, the one the chart view draws, each chord on its bar's
+/// every pass. None when the song has no chart.
+pub fn chord_marks(project: &ProjectState) -> Vec<ChordMark> {
+    let page = chart_editing::page(project, chart_editing::UNTITLED);
+    let mut marks: Vec<ChordMark> = Vec::new();
+    for bar in page.bars() {
+        let length = f64::from((bar.beat_ticks() * bar.beats()).max(1));
+        for (from, to) in &bar.plays {
+            let at = |ticks: u32| from + (to - from) * f64::from(ticks) / length;
+            for slot in &bar.slots {
+                if let chart::SlotKind::Chord { symbol, .. } = &slot.kind {
+                    let beat = slot.at / bar.beat_ticks().max(1) + 1;
+                    marks.push(ChordMark { name: symbol.clone(), start: at(slot.at), end: at(slot.at + slot.length), bar: bar.number, beat });
+                }
+            }
+        }
+    }
+    marks.sort_by(|a, b| a.start.total_cmp(&b.start));
+    marks
+}
+
+/// Where in the song's chart `at` seconds is: the bar playing then and its
+/// beat. None when the song has no chart or `at` is outside it.
+pub fn chart_place(project: &ProjectState, at: f64) -> Option<(u32, u32)> {
+    let page = chart_editing::page(project, chart_editing::UNTITLED);
+    let bar = page.playing(at)?;
+    let (from, to) = bar.plays.iter().copied().find(|(from, to)| *from <= at && at < *to)?;
+    let beat = (((at - from) / (to - from).max(f64::EPSILON)) * f64::from(bar.beats())).floor() as u32 + 1;
+    Some((bar.number, beat.clamp(1, bar.beats())))
+}
+
+/// What a double-click on the chord band at `at` seconds types: the chord
+/// there (or a new one on that beat) in a song with a chart; a first chart
+/// in a song with none.
+pub fn retype_chords_at(project: &ProjectState, at: f64) -> Retype {
+    match chart_place(project, at) {
+        Some((bar, beat)) => {
+            let drawn = chord_marks(project).into_iter().rev().find(|mark| mark.bar == bar && mark.beat <= beat).map_or(at, |mark| mark.start);
+            Retype::Chord { bar, beat, at: drawn }
+        }
+        None => Retype::Chords,
+    }
 }
 
 /// What a key does to a meter or key being typed.
@@ -156,7 +211,7 @@ pub enum Retyped {
 
 /// `key` pressed while `retyping`: still typing, or done with the edit it
 /// asks for (none on Escape, or on Enter with something that doesn't read).
-pub fn retype_key(retyping: &Retyping, key: &str) -> Retyped {
+pub fn retype_key(retyping: &Retyping, key: &str, project: &ProjectState) -> Retyped {
     let mut next = retyping.clone();
     match key {
         "Enter" => Retyped::Done(match &retyping.what {
@@ -169,7 +224,23 @@ pub fn retype_key(retyping: &Retyping, key: &str) -> Retyped {
                 None => Edit::Project(ProjectAction::Tempo(TempoAction::SetSongSignature { signature })),
             }),
             Retype::Key { at } => parse_key(&retyping.typed).map(|key| Edit::Project(ProjectAction::SongKey(SongKeyAction::SetKeyChange { change: KeyChange { at: *at, key } }))),
-            Retype::Chords => chart_text(&retyping.song, &retyping.typed).map(|text| Edit::Project(ProjectAction::SongChart(song_chart::SongChartAction::SetChart { text }))),
+            // A first chart is its chart item; a chord typed on a chart is
+            // the chart's edit (`chart_editing`), as the chart view's is.
+            Retype::Chords => chart_text(&retyping.song, &retyping.typed).and_then(|text| {
+                let mut next = fresh_after(project);
+                chart_editing::begin(project, chart_editing::UNTITLED, &text, &mut || {
+                    next += 1;
+                    next
+                })
+                .ok()
+                .map(Edit::Together)
+            }),
+            Retype::Chord { bar, beat, .. } => {
+                let chord = retyping.typed.trim().to_owned();
+                (!chord.is_empty())
+                    .then(|| chart_editing::edit_song(project, &chart::ChartAction::SetChord { bar: *bar, beat: *beat, chord }).ok().map(Edit::Together))
+                    .flatten()
+            }
         }),
         "Escape" => Retyped::Done(None),
         "Backspace" => {
@@ -219,10 +290,10 @@ mod tests {
         let typed = |what: Retype, text: &str| {
             let mut retyping = Retyping { what, typed: String::new(), song: SongHead::of(&song()) };
             for c in text.chars() {
-                let Retyped::Still(next) = retype_key(&retyping, &c.to_string()) else { panic!("still typing") };
+                let Retyped::Still(next) = retype_key(&retyping, &c.to_string(), &song()) else { panic!("still typing") };
                 retyping = next;
             }
-            retype_key(&retyping, "Enter")
+            retype_key(&retyping, "Enter", &song())
         };
         assert_eq!(
             typed(Retype::Signature { index: Some(0) }, "7/8"),
@@ -234,8 +305,24 @@ mod tests {
         assert_eq!(key_name(change.key), "F#m");
         assert_eq!(parse_key("Bb").map(key_name), Some("Bb".into()));
         assert_eq!(parse_key("H"), None);
-        let Retyped::Done(Some(Edit::Project(ProjectAction::SongChart(song_chart::SongChartAction::SetChart { text })))) = typed(Retype::Chords, "Eb Cm Ab Bb") else { panic!("a chart") };
-        let chords: Vec<String> = chart_reader::written_chords(&text, None).expect("it reads").into_iter().map(|c| c.name).collect();
-        assert_eq!(chords, ["Eb", "Cm", "Ab", "Bb"]);
+        // A first chart: its chart item, the chords a bar each.
+        let Retyped::Done(Some(Edit::Together(actions))) = typed(Retype::Chords, "Eb Cm Ab Bb") else { panic!("a chart") };
+        let charted = song().apply_all(&actions).expect("the project takes it");
+        let marks = chord_marks(&charted);
+        assert_eq!(marks.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["Eb", "Cm", "Ab", "Bb"]);
+        assert_eq!((marks[1].bar, marks[1].beat), (2, 1));
+        // A chord typed on it is the chart's own edit.
+        let at = marks[1].start + 0.01;
+        let what = retype_chords_at(&charted, at);
+        assert_eq!(what, Retype::Chord { bar: 2, beat: 1, at: marks[1].start });
+        let mut retyping = Retyping { what, typed: String::new(), song: SongHead::of(&charted) };
+        for c in "Cm7".chars() {
+            let Retyped::Still(next) = retype_key(&retyping, &c.to_string(), &charted) else { panic!("still typing") };
+            retyping = next;
+        }
+        let Retyped::Done(Some(Edit::Together(edit))) = retype_key(&retyping, "Enter", &charted) else { panic!("an edit") };
+        assert_eq!(edit, chart_editing::edit_song(&charted, &chart::ChartAction::SetChord { bar: 2, beat: 1, chord: "Cm7".into() }).unwrap(), "the same edit as the chart view's");
+        assert_eq!(chord_marks(&charted.apply_all(&edit).unwrap())[1].name, "Cm7");
+        assert_eq!(retype_chords_at(&song(), 1.0), Retype::Chords, "no chart: a first one");
     }
 }
