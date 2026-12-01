@@ -14,9 +14,10 @@
 //! takes over what it sets, `Htp` keeps the higher of the two, `Add` adds.
 //! What's set by nobody rests at its default.
 //!
-//! **Not cooked yet:** a `Preset` clip (a palette's colour, position or
-//! beam look onto the target) contributes nothing; a cue's own triggers
-//! and the trigger bus.
+//! A `Preset` clip puts a palette entry on its target (every patched
+//! fixture when the lane names none): a colour (`Color` of the named colour
+//! or split), a position (`FocusPoint` of the named focus point), or a beam
+//! (the beam preset's attribute values, from the show's library).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -24,8 +25,10 @@ use dmx_encode::{OutputFrame, Universes, encode};
 use fixture::{Attribute, ChanId};
 use item::{Item, ItemId};
 use light_colour::color::Intent;
-use light_show::{Cue, CuePlayer, RecipeRef, Show, SpeedMasters};
-use lighting_item::{Blend, ClipContent, Contribution, LightingItem};
+use light_colour::Ref;
+use light_show::recipe::RecipeApply;
+use light_show::{Cue, CuePlayer, CueValue, Recipe, RecipeRef, Show, SpeedMasters};
+use lighting_item::{Blend, ClipContent, Contribution, LightingItem, PresetKind};
 use tempo_map::TempoMap;
 use time::{SampleRate, Samples, Seconds};
 
@@ -54,8 +57,16 @@ pub fn lists(show: &[show::CueList]) -> Lists {
 }
 
 /// What one contribution sets, before its level and blend.
-fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, elapsed: f32, clock: f32) -> Option<(HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>)> {
+fn content(
+    contribution: &Contribution,
+    lists: &Lists,
+    show: &Show<'_>,
+    beams: &BTreeMap<String, light_show::library::Beam>,
+    elapsed: f32,
+    clock: f32,
+) -> Option<(HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>)> {
     let target = contribution.target.as_ref().map(lighting_item::Target::selection);
+    let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
     let cue = match &contribution.content {
         ClipContent::Cue { list, cue } => lists.get(list)?.iter().find(|(id, _)| id == cue)?.1.clone(),
         ClipContent::Look { look } => Cue {
@@ -78,7 +89,35 @@ fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, elapsed:
             }],
             ..Cue::default()
         },
-        ClipContent::Preset { .. } | ClipContent::Item { .. } => return None,
+        ClipContent::Preset { kind, name } => {
+            let on = target.clone().unwrap_or_else(everyone);
+            match kind {
+                PresetKind::Colour if show.palettes.splits.iter().any(|split| &split.name == name) => Cue {
+                    recipes: vec![RecipeRef::Inline(Recipe::new(on, RecipeApply::Split(Ref::Named(name.clone()))))],
+                    ..Cue::default()
+                },
+                PresetKind::Colour => Cue {
+                    recipes: vec![RecipeRef::Inline(Recipe::new(on, RecipeApply::Color(Ref::Named(name.clone()))))],
+                    ..Cue::default()
+                },
+                PresetKind::Position => Cue {
+                    recipes: vec![RecipeRef::Inline(Recipe::new(on, RecipeApply::FocusPoint(Ref::Named(name.clone()))))],
+                    ..Cue::default()
+                },
+                PresetKind::Beam => {
+                    let beam = beams.get(name)?;
+                    let chans = light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles);
+                    Cue {
+                        values: chans
+                            .into_iter()
+                            .flat_map(|chan| beam.values.iter().map(move |(attr, value)| CueValue { chan, attr: attr.clone(), value: *value }))
+                            .collect(),
+                        ..Cue::default()
+                    }
+                }
+            }
+        }
+        ClipContent::Item { .. } => return None,
     };
     let mut player = CuePlayer::new(vec![cue]);
     player.go(show);
@@ -96,26 +135,39 @@ fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, elapsed:
 
 /// Everything `contributions` set, stacked in order, over `defaults`.
 #[must_use]
+#[expect(clippy::too_many_arguments, reason = "what a frame's contributions are cooked against")]
 pub fn values_of(
     contributions: &[Contribution],
     lists: &Lists,
     show: &Show<'_>,
+    beams: &BTreeMap<String, light_show::library::Beam>,
     seconds_per_beat: f64,
     clock: f32,
     defaults: &HashMap<(ChanId, Attribute), f32>,
 ) -> (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>) {
     let mut out: HashMap<(ChanId, Attribute), f32> = HashMap::new();
     let mut intents: HashMap<ChanId, Intent> = HashMap::new();
+    // The priority each dimmer was set at: within one, the higher wins.
+    let mut dimmed: HashMap<ChanId, u8> = HashMap::new();
     for contribution in contributions {
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let elapsed = (contribution.at * seconds_per_beat) as f32;
-        let Some((values, own)) = content(contribution, lists, show, elapsed, clock) else { continue };
+        let Some((values, own)) = content(contribution, lists, show, beams, elapsed, clock) else { continue };
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let level = contribution.level as f32;
         for (key, value) in values {
             let value = if key.1 == Attribute::Dimmer { value * level } else { value };
             match contribution.blend {
+                // The latest takes over what it sets; a dimmer is the
+                // higher within one priority (`lighting_item::Blend::Ltp`).
+                Blend::Ltp if key.1 == Attribute::Dimmer && dimmed.get(&key.0) == Some(&contribution.priority) => {
+                    let slot = out.entry(key).or_insert(value);
+                    *slot = slot.max(value);
+                }
                 Blend::Ltp => {
+                    if key.1 == Attribute::Dimmer {
+                        dimmed.insert(key.0, contribution.priority);
+                    }
                     out.insert(key, value);
                 }
                 Blend::Htp => {
@@ -164,7 +216,7 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
     // later item on top within one.
     contributions.sort_by_key(|c| c.priority);
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-    let (values, intents) = values_of(&contributions, lists, &show, 60.0 / bpm.max(1.0), at.0 as f32, &stage.defaults);
+    let (values, intents) = values_of(&contributions, lists, &show, &stage.beams, 60.0 / bpm.max(1.0), at.0 as f32, &stage.defaults);
     let mut universes = Universes::new();
     universes.set_channels(encode(
         &stage.table,

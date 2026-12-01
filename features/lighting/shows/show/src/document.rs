@@ -299,6 +299,10 @@ pub struct Library {
     pub looks: BTreeMap<String, Json>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tricks: BTreeMap<String, Json>,
+    /// Beam and gobo presets (a set's library `beams`: attribute values set
+    /// together), by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub beams: BTreeMap<String, Json>,
     /// The profile's named colours, each a colour preset.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colours: Vec<Json>,

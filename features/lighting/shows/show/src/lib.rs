@@ -37,6 +37,18 @@
 //! what it sets (LTP), the dimmer is the higher of the two (HTP), and what it
 //! doesn't set is the timeline's. The first GO takes the cue after the one
 //! the timeline is on; letting go of the take shows the timeline again.
+//!
+//! **A place on the timeline** has one state: the show as played from the
+//! start to there. A positioned cue lands when the playhead reaches it (its
+//! fade arrived: the old player's `seek` landed every fade, playing or
+//! jumping, and that is kept); a seek shows that same state; a hit fires at
+//! its own place and has decayed by any later one (the old player fired the
+//! landed cue's one-shots again at the moment of a seek, which made a hit's
+//! timing depend on how the playhead got there: not kept). Stopped, the
+//! timeline holds: the old player's clock was set from the song every
+//! frame, its fades were landed and its follows undone by the next seek, so
+//! nothing on the timeline moved while stopped; what does move then is a
+//! hand take, on wall time.
 #![no_std]
 #![forbid(unsafe_code)]
 

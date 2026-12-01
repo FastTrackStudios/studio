@@ -6,19 +6,22 @@
 //! the song's seconds and sought to its bar ("seek, don't fire"), every
 //! playback ticked by the time since the last frame, the stack folded over
 //! the rest values, and the fold encoded with the song player's colour
-//! intents. What isn't carried: the trigger bus (hits) and the programmer
-//! (busking), which the engine doesn't hold yet.
+//! intents, the list's triggers (hits) advanced to the bar, released when
+//! a cue is taken, their ringing summed over the fold and retired after it.
+//! What isn't carried: the programmer (busking), which the engine doesn't
+//! hold yet.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use dmx_encode::{OutputFrame, Universes, encode};
 use light_playback::{Class, Playbacks};
-use light_show::{CueList, CuePlayer, SpeedMasters};
+use light_show::{CueList, CuePlayer, SpeedMasters, TriggerBus};
 use tempo_map::TempoMap;
 use time::{SampleRate, Seconds};
 
 use crate::schedule::{Builder, Schedule};
 use crate::stage::{Stage, default_speeds};
+use light_show::Show;
 
 /// Where timeline second `at` is in bars, as a cue's position counts them.
 #[must_use]
@@ -47,6 +50,9 @@ pub struct ListCook<'a> {
     pub hz: u32,
     /// The `Song` playback's master, 0 to 1.
     pub master: f32,
+    /// The song's tempo map as the cue engine counts beats with it (cue
+    /// timing in beats), if there is one.
+    pub song: Option<&'a song_map::TempoMap>,
 }
 
 /// The cue list played frame by frame from the start of the timeline.
@@ -56,6 +62,9 @@ pub struct ListPlayer<'a> {
     speeds: SpeedMasters,
     /// The time of the last frame played, in seconds.
     last: Option<f64>,
+    triggers: TriggerBus,
+    /// The cue the song was on last frame (taking one releases held hits).
+    last_cue: Option<usize>,
 }
 
 impl<'a> ListPlayer<'a> {
@@ -69,6 +78,8 @@ impl<'a> ListPlayer<'a> {
             playbacks,
             speeds: default_speeds(),
             last: None,
+            triggers: TriggerBus::new(cook.list.triggers.clone()),
+            last_cue: None,
         }
     }
 
@@ -81,16 +92,37 @@ impl<'a> ListPlayer<'a> {
         let (secs, bpm, dt) = (at.0 as f32, tempo.tempo_at(at) as f32, self.last.map_or(0.0, |last| (at.0 - last) as f32));
         self.last = Some(at.0);
         self.speeds.insert("Song".to_string(), bpm);
-        let show = stage.show(&self.speeds);
+        let show = Show {
+            tempo: self.cook.song,
+            ..stage.show(&self.speeds)
+        };
+        let position = bars_at(tempo, at);
         if let Some(song) = self.playbacks.of_class(Class::Song) {
             song.set_clock(secs);
-            song.seek(bars_at(tempo, at), &show);
+            song.seek(position, &show);
         }
+        self.triggers.advance(position, secs);
+        // A new cue releases every held hit: the look has moved on.
+        let song = self.playbacks.of_class(Class::Song);
+        let now = song.as_ref().and_then(|p| p.current_index());
+        let clock = song.map_or(secs, |p| p.clock());
+        if now != self.last_cue {
+            self.triggers.release();
+            self.last_cue = now;
+        }
+        let ringing = self.triggers.output(&show, clock);
         self.playbacks.tick(dt);
         if !encode_it {
+            self.triggers.retire(&show, clock);
             return None;
         }
-        let values = self.playbacks.output_with_defaults(&show, &HashSet::new(), &stage.defaults);
+        let keys: HashSet<_> = ringing.keys().cloned().collect();
+        let mut values = self.playbacks.output_with_defaults(&show, &keys, &stage.defaults);
+        // Hits sum over the show: two landing together are two hits.
+        for (key, delta) in ringing {
+            *values.entry(key).or_insert(0.0) += delta;
+        }
+        self.triggers.retire(&show, clock);
         let intents = self.playbacks.of_class(Class::Song).map(|song| song.output_intents(&show)).unwrap_or_default();
         let parked: BTreeMap<(u16, u16), u8> = BTreeMap::new();
         let mut universes = Universes::new();
@@ -150,6 +182,8 @@ pub struct ListSource {
     pub master: f32,
     /// How much timeline to cook, in seconds.
     pub seconds: f64,
+    /// The song's tempo map as the cue engine reads it.
+    pub song: Option<song_map::TempoMap>,
 }
 
 impl crate::cooker::Source for ListSource {
@@ -176,6 +210,7 @@ impl crate::cooker::Source for ListSource {
             rate: self.rate,
             hz: self.hz,
             master: self.master,
+            song: self.song.as_ref(),
         });
         Box::new(move |k, encode| player.frame(k, encode))
     }
@@ -210,4 +245,36 @@ impl crate::cooker::Source for RestSource {
         universes.set_channels(dmx_encode::encode_values(&self.stage.table, &self.stage.defaults));
         Box::new(move |_, encode| encode.then(|| universes.clone()))
     }
+}
+
+/// The project's tempo map as the cue engine's (`song_map`): each tempo
+/// point at the bar and beat it falls on, with its tempo and meter. A ramp
+/// is a step at its start (the cue engine's map has no ramps).
+#[must_use]
+pub fn song_tempo(tempo: &TempoMap) -> song_map::TempoMap {
+    let signature = |s: tempo_map::TimeSignature| song_map::TimeSignature {
+        numerator: s.numerator,
+        denominator: s.denominator,
+    };
+    let mut points = vec![song_map::TempoPoint {
+        at: show::Bars::START,
+        bpm: tempo.bpm,
+        time_signature: signature(tempo.signature),
+    }];
+    let mut meter = tempo.signature;
+    for point in tempo.points() {
+        meter = point.signature.unwrap_or(meter);
+        let at = bars_at(tempo, Seconds(point.at));
+        let point = song_map::TempoPoint {
+            at,
+            bpm: point.bpm,
+            time_signature: signature(meter),
+        };
+        if at == show::Bars::START {
+            points[0] = point;
+        } else {
+            points.push(point);
+        }
+    }
+    song_map::TempoMap::new(points)
 }

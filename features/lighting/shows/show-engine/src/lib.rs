@@ -431,20 +431,11 @@ impl ShowControl {
         let list = self.lists.iter().find(|l| l.id == id).ok_or(CommandError::NoSuchList { list: id })?;
         let mut read = light_show::contract::list_from_contract(list).map_err(|why| CommandError::Unreadable { list: id, why: why.to_string() })?;
         // A cue placed in a section ("bar 4 of the second chorus") is
-        // placed by the song's sections. The cue engine's own tempo map
-        // (bars to seconds, for a section's last bar) is the project's
-        // first tempo and meter: a tempo change inside a song moves where
-        // the project puts a bar, not which bar a cue is in.
-        let signature = self.tempo.signature;
+        // placed by the song's sections, through the project's whole tempo
+        // map (every tempo and meter change) as the cue engine reads it.
         let song = song_map::SongMap {
             name: String::new(),
-            tempo: song_map::TempoMap::constant(
-                self.tempo.bpm,
-                song_map::TimeSignature {
-                    numerator: signature.numerator,
-                    denominator: signature.denominator,
-                },
-            ),
+            tempo: show_cook::list::song_tempo(&self.tempo),
             sections: self.sections.clone(),
         };
         read.resolve_positions(&song);
@@ -464,6 +455,7 @@ impl ShowControl {
                 hz,
                 master: self.master,
                 seconds: self.length,
+                song: Some(show_cook::list::song_tempo(&self.tempo)),
             }),
             _ => Arc::new(RestSource {
                 stage: self.stage.clone(),

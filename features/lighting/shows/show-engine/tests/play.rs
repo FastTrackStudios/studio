@@ -57,6 +57,13 @@ fn the_cooked_show_plays_the_old_runtimes_frames_exactly() {
     let changes: usize = desk.sent.len();
     println!("{lit} lit frames, {moving} differ from the one before, {changes} events sent");
     assert!(moving > 400, "phasers move the frames ({moving} of {frames} change)");
+    // The song's hits (its trigger bus) are in those frames.
+    let mut no_hits = list.clone();
+    no_hits.triggers.clear();
+    let without = reference(&stage, &no_hits, &tempo(), HZ, frames);
+    let hit = want.iter().zip(&without).filter(|(a, b)| a != b).count();
+    println!("{hit} frames carry a hit");
+    assert!(hit > 0, "the hits light frames ({hit})");
     assert_eq!(control.controller().late(), 0, "every event fitted its block");
 }
 

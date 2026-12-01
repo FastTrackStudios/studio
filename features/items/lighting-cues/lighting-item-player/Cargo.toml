@@ -10,6 +10,8 @@ description = "Plays one track's lighting items as DMX on the frame: their clips
 kind = "impl"
 
 [dependencies]
+tempo-map.workspace = true
+track.workspace = true
 item.workspace = true
 lighting-item.workspace = true
 show.workspace = true
@@ -22,9 +24,7 @@ time.workspace = true
 architect = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
-tempo-map.workspace = true
 timebase.workspace = true
-track.workspace = true
 fixture.workspace = true
 light-show.workspace = true
 light-fixture.workspace = true

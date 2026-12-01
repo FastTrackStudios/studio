@@ -30,6 +30,8 @@ pub struct Stage {
     /// The rest value of every patched attribute: what a released one
     /// falls to, and cue zero.
     pub defaults: HashMap<(ChanId, Attribute), f32>,
+    /// Beam and gobo presets by name, for a lighting item's beam clips.
+    pub beams: std::collections::BTreeMap<String, light_show::library::Beam>,
 }
 
 /// Why a stage couldn't be read.
@@ -139,6 +141,7 @@ impl Stage {
             palettes,
             roles,
             profile,
+            beams: std::collections::BTreeMap::new(),
         })
     }
 
@@ -167,7 +170,9 @@ impl Stage {
                 .collect(),
         );
         let (profile, palettes) = light_show::contract::library_from_contract(&show.library).unwrap_or_default();
+        let beams = light_show::contract::beams_from_contract(&show.library).unwrap_or_default();
         Stage {
+            beams,
             defaults: table.defaults(),
             table,
             groups: patch.groups().to_vec(),

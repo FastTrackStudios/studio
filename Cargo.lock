@@ -14172,9 +14172,11 @@ dependencies = [
  "serde_json",
  "show",
  "show-player",
+ "song-map",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "track",
  "transport",
 ]
 

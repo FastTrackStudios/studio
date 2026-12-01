@@ -11,6 +11,7 @@ kind = "library"
 
 [dependencies]
 show.workspace = true
+song-map.workspace = true
 show-player.workspace = true
 lighting-item.workspace = true
 item.workspace = true
@@ -33,3 +34,4 @@ thiserror = "2"
 
 [dev-dependencies]
 lighting-data.workspace = true
+track.workspace = true

@@ -255,6 +255,7 @@ pub fn library_to_contract(profile: &crate::profile::Profile, palettes: Option<&
         bundles: profile.bundles.iter().map(|(name, bundle)| (name.clone(), json(bundle))).collect(),
         looks: profile.looks.iter().map(|(name, look)| (name.clone(), json(look))).collect(),
         tricks: profile.tricks.iter().map(|(name, tricks)| (name.clone(), json(tricks))).collect(),
+        beams: std::collections::BTreeMap::new(),
         colours: profile.colors.iter().map(json).collect(),
         palettes: palettes.map(json),
     }
@@ -291,6 +292,22 @@ pub fn library_from_contract(library: &show::Library) -> Result<(crate::profile:
         },
     };
     Ok((profile, palettes))
+}
+
+/// The beam presets a library carries, as the cue engine reads them.
+///
+/// # Errors
+/// One whose JSON doesn't read, named.
+pub fn beams_from_contract(library: &show::Library) -> Result<std::collections::BTreeMap<String, crate::library::Beam>, FromContractError> {
+    library
+        .beams
+        .iter()
+        .map(|(name, json)| {
+            serde_json::from_str(&json.0)
+                .map(|beam| (name.clone(), beam))
+                .map_err(|source| FromContractError { cue: name.clone(), source })
+        })
+        .collect()
 }
 
 /// A venue's role bindings as the `patch` contract carries them.

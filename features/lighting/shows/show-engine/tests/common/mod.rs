@@ -65,7 +65,7 @@ pub fn resolved(list: &CueList, sections: &[Section], tempo: &TempoMap) -> CueLi
     let mut list = list.clone();
     list.resolve_positions(&SongMap {
         name: String::new(),
-        tempo: song_map::TempoMap::constant(tempo.bpm, song_map::TimeSignature::default()),
+        tempo: show_cook::list::song_tempo(tempo),
         sections: sections.to_vec(),
     });
     list
@@ -76,8 +76,11 @@ pub fn resolved(list: &CueList, sections: &[Section], tempo: &TempoMap) -> CueLi
 /// the song player's clock set and sought, every playback ticked, the
 /// stack folded over the rest values and encoded with the song's intents
 /// (`ignition` `Follower::follow`, `ignition-viz` `tick_playback`,
-/// `apply_output`).
+/// `apply_output`), the list's triggers with it.
 pub fn reference(stage: &Stage, list: &CueList, tempo: &TempoMap, hz: u32, frames: u64) -> Vec<Universes> {
+    let song_tempo = show_cook::list::song_tempo(tempo);
+    let mut triggers = light_show::TriggerBus::new(list.triggers.clone());
+    let mut last_cue = None;
     let mut playbacks = Playbacks::new();
     playbacks.push(Class::Song, CuePlayer::from_list(list));
     let mut speeds: HashMap<String, f32> = HashMap::from([("Tap".to_string(), 120.0), ("Song".to_string(), 120.0)]);
@@ -89,7 +92,10 @@ pub fn reference(stage: &Stage, list: &CueList, tempo: &TempoMap, hz: u32, frame
         let (secs, bpm, dt) = (at.0 as f32, tempo.tempo_at(at) as f32, last.map_or(0.0, |l| (at.0 - l) as f32));
         last = Some(at.0);
         speeds.insert("Song".to_string(), bpm);
-        let show = stage.show(&speeds);
+        let show = light_show::Show {
+            tempo: Some(&song_tempo),
+            ..stage.show(&speeds)
+        };
         let bar = tempo.bar_at(at);
         let bars = Bars {
             bar: bar.bar as u32,
@@ -98,8 +104,21 @@ pub fn reference(stage: &Stage, list: &CueList, tempo: &TempoMap, hz: u32, frame
         let song = playbacks.of_class(Class::Song).unwrap();
         song.set_clock(secs);
         song.seek(bars, &show);
+        triggers.advance(bars, secs);
+        let song = playbacks.of_class(Class::Song).unwrap();
+        let (now, clock) = (song.current_index(), song.clock());
+        if now != last_cue {
+            triggers.release();
+            last_cue = now;
+        }
+        let ringing = triggers.output(&show, clock);
         playbacks.tick(dt);
-        let values = playbacks.output_with_defaults(&show, &HashSet::new(), &stage.defaults);
+        let keys: HashSet<_> = ringing.keys().cloned().collect();
+        let mut values = playbacks.output_with_defaults(&show, &keys, &stage.defaults);
+        for (key, delta) in ringing {
+            *values.entry(key).or_insert(0.0) += delta;
+        }
+        triggers.retire(&show, clock);
         let intents = playbacks.of_class(Class::Song).unwrap().output_intents(&show);
         let mut universes = Universes::new();
         universes.set_channels(encode(

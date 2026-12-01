@@ -57,6 +57,7 @@ fn a_show_carried_in_the_project_plays_as_it_does_at_the_venue() {
                 rate: RATE,
                 hz: 40,
                 master: 1.0,
+                song: None,
             },
             0,
             600,

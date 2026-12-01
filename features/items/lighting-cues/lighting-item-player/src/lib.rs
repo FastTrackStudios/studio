@@ -22,6 +22,7 @@
 //! this is built for.
 
 use std::{
+    collections::BTreeMap,
     sync::{Arc, Mutex, PoisonError, RwLock, Weak},
     time::{Duration, Instant},
 };
@@ -33,6 +34,8 @@ use item::{Item, ItemPlayer, KindPlayer, Song};
 use processor::{Inputs, Outputs, Port, Processor};
 use show_cook::items::{ItemsSource, Lists, lists};
 use show_cook::{Cooked, Cooker, Player, Source, Stage};
+use tempo_map::TempoMap;
+use track::TrackId;
 use time::{Block, SampleRate};
 use transport::Timeline;
 
@@ -124,13 +127,28 @@ pub struct Lighting {
     pub lists: Arc<Lists>,
 }
 
-/// Where every lighting player finds what items play against; the
-/// assembly sets it from the project. Also where every player's cook is
-/// known, so one can wait for all of them. Cheap to clone.
+/// Where every lighting player finds what items play against, and where
+/// the players of all tracks meet: the assembly sets it from the project.
+/// Cheap to clone.
+///
+/// **Several lighting tracks** play as one show: the player of the
+/// lowest-numbered track holding lighting items (the leader) cooks every
+/// track's items together, so their clips stack by the item rule (by
+/// priority, then tracks top to bottom as lanes are: a later one on top, a
+/// dimmer the higher within one priority), and the other players send
+/// nothing (they don't bring down what the leader sends).
 #[derive(Clone, Default)]
 pub struct LightingSource {
     lighting: Arc<RwLock<Arc<Lighting>>>,
-    cooks: Arc<Mutex<Vec<Weak<Cooker>>>>,
+    shared: Arc<Mutex<Shared>>,
+}
+
+#[derive(Default)]
+struct Shared {
+    /// Every track's lighting items, as each player last followed them.
+    items: BTreeMap<TrackId, Vec<Item>>,
+    tempo: Option<TempoMap>,
+    players: Vec<Weak<Core>>,
 }
 
 impl LightingSource {
@@ -148,21 +166,82 @@ impl LightingSource {
         self.lighting.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Block until every lighting player's newest change is cooked whole
     /// and handed over, for at most `within`. `false` if one wasn't.
     #[must_use]
     pub fn wait_cooked(&self, within: Duration) -> bool {
         let deadline = Instant::now() + within;
-        let cooks: Vec<Arc<Cooker>> = {
-            let mut cooks = self.cooks.lock().unwrap_or_else(PoisonError::into_inner);
-            cooks.retain(|cook| cook.strong_count() > 0);
-            cooks.iter().filter_map(Weak::upgrade).collect()
+        let players: Vec<Arc<Core>> = {
+            let mut shared = self.lock();
+            shared.players.retain(|player| player.strong_count() > 0);
+            shared.players.iter().filter_map(Weak::upgrade).collect()
         };
-        cooks.iter().all(|cook| cook.wait(deadline.saturating_duration_since(Instant::now())))
+        players.iter().all(|player| player.cooker.wait(deadline.saturating_duration_since(Instant::now())))
     }
 
-    fn known(&self, cook: &Arc<Cooker>) {
-        self.cooks.lock().unwrap_or_else(PoisonError::into_inner).push(Arc::downgrade(cook));
+    /// `core` follows `items` (its track's): the leader cooks every track's
+    /// items; the rest are silent.
+    fn follow(&self, core: &Arc<Core>, items: &[&Item], tempo: &TempoMap) {
+        let mut shared = self.lock();
+        let mut own = core.track.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(track) = items.first().map(|item| item.track) {
+            *own = Some(track);
+        }
+        if let Some(track) = *own {
+            if items.is_empty() {
+                shared.items.remove(&track);
+            } else {
+                shared.items.insert(track, items.iter().map(|item| (*item).clone()).collect());
+            }
+        }
+        drop(own);
+        shared.tempo = Some(tempo.clone());
+        shared.players.retain(|player| player.strong_count() > 0);
+        let leader = shared.items.keys().next().copied();
+        let all: Vec<Item> = shared.items.values().flatten().cloned().collect();
+        let players: Vec<Arc<Core>> = shared.players.iter().filter_map(Weak::upgrade).collect();
+        let tempo = shared.tempo.clone().unwrap_or_else(|| tempo.clone());
+        drop(shared);
+        let lighting = self.get();
+        for player in players {
+            let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
+            if track.is_some() && track == leader {
+                let source: Arc<dyn Source> = Arc::new(ItemsSource {
+                    stage: lighting.stage.clone(),
+                    lists: lighting.lists.clone(),
+                    items: all.clone(),
+                    tempo: tempo.clone(),
+                    rate: player.rate,
+                    hz: player.hz,
+                });
+                player.cooker.cook(source, player.controller.frame());
+            } else {
+                player.silence(lighting.stage.table.universes());
+            }
+        }
+    }
+}
+
+/// One player's shared part.
+struct Core {
+    controller: Arc<LightingItemPlayerController>,
+    cooker: Cooker,
+    rate: SampleRate,
+    hz: u32,
+    /// The track it plays, once it has followed an item.
+    track: Mutex<Option<TrackId>>,
+}
+
+impl Core {
+    /// Send nothing from now on, without bringing down what was sent.
+    fn silence(&self, universes: Vec<u16>) {
+        self.cooker.cancel();
+        // The universes it had, and no frames: nothing more is sent.
+        let _ = self.controller.publish(Box::new(Cooked::empty(self.rate.hz(), self.hz, universes, 0, 0)));
     }
 }
 
@@ -193,12 +272,10 @@ impl KindPlayer for LightingItems {
 }
 
 /// Follows one track's lighting items: every change cooked on its own
-/// thread, the chunks at the playhead first.
+/// thread, the chunks at the playhead first (by the leader of the tracks;
+/// see [`LightingSource`]).
 pub struct Follower {
-    controller: Arc<LightingItemPlayerController>,
-    cooker: Arc<Cooker>,
-    rate: SampleRate,
-    hz: u32,
+    core: Arc<Core>,
     source: LightingSource,
 }
 
@@ -207,39 +284,31 @@ impl Follower {
     pub fn new(controller: LightingItemPlayerController, rate: SampleRate, hz: u32, source: LightingSource) -> Follower {
         let controller = Arc::new(controller);
         let publishing = controller.clone();
-        let cooker = Arc::new(Cooker::start(Box::new(move |cooked| publishing.publish(cooked))));
-        source.known(&cooker);
-        Follower {
+        let core = Arc::new(Core {
+            cooker: Cooker::start(Box::new(move |cooked| publishing.publish(cooked))),
             controller,
-            cooker,
             rate,
             hz,
-            source,
-        }
+            track: Mutex::new(None),
+        });
+        source.lock().players.push(Arc::downgrade(&core));
+        Follower { core, source }
     }
 
     pub fn controller(&self) -> &LightingItemPlayerController {
-        &self.controller
+        &self.core.controller
     }
 
-    /// Block until the newest change is cooked whole and handed over.
+    /// Block until every lighting player's newest change is cooked whole
+    /// and handed over (the leader may cook this track's items).
     #[must_use]
     pub fn wait_cooked(&self, within: Duration) -> bool {
-        self.cooker.wait(within)
+        self.source.wait_cooked(within)
     }
 }
 
 impl ItemPlayer for Follower {
     fn follow(&self, items: &[&Item], song: &Song<'_>) {
-        let lighting = self.source.get();
-        let source: Arc<dyn Source> = Arc::new(ItemsSource {
-            stage: lighting.stage.clone(),
-            lists: lighting.lists.clone(),
-            items: items.iter().map(|item| (*item).clone()).collect(),
-            tempo: song.tempo.clone(),
-            rate: self.rate,
-            hz: self.hz,
-        });
-        self.cooker.cook(source, self.controller.frame());
+        self.source.follow(&self.core, items, song.tempo);
     }
 }
