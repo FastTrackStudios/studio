@@ -23,6 +23,8 @@ strip-art.workspace = true
 # The window's look, every colour the mixer draws.
 theme.workspace = true
 audio-controls.workspace = true
+# The meters' scale (a strip's meter fields).
+level-scale.workspace = true
 dioxus.workspace = true
 lucide-dioxus.workspace = true
 tracing.workspace = true

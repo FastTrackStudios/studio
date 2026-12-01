@@ -5,7 +5,7 @@
       <Rectangle name="Edge" w=1 h=400 bind:h="h" bind:fill="track.edge" bind:visible="track.has_edge" />
       <Rectangle name="Selected" w=86 h=2 bind:fill="$accent" bind:w="w" bind:visible="track.selected && !ui.rack" />
       <Rectangle name="Band" y=33 w=86 h=87 bind:w="w" bind:y="0" bind:h="98" bind:fill="track.tint" />
-      <Frame name="Input" x=6 w=75 h=16 bind:x="6" bind:y="((h - 12 - 26) - 16) - 19" bind:w="(w >= 172 ? 86 : w) - 12" bind:visible="!ui.mixing && ((w >= 172 ? 86 : w) >= 78)" fill="#0a0a0c">
+      <Frame name="Input" x=6 w=75 h=16 bind:x="6" bind:y="((h - 12 - 26) - 16) - 19" bind:w="(w >= 172 ? 86 : w) - 12" bind:visible="!ui.mixing && ((w >= 172 ? 86 : w) >= 78) && h >= 340" fill="#0a0a0c">
         <Text name="Label" x=3 y=2.5 w=400 h=14 size=10 fill="#a1a1aa" bind:text="track.input">Input</Text>
         <Vector name="Caret" y=6 w=7 h=4 geometry="M 0 0 L 7 0 L 3.5 4 Z" fill="#71717a" bind:x="pw - 9" />
       </Frame>

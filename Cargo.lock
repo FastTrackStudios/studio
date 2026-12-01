@@ -10085,6 +10085,7 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "effect-chains",
+ "level-scale",
  "lucide-dioxus",
  "mixer",
  "mixer-store",

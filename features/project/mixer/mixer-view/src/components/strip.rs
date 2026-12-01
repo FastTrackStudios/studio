@@ -1,0 +1,259 @@
+//! One mixer channel strip, drawn by the look's pack (`mcp.strip`).
+//!
+//! The view says what the strip shows (its track, its height, its meter's
+//! levels) and does what its hit areas are pressed for; the pack decides
+//! how the strip looks and where every control sits. A hit area the page
+//! places (`@mute`) is a box with that name (`data-control="mute"`) that
+//! takes the press: what scripts point at. (Old Studio drew this strip
+//! from a pack the same way: `skin::fields`, `6985ad98f`
+//! `kit/daw-view-kit/src/skin/mod.rs`.)
+
+use std::rc::Rc;
+
+use ::theme::current::use_look;
+use ::theme::look::{Color, Look};
+use ::theme::pages::{Drawn, Values};
+use mixer::Levels;
+use mixer_view_model::Strip as Track;
+use mixer_view_model::gesture::{self, Feel};
+use mixer_view_model::input::record_input_name;
+
+use crate::controls::{Held, commit, run, use_execute, use_live_track, use_track_store};
+use crate::core::sensitivity::DragSensitivity;
+use crate::prelude::*;
+
+/// A fader held, until it's let go: the strip it's on, where it was grabbed
+/// and the gain it had. The mixer panel provides it and follows the
+/// pointer; a strip with no panel above it follows the pointer itself.
+#[derive(Clone, Copy)]
+pub struct FaderHeld(pub Signal<Option<(String, f32, f64)>>);
+
+/// The page a strip is drawn by.
+const STRIP: &str = "mcp.strip";
+
+/// What a strip's controls are called in its page (`@name`) and to a script
+/// (`data-control`): the same word.
+const CONTROLS: &[&str] = &["fader", "pan", "mute", "solo", "arm", "monitor", "fx", "routing", "name", "folder", "clip"];
+
+/// A strip's width: the pack's `mcp.strip` as it drew it.
+#[must_use]
+pub fn strip_width(look: &Look) -> f32 {
+    look.pages.theme_of(STRIP).and_then(|t| t.authored_size(STRIP)).map_or(86.0, |(w, _)| w as f32)
+}
+
+/// A meter reading (amplitude) as a meter's travel, 0 to 1: the meters'
+/// scale (`level-scale`).
+fn travel(level: f32) -> f64 {
+    let db = 20.0 * f64::from(level.max(1e-6)).log10();
+    level_scale::meter_norm(db).clamp(0.0, 1.0)
+}
+
+/// `track`'s fields for `mcp.strip`: what the spec lists for it.
+fn strip_values(look: &Look, track: &Track, height: f32, levels: Levels, hover: Option<&'static str>) -> Values {
+    let own = track.color.map(|c| Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
+    let colour = look.track(own);
+    let tint = own.map_or(look.mixer.strip, |_| colour.mix(Color::rgb(0, 0, 0), 0.3));
+    let db = if track.volume > 0.0 { 20.0 * track.volume.log10() } else { f64::NEG_INFINITY };
+    let label = if db.is_finite() { format!("{db:.1}") } else { "-inf".to_owned() };
+    let peak = levels.hold_left.max(levels.hold_right);
+    Values::new()
+        .text("track.name", &track.name)
+        .text("track.label", &track.name)
+        .num("track.label_size", 11.0)
+        .num("track.number", f64::from(track.index + 1))
+        .color("track.color", colour)
+        .flag("track.has_color", own.is_some())
+        .flag("track.selected", track.selected)
+        .flag("track.folder", track.is_folder)
+        .flag("track.collapsed", false)
+        .num("track.depth", f64::from(track.depth))
+        .text("track.input", &record_input_name(track.record_input))
+        .color("track.ground", look.mixer.strip)
+        .flag("track.has_edge", track.selected)
+        .color("track.edge", look.tcp.selected)
+        .color("track.tint", tint)
+        .color("track.band", own.map_or(look.tcp.rail, |_| colour))
+        .flag("track.parent_send", track.parent_send)
+        .flag("ui.rack", false)
+        .num("mixer.h", f64::from(height))
+        // The rewrite's mixer has no modes (old Studio's Mix and Record): the
+        // whole strip, its input included.
+        .flag("ui.mixing", false)
+        .flag("ui.recording", true)
+        .flag("track.mute", track.muted)
+        .flag("track.solo", track.soloed)
+        .flag("track.armed", track.armed)
+        .num(
+            "track.monitor",
+            match track.input_monitor {
+                mixer::Monitoring::Off => 0.0,
+                mixer::Monitoring::On => 1.0,
+                _ => 2.0,
+            },
+        )
+        .flag("track.phase", track.phase_inverted)
+        .num("track.fader", mixer_view_model::fader::fader_position(track.volume))
+        .num("track.volume", track.volume)
+        .num("track.pan", track.pan.clamp(-1.0, 1.0))
+        .num("track.fx", f64::from(track.fx_count))
+        .num("track.sends", f64::from(track.send_count))
+        .num("track.receives", f64::from(track.receive_count))
+        .text("track.volume_label", &label)
+        .num("track.volume_label_w", label.chars().count() as f64 * 5.5 + 6.0)
+        .num("meter.left", travel(levels.peak_left))
+        .num("meter.right", travel(levels.peak_right))
+        .num("meter.hold_left", travel(levels.hold_left))
+        .num("meter.hold_right", travel(levels.hold_right))
+        .num("meter.peak", travel(peak))
+        .flag("meter.clip", levels.clips > 0)
+        .text("ui.hover", hover.unwrap_or(""))
+        .text("ui.pressed", "")
+}
+
+/// One channel strip, drawn by the pack's `mcp.strip` at `height`.
+#[component]
+pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Option<EventHandler<()>>) -> Element {
+    // The store first (a dragged value shows as it moves), the prop as the seed.
+    let live = use_live_track(&track);
+    let live = live.read();
+    let mut track = live.as_ref().unwrap_or(&track).clone();
+    let store = use_track_store();
+    let execute = use_execute();
+    let mut drafts = store.drafts();
+    if let Some(volume) = drafts.volume(&track.guid) {
+        track.volume = volume;
+    }
+    let look = use_look();
+    let meters = mixer_store::use_meters();
+    let guid = track.guid.clone();
+    let signal = use_memo(use_reactive!(|guid| meters.signal(&guid)));
+    let levels = signal()();
+    let mut hover = use_signal(|| None::<&'static str>);
+    // The fader held: the panel's, or this strip's own when it has none.
+    let own = use_signal(|| None::<(String, f32, f64)>);
+    let mut held = try_use_context::<FaderHeld>().map_or(own, |panel| panel.0);
+    let width = strip_width(&look);
+    let values = strip_values(&look, &track, height, levels, hover());
+    let drawn: Rc<Drawn> = Rc::new(
+        look.pages
+            .draw(STRIP, (f64::from(width), f64::from(height)), &values, &format!("mcp{}", track.guid), look.chrome.text, &mut |_, _| String::new())
+            .unwrap_or_else(|| Drawn { svg: String::new(), targets: Vec::new(), slots: Vec::new(), inks: Vec::new() }),
+    );
+    let feel = DragSensitivity::DEFAULT;
+    let feel = Feel { normal_pixels: feel.normal_pixels, fine_multiplier: feel.fine_multiplier };
+    let panel = try_use_context::<FaderHeld>().map(|_| ());
+    let release = move || {
+        if let Some((guid, ..)) = held.take() {
+            commit(execute, drafts, &guid, Held::Volume);
+        }
+    };
+    let mut release_up = release.clone();
+    let mut release_leave = release;
+
+    rsx! {
+        div {
+            "data-strip": "{track.guid}",
+            "data-track-name": "{track.name}",
+            style: "position:relative; flex:0 0 auto; width:{width}px; height:{height}px; user-select:none;",
+            // A strip with no panel above it follows the pointer itself.
+            onmousemove: move |evt: MouseEvent| {
+                if let (Some((guid, grab_y, grab_gain)), true) = (held.peek().clone(), panel.is_none()) {
+                    let y = evt.client_coordinates().y as f32;
+                    drafts.set_volume(&guid, gesture::drag_gain(grab_gain, grab_y, y, evt.modifiers().shift(), feel));
+                }
+            },
+            onmouseup: move |_| {
+                if panel.is_none() {
+                    release_up();
+                }
+            },
+            onmouseleave: move |_| {
+                if panel.is_none() {
+                    release_leave();
+                }
+            },
+            div {
+                style: "position:absolute; left:0; top:0; line-height:0; pointer-events:none;",
+                dangerous_inner_html: "{drawn.svg}",
+            }
+            for name in CONTROLS.iter().copied().filter(|name| drawn.target(name).is_some()) {
+                {
+                    let at = drawn.target(name).unwrap_or_default();
+                    let track = track.clone();
+                    rsx! {
+                        div {
+                            key: "{name}",
+                            "data-control": "{name}",
+                            style: "position:absolute; left:{at.x0}px; top:{at.y0}px; width:{at.width()}px; height:{at.height()}px; cursor:{cursor(name)};",
+                            onmouseenter: move |_| hover.set(Some(name)),
+                            onmouseleave: move |_| hover.set(None),
+                            onmousedown: move |evt: MouseEvent| match name {
+                                "fader" => held.set(Some((track.guid.clone(), evt.client_coordinates().y as f32, track.volume))),
+                                "mute" => run(execute, "mute", gesture::toggle_mute(&track)),
+                                "solo" => run(execute, "solo", gesture::toggle_solo(&track)),
+                                "arm" => run(execute, "arm", gesture::toggle_arm(&track)),
+                                "monitor" => run(execute, "monitor", gesture::step_monitoring(&track)),
+                                "routing" => run(execute, "routing", gesture::toggle_parent_send(&track)),
+                                "folder" => {
+                                    if let Some(toggle) = onfoldertoggle {
+                                        toggle.call(());
+                                    }
+                                }
+                                _ => {}
+                            },
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The pointer over a control.
+fn cursor(name: &str) -> &'static str {
+    match name {
+        "fader" | "pan" => "ns-resize",
+        "name" => "text",
+        _ => "pointer",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_control_and_field_is_one_the_spec_lists_for_the_strip() {
+        let part = ::theme::spec::part(STRIP).expect("the spec's strip");
+        for name in CONTROLS {
+            assert!(part.targets.contains(name), "@{name} is not in the spec's mcp.strip");
+        }
+        let look = ::theme::Look::fts();
+        let track = Track::new(track::TrackId(1), 0, "Kick");
+        for name in strip_values(&look, &track, 371.0, Levels::default(), None).named() {
+            assert!(part.fields.contains(&name), "the strip hands {name}, which the spec doesn't list for mcp.strip");
+        }
+    }
+
+    #[test]
+    fn the_readout_is_the_gain_in_decibels() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Kick");
+        let readout = |track: &Track| strip_values(&look, track, 371.0, Levels::default(), None).key();
+        assert!(readout(&track).contains("\"0.0\""), "unity reads 0.0");
+        track.volume = 0.5;
+        assert!(readout(&track).contains("\"-6.0\""), "half the gain reads -6.0");
+    }
+
+    #[test]
+    fn fts_places_the_controls_a_script_points_at() {
+        let look = ::theme::Look::fts();
+        let track = Track::new(track::TrackId(1), 0, "Kick");
+        let values = strip_values(&look, &track, 371.0, Levels::default(), None);
+        let drawn = look.pages.draw(STRIP, (86.0, 371.0), &values, "k", look.chrome.text, &mut |_, _| String::new()).expect("FTS draws the strip");
+        for name in ["fader", "mute", "solo"] {
+            assert!(drawn.target(name).is_some(), "FTS's strip places @{name}");
+        }
+        assert!(drawn.svg.contains("Kick"), "its name");
+    }
+}

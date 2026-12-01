@@ -426,6 +426,16 @@ const fn component(name: &'static str, doc: &'static str) -> Part {
     Part { name, kind: PartKind::Component, family: false, doc, fields: &[], targets: &[], slots: &[] }
 }
 
+/// What a mixer strip binds.
+const MCP_STRIP: &[&str] = &[
+    "track.name", "track.label", "track.label_size", "track.number", "track.color", "track.has_color", "track.selected", "track.folder",
+    "track.collapsed", "track.depth", "track.input", "track.ground", "track.has_edge", "track.edge", "track.tint", "track.band",
+    "track.parent_send", "ui.rack", "mixer.h", "ui.mixing", "ui.recording", "track.mute", "track.solo", "track.armed", "track.monitor",
+    "track.phase", "track.fader", "track.volume", "track.pan", "track.fx", "track.sends", "track.receives", "track.volume_label",
+    "track.volume_label_w", "meter.left", "meter.right", "meter.hold_left", "meter.hold_right", "meter.peak", "meter.clip", "ui.hover",
+    "ui.pressed",
+];
+
 /// What a track panel row binds.
 const TCP_ROW: &[&str] = &[
     "track.name", "track.number", "track.color", "track.has_color", "track.selected", "track.folder", "track.collapsed", "track.depth",
@@ -455,9 +465,9 @@ const ITEM_TARGETS: &[&str] = &["start", "end", "fade-in", "fade-out"];
 /// Every part.
 pub const PARTS: &[Part] = &[
     // ── the mixer ─────────────────────────────────────────────────────
-    page("mcp.strip", "one mixer channel strip"),
+    drawn("mcp.strip", "one mixer channel strip, the mixer's height", MCP_STRIP, &["fader", "pan", "mute", "solo", "arm", "monitor", "fx", "routing", "name", "folder", "clip"], &[]),
     page("mcp.rackback", "behind a strip's FX rack"),
-    page("mcp.step", "one folder step under a nested strip"),
+    drawn("mcp.step", "one folder step over a nested strip", &["folder.tint", "folder.level"], &[], &[]),
     page("rails", "the mixer's rails"),
     page("rail.button", "one rail button"),
     page("rack.unit", "one unit of the FX rack"),
