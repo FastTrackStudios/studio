@@ -137,7 +137,7 @@ fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
 }
 
 #[test]
-fn empty_items_are_left_out_and_midi_ones_kept_and_said_so() {
+fn empty_items_are_left_out_and_midi_ones_kept() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME T\n    <ITEM\n      POSITION 0\n      LENGTH 1\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n      >\n    >\n    <ITEM\n      POSITION 1\n      LENGTH 1\n      <SOURCE EMPTY\n      >\n    >\n    <ITEM\n      POSITION 2\n      LENGTH 0\n      <SOURCE WAVE\n        FILE \"a.wav\"\n      >\n    >\n  >\n>\n";
     let (state, notes) = opened(file);
     assert_eq!(state.items.all().len(), 1);
@@ -145,7 +145,6 @@ fn empty_items_are_left_out_and_midi_ones_kept_and_said_so() {
     assert_eq!(
         whats(&notes),
         [
-            &What::Midi,
             &What::NoAudio { source: "Empty".into() },
             &What::Unplayable { length: 0.0 }
         ]
@@ -456,7 +455,7 @@ fn a_midi_item_carries_its_notes_events_length_and_own_tempo() {
     assert!(bodies.contains(&&midi_item::Body::Text { kind: midi_item::TextKind::Marker, text: "Am7".into() }));
     assert!(bodies.contains(&&midi_item::Body::Sysex { bytes: vec![0xf0, 0x7e, 0x01, 0xf7] }));
     assert_eq!(item.ruler, timebase::Ruler::from_igntempo(true, 90.0, 3, 4));
-    assert_eq!(whats(&notes), [&What::Midi, &What::LoopSource]);
+    assert!(notes.is_empty(), "a MIDI item and its loop are carried and played: {notes:#?}");
 }
 
 #[test]

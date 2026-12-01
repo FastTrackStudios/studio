@@ -124,9 +124,11 @@ pub enum What {
     GainClamped { gain: f64 },
     /// Items outside any track.
     ItemsOutsideTracks { count: usize },
-    /// A MIDI item: carried, with its notes and events, but silent until
-    /// its player is built (`items/midi`).
-    Midi,
+    /// A take's own colour (`TAKECOLOR`): no take holds one (`items/item`).
+    TakeColor,
+    /// Pooled MIDI (`POOLEDEVTS`): each item keeps its own copy of the
+    /// events, so editing one no longer edits the others (`items/midi`).
+    PooledMidi,
     /// An item with no audio to play: empty, a section of another source, or no source.
     NoAudio { source: String },
     /// A video item's sound: REAPER plays a video file's sound from the
@@ -368,7 +370,9 @@ fn carried_item(
             notes.add(place, What::Undecoded { format: format!("{format:?}") });
         }
         SourceType::Midi => {
-            notes.add(place, What::Midi);
+            if source.midi_data.as_ref().is_some_and(|midi| midi.pooled_evts_guid.is_some()) {
+                notes.add(place, What::PooledMidi);
+            }
             // A MIDI item's other takes: no MIDI take content yet.
             if from.takes.len() > 1 {
                 notes.add(place, What::Takes { count: from.takes.len() });
@@ -479,8 +483,13 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
     if item.offset < 0.0 {
         before_its_source(item, place, notes);
     }
-    if from.loop_source {
+    // The MIDI player loops; the audio player doesn't yet.
+    let midi = take.source.as_ref().is_some_and(|source| source.source_type == SourceType::Midi);
+    if from.loop_source && !midi {
         notes.add(place, What::LoopSource);
+    }
+    if from.takes.iter().any(|take| take.take_color.is_some_and(|native| carry::color(native).is_some())) {
+        notes.add(place, What::TakeColor);
     }
     if !take.stretch_markers.is_empty() {
         notes.add(place, What::StretchMarkers { count: take.stretch_markers.len() });
@@ -506,8 +515,9 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
         format @ (SourceType::Flac | SourceType::Mp3 | SourceType::Vorbis) => {
             notes.add(place, What::Undecoded { format: format!("{format:?}") });
         }
+        // A MIDI take of an audio item plays no audio.
         SourceType::Midi => {
-            notes.add(place, What::Midi);
+            notes.add(place, What::NoAudio { source: "Midi".into() });
             return None;
         }
         other @ (SourceType::Empty | SourceType::Video | SourceType::Section | SourceType::Unknown(_)) => {
