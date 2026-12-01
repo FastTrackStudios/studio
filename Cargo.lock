@@ -9608,6 +9608,7 @@ dependencies = [
 name = "midi-ports"
 version = "0.1.0"
 dependencies = [
+ "alsa",
  "architect",
  "midi",
  "midi-device",

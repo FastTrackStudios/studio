@@ -5,10 +5,15 @@
 //! - **Ports** are listed again whenever the state is asked for
 //!   ([`MidiPorts::rescan`]): a port that appeared is plugged in, one that
 //!   went is unplugged, its settings kept. A port's id is its direction
-//!   and name (`in:IAC Bus 1`; a second port of the same name `… (2)`):
-//!   the one thing every backend keeps when a device is plugged back in
-//!   (CoreMIDI's unique ids are new for every virtual port, ALSA's client
-//!   and port numbers change, WinMM has none).
+//!   and lasting name ([`naming`]), the one thing every backend keeps when
+//!   a device is plugged back in (CoreMIDI's unique ids are new for every
+//!   virtual port, ALSA's client and port numbers change, WinMM's device
+//!   paths name the USB socket): `in:IAC Bus 1` on CoreMIDI and WinMM,
+//!   `in:Keystation 49:Keystation 49 MIDI 1` (client and port) on ALSA.
+//!   A second port of the same lasting name is `… (2)`; a port keeps its
+//!   id for as long as it stays plugged in ([`ids::assign`]), and one
+//!   plugged in takes the lowest number free, so two identical devices
+//!   keep apart while one of them is away.
 //! - **An input is opened only while it's on** (WinMM's inputs are one
 //!   program's at a time). Its callback ([`Arrivals::arrive`]) runs each
 //!   message through the input's settings, stamps it with the [`Clock`]
@@ -28,8 +33,10 @@
 //! split over packets; sysex isn't carried.)
 
 pub mod clock;
+pub mod ids;
 pub mod lead;
 pub mod live;
+mod naming;
 pub mod queues;
 pub mod settings;
 pub mod stamp;
@@ -51,19 +58,21 @@ pub use queues::{Arrivals, INPUT_SLOTS, InputReader, OUTPUT_SLOTS, OutputWriter,
 /// How long the sender thread rests between looks at its queue.
 const SENDER_REST: Duration = Duration::from_micros(500);
 
+/// The opened outputs, by slot: the sender's and the control side's.
+type Outputs = Arc<Mutex<Vec<Option<MidiOutputConnection>>>>;
+
 /// The computer's MIDI ports.
 pub struct MidiPorts {
     client: String,
     clock: Clock,
     inner: Mutex<Inner>,
-    outputs: Arc<Mutex<Vec<Option<MidiOutputConnection>>>>,
+    outputs: Outputs,
     reader: Mutex<Option<InputReader>>,
     writer: Mutex<Option<OutputWriter>>,
     dropped_in: Arc<AtomicU64>,
     dropped_out: Arc<AtomicU64>,
     arrived: Arc<AtomicU64>,
-    stop: Arc<AtomicBool>,
-    sender: Option<JoinHandle<()>>,
+    sending: Sending,
     /// Inputs listened to on the control side (a surface, a clock
     /// followed), by port.
     listening: Mutex<BTreeMap<PortId, MidiInputConnection<Listener>>>,
@@ -77,8 +86,45 @@ struct Listener {
     count: Arc<AtomicU64>,
 }
 
+/// Who sends the audio thread's messages when they're due.
+enum Sending {
+    /// A thread of its own, looking every [`SENDER_REST`].
+    Thread { stop: Arc<AtomicBool>, thread: Option<JoinHandle<()>> },
+    /// Whoever calls [`MidiPorts::send_due`].
+    Stepped(Mutex<Sender>),
+}
+
+/// The audio thread's queued messages, and the outputs they leave by.
+struct Sender {
+    outgoing: rtrb::Consumer<queues::Outgoing>,
+    outputs: Outputs,
+}
+
+impl Sender {
+    /// Send every queued message due by `now_us`, in order; how many.
+    fn send_due(&mut self, now_us: u64) -> usize {
+        let mut sent = 0;
+        while let Ok(message) = self.outgoing.peek() {
+            if message.due_us > now_us {
+                break;
+            }
+            let message = *message;
+            let _ = self.outgoing.pop();
+            let len = stamp::message_len(message.bytes[0]);
+            if let Some(Some(connection)) = lock(&self.outputs).get_mut(usize::from(message.slot)) {
+                let _ = connection.send(&message.bytes[..len]);
+            }
+            sent += 1;
+        }
+        sent
+    }
+}
+
 struct Inner {
     state: MidiState,
+    /// Each present port's id, by the backend's handle on it while it's
+    /// plugged in ([`ids::assign`]): inputs, outputs.
+    present: (BTreeMap<String, PortId>, BTreeMap<String, PortId>),
     input_slots: BTreeMap<PortId, usize>,
     output_slots: BTreeMap<PortId, usize>,
     settings: [Arc<AtomicU64>; INPUT_SLOTS],
@@ -100,69 +146,45 @@ struct Listed {
     outputs: Vec<(PortInfo, MidiOutputPort)>,
 }
 
-/// Whether port names end in ALSA's client and port numbers.
-const ALSA: bool = cfg!(target_os = "linux");
-
-/// A port's name without the client and port numbers ALSA ends it with
-/// (`Keystation:Keystation MIDI 1 24:0`): they change when it's plugged
-/// in again. Other backends' names are kept whole.
-fn lasting_name(name: &str, alsa: bool) -> &str {
-    if !alsa {
-        return name;
-    }
-    let Some((rest, numbers)) = name.rsplit_once(' ') else { return name };
-    let numbered = numbers
-        .split_once(':')
-        .is_some_and(|(client, port)| !client.is_empty() && !port.is_empty() && client.chars().chain(port.chars()).all(|c| c.is_ascii_digit()));
-    if numbered { rest } else { name }
-}
-
-/// Ids for ports in the order they're listed: direction and lasting name
-/// ([`lasting_name`]), a second of the same name numbered.
-fn ids(direction: Direction, names: &[String]) -> Vec<PortId> {
-    ids_of(direction, names, ALSA)
-}
-
-fn ids_of(direction: Direction, names: &[String], alsa: bool) -> Vec<PortId> {
-    let prefix = match direction {
-        Direction::Input => "in",
-        Direction::Output => "out",
-    };
-    let mut seen: BTreeMap<&str, u32> = BTreeMap::new();
-    names
-        .iter()
-        .map(|name| {
-            let name = lasting_name(name, alsa);
-            let count = seen.entry(name).or_insert(0);
-            *count += 1;
-            match *count {
-                1 => PortId(format!("{prefix}:{name}")),
-                n => PortId(format!("{prefix}:{name} ({n})")),
-            }
-        })
-        .collect()
-}
-
 impl MidiPorts {
-    /// The ports, as the MIDI client `client`, stamping by `clock`.
+    /// The ports, as the MIDI client `client`, stamping by `clock`; a
+    /// thread of their own sends the audio thread's messages when due.
     pub fn new(client: &str, clock: Clock) -> Result<MidiPorts, MidiDeviceError> {
+        MidiPorts::make(client, clock, true)
+    }
+
+    /// The same, sending the audio thread's messages only when
+    /// [`MidiPorts::send_due`] is called: a test steps it with its clock.
+    pub fn stepped(client: &str, clock: Clock) -> Result<MidiPorts, MidiDeviceError> {
+        MidiPorts::make(client, clock, false)
+    }
+
+    fn make(client: &str, clock: Clock, threaded: bool) -> Result<MidiPorts, MidiDeviceError> {
         let (reader, handing) = queues::reader();
         let dropped_out = Arc::new(AtomicU64::new(0));
         let (writer, outgoing) = queues::writer(dropped_out.clone());
-        let outputs = Arc::new(Mutex::new((0..OUTPUT_SLOTS).map(|_| None).collect::<Vec<_>>()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let sender = {
-            let (outputs, stop, clock) = (outputs.clone(), stop.clone(), clock.clone());
-            std::thread::Builder::new()
+        let outputs: Outputs = Arc::new(Mutex::new((0..OUTPUT_SLOTS).map(|_| None).collect()));
+        let sender = Sender {
+            outgoing,
+            outputs: outputs.clone(),
+        };
+        let sending = if threaded {
+            let stop = Arc::new(AtomicBool::new(false));
+            let (looking, clock) = (stop.clone(), clock.clone());
+            let thread = std::thread::Builder::new()
                 .name("midi out".into())
-                .spawn(move || send_when_due(outgoing, &outputs, &stop, &clock))
-                .map_err(driver)?
+                .spawn(move || send_when_due(sender, &looking, &clock))
+                .map_err(driver)?;
+            Sending::Thread { stop, thread: Some(thread) }
+        } else {
+            Sending::Stepped(Mutex::new(sender))
         };
         let ports = MidiPorts {
             client: client.to_string(),
             clock,
             inner: Mutex::new(Inner {
                 state: MidiState::default(),
+                present: Default::default(),
                 input_slots: BTreeMap::new(),
                 output_slots: BTreeMap::new(),
                 settings: std::array::from_fn(|_| Arc::new(AtomicU64::new(0))),
@@ -175,8 +197,7 @@ impl MidiPorts {
             dropped_in: Arc::new(AtomicU64::new(0)),
             dropped_out,
             arrived: Arc::new(AtomicU64::new(0)),
-            stop,
-            sender: Some(sender),
+            sending,
             listening: Mutex::new(BTreeMap::new()),
             listened: Arc::new(AtomicU64::new(0)),
         };
@@ -187,6 +208,16 @@ impl MidiPorts {
     /// The clock messages are stamped by.
     pub fn clock(&self) -> &Clock {
         &self.clock
+    }
+
+    /// Send every message the audio thread queued that's due by the clock
+    /// now; how many. `None` when a thread of their own sends them
+    /// ([`MidiPorts::new`]).
+    pub fn send_due(&self) -> Option<usize> {
+        match &self.sending {
+            Sending::Stepped(sender) => Some(lock(sender).send_due(self.clock.now_us())),
+            Sending::Thread { .. } => None,
+        }
     }
 
     /// The audio thread's end of the inputs: once.
@@ -267,33 +298,32 @@ impl MidiPorts {
         (self.dropped_in.load(Ordering::Relaxed), self.dropped_out.load(Ordering::Relaxed))
     }
 
+    /// The ports present now, each named ([`naming`]) and given its id
+    /// ([`ids::assign`]); the ids remembered for the next listing. Our own
+    /// client's ports (ALSA lists the ones midir makes to connect) aren't
+    /// devices and aren't listed.
     fn list(&self) -> Result<Listed, MidiDeviceError> {
         let input = MidiInput::new(&self.client).map_err(driver)?;
         let output = MidiOutput::new(&self.client).map_err(driver)?;
-        let in_ports = input.ports();
-        let out_ports = output.ports();
-        let in_names: Vec<String> = in_ports.iter().map(|port| input.port_name(port).unwrap_or_default()).collect();
-        let out_names: Vec<String> = out_ports.iter().map(|port| output.port_name(port).unwrap_or_default()).collect();
-        let info = |id: PortId, name: &String, direction| PortInfo {
-            id,
-            name: name.clone(),
-            direction,
-            virtual_port: false,
+        let names = naming::Names::open()?;
+        let named = |handle: String, full: Result<String, midir::PortInfoError>| {
+            full.ok().and_then(|full| names.naming(&handle, &full, &self.client)).map(|naming| (handle, naming))
         };
-        Ok(Listed {
-            inputs: ids(Direction::Input, &in_names)
-                .into_iter()
-                .zip(&in_names)
-                .zip(in_ports)
-                .map(|((id, name), port)| (info(id, name, Direction::Input), port))
-                .collect(),
-            outputs: ids(Direction::Output, &out_names)
-                .into_iter()
-                .zip(&out_names)
-                .zip(out_ports)
-                .map(|((id, name), port)| (info(id, name, Direction::Output), port))
-                .collect(),
-        })
+        let ins: Vec<_> = input
+            .ports()
+            .into_iter()
+            .filter_map(|port| named(port.id(), input.port_name(&port)).map(|named| (named, port)))
+            .collect();
+        let outs: Vec<_> = output
+            .ports()
+            .into_iter()
+            .filter_map(|port| named(port.id(), output.port_name(&port)).map(|named| (named, port)))
+            .collect();
+        let mut inner = lock(&self.inner);
+        let (inputs, present_in) = identify(Direction::Input, ins, &inner.present.0);
+        let (outputs, present_out) = identify(Direction::Output, outs, &inner.present.1);
+        inner.present = (present_in, present_out);
+        Ok(Listed { inputs, outputs })
     }
 
     /// List the ports again: those that appeared plugged in, those gone
@@ -440,30 +470,43 @@ impl MidiDevice for MidiPorts {
     }
 }
 
+/// Each listed port's [`PortInfo`] (its id by [`ids::assign`]) with
+/// midir's handle on it, and the ids by the backend's handle.
+fn identify<P>(direction: Direction, ports: Vec<((String, naming::Naming), P)>, before: &BTreeMap<String, PortId>) -> (Vec<(PortInfo, P)>, BTreeMap<String, PortId>) {
+    let keys: Vec<(&str, &str)> = ports.iter().map(|((handle, naming), _)| (handle.as_str(), naming.lasting.as_str())).collect();
+    let assigned = ids::assign(direction, &keys, before);
+    let present = keys.iter().map(|(handle, _)| (*handle).to_string()).zip(assigned.iter().cloned()).collect();
+    let listed = assigned
+        .into_iter()
+        .zip(ports)
+        .map(|(id, ((_, naming), port))| {
+            let info = PortInfo {
+                id,
+                name: naming.shown,
+                direction,
+                virtual_port: false,
+            };
+            (info, port)
+        })
+        .collect();
+    (listed, present)
+}
+
 /// The sender thread: each queued message sent to its output when due.
-fn send_when_due(mut outgoing: rtrb::Consumer<queues::Outgoing>, outputs: &Mutex<Vec<Option<MidiOutputConnection>>>, stop: &AtomicBool, clock: &Clock) {
+fn send_when_due(mut sender: Sender, stop: &AtomicBool, clock: &Clock) {
     while !stop.load(Ordering::Acquire) {
-        let now = clock.now_us();
-        while let Ok(message) = outgoing.peek() {
-            if message.due_us > now {
-                break;
-            }
-            let message = *message;
-            let _ = outgoing.pop();
-            let len = stamp::message_len(message.bytes[0]);
-            if let Some(Some(connection)) = lock(outputs).get_mut(usize::from(message.slot)) {
-                let _ = connection.send(&message.bytes[..len]);
-            }
-        }
+        sender.send_due(clock.now_us());
         std::thread::sleep(SENDER_REST);
     }
 }
 
 impl Drop for MidiPorts {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
-        if let Some(sender) = self.sender.take() {
-            let _ = sender.join();
+        if let Sending::Thread { stop, thread } = &mut self.sending {
+            stop.store(true, Ordering::Release);
+            if let Some(thread) = thread.take() {
+                let _ = thread.join();
+            }
         }
     }
 }
@@ -503,15 +546,5 @@ mod tests {
             writer.send(0, 10_000, 480, 48_000, midi::MidiEvent::note_on(5, 0, 60, 100));
         });
         assert_eq!(rig.output::<midi::Midi>(0).unwrap().len(), 1, "the note reached the track");
-    }
-
-    #[test]
-    fn a_port_s_id_is_its_direction_and_lasting_name() {
-        let alsa = ["Midi Through:Midi Through Port-0 14:0", "Keystation:Keystation MIDI 1 24:0", "Keystation:Keystation MIDI 1 28:0"].map(String::from);
-        let ids: Vec<String> = ids_of(Direction::Input, &alsa, true).into_iter().map(|id| id.0).collect();
-        assert_eq!(ids, ["in:Midi Through:Midi Through Port-0", "in:Keystation:Keystation MIDI 1", "in:Keystation:Keystation MIDI 1 (2)"]);
-        let elsewhere = ["IAC Driver Bus 1", "Ratio 3:2", "IAC Driver Bus 1"].map(String::from);
-        let ids: Vec<String> = ids_of(Direction::Output, &elsewhere, false).into_iter().map(|id| id.0).collect();
-        assert_eq!(ids, ["out:IAC Driver Bus 1", "out:Ratio 3:2", "out:IAC Driver Bus 1 (2)"], "kept whole off ALSA");
     }
 }

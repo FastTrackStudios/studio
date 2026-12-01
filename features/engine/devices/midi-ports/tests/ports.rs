@@ -6,6 +6,15 @@
 //!
 //! Every test's ports carry a name of their own: the ports are the
 //! computer's, shared by every test running at once.
+//!
+//! What waits, and why: a message to or from a virtual port crosses the
+//! OS and is handed over on midir's own thread (it has no "deliver what's
+//! pending now"), so a test waits for it, two seconds at most ([`until`]).
+//! Nothing else does: the sender is stepped by the test's clock
+//! ([`MidiPorts::stepped`]), and on ALSA a port is listed as soon as it's
+//! made and gone as soon as it's dropped (the kernel's sequencer does both
+//! before the call returns). CoreMIDI tells its server, so there the
+//! listing is waited for too (not checked here: this machine is Linux).
 
 use midi_device::{MidiDevice, MidiDeviceAction, MidiDeviceError, MidiState, PortId, PortInfo};
 use midi_ports::{Clock, MidiPorts};
@@ -39,8 +48,18 @@ impl Rig {
     }
 
     fn with_clock(clock: Clock) -> Rig {
+        Rig::of(MidiPorts::new("studio tests", clock).expect("the MIDI driver answers"))
+    }
+
+    /// Ports whose sender the test steps ([`MidiPorts::send_due`]).
+    #[cfg(unix)]
+    fn stepped(clock: Clock) -> Rig {
+        Rig::of(MidiPorts::stepped("studio tests", clock).expect("the MIDI driver answers"))
+    }
+
+    fn of(ports: MidiPorts) -> Rig {
         Rig {
-            ports: MidiPorts::new("studio tests", clock).expect("the MIDI driver answers"),
+            ports,
             token: token(),
             #[cfg(unix)]
             made: std::sync::Mutex::default(),
@@ -63,7 +82,8 @@ impl MidiDevice for Rig {
     }
 }
 
-/// Wait, without sleeping, until `done` (two seconds at most).
+/// Wait, without sleeping, until `done` (two seconds at most): only for
+/// what midir's own thread hands over.
 fn until(what: &str, done: impl Fn() -> bool) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while !done() {
@@ -81,6 +101,16 @@ mod virtual_ports {
 
     use super::*;
 
+    /// A port's coming or going as the ports list it: at once on ALSA;
+    /// CoreMIDI's server tells this process a little later.
+    pub fn listed(what: &str, done: impl Fn() -> bool) {
+        if cfg!(target_os = "linux") {
+            assert!(done(), "{what}");
+        } else {
+            until(what, done);
+        }
+    }
+
     /// Make a virtual port the ports see as `port` (an input of theirs is
     /// a source made here); its id as the ports know it.
     pub fn plug(rig: &Rig, port: PortInfo) -> PortId {
@@ -90,25 +120,40 @@ mod virtual_ports {
     /// The same, an output's destination keeping what reaches it in `heard`.
     pub fn plug_hearing(rig: &Rig, port: PortInfo, heard: Arc<Mutex<Vec<Vec<u8>>>>) -> PortId {
         let name = format!("{} {}", rig.token, port.name);
-        let made = match port.direction {
-            Direction::Input => Made::Source(midir::MidiOutput::new("studio test device").unwrap().create_virtual(&name).expect("a virtual source")),
+        plug_named(rig, &name, port.direction, heard)
+    }
+
+    /// A device called `name` plugged in (another of the same name may be
+    /// in already); the id of the one plugged in now.
+    pub fn plug_named(rig: &Rig, name: &str, direction: Direction, heard: Arc<Mutex<Vec<Vec<u8>>>>) -> PortId {
+        let ids = || -> Vec<PortId> {
+            rig.ports
+                .state()
+                .ports
+                .into_iter()
+                .filter(|known| known.name == name && known.direction == direction)
+                .map(|known| known.id)
+                .collect()
+        };
+        let before = ids();
+        let made = match direction {
+            Direction::Input => Made::Source(midir::MidiOutput::new("studio test device").unwrap().create_virtual(name).expect("a virtual source")),
             Direction::Output => Made::Destination(
                 midir::MidiInput::new("studio test device")
                     .unwrap()
-                    .create_virtual(&name, move |_, bytes, _| heard.lock().unwrap().push(bytes.to_vec()), ())
+                    .create_virtual(name, move |_, bytes, _| heard.lock().unwrap().push(bytes.to_vec()), ())
                     .expect("a virtual destination"),
             ),
         };
-        let found = || rig.ports.state().ports.into_iter().find(|known| known.name == name && known.direction == port.direction);
-        until("the port is listed", || found().is_some());
-        let id = found().unwrap().id;
+        listed("the port is listed", || ids().len() > before.len());
+        let id = ids().into_iter().find(|id| !before.contains(id)).expect("a new id");
         rig.made.lock().unwrap().push((id.clone(), made));
         id
     }
 
     pub fn unplug(rig: &Rig, port: &PortId) {
         rig.made.lock().unwrap().retain(|(id, _)| id != port);
-        until("the port is gone", || rig.ports.state().port(port).is_none());
+        listed("the port is gone", || rig.ports.state().port(port).is_none());
     }
 
     /// The source a test sends through.
@@ -155,7 +200,7 @@ fn a_note_in_reaches_the_audio_thread_at_the_frame_the_rule_gives() {
 fn a_note_out_leaves_when_it_is_due() {
     use std::sync::{Arc, Mutex};
     let clock = Clock::manual(0);
-    let rig = Rig::with_clock(clock.clone());
+    let rig = Rig::stepped(clock.clone());
     let heard = Arc::new(Mutex::new(Vec::new()));
     let synth = virtual_ports::plug_hearing(&rig, PortInfo::output("", "Synth"), heard.clone());
     rig.execute(MidiDeviceAction::EnableOutput { port: synth.clone(), enabled: true }).unwrap();
@@ -164,11 +209,52 @@ fn a_note_out_leaves_when_it_is_due() {
     // Frame 240 of a 10 ms block that started at 50 ms: due at 65 ms.
     assert!(writer.send(slot, 50_000, 480, 48_000, midi::MidiEvent::note_on(240, 0, 64, 90)));
     clock.set(64_999);
-    // The sender looks every half millisecond; give it a few looks.
-    let looked = std::time::Instant::now();
-    until("a few looks", || looked.elapsed() > std::time::Duration::from_millis(5));
-    assert!(heard.lock().unwrap().is_empty(), "not before it's due");
+    assert_eq!(rig.ports.send_due(), Some(0), "not before it's due");
     clock.set(65_000);
-    until("the note leaves", || !heard.lock().unwrap().is_empty());
+    assert_eq!(rig.ports.send_due(), Some(1), "when it's due");
+    assert_eq!(rig.ports.send_due(), Some(0), "once");
+    until("the note reaches the device", || !heard.lock().unwrap().is_empty());
     assert_eq!(heard.lock().unwrap().as_slice(), [vec![0x90, 64, 90]]);
+}
+
+/// Two identical devices (the same client and port names): told apart by
+/// number, each keeping its id while the other is away, and getting its
+/// own back when plugged in again.
+#[cfg(unix)]
+#[test]
+fn identical_devices_keep_distinct_ids_while_one_is_away() {
+    use midi_device::Direction;
+    let rig = Rig::new();
+    let name = format!("{} Twin", rig.token);
+    let plug = || virtual_ports::plug_named(&rig, &name, Direction::Input, Default::default());
+    let (first, second) = (plug(), plug());
+    assert_ne!(first, second, "two ids");
+    assert!(second.0.ends_with(" (2)"), "the second numbered: {second:?}");
+    rig.execute(MidiDeviceAction::MapInputChannel { port: second.clone(), to: Some(9) }).unwrap();
+    virtual_ports::unplug(&rig, &first);
+    assert!(rig.state().port(&second).is_some(), "the second keeps its id while the first is away");
+    assert_eq!(rig.state().input(&second).map_to, Some(9));
+    assert_eq!(plug(), first, "the first gets its own id back");
+    assert_eq!(rig.state().input(&second).map_to, Some(9), "the second's settings stay its");
+}
+
+/// The id a device is known by is made of names, not ALSA's numbers: the
+/// same device plugged in again (its client and port numbers new) is the
+/// same id, shown by its own name.
+#[cfg(target_os = "linux")]
+#[test]
+fn on_alsa_an_id_is_client_and_port_name() {
+    let rig = Rig::new();
+    let id = virtual_ports::plug(&rig, PortInfo::input("", "Pads"));
+    assert_eq!(id.0, format!("in:studio test device:{} Pads", rig.token));
+    let shown = rig.state().port(&id).unwrap().name.clone();
+    assert_eq!(shown, format!("{} Pads", rig.token));
+    virtual_ports::unplug(&rig, &id);
+    assert_eq!(virtual_ports::plug(&rig, PortInfo::input("", "Pads")), id);
+    // Open, it has a connection, which ALSA lists as a port of ours.
+    rig.execute(MidiDeviceAction::EnableInput { port: id.clone(), enabled: true }).unwrap();
+    assert!(
+        rig.state().ports.iter().all(|port| !port.id.0.contains(":studio tests:")),
+        "the ports' own connections aren't listed as devices"
+    );
 }
