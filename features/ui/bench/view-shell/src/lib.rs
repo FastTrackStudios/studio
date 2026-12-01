@@ -199,6 +199,10 @@ pub struct Renders {
     pub arrangement: Rc<timeline_view::Renders>,
     /// The chain editor's faces and their controls, counted by themselves.
     pub faces: Rc<face::Renders>,
+    /// Every read of the look: one per component that draws with it, per
+    /// render. Kept out of [`Renders::all`]: every render of a drawing
+    /// part reads it, so it would double what each test counts.
+    pub looks: Rc<theme::current::LookReads>,
 }
 
 impl Renders {
@@ -276,6 +280,8 @@ pub struct Bench {
     pub refused: Signal<Option<String>>,
     pub rate: Signal<Option<FrameRate>>,
     pub renders: Rc<Renders>,
+    /// The look the view draws in: what a test switches.
+    pub look: Signal<std::sync::Arc<theme::Look>>,
     /// The peak store's version as last seen: what the waveforms watch.
     pub peaks: Signal<u64>,
     /// The picture the video panel shows.
@@ -306,6 +312,7 @@ impl Bench {
             refused: Signal::new(None),
             rate: Signal::new(None),
             renders: Rc::new(Renders::default()),
+            look: Signal::new(theme::Look::fts()),
             peaks: Signal::new(host.peaks.as_ref().map_or(0, |peaks| media::PeakStore::version(&**peaks))),
             picture: Signal::new(None),
             levels: Signal::new(Vec::new()),
@@ -438,6 +445,8 @@ pub fn Shell() -> Element {
         bench
     });
     use_context_provider(|| bench.clone());
+    use_context_provider(|| theme::current::CurrentLook(bench.look));
+    use_context_provider(|| bench.renders.looks.clone());
     use_context_provider(|| bench.renders.progress.clone());
     use_context_provider(|| bench.renders.arrangement.clone());
     if let Some(store) = host.peaks.clone() {

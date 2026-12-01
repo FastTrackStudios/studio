@@ -48,6 +48,8 @@ account.workspace = true
 dirs = "7"
 # The window's screensets and which is shown (View state).
 workspace.workspace = true
+# The window's look: the theme the workspace names, loaded and provided.
+theme.workspace = true
 # Keys: the contract, the shipped profiles, and what a binding names.
 key-bindings.workspace = true
 key-profiles.workspace = true

@@ -26,6 +26,31 @@
 mod snapshot;
 
 pub use snapshot::{assert_pixels, assert_snapshot};
+
+/// A look unlike the default in every area the views draw: light grounds,
+/// dark ink, other accents. For a test that a switch of look is drawn.
+pub fn light_look() -> Arc<theme::Look> {
+    const MANIFEST: &str = "name test\nspec 2\nthemes {\n  light { title Light, layers (themes/light.frame), mode light }\n}\n";
+    const LIGHT: &str = r##"<Document><Variables modes="light">
+        <Var name="surface" value="#e8e8e8" /><Var name="surface.raised" value="#f4f4f4" /><Var name="surface.sunken" value="#d4d4d4" />
+        <Var name="surface.deep" value="#c0c0c0" /><Var name="surface.bar" value="#dedede" /><Var name="border" value="#9a9a9a" />
+        <Var name="text" value="#111111" /><Var name="text.dim" value="#444444" /><Var name="text.bright" value="#000000" />
+        <Var name="accent" value="#ff6a00" /><Var name="selected" value="#0057ff" /><Var name="hardware" value="#cfcfcf" />
+        <Var name="hardware.mark" value="#202020" /><Var name="tcp.tint" value="#f0e6d8" /><Var name="tcp.column" value="#e0d6c8" />
+        <Var name="rail.ground" value="#d8d8d8" /><Var name="arrange.ground" value="#fafafa" /><Var name="arrange.row" value="#f2f2f2" />
+        <Var name="arrange.divider" value="#bbbbbb" /><Var name="grid.bar" value="#888888" /><Var name="grid.beat" value="#bdbdbd" />
+        <Var name="grid.sub" value="#dddddd" /><Var name="ruler.ground" value="#e2e2e2" /><Var name="ruler.ink" value="#222222" />
+        <Var name="ruler.ink_dim" value="#555555" /><Var name="playhead" value="#d00000" /><Var name="cursor.edit" value="#0050d0" />
+        <Var name="mixer.strip" value="#ececec" /><Var name="meter.safe" value="#00a040" /><Var name="meter.well" value="#bcbcbc" />
+        <Var name="mute" value="#ffb000" /><Var name="solo" value="#00b0ff" /><Var name="rec" value="#e00000" />
+        <Var name="transport.ground" value="#f6f6f6" /><Var name="transport.button" value="#e4e4e4" />
+        <Var name="progress.ground" value="#e6e6e6" /><Var name="progress.section" value="#c8d8ff" />
+    </Variables></Document>"##;
+    Arc::new(
+        theme::Look::from_sources(MANIFEST, &[("themes/light.frame", LIGHT)], None, Some(&theme::Look::fts()))
+            .unwrap_or_else(|why| panic!("the test's light look reads: {why}")),
+    )
+}
 /// What [`Mounted::hold`] takes: `Modifiers::CONTROL`, `ALT`, `SHIFT`, `META`.
 pub use blitz_traits::events::Modifiers;
 
@@ -313,6 +338,17 @@ impl Mounted {
         let out = self.document.vdom.in_runtime(|| f(&bench));
         self.settle();
         out
+    }
+
+    /// Draw in `look` from now on (as the window's `set_theme` does): which
+    /// components read the look while the switch settled, and how often
+    /// each.
+    pub fn set_look(&mut self, look: Arc<theme::Look>) -> std::collections::BTreeMap<(dioxus::prelude::ScopeId, String), u32> {
+        let reads = self.bench.renders.looks.clone();
+        let from = reads.len();
+        let mut current = self.bench.look;
+        self.with_bench(move |_| current.set(look));
+        reads.since(from)
     }
 
     /// How often each part has rendered, by name.

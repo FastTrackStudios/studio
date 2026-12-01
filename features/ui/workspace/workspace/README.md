@@ -34,6 +34,7 @@ them), not depended on.
       SetEdgeSize "set_edge_size" Changes,
       SetEdgeShown "set_edge_shown" Changes,
       SetFormClass "set_form_class" Changes,
+      SetTheme "set_theme" Changes,
       RecallScreenset "recall_screenset" Changes,
       SaveScreenset "save_screenset" Changes,
       SaveScreensetAs "save_screenset_as" Changes,

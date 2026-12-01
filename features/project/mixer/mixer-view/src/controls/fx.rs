@@ -81,7 +81,7 @@ pub fn FxButton(
     } else {
         art::FxChain::Empty
     };
-    let accent = crate::theme::Theme::default().chrome.accent.css();
+    let accent = ::theme::current::use_look().chrome.accent.css();
 
     rsx! {
         div {

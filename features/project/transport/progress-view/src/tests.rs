@@ -168,7 +168,9 @@ fn it_draws_the_sections_their_names_and_the_cards() {
     let mut window = Window::open();
     window.playhead_at(4.25);
     let html = window.html();
-    for drawn in ["Verse", "Chorus", "#33cc33", "#4b5563", "120 bpm", "next: Chorus"] {
+    // The chorus has no colour of its own: it's the look's `progress.section`.
+    let uncoloured = ::theme::Look::fts().progress.section.css();
+    for drawn in ["Verse", "Chorus", "#33cc33", uncoloured.as_str(), "120 bpm", "next: Chorus"] {
         assert!(html.contains(drawn), "{drawn} is drawn: {html}");
     }
     // The intro's span is 0.25 of 16.25 s: too narrow for its name, so only

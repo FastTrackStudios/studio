@@ -1,5 +1,5 @@
 extern crate std;
-use std::{string::ToString, vec::Vec};
+use std::{string::{String, ToString}, vec::Vec};
 
 use super::{WorkspaceAction::*, *};
 
@@ -142,6 +142,20 @@ fn save_screenset_as_is_refused_for_a_taken_id_or_name() {
         }),
         Err(WorkspaceError::ScreensetNameTaken { name: "mix".to_string() })
     );
+}
+
+#[test]
+fn set_theme_chooses_a_pack_and_theme_or_the_default() {
+    let choice = ThemeChoice { pack: " ableton ".into(), theme: Some("ableton-light".into()) };
+    let next = ws().apply(&WorkspaceAction::SetTheme { theme: Some(choice) }).unwrap();
+    assert_eq!(next.theme, Some(ThemeChoice { pack: "ableton".into(), theme: Some("ableton-light".into()) }));
+    assert_eq!(next.apply(&WorkspaceAction::SetTheme { theme: None }).unwrap().theme, None, "back to the default");
+    for blank in [ThemeChoice { pack: " ".into(), theme: None }, ThemeChoice { pack: "fts".into(), theme: Some(String::new()) }] {
+        assert_eq!(ws().apply(&WorkspaceAction::SetTheme { theme: Some(blank) }), Err(WorkspaceError::NoThemeNamed));
+    }
+    let json = serde_json::json!({"action": "set_theme", "theme": {"pack": "protools", "theme": "protools-classic"}});
+    let action: WorkspaceAction = serde_json::from_value(json).unwrap();
+    assert!(matches!(action, WorkspaceAction::SetTheme { theme: Some(ThemeChoice { ref pack, .. }) } if pack == "protools"));
 }
 
 #[test]

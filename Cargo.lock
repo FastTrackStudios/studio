@@ -5957,6 +5957,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fts-theme"
+version = "0.1.0"
+
+[[package]]
 name = "funty"
 version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9728,6 +9732,7 @@ version = "0.1.0"
 dependencies = [
  "chord-chart",
  "facet",
+ "fts-theme",
  "item",
  "timeline-editing",
  "tracing",
@@ -9959,6 +9964,7 @@ dependencies = [
  "mixer-view-model",
  "project",
  "strip-art",
+ "theme",
  "timeline",
  "tracing",
  "track",
@@ -12695,6 +12701,7 @@ dependencies = [
  "marker",
  "progress-view-model",
  "project",
+ "theme",
 ]
 
 [[package]]
@@ -15869,6 +15876,7 @@ dependencies = [
  "facet",
  "facet-styx",
  "level-scale",
+ "theme",
 ]
 
 [[package]]
@@ -16003,6 +16011,7 @@ dependencies = [
  "sync",
  "telemetry",
  "tempfile",
+ "theme",
  "thiserror 2.0.21",
  "timeline",
  "timeline-view",
@@ -17191,6 +17200,7 @@ dependencies = [
  "facet-json",
  "facet-styx",
  "frame",
+ "fts-theme",
  "thiserror 2.0.21",
  "tw_merge",
 ]
@@ -17380,6 +17390,7 @@ dependencies = [
  "mixer-view-model",
  "project",
  "strip-art",
+ "theme",
  "timeline",
  "timeline-view-model",
  "tracing",
@@ -18058,6 +18069,7 @@ version = "0.1.0"
 dependencies = [
  "dioxus",
  "lucide-dioxus",
+ "theme",
 ]
 
 [[package]]
@@ -19209,6 +19221,7 @@ dependencies = [
  "signal",
  "signal-view",
  "signal-view-model",
+ "theme",
  "timeline",
  "timeline-view",
  "timeline-view-model",
@@ -19237,6 +19250,7 @@ dependencies = [
  "media",
  "png 0.17.16",
  "project",
+ "theme",
  "timeline",
  "timeline-view-model",
  "track",

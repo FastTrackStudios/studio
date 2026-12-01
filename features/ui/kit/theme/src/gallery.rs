@@ -43,6 +43,8 @@ pub enum View {
     Vocal,
     /// The editor's stacked lanes: a tracked kit, mic by mic.
     Stack,
+    /// The transport bar and the song's progress bar under it.
+    Transport,
 }
 
 impl View {
@@ -54,6 +56,7 @@ impl View {
             Self::Mixer => "mixer",
             Self::Fx => "fx",
             Self::Drums | Self::Piano | Self::Controllers | Self::Vocal | Self::Stack => "editor",
+            Self::Transport => "transport",
         }
     }
 }
@@ -197,6 +200,102 @@ const LANES: &[&str] = &[
     "clip.alpha",
 ];
 
+/// The chrome every view of spec 2 draws natively: the surface ladder's
+/// ends, bars, strong borders, controls, and its type, spacing and radii.
+const CHROME: &[&str] = &[
+    "surface.deep",
+    "surface.bar",
+    "border.strong",
+    "control",
+    "control.active",
+    "font.mono",
+    "size.body",
+    "size.title",
+    "space.unit",
+    "space.gap",
+    "space.pad",
+    "radius.panel",
+    "radius.item",
+];
+
+/// How tracks and their items are coloured, and what sits on the ruler.
+const ITEMS: &[&str] = &[
+    "track.none",
+    "track.snap",
+    "track.dim",
+    "arrange.selection",
+    "ruler.rule",
+    "ruler.marker",
+    "ruler.region",
+    "item.peaks",
+    "item.label",
+    "item.selected",
+    "item.muted",
+    "item.fade",
+];
+
+/// Automation lanes.
+const AUTOMATION: &[&str] = &["lane.ground", "lane.volume", "lane.pan", "lane.other", "lane.point"];
+
+/// Comping lanes.
+const COMPING: &[&str] = &["comp.ground", "comp.take", "comp.active", "comp.swipe"];
+
+/// The track panel's ink and rules, natively drawn.
+const PANEL_INK: &[&str] = &["tcp.ink", "tcp.index", "tcp.rule", "tcp.selected"];
+
+/// A strip's body, fader and peak hold, natively drawn.
+const STRIP_BODY: &[&str] = &[
+    "mixer.strip",
+    "mixer.strip_selected",
+    "mixer.ink",
+    "mixer.fader_track",
+    "mixer.fader_cap",
+    "mixer.master",
+    "meter.peak",
+];
+
+/// The transport bar and the progress bar.
+const TRANSPORT: &[&str] = &[
+    "transport.ground",
+    "transport.button",
+    "transport.button_on",
+    "transport.ink",
+    "transport.time",
+    "transport.play",
+    "transport.record",
+    "progress.ground",
+    "progress.section",
+    "progress.played",
+    "progress.marker",
+    "progress.ink",
+];
+
+/// The MIDI editor's runs of hues: controller lanes, strings, bands and
+/// the rows behind a kit's pieces.
+const CC_HUES: &[&str] = &[
+    "editor.cc_0", "editor.cc_1", "editor.cc_2", "editor.cc_3", "editor.cc_4", "editor.cc_5", "editor.cc_6", "editor.cc_7",
+];
+const STRING_HUES: &[&str] = &[
+    "editor.string_0",
+    "editor.string_1",
+    "editor.string_2",
+    "editor.string_3",
+    "editor.string_4",
+    "editor.string_5",
+    "editor.string_6",
+    "editor.string_7",
+];
+const BAND_HUES: &[&str] = &["editor.band_0", "editor.band_1", "editor.band_2", "editor.band_3", "editor.microtonal"];
+const FAMILY_HUES: &[&str] = &[
+    "editor.family_kick",
+    "editor.family_snare",
+    "editor.family_tom",
+    "editor.family_hat",
+    "editor.family_cymbal",
+    "editor.family_ride",
+    "editor.family_other",
+];
+
 /// The track panel: its rows, its column and the controls a row places.
 const PANEL: &[&str] = &[
     "tcp.tint",
@@ -337,7 +436,9 @@ pub const SHOTS: &[Shot] = &[
         },
         tokens: &[
             INK,
+            CHROME,
             LANES,
+            ITEMS,
             PANEL,
             PAGE_TYPE,
             CLIPS,
@@ -412,7 +513,25 @@ pub const SHOTS: &[Shot] = &[
             zoom_y: 1.0,
             ..Frame::OPENING
         },
-        tokens: &[INK, LANES, &["surface.sunken", "tcp.column"]],
+        tokens: &[INK, LANES, AUTOMATION, &["surface.sunken", "tcp.column"]],
+        parts: &[&["tcp.row"]],
+    },
+    Shot {
+        name: "arrangement.comping",
+        title: "Comping",
+        about: "A vocal's takes in its comping lanes: the takes, the comp the track plays, and a swipe being drawn across a take.",
+        view: View::Arrangement,
+        size: DESKTOP,
+        frame: Frame {
+            time: Some(Span {
+                from: 0.0,
+                to: 32.0,
+            }),
+            first: Some("Vocal"),
+            zoom_y: 1.5,
+            ..Frame::OPENING
+        },
+        tokens: &[INK, LANES, COMPING],
         parts: &[&["tcp.row"]],
     },
     Shot {
@@ -430,7 +549,7 @@ pub const SHOTS: &[Shot] = &[
             zoom_y: 2.5,
             ..Frame::OPENING
         },
-        tokens: &[INK, PANEL, PAGE_TYPE, &["mute", "solo", "rec", "pan"]],
+        tokens: &[INK, PANEL, PANEL_INK, PAGE_TYPE, &["mute", "solo", "rec", "pan"]],
         parts: &[&["tcp.row", "controls"], CONTROLS],
     },
     Shot {
@@ -481,7 +600,7 @@ pub const SHOTS: &[Shot] = &[
             first: Some("States"),
             ..Frame::OPENING
         },
-        tokens: &[INK, STRIP, &["selected", "hardware", "hardware.mark"]],
+        tokens: &[INK, STRIP, STRIP_BODY, &["selected", "hardware", "hardware.mark"]],
         parts: &[&["mcp.strip"], CONTROLS],
     },
     Shot {
@@ -585,7 +704,7 @@ pub const SHOTS: &[Shot] = &[
             first: Some("Melody"),
             ..Frame::OPENING
         },
-        tokens: &[EDITOR, &["editor.row_a", "editor.row_b"]],
+        tokens: &[EDITOR, CC_HUES, &["editor.row_a", "editor.row_b"]],
         parts: &[&[
             "editor.strip",
             "editor.lane",
@@ -615,7 +734,7 @@ pub const SHOTS: &[Shot] = &[
         view: View::Stack,
         size: DESKTOP,
         frame: Frame::OPENING,
-        tokens: &[EDITOR, &["editor.peaks"]],
+        tokens: &[EDITOR, BAND_HUES, &["editor.peaks"]],
         parts: &[&["editor.lane", "editor.bar"]],
     },
     Shot {
@@ -689,7 +808,7 @@ pub const SHOTS: &[Shot] = &[
             first: Some("Drum MIDI"),
             ..Frame::OPENING
         },
-        tokens: &[EDITOR, KIT],
+        tokens: &[EDITOR, KIT, FAMILY_HUES],
         parts: &[&["editor.keygroup", "editor.lane", "editor.strip"]],
     },
     Shot {
@@ -702,7 +821,7 @@ pub const SHOTS: &[Shot] = &[
             first: Some("Melody"),
             ..Frame::OPENING
         },
-        tokens: &[EDITOR, &["editor.key_white", "editor.key_black"]],
+        tokens: &[EDITOR, STRING_HUES, &["editor.key_white", "editor.key_black"]],
         parts: &[&["editor.keys", "editor.key", "editor.lane"]],
     },
     Shot {
@@ -717,6 +836,19 @@ pub const SHOTS: &[Shot] = &[
         },
         tokens: &[EDITOR],
         parts: &[&["editor.strip", "editor.lane"]],
+    },
+    Shot {
+        name: "transport.bar",
+        title: "Transport and progress",
+        about: "The transport bar playing, with record armed, and under it the song's progress bar: its sections, what has played and the playhead.",
+        view: View::Transport,
+        size: Size {
+            width: 1280,
+            height: 160,
+        },
+        frame: Frame::OPENING,
+        tokens: &[INK, TRANSPORT],
+        parts: &[],
     },
 ];
 

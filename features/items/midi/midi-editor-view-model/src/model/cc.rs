@@ -83,16 +83,18 @@ pub fn standard_name(number: u8) -> &'static str {
 }
 
 /// Distinct hues for pinned lanes, chosen to stay legible against the
-/// roll at low opacity and to be told apart from the note colours.
+/// roll at low opacity and to be told apart from the note colours: theme
+/// tokens, the look holding the hues (FTS's: sky, pink, lime, amber,
+/// violet, teal, rose, slate).
 pub const CC_COLORS: [&str; 8] = [
-    "#38bdf8", // sky
-    "#f472b6", // pink
-    "#a3e635", // lime
-    "#fbbf24", // amber
-    "#c084fc", // violet
-    "#2dd4bf", // teal
-    "#fb7185", // rose
-    "#94a3b8", // slate
+    "editor.cc_0",
+    "editor.cc_1",
+    "editor.cc_2",
+    "editor.cc_3",
+    "editor.cc_4",
+    "editor.cc_5",
+    "editor.cc_6",
+    "editor.cc_7",
 ];
 
 /// The document's controller lanes.

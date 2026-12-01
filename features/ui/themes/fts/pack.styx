@@ -1,0 +1,7 @@
+// studio-fts-theme: FastTrackStudio's console look, for the theme spec 2.
+name fts
+title "FastTrackStudio"
+spec 2
+themes {
+    console { title Console, layers (themes/console), mode dark }
+}

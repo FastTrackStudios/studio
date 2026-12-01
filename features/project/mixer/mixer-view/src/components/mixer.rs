@@ -174,11 +174,13 @@ pub fn ChannelStripPreview(
     #[props(default)] collapsed: bool,
     #[props(default)] onfoldertoggle: Option<EventHandler<()>>,
 ) -> Element {
+    let look = ::theme::current::use_look();
+    let (step_edge, step_ground, step_ink) = (look.chrome.border_strong.css(), look.mixer.strip.css(), look.mixer.ink.css());
     let guid = track.guid.clone();
     rsx! {
         div { "data-testid": "mcp-{guid}", style: "display:flex;flex-direction:column;flex:0 0 auto;",
             if onfoldertoggle.is_some() || depth > 0 {
-                div { style: "height:22px;box-sizing:border-box;border-left:{depth.min(8) * 3}px solid #64748b;background:#252a32;color:#d5dbe4;display:flex;align-items:center;font-size:10px;",
+                div { style: "height:22px;box-sizing:border-box;border-left:{depth.min(8) * 3}px solid {step_edge};background:{step_ground};color:{step_ink};display:flex;align-items:center;font-size:10px;",
                     if track.is_folder {
                         if let Some(ontoggle) = onfoldertoggle {
                             super::folders::FolderButton { name: track.name.clone(), collapsed, ontoggle }
@@ -238,7 +240,6 @@ impl Stacked {
 /// The strip's own grey — `mcp_namebg`'s, and the same one the plate under
 /// the track name uses. A measured token, not a local hex, so a re-palette
 /// reaches it (#240).
-use crate::theme::defaults::STRIP_BODY as BODY_GREY;
 
 // ── Channel Strip ───────────────────────────────────────────────────
 
@@ -286,17 +287,21 @@ fn ChannelStrip(props: ChannelStripProps) -> Element {
     // The tinted band is `pan_sec` extended by `in_sec`, in the track's own
     // colour. An uncoloured track takes the panel grey rather than a colour
     // invented for it.
-    let theme = crate::theme::Theme::default();
+    let look = ::theme::current::use_look();
+    let art = |c: ::theme::Color| crate::theme::Color::rgba(c.r, c.g, c.b, c.a);
     let tint_colour = track
         .color
-        .map(|c| {
-            crate::art::dress::panel_tint(crate::theme::Color::rgb(
-                (c >> 16) as u8,
-                (c >> 8) as u8,
-                c as u8,
-            ))
-        })
-        .unwrap_or(theme.chrome.surface_raised);
+        .map(|c| crate::art::dress::panel_tint(art(look.track(Some(::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8))))))
+        .unwrap_or(art(look.mixer.strip));
+    let theme = crate::theme::Theme::from(&*look);
+    let body = look.mixer.strip.css();
+    let well = look.meters.well.css();
+    let dim_ink = look.chrome.text_dim.css();
+    let index_ink = {
+        let ground = look.track(track.color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)));
+        let (light, dark) = (look.chrome.text_bright, look.chrome.surface_deep);
+        if light.contrast(ground) >= dark.contrast(ground) { light.css() } else { dark.css() }
+    };
     let tint = tint_colour.css();
     // The fields the input section holds, darkened out of the tint the way
     // the track panel's are — measured there at 0.75 of it.
@@ -375,7 +380,7 @@ fn ChannelStrip(props: ChannelStripProps) -> Element {
             // darker box. Inline because a class-only background disappears
             // in any window that renders before the sheet.
             style: "width:{STRIP_W}px; height:{props.height}px; \
-                    display:flex; flex-direction:column; background:{BODY_GREY};",
+                    display:flex; flex-direction:column; background:{body};",
 
             // Laid out on REAPER's own geometry, in Tailwind and explicit
             // pixels rather than by eye.
@@ -449,7 +454,7 @@ fn ChannelStrip(props: ChannelStripProps) -> Element {
                             class: "text-[8px] text-zinc-400 leading-none text-center",
                             style: "position:absolute; left:0; top:26px; width:{PAN_KNOB_W}px; \
                                     font-size:7px; line-height:7px; text-align:center; \
-                                    color:#a1a1aa; \
+                                    color:{dim_ink}; \
                                     font-family:Fira Sans, DejaVu Sans, sans-serif;",
                             "pan"
                         }
@@ -537,7 +542,7 @@ fn ChannelStrip(props: ChannelStripProps) -> Element {
                     div {
                         class: "absolute font-mono text-[9px] text-zinc-400",
                         style: "position:absolute; left:4px; top:-11px; \
-                                font-size:9px; line-height:9px; color:#a1a1aa; \
+                                font-size:9px; line-height:9px; color:{dim_ink}; \
                                 font-family:DejaVu Sans Mono, monospace;",
                         "{db_label}"
                     }
@@ -556,7 +561,7 @@ fn ChannelStrip(props: ChannelStripProps) -> Element {
                         // meter is the panel until something lights it, and
                         // a well made the block read as a cut-out sitting
                         // on the strip rather than part of it.
-                        well: BODY_GREY.to_string(),
+                        well: well.clone(),
                     }
                 }
                 div { style: "position:absolute; left:28px; top:4px; height:{meter_h}px;",
@@ -614,7 +619,7 @@ fn ChannelStrip(props: ChannelStripProps) -> Element {
                     // `text-align` inline as well: without the sheet the
                     // index sat against the left edge of its own plate.
                     style: "height:20px; line-height:20px; font-size:11px; \
-                            text-align:center; color:#f0f0f0; background:{tint}; \
+                            text-align:center; color:{index_ink}; background:{tint}; \
                             border-top:1px solid {tint_hl};",
                     "{track.index + 1}"
                 }

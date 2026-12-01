@@ -196,6 +196,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 screen: Rc::new(RefCell::new(None)),
                 // The main window's host counts what it presents (`native.rs`).
                 presents: false,
+                themes: Some(config.themes.clone()),
                 // Several people: the set with the thin track panel, more timeline.
                 screenset: options.screenset.clone().unwrap_or_else(|| {
                     (if options.people > 1 || options.join.is_some() { studio::studio::COLLABORATE } else { "Session" }).to_owned()

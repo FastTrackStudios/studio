@@ -71,8 +71,7 @@ pub struct ToolbarAction {
     pub on_click: EventHandler<MouseEvent>,
 }
 
-fn rail_button_style(active: bool, enabled: bool) -> String {
-    let t = crate::theme::Theme::default();
+fn rail_button_style(t: &crate::theme::Theme, active: bool, enabled: bool) -> String {
     let (bg, fg, border) = if !enabled {
         (
             t.chrome.surface.css(),
@@ -109,7 +108,7 @@ pub fn LeftToolbar(
     active_slug: String,
     on_mode_change: EventHandler<String>,
 ) -> Element {
-    let t = crate::theme::Theme::default();
+    let t = crate::theme::use_palette();
     rsx! {
         div {
             style: "display:flex; flex-direction:column; gap:4px; width:44px; \
@@ -122,7 +121,7 @@ pub fn LeftToolbar(
                     rsx! {
                         button {
                             key: "{m.slug}",
-                            style: rail_button_style(active, true),
+                            style: rail_button_style(&t, active, true),
                             title: "{m.label}",
                             onclick: move |_| on_mode_change.call(slug.clone()),
                             span { style: "font-size:14px;", "{m.glyph}" }
@@ -145,7 +144,7 @@ pub fn ModeDropdown(
     active_slug: String,
     on_mode_change: EventHandler<String>,
 ) -> Element {
-    let t = crate::theme::Theme::default();
+    let t = crate::theme::use_palette();
     let mut open = use_signal(|| false);
     let active = modes.iter().find(|m| m.slug == active_slug).cloned();
 
@@ -224,7 +223,9 @@ pub fn ModeDropdown(
 /// scroll like the arrange view's, not virtualized or wrapped.
 #[component]
 pub fn TopToolbar(actions: Vec<ToolbarAction>) -> Element {
-    let t = crate::theme::Theme::default();
+    let t = crate::theme::use_palette();
+    // Text on an action's own colour: the look's brightest ink.
+    let bright = ::theme::current::use_look().chrome.text_bright.css();
     rsx! {
         div {
             style: "display:flex; flex-direction:row; gap:4px; height:36px; \
@@ -238,7 +239,7 @@ pub fn TopToolbar(actions: Vec<ToolbarAction>) -> Element {
                         (None, false) => t.chrome.surface_raised.css(),
                     };
                     let fg = if action.color.is_some() {
-                        "#ffffff".to_string()
+                        bright.clone()
                     } else {
                         t.chrome.text_dim.css()
                     };
@@ -267,7 +268,7 @@ pub fn TopToolbar(actions: Vec<ToolbarAction>) -> Element {
 /// `LeftToolbar`, for actions rather than mode selection.
 #[component]
 pub fn RightToolbar(actions: Vec<ToolbarAction>) -> Element {
-    let t = crate::theme::Theme::default();
+    let t = crate::theme::use_palette();
     rsx! {
         div {
             style: "display:flex; flex-direction:column; gap:4px; width:40px; \
@@ -276,7 +277,7 @@ pub fn RightToolbar(actions: Vec<ToolbarAction>) -> Element {
             for action in actions {
                 button {
                     key: "{action.id}",
-                    style: rail_button_style(action.active, true),
+                    style: rail_button_style(&t, action.active, true),
                     title: "{action.label}",
                     onclick: move |evt| action.on_click.call(evt),
                     span { style: "font-size:14px;", "{action.glyph}" }
@@ -292,7 +293,7 @@ pub fn RightToolbar(actions: Vec<ToolbarAction>) -> Element {
 /// which one you're in without hunting for the highlighted rail button.
 #[component]
 pub fn ModeIndicator(mode: ModeOption) -> Element {
-    let t = crate::theme::Theme::default();
+    let t = crate::theme::use_palette();
     rsx! {
         div {
             style: "display:flex; align-items:center; gap:6px; padding:4px 10px; \

@@ -17,4 +17,6 @@ facet.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# Every hue named here is a token the default pack sets.
+fts-theme.workspace = true
 track.workspace = true

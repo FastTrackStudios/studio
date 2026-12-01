@@ -93,6 +93,7 @@
    1 finale-import
   52 fixture
   20 fts-audio-ui
+  28 fts-theme
   42 fx-chain
   23 gate
    3 gate-engine
@@ -311,7 +312,7 @@
    0 tempo-detect
  104 tempo-map
    3 test-plugins
-  22 theme
+  26 theme
  167 time
    2 time-conformance
   99 timebase

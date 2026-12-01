@@ -14,6 +14,9 @@
 //!   leaves it out.
 //! - [`watch`]: noticing a theme's files change, for live reload.
 //! - [`library`]: the packs a host installed and the theme it shows.
+//! - [`look`]: the app's whole look as one typed value ([`look::Look`]),
+//!   read from a pack's theme, the default FTS's built-in pack; and
+//!   [`current`], the look a window shows, switched while it runs.
 //! - [`gallery`]: the showcase shots every pack is pictured in, held to
 //!   the spec, and the page a pack keeps beside the pictures.
 //!
@@ -24,6 +27,7 @@
 pub mod check;
 pub mod gallery;
 pub mod library;
+pub mod look;
 pub mod pack;
 pub mod source;
 pub mod spec;
@@ -36,6 +40,8 @@ pub mod watch;
 #[cfg(feature = "dioxus")]
 pub mod cn;
 #[cfg(feature = "dioxus")]
+pub mod current;
+#[cfg(feature = "dioxus")]
 pub mod provider;
 /// The base stylesheet: the theme tokens' default values and the classes the
 /// screens use (architect-ui's `THEME_CSS`, `assets/fts-theme.css`).
@@ -43,6 +49,7 @@ pub mod provider;
 pub const THEME_CSS: &str = include_str!("../assets/fts-theme.css");
 
 pub use check::{Report, check, check_compiled};
+pub use look::{Color, Look, LookError, TokenError};
 pub use pack::{Pack, ThemeDef};
 pub use source::{Installed, Source, install};
 pub use tokens::{Resolved, Tokens};
