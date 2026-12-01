@@ -9725,6 +9725,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "spelling",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
