@@ -1,6 +1,8 @@
 //! What every [`MediaStore`] promises. Each implementation runs them with
 //! `media_conformance::suite!(<make one at a rate>)` in a test, where
-//! making one takes the engine's rate in hertz. The promises write the WAV
+//! making one takes the engine's rate in hertz. What every [`PeakStore`]
+//! promises, with `media_conformance::suite!(peaks: <make one reading
+//! through a media store>)`. The promises write the WAV
 //! files they load into a folder of their own under the system's temporary
 //! folder, and remove it.
 
@@ -10,7 +12,9 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use media::{MediaError, MediaId, MediaStore};
+use std::sync::Arc;
+
+use media::{Built, Decoded, FakeMediaStore, MediaError, MediaId, MediaPeaks, MediaStore, MediaStoreRef, PeakStore, Planar};
 
 /// A folder of its own for one promise, removed when dropped.
 struct Folder(PathBuf);
@@ -111,6 +115,23 @@ pub fn a_wav_at_another_rate_is_held_at_the_engine_rate<S: MediaStore>(new: impl
     assert!(worst < 1e-3, "the same tone, within {worst}");
 }
 
+/// A file of any length resamples, not only whole chunks: 20,000 frames at
+/// 44.1 kHz is 21,769 at 48 kHz (rounded), the same tone. (The store's
+/// resampler once refused a file whose last chunk ran out, leaving it silent.)
+pub fn a_wav_of_any_length_at_another_rate_loads<S: MediaStore>(new: impl Fn(u32) -> S) {
+    let (folder, store) = (Folder::new(), new(48_000));
+    let id = MediaId(folder.path("short44.wav"));
+    let tone = |n: usize, rate: f32| 0.5 * (TAU * 1_000.0 * n as f32 / rate).sin();
+    write(&id.0, 44_100, 32, true, &[(0..20_000).map(|n| tone(n, 44_100.0)).collect()]);
+    let info = store.load(id.clone()).expect("it loads");
+    assert_eq!(info.frames, 21_769, "20,000 × 48,000 / 44,100, rounded");
+    let audio = store.audio(id).unwrap();
+    let worst = (1_000..20_000)
+        .map(|n| (audio.channel(0)[n] - tone(n, 48_000.0)).abs())
+        .fold(0.0, f32::max);
+    assert!(worst < 1e-3, "the same tone, within {worst}");
+}
+
 /// Loading again is free and gives the same media; nothing is there before it's loaded.
 pub fn loading_again_gives_the_same_media<S: MediaStore>(new: impl Fn(u32) -> S) {
     let (folder, store) = (Folder::new(), new(48_000));
@@ -148,10 +169,107 @@ pub fn a_relative_id_is_found_in_the_folder<S: MediaStore>(new: impl Fn(u32) -> 
     assert_eq!(store.load(id).expect("found in the folder").frames, 5);
 }
 
+/// `read` gives the file's own frames at its own rate, as many as it has;
+/// a store starts with no underruns.
+pub fn reading_gives_the_files_own_frames<S: MediaStore>(new: impl Fn(u32) -> S) {
+    let folder = Folder::new();
+    let left = ramp(1_000, 0.5);
+    write(&folder.path("a.wav"), 44_100, 32, true, &[left.clone(), ramp(1_000, -0.25)]);
+    let store = new(48_000);
+    assert_eq!(store.underruns(), 0);
+    let mut frames = store.read(MediaId(folder.path("a.wav"))).expect("it reads");
+    assert_eq!((frames.rate(), frames.channels(), frames.frames()), (44_100, 2, 1_000));
+    let mut all = vec![0.0; 2 * 1_000];
+    let mut at = 0;
+    while at < 1_000 {
+        let read = frames.read(at as u64, &mut all[2 * at..]);
+        assert!(read > 0, "stopped at {at}");
+        at += read;
+    }
+    assert!(all.iter().step_by(2).zip(&left).all(|(a, b)| a == b));
+    assert!(matches!(store.read(MediaId(folder.path("none.wav"))), Err(MediaError::NotFound { .. })));
+}
+
+/// A file that's here is here, one that isn't is offline (and isn't loaded).
+pub fn a_missing_file_is_offline<S: MediaStore>(new: impl Fn(u32) -> S) {
+    let folder = Folder::new();
+    write(&folder.path("here.wav"), 48_000, 32, true, &[ramp(10, 0.5)]);
+    let store = new(48_000);
+    assert_eq!(store.availability(MediaId(folder.path("here.wav"))), media::Availability::Here);
+    assert_eq!(store.availability(MediaId(folder.path("gone.wav"))), media::Availability::Offline);
+    assert!(matches!(store.load(MediaId(folder.path("gone.wav"))), Err(MediaError::NotFound { .. })));
+}
+
+/// A peak store's media: a file whose frames are a growing sine on the
+/// left and a quarter on the right, 3 s at 48 kHz.
+fn peak_media() -> (MediaStoreRef, Vec<Vec<f32>>) {
+    let frames = 144_000;
+    let left: Vec<f32> = (0..frames).map(|n| (n as f32 / frames as f32) * (TAU * 440.0 * n as f32 / 48_000.0).sin()).collect();
+    let channels = vec![left, vec![0.25; frames]];
+    let fake = FakeMediaStore::new();
+    let held = channels.clone();
+    fake.on_read(move |_| Ok(Box::new(Planar { rate: 48_000, channels: held.clone() })));
+    (Arc::new(fake), channels)
+}
+
+/// No peaks until they're built; built, they're the file's min and max on
+/// the ladder (within 16 bits), held, the version counted up once; built
+/// again, nothing more.
+pub fn a_files_peaks_are_built_once_and_held<S: PeakStore>(new: impl Fn(MediaStoreRef) -> S) {
+    let folder = Folder::new();
+    std::fs::write(folder.path("tone.wav"), [0u8; 64]).expect("the file");
+    let (media, channels) = peak_media();
+    let store = new(media);
+    store.set_folder(folder.0.to_string_lossy().into_owned());
+    let id = MediaId::from("tone.wav");
+    assert!(store.peaks(id.clone()).is_none());
+    let version = store.version();
+    let built = store.build(id.clone()).expect("built");
+    assert!(matches!(built, Built::File { .. } | Built::Cache { .. }), "{built:?}");
+    assert_eq!(store.version(), version + 1);
+    let peaks = store.peaks(id.clone()).expect("held");
+    let expected = MediaPeaks::of(&Decoded::new(48_000, 48_000, channels));
+    assert_eq!((peaks.rate, peaks.levels.len()), (expected.rate, expected.levels.len()));
+    for (level, want) in peaks.levels.iter().zip(&expected.levels) {
+        assert_eq!((level.samples_per_peak, level.count()), (want.samples_per_peak, want.count()));
+        for (got, want) in level.pairs.iter().zip(&want.pairs) {
+            assert!((got.0 - want.0).abs() <= 1.0 / 32_000.0 && (got.1 - want.1).abs() <= 1.0 / 32_000.0, "{got:?} against {want:?}");
+        }
+    }
+    assert_eq!(store.build(id).expect("held"), Built::Held);
+    assert_eq!(store.version(), version + 1);
+}
+
+/// A file that isn't there has no peaks.
+pub fn a_missing_file_has_no_peaks<S: PeakStore>(new: impl Fn(MediaStoreRef) -> S) {
+    let folder = Folder::new();
+    let store = new(peak_media().0);
+    store.set_folder(folder.0.to_string_lossy().into_owned());
+    assert!(matches!(store.build("gone.wav".into()), Err(MediaError::NotFound { .. })));
+    assert!(store.peaks("gone.wav".into()).is_none());
+}
+
 /// Every promise above as a `#[test]` of its own, in a module called
 /// `conformance`. Give it `Fn(u32) -> impl MediaStore` (the engine's rate).
 #[macro_export]
 macro_rules! suite {
+    (peaks: $new:expr) => {
+        /// The peak store's promises (`media-conformance`), one test each.
+        #[allow(unused_imports)]
+        mod conformance {
+            use super::*;
+
+            #[test]
+            fn a_files_peaks_are_built_once_and_held() {
+                $crate::a_files_peaks_are_built_once_and_held($new);
+            }
+
+            #[test]
+            fn a_missing_file_has_no_peaks() {
+                $crate::a_missing_file_has_no_peaks($new);
+            }
+        }
+    };
     ($new:expr) => {
         /// The media store's promises (`media-conformance`), one test each.
         #[allow(unused_imports)]
@@ -161,6 +279,21 @@ macro_rules! suite {
             #[test]
             fn a_float_wav_at_the_engine_rate_loads_sample_for_sample() {
                 $crate::a_float_wav_at_the_engine_rate_loads_sample_for_sample($new);
+            }
+
+            #[test]
+            fn a_missing_file_is_offline() {
+                $crate::a_missing_file_is_offline($new);
+            }
+
+            #[test]
+            fn reading_gives_the_files_own_frames() {
+                $crate::reading_gives_the_files_own_frames($new);
+            }
+
+            #[test]
+            fn a_wav_of_any_length_at_another_rate_loads() {
+                $crate::a_wav_of_any_length_at_another_rate_loads($new);
             }
 
             #[test]

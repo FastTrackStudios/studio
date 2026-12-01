@@ -2513,6 +2513,7 @@ dependencies = [
  "serde_json",
  "test-plugins",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -3667,6 +3668,18 @@ dependencies = [
  "rustc_version",
  "syn 2.0.119",
  "unicode-xid",
+]
+
+[[package]]
+name = "device-input"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -4898,10 +4911,13 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "audio",
+ "automation",
  "midi",
  "processor",
  "processor-conformance",
+ "rtrb 0.4.1",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -8821,6 +8837,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
+name = "live-tap"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9279,6 +9306,7 @@ dependencies = [
  "eyre",
  "facet",
  "facet-styx",
+ "mixer",
 ]
 
 [[package]]
@@ -9499,7 +9527,10 @@ dependencies = [
  "hound",
  "media",
  "media-conformance",
+ "media-streaming",
  "rubato",
+ "symphonia",
+ "tempfile",
  "time 0.1.0",
 ]
 
@@ -11715,6 +11746,17 @@ dependencies = [
  "itoa 1.0.19",
  "memchr",
  "ryu",
+]
+
+[[package]]
+name = "peak-store"
+version = "0.1.0"
+dependencies = [
+ "jobs",
+ "media",
+ "media-conformance",
+ "rpp",
+ "tempfile",
 ]
 
 [[package]]
@@ -15599,6 +15641,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
 
 [[package]]
+name = "streaming-store"
+version = "0.1.0"
+dependencies = [
+ "media",
+ "media-streaming",
+ "media-streaming-conformance",
+ "tempfile",
+ "vorbis_rs",
+]
+
+[[package]]
 name = "strength_reduce"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15692,6 +15745,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "strip-fader"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "automation",
+ "mixer",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+ "transport",
+]
+
+[[package]]
+name = "strip-meter"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "mixer",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15773,6 +15852,7 @@ dependencies = [
  "key-bindings",
  "key-profiles",
  "marker",
+ "media",
  "mixer",
  "mixer-view",
  "mixer-view-model",
@@ -15839,6 +15919,7 @@ dependencies = [
  "audio-item",
  "audio-item-document",
  "audio-item-player",
+ "automation",
  "carrier",
  "carrier-fake",
  "changes",
@@ -15853,6 +15934,7 @@ dependencies = [
  "control-surface",
  "delay",
  "delay-engine",
+ "device-input",
  "device-settings",
  "device-settings-file",
  "divan",
@@ -15893,10 +15975,12 @@ dependencies = [
  "lighting-item-player",
  "limiter",
  "limiter-engine",
+ "live-tap",
  "mackie-control",
  "marker",
  "media",
  "media-store",
+ "media-streaming",
  "metronome",
  "mic-modeling",
  "mic-modeling-engine",
@@ -15918,6 +16002,7 @@ dependencies = [
  "offline-device",
  "parameters",
  "patch",
+ "peak-store",
  "performance-meter",
  "pitch",
  "pitch-engine",
@@ -15968,6 +16053,9 @@ dependencies = [
  "song",
  "song-key",
  "sound-card",
+ "streaming-store",
+ "strip-fader",
+ "strip-meter",
  "studio-config",
  "surface-host",
  "sync",
@@ -16364,6 +16452,7 @@ dependencies = [
  "symphonia-codec-pcm",
  "symphonia-codec-vorbis",
  "symphonia-core",
+ "symphonia-format-isomp4",
  "symphonia-format-mkv",
  "symphonia-format-ogg",
  "symphonia-format-riff",
@@ -16447,6 +16536,19 @@ dependencies = [
  "bytemuck",
  "lazy_static",
  "log",
+]
+
+[[package]]
+name = "symphonia-format-isomp4"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "243739585d11f81daf8dac8d9f3d18cc7898f6c09a259675fc364b382c30e0a5"
+dependencies = [
+ "encoding_rs",
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
+ "symphonia-utils-xiph",
 ]
 
 [[package]]
@@ -17093,6 +17195,7 @@ dependencies = [
  "dioxus-ssr",
  "item",
  "marker",
+ "media",
  "mixer",
  "mixer-view",
  "mixer-view-model",
@@ -17118,6 +17221,7 @@ dependencies = [
  "fx-chain",
  "item",
  "marker",
+ "media",
  "mixer",
  "mixer-view-model",
  "parameters",
@@ -18814,6 +18918,7 @@ dependencies = [
  "fontique 0.12.0",
  "futures-timer",
  "item",
+ "media",
  "mixer-view",
  "mixer-view-model",
  "progress-view",
@@ -18841,6 +18946,7 @@ dependencies = [
  "dioxus-native-dom",
  "fontique 0.12.0",
  "item",
+ "media",
  "png 0.17.16",
  "project",
  "timeline",

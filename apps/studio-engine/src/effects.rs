@@ -152,10 +152,12 @@ pub fn built_ins() -> impl Iterator<Item = &'static str> {
     ENGINES.iter().chain(&["synth", "sampler", "signal"]).chain(BLOCKS).copied()
 }
 
-/// The built-ins that follow the transport: each has a `timeline` input,
-/// which the graph connects to the transport's timeline (a synced reverb
-/// decay or pre-delay, a synced delay time, a synced tremolo or wah).
-pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation"];
+/// The built-ins that follow the transport: each has a `timeline` input of
+/// its own (a synced reverb decay or pre-delay, a synced delay time, a
+/// synced tremolo or wah). Every effect slot is on the transport's timeline
+/// (its automation plays from it); these are the effects it passes it to.
+#[cfg(test)]
+const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation"];
 
 /// The built-ins that put out MIDI: each has a `midi` output, part of its
 /// track's MIDI (and so sent on by the track's MIDI sends).
@@ -176,8 +178,36 @@ pub fn key_in(slot: &Slot) -> bool {
 }
 
 /// Whether `slot`'s effect follows the transport, without making it.
-pub fn timeline(slot: &Slot) -> bool {
+#[cfg(test)]
+fn timeline(slot: &Slot) -> bool {
     PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && FOLLOW_THE_TRANSPORT.contains(&id.id.as_str()))
+}
+
+/// A built-in's parameters, its contract's list: a parameter's place is its
+/// number on the slot. `None` for a signal chain (numbered as the Signal
+/// plug-in exposes itself) or anything not built in.
+pub fn parameters_of(slot: &Slot) -> Option<Vec<parameters::Parameter>> {
+    let id = PluginId::parse(&slot.effect.0).ok().filter(|id| id.format == Format::BuiltIn)?;
+    Some(match id.id.as_str() {
+        "reverb" => reverb::parameters(),
+        "delay" => delay::parameters(),
+        "eq" => eq::parameters(),
+        "comp" => comp::parameters(),
+        "gate" => gate::parameters(),
+        "limiter" => limiter::parameters(),
+        "saturation" => saturation::parameters(),
+        "modulation" => modulation::parameters(),
+        "pitch" => pitch::parameters(),
+        "unison" => unison::parameters(),
+        "transient" => transient::parameters(),
+        "mic-modeling" => mic_modeling::parameters(),
+        "drum-trigger" => drum_trigger::parameters(),
+        "nam" => nam::parameters(),
+        "amp-sim" => amp_sim::parameters(),
+        "synth" => synth::parameters(),
+        "sampler" => sampler::parameters(),
+        _ => return None,
+    })
 }
 
 /// What `slot`'s effect takes in, without making it: `Takes::Audio` for one
@@ -447,7 +477,10 @@ fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmad
     let parameters = host.parameters(instance).map_err(host_error)?;
     let ids: Vec<ParameterId> = parameters.into_iter().map(|parameter| parameter.id).collect();
     let host = Arc::clone(host);
-    let most_latency = processor.latency();
+    // A hosted plug-in may restart with another latency while it plays:
+    // its slot's dry line has room for a second of it (or more, if it
+    // starts longer).
+    let most_latency = processor.latency().max(making.rate.hz());
     Ok(Made {
         processor,
         parameters: Box::new(move |values: &[ParamValue]| {

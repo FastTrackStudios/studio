@@ -1,0 +1,23 @@
+[package]
+name = "streaming-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Streaming on this device: songs streamed in and how far each has arrived, the quality heard, stems once asked, and a song prepared to share (Ogg Vorbis proxies and peaks beside its media)"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+media-streaming.workspace = true
+media.workspace = true
+# Ogg Vorbis proxies: vorbis_rs (BSD-3-Clause; libvorbis aoTuV and libogg,
+# BSD-3-Clause, built from C), old Studio's proxy encoder.
+vorbis_rs = "0.5.6"
+
+[dev-dependencies]
+media = { workspace = true, features = ["fake"] }
+# The streaming store's promises (tests/conformance.rs).
+media-streaming-conformance.workspace = true
+tempfile = "3.8"

@@ -18,6 +18,8 @@ item.workspace = true
 # Lanes and comps: what a swipe on a lane adds to.
 comping.workspace = true
 audio-item.workspace = true
+# An audio item's media and its peaks: what its waveform is drawn from.
+media.workspace = true
 marker.workspace = true
 mixer.workspace = true
 fx-chain.workspace = true

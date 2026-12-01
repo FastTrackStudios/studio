@@ -55,6 +55,8 @@ action-call.workspace = true
 item.workspace = true
 # The screens.
 timeline-view.workspace = true
+# The engine's peak store, for the arrangement's waveforms.
+media.workspace = true
 timeline-view-model.workspace = true
 mixer-view.workspace = true
 mixer-view-model.workspace = true

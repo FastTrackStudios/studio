@@ -1,0 +1,114 @@
+//! An audio item's waveform: its media's peaks ([`media::MediaPeaks`]),
+//! the part of them the item plays, as the points the arrangement draws.
+//!
+//! A waveform is drawn as old Studio and REAPER draw it, mirrored about
+//! the item's middle: each point the loudest any channel gets in its
+//! slice of time, 0 to 1. The points are spread evenly across the item, as
+//! many as [`points_for`] its width: about one a pixel, on a ladder of
+//! powers of two, so a zoom changes them only when the item's width
+//! doubles or halves (its zoom bucket), and in between the drawn shape
+//! stretches.
+
+use media::MediaPeaks;
+
+/// The fewest and most points a waveform has.
+pub const MIN_POINTS: usize = 16;
+pub const MAX_POINTS: usize = 1_024;
+
+/// How many points an item `width` pixels wide draws: its zoom bucket.
+pub fn points_for(width: f32) -> usize {
+    let width = if width.is_finite() { width.max(1.0) as usize } else { 1 };
+    width.next_power_of_two().clamp(MIN_POINTS, MAX_POINTS)
+}
+
+/// `points` amplitudes, 0 to 1, across an item that plays `length` seconds
+/// of `peaks`' media from `offset` seconds into it at play rate `rate`:
+/// each the loudest any channel reaches in its slice, read from the
+/// coarsest level that still gives every slice a peak. Past the media's
+/// end, 0.
+pub fn waveform(peaks: &MediaPeaks, offset: f64, length: f64, rate: f64, points: usize) -> Vec<f32> {
+    let points = points.max(1);
+    let hz = f64::from(peaks.rate);
+    let per_point = (length * rate * hz / points as f64).max(f64::MIN_POSITIVE);
+    let Some(level) = peaks.level_for(per_point) else {
+        return vec![0.0; points];
+    };
+    let window = f64::from(level.samples_per_peak.max(1));
+    let (count, channels) = (level.count(), usize::from(level.channels.max(1)));
+    let first = offset * hz;
+    (0..points)
+        .map(|point| {
+            let (from, until) = (first + point as f64 * per_point, first + (point + 1) as f64 * per_point);
+            let a = ((from / window).floor().max(0.0) as usize).min(count);
+            let b = ((until / window).ceil().max(0.0) as usize).clamp(a, count).max((a + 1).min(count));
+            (a..b)
+                .flat_map(|peak| (0..channels).map(move |channel| level.pair(channel, peak)))
+                .fold(0.0_f32, |loudest, (max, min)| loudest.max(max.abs()).max(min.abs()))
+                .min(1.0)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use media::Decoded;
+
+    use super::*;
+
+    const HZ: u32 = 48_000;
+
+    /// Ten seconds whose loudness grows from 0 to 1 (a 100 Hz sine under a
+    /// ramp) on the left, silence on the right.
+    fn growing() -> MediaPeaks {
+        let frames = 10 * HZ as usize;
+        let left = (0..frames)
+            .map(|n| (n as f32 / frames as f32) * (2.0 * std::f32::consts::PI * 100.0 * n as f32 / HZ as f32).sin())
+            .collect();
+        MediaPeaks::of(&Decoded::new(HZ, HZ, vec![left, vec![0.0; frames]]))
+    }
+
+    #[test]
+    fn the_zoom_bucket_is_the_width_on_a_ladder_of_powers_of_two() {
+        assert_eq!([points_for(0.0), points_for(17.0), points_for(300.0), points_for(512.0), points_for(513.0), points_for(9_000.0)], [16, 32, 512, 512, 1_024, 1_024]);
+        assert_eq!(points_for(f32::NAN), 16);
+    }
+
+    #[test]
+    fn each_point_is_the_loudest_in_its_slice() {
+        let peaks = growing();
+        let wave = waveform(&peaks, 0.0, 10.0, 1.0, 100);
+        assert_eq!(wave.len(), 100);
+        for (k, amp) in wave.iter().enumerate() {
+            // The slice's loudest: its end's level, the sine's crest within
+            // it (a 100 Hz cycle is a tenth of a slice).
+            let wanted = (k + 1) as f32 / 100.0;
+            assert!((amp - wanted).abs() < 0.012, "point {k}: {amp} not {wanted}");
+        }
+    }
+
+    #[test]
+    fn an_item_draws_the_part_of_its_media_it_plays() {
+        let peaks = growing();
+        // From 5 s, 2 s of it: loudness 0.5 to 0.7.
+        let wave = waveform(&peaks, 5.0, 2.0, 1.0, 64);
+        assert!((wave[0] - 0.5).abs() < 0.02 && (wave[63] - 0.7).abs() < 0.02, "{} .. {}", wave[0], wave[63]);
+        // At twice the rate, those 2 s play 4 s of media: 0.5 to 0.9.
+        let fast = waveform(&peaks, 5.0, 2.0, 2.0, 64);
+        assert!((fast[63] - 0.9).abs() < 0.02, "{}", fast[63]);
+        // Past the media's end: nothing.
+        let past = waveform(&peaks, 9.0, 2.0, 1.0, 64);
+        assert!(past[..30].iter().all(|amp| *amp > 0.85) && past[34..].iter().all(|amp| *amp == 0.0));
+    }
+
+    #[test]
+    fn a_wide_zoom_reads_a_coarse_level_and_a_close_one_the_finest() {
+        let peaks = growing();
+        // 16 points across 10 s: 30,000 samples a point, the 2,400 level.
+        let wide = waveform(&peaks, 0.0, 10.0, 1.0, 16);
+        assert!((wide[15] - 1.0).abs() < 0.01);
+        // 1,024 points across 0.1 s: under the finest window (160 samples,
+        // a third of the sine's cycle), so each point is that window's.
+        let close = waveform(&peaks, 5.0, 0.1, 1.0, 1_024);
+        assert!(close.iter().all(|amp| *amp <= 0.512) && close.iter().copied().fold(0.0, f32::max) > 0.49);
+    }
+}

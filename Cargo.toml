@@ -79,6 +79,7 @@ delay = { path = "features/dsp/delay/delay" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
+device-input = { path = "features/engine/graph/device-input" }
 device-settings = { path = "features/engine/device-settings/device-settings" }
 device-settings-conformance = { path = "features/engine/device-settings/device-settings-conformance" }
 device-settings-fake = { path = "features/engine/device-settings/device-settings-fake" }
@@ -162,6 +163,7 @@ lighting-item-document = { path = "features/items/lighting-cues/lighting-item-do
 lighting-item-player = { path = "features/items/lighting-cues/lighting-item-player" }
 limiter = { path = "features/dsp/dynamics/limiter" }
 limiter-engine = { path = "features/dsp/dynamics/limiter-engine" }
+live-tap = { path = "features/engine/graph/live-tap" }
 logic = { path = "features/project/import/logic" }
 loopback-carrier = { path = "features/session/carriers/loopback-carrier" }
 loro-project = { path = "features/project/document/loro-project" }
@@ -212,6 +214,7 @@ nam-plugin-chunk = { path = "features/project/import/nam-plugin-chunk" }
 offline-device = { path = "features/engine/devices/offline-device" }
 parameters = { path = "foundation/parameters" }
 patch = { path = "features/lighting/patch/patch" }
+peak-store = { path = "features/project/media/peak-store" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
 pitch = { path = "features/dsp/pitch/pitch" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
@@ -307,8 +310,11 @@ song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-tags = { path = "features/signal/tags/sound-tags" }
+streaming-store = { path = "features/project/media/streaming-store" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }
+strip-fader = { path = "features/engine/graph/strip-fader" }
+strip-meter = { path = "features/engine/graph/strip-meter" }
 studio-assembly = { path = "apps/studio-assembly" }
 studio-config = { path = "features/setlists/shared/studio-config" }
 studio-engine = { path = "apps/studio-engine" }

@@ -313,6 +313,20 @@ pub fn encode_meter(strip: u8, level: u8) -> [u8; 2] {
     [0xD0, (strip << 4) | level.min(0x0E)]
 }
 
+/// A strip's meter value for [`encode_meter`] from the engine's reading
+/// of it (`studio_engine::Meters`, the `mixer` contract's [`mixer::Levels`]):
+/// the louder side's block peak in 5 dB steps from -60 dBFS (1) to -5 dBFS
+/// and up (11), 0 below -60 dBFS, and 12 (clip) when the block went over
+/// full scale.
+pub fn meter_level(levels: &mixer::Levels) -> u8 {
+    let peak = levels.peak_left.max(levels.peak_right);
+    if peak > 1.0 {
+        return 0x0C;
+    }
+    let db = if peak > 0.0 { 20.0 * f64::from(peak).log10() } else { f64::NEG_INFINITY };
+    if db < -60.0 { 0 } else { (((db + 60.0) / 5.0).floor() as u8 + 1).min(11) }
+}
+
 /// Scribble strip text. `row` 0 = top, 1 = bottom. Text is clamped /
 /// space-padded to 7 chars, ASCII-sanitized (the LCD is 7-bit).
 pub fn encode_lcd(strip: u8, row: u8, text: &str) -> Vec<u8> {
@@ -434,6 +448,17 @@ pub fn pan_to_ring(pan: f64) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_strips_levels_become_its_meter_value() {
+        let at = |peak: f32| meter_level(&mixer::Levels { peak_left: peak, peak_right: peak * 0.5, ..mixer::Levels::default() });
+        assert_eq!(at(0.0), 0);
+        assert_eq!(at(10_f32.powf(-61.0 / 20.0)), 0);
+        assert_eq!(at(10_f32.powf(-59.0 / 20.0)), 1);
+        assert_eq!(at(10_f32.powf(-6.0 / 20.0)), 11);
+        assert_eq!(at(1.0), 11);
+        assert_eq!(at(1.2), 12, "clip");
+    }
 
     #[test]
     fn fader_roundtrip() {

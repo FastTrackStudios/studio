@@ -24,16 +24,17 @@ use architect::rt::CommandReceiver;
 use clack_extensions::tail::{PluginTail, TailLength};
 use clack_host::{
     events::{
-        Match,
-        event_types::{MidiEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent},
+        EventFlags, EventHeader, Match,
+        event_types::{MidiEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent, TransportEvent, TransportFlags},
     },
     prelude::*,
-    utils::Cookie,
+    utils::{BeatTime, Cookie, SecondsTime},
 };
 use midi::Midi;
 use plugin_host::{InstanceId, Ports};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::Block;
+use transport::{Follow, Run, Timeline};
 
 use crate::{
     handlers::{Host, mark_audio_thread},
@@ -46,9 +47,44 @@ const EVENTS: usize = 2048;
 /// Events the plug-in may send out in one block before its buffer grows.
 const EVENTS_OUT: usize = 1024;
 
-const EFFECT: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
-const EFFECT_WITH_NOTES: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
-const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+// Each with the transport's `timeline`, for CLAP's transport (and the slot's automation).
+const TIMELINE: Port = Port::input::<Timeline>("timeline");
+const EFFECT: &[Port] = &[Port::input::<Audio>("in"), TIMELINE, Port::output::<Audio>("out")];
+const EFFECT_WITH_NOTES: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Midi>("midi"),
+    TIMELINE,
+    Port::output::<Audio>("out"),
+];
+const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), TIMELINE, Port::output::<Audio>("out")];
+
+/// CLAP's transport for the block that starts with `run`: its tempo, its
+/// place in seconds and in beats (at its tempo, from the start: the
+/// timeline carries no tempo map), and whether it plays. No loop and no time
+/// signature: the timeline carries neither.
+fn transport_of(run: &Run, rate: f64) -> TransportEvent {
+    let seconds = run.position.0 as f64 / rate;
+    let mut flags = TransportFlags::HAS_TEMPO | TransportFlags::HAS_BEATS_TIMELINE | TransportFlags::HAS_SECONDS_TIMELINE;
+    if run.playing {
+        flags |= TransportFlags::IS_PLAYING;
+    }
+    TransportEvent {
+        header: EventHeader::new_core(0, EventFlags::empty()),
+        flags,
+        song_pos_beats: BeatTime::from_float(seconds * run.bpm / 60.0),
+        song_pos_seconds: SecondsTime::from_float(seconds),
+        tempo: run.bpm,
+        tempo_inc: 0.0,
+        loop_start_beats: BeatTime::from_float(0.0),
+        loop_end_beats: BeatTime::from_float(0.0),
+        loop_start_seconds: SecondsTime::from_float(0.0),
+        loop_end_seconds: SecondsTime::from_float(0.0),
+        bar_start: BeatTime::from_float(0.0),
+        bar_number: 0,
+        time_signature_numerator: 0,
+        time_signature_denominator: 0,
+    }
+}
 
 /// Which graph ports a plug-in has, from its own: sound in if it has a main
 /// input, notes in if it has a note port.
@@ -93,8 +129,11 @@ pub struct HostedProcessor {
     swap_out: rtrb::Producer<PluginAudioProcessor<Host>>,
     link: Arc<Link>,
     ports: &'static [Port],
-    /// The graph's port numbers: (sound in, notes in).
+    /// The graph's port numbers: (sound in, notes in), and the timeline's.
     inputs: (Option<usize>, Option<usize>),
+    timeline: Option<usize>,
+    /// The block's first run of the timeline: CLAP's transport.
+    follow: Follow,
     max_frames: usize,
     ins: Buffers,
     outs: Buffers,
@@ -105,13 +144,24 @@ pub struct HostedProcessor {
     values: CommandReceiver<ParameterIn>,
     /// Values taken off the queue that land in a later block, in time order.
     waiting: Vec<ParameterIn>,
+    /// Each parameter by its number (an effect slot's), with CLAP's id for
+    /// it: what automation sets ([`Processor::automate`]).
+    parameters: Vec<(u32, parameters::Parameter)>,
     changes: rtrb::Producer<ParameterOut>,
     tail: Option<PluginTail>,
     /// Notes as CLAP note events (else as MIDI 1.0 bytes).
     clap_notes: bool,
     /// Frames processed since it started: CLAP's steady time.
     steady: u64,
+    /// The latency it plays: its instance's, as activated.
     latency: u32,
+    /// What the graph last compensated for it (`None`: run by hand, never
+    /// put in a graph).
+    granted: Option<u32>,
+    /// A rebuilt instance with another latency, waiting for the graph to
+    /// compensate that latency: swapped in on the block it does, so it and
+    /// every path around it move together.
+    pending: Option<Swap>,
     back: Sender<Job>,
 }
 
@@ -138,15 +188,19 @@ impl HostedProcessor {
     }
 
     pub(crate) fn new(making: Making) -> HostedProcessor {
+        let parameters = making.link.numbered();
         let frames = making.max_frames as usize;
         let ports = ports_for(&making.ports);
         let ins = Buffers::new(&making.ports.audio_in, frames);
         let outs = Buffers::new(&making.ports.audio_out, frames);
-        let inputs = match ports.len() {
-            3 => (Some(0), Some(1)),
-            _ if ports[0].kind.is::<Midi>() => (None, Some(0)),
-            _ => (Some(0), None),
+        let input = |name: &str| {
+            ports
+                .iter()
+                .filter(|port| port.direction == processor::Direction::Input)
+                .position(|port| port.name == name)
         };
+        let inputs = (input("in"), input("midi"));
+        let timeline = input("timeline");
         HostedProcessor {
             instance: making.instance,
             audio: Some(making.audio),
@@ -156,6 +210,8 @@ impl HostedProcessor {
             link: making.link,
             ports,
             inputs,
+            timeline,
+            follow: Follow::default(),
             max_frames: frames,
             in_ports: AudioPorts::with_capacity(ins.channels(), ins.ports.len()),
             out_ports: AudioPorts::with_capacity(outs.channels(), outs.ports.len()),
@@ -165,11 +221,47 @@ impl HostedProcessor {
             events_out: EventBuffer::with_capacity(EVENTS_OUT),
             values: making.values,
             waiting: Vec::with_capacity(QUEUE),
+            parameters,
             changes: making.changes,
             tail: making.tail,
             clap_notes: making.clap_notes,
             steady: 0,
+            granted: None,
+            pending: None,
             back: making.back,
+        }
+    }
+
+    /// Rebuilt instances in from this block on: one at the latency it plays
+    /// (or with no graph compensating it) straight away, one with another
+    /// latency once the graph has granted that latency. The old audio half
+    /// is stopped here (its audio thread) and sent back to be deactivated.
+    fn take_swaps(&mut self) {
+        while let Ok(new) = self.swap_in.pop() {
+            if let Some(replaced) = self.pending.take() {
+                self.give_back(replaced.audio);
+            }
+            self.pending = Some(new);
+        }
+        let due = self
+            .pending
+            .as_ref()
+            .is_some_and(|new| new.latency == self.latency || self.granted.is_none_or(|granted| granted == new.latency));
+        if due && let Some(new) = self.pending.take() {
+            self.tail = new.tail;
+            self.latency = new.latency;
+            if let Some(old) = self.audio.replace(new.audio) {
+                self.give_back(old);
+            }
+        }
+    }
+
+    /// An audio half that's done here, stopped and sent back.
+    fn give_back(&mut self, mut old: PluginAudioProcessor<Host>) {
+        old.ensure_processing_stopped();
+        if let Err(rtrb::PushError::Full(old)) = self.swap_out.push(old) {
+            // Never: as many go back as came in. Kept, not freed here.
+            std::mem::forget(old);
         }
     }
 
@@ -263,20 +355,35 @@ impl Processor for HostedProcessor {
         self.latency
     }
 
+    /// The graph compensates `frames` from this block: a rebuilt instance
+    /// waiting at that latency plays from it.
+    fn compensate(&mut self, frames: u32) {
+        self.granted = Some(frames);
+    }
+
+    /// Automation: the value on its frame, as `set_value_at` lands one
+    /// (in time order among the values waiting; past ones on the next
+    /// block's first frame). A full list drops it, counted.
+    fn automate(&mut self, at: u64, index: u32, value: f64) {
+        let Some((id, described)) = self.parameters.get(index as usize) else {
+            return;
+        };
+        let value = ParameterIn {
+            id: *id,
+            value: described.plain(parameters::Normalized::new(value)),
+            at,
+        };
+        if self.waiting.len() < self.waiting.capacity() {
+            let place = self.waiting.partition_point(|waiting| waiting.at <= value.at);
+            self.waiting.insert(place, value);
+        } else {
+            self.link.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         mark_audio_thread();
-        // A rebuilt instance from this block on: the old one stopped here
-        // (its audio thread) and sent back to be deactivated.
-        while let Ok(new) = self.swap_in.pop() {
-            self.tail = new.tail;
-            if let Some(mut old) = self.audio.replace(new.audio) {
-                old.ensure_processing_stopped();
-                if let Err(rtrb::PushError::Full(old)) = self.swap_out.push(old) {
-                    // Never: as many go back as came in. Kept, not freed here.
-                    std::mem::forget(old);
-                }
-            }
-        }
+        self.take_swaps();
         let frames = (block.frames as usize).min(self.max_frames);
         let Some(audio) = self.audio.as_mut() else { return };
         let wanted = self.link.active.load(Ordering::Acquire) && self.link.run.load(Ordering::Acquire) && !self.link.failed.load(Ordering::Acquire);
@@ -292,6 +399,14 @@ impl Processor for HostedProcessor {
         }
         self.take_values();
         self.fill_events(block, frames as u32, inputs);
+        // CLAP's transport, from the block's first run of the timeline.
+        let mut first = None;
+        if let Some(timeline) = self.timeline.and_then(|port| inputs.get::<Timeline>(port)) {
+            self.follow.block(timeline, frames as u32, |run| {
+                first.get_or_insert(run);
+            });
+        }
+        let transport = first.map(|run| transport_of(&run, f64::from(block.rate.hz())));
         self.events_out.clear();
 
         // The graph's sound into the plug-in's main input; every other
@@ -336,7 +451,7 @@ impl Processor for HostedProcessor {
             &events_in.as_input(),
             &mut events_out.as_output(),
             Some(self.steady),
-            None,
+            transport.as_ref(),
         );
         if ran.is_err() {
             self.link.failed.store(true, Ordering::Release);
@@ -373,7 +488,11 @@ impl Drop for HostedProcessor {
     fn drop(&mut self) {
         let instance = self.instance;
         // A swap that never ran goes back as an old one would.
+        let pending = self.pending.take();
         while let Ok(waiting) = self.swap_in.pop() {
+            let _ = self.back.send(Box::new(move |state| state.returned(instance, waiting.audio)));
+        }
+        if let Some(waiting) = pending {
             let _ = self.back.send(Box::new(move |state| state.returned(instance, waiting.audio)));
         }
         let Some(mut audio) = self.audio.take() else { return };
@@ -381,5 +500,51 @@ impl Drop for HostedProcessor {
             audio.ensure_processing_stopped();
         }
         let _ = self.back.send(Box::new(move |state| state.returned(instance, audio)));
+    }
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+
+    fn run(position: i64, playing: bool, bpm: f64) -> Run {
+        let event = transport::TimelineEvent {
+            offset: 0,
+            position: time::Samples(position),
+            playing,
+            bpm,
+            metronome: false,
+        };
+        let mut timeline = processor::Events::with_capacity(1);
+        timeline.push(event);
+        let mut first = None;
+        Follow::default().block(&timeline, 64, |run| {
+            first.get_or_insert(run);
+        });
+        first.expect("a run")
+    }
+
+    #[test]
+    fn a_runs_place_tempo_and_playing_are_clap_s_transport() {
+        // Two seconds in at 90 bpm, playing: 3 beats.
+        let playing = transport_of(&run(96_000, true, 90.0), 48_000.0);
+        assert_eq!(playing.tempo, 90.0);
+        assert_eq!(playing.song_pos_seconds.to_float(), 2.0);
+        assert_eq!(playing.song_pos_beats.to_float(), 3.0);
+        assert!(playing.flags.contains(
+            TransportFlags::IS_PLAYING
+                | TransportFlags::HAS_TEMPO
+                | TransportFlags::HAS_BEATS_TIMELINE
+                | TransportFlags::HAS_SECONDS_TIMELINE
+        ));
+        assert!(
+            !playing
+                .flags
+                .intersects(TransportFlags::IS_LOOP_ACTIVE | TransportFlags::HAS_TIME_SIGNATURE),
+            "the timeline carries neither"
+        );
+        let stopped = transport_of(&run(0, false, 120.0), 48_000.0);
+        assert!(!stopped.flags.contains(TransportFlags::IS_PLAYING));
+        assert_eq!(stopped.song_pos_beats.to_float(), 0.0);
     }
 }

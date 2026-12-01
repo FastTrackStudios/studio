@@ -41,6 +41,25 @@ impl MediaStore for Memory {
     }
 
     fn set_folder(&self, _folder: String) {}
+
+    /// Held whole: nothing streams.
+    fn stream(&self, _id: MediaId, _from: u64) -> Option<Arc<media::Window>> {
+        None
+    }
+
+    fn underruns(&self) -> u64 {
+        0
+    }
+
+    fn availability(&self, id: MediaId) -> media::Availability {
+        if self.held.lock().unwrap().contains_key(&id) { media::Availability::Here } else { media::Availability::Offline }
+    }
+
+    fn read(&self, id: MediaId) -> Result<Box<dyn media::Frames>, MediaError> {
+        let decoded = self.audio(id.clone()).ok_or(MediaError::NotFound { id })?;
+        let channels = (0..decoded.channel_count()).map(|n| decoded.channel(n).to_vec()).collect();
+        Ok(Box::new(media::Planar { rate: decoded.info.rate, channels }))
+    }
 }
 
 /// A small deterministic noise (xorshift), -1..1.

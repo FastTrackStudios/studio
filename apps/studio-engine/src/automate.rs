@@ -1,0 +1,162 @@
+//! What each strip's fader plays (`strip-fader`): its settings, and the
+//! envelopes that move them (the project's automation, by target: a
+//! track's volume, pre-FX volume, pan, pre-FX pan and mute; a send's volume,
+//! pan and mute; the master's volume and pan). An envelope that's off, or
+//! has no points, plays nothing. The mode decides whether the envelope
+//! trims the fader (trim-read) or replaces it (read, and the writing modes,
+//! which play what was written as read does).
+//!
+//! Not played yet: automation items (pooled curves placed on an
+//! envelope), width.
+
+use automation::{Mode, Target};
+use project::ProjectState;
+use routing::SendId;
+use strip_fader::{Lane, Lanes, Settings, StripFaderController};
+use track::TrackId;
+
+/// A fader and the envelopes last sent to it.
+pub(crate) struct Fader {
+    pub controller: StripFaderController,
+    pub lanes: Lanes,
+}
+
+impl Fader {
+    pub fn new(controller: StripFaderController) -> Fader {
+        Fader {
+            controller,
+            lanes: Lanes::default(),
+        }
+    }
+
+    /// Follow `settings` and `lanes`; the lanes are sent only when they
+    /// changed (a busy queue leaves them for the next follow).
+    pub fn follow(&mut self, settings: Settings, lanes: Lanes) {
+        self.controller.follow(settings);
+        self.controller.collect();
+        if lanes != self.lanes && self.controller.play(lanes.clone()).is_ok() {
+            self.lanes = lanes;
+        }
+    }
+}
+
+/// The envelope on `target`, if it plays: its lane, and whether it
+/// replaces the fader's value (anything but trim-read).
+fn lane(project: &ProjectState, target: Target) -> Option<(Lane, bool)> {
+    let envelope = project.automation.on(&target.address())?;
+    if envelope.mode == Mode::Off || envelope.points.is_empty() {
+        return None;
+    }
+    Some((
+        Lane {
+            points: envelope.points.clone(),
+        },
+        envelope.mode != Mode::TrimRead,
+    ))
+}
+
+fn lanes(
+    project: &ProjectState,
+    volume: Option<Target>,
+    volume_pre_fx: Option<Target>,
+    pan: Option<Target>,
+    pan_pre_fx: Option<Target>,
+    mute: Option<Target>,
+) -> Lanes {
+    let get = |target: Option<Target>| target.and_then(|target| lane(project, target));
+    let (volume, pan) = (get(volume), get(pan));
+    Lanes {
+        volume_replaces: volume.as_ref().is_some_and(|(_, replaces)| *replaces),
+        pan_replaces: pan.as_ref().is_some_and(|(_, replaces)| *replaces),
+        volume: volume.map(|(lane, _)| lane),
+        pan: pan.map(|(lane, _)| lane),
+        volume_pre_fx: get(volume_pre_fx).map(|(lane, _)| lane),
+        pan_pre_fx: get(pan_pre_fx).map(|(lane, _)| lane),
+        mute: get(mute).map(|(lane, _)| lane),
+    }
+}
+
+/// The envelopes on slot `slot`'s parameters that play, by number (the
+/// slot's numbering), in number order.
+pub(crate) fn effect_lanes(project: &ProjectState, slot: fx_chain::SlotId) -> Vec<(u32, Vec<automation::Point>)> {
+    let mut lanes: Vec<(u32, Vec<automation::Point>)> = project
+        .automation
+        .envelopes()
+        .iter()
+        .filter(|envelope| envelope.mode != Mode::Off && !envelope.points.is_empty())
+        .filter_map(|envelope| match Target::from_address(&envelope.target) {
+            Some(Target::Parameter { slot: on, index }) if on == slot => Some((index, envelope.points.clone())),
+            _ => None,
+        })
+        .collect();
+    lanes.sort_by_key(|(index, _)| *index);
+    lanes
+}
+
+/// A track's fader's settings: its strip, silent while it's muted or left
+/// out of what's soloed (`mixer::Mixer::mix`'s rule).
+pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings {
+    let strip = project.mixer.strip(track);
+    Settings {
+        gain: strip.gain,
+        pan: strip.pan,
+        inverted: strip.inverted,
+        silent: project.tracks.get(track).is_none()
+            || strip.muted
+            || project.mixer.pass(&project.tracks, &project.routing, track) == mixer::Pass::Off,
+    }
+}
+
+pub(crate) fn track_lanes(project: &ProjectState, track: TrackId) -> Lanes {
+    lanes(
+        project,
+        Some(Target::Volume(track)),
+        Some(Target::VolumePreFx(track)),
+        Some(Target::Pan(track)),
+        Some(Target::PanPreFx(track)),
+        Some(Target::Mute(track)),
+    )
+}
+
+/// The master's fader's settings.
+pub(crate) fn master_settings(project: &ProjectState) -> Settings {
+    let strip = &project.mixer.master;
+    Settings {
+        gain: strip.gain,
+        pan: strip.pan,
+        inverted: strip.inverted,
+        silent: strip.muted,
+    }
+}
+
+pub(crate) fn master_lanes(project: &ProjectState) -> Lanes {
+    lanes(project, Some(Target::MasterVolume), None, Some(Target::MasterPan), None, None)
+}
+
+/// A send's level and pan as a fader applies them, by the old engine's
+/// rule (`render/node.rs`, `sends`): its gain panned by the balance law,
+/// turned over if its polarity is; silent while it's muted or its track
+/// plays nothing under a solo (the old engine ran no sends of a track it
+/// skipped).
+pub(crate) fn send_settings(project: &ProjectState, id: SendId) -> Settings {
+    let Some(send) = project.routing.send(id) else {
+        return Settings::SILENT;
+    };
+    Settings {
+        gain: send.gain,
+        pan: send.pan,
+        inverted: send.inverted,
+        silent: send.muted || project.mixer.pass(&project.tracks, &project.routing, send.from) == mixer::Pass::Off,
+    }
+}
+
+pub(crate) fn send_lanes(project: &ProjectState, id: SendId) -> Lanes {
+    lanes(
+        project,
+        Some(Target::SendVolume(id)),
+        None,
+        Some(Target::SendPan(id)),
+        None,
+        Some(Target::SendMute(id)),
+    )
+}

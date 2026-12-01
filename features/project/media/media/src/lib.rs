@@ -6,9 +6,13 @@
 //! shared with the real-time thread, which reads them and never touches a
 //! disk.
 //!
+//! A long file can be read while it plays instead ([`Window`]): the store
+//! opens a window onto it per clip, its reader keeps it filled ahead, and
+//! the real-time thread reads what's there, never waiting for what isn't.
+//! Either way an item's media is a [`Source`].
+//!
 //! **Not here yet** (today's media has them; each has a home in this
-//! folder): FLAC, Ogg, MP3 and AAC decoding; memory-mapped and streamed
-//! reading for files too big to hold (`sample-stream`); the preload budget;
+//! folder): the preload budget; streamed compressed media;
 //! reading and writing peaks files (their values, ladder and place are
 //! [`MediaPeaks`] and [`peaks_path`], here); the Media Bay (usage counts,
 //! replace, rename); proxies and share links (`media-streaming`, its
@@ -117,10 +121,122 @@ pub trait MediaStore {
 
     /// Where relative ids are found from now on: the project's folder.
     fn set_folder(&self, folder: String);
+
+    /// A window of its own onto `id` for a clip that starts at its frame
+    /// `from`, kept filled by the store's reader, if the store reads `id`
+    /// while it plays (a long file, a store that streams); otherwise none:
+    /// [`load`](MediaStore::load) it whole.
+    #[traced(skip)]
+    fn stream(&self, id: MediaId, from: u64) -> Option<Arc<Window>>;
+
+    /// Blocks its windows couldn't play since it started (what they needed
+    /// wasn't read yet): heard as that clip's silence.
+    #[traced(skip)]
+    fn underruns(&self) -> u64;
+
+    /// `id`'s frames at its own rate, read as they're asked for (a WAV file
+    /// from disk; anything else decoded first, and let go of after): for
+    /// what reads a whole file once, as peaks are made, without holding
+    /// it. Slow; never on the audio thread.
+    #[traced(skip)]
+    fn read(&self, id: MediaId) -> Result<alloc::boxed::Box<dyn Frames>, MediaError>;
+
+    /// Whether `id` is here to play: its file, only its proxy (played in
+    /// its place, as old Studio did for a song whose originals hadn't
+    /// arrived), or neither: offline. Quick (it looks, it doesn't read);
+    /// on the control side.
+    fn availability(&self, id: MediaId) -> Availability;
+}
+
+/// Whether a piece of media is here to play.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "media", rename_all = "snake_case")]
+pub enum Availability {
+    /// Its file is here.
+    Here,
+    /// Its file isn't, its proxy (`path`) is: that plays instead.
+    Proxy { path: String },
+    /// Neither: its items are silent, and drawn as offline, until it's
+    /// found again (relinked).
+    Offline,
+}
+
+/// Where an item's waveform comes from: each media file's peaks, built
+/// once (from a cache beside it that is still current, its own
+/// `.sessionpeaks` or REAPER's `.reapeaks`, or else from the file, then
+/// cached) and held.
+#[architect::service(fake)]
+pub trait PeakStore {
+    /// `id`'s peaks, if they're built. Quick: a view asks as it draws.
+    #[traced(skip)]
+    fn peaks(&self, id: MediaId) -> Option<Arc<MediaPeaks>>;
+
+    /// Build `id`'s peaks and hold them, saying where they came from.
+    /// Built already, it's free. Slow otherwise (it reads the whole file):
+    /// never on the audio thread; its progress is a job.
+    fn build(&self, id: MediaId) -> Result<Built, MediaError>;
+
+    /// Where relative ids are found from now on: the project's folder.
+    fn set_folder(&self, folder: String);
+
+    /// Counts up each time it holds new peaks: what a view watches to ask
+    /// for them again.
+    #[traced(skip)]
+    fn version(&self) -> u64;
+}
+
+/// Where a media file's peaks came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "from", rename_all = "snake_case")]
+pub enum Built {
+    /// Held already.
+    Held,
+    /// A cache still current for the file: its path.
+    Cache { path: String },
+    /// Read from the file itself, and cached at `path` (none if the cache
+    /// couldn't be written: they're held all the same).
+    File { path: Option<String> },
+}
+
+/// The media an item plays: decoded whole, or read while it plays.
+#[derive(Debug, Clone)]
+pub enum Source {
+    Resident(Arc<Decoded>),
+    Streamed(Arc<Window>),
+}
+
+impl Source {
+    pub fn frames(&self) -> usize {
+        match self {
+            Source::Resident(decoded) => decoded.frames(),
+            Source::Streamed(window) => window.frames(),
+        }
+    }
+
+    pub fn channel_count(&self) -> usize {
+        match self {
+            Source::Resident(decoded) => decoded.channel_count(),
+            Source::Streamed(window) => window.channel_count(),
+        }
+    }
+}
+
+impl From<Arc<Decoded>> for Source {
+    fn from(decoded: Arc<Decoded>) -> Source {
+        Source::Resident(decoded)
+    }
+}
+
+impl From<Arc<Window>> for Source {
+    fn from(window: Arc<Window>) -> Source {
+        Source::Streamed(window)
+    }
 }
 
 mod peaks;
 pub use self::peaks::*;
+mod window;
+pub use self::window::*;
 
 #[cfg(test)]
 mod tests {

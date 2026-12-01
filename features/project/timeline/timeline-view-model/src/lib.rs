@@ -20,7 +20,8 @@
 //! **Unavailable** (the contracts can't say it yet; each a fixed value so
 //! the view compiles and draws it as "none"): an item's colour and name
 //! (no take names; an audio item is named by its media), item content
-//! previews (no peaks or MIDI notes: [`ItemPreview`] is never made),
+//! previews of MIDI notes (an audio item's waveform is drawn from its
+//! media's peaks: [`waveform`]; [`ItemPreview`] is never made),
 //! envelopes drawn over the media lane (only own-lane envelopes exist),
 //! automation items, takes and comping, razor areas, the grid.
 
@@ -37,6 +38,7 @@ use transport::{TransportAction, TransportError};
 
 pub mod drag;
 pub mod gesture;
+pub mod waveform;
 
 /// A time on the timeline, in seconds: old `daw_proto`'s position type,
 /// kept so the moved code's `position.as_seconds()` reads as it did.
@@ -85,6 +87,11 @@ pub struct ItemRow {
     pub color: Option<u32>,
     /// Which kind it is: `audio`, `midi`, `cue`.
     pub kind: String,
+    /// An audio item's media, and where in it the item starts and how fast
+    /// it plays it: what its waveform is drawn from ([`waveform`]).
+    pub media: Option<media::MediaId>,
+    pub offset: Seconds,
+    pub rate: f64,
 }
 
 /// What an item shows of its content: REAPER's waveform or note preview.
@@ -217,6 +224,9 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 selected: timeline.is_some_and(|timeline| timeline.presence.items.contains(&item.id)),
                 color: None,
                 kind: item.kind.clone(),
+                media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
+                offset: Seconds(item.offset),
+                rate: item.rate,
             }
         })
         .collect()

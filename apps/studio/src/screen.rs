@@ -138,6 +138,10 @@ pub struct Screen {
     pub playhead: Signal<f32>,
     pub transport: Signal<Shown>,
     pub perf: Signal<Option<Perf>>,
+    /// Every strip's levels, for the mixer's meters: the engine's meters
+    /// read each frame (none without an engine in this process).
+    pub levels: Signal<Vec<(mixer::StripId, mixer::Levels)>>,
+    meters: Option<studio_engine::Meters>,
     pub refused: Signal<Option<String>>,
     pub renders: Rc<Renders>,
     meter: Rc<RefCell<FrameMeter>>,
@@ -153,6 +157,9 @@ pub struct Screen {
     /// The window's dock, once it's built: what a screenset recalled
     /// changes.
     dock: Rc<Cell<Option<Dock>>>,
+    /// The engine's peak store's version as last seen: what the
+    /// arrangement's waveforms watch (with an engine in this process).
+    pub peaks: Signal<u64>,
 }
 
 impl Screen {
@@ -175,6 +182,8 @@ impl Screen {
                 armed: 0,
             }),
             perf: Signal::new(None),
+            levels: Signal::new(Vec::new()),
+            meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             refused: Signal::new(None),
             renders: Rc::new(Renders::default()),
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
@@ -184,8 +193,18 @@ impl Screen {
             pending: Rc::new(RefCell::new(Vec::new())),
             key_line: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
+            peaks: Signal::new(0),
             platform,
         }
+    }
+
+    /// The engine's peak store and media store, when the engine is in
+    /// this process.
+    fn peak_store(&self) -> Option<(media::PeakStoreRef, media::MediaStoreRef)> {
+        self.platform.hub.as_ref().map(|hub| {
+            let hub = hub.borrow();
+            (hub.engine().peaks.clone(), hub.engine().media.clone())
+        })
     }
 
     /// The window's dock is built: panels stay where their screenset puts
@@ -505,6 +524,11 @@ impl Screen {
             let mut hub = hub.borrow_mut();
             hub.receive(now);
             hub.keep_time(now);
+            let version = media::PeakStore::version(&*hub.engine().peaks);
+            let mut peaks = self.peaks;
+            if *peaks.peek() != version {
+                peaks.set(version);
+            }
         }
         let arrived = self.platform.studio.borrow_mut().receive(now);
         self.meter.borrow_mut().took_in(arrived.frames);
@@ -519,6 +543,7 @@ impl Screen {
         }
         self.redraw();
         self.follow_transport();
+        self.follow_levels();
         let report = if self.platform.presents {
             self.meter.borrow_mut().due(now * 1_000.0)
         } else {
@@ -540,6 +565,18 @@ impl Screen {
             report.report();
             let mut perf = self.perf;
             perf.set(Some(report));
+        }
+    }
+
+    /// The mixer's meters, from the engine's: set only when a reading moved.
+    fn follow_levels(&self) {
+        let Some(meters) = &self.meters else { return };
+        let now = meters.levels();
+        let read: Vec<(mixer::StripId, mixer::Levels)> =
+            std::iter::once((mixer::StripId::MASTER, now.master)).chain(now.tracks.into_iter().map(|(id, levels)| (mixer::StripId::Track(id), levels))).collect();
+        let mut levels = self.levels;
+        if *levels.peek() != read {
+            levels.set(read);
         }
     }
 
@@ -882,6 +919,17 @@ fn TransportButtons() -> Element {
 fn ArrangementPanel() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.arrangement);
+    // Waveforms from the engine's peaks, when it's in this process.
+    let waves = use_hook(|| {
+        screen.peak_store().map(|(store, media)| timeline_view::Waves {
+            store,
+            version: screen.peaks.into(),
+            media: Some(media),
+        })
+    });
+    if let Some(waves) = waves {
+        use_context_provider(|| waves);
+    }
     // This panel's own track panel width, from its state in the dock.
     let (dock, me) = (use_dock(), use_panel());
     let tcp = track_panel_width(&dock.state(me));
@@ -939,7 +987,8 @@ fn MixerPanelHere() -> Element {
         running.run(edit.into());
         Ok(())
     });
-    rsx! { MixerPanel { project, timeline: Some(timeline), execute } }
+    let levels = screen.levels;
+    rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute } }
 }
 
 /// Where a time is across the arrangement panel, in pixels: past the

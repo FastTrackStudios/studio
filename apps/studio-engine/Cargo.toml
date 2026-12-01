@@ -21,6 +21,15 @@ transport.workspace = true
 audio-device.workspace = true
 track.workspace = true
 mixer.workspace = true
+# Each strip's meter, after its fader.
+strip-meter.workspace = true
+# A monitored track's input from the sound card, through its chain.
+device-input.workspace = true
+# A point of the mix copied out while the song plays (`listen.*_live_tap`).
+live-tap.workspace = true
+# Each strip's fader, playing its automation.
+strip-fader.workspace = true
+automation.workspace = true
 # Each send's level and pan.
 routing.workspace = true
 item.workspace = true
@@ -122,6 +131,11 @@ signal-engine.workspace = true
 signal.workspace = true
 signal-dsp.workspace = true
 media-store.workspace = true
+# Each media file's peaks, for the arrangement's waveforms.
+peak-store.workspace = true
+# Streaming on this device: its five actions.
+streaming-store.workspace = true
+media-streaming.workspace = true
 # Computed edits: the editing contract's service, and the engine that does it.
 editing.workspace = true
 editing-engine.workspace = true
@@ -180,6 +194,20 @@ schemars.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 hound.workspace = true
 tracing.workspace = true
+# The built-ins' contracts: their parameters by name (`effects::parameters_of`).
+eq.workspace = true
+comp.workspace = true
+gate.workspace = true
+limiter.workspace = true
+saturation.workspace = true
+modulation.workspace = true
+pitch.workspace = true
+unison.workspace = true
+mic-modeling.workspace = true
+drum-trigger.workspace = true
+nam.workspace = true
+synth.workspace = true
+sampler.workspace = true
 
 [dev-dependencies]
 # An in-process network for the session test.
@@ -202,24 +230,14 @@ dmx-out-fake.workspace = true
 action-call.workspace = true
 comping.workspace = true
 # The EQ's parameter numbers (tests/effects.rs).
-eq.workspace = true
 # The dynamics' parameter numbers (tests/effects.rs).
-comp.workspace = true
-gate.workspace = true
-limiter.workspace = true
 # Hosted effects through the fake host's two made-up plug-ins (tests/effects.rs).
 plugin-host-fake.workspace = true
 # Real CLAP plug-ins built here, hosted (tests/plugins.rs).
 test-plugins.workspace = true
 # The saturator's parameter numbers (tests/effects.rs).
-saturation.workspace = true
-pitch.workspace = true
 # The drum trigger's parameter numbers (tests/effects.rs).
-drum-trigger.workspace = true
 # Every engine's parameters, swept (tests/no_allocation.rs).
-modulation.workspace = true
-mic-modeling.workspace = true
-unison.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
 key-bindings.workspace = true
@@ -227,9 +245,6 @@ key-bindings.workspace = true
 render-conformance.workspace = true
 marker.workspace = true
 # The instruments' parameter numbers (tests/instruments.rs).
-synth.workspace = true
-sampler.workspace = true
-nam.workspace = true
 time-conformance.workspace = true
 # The song's key, set in the derived chart's test.
 song-key.workspace = true

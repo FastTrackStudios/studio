@@ -90,10 +90,13 @@ pub(crate) struct Link {
 }
 
 /// A rebuilt instance's audio half on its way to the running processor,
-/// with its own `tail` extension (an extension belongs to one instance).
+/// with its own `tail` extension (an extension belongs to one instance)
+/// and the latency it was activated with: one that differs from what the
+/// processor plays waits for the graph to compensate it.
 pub(crate) struct Swap {
     pub audio: clack_host::prelude::PluginAudioProcessor<crate::handlers::Host>,
     pub tail: Option<clack_extensions::tail::PluginTail>,
+    pub latency: u32,
 }
 
 #[derive(Default)]
@@ -122,6 +125,12 @@ impl Link {
             changes: Mutex::default(),
             swap: Mutex::default(),
         }
+    }
+
+    /// Each parameter with CLAP's id for it, in the plug-in's order (an
+    /// effect slot's numbering). Control side.
+    pub(crate) fn numbered(&self) -> Vec<(u32, Parameter)> {
+        lock(&self.parameters).clone()
     }
 
     pub fn parameters(&self) -> Vec<Parameter> {
