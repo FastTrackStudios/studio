@@ -1341,6 +1341,8 @@ pub fn ArrangementView(
     track_panel_width: Option<f32>,
 ) -> Element {
     let row_w = track_panel_width.map_or(ROW_W, |width| width.clamp(40.0, ROW_W));
+    // A track's name being typed: this window's only, never sent.
+    let mut renaming = use_signal(|| None::<gesture::Renaming>);
     // Every edit goes one way: to `execute`, a refusal reported.
     let run = move |edit: Option<Edit>| {
         if let Some(edit) = edit
@@ -1561,9 +1563,23 @@ pub fn ArrangementView(
             style: "height:100%; width:100%; outline:none; overflow:hidden; display:flex; flex-direction:column;",
             tabindex: "0",
             // `s` splits the selected items at the edit cursor (REAPER's).
+            // While a track's name is being typed, every key is the name's.
             onkeydown: {
                 let (project, timeline) = (project.clone(), timeline.clone());
                 move |evt: KeyboardEvent| {
+                    if let Some(typing) = renaming() {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                        let current = project.tracks.get(typing.track).map(|track| track.name.clone()).unwrap_or_default();
+                        match gesture::rename_key(&typing, &evt.key().to_string(), &current) {
+                            gesture::Typed::Still(next) => renaming.set(Some(next)),
+                            gesture::Typed::Done(edit) => {
+                                renaming.set(None);
+                                run(edit);
+                            }
+                        }
+                        return;
+                    }
                     let held = evt.modifiers();
                     if evt.key().to_string().eq_ignore_ascii_case("s") && !(held.ctrl() || held.alt() || held.meta()) {
                         evt.prevent_default();
@@ -1945,6 +1961,18 @@ pub fn ArrangementView(
                                                 move |_| run(mixer_view_model::fold(&track, &timeline).map(Edit::from))
                                             },
                                             selected: tracks[i].selected,
+                                            renaming: match (renaming(), tracks[i].id) {
+                                                (Some(typing), mixer::StripId::Track(track)) if typing.track == track => Some(typing.typed),
+                                                _ => None,
+                                            },
+                                            onrename: {
+                                                let id = tracks[i].id;
+                                                move |()| {
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        renaming.set(Some(gesture::Renaming { track, typed: String::new() }));
+                                                    }
+                                                }
+                                            },
                                         }
                                     },
                                     ArrangeRowKind::EnvelopeLane { track, lane } => {

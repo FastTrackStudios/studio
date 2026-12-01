@@ -78,6 +78,13 @@ pub fn TrackRow(
     selected: bool,
     #[props(default)] collapsed: bool,
     #[props(default)] onfoldertoggle: Option<EventHandler<()>>,
+    /// The name as it's being typed, when it is (a double-click on the name
+    /// starts it): drawn in place of the name, with a caret.
+    #[props(default)]
+    renaming: Option<String>,
+    /// A double-click on the name: start typing a new one.
+    #[props(default)]
+    onrename: Option<EventHandler<()>>,
 ) -> Element {
     // The store first, the prop as the seed — see `use_live_track`.
     let row_h = height;
@@ -241,6 +248,13 @@ pub fn TrackRow(
             }
             div {
                 "data-control": "name",
+                "data-renaming": "{renaming.is_some()}",
+                ondoubleclick: move |evt: MouseEvent| {
+                    evt.stop_propagation();
+                    if let Some(onrename) = onrename {
+                        onrename.call(());
+                    }
+                },
                 style: "position:absolute; left:{58.0 + indent}px; top:{ROW_ONE}px; \
                         width:{(NAME_FIELD_X + NAME_FIELD_W - 58.0 - indent).max(0.0)}px; \
                         height:{NAME_FIELD_H}px; \
@@ -248,7 +262,13 @@ pub fn TrackRow(
                         color:{name_ink}; white-space:nowrap; overflow:hidden; \
                         text-overflow:ellipsis; \
                         font-family:Fira Sans, DejaVu Sans, sans-serif;",
-                "{track.name}"
+                match &renaming {
+                    Some(typed) => rsx! {
+                        span { style: "background:{theme.chrome.accent.css()}; color:#000; padding:0 2px;", "{typed}" }
+                        span { style: "color:{theme.chrome.accent.css()};", "|" }
+                    },
+                    None => rsx! { "{track.name}" },
+                }
             }
             // The volume knob, on the field's right end.
             div { "data-control": "volume", style: "position:absolute; left:{VOLUME_KNOB_X}px; top:{ROW_ONE}px;",

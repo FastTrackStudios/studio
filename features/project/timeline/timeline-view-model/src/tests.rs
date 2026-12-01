@@ -309,3 +309,32 @@ fn a_double_click_on_empty_track_panel_space_adds_the_next_track() {
         "after the highest id, named by its place"
     );
 }
+
+#[test]
+fn a_name_typed_and_entered_renames_the_track() {
+    use crate::gesture::{Renaming, Typed, rename_key};
+    use project::ProjectAction;
+    use track::{TrackAction, TrackId};
+    let mut renaming = Renaming { track: TrackId(3), typed: String::new() };
+    for key in ["D", "r", "x", "Backspace", "u", "m", "s", "ArrowLeft"] {
+        renaming = match rename_key(&renaming, key, "Track 3") {
+            Typed::Still(next) => next,
+            Typed::Done(_) => panic!("{key} doesn't finish"),
+        };
+    }
+    assert_eq!(renaming.typed, "Drums");
+    assert_eq!(
+        rename_key(&renaming, "Enter", "Track 3"),
+        Typed::Done(Some(crate::Edit::Project(ProjectAction::Track(TrackAction::RenameTrack { id: TrackId(3), name: "Drums".into() }))))
+    );
+}
+
+#[test]
+fn escape_or_nothing_new_leaves_the_name() {
+    use crate::gesture::{Renaming, Typed, rename_key};
+    use track::TrackId;
+    let typed = |typed: &str| Renaming { track: TrackId(1), typed: typed.into() };
+    assert_eq!(rename_key(&typed("Bass"), "Escape", "Track 1"), Typed::Done(None));
+    assert_eq!(rename_key(&typed("  "), "Enter", "Track 1"), Typed::Done(None), "nothing typed");
+    assert_eq!(rename_key(&typed("Track 1"), "Enter", "Track 1"), Typed::Done(None), "the same name");
+}

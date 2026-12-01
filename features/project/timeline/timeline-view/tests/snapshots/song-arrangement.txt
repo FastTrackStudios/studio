@@ -67,7 +67,7 @@
                             button [data-testid=folder-Drums] @7,151 20x20 "▾"
                           div [] @9,130 7x16 "1"
                           div [data-control=arm] @35,110 20x26
-                          div [data-control=name] @58,109 111x24 "Drums"
+                          div [data-control=name data-renaming=false] @58,109 111x24 "Drums"
                           div [data-control=volume] @157,109 24x30
                           div [data-control=pan] @184,108 24x31
                           div [data-control=fx] @248,109 36x22
@@ -82,7 +82,7 @@
                             button [data-testid=folder-Kick] @0,0 0x0 "▾"
                           div [] @19,201 7x16 "2"
                           div [data-control=arm] @45,181 20x26
-                          div [data-control=name] @68,180 101x24 "Kick"
+                          div [data-control=name data-renaming=false] @68,180 101x24 "Kick"
                           div [data-control=volume] @157,180 24x30
                           div [data-control=pan] @184,179 24x31
                           div [data-control=fx] @248,180 36x22
@@ -97,7 +97,7 @@
                             button [data-testid=folder-Snare] @0,0 0x0 "▾"
                           div [] @19,272 7x16 "3"
                           div [data-control=arm] @45,252 20x26
-                          div [data-control=name] @68,251 101x24 "Snare"
+                          div [data-control=name data-renaming=false] @68,251 101x24 "Snare"
                           div [data-control=volume] @157,251 24x30
                           div [data-control=pan] @184,250 24x31
                           div [data-control=fx] @248,251 36x22
@@ -112,7 +112,7 @@
                             button [data-testid=folder-Overheads] @0,0 0x0 "▾"
                           div [] @19,343 7x16 "4"
                           div [data-control=arm] @45,323 20x26
-                          div [data-control=name] @68,322 101x24 "Overheads"
+                          div [data-control=name data-renaming=false] @68,322 101x24 "Overheads"
                           div [data-control=volume] @157,322 24x30
                           div [data-control=pan] @184,321 24x31
                           div [data-control=fx] @248,322 36x22
@@ -127,7 +127,7 @@
                             button [data-testid=folder-Bass] @0,0 0x0 "▾"
                           div [] @9,414 7x16 "5"
                           div [data-control=arm] @35,394 20x26
-                          div [data-control=name] @58,393 111x24 "Bass"
+                          div [data-control=name data-renaming=false] @58,393 111x24 "Bass"
                           div [data-control=volume] @157,393 24x30
                           div [data-control=pan] @184,392 24x31
                           div [data-control=fx] @248,393 36x22
@@ -142,7 +142,7 @@
                             button [data-testid=folder-Guitars] @7,506 20x20 "▾"
                           div [] @9,485 7x16 "6"
                           div [data-control=arm] @35,465 20x26
-                          div [data-control=name] @58,464 111x24 "Guitars"
+                          div [data-control=name data-renaming=false] @58,464 111x24 "Guitars"
                           div [data-control=volume] @157,464 24x30
                           div [data-control=pan] @184,463 24x31
                           div [data-control=fx] @248,464 36x22
@@ -157,7 +157,7 @@
                             button [data-testid=folder-Guitar L] @0,0 0x0 "▾"
                           div [] @19,556 7x16 "7"
                           div [data-control=arm] @45,536 20x26
-                          div [data-control=name] @68,535 101x24 "Guitar L"
+                          div [data-control=name data-renaming=false] @68,535 101x24 "Guitar L"
                           div [data-control=volume] @157,535 24x30
                           div [data-control=pan] @184,534 24x31
                           div [data-control=fx] @248,535 36x22
@@ -172,7 +172,7 @@
                             button [data-testid=folder-Guitar R] @0,0 0x0 "▾"
                           div [] @19,627 7x16 "8"
                           div [data-control=arm] @45,607 20x26
-                          div [data-control=name] @68,606 101x24 "Guitar R"
+                          div [data-control=name data-renaming=false] @68,606 101x24 "Guitar R"
                           div [data-control=volume] @157,606 24x30
                           div [data-control=pan] @184,605 24x31
                           div [data-control=fx] @248,606 36x22
@@ -187,7 +187,7 @@
                             button [data-testid=folder-Keys] @0,0 0x0 "▾"
                           div [] @9,698 7x16 "9"
                           div [data-control=arm] @35,678 20x26
-                          div [data-control=name] @58,677 111x24 "Keys"
+                          div [data-control=name data-renaming=false] @58,677 111x24 "Keys"
                           div [data-control=volume] @157,677 24x30
                           div [data-control=pan] @184,676 24x31
                           div [data-control=fx] @248,677 36x22
@@ -202,7 +202,7 @@
                             button [data-testid=folder-Vocal] @0,0 0x0 "▾"
                           div [] @9,769 13x16 "10"
                           div [data-control=arm] @35,749 20x26
-                          div [data-control=name] @58,748 111x24 "Vocal"
+                          div [data-control=name data-renaming=false] @58,748 111x24 "Vocal"
                           div [data-control=volume] @157,748 24x30
                           div [data-control=pan] @184,747 24x31
                           div [data-control=fx] @248,748 36x22
@@ -217,7 +217,7 @@
                             button [data-testid=folder-Harmony] @0,0 0x0 "▾"
                           div [] @9,840 13x16 "11"
                           div [data-control=arm] @35,820 20x26
-                          div [data-control=name] @58,819 111x24 "Harmony"
+                          div [data-control=name data-renaming=false] @58,819 111x24 "Harmony"
                           div [data-control=volume] @157,819 24x30
                           div [data-control=pan] @184,818 24x31
                           div [data-control=fx] @248,819 36x22
@@ -232,7 +232,7 @@
                             button [data-testid=folder-Click] @0,0 0x0 "▾"
                           div [] @9,911 13x16 "12"
                           div [data-control=arm] @35,891 20x26
-                          div [data-control=name] @58,890 111x24 "Click"
+                          div [data-control=name data-renaming=false] @58,890 111x24 "Click"
                           div [data-control=volume] @157,890 24x30
                           div [data-control=pan] @184,889 24x31
                           div [data-control=fx] @248,890 36x22

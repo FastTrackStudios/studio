@@ -11,9 +11,15 @@ steps (
     {at 0.2, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 1, \"name\": \"Track 1\"}}"}
     {at 0.5, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 2, \"name\": \"Track 2\"}}"}
     {at 0.8, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 3, \"name\": \"Track 3\"}}"}
-    {at 1.1, group tracks, does double_click, on "the name of track Track 1", says "rename to Drums", or_action track.rename_track, or_args "{\"id\": 1, \"name\": \"Drums\"}"}
-    {at 1.4, group tracks, does double_click, on "the name of track Track 2", says "rename to Bass", or_action track.rename_track, or_args "{\"id\": 2, \"name\": \"Bass\"}"}
-    {at 1.7, group tracks, does double_click, on "the name of track Track 3", says "rename to Keys", or_action track.rename_track, or_args "{\"id\": 3, \"name\": \"Keys\"}"}
+    {at 1.1, group tracks, does double_click, on "the name of track Track 1", says "rename to Drums", quiet true}
+    {at 1.15, group tracks, does type, text "Drums", lasts 0.15, says "type Drums", quiet true}
+    {at 1.35, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 1, \"name\": \"Drums\"}"}
+    {at 1.4, group tracks, does double_click, on "the name of track Track 2", says "rename to Bass", quiet true}
+    {at 1.45, group tracks, does type, text "Bass", lasts 0.15, says "type Bass", quiet true}
+    {at 1.65, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 2, \"name\": \"Bass\"}"}
+    {at 1.7, group tracks, does double_click, on "the name of track Track 3", says "rename to Keys", quiet true}
+    {at 1.75, group tracks, does type, text "Keys", lasts 0.15, says "type Keys", quiet true}
+    {at 1.95, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 3, \"name\": \"Keys\"}"}
 
     // Mute and solo, on and off; volume and pan dragged on the track panel.
     {at 2.1, group mute-solo, does click, on "the mute button of track Drums", or_action mixer.set_mute, or_args "{\"id\": 1, \"muted\": true}"}

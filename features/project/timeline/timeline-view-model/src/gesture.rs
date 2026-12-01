@@ -150,3 +150,47 @@ pub fn add_track(project: &project::ProjectState) -> Edit {
     let name = format!("Track {}", project.tracks.all().len() + 1);
     Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(TrackId(id), name) }))
 }
+
+/// A track's name being typed in the track panel (view state, this
+/// window's only): which track, and what's typed so far. A double-click on
+/// the name starts it empty, so what's typed replaces the name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Renaming {
+    pub track: TrackId,
+    pub typed: String,
+}
+
+/// What a key does to a name being typed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Typed {
+    /// Still typing: the name so far.
+    Still(Renaming),
+    /// Finished: the rename, if there is one (Enter on a new name), or none
+    /// (Escape, or Enter on nothing or the same name).
+    Done(Option<Edit>),
+}
+
+/// `key` (its name: "a", "Enter", "Backspace", "Escape") pressed while
+/// `renaming` a track now called `current`.
+pub fn rename_key(renaming: &Renaming, key: &str, current: &str) -> Typed {
+    let mut next = renaming.clone();
+    match key {
+        "Enter" => {
+            let name = renaming.typed.trim();
+            let edit = (!name.is_empty() && name != current)
+                .then(|| Edit::Project(project::ProjectAction::Track(track::TrackAction::RenameTrack { id: renaming.track, name: name.to_owned() })));
+            Typed::Done(edit)
+        }
+        "Escape" => Typed::Done(None),
+        "Backspace" => {
+            next.typed.pop();
+            Typed::Still(next)
+        }
+        typed if typed.chars().count() == 1 => {
+            next.typed.push_str(typed);
+            Typed::Still(next)
+        }
+        // Arrows, Tab and the rest: the name as it is.
+        _ => Typed::Still(next),
+    }
+}

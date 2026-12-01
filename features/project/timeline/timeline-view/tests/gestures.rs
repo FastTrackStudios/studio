@@ -135,3 +135,17 @@ fn a_double_click_under_the_last_track_adds_a_track() {
     assert_eq!(tracks.len(), before + 1, "one track added");
     assert_eq!(tracks.last().map(|track| track.name.as_str()), Some(format!("Track {}", before + 1).as_str()));
 }
+
+#[test]
+fn a_double_click_on_a_name_then_typing_renames_the_track() {
+    let mut view = opened();
+    let name = view.find("data-control", "name").map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0)).expect("a track's name");
+    view.click(name).click(name);
+    for key in ["L", "e", "a", "d"] {
+        view.key(key);
+    }
+    assert!(view.tree().contains("data-renaming=true"), "the name shows it's being typed");
+    view.key("Enter");
+    assert_eq!(view.project().tracks.all().first().map(|track| track.name.as_str()), Some("Lead"));
+    assert!(!view.tree().contains("data-renaming=true"), "and typing is over");
+}
