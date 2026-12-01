@@ -12,6 +12,7 @@ clients (
 )
 steps (
     {at 0.2, group follow, does key, key " ", says "play: the lights follow"}
+    {at 0.5, group follow, does click, on "the track panel of track Lights", says "the Lights track"}
     {at 0.4, who Ana, group follow, does wait, lasts 3.0, says "watching the stage", quiet true}
     {at 4.6, group colour, does click, on "the Green swatch", says "the red cue, green, as it plays"}
     {at 5.6, group level, does click, on "the level down button of the cue editor", says "the pars down"}
