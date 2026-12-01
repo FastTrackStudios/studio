@@ -3,8 +3,11 @@
 What's left to wire, exactly, for whoever owns each file. Nothing here was
 edited from `rw/setlists`: `features/control/actions` and `coverage.tsv` were
 another worker's at the time (`rw/contracts-close`), and `apps/studio` is the
-app's. The proposed coverage judgments are in
-`reference/6985ad98f/coverage-proposed-setlists.tsv`.
+app's. The coverage judgments it proposed are applied: they're rows of
+`reference/6985ad98f/coverage.tsv` now (the old app's `STUDIO_*` actions as
+kind `studio`, listed in `reference/6985ad98f/studio-actions.json`), and the
+proposal file is gone. Sections 1 to 3 are done (`7c33b5509`, and the
+windows' person from the account in `rw/rpp-fidelity`).
 
 ## 1. The action table (`features/control/actions/actions/src/lib.rs`)
 

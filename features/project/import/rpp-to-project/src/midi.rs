@@ -33,7 +33,7 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
     let per_quarter = i64::from(source.ticks_per_qn.max(1));
     let scale = |ticks: i64| (ticks * TICKS_PER_QUARTER + per_quarter / 2).div_euclid(per_quarter);
     let mut content = MidiItem::new();
-    let mut open: BTreeMap<(u8, u8), Vec<(i64, u8)>> = BTreeMap::new();
+    let mut open: BTreeMap<(u8, u8), Vec<(i64, u8, bool)>> = BTreeMap::new();
     let mut at = 0i64;
     let mut last = 0i64;
     let (mut note_id, mut event_id) = (1u64, 1u64);
@@ -56,11 +56,13 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
                     shape: CurveShape::Square,
                 };
                 match status {
-                    0x90 if byte(2) > 0 => open.entry((channel, byte(1))).or_default().push((at, byte(2))),
+                    0x90 if byte(2) > 0 => open.entry((channel, byte(1))).or_default().push((at, byte(2), event.muted)),
                     0x80 | 0x90 => {
-                        if let Some((start, velocity)) = open.get_mut(&(channel, byte(1))).and_then(|starts| (!starts.is_empty()).then(|| starts.remove(0))) {
+                        if let Some((start, velocity, muted)) = open.get_mut(&(channel, byte(1))).and_then(|starts| (!starts.is_empty()).then(|| starts.remove(0))) {
                             let note = Note {
                                 channel,
+                                // REAPER mutes a note by its note-on (`Em`).
+                                muted,
                                 release: if status == 0x80 { byte(2) } else { midi_item::DEFAULT_RELEASE },
                                 ..Note::new(scale(start), (scale(at) - scale(start)).max(1), byte(1), velocity)
                             };
@@ -104,9 +106,10 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
         }
     }
     for ((channel, pitch), starts) in open {
-        for (start, velocity) in starts {
+        for (start, velocity, muted) in starts {
             let note = Note {
                 channel,
+                muted,
                 ..Note::new(scale(start), (scale(last) - scale(start)).max(1), pitch, velocity)
             };
             content.notes.insert(NoteId(note_id), note);

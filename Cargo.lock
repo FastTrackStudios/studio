@@ -13552,6 +13552,7 @@ dependencies = [
  "nom 8.0.0",
  "rayon",
  "serde",
+ "serde_json",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",

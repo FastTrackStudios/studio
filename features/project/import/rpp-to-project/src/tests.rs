@@ -137,7 +137,7 @@ fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
 }
 
 #[test]
-fn empty_items_are_left_out_and_midi_ones_kept_and_said_so() {
+fn empty_items_are_left_out_and_midi_ones_kept() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME T\n    <ITEM\n      POSITION 0\n      LENGTH 1\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n      >\n    >\n    <ITEM\n      POSITION 1\n      LENGTH 1\n      <SOURCE EMPTY\n      >\n    >\n    <ITEM\n      POSITION 2\n      LENGTH 0\n      <SOURCE WAVE\n        FILE \"a.wav\"\n      >\n    >\n  >\n>\n";
     let (state, notes) = opened(file);
     assert_eq!(state.items.all().len(), 1);
@@ -145,7 +145,6 @@ fn empty_items_are_left_out_and_midi_ones_kept_and_said_so() {
     assert_eq!(
         whats(&notes),
         [
-            &What::Midi,
             &What::NoAudio { source: "Empty".into() },
             &What::Unplayable { length: 0.0 }
         ]
@@ -373,7 +372,7 @@ fn groups_vcas_and_the_mixers_settings_are_carried() {
     assert_eq!(strip.pan_law, Some(0.5));
     assert_eq!(strip.parent_offset, 2);
     assert_eq!(state.mixer.strip(snare).pan_law, None, "-1 is the project's");
-    assert_eq!(state.mixer.look(kick).color, Some(0xFF));
+    assert_eq!(state.mixer.look(kick).color, Some(0xFF_00_00), "PEAKCOL 0x010000FF: red");
     assert_eq!(state.mixer.pan_mode, mixer::PanMode::StereoPan);
     assert_eq!(state.mixer.master.pan_mode, Some(mixer::PanMode::DualPan));
     // Grouped as REAPER would: moving Kick's fader moves Snare's.
@@ -456,7 +455,7 @@ fn a_midi_item_carries_its_notes_events_length_and_own_tempo() {
     assert!(bodies.contains(&&midi_item::Body::Text { kind: midi_item::TextKind::Marker, text: "Am7".into() }));
     assert!(bodies.contains(&&midi_item::Body::Sysex { bytes: vec![0xf0, 0x7e, 0x01, 0xf7] }));
     assert_eq!(item.ruler, timebase::Ruler::from_igntempo(true, 90.0, 3, 4));
-    assert_eq!(whats(&notes), [&What::Midi, &What::LoopSource]);
+    assert!(notes.is_empty(), "a MIDI item and its loop are carried and played: {notes:#?}");
 }
 
 #[test]
@@ -492,4 +491,115 @@ fn a_video_item_is_carried_as_a_video_item() {
     let video = VideoItem::of(item).expect("a video item");
     assert_eq!((video.source.0.as_str(), video.info, video.audio), ("Media/clip.mp4", None, None));
     assert_eq!(whats(&notes), [&What::VideoSound]);
+}
+
+/// REAPER writes a colour `0x01BBGGRR` (red in the low byte, the
+/// `0x01000000` flag set when one was chosen); the project keeps
+/// `0xRRGGBB`. Each kind with a colour whose bytes differ, so a swap shows,
+/// and each with no colour chosen carried as none, not black.
+mod colours {
+    use super::*;
+
+    /// `0x01BBGGRR` for `0xRRGGBB`, as REAPER writes it.
+    fn native(rgb: u32) -> u32 {
+        0x0100_0000 | (rgb & 0xff) << 16 | (rgb & 0xff00) | (rgb >> 16)
+    }
+
+    fn file(track: Option<u32>, item: Option<u32>, marker: Option<u32>, region: Option<u32>) -> String {
+        let (t, i, m, r) = (track.map_or(16576, native), item.map_or(0, native), marker.map_or(0, native), region.map_or(0, native));
+        format!(
+            "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MARKER 1 1 Hit 0 {m} 1 B {{00000000-0000-0000-0000-000000000001}} 0\n  MARKER 2 2 Chorus 1 {r} 1 B {{00000000-0000-0000-0000-000000000002}} 0\n  MARKER 2 6 \"\" 1\n  <TRACK\n    NAME Lead\n    PEAKCOL {t}\n    <ITEM\n      POSITION 0\n      LENGTH 1\n      COLOR {i} B\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n        E 3840 b0 7b 00\n      >\n    >\n  >\n>\n"
+        )
+    }
+
+    #[test]
+    fn a_tracks_colour_is_read_red_as_red() {
+        let (state, _) = opened(&file(Some(0xC9_45_40), None, None, None));
+        assert_eq!(state.mixer.look(TrackId(1)).color, Some(0xC9_45_40));
+    }
+
+    #[test]
+    fn an_items_colour_is_read_blue_as_blue() {
+        let (state, _) = opened(&file(None, Some(0x00_00_FF), None, None));
+        assert_eq!(state.items.all()[0].color, Some(0x00_00_FF));
+    }
+
+    #[test]
+    fn a_markers_colour_is_read_as_chosen() {
+        let (state, _) = opened(&file(None, None, Some(0x99_66_33), None));
+        assert_eq!(state.marks.markers()[0].color, Some(0x99_66_33));
+    }
+
+    #[test]
+    fn a_regions_colour_is_read_as_chosen() {
+        let (state, _) = opened(&file(None, None, None, Some(0x00_80_FF)));
+        assert_eq!(state.marks.regions()[0].color, Some(0x00_80_FF));
+    }
+
+    #[test]
+    fn reapers_own_numbers_read_as_the_colours_they_are() {
+        // `MARKER … "Intro" 1 20132812`: 0x013333CC, REAPER's red.
+        assert_eq!(crate::carry::color(20_132_812), Some(0xCC_33_33));
+        assert_eq!(crate::carry::color(0x01_FF_00_FF), Some(0xFF_00_FF));
+        assert_eq!(crate::carry::color(0x0000_00FF), None, "no flag: none chosen");
+    }
+
+    #[test]
+    fn no_colour_chosen_is_none_not_black() {
+        // PEAKCOL 16576 is what REAPER writes for a track left alone (no flag).
+        let (state, _) = opened(&file(None, None, None, None));
+        assert_eq!(state.mixer.look(TrackId(1)).color, None);
+        assert_eq!(state.items.all()[0].color, None);
+        assert_eq!((state.marks.markers()[0].color, state.marks.regions()[0].color), (None, None));
+        // Black chosen is black.
+        let (state, _) = opened(&file(Some(0), None, None, None));
+        assert_eq!(state.mixer.look(TrackId(1)).color, Some(0));
+    }
+}
+
+
+/// `FADEIN`/`FADEOUT`'s third field is the automatic crossfade's length
+/// (in vienna_couch it's each item's overlap with its neighbour, exactly),
+/// and that's what plays; it isn't a curve.
+#[test]
+fn an_automatic_crossfade_plays_for_its_own_length() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    <ITEM\n      POSITION 0\n      LENGTH 1\n      FADEIN 1 0.01 0.0231561445469 1 1 0 0\n      FADEOUT 1 0.01 0 1 0 0 0\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n        E 3840 b0 7b 00\n      >\n    >\n  >\n>\n";
+    let (state, _) = opened(file);
+    let item = &state.items.all()[0];
+    assert_eq!(item.fade_in.seconds, 0.0231561445469, "the crossfade's length, not the manual 10 ms");
+    assert_eq!(item.fade_in.curve, 0.0, "field 3 isn't a curve");
+    assert_eq!(item.fade_out.seconds, 0.01, "no crossfade: the manual length");
+}
+
+/// `PANLAW` is a gain at the centre, a fraction (ReaScript's `D_PANLAW`:
+/// 0.5 is -6 dB): the mixer's project law, not its whole part.
+#[test]
+fn the_projects_pan_law_is_carried_as_the_fraction_it_is() {
+    let (state, notes) = opened("<REAPER_PROJECT 0.1 \"7.0\" 0\n  PANLAW 0.70710678118655\n>\n");
+    assert!(notes.is_empty(), "{notes:#?}");
+    assert_eq!(state.mixer.settings().pan_law, 0.70710678118655);
+}
+
+/// Item `BEAT 2` is REAPER's "beats (position only)" (`C_BEATATTACHMODE`).
+#[test]
+fn an_items_beats_position_only_is_named_and_carried() {
+    let file = rpp::parse_project_text(MIDI_ITEM).expect("a project");
+    assert_eq!(file.tracks[0].items[0].beat, Some(crate::ItemTimebase::BeatsPositionOnly));
+}
+
+/// `Em` is a muted event and `e` a selected one; each one's delta counts,
+/// so what comes after stays where it was. A note muted by its note-on is
+/// carried muted.
+#[test]
+fn a_muted_midi_note_keeps_its_place_and_whats_after_it_too() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    <ITEM\n      POSITION 0\n      LENGTH 4\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n        E 0 90 3c 60\n        Em 960 90 3e 60\n        E 960 80 3c 00\n        Em 0 80 3e 00\n        e 960 90 40 60\n        e 960 80 40 00\n        E 960 b0 7b 00\n      >\n    >\n  >\n>\n";
+    let parsed = read(file);
+    let midi = parsed.tracks[0].items[0].takes[0].source.as_ref().and_then(|source| source.midi_data.as_ref()).expect("MIDI");
+    let flags: Vec<(bool, bool)> = midi.events.iter().map(|event| (event.selected, event.muted)).collect();
+    assert_eq!(flags, [(false, false), (false, true), (false, false), (false, true), (true, false), (true, false), (false, false)]);
+    let (state, _) = opened(file);
+    let content = midi_item::MidiItem::of(&state.items.all()[0]).expect("a MIDI item");
+    let mut notes: Vec<(i64, i64, u8, bool)> = content.notes.values().map(|note| (note.start, note.length, note.pitch, note.muted)).collect();
+    notes.sort();
+    assert_eq!(notes, [(0, 1920, 60, false), (960, 960, 62, true), (2880, 960, 64, false)], "after the muted note, nothing moves");
 }

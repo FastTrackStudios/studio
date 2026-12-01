@@ -33,6 +33,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use account::Accounts as _;
 use session::{Author, DeviceId, DeviceKind, PersonId, Role};
 use studio::{
     hub::Hub,
@@ -116,7 +117,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     let options = Options::parse(args)?;
     let engine = Arc::new(start(options.output)?);
     // The configuration, read once: where the songs and setlists are, who one is.
-    let (config, _accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
+    let (config, accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
         .map_err(|why| format!("the configuration: {why}"))?;
     eprintln!("studio: songs in {}, setlists in {}", config.songs.display(), config.setlists.display());
     // This process's own numbers: nobody else's person, device or engine
@@ -140,10 +141,13 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     };
     let carrier = |peer: u64| studio_assembly::join(at, peer).map_err(|why| format!("joining the session at {at}: {why}"));
     let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), carrier(engine_author.peer())?)));
+    let me = accounts.state();
     let platforms = (0..options.people)
         .map(|n| {
+            // The first window is me, as the account says; the others stand in.
+            let (person, name) = studio::library::window(&me, n, seed, PEOPLE[n]);
             let author = Author {
-                person: PersonId(seed.wrapping_add(n as u64 + 1)),
+                person,
                 device: DeviceId(seed.wrapping_add(100 + n as u64)),
             };
             let copy = studio_assembly::copy(author.peer());
@@ -155,7 +159,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             };
             let who = Who {
                 author,
-                name: if options.join.is_some() { format!("{} (joined)", PEOPLE[n]) } else { PEOPLE[n].into() },
+                name: if options.join.is_some() { format!("{name} (joined)") } else { name },
                 role: Role::Member,
                 device: DeviceKind::Desktop,
             };

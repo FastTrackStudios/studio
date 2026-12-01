@@ -72,3 +72,20 @@ fn with_no_configuration_it_starts_with_an_empty_library_and_no_account_offline(
     assert_eq!(accounts.execute(AccountAction::SignIn), Err(AccountError::NoAccountServer));
     assert!(!home.path().join("data").exists(), "nothing written just by starting");
 }
+
+#[test]
+fn the_first_window_is_me_as_the_account_says_and_the_others_stand_in() {
+    use account::{AccountState, Me};
+    let signed_out = AccountState::signed_out(Me::local(Some("Sam")));
+    let (person, name) = studio::library::window(&signed_out, 0, 1_000, "You");
+    assert_eq!(name, "Sam", "the configuration's person");
+    assert_ne!(person, session::PersonId(0), "signed out, person 0 is everyone's: this process's own");
+    let signed_in = AccountState {
+        signed_in: true,
+        ..AccountState::signed_out(Me::account("acct-7", "Sam Lee", None))
+    };
+    assert_eq!(studio::library::window(&signed_in, 0, 1_000, "You"), (account::person_of("acct-7"), "Sam Lee".to_owned()));
+    let (guest, name) = studio::library::window(&signed_in, 1, 1_000, "Guest");
+    assert_eq!(name, "Guest");
+    assert_ne!(guest, account::person_of("acct-7"), "a stand-in isn't me");
+}
