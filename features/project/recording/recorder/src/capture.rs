@@ -133,8 +133,8 @@ pub(crate) enum Piece {
     /// (or, `dropped`, none: there was no room), the first on timeline
     /// frame `at`.
     Frames { epoch: u64, at: i64, frames: u32, channels: u8, dropped: bool },
-    /// A MIDI message on timeline frame `at`.
-    Midi { epoch: u64, at: i64, bytes: [u8; 3] },
+    /// A MIDI message from input slot `slot`, on timeline frame `at`.
+    Midi { epoch: u64, at: i64, slot: u16, bytes: [u8; 3] },
 }
 
 /// What the control side, the capture and the writer share.
@@ -154,7 +154,7 @@ pub(crate) struct Shared {
 
 /// MIDI arriving for the recorder: the device clock's frame it came on, and
 /// the message. Its producer is [`crate::MidiIn`].
-pub(crate) type MidiOut = rtrb::Consumer<(u64, [u8; 3])>;
+pub(crate) type MidiOut = rtrb::Consumer<(u64, u16, [u8; 3])>;
 
 const PORTS: &[Port] = &[Port::input::<Timeline>("timeline"), Port::output::<Audio>("monitor")];
 
@@ -277,7 +277,7 @@ impl Processor for Capture {
 
         // MIDI, placed by the run its frame falls in.
         // Only what came by this block's end: later ones wait their block.
-        while let Ok(&(frame, bytes)) = self.midi.peek() {
+        while let Ok(&(frame, slot, bytes)) = self.midi.peek() {
             if frame >= block.end() {
                 break;
             }
@@ -287,7 +287,7 @@ impl Processor for Capture {
             let run = self.runs[..count].iter().flatten().find(|run| (run.offset..run.offset + run.frames).contains(&offset));
             let Some(run) = run.filter(|run| run.playing) else { continue };
             let at = run.position.0 + i64::from(offset - run.offset);
-            if (plan.from..plan.to).contains(&at) && self.pieces.push(Piece::Midi { epoch: plan.epoch, at, bytes }).is_err() {
+            if (plan.from..plan.to).contains(&at) && self.pieces.push(Piece::Midi { epoch: plan.epoch, at, slot, bytes }).is_err() {
                 self.shared.lost.fetch_add(1, Ordering::Relaxed);
             }
         }

@@ -118,6 +118,10 @@ impl Renders {
 pub struct Shown {
     pub playing: bool,
     pub looping: bool,
+    /// The engine's recorder is recording.
+    pub recording: bool,
+    /// How many tracks are armed to record.
+    pub armed: usize,
 }
 
 /// The window's handles: what it draws, each a signal, and the Studio
@@ -167,6 +171,8 @@ impl Screen {
             transport: Signal::new(Shown {
                 playing: false,
                 looping: false,
+                recording: false,
+                armed: 0,
             }),
             perf: Signal::new(None),
             refused: Signal::new(None),
@@ -342,6 +348,31 @@ impl Screen {
     }
 
     /// Several named actions as one step (Delete's items, all at once).
+    /// The record button: start recording the armed tracks, or stop (the
+    /// takes in), as `recorder.toggle_recording`.
+    pub fn toggle_recording(&self) {
+        self.run_action(recording::RecorderAction::ToggleRecording.into());
+        self.follow_transport();
+    }
+
+    /// The transport bar's Arm: the tracks this person has selected armed,
+    /// or disarmed if every one of them already is; one step.
+    pub fn toggle_arm_selected(&self) {
+        let (selected, project) = {
+            let studio = self.platform.studio.borrow();
+            (studio.timeline().presence.tracks.clone(), studio.project())
+        };
+        if selected.is_empty() {
+            return;
+        }
+        let armed = !selected.iter().all(|track| project.mixer.strip(*track).armed);
+        let actions = selected
+            .into_iter()
+            .map(|id| Action::from(mixer::MixerAction::SetRecordArm { id, armed }))
+            .collect();
+        self.run_actions(actions);
+    }
+
     pub fn run_actions(&self, actions: Vec<Action>) {
         if actions.len() == 1 {
             return self.run_action(actions.into_iter().next().expect("one"));
@@ -524,9 +555,13 @@ impl Screen {
         if (*playhead.peek() - seconds).abs() > 0.000_5 {
             playhead.set(seconds);
         }
+        let recording = self.platform.studio.borrow().recording();
+        let armed = self.project.peek().mixer.strips().filter(|(_, strip)| strip.armed).count();
         let shown = Shown {
             playing: state.playing,
             looping: state.looping,
+            recording,
+            armed,
         };
         let mut transport = self.transport;
         if *transport.peek() != shown {
@@ -819,7 +854,8 @@ fn TransportPanel() -> Element {
 fn TransportButtons() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.transport);
-    let Shown { playing, looping } = (screen.transport)();
+    let Shown { playing, looping, recording, armed } = (screen.transport)();
+    let (recorder, arming) = (screen.clone(), screen.clone());
     let run = move |action: TransportAction| {
         let screen = screen.clone();
         move |()| screen.run_action(action.into())
@@ -828,15 +864,16 @@ fn TransportButtons() -> Element {
         TransportControlBar {
             is_playing: playing,
             is_looping: looping,
-            is_recording: false,
-            is_armed: false,
+            is_recording: recording,
+            is_armed: armed > 0,
+            armed_track_count: armed,
             on_play_pause: run(if playing { TransportAction::Stop } else { TransportAction::Play }),
             on_loop_toggle: run(TransportAction::SetLooping { on: !looping }),
-            on_record_toggle: |()| {},
-            on_arm_toggle: |()| {},
+            on_record_toggle: move |()| recorder.toggle_recording(),
+            on_arm_toggle: move |()| arming.toggle_arm_selected(),
             on_back: run(TransportAction::Seek { seconds: 0.0 }),
             on_forward: |()| {},
-            show_recording: false,
+            show_recording: true,
         }
     }
 }

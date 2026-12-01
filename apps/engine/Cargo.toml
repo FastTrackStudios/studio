@@ -28,6 +28,8 @@ serde_json.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
 
 [dev-dependencies]
+# Builds the plug-in scan's helper as the recipes do (tests/helpers.rs).
+test-plugins.workspace = true
 hound.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
 serde_json.workspace = true

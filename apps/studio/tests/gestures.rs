@@ -93,3 +93,79 @@ fn zooming_is_this_windows_view_only() {
     assert_eq!(studio.borrow().timeline().view.zoom, view.zoom * 1.25);
     assert_eq!(studio.borrow().presence().timeline, studio.borrow().timeline().presence, "zoom isn't presence");
 }
+
+/// An offline engine whose inputs hear its output 400 frames late (no
+/// sound card), a session in `folder`, the metronome off.
+fn recording_engine(folder: &std::path::Path) -> std::sync::Arc<studio_engine::Engine> {
+    let engine = studio_engine::start(studio_engine::Config {
+        output: studio_engine::Output::Offline,
+        loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300 }),
+        ..studio_engine::Config::default()
+    })
+    .expect("an offline engine");
+    engine.new_session(folder).expect("a session");
+    engine.transport.execute(transport::TransportAction::SetMetronome { on: false }).unwrap();
+    std::sync::Arc::new(engine)
+}
+
+/// The record button, with one track armed from its strip: a take appears
+/// on that track in this person's project, and in a second person's.
+#[test]
+fn the_record_button_records_the_armed_track_and_both_people_get_the_take() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = recording_engine(folder.path());
+    let song = ProjectState::from_parts([Track::new(TrackId(1), "Vox"), Track::new(TrackId(2), "Gtr")], []);
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    let mut room = Room::new(engine.clone(), 0);
+    let cody = room.join(1, "Cody");
+    let carter = room.join(2, "Carter");
+    cody.borrow_mut().set_recorder(engine.clone());
+    room.pump();
+    // The Session screenset: the transport bar over the arrangement and mixer.
+    let mut window = Window::open_on(cody.clone(), Some(room.hub.clone()), "Session");
+    // The input, then the strip's arm button (the mixer's gesture).
+    window.does(|screen| screen.run_action(actions::Action::from(mixer::MixerAction::SetInput { id: TrackId(1), input: Some(mixer::Input::Audio { channel: 0 }) })));
+    let strip = mixer_view_model::strips(&cody.borrow().project(), None)
+        .into_iter()
+        .find(|strip| strip.id == StripId::Track(TrackId(1)))
+        .expect("the vocal's strip");
+    window.does(|screen| screen.run(mixer_view_model::gesture::toggle_arm(&strip).expect("a track arms").into()));
+    room.pump();
+    window.tick();
+    let shown = window.does(|screen| *screen.transport.peek());
+    assert_eq!((shown.armed, shown.recording), (1, false), "the bar says one armed");
+    assert!(window.html().contains("Record (1 armed)"), "the record button is drawn");
+
+    window.does(|screen| screen.toggle_recording());
+    assert!(window.does(|screen| screen.transport.peek().recording), "the bar shows it recording");
+    assert!(window.html().contains("Recording (1 armed)"));
+    engine.render_wav(12_000).expect("a quarter second");
+    window.does(|screen| screen.toggle_recording());
+    assert_eq!(window.does(|screen| screen.refused.peek().clone()), None, "nothing refused");
+    // The engine's step goes out as the hub announces it (each frame does).
+    room.hub.borrow_mut().announce();
+    room.pump();
+    window.tick();
+    assert!(!window.does(|screen| screen.transport.peek().recording));
+
+    for (who, studio) in [("Cody", &cody), ("Carter", &carter)] {
+        let project = studio.borrow().project();
+        let takes: Vec<&Item> = project.items.on(TrackId(1)).collect();
+        assert_eq!(takes.len(), 1, "{who} has the take on the armed track");
+        assert_eq!(takes[0].kind, "audio");
+        assert_eq!(project.items.on(TrackId(2)).count(), 0, "{who}: nothing on the unarmed one");
+    }
+}
+
+/// The transport bar's Arm: the selected tracks armed, then disarmed.
+#[test]
+fn the_bars_arm_button_arms_the_selected_tracks() {
+    let (mut room, mut window) = opened();
+    window.does(|screen| screen.run_action(actions::Action::from(timeline::TimelineAction::SelectTracks { tracks: vec![TrackId(1)], how: timeline::Pick::Only })));
+    window.does(|screen| screen.toggle_arm_selected());
+    room.pump();
+    assert!(window.screen.studio().borrow().project().mixer.strip(TrackId(1)).armed);
+    assert!(room.engine.project.state().mixer.strip(TrackId(1)).armed, "and the engine's");
+    window.does(|screen| screen.toggle_arm_selected());
+    assert!(!window.screen.studio().borrow().project().mixer.strip(TrackId(1)).armed);
+}

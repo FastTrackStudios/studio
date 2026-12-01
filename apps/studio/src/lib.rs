@@ -8,11 +8,14 @@
 //! - `session_link` (a library, moved out of here so the view bench joins
 //!   a session without the app): what copies send each other, and the
 //!   version exchange that repairs whatever was lost.
+//! - [`devices`]: the MIDI ports opened, the control surfaces and the
+//!   transport link ticked every few milliseconds.
 //! - [`library`]: where the songs and setlists are, and who one is: the
 //!   app's one configuration read, handed to the engine.
 //! - [`screen`]: the window, drawn from signals that each change only when
 //!   their value does, and [`meter`]: how it's performing.
 
+pub mod devices;
 pub mod hub;
 pub mod keys;
 pub mod library;

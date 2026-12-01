@@ -292,7 +292,7 @@
    8 telemetry
    0 tempo-detect
   86 tempo-map
-   2 test-plugins
+   3 test-plugins
   14 theme
  144 time
    2 time-conformance

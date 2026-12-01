@@ -20,6 +20,7 @@ use audio_device::Latency;
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
+// MIDI recording through a port: tests/midi_record.rs.
 use mixer::{Input, MixerAction, StripId};
 use project::{Project, ProjectAction, lanes::Owner};
 use serde_json::{Value, json};
@@ -199,41 +200,6 @@ fn the_recorders_refusals_come_back_by_name() {
     engine.render_wav(u64::from(BLOCK)).unwrap();
     run(&engine, "recorder.toggle_recording", json!({})).unwrap();
     assert!(!engine.recorder_state().recording());
-}
-
-#[test]
-fn midi_through_the_engine_lands_in_a_midi_take() {
-    let folder = tempfile::tempdir().unwrap();
-    let engine = engine(folder.path());
-    engine
-        .project
-        .execute_all(vec![
-            TrackAction::AddTrack {
-                track: Track::new(TrackId(3), "Keys"),
-            }
-            .into(),
-            ProjectAction::Mixer(MixerAction::SetInput {
-                id: TrackId(3),
-                input: Some(Input::Midi { device: None, channel: None }),
-            }),
-            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(3), armed: true }),
-        ])
-        .unwrap();
-    run(&engine, "recorder.start_recording", json!({})).unwrap();
-    engine.render_wav(u64::from(BLOCK)).unwrap();
-    // Arriving now: on the next block's first frame, 512.
-    assert!(engine.midi_in([0x90, 64, 100]));
-    engine.render_wav(12_000).unwrap();
-    assert!(engine.midi_in([0x80, 64, 0]));
-    engine.render_wav(u64::from(BLOCK)).unwrap();
-    run(&engine, "recorder.stop_recording", json!({})).unwrap();
-    let state = engine.project.state();
-    let take = state.items.on(TrackId(3)).next().expect("a MIDI take");
-    let content = MidiItem::of(take).unwrap();
-    let note = content.notes.values().next().copied().unwrap();
-    // Frame 512 at 120 bpm is tick 20.48; the note-off, sent before the
-    // block at 12,512, is tick 500.48: 480 ticks long.
-    assert_eq!((note.pitch, note.velocity, note.start, note.length), (64, 100, 20, 480));
 }
 
 #[test]
