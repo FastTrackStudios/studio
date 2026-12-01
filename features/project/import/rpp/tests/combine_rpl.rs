@@ -1,15 +1,66 @@
-//! Integration test: combine an RPL (REAPER Project List) into a single RPP.
+//! Combining an RPL (REAPER Project List) into one RPP: every song on a
+//! shared timeline, each under a folder track of its name, the result a
+//! valid RPP that parses back.
 //!
-//! Uses the real Battle SP26 JF Tracks RPL with 7 songs to verify the full
-//! combine pipeline produces a valid, reparseable RPP with all songs on
-//! a shared timeline.
+//! The setlist is the tree's own (`tests/fixtures/setlist`: three songs at
+//! 120 bpm 4/4, 90 bpm 3/4 and 140 bpm 4/4), so these always run. The same
+//! checks on a real setlist run only when asked: `RPP_REAL_RPL=<file.RPL>
+//! cargo test -p rpp --test combine_rpl -- --ignored` (they were written
+//! against a personal setlist of 7 songs, read from a hard-coded path, and
+//! passed silently wherever that file wasn't).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-const RPL_PATH: &str = "/Users/codywright/Downloads/Battle SP26 JF Tracks.RPL";
+use rpp::setlist_rpp::{CombineOptions, SongInfo, combine_rpl};
 
-fn rpl_exists() -> bool {
-    Path::new(RPL_PATH).exists()
+fn fixture() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/setlist/test_setlist.RPL")
+}
+
+/// The real setlist named by `RPP_REAL_RPL`; a test that asked for it and
+/// hasn't one fails, saying why.
+fn real() -> PathBuf {
+    let path = std::env::var_os("RPP_REAL_RPL").map(PathBuf::from).expect("RPP_REAL_RPL names no file: set it to a real .RPL to run this test");
+    assert!(path.exists(), "RPP_REAL_RPL names {}, which isn't there", path.display());
+    path
+}
+
+/// Each song starts at or after the one before ends, by `gap` (seconds).
+fn sequential(songs: &[SongInfo], gap: impl Fn(usize) -> f64) {
+    for i in 1..songs.len() {
+        let prev_end = songs[i - 1].global_start_seconds + songs[i - 1].duration_seconds;
+        let between = songs[i].global_start_seconds - prev_end;
+        assert!((between - gap(i)).abs() < 1e-6, "song {i} ({}) starts {between:.6} s after song {} ends, wanted {:.6}", songs[i].name, i - 1, gap(i));
+    }
+}
+
+/// What every combined setlist must be: each song named (no brackets),
+/// in order, a valid RPP that parses back with a folder track per song,
+/// and its items, sources and markers carried.
+fn a_valid_combination(rpl: &Path, songs: usize) -> (String, Vec<SongInfo>) {
+    let (combined, song_infos) = combine_rpl(rpl, &CombineOptions::default()).expect("combine_rpl failed");
+    assert_eq!(song_infos.len(), songs);
+    assert!(song_infos.iter().all(|song| !song.name.contains('[')));
+    sequential(&song_infos, |_| 0.0);
+
+    assert!(combined.starts_with("<REAPER_PROJECT"));
+    assert!(combined.trim_end().ends_with('>'));
+    let chunk = rpp::read_rpp_chunk(&combined).expect("the combined RPP parses as a chunk tree");
+    assert_eq!(chunk.name().as_deref(), Some("REAPER_PROJECT"));
+    let project = rpp::parse_project_text(&combined).expect("the combined RPP parses as a project");
+    let track_names: Vec<&str> = project.tracks.iter().map(|t| t.name.as_str()).collect();
+    for song in &song_infos {
+        assert!(track_names.contains(&song.name.as_str()), "a folder track for {:?}: {track_names:?}", song.name);
+    }
+    assert!(project.tracks.len() >= 2 * songs, "a folder and at least one track a song: {} tracks", project.tracks.len());
+    // Every song's items and sources are carried, one for one.
+    let songs_text: Vec<String> = rpp::setlist_rpp::parse_rpl(rpl).unwrap().iter().map(|path| std::fs::read_to_string(path).unwrap()).collect();
+    for (what, pattern) in [("items", "<ITEM"), ("sources", "<SOURCE")] {
+        let had: usize = songs_text.iter().map(|text| text.matches(pattern).count()).sum();
+        assert_eq!(combined.matches(pattern).count(), had, "the songs' {what}, all carried");
+    }
+    assert!(combined.contains("MARKER "), "the songs' markers");
+    (combined, song_infos)
 }
 
 // r[verify combine.rpl-to-rpp]
@@ -18,149 +69,43 @@ fn rpl_exists() -> bool {
 // r[verify combine.song-folders]
 #[test]
 fn combine_rpl_produces_valid_rpp() {
-    if !rpl_exists() {
-        eprintln!("Skipping: RPL not found at {RPL_PATH}");
-        return;
-    }
-
-    let options = rpp::setlist_rpp::CombineOptions::default();
-    let (combined, song_infos) = rpp::setlist_rpp::combine_rpl(Path::new(RPL_PATH), &options).expect("combine_rpl failed");
-
-    // ── Song infos ──
-    assert_eq!(song_infos.len(), 7, "Should have 7 songs");
-
-    let song_names: Vec<&str> = song_infos.iter().map(|s| s.name.as_str()).collect();
-    println!("Songs:");
-    for (i, info) in song_infos.iter().enumerate() {
-        println!(
-            "  {i}: {:?} start={:.2}s dur={:.2}s local_start={:.2}s",
-            info.name, info.global_start_seconds, info.duration_seconds, info.local_start
-        );
-    }
-
-    // Verify song names are extracted correctly (no brackets)
-    assert_eq!(song_names[0], "Belief - John Mayer");
-    assert_eq!(song_names[1], "Vienna - Couch");
-    assert!(song_names.iter().all(|n| !n.contains('[')));
-
-    // Songs should be sequential: each starts after the previous ends
-    for i in 1..song_infos.len() {
-        let prev_end = song_infos[i - 1].global_start_seconds + song_infos[i - 1].duration_seconds;
-        assert!(
-            song_infos[i].global_start_seconds >= prev_end - 0.01,
-            "Song {} ({}) starts at {:.2}s but song {} ends at {:.2}s",
-            i,
-            song_infos[i].name,
-            song_infos[i].global_start_seconds,
-            i - 1,
-            prev_end
-        );
-    }
-
-    // ── Combined RPP validity ──
-    assert!(!combined.is_empty());
-    assert!(combined.starts_with("<REAPER_PROJECT"));
-    assert!(combined.trim_end().ends_with('>'));
-
-    // Parse as RChunk tree (structural validity)
-    let chunk = rpp::read_rpp_chunk(&combined).expect("Combined RPP should parse as valid RChunk tree");
-    assert_eq!(chunk.name().as_deref(), Some("REAPER_PROJECT"));
-
-    // Parse as ReaperProject (semantic validity)
-    let project = rpp::parse_project_text(&combined).expect("Combined RPP should parse as ReaperProject");
-
-    println!("\nCombined project:");
-    println!("  Tracks: {}", project.tracks.len());
-    println!("  Items: {}", project.tracks.iter().map(|t| t.items.len()).sum::<usize>());
-    println!("  Markers: {}", project.markers_regions.all.len());
-
-    // Should have tracks from all 7 songs plus 7 song folder tracks
-    // Each original RPP has some tracks — the combined should have more than any single one
-    assert!(
-        project.tracks.len() >= 14,
-        "Combined should have at least 14 tracks (7 folders + 7 content minimum), got {}",
-        project.tracks.len()
-    );
-
-    // Verify all source tracks have items (the stem tracks should have items)
-    let total_items: usize = project.tracks.iter().map(|t| t.items.len()).sum();
-    assert!(total_items > 0, "Combined project should have items");
-
-    // Verify song folder tracks exist
-    let track_names: Vec<&str> = project.tracks.iter().map(|t| t.name.as_str()).collect();
-    for name in &song_names {
-        assert!(
-            track_names.contains(name),
-            "Combined project should have folder track for song '{name}'"
-        );
-    }
-
-    // ── Structural counts ──
-    fn count(text: &str, pattern: &str) -> usize {
-        text.matches(pattern).count()
-    }
-
-    let track_count = count(&combined, "<TRACK");
-    let item_count = count(&combined, "<ITEM");
-    let source_count = count(&combined, "<SOURCE");
-    let marker_count = count(&combined, "MARKER ");
-
-    println!("\nStructural counts:");
-    println!("  <TRACK: {track_count}");
-    println!("  <ITEM: {item_count}");
-    println!("  <SOURCE: {source_count}");
-    println!("  MARKER: {marker_count}");
-
-    assert!(track_count >= 14, "Should have many tracks");
-    assert!(item_count > 0, "Should have items");
-    assert!(source_count > 0, "Should have sources");
-    assert!(marker_count > 0, "Should have markers");
-
-    // ── Write to file for manual verification ──
-    let output_path = std::env::temp_dir().join("Battle_SP26_Combined.RPP");
-    std::fs::write(&output_path, &combined).expect("write combined RPP");
-    println!("\nWrote combined RPP to: {}", output_path.display());
-
-    // Verify file can be re-read
-    let reread = std::fs::read_to_string(&output_path).expect("re-read");
-    let _reparsed = rpp::read_rpp_chunk(&reread).expect("re-read combined RPP should parse");
-
-    // Total combined duration
-    let last_song = song_infos.last().unwrap();
-    let total_duration = last_song.global_start_seconds + last_song.duration_seconds;
-    println!(
-        "Total setlist duration: {:.1}s ({:.1} minutes)",
-        total_duration,
-        total_duration / 60.0
-    );
+    let (_, songs) = a_valid_combination(&fixture(), 3);
+    let names: Vec<&str> = songs.iter().map(|song| song.name.as_str()).collect();
+    assert_eq!(names, ["song_a", "song_b", "song_c"]);
+    assert_eq!(songs[0].global_start_seconds, 0.0);
 }
 
 // r[verify combine.gap-measures]
+/// Two measures between songs, at the tempo and meter the song that ends
+/// ends on: after song A (120 bpm, 4/4) 4 s; after song B (its tempo map
+/// ends at 110 bpm; 3/4, its project's meter, as no tempo point has one)
+/// 2 × 3 × 60 / 110 s.
 #[test]
 fn combine_rpl_with_gap() {
-    if !rpl_exists() {
-        eprintln!("Skipping: RPL not found at {RPL_PATH}");
-        return;
-    }
+    let options = CombineOptions { gap_measures: 2, trim_to_bounds: false };
+    let (_, songs) = combine_rpl(&fixture(), &options).expect("combine_rpl with a gap");
+    sequential(&songs, |i| [0.0, 2.0 * 4.0 * 60.0 / 120.0, 2.0 * 3.0 * 60.0 / 110.0][i]);
+}
 
-    let options = rpp::setlist_rpp::CombineOptions {
-        gap_measures: 2,
-        trim_to_bounds: false,
-    };
-    let (_, song_infos) = rpp::setlist_rpp::combine_rpl(Path::new(RPL_PATH), &options).expect("combine_rpl with gap failed");
+#[test]
+#[ignore = "needs RPP_REAL_RPL: a real REAPER project list (the fixture's run above always runs)"]
+fn combine_a_real_rpl_produces_valid_rpp() {
+    let rpl = real();
+    let songs = rpp::setlist_rpp::parse_rpl(&rpl).expect("the RPL reads").len();
+    let (combined, _) = a_valid_combination(&rpl, songs);
+    let output = tempfile::tempdir().unwrap();
+    let path = output.path().join("combined.RPP");
+    std::fs::write(&path, &combined).unwrap();
+    rpp::read_rpp_chunk(&std::fs::read_to_string(&path).unwrap()).expect("written and read back, it parses");
+}
 
-    // With gap_measures=2, each gap should be 2 measures at the NEXT song's tempo.
-    // Gaps should be > 0 between all adjacent songs.
-    for i in 1..song_infos.len() {
-        let prev_end = song_infos[i - 1].global_start_seconds + song_infos[i - 1].duration_seconds;
-        let gap = song_infos[i].global_start_seconds - prev_end;
-        assert!(
-            gap > 0.5,
-            "Gap between song {} and {} should be > 0.5s (2 measures), got {:.2}s",
-            i - 1,
-            i,
-            gap
-        );
-        println!("  Gap {}->{}: {:.2}s ({})", i - 1, i, gap, song_infos[i].name);
+#[test]
+#[ignore = "needs RPP_REAL_RPL: a real REAPER project list (the fixture's run above always runs)"]
+fn combine_a_real_rpl_with_gap() {
+    let options = CombineOptions { gap_measures: 2, trim_to_bounds: false };
+    let (_, songs) = combine_rpl(&real(), &options).expect("combine_rpl with a gap");
+    for i in 1..songs.len() {
+        let prev_end = songs[i - 1].global_start_seconds + songs[i - 1].duration_seconds;
+        assert!(songs[i].global_start_seconds - prev_end > 0.5, "two measures between song {} and {i}", i - 1);
     }
 }

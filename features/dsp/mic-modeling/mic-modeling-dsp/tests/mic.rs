@@ -81,13 +81,13 @@ fn default_model() -> Option<MicModel> {
 }
 
 /// One second of capsule-pair noise through LD-47K, a non-default pattern
-/// and axis so both kernels and the crossfade are in play. Skipped where
-/// the (private) models are not installed.
+/// and axis so both kernels and the crossfade are in play. It needs the
+/// private models: never run by default (it used to return early, passing,
+/// where they weren't), and asked for without them it fails, saying so.
 #[test]
+#[ignore = "needs the private mic models (mic-models repository; FTS_MIC_MODELS or ~/.local/share/fts/mic-models; assets.txt): run with --ignored where they are"]
 fn ld47k_renders_as_recorded() {
-    let Some(model) = default_model() else {
-        return;
-    };
+    let model = default_model().expect("this test needs the mic models: 48000/LD-47K.micm under FTS_MIC_MODELS or ~/.local/share/fts/mic-models (assets.txt)");
     let mut chain = MicChain::new(model);
     chain.apply(
         Settings {

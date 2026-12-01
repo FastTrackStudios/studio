@@ -12855,6 +12855,7 @@ dependencies = [
  "interchange",
  "pro-tools",
  "rpp",
+ "tempfile",
  "tracing",
 ]
 
@@ -14049,6 +14050,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "tempfile",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",

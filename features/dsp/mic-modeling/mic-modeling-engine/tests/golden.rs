@@ -4,8 +4,8 @@
 //! set as the contract's values, in blocks of 512 through `process`. The
 //! engine hands the mic `f32` and takes `f32` back, so its output is the
 //! reference rounded to `f32`: within the golden's tolerance (1e-6 of
-//! peak), never bit-exact. Skipped, as the reference test is, where the
-//! (private) models aren't installed.
+//! peak), never bit-exact. It needs the private models, as the reference test
+//! does: run with `--ignored` where they are (`assets.txt`).
 
 use audio::Audio;
 use dsp_core::golden::{Golden, signal};
@@ -18,11 +18,10 @@ const BLOCK: u32 = 512;
 const LEN: usize = 48_000;
 
 #[test]
+#[ignore = "needs the private mic models (mic-models repository; FTS_MIC_MODELS or ~/.local/share/fts/mic-models; assets.txt): run with --ignored where they are"]
 fn ld47k_renders_as_recorded_through_the_engine() {
     let folder = mic_modeling_engine::models_folder(std::env::var_os("FTS_MIC_MODELS"), None, std::env::var_os("HOME"));
-    if !folder.join("48000/LD-47K.micm").is_file() {
-        return;
-    }
+    assert!(folder.join("48000/LD-47K.micm").is_file(), "this test needs the mic models: 48000/LD-47K.micm under {} (assets.txt)", folder.display());
     // The reference's settings: pattern 2, 30° off axis, 25 % proximity.
     let mut values = Values::default();
     for (name, plain) in [(id::PATTERN_1, 2.0), (id::AXIS_1, 30.0), (id::PROXIMITY, 0.25)] {

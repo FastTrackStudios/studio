@@ -41,3 +41,6 @@ vocal-leveling-dsp = { workspace = true, optional = true }
 # The allocation counter (tests/wet_and_off.rs).
 architect = { workspace = true, features = ["rt"] }
 signal-dsp = { path = ".", features = ["std", "fx", "nam", "offline"] }
+# The golden harness: legacy_eq.rs and legacy_nam.rs compare with their
+# references within its tolerance where the old engine's hashes don't hold.
+dsp-core = { workspace = true, features = ["golden"] }
