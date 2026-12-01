@@ -44,6 +44,16 @@ pub use tcp::{EnvcpRow, TrackPanel, TrackRow};
 /// `… ` is a place along the timeline that ends another phrase.
 pub const POINTING: &[(&str, &str)] = &[
     ("the arrangement", "[data-lanes]"),
+    ("the track panel", "[data-tcp]"),
+    ("the track panel of track {track}", "[data-tcp-track][data-track-name={track}]"),
+    ("the name of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=name]"),
+    ("the volume knob of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=volume]"),
+    ("the pan knob of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=pan]"),
+    ("the mute button of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=mute]"),
+    ("the solo button of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=solo]"),
+    ("the record arm of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=arm]"),
+    ("the fx button of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=fx]"),
+    ("the empty track panel", "[data-tcp] @ 0.5,0.97"),
     ("the ruler", "[data-ruler]"),
     ("the lane of track {track}", "[data-track][data-track-name={track}]"),
     ("the item {item}", "[data-item][data-item-name={item}]"),

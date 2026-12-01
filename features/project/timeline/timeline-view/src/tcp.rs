@@ -143,6 +143,8 @@ pub fn TrackRow(
         div {
             class: "relative shrink-0",
             "data-testid": "tcp-{track.guid}",
+            "data-tcp-track": "{track.guid}",
+            "data-track-name": "{track.name}",
             style: "position:relative; width:{ROW_W}px; height:{row_h + 1.0}px; \
                     border-bottom:1px solid {rule}; {selection_ring}",
 
@@ -234,10 +236,11 @@ pub fn TrackRow(
                         background:{field}; \
                         border-radius:{NAME_FIELD_H / 2.0}px 0 0 {NAME_FIELD_H / 2.0}px;",
             }
-            div { style: "position:absolute; left:{NAME_FIELD_X + indent + 2.0}px; top:7px;",
+            div { "data-control": "arm", style: "position:absolute; left:{NAME_FIELD_X + indent + 2.0}px; top:7px;",
                 RecordArmButton { track: track.guid.clone(), panel: Panel::Track }
             }
             div {
+                "data-control": "name",
                 style: "position:absolute; left:{58.0 + indent}px; top:{ROW_ONE}px; \
                         width:{(NAME_FIELD_X + NAME_FIELD_W - 58.0 - indent).max(0.0)}px; \
                         height:{NAME_FIELD_H}px; \
@@ -248,13 +251,13 @@ pub fn TrackRow(
                 "{track.name}"
             }
             // The volume knob, on the field's right end.
-            div { style: "position:absolute; left:{VOLUME_KNOB_X}px; top:{ROW_ONE}px;",
+            div { "data-control": "volume", style: "position:absolute; left:{VOLUME_KNOB_X}px; top:{ROW_ONE}px;",
                 VolumeKnob { track: track.guid.clone() }
             }
             // Pan sits *outside* the field, not on it — at 186 it landed
             // under the volume knob, because that was the sheet's number for
             // a row whose field stopped at 180.
-            div { style: "position:absolute; left:{PAN_KNOB_X}px; top:5px;",
+            div { "data-control": "pan", style: "position:absolute; left:{PAN_KNOB_X}px; top:5px;",
                 PanKnob { track: track.guid.clone() }
             }
             // The routing widget, and then the FX pill — both measured,
@@ -266,7 +269,7 @@ pub fn TrackRow(
             div { style: "position:absolute; left:{ROUTING_X}px; top:6px;",
                 IoButton { track: track.guid.clone(), panel: Panel::Track }
             }
-            div { style: "position:absolute; left:{FX_IN_X}px; top:6px;",
+            div { "data-control": "fx", style: "position:absolute; left:{FX_IN_X}px; top:6px;",
                 FxButton { track: track.guid.clone(), panel: Panel::Track }
             }
 
@@ -308,10 +311,12 @@ pub fn TrackRow(
             // right. The panel sheet draws the meter inside the tint
             // instead, which put it in the middle of the row.
             div {
+                "data-control": "mute",
                 style: "position:absolute; left:{TINT_W + GUTTER_BUTTON_X}px; top:3px;",
                 MuteButton { track: track.guid.clone(), panel: Panel::Track }
             }
             div {
+                "data-control": "solo",
                 style: "position:absolute; left:{TINT_W + GUTTER_BUTTON_X}px; top:{SOLO_TOP}px;",
                 SoloButton { track: track.guid.clone(), panel: Panel::Track }
             }
@@ -562,6 +567,7 @@ pub fn TrackPanel(
         div {
             class: "daw-tcp",
             "data-testid": "tcp-panel",
+            "data-tcp": "",
             style: "height:100%; width:{ROW_W}px; overflow-y:auto; overflow-x:hidden;",
             for (i, track) in visible.iter().enumerate() {
                 {

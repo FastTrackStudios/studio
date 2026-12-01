@@ -1,7 +1,7 @@
 //! `studio-showcase`: scripted people in Studio's windows, filmed.
 //!
 //! ```text
-//! studio-showcase run <script.styx> [--out <dir>] [--fps 10] [--shrink 2] [--above] [--steps] [--apng] [--stills]
+//! studio-showcase run <script.styx> [--out <dir>] [--fps 10] [--shrink 2] [--above] [--steps] [--apng] [--stills] [--png-at 3.5,7]
 //! studio-showcase shot <name> [--theme <t>] [--out <file.png>]      a gallery shot taken from a script
 //! ```
 //!
@@ -83,6 +83,15 @@ fn run(args: &[String]) -> Result<(), String> {
     if let Some(last) = made.frames.last() {
         film::write(&out.join(format!("{}-last.png", script.name)), &film::png(last)).map_err(|why| why.to_string())?;
     }
+    // `--png-at 3.5,7` writes the clip's frame at each of those seconds, to look at.
+    if let Some(at) = value(args, "--png-at") {
+        for seconds in at.split(',').filter_map(|s| s.trim().parse::<f64>().ok()) {
+            let k = ((seconds * f64::from(filming.fps)).round() as usize).min(made.frames.len().saturating_sub(1));
+            if let Some(frame) = made.frames.get(k) {
+                film::write(&out.join(format!("{}-at-{seconds}.png", script.name)), &film::png(frame)).map_err(|why| why.to_string())?;
+            }
+        }
+    }
     if flag(args, "--apng") {
         let apng = film::apng(&made.frames, (1000 / filming.fps.max(1)) as u16);
         film::write(&stem.with_extension("png"), &apng).map_err(|why| why.to_string())?;
@@ -112,7 +121,7 @@ fn run(args: &[String]) -> Result<(), String> {
     println!(
         "{} steps: {} through the UI, {} via action, {failed} failed (the table: {})",
         made.reports.len(),
-        made.reports.iter().filter(|r| r.outcome == Outcome::Done).count(),
+        made.reports.iter().filter(|r| matches!(r.outcome, Outcome::Done(_))).count(),
         made.via_action(),
         stem.with_extension("md").display()
     );

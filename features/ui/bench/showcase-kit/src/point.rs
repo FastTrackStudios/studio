@@ -64,7 +64,7 @@ pub enum Missing {
 impl fmt::Display for Missing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Missing::Unknown { phrase, known } => write!(f, "no view names \"{phrase}\" (the names known: {})", known.join("; ")),
+            Missing::Unknown { phrase, known } => write!(f, "no view names \"{phrase}\" ({} names known)", known.len()),
             Missing::NotShown { phrase, looked_for } => write!(f, "\"{phrase}\" isn't on screen (looked for `{looked_for}`)"),
         }
     }

@@ -583,6 +583,7 @@ fn ArrangeCanvas(
                         div {
                             key: "{track.guid}",
                             "data-track": "{track.guid}",
+                            "data-track-name": "{track.name}",
                             style: "position:absolute; left:0; top:{top}px; \
                                     width:{content_w}px; height:{row_h}px; \
                                     background:{tint}; \
@@ -820,6 +821,7 @@ fn ArrangeItem(
     rsx! {
         div {
             "data-item": "{item.guid}",
+            "data-item-name": "{label}",
             style: "position:absolute; left:{left}px; top:{top + 1.0}px; \
                     width:{w}px; height:{box_h}px; \
                     background:{body.css()}; border:1px solid {edge}; \
@@ -1798,6 +1800,7 @@ pub fn ArrangementView(
                                 for bar in 0..bars {
                                     div {
                                         key: "r{bar}",
+                                        "data-bar": "{bar + 1}",
                                         style: "position:absolute; left:{bar as f32 * bar_px}px; top:0; \
                                                 height:{RULER_H}px; border-left:1px solid {bar_line}; \
                                                 padding-left:4px; font-size:9px; \

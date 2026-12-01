@@ -24,6 +24,8 @@ pub struct Caption {
     pub failed: Option<String>,
     /// Steps done behind the UI's back so far.
     pub via_count: usize,
+    /// The modifier keys held now ("Ctrl+Shift"), shown as a key badge.
+    pub held: Option<String>,
 }
 
 /// A theme, as far as the showcase can show it today.
@@ -74,6 +76,14 @@ pub fn Framed(look: Look, children: Element) -> Element {
                 if let Some(doing) = &caption.doing {
                     span { "data-showcase": "doing", style: "color:#fafafa;", "▸ {doing}" }
                 }
+                if let Some(held) = &caption.held {
+                    span {
+                        "data-showcase": "held",
+                        style: "background:#e4e4e7; color:#18181b; padding:1px 6px; border-radius:3px; font-size:11px; \
+                                font-weight:bold; border-bottom:2px solid #71717a;",
+                        "{held}"
+                    }
+                }
                 if caption.via_action {
                     span {
                         "data-showcase": "via-action",
@@ -82,7 +92,7 @@ pub fn Framed(look: Look, children: Element) -> Element {
                     }
                 }
                 if let Some(failed) = &caption.failed {
-                    span { "data-showcase": "failed", style: "color:#f87171;", "✗ {failed}" }
+                    span { "data-showcase": "failed", style: "color:#f87171;", "× {failed}" }
                 }
                 if caption.via_count > 0 {
                     span { style: "margin-left:auto; color:#fbbf24; font-size:11px;", "{caption.via_count} via action" }

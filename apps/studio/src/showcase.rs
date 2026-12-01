@@ -238,6 +238,25 @@ impl Window for ShowWindow {
         }
     }
 
+    fn state(&self) -> [String; 3] {
+        let studio = self.studio.borrow();
+        let timeline = studio.timeline();
+        [
+            format!("{:?}", studio.project()),
+            format!("{:?}", timeline.presence),
+            format!("{:?}{:?}", timeline.view, studio.workspace().active().map(|set| &set.name)),
+        ]
+    }
+
+    fn take_refusal(&mut self) -> Option<String> {
+        let mut refused = self.handles.refused;
+        let taken = refused.peek().clone();
+        if taken.is_some() {
+            self.screen.in_runtime(|| refused.set(None));
+        }
+        taken
+    }
+
     fn accent(&self) -> [u8; 3] {
         let (r, g, b) = self.look.accent;
         [r, g, b]

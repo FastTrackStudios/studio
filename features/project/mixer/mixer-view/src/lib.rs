@@ -39,4 +39,8 @@ pub const TAILWIND_CSS: &str = include_str!("../assets/tailwind.css");
 /// script (`showcase`'s vocabulary); see `timeline_view::POINTING`.
 pub const POINTING: &[(&str, &str)] = &[
     ("the mixer", "[data-mixer]"),
+    ("the strip of track {track}", "[data-strip][data-track-name={track}]"),
+    ("the fader of track {track}", "[data-strip][data-track-name={track}] [data-control=fader]"),
+    ("the mixer mute of track {track}", "[data-strip][data-track-name={track}] [data-control=mute]"),
+    ("the mixer solo of track {track}", "[data-strip][data-track-name={track}] [data-control=solo]"),
 ];

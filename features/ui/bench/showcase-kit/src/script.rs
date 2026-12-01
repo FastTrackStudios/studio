@@ -56,6 +56,16 @@ pub struct Step {
     pub lasts: Option<f64>,
     /// What the caption says while it happens.
     pub says: Option<String>,
+    /// Modifiers held through the gesture: "ctrl", "ctrl+shift", "alt".
+    pub hold: Option<String>,
+    /// Modifiers held from halfway through a drag on ("ctrl+alt": alt pressed while dragging).
+    pub then_hold: Option<String>,
+    /// The step may change nothing (a wait for others, a look).
+    pub quiet: Option<bool>,
+    /// When the UI can't do it yet: this named action instead, with
+    /// `or_args` (JSON), shown with the badge and counted as via action.
+    pub or_action: Option<String>,
+    pub or_args: Option<String>,
 }
 
 /// A script, as written.
@@ -102,6 +112,12 @@ pub struct Planned {
     pub group: String,
     pub does: Does,
     pub says: String,
+    pub hold: String,
+    pub then_hold: Option<String>,
+    /// It must change the document, the person's presence or the window's view.
+    pub must_change: bool,
+    /// The named action (and its JSON arguments) run when the UI fails.
+    pub fallback: Option<(String, String)>,
 }
 
 impl Planned {
@@ -168,7 +184,12 @@ impl Script {
                 _ => 0.0,
             });
             let says = step.says.clone().unwrap_or_else(|| describe(&does));
+            let must_change = !matches!(does, Does::Wait | Does::Action { .. }) && step.quiet != Some(true);
             planned.push(Planned {
+                fallback: step.or_action.clone().map(|name| (name, step.or_args.clone().unwrap_or_else(|| "{}".into()))),
+                hold: step.hold.clone().unwrap_or_default(),
+                then_hold: step.then_hold.clone(),
+                must_change,
                 index: index + 1,
                 at: step.at,
                 lasts,
