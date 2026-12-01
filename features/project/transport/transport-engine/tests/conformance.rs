@@ -1,12 +1,9 @@
 //! The transport contract's promises, kept by the real-time pair.
 //!
 //! The pair applies an action at the next block, and a thread of its own
-//! tells subscribers. The rig hides both: it runs blocks by hand until
-//! enough frames have passed, then waits (`wait_for_state`, generated) until
-//! subscribers have the state the processor set. Nothing sleeps; the wait
-//! ends the moment the state is published.
-
-use std::time::Duration;
+//! wakes subscribers. The rig runs blocks by hand until enough frames have
+//! passed; the controller then reads what the last block set, with no wait
+//! (the suite itself waits, without sleeping, for subscribers to be woken).
 
 use processor::{Format, Rig};
 use time::Block;
@@ -55,9 +52,9 @@ impl transport_conformance::Rig for Engine {
                 break;
             }
         }
-        // The state pump's part: wait until subscribers have what the processor set.
-        let published = self.controller.wait_for_state(self.processor.state(), Duration::from_secs(2));
-        assert!(published, "the state pump publishes within two seconds");
+        // Nothing to wait for: once a block returns, the controller reads
+        // what it set (subscribers are woken a moment later).
+        assert_eq!(self.controller.state(), self.processor.state(), "the controller reads what the block set");
     }
 }
 

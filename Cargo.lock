@@ -963,7 +963,7 @@ checksum = "33ca55ee147b1926dbea904f50fe4902494e97bc742205abbbf10c709e43815f"
 [[package]]
 name = "architect"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?tag=lean-0.1.1#694f52c3113dd0b1f16da7ab90de2defb6ca0ace"
+source = "git+https://github.com/FastTrackStudios/architect?rev=d885d405c77511d34c676b2de7cfa36b5ab3c5b6#d885d405c77511d34c676b2de7cfa36b5ab3c5b6"
 dependencies = [
  "architect-macros",
  "futures-core",
@@ -978,7 +978,7 @@ dependencies = [
 [[package]]
 name = "architect-macros"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?tag=lean-0.1.1#694f52c3113dd0b1f16da7ab90de2defb6ca0ace"
+source = "git+https://github.com/FastTrackStudios/architect?rev=d885d405c77511d34c676b2de7cfa36b5ab3c5b6#d885d405c77511d34c676b2de7cfa36b5ab3c5b6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7929,7 +7929,7 @@ dependencies = [
 [[package]]
 name = "layout"
 version = "0.1.1"
-source = "git+https://github.com/FastTrackStudios/architect?tag=lean-0.1.1#694f52c3113dd0b1f16da7ab90de2defb6ca0ace"
+source = "git+https://github.com/FastTrackStudios/architect?rev=d885d405c77511d34c676b2de7cfa36b5ab3c5b6#d885d405c77511d34c676b2de7cfa36b5ab3c5b6"
 dependencies = [
  "serde_json",
 ]
