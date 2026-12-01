@@ -37,6 +37,15 @@
 //!   Envelopes are made on the control side ([`EffectSlotController::play`])
 //!   and handed over; the ones they replace go back to be freed there.
 //!
+//! - **Sleep** (old Studio's `plugin_sleep.rs`; [`processor::sleep`]): an
+//!   effect that says it has nothing to do ([`Processor::status`]) once its
+//!   input is silent and its output quiet is left asleep: not called, its
+//!   output silence, until a non-zero input sample, an event (a note), its
+//!   automation or a value set on it ([`EffectSlotController::touch`])
+//!   wakes it. The dry sound and the mix go on as ever. One that never
+//!   says so (every built-in today) runs every block. `FTS_PLUGIN_SLEEP=0`
+//!   turns it off, for an A/B.
+//!
 //! An instrument takes no sound in, so its dry sound is silence: bypassed,
 //! it fades out. [`Unavailable`] is the node for an effect the engine
 //! couldn't make (not found, its host gone): it passes its sound through,
@@ -45,7 +54,7 @@
 
 use std::sync::{
     Arc, Mutex, PoisonError,
-    atomic::{AtomicBool, AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 };
 
 use architect::rt::{self, Busy, Collector, GiveBack};
@@ -54,6 +63,7 @@ use transport::{Follow, Run, Timeline};
 
 use audio::Audio;
 use midi::Midi;
+use processor::sleep::{Heard, SILENCE, SleepState};
 use processor::{Direction, Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 
@@ -70,6 +80,10 @@ pub const FADE_FRAMES: usize = 128;
 pub struct EffectSlotController {
     share: Arc<AtomicU32>,
     bypassed: Arc<AtomicBool>,
+    /// Counts each time its values were set: what wakes it from sleep.
+    touched: Arc<AtomicU64>,
+    /// Blocks its effect slept through, all told.
+    slept: Arc<AtomicU64>,
     /// Envelopes on their way to the slot, and those coming back.
     lanes: Arc<Mutex<LanesOut>>,
 }
@@ -136,6 +150,17 @@ impl EffectSlotController {
     pub fn collect(&self) -> usize {
         self.lanes.lock().unwrap_or_else(PoisonError::into_inner).1.collect()
     }
+
+    /// Its effect's values were set: wake it if it sleeps.
+    pub fn touch(&self) {
+        self.touched.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How many blocks its effect slept through, all told.
+    #[must_use]
+    pub fn slept(&self) -> u64 {
+        self.slept.load(Ordering::Relaxed)
+    }
 }
 
 /// An effect in its slot.
@@ -170,6 +195,17 @@ pub struct EffectSlot {
     follow: Follow,
     runs: Vec<Run>,
     rate: f64,
+    /// Its effect's sleep, and whether it may sleep at all.
+    sleep: SleepState,
+    sleeps: bool,
+    touched: Arc<AtomicU64>,
+    slept: Arc<AtomicU64>,
+}
+
+/// Whether effects may sleep in this process (`FTS_PLUGIN_SLEEP=0`: no):
+/// read where a slot is made, on the control side.
+fn sleep_allowed() -> bool {
+    !std::env::var("FTS_PLUGIN_SLEEP").is_ok_and(|value| value.trim() == "0")
 }
 
 /// Where the port called `name`, of sound, sits among the ports facing
@@ -203,6 +239,8 @@ impl EffectSlot {
         let controller = EffectSlotController {
             share: Arc::new(AtomicU32::new(0)),
             bypassed: Arc::new(AtomicBool::new(!enabled)),
+            touched: Arc::new(AtomicU64::new(0)),
+            slept: Arc::new(AtomicU64::new(0)),
             lanes: Arc::new(Mutex::new((sender, collector))),
         };
         controller.follow(enabled, wet);
@@ -235,6 +273,10 @@ impl EffectSlot {
             fading: 0,
             share: controller.share.clone(),
             bypassed: controller.bypassed.clone(),
+            sleep: SleepState::default(),
+            sleeps: sleep_allowed(),
+            touched: controller.touched.clone(),
+            slept: controller.slept.clone(),
             ports: all,
             timeline,
             playing: Box::new(Lanes::default()),
@@ -281,8 +323,7 @@ impl Processor for EffectSlot {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        self.automate(block, inputs);
-        self.effect.process(block, inputs, outputs);
+        self.run_effect(block, inputs, outputs);
         let target = f32::from_bits(self.share.load(Ordering::Relaxed));
         let dry = self.sound_in.and_then(|n| inputs.get::<Audio>(n));
         let Some(out) = self.sound_out.and_then(|n| outputs.get_mut::<Audio>(n)) else { return };
@@ -330,6 +371,64 @@ impl Processor for EffectSlot {
 }
 
 impl EffectSlot {
+    /// Run the effect on `block`, or leave it asleep (its outputs as they
+    /// came: empty), and say after whether it sleeps from here.
+    fn run_effect(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        if !self.sleeps {
+            self.automate(block, inputs);
+            self.effect.process(block, inputs, outputs);
+            return;
+        }
+        let frames = block.frames as usize;
+        let (mut input_silent, mut events) = (true, false);
+        let ins = self.ports.iter().filter(|port| port.direction == Direction::Input).count();
+        for n in 0..ins {
+            if let Some(sound) = inputs.get::<Audio>(n) {
+                for channel in 0..sound.channels() {
+                    let samples = sound.channel(channel);
+                    input_silent &= samples[..frames.min(samples.len())].iter().all(|sample| *sample == 0.0);
+                }
+            } else if let Some(midi) = inputs.get::<Midi>(n) {
+                events |= !midi.is_empty();
+            }
+        }
+        // Envelopes still arriving or playing keep it awake (they move it).
+        while let Ok(lanes) = self.arriving.pop() {
+            let replaced = core::mem::replace(&mut self.playing, lanes);
+            self.returns.give(replaced);
+        }
+        let key = self.touched.load(Ordering::Relaxed);
+        let automated = !self.playing.is_empty();
+        if !automated && self.sleep.skip(input_silent, events, key) {
+            self.slept.store(self.sleep.skipped(), Ordering::Relaxed);
+            return;
+        }
+        self.automate(block, inputs);
+        self.effect.process(block, inputs, outputs);
+        let mut output_quiet = !automated;
+        for (n, port) in self.ports.iter().filter(|port| port.direction == Direction::Output).enumerate() {
+            if port.kind.is::<Audio>() {
+                if let Some(sound) = outputs.get_mut::<Audio>(n) {
+                    for channel in 0..sound.channels() {
+                        let samples = sound.channel(channel);
+                        output_quiet &= samples[..frames.min(samples.len())].iter().all(|sample| sample.abs() <= SILENCE);
+                    }
+                }
+            } else if port.kind.is::<Midi>()
+                && let Some(midi) = outputs.get_mut::<Midi>(n)
+            {
+                output_quiet &= midi.is_empty();
+            }
+        }
+        let heard = Heard {
+            input_silent,
+            events,
+            output_quiet,
+            frames: block.frames,
+        };
+        self.sleep.ran(self.effect.status(), heard, self.effect.latency(), key);
+    }
+
     /// Tell the effect, before it runs `block`, each envelope's value on
     /// each frame it changes (at the transport's place on that frame;
     /// stopped, at the playhead).

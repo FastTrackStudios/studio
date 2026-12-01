@@ -5,22 +5,17 @@
 //! `crates/studio-engine/daw/standalone/src/plugin_sleep.rs` (the rule:
 //! CLAP's process status and tail, silence and quiet, waking).
 //!
-//! A plug-in sleeping is not built. A processor has no way to say what it
-//! needs next (`processor::Processor` has no process status), `clap-host`
-//! calls `process` every block and drops the status CLAP's plug-ins give
-//! (`audio.rs`: `started.process(..)` is only checked for an error), and
-//! nothing in the graph skips a processor. Every test here is ignored with
-//! that reason. The end-to-end ones are written whole against the engine,
-//! so they run the day it lands, and fail now where the old engine slept
-//! (the blocks a plug-in ran); the rule's own tests have no API at all, so
-//! their scenario is in their docs and their body is `unimplemented!`.
+//! A plug-in sleeps through its slot (`effect-slot`, `processor::sleep`:
+//! the old rule, ported): it says what it needs after each block
+//! (`Processor::status`; a hosted CLAP plug-in's is its process status),
+//! and its slot leaves it asleep while its input is silent and nothing
+//! wakes it.
 //!
 //! What changed in the meaning, said once:
 //! - The old echo was a CLAP plug-in built into the test binary whose
 //!   process status was its mode; here it is a processor hosted by an
 //!   in-process plug-in host (`old_support::InProcess`), one plug-in per
-//!   mode, its tail what its host reports. The status it would say is
-//!   written in it as the old one's, for the day a processor can say it.
+//!   mode, saying its status as the old one did.
 //! - Old `ProjectRenderer::new` rendering blocks from any frame is the
 //!   engine played from 0; old `Offline` with its `offline_stats.slept` is
 //!   the render service, whose sleep has no figure yet.
@@ -36,6 +31,7 @@ use item::{ItemAction, ItemId};
 use midi::Midi;
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use old_support::{InProcess, Making, Plug, RATE, Song, left_of_file, worst};
+use processor::sleep::{Heard, SleepState, Status, Tail, falls_asleep, silence};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::Block;
 use track::TrackId;
@@ -80,9 +76,15 @@ struct Echo {
     line: Vec<f32>,
     pos: usize,
     burst: f32,
+    /// What it says of its last block.
+    said: Status,
 }
 
 impl Processor for Echo {
+    fn status(&self) -> Status {
+        self.said
+    }
+
     fn name(&self) -> &'static str {
         "echo"
     }
@@ -118,12 +120,12 @@ impl Processor for Echo {
                 channel[f] = y;
             }
         }
-        // What it would say: the status a processor can't give yet.
+        // What it says: the old echo's process status.
         let decayed = self.line.iter().all(|s| s.abs() <= SILENCE / 4.0) && self.burst <= SILENCE / 4.0 && tone == 0.0;
-        let _would_sleep = match self.mode {
-            Mode::Tail => true,
-            Mode::Sleep => decayed,
-            Mode::Continue => false,
+        self.said = match self.mode {
+            Mode::Tail => Status::Tail(Tail::Finite(TAIL)),
+            Mode::Sleep if decayed => Status::Sleep,
+            Mode::Sleep | Mode::Continue => Status::Continue,
         };
     }
 }
@@ -136,6 +138,7 @@ fn echo(id: &'static str, mode: Mode) -> Plug {
             line: vec![0.0; ECHO],
             pos: 0,
             burst: 0.0,
+            said: Status::Continue,
         })
     })
     .with_values(1)
@@ -158,8 +161,11 @@ fn host() -> std::sync::Arc<InProcess> {
 fn song(mode: &str, note: Option<f64>) -> (Song, std::sync::Arc<InProcess>, &'static str) {
     let id: &'static str = Box::leak(format!("echo.{mode}").into_boxed_str());
     let host = host();
+    // A folder of its own: two tests make the same song, side by side.
+    static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let made = MADE.fetch_add(1, Ordering::Relaxed);
     let song = Song::new(
-        &format!("sleep-{mode}-{}", note.map_or(0, |n| (n * 10.0) as u32)),
+        &format!("sleep-{mode}-{}-{made}", note.map_or(0, |n| (n * 10.0) as u32)),
         BLOCK as u32,
         Some(&host),
     );
@@ -195,7 +201,6 @@ fn quiet_from(out: &[f32]) -> usize {
 }
 
 #[test]
-#[ignore = "not built: a plug-in sleeping (a processor has no process status, clap-host drops CLAP's, nothing skips a processor)"]
 fn a_tail_rings_out_before_its_plugin_sleeps_and_the_render_nulls_against_one_always_running() {
     let (always, always_host, always_id) = song("continue", None);
     let want = render(&always, 0, BLOCKS);
@@ -217,7 +222,6 @@ fn a_tail_rings_out_before_its_plugin_sleeps_and_the_render_nulls_against_one_al
 }
 
 #[test]
-#[ignore = "not built: a plug-in sleeping (a processor has no process status, clap-host drops CLAP's, nothing skips a processor)"]
 fn a_plugin_that_asks_to_sleep_sleeps_once_quiet_and_a_note_wakes_it() {
     let (always, _, _) = song("continue", Some(3.5));
     let want = render(&always, 0, BLOCKS);
@@ -239,7 +243,6 @@ fn a_plugin_that_asks_to_sleep_sleeps_once_quiet_and_a_note_wakes_it() {
 }
 
 #[test]
-#[ignore = "not built: a plug-in sleeping (a processor has no process status, clap-host drops CLAP's, nothing skips a processor)"]
 fn a_parameter_set_wakes_a_sleeping_plugin() {
     let (song, host, id) = song("sleep", None);
     let quiet = render(&song, 0, BLOCKS);
@@ -254,11 +257,11 @@ fn a_parameter_set_wakes_a_sleeping_plugin() {
 }
 
 #[test]
-#[ignore = "not built: a plug-in sleeping (a processor has no process status, clap-host drops CLAP's, nothing skips a processor), nor a figure of how much a render slept"]
 fn an_offline_render_sleeps_as_the_live_one_does_and_says_how_much() {
     use render::Listening as _;
     let (song, _, _) = song("sleep", Some(3.5));
     let live = render(&song, 0, BLOCKS);
+    let before = song.engine().rendered_asleep();
     let files = song
         .engine()
         .listening
@@ -277,66 +280,100 @@ fn an_offline_render_sleeps_as_the_live_one_does_and_says_how_much() {
         .expect("a render");
     let offline = left_of_file(&song.folder.join("Song").join(&files[0].path));
     assert!(worst(&live, &offline) <= SILENCE, "off by {}", worst(&live, &offline));
-    unimplemented!("the render's count of plug-in blocks slept (old `offline_stats.slept` > 10)");
+    // Old `offline_stats.slept` > 10: the engine's figure for its renders.
+    let slept = song.engine().rendered_asleep() - before;
+    assert!(slept > 10, "the render's plug-ins slept {slept} blocks");
 }
 
 // ── plugin_sleep.rs: the rule ───────────────────────────────────────────
 
+fn heard(input_silent: bool, events: bool, output_quiet: bool) -> Heard {
+    Heard {
+        input_silent,
+        events,
+        output_quiet,
+        frames: 512,
+    }
+}
+
 /// Old `continue_never_sleeps_and_sleep_sleeps_only_on_silence_in_and_quiet_out`
 /// (`falls_asleep`): `Continue` never sleeps, whatever it has heard;
 /// `Sleep` sleeps at once on a block of exact-zero input and quiet output
-/// (at most -150 dBFS) with no note; not with input, nor loud output, nor
-/// a note.
+/// with no note; not with input, nor loud output, nor a note.
 #[test]
-#[ignore = "not built: a plug-in sleeping (no rule for when a plug-in falls asleep: old `plugin_sleep::falls_asleep`)"]
 fn continue_never_sleeps_and_sleep_sleeps_only_on_silence_in_and_quiet_out() {
-    unimplemented!("falls_asleep(status, heard {{ input_silent, events, output_quiet, frames }}, silent_in, quiet, tail, latency)");
+    let quiet = heard(true, false, true);
+    assert!(!falls_asleep(Status::Continue, quiet, u64::MAX, u64::MAX, 0));
+    assert!(falls_asleep(Status::Sleep, quiet, 0, 0, 0));
+    for not in [heard(false, false, true), heard(true, false, false), heard(true, true, true)] {
+        assert!(!falls_asleep(Status::Sleep, not, u64::MAX, u64::MAX, 0), "{not:?}");
+    }
 }
 
 /// Old `a_tail_runs_out_past_its_length_and_latency_and_an_infinite_one_never`:
-/// `Tail` with a finite tail of 48,000 and latency 64 sleeps once its
-/// input has been silent 48,064 frames (not 48,063); an infinite tail
-/// never.
+/// `Tail` with a tail of 48,000 and latency 64 sleeps once its input has
+/// been silent 48,064 frames (not 48,063); an infinite tail never.
 #[test]
-#[ignore = "not built: a plug-in sleeping (no rule for when a plug-in falls asleep: old `plugin_sleep::falls_asleep`)"]
 fn a_tail_runs_out_past_its_length_and_latency_and_an_infinite_one_never() {
-    unimplemented!("falls_asleep(Tail, silent and quiet, silent_in 48_063 / 48_064, tail Finite(48_000), latency 64); Infinite never");
+    let quiet = heard(true, false, true);
+    let tail = Status::Tail(Tail::Finite(48_000));
+    assert!(!falls_asleep(tail, quiet, 48_063, 0, 64));
+    assert!(falls_asleep(tail, quiet, 48_064, 0, 64));
+    assert!(!falls_asleep(Status::Tail(Tail::Infinite), quiet, u64::MAX, u64::MAX, 64));
 }
 
 /// Old `an_honest_quiet_sleeps_once_quiet_past_its_latency`:
-/// `ContinueIfNotQuiet` from a plug-in that declares its quiet honest
-/// (`com.fasttrackstudio.sleep/1`) sleeps once quiet for its latency (512
-/// frames of quiet at latency 512, not 511); not on a loud block.
+/// `ContinueIfNotQuiet` (said only by one whose quiet is honest) sleeps once
+/// quiet for its latency (512 frames at latency 512, not 511); not on a
+/// loud block.
 #[test]
-#[ignore = "not built: a plug-in sleeping (no rule for when a plug-in falls asleep, nor the honest-quiet extension)"]
 fn an_honest_quiet_sleeps_once_quiet_past_its_latency() {
-    unimplemented!("falls_asleep(ContinueIfNotQuiet, quiet 511 / 512 at latency 512); loud output never");
+    let quiet = heard(true, false, true);
+    assert!(!falls_asleep(Status::ContinueIfNotQuiet, quiet, 0, 511, 512));
+    assert!(falls_asleep(Status::ContinueIfNotQuiet, quiet, 0, 512, 512));
+    assert!(!falls_asleep(Status::ContinueIfNotQuiet, heard(true, false, false), 0, 10_000, 512));
 }
 
-/// Old `silence_is_exact_zero_and_quiet_is_under_minus_150_dbfs_and_nan_is_neither`
-/// (`silence(l, r)`): `[0, -0]` is silent and quiet; `3e-8` quiet, not
-/// silent; `4e-8` neither; a NaN neither.
+/// Old `silence_is_exact_zero_and_quiet_is_under_minus_150_dbfs_and_nan_is_neither`:
+/// `[0, -0]` is silent and quiet; `3e-8` quiet, not silent; `4e-8` neither;
+/// a NaN neither.
 #[test]
-#[ignore = "not built: a plug-in sleeping (no reading of a block as silent or quiet: old `plugin_sleep::silence`)"]
 fn silence_is_exact_zero_and_quiet_is_under_minus_150_dbfs_and_nan_is_neither() {
-    unimplemented!("silence(&[0.0, -0.0], &[0.0]) == (true, true); 3e-8 (false, true); 4e-8 (false, false); NaN (false, false)");
+    assert_eq!(silence(&[0.0, -0.0, 0.0]), (true, true));
+    assert_eq!(silence(&[3e-8]), (false, true));
+    assert_eq!(silence(&[4e-8]), (false, false));
+    assert_eq!(silence(&[f32::NAN]), (false, false));
 }
 
 /// Old `asleep_until_input_a_note_or_the_key_moves` (`SleepState`): run
 /// with `Sleep` on silence keyed 7, the next blocks keyed 7 are skipped
-/// (each saving its average block, 100 µs; two counted); a new key (a
-/// parameter moved) wakes it; so does a note; so does input.
+/// (two counted); a new key (a value moved) wakes it; so does a note; so
+/// does input. (The old state also counted the time a skipped block saved:
+/// the slot counts the blocks, `EffectSlotController::slept`.)
 #[test]
-#[ignore = "not built: a plug-in sleeping (no per-instance sleep state: old `plugin_sleep::SleepState`)"]
 fn asleep_until_input_a_note_or_the_key_moves() {
-    unimplemented!("SleepState::skip(input_silent, events, key) and ran(status, heard, tail, latency, key, us)");
+    let asleep = || {
+        let mut state = SleepState::default();
+        assert!(state.ran(Status::Sleep, heard(true, false, true), 0, 7));
+        state
+    };
+    let mut state = asleep();
+    assert!(state.skip(true, false, 7) && state.skip(true, false, 7));
+    assert_eq!(state.skipped(), 2);
+    assert!(!state.skip(true, false, 8), "a new key wakes it");
+    assert!(!state.asleep());
+    assert!(!asleep().skip(true, true, 7), "a note wakes it");
+    assert!(!asleep().skip(false, false, 7), "input wakes it");
 }
 
 /// Old `a_tail_counts_from_the_last_non_silent_input`: with a tail of
 /// 1,024 and blocks of 512, a block of input then two of silence: asleep
 /// after the second silent block, not the first.
 #[test]
-#[ignore = "not built: a plug-in sleeping (no per-instance sleep state: old `plugin_sleep::SleepState`)"]
 fn a_tail_counts_from_the_last_non_silent_input() {
-    unimplemented!("SleepState::ran(Tail, …) over input, silence, silence with Tail::Finite(1024): asleep at the third block");
+    let tail = Status::Tail(Tail::Finite(1_024));
+    let mut state = SleepState::default();
+    assert!(!state.ran(tail, heard(false, false, false), 0, 0), "input");
+    assert!(!state.ran(tail, heard(true, false, true), 0, 0), "512 silent");
+    assert!(state.ran(tail, heard(true, false, true), 0, 0), "1,024 silent: asleep");
 }

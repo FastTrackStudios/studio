@@ -26,6 +26,9 @@
 //! and delayed through the [`processor::Kind`] the processor declared.
 
 mod audio_line;
+mod pool;
+
+pub use pool::workers_for_this_machine;
 mod compile;
 mod outlet;
 
@@ -56,7 +59,36 @@ pub struct NodeMeter {
 /// Make a graph of at most `capacity` processors, with buffers sized by
 /// `format`: the controller for everyone, the processor for the real-time
 /// thread.
+/// Each node's depth, nodes in the order they run (each after every node
+/// feeding it), given as the node and the nodes feeding it: 0 for one
+/// nothing feeds, else one past the deepest node feeding it. The nodes of
+/// one depth read only what shallower ones wrote, so they run side by side
+/// ([`graph_with_workers`]). A source not among the nodes before is left
+/// out (a link from a node removed).
+pub fn depths_of<N, F>(nodes: impl IntoIterator<Item = (N, F)>) -> Vec<usize>
+where
+    N: Eq + core::hash::Hash,
+    F: IntoIterator<Item = N>,
+{
+    let mut depth_of: HashMap<N, usize> = HashMap::new();
+    let mut depths = Vec::new();
+    for (node, fed) in nodes {
+        let depth = fed.into_iter().filter_map(|from| depth_of.get(&from)).map(|d| d + 1).max().unwrap_or(0);
+        depth_of.insert(node, depth);
+        depths.push(depth);
+    }
+    depths
+}
+
 pub fn graph(format: Format, capacity: usize) -> (GraphController, GraphProcessor) {
+    graph_with_workers(format, capacity, 0)
+}
+
+/// [`graph`], its independent processors run on `workers` threads besides
+/// the real-time one ([`pool`]; 0: everything on the real-time thread, in
+/// schedule order). [`workers_for_this_machine`] says how many suit this
+/// machine.
+pub fn graph_with_workers(format: Format, capacity: usize, workers: usize) -> (GraphController, GraphProcessor) {
     let (updates, take_updates) = rtrb::RingBuffer::new(CHANGES_IN_FLIGHT);
     let (returns, give_back) = rt::give_back(CHANGES_IN_FLIGHT);
     let (thread_meter, thread) = rt::block_meter("graph");
@@ -89,6 +121,7 @@ pub fn graph(format: Format, capacity: usize) -> (GraphController, GraphProcesso
         thread,
         late,
         applied: 0,
+        pool: pool::Pool::new(workers),
     };
     (controller, processor)
 }
@@ -110,6 +143,9 @@ struct Node {
 struct Schedule {
     steps: Vec<Step>,
     latency: u32,
+    /// The steps by depth (one past the deepest step feeding it), each
+    /// depth's in schedule order: what can run side by side ([`pool`]).
+    depths: Vec<Vec<usize>>,
 }
 
 struct Step {
@@ -433,6 +469,16 @@ impl GraphController {
             });
         }
 
+        // Each step's depth: one past the deepest step feeding it.
+        let mut depths: Vec<Vec<usize>> = Vec::new();
+        let fed = steps.iter().map(|step| (step.slot, step.links.iter().map(|link| link.from)));
+        for (s, depth) in depths_of(fed).into_iter().enumerate() {
+            if depths.len() <= depth {
+                depths.resize_with(depth + 1, Vec::new);
+            }
+            depths[depth].push(s);
+        }
+
         let inserts: Vec<(usize, Option<Node>)> = self.staged.drain(..).map(|node| (node.id.slot() as usize, Some(node))).collect();
         let granted = inserts.iter().filter_map(|(_, node)| node.as_ref().map(|node| node.id)).chain(self.regranted.drain(..));
         let grants = granted
@@ -444,6 +490,7 @@ impl GraphController {
             schedule: Schedule {
                 steps,
                 latency: plan.latency,
+                depths,
             },
             grants,
         });
@@ -591,9 +638,39 @@ pub struct GraphProcessor {
     thread: BlockRecorder,
     late: BlockRecorder,
     applied: u64,
+    pool: pool::Pool,
+}
+
+/// One depth of a block: the steps a [`pool::Pool`] runs side by side.
+struct Depth<'a> {
+    slots: *mut Option<Node>,
+    len: usize,
+    steps: *mut Step,
+    indices: &'a [usize],
+    block: &'a Block,
+    budget: u64,
+}
+
+// SAFETY: the steps of one depth touch disjoint data: each its own node
+// (`slots[step.slot]`, mutably) and its own links, and the outputs of the
+// nodes feeding it (earlier depths, read only); a node is in one step only.
+unsafe impl Sync for Depth<'_> {}
+
+impl pool::Steps for Depth<'_> {
+    fn run(&self, index: usize) {
+        let s = self.indices[index];
+        // SAFETY: see `Sync` above: step `s` is run once in this depth, and
+        // nothing else touches it or its node while it runs.
+        unsafe { run(self.slots, self.len, &mut *self.steps.add(s), self.block, self.budget) }
+    }
 }
 
 impl GraphProcessor {
+    /// How many workers run beside the real-time thread.
+    pub fn workers(&self) -> usize {
+        self.pool.workers()
+    }
+
     /// Run one block through the whole graph. Real-time safe: no
     /// allocation, no freeing, no lock, no waiting.
     pub fn process(&mut self, block: &Block) -> Result<(), TooLong> {
@@ -608,13 +685,31 @@ impl GraphProcessor {
         let schedule = &mut self.schedule;
         let (updates, returns, applied) = (&mut self.updates, &mut self.returns, &mut self.applied);
         let max_frames = self.max_frames;
+        let pool = &mut self.pool;
         self.thread.time(budget, || {
             while let Ok(update) = updates.pop() {
                 apply(slots, schedule, update, returns, max_frames);
                 *applied += 1;
             }
-            for step in &mut schedule.steps {
-                run(slots, step, block, budget);
+            let (ptr, len) = (slots.as_mut_ptr(), slots.len());
+            if pool.workers() == 0 {
+                for step in &mut schedule.steps {
+                    // SAFETY: one step at a time, on this thread.
+                    unsafe { run(ptr, len, step, block, budget) };
+                }
+                return;
+            }
+            let steps = schedule.steps.as_mut_ptr();
+            for indices in &schedule.depths {
+                let depth = Depth {
+                    slots: ptr,
+                    len,
+                    steps,
+                    indices,
+                    block,
+                    budget,
+                };
+                pool.run(&depth, indices.len());
             }
         });
         Ok(())
@@ -728,14 +823,28 @@ fn transfer(from: &mut Delayed, into: &mut Delayed, max_frames: u32) {
     }
 }
 
-fn run(slots: &mut [Option<Node>], step: &mut Step, block: &Block, budget: u64) {
+/// # Safety
+///
+/// `slots` points at `len` slots; while this runs nothing else touches
+/// `slots[step.slot]`, and nothing writes the slots `step`'s links read.
+unsafe fn run(slots: *mut Option<Node>, len: usize, step: &mut Step, block: &Block, budget: u64) {
     let frames = block.frames;
-    if let Some(Some(node)) = slots.get_mut(step.slot) {
+    if step.slot >= len {
+        return;
+    }
+    // SAFETY: the caller's: this step's node is ours alone.
+    let node = unsafe { &mut *slots.add(step.slot) };
+    if let Some(node) = node.as_mut() {
         node.inputs.iter_mut().for_each(|input| input.clear(frames));
         node.outputs.iter_mut().for_each(|output| output.clear(frames));
     }
     for link in &mut step.links {
-        let Ok([Some(to), Some(from)]) = slots.get_disjoint_mut([step.slot, link.from]) else {
+        if link.from >= len || link.from == step.slot {
+            continue;
+        }
+        // SAFETY: the caller's: a feeding node is only read while we run.
+        let (to, from) = unsafe { (&mut *slots.add(step.slot), &*slots.add(link.from)) };
+        let (Some(to), Some(from)) = (to.as_mut(), from.as_ref()) else {
             continue;
         };
         let (Some(source), Some(input)) = (from.outputs.get(link.output), to.inputs.get_mut(link.input)) else {
@@ -756,13 +865,14 @@ fn run(slots: &mut [Option<Node>], step: &mut Step, block: &Block, budget: u64) 
             }
         }
     }
-    if let Some(Some(Node {
+    // SAFETY: as above.
+    if let Some(Node {
         processor,
         inputs,
         outputs,
         recorder,
         ..
-    })) = slots.get_mut(step.slot)
+    }) = unsafe { &mut *slots.add(step.slot) }.as_mut()
     {
         recorder.time(budget, || {
             processor.process(block, &Inputs::new(inputs), &mut Outputs::new(outputs))

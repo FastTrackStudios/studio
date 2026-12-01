@@ -4,10 +4,10 @@
 //! the same samples on one thread as on many) and the 2 unit tests of
 //! `render/parallel.rs` (the lane pool the tracks ran on).
 //!
-//! Rendering on several threads is not built: `graph-engine` runs every
-//! processor in order on the one rendering thread, and there is no thread
-//! count to set. The tests that need it are ignored with that reason, the
-//! song and the serial render written whole, so they run the day it lands.
+//! Rendering on several threads: `graph-engine`'s worker pool runs each
+//! depth of the graph's independent processors side by side
+//! (`graph_with_workers`; the engine's `Config::workers`), and must render
+//! what one thread renders, bit for bit.
 //!
 //! What changed in the meaning, said once:
 //! - The old test effect (`Work:<stages>:<latency>`, an in-process
@@ -138,6 +138,11 @@ fn noise(seed: u32, seconds: f64) -> Vec<f32> {
 /// 0.7, Snare Bot panned 0.4 and inverted, the master at 0.6. Every
 /// leaf's item its own noise, at most 8 s.
 fn kit_song(name: &str, kits: usize, stages: usize, seconds: f64, block: u32) -> (Song, Arc<InProcess>) {
+    kit_song_on(name, kits, stages, seconds, block, None)
+}
+
+/// [`kit_song`], the graph on `workers` threads beside the real-time one.
+fn kit_song_on(name: &str, kits: usize, stages: usize, seconds: f64, block: u32, workers: Option<usize>) -> (Song, Arc<InProcess>) {
     let mut plugs = vec![
         work(stages, 0),
         work(stages, 64),
@@ -147,7 +152,7 @@ fn kit_song(name: &str, kits: usize, stages: usize, seconds: f64, block: u32) ->
     ];
     plugs.dedup_by(|a, b| a.id == b.id);
     let host = InProcess::new(plugs);
-    let song = Song::new(&format!("parallel-{name}"), block, Some(&host));
+    let song = Song::on_workers(&format!("parallel-{name}"), block, Some(&host), workers);
     let mut next = 0;
     let mut add = |name: String, parent: Option<u64>| {
         next += 1;
@@ -261,46 +266,48 @@ fn print(samples: &[f32]) -> u64 {
     })
 }
 
+/// (Six kits, four seconds: the size at which a worker late from one depth
+/// once claimed a step of the next, a bug three kits didn't show.)
 #[test]
-#[ignore = "not built: rendering on several threads (graph-engine runs every processor in order on one thread; no thread count to set)"]
 fn a_render_on_many_threads_is_the_render_on_one_sample_for_sample() {
-    let (song, _) = kit_song("many", 3, 4, 2.0, 512);
-    let one = render(&song, 40, 512);
+    let (song, _) = kit_song_on("many-0", 6, 2, 4.0, 512, Some(0));
+    let one = render(&song, 375, 512);
     let rms = (one.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / one.len() as f64).sqrt();
     assert!(rms > 0.01, "the song is heard (rms {rms})");
-    for threads in [1, 3, 7] {
-        unimplemented!(
-            "the same song rendered on {threads} workers: its master and every track's post-fader tap, bit for bit the one-thread render's"
-        );
+    for threads in [1, 3, 7, 7] {
+        let (song, _) = kit_song_on(&format!("many-{threads}"), 6, 2, 4.0, 512, Some(threads));
+        assert_eq!(song.engine().workers(), threads);
+        let many = render(&song, 375, 512);
+        if let Some(k) = one.iter().zip(&many).position(|(a, b)| a.to_bits() != b.to_bits()) {
+            panic!("{threads} workers: first difference at sample {k}: {} against {}", many[k], one[k]);
+        }
     }
 }
 
 /// Old `the_scheduler_renders_what_the_topo_loop_rendered`: a render on
-/// several workers is, bit for bit, the render on one thread in the graph's
-/// order. Old Studio pinned its own engine's prints (`BEFORE_MASTER`
-/// 4_633_907_255_700_715_687, `BEFORE_TAPS` 17_720_041_530_141_603_407);
-/// those say nothing of this engine, and a print taken on one platform
-/// isn't another's (libm), so the one-thread render is made in the test and
-/// the many-worker render compared with it.
+/// several workers is, bit for bit, the render on one thread in the
+/// graph's order. Old Studio pinned its own engine's prints
+/// (`BEFORE_MASTER` 4_633_907_255_700_715_687, `BEFORE_TAPS`
+/// 17_720_041_530_141_603_407); those say nothing of this engine, and a
+/// print taken on one platform isn't another's (libm), so the one-thread
+/// render is made in the test and the five-worker render compared with it.
 #[test]
-#[ignore = "not built: rendering on several threads (graph-engine runs every processor in order on one thread; no thread count to set)"]
 fn the_scheduler_renders_what_the_topo_loop_rendered() {
-    let (song, _) = kit_song("pinned", 3, 4, 2.0, 512);
-    let master = render(&song, 40, 512);
-    let _one_thread = print(&master);
-    unimplemented!("the same song on 5 workers: the master's (and every tap's) print the one-thread render's");
+    let (one, _) = kit_song_on("pinned-0", 3, 4, 2.0, 512, Some(0));
+    let (five, _) = kit_song_on("pinned-5", 3, 4, 2.0, 512, Some(5));
+    assert_eq!(print(&render(&five, 40, 512)), print(&render(&one, 40, 512)));
 }
 
-/// The render's speed against real time (old: one thread against the
-/// machine's default, and `BENCH_THREADS`' counts). Only the one thread
-/// exists: a count past 0 in `BENCH_THREADS` is not built.
+/// The render's speed against real time on each worker count of
+/// `BENCH_THREADS` (workers beside the real-time thread: `0,1,3,7` is 1,
+/// 2, 4 and 8 threads), each a fresh song, and its print (the same for
+/// every count).
 #[test]
 #[ignore = "a measurement: run by hand"]
 fn render_scheduler_bench() {
     let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
     let (kits, stages) = (number("BENCH_KITS", 6), number("BENCH_STAGES", 48));
     let seconds = 20.0;
-    let (song, _) = kit_song("bench", kits, stages, seconds, 1_024);
     let blocks = (seconds * f64::from(RATE)) as u64 / 1_024;
     let threads: Vec<usize> = std::env::var("BENCH_THREADS")
         .ok()
@@ -308,7 +315,7 @@ fn render_scheduler_bench() {
         .unwrap_or_else(|| vec![0]);
     let mut report = format!("{kits} kits, {stages} stages a leaf effect, {seconds}s in {blocks} blocks of 1024\n");
     for t in threads {
-        assert_eq!(t, 0, "not built: rendering on {t} workers");
+        let (song, _) = kit_song_on(&format!("bench-{t}"), kits, stages, seconds, 1_024, Some(t));
         let began = std::time::Instant::now();
         let master = render(&song, blocks, 1_024);
         let ms = began.elapsed().as_secs_f64() * 1e3;

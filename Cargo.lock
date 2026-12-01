@@ -13758,6 +13758,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "render-ahead-player"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "rtrb 0.4.1",
+]
+
+[[package]]
 name = "render-conformance"
 version = "0.1.0"
 dependencies = [

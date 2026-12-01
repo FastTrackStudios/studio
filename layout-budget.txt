@@ -234,6 +234,7 @@
   40 recording
   42 render
   42 render-ahead
+   0 render-ahead-player
    3 render-conformance
    3 render-engine
    0 render-fake

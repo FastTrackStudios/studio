@@ -1,4 +1,4 @@
-//! Old Studio's render graph tests (16), ported: `6985ad98f`
+//! Old Studio's render graph tests (16; `schedule.rs`' one moved to graph-engine), ported: `6985ad98f`
 //! `crates/studio-engine/daw/standalone/src/audio_engine/render/`
 //! `graph.rs` (7: `key_tests` 1, `tests` 6), `part.rs` (5),
 //! `snapshot.rs` (2), `schedule.rs` (1) and `print.rs` (1). The routing
@@ -26,11 +26,12 @@
 //!   render service's song key (`render::SongNow::key`): a listen of
 //!   nothing changed is replayed, one after a change is rendered. The old
 //!   test's five checks are made on that key through the engine.
-//! - **Depths, the feed, the parallel scheduler's cells** belong to
-//!   rendering on several threads and rendering ahead, neither built: the
-//!   graph renders one node at a time in `graph_engine`'s order, and
-//!   `features/engine/render-ahead` holds only the setting. Those tests are
-//!   ignored, their scenarios in their doc comments.
+//! - **Depths and the cells** are rendering on several threads': a
+//!   track's depth is `graph_engine::depths_of`'s rule (the graph's nodes
+//!   are run side by side on it), and the cells' promise is tested in
+//!   graph-engine (`tests/workers.rs`).
+//! - **The feed** belongs to rendering ahead: its plan and player are
+//!   `render-ahead-player`; its lanes, meters and the split are not built.
 
 use std::collections::BTreeSet;
 
@@ -129,11 +130,24 @@ fn a_key_feeds_what_it_keys() {
 /// track's depth (0 for one nothing feeds, else one past the deepest
 /// track feeding it: a child into its folder, a send's source) is
 /// `[1, 0, 0, 1, 0, 1, 1, 2]`. The tracks of one depth were rendered side
-/// by side.
+/// by side; the new engine's nodes are, on `graph_engine::depths_of`'s
+/// depths, the rule run here on the old tracks.
 #[test]
-#[ignore = "not built: rendering on several threads (no depths: graph_engine runs one node at a time in its order, and works out no depth)"]
 fn a_track_is_one_deeper_than_the_deepest_track_feeding_it() {
-    unimplemented!("each track's depth in the routing graph: [1, 0, 0, 1, 0, 1, 1, 2] over the live-bus shape");
+    let (parents, sends) = live_bus();
+    // What feeds a track: its children, and the tracks sending to it.
+    let fed = |track: usize| -> Vec<usize> {
+        let children = (0..parents.len()).filter(|child| parents[*child] == Some(track));
+        let senders = (0..sends.len()).filter(|from| sends[*from].contains(&track));
+        children.chain(senders).collect()
+    };
+    let order = [1, 2, 4, 0, 3, 5, 6, 7];
+    let depths = graph_engine::depths_of(order.iter().map(|track| (*track, fed(*track))));
+    let mut by_track = vec![0; parents.len()];
+    for (track, depth) in order.into_iter().zip(depths) {
+        by_track[track] = depth;
+    }
+    assert_eq!(by_track, [1, 0, 0, 1, 0, 1, 1, 2]);
 }
 
 /// The live-bus shape: stems inside instrument folders with their parent
@@ -207,7 +221,7 @@ fn a_muted_send_is_not_a_route() {
 /// (frame 2: [2.0, 2.0]); the bus only the old one had fades out against
 /// silence (frame 2: 2.0).
 #[test]
-#[ignore = "not built: render-ahead (no feed between a part rendered ahead and the live part, nothing faded from a stale one)"]
+#[ignore = "not built: a feed's lanes (render-ahead-player's Feed carries the master only, and fades it: its tests; the per-track lanes into the live part come with the engine's split)"]
 fn a_fade_is_linear_between_the_two() {
     unimplemented!("a feed faded in over another, linearly, a lane only the old one has faded against silence");
 }
@@ -217,7 +231,7 @@ fn a_fade_is_linear_between_the_two() {
 /// 1 of the next (master 2.0, a bus of track 2 at 5.0): master [1, 1, 2, 2,
 /// 2, 2], the bus [0, 0, 5, 5, 5, 5].
 #[test]
-#[ignore = "not built: render-ahead (no feed, no live block's window over the feeds rendered ahead)"]
+#[ignore = "not built: a feed's lanes (render-ahead-player's window spans chunks on the master: its tests; the per-track lanes come with the engine's split)"]
 fn a_window_across_two_feeds_is_both_in_order() {
     unimplemented!(
         "a live block's window across two feeds: the end of one, the start of the next; a bus only the second has silent before it"
@@ -229,7 +243,7 @@ fn a_window_across_two_feeds_is_both_in_order() {
 /// meters (0.1, 0.1), track 0 unmetered; a window of frames 384 to 512
 /// meters (0.9, 0.1).
 #[test]
-#[ignore = "not built: render-ahead (no feed, so no meter peaks kept by the frame for a live block's window)"]
+#[ignore = "not built: meter peaks kept by the frame in a feed rendered ahead (comes with the engine's split)"]
 fn a_window_meters_its_own_frames() {
     unimplemented!("a window of a feed meters its own frames, not the whole chunk's");
 }
@@ -238,7 +252,7 @@ fn a_window_meters_its_own_frames() {
 /// with 2 frames of silence after it: master [1, 1, 0, 0, 0, 0], the bus 6
 /// samples long.
 #[test]
-#[ignore = "not built: render-ahead (no feed to pad where none was ready)"]
+#[ignore = "not built: a feed's lanes (render-ahead-player pads the master with silence where nothing was ready; the lanes come with the engine's split)"]
 fn silence_pads_every_lane() {
     unimplemented!("silence appended to a feed pads its master and every lane");
 }
@@ -247,7 +261,7 @@ fn silence_pads_every_lane() {
 /// track 1 not, a whole render runs both, an ahead part only track 1, a
 /// live part only track 0.
 #[test]
-#[ignore = "not built: render-ahead (no live set, no part rendered ahead or live)"]
+#[ignore = "not built: the engine's split into a part rendered ahead and a live part (render-ahead-player plans and plays chunks; nothing splits the graph)"]
 fn a_part_covers_its_side_of_the_live_set() {
     unimplemented!("which tracks the whole, ahead and live parts each run");
 }
@@ -311,16 +325,14 @@ fn a_step_takes_the_tempo_of_the_last_point_at_its_moment() {
 
 // ── schedule.rs ─────────────────────────────────────────────────────────
 
-/// Old `cells_hand_out_one_index_each`: the parallel scheduler's `Cells`
-/// (per-index access to one buffer from several threads, each index
-/// reached by one thread at a time): over [1, 2, 3], index 1 plus 10 reads
-/// 12, and it holds 3. An internal of the scheduler that rendered a
-/// block's tracks on several threads; what it protected is that render.
-#[test]
-#[ignore = "not built: rendering on several threads (graph_engine runs one node at a time; there is no scheduler handing tracks' buffers to threads)"]
-fn cells_hand_out_one_index_each() {
-    unimplemented!("a render of one block's tracks on several threads, each track's buffers reached by one thread at a time");
-}
+// Old `cells_hand_out_one_index_each`: the parallel scheduler's `Cells`
+// (per-index access to one buffer from several threads, each index reached
+// by one thread at a time): over [1, 2, 3], index 1 plus 10 reads 12, and
+// it holds 3. An internal of the scheduler; what it protected, each
+// processor's buffers reached by one thread at a time, is graph-engine's
+// now, and tested there: `graph-engine/tests/workers.rs`,
+// `each_processor_runs_once_a_block_on_one_thread_at_a_time` (and the
+// pool's `every_step_of_every_job_runs_once`).
 
 // ── print.rs ────────────────────────────────────────────────────────────
 

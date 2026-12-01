@@ -31,6 +31,9 @@ pub struct EngineMixdown {
     /// The live engine's mix: its plug-in host and its instances' state,
     /// which a copy hosts and loads instances of its own from.
     pub(crate) mix: Arc<Mutex<crate::Mix>>,
+    /// Blocks the copies' effects slept through, all told
+    /// ([`crate::Engine::rendered_asleep`]).
+    pub(crate) slept: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) project: ProjectRef,
     pub(crate) session: SessionHistory,
     /// Where relative media is found: the live engine's.
@@ -134,6 +137,14 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
 struct Copy {
     engine: Engine,
     lined_up: bool,
+    /// Where its effects' sleep is added up when it's done.
+    slept: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Drop for Copy {
+    fn drop(&mut self) {
+        self.slept.fetch_add(self.engine.effects_slept(), std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 impl Mixing for Copy {
@@ -205,6 +216,10 @@ impl Mixdown for EngineMixdown {
         for action in [TransportAction::SetMetronome { on: false }, TransportAction::Seek { seconds: from }, TransportAction::Play] {
             copy.transport.execute(action).map_err(|why| why.to_string())?;
         }
-        Ok(Box::new(Copy { engine: copy, lined_up: false }))
+        Ok(Box::new(Copy {
+            engine: copy,
+            lined_up: false,
+            slept: Arc::clone(&self.slept),
+        }))
     }
 }
