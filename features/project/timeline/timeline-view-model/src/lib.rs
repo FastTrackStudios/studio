@@ -495,3 +495,26 @@ pub fn value_at_lane(address: &Address, lane: f64) -> f64 {
         }
     }
 }
+
+/// Each MIDI item's notes, by the item's key: what its box draws (a note
+/// roll), in seconds from the item's start, at the tempo where the item
+/// starts (a tempo change inside an item isn't followed yet).
+pub fn note_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
+    project
+        .items
+        .all()
+        .iter()
+        .filter(|item| item.kind == midi_item::KIND)
+        .filter_map(|item| {
+            let midi = midi_item::MidiItem::from_data(&item.data)?;
+            let seconds_a_tick = 60.0 / project.tempo.tempo_at(time::Seconds(item.position)).max(1.0) / midi_item::TICKS_PER_QUARTER as f64;
+            let notes = midi
+                .notes
+                .values()
+                .map(|note| NotePreview { pitch: note.pitch, start: (note.start as f64 * seconds_a_tick) as f32, length: (note.length as f64 * seconds_a_tick) as f32 })
+                .filter(|note| f64::from(note.start) < item.length)
+                .collect();
+            Some((item_guid(item.id), ItemPreview::Notes(notes)))
+        })
+        .collect()
+}

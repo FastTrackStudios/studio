@@ -16,9 +16,11 @@
 //! - [`fader`]: the fader's taper (old `daw-ui` `controls/fader.rs`).
 //! - [`input`]: what a strip's input field says.
 //!
+//! A strip's colour is its track's (the mixer's look), so the track panel,
+//! its items and the strip are one colour.
+//!
 //! **Unavailable** (the contracts can't say it yet; each is a fixed value
-//! here, so the screens compile and draw it as "none"): a track's colour
-//! ([`Strip::color`] is `None`), its automation mode ([`AutomationMode`]),
+//! here, so the screens compile and draw it as "none"): its automation mode ([`AutomationMode`]),
 //! whether it's hidden from the track panel or the mixer (always shown),
 //! fixed lanes and comping, groups and VCAs, and its height and width.
 
@@ -173,7 +175,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 guid: guid_of(track.id.into()),
                 index: index as u32,
                 name: track.name.clone(),
-                color: None,
+                color: project.mixer.look(track.id).color,
                 muted: strip.muted,
                 soloed: strip.soloed,
                 armed: strip.armed,

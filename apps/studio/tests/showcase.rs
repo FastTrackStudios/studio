@@ -92,3 +92,22 @@ fn the_shipped_scripts_run_to_their_end() {
         assert!(projects.windows(2).all(|pair| pair[0] == pair[1]), "{name}: everyone converged");
     }
 }
+
+/// A track renamed in one window takes its name's colour (the engine's
+/// rule), and every window sees it.
+#[test]
+fn a_renamed_track_is_coloured_for_everyone() {
+    use showcase_kit::runner::{Room as _, Window as _};
+    let script = Script::parse(SCRIPT).expect("the script reads");
+    let opens = view_fixtures::named("empty").expect("the empty fixture").project;
+    let mut room = ShowRoom::open(engine(&opens).expect("an engine"), &script.clients).expect("three windows");
+    let windows = &mut room.windows;
+    windows[0].action("track.add_track", r#"{"track": {"id": 1, "name": "Track 1"}}"#, 0.0).expect("a track");
+    room.advance(100.0);
+    room.windows[1].action("track.rename_track", r#"{"id": 1, "name": "Kick"}"#, 100.0).expect("renamed");
+    room.advance(200.0);
+    room.advance(300.0);
+    let colours: Vec<Option<u32>> = room.projects().iter().map(|project| project.mixer.look(track::TrackId(1)).color).collect();
+    assert!(colours[0].is_some(), "the kick is coloured: {colours:?}");
+    assert!(colours.windows(2).all(|pair| pair[0] == pair[1]), "the same for everyone: {colours:?}");
+}

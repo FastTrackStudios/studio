@@ -10,6 +10,8 @@ description = "What the arrangement draws, as rows built from the project and th
 kind = "library"
 
 [dependencies]
+# A MIDI item's notes, drawn in its box.
+midi-item.workspace = true
 # An envelope point (the curve contract).
 curve.workspace = true
 parameters.workspace = true

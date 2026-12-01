@@ -2236,9 +2236,10 @@ pub fn ArrangementView(
                                 tracks,
                                 items: item_list,
                                 outlined,
-                                // Unavailable: no contract offers peaks, notes, or
-                                // envelopes drawn over the media lane yet.
-                                previews: HashMap::new(),
+                                // A MIDI item's notes; an audio item's waveform comes from
+                                // the peak store (`Waves`). Envelopes over the media lane:
+                                // not drawn yet.
+                                previews: timeline_view_model::note_previews(&project),
                                 envelopes: HashMap::new(),
                                 env_lanes: env_lanes_snapshot,
                                 width: content_w,

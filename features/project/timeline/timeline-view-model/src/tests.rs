@@ -398,3 +398,19 @@ fn a_track_dragged_onto_another_takes_its_place() {
     assert_eq!(reorder(&song, TrackId(2), Some(TrackId(2))), None, "onto itself");
     assert_eq!(reorder(&song, TrackId(2), None), None, "onto no track");
 }
+
+#[test]
+fn a_midi_items_box_shows_its_notes_in_seconds() {
+    use item::ItemId;
+    use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER};
+    use project::{ProjectAction, ProjectState};
+    use track::{Track, TrackId};
+    let mut midi = MidiItem::new();
+    midi.notes.insert(NoteId(1), Note::new(TICKS_PER_QUARTER, TICKS_PER_QUARTER / 2, 60, 90));
+    let song = ProjectState::from_parts([Track::new(TrackId(1), "Keys")], [])
+        .apply(&ProjectAction::Item(item::ItemAction::AddItem { item: midi.item(ItemId(5), TrackId(1), 0.0, 4.0) }))
+        .unwrap();
+    let previews = crate::note_previews(&song);
+    // At 120 BPM a quarter is half a second.
+    assert_eq!(previews.get(&crate::item_guid(ItemId(5))), Some(&crate::ItemPreview::Notes(vec![crate::NotePreview { pitch: 60, start: 0.5, length: 0.25 }])));
+}
