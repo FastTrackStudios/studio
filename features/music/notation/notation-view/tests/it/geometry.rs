@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use chart::{ChartPage, SlotKind};
-use notation_view::engraving::engrave;
+use notation_view::engraving::{Room, engrave};
 use notation_view::geometry::Point;
 use tempo_map::{TempoMap, TimeSignature};
 
@@ -23,7 +23,7 @@ fn page(text: &str) -> ChartPage {
 #[test]
 fn every_bar_of_the_chart_is_one_anchor() {
     for (name, text) in fixtures() {
-        let engraved = engrave(&text, 1).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let engraved = engrave(&text, 1, Room::FULL).unwrap_or_else(|why| panic!("{name}: {why}"));
         let bars: Vec<u32> = page(&text).bars().map(|b| b.number).collect();
         let mut anchored: Vec<u32> = engraved.geometry.of_kind("bar").map(|a| a.num("number") as u32).collect();
         anchored.sort_unstable();
@@ -36,7 +36,7 @@ fn every_bar_of_the_chart_is_one_anchor() {
 #[test]
 fn every_chord_symbol_is_at_the_bar_and_beat_the_chart_writes_it_on() {
     for (name, text) in fixtures() {
-        let engraved = engrave(&text, 1).unwrap();
+        let engraved = engrave(&text, 1, Room::FULL).unwrap();
         let page = page(&text);
         let mut wrong = Vec::new();
         let mut unjudged = Vec::new();
@@ -67,7 +67,7 @@ fn every_chord_symbol_is_at_the_bar_and_beat_the_chart_writes_it_on() {
 #[test]
 fn a_press_at_an_anchor_finds_it_and_ids_are_unique() {
     for (name, text) in fixtures() {
-        let geometry = engrave(&text, 1).unwrap().geometry;
+        let geometry = engrave(&text, 1, Room::FULL).unwrap().geometry;
         let mut ids: Vec<&str> = geometry.anchors.iter().map(|a| a.id.as_str()).collect();
         ids.sort_unstable();
         let before = ids.len();
@@ -83,11 +83,11 @@ fn a_press_at_an_anchor_finds_it_and_ids_are_unique() {
 #[test]
 fn ids_survive_an_edit_elsewhere() {
     let (_, text) = fixtures().into_iter().find(|(name, _)| name == "steady-ground").expect("the number chart");
-    let before = engrave(&text, 1).unwrap().geometry;
+    let before = engrave(&text, 1, Room::FULL).unwrap().geometry;
     // A chord changed in the last chorus: the verse's bars and chords keep their ids and boxes.
     let edited = text.replacen("4 5 1_4. 1_4. 5'\n[lyrics lrc]\n@1 Hold on @3 to the steady @5 ground\n@6 Hold @7 on @8 _", "4 5 1_4. 1_4. 6m\n[lyrics lrc]\n@1 Hold on @3 to the steady @5 ground\n@6 Hold @7 on @8 _", 1);
     assert_ne!(edited, text, "the edit applies");
-    let after = engrave(&edited, 2).unwrap().geometry;
+    let after = engrave(&edited, 2, Room::FULL).unwrap().geometry;
     for id in ["bar:1", "bar:5", "chord:5.0", "bar:16"] {
         assert_eq!(before.get(id).map(|a| a.rect), after.get(id).map(|a| a.rect), "{id}");
     }
@@ -95,7 +95,37 @@ fn ids_survive_an_edit_elsewhere() {
 
 #[test]
 fn a_text_that_does_not_read_is_an_error_not_a_page() {
-    assert!(engrave("Broken\n120bpm 4/4\n\nVS 1\nG\nC\n", 1).is_err());
+    assert!(engrave("Broken\n120bpm 4/4\n\nVS 1\nG\nC\n", 1, Room::FULL).is_err());
 }
 
 
+
+#[test]
+fn a_page_fitted_to_a_width_scales_its_geometry_with_it() {
+    let (_, text) = fixtures().into_iter().next().unwrap();
+    let full = engrave(&text, 1, Room::FULL).unwrap();
+    let zoom = notation_view::engraving::fit_width(700.0, notation_view::engraving::A4_WIDTH);
+    assert!(zoom < 1.0, "{zoom}");
+    assert_eq!(Room::for_width(700.0), Room::Page { zoom });
+    let fitted = engrave(&text, 1, Room::Page { zoom }).unwrap();
+    assert!(fitted.pages[0].width <= 700.0 - 2.0 * notation_view::engraving::FIT_MARGIN + 0.5, "{}", fitted.pages[0].width);
+    for id in ["bar:1", "bar:5"] {
+        let (a, b) = (full.geometry.get(id).unwrap().rect, fitted.geometry.get(id).unwrap().rect);
+        assert!((b.x - a.x * zoom).abs() < 0.01 && (b.w - a.w * zoom).abs() < 0.01, "{id} scales: {a:?} {b:?}");
+    }
+    assert_eq!(notation_view::engraving::fit_width(5000.0, notation_view::engraving::A4_WIDTH), 1.0, "never above 100%");
+}
+
+#[test]
+fn a_phone_s_width_lays_the_chart_out_again_at_that_width() {
+    let room = Room::for_width(390.0);
+    let Room::Reflow { width } = room else { panic!("a phone reflows: {room:?}") };
+    for (name, text) in fixtures() {
+        let engraved = engrave(&text, 1, room).unwrap_or_else(|why| panic!("{name}: {why}"));
+        assert!(engraved.pages.iter().all(|p| p.width <= 390.0), "{name}: pages fit the phone");
+        assert!((engraved.pages[0].width - width * notation_view::engraving::SCALE).abs() < 0.5);
+        let bars = engraved.geometry.of_kind("bar").count();
+        assert_eq!(bars, page(&text).bars().count(), "{name}: every bar still there");
+        assert!(engraved.geometry.of_kind("bar").all(|bar| bar.rect.x + bar.rect.w <= engraved.pages[0].width + 0.5), "{name}: no bar off the page");
+    }
+}

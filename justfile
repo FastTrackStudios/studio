@@ -72,10 +72,11 @@ studio path="" *args="": helpers
 # timeline-view is back on screen in about 3 s instead of 5 (features/ui/README.md).
 bench_fast := "--config profile.dev.package.timeline-view.opt-level=0 --config profile.dev.package.timeline-view-model.opt-level=0 --config profile.dev.package.view-shell.opt-level=0 --config profile.dev.package.view-bench.opt-level=0"
 
-# The chart views alone build in their own small app (`chart-bench`, no other view in it):
-# `just bench chart`, `chart-engraved`, `chart-text`, or `chart-all` (the three side by side),
-# on a made-up chart (`--fixture <name>` of keyflow-lang/fixtures/charts) or `--file song.kf`.
-chart_fast := "--config profile.dev.package.chart-view.opt-level=0 --config profile.dev.package.notation-view.opt-level=0 --config profile.dev.package.chart-editor-view.opt-level=0 --config profile.dev.package.chart-bench.opt-level=0"
+# The chart view alone builds in its own small app (`chart-bench`, no other view in it): `just bench chart`,
+# the engraved page and its input modes, on a made-up chart (`--fixture <name>` of
+# keyflow-lang/fixtures/charts) or `--file song.kf`. `just bench chart-stand` is the bars-and-chords view
+# (the performer's Music Stand view) in the view bench.
+chart_fast := "--config profile.dev.package.notation-view.opt-level=0 --config profile.dev.package.chart-bench.opt-level=0"
 
 bench view *args="":
     #!/usr/bin/env bash
@@ -83,10 +84,12 @@ bench view *args="":
     export LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     export VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)"
     case "{{view}}" in
-      chart|chart-*)
-        mode="{{view}}"; mode="${mode#chart-}"  # chart, engraved, text, all
+      chart)
         cargo build -p chart-bench {{chart_fast}}
-        exec target/debug/chart-bench "$mode" {{args}} ;;
+        exec target/debug/chart-bench {{args}} ;;
+      chart-stand)
+        cargo build -p view-bench {{bench_fast}}
+        exec target/debug/view-bench chart {{args}} ;;
       *)
         cargo build -p view-bench {{bench_fast}}
         exec target/debug/view-bench {{view}} {{args}} ;;

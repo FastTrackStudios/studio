@@ -12,6 +12,7 @@
 use chart::{ChartAction, ChartPage, SlotKind};
 
 use crate::geometry::Geometry;
+pub use crate::keys::Held;
 
 /// What is selected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -56,13 +57,6 @@ pub struct Editing {
     pub selected: Selected,
     /// A chord symbol being typed on the selected beat.
     pub typing: Option<String>,
-}
-
-/// Keys held with a press or a key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Held {
-    pub shift: bool,
-    pub ctrl: bool,
 }
 
 /// What a key did: the view state after it, and the edit it makes, if any.

@@ -56,8 +56,8 @@ fn plain() -> Held {
     Held::default()
 }
 
-const SHIFT: Held = Held { shift: true, ctrl: false };
-const CTRL: Held = Held { shift: false, ctrl: true };
+const SHIFT: Held = Held { shift: true, ctrl: false, alt: false };
+const CTRL: Held = Held { shift: false, ctrl: true, alt: false };
 
 #[test]
 fn a_press_on_a_chord_or_a_beat_selects_that_beat() {

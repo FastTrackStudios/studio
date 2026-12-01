@@ -1,23 +1,30 @@
-//! The engraved page as an editor: the chart engraved (the engraver lays
-//! the music out, print equals screen), every bar, beat and chord on it
-//! published as geometry with a stable id, and pressing and typing on it
-//! editing the chart through the chart's own actions.
+//! The chart view: the engraved page, edited on the page in four input
+//! modes, MuseScore's (keyflow-lang's note input): **Normal** (select,
+//! move, type a chord symbol, delete), **by note name** (N: a duration,
+//! then a letter), **by duration** (Shift+N: the pitch, then the
+//! duration) and **via syntax** (Ctrl+T: Keyflow's text typed at the
+//! cursor). A whole chart is still read and written as `.kf` (import,
+//! export); there is no second, synced text pane.
 //!
 //! What draws what (#945, the decision): the engraver owns the music's
 //! geometry; the look's pages draw everything else. The paper is the
 //! page `notation.paper`, whose slot `engraving` the engraver's page fills;
-//! the selection, the caret, the chord being typed and the status line are
+//! the selection, the caret, what is being typed and the status line are
 //! the pages `notation.selection`, `notation.caret`, `notation.typing` and
 //! `notation.status`, placed on the published geometry. A theme restyles
 //! all of it except where a notehead sits; a page a pack lacks is FTS's.
 //!
 //! - [`engraving`]: the chart engraved, and its geometry.
 //! - [`geometry`]: the published shape (#1138's).
-//! - [`gesture`]: every press and key as a pure function.
+//! - [`gesture`]: Normal mode's presses and keys, pure functions.
+//! - [`modes`]: the input modes, on keyflow-lang's note input; [`keys`]
+//!   their keys.
 
 pub mod engraving;
 pub mod geometry;
 pub mod gesture;
+pub mod keys;
+pub mod modes;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -26,28 +33,34 @@ use ::theme::look::Look;
 use ::theme::pages::Values;
 use chart::{ChartAction, ChartPage};
 use dioxus::prelude::*;
+use keyflow_lang::edit::Mode;
 
 use crate::engraving::{Engraved, engrave};
-use crate::geometry::{Anchor, Rect};
+use crate::geometry::{Anchor, Point, Rect};
 use crate::gesture::{Editing, Held, Selected};
+use crate::modes::{Input, Model};
 
 /// The names scripts and the showcase find things by.
 pub const POINTING: &[(&str, &str)] = &[
     ("the engraved page", "[data-engraved-page]"),
     ("the status line", "[data-notation-status]"),
+    ("the page's press layer", "[data-engraved-press]"),
+    ("{id} on the page", "[data-anchor={id}]"),
 ];
 
-/// The kinds of anchor a press can land on, largest first (so a smaller
-/// one, drawn later, is on top).
+/// The kinds of anchor a press can land on.
 const PRESSABLE: &[&str] = &["bar", "beat", "chord", "rest", "cue", "text", "dynamic", "mark", "section", "lyrics"];
 
 /// The status line's height, pixels.
 const STATUS_H: f64 = 24.0;
 
-/// The engraved page of `text` (the chart as `.kf`, read from the chart
-/// item), editable: a press selects, keys move and type, and every change
-/// to the chart goes to `execute` as a [`ChartAction`]. `page` is the same
-/// chart as the chart view reads it (bar numbers, beats, what's pushed).
+/// The page's margin in its scroller, pixels.
+const MARGIN: f64 = 16.0;
+
+/// The chart view of `text` (the chart as `.kf`, read from the chart
+/// item), edited in the input modes: every change to the chart goes to
+/// `execute` as a [`ChartAction`]. `page` is the same chart as the chart's
+/// page reads it (bar numbers, beats, what's pushed).
 #[component]
 pub fn EngravedPage(
     text: String,
@@ -56,18 +69,32 @@ pub fn EngravedPage(
     /// A count of the chart's changes: the geometry's revision.
     #[props(default)]
     revision: u64,
-    /// Told the source line (from 1) of what a press landed on, when it
-    /// has one: the text mode puts its caret there.
+    /// The width it has, pixels: the printed page is fitted to it (never
+    /// above 100%), or on a narrow screen the chart is laid out again at
+    /// that width (`engraving::Room`). None draws the page at 100%.
     #[props(default)]
-    on_line: Option<EventHandler<u32>>,
+    width: Option<f32>,
 ) -> Element {
     let look = ::theme::current::use_look();
     let mut editing = use_signal(Editing::default);
-    let mut refused = use_signal(|| None::<String>);
+    let mut input = use_signal(Input::default);
+    let mut said = use_signal(|| None::<String>);
+    // The page, to take the keys: focused when it mounts and on every press.
+    let mut root: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
+    let focus = move || {
+        if let Some(root) = root.peek().clone() {
+            spawn(async move {
+                // A page that can't take focus keeps the keys where they are.
+                let _ = root.set_focus(true).await;
+            });
+        }
+    };
     // The last engraving that worked: a text that doesn't read yet keeps it
     // on screen (the page never vanishes mid-thought).
     let last = use_hook(|| Rc::new(RefCell::new(None::<Rc<Engraved>>)));
-    let engraved = use_memo(use_reactive((&text, &revision), move |(text, revision)| engrave(&text, revision).map(Rc::new)));
+    let room = width.map_or(engraving::Room::FULL, |width| engraving::Room::for_width(f64::from(width) - 2.0 * MARGIN));
+    let engraved = use_memo(use_reactive((&text, &revision, &room), move |(text, revision, room)| engrave(&text, revision, room).map(Rc::new)));
+    let model = use_memo(use_reactive((&text,), move |(text,)| Model::read(&text).ok().map(Rc::new)));
     let (shown, problem) = match &*engraved.read() {
         Ok(fresh) => {
             *last.borrow_mut() = Some(fresh.clone());
@@ -82,73 +109,114 @@ pub fn EngravedPage(
     };
     let geometry = Rc::new(shown.geometry.clone());
     let now = editing.read().clone();
-    let status = match (refused.read().clone(), &problem) {
-        (Some(why), _) => why,
-        (None, Some(why)) => format!("Doesn't read: {why}"),
-        (None, None) => gesture::status(&now),
+    let entering = input.read().clone();
+    let read = model.read().clone();
+    let status = match (said.read().clone(), &problem, &read) {
+        (Some(why), _, _) => why,
+        (None, Some(why), _) => format!("Doesn't read: {why}"),
+        (None, None, Some(model)) if entering.mode().is_input() => modes::status(model, &entering),
+        (None, None, _) => format!("Normal mode · {}", gesture::status(&now)),
     };
-    let keyed = (page.clone(), execute);
-    let pressing = geometry.clone();
+    // What one input does, and its edit sent: the one way anything here
+    // changes the chart.
+    let mut run = move |step: modes::Step| {
+        if *input.peek() != step.input {
+            input.set(step.input);
+        }
+        let refused = step.action.and_then(|action| execute.call(action).err());
+        said.set(refused.or(step.said));
+    };
+    let keyed = (page.clone(), read.clone());
+    let pressing = (geometry.clone(), read.clone());
     rsx! {
         div {
-            "data-engraved-page": "",
+            "data-engraved-page": "{entering.mode().name()}",
             tabindex: 0,
             style: "position:relative; width:100%; height:100%; min-height:0; display:flex; flex-direction:column; outline:none;",
+            onmounted: move |event: MountedEvent| {
+                root.set(Some(event.data()));
+                focus();
+            },
             onkeydown: move |event: KeyboardEvent| {
-                let held = Held { shift: event.modifiers().shift(), ctrl: event.modifiers().ctrl() || event.modifiers().meta() };
-                let out = gesture::key(&keyed.0, &editing.peek(), &event.key().to_string(), held);
+                let held = held_of(&event.modifiers());
+                let key = event.key().to_string();
                 event.prevent_default();
+                // Into an input mode from a selection: the input starts there.
+                let mut entering = input.peek().clone();
+                if !entering.mode().is_input()
+                    && let Some((bar, beat)) = start_of(editing.peek().selected, &keyed.0)
+                {
+                    entering.state.cursor = keyflow_lang::edit::Pos { bar: bar as usize - 1, tick: beat };
+                }
+                if let Some(step) = keyed.1.as_deref().and_then(|model| modes::key(model, &entering, &key, held)) {
+                    run(step);
+                    return;
+                }
+                let out = gesture::key(&keyed.0, &editing.peek(), &key, held);
                 if *editing.peek() != out.editing {
                     editing.set(out.editing);
                 }
-                if let Some(action) = out.action {
-                    refused.set(keyed.1.call(action).err());
-                }
+                said.set(out.action.and_then(|action| execute.call(action).err()));
             },
             {status_line(&look, &status)}
             div { style: "flex:1 1 0; min-height:0; overflow:auto; position:relative;",
                 div {
-                    style: "position:relative; margin:16px auto; width:{shown.geometry.size.0}px; height:{shown.geometry.size.1}px;",
+                    style: "position:relative; margin:{MARGIN}px auto; width:{shown.geometry.size.0}px; height:{shown.geometry.size.1}px;",
                     for (n, sheet) in shown.pages.iter().enumerate() {
                         div {
                             key: "{n}",
-                            style: "position:absolute; left:0; top:{sheet.top}px; width:{sheet.width}px; height:{sheet.height}px; line-height:0;",
-                            onmousedown: move |_| editing.set(Editing::default()),
+                            style: "position:absolute; left:0; top:{sheet.top}px; width:{sheet.width}px; height:{sheet.height}px; line-height:0; pointer-events:none;",
                             dangerous_inner_html: paper(&look, sheet),
                         }
                     }
-                    for bar in now.selected.bars() {
-                        if let Some(anchor) = geometry.get(&format!("bar:{bar}")) {
-                            {overlay(&look, "notation.selection", anchor.rect, &Values::new().flag("person.is_me", true), &anchor.id)}
+                    if !entering.mode().is_input() {
+                        for bar in now.selected.bars() {
+                            if let Some(anchor) = geometry.get(&format!("bar:{bar}")) {
+                                {overlay(&look, "notation.selection", anchor.rect, &Values::new().flag("person.is_me", true), &anchor.id)}
+                            }
                         }
                     }
-                    if let Some(caret) = caret(&geometry, now.selected) {
-                        {overlay(&look, "notation.caret", caret, &Values::new().flag("typing", now.typing.is_some()), "caret")}
+                    if let Some(caret) = caret_of(&geometry, &now, &entering) {
+                        {overlay(&look, "notation.caret", caret, &Values::new().flag("typing", now.typing.is_some() || entering.mode().is_input()), "caret")}
+                        if let Some(typed) = typing_of(&now, &entering) {
+                            {overlay(&look, "notation.typing", Rect { x: caret.x, y: caret.y - 30.0, w: 60.0_f64.max(9.0 * typed.chars().count() as f64 + 24.0), h: 26.0 }, &Values::new().text("typed", &typed), "typing")}
+                        }
                     }
-                    if let (Some(typed), Some(caret)) = (&now.typing, caret(&geometry, now.selected)) {
-                        {overlay(&look, "notation.typing", Rect { x: caret.x, y: caret.y - 30.0, w: 120.0, h: 26.0 }, &Values::new().text("typed", typed), "typing")}
-                    }
+                    // What scripts find a thing by; the pointer passes through.
                     for anchor in pressable(&geometry) {
                         div {
                             key: "{anchor.id}",
                             "data-anchor": "{anchor.id}",
                             "data-kind": "{anchor.kind}",
-                            style: "position:absolute; left:{anchor.rect.x}px; top:{anchor.rect.y}px; width:{anchor.rect.w}px; height:{anchor.rect.h}px; cursor:pointer;",
-                            onmousedown: {
-                                let (geometry, id) = (pressing.clone(), anchor.id.clone());
-                                move |event: MouseEvent| {
-                                    event.stop_propagation();
-                                    let held = Held { shift: event.modifiers().shift(), ctrl: event.modifiers().ctrl() || event.modifiers().meta() };
-                                    let next = gesture::press(&geometry, &editing.peek(), &[id.as_str()], held);
-                                    refused.set(None);
-                                    editing.set(next);
-                                    let line = geometry.get(&id).map_or(0.0, |anchor| anchor.num("line"));
-                                    if let Some(on_line) = on_line.filter(|_| line > 0.0) {
-                                        on_line.call(line as u32);
+                            style: "position:absolute; left:{anchor.rect.x}px; top:{anchor.rect.y}px; width:{anchor.rect.w}px; height:{anchor.rect.h}px; pointer-events:none;",
+                        }
+                    }
+                    // One layer over the page takes every press, and the
+                    // published geometry says what is under it.
+                    div {
+                        "data-engraved-press": "",
+                        style: "position:absolute; left:0; top:0; width:100%; height:100%; cursor:pointer;",
+                        onmousedown: move |event: MouseEvent| {
+                            focus();
+                            let at = event.element_coordinates();
+                            let held = held_of(&event.modifiers());
+                            let under: Vec<String> = pressing.0.at(Point { x: at.x, y: at.y }).into_iter().filter(|a| PRESSABLE.contains(&a.kind.as_str())).map(|a| a.id.clone()).collect();
+                            let entering = input.peek().clone();
+                            if entering.mode().is_input() {
+                                let place = under.iter().find_map(|id| pressing.0.get(id)).filter(|a| a.num("bar") > 0.0 || a.kind == "bar");
+                                if let (Some(model), Some(anchor)) = (pressing.1.as_deref(), place) {
+                                    let bar = if anchor.kind == "bar" { anchor.num("number") } else { anchor.num("bar") } as u32;
+                                    if let Some(step) = modes::press(model, &entering, modes::pos(bar, anchor.num("tick") as i32)) {
+                                        run(step);
                                     }
                                 }
-                            },
-                        }
+                                return;
+                            }
+                            let ids: Vec<&str> = under.iter().map(String::as_str).collect();
+                            let next = gesture::press(&pressing.0, &editing.peek(), &ids, held);
+                            said.set(None);
+                            editing.set(next);
+                        },
                     }
                 }
             }
@@ -156,19 +224,56 @@ pub fn EngravedPage(
     }
 }
 
+/// The keys held, as the input modes read them.
+fn held_of(modifiers: &Modifiers) -> Held {
+    Held { shift: modifiers.shift(), ctrl: modifiers.ctrl() || modifiers.meta(), alt: modifiers.alt() }
+}
+
+/// Where an input mode entered from `selected` starts: its bar (from 1)
+/// and the tick of its beat (keyflow's 384 a whole).
+fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32)> {
+    let (bar, beat) = match selected {
+        Selected::Nothing => return None,
+        Selected::Beat { bar, beat } => (bar, beat),
+        Selected::Bar(bar) | Selected::Bars { from: bar, .. } => (bar, 1),
+    };
+    let per_beat = page.bar(bar).map_or(96, chart::PageBar::beat_ticks);
+    Some((bar, (beat - 1) * per_beat))
+}
+
+/// Where the caret is: the input's cursor in an input mode, else the
+/// selected beat.
+fn caret_of(geometry: &geometry::Geometry, editing: &Editing, input: &Input) -> Option<Rect> {
+    if input.mode().is_input() {
+        let (bar, tick) = modes::place(input.state.cursor);
+        return slot_at(geometry, bar, |slot| slot.num("tick") >= f64::from(tick) - 1e-6);
+    }
+    let Selected::Beat { bar, beat } = editing.selected else { return None };
+    slot_at(geometry, bar, |slot| slot.num("beat") >= f64::from(beat) - 1e-6)
+}
+
+/// What is being typed: a chord symbol in Normal mode, the syntax in the
+/// syntax mode.
+fn typing_of(editing: &Editing, input: &Input) -> Option<String> {
+    match input.mode() {
+        Mode::Syntax => Some(input.typed.clone()),
+        mode if mode.is_input() => None,
+        _ => editing.typing.clone(),
+    }
+}
+
+/// The first beat slot of bar `bar` that `from` keeps, else its last, else
+/// the bar.
+fn slot_at(geometry: &geometry::Geometry, bar: u32, from: impl Fn(&Anchor) -> bool) -> Option<Rect> {
+    let parent = format!("bar:{bar}");
+    let mut slots: Vec<&Anchor> = geometry.of_kind("beat").filter(|a| a.parent.as_deref() == Some(parent.as_str())).collect();
+    slots.sort_by(|a, b| a.num("tick").total_cmp(&b.num("tick")));
+    slots.iter().find(|a| from(a)).or(slots.last()).map(|a| a.rect).or_else(|| geometry.get(&parent).map(|a| a.rect))
+}
+
 /// The anchors a press lands on, largest kind first.
 fn pressable(geometry: &geometry::Geometry) -> Vec<Anchor> {
     PRESSABLE.iter().flat_map(|kind| geometry.of_kind(kind).cloned()).collect()
-}
-
-/// Where the caret is: the selected beat's slot (the first slot on or
-/// after the beat), else nothing.
-fn caret(geometry: &geometry::Geometry, selected: Selected) -> Option<Rect> {
-    let Selected::Beat { bar, beat } = selected else { return None };
-    let parent = format!("bar:{bar}");
-    let slots: Vec<&Anchor> = geometry.of_kind("beat").filter(|a| a.parent.as_deref() == Some(parent.as_str())).collect();
-    let on = slots.iter().filter(|a| a.num("beat") >= f64::from(beat) - 1e-6).min_by(|a, b| a.num("beat").total_cmp(&b.num("beat")));
-    on.or(slots.last()).map(|a| a.rect).or_else(|| geometry.get(&parent).map(|a| a.rect))
 }
 
 /// The paper (`notation.paper`) with the engraving in its slot; a white

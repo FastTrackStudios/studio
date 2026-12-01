@@ -1,16 +1,14 @@
-//! The chart views alone, fast to build: one made-up chart (or any `.kf`
-//! file) in memory, no engine, shown in one mode or all three, every edit
-//! applied with the chart's own rules, undo included.
+//! The chart view alone, fast to build: the engraved page and its input
+//! modes on one made-up chart (or any `.kf` file) in memory, no engine,
+//! every edit applied with the chart's own rules, undo included.
 //!
 //! ```text
-//! chart-bench <chart | engraved | text | all>
-//!             [--fixture <name>]     a chart of keyflow-lang/fixtures/charts (harbor-lights unless given)
+//! chart-bench [--fixture <name>]     a chart of keyflow-lang/fixtures/charts (harbor-lights unless given)
 //!             [--file <song.kf>]     any chart, read where it is (never copied)
-//!             [--check]              no window: open it, make one edit of each mode, print what it did
+//!             [--check]              no window: one edit in each input mode, the .kf out and in, undo; print it
 //!             [--first-frame]        print the time from start to the window's first frame, then quit
 //! ```
-//! `just bench chart` (and `chart-engraved`, `chart-text`, `chart-all`)
-//! builds and opens it.
+//! `just bench chart` builds and opens it.
 
 mod desk;
 
@@ -28,7 +26,7 @@ static STARTED: OnceLock<Instant> = OnceLock::new();
 /// Where the fixture charts are (read at run time: editing one rebuilds nothing).
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../features/music/keyflow/keyflow-lang/fixtures/charts");
 
-const USAGE: &str = "chart-bench <chart | engraved | text | all> [--fixture <name>] [--file <song.kf>] [--check] [--first-frame]";
+const USAGE: &str = "chart-bench [--fixture <name>] [--file <song.kf>] [--check] [--first-frame]";
 
 fn main() -> ExitCode {
     STARTED.get_or_init(Instant::now);
@@ -53,7 +51,6 @@ fn main() -> ExitCode {
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq)]
 struct Options {
-    mode: chart_editor_view::Mode,
     chart: Chart,
     check: bool,
     first_frame: bool,
@@ -68,7 +65,6 @@ enum Chart {
 
 impl Options {
     fn parse(args: &[String]) -> Result<Options, String> {
-        let mut mode = None;
         let mut chart = Chart::Fixture("harbor-lights".into());
         let (mut check, mut first_frame) = (false, false);
         let mut args = args.iter();
@@ -80,10 +76,10 @@ impl Options {
                 "--first-frame" => first_frame = true,
                 "-h" | "--help" => return Err(USAGE.into()),
                 flag if flag.starts_with("--") => return Err(format!("{flag}? {USAGE}")),
-                name => mode = Some(chart_editor_view::Mode::parse(name).ok_or(format!("no mode called {name}: {USAGE}"))?),
+                other => return Err(format!("{other}? {USAGE}")),
             }
         }
-        Ok(Options { mode: mode.ok_or(USAGE)?, chart, check, first_frame })
+        Ok(Options { chart, check, first_frame })
     }
 }
 
@@ -106,18 +102,18 @@ fn run(args: &[String]) -> Result<(), String> {
         println!("{}", desk::check(desk)?);
         return Ok(());
     }
-    let title = format!("{} · {label}", options.mode.name());
-    window(Rc::new(RefCell::new(desk)), options.mode, &title, options.first_frame)
+    let title = format!("chart · {label}");
+    window(Rc::new(RefCell::new(desk)), &title, options.first_frame)
 }
 
 #[cfg(feature = "window")]
-fn window(desk: Rc<RefCell<Desk>>, mode: chart_editor_view::Mode, title: &str, first_frame: bool) -> Result<(), String> {
-    desk::window::open(desk, mode, title, first_frame.then(|| *STARTED.get_or_init(Instant::now)));
+fn window(desk: Rc<RefCell<Desk>>, title: &str, first_frame: bool) -> Result<(), String> {
+    desk::window::open(desk, title, first_frame.then(|| *STARTED.get_or_init(Instant::now)));
     Ok(())
 }
 
 #[cfg(not(feature = "window"))]
-fn window(_: Rc<RefCell<Desk>>, _: chart_editor_view::Mode, _: &str, _: bool) -> Result<(), String> {
+fn window(_: Rc<RefCell<Desk>>, _: &str, _: bool) -> Result<(), String> {
     Err("built without the window: --check, or build with the `window` feature".into())
 }
 
@@ -130,13 +126,12 @@ mod tests {
     }
 
     #[test]
-    fn a_mode_and_a_chart() {
-        let options = Options::parse(&args("engraved --fixture paper-boats")).expect("parses");
-        assert_eq!((options.mode, options.chart), (chart_editor_view::Mode::Engraved, Chart::Fixture("paper-boats".into())));
-        assert_eq!(Options::parse(&args("all")).expect("parses").chart, Chart::Fixture("harbor-lights".into()));
-        assert!(Options::parse(&[]).is_err());
-        assert!(Options::parse(&args("score")).is_err());
-        assert!(Options::parse(&args("chart --zoom")).is_err());
+    fn a_chart_by_fixture_or_file() {
+        assert_eq!(Options::parse(&args("--fixture paper-boats")).expect("parses").chart, Chart::Fixture("paper-boats".into()));
+        assert_eq!(Options::parse(&[]).expect("parses").chart, Chart::Fixture("harbor-lights".into()));
+        assert_eq!(Options::parse(&args("--file a.kf --check")).expect("parses"), Options { chart: Chart::File("a.kf".into()), check: true, first_frame: false });
+        assert!(Options::parse(&args("all")).is_err());
+        assert!(Options::parse(&args("--zoom")).is_err());
     }
 
     #[test]
@@ -154,9 +149,8 @@ mod tests {
     fn the_check_edits_in_each_mode() {
         let (_, text) = text_of(&Chart::Fixture("harbor-lights".into()), &|path| std::fs::read_to_string(path)).unwrap();
         let said = desk::check(Desk::open(&text).unwrap()).expect("the check runs");
-        assert!(said.contains("chart: set_chord"), "{said}");
-        assert!(said.contains("engraved: "), "{said}");
-        assert!(said.contains("text: "), "{said}");
-        assert!(said.contains("undone"), "{said}");
+        for line in ["normal: ", "by note name: ", "by duration: ", "via syntax: ", ".kf out and in: the same chart: true", "back to the chart as opened: true"] {
+            assert!(said.contains(line), "{line}\n{said}");
+        }
     }
 }

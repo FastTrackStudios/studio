@@ -21,8 +21,51 @@ use engraver::style::MStyle;
 
 use crate::geometry::{Anchor, Geometry, Rect, Value};
 
-/// CSS pixels per point: pages are laid out in points.
+/// CSS pixels per point at 100%: pages are laid out in points.
 pub const SCALE: f64 = 96.0 / 72.0;
+
+/// The zoom that fits a page `page_pt` points wide in `width` pixels (with
+/// a margin each side), never above 100%.
+pub fn fit_width(width: f64, page_pt: f64) -> f64 {
+    ((width - 2.0 * FIT_MARGIN) / (page_pt * SCALE)).clamp(0.2, 1.0)
+}
+
+/// The margin either side of a page fitted to a width, pixels.
+pub const FIT_MARGIN: f64 = 16.0;
+
+/// An A4 page's width, points: what [`fit_width`] fits before engraving.
+pub const A4_WIDTH: f64 = 595.0;
+
+/// The smallest a printed page is shown before the chart is laid out at
+/// the room's own width instead (a phone, a tablet in portrait).
+pub const SMALLEST_PAGE: f64 = 0.75;
+
+/// How a chart is laid out for the room it has.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Room {
+    /// The printed page (A4), shown at `zoom`: print equals screen.
+    Page { zoom: f64 },
+    /// Pages as wide as the room, `width` points, at 100%: the engraver
+    /// lays the music out again for that width (the performer's reading
+    /// on a phone).
+    Reflow { width: f64 },
+}
+
+impl Room {
+    /// The printed page at 100%.
+    pub const FULL: Room = Room::Page { zoom: 1.0 };
+
+    /// The room `width` pixels give: the printed page fitted to it, unless
+    /// that is smaller than [`SMALLEST_PAGE`].
+    pub fn for_width(width: f64) -> Room {
+        let zoom = fit_width(width, A4_WIDTH);
+        if zoom >= SMALLEST_PAGE {
+            Room::Page { zoom }
+        } else {
+            Room::Reflow { width: ((width - 2.0 * FIT_MARGIN) / SCALE).max(LayoutMode::MIN_DIMENSION_PT) }
+        }
+    }
+}
 /// The gap between pages, in pixels.
 pub const PAGE_GAP: f64 = 24.0;
 /// The engraver's ticks of a quarter note.
@@ -62,17 +105,22 @@ fn engine() -> Result<&'static ChartLayoutEngine, String> {
         .map_err(Clone::clone)
 }
 
-/// `text` engraved, with what it publishes. `revision` numbers the
-/// geometry (the caller's count of changes).
+/// `text` engraved for `room`, with what it publishes. `revision`
+/// numbers the geometry (the caller's count of changes).
 ///
 /// # Errors
 ///
 /// The text doesn't read as a chart, or the fonts didn't load.
-pub fn engrave(text: &str, revision: u64) -> Result<Engraved, String> {
+pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String> {
+    let (mode, scale) = match room {
+        Room::Page { zoom } => (LayoutMode::paginated_a4(), SCALE * zoom),
+        // Portrait sheets as wide as the room.
+        Room::Reflow { width } => (LayoutMode::paginated_custom(width, width * 1.414).unwrap_or_else(LayoutMode::paginated_a4), SCALE),
+    };
     let started = Instant::now();
     let (chart, _) = keyflow_lang::text::chart::parse_document(text).map_err(|why| why.to_string())?;
     let config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
-    let layout = engine()?.layout_chart_with_config(&chart, &LayoutMode::paginated_a4(), &config);
+    let layout = engine()?.layout_chart_with_config(&chart, &mode, &config);
     let mut pages = Vec::new();
     let mut top = 0.0;
     for page in &layout.pages {
@@ -82,7 +130,7 @@ pub fn engrave(text: &str, revision: u64) -> Result<Engraved, String> {
             .with_glyph_outlines(move |codepoint, size| fonts.glyph_outline(codepoint, size))
             .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic))
             .serialize(&layout.scene);
-        let (width, height) = (page.width * SCALE, page.height * SCALE);
+        let (width, height) = (page.width * scale, page.height * scale);
         pages.push(Page { top, width, height, svg: sized(&svg, width, height) });
         top += height + PAGE_GAP;
     }
@@ -92,7 +140,7 @@ pub fn engrave(text: &str, revision: u64) -> Result<Engraved, String> {
         revision,
         size,
         visible: Rect { x: 0.0, y: 0.0, w: size.0, h: size.1 },
-        anchors: anchors(&layout, &pages, text, &chord_lines(&chart)),
+        anchors: anchors(&layout, &pages, text, &chord_lines(&chart), scale),
         axes: Vec::new(),
     };
     Ok(Engraved { pages, geometry, millis: started.elapsed().as_secs_f64() * 1_000.0 })
@@ -119,6 +167,8 @@ fn sized(svg: &str, width: f64, height: f64) -> String {
 struct Placing<'a> {
     layout: &'a ChartLayoutResult,
     pages: &'a [Page],
+    /// Pixels a point.
+    scale: f64,
 }
 
 impl Placing<'_> {
@@ -134,7 +184,8 @@ impl Placing<'_> {
     fn rect(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
         let n = self.page_of((x0 + x1) / 2.0, (y0 + y1) / 2.0);
         let (page, placed) = (&self.layout.pages[n], &self.pages[n]);
-        Rect { x: (x0 - page.x_offset) * SCALE, y: placed.top + (y0 - page.y_offset) * SCALE, w: (x1 - x0) * SCALE, h: (y1 - y0) * SCALE }
+        let scale = self.scale;
+        Rect { x: (x0 - page.x_offset) * scale, y: placed.top + (y0 - page.y_offset) * scale, w: (x1 - x0) * scale, h: (y1 - y0) * scale }
     }
 }
 
@@ -146,8 +197,8 @@ impl Placing<'_> {
 /// it (`chord:5.240`), so re-engraving after an edit elsewhere keeps them.
 /// Other marks are numbered in reading order (`cue:3`), which an edit that
 /// adds one before them renumbers (#945 gives them notation ids).
-fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[ChordBar]) -> Vec<Anchor> {
-    let placing = Placing { layout, pages };
+fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[ChordBar], scale: f64) -> Vec<Anchor> {
+    let placing = Placing { layout, pages, scale };
     let mut out: Vec<Anchor> = pages
         .iter()
         .enumerate()

@@ -1,12 +1,12 @@
 //! The bench on screen: one OS window (dioxus-native on Blitz) holding the
-//! chart editor and a thin bar (the mode, undo, redo), at the window's size.
+//! chart view and a thin bar (undo, redo, the revision), at the window's size.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
 use chart::ChartAction;
-use chart_editor_view::{ChartEditor, Mode};
+use notation_view::EngravedPage;
 use dioxus::prelude::*;
 
 use super::Desk;
@@ -14,12 +14,12 @@ use super::Desk;
 /// The bar over the editor, pixels.
 const BAR_H: f32 = 30.0;
 
-/// Open the editor on `desk` in a window titled `title`, until it's closed.
+/// Open the chart view on `desk` in a window titled `title`, until it's closed.
 /// With `first_frame`, print the time from it to the first frame shown and
 /// quit (`just bench-time`).
-pub fn open(desk: Rc<RefCell<Desk>>, mode: Mode, title: &str, first_frame: Option<Instant>) {
+pub fn open(desk: Rc<RefCell<Desk>>, title: &str, first_frame: Option<Instant>) {
     let attributes = dioxus_native::WindowAttributes::default().with_title(title).with_surface_size(dioxus_native::LogicalSize::new(1440.0, 900.0));
-    let props = RootProps { desk: Held(desk), mode, first_frame };
+    let props = RootProps { desk: Held(desk), first_frame };
     dioxus_native::launch_cfg_with_props(Root, props, vec![], vec![Box::new(attributes)]);
 }
 
@@ -36,7 +36,6 @@ impl PartialEq for Held {
 #[derive(Props, Clone, PartialEq)]
 struct RootProps {
     desk: Held,
-    mode: Mode,
     first_frame: Option<Instant>,
 }
 
@@ -58,7 +57,9 @@ fn Root(props: RootProps) -> Element {
         dioxus_native::winit::event::WindowEvent::RedrawRequested => {
             if let Some(started) = first_frame {
                 println!("first frame {:.0} ms after start", started.elapsed().as_secs_f64() * 1_000.0);
-                std::process::exit(0);
+                // Quit from another thread: exiting on the event loop's own
+                // tears down thread-locals Blitz is still using.
+                std::thread::spawn(|| std::process::exit(0));
             }
         }
         _ => {}
@@ -84,13 +85,14 @@ fn Root(props: RootProps) -> Element {
             revision.set(stepping.borrow().revision());
         }
     });
-    let look = chart_look(&::theme::current::use_look());
+    let look = ::theme::current::use_look();
     let (width, height) = size();
-    let mode = props.mode;
-    let says = refused().unwrap_or_else(|| format!("{} · revision {}", mode.name(), revision()));
+    let says = refused().unwrap_or_else(|| format!("revision {}", revision()));
+    let (ground, ink, faint, rule) = (look.chrome.surface_sunken.css(), look.chrome.text_bright.css(), look.chrome.text_faint.css(), look.chrome.border.css());
+    let shown = reading();
     rsx! {
         div {
-            style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{look.ground}; color:{look.ink}; font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
+            style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{ground}; color:{ink}; font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
             onkeydown: move |event: KeyboardEvent| {
                 let ctrl = event.modifiers().ctrl() || event.modifiers().meta();
                 match event.key().to_string().as_str() {
@@ -100,35 +102,15 @@ fn Root(props: RootProps) -> Element {
                     _ => {}
                 }
             },
-            div { style: "flex:0 0 {BAR_H}px; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid {look.rule};",
+            div { style: "flex:0 0 {BAR_H}px; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid {rule};",
                 button { "data-bench": "undo", onclick: move |_| step.call(true), "Undo" }
                 button { "data-bench": "redo", onclick: move |_| step.call(false), "Redo" }
-                span { "data-bench-says": "", style: "color:{look.faint};", "{says}" }
+                span { "data-bench-says": "", style: "color:{faint};", "{says}" }
             }
-            ChartEditor {
-                mode,
-                reading: reading(),
-                revision: revision(),
-                playhead: -1.0,
-                width,
-                height: height - BAR_H,
-                look: look.clone(),
-                execute,
-                onseek: move |_| {},
+            div { style: "flex:1 1 0; min-height:0; height:{height - BAR_H}px;",
+                EngravedPage { text: shown.text, page: shown.page, execute, revision: revision(), width }
             }
         }
     }
 }
 
-/// The chart's colours from the window's look (as the view bench maps them).
-fn chart_look(look: &::theme::look::Look) -> chart_view::ChartLook {
-    chart_view::ChartLook {
-        ground: look.chrome.surface_sunken.css(),
-        ink: look.chrome.text_bright.css(),
-        faint: look.chrome.text_faint.css(),
-        rule: look.chrome.border.css(),
-        accent: look.chrome.accent.css(),
-        playing: look.arrange.selection.css(),
-        change: look.states.rec.css(),
-    }
-}

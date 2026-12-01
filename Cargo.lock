@@ -2359,11 +2359,10 @@ version = "0.1.0"
 dependencies = [
  "chart",
  "chart-editing",
- "chart-editor-view",
- "chart-view",
- "chord-chart-view",
  "dioxus",
  "dioxus-native",
+ "fontique 0.12.0",
+ "keyflow-lang",
  "notation-view",
  "project",
  "telemetry",
@@ -2389,19 +2388,6 @@ dependencies = [
  "song-chart",
  "tempo-map",
  "time 0.1.0",
-]
-
-[[package]]
-name = "chart-editor-view"
-version = "0.1.0"
-dependencies = [
- "chart",
- "chart-editing",
- "chart-view",
- "chord-chart-view",
- "dioxus",
- "notation-view",
- "project",
 ]
 
 [[package]]
@@ -15420,7 +15406,6 @@ dependencies = [
  "chart",
  "chart-editing",
  "chart-view",
- "chord-chart-view",
  "dioxus",
  "facet",
  "facet-styx",
@@ -19651,9 +19636,6 @@ version = "0.1.0"
 dependencies = [
  "chart",
  "chart-editing",
- "chart-editor-view",
- "chart-view",
- "chord-chart-view",
  "dioxus",
  "dioxus-native",
  "effect-chains",
@@ -19669,6 +19651,7 @@ dependencies = [
  "midi-item",
  "mixer-view",
  "mixer-view-model",
+ "notation-view",
  "progress-view",
  "project",
  "signal",
