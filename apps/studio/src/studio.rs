@@ -94,8 +94,12 @@ pub const COLLABORATE: &str = "Collaborate";
 /// The window's own screenset for the picture: the video over the arrangement.
 pub const VIDEO: &str = "Video";
 
+/// The window's own screenset for MIDI: the arrangement over the MIDI
+/// editor, which edits the MIDI item selected in it.
+pub const MIDI: &str = "MIDI";
+
 /// The window's workspace as it starts: the contract's shipped screensets
-/// (old Studio's seven, by number), [`COLLABORATE`] and [`VIDEO`].
+/// (old Studio's seven, by number), [`COLLABORATE`], [`VIDEO`] and [`MIDI`].
 pub fn starting_workspace() -> workspace::Workspace {
     use workspace::{ScreensetId, WorkspaceAction};
     let shipped = workspace::Workspace::default();
@@ -110,7 +114,12 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 2),
             name: Some(VIDEO.into()),
         })
-        .expect("Video is a new name and a new id");
+        .expect("Video is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 3),
+            name: Some(MIDI.into()),
+        })
+        .expect("MIDI is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours
@@ -230,6 +239,16 @@ impl Studio {
         }
         let answer = |value: Result<Value, serde_json::Error>| Ok(Some(value.expect("our own values serialize")));
         match action {
+            // A MIDI edit comes to edits of its item (the engine's rule,
+            // `studio_engine`'s `EngineAction::MidiItem`), run as one step.
+            Action::MidiItem(action) => {
+                let state = self.project.state();
+                let edits = action.to_item_actions(&state.items, &state.tempo)?;
+                self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
+                self.host.announce();
+                self.prune();
+                Ok(None)
+            }
             Action::Timeline(action) => {
                 self.timeline = self.timeline.apply(&action)?;
                 self.presence_changed = true;

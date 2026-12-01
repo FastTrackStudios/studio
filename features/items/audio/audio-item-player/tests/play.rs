@@ -399,13 +399,15 @@ struct Direct {
     base: i64,
     direction: i64,
     floor: i64,
+    /// Silence above it too (a reversed item's first frame).
+    ceiling: i64,
 }
 
 impl stretch_dsp::pv::Source for Direct {
     fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]) {
         for (j, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let at = self.base + self.direction * (start + j as i64);
-            let frame = |n: usize| (at >= self.floor).then_some(at).and_then(|at| usize::try_from(at).ok()).and_then(|at| self.media.channel(n).get(at).copied()).unwrap_or(0.0);
+            let frame = |n: usize| (at >= self.floor && at <= self.ceiling).then_some(at).and_then(|at| usize::try_from(at).ok()).and_then(|at| self.media.channel(n).get(at).copied()).unwrap_or(0.0);
             (*l, *r) = (frame(0), frame(1));
         }
     }
@@ -436,7 +438,7 @@ fn a_kept_pitch_rate_and_a_pitch_shift_play_what_the_vocoder_plays_called_direct
         let mut player = Player::new();
         player.controller.play(clips(&[kept(9_600.0, rate, semitones)], &media));
         let (left, right) = player.run(9_600);
-        let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800 };
+        let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
         let (l, r) = vocoder(&mut direct, 4_800.0, rate, (semitones / 12.0).exp2() as f32, 9_600);
         assert_eq!((left, right), (l, r), "rate {rate}, {semitones} semitones: sample for sample");
     }
@@ -457,7 +459,8 @@ fn a_reversed_kept_pitch_rate_plays_the_vocoder_over_the_media_backwards() {
     // first frame is half a frame in (19,199 − 19,198.5).
     let first = 4_800.0f64 + 9_599.0 * 1.5;
     let base = first.round();
-    let mut direct = Direct { media: media.clone(), base: base as i64, direction: -1, floor: i64::MIN };
+    // Its frames above its first played one (19,198) aren't the item's.
+    let mut direct = Direct { media: media.clone(), base: base as i64, direction: -1, floor: i64::MIN, ceiling: first.floor() as i64 };
     let (l, _) = vocoder(&mut direct, base - first, 1.5, 1.0, 9_600);
     assert_eq!(left, l);
 }
@@ -566,7 +569,116 @@ fn a_jump_into_a_vocoder_clip_plays_what_the_vocoder_started_there_plays() {
     player.run(1_024);
     player.at = 6_400;
     let (left, _) = player.run(4_096);
-    let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800 };
+    let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
     let (l, _) = vocoder(&mut direct, 4_800.0 + 6_400.0 * 1.5, 1.5, 1.0, 4_096);
+    assert_eq!(left, l);
+}
+
+/// `items`' clips playing `curves` (by item) as their envelopes.
+fn clips_with(items: &[Item], media: &Arc<Decoded>, curves: &item::ItemEnvelopes) -> Vec<Clip> {
+    items
+        .iter()
+        .filter_map(|item| audio_item_player::clip_with(item, RATE, |_| Some(media.clone()), None, curves.get(&item.id)))
+        .collect()
+}
+
+fn point(at_frames: f64, value: f64) -> curve::Point {
+    curve::Point::new(at_frames / 48_000.0, value)
+}
+
+#[test]
+fn a_volume_envelope_scales_every_frame_as_worked_out_by_hand() {
+    // From 1 at the item's start to 0 at frame 480, linear: frame k at
+    // gain 1 − k/480, on both sides; past 480 the last point's 0.
+    let media = ramp(48_000);
+    let item = audio(1, 0.0, 960.0 / 48_000.0);
+    let curves = item::ItemCurves { origin: 0.0, volume: vec![point(0.0, 1.0), point(480.0, 0.0)], ..Default::default() };
+    let mut player = Player::new();
+    player.controller.play(clips_with(&[item], &media, &[(ItemId(1), curves)].into_iter().collect()));
+    let (left, right) = player.run(960);
+    for k in 0..960usize {
+        let gain = if k < 480 { 1.0 - k as f64 / 480.0 } else { 0.0 };
+        let expected = ((k as f64 / 1_000.0) as f32, gain);
+        let level = gain as f32;
+        assert_eq!((left[k], right[k]), (expected.0 * level, -expected.0 * level), "frame {k}");
+    }
+}
+
+#[test]
+fn a_mute_envelope_silences_from_its_frame_and_pan_turns_down_the_far_side() {
+    // Mute 1 (square) from frame 100 to 200; pan −1 (left) throughout.
+    let media = ramp(48_000);
+    let item = audio(1, 0.0, 300.0 / 48_000.0);
+    let mut on = point(100.0, 1.0);
+    on.shape = curve::Shape::Square;
+    let mut off = point(200.0, 0.0);
+    off.shape = curve::Shape::Square;
+    let mut start = point(0.0, 0.0);
+    start.shape = curve::Shape::Square;
+    let curves = item::ItemCurves { origin: 0.0, mute: vec![start, on, off], pan: vec![point(0.0, -1.0)], ..Default::default() };
+    let mut player = Player::new();
+    player.controller.play(clips_with(&[item], &media, &[(ItemId(1), curves)].into_iter().collect()));
+    let (left, right) = player.run(300);
+    for k in 0..300usize {
+        let sounds = !(100..200).contains(&k);
+        let expected = if sounds { k as f32 / 1_000.0 } else { 0.0 };
+        assert_eq!((left[k], right[k]), (expected, 0.0), "frame {k}: left as is, right turned down by the pan");
+    }
+}
+
+#[test]
+fn a_piece_of_an_item_plays_its_envelopes_from_where_it_is_in_them() {
+    // A piece starting 240 frames after its item (a comp's cut): its frame
+    // 0 is 240 frames into the item's volume envelope (1 to 0 over 480).
+    let media = ramp(48_000);
+    let mut piece = audio(1, 240.0 / 48_000.0, 240.0 / 48_000.0);
+    piece.offset = 240.0 / 48_000.0;
+    let curves = item::ItemCurves { origin: 0.0, volume: vec![point(0.0, 1.0), point(480.0, 0.0)], ..Default::default() };
+    let mut player = Player::new();
+    player.controller.play(clips_with(&[piece], &media, &[(ItemId(1), curves)].into_iter().collect()));
+    let (left, _) = player.run(480);
+    for k in 240..480usize {
+        let gain = (1.0 - k as f64 / 480.0) as f32;
+        assert_eq!(left[k], k as f32 / 1_000.0 * gain, "frame {k}");
+    }
+}
+
+#[test]
+fn the_playing_take_s_volume_envelope_is_its_own() {
+    // Two takes' curves over the timeline: 0..240 frames take A at 0.5,
+    // 240..480 take B at 0.25. A piece of each plays its own.
+    let media = ramp(48_000);
+    let first = audio(1, 0.0, 240.0 / 48_000.0);
+    let mut second = audio(1, 240.0 / 48_000.0, 240.0 / 48_000.0);
+    second.offset = 240.0 / 48_000.0;
+    let take = |from: f64, to: f64, value: f64| item::TakeCurve { from: from / 48_000.0, to: to / 48_000.0, volume: vec![point(0.0, value)] };
+    let curves = item::ItemCurves { origin: 0.0, takes: vec![take(0.0, 240.0, 0.5), take(240.0, 480.0, 0.25)], ..Default::default() };
+    let mut player = Player::new();
+    player.controller.play(clips_with(&[first, second], &media, &[(ItemId(1), curves)].into_iter().collect()));
+    let (left, _) = player.run(480);
+    assert_eq!(left[100], 0.1 * 0.5);
+    assert_eq!(left[300], 0.3 * 0.25);
+}
+
+#[test]
+fn a_pitch_envelope_plays_through_the_vocoder_its_value_taken_each_chunk() {
+    // Up 0 to +12 semitones over 9,600 frames at rate 1, pitch kept: the
+    // vocoder called directly, in the player's chunks (its 64-frame
+    // blocks), each at the curve's value where it starts.
+    let media = noise(96_000);
+    let mut item = kept(9_600.0, 1.0, 0.0);
+    item.preserve_pitch = true;
+    let curves = item::ItemCurves { origin: 0.0, pitch: vec![point(0.0, 0.0), point(9_600.0, 12.0)], ..Default::default() };
+    let mut player = Player::new();
+    player.controller.play(clips_with(&[item], &media, &[(ItemId(1), curves.clone())].into_iter().collect()));
+    let (left, _) = player.run(9_600);
+    let mut source = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
+    let transpose = |k: usize| ((curve::value_at(&curves.pitch, k as f64 / 48_000.0).unwrap() / 12.0).exp2()) as f32;
+    let mut stretcher = stretch_dsp::pv::Stretcher::new(stretch_dsp::pv::Config::for_sample_rate(48_000.0));
+    stretcher.seek(4_800.0, 1.0, transpose(0), &mut source);
+    let (mut l, mut r) = (vec![0.0f32; 9_600], vec![0.0f32; 9_600]);
+    for k in (0..9_600).step_by(64) {
+        stretcher.render(&mut l[k..k + 64], &mut r[k..k + 64], 1.0, transpose(k), &mut source);
+    }
     assert_eq!(left, l);
 }

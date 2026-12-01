@@ -82,7 +82,8 @@ fn processing_allocates_nothing_while_the_document_changes() {
 #[test]
 fn warped_reversed_looped_and_shifted_items_allocate_nothing_while_the_document_changes() {
     // Every way of reading at once (varispeed, the vocoder for a kept-pitch
-    // rate and a pitch shift, reversed, looped, stretch markers), the
+    // rate and a pitch shift, reversed, looped, stretch markers), every
+    // item's envelopes (volume, pan, mute, a pitch curve), the
     // editor publishing new clips (new voices, built and freed on its
     // side) as fast as it can, the playhead jumping every 500 blocks.
     let rate = SampleRate::constant(48_000);
@@ -92,8 +93,11 @@ fn warped_reversed_looped_and_shifted_items_allocate_nothing_while_the_document_
     let format = Format { max_frames: 256, channels: 2, events: 8 };
     let mut rig = Rig::new(&processor, &format);
     let done = Arc::new(AtomicBool::new(false));
+    // The first clips are published before any block runs: building six
+    // vocoders takes the editor longer than 8,000 blocks take to play.
+    let published = Arc::new(AtomicBool::new(false));
     let editor = {
-        let (done, media) = (done.clone(), media.clone());
+        let (done, published, media) = (done.clone(), published.clone(), media.clone());
         thread::spawn(move || {
             let mut n = 0_u64;
             while !done.load(Ordering::Relaxed) {
@@ -110,12 +114,30 @@ fn warped_reversed_looped_and_shifted_items_allocate_nothing_while_the_document_
                     }
                     item
                 });
-                controller.play(items.filter_map(|item| clip(&item, rate, |_| Some(media.clone()))).collect::<Vec<_>>());
+                // Every item's envelopes too: volume, pan and mute on each,
+                // a pitch curve on the shifted one.
+                let curves = |i: u64| item::ItemCurves {
+                    origin: i as f64 * 0.05,
+                    volume: vec![curve::Point::new(0.0, 1.0), curve::Point::new(0.5, 0.25)],
+                    pan: vec![curve::Point::new(0.0, -0.5), curve::Point::new(0.5, 0.5)],
+                    mute: vec![curve::Point::new(0.0, 0.0)],
+                    pitch: if i == 2 { vec![curve::Point::new(0.0, 0.0), curve::Point::new(0.5, 7.0)] } else { Vec::new() },
+                    takes: Vec::new(),
+                };
+                controller.play(
+                    items
+                        .filter_map(|item| audio_item_player::clip_with(&item, rate, |_| Some(media.clone()), None, Some(&curves(item.id.0))))
+                        .collect::<Vec<_>>(),
+                );
+                published.store(true, Ordering::Release);
                 n += 1;
             }
             n
         })
     };
+    while !published.load(Ordering::Acquire) {
+        thread::yield_now();
+    }
     let peak = architect::rt::assert_no_alloc(|| {
         let mut block = Block::new(0, 256, rate);
         let mut peak = 0.0_f32;

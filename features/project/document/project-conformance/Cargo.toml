@@ -10,6 +10,7 @@ description = "What every holder of the project promises: the tests each impleme
 kind = "conformance"
 
 [dependencies]
+curve.workspace = true
 project.workspace = true
 track.workspace = true
 item.workspace = true

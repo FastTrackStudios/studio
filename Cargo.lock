@@ -1272,8 +1272,10 @@ dependencies = [
  "architect",
  "audio",
  "audio-item",
+ "curve",
  "item",
  "media",
+ "mixer",
  "processor",
  "processor-conformance",
  "proptest",
@@ -1325,6 +1327,7 @@ name = "automation"
 version = "0.1.0"
 dependencies = [
  "comping",
+ "curve",
  "fx-chain",
  "item",
  "parameters",
@@ -3359,6 +3362,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "curve"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+]
+
+[[package]]
 name = "darling"
 version = "0.20.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4942,6 +4953,7 @@ dependencies = [
  "architect",
  "audio",
  "automation",
+ "curve",
  "midi",
  "processor",
  "processor-conformance",
@@ -7897,6 +7909,7 @@ name = "item"
 version = "0.1.0"
 dependencies = [
  "comping",
+ "curve",
  "processor",
  "schemars",
  "serde",
@@ -9749,6 +9762,30 @@ version = "0.1.0"
 dependencies = [
  "midi-device",
  "midi-device-conformance",
+]
+
+[[package]]
+name = "midi-editor-view"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "facet",
+ "facet-styx",
+ "item",
+ "midi-item",
+ "project",
+ "proptest",
+ "showcase-kit",
+ "spelling",
+ "strip-art",
+ "tempo-map",
+ "time 0.1.0",
+ "timebase",
+ "timeline-view-model",
+ "track",
+ "view-fixtures",
+ "view-shell",
+ "view-test",
 ]
 
 [[package]]
@@ -12748,6 +12785,7 @@ dependencies = [
  "architect",
  "automation",
  "comping",
+ "curve",
  "editing",
  "effect-chains",
  "fixture",
@@ -12784,6 +12822,7 @@ version = "0.1.0"
 dependencies = [
  "automation",
  "comping",
+ "curve",
  "editing",
  "effect-chains",
  "fixture",
@@ -14022,6 +14061,7 @@ dependencies = [
  "audio-item",
  "automation",
  "comping",
+ "curve",
  "effect-chains",
  "fx-chain",
  "group",
@@ -14890,6 +14930,7 @@ version = "0.1.0"
 dependencies = [
  "automation",
  "comping",
+ "curve",
  "editing",
  "effect-chains",
  "fixture",
@@ -15165,6 +15206,7 @@ dependencies = [
  "facet",
  "facet-styx",
  "key-profiles",
+ "midi-editor-view",
  "mixer-view",
  "showcase-kit",
  "telemetry",
@@ -15962,6 +16004,7 @@ dependencies = [
  "architect",
  "audio",
  "automation",
+ "curve",
  "mixer",
  "processor",
  "processor-conformance",
@@ -16067,6 +16110,8 @@ dependencies = [
  "key-profiles",
  "marker",
  "media",
+ "midi-editor-view",
+ "midi-item",
  "mixer",
  "mixer-view",
  "mixer-view-model",
@@ -16152,6 +16197,7 @@ dependencies = [
  "comp-engine",
  "comping",
  "control-surface",
+ "curve",
  "delay",
  "delay-engine",
  "device-input",
@@ -17458,6 +17504,7 @@ dependencies = [
  "audio-item",
  "automation",
  "comping",
+ "curve",
  "dioxus",
  "dioxus-ssr",
  "item",
@@ -17486,6 +17533,7 @@ dependencies = [
  "audio-item",
  "automation",
  "comping",
+ "curve",
  "fx-chain",
  "item",
  "marker",
@@ -19267,12 +19315,15 @@ dependencies = [
  "audio-item",
  "automation",
  "comping",
+ "curve",
  "effect-chains",
  "fx-chain",
  "item",
  "marker",
+ "midi-item",
  "project",
  "signal",
+ "spelling",
  "tempo-map",
  "time 0.1.0",
  "timeline",
@@ -19295,6 +19346,8 @@ dependencies = [
  "fx-chain",
  "item",
  "media",
+ "midi-editor-view",
+ "midi-item",
  "mixer-view",
  "mixer-view-model",
  "progress-view",

@@ -2395,7 +2395,6 @@ fn SongBands(
                                 "{bpm_shown}"
                             }
                             div {
-                                key: "s{mark.at}",
                                 "data-signature": "{mark.index.map_or(0, |i| i + 1)}",
                                 style: "{chip(left + 30.0, &meter_chip)}",
                                 ondoubleclick: move |evt: MouseEvent| {

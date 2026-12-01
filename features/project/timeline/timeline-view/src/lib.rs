@@ -68,7 +68,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the tempo of tempo point {n}", "[data-tempo-point={n}]"),
     ("the meter of tempo point {n}", "[data-signature={n}]"),
     ("the key lane", "[data-song-band=key]"),
-    ("the key {name}", "[data-key={name}]"),
+    ("the song key {name}", "[data-key={name}]"),
     ("the {envelope} lane of track {track}", "[data-envelope-lane={envelope}][data-track-name={track}]"),
     ("point {n} of the {envelope} lane of track {track}", "[data-envelope-lane={envelope}][data-track-name={track}] [data-envelope-point={n}]"),
     ("the foot of the {envelope} lane of track {track}", "[data-lane-foot={envelope}][data-track-name={track}]"),

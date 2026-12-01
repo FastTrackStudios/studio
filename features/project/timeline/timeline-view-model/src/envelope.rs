@@ -3,7 +3,8 @@
 //! are. A lane's height is 0 at its foot and 1 at its top; values go
 //! through the lane's own scale (a volume lane is a fader's).
 
-use automation::{AutomationAction, EnvelopeId, Point};
+use automation::{AutomationAction, EnvelopeId};
+use curve::Point;
 use project::ProjectState;
 
 use crate::{Edit, lane_value, value_at_lane};

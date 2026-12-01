@@ -145,7 +145,7 @@ fn play(one: &mut Track, two: &mut Track, universe: &mut Universe) -> ((u8, u8, 
 
 fn follow(one: &Track, two: &Track, items_one: &[Item], items_two: &[Item]) {
     let (tempo, timebases) = (TempoMap::constant(120.0, TimeSignature::COMMON), Timebases::default());
-    let song = Song { tempo: &tempo, timebases: &timebases };
+    let song = Song::new(&tempo, &timebases);
     one.follower.follow(&items_one.iter().collect::<Vec<_>>(), &song);
     two.follower.follow(&items_two.iter().collect::<Vec<_>>(), &song);
 }

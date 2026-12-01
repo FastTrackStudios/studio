@@ -5,7 +5,8 @@
 //! Each rule cites the old loader's where it had one
 //! (`daw/standalone/src/project_loader.rs` at `6985ad98f`).
 
-use automation::{Envelope, EnvelopeId, Mode, Point, Shape, Target};
+use automation::{Envelope, EnvelopeId, Mode, Target};
+use curve::{Point, Shape};
 use fx_chain::{Chain, EffectId, Slot, SlotId};
 use marker::{MarkId, Marker, Marks, Region};
 use group::Groups;

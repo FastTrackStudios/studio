@@ -10,6 +10,7 @@ description = "The session as readable, scriptable text (<name>.session, in Styx
 kind = "library"
 
 [dependencies]
+curve.workspace = true
 project.workspace = true
 track.workspace = true
 item.workspace = true

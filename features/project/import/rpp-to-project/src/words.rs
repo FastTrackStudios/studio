@@ -58,6 +58,8 @@ impl fmt::Display for What {
             }
             What::TakePan { pan } => write!(f, "take pan {pan}: played centred"),
             What::ChannelMode { mode } => write!(f, "channel mode {mode}: played as normal"),
+            What::PastItsSection { seconds } => write!(f, "plays {seconds} s past the end of its source's section: REAPER stops there, it plays its source on"),
+            What::ReversedToTheSourcesEnd => write!(f, "a reversed section to its source's end: its end not known here, played forward"),
             What::BeforeItsSource { seconds } => {
                 write!(f, "starts {seconds} s before its source: trimmed to it, and its fade in shortened as much")
             }

@@ -118,7 +118,7 @@ impl media::MediaStore for FileStore {
         *self.folder.lock().unwrap_or_else(PoisonError::into_inner) = PathBuf::from(folder);
     }
 
-    fn stream(&self, id: MediaId, from: u64) -> Option<Arc<Window>> {
+    fn stream(&self, id: MediaId, from: u64, way: media::Way) -> Option<Arc<Window>> {
         let streaming = self.streaming?;
         let path = self.path(&id);
         if !is_riff_wave(&path) {
@@ -134,7 +134,7 @@ impl media::MediaStore for FileStore {
             channels: u16::try_from(source.channels()).unwrap_or(u16::MAX),
             frames: source.frames(),
         };
-        let window = Arc::new(Window::open(info, &mut source, from, streaming.shape));
+        let window = Arc::new(Window::open_way(info, &mut source, from, streaming.shape, way));
         let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
         if reader.is_none() {
             *reader = Some(stream::Reader::start(streaming.rest).ok()?);

@@ -10,6 +10,7 @@ description = "An effect slot in the graph: any effect's processor, bypassed wit
 kind = "impl"
 
 [dependencies]
+curve.workspace = true
 processor.workspace = true
 # Automation: an effect's envelopes, played at the transport's place.
 automation.workspace = true

@@ -603,3 +603,43 @@ fn a_muted_midi_note_keeps_its_place_and_whats_after_it_too() {
     notes.sort();
     assert_eq!(notes, [(0, 1920, 60, false), (960, 960, 62, true), (2880, 960, 64, false)], "after the muted note, nothing moves");
 }
+
+/// One item of `length` s at 1 s, its take offset `soffs` into a SECTION
+/// source (`section`'s lines) of `Media/a.wav`. Written by hand from
+/// REAPER's chunk format: unverified against a file REAPER saved
+/// (`section.rs`).
+fn sectioned(length: f64, soffs: f64, section: &str) -> String {
+    format!(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"T\"\n    <ITEM\n      POSITION 1\n      LENGTH {length}\n      SOFFS {soffs}\n      NAME it\n      <SOURCE SECTION\n{section}\n        <SOURCE WAVE\n          FILE \"Media/a.wav\"\n        >\n      >\n    >\n  >\n>\n"
+    )
+}
+
+#[test]
+fn a_reversed_section_is_a_reversed_item_from_where_its_run_ends() {
+    // The section: 3 s of the source from 0.5 s, reversed. The take starts
+    // 0.25 s into it (from its end, 3.25 s of the source) and plays 2 s
+    // backwards, to 1.25 s: the item's content, held forward, from 1.25 s.
+    let (state, notes) = opened(&sectioned(2.0, 0.25, "        LENGTH 3\n        MODE 2\n        STARTPOS 0.5\n        OVERLAP 0.01"));
+    let item = &state.items.all()[0];
+    assert!(item.reversed);
+    assert!((item.offset - 1.25).abs() < 1e-12, "{}", item.offset);
+    assert_eq!(AudioItem::from_data(&item.data), Some(AudioItem::new("Media/a.wav")));
+    assert!(whats(&notes).is_empty(), "{notes:?}");
+}
+
+#[test]
+fn a_forward_section_offsets_the_item_and_running_past_its_end_is_noted() {
+    let forward = "        LENGTH 3\n        MODE 0\n        STARTPOS 0.5";
+    let (state, notes) = opened(&sectioned(2.0, 0.25, forward));
+    let item = &state.items.all()[0];
+    assert!(!item.reversed);
+    assert!((item.offset - 0.75).abs() < 1e-12, "the section's start and the take's offset");
+    assert!(whats(&notes).is_empty());
+    // 4 s from 0.25 s of a 3 s section: 1.25 s past its end.
+    let (_, notes) = opened(&sectioned(4.0, 0.25, forward));
+    assert!(matches!(whats(&notes).as_slice(), [What::PastItsSection { seconds }] if (seconds - 1.25).abs() < 1e-12), "{notes:?}");
+    // Reversed to the source's end (LENGTH 0): played forward, noted.
+    let (state, notes) = opened(&sectioned(2.0, 0.0, "        LENGTH 0\n        MODE 2\n        STARTPOS 0.5"));
+    assert!(!state.items.all()[0].reversed);
+    assert_eq!(whats(&notes), [&What::ReversedToTheSourcesEnd]);
+}

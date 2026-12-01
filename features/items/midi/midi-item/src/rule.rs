@@ -54,6 +54,12 @@ pub enum MidiItemAction {
     /// respelt by the interval `semitones` is read as (the `spelling`
     /// crate's `Interval::for_semitones`).
     MoveNotes { id: ItemId, notes: Vec<NoteId>, ticks: i64, semitones: i32 },
+    /// Copy notes `ticks` later and `semitones` higher, as new notes with
+    /// ids counting up from `first` in the order `notes` names them: the
+    /// copies keep everything (velocity, channel, spelling moved by the
+    /// interval, notation). The editor's alt-drag and duplicate: one edit,
+    /// where adding copies would lose their notation.
+    CopyNotes { id: ItemId, notes: Vec<NoteId>, ticks: i64, semitones: i32, first: NoteId },
     /// Move one note's edges: it starts at `start` and lasts `length` ticks.
     ResizeNote { id: ItemId, note: NoteId, start: i64, length: i64 },
     /// Transpose notes by `semitones`; refused if one would leave 0 to 127.
@@ -123,6 +129,10 @@ pub enum MidiItemAction {
     EraseLane { id: ItemId, channel: u8, lane: Lane, start: i64, end: i64 },
     /// Say how a note is written (C# or Db): the spelling must name its pitch.
     SetNoteSpelling { id: ItemId, note: NoteId, spelling: Spelling },
+    /// Write these notes with sharps (`sharps`) or with flats: a black key
+    /// as C# or Db, a white key as its natural. A person's choice, kept
+    /// like one set note by note.
+    RespellNotes { id: ItemId, notes: Vec<NoteId>, sharps: bool },
     /// Let the `spelling` rule write these notes again.
     ClearNoteSpelling { id: ItemId, notes: Vec<NoteId> },
     /// Replace a note's notation events (articulations, ornaments, dynamics,
@@ -408,6 +418,29 @@ impl MidiItem {
                 note.pitch = shifted(note.pitch, *semitones);
                 note.spelling = respelt(note.spelling, Interval::for_semitones(*semitones));
             })?,
+            A::CopyNotes {
+                notes, ticks, semitones, first, ..
+            } => {
+                let interval = Interval::for_semitones(*semitones);
+                for (n, from) in notes.iter().enumerate() {
+                    let id = NoteId(first.0 + n as u64);
+                    let original = *next.note_mut(*from)?;
+                    if next.notes.contains_key(&id) {
+                        return Err(Refused::NoteExists { note: id });
+                    }
+                    let copy = Note {
+                        start: original.start + ticks,
+                        pitch: shifted(original.pitch, *semitones),
+                        spelling: respelt(original.spelling, interval),
+                        ..original
+                    };
+                    check_note(&copy)?;
+                    next.notes.insert(id, copy);
+                    if let Some(list) = next.notation.get(from).cloned() {
+                        next.notation.insert(id, list);
+                    }
+                }
+            }
             A::ResizeNote { note, start, length, .. } => {
                 let note = next.note_mut(*note)?;
                 (note.start, note.length) = (*start, *length);
@@ -634,6 +667,7 @@ impl MidiItem {
                 channel, lane, start, end, ..
             } => next.erase(*channel, *lane, *start, *end),
             A::SetNoteSpelling { note, spelling, .. } => next.note_mut(*note)?.spelling = Some(*spelling),
+            A::RespellNotes { notes, sharps, .. } => next.each(notes, |note| note.spelling = Some(Spelling::plain(note.pitch, *sharps)))?,
             A::ClearNoteSpelling { notes, .. } => next.each(notes, |note| note.spelling = None)?,
             A::SetNoteNotation { note, notation, .. } => {
                 next.note_mut(*note)?;
@@ -670,6 +704,7 @@ impl MidiItemAction {
             | A::RemoveNotes { id, .. }
             | A::SetNote { id, .. }
             | A::MoveNotes { id, .. }
+            | A::CopyNotes { id, .. }
             | A::ResizeNote { id, .. }
             | A::TransposeNotes { id, .. }
             | A::TransposeNotesByInterval { id, .. }
@@ -694,6 +729,7 @@ impl MidiItemAction {
             | A::ScaleLane { id, .. }
             | A::EraseLane { id, .. }
             | A::SetNoteSpelling { id, .. }
+            | A::RespellNotes { id, .. }
             | A::ClearNoteSpelling { id, .. }
             | A::SetNoteNotation { id, .. }
             | A::AddNoteNotation { id, .. }

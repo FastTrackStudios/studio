@@ -16,7 +16,8 @@ use alloc::{string::String, vec::Vec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{AutomationItem, AutomationItemId, EnvelopeId, Point, Pool, PoolId, Shape};
+use crate::{AutomationItem, AutomationItemId, EnvelopeId, Pool, PoolId};
+use curve::{Point, Shape};
 
 /// A section of the song and how loud and how sung it is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

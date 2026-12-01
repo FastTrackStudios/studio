@@ -75,6 +75,7 @@ comping-dsp = { path = "features/project/comping/comping-dsp" }
 components = { path = "features/ui/kit/components" }
 control-surface = { path = "features/control/control-surfaces/control-surface" }
 cradle-mix = { path = "features/instruments/drums/cradle-mix" }
+curve = { path = "features/project/automation/curve" }
 daslight = { path = "features/lighting/daslight/daslight" }
 delay = { path = "features/dsp/delay/delay" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
@@ -192,6 +193,7 @@ midi-conventions = { path = "features/items/midi/midi-conventions" }
 midi-device = { path = "features/engine/devices/midi-device" }
 midi-device-conformance = { path = "features/engine/devices/midi-device-conformance" }
 midi-device-fake = { path = "features/engine/devices/midi-device-fake" }
+midi-editor-view = { path = "features/items/midi/midi-editor-view" }
 midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
 midi-item = { path = "features/items/midi/midi-item" }
 midi-item-document = { path = "features/items/midi/midi-item-document" }

@@ -397,7 +397,7 @@ fn a_song_places_an_item_by_its_own_timebase_else_its_tracks_else_the_projects()
     let tempo = tempo_map::TempoMap::default();
     let tracks = track::Tracks::from_tracks([track::Track::new(TrackId(1), "one")]);
     let timebases = Timebases::from_parts(Timebase::Beats, [(TrackId(1), Timebase::BeatsPosition)], &tracks);
-    let song = Song { tempo: &tempo, timebases: &timebases };
+    let song = Song::new(&tempo, &timebases);
     let mut item = Item::new(ItemId(1), TrackId(1), "cue", 1.0, 1.0);
     assert_eq!(song.placed(&item).timebase, Timebase::BeatsPosition, "its track's");
     item.timebase = Some(Timebase::Time);

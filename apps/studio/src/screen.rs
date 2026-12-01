@@ -93,6 +93,7 @@ pub struct Renders {
     pub transport: Cell<u32>,
     pub pointer: Cell<u32>,
     pub others: Cell<u32>,
+    pub midi_editor: Cell<u32>,
     /// The progress bar's parts, counted by the bar itself.
     pub progress: Rc<progress_view::Renders>,
 }
@@ -111,6 +112,7 @@ impl Renders {
             ("transport", self.transport.get()),
             ("pointer", self.pointer.get()),
             ("others", self.others.get()),
+            ("midi editor", self.midi_editor.get()),
         ];
         window.into_iter().chain(self.progress.all()).collect()
     }
@@ -560,6 +562,44 @@ impl Screen {
         self.run_action(action);
     }
 
+    /// A MIDI editor's action, as the named action it is; the refusal, if
+    /// any, said on the window's line and handed back to the editor.
+    pub fn run_midi(&self, action: midi_item::MidiItemAction) -> Result<(), String> {
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute(Request { by, action: Action::MidiItem(action) }, now);
+        let mut refused = self.refused;
+        let done = match done {
+            Ok(_) => {
+                if refused.peek().is_some() {
+                    refused.set(None);
+                }
+                Ok(())
+            }
+            Err(why) => {
+                tracing::info!(refusal = %why, "refused");
+                refused.set(Some(why.to_string()));
+                Err(why.to_string())
+            }
+        };
+        self.redraw();
+        done
+    }
+
+    /// The pointer over a MIDI editor on `item`, as the editor says it is
+    /// (a tick of the item), or none when it left: our presence, in the
+    /// project's seconds and the item's track, as the arrangement's is.
+    pub fn midi_pointer(&self, item: &item::Item, at: Option<midi_editor_view::Pointing>) {
+        let project = self.project.peek().clone();
+        let timebase = project.timebases.resolve(item.timebase, item.track);
+        let seconds = at.and_then(|at| midi_editor_view::model::measure::seconds_of(item, &project.tempo, timebase, at.ticks));
+        self.point(seconds.map(|seconds| Pointer {
+            seconds,
+            track: Some(item.track),
+            tool: Tool::Pointer,
+        }));
+    }
+
     /// The pointer over the arrangement, as the arrangement says it is
     /// (time and track, scroll honoured), or none when it left. Changes our
     /// presence and the pointer's own signal; nothing else.
@@ -802,6 +842,7 @@ fn catalog() -> Catalog {
         kind("mixer", "Mixer", "MIX", Place::Edge(Side::Bottom), Chrome::Bare, |_| rsx! { MixerPanelHere {} }),
         kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
         kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
+        kind("midi editor", "MIDI editor", "MIDI", Place::Center, Chrome::Bare, |_| rsx! { MidiEditorPanel {} }),
     ])
 }
 
@@ -827,7 +868,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 6] = [
+pub const LAYOUTS: [(&str, Holds); 7] = [
     // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
     (
         "Session",
@@ -849,7 +890,7 @@ pub const LAYOUTS: [(&str, Holds); 6] = [
         },
     ),
     // 5: the arrangement over the mixer, nothing else (old Studio's Edit was
-    // the MIDI editor, which isn't in this window yet).
+    // the MIDI editor: here that's the MIDI screenset).
     (
         "Edit",
         Holds {
@@ -878,6 +919,17 @@ pub const LAYOUTS: [(&str, Holds); 6] = [
             transport: true,
             centre: "signal",
             under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: None,
+        },
+    ),
+    // By name: the arrangement over the MIDI editor, which edits the MIDI
+    // item selected in it.
+    (
+        crate::studio::MIDI,
+        Holds {
+            transport: false,
+            centre: "arrangement",
+            under: Some(("midi editor", 0.4)),
             track_panel: None,
         },
     ),
@@ -1151,6 +1203,71 @@ fn MixerPanelHere() -> Element {
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
     rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute } }
+}
+
+/// The MIDI editor on the first MIDI item this person has selected: its
+/// actions through the one `execute`, its pointer our presence, and the
+/// pointers of everyone else over the same track drawn in it.
+#[component]
+fn MidiEditorPanel() -> Element {
+    let screen: Screen = use_context();
+    Renders::count(&screen.renders.midi_editor);
+    // Everyone else's pointer over this item's track, at its tick: a memo,
+    // so a pointer anywhere else draws nothing here.
+    let watching = screen.clone();
+    let others = use_memo(move || {
+        let project = watching.project.read();
+        let timeline = watching.timeline.read();
+        let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items) else {
+            return Vec::new();
+        };
+        let timebase = project.timebases.resolve(item.timebase, item.track);
+        let session = watching.studio().borrow().session().clone();
+        (watching.others)()
+            .iter()
+            .filter_map(|(author, presence)| {
+                let pointer = presence.pointer.filter(|pointer| pointer.track == Some(item.track))?;
+                let ticks = midi_editor_view::model::measure::ticks_at(item, &project.tempo, timebase, pointer.seconds)?;
+                let person = session.person(author.person);
+                Some(midi_editor_view::Other {
+                    name: person.map_or_else(String::new, |person| person.name.clone()),
+                    hue: person.map_or(0, session::Person::hue),
+                    ticks,
+                    pitch: None,
+                })
+            })
+            .collect::<Vec<_>>()
+    })();
+    let running = screen.clone();
+    let execute = use_callback(move |action: midi_item::MidiItemAction| running.run_midi(action));
+    let project = screen.project.read().clone();
+    let timeline = screen.timeline.read().clone();
+    let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items).cloned() else {
+        let chrome = strip_art::theme::Theme::default().chrome;
+        return rsx! {
+            div {
+                "data-midi-editor": "none",
+                style: "padding:12px; width:100%; height:100%; color:{chrome.text_dim.css()}; background:{chrome.surface_sunken.css()};",
+                "Select a MIDI item in the arrangement to edit it here."
+            }
+        };
+    };
+    // Each person's new notes count up in their own span of ids.
+    let me = screen.studio().borrow().who().author.person.0;
+    let ids = (me % (u64::MAX / midi_editor_view::model::gesture::ID_SPAN)) * midi_editor_view::model::gesture::ID_SPAN;
+    let (pointing, placed) = (screen.clone(), item.clone());
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            midi_editor_view::MidiEditor {
+                item,
+                tempo: project.tempo.clone(),
+                execute,
+                others,
+                ids,
+                on_pointer: move |at| pointing.midi_pointer(&placed, at),
+            }
+        }
+    }
 }
 
 /// Where a time is across the arrangement panel, in pixels: past the

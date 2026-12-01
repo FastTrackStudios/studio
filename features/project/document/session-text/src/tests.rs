@@ -1,4 +1,5 @@
-use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Point, Shape, Target};
+use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
+use curve::{Point, Shape};
 use fx_chain::{Chain, ChainSlots, EffectId, FxAction, ParamValue, Slot, SlotId};
 use item::{Fade, Item, ItemAction, ItemId, KindValue};
 use marker::{MarkId, Marker, MarkerAction, Marks, Region};

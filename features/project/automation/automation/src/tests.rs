@@ -2,6 +2,7 @@ extern crate std;
 use std::{vec, vec::Vec};
 
 use super::{AutomationAction::*, *};
+use curve::Shape;
 
 fn e(n: u64) -> EnvelopeId {
     EnvelopeId(n)

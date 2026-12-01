@@ -253,7 +253,8 @@ fn a_plugin_the_host_doesnt_have_stays_unavailable_with_why_and_passes_through()
 /// CLAP event on its own frame), once its 64 frames of delay are through.
 #[test]
 fn automating_a_hosted_plug_ins_gain_is_sample_accurate() {
-    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Point, Target};
+    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
+use curve::Point;
     const LEVEL: f32 = 0.5;
     let dir = tempfile::tempdir().expect("a folder");
     let path = dir.path().join("steady.wav");

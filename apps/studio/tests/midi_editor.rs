@@ -1,0 +1,110 @@
+//! The MIDI screenset: the arrangement over the MIDI editor, opened on the
+//! MIDI item a person has selected. Two people editing one item see each
+//! other's notes arrive and each other's pointer.
+
+mod common;
+
+use common::{Room, Window, engine, run};
+use dioxus::prelude::*;
+use midi_item::{MidiItem, MidiItemAction, NewNote, Note, NoteId};
+use project::{Project, ProjectState};
+use timeline::{Pick, TimelineAction};
+use track::{Track, TrackId};
+
+const KEYS: TrackId = TrackId(1);
+
+fn room() -> Room {
+    let engine = engine();
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(0, 960, 60, 100));
+    let song = ProjectState::from_parts([Track::new(KEYS, "Keys")], [content.item(item::ItemId(10), KEYS, 0.0, 4.0)]);
+    engine.project.execute_all(song.building_actions()).expect("the song builds");
+    Room::new(engine, 0)
+}
+
+fn select_the_item(studio: &std::rc::Rc<std::cell::RefCell<studio::studio::Studio>>) {
+    run(studio, TimelineAction::SelectItems { items: vec![item::ItemId(10)], how: Pick::Only }).expect("a selection");
+}
+
+#[test]
+fn the_midi_screenset_opens_the_editor_on_the_selected_midi_item() {
+    let mut room = room();
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut window = Window::open_on(cody.clone(), None, "MIDI");
+    assert!(window.html().contains(r#"data-midi-editor="none""#), "nothing selected: it says to select one");
+    select_the_item(&cody);
+    window.does(studio::screen::Screen::redraw);
+    window.settle();
+    let html = window.html();
+    assert!(html.contains(r#"data-midi-editor="10""#), "the editor on item 10");
+    assert!(html.find("data-lanes") < html.find("data-midi-editor"), "under the arrangement");
+    assert!(html.contains(r#"data-note-name="C4""#), "its note, named");
+}
+
+#[test]
+fn a_note_one_person_adds_arrives_in_the_others_editor() {
+    let mut room = room();
+    let (cody, ana) = (room.join(1, "Cody"), room.join(2, "Ana"));
+    room.pump();
+    select_the_item(&cody);
+    select_the_item(&ana);
+    let mut codys = Window::open_on(cody.clone(), Some(room.hub.clone()), "MIDI");
+    let mut anas = Window::open_on(ana.clone(), None, "MIDI");
+
+    // What Ana's editor sends when she draws a note: an id from her span.
+    let id = NoteId(2 * midi_editor_view::model::gesture::ID_SPAN + 1);
+    let added = MidiItemAction::AddNotes { id: item::ItemId(10), notes: vec![NewNote { id, note: Note::new(960, 960, 64, 90) }] };
+    anas.does(|screen| screen.run_midi(added)).expect("taken");
+    room.pump();
+    codys.tick();
+    codys.settle();
+    assert!(codys.html().contains(&format!(r#"data-note="{}""#, id.0)), "Ana's E4 in Cody's editor");
+    assert_eq!(room.engine.project.state(), cody.borrow().project(), "and in what the engine plays");
+
+    // Cody moves it; Ana sees it move.
+    let moved = MidiItemAction::MoveNotes { id: item::ItemId(10), notes: vec![id], ticks: 960, semitones: 0 };
+    codys.does(|screen| screen.run_midi(moved)).expect("taken");
+    room.pump();
+    anas.tick();
+    let item = ana.borrow().project().items.get(item::ItemId(10)).cloned().expect("the item");
+    assert_eq!(MidiItem::of(&item).expect("MIDI").notes[&id].start, 1920);
+}
+
+#[test]
+fn a_refused_midi_edit_is_said_and_changes_nothing() {
+    let mut room = room();
+    let cody = room.join(1, "Cody");
+    room.pump();
+    select_the_item(&cody);
+    let mut window = Window::open_on(cody.clone(), None, "MIDI");
+    let before = cody.borrow().project();
+    let up = MidiItemAction::TransposeNotes { id: item::ItemId(10), notes: vec![NoteId(1)], semitones: 100 };
+    assert!(window.does(|screen| screen.run_midi(up)).is_err());
+    assert_eq!(cody.borrow().project(), before);
+    assert!(window.does(|screen| screen.refused.peek().clone()).is_some(), "on the window's line");
+}
+
+#[test]
+fn another_persons_pointer_over_the_item_is_drawn_in_the_editor() {
+    let mut room = room();
+    let (cody, ana) = (room.join(1, "Cody"), room.join(2, "Ana"));
+    room.pump();
+    select_the_item(&cody);
+    select_the_item(&ana);
+    let mut codys = Window::open_on(cody.clone(), Some(room.hub.clone()), "MIDI");
+    let mut anas = Window::open_on(ana.clone(), None, "MIDI");
+
+    // What Ana's editor reports as her pointer crosses beat 2 of the item.
+    let item = ana.borrow().project().items.get(item::ItemId(10)).cloned().expect("the item");
+    anas.does(|screen| screen.midi_pointer(&item, Some(midi_editor_view::Pointing { ticks: 960.0, pitch: Some(64) })));
+    ana.borrow_mut().send_presence(room.now_ms);
+    room.pump();
+    codys.tick();
+    codys.settle();
+
+    let pointer = cody.borrow().others()[0].presence.pointer.expect("Ana's pointer");
+    assert_eq!(pointer.track, Some(KEYS));
+    assert!((pointer.seconds - 0.5).abs() < 1e-9, "beat 2 at 120 bpm: {}", pointer.seconds);
+    assert!(codys.html().contains(r#"data-pointer="Ana""#), "drawn in Cody's editor with her name");
+}

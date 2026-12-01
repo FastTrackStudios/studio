@@ -103,3 +103,15 @@ fn several_actions_are_one_step() {
         .expect("both move");
     assert_eq!(desk.undoable(), 1);
 }
+
+#[test]
+fn midi_has_a_chord_a_bar_under_a_melody_in_e_flat() {
+    let fixture = named("midi").expect("listed");
+    let item = fixture.project.items.get(midi::ids::ITEM).expect("the item");
+    let content = midi_item::MidiItem::of(item).expect("a MIDI item");
+    assert_eq!(content.notes.len(), 26, "four chords of three, a melody of fourteen");
+    assert_eq!(content.notes[&midi::ids::EB_ROOT].pitch, 51);
+    assert_eq!(content.notes[&midi::ids::C_SHARP].spelling.map(|s| s.to_string()), Some("C#".into()));
+    assert!(content.events.values().any(|event| matches!(event.body, midi_item::Body::Key { sharps: -3, minor: false })));
+    assert_eq!(fixture.timeline.presence.items, [midi::ids::ITEM], "opened on it");
+}

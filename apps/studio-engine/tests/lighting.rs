@@ -207,10 +207,7 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
         let items: Vec<&item::Item> = project.items.on(TrackId(1)).collect();
         player.follow(
             &items,
-            &item::Song {
-                tempo: &project.tempo,
-                timebases: &project.timebases,
-            },
+            &item::Song::new(&project.tempo, &project.timebases),
         );
     };
     follow(&project);

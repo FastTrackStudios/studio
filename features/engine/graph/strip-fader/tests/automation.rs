@@ -7,7 +7,7 @@
 //! strip's mix; and nothing is allocated, new envelopes included.
 
 use audio::Audio;
-use automation::{Point, Shape};
+use curve::{Point, Shape};
 use processor::{Format, Rig};
 use strip_fader::{Lane, Lanes, Settings, StripFader};
 use time::{Block, SampleRate, Samples};

@@ -325,7 +325,7 @@ render_conformance::suite!(listens);
 /// reading `Media/ramp.wav`: rate 2 without kept pitch (`PLAYRATE 2 0 0`);
 /// +5 semitones with kept pitch (`PLAYRATE 1 1 5`); looped past its
 /// media's end (`LOOP 1`); and stretch markers (`SM`) playing its first
-/// quarter second over half a second.
+/// quarter second over half a second; and a reversed SECTION take.
 fn warped_rpp() -> String {
     let item = |position: f64, lines: &str| {
         format!("    <ITEM\n      POSITION {position}\n      LENGTH 1\n{lines}\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/ramp.wav\"\n      >\n    >\n")
@@ -336,6 +336,13 @@ fn warped_rpp() -> String {
         track(2, item(2.0, "      PLAYRATE 1 1 5 -1 0 0.0025")),
         track(3, item(4.0, "      LOOP 1")),
         track(4, item(6.0, "      SM 0 0\n      SM 0.5 0.25")),
+        // A reversed take: its SECTION (the whole half second, MODE 2),
+        // written from REAPER's chunk format, unverified against a file
+        // REAPER saved (rpp-to-project's section.rs).
+        track(
+            5,
+            "    <ITEM\n      POSITION 8\n      LENGTH 0.5\n      NAME it\n      <SOURCE SECTION\n        LENGTH 0.5\n        MODE 2\n        STARTPOS 0\n        <SOURCE WAVE\n          FILE \"Media/ramp.wav\"\n        >\n      >\n    >\n".to_string(),
+        ),
     ]
     .concat();
     format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n{body}>\n")
@@ -354,7 +361,7 @@ fn a_reaper_file_s_rate_pitch_loop_and_stretch_markers_open_and_play() {
     let opened = engine.open(&file).unwrap();
     let state = engine.project.state();
     let items = state.items.all();
-    assert_eq!(items.len(), 4, "{:?}", opened.not_carried());
+    assert_eq!(items.len(), 5, "{:?}", opened.not_carried());
     assert_eq!((items[0].rate, items[0].preserve_pitch), (2.0, false));
     assert_eq!((items[1].pitch, items[1].preserve_pitch), (5.0, true));
     assert!(items[2].loop_source);
@@ -376,4 +383,9 @@ fn a_reaper_file_s_rate_pitch_loop_and_stretch_markers_open_and_play() {
     // Markers: media 0 to 0.25 s over item 0 to 0.5 s (half speed; with
     // no PLAYRATE the pitch is kept, REAPER's default, so the vocoder).
     assert!(second(6)[4_000..20_000].iter().any(|s| s.abs() > 0.01), "the stretched item sounds");
+    // Reversed: item frame k plays media frame 23,999 − k, exactly.
+    assert!(items[4].reversed);
+    let reversed = &left[8 * RATE as usize..8 * RATE as usize + 24_000];
+    let off = (0..24_000).map(|k| (reversed[k] - ramp[23_999 - k]).abs()).fold(0.0f32, f32::max);
+    assert!(off == 0.0, "reversed: worst {off:e}");
 }

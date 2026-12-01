@@ -45,6 +45,7 @@ use track::{Track, TrackId};
 mod carry;
 mod midi;
 mod notation;
+mod section;
 mod words;
 
 /// A REAPER project, opened.
@@ -153,6 +154,12 @@ pub enum What {
     /// The item starts before its source and fades in: the silent start is
     /// trimmed (so it plays as REAPER plays it), and the fade in shortened by as much.
     BeforeItsSource { seconds: f64 },
+    /// It plays past the end of its SECTION source (by `seconds`): REAPER
+    /// stops there (or loops the section); the item plays its source on.
+    PastItsSection { seconds: f64 },
+    /// A reversed SECTION running to its source's end: where that is
+    /// isn't known here, so it plays forward.
+    ReversedToTheSourcesEnd,
     /// Its length, offset, rate or fades are outside what an item can be.
     Unplayable { length: f64 },
 }
@@ -391,7 +398,17 @@ fn carried_item(
             };
             return common(from, take, &mut item, place, notes).then_some((item, None));
         }
-        other @ (SourceType::Empty | SourceType::Section | SourceType::Unknown(_)) => {
+        SourceType::Section => match section::read(&source.raw_content) {
+            Some((_, inner)) if matches!(SourceType::from(inner.as_str()), SourceType::Wave | SourceType::OfflineWave) => {}
+            Some((_, inner)) if matches!(SourceType::from(inner.as_str()), SourceType::Flac | SourceType::Mp3 | SourceType::Vorbis) => {
+                notes.add(place, What::Undecoded { format: inner });
+            }
+            _ => {
+                notes.add(place, What::NoAudio { source: "Section".into() });
+                return None;
+            }
+        },
+        other @ (SourceType::Empty | SourceType::Unknown(_)) => {
             notes.add(place, What::NoAudio { source: format!("{other:?}") });
             return None;
         }
@@ -407,6 +424,11 @@ fn carried_item(
     };
     if !common(from, take, &mut item, place, notes) {
         return None;
+    }
+    if source.source_type == SourceType::Section
+        && let Some((section, _)) = section::read(&source.raw_content)
+    {
+        cut_by(&section, take, &mut item, place, notes);
     }
     // Every take: a lane of the item's own comping each, the playing one
     // chosen; the others' content kept by lane (`TAKE`, `TAKE SEL`),
@@ -435,6 +457,35 @@ fn carried_item(
         takes = Some(Comping::from_parts(lanes, None, [], chosen.map(comping::Choice::Lane)));
     }
     Some((item, takes))
+}
+
+/// The item's content through its take's SECTION source: from the
+/// section's start, and reversed when it says (`section.rs`, unverified
+/// against a REAPER file). A reversed section plays backwards from its
+/// end, the take's offset counted from there: the item's content is the
+/// section's end less that offset, back over the item's length × rate,
+/// which the item holds as an offset from where its reversed run ends
+/// (`audio-item-player`'s warp mirrors over the item).
+fn cut_by(section: &section::Section, take: &Take, item: &mut Item, place: &Place, notes: &mut Notes) {
+    let played = item.length * item.rate;
+    if !section.reversed() {
+        item.offset = section.start + take.slip_offset;
+        let past = take.slip_offset + played - section.length;
+        if section.length > 0.0 && past > 1e-9 {
+            notes.add(place, What::PastItsSection { seconds: past });
+        }
+        return;
+    }
+    if section.length <= 0.0 {
+        item.offset = section.start + take.slip_offset;
+        notes.add(place, What::ReversedToTheSourcesEnd);
+        return;
+    }
+    item.reversed = true;
+    item.offset = section.start + section.length - take.slip_offset - played;
+    if item.offset < section.start - 1e-9 {
+        notes.add(place, What::PastItsSection { seconds: section.start - item.offset });
+    }
 }
 
 /// What every kind of item takes from a REAPER item and its playing take:

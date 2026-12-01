@@ -78,8 +78,8 @@ fn lanes(
 
 /// The envelopes on slot `slot`'s parameters that play, by number (the
 /// slot's numbering), in number order.
-pub(crate) fn effect_lanes(project: &ProjectState, slot: fx_chain::SlotId) -> Vec<(u32, Vec<automation::Point>)> {
-    let mut lanes: Vec<(u32, Vec<automation::Point>)> = project
+pub(crate) fn effect_lanes(project: &ProjectState, slot: fx_chain::SlotId) -> Vec<(u32, Vec<curve::Point>)> {
+    let mut lanes: Vec<(u32, Vec<curve::Point>)> = project
         .automation
         .envelopes()
         .iter()
@@ -159,4 +159,47 @@ pub(crate) fn send_lanes(project: &ProjectState, id: SendId) -> Lanes {
         None,
         Some(Target::SendMute(id)),
     )
+}
+
+
+/// Every item's envelopes as its player applies them ([`item::ItemCurves`]):
+/// its volume, pan, mute and pitch envelopes, and each of its takes' volume
+/// envelope over the timeline that take plays (the take's segments of the
+/// item's comping, crossfades included, as `audio_item::comp` cuts them).
+/// One pass over the automation: an envelope that's off or has no points
+/// plays nothing.
+pub(crate) fn item_envelopes(project: &ProjectState) -> item::ItemEnvelopes {
+    let mut out = item::ItemEnvelopes::new();
+    for envelope in project.automation.envelopes() {
+        if envelope.mode == Mode::Off || envelope.points.is_empty() {
+            continue;
+        }
+        let Some(target) = Target::from_address(&envelope.target) else { continue };
+        let id = match &target {
+            Target::ItemVolume(id) | Target::ItemPan(id) | Target::ItemMute(id) | Target::ItemPitch(id) | Target::TakeVolume { item: id, .. } => *id,
+            _ => continue,
+        };
+        let Some(item) = project.items.get(id) else { continue };
+        let curves = out.entry(id).or_insert_with(|| item::ItemCurves { origin: item.position, ..item::ItemCurves::default() });
+        let points = envelope.points.clone();
+        match target {
+            Target::ItemVolume(_) => curves.volume = points,
+            Target::ItemPan(_) => curves.pan = points,
+            Target::ItemMute(_) => curves.mute = points,
+            Target::ItemPitch(_) => curves.pitch = points,
+            Target::TakeVolume { lane, .. } => {
+                let Some(comping) = project.compings.get(project::lanes::Owner::Item(id)) else { continue };
+                for segment in comping.segments().iter().filter(|segment| segment.lane == lane) {
+                    let (start, end) = (segment.start - segment.fade_in / 2.0, segment.end + segment.fade_out / 2.0);
+                    curves.takes.push(item::TakeCurve {
+                        from: item.timeline_time(start),
+                        to: item.timeline_time(end),
+                        volume: points.clone(),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }

@@ -73,7 +73,7 @@ impl Player {
     fn follow(&self, items: &[Item], tempo: &TempoMap) {
         let timebases = Timebases::default();
         let items: Vec<&Item> = items.iter().collect();
-        self.controller.play(schedule(&items, &Song { tempo, timebases: &timebases }, RATE));
+        self.controller.play(schedule(&items, &Song::new(tempo, &timebases), RATE));
     }
 
     /// One block with these timeline events (offset, position); the
@@ -224,10 +224,7 @@ fn a_note_repeated_as_another_ends_restarts_and_a_note_shorter_than_a_frame_stil
             rate: 100.0,
             ..midi(0.0, 1.0, &[(0, 1, 61)])
         }],
-        &Song {
-            tempo: &constant(),
-            timebases: &Timebases::default(),
-        },
+        &Song::new(&constant(), &Timebases::default()),
         SampleRate::constant(1_000),
     );
     let frames: Vec<i64> = sliver.events.iter().map(|event| event.frame).collect();
@@ -320,10 +317,7 @@ fn channel_messages_come_before_a_note_on_on_the_same_frame_and_what_doesnt_fit_
     let item = content.item(ItemId(1), TrackId(1), 0.0, 2.0);
     let played = schedule(
         &[&item],
-        &Song {
-            tempo: &constant(),
-            timebases: &Timebases::default(),
-        },
+        &Song::new(&constant(), &Timebases::default()),
         RATE,
     );
     let sent: Vec<(i64, [u8; 3])> = played.events.iter().map(|event| (event.frame, event.bytes)).collect();
@@ -351,10 +345,7 @@ fn a_muted_item_plays_nothing_and_nothing_plays_while_stopped() {
     };
     let played = schedule(
         &[&item],
-        &Song {
-            tempo: &constant(),
-            timebases: &Timebases::default(),
-        },
+        &Song::new(&constant(), &Timebases::default()),
         RATE,
     );
     assert!(played.events.is_empty());

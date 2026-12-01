@@ -484,7 +484,7 @@ struct EffectNode {
     /// Frees what its audio side has finished with (on the report timer).
     collect: effects::Collect,
     /// The envelopes on its parameters, as last sent to its slot.
-    lanes: Vec<(u32, Vec<automation::Point>)>,
+    lanes: Vec<(u32, Vec<curve::Point>)>,
     /// Its hosted instance, released when the slot goes.
     instance: Option<InstanceId>,
     status: EffectStatus,
@@ -803,8 +803,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         config,
         mix,
         meters,
-        device: Mutex::new(device),
-        setlists: Mutex::new(None),
+        device: warmed(device),
+        setlists: warmed(None),
         accounts: Mutex::new(None),
         rooms: Mutex::new(None),
         session_service: Arc::new(Traced(session_host.clone())),
@@ -828,6 +828,17 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         recorder,
         midi_clock: midi_ports::Clock::monotonic(),
     })
+}
+
+/// A mutex locked once already: on macOS std's first lock of a mutex
+/// allocates its pthread mutex (`std::sys::sync::once_box::OnceBox::
+/// initialize`, 64 bytes), and these are locked on the render path
+/// (`Engine::render_into`, `Engine::render_part`), where nothing may
+/// allocate. Linux's futex mutex needs no box.
+fn warmed<T>(value: T) -> Mutex<T> {
+    let lock = Mutex::new(value);
+    drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
+    lock
 }
 
 /// How long the recorder's writer may fall behind, in seconds of every
@@ -1210,9 +1221,11 @@ impl Mix {
         if self.uncommitted && self.graph.commit().is_ok() {
             self.uncommitted = false;
         }
+        let envelopes = automate::item_envelopes(project);
         let song = Song {
             tempo: &project.tempo,
             timebases: &project.timebases,
+            envelopes: &envelopes,
         };
         if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
             let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);

@@ -8,11 +8,13 @@ the same item.
 
 | Crate | Kind | What it is |
 |---|---|---|
-| `midi-item` | contract | a MIDI item's content (notes with their spelling and notation, channel messages, note expression, sysex, text, key and notation events, in ticks) and the MIDI editor's 34 edits, each with its refusals |
+| `midi-item` | contract | a MIDI item's content (notes with their spelling and notation, channel messages, note expression, sysex, text, key and notation events, in ticks) and the MIDI editor's 36 edits, each with its refusals |
 | `midi-item-document` | impl | the kind's document part: which stored items are MIDI items the engine can play |
 | `midi-conventions` | library | the note numbers, velocities, text events and data keys below, as typed values |
 | `midi-item-player` | impl | the kind's player part: a track's MIDI items as `foundation/midi` events on the exact frame |
 | `click-instrument` | impl | the click's sound for the click as MIDI, until a track can hold an instrument |
+| `midi-editor-view` | ui | the MIDI editor, made new: one item's piano roll (keys and notes named by the spelling rule, a bar and beat ruler on the item's ruler), its velocity and controller lanes; every gesture one action here, from a pure function in its `model` (bindings in its `GESTURES`, names for scripts in its `POINTING`) |
+| `midi-editor-view-model` | library | old Studio's editor's model, ported before the owner chose a new editor; nothing uses it |
 
 The player is at the end of this page.
 

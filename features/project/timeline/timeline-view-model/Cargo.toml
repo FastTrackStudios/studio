@@ -10,6 +10,8 @@ description = "What the arrangement draws, as rows built from the project and th
 kind = "library"
 
 [dependencies]
+# An envelope point (the curve contract).
+curve.workspace = true
 parameters.workspace = true
 mixer-view-model.workspace = true
 project.workspace = true
@@ -32,3 +34,5 @@ song-key.workspace = true
 timeline.workspace = true
 transport.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]

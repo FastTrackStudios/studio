@@ -10,8 +10,9 @@ description = "Projects built in memory from plain values, by name (empty, one-t
 kind = "library"
 
 [dependencies]
-# The automation fixture's envelopes.
+# The automation fixture's envelopes and their points.
 automation.workspace = true
+curve.workspace = true
 project.workspace = true
 track.workspace = true
 item.workspace = true
@@ -26,5 +27,8 @@ time.workspace = true
 timeline-view-model.workspace = true
 # The chain fixtures: a track's effects as a signal chain.
 signal.workspace = true
+# The `midi` fixture: a MIDI item, its notes spelt.
+midi-item.workspace = true
+spelling.workspace = true
 effect-chains.workspace = true
 fx-chain.workspace = true
