@@ -123,12 +123,17 @@ fn extract_ending_tempo(project: &ReaperProject) -> (f64, u32) {
     if let Some(ref te) = project.tempo_envelope
         && let Some(pt) = te.points.last()
     {
+        // The last point's meter, else the most recent point's that has one,
+        // else the project's own (`TEMPO 90 3 4`). Old Studio fell back to
+        // 4/4 there, so a 3/4 song with no meter on its tempo points got a
+        // gap of 4/4 measures (`6985ad98f` setlist_rpp.rs:122): a fault,
+        // not copied.
         let beats = pt.time_signature_encoded.map(|ts| (ts & 0xFFFF) as u32).unwrap_or_else(|| {
-            // No time sig on last point — walk backwards to find most recent
             te.points
                 .iter()
                 .rev()
                 .find_map(|p| p.time_signature_encoded.map(|ts| (ts & 0xFFFF) as u32))
+                .or_else(|| project.properties.tempo.map(|(_, num, _, _)| num as u32))
                 .unwrap_or(4)
         });
         return (pt.tempo, beats.max(1));

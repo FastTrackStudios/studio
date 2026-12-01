@@ -30,6 +30,8 @@ libc = { version = "0.2", optional = true }
 
 [dev-dependencies]
 criterion = "0.5"
+# The combined setlists of tests/combine_rpl.rs and setlist_real_rpl.rs, written somewhere temporary.
+tempfile = "3.8"
 # The whole parse, compared in an order-sensitive form (tests/corpus.rs).
 serde_json.workspace = true
 
