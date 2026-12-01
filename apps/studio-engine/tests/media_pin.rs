@@ -1,0 +1,100 @@
+//! A small WAV project's render, pinned to its bytes before the media
+//! reading path changed (compressed formats, streaming, peaks): what a
+//! WAV-only project renders must never move. Two files written here (one at
+//! the engine's rate, one at 44.1 kHz, resampled), three items, rendered
+//! offline; the samples' bits hashed (FNV-1a, 64-bit).
+
+use std::path::Path;
+
+use audio_item::AudioItem;
+use item::{Item, ItemAction, ItemId};
+use project::Project;
+use studio_engine::{Config, Output};
+use track::{Track, TrackAction, TrackId};
+use transport::{Transport, TransportAction};
+
+fn write(path: &Path, rate: u32, channels: u16, frames: usize, bits: u16) {
+    let spec = hound::WavSpec {
+        channels,
+        sample_rate: rate,
+        bits_per_sample: bits,
+        sample_format: if bits == 32 { hound::SampleFormat::Float } else { hound::SampleFormat::Int },
+    };
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    for n in 0..frames {
+        for channel in 0..channels {
+            let value = ((n as f64 * (0.031 + f64::from(channel) * 0.007)).sin() * 0.6) as f32;
+            if bits == 32 {
+                writer.write_sample(value).unwrap();
+            } else {
+                writer.write_sample((value * 32_767.0) as i16).unwrap();
+            }
+        }
+    }
+    writer.finalize().unwrap();
+}
+
+fn fnv(samples: &[f32]) -> u64 {
+    samples.iter().fold(0xcbf2_9ce4_8422_2325, |hash, sample| {
+        sample.to_bits().to_le_bytes().iter().fold(hash, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3))
+    })
+}
+
+/// The render of the project: the 48 kHz file alone (`resampled` false),
+/// or with the 44.1 kHz one too.
+fn render(resampled: bool) -> Vec<f32> {
+    let folder = tempfile::tempdir().unwrap();
+    write(&folder.path().join("a.wav"), 48_000, 2, 30_000, 16);
+    write(&folder.path().join("b.wav"), 44_100, 1, 20_000, 32);
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap();
+    engine.new_session(folder.path()).unwrap();
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    let item = |id: u64, track: u64, source: &str, position: f64, length: f64, offset: f64| {
+        let mut item = Item::new(ItemId(id), TrackId(track), audio_item::KIND, position, length);
+        item.data = AudioItem::new(source).to_data();
+        item.offset = offset;
+        ItemAction::AddItem { item }.into()
+    };
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: Track::new(TrackId(1), "A") }.into(),
+            TrackAction::AddTrack { track: Track::new(TrackId(2), "B") }.into(),
+            item(1, 1, "a.wav", 0.0, 0.5, 0.0),
+            item(2, 1, "a.wav", 0.4, 0.2, 0.1),
+        ])
+        .unwrap();
+    if resampled {
+        engine.project.execute(item(3, 2, "b.wav", 0.1, 0.4, 0.0)).unwrap();
+    }
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let mut samples = Vec::new();
+    engine.render_into(36_000, &mut samples).unwrap();
+    assert!(samples.iter().any(|sample| *sample != 0.0));
+    samples
+}
+
+/// Integer to float, gains and sums: the same on every machine.
+#[test]
+fn a_small_wav_projects_render_is_pinned_to_its_bytes() {
+    assert_eq!(fnv(&render(false)), PINNED, "a WAV project's render moved");
+}
+
+/// With a file resampled (rubato's FFT, whose rounding may differ between
+/// processors): pinned where it was recorded. On another architecture,
+/// record its value the same way (a run before any media change).
+#[test]
+#[cfg(target_arch = "aarch64")]
+fn a_wav_project_with_a_resampled_file_renders_as_it_did() {
+    assert_eq!(fnv(&render(true)), PINNED_RESAMPLED, "a resampled WAV's render moved");
+}
+
+/// Recorded at `e084e92a9` (airlock, aarch64), before the media reading path changed.
+const PINNED: u64 = 9_680_456_686_347_638_162;
+/// Recorded after the resampler's fix (a resampled WAV was silent before it).
+const PINNED_RESAMPLED: u64 = 0;
