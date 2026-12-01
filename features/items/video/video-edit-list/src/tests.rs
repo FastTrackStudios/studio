@@ -99,3 +99,27 @@ fn timecode_counts_hours_minutes_seconds_and_frames() {
     assert_eq!(timecode(90_000 + 25 * 61 + 3, 25), "01:01:01:03");
     assert_eq!(timecode(30 * 3_600, 30), "01:00:00:00", "29.97 counts 30 a second, not dropping");
 }
+
+#[test]
+fn a_picture_with_its_sound_linked_is_written_on_channel_b() {
+    let mut picture = looked_at("take.mov", 250);
+    picture.audio = Some(ItemId(2));
+    let mut alone = looked_at("cutaway.mov", 250);
+    alone.audio = Some(ItemId(9)); // linked to a sound that's gone: picture only
+    let items = [
+        picture.item(ItemId(1), TOP, 0.0, 2.0),
+        audio_item::AudioItem::new("take.mov").item(ItemId(2), UNDER, 0.0, 2.0),
+        alone.item(ItemId(3), TOP, 2.0, 1.0),
+    ];
+    let list = edit_list("Take", &items, &[TOP, UNDER], FrameRate::PAL);
+    assert_eq!(list.clips.iter().map(|clip| clip.sound).collect::<Vec<_>>(), [true, false]);
+    let edl = cmx3600(&list, 25 * 3_600);
+    let events: Vec<&str> = edl.lines().filter(|line| line.starts_with("00")).collect();
+    assert_eq!(
+        events,
+        [
+            "001  AX       B     C        00:00:00:00 00:00:02:00 01:00:00:00 01:00:02:00",
+            "002  AX       V     C        00:00:00:00 00:00:01:00 01:00:02:00 01:00:03:00",
+        ]
+    );
+}

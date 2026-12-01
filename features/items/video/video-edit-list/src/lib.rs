@@ -10,10 +10,14 @@
 //! out (frames of the project), its play rate, and its fades (when the run
 //! begins or ends where the item does). Gaps are black: no event.
 //!
+//! **Sound.** A clip whose item has its sound linked (an audio item playing
+//! the same file in sync: `video_item::keep_linked`) is written on channel
+//! `B`, picture and the first audio channel together, so the editor takes
+//! both from the same source; one without is picture only, `V`.
+//!
 //! **What isn't.** Opacity, crop, fit and turns (an EDL has nowhere to put
 //! them: OTIO or FCPXML would, and neither is small), what's underneath a
-//! see-through item, the linked sound (the editor relinks it from the same
-//! file), and items whose media hasn't been looked at yet (their frames
+//! see-through item, sound not linked to a picture, and items whose media hasn't been looked at yet (their frames
 //! aren't known: listed in [`EditList::left_out`]). Fading to transparent
 //! is written as fading to black, the one fade an EDL has. Timecode counts
 //! without dropping frames (`FCM: NON-DROP FRAME`), at 30 a second for 29.97.
@@ -46,6 +50,9 @@ pub struct Clip {
     pub fade_in: u64,
     pub fade_out: u64,
     pub fade_to: FadeTo,
+    /// Its item's sound is linked (and still there): written as picture
+    /// and sound, channel `B`.
+    pub sound: bool,
 }
 
 /// A timeline's picture edit, in order.
@@ -101,6 +108,7 @@ pub fn edit_list(title: &str, items: &[Item], tracks: &[TrackId], rate: FrameRat
         clip.fade_in = if starts { round(rate.frames_in(item.fade_in.seconds)) as u64 } else { 0 };
         clip.fade_out = if ends { round(rate.frames_in(item.fade_out.seconds)) as u64 } else { 0 };
         clip.fade_to = video.fade_to;
+        clip.sound = video.audio.is_some_and(|audio| items.iter().any(|item| item.id == audio));
     }
     EditList {
         title: title.into(),
@@ -128,6 +136,7 @@ fn clip(item: &Item, rate: FrameRate, from: i64, to: i64) -> Clip {
         fade_in: 0,
         fade_out: 0,
         fade_to: video.fade_to,
+        sound: false,
     }
 }
 
@@ -144,11 +153,11 @@ const REEL: &str = "AX";
 const BLACK: &str = "BL";
 
 /// One event line.
-fn event(out: &mut String, number: usize, reel: &str, transition: &str, source: (String, String), record: (String, String)) {
+fn event(out: &mut String, number: usize, reel: &str, channel: &str, transition: &str, source: (String, String), record: (String, String)) {
     let (kind, frames) = transition.split_once(' ').unwrap_or((transition, ""));
     let _ = writeln!(
         out,
-        "{number:03}  {reel:<8} V     {kind:<4} {frames:>3} {} {} {} {}",
+        "{number:03}  {reel:<8} {channel:<5} {kind:<4} {frames:>3} {} {} {} {}",
         source.0, source.1, record.0, record.1
     );
 }
@@ -167,14 +176,15 @@ pub fn cmx3600(list: &EditList, record_start: u64) -> String {
         let source_frames = |frames: u64| ((clip.source_out - clip.source_in) * frames).checked_div(clip.record_out - clip.record_in).unwrap_or(0);
         let cut_at = clip.record_out - clip.fade_out;
         let source_cut = clip.source_out - source_frames(clip.fade_out);
+        let channel = if clip.sound { "B" } else { "V" };
         out.push('\n');
         number += 1;
         if clip.fade_in > 0 {
-            event(&mut out, number, BLACK, "C", (src(0), src(0)), (rec(clip.record_in), rec(clip.record_in)));
+            event(&mut out, number, BLACK, channel, "C", (src(0), src(0)), (rec(clip.record_in), rec(clip.record_in)));
             let transition = format!("D {:03}", clip.fade_in);
-            event(&mut out, number, REEL, &transition, (src(clip.source_in), src(source_cut)), (rec(clip.record_in), rec(cut_at)));
+            event(&mut out, number, REEL, channel, &transition, (src(clip.source_in), src(source_cut)), (rec(clip.record_in), rec(cut_at)));
         } else {
-            event(&mut out, number, REEL, "C", (src(clip.source_in), src(source_cut)), (rec(clip.record_in), rec(cut_at)));
+            event(&mut out, number, REEL, channel, "C", (src(clip.source_in), src(source_cut)), (rec(clip.record_in), rec(cut_at)));
         }
         if clip.rate != 1.0 {
             let fps = clip.source_rate.fps() * clip.rate;
@@ -184,9 +194,9 @@ pub fn cmx3600(list: &EditList, record_start: u64) -> String {
         if clip.fade_out > 0 {
             number += 1;
             out.push('\n');
-            event(&mut out, number, REEL, "C", (src(source_cut), src(source_cut)), (rec(cut_at), rec(cut_at)));
+            event(&mut out, number, REEL, channel, "C", (src(source_cut), src(source_cut)), (rec(cut_at), rec(cut_at)));
             let transition = format!("D {:03}", clip.fade_out);
-            event(&mut out, number, BLACK, &transition, (src(0), src(clip.fade_out)), (rec(cut_at), rec(clip.record_out)));
+            event(&mut out, number, BLACK, channel, &transition, (src(0), src(clip.fade_out)), (rec(cut_at), rec(clip.record_out)));
             let _ = writeln!(out, "* FROM CLIP NAME: {}", clip.source.0);
             let _ = writeln!(out, "* TO CLIP NAME: BLACK");
         }
