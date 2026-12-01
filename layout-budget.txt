@@ -190,7 +190,7 @@
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
-   0 old-session
+   3 old-session
  126 parameters
   53 patch
    3 peak-store

@@ -16283,6 +16283,7 @@ dependencies = [
  "nam",
  "nam-engine",
  "offline-device",
+ "old-session",
  "parameters",
  "patch",
  "peak-store",

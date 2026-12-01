@@ -169,3 +169,36 @@ fn a_long_history_opens_from_its_snapshot_and_what_came_after() {
 fn saving_with_no_folder_is_refused() {
     assert!(matches!(SessionHistory::new(1).save(), Err(SessionError::NoFolder)));
 }
+
+/// Every file in `folder`, with its bytes.
+fn files_in(folder: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut files: Vec<_> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .map(|path| {
+            let bytes = fs::read(&path).unwrap_or_default();
+            (path, bytes)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn a_song_old_studio_saved_is_never_opened_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("Store");
+    fs::create_dir(&store).unwrap();
+    fs::write(store.join("Store.session"), b"SQLite format 3\0 and the rest of its pages").unwrap();
+    let pair = dir.path().join("Pair");
+    fs::create_dir(&pair).unwrap();
+    fs::write(pair.join("Pair.fts-session"), b"ARCHDOC\0").unwrap();
+    for folder in [&store, &pair] {
+        let before = files_in(folder);
+        let session = SessionHistory::new(1);
+        assert!(matches!(session.open(folder), Err(SessionError::OldStudio { .. })), "{}", folder.display());
+        assert!(matches!(session.create(folder), Err(SessionError::OldStudio { .. } | SessionError::AlreadyASession { .. })));
+        assert_eq!(files_in(folder), before, "nothing written in {}", folder.display());
+        assert!(!folder.join(HISTORY).exists());
+    }
+}

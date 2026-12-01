@@ -1621,6 +1621,7 @@ actions! {
         BackupSession "backup_session" Changes,
         PruneCheckpoints "prune_checkpoints" Destroys,
         CheckSavedSession "check_saved_session" Reads,
+        ImportOldSession "import_old_session" Changes,
     }
     ProjectFileRead("project_file_read", project_file::ProjectFileQuery, project_file::ProjectFileQuery) {
         ListVersions "list_versions" Reads,

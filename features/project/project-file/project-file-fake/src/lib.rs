@@ -6,7 +6,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use project_file::{
-    BackupReport, FileDone, IntegrityCheck, ProjectFile, ProjectFileAction, ProjectFileAnswer, ProjectFileError, ProjectFileQuery, ProjectFiles,
+    BackupReport, FileDone, ImportReport, IntegrityCheck, ProjectFile, ProjectFileAction, ProjectFileAnswer, ProjectFileError, ProjectFileQuery, ProjectFiles,
     SavedCheck, SongFile, When, backup_path, prune_plan,
 };
 
@@ -53,6 +53,10 @@ impl ProjectFiles for MemoryFiles {
                 FileDone::Pruned(prune_plan(song, *keep, *older_than_days, now))
             }
             ProjectFileAction::CheckSavedSession { .. } => FileDone::Checked(SavedCheck::default()),
+            ProjectFileAction::ImportOldSession { to, .. } => FileDone::Imported(ImportReport {
+                folder: to.clone(),
+                ..ImportReport::default()
+            }),
             ProjectFileAction::SaveSession { .. } => FileDone::Saved {
                 path: next.song.as_ref().and_then(|song| song.path.clone()).unwrap_or_default(),
             },

@@ -34,6 +34,11 @@ reader (`../src/doc.rs`), and anything such a document lacks opens at the
 engine's defaults. The import says so when it opens one
 (`What::OldSchema`).
 
+The engine's test of the import (`apps/studio-engine/tests/old_sessions.rs`)
+keeps its own copy of `one-file/Small Song/Small Song.session`, in
+`apps/studio-engine/tests/fixtures/old-session/`. Copy it again when the
+fixtures are written again.
+
 ## Writing them again
 
 ```sh

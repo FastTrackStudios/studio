@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! studio [<session folder | song.rpp>] [--people 2] [--offline] [--headless]
+//! studio <a song old Studio saved> --import-to <new session folder> [...]
 //! studio --join 127.0.0.1:<port> [--people 2] [--offline] [--headless]
 //! … [--screenset <n|name>] 3 Session (what one person opens on), 4 Mix,
 //!                         5 Edit, or Collaborate (the thin track panel;
@@ -14,7 +15,10 @@
 //! plays what everyone sees).
 //!
 //! A folder that isn't there is made a new session; a `.rpp` is imported
-//! into a new, unsaved one. `--people 2` opens a second window, a second
+//! into a new, unsaved one. A song old Studio saved opens only by
+//! importing it, a choice: `--import-to` names the new session folder it
+//! is made into (the old song is left as it is); without it, Studio says
+//! so and opens nothing. `--people 2` opens a second window, a second
 //! person on the same project (their own undo, their pointer in the other
 //! window). `--offline` renders nowhere instead of the sound card.
 //! `--headless` (and any build without the `window` feature) draws the
@@ -58,6 +62,8 @@ struct Options {
     screenset: Option<String>,
     output: Output,
     headless: bool,
+    /// Where a song old Studio saved is imported to, if it's one.
+    import_to: Option<PathBuf>,
 }
 
 impl Options {
@@ -69,6 +75,7 @@ impl Options {
             screenset: None,
             output: Output::SoundCard,
             headless: !cfg!(feature = "window"),
+            import_to: None,
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
@@ -86,7 +93,13 @@ impl Options {
                     options.join = Some(at.ok_or("--join takes the address another studio said, 127.0.0.1:<port>")?);
                 }
                 "--headless" => options.headless = true,
-                flag if flag.starts_with("--") => return Err(format!("{flag}? studio [<session folder | song.rpp>] [--people 2] [--offline] [--headless]")),
+                "--import-to" => {
+                    let to = args.next().map(PathBuf::from);
+                    options.import_to = Some(to.ok_or("--import-to takes the new session folder an old Studio song is imported into")?);
+                }
+                flag if flag.starts_with("--") => {
+                    return Err(format!("{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline] [--headless]"));
+                }
                 "" => {}
                 path => options.path = Some(PathBuf::from(path)),
             }
@@ -135,7 +148,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
         Some(at) => ConnectionAction::Connect { invite: Invite(at.to_string()) },
         None => {
             if let Some(path) = &options.path {
-                open(&engine, path)?;
+                open(&engine, path, options.import_to.as_deref())?;
             }
             ConnectionAction::Share
         }
@@ -232,18 +245,38 @@ fn start(output: Output) -> Result<Engine, String> {
 }
 
 /// Open `path`: a session folder (made if it isn't there), or a file the
-/// engine imports.
-fn open(engine: &Engine, path: &Path) -> Result<(), String> {
+/// engine imports; a song old Studio saved, imported into `import_to` when
+/// it's given, and refused (the import offered) when it isn't.
+fn open(engine: &Engine, path: &Path, import_to: Option<&Path>) -> Result<(), String> {
+    if let Some(to) = import_to {
+        let report = engine.import_old_session(path, to).map_err(|why| why.to_string())?;
+        eprintln!(
+            "studio: imported {} ({}) into {}: {} actions; {} things it holds aren't carried yet",
+            path.display(),
+            report.format,
+            report.folder,
+            report.actions,
+            report.not_carried.len()
+        );
+        for note in &report.not_carried {
+            eprintln!("studio:   {}: {}", note.place, note.said);
+        }
+        return Ok(());
+    }
     if !path.exists() && path.extension().is_none() {
         engine.new_session(path).map_err(|why| why.to_string())?;
         eprintln!("studio: a new session in {}", path.display());
         return Ok(());
     }
-    match engine.open(path).map_err(|why| why.to_string())? {
-        Open::Session(how, actions) => eprintln!("studio: opened {} ({how:?}, {actions} actions from its text)", path.display()),
-        Open::Imported(not_carried) => {
+    match engine.open(path) {
+        Ok(Open::Session(how, actions)) => eprintln!("studio: opened {} ({how:?}, {actions} actions from its text)", path.display()),
+        Ok(Open::Imported(not_carried)) => {
             eprintln!("studio: imported {} ({} things it holds aren't carried yet)", path.display(), not_carried.len());
         }
+        Err(why @ studio_engine::OpenError::OldSession { .. }) => {
+            return Err(format!("{why}; or run Studio again with `--import-to <new session folder>`"));
+        }
+        Err(why) => return Err(why.to_string()),
     }
     Ok(())
 }
