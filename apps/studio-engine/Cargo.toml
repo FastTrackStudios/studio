@@ -34,6 +34,7 @@ effect-chains.workspace = true
 signal-fx-chain.workspace = true
 # Whoever follows the document: the engine's change log, and batches.
 changes.workspace = true
+mix-snapshot.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 tokio-stream.workspace = true
 session.workspace = true

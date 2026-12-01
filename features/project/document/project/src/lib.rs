@@ -1441,11 +1441,13 @@ from_actions!(
     LiveTracks(LiveTrackAction)
 );
 
-/// What a group comped as one holds, changed: `{"group": 3, "action":
-/// {"action": "keep_comp_stretch", …}}`, the group named by its folder track.
+/// What a group comped as one holds, changed: the action's own fields
+/// and its group, named by its folder track: `{"action": "keep_comp_stretch",
+/// "group": 3, "start": 1, "end": 2, "take": "2"}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompHoldsAction {
     pub group: TrackId,
+    #[serde(flatten)]
     pub action: CompHoldAction,
 }
 

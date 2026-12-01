@@ -42,11 +42,13 @@ pub struct EffectChains {
     chains: Vec<OwnedChain>,
 }
 
-/// A change to one owner's chain. As JSON `{"owner": {"track": 1},
-/// "action": {"action": "bypass_block", "layer": "Main", "block": "7", "bypass": true}}`.
+/// A change to one owner's chain: the chain action's own fields and its
+/// owner. As JSON `{"action": "bypass_block", "owner": {"track": 1},
+/// "layer": "Main", "block": "7", "bypass": true}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EffectsAction {
     pub owner: Owner,
+    #[serde(flatten)]
     pub action: ChainAction,
 }
 

@@ -14570,6 +14570,7 @@ dependencies = [
  "midi-item",
  "midi-item-document",
  "midi-item-player",
+ "mix-snapshot",
  "mixer",
  "offline-device",
  "parameters",

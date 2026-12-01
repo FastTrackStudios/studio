@@ -279,3 +279,11 @@ fn a_batch_is_document_edits_one_to_sixty_four_and_reads_as_sent() {
     };
     assert_eq!(many.check(), Err(BatchError::TooMany { count: MAX_BATCH + 1 }));
 }
+
+#[test]
+fn a_wrapped_action_is_called_by_its_name_with_what_it_is_on() {
+    let held = action(r#"{"action": "keep_comp_stretch", "group": 3, "start": 1.0, "end": 2.0, "take": "2"}"#).expect("comp holds by name");
+    assert_eq!(held.name().to_string(), "comp_holds.keep_comp_stretch");
+    let bypass = action(r#"{"action": "bypass_block", "owner": {"track": 1}, "layer": "Main", "block": "7", "bypass": true}"#).expect("effects by name");
+    assert_eq!(bypass.name().to_string(), "effects.bypass_block");
+}

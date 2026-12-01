@@ -742,6 +742,18 @@ impl Engine {
             Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
+            // Two mixes compared: a variant's, a snapshot's, or the mix as it stands.
+            Action::MixRead(query) => {
+                let state = self.project.state();
+                let mix = mix_snapshot::Mix {
+                    tracks: &state.tracks,
+                    mixer: &state.mixer,
+                    routing: &state.routing,
+                    fx: &state.fx,
+                };
+                let differences = query.answer(&state.mix_variants, &state.snapshots, mix).map_err(Refusal::MixRead)?;
+                Ok(answer(serde_json::to_value(differences)))
+            }
             // The project's effects read as signal chains (its slots, mapped).
             Action::EffectsRead(query) => {
                 let chains = signal_fx_chain::chains_of(&self.project.state().fx).unwrap_or_default();
@@ -792,7 +804,6 @@ impl Engine {
             | Action::Jobs(_)
             | Action::RenderAhead(_)
             | Action::AudioOutput(_)
-            | Action::MixRead(_)
             | Action::Read(
                 ReadAction::GetRooms
                 | ReadAction::GetChart
