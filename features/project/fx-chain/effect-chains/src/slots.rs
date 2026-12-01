@@ -1,5 +1,7 @@
-//! A track's effects are a signal chain: `fx-chain`'s slots and a
-//! `signal` chain, both ways, as pure functions.
+//! The old-data edge: `fx-chain`'s slots and a `signal` chain, both ways,
+//! as pure functions (moved here from `signal-fx-chain`). What reads a
+//! document, a `.session` file, a template or an `.rpp` written with slots
+//! comes through here; so do the slot actions a caller still sends.
 //!
 //! A flat serial chain is a signal chain with one layer ([`signal::MAIN`]):
 //!
@@ -22,7 +24,12 @@
 //! that isn't a slot's number. [`chain_action`] says which `signal` action
 //! each `fx-chain` action is.
 
-use effect_chains::{EffectChains, EffectsAction, OwnedChain};
+use alloc::{
+    string::{String, ToString},
+    vec::Vec,
+};
+
+use crate::{EffectChains, EffectsAction, OwnedChain};
 use fx_chain::{ChainSlots, EffectId, FxAction, FxChains, ParamValue, Slot, SlotId};
 use plugin_host::PluginId;
 use signal::{Block, BlockKind, Chain, ChainAction, MAIN};
@@ -154,7 +161,7 @@ pub fn slots_of(chain: &Chain) -> Result<Vec<Slot>, MappingError> {
 /// from one and an add to the other), and [`MappingError::NotAnEffectId`]
 /// for an effect id that isn't `format:id`.
 pub fn chain_action(action: &FxAction) -> Result<ChainAction, MappingError> {
-    let layer = || MAIN.to_owned();
+    let layer = || String::from(MAIN);
     let block = |id: &SlotId| id.0.to_string();
     Ok(match action {
         FxAction::AddEffect { slot, at, .. } => ChainAction::AddBlock {
@@ -232,7 +239,7 @@ pub fn chains_of(fx: &FxChains) -> Result<EffectChains, MappingError> {
         .map(|owned| {
             Ok(OwnedChain {
                 owner: owned.chain,
-                chain: chain_of(&effect_chains::owner_name(owned.chain), &owned.slots)?,
+                chain: chain_of(&crate::owner_name(owned.chain), &owned.slots)?,
             })
         })
         .collect::<Result<Vec<_>, MappingError>>()?;
@@ -285,6 +292,3 @@ pub fn effects_action(fx: &FxChains, action: &FxAction) -> Result<EffectsAction,
         action: chain_action(action)?,
     })
 }
-
-#[cfg(test)]
-mod tests;

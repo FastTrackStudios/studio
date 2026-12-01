@@ -2572,7 +2572,7 @@ fn a_flat_chain_is_written_as_effects_are_today_and_a_layered_one_round_trips() 
     use effect_chains::{EffectsAction, Owner};
     use signal::{ChainAction, Layer};
     let song = song();
-    let chains = signal_fx_chain::chains_of(&song.fx).expect("the song's effects map");
+    let chains = effect_chains::slots::chains_of(&song.fx).expect("the song's effects map");
     let text = crate::chains_to_text(&chains);
     let effects = |text: &str| {
         let start = text.find("effects (").expect("an effects section");

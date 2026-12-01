@@ -1,13 +1,23 @@
 //! Both ways, and each `fx-chain` action as the `signal` action it is: the
 //! same edit made on either side leaves the same chain.
 
+extern crate std;
+
+use alloc::{
+    string::ToString,
+    vec,
+    vec::Vec,
+};
+
+
 use fx_chain::{Chain as Owner, ChainSlots, EffectId, FxAction, FxChains, ParamValue, Slot, SlotId};
 use item::Items;
 use proptest::prelude::*;
 use signal::{Block, Chain, LayerSend, Layer, Phase};
 use track::{Track, TrackId, Tracks};
 
-use super::*;
+use super::slots::*;
+use crate::EffectChains;
 
 fn slot(n: u64, effect: &str, name: &str) -> Slot {
     Slot::new(SlotId(n), EffectId::new(effect), name)

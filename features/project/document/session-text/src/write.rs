@@ -1031,7 +1031,7 @@ pub fn chains_to_text(chains: &effect_chains::EffectChains) -> String {
     let mut flat = Vec::new();
     let mut layered = Vec::new();
     for owned in chains.chains() {
-        match signal_fx_chain::slots_of(&owned.chain) {
+        match effect_chains::slots::slots_of(&owned.chain) {
             Ok(slots) => flat.extend(slots.into_iter().map(|slot| effect(owned.owner, &slot))),
             Err(_) => {
                 let mut form = mirror::exact_form(&owned.chain);

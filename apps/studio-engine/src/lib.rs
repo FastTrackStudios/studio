@@ -758,7 +758,7 @@ impl Engine {
             }
             // The project's effects read as signal chains (its slots, mapped).
             Action::EffectsRead(query) => {
-                let chains = signal_fx_chain::chains_of(&self.project.state().fx).unwrap_or_default();
+                let chains = effect_chains::slots::chains_of(&self.project.state().fx).unwrap_or_default();
                 let answered = query.answer(&chains).map_err(|why| Refusal::Effects(why))?;
                 Ok(answer(serde_json::to_value(answered)))
             }

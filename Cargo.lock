@@ -4568,6 +4568,8 @@ version = "0.1.0"
 dependencies = [
  "fx-chain",
  "item",
+ "plugin-host",
+ "proptest",
  "schemars",
  "serde",
  "serde_json",
@@ -8610,7 +8612,6 @@ dependencies = [
  "serde_json",
  "show",
  "signal",
- "signal-fx-chain",
  "tempo-map",
  "timebase",
  "track",
@@ -13990,7 +13991,6 @@ dependencies = [
  "serde_json",
  "show",
  "signal",
- "signal-fx-chain",
  "song-chart",
  "song-key",
  "styx-tree",
@@ -14177,20 +14177,6 @@ dependencies = [
  "processor-conformance",
  "signal-dsp",
  "time 0.1.0",
-]
-
-[[package]]
-name = "signal-fx-chain"
-version = "0.1.0"
-dependencies = [
- "effect-chains",
- "fx-chain",
- "item",
- "plugin-host",
- "proptest",
- "signal",
- "thiserror 2.0.21",
- "track",
 ]
 
 [[package]]
@@ -14957,7 +14943,6 @@ dependencies = [
  "signal",
  "signal-dsp",
  "signal-engine",
- "signal-fx-chain",
  "sound-card",
  "sync",
  "synth",

@@ -11,7 +11,7 @@
 //!   [`EffectChains::apply`] and [`EffectsError`].
 //!
 //! A flat chain (one plain layer) is exactly an `fx-chain` slot list, both
-//! ways (`signal-fx-chain`'s `chains_of` and `fx_chains_of`); a chain can
+//! ways ([`slots::chains_of`] and [`slots::fx_chains_of`]); a chain can
 //! also hold layers, modules, macros and the rest, which slots can't.
 //! Moving a block into another owner's chain is a remove and an add.
 #![no_std]
@@ -333,5 +333,9 @@ pub fn action_schema() -> schemars::Schema {
     schemars::schema_for!(EffectsAction)
 }
 
+pub mod slots;
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod slots_tests;

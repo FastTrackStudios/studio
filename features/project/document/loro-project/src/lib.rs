@@ -1227,7 +1227,7 @@ pub fn read_effect_chains(doc: &LoroDoc, there: impl Fn(effect_chains::Owner) ->
     let blocks: Vec<(String, BlockRecord)> = read_records(doc, SIGNAL_BLOCKS);
     if chains.is_empty() && blocks.is_empty() {
         let fx = view(doc).fx;
-        return signal_fx_chain::chains_of(&fx).unwrap_or_default().with_owners(there);
+        return effect_chains::slots::chains_of(&fx).unwrap_or_default().with_owners(there);
     }
     let mut owned: Vec<effect_chains::OwnedChain> = chains
         .into_iter()
@@ -1279,7 +1279,7 @@ mod signal_chains {
             &two_tracks().tracks,
             &two_tracks().items,
         );
-        let chains = signal_fx_chain::chains_of(&fx).unwrap();
+        let chains = effect_chains::slots::chains_of(&fx).unwrap();
         let parallel = EffectsAction {
             owner: Owner::Track(TrackId(1)),
             action: ChainAction::AddLayer {
@@ -1343,7 +1343,7 @@ mod signal_chains {
         ];
         old.execute_all(&actions).unwrap();
         let chains = read_effect_chains(&old.doc, |_| true);
-        assert_eq!(chains, signal_fx_chain::chains_of(&old.state().fx).unwrap());
+        assert_eq!(chains, effect_chains::slots::chains_of(&old.state().fx).unwrap());
         assert_eq!(chains.block(7).map(|(owner, layer, _)| (owner, layer)), Some((Owner::Track(TrackId(1)), MAIN)));
         assert_eq!(chains.block(8).map(|(owner, _, _)| owner), Some(Owner::Master));
     }

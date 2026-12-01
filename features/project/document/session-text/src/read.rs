@@ -1941,7 +1941,7 @@ pub fn read_chains(text: &str) -> Result<effect_chains::EffectChains> {
     }
     let mut chains = Vec::new();
     for (owner, slots) in flat {
-        let chain = signal_fx_chain::chain_of(&effect_chains::owner_name(owner), &slots).map_err(|_| {
+        let chain = effect_chains::slots::chain_of(&effect_chains::owner_name(owner), &slots).map_err(|_| {
             reader.error(None, Problem::NotKept {
                 what: "effect",
                 why: "its effect id isn't `format:id`",

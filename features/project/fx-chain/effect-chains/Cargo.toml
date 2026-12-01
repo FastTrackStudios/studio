@@ -11,12 +11,14 @@ kind = "contract"
 
 [dependencies]
 fx-chain.workspace = true
+plugin-host.workspace = true
+track.workspace = true
+item.workspace = true
 signal.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-track.workspace = true
-item.workspace = true
+proptest = "1"
 serde_json.workspace = true
