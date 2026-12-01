@@ -33,7 +33,9 @@ in
 {
   # The sound card (features/engine/devices/sound-card) is cpal, which links
   # ALSA on Linux and finds it with pkg-config. Today's Studio adds the same.
-  packages = with pkgs; [ pkg-config ] ++ lib.optionals linux [ alsa-lib alsa-lib.dev ];
+  # Tests run under nextest (`just test <crate>`, `.config/nextest.toml`):
+  # each test in its own process, a slow one named at 60 s and stopped.
+  packages = with pkgs; [ pkg-config cargo-nextest ] ++ lib.optionals linux [ alsa-lib alsa-lib.dev ];
 
   env = {
     # The window's loader (blitz-net) builds reqwest with native-tls:

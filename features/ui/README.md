@@ -93,7 +93,7 @@ that changed (or how many pixels, and where, with the new picture written
 beside the old as `.new.png`). To take the new ones:
 
 ```sh
-UPDATE_SNAPSHOTS=1 cargo test -p timeline-view --test gestures
+UPDATE_SNAPSHOTS=1 cargo nextest run -p timeline-view -E 'test(/^gestures::/)'
 ```
 
 Text is drawn in one bundled font (FreeSans), so snapshots are the same on

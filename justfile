@@ -4,9 +4,24 @@
 default:
     @just --list --unsorted
 
-# Every test (seconds once built)
-test:
-    cargo test --workspace
+# Each test in its own process under nextest (`.config/nextest.toml`: a test running
+# 60 s is named, at 3 min stopped), then the doc tests, which nextest doesn't run.
+# `just test studio-engine -E 'test(/^old_render::/)'`: one file's tests.
+# One crate's tests (nextest), then its doc tests
+test crate *args:
+    cargo nextest run -p {{crate}} {{args}}
+    if cargo metadata --no-deps --format-version 1 | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if any(p['name']=='{{crate}}' and any('lib' in t['kind'] or 'proc-macro' in t['kind'] for t in p['targets']) for p in d['packages']) else 1)"; then cargo test --doc -p {{crate}}; fi
+
+# Every test in the workspace, the same way: nextest, then the doc tests
+test-all *args:
+    cargo nextest run --workspace {{args}}
+    cargo test --doc --workspace
+
+# A crate whose tests are in more than one file in tests/ gets them as one binary
+# (tests/it/), each file a module; `--check` says whether it's needed.
+# Make each crate's test files one binary: run after adding a test file
+test-binaries *args:
+    python3 scripts/one-test-binary.py {{args}}
 
 # Clippy for every target, warnings as errors, and the crate layout rules
 check:
@@ -18,7 +33,11 @@ fmt:
     cargo fmt --all -- --check
 
 # What CI runs, in its order
-ci: fmt check test test-gated
+ci: fmt check test-binaries-checked test-all test-gated
+
+# Fails if a crate's test files aren't one binary yet
+test-binaries-checked:
+    python3 scripts/one-test-binary.py --check
 
 # Add a crate: `just new contract tempo-map project/tempo`, `just new impl transport-engine project/transport`
 new kind name feature="":

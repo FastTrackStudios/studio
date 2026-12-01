@@ -17,10 +17,11 @@ of the swap gate in the plan is met.
 ## Commands
 
 ```sh
-just test        # every test, in seconds
+just test <crate>   # one crate's tests under nextest, then its doc tests
+just test-all       # every test in the workspace, the same way
 just check       # clippy for every target with -D warnings, and cargo xtask layout
 just fmt         # cargo fmt --all -- --check
-just ci          # fmt, check, test: what CI runs
+just ci          # fmt, check, the tests: what CI runs
 just new <kind> <name> [<area>/<feature>]    # a new crate, in the right folder
 just rebuilds    # how many crates recompile when each crate is edited
 just engine      # run the engine (it exports to the collector on :4318)
@@ -31,6 +32,29 @@ otherwise `devenv shell -- <cmd>`): Rust 1.99.1, mold, just, and kache as
 the rustc wrapper. Check `rustc --version` says 1.99.1 before a long build.
 Never set `RUSTFLAGS`, `CARGO_TARGET_DIR` or `RUSTC_WRAPPER`, and keep the
 target directory named `target`, or kache stops sharing builds.
+
+## Tests
+
+- **One integration test binary per crate.** A crate's files in `tests/`
+  are modules of `tests/it/main.rs` (`tests/it/<file>.rs`), so a crate's
+  tests link the graph once. Add a test file to `tests/` and run
+  `just test-binaries` (`scripts/one-test-binary.py`): it moves it in.
+  `just ci` fails while one is left outside. Kept as their own targets:
+  a test that needs a feature (`[[test]]` with `required-features`, run
+  by `just test-gated`) and the tests that write a generated document
+  (`coverage`, `served`, `reference`, `showcase`, `charts`).
+- **nextest**, every test in its own process (`.config/nextest.toml`):
+  a test still running after 60 s is named, and stopped at 3 minutes.
+  One file's tests: `cargo nextest run -p <crate> -E 'test(/^<file>::/)'`
+  (what `--test <file>` was). Doc tests: `cargo test --doc -p <crate>`.
+- A test that measures against the clock or loads every core goes in the
+  `machine` group in `.config/nextest.toml` (alone on the machine).
+- One counting allocator per binary: `architect::rt::count_allocations!()`
+  or `dsp_core::install_counting_allocator!()` once in `main.rs` (the
+  script puts it there); one of the tests' own must also count for the
+  other (`architect::rt::__count_allocator_call()`), and count only on
+  the thread that asks. Plain `cargo test` runs a crate's tests as threads
+  of one process: nothing may assume a process of its own.
 
 ## Folders follow kinds
 

@@ -15,5 +15,5 @@ signal-fx `REVERB_PARAMS` ids 0–38 cover the full surface.
 Cab Filter deliberately skipped (rig-level NAM/cab exists).
 
 Verification: `cargo test -p reverb-dsp` (92 tests) +
-`cargo test -p reverb-dsp --release --test ir_metrics` +
+`cargo nextest run -p reverb-dsp --release -E 'test(/^ir_metrics::/)'` +
 `cargo check --workspace`, all green at merge time.

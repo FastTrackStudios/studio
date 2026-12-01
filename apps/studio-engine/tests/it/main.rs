@@ -1,0 +1,63 @@
+//! `studio-engine`'s integration tests, one binary (`cargo nextest run -p studio-engine`).
+//! Each module is the test file of its name: `cargo nextest run
+//! -p studio-engine -E 'test(/^<file>::/)'` runs one file's tests.
+//! Written by `scripts/one-test-binary.py`: add a file to `tests/`, run it.
+
+mod automation;
+mod chains;
+mod chart;
+mod device;
+mod device_hosts;
+mod editing;
+mod effects;
+mod engine;
+mod export;
+mod graph;
+mod guide;
+mod history;
+mod hosted_latency;
+mod input_monitoring;
+mod instruments;
+mod levels;
+mod lighting;
+mod live_taps;
+mod media_pin;
+mod midi;
+mod midi_in;
+mod midi_out;
+mod midi_record;
+mod no_allocation;
+mod offline;
+mod old_ahead;
+mod old_locate_pdc;
+mod old_parallel;
+mod old_pdc;
+mod old_perf;
+mod old_render;
+mod old_render_graph;
+mod old_sessions;
+mod old_sleep;
+mod old_support;
+mod peaks;
+mod perf;
+mod plugins;
+mod prepare;
+mod presets;
+mod project;
+mod readings;
+mod recording;
+mod recording_latency;
+mod render;
+mod render_copies;
+mod rooms;
+mod sends;
+mod session;
+mod setlist;
+mod signal;
+mod signal_live;
+mod signal_view;
+mod streaming;
+mod surface_meters;
+mod video;
+mod video_capture;
+mod video_linked;

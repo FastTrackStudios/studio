@@ -1,0 +1,53 @@
+# How the workspace's tests run: `just test <crate>` (`cargo nextest run -p
+# <crate>` and its doc tests), `just test-all`. One integration test binary
+# per crate (`tests/it/`), every test in its own process.
+
+[profile.default]
+# Every failure is seen in one run, not just the first.
+fail-fast = false
+retries = 0
+# A test still running after 60 s is named ("SLOW"), so a hang says which
+# test it is; after three periods (3 min) it is stopped and fails. The
+# slowest tests here take seconds (the two-process run about one, the
+# real-time device checks two, the no-allocation sweep under load the
+# longest at about 20): a minute is far past any of them, and three is
+# still short enough that a hung run ends on its own well inside CI's.
+slow-timeout = { period = "60s", terminate-after = 3, grace-period = "10s" }
+# A test that leaves a child process holding its output is named too.
+leak-timeout = "500ms"
+
+# Tests that measure against the clock, or load every core on purpose,
+# need the machine to themselves: one at a time (`max-threads = 1`), and
+# each taking every test slot while it runs (`threads-required`), so
+# nothing else runs beside it. A file is the module of its name in its
+# crate's one binary (`test(/^<file>::/)`); a crate with one test file is
+# all of its integration tests (`kind(test)`).
+[test-groups]
+machine = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = '''
+package(null-device)
+| (package(studio-engine) & test(/^device::/) & test(/no_dropout/))
+| (package(studio-engine) & test(/^no_allocation::/))
+| (package(studio-engine) & test(/^recording::/))
+| (package(studio-engine) & test(/^perf::/))
+| (package(studio) & test(/^two_processes::/))
+| (package(studio) & test(/^socket_session::/))
+| (package(audio-item-player) & test(/^streaming::/))
+| (package(video-item-player) & test(/^play::/))
+| (package(clap-host) & test(/^host::/))
+| (package(recorder) & kind(test))
+| (package(graph-engine) & test(/^workers::/))
+| (package(hits-dsp) & test(/^unbreakable::/))
+'''
+test-group = "machine"
+threads-required = "num-test-threads"
+
+# CI: the same, no retries, and a JUnit report (target/nextest/ci/junit.xml).
+[profile.ci]
+fail-fast = false
+retries = 0
+
+[profile.ci.junit]
+path = "junit.xml"

@@ -1,6 +1,6 @@
 # The MIDI editor, gesture by gesture
 
-One clip per gesture, made by `UPDATE_CLIPS=1 cargo test -p midi-editor-view --test interactions` from `apps/showcase/midi-editor.styx`: real pointer and modifier events through the editor on the `midi` fixture, the held keys in the key badge. *Not yet* is a gesture the editor can't do yet (the run says why).
+One clip per gesture, made by `UPDATE_CLIPS=1 cargo nextest run -p midi-editor-view -E 'test(/^interactions::/)'` from `apps/showcase/midi-editor.styx`: real pointer and modifier events through the editor on the `midi` fixture, the held keys in the key badge. *Not yet* is a gesture the editor can't do yet (the run says why).
 
 34 of 34 gestures done.
 

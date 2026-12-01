@@ -181,7 +181,7 @@ other workers' builds. Debug build (the dev profile, opt-level 1), as step 1.
 items, three minutes), fading in and out over 10 ms, reading four stereo
 float WAVs; metronome off; 256-frame blocks; offline output, rendered with
 `Engine::render_into` (no WAV encoding):
-`cargo test -p studio-engine --test perf -- --ignored --nocapture` (three runs).
+`cargo nextest run -p studio-engine -E 'test(/^perf::/)' --run-ignored only --no-capture` (three runs).
 
 | What | Number |
 |---|---|
@@ -213,7 +213,7 @@ track; it isn't timed yet.
 | What | Time | Command |
 |---|---|---|
 | Step 2's crates and the engine (115 tests), warm | 4.6 s (three runs: 14.7, 4.6, 4.6) | `cargo test -p track -p track-conformance -p track-fader -p item -p audio-item -p audio-item-document -p audio-item-player -p media -p media-conformance -p media-store -p project -p project-conformance -p project-document -p studio-engine -p engine` |
-| Of which: 100 copies, 600 edits, a fifth of messages lost | 3.2 s | `cargo test -p project-document --test collaboration` |
+| Of which: 100 copies, 600 edits, a fifth of messages lost | 3.2 s | `cargo nextest run -p project-document -E 'test(/^collaboration::/)'` |
 | Every test in the workspace, warm | 70 s | `just test` |
 
 `just test` is now dominated by other ports' tests (`tests/stability.rs` 21 s,
@@ -256,7 +256,7 @@ no display) in every test; frames are ticked by the test.
 ### Moving the pointer re-renders nothing but the pointer
 
 ```text
-$ cargo test -p studio --test rerenders -- --nocapture
+$ cargo nextest run -p studio -E 'test(/^rerenders::/)' --no-capture
 over 120 pointer moves and frames:
   the mover's window [root 0, arrangement 0, mixer 0, transport 0, pointer 120, others 0]
   the other window   [root 0, arrangement 0, mixer 0, transport 0, pointer 0,  others 60]
@@ -271,7 +271,7 @@ extra render per two seconds per person.
 ### Two people and the engine over a lossy network
 
 ```text
-$ cargo test -p studio --test together everyone -- --nocapture
+$ cargo nextest run -p studio -E 'test(/^together::/) & test(/everyone/)' --no-capture
 convergence: 120 edits by 3 people, the engine following; 95 deliveries lost of the
 157 frames sent (most to 3 others) before repair; 3 heartbeat rounds to agree;
 194 frames sent in all
@@ -280,7 +280,7 @@ convergence: 120 edits by 3 people, the engine following; 95 deliveries lost of 
 ### Playing offline, through the window's transport action
 
 ```text
-$ cargo test -p studio --test app -- --nocapture
+$ cargo nextest run -p studio -E 'test(/^app::/)' --no-capture
 multitrack-click.RPP, 2 s:  graph: 375 blocks, load 0.1%, peak 1.2%, p99 8 us, 0 over budget
 session folder, 1 s:         graph: 188 blocks, load 0.1%, peak 4.8%, p99 32 us, 0 over budget
 ```
@@ -326,7 +326,7 @@ on every par with a quarter-second fade, so every DMX frame changes every
 par. 40 DMX frames a second; blocks of 256 frames at 48 kHz.
 
 ```text
-$ cargo test -p show-engine --test cost -- --nocapture
+$ cargo nextest run -p show-engine -E 'test(/^cost::/)' --no-capture
 | fixtures | universes | cook, per DMX frame | play, per 256-frame block | play, a block with a frame that changes | events in it |
 |---|---|---|---|---|---|
 | 8 | 1 | 27 µs | 84 ns | 0.4 µs | 24 |
@@ -346,7 +346,7 @@ Bye Bye Bye's shipped cue list at the Norco venue (69 fixtures on two
 universes, the shipped profile's effects and looks), a cue a bar at 173 bpm:
 
 ```text
-$ cargo test -p show-engine --test no_alloc a_block -- --nocapture
+$ cargo nextest run -p show-engine -E 'test(/^no_alloc::/) & test(/a_block/)' --no-capture
 Bye Bye Bye at Norco: cooked 30 s (1201 frames) in 1038 ms (865 µs a frame); played 5000 blocks of 256: 71 ns a block, 12927 events
 ```
 
@@ -367,7 +367,7 @@ delay line, made with the graph (one port per lighting track's player, one
 for the outlet). Same machine and conditions as the entry above.
 
 ```text
-$ cargo test -p show-engine --test cost --test no_alloc -- --nocapture
+$ cargo nextest run -p show-engine -E 'test(/^cost::/) | test(/^no_alloc::/)' --no-capture
 | fixtures | universes | cook, per DMX frame | play, per 256-frame block | play, a block with a frame that changes | events in it |
 |---|---|---|---|---|---|
 | 8 | 1 | 31 µs | 82 ns | 0.4 µs | 24 |
@@ -389,7 +389,7 @@ each version swapped in by the processor and the one it replaces given back
 to be freed on the control side. Same machine and conditions as above.
 
 ```text
-$ cargo test -p show-engine --test edit -- --nocapture
+$ cargo nextest run -p show-engine -E 'test(/^edit::/)' --no-capture
 Bye Bye Bye at Norco, 4 min: first cook 7.0 s; an edit at 2:00 on the wire in 107 ms (published after 103 ms), recooked whole in 7.1 s; 50347915 blocks ran meanwhile, the longest 46 µs
 ```
 
@@ -412,7 +412,7 @@ allocating nothing; the processor places each frame's changes on the
 sample it starts on.
 
 ```bash
-devenv shell -- cargo test -q --release -p show-engine --test cost -- --nocapture --test-threads 1
+devenv shell -- cargo nextest run --release -p show-engine -E 'test(/^cost::/)' --no-capture -j 1
 ```
 
 Measured on airlock (M-series Mac mini), release, with other builds
@@ -454,7 +454,7 @@ processor before each block reads (`ShowEngine::offline`,
 ### What the control side rebuilds per change (Norco)
 
 ```bash
-devenv shell -- cargo test -q --release -p show-engine --test cost what_each_change -- --nocapture
+devenv shell -- cargo nextest run --release -p show-engine -E 'test(/^cost::/) & test(/what_each_change/)' --no-capture
 ```
 
 | change | what's rebuilt | control side |
@@ -511,7 +511,7 @@ other builds the whole time.
 | 3 | 2.01 s, 89x | 473%, 25.2 ms | 4 (graph) | fail |
 | 4 | 1.78 s, 101x | 98%, 5.2 ms | 0 | pass |
 
-Command: `cargo test --release -p studio-engine --test perf -- --ignored --nocapture`.
+Command: `cargo nextest run --release -p studio-engine -E 'test(/^perf::/)' --run-ignored only --no-capture`.
 
 So at load 50+ on 32 threads the bound fails about half the time, by the
 whole graph block (the thread descheduled), never by one processor's own

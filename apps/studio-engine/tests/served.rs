@@ -59,8 +59,12 @@ const HEARD: &[(&str, &str)] = &[
 /// Whether the test a [`HEARD`] line names is there.
 fn proved(by: &str) -> bool {
     let Some((file, test)) = by.split_once(": ") else { return false };
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join(file);
-    std::fs::read_to_string(path).is_ok_and(|text| text.contains(&format!("fn {test}(")))
+    // A test file is in tests/it/ (one binary for the crate's tests), or
+    // its own target in tests/.
+    let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
+    [tests.join("it").join(file), tests.join(file)]
+        .iter()
+        .any(|path| std::fs::read_to_string(path).is_ok_and(|text| text.contains(&format!("fn {test}("))))
 }
 
 /// What the dispatch refuses as not served (a contract, or one action by
