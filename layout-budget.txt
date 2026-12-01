@@ -38,7 +38,6 @@
    3 chart-heard
   22 chart-midi
   20 chart-reader
-   0 chart-view
   36 chord-chart
    0 chord-chart-view
    0 clap-extensions

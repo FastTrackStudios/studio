@@ -2432,15 +2432,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chart-view"
-version = "0.1.0"
-dependencies = [
- "chart",
- "dioxus",
- "dioxus-ssr",
-]
-
-[[package]]
 name = "chord-chart"
 version = "0.1.0"
 dependencies = [
