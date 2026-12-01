@@ -1,21 +1,6 @@
-                          div [data-track=1201 data-track-name=Lights] @343,1015 11497x70
-                          div [data-item=1202 data-item-name=Lighting data-item-track-name=Lights data-selected=false] @343,1016 1600x67
-                            div [data-edge=start] @344,1017 6x65
-                            div [data-edge=end] @1936,1017 6x65
-                            div [data-fade=in] @344,1017 8x6
-                            div [data-fade=out] @1934,1017 8x6
-                            div [data-light-clip=Blue wash data-light-lane=1] @344,1030 400x11
-                              div [] @348,1031 41x11 "Blue wash"
-                            div [data-light-clip=Red data-light-lane=1] @744,1030 400x11
-                              div [] @748,1031 17x11 "Red"
-                            div [data-light-clip=Amber data-light-lane=1] @1144,1030 400x11
-                              div [] @1148,1031 27x11 "Amber"
-                            div [data-light-clip=Blue wash data-light-lane=1] @1544,1030 400x11
-                              div [] @1548,1031 41x11 "Blue wash"
-                            div [data-light-clip=Sweep left data-light-lane=2] @344,1043 800x12
-                              div [] @348,1044 42x12 "Sweep left"
-                            div [data-light-clip=Sweep right data-light-lane=2] @1144,1043 800x12
-                              div [] @1148,1044 47x12 "Sweep right"
-                            div [data-light-clip=Sky data-light-lane=4] @344,1070 1600x11
-                              div [] @348,1071 15x11 "Sky"
-                            div [] @344,1017 1600x13 "Lighting"
+                          div [data-track=1201 data-track-name=Lights] @343,1008 11497x71
+                          div [data-item=1202 data-item-name=Lighting data-item-track-name=Lights data-selected=false] @343,1009 1600x67
+                            div [data-edge=start] @343,1009 6x67
+                            div [data-edge=end] @1937,1009 6x67
+                            div [data-fade=in] @343,1009 8x6
+                            div [data-fade=out] @1935,1009 8x6

@@ -28,6 +28,9 @@ const INK: &str = "\u{1}ink";
 pub(super) struct Svg<'a> {
     /// The instance's key: the start of every id it defines.
     key: &'a str,
+    /// The instance's box: a clip that holds all of it clips nothing (the
+    /// `<svg>` is clipped to its box already), so none is written.
+    size: (f64, f64),
     out: String,
     /// `<defs>` content: clip paths and gradients.
     defs: String,
@@ -41,8 +44,8 @@ pub(super) struct Svg<'a> {
 }
 
 impl<'a> Svg<'a> {
-    pub(super) fn new(key: &'a str) -> Self {
-        Self { key, out: String::with_capacity(1024), defs: String::new(), next_id: 0, open: Vec::new(), waiting: Vec::new(), inks: Vec::new() }
+    pub(super) fn new(key: &'a str, size: (f64, f64)) -> Self {
+        Self { key, size, out: String::with_capacity(1024), defs: String::new(), next_id: 0, open: Vec::new(), waiting: Vec::new(), inks: Vec::new() }
     }
 
     /// The view's content for a slot at `at`: written now, in paint order,
@@ -73,7 +76,7 @@ impl<'a> Svg<'a> {
         let inks = self.inks.into_iter().map(|(name, found)| (name, found.unwrap_or_else(|| ink.to_owned()))).collect();
         let defs = if self.defs.is_empty() { String::new() } else { format!("<defs>{}</defs>", self.defs) };
         let svg = format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" style=\"display:block;overflow:visible\">{defs}{body}</svg>",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" style=\"display:block\">{defs}{body}</svg>",
             w = num(width),
             h = num(height)
         );
@@ -162,7 +165,7 @@ impl Canvas for Svg<'_> {
         self.waiting.clear();
         let paint = self.paint(brush, brush_transform);
         let rule = if matches!(rule, Fill::EvenOdd) { " fill-rule=\"evenodd\"" } else { "" };
-        let _ = write!(self.out, "<path d=\"{}\" fill=\"{paint}\"{rule}{}/>", shape.to_svg(), at(transform));
+        let _ = write!(self.out, "<path d=\"{}\" fill=\"{paint}\"{rule}{}/>", path(shape), at(transform));
     }
 
     fn stroke(&mut self, transform: Affine, style: &Stroke, brush: &Brush, shape: &BezPath) {
@@ -186,15 +189,22 @@ impl Canvas for Svg<'_> {
         let _ = write!(
             self.out,
             "<path d=\"{}\" fill=\"none\" stroke=\"{paint}\" stroke-width=\"{}\"{cap}{join}{dash}{}/>",
-            shape.to_svg(),
+            path(shape),
             num(style.width),
             at(transform)
         );
     }
 
     fn push_clip(&mut self, transform: Affine, shape: &BezPath) {
+        let bounds = transform.transform_rect_bbox(shape.bounding_box());
+        if bounds.x0 <= 0.5 && bounds.y0 <= 0.5 && bounds.x1 >= self.size.0 - 0.5 && bounds.y1 >= self.size.1 - 0.5 && shape.elements().len() <= 10 {
+            // The whole box: nothing to clip (a rounded corner is a few
+            // more segments, and is still written).
+            self.open.push(0);
+            return;
+        }
         let id = self.id("c");
-        let _ = write!(self.defs, "<clipPath id=\"{id}\"><path d=\"{}\"{}/></clipPath>", shape.to_svg(), at(transform));
+        let _ = write!(self.defs, "<clipPath id=\"{id}\"><path d=\"{}\"{}/></clipPath>", path(shape), at(transform));
         let _ = write!(self.out, "<g clip-path=\"url(#{id})\">");
         self.open.push(1);
     }
@@ -244,6 +254,45 @@ impl Canvas for Svg<'_> {
     }
 }
 
+/// A path's `d`, its numbers short.
+fn path(shape: &BezPath) -> String {
+    use kurbo::PathEl;
+    let mut d = String::with_capacity(shape.elements().len() * 16);
+    let p = |d: &mut String, pt: kurbo::Point| {
+        d.push_str(&num(pt.x));
+        d.push(',');
+        d.push_str(&num(pt.y));
+    };
+    for el in shape.elements() {
+        match *el {
+            PathEl::MoveTo(a) => {
+                d.push('M');
+                p(&mut d, a);
+            }
+            PathEl::LineTo(a) => {
+                d.push('L');
+                p(&mut d, a);
+            }
+            PathEl::QuadTo(a, b) => {
+                d.push('Q');
+                p(&mut d, a);
+                d.push(' ');
+                p(&mut d, b);
+            }
+            PathEl::CurveTo(a, b, c) => {
+                d.push('C');
+                p(&mut d, a);
+                d.push(' ');
+                p(&mut d, b);
+                d.push(' ');
+                p(&mut d, c);
+            }
+            PathEl::ClosePath => d.push('Z'),
+        }
+    }
+    d
+}
+
 /// `transform` as an attribute, nothing for the identity.
 fn at(transform: Affine) -> String {
     if transform == Affine::IDENTITY { String::new() } else { format!(" transform=\"{}\"", matrix(transform)) }
@@ -262,7 +311,7 @@ pub(super) fn css(color: Color) -> String {
 
 /// A number short: three places, no trailing zeros.
 fn num(v: f64) -> String {
-    let s = format!("{:.3}", if v.abs() < 5e-4 { 0.0 } else { v });
+    let s = format!("{:.2}", if v.abs() < 5e-3 { 0.0 } else { v });
     s.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
@@ -289,13 +338,13 @@ mod tests {
     fn numbers_are_short_and_never_minus_zero() {
         assert_eq!(num(1.0), "1");
         assert_eq!(num(0.25), "0.25");
-        assert_eq!(num(-0.0001), "0");
-        assert_eq!(num(1.23456), "1.235");
+        assert_eq!(num(-0.001), "0");
+        assert_eq!(num(1.23456), "1.23");
     }
 
     #[test]
     fn a_slots_own_fill_is_its_ink_and_is_not_painted() {
-        let mut svg = Svg::new("k");
+        let mut svg = Svg::new("k", (100.0, 100.0));
         let at = Rect::new(0.0, 0.0, 10.0, 4.0);
         svg.slot("peaks", at, "<path d=\"M0 0\" fill=\"currentColor\"/>");
         svg.fill(Affine::IDENTITY, Fill::NonZero, &Brush::Solid(Color::from_rgb8(255, 0, 0)), None, &at.to_path(0.1));
@@ -307,7 +356,7 @@ mod tests {
 
     #[test]
     fn a_slot_with_no_fill_of_its_own_takes_the_default() {
-        let mut svg = Svg::new("k");
+        let mut svg = Svg::new("k", (100.0, 100.0));
         svg.slot("peaks", Rect::new(0.0, 0.0, 10.0, 4.0), "<rect fill=\"currentColor\"/>");
         svg.fill(Affine::IDENTITY, Fill::NonZero, &Brush::Solid(Color::from_rgb8(1, 2, 3)), None, &Rect::new(0.0, 0.0, 3.0, 3.0).to_path(0.1));
         let (out, _) = svg.finish(10.0, 4.0, "gold");
@@ -317,11 +366,22 @@ mod tests {
 
     #[test]
     fn clip_ids_start_with_the_instance_key() {
-        let mut svg = Svg::new("item-7");
+        let mut svg = Svg::new("item-7", (100.0, 100.0));
         svg.push_clip(Affine::IDENTITY, &Rect::new(0.0, 0.0, 1.0, 1.0).to_path(0.1));
         svg.pop();
         let (out, _) = svg.finish(1.0, 1.0, "black");
         assert!(out.contains("id=\"item-7-c1\"") && out.contains("url(#item-7-c1)"), "{out}");
+    }
+
+    #[test]
+    fn a_clip_around_the_whole_box_is_not_written() {
+        let mut svg = Svg::new("k", (10.0, 4.0));
+        svg.push_clip(Affine::IDENTITY, &Rect::new(0.0, 0.0, 10.0, 4.0).to_path(0.1));
+        svg.fill(Affine::IDENTITY, Fill::NonZero, &Brush::Solid(Color::from_rgb8(1, 2, 3)), None, &Rect::new(0.0, 0.0, 3.0, 3.0).to_path(0.1));
+        svg.pop();
+        let (out, _) = svg.finish(10.0, 4.0, "black");
+        assert!(!out.contains("clip"), "{out}");
+        assert!(out.contains("d=\"M0,0L3,0L3,3L0,3Z\""), "short numbers: {out}");
     }
 
     #[test]

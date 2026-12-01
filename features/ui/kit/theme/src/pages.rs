@@ -120,7 +120,7 @@ impl Pages {
     /// when its node has no fill. `None`: no such page.
     pub fn draw(&self, role: &str, size: (f64, f64), values: &Values, key: &str, ink: Color, fill: &mut dyn FnMut(&str, Rect) -> String) -> Option<Drawn> {
         let theme = self.theme_of(role)?;
-        let mut canvas = svg::Svg::new(key);
+        let mut canvas = svg::Svg::new(key, size);
         theme.record_with(role, size, values, &mut canvas, Affine::IDENTITY, &mut |canvas, name, at| {
             let content = fill(name.trim_start_matches('%'), at);
             canvas.slot(name.trim_start_matches('%'), at, &content);
@@ -213,6 +213,24 @@ impl Values {
         self
     }
 
+    /// The fields set, as text that differs when any of them does: what a
+    /// view caches a drawn instance by.
+    #[must_use]
+    pub fn key(&self) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::with_capacity(64);
+        for (slot, value) in self.0.iter().enumerate() {
+            let _ = match value {
+                Value::Missing => continue,
+                Value::Num(n) => write!(out, "{slot}={:x};", n.to_bits()),
+                Value::Bool(b) => write!(out, "{slot}={};", u8::from(*b)),
+                Value::Color(c) => write!(out, "{slot}=#{:?};", c.to_rgba8()),
+                Value::Text(t) => write!(out, "{slot}=\"{}\";", t.replace('"', "\\\"")),
+            };
+        }
+        out
+    }
+
     /// The fields set, by name: what a view's test holds to the spec's
     /// list for its page.
     #[must_use]
@@ -281,6 +299,14 @@ mod tests {
         assert_eq!(asked, [("peaks".to_owned(), Rect::new(2.0, 2.0, 8.0, 8.0))]);
         assert!(drawn.svg.contains("fill=\"#010203\""), "no fill of its own: the default ink: {}", drawn.svg);
         assert_eq!(pages.hit("zz.test", (80.0, 10.0), &Values::new(), kurbo::Point::new(75.0, 5.0)).as_deref(), Some("mute"));
+    }
+
+    #[test]
+    fn values_that_differ_have_different_keys() {
+        let a = Values::new().text("item.name", "Kick").flag("item.selected", false);
+        assert_eq!(a.key(), a.clone().key());
+        assert_ne!(a.key(), a.clone().flag("item.selected", true).key());
+        assert_ne!(a.key(), Values::new().text("item.name", "Kick\";").flag("item.selected", false).key());
     }
 
     #[test]

@@ -261,6 +261,7 @@ pub fn ArrangePreview(
     // Every colour from the window's look (`arrange.*`, `ruler.*`,
     // `grid.*`, the cursors).
     let look = use_look();
+    use_context_provider(painted::PageCache::default);
     let ground = look.arrange.ground.css();
 
     // The lanes area is a REAL scrollable region (native `overflow:scroll`
@@ -757,6 +758,7 @@ fn ArrangeCanvas(
                                 .color("track.color", look.track(own))
                                 .flag("track.has_color", own.is_some()),
                             &format!("env{track}-{lane}"),
+                            Some(&format!("{pixels_per_second}:{points:?}")),
                             &mut |slot, at| if slot == "curve" { curve_svg(&points, at, pixels_per_second) } else { String::new() },
                         );
                         // Where the lane's foot is (the page says): what a
@@ -956,9 +958,14 @@ fn ArrangeItem(
         .num("item.takes", 1.0)
         .num("item.take", 0.0);
     let page = item_page(&item.kind, item.media.is_some());
-    let mut slot_at = None;
-    let drawn = painted::draw_with(&look, page, (w, box_h), &values, &format!("item{}", item.guid), &mut |slot, at| {
-        slot_at = Some(at);
+    // What the slot will hold, named so an unchanged item is drawn once:
+    // its waveform by its points (notes and lights are drawn every time).
+    let content = match (&preview, &wave) {
+        (None, Some(amps)) => Some(format!("wave:{}", hash_of(amps))),
+        (None, None) => Some(String::new()),
+        (Some(_), _) => None,
+    };
+    let drawn = painted::draw_with(&look, page, (w, box_h), &values, &format!("item{}", item.guid), content.as_deref(), &mut |slot, at| {
         match (slot, &preview) {
             ("notes", Some(ItemPreview::Notes(notes))) => notes_svg(notes, item.length.as_seconds() as f32, at),
             ("swatches", Some(ItemPreview::Lights(lights))) => lights_svg(lights, pixels_per_second, at),
@@ -993,7 +1000,7 @@ fn ArrangeItem(
             div { "data-fade": "in", style: "{fade_in} pointer-events:none;" }
             div { "data-fade": "out", style: "{fade_out} pointer-events:none;" }
             // What its slot holds, named for whoever looks for it.
-            if let (Some(at), true) = (slot_at, wave.is_some() && !offline && page == "item.audio") {
+            if let (Some((at, _)), true) = (drawn.slot("peaks"), wave.is_some() && !offline && page == "item.audio") {
                 div {
                     "data-waveform": "{points}",
                     style: "position:absolute; left:{at.x0}px; top:{at.y0}px; width:{at.width()}px; height:{at.height()}px; pointer-events:none;",
@@ -1007,6 +1014,16 @@ fn ArrangeItem(
             }
         }
     }
+}
+
+/// A waveform's points as one number: what a drawn item is cached by.
+fn hash_of(amps: &[f32]) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for amp in amps {
+        amp.to_bits().hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// A number short, for SVG.
@@ -1165,7 +1182,7 @@ fn AutomationItemBlock(item: AutomationItemView, top: f32, height: f32, pixels_p
     let w = (item.length * pixels_per_second).max(8.0);
     let values = Values::new().text("item.name", &item.name).flag("automation.pooled", item.pooled).color("lane.tint", colour);
     let points = item.points.clone();
-    let drawn = painted::draw_with(&look, "automation.item", (w, height - 3.0), &values, &format!("ai{}", item.name), &mut |slot, at| {
+    let drawn = painted::draw_with(&look, "automation.item", (w, height - 3.0), &values, &format!("ai{}", item.name), Some(&format!("{pixels_per_second}:{points:?}")), &mut |slot, at| {
         if slot == "curve" {
             curve_svg(&points, at, pixels_per_second)
         } else {
@@ -1247,6 +1264,7 @@ pub fn ArrangementView(
     media: Vec<(String, f64)>,
 ) -> Element {
     let look = use_look();
+    use_context_provider(painted::PageCache::default);
     let full_w = panel_width(&look);
     let row_w = track_panel_width.map_or(full_w, |width| width.clamp(40.0, full_w));
     // A track's name being typed: this window's only, never sent.
@@ -2200,6 +2218,10 @@ pub fn ArrangementView(
                                 },
                                 envelopes: HashMap::new(),
                                 env_lanes: env_lanes_snapshot,
+                                // What's on screen: the view's scroll and the
+                                // lanes' box. Rows and items outside it (and an
+                                // overscan) aren't mounted.
+                                viewport: Some(((view.scroll * view.zoom) as f32, view.top as f32, arrange_w, h)),
                                 width: content_w,
                                 height: content_h,
                                 pixels_per_second,

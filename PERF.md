@@ -565,3 +565,48 @@ Compiling the view's own crate is most of it, so opt-level 0 there is the cut.
 
 Units compiled from clean (`cargo build -p <p> --message-format=json`,
 counting `compiler-artifact`): `view-bench` 628, `view-bench-join` 696, `studio` 1,134.
+
+## The arrangement drawn by the pack's Frame pages (2026-12-01, rw/frame-arrangement)
+
+Thebattleship, the `test` profile (optimised, with debug info), shared with
+other workers (load in brackets). One frame is a wheel notch (or a playing
+tick) through Blitz headless: the event, Dioxus's render, style and layout
+(`view-test`'s `tick`); the CPU paint (`vello_cpu`) is measured on its own.
+1600×900; golden is the golden session (13 tracks); 100 tracks is
+`view_fixtures::stress(100, 10)` (ten items a track). Before is
+`origin/rewrite` at cfb9469be (the view drawn in code), with the same bench
+file; medians of 60 frames (paint: of 10).
+
+```text
+$ cargo test -p timeline-view --test themes frame_times -- --ignored --nocapture
+```
+
+| | before (load 15, 17) | Frame pages, first cut (load 41, 36) | with the page cache (load 16) | with the cache, culling and lean SVG (load 21) |
+|---|---|---|---|---|
+| golden, scrolling | 11.9, 10.9 ms | 29.6, 18.6 ms | 11.3 ms | 8.5 ms |
+| golden, playing | 1.0, 0.9 ms | 1.9, 1.1 ms | 1.1 ms | 0.7 ms |
+| golden, CPU paint | 79, 67 ms | 96, 72 ms | 68 ms | 64 ms |
+| 100 tracks, scrolling | 89, 92 ms | 205, 171 ms | 123 ms | 69 ms |
+| 100 tracks, playing | 11, 16 ms | 36, 26 ms | 32 ms | 2.5 ms |
+| 100 tracks, CPU paint | 60, 60 ms | 73, 64 ms | 64 ms | 55 ms |
+
+What it cost and what fixed it:
+
+- **First cut**: every render drew every page again (108 page instances a
+  frame on golden, 1,229 at 100 tracks: every lane, grid line, ruler bar,
+  chip and track panel row, and every item, whose props hold a fresh click
+  closure each render), about 30% of a frame; and the SVG was large (17-digit
+  numbers, an identical clip path around every bound node).
+- **The page cache** (`timeline-view`'s `painted::PageCache`): a drawing is
+  kept by everything it depends on (the look, the page, its size, its fields,
+  its key and what its slots hold: an audio item's waveform by a hash of its
+  points), so an unchanged instance costs a lookup. Golden back to parity.
+- **Culling and lean SVG**: the live view now hands its canvas the visible
+  window (the canvas already culled to one; the live view never passed it),
+  and the SVG writer shortens numbers and drops a clip that covers the whole
+  instance. Now faster than before at both sizes.
+
+What Frame could do instead (sent to the Frame worker): keep an instance's
+recorded picture per static field set itself (the cache above is the host
+doing it), keep rectangles as rectangles through `Canvas`, and not wrap each
+bound unit in its own clip.

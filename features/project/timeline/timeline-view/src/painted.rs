@@ -9,6 +9,8 @@
 //! (`dangerous_inner_html`), with its hit areas as empty boxes on top that
 //! carry the `data-` names gestures and scripts find them by.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -17,28 +19,61 @@ use ::theme::pages::{Drawn, Values};
 
 use crate::prelude::*;
 
-/// A page drawn with the look's pages; `None` when no pack draws it (never,
-/// for a page of the spec: FTS's is the base of every pack).
+/// The pages a view has drawn, by everything a drawing depends on (the
+/// look, the page, its size, its fields, its key and what its slots hold):
+/// an instance unchanged since the last render costs a lookup, not a
+/// drawing. Provided by the arrangement's root; a page drawn with none
+/// above it is drawn every time.
+#[derive(Clone, Default)]
+pub(crate) struct PageCache(Rc<RefCell<HashMap<String, Rc<Drawn>>>>);
+
+/// How many drawings a cache keeps before it starts again: a few screens'
+/// worth of instances (a look switched or reloaded leaves its old ones).
+const CACHED: usize = 8_192;
+
+/// A page drawn with the look's pages; an empty drawing when no pack draws
+/// it (never, for a page of the spec: FTS's is the base of every pack).
 pub(crate) fn draw(look: &Look, role: &str, size: (f32, f32), values: &Values, key: &str) -> Rc<Drawn> {
-    draw_with(look, role, size, values, key, &mut |_, _| String::new())
+    draw_with(look, role, size, values, key, Some(""), &mut |_, _| String::new())
 }
 
 /// [`draw`], the view filling the page's slots: `fill` gets each slot's
-/// name and box and returns SVG drawn in `currentColor`.
+/// name and box and returns SVG drawn in `currentColor`. `content` names
+/// what the slots will hold (so a drawing can be reused); `None` draws it
+/// every time.
 pub(crate) fn draw_with(
     look: &Look,
     role: &str,
     size: (f32, f32),
     values: &Values,
     key: &str,
+    content: Option<&str>,
     fill: &mut dyn FnMut(&str, kurbo::Rect) -> String,
 ) -> Rc<Drawn> {
+    let cache = content.and_then(|content| {
+        let cache = try_consume_context::<PageCache>()?;
+        let name = format!("{:p}|{role}|{:x}|{:x}|{key}|{content}|{}", std::ptr::from_ref(look), size.0.to_bits(), size.1.to_bits(), values.key());
+        Some((cache, name))
+    });
+    if let Some((cache, name)) = &cache
+        && let Some(drawn) = cache.0.borrow().get(name)
+    {
+        return drawn.clone();
+    }
     let size = (f64::from(size.0.max(0.0)), f64::from(size.1.max(0.0)));
-    Rc::new(
+    let drawn = Rc::new(
         look.pages
             .draw(role, size, values, key, look.chrome.text, fill)
             .unwrap_or_else(|| Drawn { svg: String::new(), targets: Vec::new(), slots: Vec::new(), inks: Vec::new() }),
-    )
+    );
+    if let Some((cache, name)) = cache {
+        let mut held = cache.0.borrow_mut();
+        if held.len() >= CACHED {
+            held.clear();
+        }
+        held.insert(name, drawn.clone());
+    }
+    drawn
 }
 
 /// The picture of `drawn` at `left, top`, the pointer passing through.
