@@ -31,6 +31,7 @@ use std::{
 };
 
 mod automate;
+pub mod colours;
 mod effects;
 mod heard;
 mod meters;
@@ -2821,6 +2822,20 @@ impl Engine {
     /// actions it took.
     pub fn regenerate_guide(&self) -> Result<usize, PrepareFailed> {
         let actions = prepare::regenerate_guide(&self.project.state(), &self.golden, &self.media)?;
+        let count = actions.len();
+        if count > 0 {
+            self.project.execute_all(actions)?;
+        }
+        Ok(count)
+    }
+
+    /// Tracks renamed since `before` (their names then: [`colours::names`])
+    /// take their new name's colour from the golden template, unless their
+    /// colour was chosen by hand: one step, announced like any edit. How many
+    /// tracks were recoloured.
+    pub fn recolour_renamed(&self, before: &[(track::TrackId, String)]) -> Result<usize, project::ProjectError> {
+        let Ok(template) = self.golden.template() else { return Ok(0) };
+        let actions = colours::recolour(before, &self.project.state(), &template);
         let count = actions.len();
         if count > 0 {
             self.project.execute_all(actions)?;
