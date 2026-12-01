@@ -16257,6 +16257,7 @@ dependencies = [
  "progress-view",
  "project",
  "recording",
+ "render",
  "serde",
  "serde_json",
  "session",
@@ -16264,6 +16265,7 @@ dependencies = [
  "setlist",
  "show",
  "showcase-kit",
+ "signal",
  "signal-view",
  "signal-view-model",
  "stage-picture",
@@ -16510,6 +16512,7 @@ dependencies = [
  "video-item-player",
  "video-outlet",
  "video-recorder",
+ "view-fixtures",
 ]
 
 [[package]]

@@ -181,7 +181,18 @@ pub struct Screen {
     /// The session's media files and their lengths (seconds): the
     /// arrangement's media browser. Looked at every [`MEDIA_EVERY_FRAMES`].
     pub media: Signal<Vec<(String, f64)>>,
+    /// What the engine's taps heard of the chain the Signal panel shows
+    /// (None: no engine here, or no panel), read every [`LIVE_EVERY_FRAMES`].
+    pub live: Signal<Option<signal_view::Live>>,
+    taps: Rc<RefCell<crate::live::Taps>>,
+    /// The signal presets the engine keeps, looked at every [`PRESETS_EVERY_FRAMES`].
+    pub presets: Signal<signal::Presets>,
 }
+
+/// How often the Signal panel's taps are read: fifteen times a second.
+const LIVE_EVERY_FRAMES: u64 = 4;
+/// How often the window looks at the engine's presets: twice a second.
+const PRESETS_EVERY_FRAMES: u64 = 30;
 
 /// How often the window looks at the session's media folder: half a second.
 const MEDIA_EVERY_FRAMES: u64 = 30;
@@ -235,6 +246,9 @@ impl Screen {
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
             media: Signal::new(Vec::new()),
+            live: Signal::new(None),
+            taps: Rc::default(),
+            presets: Signal::new(signal::Presets::default()),
             platform,
         }
     }
@@ -831,6 +845,12 @@ impl Screen {
         self.redraw();
         self.follow_transport();
         self.follow_levels();
+        if frame.is_multiple_of(LIVE_EVERY_FRAMES) {
+            self.follow_live();
+        }
+        if frame.is_multiple_of(PRESETS_EVERY_FRAMES) {
+            self.follow_presets();
+        }
         let report = if self.platform.presents {
             self.meter.borrow_mut().due(now * 1_000.0)
         } else {
@@ -852,6 +872,35 @@ impl Screen {
             report.report();
             let mut perf = self.perf;
             perf.set(Some(report));
+        }
+    }
+
+    /// The Signal panel shows `shown`'s chain now (none: it's gone).
+    pub fn show_chain(&self, shown: Option<crate::live::Shown>) {
+        self.taps.borrow_mut().want(shown);
+    }
+
+    /// The Signal panel's taps opened, closed and read (with an engine here).
+    fn follow_live(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let read = {
+            let engine = hub.borrow().engine().clone();
+            self.taps.borrow_mut().follow(&engine, &self.project.peek())
+        };
+        let mut live = self.live;
+        if *live.peek() != read {
+            live.set(read);
+        }
+    }
+
+    /// The engine's presets, set when they changed (a save here or in
+    /// another window).
+    fn follow_presets(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let now = hub.borrow().engine().presets();
+        let mut presets = self.presets;
+        if *presets.peek() != now {
+            presets.set(now);
         }
     }
 
@@ -1095,6 +1144,9 @@ pub const LAYOUTS: [(&str, Holds); 11] = [
     ),
     // 7: the selected track's signal chain over the mixer (pick a track in
     // the mixer), under the progress bar: old Studio's Signal screenset.
+    // Played through live: its meters between blocks and its output's
+    // spectrum from the engine's taps; the mixer's FX slots open the same
+    // faces.
     (
         "Signal",
         Holds {
@@ -1355,7 +1407,8 @@ fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<()
 }
 
 /// The selected track's signal chain (the first track's when none is
-/// selected): its lanes, faces, browser and presets.
+/// selected): its lanes, faces, browser and presets; with the engine here,
+/// what its taps hear between the blocks (`live`).
 #[component]
 fn SignalPanelHere() -> Element {
     let screen: Screen = use_context();
@@ -1366,6 +1419,35 @@ fn SignalPanelHere() -> Element {
     let whose = track.map_or(effect_chains::Owner::Master, effect_chains::Owner::Track);
     let running = screen.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
+    // The chain shown, for the taps: a plain chain is tapped out of each
+    // block; one the engine runs as one node only before its effects.
+    let shown = track.map(|track| {
+        let chain = project.effects.chain(effect_chains::Owner::Track(track));
+        let plain = chain.is_some_and(|chain| chain.lanes.len() == 1 && chain.lanes[0].modules.is_empty());
+        let blocks = if plain { chain.map_or(0, |chain| chain.lanes[0].blocks.len() as u32) } else { 0 };
+        crate::live::Shown { track, blocks }
+    });
+    let wanting = screen.clone();
+    use_effect(use_reactive!(|shown| wanting.show_chain(shown)));
+    let leaving = screen.clone();
+    use_drop(move || leaving.show_chain(None));
+    let live = screen.live;
+    let tapped = use_memo(move || live.read().clone().unwrap_or_default());
+    let has_engine = screen.platform.hub.is_some();
+    if has_engine {
+        use_context_provider(|| signal_view::LiveTaps(tapped.into()));
+    }
+    let presets: Vec<signal_view::PresetEntry> = {
+        let kept = screen.presets.read();
+        let entry = |id: &signal::PresetId, name: &str, level| signal_view::PresetEntry { id: id.0.clone(), name: name.to_owned(), level };
+        kept.blocks
+            .iter()
+            .map(|preset| entry(&preset.id, &preset.name, "block"))
+            .chain(kept.modules.iter().map(|preset| entry(&preset.id, &preset.name, "module")))
+            .chain(kept.layers.iter().map(|preset| entry(&preset.id, &preset.name, "layer")))
+            .chain(kept.chains.iter().map(|preset| entry(&preset.id, &preset.name, "chain")))
+            .collect()
+    };
     rsx! {
         div { style: "position:relative; width:100%; height:100%; overflow:auto; padding:8px; background:#141417;",
             signal_view::ChainEditor {
@@ -1373,8 +1455,9 @@ fn SignalPanelHere() -> Element {
                 whose,
                 registry,
                 catalog,
-                form: face_form::FormFactor::Rack { units: 2 },
+                form: face_form::FormFactor::Pedal,
                 execute,
+                presets,
             }
         }
     }
