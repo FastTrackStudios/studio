@@ -21,7 +21,7 @@ mod page;
 mod text;
 
 pub use page::page_of;
-pub use text::edit_text;
+pub use text::{edit_text, reads};
 
 use chart::{ChartAction, ChartPage, ChartRefusal};
 use item::{Item, ItemAction};
@@ -46,6 +46,30 @@ pub fn chart_text(project: &ProjectState, title: &str) -> Option<String> {
     canonical(&shown.summary.text)
 }
 
+/// The chart as its author wrote it, for the text mode: the `.kf` the
+/// chart item keeps beside its MIDI (`midi_conventions::chart::SOURCE`,
+/// written whenever a text is laid) when it still says what the MIDI says
+/// (the same `chart_midi::shape`), else [`chart_text`]. So what was typed
+/// comes back as typed (its lines, comments, `x2` and `%`) until the chart
+/// is changed some other way; then it is the MIDI's text again, one bar a
+/// line (#946 patches the source in place instead).
+///
+/// OWNER #946 Q1 (store the text's form with the chart item, checked
+/// against the MIDI): built on the recommendation, yes. If the answer is
+/// no, this is `chart_text` and the text mode shows the MIDI's text only.
+pub fn chart_source(project: &ProjectState, title: &str) -> Option<String> {
+    let midi = chart_text(project, title)?;
+    let stored = chart_item(project).and_then(|item| match item.data.get(midi_conventions::chart::SOURCE) {
+        Some(item::KindValue::Text(text)) => Some(text.clone()),
+        _ => None,
+    });
+    let same = |a: &str, b: &str| {
+        let shape = |text: &str| keyflow_lang::text::chart::parse_chart(text).ok().map(|chart| chart_midi::shape::shape(&chart));
+        matches!((shape(a), shape(b)), (Some(a), Some(b)) if a == b)
+    };
+    Some(stored.filter(|stored| same(stored, &midi)).unwrap_or(midi))
+}
+
 /// `text` as `chart_midi` writes it back: what it holds, one bar a line.
 fn canonical(text: &str) -> Option<String> {
     let chart = keyflow_lang::text::chart::parse_chart(text).ok()?;
@@ -66,11 +90,18 @@ pub fn page(project: &ProjectState, title: &str) -> ChartPage {
 ///
 /// [`ChartRefusal`]: the chart's rule, or a text the edit can't make.
 pub fn edit(project: &ProjectState, title: &str, action: &ChartAction, fresh: &mut dyn FnMut() -> u64) -> Result<Vec<ProjectAction>, ChartRefusal> {
+    // A whole text: read, then laid over the song as any chart is. A song
+    // with no chart gets one.
+    if let ChartAction::SetChartText { text } = action {
+        text::reads(text)?;
+        let applied = chart_apply::apply(text, title, project, fresh).map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
+        return Ok(in_place(project, applied.actions, Relays::of(action)));
+    }
     let text = chart_text(project, title).ok_or(ChartRefusal::NoChart)?;
-    let page = page_of(&text, &project.tempo, title).map_err(|why| ChartRefusal::DoesNotRead { why })?;
+    let page = page_of(&text, &project.tempo, title).map_err(|why| ChartRefusal::does_not_read(why))?;
     page.check(action)?;
     let edited = edit_text(&text, action)?;
-    let applied = chart_apply::apply(&edited, title, project, fresh).map_err(|why| ChartRefusal::DoesNotRead { why: why.to_string() })?;
+    let applied = chart_apply::apply(&edited, title, project, fresh).map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
     Ok(in_place(project, applied.actions, Relays::of(action)))
 }
 
@@ -81,7 +112,7 @@ pub fn edit(project: &ProjectState, title: &str, action: &ChartAction, fresh: &m
 ///
 /// [`ChartRefusal::DoesNotRead`]: the text isn't a chart.
 pub fn begin(project: &ProjectState, title: &str, text: &str, fresh: &mut dyn FnMut() -> u64) -> Result<Vec<ProjectAction>, ChartRefusal> {
-    let applied = chart_apply::apply(text, title, project, fresh).map_err(|why| ChartRefusal::DoesNotRead { why: why.to_string() })?;
+    let applied = chart_apply::apply(text, title, project, fresh).map_err(|why| ChartRefusal::does_not_read(why.to_string()))?;
     Ok(in_place(project, applied.actions, Relays::default()))
 }
 
@@ -102,6 +133,8 @@ impl Relays {
                 Relays { sections: true, key: true }
             }
             ChartAction::SetKey { .. } => Relays { sections: false, key: true },
+            // A whole new text may change anything its bars and keys say.
+            ChartAction::SetChartText { .. } => Relays { sections: true, key: true },
             ChartAction::SetChord { .. } | ChartAction::SetRest { .. } | ChartAction::SetPush { .. } | ChartAction::SetLyric { .. } => Relays::default(),
         }
     }

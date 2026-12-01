@@ -94,3 +94,20 @@ fn actions_read_as_json() {
     assert_eq!(action, ChartAction::SetChord { bar: 3, beat: 1, chord: "Em7".into() });
     assert!(action_schema().as_object().is_some());
 }
+
+#[test]
+fn a_whole_text_passes_the_page_s_rule_even_with_no_chart() {
+    let text = ChartAction::SetChartText { text: "Song\n120bpm 4/4\n\nVS 1\nG\n".into() };
+    assert_eq!(page().check(&text), Ok(()));
+    assert_eq!(ChartPage::default().check(&text), Ok(()), "a song with no chart may be given one");
+    assert_eq!(ChartPage::default().check(&ChartAction::SetRest { bar: 1, beat: 1 }), Err(ChartRefusal::NoChart));
+}
+
+#[test]
+fn a_text_that_does_not_read_says_where() {
+    let at = ChartRefusal::DoesNotRead { line: 3, column: 7, why: "unclosed (".into() };
+    assert_eq!(at.to_string(), "the chart this makes doesn't read at line 3, column 7: unclosed (");
+    assert_eq!(ChartRefusal::does_not_read("no bars").to_string(), "the chart this makes doesn't read: no bars");
+    let old: ChartRefusal = serde_json::from_str(r#"{"error":"does_not_read","why":"no bars"}"#).expect("a refusal saved before it had a place still reads");
+    assert_eq!(old, ChartRefusal::does_not_read("no bars"));
+}
