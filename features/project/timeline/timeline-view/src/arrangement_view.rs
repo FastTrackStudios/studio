@@ -433,6 +433,9 @@ fn ArrangeCanvas(
     /// `MM_CTX_ITEMLOWER_CLK` / `MM_CTX_TRACK_CLK` defaults.
     #[props(default)]
     on_item_click: Option<EventHandler<Option<String>>>,
+    /// Items someone else has selected, by guid, with their colour.
+    #[props(default)]
+    outlined: Vec<(String, u16)>,
 ) -> Element {
     let t = crate::theme::Theme::default();
     let bar_line = t.chrome.surface_sunken.shade(-0.18).css();
@@ -582,6 +585,7 @@ fn ArrangeCanvas(
                                 height: row_h,
                                 pixels_per_second,
                                 preview: previews.get(&item.guid).cloned(),
+                                outline: outlined.iter().find(|(guid, _)| *guid == item.guid).map(|(_, hue)| *hue),
                                 on_click: move |guid: String| {
                                     if let Some(cb) = on_item_click {
                                         cb.call(Some(guid));
@@ -714,6 +718,9 @@ fn ArrangeItem(
     /// non-interactive item (`MainWindowPreview`'s screenshot use).
     #[props(default)]
     on_click: Option<EventHandler<String>>,
+    /// Someone else has it selected: their colour (a hue, 0 to 359).
+    #[props(default)]
+    outline: Option<u16>,
 ) -> Element {
     let t = crate::theme::Theme::default();
     let left = item.position.as_seconds() as f32 * pixels_per_second;
@@ -730,10 +737,10 @@ fn ArrangeItem(
             ))
         })
         .unwrap_or(t.signal.neutral_track);
-    let edge = if item.selected {
-        t.chrome.selected.css()
-    } else {
-        body.shade(-0.45).css()
+    let edge = match (item.selected, outline) {
+        (true, _) => t.chrome.selected.css(),
+        (false, Some(hue)) => format!("hsl({hue} 70% 60%)"),
+        (false, None) => body.shade(-0.45).css(),
     };
     let ink = body.shade(0.6).css();
     let alpha = if item.muted { 0.45 } else { 1.0 };
@@ -1166,7 +1173,25 @@ pub fn ArrangementView(
     /// `TopToolbar` ahead of the always-present zoom actions.
     #[props(default)]
     top_actions: Vec<ToolbarAction>,
+    /// Where the pointer is over the lanes, as time and track (none when it
+    /// leaves them): what a person's presence carries. Honours the scroll.
+    #[props(default)]
+    on_pointer: Option<EventHandler<Option<timeline_view_model::gesture::PointerAt>>>,
+    /// The lanes scrolled to `(left, top)` pixels: for what a host draws
+    /// over them (pointers) to line up.
+    #[props(default)]
+    on_scroll: Option<EventHandler<(f64, f64)>>,
+    /// Items other people have selected, each with their colour (a hue):
+    /// outlined in it. Changes only when a selection does.
+    #[props(default)]
+    others_selected: Vec<(item::ItemId, u16)>,
+    /// How wide the track panel is drawn, in pixels; narrower than its full
+    /// width it shows the start of each row (number, name, first controls)
+    /// and gives the lanes the rest. `None`: full width.
+    #[props(default)]
+    track_panel_width: Option<f32>,
 ) -> Element {
+    let row_w = track_panel_width.map_or(ROW_W, |width| width.clamp(40.0, ROW_W));
     // Every edit goes one way: to `execute`, a refusal reported.
     let run = move |edit: Option<Edit>| {
         if let Some(edit) = edit
@@ -1188,6 +1213,10 @@ pub fn ArrangementView(
     use_strips(store, strips.clone());
 
     let mut size = use_signal(|| Option::<(f32, f32)>::None);
+    // The scroll surface's place in the window and its scroll, for the
+    // pointer: plain cells, so neither a move nor a scroll re-renders this.
+    let scrolled = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
+    let origin = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
     // The edit cursor, as a signal its own leaf reads (as the playhead's).
     let edit_at = timeline.presence.edit_cursor as f32;
     let edit_position = use_memo(use_reactive!(|edit_at| edit_at));
@@ -1215,7 +1244,23 @@ pub fn ArrangementView(
     let plan = plan_rows(&tracks, &env_lanes_snapshot, row_h);
     let env_lanes_for_resize = env_lanes_snapshot.clone();
 
-    let arrange_w = (w - ROW_W).max(0.0);
+    let arrange_w = (w - row_w).max(0.0);
+    // Each lane's track (none for an envelope lane), top and height: what
+    // the pointer is mapped over.
+    let pointer_rows: Vec<(Option<track::TrackId>, f32, f32)> = plan
+        .iter()
+        .map(|(kind, top, height)| {
+            let track = match kind {
+                ArrangeRowKind::Track(i) => match tracks[*i].id {
+                    mixer::StripId::Track(track) => Some(track),
+                    mixer::StripId::Master(_) => None,
+                },
+                ArrangeRowKind::EnvelopeLane { .. } => None,
+            };
+            (track, *top, *height)
+        })
+        .collect();
+    let outlined: Vec<(String, u16)> = others_selected.iter().map(|(item, hue)| (timeline_view_model::item_guid(*item), *hue)).collect();
 
     // TCP and the arrange lanes are ONE scroll surface below (see the
     // module doc) — no separate scroll container to keep in sync, so
@@ -1370,6 +1415,46 @@ pub fn ArrangementView(
                 div {
                     style: "position:relative; flex:1 1 0; min-width:0; \
                             overflow:scroll; cursor:default;",
+                    onmounted: {
+                        let origin = origin.clone();
+                        move |evt: MountedEvent| {
+                            let origin = origin.clone();
+                            spawn(async move {
+                                if let Ok(rect) = evt.get_client_rect().await {
+                                    origin.set((rect.origin.x, rect.origin.y));
+                                }
+                            });
+                        }
+                    },
+                    onscroll: {
+                        let scrolled = scrolled.clone();
+                        move |evt: ScrollEvent| {
+                            let at = (evt.scroll_left(), evt.scroll_top());
+                            scrolled.set(at);
+                            if let Some(handler) = on_scroll {
+                                handler.call(at);
+                            }
+                        }
+                    },
+                    // The pointer, as time and track: from the window's
+                    // coordinates, less where this surface is, plus its scroll.
+                    onmousemove: {
+                        let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
+                        move |evt: MouseEvent| {
+                            if let Some(handler) = on_pointer {
+                                let at = evt.client_coordinates();
+                                let ((left, top), (across, down)) = (origin.get(), scrolled.get());
+                                let x = at.x - left + across - f64::from(row_w);
+                                let y = at.y - top + down - f64::from(RULER_H + 2.0 * MARKER_BAND_H);
+                                handler.call(Some(gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows)));
+                            }
+                        }
+                    },
+                    onmouseleave: move |_| {
+                        if let Some(handler) = on_pointer {
+                            handler.call(None);
+                        }
+                    },
                     // Wheel zoom — `zoom.styx`'s real FastTrackStudio scheme:
                     // Alt+wheel zooms vertically (row height), Shift+Alt+wheel
                     // zooms horizontally (timeline), Ctrl+Alt+wheel zooms
@@ -1394,7 +1479,7 @@ pub fn ArrangementView(
                         }
                     },
                     div {
-                        style: "position:relative; width:{ROW_W + content_w}px; \
+                        style: "position:relative; width:{row_w + content_w}px; \
                                 height:{RULER_H + 2.0 * MARKER_BAND_H + content_h}px;",
 
                         // Ruler row — sticky to the top; scrolls
@@ -1402,7 +1487,7 @@ pub fn ArrangementView(
                         div {
                             style: "display:flex; flex-direction:row; position:sticky; \
                                     top:0; z-index:15; height:{RULER_H}px; \
-                                    width:{ROW_W + content_w}px; background:{ruler_bg}; \
+                                    width:{row_w + content_w}px; background:{ruler_bg}; \
                                     border-bottom:1px solid {rule};",
                             // The corner: sticky to the left WITHIN the
                             // already-sticky-top ruler, so it alone stays
@@ -1410,7 +1495,7 @@ pub fn ArrangementView(
                             // needs to, since it sits over the TCP column.
                             div {
                                 style: "position:sticky; left:0; z-index:2; flex:0 0 auto; \
-                                        width:{ROW_W}px; height:{RULER_H}px; \
+                                        width:{row_w}px; height:{RULER_H}px; \
                                         background:{ruler_bg};",
                             }
                             div {
@@ -1472,12 +1557,12 @@ pub fn ArrangementView(
                                     key: "{lane_index}",
                                     style: "display:flex; flex-direction:row; position:sticky; \
                                             top:{lane_top}px; z-index:14; height:{MARKER_BAND_H}px; \
-                                            width:{ROW_W + content_w}px; \
+                                            width:{row_w + content_w}px; \
                                             background:{crate::theme::Theme::default().chrome.surface_sunken.css()}; \
                                             border-bottom:1px solid {rule};",
                                     div {
                                         style: "position:sticky; left:0; z-index:2; flex:0 0 auto; \
-                                                width:{ROW_W}px; height:{MARKER_BAND_H}px; \
+                                                width:{row_w}px; height:{MARKER_BAND_H}px; \
                                                 background:{crate::theme::Theme::default().chrome.surface_sunken.css()}; \
                                                 font-size:9px; color:{ruler_ink}; display:flex; \
                                                 align-items:center; padding-left:4px; \
@@ -1556,7 +1641,7 @@ pub fn ArrangementView(
                         // content directly below the ruler, not absolute
                         // — that's what lets `position:sticky` work).
                         div {
-                            style: "position:sticky; left:0; z-index:10; width:{ROW_W}px; \
+                            style: "position:sticky; left:0; z-index:10; width:{row_w}px; overflow:hidden; \
                                     background:{crate::theme::Theme::default().chrome.surface.css()};",
                             for (kind , _ , row_height) in plan.iter().copied() {
                                 match kind {
@@ -1596,10 +1681,11 @@ pub fn ArrangementView(
                         // right of the TCP and below the ruler, in the
                         // SAME scroll box as both.
                         div {
-                            style: "position:absolute; left:{ROW_W}px; top:{RULER_H + 2.0 * MARKER_BAND_H}px;",
+                            style: "position:absolute; left:{row_w}px; top:{RULER_H + 2.0 * MARKER_BAND_H}px;",
                             ArrangeCanvas {
                                 tracks,
                                 items: item_list,
+                                outlined,
                                 // Unavailable: no contract offers peaks, notes, or
                                 // envelopes drawn over the media lane yet.
                                 previews: HashMap::new(),

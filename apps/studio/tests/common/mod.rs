@@ -202,6 +202,11 @@ pub struct Window {
 
 impl Window {
     pub fn open(studio: Rc<RefCell<Studio>>, hub: Option<Rc<RefCell<Hub>>>) -> Window {
+        Window::open_on(studio, hub, 1)
+    }
+
+    /// The same, opening on screenset `screenset` (1 Edit, 2 Transport, 3 Collaborate).
+    pub fn open_on(studio: Rc<RefCell<Studio>>, hub: Option<Rc<RefCell<Hub>>>, screenset: u8) -> Window {
         let platform = Platform {
             kind: "headless",
             studio,
@@ -209,6 +214,7 @@ impl Window {
             now_ms,
             next_frame: never,
             screen: Rc::new(RefCell::new(None)),
+            screenset,
         };
         let slot = platform.screen.clone();
         let mut dom = VirtualDom::new(App).with_root_context(platform);

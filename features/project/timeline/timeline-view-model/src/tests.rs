@@ -265,3 +265,30 @@ fn transport_keys_are_the_transports_actions() {
     assert_eq!(gesture::transport_command("40073", false, 0.0, 2.0), None);
     assert_eq!(gesture::transport_command("1013", false, 0.0, 2.0), None);
 }
+
+mod pointer {
+    use track::TrackId;
+
+    use crate::gesture::{PointerAt, pointer_at};
+
+    /// Two tracks 40 px tall, an envelope lane under the first.
+    const ROWS: [(Option<TrackId>, f32, f32); 3] = [(Some(TrackId(1)), 0.0, 40.0), (None, 41.0, 27.0), (Some(TrackId(2)), 69.0, 40.0)];
+
+    #[test]
+    fn the_pointer_is_a_time_and_the_track_under_it() {
+        assert_eq!(pointer_at(80.0, 10.0, 40.0, &ROWS), PointerAt { seconds: 2.0, track: Some(TrackId(1)) });
+        assert_eq!(pointer_at(20.0, 100.0, 40.0, &ROWS), PointerAt { seconds: 0.5, track: Some(TrackId(2)) });
+    }
+
+    #[test]
+    fn over_an_envelope_lane_the_ruler_or_past_the_last_track_there_is_no_track() {
+        assert_eq!(pointer_at(40.0, 50.0, 40.0, &ROWS).track, None, "the envelope lane");
+        assert_eq!(pointer_at(40.0, -5.0, 40.0, &ROWS).track, None, "the ruler, above the lanes");
+        assert_eq!(pointer_at(40.0, 500.0, 40.0, &ROWS).track, None, "below the last track");
+    }
+
+    #[test]
+    fn never_before_the_start() {
+        assert_eq!(pointer_at(-30.0, 10.0, 40.0, &ROWS).seconds, 0.0);
+    }
+}

@@ -116,3 +116,27 @@ pub fn transport_command(action_id: &str, playing: bool, edit_cursor: f64, bar: 
 pub fn bar_seconds(bpm: f64, beats_per_bar: u32) -> f64 {
     f64::from(beats_per_bar.max(1)) * 60.0 / bpm.max(1.0)
 }
+
+/// Where a pointer is over the arrangement, in the document's units: the
+/// time under it and the track whose lane it's in (none over the ruler, an
+/// envelope lane, or below the last track). What a person's presence
+/// carries, so others draw it on their own screens whatever their zoom.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointerAt {
+    pub seconds: f64,
+    pub track: Option<TrackId>,
+}
+
+/// The pointer at `x`, `y` pixels into the lanes (the canvas: time 0 at
+/// x 0, the first lane's top at y 0, scroll already added), at
+/// `pixels_per_second`, over `rows`: each lane's track (none for an
+/// envelope lane), top and height, as the arrangement lays them out.
+/// Never before the start.
+pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackId>, f32, f32)]) -> PointerAt {
+    let seconds = (x / pixels_per_second.max(f64::EPSILON)).max(0.0);
+    let track = rows
+        .iter()
+        .find(|(_, top, height)| (f64::from(*top)..f64::from(*top + *height)).contains(&y))
+        .and_then(|(track, _, _)| *track);
+    PointerAt { seconds, track }
+}

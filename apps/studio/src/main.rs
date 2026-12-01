@@ -3,6 +3,8 @@
 //! ```text
 //! studio [<session folder | song.rpp>] [--people 2] [--offline] [--headless]
 //! studio --join 127.0.0.1:<port> [--people 2] [--offline] [--headless]
+//! … [--screenset 1|2|3]   Edit, Transport, Collaborate (the thin track panel;
+//!                         what two or more people open on)
 //! ```
 //!
 //! Every studio hosts its session on a free port of 127.0.0.1 and says
@@ -49,6 +51,7 @@ struct Options {
     /// Join the session hosted at this address instead of hosting one.
     join: Option<SocketAddr>,
     people: usize,
+    screenset: Option<u8>,
     output: Output,
     headless: bool,
 }
@@ -59,6 +62,7 @@ impl Options {
             path: None,
             join: None,
             people: 1,
+            screenset: None,
             output: Output::SoundCard,
             headless: !cfg!(feature = "window"),
         };
@@ -70,6 +74,10 @@ impl Options {
                     options.people = people.ok_or(format!("--people takes 1 to {}", PEOPLE.len()))?;
                 }
                 "--offline" => options.output = Output::Offline,
+                "--screenset" => {
+                    let slot = args.next().and_then(|n| n.parse().ok()).filter(|n| (1..=3).contains(n));
+                    options.screenset = Some(slot.ok_or("--screenset takes 1 (Edit), 2 (Transport) or 3 (Collaborate)")?);
+                }
                 "--join" => {
                     let at = args.next().and_then(|at| at.parse().ok());
                     options.join = Some(at.ok_or("--join takes the address another studio said, 127.0.0.1:<port>")?);
@@ -156,6 +164,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 // Headless, the frames are ticked by hand (`headless`), not by a timer.
                 next_frame: if options.headless { never } else { next_frame },
                 screen: Rc::new(RefCell::new(None)),
+                // Several people: the set with the thin track panel, more timeline.
+                screenset: options.screenset.unwrap_or(if options.people > 1 || options.join.is_some() { 3 } else { 1 }),
             })
         })
         .collect::<Result<Vec<Platform>, String>>()?;

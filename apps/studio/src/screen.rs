@@ -30,7 +30,7 @@ use std::{
 
 use actions::{Action, Request};
 use dioxus::prelude::*;
-use dock::host::{Catalog, DockHost, Kind, use_dock_provider};
+use dock::host::{Catalog, DockHost, Kind, use_dock, use_dock_provider, use_panel};
 use dock_model::dockspace::{Chrome, Dockspace, InstanceId, Place, Side};
 use dock_model::screenset::{FormClass, Screenset, Screensets};
 use mixer_view::MixerPanel;
@@ -69,6 +69,9 @@ pub struct Platform {
     /// Filled with the window's [`Screen`] once it's built: for the host
     /// and the tests.
     pub screen: Rc<RefCell<Option<Screen>>>,
+    /// The screenset the window opens on, by its number key (1 Edit,
+    /// 2 Transport, 3 Collaborate).
+    pub screenset: u8,
 }
 
 /// How often each part of the window has rendered. Not reactive state:
@@ -126,8 +129,9 @@ pub struct Screen {
     pub renders: Rc<Renders>,
     meter: Rc<RefCell<FrameMeter>>,
     frames: Rc<Cell<u64>>,
-    /// Where the arrangement's box starts, in the window, measured on mount.
-    arrangement_left: Rc<Cell<f64>>,
+    /// How far the arrangement's lanes are scrolled, `(left, top)`: read
+    /// only by what's drawn over them (the pointers).
+    pub scroll: Signal<(f64, f64)>,
 }
 
 impl Screen {
@@ -152,7 +156,7 @@ impl Screen {
             renders: Rc::new(Renders::default()),
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
             frames: Rc::new(Cell::new(0)),
-            arrangement_left: Rc::new(Cell::new(0.0)),
+            scroll: Signal::new((0.0, 0.0)),
             platform,
         }
     }
@@ -222,15 +226,13 @@ impl Screen {
         self.run_action(action);
     }
 
-    /// The pointer is at `x` pixels across the window, over the
-    /// arrangement. Changes our presence and the pointer's own signal;
-    /// nothing else.
-    pub fn pointer_at(&self, x: f64) {
-        let view = self.timeline.peek().view.clone();
-        let seconds = view.time_at(x - self.arrangement_left.get() - f64::from(ROW_W)).max(0.0);
-        self.point(Some(Pointer {
-            seconds,
-            track: None,
+    /// The pointer over the arrangement, as the arrangement says it is
+    /// (time and track, scroll honoured), or none when it left. Changes our
+    /// presence and the pointer's own signal; nothing else.
+    pub fn pointer_at(&self, at: Option<timeline_view_model::gesture::PointerAt>) {
+        self.point(at.map(|at| Pointer {
+            seconds: at.seconds,
+            track: at.track,
             tool: Tool::Pointer,
         }));
     }
@@ -337,7 +339,8 @@ pub fn App() -> Element {
         }
     });
 
-    let sets = use_signal(screensets);
+    let opens = platform.screenset;
+    let sets = use_signal(move || screensets(opens));
     let class = use_signal(|| FormClass::Desk);
     use_dock_provider(sets, class, catalog());
 
@@ -373,21 +376,38 @@ fn catalog() -> Catalog {
     ])
 }
 
-/// The layouts, by number key (Ctrl+1, Ctrl+2: the dock's screenset keys):
-/// 1, **Edit**, the one the window opens on: the arrangement and the mixer,
-/// nothing else; 2, **Transport**: the same under the transport's buttons.
-/// (Playing from the keyboard comes with the key bindings.)
-fn screensets() -> Screensets {
-    let edit = Screenset::new("Edit").in_slot(1).with(FormClass::Desk, layout(&["arrangement", "mixer"]));
-    let transport = Screenset::new("Transport").in_slot(2).with(FormClass::Desk, layout(&["transport", "arrangement", "mixer"]));
-    let opens = edit.id;
-    let mut sets = Screensets::new(vec![edit, transport]);
-    sets.recall(opens);
+/// The layouts, by number key (Ctrl+1, Ctrl+2, Ctrl+3: the dock's
+/// screenset keys): 1, **Edit**: the arrangement and the mixer, nothing
+/// else; 2, **Transport**: the same under the transport's buttons;
+/// 3, **Collaborate**: the arrangement with a thin track panel (numbers and
+/// names), so more of the timeline shows, over the mixer. The window opens
+/// on `opens` (Edit when there's no such set).
+fn screensets(opens: u8) -> Screensets {
+    let edit = Screenset::new("Edit").in_slot(1).with(FormClass::Desk, layout(&["arrangement", "mixer"], None));
+    let transport = Screenset::new("Transport").in_slot(2).with(FormClass::Desk, layout(&["transport", "arrangement", "mixer"], None));
+    let collaborate = Screenset::new("Collaborate").in_slot(3).with(FormClass::Desk, layout(&["arrangement", "mixer"], Some(THIN_TRACK_PANEL)));
+    let mut sets = Screensets::new(vec![edit, transport, collaborate]);
+    let id = sets.in_slot(opens).or_else(|| sets.in_slot(1)).map(|set| set.id).expect("Edit is in slot 1");
+    sets.recall(id);
     sets
 }
 
-/// The panels of these `kinds`, each in its kind's home, with its kind's chrome.
-fn layout(kinds: &[&str]) -> Dockspace {
+/// The thin track panel's width, pixels: the track's number and name.
+const THIN_TRACK_PANEL: f32 = 150.0;
+
+/// An arrangement panel's own state, as the dock keeps it per panel: the
+/// track panel's width, when it isn't full.
+fn track_panel_state(width: f32) -> String {
+    format!("tcp={width}")
+}
+
+fn track_panel_width(state: &str) -> Option<f32> {
+    state.split(';').find_map(|part| part.strip_prefix("tcp=")).and_then(|width| width.parse().ok())
+}
+
+/// The panels of these `kinds`, each in its kind's home, with its kind's
+/// chrome; an arrangement with a track panel `tcp` wide, when given.
+fn layout(kinds: &[&str], tcp: Option<f32>) -> Dockspace {
     let catalog = catalog();
     let mut space = Dockspace::empty();
     for kind in catalog.kinds().filter(|kind| kinds.contains(&kind.kind)) {
@@ -395,6 +415,9 @@ fn layout(kinds: &[&str]) -> Dockspace {
         // The model opens every stack bare; the kind says whether it has tabs.
         let (_, stack) = space.locate(id).expect("just opened");
         space.set_chrome(stack, kind.chrome).expect("its own stack");
+        if let (Some(width), "arrangement") = (tcp, kind.kind) {
+            space.panel_mut(id).expect("just opened").state = track_panel_state(width);
+        }
     }
     // The transport is one row of buttons; the mixer's strips want room.
     space.set_edge_size(Side::Top, 64.0);
@@ -432,30 +455,48 @@ fn TransportPanel() -> Element {
 fn ArrangementPanel() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.arrangement);
+    // This panel's own track panel width, from its state in the dock.
+    let (dock, me) = (use_dock(), use_panel());
+    let tcp = track_panel_width(&dock.state(me));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
+    // What others have selected, each in their colour: a memo, so their
+    // pointers moving (which changes `others`) doesn't change it.
+    let others = screen.others;
+    let others_selected = use_memo(move || {
+        others
+            .read()
+            .iter()
+            .flat_map(|(author, presence)| presence.timeline.items.iter().map(move |item| (*item, (author.person.0 % 360) as u16)))
+            .collect::<Vec<_>>()
+    })();
     let running = screen.clone();
     let execute = use_callback(move |edit: Edit| {
         running.run(edit);
         Ok(())
     });
-    let (moving, leaving, mounting) = (screen.clone(), screen.clone(), screen.clone());
+    let (pointing, scrolling) = (screen.clone(), screen.scroll);
+    let row_w = tcp.unwrap_or(ROW_W);
     rsx! {
         div {
             style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
-            onmounted: move |e| {
-                let left = mounting.arrangement_left.clone();
-                spawn(async move {
-                    if let Ok(rect) = e.get_client_rect().await {
-                        left.set(rect.origin.x);
+            ArrangementView {
+                project,
+                timeline,
+                play_position: screen.playhead,
+                execute,
+                track_panel_width: tcp,
+                others_selected,
+                on_pointer: move |at| pointing.pointer_at(at),
+                on_scroll: move |at: (f64, f64)| {
+                    let mut scroll = scrolling;
+                    if *scroll.peek() != at {
+                        scroll.set(at);
                     }
-                });
-            },
-            onmousemove: move |e| moving.pointer_at(e.client_coordinates().x),
-            onmouseleave: move |_| leaving.point(None),
-            ArrangementView { project, timeline, play_position: screen.playhead, execute }
-            OwnPointer {}
-            OthersPointers {}
+                },
+            }
+            OwnPointer { row_w }
+            OthersPointers { row_w }
         }
     }
 }
@@ -474,17 +515,21 @@ fn MixerPanelHere() -> Element {
     rsx! { MixerPanel { project, timeline: Some(timeline), execute } }
 }
 
-/// Where a time is across the arrangement's box, in pixels.
-fn x_of(timeline: &Timeline, seconds: f64) -> f64 {
-    timeline.view.x_of(seconds) + f64::from(ROW_W)
+/// Where a time is across the arrangement panel, in pixels: past the
+/// track panel, at the zoom, less the scroll. `None` when it's scrolled
+/// out of sight (under the track panel).
+fn x_of(timeline: &Timeline, seconds: f64, row_w: f32, scrolled_left: f64) -> Option<f64> {
+    let x = f64::from(row_w) + seconds * timeline.view.zoom - scrolled_left;
+    (x >= f64::from(row_w)).then_some(x)
 }
 
 /// Our pointer's hairline: the one thing a moving pointer re-renders.
 #[component]
-fn OwnPointer() -> Element {
+fn OwnPointer(row_w: f32) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.pointer);
-    let shown = (screen.pointer)().map(|pointer| x_of(&screen.timeline.peek(), pointer.seconds));
+    let (left, _) = (screen.scroll)();
+    let shown = (screen.pointer)().and_then(|pointer| x_of(&screen.timeline.peek(), pointer.seconds, row_w, left));
     // Every property in every state: Dioxus doesn't clear one that drops out.
     let (display, left) = match shown {
         Some(x) => ("block", x),
@@ -492,7 +537,7 @@ fn OwnPointer() -> Element {
     };
     rsx! {
         div {
-            style: "display:{display}; position:absolute; top:0; bottom:0; left:{left}px; width:1px; \
+            style: "display:{display}; position:absolute; top:0; bottom:0; left:{left}px; width:1px; z-index:30; \
                     background:rgba(228,228,231,0.35); pointer-events:none;",
         }
     }
@@ -500,10 +545,11 @@ fn OwnPointer() -> Element {
 
 /// Everyone else's pointers, each in their colour, with their name.
 #[component]
-fn OthersPointers() -> Element {
+fn OthersPointers(row_w: f32) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.others);
     let others = (screen.others)();
+    let (scrolled_left, _) = (screen.scroll)();
     let timeline = screen.timeline.peek().clone();
     let session = screen.studio().borrow().session().clone();
     rsx! {
@@ -512,15 +558,24 @@ fn OthersPointers() -> Element {
                 let pointer = presence.pointer.expect("filtered: they have one");
                 let person = session.person(author.person);
                 let hue = person.map_or(0, session::Person::hue);
-                let name = person.map_or_else(String::new, |person| person.name.clone());
-                let left = x_of(&timeline, pointer.seconds);
+                // Their name, and the track they're over.
+                let track = pointer.track.and_then(|track| project_track_name(&screen, track));
+                let name = match (person.map(|person| person.name.clone()), track) {
+                    (Some(name), Some(track)) => format!("{name} · {track}"),
+                    (Some(name), None) => name,
+                    (None, _) => String::new(),
+                };
+                let (display, left) = match x_of(&timeline, pointer.seconds, row_w, scrolled_left) {
+                    Some(x) => ("block", x),
+                    None => ("none", 0.0),
+                };
                 rsx! {
                     div {
                         key: "{author.person.0}-{author.device.0}",
-                        style: "display:block; position:absolute; top:0; bottom:0; left:{left}px; width:2px; \
+                        style: "display:{display}; position:absolute; top:0; bottom:0; left:{left}px; width:2px; z-index:30; \
                                 background:hsl({hue} 70% 60%); pointer-events:none;",
                         span {
-                            style: "position:absolute; top:2px; left:4px; padding:0 4px; font-size:11px; \
+                            style: "position:absolute; top:34px; left:4px; padding:0 4px; font-size:11px; \
                                     background:hsl({hue} 70% 30%); color:#fff; white-space:nowrap;",
                             "{name}"
                         }
@@ -529,6 +584,11 @@ fn OthersPointers() -> Element {
             }
         }
     }
+}
+
+/// A track's name, as the window's project has it.
+fn project_track_name(screen: &Screen, track: track::TrackId) -> Option<String> {
+    screen.project.peek().tracks.get(track).map(|track| track.name.clone())
 }
 
 #[component]

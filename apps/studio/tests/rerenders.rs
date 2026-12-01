@@ -44,7 +44,9 @@ fn moving_the_pointer_re_renders_nothing_but_the_pointer() {
     let (mine_before, theirs_before) = (counts(&mine), counts(&theirs));
 
     for n in 0..MOVES {
-        mine.does(|screen| screen.pointer_at(600.0 + f64::from(n) * 4.0));
+        // What the arrangement reports as the pointer moves: time and track.
+        let at = timeline_view_model::gesture::PointerAt { seconds: 3.0 + f64::from(n) * 0.1, track: Some(TrackId(1 + u64::from(n) % 8)) };
+        mine.does(|screen| screen.pointer_at(Some(at)));
         mine.tick();
         theirs.tick();
     }
