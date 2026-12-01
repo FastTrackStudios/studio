@@ -60,7 +60,10 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
         }
     }
     for item in laid.items {
-        let Some(track) = laid.colours.iter().find(|(id, _)| mixer_view_model::guid_of((*id).into()) == item.track_guid) else { continue };
+        // Its track by the lanes drawn (every track with a lane, a mixer
+        // strip or not: a lighting track too), its colour by the strip's.
+        let Some(id) = laid.rows.iter().filter_map(|(t, _, _)| *t).find(|t| mixer_view_model::guid_of((*t).into()) == item.track_guid) else { continue };
+        let track = (id, laid.colours.iter().find(|(c, _)| *c == id).and_then(|(_, colour)| *colour));
         let Some((top, height)) = row(track.0) else { continue };
         let (x, w) = (item.position.as_seconds() * pps, (item.length.as_seconds() * pps).max(2.0));
         let (y, h) = (top + 1.0, height - 3.0);

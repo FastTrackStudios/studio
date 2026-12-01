@@ -6,7 +6,8 @@
 //! - [`Drag`] is the lanes' drag: a marquee, time, a razor area, a razor
 //!   area moved or copied, an item moved, copied, trimmed, faded or
 //!   slipped, a comp swiped; which one, by where it starts and the keys
-//!   held, as the bindings say.
+//!   held, as the bindings say. A press let go where it began is a click:
+//!   the item under it selected (Ctrl adds it), or nothing on empty lane.
 //! - [`profile`] is the default tool profile, made from the bindings: the
 //!   anchor kinds each place is (a razor area, a fade handle, a take lane,
 //!   an item's edge, an item, a lane), in the bindings' priority order.
@@ -156,7 +157,16 @@ impl Tool for Drag {
             }
             Input::Release { at, held: keys } => {
                 let (pointer, _) = pointer_at(geometry, *at);
-                let edits = self.release_at(pointer, held(*keys));
+                let mut edits = self.release_at(pointer, held(*keys));
+                // Nothing dragged: a click. The item under it is selected
+                // (the add-to-selection keys add it), empty lane selects
+                // nothing (REAPER's `MM_CTX_TRACK_CLK` default).
+                // (Only after a press: a cancelled one is nothing.)
+                if edits.is_empty() && self.last.is_some() {
+                    let add = held(*keys) == self.scene.borrow().bindings.add_to_selection;
+                    let item = geometry.at(*at).into_iter().find(|anchor| anchor.kind == "item").and_then(|anchor| anchor.id.strip_prefix("item:").and_then(crate::item_of));
+                    edits.push(crate::gesture::select_item(item, add && item.is_some()));
+                }
                 self.grab = None;
                 self.last = None;
                 let mut scene = self.scene.borrow_mut();

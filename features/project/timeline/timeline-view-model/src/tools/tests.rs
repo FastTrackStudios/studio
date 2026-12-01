@@ -76,12 +76,17 @@ fn a_drag_through_the_tool_commits_what_letting_go_asks_for_and_previews_on_the_
 }
 
 #[test]
-fn a_press_and_release_on_the_spot_is_a_click_not_an_edit() {
+fn a_press_let_go_on_the_spot_is_a_click_selecting_what_is_under_it() {
     let mut tool = Drag::new(scene());
     let geometry = geometry();
+    let click = |tool: &mut Drag, at: Point, keys: tool::Held| {
+        tool.input(&geometry, &press(at, keys));
+        tool.input(&geometry, &Input::Release { at, held: keys })
+    };
     let none = tool::Held::default();
-    tool.input(&geometry, &press(Point { x: 300.0, y: 30.0 }, none));
-    assert_eq!(tool.input(&geometry, &Input::Release { at: Point { x: 300.0, y: 30.0 }, held: none }), Out::Nothing);
+    assert_eq!(click(&mut tool, Point { x: 300.0, y: 30.0 }, none), Out::Commit(vec![crate::gesture::select_item(Some(RIFF), false)]), "the riff, alone");
+    assert_eq!(click(&mut tool, Point { x: 300.0, y: 30.0 }, tool::Held { ctrl: true, ..none }), Out::Commit(vec![crate::gesture::select_item(Some(RIFF), true)]), "ctrl adds it");
+    assert_eq!(click(&mut tool, Point { x: 1000.0, y: 30.0 }, none), Out::Commit(vec![crate::gesture::select_item(None, false)]), "empty lane: nothing");
 }
 
 /// The drag, checked against the tool contract's promises.

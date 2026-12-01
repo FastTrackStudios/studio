@@ -1351,11 +1351,12 @@ pub fn ArrangementView(
         let (origin, scrolled, rows, lanes) = (origin.clone(), scrolled.clone(), pointer_rows.clone(), shown_lanes.clone());
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
-            let x = client_x - left + across - f64::from(row_w);
-            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
-            if x < 0.0 || y < 0.0 {
+            // Over the sticky track panel or ruler: not the lanes.
+            if client_x - left < f64::from(row_w) || client_y - top < f64::from(RULER_H + band_count * MARKER_BAND_H) {
                 return None;
             }
+            let x = client_x - left + across - f64::from(row_w);
+            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
             let at = gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows);
             let lane = rows
                 .iter()
@@ -1373,9 +1374,11 @@ pub fn ArrangementView(
         let (origin, scrolled) = (origin.clone(), scrolled.clone());
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
-            let x = client_x - left + across - f64::from(row_w);
-            let y = client_y - top + down - f64::from(RULER_H + band_count * MARKER_BAND_H);
-            (x >= 0.0 && y >= 0.0).then_some(::tool::Point { x, y })
+            // Over the track panel or the ruler and its bands (sticky: they
+            // don't scroll), it isn't the lanes, however far they're scrolled.
+            let (local_x, local_y) = (client_x - left, client_y - top);
+            let (panel, header) = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
+            (local_x >= panel && local_y >= header).then_some(::tool::Point { x: local_x + across - panel, y: local_y + down - header })
         })
     };
     // The track whose row is at a window height (the track panel's rows and
@@ -1390,8 +1393,6 @@ pub fn ArrangementView(
     };
     let project_for_reorder = project.clone();
     let locate_for_drop = locate.clone();
-    // A drag just ended in an edit: the click the window sends after it is not a click.
-    let just_dragged = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
     // Where a press on the ruler began (pixels into it), until it's let go.
     let ruler_from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<f32>)));
     // The view's scroll (a zoom about the pointer moves it) onto the surface.
@@ -1822,7 +1823,7 @@ pub fn ArrangementView(
                         }
                     },
                     onmouseup: {
-                        let (lanes_at, tools, published, scene, just_dragged) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone(), just_dragged.clone());
+                        let (lanes_at, tools, published, scene) = (lanes_at.clone(), tools.clone(), published.clone(), scene.clone());
                         move |evt: MouseEvent| {
                             let Some(geometry) = published.borrow().clone() else { return };
                             let holding = scene.borrow().holding;
@@ -1840,7 +1841,7 @@ pub fn ArrangementView(
                             if let (Some(handler), Some(tool)) = (on_gesture, holding) {
                                 handler.call((tool, None));
                             }
-                            just_dragged.set(!effects.commit.is_empty());
+                            // What the tool did: an edit, or a click's selection.
                             for edit in effects.commit {
                                 run(Some(edit));
                             }
@@ -2276,20 +2277,6 @@ pub fn ArrangementView(
                                 play_position,
                                 edit_position,
                                 me: me.clone(),
-                                // A plain click: this item and nothing else, or
-                                // nothing on empty lane space. The selection is
-                                // the timeline's, so it shows when the new
-                                // presence comes back.
-                                on_item_click: {
-                                    let just_dragged = just_dragged.clone();
-                                    move |(guid, add): (Option<String>, bool)| {
-                                    // The click that ends a drag isn't a click.
-                                    if just_dragged.replace(false) {
-                                        return;
-                                    }
-                                    run(Some(gesture::select_item(guid.as_deref().and_then(timeline_view_model::item_of), add)));
-                                }
-                                },
                                 // A drag sets the lane's height in the document.
                                 // (Old Studio wrote each move through too; each is
                                 // a "Automation lane" step until the document
