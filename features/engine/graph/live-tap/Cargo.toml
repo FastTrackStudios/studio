@@ -1,0 +1,20 @@
+[package]
+name = "live-tap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A live tap: one point of the mix copied out of the audio thread into an overwriting ring, for measuring while the song plays"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true
+architect = { workspace = true, features = ["rt"] }

@@ -25,6 +25,8 @@ mixer.workspace = true
 strip-meter.workspace = true
 # A monitored track's input from the sound card, through its chain.
 device-input.workspace = true
+# A point of the mix copied out while the song plays (`listen.*_live_tap`).
+live-tap.workspace = true
 # Each strip's fader, playing its automation.
 strip-fader.workspace = true
 automation.workspace = true

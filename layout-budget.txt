@@ -15,7 +15,7 @@
    3 amp-sim-engine
    5 analysis
    0 analysis-dsp
-  48 audio
+  49 audio
    7 audio-controls
   11 audio-device
    2 audio-device-conformance
@@ -137,6 +137,7 @@
    3 lighting-item-player
    5 limiter
    3 limiter-engine
+   3 live-tap
    0 logic
    3 loopback-carrier
    7 loro-project
@@ -204,8 +205,8 @@
    4 preset-browser
    3 preset-library
    1 pro-tools
- 140 processor
-  37 processor-conformance
+ 141 processor
+  38 processor-conformance
    6 progress-view
    7 progress-view-model
   31 project
@@ -304,7 +305,7 @@
   93 tempo-map
    3 test-plugins
   14 theme
- 152 time
+ 153 time
    2 time-conformance
   89 timebase
    5 timecode

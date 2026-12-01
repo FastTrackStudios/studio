@@ -138,6 +138,43 @@ pub enum Role {
     Meter(TrackId),
     /// The master's meter: what the master's fader puts out.
     MasterMeter,
+    /// A live tap: one point of a strip copied out while the song plays.
+    /// Never described by [`describe`]: the engine opens and closes them
+    /// and has [`place_taps`] put them in.
+    LiveTap(TapPlace),
+}
+
+/// The strip a live tap is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TapStrip {
+    Track(TrackId),
+    Master,
+}
+
+/// Where in a strip a live tap hears (the `render` contract's `Tap`, the
+/// ones the graph has: not inside a Signal instance).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TapAt {
+    /// The track's own media alone: its players, its click, its input.
+    Input,
+    /// Everything into its effects: its media, its children's sum and
+    /// what's sent to it.
+    PreFx,
+    /// Into the effect at `place` (from 1).
+    FxIn(u32),
+    /// Out of the effect at `place` (from 1).
+    FxOut(u32),
+    /// After its effects, before its fader.
+    PostFx,
+    /// What its fader puts out.
+    PostFader,
+}
+
+/// One live tap's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TapPlace {
+    pub strip: TapStrip,
+    pub at: TapAt,
 }
 
 /// Where a player output of each media goes. The one table of it.
@@ -248,6 +285,61 @@ fn in_graph<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> V
 
 /// Where sound coming into a chain goes: its first effect that takes
 /// sound, else `then`. An instrument before it adds its sound there too.
+/// Put each of `taps` in `description` (made by [`describe`] for
+/// `project` on an engine that `makes` these): a [`Role::LiveTap`] node
+/// hearing its place, by edges off the strip's nodes that are there. A
+/// tap at an effect the chain hasn't is put in hearing nothing. Adding or
+/// removing one changes no other node or connection.
+pub fn place_taps(
+    description: &mut Description<Role>,
+    project: &ProjectState,
+    makes: &Makes<'_>,
+    taps: impl IntoIterator<Item = TapPlace>,
+) {
+    for place in taps {
+        let node = Role::LiveTap(place);
+        description.node(node);
+        let (fader, chain) = match place.strip {
+            TapStrip::Track(track) => (Role::Fader(track), Chain::Track(track)),
+            TapStrip::Master => (Role::Master, Chain::Master),
+        };
+        let effects = in_graph(project, makes, chain);
+        let effect = |place: u32| {
+            place
+                .checked_sub(1)
+                .and_then(|n| effects.get(n as usize))
+                .map(|(slot, _)| Role::Effect(slot.id))
+        };
+        // What goes into `to`'s sound, as described.
+        let into = |description: &Description<Role>, to: Role| -> Vec<(Role, &'static str)> {
+            description
+                .connections()
+                .iter()
+                .filter(|c| c.to == to && c.input == "in")
+                .map(|c| (c.from, c.output))
+                .collect()
+        };
+        let own = |from: &Role| match (place.strip, from) {
+            (TapStrip::Track(track), Role::Player { track: of, .. } | Role::Click(of) | Role::Input(of)) => *of == track,
+            _ => false,
+        };
+        let heard: Vec<(Role, &'static str)> = match place.at {
+            TapAt::PostFader => vec![(fader, "out")],
+            TapAt::PostFx => into(description, fader),
+            TapAt::FxOut(at) => effect(at).map(|effect| (effect, "out")).into_iter().collect(),
+            TapAt::FxIn(at) => effect(at).map(|effect| into(description, effect)).unwrap_or_default(),
+            TapAt::PreFx => into(description, entry(&effects, fader)),
+            TapAt::Input => into(description, entry(&effects, fader))
+                .into_iter()
+                .filter(|(from, _)| own(from))
+                .collect(),
+        };
+        for (from, output) in heard {
+            description.connect(from, output, node, "in");
+        }
+    }
+}
+
 fn entry(effects: &[(&Slot, Takes)], then: Role) -> Role {
     effects
         .iter()

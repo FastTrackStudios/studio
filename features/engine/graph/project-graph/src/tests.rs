@@ -557,6 +557,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
         Role::Meter(_) | Role::MasterMeter => METER,
         Role::MidiInput(_) => LIVE,
         Role::Input(_) => PLAYER_AUDIO,
+        Role::LiveTap(_) => METER,
         Role::ClockOut => CLOCK_OUT,
         Role::MidiOutput(_) => MIDI_IN,
         Role::LightingOutlet | Role::VideoOutlet(_) => return None,
@@ -915,4 +916,78 @@ fn every_fader_send_and_the_master_hear_the_timeline_to_play_their_automation() 
     for role in [fader(1), fader(2), fader(3), Role::Send(SendId(1)), Role::Master] {
         assert!(described.connections().contains(&timeline(role)), "{role:?}");
     }
+}
+
+#[test]
+fn a_live_tap_hears_its_place_by_edges_off_the_strips_nodes() {
+    // Track 1: its audio, two effects; track 2 sends to it.
+    let project = ProjectState::from(Parts {
+        tracks: vec![track(1, None), track(2, None)],
+        items: vec![audio_item(1, 1), audio_item(2, 2)],
+        fx: vec![ChainSlots {
+            chain: Chain::Track(TrackId(1)),
+            slots: vec![slot(10, "clap:eq"), slot(11, "clap:comp")],
+        }],
+        sends: vec![Send::to_track(SendId(20), TrackId(2), TrackId(1))],
+        ..Parts::default()
+    });
+    let makes = Makes { players: EVERY, ..makes() };
+    let plain = describe(&project, &makes);
+    let at = |at| TapPlace {
+        strip: TapStrip::Track(TrackId(1)),
+        at,
+    };
+    let places = [
+        at(TapAt::Input),
+        at(TapAt::PreFx),
+        at(TapAt::FxIn(2)),
+        at(TapAt::FxOut(1)),
+        at(TapAt::PostFx),
+        at(TapAt::PostFader),
+        at(TapAt::FxOut(9)),
+        TapPlace {
+            strip: TapStrip::Master,
+            at: TapAt::PostFader,
+        },
+    ];
+    let mut tapped = plain.clone();
+    place_taps(&mut tapped, &project, &makes, places);
+    let heard = |place| -> Vec<(Role, &'static str)> {
+        tapped
+            .connections()
+            .iter()
+            .filter(|c| c.to == Role::LiveTap(place))
+            .map(|c| (c.from, c.output))
+            .collect()
+    };
+    let player = Role::Player {
+        track: TrackId(1),
+        kind: "audio",
+    };
+    let (eq, comp) = (Role::Effect(SlotId(10)), Role::Effect(SlotId(11)));
+    assert_eq!(heard(at(TapAt::Input)), [(player, "out")], "its own media alone");
+    assert_eq!(
+        heard(at(TapAt::PreFx)),
+        [(player, "out"), (Role::Send(SendId(20)), "out")],
+        "and what's sent to it"
+    );
+    assert_eq!(heard(at(TapAt::FxIn(2))), [(eq, "out")]);
+    assert_eq!(heard(at(TapAt::FxOut(1))), [(eq, "out")]);
+    assert_eq!(heard(at(TapAt::PostFx)), [(comp, "out")]);
+    assert_eq!(heard(at(TapAt::PostFader)), [(fader(1), "out")]);
+    assert_eq!(heard(at(TapAt::FxOut(9))), [], "no ninth effect: in, hearing nothing");
+    assert!(tapped.has_node(&Role::LiveTap(at(TapAt::FxOut(9)))));
+    assert_eq!(
+        heard(TapPlace {
+            strip: TapStrip::Master,
+            at: TapAt::PostFader
+        }),
+        [(Role::Master, "out")]
+    );
+    // Nothing else changes: taking them out again is the plain graph.
+    let changes = plain.changes_to(&tapped);
+    assert!(changes.remove.is_empty() && changes.disconnect.is_empty(), "{changes:?}");
+    assert!(changes.add.iter().all(|role| matches!(role, Role::LiveTap(_))));
+    assert!(changes.connect.iter().all(|c| matches!(c.to, Role::LiveTap(_))));
+    assert_eq!(tapped.check(|role| ports(role, MIDI_OUT_PLAYER)), Ok(()));
 }

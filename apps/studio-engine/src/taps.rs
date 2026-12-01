@@ -1,0 +1,89 @@
+//! The engine's live taps ([`render::LiveTapping`]): a point of the mix
+//! copied out of playback while the song plays. Opening one puts a tap node
+//! (`live-tap`) in the graph where `project-graph` places it
+//! ([`project_graph::place_taps`]), through an ordinary commit; closing it
+//! takes it out the same way. Its ring is made when its node is (off the
+//! audio thread); what it heard is read from its reader here, never
+//! waiting on the audio thread.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use project::{Project as _, ProjectRef};
+use project_graph::{TapAt, TapPlace, TapStrip};
+use render::{LiveTapping, Point, Tap, TapHeard};
+
+use crate::Mix;
+
+/// One open tap: how much it keeps, and its reader once its node is made.
+pub(crate) struct Tapped {
+    pub keep: usize,
+    pub reader: Option<live_tap::TapReader>,
+}
+
+/// Where a point is tapped in the graph; none for a block inside Signal.
+pub(crate) fn place_of(point: &Point) -> Option<TapPlace> {
+    let at = match &point.at {
+        Tap::Input => TapAt::Input,
+        Tap::PreFx => TapAt::PreFx,
+        Tap::FxIn { place } => TapAt::FxIn(*place),
+        Tap::FxOut { place } => TapAt::FxOut(*place),
+        Tap::PostFx => TapAt::PostFx,
+        Tap::PostFader => TapAt::PostFader,
+        Tap::BlockPre { .. } | Tap::BlockPost { .. } => return None,
+    };
+    Some(TapPlace {
+        strip: TapStrip::Track(point.track),
+        at,
+    })
+}
+
+/// The engine's live taps, over its mix.
+pub struct EngineTaps {
+    pub(crate) mix: Arc<Mutex<Mix>>,
+    pub(crate) project: ProjectRef,
+    pub(crate) rate: u32,
+}
+
+impl EngineTaps {
+    fn reader(&self, place: &TapPlace) -> Option<live_tap::TapReader> {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.taps.get(place).and_then(|tapped| tapped.reader.clone())
+    }
+}
+
+impl LiveTapping for EngineTaps {
+    fn open(&self, point: &Point, keep_s: f64) -> Result<(), String> {
+        let place = place_of(point).ok_or("a block inside Signal can't be tapped live")?;
+        let state = self.project.state();
+        if state.tracks.get(point.track).is_none() {
+            return Err(format!("there's no track {}", point.track.0));
+        }
+        let keep = (keep_s.max(0.0) * f64::from(self.rate)).ceil() as usize;
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.taps.entry(place).or_insert(Tapped { keep, reader: None });
+        mix.follow(&state);
+        Ok(())
+    }
+
+    fn close(&self, point: &Point) {
+        let Some(place) = place_of(point) else { return };
+        let state = self.project.state();
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        if mix.taps.remove(&place).is_some() {
+            mix.follow(&state);
+        }
+    }
+
+    fn heard(&self, point: &Point, seconds: f64) -> Option<TapHeard> {
+        let reader = self.reader(&place_of(point)?)?;
+        let rate = f64::from(self.rate);
+        let counts = reader.counts();
+        Some(TapHeard {
+            heard_s: counts.heard as f64 / rate,
+            receiving: counts.heard > 0 && (counts.since_sound as f64) < rate / 2.0,
+            dropped_blocks: counts.dropped_blocks,
+            samples: reader.last((seconds.max(0.0) * rate).round() as usize),
+            rate: self.rate,
+        })
+    }
+}
