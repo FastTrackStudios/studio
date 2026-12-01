@@ -123,7 +123,7 @@ showcase-publish:
     rm -f docs/showcase/steps/everything-start.gif
     just gallery --out docs/showcase/gallery
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p studio --features showcase --bin studio-showcase -- shot "Three people on one project" --out docs/showcase/gallery/studio/three-people-on-one-project.png
-    just interactions --out docs/showcase/interactions
+    just interactions --theme studio --out docs/showcase/interactions
     du -sh docs/showcase
 
 # The theme packs kept in their own repositories (ableton, protools), at their pinned commits, into the themes folder
