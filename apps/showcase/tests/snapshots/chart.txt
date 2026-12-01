@@ -1,0 +1,404 @@
+            div [data-chart=] @0,0 820x1158
+              div [data-chart-header=] @0,0 820x52
+                div [] @8,6 804x27 "Morning Lantern"
+                div [] @8,33 804x18 "Key G  ·  120 bpm  ·  4/4"
+              div [data-chart-section=1 data-section-name=Intro data-current=false] @0,52 820x88
+                div [data-section-heading=] @0,52 820x30 "Intro"
+                  div [data-chart-bar=1 data-playing=false] @0,82 205x58
+                    div [] @5,83 6x14 "1"
+                      div [data-beat=1 data-selected=false] @1,94 51x46
+                        div [] @8,112 4x21 "/"
+                      div [data-beat=2 data-selected=false] @52,94 51x46
+                        div [] @59,112 4x21 "/"
+                      div [data-beat=3 data-selected=false] @103,94 51x46
+                        div [] @110,112 4x21 "/"
+                      div [data-beat=4 data-selected=false] @154,94 51x46
+                        div [] @161,112 4x21 "/"
+                    div [data-chord-beat=1 data-chord=G data-pushed=false] @1,96 18x26 "G"
+                  div [data-chart-bar=2 data-playing=false] @205,82 205x58
+                    div [] @210,83 6x14 "2"
+                      div [data-beat=1 data-selected=false] @206,94 51x46
+                        div [] @213,112 4x21 "/"
+                      div [data-beat=2 data-selected=false] @257,94 51x46
+                        div [] @264,112 4x21 "/"
+                      div [data-beat=3 data-selected=false] @308,94 51x46
+                        div [] @315,112 4x21 "/"
+                      div [data-beat=4 data-selected=false] @359,94 51x46
+                        div [] @366,112 4x21 "/"
+                    div [data-chord-beat=1 data-chord=D/F# data-pushed=false] @206,96 41x26 "D/F#"
+                  div [data-chart-bar=3 data-playing=false] @410,82 205x58
+                    div [] @415,83 6x14 "3"
+                      div [data-beat=1 data-selected=false] @411,94 51x46
+                        div [] @418,112 4x21 "/"
+                      div [data-beat=2 data-selected=false] @462,94 51x46
+                        div [] @469,112 4x21 "/"
+                      div [data-beat=3 data-selected=false] @513,94 51x46
+                        div [] @520,112 4x21 "/"
+                      div [data-beat=4 data-selected=false] @564,94 51x46
+                        div [] @571,112 4x21 "/"
+                    div [data-chord-beat=1 data-chord=Em7 data-pushed=false] @411,96 39x26 "Em7"
+                  div [data-chart-bar=4 data-playing=false] @615,82 205x58
+                    div [] @620,83 6x14 "4"
+                      div [data-beat=1 data-selected=false] @616,94 51x46
+                        div [] @623,112 4x21 "/"
+                      div [data-beat=2 data-selected=false] @667,94 51x46
+                        div [] @674,112 4x21 "/"
+                      div [data-beat=3 data-selected=false] @718,94 51x46
+                        div [] @725,112 4x21 "/"
+                      div [data-beat=4 data-selected=false] @769,94 51x46
+                        div [] @776,112 4x21 "/"
+                    div [data-chord-beat=1 data-chord=Cmaj7 data-pushed=false] @616,96 53x26 "Cmaj7"
+              div [data-chart-section=2 data-section-name=Verse data-current=false] @0,140 820x186
+                div [data-section-heading=] @0,140 820x30 "Verse"
+                  div [data-chart-bar=5 data-playing=false] @0,170 205x78
+                    div [] @5,171 6x14 "5"
+                      div [data-beat=1 data-selected=false] @1,182 51x46
+                        div [] @8,200 4x21 "/"
+                      div [data-beat=2 data-selected=false] @52,182 51x46
+                        div [] @59,200 4x21 "/"
+                      div [data-beat=3 data-selected=false] @103,182 51x46
+                        div [] @110,200 4x21 "/"
+                      div [data-beat=4 data-selected=false] @154,182 51x46
+                        div [] @161,200 4x21 "/"
+                    div [data-chord-beat=1 data-chord=G data-pushed=false] @1,184 18x26 "G"
+                    div [data-chord-beat=3 data-chord=D/F# data-pushed=false] @103,184 41x26 "D/F#"
+                    div [data-lyric=] @3,228 200x20 "Light the lan-"
+                  div [data-chart-bar=6 data-playing=false] @205,170 205x78
+                    div [] @210,171 6x14 "6"
+                      div [data-beat=1 data-selected=false] @206,182 51x46
+                        div [] @213,200 4x21 "/"
+                      div [data-beat=2 data-selected=false] @257,182 51x46
+                        div [] @264,200 4x21 "/"
+                      div [data-beat=3 data-selected=false] @308,182 51x46
+                        div [] @315,200 4x21 "/"
+                      div [data-beat=4 data-selected=false] @359,182 51x46
+                        div [] @366,200 4x21 "/"
+                    div [data-chord-beat=1 data-chord=Em7 data-pushed=false] @206,184 39x26 "Em7"
+                    div [data-lyric=] @208,228 200x20 "tern"
+                  div [data-chart-bar=7 data-playing=false] @410,170 205x78
+                    div [] @415,171 6x14 "7"
+                      div [data-beat=1 data-selected=false] @411,182 51x46
+                        div [] @418,200 4x21 "/"
+                      div [data-beat=2 data-selected=false] @462,182 51x46
+                        div [] @469,200 4x21 "/"
+                      div [data-beat=3 data-selected=false] @513,182 51x46
+                        div [] @520,200 4x21 "/"
+                      div [data-beat=4 data-selected=false] @564,182 51x46
+                        div [] @571,200 4x21 "/"
+                    div [data-chord-beat=1 data-chord=C data-pushed=false] @411,184 17x26 "C"
+                    div [data-chord-beat=3 data-chord=D data-pushed=true] @513,184 21x26 "ʼD"
+                    div [data-lyric=] @413,228 200x20 "in the morn-"
+                  div [data-chart-bar=8 data-playing=false] @615,170 205x78
+                    div [] @620,171 6x14 "8"
+                      div [data-beat=1 data-selected=false] @616,182 51x46
+                        div [] @623,200 4x21 "/"
+                      div [data-beat=2 data-selected=false] @667,182 51x46
+                        div [] @674,200 4x21 "/"
+                      div [data-beat=3 data-selected=false] @718,182 51x46
+                        div [] @725,200 4x21 "/"
+                      div [data-beat=4 data-selected=false] @769,182 51x46
+                        div [] @776,200 4x21 "/"
+                    div [data-chord-beat=1 data-chord=G data-pushed=false] @616,184 18x26 "G"
+                    div [data-lyric=] @618,228 200x20 "ing"
+                  div [data-chart-bar=9 data-playing=false] @0,248 205x78
+                    div [] @5,249 6x14 "9"
+                      div [data-beat=1 data-selected=false] @1,260 51x46
+                        div [] @8,278 4x21 "/"
+                      div [data-beat=2 data-selected=false] @52,260 51x46
+                        div [] @59,278 4x21 "/"
+                      div [data-beat=3 data-selected=false] @103,260 51x46
+                        div [] @110,278 4x21 "/"
+                      div [data-beat=4 data-selected=false] @154,260 51x46
+                        div [] @161,278 4x21 "/"
+                    div [data-chord-beat=1 data-chord=G data-pushed=false] @1,262 18x26 "G"
+                    div [data-chord-beat=3 data-chord=D/F# data-pushed=false] @103,262 41x26 "D/F#"
+                    div [data-lyric=] @3,306 200x20 "Walk the long road"
+                  div [data-chart-bar=10 data-playing=false] @205,248 205x78
+                    div [] @210,249 11x14 "10"
+                      div [data-beat=1 data-selected=false] @206,260 51x46
+                        div [] @213,278 4x21 "/"
+                      div [data-beat=2 data-selected=false] @257,260 51x46
+                        div [] @264,278 4x21 "/"
+                      div [data-beat=3 data-selected=false] @308,260 51x46
+                        div [] @315,278 4x21 "/"
+                      div [data-beat=4 data-selected=false] @359,260 51x46
+                        div [] @366,278 4x21 "/"
+                    div [data-chord-beat=1 data-chord=Em7 data-pushed=false] @206,262 39x26 "Em7"
+                    div [data-lyric=] @208,306 200x20 "home"
+                  div [data-chart-bar=11 data-playing=false] @410,248 205x78
+                    div [] @415,249 11x14 "11"
+                      div [data-beat=1 data-selected=false] @411,260 51x46
+                        div [] @418,278 4x21 "/"
+                      div [data-beat=2 data-selected=false] @462,260 51x46
+                        div [] @469,278 4x21 "/"
+                      div [data-beat=3 data-selected=false] @513,260 51x46
+                        div [] @520,278 4x21 "/"
+                      div [data-beat=4 data-selected=false] @564,260 51x46
+                        div [] @571,278 4x21 "/"
+                    div [data-chord-beat=1 data-chord=Am7 data-pushed=false] @411,262 39x26 "Am7"
+                    div [data-chord-beat=3 data-chord=D data-pushed=false] @513,262 16x26 "D"
+                    div [data-lyric=] @413,306 200x20 "a-"
+                  div [data-chart-bar=12 data-playing=false] @615,248 205x78
+                    div [] @620,249 11x14 "12"
+                      div [data-beat=1 data-selected=false] @616,260 51x46
+                        div [] @623,278 4x21 "/"
+                      div [data-beat=2 data-selected=false] @667,260 51x46
+                        div [] @674,278 4x21 "/"
+                      div [data-beat=3 data-selected=false] @718,260 51x46
+                        div [] @725,278 4x21 "/"
+                      div [data-beat=4 data-selected=false] @769,260 51x46
+                        div [] @776,278 4x21 "/"
+                    div [data-chord-beat=1 data-chord=G data-pushed=false] @616,262 18x26 "G"
+                    div [data-lyric=] @618,306 200x20 "gain"
+              div [data-chart-section=3 data-section-name=Pre-Chorus data-current=false] @0,326 820x88
+                div [data-section-heading=] @0,326 820x30 "Pre-Chorus"
+                  div [data-chart-bar=13 data-playing=false] @0,356 205x58
+                    div [] @5,357 11x14 "13"
+                      div [data-beat=1 data-selected=false] @1,368 51x46
+                        div [] @8,386 4x21 "/"
+                      div [data-beat=2 data-selected=false] @52,368 51x46
+                        div [] @59,386 4x21 "/"
+                      div [data-beat=3 data-selected=false] @103,368 51x46
+                        div [] @110,386 4x21 "/"
+                      div [data-beat=4 data-selected=false] @154,368 51x46
+                        div [] @161,386 4x21 "/"
+                    div [data-chord-beat=1 data-chord=C data-pushed=false] @1,370 17x26 "C"
+                  div [data-chart-bar=14 data-playing=false] @205,356 205x58
+                    div [] @210,357 11x14 "14"
+                      div [data-beat=1 data-selected=false] @206,368 51x46
+                        div [] @213,386 4x21 "/"
+                      div [data-beat=2 data-selected=false] @257,368 51x46
+                        div [] @264,386 4x21 "/"
+                      div [data-beat=3 data-selected=false] @308,368 51x46
+                        div [] @315,386 4x21 "/"
+                      div [data-beat=4 data-selected=false] @359,368 51x46
+                        div [] @366,386 4x21 "/"
+                    div [data-chord-beat=1 data-chord=D data-pushed=false] @206,370 16x26 "D"
+                  div [data-chart-bar=15 data-playing=false] @410,356 205x58
+                    div [] @415,357 11x14 "15"
+                      div [data-beat=1 data-selected=false] @411,368 51x46
+                        div [] @418,386 4x21 "/"
+                      div [data-beat=2 data-selected=false] @462,368 51x46
+                        div [] @469,386 4x21 "/"
+                      div [data-beat=3 data-selected=false] @513,368 51x46
+                        div [] @520,386 4x21 "/"
+                      div [data-beat=4 data-selected=false] @564,368 51x46
+                        div [] @571,386 4x21 "/"
+                    div [data-chord-beat=1 data-chord=Em7 data-pushed=false] @411,370 39x26 "Em7"
+                    div [data-chord-beat=3 data-chord=D data-pushed=false] @513,370 16x26 "D"
+                  div [data-chart-bar=16 data-playing=false] @615,356 205x58
+                    div [] @620,357 11x14 "16"
+                      div [data-beat=1 data-selected=false] @616,368 51x46
+                        div [] @623,386 4x21 "/"
+                      div [data-beat=2 data-selected=false] @667,368 51x46
+                        div [] @674,386 4x21 "/"
+                      div [data-beat=3 data-selected=false] @718,368 51x46
+                        div [] @725,386 4x21 "/"
+                      div [data-beat=4 data-selected=false] @769,368 51x46
+                        div [] @776,386 4x21 "/"
+                    div [data-chord-beat=1 data-chord=C data-pushed=false] @616,370 17x26 "C"
+                    div [data-rest-beat=3] @724,380 12x6
+              div [data-chart-section=4 data-section-name=Chorus data-current=false] @0,414 820x186
+                div [data-section-heading=] @0,414 820x30 "Chorus"
+                  div [data-chart-bar=17 data-playing=false] @0,444 205x78
+                    div [] @5,445 11x14 "17"
+                    div [data-bar-badges=] @174,445 27x15 "Key A"
+                      div [data-beat=1 data-selected=false] @1,456 51x46
+                        div [] @8,474 4x21 "/"
+                      div [data-beat=2 data-selected=false] @52,456 51x46
+                        div [] @59,474 4x21 "/"
+                      div [data-beat=3 data-selected=false] @103,456 51x46
+                        div [] @110,474 4x21 "/"
+                      div [data-beat=4 data-selected=false] @154,456 51x46
+                        div [] @161,474 4x21 "/"
+                    div [data-chord-beat=1 data-chord=A data-pushed=false] @1,458 16x26 "A"
+                    div [data-lyric=] @3,502 200x20 "Raise it"
+                  div [data-chart-bar=18 data-playing=false] @205,444 205x78
+                    div [] @210,445 11x14 "18"
+                      div [data-beat=1 data-selected=false] @206,456 51x46
+                        div [] @213,474 4x21 "/"
+                      div [data-beat=2 data-selected=false] @257,456 51x46
+                        div [] @264,474 4x21 "/"
+                      div [data-beat=3 data-selected=false] @308,456 51x46
+                        div [] @315,474 4x21 "/"
+                      div [data-beat=4 data-selected=false] @359,456 51x46
+                        div [] @366,474 4x21 "/"
+                    div [data-chord-beat=1 data-chord=E data-pushed=false] @206,458 15x26 "E"
+                    div [data-lyric=] @208,502 200x20 "high"
+                  div [data-chart-bar=19 data-playing=false] @410,444 205x78
+                    div [] @415,445 11x14 "19"
+                      div [data-beat=1 data-selected=false] @411,456 51x46
+                        div [] @418,474 4x21 "/"
+                      div [data-beat=2 data-selected=false] @462,456 51x46
+                        div [] @469,474 4x21 "/"
+                      div [data-beat=3 data-selected=false] @513,456 51x46
+                        div [] @520,474 4x21 "/"
+                      div [data-beat=4 data-selected=false] @564,456 51x46
+                        div [] @571,474 4x21 "/"
+                    div [data-chord-beat=1 data-chord=F#m7 data-pushed=false] @411,458 47x26 "F#m7"
+                    div [data-lyric=] @413,502 200x20 "let it"
+                  div [data-chart-bar=20 data-playing=false] @615,444 205x78
+                    div [] @620,445 11x14 "20"
+                      div [data-beat=1 data-selected=false] @616,456 51x46
+                        div [] @623,474 4x21 "/"
+                      div [data-beat=2 data-selected=false] @667,456 51x46
+                        div [] @674,474 4x21 "/"
+                      div [data-beat=3 data-selected=false] @718,456 51x46
+                        div [] @725,474 4x21 "/"
+                      div [data-beat=4 data-selected=false] @769,456 51x46
+                        div [] @776,474 4x21 "/"
+                    div [data-chord-beat=1 data-chord=D data-pushed=false] @616,458 16x26 "D"
+                    div [data-lyric=] @618,502 200x20 "shine"
+                  div [data-chart-bar=21 data-playing=false] @0,522 205x78
+                    div [] @5,523 11x14 "21"
+                      div [data-beat=1 data-selected=false] @1,534 51x46
+                        div [] @8,552 4x21 "/"
+                      div [data-beat=2 data-selected=false] @52,534 51x46
+                        div [] @59,552 4x21 "/"
+                      div [data-beat=3 data-selected=false] @103,534 51x46
+                        div [] @110,552 4x21 "/"
+                      div [data-beat=4 data-selected=false] @154,534 51x46
+                        div [] @161,552 4x21 "/"
+                    div [data-chord-beat=1 data-chord=A data-pushed=false] @1,536 16x26 "A"
+                    div [data-chord-beat=3 data-chord=E/G# data-pushed=false] @103,536 42x26 "E/G#"
+                    div [data-lyric=] @3,580 200x20 "Ev-"
+                  div [data-chart-bar=22 data-playing=false] @205,522 205x78
+                    div [] @210,523 11x14 "22"
+                      div [data-beat=1 data-selected=false] @206,534 51x46
+                        div [] @213,552 4x21 "/"
+                      div [data-beat=2 data-selected=false] @257,534 51x46
+                        div [] @264,552 4x21 "/"
+                      div [data-beat=3 data-selected=false] @308,534 51x46
+                        div [] @315,552 4x21 "/"
+                      div [data-beat=4 data-selected=false] @359,534 51x46
+                        div [] @366,552 4x21 "/"
+                    div [data-chord-beat=1 data-chord=F#m7 data-pushed=false] @206,536 47x26 "F#m7"
+                    div [data-lyric=] @208,580 200x20 "ery road"
+                  div [data-chart-bar=23 data-playing=false] @410,522 205x78
+                    div [] @415,523 11x14 "23"
+                      div [data-beat=1 data-selected=false] @411,534 51x46
+                        div [] @418,552 4x21 "/"
+                      div [data-beat=2 data-selected=false] @462,534 51x46
+                        div [] @469,552 4x21 "/"
+                      div [data-beat=3 data-selected=false] @513,534 51x46
+                        div [] @520,552 4x21 "/"
+                      div [data-beat=4 data-selected=false] @564,534 51x46
+                        div [] @571,552 4x21 "/"
+                    div [data-chord-beat=1 data-chord=D data-pushed=true] @411,536 21x26 "ʼD"
+                    div [data-chord-beat=3 data-chord=E data-pushed=false] @513,536 15x26 "E"
+                    div [data-lyric=] @413,580 200x20 "leads"
+                  div [data-chart-bar=24 data-playing=false] @615,522 205x78
+                    div [] @620,523 11x14 "24"
+                      div [data-beat=1 data-selected=false] @616,534 51x46
+                        div [] @623,552 4x21 "/"
+                      div [data-beat=2 data-selected=false] @667,534 51x46
+                        div [] @674,552 4x21 "/"
+                      div [data-beat=3 data-selected=false] @718,534 51x46
+                        div [] @725,552 4x21 "/"
+                      div [data-beat=4 data-selected=false] @769,534 51x46
+                        div [] @776,552 4x21 "/"
+                    div [data-chord-beat=1 data-chord=A data-pushed=false] @616,536 16x26 "A"
+                    div [data-lyric=] @618,580 200x20 "home"
+              div [data-chart-section=5 data-section-name=Bridge data-current=false] @0,600 820x88
+                div [data-section-heading=] @0,600 820x30 "Bridge"
+                  div [data-chart-bar=25 data-playing=false] @0,630 205x58
+                    div [] @5,631 11x14 "25"
+                      div [data-beat=1 data-selected=false] @1,642 51x46
+                        div [] @8,660 4x21 "/"
+                      div [data-beat=2 data-selected=false] @52,642 51x46
+                        div [] @59,660 4x21 "/"
+                      div [data-beat=3 data-selected=false] @103,642 51x46
+                        div [] @110,660 4x21 "/"
+                      div [data-beat=4 data-selected=false] @154,642 51x46
+                        div [] @161,660 4x21 "/"
+                    div [data-chord-beat=1 data-chord=Bm7 data-pushed=false] @1,644 39x26 "Bm7"
+                  div [data-chart-bar=26 data-playing=false] @205,630 205x58
+                    div [] @210,631 11x14 "26"
+                    div [data-bar-badges=] @392,631 14x15 "7/8"
+                      div [data-beat=1 data-selected=false] @206,642 29x46
+                        div [] @213,660 4x21 "/"
+                      div [data-beat=2 data-selected=false] @235,642 29x46
+                        div [] @242,660 4x21 "/"
+                      div [data-beat=3 data-selected=false] @264,642 29x46
+                        div [] @271,660 4x21 "/"
+                      div [data-beat=4 data-selected=false] @293,642 30x46
+                        div [] @300,660 4x21 "/"
+                      div [data-beat=5 data-selected=false] @323,642 29x46
+                        div [] @330,660 4x21 "/"
+                      div [data-beat=6 data-selected=false] @352,642 29x46
+                        div [] @359,660 4x21 "/"
+                      div [data-beat=7 data-selected=false] @381,642 29x46
+                        div [] @388,660 4x21 "/"
+                    div [data-chord-beat=1 data-chord=G data-pushed=false] @206,644 18x26 "G"
+                    div [data-chord-beat=4 data-chord=A data-pushed=false] @293,644 16x26 "A"
+                  div [data-chart-bar=27 data-playing=false] @410,630 205x58
+                    div [] @415,631 11x14 "27"
+                    div [data-bar-badges=] @597,631 14x15 "4/4"
+                      div [data-beat=1 data-selected=false] @411,642 51x46
+                        div [] @418,660 4x21 "/"
+                      div [data-beat=2 data-selected=false] @462,642 51x46
+                        div [] @469,660 4x21 "/"
+                      div [data-beat=3 data-selected=false] @513,642 51x46
+                        div [] @520,660 4x21 "/"
+                      div [data-beat=4 data-selected=false] @564,642 51x46
+                        div [] @571,660 4x21 "/"
+                    div [data-chord-beat=1 data-chord=D data-pushed=false] @411,644 16x26 "D"
+                  div [data-chart-bar=28 data-playing=false] @615,630 205x58
+                    div [] @620,631 11x14 "28"
+                      div [data-beat=1 data-selected=false] @616,642 51x46
+                        div [] @623,660 4x21 "/"
+                      div [data-beat=2 data-selected=false] @667,642 51x46
+                        div [] @674,660 4x21 "/"
+                      div [data-beat=3 data-selected=false] @718,642 51x46
+                        div [] @725,660 4x21 "/"
+                      div [data-beat=4 data-selected=false] @769,642 51x46
+                        div [] @776,660 4x21 "/"
+                    div [data-chord-beat=1 data-chord=E data-pushed=false] @616,644 15x26 "E"
+              div [data-chart-section=6 data-section-name=Outro data-current=false] @0,688 820x88
+                div [data-section-heading=] @0,688 820x30 "Outro"
+                  div [data-chart-bar=29 data-playing=false] @0,718 205x58
+                    div [] @5,719 11x14 "29"
+                    div [data-bar-badges=] @174,719 27x15 "Key G"
+                      div [data-beat=1 data-selected=false] @1,730 51x46
+                        div [] @8,748 4x21 "/"
+                      div [data-beat=2 data-selected=false] @52,730 51x46
+                        div [] @59,748 4x21 "/"
+                      div [data-beat=3 data-selected=false] @103,730 51x46
+                        div [] @110,748 4x21 "/"
+                      div [data-beat=4 data-selected=false] @154,730 51x46
+                        div [] @161,748 4x21 "/"
+                    div [data-chord-beat=1 data-chord=G data-pushed=false] @1,732 18x26 "G"
+                  div [data-chart-bar=30 data-playing=false] @205,718 205x58
+                    div [] @210,719 11x14 "30"
+                      div [data-beat=1 data-selected=false] @206,730 51x46
+                        div [] @213,748 4x21 "/"
+                      div [data-beat=2 data-selected=false] @257,730 51x46
+                        div [] @264,748 4x21 "/"
+                      div [data-beat=3 data-selected=false] @308,730 51x46
+                        div [] @315,748 4x21 "/"
+                      div [data-beat=4 data-selected=false] @359,730 51x46
+                        div [] @366,748 4x21 "/"
+                    div [data-chord-beat=1 data-chord=D/F# data-pushed=false] @206,732 41x26 "D/F#"
+                  div [data-chart-bar=31 data-playing=false] @410,718 205x58
+                    div [] @415,719 11x14 "31"
+                      div [data-beat=1 data-selected=false] @411,730 51x46
+                        div [] @418,748 4x21 "/"
+                      div [data-beat=2 data-selected=false] @462,730 51x46
+                        div [] @469,748 4x21 "/"
+                      div [data-beat=3 data-selected=false] @513,730 51x46
+                        div [] @520,748 4x21 "/"
+                      div [data-beat=4 data-selected=false] @564,730 51x46
+                        div [] @571,748 4x21 "/"
+                    div [data-chord-beat=1 data-chord=C data-pushed=false] @411,732 17x26 "C"
+                  div [data-chart-bar=32 data-playing=false] @615,718 205x58
+                    div [] @620,719 11x14 "32"
+                      div [data-beat=1 data-selected=false] @616,730 51x46
+                        div [] @623,748 4x21 "/"
+                      div [data-beat=2 data-selected=false] @667,730 51x46
+                        div [] @674,748 4x21 "/"
+                      div [data-beat=3 data-selected=false] @718,730 51x46
+                        div [] @725,748 4x21 "/"
+                      div [data-beat=4 data-selected=false] @769,730 51x46
+                        div [] @776,748 4x21 "/"
+                    div [data-chord-beat=1 data-chord=G data-pushed=false] @616,732 18x26 "G"
+          div [] @0,1159 820x21 "chart · measuring…"

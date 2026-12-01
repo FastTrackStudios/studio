@@ -1,9 +1,9 @@
 // The gallery: every shot, by name. A shot with a `fixture` is one view
 // alone on that fixture (fast: `just shot <name>`); one with a `script` is
 // the whole window at that moment of that script (`just showcase-shot <name>`).
-// `view`: arrangement, mixer, progress, transport, video, signal. `element`
+// `view`: arrangement, mixer, progress, transport, video, signal, midi editor, chart. `element`
 // crops to what a view names (`timeline_view::POINTING`, `mixer_view::POINTING`).
-// Areas to come: charts, lighting, signal.
+// Areas to come: lighting, signal.
 shots (
     {name "TCP", area arrangement, view arrangement, fixture golden, element "the track panel"}
     {name "Arrangement", area arrangement, view arrangement, fixture golden}
@@ -12,6 +12,9 @@ shots (
     {name "Arrangement with tempo and time-signature changes", area arrangement, view arrangement, fixture tempo-changes}
     {name "Mixer", area mixer, view mixer, fixture golden}
     {name "MIDI editor", area "midi editor", view "midi editor", fixture midi}
+    {name "Chart", area chart, view chart, fixture lantern, width 820, height 1180}
+    {name "Chart with lyrics", area chart, view chart, fixture lantern, element "the Verse heading", width 820, height 1180}
+    {name "Chart on a phone", area chart, view chart, fixture lantern, width 390, height 844}
     {name "Transport and progress", area transport, view progress, fixture golden, height 360}
     {name "Three people on one project", area collaboration, script three-clients, at 7.2}
 )

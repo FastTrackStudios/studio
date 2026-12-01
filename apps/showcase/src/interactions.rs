@@ -56,7 +56,7 @@ impl Interaction {
             name: self.name.clone(),
             seconds: self.seconds,
             opens: Some(self.fixture.clone().unwrap_or_else(|| "golden".into())),
-            clients: vec![Client { name: "You".into(), theme: theme.into(), screenset: "Arrangement".into() }],
+            clients: vec![Client::new("You", theme, "Arrangement")],
             steps: self.steps.clone(),
         }
     }

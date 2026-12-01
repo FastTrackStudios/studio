@@ -10,6 +10,10 @@ description = "The view bench's window: one view (the arrangement, the mixer, th
 kind = "ui"
 
 [dependencies]
+# The chart panel: the song's chart drawn, and its edits done to the chart item.
+chart.workspace = true
+chart-view.workspace = true
+chart-editing.workspace = true
 # What a view draws and sends.
 project.workspace = true
 timeline.workspace = true

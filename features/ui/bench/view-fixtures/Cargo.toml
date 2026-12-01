@@ -32,6 +32,9 @@ time.workspace = true
 timeline-view-model.workspace = true
 # The chain fixtures: a track's effects as a signal chain.
 signal.workspace = true
+# The `lantern` fixture: a made-up song laid out by its chart, the chart its chart item's MIDI.
+chart-apply.workspace = true
+chart-editing.workspace = true
 # The `midi` fixture: a MIDI item, its notes spelt.
 midi-item.workspace = true
 spelling.workspace = true

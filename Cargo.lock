@@ -155,6 +155,7 @@ dependencies = [
  "automation",
  "carrier",
  "changes",
+ "chart",
  "comping",
  "control-surface",
  "editing",
@@ -15241,6 +15242,7 @@ dependencies = [
 name = "showcase"
 version = "0.1.0"
 dependencies = [
+ "chart-view",
  "dioxus",
  "facet",
  "facet-styx",
@@ -16135,6 +16137,9 @@ dependencies = [
  "audio-item",
  "carrier",
  "carrier-fake",
+ "chart",
+ "chart-editing",
+ "chart-view",
  "comping",
  "dioxus",
  "dioxus-native",
@@ -16231,7 +16236,9 @@ dependencies = [
  "carrier-fake",
  "changes",
  "changes-conformance",
+ "chart",
  "chart-apply",
+ "chart-editing",
  "chart-reader",
  "clap-host",
  "click-instrument",
@@ -19366,6 +19373,8 @@ version = "0.1.0"
 dependencies = [
  "audio-item",
  "automation",
+ "chart-apply",
+ "chart-editing",
  "comping",
  "curve",
  "effect-chains",
@@ -19392,6 +19401,9 @@ dependencies = [
 name = "view-shell"
 version = "0.1.0"
 dependencies = [
+ "chart",
+ "chart-editing",
+ "chart-view",
  "dioxus",
  "dioxus-native",
  "effect-chains",

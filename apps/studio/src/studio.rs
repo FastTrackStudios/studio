@@ -110,12 +110,17 @@ pub const COLLABORATE: &str = "Collaborate";
 /// The window's own screenset for the picture: the video over the arrangement.
 pub const VIDEO: &str = "Video";
 
+/// The window's own screenset for a performer: the chart alone, following
+/// the song.
+pub const MUSIC_STAND: &str = "Music Stand";
+
 /// The window's own screenset for MIDI: the arrangement over the MIDI
 /// editor, which edits the MIDI item selected in it.
 pub const MIDI: &str = "MIDI";
 
 /// The window's workspace as it starts: the contract's shipped screensets
-/// (old Studio's seven, by number), [`COLLABORATE`], [`VIDEO`] and [`MIDI`].
+/// (old Studio's seven, by number), [`COLLABORATE`], [`VIDEO`], [`MIDI`]
+/// and [`MUSIC_STAND`].
 pub fn starting_workspace() -> workspace::Workspace {
     use workspace::{ScreensetId, WorkspaceAction};
     let shipped = workspace::Workspace::default();
@@ -135,7 +140,12 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 3),
             name: Some(MIDI.into()),
         })
-        .expect("MIDI is a new name and a new id");
+        .expect("MIDI is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 4),
+            name: Some(MUSIC_STAND.into()),
+        })
+        .expect("Music Stand is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours
@@ -271,6 +281,15 @@ impl Studio {
                 let state = self.project.state();
                 let edits = action.to_item_actions(&state.items, &state.tempo)?;
                 self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
+                self.host.announce();
+                self.prune();
+                Ok(None)
+            }
+            // A chart edit is its chart item's MIDI written again (the song
+            // laid out by it), as the engine does it: one step.
+            Action::Chart(action) => {
+                let edits = chart_editing::edit_song(&self.project.state(), &action)?;
+                self.project.execute_all(edits)?;
                 self.host.announce();
                 self.prune();
                 Ok(None)

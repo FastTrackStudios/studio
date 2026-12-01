@@ -171,10 +171,8 @@ pub fn ChartView(
                             run(gesture::drop_section(from, number));
                         }
                     },
-                    ondoubleclick: {
-                        let name = name.clone();
-                        move |_| typing.set(Some((Typing::Section { section: number }, name.clone())))
-                    },
+                    // A new name is typed from nothing (Escape keeps the old).
+                    ondoubleclick: move |_| typing.set(Some((Typing::Section { section: number }, String::new()))),
                     match renaming {
                         Some(text) => rsx! { span { style: "background:{look.accent}; color:#000; padding:0 3px;", "{text}|" } },
                         None => rsx! { "{name}" },
@@ -394,7 +392,7 @@ fn Bar(
             if words_row {
                 div {
                     "data-lyric": "",
-                    style: "position:absolute; left:4px; right:2px; top:{gesture::ROW_H}px; height:{gesture::WORDS_H}px; font-size:12px; font-style:italic; color:{look.ink}; white-space:nowrap; overflow:hidden;",
+                    style: "position:absolute; left:2px; right:2px; top:{gesture::ROW_H}px; height:{gesture::WORDS_H}px; padding-left:4px; font-size:12px; font-style:italic; color:{look.ink}; white-space:nowrap; overflow:hidden; box-sizing:border-box;",
                     ondoubleclick: {
                         let lyric = lyric.clone();
                         move |_| onwords.call((Typing::Words { bar: number }, lyric.clone()))

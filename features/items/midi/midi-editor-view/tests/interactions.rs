@@ -205,7 +205,7 @@ fn film_one(clips: &Clips, interaction: &Interaction, theme: &str, filming: &Fil
         name: interaction.name.clone(),
         seconds: interaction.seconds,
         opens: Some(clips.fixture.clone()),
-        clients: vec![Client { name: "You".into(), theme: theme.into(), screenset: "MIDI editor".into() }],
+        clients: vec![Client::new("You", theme, "MIDI editor")],
         steps: interaction.steps.clone(),
     };
     let mut room = Editor::open(&clips.fixture, theme);
