@@ -296,6 +296,7 @@ impl Action {
             | Action::Timeline(_)
             | Action::AudioItem(_)
             | Action::MidiItem(_)
+            | Action::Chart(_)
             | Action::VideoItem(_)
             | Action::LightingItem(_)
             | Action::VideoCapture(_)
@@ -423,7 +424,7 @@ impl Action {
     pub fn is_document_edit(&self) -> bool {
         match self {
             Action::History(_) => false,
-            Action::AudioItem(_) | Action::MidiItem(_) | Action::VideoItem(_) | Action::LightingItem(_) => true,
+            Action::AudioItem(_) | Action::MidiItem(_) | Action::Chart(_) | Action::VideoItem(_) | Action::LightingItem(_) => true,
             other => other.project().is_some(),
         }
     }
@@ -532,6 +533,8 @@ pub enum Refusal {
     AudioItem(audio_item::AudioItemError),
     #[error(transparent)]
     MidiItem(midi_item::MidiItemError),
+    #[error(transparent)]
+    Chart(chart::ChartRefusal),
     #[error(transparent)]
     VideoItem(video_item::VideoItemError),
     #[error(transparent)]
@@ -666,6 +669,7 @@ from_errors!(
     Timeline(timeline::TimelineError),
     AudioItem(audio_item::AudioItemError),
     MidiItem(midi_item::MidiItemError),
+    Chart(chart::ChartRefusal),
     VideoItem(video_item::VideoItemError),
     LightingItem(lighting_item::LightingItemError),
     Edit(editing::RequestError),
@@ -833,6 +837,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "history",
         "audio_item",
         "midi_item",
+        "chart",
         "video_item",
     ];
     let mut n = 0;
@@ -1216,6 +1221,17 @@ actions! {
         ShowLanes "show_lanes" Changes,
         SetSnap "set_snap" Changes,
         SetFollow "set_follow" Changes,
+    }
+    Chart("chart", chart::ChartAction, chart::ChartAction) {
+        SetChord "set_chord" Changes,
+        SetRest "set_rest" Changes,
+        SetPush "set_push" Changes,
+        AddBar "add_bar" Changes,
+        RemoveBar "remove_bar" Destroys,
+        NameSection "name_section" Changes,
+        MoveSection "move_section" Changes,
+        SetKey "set_key" Changes,
+        SetLyric "set_lyric" Changes,
     }
     MidiItem("midi_item", midi_item::MidiItemAction, midi_item::MidiItemAction) {
         AddNotes "add_notes" Changes,

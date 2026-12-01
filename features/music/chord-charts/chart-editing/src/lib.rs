@@ -74,6 +74,27 @@ pub fn edit(project: &ProjectState, title: &str, action: &ChartAction, fresh: &m
     Ok(in_place(project, applied.actions))
 }
 
+/// What a song with no title of its own is called on its chart.
+pub const UNTITLED: &str = "Song";
+
+/// [`edit`] with ids counted on from the highest the project has (a track,
+/// an item, a marker or region) and the song called what its chart says
+/// (else [`UNTITLED`]): what every front end does.
+///
+/// # Errors
+///
+/// As [`edit`].
+pub fn edit_song(project: &ProjectState, action: &ChartAction) -> Result<Vec<ProjectAction>, ChartRefusal> {
+    let tracks = project.tracks.all().iter().map(|track| track.id.0);
+    let items = project.items.all().iter().map(|item| item.id.0);
+    let marks = project.marks.markers().iter().map(|mark| mark.id.0).chain(project.marks.regions().iter().map(|region| region.id.0));
+    let mut next = tracks.chain(items).chain(marks).max().unwrap_or(0);
+    edit(project, UNTITLED, action, &mut || {
+        next += 1;
+        next
+    })
+}
+
 /// `actions` (what `chart_apply` lays) with the chart kept as MIDI only:
 /// its written text not set (and cleared if the song has one), and the
 /// chart item written again in place of being removed and added.
