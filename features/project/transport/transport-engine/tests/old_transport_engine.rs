@@ -11,8 +11,8 @@
 //! command applied on the next block, once, in order.
 //!
 //! Not built, ported `#[ignore]`d with what's missing: the transport's play
-//! rate (varispeed), cancelling a locate already sent, and a clock that
-//! keeps the playhead moving when no device calls back (the old soft clock).
+//! rate (varispeed), and a clock that keeps the playhead moving when no
+//! device calls back (the old soft clock).
 
 use processor::{Format, Rig};
 use time::{Block, SampleRate, Samples};
@@ -160,11 +160,22 @@ fn a_newer_arm_survives_consuming_the_older() {
     assert_eq!(timeline(&rig), [(0, 0, true), (128, 9_128, true)]);
 }
 
-/// Old `cancel_disarms`: a locate armed, then cancelled, never happens.
+/// Old `cancel_disarms`: a locate armed, then cancelled, never happens:
+/// sent before the block applies it, the seek is taken back and the block
+/// plays on from where it was, with no jump and no declick notice.
 #[test]
-#[ignore = "not built: taking back an action already sent (a seek is a command, applied on the next block); the old locate slot's cancel"]
 fn cancel_disarms() {
-    unimplemented!("cancelling a seek sent but not yet applied");
+    let (controller, mut processor) = transport(TransportState { playing: true, ..START });
+    let mut rig = Rig::new(&processor, &FORMAT);
+    controller.execute(Seek { seconds: 1.0 }).unwrap();
+    controller.execute(CancelSeek).unwrap();
+    assert_eq!(controller.sent().locating, None, "taken back as sent");
+    rig.run(&mut processor, &Block::new(0, 256, RATE));
+    assert_eq!(timeline(&rig), [(0, 0, true)], "no jump");
+    let declick = rig.output::<Timeline>(1).expect("the declick output");
+    assert_eq!(declick.iter().count(), 0, "and nothing to fade");
+    rig.run(&mut processor, &Block::new(256, 256, RATE));
+    assert_eq!(timeline(&rig), [(0, 256, true)], "playing on");
 }
 
 // ── bundle.rs (the soft clock) ──────────────────────────────────────────

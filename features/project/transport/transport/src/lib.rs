@@ -241,6 +241,7 @@ impl TransportState {
                 }),
                 ..moved
             }),
+            TransportAction::CancelSeek => Ok(Self { locating: None, ..moved }),
             TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } => Ok(Self {
                 anchor: self.timeline(seconds)?,
                 locating: None,
@@ -296,6 +297,10 @@ pub enum TransportAction {
     /// Move the playhead there at once, with no fade: a set handing over
     /// to its next song, which starts on its exact sample.
     SeekNow { seconds: f64 },
+    /// Take back a seek that hasn't landed: playback goes on from where it
+    /// is (sent before the seek is applied, it never happens; during its
+    /// fade, the old place plays on). Nothing to take back: nothing done.
+    CancelSeek,
     /// Set the tempo, in beats per minute (20 to 400).
     SetTempo { bpm: f64 },
     /// Set the stretch to loop, in seconds from the start (at least 10 ms long).
@@ -388,6 +393,15 @@ mod tests {
         assert_eq!(sought.position_at(SECOND + DECLICK_FRAMES), Samples(96_000 + fade), "landed");
         assert_eq!(sought.position_at(SECOND + DECLICK_FRAMES + 10), Samples(96_000 + fade + 10));
         assert_eq!(sought.locate_in(SECOND, SECOND + 512), Some(SECOND + DECLICK_FRAMES));
+    }
+
+    #[test]
+    fn a_seek_taken_back_never_lands() {
+        let sought = playing().apply(Seek { seconds: 2.0 }, SECOND).unwrap();
+        let kept = sought.apply(CancelSeek, SECOND + 5).unwrap();
+        assert_eq!(kept.locating, None);
+        assert_eq!(kept.position_at(SECOND + DECLICK_FRAMES + 10), Samples(48_000 + DECLICK_FRAMES as i64 + 10), "the old place plays on");
+        assert_eq!(START.apply(CancelSeek, 0), Ok(START), "nothing to take back: nothing done");
     }
 
     #[test]
