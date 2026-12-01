@@ -1,0 +1,155 @@
+//! Reading long files while they play: the store's reader thread, and a
+//! WAV file read a piece at a time ([`WavFrames`]).
+//!
+//! The thread goes round every open [`Window`], filling each toward where
+//! its player wants, a piece at a time, and sleeps a little when none
+//! needed anything. A window nobody plays any more (only the reader holds
+//! it) is dropped, its underruns kept in the total.
+
+use std::{
+    fs::File,
+    io::BufReader,
+    path::Path,
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread::JoinHandle,
+    time::Duration,
+};
+
+use media::{Frames, Window};
+
+/// How many frames the reader reads into one window before going on to
+/// the next: a tenth of a second at 48 kHz.
+pub const PIECE: u64 = 4_800;
+
+/// What the reader thread and the store share.
+struct Shared {
+    windows: Mutex<Vec<(Arc<Window>, Box<dyn Frames>)>>,
+    stop: AtomicBool,
+    /// Underruns of the windows dropped since.
+    gone: AtomicU64,
+}
+
+/// The reader thread: fills every window it's given until it's dropped.
+pub struct Reader {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Reader {
+    /// A reader thread that sleeps `rest` when nothing needed reading.
+    pub fn start(rest: Duration) -> std::io::Result<Reader> {
+        let shared = Arc::new(Shared {
+            windows: Mutex::new(Vec::new()),
+            stop: AtomicBool::new(false),
+            gone: AtomicU64::new(0),
+        });
+        let thread = {
+            let shared = shared.clone();
+            std::thread::Builder::new().name("media reader".into()).spawn(move || {
+                let mut scratch = Vec::new();
+                while !shared.stop.load(Ordering::Relaxed) {
+                    if pass(&shared, &mut scratch) == 0 {
+                        std::thread::sleep(rest);
+                    }
+                }
+            })?
+        };
+        Ok(Reader { shared, thread: Some(thread) })
+    }
+
+    /// Keep `window` filled from `source` from now on.
+    pub fn add(&self, window: Arc<Window>, source: Box<dyn Frames>) {
+        self.shared.windows.lock().unwrap_or_else(PoisonError::into_inner).push((window, source));
+    }
+
+    /// Every window's underruns, those dropped included.
+    pub fn underruns(&self) -> u64 {
+        let windows = self.shared.windows.lock().unwrap_or_else(PoisonError::into_inner);
+        self.shared.gone.load(Ordering::Relaxed) + windows.iter().map(|(window, _)| window.underruns()).sum::<u64>()
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// One round of every window; the frames it read.
+fn pass(shared: &Shared, scratch: &mut Vec<f32>) -> u64 {
+    let mut windows = shared.windows.lock().unwrap_or_else(PoisonError::into_inner);
+    windows.retain(|(window, _)| {
+        let played = Arc::strong_count(window) > 1;
+        if !played {
+            shared.gone.fetch_add(window.underruns(), Ordering::Relaxed);
+        }
+        played
+    });
+    windows.iter_mut().map(|(window, source)| window.fill(source.as_mut(), scratch, PIECE)).sum()
+}
+
+/// A WAV file read where it's asked, as [`crate::read_wav`] reads it
+/// whole: the same samples.
+pub struct WavFrames {
+    reader: hound::WavReader<BufReader<File>>,
+    spec: hound::WavSpec,
+    frames: u64,
+}
+
+impl WavFrames {
+    pub fn open(path: &Path) -> Result<WavFrames, hound::Error> {
+        let reader = hound::WavReader::open(path)?;
+        let spec = reader.spec();
+        let frames = u64::from(reader.duration());
+        Ok(WavFrames { reader, spec, frames })
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.spec.sample_rate
+    }
+}
+
+impl Frames for WavFrames {
+    fn channels(&self) -> usize {
+        usize::from(self.spec.channels.max(1))
+    }
+
+    fn frames(&self) -> u64 {
+        self.frames
+    }
+
+    fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
+        let channels = self.channels();
+        let count = (into.len() / channels).min(self.frames.saturating_sub(from) as usize);
+        let Ok(at) = u32::try_from(from) else { return 0 };
+        if count == 0 || self.reader.seek(at).is_err() {
+            return 0;
+        }
+        let wanted = count * channels;
+        let read = match self.spec.sample_format {
+            hound::SampleFormat::Float => fill(self.reader.samples::<f32>().map(|sample| sample.ok()), &mut into[..wanted]),
+            hound::SampleFormat::Int => {
+                let full_scale = (1_i64 << (self.spec.bits_per_sample - 1)) as f32;
+                fill(self.reader.samples::<i32>().map(|sample| sample.ok().map(|sample| sample as f32 / full_scale)), &mut into[..wanted])
+            }
+        };
+        read / channels
+    }
+}
+
+/// `into` from `samples` until either ends or one fails; how many.
+fn fill(samples: impl Iterator<Item = Option<f32>>, into: &mut [f32]) -> usize {
+    let mut count = 0;
+    for (into, sample) in into.iter_mut().zip(samples) {
+        let Some(sample) = sample else { break };
+        *into = sample;
+        count += 1;
+    }
+    count
+}

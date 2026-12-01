@@ -6,9 +6,13 @@
 //! shared with the real-time thread, which reads them and never touches a
 //! disk.
 //!
+//! A long file can be read while it plays instead ([`Window`]): the store
+//! opens a window onto it per clip, its reader keeps it filled ahead, and
+//! the real-time thread reads what's there, never waiting for what isn't.
+//! Either way an item's media is a [`Source`].
+//!
 //! **Not here yet** (today's media has them; each has a home in this
-//! folder): FLAC, Ogg, MP3 and AAC decoding; memory-mapped and streamed
-//! reading for files too big to hold (`sample-stream`); the preload budget;
+//! folder): the preload budget; streamed compressed media;
 //! reading and writing peaks files (their values, ladder and place are
 //! [`MediaPeaks`] and [`peaks_path`], here); the Media Bay (usage counts,
 //! replace, rename); proxies and share links (`media-streaming`, its
@@ -117,10 +121,59 @@ pub trait MediaStore {
 
     /// Where relative ids are found from now on: the project's folder.
     fn set_folder(&self, folder: String);
+
+    /// A window of its own onto `id` for a clip that starts at its frame
+    /// `from`, kept filled by the store's reader, if the store reads `id`
+    /// while it plays (a long file, a store that streams); otherwise none:
+    /// [`load`](MediaStore::load) it whole.
+    #[traced(skip)]
+    fn stream(&self, id: MediaId, from: u64) -> Option<Arc<Window>>;
+
+    /// Blocks its windows couldn't play since it started (what they needed
+    /// wasn't read yet): heard as that clip's silence.
+    #[traced(skip)]
+    fn underruns(&self) -> u64;
+}
+
+/// The media an item plays: decoded whole, or read while it plays.
+#[derive(Debug, Clone)]
+pub enum Source {
+    Resident(Arc<Decoded>),
+    Streamed(Arc<Window>),
+}
+
+impl Source {
+    pub fn frames(&self) -> usize {
+        match self {
+            Source::Resident(decoded) => decoded.frames(),
+            Source::Streamed(window) => window.frames(),
+        }
+    }
+
+    pub fn channel_count(&self) -> usize {
+        match self {
+            Source::Resident(decoded) => decoded.channel_count(),
+            Source::Streamed(window) => window.channel_count(),
+        }
+    }
+}
+
+impl From<Arc<Decoded>> for Source {
+    fn from(decoded: Arc<Decoded>) -> Source {
+        Source::Resident(decoded)
+    }
+}
+
+impl From<Arc<Window>> for Source {
+    fn from(window: Arc<Window>) -> Source {
+        Source::Streamed(window)
+    }
 }
 
 mod peaks;
 pub use self::peaks::*;
+mod window;
+pub use self::window::*;
 
 #[cfg(test)]
 mod tests {

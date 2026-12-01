@@ -41,6 +41,15 @@ impl MediaStore for Memory {
     }
 
     fn set_folder(&self, _folder: String) {}
+
+    /// Held whole: nothing streams.
+    fn stream(&self, _id: MediaId, _from: u64) -> Option<Arc<media::Window>> {
+        None
+    }
+
+    fn underruns(&self) -> u64 {
+        0
+    }
 }
 
 /// A small deterministic noise (xorshift), -1..1.

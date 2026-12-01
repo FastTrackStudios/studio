@@ -15,17 +15,46 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
+    time::Duration,
 };
 
-use media::{Decoded, MediaError, MediaId, MediaInfo};
+use media::{Decoded, Frames, MediaError, MediaId, MediaInfo, Shape, Window};
 use rubato::{FftFixedIn, Resampler};
 use time::SampleRate;
+
+pub mod stream;
+
+/// Which files a store reads while they play, and how.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Streaming {
+    /// WAV files at the engine's rate at least this long, frames.
+    pub longer_than: u64,
+    pub shape: Shape,
+    /// How long the reader sleeps when nothing needed reading.
+    pub rest: Duration,
+}
+
+impl Streaming {
+    /// Files of 30 seconds and longer, a second of head and three ahead
+    /// ([`Shape::seconds`]), the reader looking again every 2 ms.
+    pub const fn at(rate: SampleRate) -> Streaming {
+        let hz = rate.hz();
+        Streaming {
+            longer_than: 30 * hz as u64,
+            shape: Shape::seconds(hz),
+            rest: Duration::from_millis(2),
+        }
+    }
+}
 
 /// The store: media files, loaded once each.
 pub struct FileStore {
     rate: u32,
     folder: Mutex<PathBuf>,
     loaded: Mutex<HashMap<MediaId, Arc<Decoded>>>,
+    streaming: Option<Streaming>,
+    /// Started with the first window.
+    reader: Mutex<Option<stream::Reader>>,
 }
 
 impl FileStore {
@@ -36,6 +65,16 @@ impl FileStore {
             rate: rate.hz(),
             folder: Mutex::new(PathBuf::from(".")),
             loaded: Mutex::new(HashMap::new()),
+            streaming: None,
+            reader: Mutex::new(None),
+        }
+    }
+
+    /// The same store, reading files `streaming` takes while they play.
+    pub fn streaming(self, streaming: Streaming) -> FileStore {
+        FileStore {
+            streaming: Some(streaming),
+            ..self
         }
     }
 
@@ -76,6 +115,35 @@ impl media::MediaStore for FileStore {
 
     fn set_folder(&self, folder: String) {
         *self.folder.lock().unwrap_or_else(PoisonError::into_inner) = PathBuf::from(folder);
+    }
+
+    fn stream(&self, id: MediaId, from: u64) -> Option<Arc<Window>> {
+        let streaming = self.streaming?;
+        let path = self.path(&id);
+        if !is_riff_wave(&path) {
+            return None;
+        }
+        let mut source = stream::WavFrames::open(&path).ok()?;
+        if source.rate() != self.rate || source.frames() < streaming.longer_than {
+            return None;
+        }
+        let info = MediaInfo {
+            source_rate: self.rate,
+            rate: self.rate,
+            channels: u16::try_from(source.channels()).unwrap_or(u16::MAX),
+            frames: source.frames(),
+        };
+        let window = Arc::new(Window::open(info, &mut source, from, streaming.shape));
+        let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
+        if reader.is_none() {
+            *reader = Some(stream::Reader::start(streaming.rest).ok()?);
+        }
+        reader.as_ref()?.add(window.clone(), Box::new(source));
+        Some(window)
+    }
+
+    fn underruns(&self) -> u64 {
+        self.reader.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or(0, stream::Reader::underruns)
     }
 }
 
