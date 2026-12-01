@@ -72,9 +72,12 @@ use plugin_host::{InstanceId, PluginHost, Reloading as _};
 use project_graph::{Makes, Plays, Role};
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
+use room::RoomStore as _;
+use session::SessionHost as _;
 use session_history::{Opened, SessionError, SessionHistory};
 use set_performance::Performer;
 use account::Accounts as _;
+use set_playback::SetPlayback as _;
 use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};
 use sync::SharedDocumentRef;
@@ -248,6 +251,15 @@ pub struct Engine {
     /// Who one is (signed in or not), as the app hands it over
     /// ([`Engine::open_accounts`]): the app's, not made here.
     accounts: Mutex<Option<account::AccountsRef>>,
+    /// The rooms, once the app says where they're kept ([`Engine::open_rooms`]).
+    rooms: Mutex<Option<room::RoomStoreRef>>,
+    /// The engine's part in its session (`session-host`): its document on
+    /// a carrier, who is here, the sync lock and the connection. The frame
+    /// loop (`apps/studio`'s hub) drives this handle; the dispatch serves
+    /// `session.*`, `sync.*`, `connection.*` and `read.get_session`
+    /// through `session_service`, the same host.
+    session_host: session_host::Host,
+    session_service: session::SessionHostRef,
     /// The preset library: in memory until the app opens its folders.
     presets: Mutex<signal::PresetLibraryRef>,
     /// This device's settings (key bindings, stop behaviour, render-ahead,
@@ -648,6 +660,9 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     }
     #[expect(clippy::cast_precision_loss, reason = "a DMX rate is at most 44")]
     let forwarding = dmx_outlet::Forwarding::start(lights.clone(), dmx.clone(), clock.clone(), show_player::DEFAULT_RATE_HZ as f32);
+    // Alone until it shares or connects (or the app attaches a carrier);
+    // the network to do either is the app's (`set_session_network`).
+    let session_host = session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0);
     let media_folder = Arc::new(Mutex::new(String::from(".")));
     let mixdown = Arc::new(mixdown::EngineMixdown {
         project: Arc::new(Traced(session.clone())),
@@ -677,6 +692,9 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         device: Mutex::new(device),
         setlists: Mutex::new(None),
         accounts: Mutex::new(None),
+        rooms: Mutex::new(None),
+        session_service: Arc::new(Traced(session_host.clone())),
+        session_host,
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
         play_started: Mutex::new(None),
@@ -1401,6 +1419,8 @@ impl Engine {
             Action::Library(change) => {
                 self.setlist_store().ok_or_else(not_served).and_then(|store| store.change_library(change.clone()).map(|()| None).map_err(Refusal::Setlist))
             }
+            // Set playback: the performer's, which loads and plays the set's songs.
+            Action::SetPlayback(act) => self.set_playback().ok_or_else(not_served).and_then(|set| set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)),
             Action::Perform(act) => self.performer().ok_or_else(not_served).and_then(|performer| performer.perform(act.clone()).map(|()| None).map_err(Refusal::Perform)),
             Action::Read(ReadAction::GetSetlists) => self.setlist_store().ok_or_else(not_served).map(|store| answer(serde_json::to_value(store.setlists()))),
             Action::Read(ReadAction::GetSetlist { setlist }) => self
@@ -1451,31 +1471,36 @@ impl Engine {
             // A track's effects and an effect's parameters listed, and a
             // rebuilt bundle reloaded under its instances.
             Action::PluginQuery(query) => self.plugin_query(query).map(|listed| listed.map(Some)).unwrap_or_else(|| Err(not_served())),
-            // Held by a session, a window or a device, not by the engine yet.
-            Action::Read(ReadAction::GetSession)
-            | Action::Timeline(_)
-            | Action::Session(_)
-            | Action::Sync(_)
-            | Action::Connection(_)
-            | Action::SetPlayback(_)
+            // The rooms: plain files in the configured folder, once the app
+            // said where (`open_library`).
+            Action::Room(act) => self.rooms().ok_or_else(not_served).and_then(|rooms| rooms.execute(act.clone()).map(|()| None).map_err(Refusal::Room)),
+            Action::Read(ReadAction::GetRooms) => self.rooms().ok_or_else(not_served).map(|rooms| answer(serde_json::to_value(rooms.rooms()))),
+            // Who is here, the lock and the connection: the session host's.
+            Action::Session(act) => self.session_service.act(request.by, act.clone()).map(|()| None).map_err(Refusal::Session),
+            Action::Sync(act) => self.session_service.sync(*act).map(|()| None).map_err(Refusal::Sync),
+            // Answered with the connection after it (sharing: its invite).
+            Action::Connection(act) => self
+                .session_service
+                .connect(act.clone())
+                .map(|()| answer(serde_json::to_value(self.session_service.status())))
+                .map_err(Refusal::Connection),
+            Action::Read(ReadAction::GetSession) => Ok(answer(serde_json::to_value(self.session_service.session()))),
+            // Held by a window or a device, not by the engine yet.
+            Action::Timeline(_)
             // A capture device's (video in), not the engine's yet.
             | Action::VideoCapture(_)
             // A block's offline analysis waits on signal-dsp's offline renderer.
             | Action::Analysis(_)
             | Action::ProjectExport(_)
-            // Services the engine doesn't hold yet (rooms, streaming,
-            // plug-in reloading, jobs), a window's (workspace, docks,
-            // windows, the arrangement's page), and reads that need them.
-            | Action::Room(_)
+            // Services the engine doesn't hold yet (streaming), a window's
+            // (workspace, docks, windows, the arrangement's page), and reads
+            // that need them.
             | Action::Streaming(_)
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
-            | Action::Read(
-                ReadAction::GetRooms
-                | ReadAction::ResolveSpan { .. },
-            ) => Err(Refusal::Action(ActionError::NotServed {
+            | Action::Read(ReadAction::ResolveSpan { .. }) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
             // What the render engine doesn't do yet (each with its reason there).
@@ -1638,8 +1663,18 @@ impl Engine {
         }
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());
+        self.open_rooms(&config.rooms);
         self.host_plugins(config.plugin_folders.clone());
         accounts
+    }
+
+    /// Keep the rooms as files in `folder` (`room-files`). Replaces any before.
+    pub fn open_rooms(&self, folder: &std::path::Path) {
+        *self.rooms.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Traced(room_files::RoomFiles::new(folder))));
+    }
+
+    fn rooms(&self) -> Option<room::RoomStoreRef> {
+        self.rooms.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Host CLAP plug-ins (`clap-host`) found in `folders` (the app's
@@ -2345,6 +2380,12 @@ impl Engine {
         self.set().map(|set| -> SetPerformerRef { Arc::new(Traced(set.performer)) })
     }
 
+    /// Set playback, the setlist's songs one after another: the same
+    /// performer, once [`open_setlists`](Self::open_setlists) said where.
+    pub fn set_playback(&self) -> Option<set_playback::SetPlaybackRef> {
+        self.set().map(|set| -> set_playback::SetPlaybackRef { Arc::new(Traced(set.performer)) })
+    }
+
     /// A listening request answered by the render engine.
     fn listen(&self, action: render::ListenAction) -> Result<serde_json::Value, render::ListenError> {
         use render::{ListenAction as A, Listening as _};
@@ -2513,6 +2554,19 @@ impl Engine {
     /// what arrived. What it takes in is kept in the session's history and
     /// played, like any step; what the engine is told (command line, HTTP,
     /// MCP) is in what it has.
+    /// The engine's part in its session: the frame loop drives it (taking
+    /// in, heartbeats, announcing what the engine was told), and the
+    /// dispatch serves the session's actions through the same host.
+    pub fn session_host(&self) -> SessionHost {
+        self.session_host.clone()
+    }
+
+    /// Where the engine's session host gets carriers to share and connect
+    /// over (the app's: a relay on 127.0.0.1). Until then both are refused.
+    pub fn set_session_network(&self, network: Arc<dyn carrier::Network>) {
+        self.session_host.set_network(network);
+    }
+
     pub fn shared(&self) -> SharedDocumentRef {
         Arc::new(Traced(self.session.clone()))
     }
@@ -2742,6 +2796,21 @@ fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
 /// Every action there is, as the command line and MCP list them: its
 /// name, its effect, the permission it needs, and the schema of what it
 /// takes (its contract's variant).
+/// A device's part in its session (`session-host`): a window's for its
+/// person, the engine's for no one. Named here, the one assembly that names
+/// it.
+pub type SessionHost = session_host::Host;
+
+/// The person a window's session host is.
+pub type Me = session_host::Me;
+
+/// A window's session host: `me` on the copy `shared` (its author's peer
+/// on the carrier), sharing and connecting over `network`.
+pub fn window_host(shared: SharedDocumentRef, me: Me, now_ms: f64, network: Arc<dyn carrier::Network>) -> SessionHost {
+    let peer = me.author.peer();
+    session_host::Host::new(shared, peer, Some(me), now_ms).with_network(network)
+}
+
 pub fn catalog() -> serde_json::Value {
     let entries: Vec<serde_json::Value> = actions::CATALOG
         .iter()

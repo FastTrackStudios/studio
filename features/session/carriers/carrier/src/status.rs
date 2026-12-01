@@ -22,6 +22,10 @@ pub struct ConnectionStatus {
     /// Why the last share or connect failed, until one succeeds.
     #[serde(default)]
     pub last_error: Option<CarrierError>,
+    /// While sharing: how others reach this session (old
+    /// `SESSION_TOGETHER_SHARE`'s answer).
+    #[serde(default)]
+    pub invite: Option<crate::Invite>,
 }
 
 impl ConnectionStatus {
@@ -32,6 +36,7 @@ impl ConnectionStatus {
         match self.connection.apply(action) {
             Ok(connection) => ConnectionStatus {
                 peers: if connection == self.connection { self.peers } else { 0 },
+                invite: if connection == Connection::Sharing { self.invite.clone() } else { None },
                 connection,
                 last_error: None,
             },

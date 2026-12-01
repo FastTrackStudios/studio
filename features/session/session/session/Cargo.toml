@@ -10,6 +10,10 @@ description = "Who is here: people and their devices, joining and leaving, each 
 kind = "contract"
 
 [dependencies]
+architect.workspace = true
+# A host serves the device's sync lock and connection beside who is here.
+sync.workspace = true
+carrier.workspace = true
 timeline.workspace = true
 track.workspace = true
 serde.workspace = true

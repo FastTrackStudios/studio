@@ -155,10 +155,17 @@ surface-host.workspace = true
 control-surface.workspace = true
 transport-link.workspace = true
 midi-sync.workspace = true
+# The engine's part in its session (and a window's): the one assembly that names it.
+session-host.workspace = true
+# The rooms, as plain files in the configured folder.
+room.workspace = true
+room-files.workspace = true
+carrier.workspace = true
 rtrb.workspace = true
 session-text.workspace = true
 setlist-files.workspace = true
 set-performance.workspace = true
+set-playback.workspace = true
 # The session's document, handed to the other copies of it.
 sync.workspace = true
 # `Traced`: a span round every service call, added once, here. `BlockStats`
@@ -173,6 +180,8 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# An in-process network for the session test.
+carrier-fake.workspace = true
 # Mackie Control's wire, for a simulated surface (tests/device_hosts.rs).
 mackie-control.workspace = true
 # A virtual keyboard: MIDI in from the computer's own port (tests/midi_in.rs).

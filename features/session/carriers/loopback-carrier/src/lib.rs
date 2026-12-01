@@ -306,3 +306,48 @@ impl Carrier for LoopbackCarrier {
         std::mem::take(&mut lock(&self.inbox).events)
     }
 }
+
+// ── a network of relays ─────────────────────────────────────────────────
+
+/// Sessions on this machine as a [`carrier::Network`]: sharing starts a
+/// [`Relay`] on a free port of 127.0.0.1 (the invite is its address) and
+/// joins it; connecting joins the relay at an invite's address, which must
+/// be 127.0.0.1. `wrap` makes each carrier the service the host takes (the
+/// assembly wraps it in `Traced`).
+pub struct LoopbackNetwork {
+    traffic: Traffic,
+    wrap: Arc<dyn Fn(LoopbackCarrier) -> carrier::CarrierRef + Send + Sync>,
+}
+
+impl LoopbackNetwork {
+    pub fn new(wrap: impl Fn(LoopbackCarrier) -> carrier::CarrierRef + Send + Sync + 'static) -> LoopbackNetwork {
+        LoopbackNetwork::counted(Traffic::default(), wrap)
+    }
+
+    /// The same, counting what's in flight in `traffic` (a test waits on it).
+    pub fn counted(traffic: Traffic, wrap: impl Fn(LoopbackCarrier) -> carrier::CarrierRef + Send + Sync + 'static) -> LoopbackNetwork {
+        LoopbackNetwork { traffic, wrap: Arc::new(wrap) }
+    }
+}
+
+fn unreachable(why: &io::Error) -> carrier::CarrierError {
+    carrier::CarrierError::Unreachable { why: why.to_string() }
+}
+
+impl carrier::Network for LoopbackNetwork {
+    fn share(&self, me: PeerId) -> Result<carrier::Shared, carrier::CarrierError> {
+        let relay = Relay::start_counted(self.traffic.clone()).map_err(|why| unreachable(&why))?;
+        let carrier = join_counted(relay.addr(), me, self.traffic.clone()).map_err(|why| unreachable(&why))?;
+        Ok(carrier::Shared {
+            invite: carrier::Invite::loopback(relay.addr().port()),
+            carrier: (self.wrap)(carrier),
+            keep: Box::new(relay),
+        })
+    }
+
+    fn connect(&self, invite: &carrier::Invite, me: PeerId) -> Result<carrier::CarrierRef, carrier::CarrierError> {
+        let port = invite.loopback_port()?;
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        join_counted(addr, me, self.traffic.clone()).map(|carrier| (self.wrap)(carrier)).map_err(|why| unreachable(&why))
+    }
+}

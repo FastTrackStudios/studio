@@ -53,3 +53,10 @@ pub fn join(addr: SocketAddr, peer: u64) -> io::Result<CarrierRef> {
 pub fn join_counted(addr: SocketAddr, peer: u64, traffic: Traffic) -> io::Result<CarrierRef> {
     Ok(Arc::new(Traced(loopback_carrier::join_counted(addr, PeerId(peer), traffic)?)))
 }
+
+/// Sessions on this machine: sharing starts a relay on 127.0.0.1, connecting
+/// joins one at an invite's address (127.0.0.1 only). What a session host
+/// (the engine's, a window's) shares and connects over.
+pub fn network() -> Arc<dyn carrier::Network> {
+    Arc::new(loopback_carrier::LoopbackNetwork::new(|carrier| -> CarrierRef { Arc::new(Traced(carrier)) }))
+}
