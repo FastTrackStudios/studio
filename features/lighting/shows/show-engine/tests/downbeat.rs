@@ -130,3 +130,65 @@ fn a_cue_fires_on_the_frame_of_its_downbeat_through_a_tempo_change() {
         }
     }
 }
+
+/// Four universes, each one fixture whose 512 channels are all its dimmer.
+fn four_full_universes() -> Stage {
+    use dmx_encode::{FixtureProfile, Patched};
+    let map = fixture::ChannelMap::new(512, (0..512).map(|offset| (offset, Attribute::Dimmer)).collect());
+    let table = PatchTable::from_entries((1..=4_u16).map(|universe| {
+        (
+            u32::from(universe),
+            Patched {
+                address: patch::DmxAddress { universe, start_channel: 1 },
+                mirrors: Vec::new(),
+                map: map.clone(),
+                profile: FixtureProfile::from_channel_map(map.clone()),
+                cell: None,
+            },
+        )
+    }));
+    Stage {
+        defaults: table.defaults(),
+        table,
+        ..Stage::default()
+    }
+}
+
+/// A cue touching every channel of four universes (2,048 channels) lands
+/// whole in the frame of its downbeat, through a graph whose ports are
+/// sized for 64 events a block (the engine's): a DMX port holds a whole
+/// frame of every universe (`dmx::EVENTS_PER_BLOCK`), so nothing is late.
+#[test]
+fn a_cue_touching_every_channel_of_four_universes_lands_whole_on_its_downbeat() {
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    let full = |name: &str, bar, level| Cue {
+        name: name.into(),
+        values: (1..=4).map(|chan| CueValue { chan, attr: Attribute::Dimmer, value: level }).collect(),
+        at: Some(Position::Absolute(Bars::bar(bar))),
+        ..Cue::default()
+    };
+    let list = light_show::contract::list_to_contract(
+        &CueList {
+            cues: vec![full("dark", 1, 0.0), full("all", 3, 1.0)],
+            ..CueList::default()
+        },
+        CueListId(1),
+        1,
+    );
+    for block in [64, 256, 1_024] {
+        let (controller, mut desk) = Desk::new(block, 64);
+        let mut control = ShowControl::new(controller, RATE, 6.0);
+        control.follow(four_full_universes(), &[list.clone()], &tempo, &[]).unwrap();
+        control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
+        desk.play_to(192_000 + 48_000);
+        // At 40 Hz bar 3 (sample 192,000) starts frame 160 exactly.
+        let start = show_player::frame_start(160, RATE.hz(), 40) as i64;
+        assert_eq!(start, 192_000);
+        let lit: Vec<i64> = desk.sent.iter().filter(|(_, e)| e.level == 255).map(|(at, _)| *at).collect();
+        assert_eq!(lit.len(), 4 * 512, "blocks of {block}: every channel of four universes");
+        assert!(lit.iter().all(|at| *at == start), "blocks of {block}: all on the downbeat's frame, sample {start}");
+        let state = state_at(&desk.sent, start, &[1, 2, 3, 4]);
+        assert!((1..=4).all(|u| state.universe(u).unwrap().iter().all(|l| *l == 255)));
+        assert_eq!(control.controller().late(), 0, "blocks of {block}: nothing late");
+    }
+}

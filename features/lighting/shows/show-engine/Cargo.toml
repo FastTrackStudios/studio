@@ -28,6 +28,7 @@ dmx-encode.workspace = true
 light-playback.workspace = true
 light-fixture.workspace = true
 fixture.workspace = true
+patch.workspace = true
 lighting-data.workspace = true
 serde_json.workspace = true
 # The processor contract's promises (tests/conformance.rs).

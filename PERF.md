@@ -351,3 +351,27 @@ values: 865 µs a frame for 69 fixtures, against 433 µs for 128 pars of
 plain values. A four-minute song at Norco cooks in about 8 s, so an edit
 reaches the lights seconds later for a whole song; cooking only around the
 playhead (or in the background, nearest first) is the next thing to do.
+
+## Large cues on time: a DMX port holds a whole frame (2026-12-02, rw/show-engine-2)
+
+`foundation/dmx` now sizes every DMX buffer and delay line for at least
+`EVENTS_PER_BLOCK` = 2 × 8 universes × 512 channels = 8,192 events, whatever
+the graph's `Format::events` (64 in the engine), so a cue that changes the
+whole rig is sent in the frame of its downbeat instead of over later blocks.
+The memory: a `DmxEvent` is 12 bytes, so 96 KiB per DMX port and per DMX
+delay line, made with the graph (one port per lighting track's player, one
+for the outlet). Same machine and conditions as the entry above.
+
+```text
+$ cargo test -p show-engine --test cost --test no_alloc -- --nocapture
+| fixtures | universes | cook, per DMX frame | play, per 256-frame block | play, a block with a frame that changes | events in it |
+|---|---|---|---|---|---|
+| 8 | 1 | 31 µs | 82 ns | 0.4 µs | 24 |
+| 32 | 1 | 105 µs | 91 ns | 1.2 µs | 97 |
+| 128 | 2 | 434 µs | 127 ns | 4.8 µs | 389 |
+| 512 | 8 | 1877 µs | 246 ns | 15.9 µs | 1557 |
+Bye Bye Bye at Norco: cooked 30 s (1201 frames) in 1021 ms (850 µs a frame); played 5000 blocks of 256: 74 ns a block, 12927 events
+```
+
+Unchanged within noise: the bigger buffer costs nothing per block (it's
+cleared by length, not by capacity).
