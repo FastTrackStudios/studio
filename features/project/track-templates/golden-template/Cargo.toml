@@ -16,6 +16,9 @@ track.workspace = true
 mixer.workspace = true
 routing.workspace = true
 fx-chain.workspace = true
+# The project's effects: a signal chain per track (a flat list is one layer).
+effect-chains.workspace = true
+signal.workspace = true
 item.workspace = true
 audio-item.workspace = true
 parameters.workspace = true

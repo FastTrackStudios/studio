@@ -33,7 +33,9 @@
 //! a wrapper folder, the guide and the chart.
 
 use audio_item::AudioItemAction;
-use fx_chain::{Chain, FxAction, SlotId};
+use effect_chains::{EffectsAction, Owner};
+use fx_chain::SlotId;
+use signal::{Chain, ChainAction, MAIN};
 use item::{Item, ItemId};
 use mixer::{MixerAction, StripId};
 use project::{ProjectAction, ProjectError, ProjectState};
@@ -123,7 +125,7 @@ fn project_action(change: Change) -> ProjectAction {
         Change::Track(action) => ProjectAction::Track(action),
         Change::Mixer(action) => ProjectAction::Mixer(action),
         Change::Routing(action) => ProjectAction::Routing(action),
-        Change::Fx(action) => ProjectAction::Fx(action),
+        Change::Effects(action) => ProjectAction::Effects(action),
         Change::Item(action) => ProjectAction::Item(action),
     }
 }
@@ -316,7 +318,20 @@ impl Work<'_> {
                     enabled: on && fx.on,
                     ..mapped.slot
                 };
-                self.run(ProjectAction::Fx(FxAction::AddEffect { chain: Chain::Track(id), slot, at: None }))
+                // A flat list of effects is a chain of one layer: each a
+                // block (the slot's own mapping, `effect_chains::slots`).
+                let block = effect_chains::slots::block_of(&slot).expect("the table's effect ids are format:id");
+                let owner = Owner::Track(id);
+                let action = match self.state.effects.chain(owner) {
+                    None => ChainAction::ReplaceChain {
+                        chain: Chain::serial(effect_chains::owner_name(owner), vec![block]),
+                    },
+                    Some(chain) => {
+                        let layer = if chain.layer(MAIN).is_some() { MAIN.to_string() } else { chain.lanes[0].name.clone() };
+                        ChainAction::AddBlock { layer, block, at: None }
+                    }
+                };
+                self.run(ProjectAction::Effects(EffectsAction { owner, action }))
             }
             Err(Unmapped::Unavailable { effect, why }) => {
                 self.notes.push(format!("{at}: {effect} unavailable: {why}"));
@@ -330,7 +345,7 @@ impl Work<'_> {
     }
 
     fn has_fx(&self, id: TrackId) -> bool {
-        !self.state.fx.slots(Chain::Track(id)).is_empty()
+        self.state.effects.chain(Owner::Track(id)).is_some_and(|chain| chain.lanes.iter().any(|layer| !layer.blocks.is_empty()))
     }
 
     fn add_fxs(&mut self, id: TrackId, list: &[Fx]) -> Result<(), PrepareError> {
@@ -466,7 +481,7 @@ fn file(work: &mut Work) -> Result<(), PrepareError> {
         tracks: &state.tracks,
         mixer: &state.mixer,
         routing: &state.routing,
-        fx: &state.fx,
+        effects: &state.effects,
     };
     let organized = track_template::organize(&template, song, &incoming, work.fresh)?;
     let unsorted = organized.landings.iter().filter(|(_, l)| *l == track_template::Landing::Unsorted).count();

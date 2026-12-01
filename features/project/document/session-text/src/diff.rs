@@ -129,16 +129,20 @@ impl Plan {
         for id in gone_envelopes {
             self.push(AutomationAction::RemoveEnvelope { id });
         }
+        // A block the target doesn't have, or has in a chain written
+        // whole (which takes it back with the chain), out of its slots.
+        let whole = whole_chains(&self.state, to);
         let gone_effects: Vec<_> = self
             .state
             .fx
             .chains()
             .iter()
+            .filter(|c| !whole.contains(&c.chain))
             .flat_map(|c| c.slots.iter().map(|s| s.id))
-            .filter(|id| to.fx.slot(*id).is_none())
+            .filter(|id| to.effects.block(id.0).is_none_or(|(owner, ..)| whole.contains(&owner)))
             .collect();
         for id in gone_effects {
-            self.push(FxAction::RemoveEffect { id });
+            self.fx(FxAction::RemoveEffect { id });
         }
         // A send the target routes elsewhere is rerouted now, before
         // parent sends and folders change (its old route may be what would
@@ -976,12 +980,46 @@ impl Plan {
         }
     }
 
+    /// An `fx-chain` edit, run as the chain change it is on the project
+    /// as it is by then.
+    fn fx(&mut self, action: FxAction) {
+        if let Some(actions) = as_chain_changes(&self.state, vec![action]) {
+            for action in actions {
+                self.push(action);
+            }
+        }
+    }
+
+    /// Slot by slot where a chain is slots on both sides (one plain layer
+    /// the slots hold whole): one text edit, one action. Any other chain
+    /// changed is replaced whole: emptied first (so its blocks can go
+    /// elsewhere), set last.
     fn effects(&mut self, to: &ProjectState) {
-        for chains in to.fx.chains() {
+        let whole = whole_chains(&self.state, to);
+        let replaced: Vec<_> = whole.iter().copied().filter(|owner| self.state.effects.chain(*owner) != to.effects.chain(*owner)).collect();
+        // Emptied first when it goes, or holds a block the target has on
+        // another owner.
+        let elsewhere = |owner: effect_chains::Owner, chain: &signal::Chain| {
+            chain.lanes.iter().flat_map(|layer| layer.blocks.iter()).any(|block| {
+                block.id.parse().ok().and_then(|id| to.effects.block(id)).is_some_and(|(other, ..)| other != owner)
+            })
+        };
+        for owner in &replaced {
+            let emptied = self.state.effects.chain(*owner).is_some_and(|chain| to.effects.chain(*owner).is_none() || elsewhere(*owner, chain));
+            if emptied {
+                self.push(effect_chains::EffectsAction {
+                    owner: *owner,
+                    action: signal::ChainAction::ReplaceChain {
+                        chain: effect_chains::new_chain(*owner),
+                    },
+                });
+            }
+        }
+        for chains in to.fx.chains().iter().filter(|chains| !whole.contains(&chains.chain)) {
             for (at, slot) in chains.slots.iter().enumerate() {
                 let place = |state: &ProjectState| state.fx.slots(chains.chain).iter().position(|s| s.id == slot.id);
                 let Some((chain, now)) = self.state.fx.slot(slot.id).map(|(c, s)| (c, s.clone())) else {
-                    self.push(FxAction::AddEffect {
+                    self.fx(FxAction::AddEffect {
                         chain: chains.chain,
                         slot: slot.clone(),
                         at: Some(at as u32),
@@ -991,33 +1029,35 @@ impl Plan {
                 if chain == chains.chain && now == *slot && place(&self.state) == Some(at) {
                     continue;
                 }
-                let mut edits: Vec<ProjectAction> = Vec::new();
+                let mut edits: Vec<FxAction> = Vec::new();
                 if chain != chains.chain || place(&self.state) != Some(at) {
-                    edits.push(
-                        FxAction::MoveEffect {
-                            id: slot.id,
-                            to: at as u32,
-                            chain: (chain != chains.chain).then_some(chains.chain),
-                        }
-                        .into(),
-                    );
+                    edits.push(FxAction::MoveEffect {
+                        id: slot.id,
+                        to: at as u32,
+                        chain: (chain != chains.chain).then_some(chains.chain),
+                    });
                 }
                 edits.extend(slot_edits(&now, slot));
                 let done = |state: &ProjectState| state.fx.slot(slot.id) == Some((chains.chain, slot)) && place(state) == Some(at);
-                if !self.attempt(edits, done) {
-                    self.attempt(
-                        vec![
-                            FxAction::RemoveEffect { id: slot.id }.into(),
-                            FxAction::AddEffect {
-                                chain: chains.chain,
-                                slot: slot.clone(),
-                                at: Some(at as u32),
-                            }
-                            .into(),
-                        ],
-                        |_| true,
-                    );
+                let edited = as_chain_changes(&self.state, edits).is_some_and(|edits| self.attempt(edits, done));
+                if !edited {
+                    let again = vec![FxAction::RemoveEffect { id: slot.id }, FxAction::AddEffect {
+                        chain: chains.chain,
+                        slot: slot.clone(),
+                        at: Some(at as u32),
+                    }];
+                    if let Some(again) = as_chain_changes(&self.state, again) {
+                        self.attempt(again, |_| true);
+                    }
                 }
+            }
+        }
+        for owner in replaced {
+            if let Some(chain) = to.effects.chain(owner) {
+                self.push(effect_chains::EffectsAction {
+                    owner,
+                    action: signal::ChainAction::ReplaceChain { chain: chain.clone() },
+                });
             }
         }
     }
@@ -1440,7 +1480,7 @@ fn send_edits(now: &Send, to: &Send) -> Vec<ProjectAction> {
 /// A slot's edits, after any move: a different effect or state first
 /// (each clears the parameters), then name, bypass, offline, wet, and
 /// every parameter the target sets differently.
-fn slot_edits(now: &Slot, to: &Slot) -> Vec<ProjectAction> {
+fn slot_edits(now: &Slot, to: &Slot) -> Vec<FxAction> {
     let id = to.id;
     let mut edits: Vec<FxAction> = Vec::new();
     let mut params = now.params.clone();
@@ -1480,7 +1520,39 @@ fn slot_edits(now: &Slot, to: &Slot) -> Vec<ProjectAction> {
     for param in params.iter().filter(|param| !to.params.iter().any(|kept| kept.index == param.index)) {
         edits.push(FxAction::RemoveParameter { id, index: param.index });
     }
-    edits.into_iter().map(ProjectAction::from).collect()
+    edits
+}
+
+/// The owners whose chain isn't slots on one side or the other (more than
+/// one plain layer, or what a slot doesn't hold): diffed whole.
+fn whole_chains(from: &ProjectState, to: &ProjectState) -> alloc_map::BTreeSet<effect_chains::Owner> {
+    let not_slots = |state: &ProjectState| {
+        state
+            .effects
+            .chains()
+            .iter()
+            .filter(|owned| effect_chains::slots::exact_slots(owned.owner, &owned.chain).is_none())
+            .map(|owned| owned.owner)
+            .collect::<Vec<_>>()
+    };
+    not_slots(from).into_iter().chain(not_slots(to)).collect()
+}
+
+/// `fx-chain` edits as the chain changes they are, each mapped on the
+/// project the ones before it leave; none when one doesn't map or isn't
+/// allowed.
+fn as_chain_changes(state: &ProjectState, actions: Vec<FxAction>) -> Option<Vec<ProjectAction>> {
+    let mut state = state.clone();
+    let mut out = Vec::with_capacity(actions.len());
+    for action in &actions {
+        let change: ProjectAction = match effect_chains::slots::effects_change(&state.fx, action).ok()? {
+            effect_chains::slots::Mapped::Edit(edit) => edit.into(),
+            effect_chains::slots::Mapped::Move(moved) => moved.into(),
+        };
+        state = state.apply(&change).ok()?;
+        out.push(change);
+    }
+    Some(out)
 }
 
 fn envelope_edits(now: &Envelope, to: &Envelope) -> Vec<ProjectAction> {

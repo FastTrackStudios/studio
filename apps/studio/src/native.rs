@@ -44,9 +44,21 @@ fn platform(n: usize) -> Option<Platform> {
 }
 
 fn main_window() -> Element {
-    let Some(platform) = platform(0) else {
+    let Some(mut platform) = platform(0) else {
         return rsx! { "No one to open a window for." };
     };
+    // The main window counts the frames it presents: each redraw winit
+    // asks of it. (A pop-out's document has no winit handlers to ask with,
+    // so a pop-out counts its ticks.)
+    platform.presents = true;
+    let screen = platform.screen.clone();
+    dioxus_native::use_window_event(move |event, _| {
+        if matches!(event, dioxus_native::winit::event::WindowEvent::RedrawRequested)
+            && let Some(screen) = screen.borrow().as_ref()
+        {
+            screen.presented();
+        }
+    });
     let title = format!("Studio — {}", platform.studio.borrow().who().name);
     let windows: Option<Windows> = try_use_context();
     use_hook(move || {

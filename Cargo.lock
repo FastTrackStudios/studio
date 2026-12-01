@@ -148,6 +148,7 @@ dependencies = [
 name = "actions"
 version = "0.1.0"
 dependencies = [
+ "account",
  "action-call",
  "audio-device",
  "audio-item",
@@ -189,8 +190,10 @@ dependencies = [
  "serde_json",
  "session",
  "set-playback",
+ "setlist",
  "show",
  "signal",
+ "song",
  "song-chart",
  "song-key",
  "sync",
@@ -4721,6 +4724,8 @@ version = "0.1.0"
 dependencies = [
  "fx-chain",
  "item",
+ "plugin-host",
+ "proptest",
  "schemars",
  "serde",
  "serde_json",
@@ -6624,6 +6629,7 @@ dependencies = [
  "audio-item",
  "comp",
  "delay",
+ "effect-chains",
  "eq",
  "fx-chain",
  "gate",
@@ -6636,6 +6642,7 @@ dependencies = [
  "reverb",
  "routing",
  "saturation",
+ "signal",
  "styx-tree",
  "thiserror 2.0.21",
  "track",
@@ -8844,7 +8851,6 @@ dependencies = [
  "serde_json",
  "show",
  "signal",
- "signal-fx-chain",
  "tempo-map",
  "timebase",
  "track",
@@ -9581,6 +9587,7 @@ dependencies = [
 name = "mix-snapshot"
 version = "0.1.0"
 dependencies = [
+ "effect-chains",
  "fx-chain",
  "item",
  "mixer",
@@ -9588,6 +9595,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "signal",
  "thiserror 2.0.21",
  "track",
 ]
@@ -9596,6 +9604,7 @@ dependencies = [
 name = "mix-variants"
 version = "0.1.0"
 dependencies = [
+ "effect-chains",
  "fx-chain",
  "item",
  "mix-snapshot",
@@ -9642,10 +9651,13 @@ dependencies = [
 name = "mixer-view-model"
 version = "0.1.0"
 dependencies = [
+ "effect-chains",
  "fx-chain",
  "mixer",
+ "plugin-host",
  "project",
  "routing",
+ "signal",
  "thiserror 2.0.21",
  "timeline",
  "track",
@@ -12318,6 +12330,7 @@ dependencies = [
  "automation",
  "comping",
  "editing",
+ "effect-chains",
  "fixture",
  "fx-chain",
  "group",
@@ -12336,6 +12349,7 @@ dependencies = [
  "serde",
  "serde_json",
  "show",
+ "signal",
  "song-chart",
  "song-key",
  "tempo-map",
@@ -12352,6 +12366,7 @@ dependencies = [
  "automation",
  "comping",
  "editing",
+ "effect-chains",
  "fixture",
  "fx-chain",
  "group",
@@ -12366,6 +12381,7 @@ dependencies = [
  "render-ahead",
  "routing",
  "show",
+ "signal",
  "song-chart",
  "song-key",
  "tempo-map",
@@ -13166,6 +13182,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "render-engine"
+version = "0.1.0"
+dependencies = [
+ "dsp-core",
+ "hound",
+ "jobs",
+ "jobs-fake",
+ "marker",
+ "render",
+ "render-conformance",
+ "rubato",
+ "tempfile",
+ "track",
+]
+
+[[package]]
 name = "render-fake"
 version = "0.1.0"
 dependencies = [
@@ -13498,6 +13530,7 @@ dependencies = [
  "audio-item",
  "automation",
  "comping",
+ "effect-chains",
  "fx-chain",
  "group",
  "item",
@@ -13505,6 +13538,7 @@ dependencies = [
  "media",
  "midi-item",
  "mixer",
+ "plugin-host",
  "project",
  "routing",
  "rpp",
@@ -14329,7 +14363,6 @@ dependencies = [
  "serde_json",
  "show",
  "signal",
- "signal-fx-chain",
  "song-chart",
  "song-key",
  "styx-tree",
@@ -14632,20 +14665,6 @@ dependencies = [
  "processor-conformance",
  "signal-dsp",
  "time 0.1.0",
-]
-
-[[package]]
-name = "signal-fx-chain"
-version = "0.1.0"
-dependencies = [
- "effect-chains",
- "fx-chain",
- "item",
- "plugin-host",
- "proptest",
- "signal",
- "thiserror 2.0.21",
- "track",
 ]
 
 [[package]]
@@ -15301,6 +15320,7 @@ dependencies = [
 name = "studio"
 version = "0.1.0"
 dependencies = [
+ "account",
  "action-call",
  "actions",
  "app-shell",
@@ -15309,7 +15329,9 @@ dependencies = [
  "carrier",
  "carrier-fake",
  "dioxus",
+ "dioxus-native",
  "dioxus-ssr",
+ "dirs",
  "dock",
  "dock-model",
  "fontique 0.12.0",
@@ -15326,8 +15348,10 @@ dependencies = [
  "serde",
  "serde_json",
  "session",
+ "setlist",
  "strip-art",
  "studio-assembly",
+ "studio-config",
  "studio-engine",
  "sync",
  "telemetry",
@@ -15340,6 +15364,7 @@ dependencies = [
  "track",
  "transport",
  "transport-bar",
+ "workspace",
 ]
 
 [[package]]
@@ -15366,6 +15391,8 @@ dependencies = [
 name = "studio-engine"
 version = "0.1.0"
 dependencies = [
+ "account",
+ "account-local",
  "action-call",
  "actions",
  "amp-sim",
@@ -15414,6 +15441,7 @@ dependencies = [
  "lighting-item-player",
  "limiter",
  "limiter-engine",
+ "marker",
  "media",
  "media-store",
  "metronome",
@@ -15437,6 +15465,9 @@ dependencies = [
  "processor",
  "project",
  "project-graph",
+ "render",
+ "render-conformance",
+ "render-engine",
  "reverb",
  "reverb-dsp",
  "reverb-engine",
@@ -15462,9 +15493,9 @@ dependencies = [
  "signal",
  "signal-dsp",
  "signal-engine",
- "signal-fx-chain",
  "song",
  "sound-card",
+ "studio-config",
  "sync",
  "synth",
  "synth-dsp",
@@ -17175,6 +17206,7 @@ dependencies = [
 name = "track-template"
 version = "0.1.0"
 dependencies = [
+ "effect-chains",
  "fx-chain",
  "item",
  "mixer",
@@ -17182,6 +17214,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "signal",
  "thiserror 2.0.21",
  "track",
 ]

@@ -205,6 +205,9 @@ impl Default for Naming {
 /// The longest tail a render takes past its range, ms.
 pub const MAX_TAIL_MS: u32 = 60_000;
 
+/// How long a tail must stay under its level to end there, ms.
+pub const TAIL_QUIET_MS: u32 = 100;
+
 /// One render asked for.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RenderRequest {
@@ -214,9 +217,14 @@ pub struct RenderRequest {
     pub range: Range,
     #[serde(default)]
     pub format: Format,
-    /// How long past the range's end it goes on (reverb tails), ms.
+    /// How long past the range's end it goes on (reverb tails), ms: the
+    /// most, with `tail_until_db`.
     #[serde(default)]
     pub tail_ms: u32,
+    /// The tail stops once everything stays under this level (dBFS) for
+    /// [`TAIL_QUIET_MS`]; none: the whole `tail_ms`.
+    #[serde(default)]
+    pub tail_until_db: Option<f64>,
     #[serde(default)]
     pub normalize: Normalize,
     #[serde(default)]
@@ -264,6 +272,8 @@ pub enum Hears {
     Master,
     /// The master with these soloed.
     Solo { tracks: BTreeSet<TrackId> },
+    /// One point of the mix, alone (a listen's; never planned).
+    Point { point: Point },
 }
 
 /// One file a render makes.
@@ -462,6 +472,11 @@ pub fn check(request: &RenderRequest) -> Result<(), RenderError> {
     if request.tail_ms > MAX_TAIL_MS {
         return Err(RenderError::TailTooLong { ms: request.tail_ms });
     }
+    if let Some(db) = request.tail_until_db
+        && !(-144.0..=0.0).contains(&db)
+    {
+        return Err(RenderError::TailLevel { db });
+    }
     match request.normalize {
         Normalize::Off => {}
         Normalize::Peak { dbfs } if (-60.0..=0.0).contains(&dbfs) => {}
@@ -637,6 +652,8 @@ pub enum RenderError {
     FormatSample { format: Format },
     #[error("a tail of {ms} ms is longer than a minute")]
     TailTooLong { ms: u32 },
+    #[error("a tail ends under a level from -144 to 0 dBFS, not {db}")]
+    TailLevel { db: f64 },
     #[error("that normalising target is out of range")]
     Target { normalize: Normalize },
     #[error("a render needs a name")]
@@ -672,6 +689,9 @@ pub fn request_schema() -> schemars::Schema {
 
 mod listening;
 pub use self::listening::*;
+
+mod mixdown;
+pub use self::mixdown::*;
 
 #[cfg(test)]
 mod tests;

@@ -192,18 +192,30 @@ fn effects_are_carried_as_their_id_and_raw_state_with_their_envelopes() {
     let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Vox\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 1 0 0\n      <VST \"VST3: Pro-Q 3 (FabFilter)\" \"Pro-Q 3.vst3\" 0 \"\" 1234<5678> \"\"\n        c3RhdGU=\n      >\n      FXID {1}\n      <PARMENV 2:Gain 0 1 0.5\n        ACT 1 -1\n        VIS 1 1 1\n        ARM 0\n        PT 0 0.25 0\n        PT 2 0.75 0\n      >\n    >\n    <VOLENV2\n      ACT 1 -1\n      VIS 1 1 1\n      LANEHEIGHT 0 0\n      ARM 0\n      DEFSHAPE 0 -1 -1\n      PT 0 1 0\n      PT 4 0.5 0\n    >\n    <MUTEENV\n      ACT 1 -1\n      VIS 0 1 1\n      LANEHEIGHT 0 0\n      ARM 0\n      DEFSHAPE 1 -1 -1\n      PT 0 1 1\n      PT 2 0 1\n    >\n  >\n>\n";
     let (state, notes) = opened(file);
     assert_eq!(notes, []);
-    let slots = state.fx.slots(Chain::Track(TrackId(1)));
-    assert_eq!(slots.len(), 1);
-    let eq = &slots[0];
-    assert_eq!(eq.effect.0, "vst3:Pro-Q 3.vst3");
-    assert!(!eq.enabled, "BYPASS 1");
+    let chain = state.effects.chain(Chain::Track(TrackId(1))).expect("the track's chain");
+    let [layer] = chain.lanes.as_slice() else { panic!("one layer: {chain:?}") };
+    let [eq] = layer.blocks.as_slice() else { panic!("one block: {layer:?}") };
+    assert_eq!(eq.kind.processor().to_string(), "vst3:Pro-Q 3.vst3");
+    assert!(eq.bypass, "BYPASS 1");
     assert!(eq.state.as_deref().is_some_and(|state| state.contains("c3RhdGU=")), "{:?}", eq.state);
-    let gain = state.automation.on(&Target::Parameter { slot: eq.id, index: 2 }.address()).expect("the parameter's envelope");
+    let id = fx_chain::SlotId(eq.id.parse().expect("a number"));
+    let gain = state.automation.on(&Target::Parameter { slot: id, index: 2 }.address()).expect("the parameter's envelope");
     assert_eq!(gain.value_at(1.0), Some(0.5));
     let volume = state.automation.on(&Target::Volume(TrackId(1)).address()).expect("the volume envelope");
     assert_eq!((volume.value_at(2.0), volume.mode), (Some(0.75), automation::Mode::TrimRead));
     let mute = state.automation.on(&Target::Mute(TrackId(1)).address()).expect("the mute envelope");
     assert_eq!((mute.value_at(0.0), mute.value_at(3.0)), (Some(0.0), Some(1.0)), "REAPER's 1 plays: turned over");
+}
+
+#[test]
+fn a_video_effect_is_noted_and_left_out_and_the_rest_of_its_chain_kept() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME Vox\n    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 0 0 0\n      <VIDEO_EFFECT \"Video processor\" \"\"\n      >\n      FXID {1}\n      BYPASS 0 0 0\n      <JS \"utility/volume\" \"\"\n        0.000000 - - - - -\n      >\n      FXID {2}\n    >\n  >\n>\n";
+    let (state, notes) = opened(file);
+    let said: Vec<String> = notes.iter().map(ToString::to_string).collect();
+    assert!(said.iter().any(|note| note.contains("no host loads its format")), "{said:?}");
+    let chain = state.effects.chain(Chain::Track(TrackId(1))).expect("the track's chain");
+    let kinds: Vec<String> = chain.lanes[0].blocks.iter().map(|block| block.kind.processor().to_string()).collect();
+    assert_eq!(kinds, ["js:utility/volume"]);
 }
 
 /// What the seven reference sessions still hold that isn't carried.
@@ -235,7 +247,7 @@ fn the_reference_sessions_carry_everything_but_what_is_listed() {
             state.tempo.points().len(),
             state.marks.markers().len() + state.marks.regions().len(),
             state.routing.sends().len(),
-            state.fx.chains().iter().map(|chain| chain.slots.len()).sum::<usize>(),
+            state.effects.chains().iter().flat_map(|owned| &owned.chain.lanes).map(|layer| layer.blocks.len()).sum::<usize>(),
             state.automation.envelopes().len(),
         ));
     }

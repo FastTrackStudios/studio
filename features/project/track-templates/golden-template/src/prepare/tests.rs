@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use audio_item::AudioItem;
-use fx_chain::Chain;
+use effect_chains::Owner;
 use item::{Item, ItemId};
 use project::{ProjectAction, ProjectState};
 use routing::{Destination, Tap};
@@ -98,7 +98,12 @@ impl Session {
 
     /// Each effect on `path`: its name, and whether it's on.
     fn fx(&self, path: &str) -> Vec<(String, bool)> {
-        self.state.fx.slots(Chain::Track(self.named(path))).iter().map(|s| (s.name.clone(), s.enabled)).collect()
+        self.blocks(path).iter().map(|b| (b.name.clone(), !b.bypass)).collect()
+    }
+
+    /// The blocks of `path`'s chain, every layer.
+    fn blocks(&self, path: &str) -> Vec<signal::Block> {
+        self.state.effects.chain(Owner::Track(self.named(path))).map(|chain| chain.lanes.iter().flat_map(|l| l.blocks.clone()).collect()).unwrap_or_default()
     }
 
     fn sends(&self, path: &str) -> Vec<(String, Tap, u32)> {
@@ -157,8 +162,9 @@ fn a_multitrack_is_filed_routed_and_given_its_chains() {
     assert_eq!(session.fx("Guide"), [], "the guide isn't mixed");
     assert_eq!(session.fx("Guide/Click"), []);
     assert_eq!(session.db("Bass/Bass"), 0.0, "nothing to stage: no DI, no drums");
-    let effect = &session.state.fx.slots(Chain::Track(session.named("Bass/Bass")))[0].effect.0;
-    assert_eq!(effect, "fts:eq");
+    let chain = session.state.effects.chain(Owner::Track(session.named("Bass/Bass"))).expect("its chain");
+    assert_eq!(chain.lanes.len(), 1, "a flat list is a chain of one layer");
+    assert_eq!(chain.lanes[0].blocks[0].kind.processor().to_string(), "fts:eq");
 }
 
 #[test]
@@ -354,7 +360,7 @@ fn a_record_and_its_stems_are_left_unmixed() {
     let mut session = Session::of(&[("drums", None, Some(0.5)), ("bass", None, Some(0.5)), ("vocals", None, Some(0.5)), ("other", None, Some(0.5))]);
     let prepared = session.prepare();
     assert!(prepared.notes.iter().any(|n| n.contains("left unmixed")));
-    assert!(session.state.tracks.all().iter().all(|t| session.state.fx.slots(Chain::Track(t.id)).is_empty()));
+    assert!(session.state.effects.chains().is_empty(), "no chains");
 }
 
 #[test]

@@ -31,6 +31,7 @@ use std::{
 };
 
 mod effects;
+mod mixdown;
 mod prepare;
 
 pub use effects::{EffectStatus, Hosting, Unmade};
@@ -69,7 +70,8 @@ use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
 use session_history::{Opened, SessionError, SessionHistory};
 use set_performance::Performer;
-use setlist::{SetPerformerRef, SetlistStoreRef};
+use account::Accounts as _;
+use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};
 use sync::SharedDocumentRef;
 use serde::{Deserialize, Serialize};
@@ -206,12 +208,22 @@ pub struct Engine {
     /// Computed edits and their reads, worked out against the project and
     /// its media (`editing-engine`).
     pub editor: EditorRef,
+    /// Renders and listens, offline, through a copy of the song
+    /// (`render-engine` over [`mixdown::EngineMixdown`]).
+    pub listening: render::ListeningRef,
+    /// What renders and listens play the song through.
+    mixdown: Arc<mixdown::EngineMixdown>,
+    /// Where relative media is found now, for the copies.
+    media_folder: Arc<Mutex<String>>,
     pub config: Config,
     mix: Arc<Mutex<Mix>>,
     device: Mutex<Device>,
     /// The songs and setlists, and the setlist being played, once
     /// [`Engine::open_setlists`] is told where they are.
     setlists: Mutex<Option<Setlists>>,
+    /// Who one is (signed in or not), as the app hands it over
+    /// ([`Engine::open_accounts`]): the app's, not made here.
+    accounts: Mutex<Option<account::AccountsRef>>,
     /// Every document step applied through `run` and `run_batch`, numbered,
     /// for whoever follows it (`changes`).
     changes: Mutex<changes::ChangeLog>,
@@ -371,6 +383,8 @@ pub enum RenderError {
     Transport(#[from] TransportError),
     #[error("the setlist: {0}")]
     Set(setlist::PerformError),
+    #[error("the render: {0}")]
+    Render(render::ListenError),
 }
 
 /// How a session folder opened, as the front ends say it (the app sees
@@ -518,17 +532,28 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     }
     #[expect(clippy::cast_precision_loss, reason = "a DMX rate is at most 44")]
     let forwarding = dmx_outlet::Forwarding::start(lights.clone(), dmx.clone(), clock.clone(), show_player::DEFAULT_RATE_HZ as f32);
+    let media_folder = Arc::new(Mutex::new(String::from(".")));
+    let mixdown = Arc::new(mixdown::EngineMixdown {
+        project: Arc::new(Traced(session.clone())),
+        session: session.clone(),
+        media_folder: media_folder.clone(),
+        config,
+    });
     Ok(Engine {
         clock,
         transport: Arc::new(Traced(transport)),
         project: Arc::new(Traced(session.clone())),
         session,
         editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()))),
+        listening: Arc::new(Traced(render_engine::RenderEngine::new(mixdown.clone()))),
+        mixdown,
+        media_folder,
         media,
         config,
         mix,
         device: Mutex::new(device),
         setlists: Mutex::new(None),
+        accounts: Mutex::new(None),
         changes: Mutex::new(changes::ChangeLog::default()),
         applied: tokio::sync::broadcast::Sender::new(1024),
         dmx,
@@ -837,6 +862,11 @@ impl Engine {
         use actions::{Action, ActionError, Refusal, read::ReadAction};
         let action = request.action;
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
+        let not_served = || {
+            Refusal::Action(ActionError::NotServed {
+                name: action.name().to_string(),
+            })
+        };
         // A document step is numbered for whoever follows the document.
         let steps = action.is_document_edit() || matches!(action, Action::History(_));
         let ran = match &action {
@@ -846,7 +876,6 @@ impl Engine {
             | Action::Marker(_)
             | Action::Routing(_)
             | Action::Mixer(_)
-            | Action::Fx(_)
             | Action::Automation(_)
             | Action::Comping(_)
             | Action::Takes(_)
@@ -859,6 +888,8 @@ impl Engine {
             | Action::Patch(_)
             | Action::Show(_)
             | Action::Grouped(_)
+            | Action::Effects(_)
+            | Action::EffectsMove(_)
             | Action::TrackMarks(_)
             | Action::PointsOfInterest(_)
             | Action::MixVariants(_)
@@ -881,6 +912,31 @@ impl Engine {
             Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
+            // Songs, setlists and playing one: once the app said where they are.
+            Action::Setlist(change) => self.setlist_store().ok_or_else(not_served).and_then(|store| store.execute(change.clone()).map(|()| None).map_err(Refusal::Setlist)),
+            Action::Library(change) => {
+                self.setlist_store().ok_or_else(not_served).and_then(|store| store.change_library(change.clone()).map(|()| None).map_err(Refusal::Setlist))
+            }
+            Action::Perform(act) => self.performer().ok_or_else(not_served).and_then(|performer| performer.perform(act.clone()).map(|()| None).map_err(Refusal::Perform)),
+            Action::Read(ReadAction::GetSetlists) => self.setlist_store().ok_or_else(not_served).map(|store| answer(serde_json::to_value(store.setlists()))),
+            Action::Read(ReadAction::GetSetlist { setlist }) => self
+                .setlist_store()
+                .ok_or_else(not_served)
+                .and_then(|store| store.resolve(setlist.clone()).map_err(Refusal::Setlist))
+                .map(|resolved| answer(serde_json::to_value(resolved))),
+            Action::Read(ReadAction::GetLibrary { query }) => self.setlist_store().ok_or_else(not_served).map(|store| {
+                let library = store.library();
+                match query {
+                    Some(query) => answer(serde_json::to_value(library.search(query).collect::<Vec<_>>())),
+                    None => answer(serde_json::to_value(&library)),
+                }
+            }),
+            Action::Read(ReadAction::GetSetlistProblems) => self.setlist_store().ok_or_else(not_served).map(|store| answer(serde_json::to_value(store.problems()))),
+            Action::Read(ReadAction::GetSetPerformance) => self.performer().ok_or_else(not_served).map(|performer| answer(serde_json::to_value(performer.performance()))),
+            Action::Read(ReadAction::GetFollowedSong) => self.performer().ok_or_else(not_served).map(|performer| answer(serde_json::to_value(performer.followed()))),
+            // Who one is: the app's accounts, handed over.
+            Action::Account(act) => self.accounts().ok_or_else(not_served).and_then(|accounts| accounts.execute(act.clone()).map(|()| None).map_err(Refusal::Account)),
+            Action::Read(ReadAction::GetAccount) => self.accounts().ok_or_else(not_served).map(|accounts| answer(serde_json::to_value(accounts.state()))),
             // Two mixes compared: a variant's, a snapshot's, or the mix as it stands.
             Action::MixRead(query) => {
                 let state = self.project.state();
@@ -888,14 +944,14 @@ impl Engine {
                     tracks: &state.tracks,
                     mixer: &state.mixer,
                     routing: &state.routing,
-                    fx: &state.fx,
+                    effects: &state.effects,
                 };
                 let differences = query.answer(&state.mix_variants, &state.snapshots, mix).map_err(Refusal::MixRead)?;
                 Ok(answer(serde_json::to_value(differences)))
             }
             // The project's effects read as signal chains (its slots, mapped).
             Action::EffectsRead(query) => {
-                let chains = signal_fx_chain::chains_of(&self.project.state().fx).unwrap_or_default();
+                let chains = effect_chains::slots::chains_of(&self.project.state().fx).unwrap_or_default();
                 let answered = query.answer(&chains).map_err(|why| Refusal::Effects(why))?;
                 Ok(answer(serde_json::to_value(answered)))
             }
@@ -917,7 +973,6 @@ impl Engine {
             | Action::Recorder(_)
             // The project's effects are fx-chain slots still: its signal
             // chains, and the user's preset library, aren't held here yet.
-            | Action::Effects(_)
             | Action::Analysis(_)
             | Action::ProjectExport(_)
             | Action::Presets(_)
@@ -928,7 +983,6 @@ impl Engine {
             // output), and reads that need them.
             | Action::TransportPreferences(_)
             | Action::Room(_)
-            | Action::Listen(_)
             | Action::Streaming(_)
             | Action::PluginQuery(_)
             | Action::Workspace(_)
@@ -953,6 +1007,12 @@ impl Engine {
             ) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
+            // What the render engine doesn't do yet (each with its reason there).
+            Action::Listen(_) if render_engine::waiting(&action.name().to_string()).is_some() => Err(Refusal::Action(ActionError::NotServed {
+                name: action.name().to_string(),
+            })),
+            // Renders and listens: worked out offline on a copy of the song.
+            Action::Listen(listen) => self.listen(listen.clone()).map(Some).map_err(Refusal::Listen),
             // What the editing engine doesn't work out yet (each with its reason there).
             Action::Edit(_) | Action::EditRead(_) if editing_engine::waiting(&action.name().to_string()).is_some() => {
                 Err(Refusal::Action(ActionError::NotServed {
@@ -1002,6 +1062,32 @@ impl Engine {
         self.setlists.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    /// The app's configuration handed over: songs and setlists kept in its
+    /// folders, who one is from its local person (`account-local`: no
+    /// account server, no network). The accounts, for the app. To sign in
+    /// at the auth server, `account_auth::AuthAccounts` goes here instead
+    /// (features/setlists/WIRING.md, section 3).
+    pub fn open_library(&self, config: &studio_config::Config) -> account::AccountsRef {
+        self.open_setlists(Folders {
+            songs: config.songs.clone(),
+            setlists: config.setlists.clone(),
+        });
+        let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
+        self.open_accounts(accounts.clone());
+        accounts
+    }
+
+    /// Answer account actions and `get_account` from `accounts`: who one
+    /// is, the app's (a local person, or an account server's). Replaces
+    /// any before.
+    pub fn open_accounts(&self, accounts: account::AccountsRef) {
+        *self.accounts.lock().unwrap_or_else(PoisonError::into_inner) = Some(accounts);
+    }
+
+    fn accounts(&self) -> Option<account::AccountsRef> {
+        self.accounts.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// The songs and setlists, once [`open_setlists`](Self::open_setlists) said where.
     pub fn setlist_store(&self) -> Option<SetlistStoreRef> {
         self.set().map(|set| set.store)
@@ -1010,6 +1096,30 @@ impl Engine {
     /// The setlist being played, and playing one.
     pub fn performer(&self) -> Option<SetPerformerRef> {
         self.set().map(|set| -> SetPerformerRef { Arc::new(Traced(set.performer)) })
+    }
+
+    /// A listening request answered by the render engine.
+    fn listen(&self, action: render::ListenAction) -> Result<serde_json::Value, render::ListenError> {
+        use render::{ListenAction as A, Listening as _};
+        let value = |v: Result<serde_json::Value, serde_json::Error>| v.expect("our own values serialize");
+        let listening = &self.listening;
+        Ok(match action {
+            A::Listen(request) => value(serde_json::to_value(listening.listen(request)?)),
+            A::ListenHits(request) => value(serde_json::to_value(listening.listen_hits(request)?)),
+            A::AlignMics(request) => value(serde_json::to_value(listening.align_mics(request)?)),
+            A::MeasureMix(request) => value(serde_json::to_value(listening.measure_mix(request)?)),
+            A::MeasureSections => value(serde_json::to_value(listening.measure_sections()?)),
+            A::RenderPoints(request) => value(serde_json::to_value(listening.render_points(request)?)),
+            A::RenderMix(request) => value(serde_json::to_value(listening.render_mix(request)?)),
+            A::OpenLiveTap { point, keep_s } => value(serde_json::to_value(listening.open_live_tap(point, keep_s)?)),
+            A::CloseLiveTap { point } => serde_json::Value::Bool(listening.close_live_tap(point)),
+            A::ReadLiveTaps(request) => value(serde_json::to_value(listening.read_live_taps(request))),
+            A::ReadListenCache => value(serde_json::to_value(listening.listen_cache())),
+            A::SetListenCacheLimit { limit_mb } => value(serde_json::to_value(listening.set_listen_cache_limit(limit_mb))),
+            A::ForgetListenCache => value(serde_json::to_value(listening.forget_listen_cache())),
+            A::ReadTrackSamples(request) => value(serde_json::to_value(listening.track_samples(request)?)),
+            A::ReadTrackPeaks(request) => value(serde_json::to_value(listening.track_peaks(request)?)),
+        })
     }
 
     /// The song as the editor reads it: the project as it is now, each
@@ -1130,7 +1240,9 @@ impl Engine {
 
     fn media_in(&self, folder: &Path) {
         let folder = folder.to_string_lossy().into_owned();
-        self.media.set_folder(if folder.is_empty() { ".".into() } else { folder });
+        let folder = if folder.is_empty() { ".".into() } else { folder };
+        self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&folder);
+        self.media.set_folder(folder);
     }
 
     /// What every effect slot in the graph is: playing (its processor's
@@ -1245,30 +1357,29 @@ impl Engine {
     }
 
     /// Render the whole song as a 32-bit float WAV file, as the old
-    /// engine's `MIX_RENDER` did: from 0 to where the last item ends
-    /// ([`ProjectState::song_frames`]), the project only (the metronome is
-    /// off for it, then as it was), the transport stopped after. Gives the
-    /// file and how many frames it holds.
+    /// engine's `MIX_RENDER` did: from the song's start to its end
+    /// ([`ProjectState::song_frames`]), the project only (no metronome),
+    /// through the render service on a copy of the song, so playback isn't
+    /// touched. Gives the file and how many frames it holds.
     pub fn render_song_wav(&self) -> Result<(Vec<u8>, u64), RenderError> {
-        let frames = self.project.state().song_frames(self.config.rate.hz());
-        let metronome = self.transport.state().metronome;
-        self.stop()?;
-        self.transport.execute(TransportAction::SetMetronome { on: false })?;
-        self.transport.execute(TransportAction::Seek { seconds: 0.0 })?;
-        self.transport.execute(TransportAction::Play)?;
-        let rendered = self.render_wav(frames);
-        self.stop()?;
-        self.transport.execute(TransportAction::SetMetronome { on: metronome })?;
-        Ok((rendered?, frames))
-    }
-
-    /// Stop, whether or not it's playing: the state read back can lag the
-    /// actions sent on the offline output, so "not playing" is stopped.
-    fn stop(&self) -> Result<(), TransportError> {
-        match self.transport.execute(TransportAction::Stop) {
-            Ok(()) | Err(TransportError::NotPlaying) => Ok(()),
-            Err(why) => Err(why),
-        }
+        // The render service's whole-song master, through a copy of the
+        // song: playback isn't touched.
+        let renders = render_engine::RenderEngine::new(self.mixdown.clone());
+        let mut files = renders.render_samples(&render::RenderRequest::default()).map_err(RenderError::Render)?;
+        let (_, samples) = files.pop().ok_or(RenderError::Render(render::ListenError::Render(render::RenderError::NothingToRender)))?;
+        let rendered = offline_device::Rendered {
+            config: audio_device::Config {
+                rate: self.config.rate,
+                block_frames: self.config.block_frames,
+                channels: self.config.channels,
+            },
+            start: 0,
+            samples,
+        };
+        let frames = rendered.samples.len() as u64 / u64::from(self.config.channels.max(1));
+        let mut wav = std::io::Cursor::new(Vec::new());
+        offline_device::write_wav(&rendered, &mut wav)?;
+        Ok((wav.into_inner(), frames))
     }
 
     /// Render the next `frames` frames as a 32-bit float WAV file, as fast

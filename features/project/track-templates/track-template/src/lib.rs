@@ -52,12 +52,14 @@ mod words;
 
 use alloc::{
     collections::{BTreeMap, BTreeSet},
-    string::String,
+    string::{String, ToString},
     vec,
     vec::Vec,
 };
 
-use fx_chain::{Chain, FxAction, FxChains, Slot, SlotId};
+use effect_chains::{EffectChains, EffectsAction, Owner};
+use fx_chain::Slot;
+use signal::{Chain, ChainAction, MAIN};
 use mixer::{Look, Mixer, MixerAction, Strip, StripId};
 use routing::{Routing, RoutingAction, Send, SendId, Tap};
 use schemars::JsonSchema;
@@ -210,9 +212,11 @@ pub struct TemplateTrack {
     /// Whether it goes to its folder (or the master).
     #[serde(default = "yes")]
     pub parent_send: bool,
-    /// Its effects, as they load (their ids are made fresh when added).
-    #[serde(default)]
-    pub fx: Vec<Slot>,
+    /// Its effects, as a signal chain (block ids made fresh when added).
+    /// A template saved before chains (`fx`, a list of slots) reads as a
+    /// chain of one layer.
+    #[serde(default, alias = "fx", deserialize_with = "saved_effects", skip_serializing_if = "Option::is_none")]
+    pub effects: Option<Chain>,
     #[serde(default)]
     pub sends: Vec<TemplateSend>,
 }
@@ -235,7 +239,7 @@ impl TemplateTrack {
             strip: Strip::default(),
             look: Look::default(),
             parent_send: true,
-            fx: Vec::new(),
+            effects: None,
             sends: Vec::new(),
         }
     }
@@ -268,7 +272,7 @@ pub struct Song<'a> {
     pub tracks: &'a Tracks,
     pub mixer: &'a Mixer,
     pub routing: &'a Routing,
-    pub fx: &'a FxChains,
+    pub effects: &'a EffectChains,
 }
 
 /// One ordinary action adding or organising runs.
@@ -278,7 +282,7 @@ pub enum Change {
     Track(TrackAction),
     Mixer(MixerAction),
     Routing(RoutingAction),
-    Fx(FxAction),
+    Effects(EffectsAction),
     /// An item's (a level found by listening, set as its gain).
     Item(ItemAction),
 }
@@ -485,7 +489,7 @@ pub fn capture(name: impl Into<String>, roots: &BTreeSet<TrackId>, song: Song) -
                 },
                 look: song.mixer.look(*id),
                 parent_send: song.routing.parent_send(*id),
-                fx: song.fx.slots(Chain::Track(*id)).to_vec(),
+                effects: song.effects.chain(Owner::Track(*id)).cloned(),
                 sends: song
                     .routing
                     .sends_from(*id)
@@ -541,18 +545,57 @@ fn settings(track: &TemplateTrack, id: TrackId, parent_send: bool, song: Song, f
     if parent_send != song.routing.parent_send(id) {
         out.push(Change::Routing(RoutingAction::SetParentSend { track: id, on: parent_send }));
     }
-    // Effects already there (the same effect, by name) aren't added again.
-    let there = song.fx.slots(Chain::Track(id));
-    for slot in &track.fx {
-        if !there.iter().any(|had| had.effect == slot.effect && had.name == slot.name) {
-            out.push(Change::Fx(FxAction::AddEffect {
-                chain: Chain::Track(id),
-                slot: Slot { id: SlotId(fresh()), ..slot.clone() },
-                at: None,
-            }));
+    if let Some(chain) = &track.effects {
+        out.extend(effects(chain, Owner::Track(id), song.effects, fresh));
+    }
+    out
+}
+
+/// A template track's effects put on `owner`: its whole chain where the
+/// owner has none; otherwise each block the owner hasn't (the same kind
+/// and name) added to the layer of the same name, or `Main`. Every block
+/// gets a fresh id.
+fn effects(template: &Chain, owner: Owner, chains: &EffectChains, fresh: Fresh) -> Vec<Change> {
+    let on = |action: ChainAction| Change::Effects(EffectsAction { owner, action });
+    let Some(there) = chains.chain(owner) else {
+        let mut chain = template.clone();
+        chain.name = effect_chains::owner_name(owner);
+        for block in chain.lanes.iter_mut().flat_map(|layer| layer.blocks.iter_mut()) {
+            block.id = fresh().to_string();
+        }
+        return vec![on(ChainAction::ReplaceChain { chain })];
+    };
+    let had = |block: &signal::Block| there.lanes.iter().flat_map(|layer| &layer.blocks).any(|have| have.kind == block.kind && have.name == block.name);
+    let mut out = Vec::new();
+    for layer in &template.lanes {
+        let into = if there.layer(&layer.name).is_some() { layer.name.clone() } else { String::from(MAIN) };
+        for block in layer.blocks.iter().filter(|block| !had(block)) {
+            let mut block = block.clone();
+            block.id = fresh().to_string();
+            out.push(on(ChainAction::AddBlock { layer: into.clone(), block, at: None }));
         }
     }
     out
+}
+
+/// A template track's effects as saved: a chain, or the slots a template
+/// saved before chains kept (read as a chain of one layer; a slot whose
+/// effect id isn't `format:id` is left out).
+fn saved_effects<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Chain>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Chain(Chain),
+        Slots(Vec<Slot>),
+    }
+    Ok(match Option::<Saved>::deserialize(deserializer)? {
+        None => None,
+        Some(Saved::Chain(chain)) => Some(chain),
+        Some(Saved::Slots(slots)) => {
+            let blocks = slots.iter().filter_map(|slot| effect_chains::slots::block_of(slot).ok()).collect();
+            Some(Chain::serial("template", blocks))
+        }
+    })
 }
 
 /// The settings of every placed track, with its parent send off where it

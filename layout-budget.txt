@@ -1,11 +1,11 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    1 ableton
-   4 account
+   8 account
    0 account-auth
    3 account-conformance
    0 account-fake
-   0 account-local
+   3 account-local
    7 action-call
    3 actions
    1 alignment
@@ -37,7 +37,7 @@
   12 color-palette
   22 comp
    3 comp-engine
-  72 comping
+  71 comping
    0 comping-dsp
    4 components
    4 control-surface
@@ -60,7 +60,7 @@
    7 drum-trigger-dsp
    3 drum-trigger-engine
    0 drum-trigger-view
-  57 dsp-core
+  58 dsp-core
   10 dynamics-dsp
    0 dynamics-view
    6 edit-classes-dsp
@@ -69,7 +69,7 @@
    2 editing-conformance
    3 editing-engine
    0 editing-fake
-  10 effect-chains
+  25 effect-chains
    3 effect-slot
   12 effect-stack
    0 engine
@@ -83,7 +83,7 @@
    1 finale-import
   40 fixture
   12 fts-audio-ui
-  28 fx-chain
+  27 fx-chain
   12 gate
    3 gate-engine
    0 gdtf
@@ -96,10 +96,10 @@
    4 history
    4 hits-dsp
    1 interchange
-  70 item
-   7 jobs
+  69 item
+   8 jobs
    1 jobs-conformance
-   1 jobs-fake
+   2 jobs-fake
    5 key-bindings
    1 key-profiles
    2 keyboard-focus
@@ -130,7 +130,7 @@
    0 lyrics-view
    0 mackie-control
    8 macro-modulation
-  35 marker
+  36 marker
   17 media
    1 media-conformance
    3 media-store
@@ -168,7 +168,7 @@
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
-  96 parameters
+  98 parameters
   38 patch
    4 performance-meter
   24 pitch
@@ -179,14 +179,14 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-  21 plugin-host
+  36 plugin-host
    1 plugin-host-conformance
    1 plugin-host-fake
   10 plugin-instance
    5 plugin-processors
    4 preset-browser
    1 pro-tools
- 114 processor
+ 113 processor
   29 processor-conformance
    1 progress-view
    2 progress-view-model
@@ -199,9 +199,10 @@
    3 project-graph
    4 quantize-dsp
   22 recording
-  24 render
+  25 render
   22 render-ahead
-   1 render-conformance
+   3 render-conformance
+   3 render-engine
    0 render-fake
   20 reverb
   18 reverb-dsp
@@ -227,7 +228,7 @@
    7 set-playback
    2 set-playback-conformance
    0 set-playback-fake
-   7 setlist
+   8 setlist
    3 setlist-conformance
    1 setlist-fake
    3 setlist-files
@@ -235,17 +236,16 @@
    5 show-cook
    0 show-engine
    6 show-player
-  18 signal
+  33 signal
    4 signal-dsp
    3 signal-engine
-   8 signal-fx-chain
    0 signal-grid
    7 signal-model
    8 signal-support
    0 signal-widgets
    4 slicing-dsp
    4 slip-dsp
-   8 song
+   9 song
   22 song-chart
   27 song-key
   10 song-map
@@ -256,7 +256,7 @@
    3 strip-art
    0 studio
    1 studio-assembly
-   0 studio-config
+   3 studio-config
    2 studio-engine
   19 studio-utils
   10 sync
@@ -268,11 +268,11 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  74 tempo-map
+  73 tempo-map
   14 theme
- 125 time
+ 124 time
    2 time-conformance
-  71 timebase
+  70 timebase
    0 timecode
   17 timeline
    1 timeline-editing

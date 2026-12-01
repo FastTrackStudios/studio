@@ -1,8 +1,6 @@
 extern crate std;
-use std::{string::ToString, vec::Vec};
+use std::{string::{String, ToString}, vec::Vec};
 
-use fx_chain::{EffectId, ParamValue};
-use item::Items;
 
 use super::*;
 
@@ -57,10 +55,10 @@ fn golden() -> TrackTemplate {
     ];
     tracks[3].look.color = Some(0x00_FF_00);
     tracks[3].strip.gain = 0.5;
-    tracks[3].fx = vec![Slot {
-        params: vec![ParamValue { index: 1, value: 0.75 }],
-        ..Slot::new(SlotId(1), EffectId::new("clap:fts.gate"), "Gate")
-    }];
+    let mut gate = signal::Block::new("1", signal::BlockKind::Signal("gate".into()));
+    gate.name = "Gate".into();
+    gate.params.insert("1".into(), 0.75);
+    tracks[3].effects = Some(signal::Chain::serial("template", vec![gate]));
     tracks[9].sends = vec![TemplateSend {
         to: k(10),
         gain: 0.25,
@@ -173,7 +171,7 @@ struct Project {
     tracks: Tracks,
     mixer: Mixer,
     routing: Routing,
-    fx: FxChains,
+    effects: EffectChains,
 }
 
 impl Project {
@@ -182,7 +180,7 @@ impl Project {
             tracks: Tracks::from_tracks(names.iter().enumerate().map(|(n, name)| Track::new(t(n as u64 + 1), *name))),
             mixer: Mixer::default(),
             routing: Routing::default(),
-            fx: FxChains::default(),
+            effects: EffectChains::default(),
         }
     }
 
@@ -191,7 +189,7 @@ impl Project {
             tracks: &self.tracks,
             mixer: &self.mixer,
             routing: &self.routing,
-            fx: &self.fx,
+            effects: &self.effects,
         }
     }
 
@@ -201,7 +199,10 @@ impl Project {
                 Change::Track(action) => self.tracks = self.tracks.apply(action).expect("allowed"),
                 Change::Mixer(action) => self.mixer = self.mixer.apply(&self.tracks, action).expect("allowed"),
                 Change::Routing(action) => self.routing = self.routing.apply(&self.tracks, action).expect("allowed"),
-                Change::Fx(action) => self.fx = self.fx.apply(&self.tracks, &Items::default(), action).expect("allowed"),
+                Change::Effects(action) => {
+                    let tracks = &self.tracks;
+                    self.effects = self.effects.apply(action, |owner| matches!(owner, Owner::Track(id) if tracks.get(id).is_some())).expect("allowed");
+                }
                 Change::Item(action) => panic!("no items here: {action:?}"),
             }
         }
@@ -249,9 +250,9 @@ fn insert_adds_every_track_with_its_settings_at_the_bottom() {
     let snare = project.tracks.all()[4].id;
     assert_eq!(project.mixer.strip(snare).gain, 0.5);
     assert_eq!(project.mixer.look(snare).color, Some(0x00_FF_00));
-    let gate = &project.fx.slots(Chain::Track(snare))[0];
-    assert_eq!((gate.name.as_str(), gate.param(1)), ("Gate", Some(0.75)));
-    assert_ne!(gate.id, SlotId(1), "a fresh slot id");
+    let gate = &project.effects.chain(Owner::Track(snare)).expect("its chain").lanes[0].blocks[0];
+    assert_eq!((gate.name.as_str(), gate.params.get("1")), ("Gate", Some(&0.75)));
+    assert_ne!(gate.id, "1", "a fresh block id");
     let vocals = project.named("Vocals");
     let send = project.routing.sends_from(vocals).next().expect("the template's send");
     assert_eq!((send.to_track_id(), send.gain), (Some(project.named("Verb")), 0.25));
@@ -290,7 +291,7 @@ fn organize_puts_each_track_where_its_name_lands() {
     // Snare Top filled Snare: it has its settings, and kept its name.
     let snare = project.named("Snare Top");
     assert_eq!(project.mixer.strip(snare).gain, 0.5);
-    assert_eq!(project.fx.slots(Chain::Track(snare)).len(), 1);
+    assert_eq!(project.effects.chain(Owner::Track(snare)).map(|chain| chain.lanes[0].blocks.len()), Some(1));
     // Verb wasn't needed, so Vocals' send to it wasn't made.
     assert!(project.routing.sends().is_empty());
 }
@@ -345,8 +346,11 @@ fn a_captured_template_adds_back_the_same_tracks() {
     let without_ids = |template: &TrackTemplate| {
         let mut template = template.clone();
         for track in &mut template.tracks {
-            for slot in &mut track.fx {
-                slot.id = SlotId(0);
+            for block in track.effects.iter_mut().flat_map(|chain| chain.lanes.iter_mut()).flat_map(|layer| layer.blocks.iter_mut()) {
+                block.id = String::new();
+            }
+            if let Some(chain) = &mut track.effects {
+                chain.name = String::new();
             }
         }
         template
@@ -362,6 +366,29 @@ fn json_reads_as_written() {
     let short: TemplateTrack = serde_json::from_str(r#"{"name":"Kick","patterns":["kick"]}"#).expect("reads");
     assert!(short.parent_send);
     assert_eq!(short.strip, Strip::default());
+}
+
+#[test]
+fn a_template_saved_before_chains_reads_its_slots_as_a_chain() {
+    let old = r#"{"name": "Vox", "patterns": ["vox"], "fx": [{"id": 4, "effect": "clap:fts.eq", "name": "EQ", "params": [{"index": 2, "value": 0.5}]}, {"id": 5, "effect": "not an id", "name": "Gone"}]}"#;
+    let track: TemplateTrack = serde_json::from_str(old).expect("an old template track");
+    let chain = track.effects.expect("its effects");
+    let [eq] = chain.lanes[0].blocks.as_slice() else { panic!("one block: {chain:?}") };
+    assert_eq!((eq.name.as_str(), eq.kind.processor().to_string(), eq.params.get("2")), ("EQ", "clap:fts.eq".into(), Some(&0.5)));
+    let written = serde_json::to_value(&TemplateTrack { effects: Some(chain.clone()), ..TemplateTrack::new("Vox") }).expect("JSON");
+    assert!(written.get("fx").is_none() && written.get("effects").is_some(), "{written}");
+    let back: TemplateTrack = serde_json::from_value(written).expect("read back");
+    assert_eq!(back.effects, Some(chain));
+}
+
+#[test]
+fn a_template_adds_only_the_blocks_a_track_hasnt() {
+    let mut project = Project::with(&[]);
+    project.run(&insert(&golden(), project.song(), None, &mut counter(100)).expect("allowed"));
+    let snare = project.named("Snare");
+    let template = golden().tracks[3].clone();
+    let mut fresh = counter(900);
+    assert_eq!(effects(template.effects.as_ref().expect("a gate"), Owner::Track(snare), &project.effects, &mut fresh), []);
 }
 
 // ── buses, groups, transparent tracks (the golden template's needs) ──

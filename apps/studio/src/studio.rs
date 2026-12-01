@@ -53,8 +53,38 @@ pub struct Studio {
     timeline: Timeline,
     pointer: Option<Pointer>,
     session: Session,
+    /// This window's workspace: its screensets and which is shown. View
+    /// state: never in the project, never sent to anyone, gone with the
+    /// window.
+    workspace: workspace::Workspace,
     /// Our presence changed since it was last sent.
     presence_changed: bool,
+}
+
+/// The screenset the app adds to the shipped seven: the arrangement with a
+/// thin track panel over the mixer, for working with others. Named, with
+/// no number key of its own.
+pub const COLLABORATE: &str = "Collaborate";
+
+/// The window's workspace as it starts: the contract's shipped screensets
+/// (old Studio's seven, by number) and [`COLLABORATE`].
+pub fn starting_workspace() -> workspace::Workspace {
+    use workspace::{ScreensetId, WorkspaceAction};
+    let shipped = workspace::Workspace::default();
+    let first = shipped.active().map(|set| set.id);
+    let with_ours = shipped
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 1),
+            name: Some(COLLABORATE.into()),
+        })
+        .expect("Collaborate is a new name and a new id");
+    match first {
+        // Saving it as a new set shows it: back to what was shown.
+        Some(id) => with_ours
+            .apply(&WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Id(id) })
+            .expect("a shipped set"),
+        None => with_ours,
+    }
 }
 
 impl Studio {
@@ -67,6 +97,7 @@ impl Studio {
             timeline: Timeline::default(),
             pointer: None,
             session: Session::default(),
+            workspace: starting_workspace(),
             presence_changed: false,
             who,
         };
@@ -92,6 +123,11 @@ impl Studio {
 
     pub fn project(&self) -> ProjectState {
         self.project.state()
+    }
+
+    /// This window's workspace: its screensets and which is shown.
+    pub fn workspace(&self) -> &workspace::Workspace {
+        &self.workspace
     }
 
     pub fn timeline(&self) -> &Timeline {
@@ -156,6 +192,11 @@ impl Studio {
                 Ok(None)
             }
             Action::Transport(action) => Ok(self.transport.execute(action).map(|()| None)?),
+            // The window's own: not the project's, not sent to anyone.
+            Action::Workspace(action) => {
+                self.workspace = self.workspace.apply(&action)?;
+                Ok(None)
+            }
             Action::Session(action) => {
                 self.session = self.session.apply(by, &action)?;
                 self.link.send(To::Everyone, &Frame::Session(Said { by, actions: vec![action] }));
@@ -305,7 +346,8 @@ impl Studio {
 
 /// A project action as the named action it is, for [`Studio::execute`].
 /// `None` for a grouped mixer edit, which has no name of its own yet (the
-/// action table has no line for it).
+/// action table has no line for it), and for an old slot action (`fx`):
+/// the table names effects as `effects.*` now, and no screen sends one.
 pub fn named(action: ProjectAction) -> Option<Action> {
     Some(match action {
         ProjectAction::Track(action) => action.into(),
@@ -316,7 +358,9 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::Mixer(action) => action.into(),
         ProjectAction::Group(action) => action.into(),
         ProjectAction::Snapshot(action) => action.into(),
-        ProjectAction::Fx(action) => action.into(),
+        ProjectAction::Fx(_) => return None,
+        ProjectAction::Effects(action) => action.into(),
+        ProjectAction::EffectsMove(action) => action.into(),
         ProjectAction::Automation(action) => action.into(),
         ProjectAction::Lanes(action) => action.into(),
         ProjectAction::Takes(action) => action.into(),

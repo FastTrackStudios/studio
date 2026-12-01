@@ -116,6 +116,10 @@ impl transport::Transport for TransportController {
         TransportController::state(self)
     }
 
+    fn sent(&self) -> TransportState {
+        *self.expected.lock()
+    }
+
     fn now(&self) -> u64 {
         TransportController::now(self)
     }
