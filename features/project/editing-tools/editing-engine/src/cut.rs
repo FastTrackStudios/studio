@@ -219,8 +219,17 @@ fn without(mut pieces: Vec<Piece>, recorded: f64, hits: &[Hit], lead: f64, xfade
         .map(|h| h.at + p.shift - lead)
         .find(|t| *t > attack + 1e-6 && *t < p.end - 1e-6)
         .unwrap_or(p.end);
+    // Drawn from just past the attack before the deleted one (its body
+    // plays as recorded), never from further back: a piece that moves
+    // nothing runs over many strokes.
     let draw = |before: Piece, from_attack: f64, to: f64| -> Result<Piece, RequestError> {
-        let from = before.start + KEEP.min((from_attack - before.start) / 2.0);
+        let prior = hits
+            .iter()
+            .map(|h| h.at + before.shift)
+            .filter(|t| *t >= before.start - 1e-6 && *t < from_attack - 1e-6)
+            .last()
+            .map_or(before.start, |t| t + KEEP);
+        let from = prior.max(before.start).min(from_attack - 0.001);
         let rate = (from_attack - from) / (to - from);
         if rate < SLOWEST {
             return Err(RequestError::RateOutOfRange { rate });
