@@ -301,10 +301,17 @@ impl LibrarySpec {
     /// library declares no vibrato controller.
     #[must_use]
     pub fn vibrato_counterpart(&self, artic_id: &str) -> Option<String> {
+        self.vibrato_counterpart_id(artic_id).map(str::to_owned)
+    }
+
+    /// [`vibrato_counterpart`](Self::vibrato_counterpart), borrowed from the
+    /// spec: no copy, for the audio thread.
+    #[must_use]
+    pub fn vibrato_counterpart_id(&self, artic_id: &str) -> Option<&str> {
         self.dynamics.vibrato_controller.as_deref()?;
         let a = self.articulation(artic_id);
-        if let Some(pair) = a.and_then(|a| a.vibrato_pair.clone()) {
-            return (!pair.is_empty() && self.articulation(&pair).is_some()).then_some(pair);
+        if let Some(pair) = a.and_then(|a| a.vibrato_pair.as_deref()) {
+            return (!pair.is_empty() && self.articulation(pair).is_some()).then_some(pair);
         }
         // Inferred: same kind (Sustain↔Sustain, Legato↔Legato), same sordino
         // family, opposite vibrato side.
@@ -316,7 +323,7 @@ impl LibrarySpec {
             .filter(|c| c.kind == want_kind)
             .filter(|c| matches!(c.kind, ArticulationKind::Sustain | ArticulationKind::Legato))
             .find(|c| c.is_sordino() == is_sord && c.is_vibrato() != is_vib)
-            .map(|c| c.id.clone())
+            .map(|c| c.id.as_str())
     }
 
     /// The legato-engine configuration, falling back to an all-defaults
@@ -2022,24 +2029,33 @@ pub enum AmpEnvRole {
 /// families outside the decoded set).
 #[must_use]
 pub fn default_amp_env(artic_id: &str, role: AmpEnvRole) -> Option<(&'static [EnvSegmentSpec], bool)> {
-    let id = artic_id.to_ascii_lowercase();
-    if role == AmpEnvRole::Release || id.contains("rel") {
+    // Matched without a lowercased copy: a note-on calls this.
+    let has = |part: &str| contains_ignore_ascii_case(artic_id, part);
+    if role == AmpEnvRole::Release || has("rel") {
         Some((AMP_ENV_RELEASE, false))
     } else if role == AmpEnvRole::Short {
         Some((AMP_ENV_SHORT, false))
-    } else if id.contains("port") {
+    } else if has("port") {
         Some((AMP_ENV_PORTAMENTO, false))
-    } else if id.contains("marc") && id.contains("leg") {
+    } else if has("marc") && has("leg") {
         Some((AMP_ENV_MARC_LEG, false))
-    } else if id.contains("marcato") && id.contains("mod") {
+    } else if has("marcato") && has("mod") {
         Some((AMP_ENV_MARCATO_MOD, false))
-    } else if role == AmpEnvRole::Legato || id.contains("legato") {
+    } else if role == AmpEnvRole::Legato || has("legato") {
         Some((AMP_ENV_LEGATO, false))
     } else if role == AmpEnvRole::SustainLayer {
         Some((AMP_ENV_SUSTAIN, true))
     } else {
         None
     }
+}
+
+/// Whether `text` contains `part`, ASCII letters matched in either case:
+/// `text.to_ascii_lowercase().contains(part)` for a lowercase `part`, with
+/// no copy.
+#[must_use]
+pub fn contains_ignore_ascii_case(text: &str, part: &str) -> bool {
+    part.is_empty() || text.as_bytes().windows(part.len()).any(|window| window.eq_ignore_ascii_case(part.as_bytes()))
 }
 
 /// Read the `STINFO` sustain-loop tag from a FLAC's Vorbis comment:
@@ -2903,10 +2919,11 @@ impl ArticulationSpec {
     /// non-vibrato side).
     #[must_use]
     pub fn is_vibrato(&self) -> bool {
-        self.vibrato.unwrap_or_else(|| {
-            let id = self.id.to_lowercase();
-            !(id.contains("nv") || id.contains("nonvib"))
-        })
+        // Matched without a lowercased copy (a note-on asks). The same answer
+        // as `to_lowercase().contains`: no character outside ASCII lowercases
+        // to `nv` or `nonvib`.
+        self.vibrato
+            .unwrap_or_else(|| !(contains_ignore_ascii_case(&self.id, "nv") || contains_ignore_ascii_case(&self.id, "nonvib")))
     }
 
     /// Transition-selection role: the explicit `legato_role`, else inferred
@@ -4861,6 +4878,19 @@ pub struct FretBorrowSpec {
 
 #[cfg(test)]
 mod tests {
+    /// The id checks a note-on makes without a lowercased copy answer as
+    /// the lowercased copy did, for ids in any case, non-ASCII ones too.
+    #[test]
+    fn matching_ids_without_lowercasing_answers_as_lowercasing_did() {
+        let ids = ["Vibsus", "NVSus", "Nonvib Sus", "sord_nv", "SordVib", "Marcato Leg", "PORT", "Rel", "Kelvin\u{212a}", "nonv\u{130}b", "ÄnV", ""];
+        for id in ids {
+            for part in ["nv", "nonvib", "rel", "port", "marc", "leg", "marcato", "mod", "legato"] {
+                assert_eq!(super::contains_ignore_ascii_case(id, part), id.to_lowercase().contains(part), "{id:?} {part:?}");
+                assert_eq!(super::contains_ignore_ascii_case(id, part), id.to_ascii_lowercase().contains(part), "{id:?} {part:?}");
+            }
+        }
+    }
+
     use super::*;
 
     fn specs_dir() -> std::path::PathBuf {

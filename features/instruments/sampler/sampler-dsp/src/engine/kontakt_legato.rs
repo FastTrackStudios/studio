@@ -95,7 +95,7 @@ impl SampleEngine {
             self.spawn_variant = Some(v);
         }
         self.in_transition = true;
-        self.play_direction = if to >= from { "up" } else { "down" }.to_string();
+        self.play_direction = if to >= from { "up" } else { "down" };
         self.trigger_zoned_sustain(to);
         self.in_transition = false;
         self.spawn_variant = None;

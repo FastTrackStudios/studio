@@ -1768,6 +1768,31 @@ impl SamplerBank {
         }
     }
 
+    /// Keep up to `capacity` finished voices per instrument, every
+    /// instrument and preset engine loaded now, for
+    /// [`take_finished_voices`](Self::take_finished_voices), instead of
+    /// freeing them on the audio thread where they end. Control side, after
+    /// loading.
+    pub fn keep_finished_voices(&mut self, capacity: usize) {
+        for slot in self.instruments.values_mut() {
+            slot.engine.keep_finished_voices(capacity);
+        }
+        for engine in self.presets.values_mut().flat_map(|preset| preset.engines.iter_mut()) {
+            engine.keep_finished_voices(capacity);
+        }
+    }
+
+    /// Hand every finished voice kept since the last call to `give`, to be
+    /// freed on another thread. Real-time safe.
+    pub fn take_finished_voices(&mut self, mut give: impl FnMut(sampler_dsp::engine::voice::Voice)) {
+        for slot in self.instruments.values_mut() {
+            slot.engine.take_finished_voices(&mut give);
+        }
+        for engine in self.presets.values_mut().flat_map(|preset| preset.engines.iter_mut()) {
+            engine.take_finished_voices(&mut give);
+        }
+    }
+
     /// Mix all un-muted instruments + presets into `output` (interleaved
     /// stereo, +=).
     pub fn render(&mut self, output: &mut [f32]) {

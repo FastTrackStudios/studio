@@ -13458,6 +13458,7 @@ dependencies = [
  "realfft",
  "sample-stream",
  "serde",
+ "smallvec 1.16.6",
  "sound-tags",
  "studio-utils",
  "tracing",

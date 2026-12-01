@@ -17,6 +17,8 @@ parameters.workspace = true
 processor.workspace = true
 sampler.workspace = true
 sampler-bank.workspace = true
+# Its voices, given back to be freed on the control side.
+sampler-dsp.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 time.workspace = true
 
@@ -24,5 +26,4 @@ time.workspace = true
 hound = { workspace = true }
 # The processor contract's promises (tests/conformance.rs).
 processor-conformance.workspace = true
-sampler-dsp.workspace = true
 tempfile = "3.8"
