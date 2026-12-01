@@ -1,0 +1,98 @@
+//! The MIDI editor: one MIDI item's piano roll, made new (old Studio's
+//! editor was read for what it could do, not ported).
+//!
+//! - **The roll**: keys down the left, named by the `spelling` crate's rule
+//!   in the item's key; a ruler of bars and beats that follows the item's
+//!   ruler (the project's tempo map, or its own tempo and meter); notes as
+//!   boxes coloured by pitch class, brighter the louder, each named; the
+//!   grid; zoom and scroll on both axes.
+//! - **The lanes under it**: velocity, a stem a note; and a lane for each
+//!   controller and pitch bend the item's events have.
+//! - **Every gesture is one `midi-item` action**, decided by a pure
+//!   function in [`model::gesture`] and handed to the one `execute` the
+//!   editor is given; the selection, the camera and the grid are the
+//!   editor's own (view state). While a drag moves, the editor draws what
+//!   letting go would leave, applied by the contract's own rule.
+//!
+//! Colours are the kit's palette (`strip_art::theme::Theme`, from context
+//! or its default) and nothing else, so a theme covers the editor: when
+//! the theme packs land, [`view::Ink::of`] is the one place they're read.
+//!
+//! What it depends on: contracts (`midi-item`, `item`, `tempo-map`,
+//! `timebase`, `spelling`) and the kit; never an engine or a store.
+
+pub mod model;
+pub mod view;
+
+pub use view::{Ink, MidiEditor, Other, Pointing};
+
+/// What can be pointed at in the MIDI editor, by name: `(phrase, find)`,
+/// for a script (`showcase`'s vocabulary). `find` is attribute selectors
+/// over the `data-` attributes the editor draws; a `{hole}` in the phrase
+/// fills the same hole in `find`. A phrase starting `… ` is a place along
+/// the roll that ends another phrase ("the row of C4 in bar 3").
+///
+/// A note is named by its name and the bar it starts in ("the note E4 of
+/// bar 2"); a key and a row by their name ("C4", "Db4").
+pub const POINTING: &[(&str, &str)] = &[
+    ("the MIDI editor", "[data-midi-editor]"),
+    ("the piano roll", "[data-roll]"),
+    ("the keys", "[data-keys]"),
+    ("the key {key}", "[data-key][data-key-name={key}]"),
+    ("the row of {key}", "[data-roll-row][data-key-name={key}]"),
+    ("the note {note} of bar {bar}", "[data-note][data-note-name={note}][data-note-bar={bar}]"),
+    ("the selected note {note} of bar {bar}", "[data-note][data-note-name={note}][data-note-bar={bar}][data-selected=true]"),
+    ("the start of the note {note} of bar {bar}", "[data-note][data-note-name={note}][data-note-bar={bar}] @ 0.03,0.5"),
+    ("the end of the note {note} of bar {bar}", "[data-note][data-note-name={note}][data-note-bar={bar}] @ 0.97,0.5"),
+    ("the note {note}", "[data-note][data-note-name={note}]"),
+    ("the velocity lane", "[data-velocity-lane]"),
+    ("the velocity of the note {note} of bar {bar}", "[data-stem][data-note-name={note}][data-note-bar={bar}] @ 0.5,0.05"),
+    ("the controller lane", "[data-cc-lane]"),
+    ("point {n} of the controller lane", "[data-cc-lane] [data-point-index={n}]"),
+    ("the grid {division}", "[data-grid={division}]"),
+    ("the snap button", "[data-control=snap]"),
+    ("the lane button", "[data-control=lane]"),
+    ("the marquee", "[data-marquee]"),
+    ("the pointer of {person}", "[data-pointer={person}]"),
+    ("… in bar {bar}", "[data-roll-ruler] [data-roll-bar={bar}]"),
+    ("… at beat {beat}", "[data-roll-ruler] [data-roll-beat={beat}]"),
+];
+
+/// Every gesture the editor has, and its binding: what the showcase's page
+/// lists, so a gesture with no clip is a visible gap.
+pub const GESTURES: &[(&str, &str)] = &[
+    ("draw a note", "alt+drag on empty roll"),
+    ("insert a note", "double-click empty roll"),
+    ("select a note", "click a note"),
+    ("add a note to the selection", "shift+click a note"),
+    ("toggle a note in the selection", "ctrl+click a note"),
+    ("marquee selection", "drag on empty roll (shift: added)"),
+    ("select none", "click empty roll, or Escape"),
+    ("select a row", "click a key"),
+    ("select every note", "ctrl+A"),
+    ("move notes", "drag a note"),
+    ("move notes off the grid", "shift+drag a note"),
+    ("copy notes", "alt+drag or ctrl+drag a note"),
+    ("resize a note's start", "drag a note's left edge"),
+    ("resize a note's end", "drag a note's right edge"),
+    ("erase a note", "double-click a note"),
+    ("delete notes", "Delete"),
+    ("duplicate notes", "ctrl+D"),
+    ("transpose notes", "↑ ↓ (shift: an octave)"),
+    ("nudge notes", "← →"),
+    ("quantize notes", "Q"),
+    ("mute notes", "M"),
+    ("write notes with sharps", "#"),
+    ("write notes with flats", "B"),
+    ("let the rule spell notes", "N"),
+    ("set a velocity", "drag a stem in the velocity lane"),
+    ("add a controller point", "click a controller lane"),
+    ("move a controller point", "drag a point"),
+    ("remove a controller point", "double-click a point"),
+    ("zoom across", "ctrl+wheel"),
+    ("zoom the rows", "alt+wheel"),
+    ("scroll the rows", "wheel"),
+    ("scroll across", "shift+wheel"),
+    ("change the grid", "click a division"),
+    ("snap on and off", "the snap button"),
+];

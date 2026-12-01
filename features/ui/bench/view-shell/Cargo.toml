@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "The view bench's window: one view (the arrangement, the mixer, the progress bar or the transport) in the thinnest shell, drawn from wherever its project comes from, every edit to one execute, its renders and frames counted"
+description = "The view bench's window: one view (the arrangement, the mixer, the MIDI editor, the progress bar or the transport) in the thinnest shell, drawn from wherever its project comes from, every edit to one execute, its renders and frames counted"
 
 [package.metadata.style]
 kind = "ui"
@@ -39,6 +39,9 @@ fx-chain.workspace = true
 track.workspace = true
 face.workspace = true
 face-form.workspace = true
+# The MIDI editor, and the actions it sends.
+midi-editor-view.workspace = true
+midi-item.workspace = true
 # The window on screen (`window`): dioxus-native (Blitz) with only what one
 # view needs: no HTML parser, no network loader, no accessibility tree, no
 # devtools; vello on the GPU. Declared here, not from the workspace line, so

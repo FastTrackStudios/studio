@@ -9748,6 +9748,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "midi-editor-view"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "item",
+ "midi-item",
+ "project",
+ "proptest",
+ "spelling",
+ "strip-art",
+ "tempo-map",
+ "time 0.1.0",
+ "timebase",
+ "timeline-view-model",
+ "track",
+ "view-fixtures",
+ "view-shell",
+ "view-test",
+]
+
+[[package]]
 name = "midi-editor-view-model"
 version = "0.1.0"
 dependencies = [
@@ -19255,8 +19276,10 @@ dependencies = [
  "fx-chain",
  "item",
  "marker",
+ "midi-item",
  "project",
  "signal",
+ "spelling",
  "tempo-map",
  "time 0.1.0",
  "timeline",
@@ -19279,6 +19302,8 @@ dependencies = [
  "fx-chain",
  "item",
  "media",
+ "midi-editor-view",
+ "midi-item",
  "mixer-view",
  "mixer-view-model",
  "progress-view",
