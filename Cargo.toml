@@ -72,6 +72,7 @@ dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
 dmx-encode = { path = "features/lighting/dmx-out/dmx-encode" }
 dmx-out = { path = "features/lighting/dmx-out/dmx-out" }
+dmx-outlet = { path = "features/lighting/dmx-out/dmx-outlet" }
 dmx-out-conformance = { path = "features/lighting/dmx-out/dmx-out-conformance" }
 dmx-out-fake = { path = "features/lighting/dmx-out/dmx-out-fake" }
 dock = { path = "features/ui/kit/dock" }
