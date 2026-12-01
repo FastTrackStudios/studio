@@ -731,6 +731,7 @@ fn catalog() -> Catalog {
         kind("arrangement", "Arrangement", "ARR", Place::Center, Chrome::Bare, |_| rsx! { ArrangementPanel {} }),
         kind("mixer", "Mixer", "MIX", Place::Edge(Side::Bottom), Chrome::Bare, |_| rsx! { MixerPanelHere {} }),
         kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
+        kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
     ])
 }
 
@@ -756,7 +757,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 5] = [
+pub const LAYOUTS: [(&str, Holds); 6] = [
     // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
     (
         "Session",
@@ -799,6 +800,17 @@ pub const LAYOUTS: [(&str, Holds); 5] = [
             track_panel: Some(THIN_TRACK_PANEL),
         },
     ),
+    // 7: the selected track's signal chain over the mixer (pick a track in
+    // the mixer), under the progress bar: old Studio's Signal screenset.
+    (
+        "Signal",
+        Holds {
+            transport: true,
+            centre: "signal",
+            under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: None,
+        },
+    ),
     // By name: the picture over the arrangement, under the progress bar:
     // what's recorded or placed on video tracks, played in sync.
     (
@@ -814,11 +826,10 @@ pub const LAYOUTS: [(&str, Holds); 5] = [
 
 /// The shipped screensets this window can't show yet, and what old Studio
 /// showed in each (`apps/studio/src/session.rs:102`).
-pub const NOT_HERE_YET: [(&str, &str); 4] = [
+pub const NOT_HERE_YET: [(&str, &str); 3] = [
     ("Performance", "the lighting"),
     ("Overview", "the set at a glance"),
     ("Charts", "the chart"),
-    ("Signal", "the FX"),
 ];
 
 /// What screenset `name` holds in this window, if it shows it.
@@ -939,6 +950,47 @@ fn TransportButtons() -> Element {
     }
 }
 
+/// What the chain editor and the mixer's strip faces draw from: every
+/// built-in processor and the faces each has.
+fn signal_parts() -> (face::Registry, signal_view_model::Catalog) {
+    (signal_view::builtin::registry(), signal_view::builtin::catalog(Vec::new()))
+}
+
+/// A chain editor's edit, as the named action it is.
+fn run_signal(screen: &Screen, edit: signal_view_model::SignalEdit) -> Result<(), String> {
+    match edit {
+        signal_view_model::SignalEdit::Effects(action) => screen.run_action(actions::Action::Effects(action)),
+        signal_view_model::SignalEdit::Presets(action) => screen.run_action(actions::Action::Presets(action)),
+    }
+    Ok(())
+}
+
+/// The selected track's signal chain (the first track's when none is
+/// selected): its lanes, faces, browser and presets.
+#[component]
+fn SignalPanelHere() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let timeline = screen.timeline.read().clone();
+    let (registry, catalog) = use_hook(signal_parts);
+    let track = timeline.presence.tracks.first().copied().or_else(|| project.tracks.all().first().map(|track| track.id));
+    let whose = track.map_or(fx_chain::Chain::Master, fx_chain::Chain::Track);
+    let running = screen.clone();
+    let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; overflow:auto; padding:8px; background:#141417;",
+            signal_view::ChainEditor {
+                chains: project.effects.clone(),
+                whose,
+                registry,
+                catalog,
+                form: face_form::FormFactor::Rack { units: 2 },
+                execute,
+            }
+        }
+    }
+}
+
 #[component]
 fn VideoPanelHere() -> Element {
     let screen: Screen = use_context();
@@ -1020,6 +1072,14 @@ fn MixerPanelHere() -> Element {
         Ok(())
     });
     let levels = screen.levels;
+    // Each FX slot's embedded face: its block in the strip form.
+    let chains = use_memo(move || screen.project.read().effects.clone());
+    let (registry, catalog) = use_hook(signal_parts);
+    let signal_running = screen.clone();
+    let signal_execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&signal_running, edit));
+    use_context_provider(|| signal_view::strip::StripFaces { chains: chains.into(), registry, catalog, execute: signal_execute });
+    let mut guis = mixer_view::controls::use_embedded_fx_guis();
+    use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
     rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute } }
 }
 

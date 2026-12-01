@@ -117,8 +117,16 @@ pub fn MixerPanel(
                 },
                 div { class: "flex h-full",
                     for (i, track) in track_list.iter().enumerate() {
+                        div { key: "{track.guid}", style: "display:flex; flex-direction:column; flex:0 0 auto;",
+                        // The track's effects above its strip, REAPER's MCP FX
+                        // list: a slot opens its embedded face where the app
+                        // registered one (the chain editor's strip form).
+                        if let StripId::Track(id) = track.id {
+                            if !mixer_view_model::fx_rows(&project, fx_chain::Chain::Track(id)).is_empty() {
+                                crate::controls::FxSlotStack { fx: mixer_view_model::fx_rows(&project, fx_chain::Chain::Track(id)), width: STRIP_W }
+                            }
+                        }
                         ChannelStripPreview {
-                            key: "{track.guid}",
                             track: track.clone(),
                             index: track.index,
                             height: strip_h,
@@ -139,6 +147,7 @@ pub fn MixerPanel(
                                     (None, StripId::Master(_)) => {}
                                 }
                             },
+                        }
                         }
                     }
                 }

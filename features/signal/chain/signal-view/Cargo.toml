@@ -17,6 +17,8 @@ face.workspace = true
 face-form.workspace = true
 parameters.workspace = true
 dioxus.workspace = true
+# The mixer strip's FX slots: their embedded faces (strip.rs).
+mixer-view.workspace = true
 # The built-in processors' parameters, each from its contract (builtin.rs).
 eq.workspace = true
 comp.workspace = true

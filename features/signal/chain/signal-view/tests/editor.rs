@@ -226,3 +226,18 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
     assert_eq!(own, ["fts:eq", "fts:comp", "fts:saturation", "fts:modulation", "fts:delay", "fts:reverb"], "generic: {generic:?}");
     assert_eq!(generic.len(), catalog.processors.len() - own.len());
 }
+
+/// The same chain in the mixer: a strip's FX slot opened shows its block's
+/// face in the strip form, and a control moved there is the same action.
+#[test]
+fn a_mixer_strips_fx_slot_shows_the_block_in_strip_form() {
+    let mut view = Mounted::sized(View::Mixer, view_fixtures::named("guitar").unwrap(), SIZE);
+    view.tick(16.0);
+    press(&mut view, "data-fx-slot", "1");
+    assert!(view.find("data-strip-face", "1").is_some(), "the drive's strip face");
+    assert!(view.find("data-form", "lane").is_some(), "in the strip form");
+    let drive = saturation::parameters().into_iter().find(|parameter| parameter.name == "Drive").unwrap();
+    let (x, y, _, _) = view.find("data-slider", &signal::parameter_key(&drive.id)).expect("its slider");
+    view.click((x + 60.0, y + 7.0));
+    assert!(matches!(sent(&mut view).last(), Some(ChainAction::SetBlockParameter { block, .. }) if block == "1"));
+}

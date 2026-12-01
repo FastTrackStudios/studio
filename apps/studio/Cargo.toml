@@ -59,6 +59,12 @@ timeline-view.workspace = true
 media.workspace = true
 # The video panel.
 video-view.workspace = true
+# The signal chain screen and the mixer strip's faces.
+signal-view.workspace = true
+signal-view-model.workspace = true
+face.workspace = true
+face-form.workspace = true
+fx-chain.workspace = true
 timeline-view-model.workspace = true
 mixer-view.workspace = true
 mixer-view-model.workspace = true

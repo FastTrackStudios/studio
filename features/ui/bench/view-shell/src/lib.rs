@@ -566,6 +566,20 @@ fn MixerPanelHere() -> Element {
     let timeline = bench.timeline.read().clone();
     let running = bench.clone();
     let execute = use_callback(move |edit: mixer_view_model::Edit| running.run(edit.into()).map_err(timeline_view_model::mixer_refusal));
+    // Each FX slot's embedded face: its block in the strip form, as the app's.
+    let project_signal = bench.project;
+    let chains = use_memo(move || project_signal.read().effects.clone());
+    let signal_running = bench.clone();
+    let signal_execute = use_callback(move |edit: signal_view_model::SignalEdit| signal_running.run_signal(edit));
+    use_context_provider(|| signal_view::strip::StripFaces {
+        chains: chains.into(),
+        registry: signal_view::builtin::registry(),
+        catalog: signal_view::builtin::catalog(vec![signal_view::builtin::example_hosted()]),
+        execute: signal_execute,
+    });
+    use_context_provider(|| bench.renders.faces.clone());
+    let mut guis = mixer_view::controls::use_embedded_fx_guis();
+    use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
     rsx! { mixer_view::MixerPanel { project, timeline: Some(timeline), execute } }
 }
 

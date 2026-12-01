@@ -42,14 +42,14 @@
    3 comp-engine
  100 comping
    4 comping-dsp
-  11 components
+  12 components
    5 control-surface
    0 cradle-mix
    0 daslight
   27 delay
   25 delay-dsp
    3 delay-engine
-   7 delay-view
+   8 delay-view
    3 device-input
    6 device-settings
    2 device-settings-conformance
@@ -70,7 +70,7 @@
    0 drum-trigger-view
   67 dsp-core
   21 dynamics-dsp
-   7 dynamics-view
+   8 dynamics-view
    6 edit-classes-dsp
    0 edit-plan-dsp
   44 editing
@@ -79,20 +79,20 @@
    0 editing-fake
   38 effect-chains
    3 effect-slot
-  19 effect-stack
+  20 effect-stack
    0 engine
    3 engine-readings
    3 engraver
   37 eq
   27 eq-dsp
    3 eq-engine
-  10 eq-view
+  11 eq-view
    4 event-dsp
-  15 face
-  18 face-form
+  16 face
+  19 face-form
    1 finale-import
   52 fixture
-  19 fts-audio-ui
+  20 fts-audio-ui
   42 fx-chain
   23 gate
    3 gate-engine
@@ -158,7 +158,7 @@
   23 mic-modeling
    4 mic-modeling-dsp
    3 mic-modeling-engine
-   7 mic-modeling-view
+   8 mic-modeling-view
   20 midi
    8 midi-conventions
    7 midi-device
@@ -178,8 +178,8 @@
   23 modulation
   22 modulation-dsp
    3 modulation-engine
-   7 modulation-view
-   9 multiband
+   8 modulation-view
+  10 multiband
    0 multiband-dsp
   18 music-catalog
   15 nam
@@ -196,15 +196,15 @@
   30 pitch-dsp
    3 pitch-engine
    4 placement-dsp
-  17 plugin-core
-  13 plugin-editor
-  14 plugin-faces
+  18 plugin-core
+  14 plugin-editor
+  15 plugin-faces
   53 plugin-host
    2 plugin-host-conformance
    1 plugin-host-fake
   11 plugin-instance
    5 plugin-processors
-  11 preset-browser
+  12 preset-browser
    3 preset-library
    1 pro-tools
  154 processor
@@ -231,7 +231,7 @@
   27 reverb
   25 reverb-dsp
    3 reverb-engine
-   7 reverb-view
+   8 reverb-view
    7 room
    2 room-conformance
    0 room-fake
@@ -247,7 +247,7 @@
   27 saturation
   25 saturation-dsp
    3 saturation-engine
-   7 saturation-view
+   8 saturation-view
   17 session
    2 session-conformance
    0 session-fake
@@ -275,8 +275,8 @@
    0 signal-grid
    8 signal-model
    8 signal-support
-   6 signal-view
-   8 signal-view-model
+   7 signal-view
+   9 signal-view-model
    0 signal-widgets
    4 slicing-dsp
    4 slip-dsp
@@ -311,7 +311,7 @@
    0 tempo-detect
  104 tempo-map
    3 test-plugins
-  21 theme
+  22 theme
  167 time
    2 time-conformance
   99 timebase

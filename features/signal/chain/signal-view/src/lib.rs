@@ -22,6 +22,7 @@
 //! their own: a meter moving re-renders no face.
 
 pub mod builtin;
+pub mod strip;
 
 use std::rc::Rc;
 

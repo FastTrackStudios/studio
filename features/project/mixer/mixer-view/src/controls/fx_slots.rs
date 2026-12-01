@@ -124,6 +124,7 @@ pub fn FxSlotStack(
                             key: "{f.guid}",
                             // The row: lamp, name.
                             div {
+                                "data-fx-slot": "{f.guid}",
                                 style: "height:{SLOT_H}px; display:flex; \
                                         align-items:center; gap:4px; padding:0 5px; \
                                         border-bottom:1px solid {rule}; \

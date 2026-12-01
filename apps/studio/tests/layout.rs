@@ -18,7 +18,7 @@ use workspace::{ScreensetRef, WorkspaceAction};
 const TAB_STRIP: &str = "flex:0 0 30px; height:30px;";
 
 /// Every screenset this window shows.
-const SHOWN: [&str; 5] = ["Session", "Mix", "Edit", "Collaborate", "Video"];
+const SHOWN: [&str; 6] = ["Session", "Mix", "Edit", "Collaborate", "Video", "Signal"];
 
 fn person() -> (Room, Rc<RefCell<Studio>>) {
     let mut room = Room::new(engine(), 0);
@@ -46,6 +46,14 @@ fn no_screenset_shows_a_tab_strip() {
         let window = Window::open_on(cody.clone(), None, screenset);
         assert!(!window.html().contains(TAB_STRIP), "{screenset} has no tab strip");
     }
+}
+
+#[test]
+fn the_signal_screenset_shows_the_chain_editor() {
+    let (room, cody) = person();
+    let window = Window::open_on(cody, Some(room.hub.clone()), "Signal");
+    let html = window.html();
+    assert!(html.contains("data-browser") && html.contains("data-chain"), "the chain editor, its browser");
 }
 
 #[test]
