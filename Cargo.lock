@@ -6868,7 +6868,6 @@ dependencies = [
  "delay",
  "effect-chains",
  "eq",
- "fx-chain",
  "gate",
  "guide",
  "item",
@@ -14058,7 +14057,6 @@ dependencies = [
  "comping",
  "curve",
  "effect-chains",
- "fx-chain",
  "group",
  "item",
  "marker",
@@ -18142,7 +18140,6 @@ name = "track-template"
 version = "0.1.0"
 dependencies = [
  "effect-chains",
- "fx-chain",
  "item",
  "mixer",
  "routing",
