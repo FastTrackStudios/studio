@@ -80,11 +80,12 @@ Every gesture on the chart, one clip each: [the chart's interactions](docs/showc
 ### Lighting
 
 Ignition: a song's lights on its timeline, evaluated live (`apps/showcase/scripts/ignition.styx`):
-11 steps, all 11 through the UI. The golden multitrack has a Lights track: a lighting item whose
+13 steps, all 13 through the UI. The golden multitrack has a Lights track: a lighting item whose
 clips play the show's cues on a made-up rig (eight pars, two moving heads). The stage draws every
 fixture as the engine is sending it, read from the same DMX frames DMX out sends, nothing worked out
 twice. As the song plays, Cody turns the red cue green, brings the pars down, places an amber hit at
-the playhead and lengthens a fade; Ana's stage, on her own screen, changes with his.
+the playhead, lengthens a fade, then takes the blue wash by hand (GO) over the timeline and lets it
+go; Ana's stage, on her own screen, changes with his.
 
 ![ignition](docs/showcase/ignition.gif)
 
@@ -97,6 +98,7 @@ Step by step:
 | A clip's level | ![level](docs/showcase/steps/ignition-level.gif) |
 | A cue placed at the playhead | ![place](docs/showcase/steps/ignition-place.gif) |
 | A clip's fade | ![fade](docs/showcase/steps/ignition-fade.gif) |
+| The cue list by hand: GO, then release | ![hand](docs/showcase/steps/ignition-hand.gif) |
 
 | The stage, following playback | The cue editor | Lighting on the timeline |
 |---|---|---|
@@ -107,4 +109,24 @@ Every lighting gesture, one clip each, and what isn't there yet and why:
 
 ### Signal
 
-To come: the live Signal views (the chain, its faces), scripted the same way.
+A track's chain played live (`apps/showcase/scripts/signal.styx`): 11 steps, all 11 through the UI.
+The live fixture's guitar track is armed and monitoring its input; the engine's inputs hear a riff
+made up for the tree (plucked strings), the transport stopped. From an empty chain Cody loads the
+clean rig (a made-up amp capture and cabinet) from the presets, adds a drive and drags it before the
+amp, adds an echo and a reverb, turns the drive up and the echo's mix, kicks the echo off and on with
+its footswitch, and saves the chain; Ana's window lists the saved preset. The meters between the
+blocks and the spectrum are what the engine's taps hear, and the line above says how late the input
+is heard.
+
+![signal](docs/showcase/signal.gif)
+
+| A chain played live | An amp head and its cabinet | A pedalboard |
+|---|---|---|
+| ![chain](docs/showcase/gallery/studio/a-chain-played-live.png) | ![amp](docs/showcase/gallery/studio/an-amp-head-and-its-cabinet.png) | ![board](docs/showcase/gallery/studio/a-pedalboard.png) |
+
+Each processor draws its own face from its own parameter contract, in each form factor (a stomp
+box, an amp head, a rack unit, a strip, a grid block), so the same face is in any chain and in the
+mixer's insert. The faces themselves are a first pass, to be dialled in.
+
+Every chain gesture, one clip each, and what isn't there yet and why:
+[Signal's interactions](docs/showcase/interactions/signal/README.md).
