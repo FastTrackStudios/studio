@@ -157,7 +157,7 @@ const PREPARED: Set = Set {
         ("chart-repeats", "the old render is 60 s, not 16: MIX_RENDER renders to the last item's end, and the muted guide's items run on (-198.7 dBFS over the 16 s both have)"),
         (
             "drum-kit",
-            "-13.7 dBFS: the template's drum gates are keyed by the Trig tracks (pre-FX sends into their channels 3/4) and have Attack, Hold and Release; the rewrite's gate has no key input, nor those, so it gates the kick and snare on themselves",
+            "-31.7 dBFS, in the snare's tails (every 2 s from 0.53 s, 30 ms after the hit, which agrees to -70 dB): the Snare Plate return differs from the old one (-34 dBFS alone; muting it takes the difference to -35.0), and something under it at about -35 (the keyed gate's release, or the Fund: muting the Fund makes it -27.4); the returns' effects are item 5",
         ),
         (
             "Waltz",

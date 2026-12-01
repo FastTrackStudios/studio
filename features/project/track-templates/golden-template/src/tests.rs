@@ -156,10 +156,8 @@ fn every_effect_maps_or_says_why_not() {
     }
     std::println!("unavailable:\n{}\nnot carried:\n{}", unavailable.join("\n"), dropped.join("\n"));
     assert_eq!(unavailable.len(), 1, "FTS Unison, the vocal's Wide");
-    // Only the settings the table says the rewrite lacks are dropped.
-    for line in &dropped {
-        assert!(line.contains("FTS Gate"), "only the gate's key and envelope: {line}");
-    }
+    // Every setting has its parameter: nothing is dropped.
+    assert!(dropped.is_empty(), "{dropped:#?}");
 }
 
 #[test]
@@ -221,4 +219,35 @@ fn the_unison_is_kept_and_marked() {
     assert_eq!(wide.fx[0].effect, "FTS Unison");
     assert!(wide.fx[0].unavailable.as_deref().is_some_and(|why| why.contains("no unison")));
     assert_eq!(wide.fx[0].set.len(), 4, "its settings kept for when it can be");
+}
+
+#[test]
+fn a_keyed_gate_carries_its_key_range_and_envelope() {
+    let gate = Fx {
+        effect: "FTS Gate".into(),
+        on: true,
+        set: vec![
+            ("Key".into(), "Sidechain".into()),
+            ("Range".into(), "20.0 dB".into()),
+            ("Attack".into(), "0.50 ms".into()),
+            ("Hold".into(), "10.0 ms".into()),
+            ("Release".into(), "150.0 ms".into()),
+        ],
+        rest_off: None,
+        on_for: Vec::new(),
+        unavailable: None,
+    };
+    let mapped = effects::map(&gate, &|value| value.to_string()).unwrap();
+    assert!(mapped.dropped.is_empty(), "{:?}", mapped.dropped);
+    let parameters = gate::parameters();
+    let plain = |id: &str| {
+        let at = gate::position(id).unwrap();
+        let value = mapped.slot.params.iter().find(|p| p.index as usize == at).expect("set").value;
+        parameters[at].plain(parameters::Normalized::new(value))
+    };
+    assert_eq!(plain(gate::id::KEY), 1.0, "the sidechain");
+    assert!((plain(gate::id::RANGE) - 20.0).abs() < 1e-9);
+    assert!((plain(gate::id::ATTACK) - 0.5).abs() < 1e-9);
+    assert!((plain(gate::id::HOLD) - 10.0).abs() < 1e-9);
+    assert!((plain(gate::id::RELEASE) - 150.0).abs() < 1e-9);
 }

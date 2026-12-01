@@ -491,12 +491,13 @@ fn the_compressor_gate_and_limiter_are_built_in_and_take_their_slots_values() {
     add(&engine, 1, slot(10, "fts:comp"));
     add(&engine, 1, slot(11, "fts:gate"));
     add(&engine, 1, slot(12, "fts:limiter"));
-    // The gate's look-ahead on a kick (its default): 5 ms.
+    // The gate opens in its Classic style (the plug-in's default): no
+    // look-ahead.
     assert_eq!(
         statuses(&engine),
         [
             EffectStatus::Ready { name: "comp", latency: 0 },
-            EffectStatus::Ready { name: "gate", latency: 240 },
+            EffectStatus::Ready { name: "gate", latency: 0 },
             EffectStatus::Ready { name: "limiter", latency: 0 },
         ]
     );
@@ -673,8 +674,57 @@ fn two_tracks_stay_aligned_when_a_compressors_lookahead_changes_while_playing() 
 #[test]
 fn two_tracks_stay_aligned_when_a_gates_mode_changes_while_playing() {
     let (at, parameters) = (gate::position(gate::id::MODE).unwrap(), gate::parameters());
-    // A kick's 5 ms look-ahead (240 frames), a snare top's 1.5 ms (72).
-    stays_aligned("fts:gate", &[value_of(&parameters, at, 0.0)], &[value_of(&parameters, at, 1.0)], (240, 72));
+    let drum = value_of(&parameters, gate::position(gate::id::STYLE).unwrap(), 1.0);
+    // The Drum style: a kick's 5 ms look-ahead (240 frames), a snare top's 1.5 ms (72).
+    stays_aligned("fts:gate", &[drum, value_of(&parameters, at, 0.0)], &[drum, value_of(&parameters, at, 1.0)], (240, 72));
+}
+
+#[test]
+fn two_tracks_stay_aligned_when_a_gate_moves_from_its_classic_style_to_drum_while_playing() {
+    let parameters = gate::parameters();
+    let style = gate::position(gate::id::STYLE).unwrap();
+    // Classic plays at once; Drum on a kick 5 ms (240 frames) late.
+    stays_aligned("fts:gate", &[value_of(&parameters, style, 0.0)], &[value_of(&parameters, style, 1.0)], (0, 240));
+}
+
+#[test]
+fn a_gate_keyed_by_a_send_into_its_tracks_channels_3_and_4_opens_on_the_key() {
+    // Track 2 plays the click through a gate keyed by its sidechain; its
+    // own click is under the gate's threshold, so only the key opens it.
+    // Track 1 holds the click too and sends it, pre-FX, into track 2's
+    // channels 3/4; it doesn't reach the master itself.
+    let parameters = gate::parameters();
+    let at = |id: &str| gate::position(id).unwrap();
+    let gate = Slot {
+        params: vec![value_of(&parameters, at(gate::id::KEY), 1.0), value_of(&parameters, at(gate::id::THRESHOLD), -20.0)],
+        ..slot(20, "fts:gate")
+    };
+    let render = |keyed: bool| {
+        let engine = engine(None);
+        click_track(&engine, 1, 0.0);
+        click_track(&engine, 2, 0.0);
+        add(&engine, 2, gate.clone());
+        engine
+            .project
+            .execute(ProjectAction::Routing(routing::RoutingAction::SetParentSend { track: TrackId(1), on: false }))
+            .unwrap();
+        if keyed {
+            let send = routing::Send {
+                tap: routing::Tap::PreFx,
+                to: routing::Destination::Track {
+                    track: TrackId(2),
+                    channels: routing::Channels { start: 2, count: 2 },
+                },
+                ..routing::Send::to_track(routing::SendId(1), TrackId(1), TrackId(2))
+            };
+            engine.project.execute(ProjectAction::Routing(routing::RoutingAction::AddSend { send })).unwrap();
+        }
+        from_the_start(&engine, 24_000)
+    };
+    let peak = |heard: &[f32]| heard.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    let (shut, opened) = (render(false), render(true));
+    assert!(peak(&shut) < 1e-4, "no key: the gate stays shut ({})", peak(&shut));
+    assert!(peak(&opened) > 0.1, "keyed by the send: it opens ({})", peak(&opened));
 }
 
 #[test]

@@ -1,3 +1,7 @@
+//! The classic gate: FTS Gate's Classic style, and the vocal leveler's
+//! gate stage (old Studio's `dsp/src/level/gate.rs` at `6985ad98f`, moved
+//! here unchanged from `vocal-leveling-dsp`, which uses it from here).
+//!
 //! Envelope noise gate.
 //!
 //! A conventional threshold / attack / hold / release gate operating on a

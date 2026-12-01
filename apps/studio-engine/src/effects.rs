@@ -15,7 +15,7 @@
 //! | `fts:reverb` | `reverb-engine` | sound |
 //! | `fts:delay` | `delay-engine` | sound |
 //! | `fts:eq` | `eq-engine` (one stage of the FTS EQ) | sound |
-//! | `fts:comp`, `fts:gate`, `fts:limiter` | `comp-engine`, `gate-engine`, `limiter-engine` | sound |
+//! | `fts:comp`, `fts:gate`, `fts:limiter` | `comp-engine`, `gate-engine` (Classic or Drum, keyed by a send into its track's channels 3/4), `limiter-engine` | sound |
 //! | `fts:saturation` | `saturation-engine` (the profiled saturator) | sound |
 //! | `fts:modulation` | `modulation-engine` (chorus, flanger, vibrato, tremolo, wah) | sound |
 //! | `fts:pitch` | `pitch-engine` (PSOLA, WSOLA, granular, spectral); latency the longest engine's | sound |
@@ -153,7 +153,7 @@ pub fn midi_out(slot: &Slot) -> bool {
 
 /// The built-ins with a `key` input (a sidechain): a send into their
 /// track's channels 3 and up goes there.
-pub const TAKE_A_KEY: &[&str] = &[];
+pub const TAKE_A_KEY: &[&str] = &["gate"];
 
 /// Whether `slot`'s effect has a `key` input, without making it.
 pub fn key_in(slot: &Slot) -> bool {
@@ -444,7 +444,8 @@ mod tests {
     /// A built-in has a `timeline` input exactly when it's said to follow
     /// the transport (one that has it and isn't listed would never hear
     /// the tempo; one listed without it would be refused by the graph), and
-    /// a `midi` output exactly when it's said to put out MIDI.
+    /// a `midi` output exactly when it's said to put out MIDI, and a `key`
+    /// input exactly when it's said to take one.
     #[test]
     fn the_built_ins_that_follow_the_transport_are_the_ones_with_a_timeline() {
         let making = Making {
@@ -463,6 +464,11 @@ mod tests {
             });
             assert_eq!(midi_out, PUT_OUT_MIDI.contains(name), "{name}");
             assert_eq!(midi_out, super::midi_out(&slot), "{name}");
+            let key = made.processor.ports().iter().any(|port| {
+                port.name == "key" && port.direction == processor::Direction::Input && port.kind.is::<audio::Audio>()
+            });
+            assert_eq!(key, TAKE_A_KEY.contains(name), "{name}");
+            assert_eq!(key, super::key_in(&slot), "{name}");
         }
     }
 }

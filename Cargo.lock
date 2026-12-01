@@ -18294,6 +18294,7 @@ name = "vocal-leveling-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "dynamics-dsp",
  "facet",
 ]
 
