@@ -1,6 +1,10 @@
-//! Media from files: a WAV file (8 to 32-bit integer, or 32-bit float)
-//! decoded with `hound`, resampled to the engine's rate with `rubato` when
-//! its own rate differs, and held once, shared by everything that plays it.
+//! Media from files: a WAV file (8 to 32-bit integer, or 32-bit float,
+//! a `bext` chunk or none) decoded with `hound`; FLAC, Ogg Vorbis, MP3,
+//! AAC (in MP4/M4A) and AIFF decoded with symphonia at their own rate,
+//! its encoder delay and padding trimmed where the file says them; then resampled to the engine's rate with `rubato` when
+//! that differs, and held once, shared by everything that plays it. A WAV
+//! hound refuses (WAVE_FORMAT_EXTENSIBLE with an odd mask, say) goes to
+//! symphonia too. RF64/BW64 isn't read: old Studio didn't either.
 //!
 //! Resampling: `rubato`'s FFT resampler (0.16.2, today's Studio's version),
 //! because `dsp-core` has no general resampler (it oversamples by 2 and 4
@@ -54,7 +58,7 @@ impl media::MediaStore for FileStore {
             return Err(MediaError::NotFound { id });
         }
         let unreadable = |why: String| MediaError::Unreadable { id: id.clone(), why };
-        let (source_rate, channels) = read_wav(&path).map_err(|why| unreadable(why.to_string()))?;
+        let (source_rate, channels) = read(&path).map_err(unreadable)?;
         let channels = if source_rate == self.rate {
             channels
         } else {
@@ -73,6 +77,110 @@ impl media::MediaStore for FileStore {
     fn set_folder(&self, folder: String) {
         *self.folder.lock().unwrap_or_else(PoisonError::into_inner) = PathBuf::from(folder);
     }
+}
+
+/// A media file's rate and its channels as `f32` from −1 to 1, at that
+/// rate: a RIFF/WAVE file through hound (as it always was, so a WAV
+/// project plays the same samples), anything else, or a WAV hound refuses,
+/// through symphonia.
+fn read(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
+    let wav = is_riff_wave(path);
+    let hound = if wav { Some(read_wav(path)) } else { None };
+    match hound {
+        Some(Ok(read)) => Ok(read),
+        Some(Err(why)) => read_other(path).map_err(|other| format!("{why}; {other}")),
+        None => read_other(path),
+    }
+}
+
+/// Whether the file starts as a WAV file does: `RIFF`, a length, `WAVE`.
+fn is_riff_wave(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0; 12];
+    std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head)).is_ok() && &head[..4] == b"RIFF" && &head[8..] == b"WAVE"
+}
+
+/// Any other file symphonia decodes (its content probed; the extension a
+/// hint), at its own rate: the first audio track, every packet, its
+/// channel count from what decodes (an M4A's header may not say it).
+fn read_other(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
+    use symphonia::core::{
+        audio::SampleBuffer,
+        codecs::{CODEC_TYPE_NULL, DecoderOptions},
+        errors::Error,
+        formats::FormatOptions,
+        io::MediaSourceStream,
+        meta::MetadataOptions,
+        probe::Hint,
+    };
+    let file = std::fs::File::open(path).map_err(|why| why.to_string())?;
+    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
+        hint.with_extension(extension);
+    }
+    let options = FormatOptions {
+        enable_gapless: true,
+        ..FormatOptions::default()
+    };
+    let probed = symphonia::default::get_probe()
+        .format(&hint, stream, &options, &MetadataOptions::default())
+        .map_err(|why| why.to_string())?;
+    let mut format = probed.format;
+    let track = format.tracks().iter().find(|track| track.codec_params.codec != CODEC_TYPE_NULL).ok_or("no audio in it")?;
+    let (track_id, mut rate) = (track.id, track.codec_params.sample_rate.unwrap_or(0));
+    // With gapless on, the frames the file says it holds, delay and
+    // padding off (an Ogg stream's last granule, an MP3's LAME header).
+    let declared = track.codec_params.n_frames;
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|why| why.to_string())?;
+    let mut channels: Vec<Vec<f32>> = Vec::new();
+    let mut buffer: Option<SampleBuffer<f32>> = None;
+    loop {
+        let packet = match format.next_packet() {
+            Ok(packet) => packet,
+            Err(Error::IoError(why)) if why.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(Error::ResetRequired) => break,
+            Err(why) => return Err(why.to_string()),
+        };
+        if packet.track_id() != track_id {
+            continue;
+        }
+        let decoded = match decoder.decode(&packet) {
+            Ok(decoded) => decoded,
+            // A damaged packet is skipped, as a player would.
+            Err(Error::DecodeError(_)) => continue,
+            Err(why) => return Err(why.to_string()),
+        };
+        let spec = *decoded.spec();
+        let count = spec.channels.count();
+        if channels.is_empty() {
+            channels = vec![Vec::new(); count];
+            rate = spec.rate;
+        }
+        if count != channels.len() || decoded.frames() == 0 {
+            continue;
+        }
+        let samples = buffer.get_or_insert_with(|| SampleBuffer::new(decoded.capacity() as u64, spec));
+        if samples.capacity() < decoded.capacity() * count {
+            *samples = SampleBuffer::new(decoded.capacity() as u64, spec);
+        }
+        samples.copy_interleaved_ref(decoded);
+        for (k, sample) in samples.samples().iter().enumerate() {
+            channels[k % count].push(*sample);
+        }
+    }
+    if channels.is_empty() || rate == 0 {
+        return Err("no audio in it".into());
+    }
+    // Not every decoder trims the last packet to it (Vorbis doesn't).
+    if let Some(declared) = declared.and_then(|frames| usize::try_from(frames).ok()) {
+        for channel in &mut channels {
+            channel.truncate(declared);
+        }
+    }
+    Ok((rate, channels))
 }
 
 /// A WAV file's rate and its channels as `f32` from −1 to 1.
