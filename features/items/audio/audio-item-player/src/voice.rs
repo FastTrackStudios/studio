@@ -72,6 +72,11 @@ pub struct Voice {
     /// Whether the pitch follows the speed too (a rate without preserved
     /// pitch, under a pitch shift).
     pub with_rate: bool,
+    /// A pitch envelope, semitones added to [`Voice::semitones`], and
+    /// where item frame 0 is in it, seconds.
+    pub pitch_curve: Vec<curve::Point>,
+    pub curve_shift: f64,
+    per_frame: f64,
     /// The coordinate's content frame 0, and which way it runs.
     base: f64,
     direction: f64,
@@ -96,6 +101,9 @@ impl Voice {
             warp,
             semitones,
             with_rate,
+            pitch_curve: Vec::new(),
+            curve_shift: 0.0,
+            per_frame: 1.0 / frames_per_second,
             base,
             direction,
             state: Mutex::new(State {
@@ -108,6 +116,13 @@ impl Voice {
         // allocates (as `plugin_instance::PluginCell::new` notes).
         drop(voice.state.lock().unwrap_or_else(PoisonError::into_inner));
         voice
+    }
+
+    /// The same voice, its pitch moved by `curve` (semitones), item frame 0
+    /// being `shift` seconds into it.
+    pub fn with_pitch_curve(mut self, curve: Vec<curve::Point>, shift: f64) -> Voice {
+        (self.pitch_curve, self.curve_shift) = (curve, shift);
+        self
     }
 
     /// Whether it plays what a voice for these would.
@@ -131,8 +146,9 @@ impl Voice {
         speed.clamp(SPEEDS.0, SPEEDS.1)
     }
 
-    fn transpose(&self, speed: f64) -> f32 {
-        let shift = (self.semitones / 12.0).exp2();
+    fn transpose(&self, speed: f64, k: i64) -> f32 {
+        let moved = curve::value_at(&self.pitch_curve, self.curve_shift + k as f64 * self.per_frame).unwrap_or(0.0);
+        let shift = ((self.semitones + moved) / 12.0).exp2();
         (if self.with_rate { shift * speed } else { shift }) as f32
     }
 
@@ -147,7 +163,7 @@ impl Voice {
         if state.next != Some(from) {
             let position = self.coordinate(from);
             let speed = self.speed(position, from, CHUNK);
-            state.stretcher.seek(position, speed, self.transpose(speed), &mut pull);
+            state.stretcher.seek(position, speed, self.transpose(speed, from), &mut pull);
             state.position = position;
         }
         let (mut left, mut right) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
@@ -155,7 +171,7 @@ impl Voice {
         while k < until {
             let n = ((until - k) as usize).min(CHUNK);
             let speed = self.speed(state.position, k, n);
-            state.stretcher.render(&mut left[..n], &mut right[..n], speed, self.transpose(speed), &mut pull);
+            state.stretcher.render(&mut left[..n], &mut right[..n], speed, self.transpose(speed, k), &mut pull);
             state.position += speed * n as f64;
             for j in 0..n {
                 add(k + j as i64, left[j], right[j]);

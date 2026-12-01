@@ -4,7 +4,8 @@
 
 use std::fmt::Write as _;
 
-use automation::{Envelope, Mode, Point, Shape, Target};
+use automation::{Envelope, Mode, Target};
+use curve::{Point, Shape};
 use comping::{Area, Choice, Comp, Lane};
 use fx_chain::{Chain, ParamValue, Slot};
 use item::{Fade, FadeShape, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker};

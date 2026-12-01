@@ -28,3 +28,6 @@ tempo-map.workspace = true
 timeline.workspace = true
 transport.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+curve.workspace = true

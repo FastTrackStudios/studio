@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use automation::{Envelope, EnvelopeId, Point, Shape, Target};
+use automation::{Envelope, EnvelopeId, Target};
+use curve::{Point, Shape};
 use fx_chain::{Chain, ChainSlots, EffectId, ParamValue, Slot, SlotId};
 use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
 use item::{Fade, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker, TakeMarkerId};

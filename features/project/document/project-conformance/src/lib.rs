@@ -4,7 +4,8 @@
 //! implementation runs them with `project_conformance::suite!(<a way to
 //! make an empty one>)`.
 
-use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Point, Target};
+use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
+use curve::Point;
 use effect_chains::{EffectsAction, Owner as Chain, slots::block_of};
 use fx_chain::{EffectId, Slot, SlotId};
 use signal::{ChainAction, MAIN};

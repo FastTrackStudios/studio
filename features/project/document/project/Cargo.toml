@@ -46,5 +46,6 @@ schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+curve.workspace = true
 serde_json.workspace = true
 architect = { workspace = true, features = ["fake"] }

@@ -42,7 +42,7 @@ fn song_schedule(items: &[Item]) -> midi_item_player::Schedule {
     let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
     let timebases = Timebases::default();
     let items: Vec<&Item> = items.iter().collect();
-    schedule(&items, &Song { tempo: &tempo, timebases: &timebases }, RATE)
+    schedule(&items, &Song::new(&tempo, &timebases), RATE)
 }
 
 #[test]

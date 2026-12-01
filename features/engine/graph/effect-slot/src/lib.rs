@@ -49,7 +49,7 @@ use std::sync::{
 };
 
 use architect::rt::{self, Busy, Collector, GiveBack};
-use automation::Point;
+use curve::Point;
 use transport::{Follow, Run, Timeline};
 
 use audio::Audio;
@@ -364,7 +364,7 @@ impl EffectSlot {
                 let at = runs[run];
                 let into = (k as i64 - i64::from(at.offset)).max(0);
                 let position = if at.playing { at.position.0 + into } else { at.position.0 };
-                let Some(value) = automation::value_at(points, position as f64 / rate) else {
+                let Some(value) = curve::value_at(points, position as f64 / rate) else {
                     continue;
                 };
                 if *told != Some(value) {

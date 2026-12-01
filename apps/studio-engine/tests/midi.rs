@@ -69,10 +69,7 @@ fn a_tracks_midi_reaches_its_midi_outlet_through_the_graph_on_its_frames() {
         }
     }
     graph.commit().unwrap();
-    let song = item::Song {
-        tempo: &project.tempo,
-        timebases: &project.timebases,
-    };
+    let song = item::Song::new(&project.tempo, &project.timebases);
     player.follow(&[&item], &song);
     transport.execute(TransportAction::Play).unwrap();
 

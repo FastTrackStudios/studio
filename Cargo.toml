@@ -75,6 +75,7 @@ comping-dsp = { path = "features/project/comping/comping-dsp" }
 components = { path = "features/ui/kit/components" }
 control-surface = { path = "features/control/control-surfaces/control-surface" }
 cradle-mix = { path = "features/instruments/drums/cradle-mix" }
+curve = { path = "features/project/automation/curve" }
 daslight = { path = "features/lighting/daslight/daslight" }
 delay = { path = "features/dsp/delay/delay" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }

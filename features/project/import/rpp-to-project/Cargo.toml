@@ -10,6 +10,7 @@ description = "Opens a REAPER project: its tracks, folders and audio items as th
 kind = "library"
 
 [dependencies]
+curve.workspace = true
 # The reader every importer shares: what a `.RPP` holds, typed.
 rpp.workspace = true
 # The contracts the project is opened onto.

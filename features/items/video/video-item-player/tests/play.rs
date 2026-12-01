@@ -79,7 +79,7 @@ impl Player {
 
     fn follow(&self, items: &[Item], tempo: &TempoMap) {
         let refs: Vec<&Item> = items.iter().collect();
-        self.follower.follow(&refs, &Song { tempo, timebases: &Timebases::default() });
+        self.follower.follow(&refs, &Song::new(tempo, &Timebases::default()));
     }
 
     /// One block from timeline frame `at`: each frame sent, (offset, index).

@@ -1078,13 +1078,69 @@ pub trait KindPlayer: Send + Sync {
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>);
 }
 
-/// What a player follows besides its items: the song's tempo map and every
-/// track's timebase, as values, so a player that counts in beats (MIDI)
-/// turns them into frames on the control side and never reads the document.
+/// An item's own envelopes, as its player applies them: the `automation`
+/// contract's item and take envelopes (volume a gain, pan −1 to 1, mute 1
+/// muted, pitch in semitones), given by whoever follows the project.
+/// Points are seconds from the item's start on the timeline, as old
+/// Studio's take envelopes were (`render/item_mix.rs:66`). An envelope
+/// that's off or has no points isn't here.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ItemCurves {
+    /// Where the item starts on the timeline: its envelopes' 0. A comp
+    /// piece of it, starting later, plays them from there.
+    pub origin: f64,
+    pub volume: Vec<curve::Point>,
+    pub pan: Vec<curve::Point>,
+    pub mute: Vec<curve::Point>,
+    pub pitch: Vec<curve::Point>,
+    /// Each take's own volume envelope, over the stretch of the timeline
+    /// that take plays.
+    pub takes: Vec<TakeCurve>,
+}
+
+/// One take's volume envelope and the timeline it plays over, seconds.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TakeCurve {
+    pub from: f64,
+    pub to: f64,
+    pub volume: Vec<curve::Point>,
+}
+
+impl ItemCurves {
+    /// Whether it moves nothing.
+    pub fn is_empty(&self) -> bool {
+        self.volume.is_empty() && self.pan.is_empty() && self.mute.is_empty() && self.pitch.is_empty() && self.takes.iter().all(|take| take.volume.is_empty())
+    }
+
+    /// The take curve playing at timeline second `at`, if any: of two
+    /// overlapping there (a crossfade between takes), the later starting.
+    pub fn take_at(&self, at: f64) -> Option<&TakeCurve> {
+        self.takes.iter().filter(|take| take.from <= at && at < take.to).max_by(|a, b| a.from.total_cmp(&b.from))
+    }
+}
+
+/// Every item's envelopes, by item.
+pub type ItemEnvelopes = BTreeMap<ItemId, ItemCurves>;
+
+/// No item's envelopes.
+pub static NO_ENVELOPES: ItemEnvelopes = BTreeMap::new();
+
+/// What a player follows besides its items: the song's tempo map, every
+/// track's timebase and every item's envelopes, as values, so a player that
+/// counts in beats (MIDI) turns them into frames on the control side, and
+/// one that applies envelopes has them, and neither reads the document.
 #[derive(Debug, Clone, Copy)]
 pub struct Song<'a> {
     pub tempo: &'a TempoMap,
     pub timebases: &'a Timebases,
+    pub envelopes: &'a ItemEnvelopes,
+}
+
+impl<'a> Song<'a> {
+    /// A song with no item envelopes.
+    pub fn new(tempo: &'a TempoMap, timebases: &'a Timebases) -> Song<'a> {
+        Song { tempo, timebases, envelopes: &NO_ENVELOPES }
+    }
 }
 
 impl Song<'_> {

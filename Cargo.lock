@@ -1272,8 +1272,10 @@ dependencies = [
  "architect",
  "audio",
  "audio-item",
+ "curve",
  "item",
  "media",
+ "mixer",
  "processor",
  "processor-conformance",
  "proptest",
@@ -1325,6 +1327,7 @@ name = "automation"
 version = "0.1.0"
 dependencies = [
  "comping",
+ "curve",
  "fx-chain",
  "item",
  "parameters",
@@ -3359,6 +3362,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "curve"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+]
+
+[[package]]
 name = "darling"
 version = "0.20.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4942,6 +4953,7 @@ dependencies = [
  "architect",
  "audio",
  "automation",
+ "curve",
  "midi",
  "processor",
  "processor-conformance",
@@ -7897,6 +7909,7 @@ name = "item"
 version = "0.1.0"
 dependencies = [
  "comping",
+ "curve",
  "processor",
  "schemars",
  "serde",
@@ -12748,6 +12761,7 @@ dependencies = [
  "architect",
  "automation",
  "comping",
+ "curve",
  "editing",
  "effect-chains",
  "fixture",
@@ -12784,6 +12798,7 @@ version = "0.1.0"
 dependencies = [
  "automation",
  "comping",
+ "curve",
  "editing",
  "effect-chains",
  "fixture",
@@ -14022,6 +14037,7 @@ dependencies = [
  "audio-item",
  "automation",
  "comping",
+ "curve",
  "effect-chains",
  "fx-chain",
  "group",
@@ -14890,6 +14906,7 @@ version = "0.1.0"
 dependencies = [
  "automation",
  "comping",
+ "curve",
  "editing",
  "effect-chains",
  "fixture",
@@ -15962,6 +15979,7 @@ dependencies = [
  "architect",
  "audio",
  "automation",
+ "curve",
  "mixer",
  "processor",
  "processor-conformance",
@@ -16152,6 +16170,7 @@ dependencies = [
  "comp-engine",
  "comping",
  "control-surface",
+ "curve",
  "delay",
  "delay-engine",
  "device-input",
@@ -17458,6 +17477,7 @@ dependencies = [
  "audio-item",
  "automation",
  "comping",
+ "curve",
  "dioxus",
  "dioxus-ssr",
  "item",
@@ -17486,6 +17506,7 @@ dependencies = [
  "audio-item",
  "automation",
  "comping",
+ "curve",
  "fx-chain",
  "item",
  "marker",

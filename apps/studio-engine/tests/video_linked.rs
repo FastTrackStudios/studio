@@ -76,7 +76,7 @@ fn the_frame_showing_is_the_one_the_sound_is_in() {
     let kind = VideoItems::start(Arc::new(FakeDecoder::new().with("take.mov", info)), pool.clone()).unwrap();
     let (controller, mut pictures) = VideoItemPlayer::pair();
     let follower = Follower::new(controller, kind.decoder.clone(), kind.reader.clone(), kind.black);
-    follower.follow(&[&video_item], &Song { tempo: &TempoMap::default(), timebases: &Timebases::default() });
+    follower.follow(&[&video_item], &Song::new(&TempoMap::default(), &Timebases::default()));
     let (sounds, mut heard) = audio_item_player::AudioItemPlayer::pair();
     sounds.play(audio_item_player::clip(&audio_item, RATE, |_| Some(sound.clone())));
     let format = Format { max_frames: BLOCK, channels: 2, events: 8 };

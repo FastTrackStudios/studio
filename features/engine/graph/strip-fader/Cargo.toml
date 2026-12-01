@@ -10,6 +10,7 @@ description = "A strip's fader that plays its automation sample-accurately: volu
 kind = "impl"
 
 [dependencies]
+curve.workspace = true
 automation.workspace = true
 mixer.workspace = true
 transport.workspace = true

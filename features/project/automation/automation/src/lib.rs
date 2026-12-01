@@ -35,9 +35,13 @@ extern crate alloc;
 mod address;
 pub mod by_section;
 mod items;
-mod maths;
 
 pub use self::address::OTHER;
+
+// The curve itself (a point, a segment's shape, the value at a time) is
+// its own contract, `curve`, so an item's player can apply one without
+// this one (which depends on `item`). Its saved form is as before.
+use curve::{Point, value_at};
 pub use self::items::{
     AutomationItem, AutomationItemAction, AutomationItemError, AutomationItemId, AutomationItems, Pool, PoolId, curve_between,
     item_action_schema,
@@ -157,89 +161,6 @@ impl Target {
             | Target::MasterVolume
             | Target::MasterPan
             | Target::Parameter { .. } => None,
-        }
-    }
-}
-
-/// How a segment goes from a point to the next: REAPER's six.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Shape {
-    #[default]
-    Linear,
-    /// Holds the point's value to the next point.
-    Square,
-    /// An S: eases out and in.
-    SlowStartEnd,
-    /// Most of the move early.
-    FastStart,
-    /// Most of the move late.
-    FastEnd,
-    /// Bent by the point's tension: a fast start below 0, a fast end above.
-    Bezier,
-}
-
-impl Shape {
-    /// REAPER's point shape number (0 linear … 5 bezier).
-    pub fn from_reaper(shape: i32) -> Shape {
-        match shape {
-            1 => Shape::Square,
-            2 => Shape::SlowStartEnd,
-            3 => Shape::FastStart,
-            4 => Shape::FastEnd,
-            5 => Shape::Bezier,
-            _ => Shape::Linear,
-        }
-    }
-
-    pub fn to_reaper(self) -> i32 {
-        match self {
-            Shape::Linear => 0,
-            Shape::Square => 1,
-            Shape::SlowStartEnd => 2,
-            Shape::FastStart => 3,
-            Shape::FastEnd => 4,
-            Shape::Bezier => 5,
-        }
-    }
-
-    /// How far a segment has come from its first value toward its next,
-    /// `f` of the way along it (`0..=1`), bent by this shape
-    /// (`EnvelopeShape::ease`).
-    pub fn ease(self, f: f64, tension: f64) -> f64 {
-        let f = f.clamp(0.0, 1.0);
-        match self {
-            Shape::Linear => f,
-            Shape::Square => 0.0,
-            Shape::SlowStartEnd => f * f * (3.0 - 2.0 * f),
-            Shape::FastStart => 1.0 - (1.0 - f) * (1.0 - f) * (1.0 - f),
-            Shape::FastEnd => f * f * f,
-            Shape::Bezier => maths::powf(f, maths::powf(4.0, tension.clamp(-1.0, 1.0))),
-        }
-    }
-}
-
-/// One point of an envelope.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct Point {
-    /// Where, in seconds (an item's envelope: from the item's start).
-    pub at: f64,
-    pub value: f64,
-    /// How the segment from here to the next goes.
-    #[serde(default)]
-    pub shape: Shape,
-    /// For a bezier: −1 to 1.
-    #[serde(default)]
-    pub tension: f64,
-}
-
-impl Point {
-    pub fn new(at: f64, value: f64) -> Point {
-        Point {
-            at,
-            value,
-            shape: Shape::Linear,
-            tension: 0.0,
         }
     }
 }
@@ -370,24 +291,6 @@ impl Envelope {
         let at = self.points.partition_point(|other| other.at <= point.at);
         self.points.insert(at, point);
         at
-    }
-}
-
-/// [`Envelope::value_at`] over any points in time order.
-pub fn value_at(points: &[Point], at: f64) -> Option<f64> {
-    let after = points.partition_point(|point| point.at <= at);
-    let before = after.checked_sub(1).map(|n| &points[n]);
-    match (before, points.get(after)) {
-        (None, next) => next.map(|point| point.value),
-        (Some(point), None) => Some(point.value),
-        (Some(a), Some(b)) => {
-            let span = b.at - a.at;
-            if span <= 0.0 {
-                return Some(b.value);
-            }
-            let f = a.shape.ease((at - a.at) / span, a.tension);
-            Some(a.value + (b.value - a.value) * f)
-        }
     }
 }
 
