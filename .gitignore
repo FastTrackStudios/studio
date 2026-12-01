@@ -4,3 +4,7 @@
 .devenv.flake.nix
 devenv.local.nix
 .env
+
+# Takes and peaks a run recorded with the repository root as its session folder: never committed.
+/*.wav
+/Peaks/
