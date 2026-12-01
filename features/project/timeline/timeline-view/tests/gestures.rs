@@ -217,3 +217,48 @@ fn ctrl_drag_makes_a_razor_area_and_dragging_it_moves_whats_inside() {
     let moved = view.timeline().presence.razor[0].range;
     assert!((moved.start - 5.0).abs() < 0.1, "the area followed: {moved:?}");
 }
+
+#[test]
+fn the_wheel_scrolls_the_tracks_on_screen() {
+    let mut view = opened();
+    let at = view.at(2.0, song::BASS);
+    let (_, before, _, _) = view.find("data-track", &song::BASS.0.to_string()).expect("the bass lane");
+    view.wheel(at, 3.0);
+    for _ in 0..3 {
+        view.tick(16.0);
+    }
+    let (_, after, _, _) = view.find("data-track", &song::BASS.0.to_string()).expect("the bass lane");
+    assert_eq!(view.timeline().view.top, 144.0, "three notches down");
+    assert_eq!(before - after, 144.0, "and drawn that much higher");
+}
+
+#[test]
+fn a_track_dragged_by_its_number_onto_another_takes_its_place() {
+    let mut view = opened();
+    let (from, to) = (
+        tcp_control(&view, "Bass", "number"),
+        tcp_control(&view, "Kick", "number"),
+    );
+    view.drag(from, to);
+    let order: Vec<String> = view.project().tracks.all().iter().map(|track| track.name.clone()).collect();
+    let (bass, kick) = (order.iter().position(|n| n == "Bass").unwrap(), order.iter().position(|n| n == "Kick").unwrap());
+    assert!(bass < kick, "Bass now above Kick: {order:?}");
+}
+
+/// The middle of a track panel control (`data-control`) on the row of the track named `name`.
+fn tcp_control(view: &Mounted, name: &str, control: &str) -> (f32, f32) {
+    let tree = view.tree();
+    let mut in_row = false;
+    for line in tree.lines() {
+        if line.contains("data-tcp-track=") {
+            in_row = line.contains(&format!("data-track-name={name}]")) || line.contains(&format!("data-track-name={name} "));
+        }
+        if in_row && line.contains(&format!("data-control={control}")) {
+            let at = line.split('@').nth(1).expect("a box");
+            let mut parts = at.split([',', ' ', 'x']).filter_map(|p| p.parse::<f32>().ok());
+            let (x, y, w, h) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
+            return (x + w / 2.0, y + h / 2.0);
+        }
+    }
+    panic!("no {control} on {name}'s row")
+}

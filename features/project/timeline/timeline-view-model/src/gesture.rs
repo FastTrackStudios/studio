@@ -232,3 +232,45 @@ pub fn ruler_drag(from_x: f32, to_x: f32, pixels_per_second: f32) -> Option<Edit
     let range = timeline::Range { start: f64::from(a / pixels_per_second), end: f64::from(b / pixels_per_second) };
     Some(TimelineAction::SetTimeSelection { range: Some(range) }.into())
 }
+
+/// The arrangement's surface scrolled to `left`, `top` pixels (the wheel,
+/// a scrollbar): the view's scroll follows, when it moved by half a pixel
+/// or more (the time scrolled to, and how far down the tracks are).
+pub fn scrolled(view: &View, left: f64, top: f64) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    let at = (left / view.zoom.max(f64::EPSILON)).max(0.0);
+    if (at - view.scroll).abs() * view.zoom >= 0.5 {
+        edits.push(TimelineAction::ScrollTo { at }.into());
+    }
+    if (top - view.top).abs() >= 0.5 {
+        edits.push(TimelineAction::ScrollTracks { top: top.max(0.0) }.into());
+    }
+    edits
+}
+
+/// Pixels one notch of the wheel scrolls.
+pub const WHEEL_NOTCH_PX: f64 = 48.0;
+
+/// The wheel turned by `dy` (notches when small, as a mouse sends them;
+/// pixels when larger, as a trackpad does): the tracks scroll down (or, with
+/// `shift`, the time scrolls on), never before the top or the start.
+pub fn wheel(view: &View, dy: f64, shift: bool) -> Edit {
+    let px = if dy.abs() < 10.0 { dy * WHEEL_NOTCH_PX } else { dy };
+    if shift {
+        let at = (view.scroll + px / view.zoom.max(f64::EPSILON)).max(0.0);
+        TimelineAction::ScrollTo { at }.into()
+    } else {
+        TimelineAction::ScrollTracks { top: (view.top + px).max(0.0) }.into()
+    }
+}
+
+/// A track grabbed by its number in the track panel and let go over
+/// `onto`: it takes `onto`'s place (and folder), the others moving to make
+/// room. None when let go over itself or over no track.
+pub fn reorder(project: &project::ProjectState, dragged: TrackId, onto: Option<TrackId>) -> Option<Edit> {
+    let onto = onto.filter(|onto| *onto != dragged)?;
+    let tracks = project.tracks.all();
+    let to = tracks.iter().position(|track| track.id == onto)?;
+    let parent = tracks[to].parent.filter(|parent| *parent != dragged);
+    Some(Edit::Project(project::ProjectAction::Track(track::TrackAction::MoveTrack { id: dragged, to: to as u32, parent })))
+}

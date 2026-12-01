@@ -89,6 +89,9 @@ pub fn TrackRow(
     /// follows the drag and sends one edit when it's let go.
     #[props(default)]
     onknob: Option<EventHandler<(timeline_view_model::gesture::Knob, f32)>>,
+    /// The track's number pressed: it's picked up to be moved.
+    #[props(default)]
+    ongrab: Option<EventHandler<()>>,
 ) -> Element {
     // The store first, the prop as the seed — see `use_live_track`.
     let row_h = height;
@@ -222,8 +225,17 @@ pub fn TrackRow(
 
             // The track number, between them.
             div {
+                "data-control": "number",
+                // Pressed: the track is picked up; the arrangement moves it
+                // where it's let go.
+                onmousedown: move |evt: MouseEvent| {
+                    evt.stop_propagation();
+                    if let Some(ongrab) = ongrab {
+                        ongrab.call(());
+                    }
+                },
                 class: "absolute font-mono",
-                style: "position:absolute; left:{9.0 + indent}px; top:{row_h / 2.0 - 8.0}px; \
+                style: "position:absolute; left:{9.0 + indent}px; top:{row_h / 2.0 - 8.0}px; cursor:grab; \
                         font-size:11px; line-height:16px; color:{index_ink};",
                 "{index + 1}"
             }

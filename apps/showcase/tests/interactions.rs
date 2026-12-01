@@ -9,8 +9,6 @@ use showcase_kit::{gallery::file_name, runner::Filming};
 
 /// The clips that don't do what they show yet: each a gap in the view.
 const NOT_YET: &[&str] = &[
-    "scroll",
-    "track reorder",
     "envelope point add",
     "envelope point drag",
     "comp swipe",

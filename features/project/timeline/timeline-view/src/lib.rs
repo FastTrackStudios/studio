@@ -46,6 +46,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the arrangement", "[data-lanes]"),
     ("the track panel", "[data-tcp]"),
     ("the track panel of track {track}", "[data-tcp-track][data-track-name={track}]"),
+    ("the number of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=number]"),
     ("the name of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=name]"),
     ("the volume knob of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=volume]"),
     ("the pan knob of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=pan]"),

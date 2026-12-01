@@ -1380,6 +1380,8 @@ pub fn ArrangementView(
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
     // A track panel knob held: which, whose, its value and where it was grabbed.
     let mut knob_held = use_signal(|| None::<(gesture::Knob, mixer::StripId, f64, f32)>);
+    // A track picked up by its number, until it's let go over another.
+    let mut track_held = use_signal(|| None::<track::TrackId>);
     // Every edit goes one way: to `execute`, a refusal reported.
     let run = move |edit: Option<Edit>| {
         if let Some(edit) = edit
@@ -1509,6 +1511,17 @@ pub fn ArrangementView(
             Some((at, lane))
         })
     };
+    // The track whose row is at a window height (the track panel's rows and
+    // the lanes share their heights), for a track let go over another.
+    let track_at_y = {
+        let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
+        move |client_y: f64| -> Option<track::TrackId> {
+            let ((_, top), (_, down)) = (origin.get(), scrolled.get());
+            let y = client_y - top + down - f64::from(RULER_H + 2.0 * MARKER_BAND_H);
+            rows.iter().find(|(_, row_top, height)| (f64::from(*row_top)..f64::from(*row_top + *height)).contains(&y)).and_then(|(track, _, _)| *track)
+        }
+    };
+    let project_for_reorder = project.clone();
     // What a press took hold of, until it's let go: a plain cell, so a
     // drag re-renders nothing until the edit it ends in.
     let grabbed = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<timeline_view_model::drag::Grab>)));
@@ -1519,16 +1532,17 @@ pub fn ArrangementView(
     // What a drag does, by where it starts and the keys held: data (the owner's defaults).
     let bindings = std::rc::Rc::new(timeline_view_model::bindings::Bindings::default());
     // The view's scroll (a zoom about the pointer moves it) onto the surface.
-    let scroll_px = view.scroll * view.zoom;
+    let (scroll_px, scroll_top) = (view.scroll * view.zoom, view.top);
     let (following, following_scroll) = (surface.clone(), scrolled.clone());
-    use_effect(use_reactive!(|scroll_px| {
+    use_effect(use_reactive!(|scroll_px, scroll_top| {
         let (surface, scrolled) = (following.clone(), following_scroll.clone());
         let Some(data) = surface.borrow().clone() else { return };
         let (across, down) = scrolled.get();
-        if (across - scroll_px).abs() > 0.5 {
+        if (across - scroll_px).abs() > 0.5 || (down - scroll_top).abs() > 0.5 {
+            scrolled.set((scroll_px.max(0.0), scroll_top.max(0.0)));
             spawn(async move {
                 // A surface that can't scroll stays where it is.
-                let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(scroll_px.max(0.0), down), ScrollBehavior::Instant).await;
+                let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(scroll_px.max(0.0), scroll_top.max(0.0)), ScrollBehavior::Instant).await;
             });
         }
     }));
@@ -1653,6 +1667,11 @@ pub fn ArrangementView(
             // following the window/dock afterwards.
             // A track panel knob let go: one edit, the mixer's drag rule.
             onmouseup: move |evt: MouseEvent| {
+                if let Some(dragged) = track_held() {
+                    track_held.set(None);
+                    let onto = track_at_y(evt.client_coordinates().y);
+                    run(gesture::reorder(&project_for_reorder, dragged, onto));
+                }
                 if let Some((knob, strip, value, grab_y)) = knob_held() {
                     knob_held.set(None);
                     let fine = evt.modifiers().shift();
@@ -1750,10 +1769,15 @@ pub fn ArrangementView(
                         }
                     },
                     onscroll: {
-                        let scrolled = scrolled.clone();
+                        let (scrolled, view) = (scrolled.clone(), view.clone());
                         move |evt: ScrollEvent| {
                             let at = (evt.scroll_left(), evt.scroll_top());
                             scrolled.set(at);
+                            // The wheel (or a scrollbar) scrolled the surface: the
+                            // window's view follows, so what it shows is its state.
+                            for edit in gesture::scrolled(&view, at.0, at.1) {
+                                run(Some(edit));
+                            }
                             if let Some(handler) = on_scroll {
                                 handler.call(at);
                             }
@@ -1833,7 +1857,12 @@ pub fn ArrangementView(
                             }
                             return;
                         }
+                        // The wheel: the tracks scroll (Shift: the time), as the
+                        // view's own state, which the surface then follows.
                         if !m.alt() {
+                            evt.prevent_default();
+                            let dy = evt.delta().strip_units().y;
+                            run(Some(gesture::wheel(&view, dy, m.shift())));
                             return;
                         }
                         evt.prevent_default();
@@ -2059,6 +2088,14 @@ pub fn ArrangementView(
                                                             gesture::Knob::Pan => strip.pan,
                                                         };
                                                         knob_held.set(Some((knob, id, value, y)));
+                                                    }
+                                                }
+                                            },
+                                            ongrab: {
+                                                let id = tracks[i].id;
+                                                move |()| {
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        track_held.set(Some(track));
                                                     }
                                                 }
                                             },
