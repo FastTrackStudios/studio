@@ -44,7 +44,7 @@ pub use self::block::{AssetRef, Block, BlockKind, PluginFormat, PluginRef};
 pub use self::chain::{
     BlockPort, Chain, Layer, LayerSend, MAIN, Macro, MacroMode, MacroTarget, MidiHit, Module, Phase, PhaseTrim, Trigger,
 };
-pub use self::preset::{BlockPreset, ChainPreset, LayerPreset, ModulePreset, Owner, PresetAction, PresetId, PresetLibrary, Presets};
+pub use self::preset::{BlockPreset, ChainPreset, LayerPreset, ModulePreset, Owner, PresetAction, PresetId, PresetLibrary, PresetLibraryRef, Presets};
 pub use self::state::{Instance, PortName, STATE_VERSION, SessionId, SessionLink, SignalState, StateError};
 
 #[cfg(test)]

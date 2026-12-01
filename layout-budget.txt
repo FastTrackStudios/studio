@@ -187,7 +187,7 @@
   10 plugin-instance
    5 plugin-processors
    4 preset-browser
-   0 preset-library
+   3 preset-library
    1 pro-tools
  122 processor
   29 processor-conformance

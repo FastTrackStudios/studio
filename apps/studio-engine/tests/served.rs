@@ -63,7 +63,6 @@ fn proved(by: &str) -> bool {
 /// its full name where its contract's others are served), and the engine
 /// each waits on.
 const WAITS_ON: &[(&str, &str)] = &[
-    ("presets", "a preset library (signal presets, the user's)"),
     // An offline render exists; a block's analysis needs the block in the project.
     ("analysis", "signal chains in the project (the fx-chain → signal swap)"),
     // The editing engine serves the rest of edit and edit_read; these wait

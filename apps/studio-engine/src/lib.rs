@@ -229,6 +229,8 @@ pub struct Engine {
     /// Who one is (signed in or not), as the app hands it over
     /// ([`Engine::open_accounts`]): the app's, not made here.
     accounts: Mutex<Option<account::AccountsRef>>,
+    /// The preset library: in memory until the app opens its folders.
+    presets: Mutex<signal::PresetLibraryRef>,
     /// Every document step applied through `run` and `run_batch`, numbered,
     /// for whoever follows it (`changes`).
     changes: Mutex<changes::ChangeLog>,
@@ -563,6 +565,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         device: Mutex::new(device),
         setlists: Mutex::new(None),
         accounts: Mutex::new(None),
+        presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         changes: Mutex::new(changes::ChangeLog::default()),
         applied: tokio::sync::broadcast::Sender::new(1024),
         dmx,
@@ -998,11 +1001,9 @@ impl Engine {
             | Action::VideoCapture(_)
             // A recorder's: the engine records nothing yet.
             | Action::Recorder(_)
-            // The project's effects are fx-chain slots still: its signal
-            // chains, and the user's preset library, aren't held here yet.
+            // A block's offline analysis waits on signal-dsp's offline renderer.
             | Action::Analysis(_)
             | Action::ProjectExport(_)
-            | Action::Presets(_)
             // Services the engine doesn't hold yet (rooms, listening,
             // streaming, plug-in reloading, history, the song's files,
             // jobs), a window's or a device's (workspace, docks, windows,
@@ -1033,6 +1034,36 @@ impl Engine {
             Action::Listen(_) if render_engine::waiting(&action.name().to_string()).is_some() => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
+            // Presets: a save keeps the owner's chain in the library; a load
+            // changes that chain as one step of the project.
+            Action::Presets(preset) => {
+                use signal::PresetLibrary as _;
+                let library = self.presets.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                let state = self.project.state();
+                let owner = preset.owner();
+                let chain = owner.map_or_else(
+                    || signal::Chain::serial("", Vec::new()),
+                    |owner| state.effects.chain(owner).cloned().unwrap_or_else(|| effect_chains::new_chain(owner)),
+                );
+                let changed = library.apply(chain, preset.clone()).map_err(Refusal::Presets)?;
+                match owner.filter(|_| preset.loads()) {
+                    Some(owner) => {
+                        let mut after = state.clone();
+                        let others = state.effects.chains().iter().filter(|owned| owned.owner != owner).cloned();
+                        after.effects = effect_chains::EffectChains::from_parts(
+                            others.chain([effect_chains::OwnedChain { owner, chain: changed.clone() }]),
+                            |_| true,
+                        );
+                        let actions = session_text::changes(&state, &after);
+                        if !actions.is_empty() {
+                            self.project.execute_all(actions).map_err(Refusal::from)?;
+                            self.record(request.by, vec![action.name().to_string()], None);
+                        }
+                        Ok(answer(serde_json::to_value(changed)))
+                    }
+                    None => Ok(answer(serde_json::to_value(library.presets()))),
+                }
+            }
             // The history's own actions: a restore moves the document as one step.
             Action::ProjectHistory(step) => {
                 use history::HistoryStore as _;
@@ -1148,6 +1179,10 @@ impl Engine {
             songs: config.songs.clone(),
             setlists: config.setlists.clone(),
         });
+        *self.presets.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(Traced(preset_library::PresetFiles::open(
+            Some(&config.presets),
+            config.factory_presets.as_deref(),
+        )));
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());
         accounts
