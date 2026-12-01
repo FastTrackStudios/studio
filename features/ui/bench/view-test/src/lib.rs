@@ -85,9 +85,33 @@ impl Mounted {
 
     /// `view` on `fixture`, in a window `size` pixels.
     pub fn sized(view: View, fixture: Fixture, size: (u32, u32)) -> Mounted {
+        Mounted::hosted(view, fixture, size, None, None)
+    }
+
+    /// `view` on `fixture`, in a window `size` pixels, the arrangement's
+    /// waveforms drawn from `peaks`.
+    pub fn with_peaks(view: View, fixture: Fixture, size: (u32, u32), peaks: media::PeakStoreRef) -> Mounted {
+        Mounted::hosted(view, fixture, size, Some(peaks), None)
+    }
+
+    /// [`Mounted::with_peaks`], `media` saying whether each item's media is
+    /// here (an offline item drawn so).
+    pub fn with_media(view: View, fixture: Fixture, size: (u32, u32), peaks: media::PeakStoreRef, media: media::MediaStoreRef) -> Mounted {
+        Mounted::hosted(view, fixture, size, Some(peaks), Some(media))
+    }
+
+    fn hosted(view: View, fixture: Fixture, size: (u32, u32), peaks: Option<media::PeakStoreRef>, media: Option<media::MediaStoreRef>) -> Mounted {
         NOW_MS.with(|now| now.set(0.0));
         let desk = Rc::new(RefCell::new(Desk::new(fixture)));
         let host = Host::new(desk.clone(), view, now_ms, view_shell::never);
+        let host = match peaks {
+            Some(peaks) => host.with_peaks(peaks),
+            None => host,
+        };
+        let host = match media {
+            Some(media) => host.with_media(media),
+            None => host,
+        };
         let slot = host.bench.clone();
         let vdom = VirtualDom::new(Root).with_root_context(host).with_root_context(size);
         let mut document = DioxusDocument::new(

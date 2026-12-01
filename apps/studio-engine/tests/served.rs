@@ -90,7 +90,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     // (render_engine::WAITING says each one's reason).
     ("listen.measure_sections", "which tracks are sung (render engine: a section's sung part)"),
     ("video_capture", "a video capture device"),
-    ("streaming", "a media streaming store"),
     // The performer is a set player too; until it's served as one,
     // perform.* is the way in.
     ("project_export", "an .RPP writer"),

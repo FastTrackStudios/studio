@@ -15,7 +15,7 @@
 //! the lane area rather than a sticky header, and scrolling is deferred
 //! until the panel needs it (the preview draws a window, not a viewport).
 
-use std::collections::HashMap;
+use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 use crate::art::geometry::tcp::ROW_W;
 use crate::tcp::{EnvcpRow, TrackRow};
@@ -34,8 +34,35 @@ use timeline_view_model::{
 // envelope's points (`EnvelopePreview`), an envelope in its own lane
 // (`EnvelopeLaneView`) and an automation item (`AutomationItemView`) are
 // the view model's (`timeline_view_model`), built there from the
-// contracts. Old `waveform_from_peaks` read `daw_proto::TakePeakData`:
-// no contract offers peaks yet, so previews are unavailable.
+// contracts. An audio item's waveform is drawn from its media's peaks
+// (`Waves`, the host's peak store), through the view model's `waveform`.
+
+/// Where waveforms come from: the media's peaks, and a count that moves
+/// when new ones are held (the host sets it from `PeakStore::version`).
+/// Provided as context by the host; without it, items draw plain blocks.
+#[derive(Clone)]
+pub struct Waves {
+    pub store: media::PeakStoreRef,
+    pub version: ReadSignal<u64>,
+    /// Whether each item's media is here: an offline item is drawn so.
+    pub media: Option<media::MediaStoreRef>,
+}
+
+/// How often the arrangement's parts rendered, counted by the parts
+/// (provided as context by a host that watches). Not reactive state:
+/// counting a render must not cause one.
+#[derive(Debug, Default)]
+pub struct Renders {
+    /// Waveform paths built: one per item whose peaks or zoom bucket changed.
+    pub waveforms: Cell<u32>,
+}
+
+impl Renders {
+    /// Every count, by name.
+    pub fn all(&self) -> Vec<(&'static str, u32)> {
+        vec![("waveform", self.waveforms.get())]
+    }
+}
 
 /// An envelope's colour, REAPER's convention in the theme's tokens: volume
 /// is the meter green, pan the meter amber, anything else the accent.
@@ -782,6 +809,8 @@ fn ArrangeItem(
     // not a second surface.
     let mark = body.shade(-0.38);
 
+    // A host with peaks draws an audio item's waveform; without, the block.
+    let waves = try_use_context::<Waves>().is_some();
     let guid = item.guid.clone();
     let cursor = if on_click.is_some() {
         "pointer"
@@ -816,6 +845,18 @@ fn ArrangeItem(
                         notes: notes.clone(),
                         length: item.length.as_seconds() as f32,
                         width: w,
+                        top: band_top,
+                        height: band_h,
+                        colour: mark.css(),
+                    }
+                },
+                None if waves && band_h > 3.0 && item.media.is_some() => rsx! {
+                    ItemWaveform {
+                        media: item.media.clone().unwrap_or_default(),
+                        offset: item.offset.as_seconds(),
+                        length: item.length.as_seconds(),
+                        rate: item.rate,
+                        points: timeline_view_model::waveform::points_for(w),
                         top: band_top,
                         height: band_h,
                         colour: mark.css(),
@@ -901,6 +942,82 @@ pub fn Waveform(amps: Vec<f32>, width: f32, top: f32, height: f32, colour: Strin
             // as audio, which is REAPER's behaviour.
             rect { x: "0", y: "0.985", width: "{span}", height: "0.03",
                    fill: "{colour}", fill_opacity: "0.5" }
+        }
+    }
+}
+
+/// An audio item's waveform, from its media's peaks: worked out again only
+/// when its peaks arrive or change (the version) or its zoom bucket
+/// (`points`) or the part of the media it plays does. A zoom inside the
+/// bucket re-renders the item, not this; a playhead move, neither.
+#[component]
+fn ItemWaveform(media: media::MediaId, offset: f64, length: f64, rate: f64, points: usize, top: f32, height: f32, colour: String) -> Element {
+    let waves: Option<Waves> = try_use_context();
+    let asking = waves.clone();
+    let offline = use_memo(use_reactive!(|media| {
+        let store = asking.as_ref()?.media.clone()?;
+        Some(media::MediaStore::availability(&*store, media) == media::Availability::Offline)
+    }));
+    let wave = use_memo(use_reactive!(|media, offset, length, rate, points| {
+        let waves = waves.clone()?;
+        let _ = waves.version.read();
+        let peaks = media::PeakStore::peaks(&*waves.store, media)?;
+        Some(Rc::new(timeline_view_model::waveform::waveform(&peaks, offset, length, rate, points)))
+    }));
+    if offline() == Some(true) {
+        // Its file isn't here (nor its proxy): silent until relinked.
+        return rsx! {
+            div {
+                "data-offline": "{media.0}",
+                style: "position:absolute; left:0; right:0; top:{top}px; height:{height}px; \
+                        display:flex; align-items:center; justify-content:center; \
+                        font-size:10px; font-style:italic; color:{colour}; \
+                        border-top:1px dashed {colour}; border-bottom:1px dashed {colour}; \
+                        font-family:Fira Sans, DejaVu Sans, sans-serif;",
+                "Offline"
+            }
+        };
+    }
+    rsx! {
+        div {
+            "data-waveform": "{points}",
+            style: "position:absolute; left:0; right:0; top:{top}px; height:{height}px;",
+            WavePath { wave, colour }
+        }
+    }
+}
+
+/// The waveform's shape: one filled path mirrored about the middle, one
+/// unit a point across and stretched to its box (`preserve_aspect_ratio:
+/// none`), so a wider or narrower item draws the same path.
+#[component]
+fn WavePath(wave: ReadSignal<Option<Rc<Vec<f32>>>>, colour: String) -> Element {
+    if let Some(renders) = try_use_context::<Rc<Renders>>() {
+        renders.waveforms.set(renders.waveforms.get() + 1);
+    }
+    let Some(amps) = wave() else {
+        return rsx! {};
+    };
+    let span = amps.len().max(2) - 1;
+    // Each point at the middle of its slice, the edges held out to the box.
+    let mut d = String::with_capacity(amps.len() * 24 + 16);
+    for (i, a) in amps.iter().enumerate() {
+        let y = 1.0 - a.clamp(0.0, 1.0) * 0.96;
+        d.push_str(&format!("{} {i} {y:.4} ", if i == 0 { "M" } else { "L" }));
+    }
+    for (i, a) in amps.iter().enumerate().rev() {
+        let y = 1.0 + a.clamp(0.0, 1.0) * 0.96;
+        d.push_str(&format!("L {i} {y:.4} "));
+    }
+    d.push('Z');
+    rsx! {
+        svg {
+            style: "position:absolute; left:0; top:0; display:block; width:100%; height:100%;",
+            preserve_aspect_ratio: "none",
+            view_box: "0 0 {span} 2",
+            xmlns: "http://www.w3.org/2000/svg",
+            path { d: "{d}", fill: "{colour}", fill_opacity: "0.85" }
+            rect { x: "0", y: "0.985", width: "{span}", height: "0.03", fill: "{colour}", fill_opacity: "0.5" }
         }
     }
 }

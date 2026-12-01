@@ -20,7 +20,11 @@ extern crate alloc;
 
 pub mod comp;
 
-use alloc::string::{String, ToString};
+use alloc::{
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};
 
 use item::{Item, ItemAction, ItemId, Items, KindData, KindValue};
 use media::MediaId;
@@ -137,6 +141,9 @@ pub enum AudioItemAction {
     SetItemGain { id: ItemId, gain: f64 },
     /// Choose which channels an audio item plays: normal, mono, left or right.
     SetChannelMode { id: ItemId, channels: ChannelMode },
+    /// Find media again: every audio item playing `from` (missing, moved,
+    /// renamed) plays `to` instead. One step.
+    Relink { from: MediaId, to: MediaId },
 }
 
 /// Why an audio item action was refused.
@@ -151,15 +158,47 @@ pub enum AudioItemError {
     GainOutOfRange { gain: f64 },
     #[error("an audio item needs a source")]
     NoSource,
+    #[error("no audio item plays that media")]
+    NothingPlays,
+    #[error("a relink changes every item playing the media: ask for its item actions")]
+    ManyItems,
 }
 
 impl AudioItemAction {
-    /// What this comes to as an action on items, or why it's refused.
+    /// What this comes to as actions on items (one each, a relink as many
+    /// as play its media), or why it's refused.
+    pub fn to_item_actions(&self, items: &Items) -> Result<Vec<ItemAction>, AudioItemError> {
+        let AudioItemAction::Relink { from, to } = self else {
+            return self.to_item_action(items).map(|action| vec![action]);
+        };
+        if to.0.is_empty() {
+            return Err(AudioItemError::NoSource);
+        }
+        let relinked: Vec<ItemAction> = items
+            .all()
+            .iter()
+            .filter(|item| item.kind == KIND)
+            .filter_map(|item| Some((item.id, AudioItem::from_data(&item.data)?)))
+            .filter(|(_, audio)| audio.source == *from)
+            .map(|(id, mut audio)| {
+                audio.source.clone_from(to);
+                ItemAction::SetItemData { id, data: audio.to_data() }
+            })
+            .collect();
+        if relinked.is_empty() {
+            return Err(AudioItemError::NothingPlays);
+        }
+        Ok(relinked)
+    }
+
+    /// What an action on one item comes to as an action on items, or why
+    /// it's refused (a relink: [`to_item_actions`](Self::to_item_actions)).
     pub fn to_item_action(&self, items: &Items) -> Result<ItemAction, AudioItemError> {
         let id = match self {
             AudioItemAction::SetSource { id, .. }
             | AudioItemAction::SetItemGain { id, .. }
             | AudioItemAction::SetChannelMode { id, .. } => *id,
+            AudioItemAction::Relink { .. } => return Err(AudioItemError::ManyItems),
         };
         let item = items.get(id).ok_or(AudioItemError::NoSuchItem { id })?;
         let mut audio = (item.kind == KIND)
@@ -174,6 +213,7 @@ impl AudioItemAction {
             }
             AudioItemAction::SetItemGain { gain, .. } => audio.gain = *gain,
             AudioItemAction::SetChannelMode { channels, .. } => audio.channels = *channels,
+            AudioItemAction::Relink { .. } => return Err(AudioItemError::ManyItems),
         }
         Ok(ItemAction::SetItemData { id, data: audio.to_data() })
     }
@@ -205,6 +245,30 @@ mod tests {
             panic!("data")
         };
         AudioItem::from_data(&data).unwrap()
+    }
+
+    #[test]
+    fn a_relink_moves_every_item_playing_the_media_and_nothing_else() {
+        let items = Items::from_items([
+            AudioItem::new("Media/Kick.wav").item(ItemId(1), TrackId(1), 0.0, 1.0),
+            AudioItem::new("Media/Snare.wav").item(ItemId(2), TrackId(1), 1.0, 1.0),
+            AudioItem::new("Media/Kick.wav").item(ItemId(3), TrackId(2), 2.0, 1.0),
+            Item::new(ItemId(4), TrackId(1), "cue", 0.0, 1.0),
+        ]);
+        let relink = Relink { from: "Media/Kick.wav".into(), to: "Found/Kick.wav".into() };
+        let actions = relink.to_item_actions(&items).unwrap();
+        let moved: alloc::vec::Vec<(ItemId, MediaId)> = actions
+            .iter()
+            .map(|action| match action {
+                ItemAction::SetItemData { id, data } => (*id, AudioItem::from_data(data).unwrap().source),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(moved, [(ItemId(1), "Found/Kick.wav".into()), (ItemId(3), "Found/Kick.wav".into())]);
+        assert_eq!(Relink { from: "Media/Gone.wav".into(), to: "x.wav".into() }.to_item_actions(&items), Err(AudioItemError::NothingPlays));
+        assert_eq!(Relink { from: "Media/Kick.wav".into(), to: "".into() }.to_item_actions(&items), Err(AudioItemError::NoSource));
+        assert_eq!(relink.to_item_action(&items), Err(AudioItemError::ManyItems));
+        assert_eq!(SetItemGain { id: ItemId(2), gain: 0.5 }.to_item_actions(&items).unwrap().len(), 1);
     }
 
     #[test]
@@ -284,6 +348,6 @@ mod tests {
                 channels: ChannelMode::Mono
             }
         );
-        assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 3);
+        assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 4);
     }
 }

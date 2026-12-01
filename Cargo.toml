@@ -214,6 +214,7 @@ nam-plugin-chunk = { path = "features/project/import/nam-plugin-chunk" }
 offline-device = { path = "features/engine/devices/offline-device" }
 parameters = { path = "foundation/parameters" }
 patch = { path = "features/lighting/patch/patch" }
+peak-store = { path = "features/project/media/peak-store" }
 performance-meter = { path = "features/session/telemetry/performance-meter" }
 pitch = { path = "features/dsp/pitch/pitch" }
 pitch-detection-dsp = { path = "features/dsp/analysis/pitch-detection-dsp" }
@@ -309,6 +310,7 @@ song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-tags = { path = "features/signal/tags/sound-tags" }
+streaming-store = { path = "features/project/media/streaming-store" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }
 strip-fader = { path = "features/engine/graph/strip-fader" }

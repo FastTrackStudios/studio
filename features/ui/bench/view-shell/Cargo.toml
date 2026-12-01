@@ -26,6 +26,8 @@ progress-view.workspace = true
 transport-bar.workspace = true
 dioxus.workspace = true
 tracing.workspace = true
+# The peak store waveforms are drawn from, when the host has one.
+media.workspace = true
 # The window on screen (`window`): dioxus-native (Blitz) with only what one
 # view needs: no HTML parser, no network loader, no accessibility tree, no
 # devtools; vello on the GPU. Declared here, not from the workspace line, so

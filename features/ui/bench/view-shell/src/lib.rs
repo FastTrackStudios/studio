@@ -134,6 +134,10 @@ pub struct Host {
     /// The host counts the frames the window presents ([`Bench::presented`]);
     /// without, each tick is a frame (headless, tests).
     pub presents: bool,
+    /// Where the arrangement's waveforms come from, if anywhere.
+    pub peaks: Option<media::PeakStoreRef>,
+    /// Whether each item's media is here, if anyone says.
+    pub media: Option<media::MediaStoreRef>,
 }
 
 impl Host {
@@ -145,7 +149,20 @@ impl Host {
             next_frame,
             bench: Rc::new(RefCell::new(None)),
             presents: false,
+            peaks: None,
+            media: None,
         }
+    }
+
+    /// The same host, the arrangement drawing an item whose media `media`
+    /// says is offline as offline.
+    pub fn with_media(self, media: media::MediaStoreRef) -> Host {
+        Host { media: Some(media), ..self }
+    }
+
+    /// The same host, the arrangement drawing waveforms from `peaks`.
+    pub fn with_peaks(self, peaks: media::PeakStoreRef) -> Host {
+        Host { peaks: Some(peaks), ..self }
     }
 }
 
@@ -163,6 +180,8 @@ pub struct Renders {
     pub view: Cell<u32>,
     /// The progress bar's parts, counted by the bar itself.
     pub progress: Rc<progress_view::Renders>,
+    /// The arrangement's parts (its waveforms), counted by themselves.
+    pub arrangement: Rc<timeline_view::Renders>,
 }
 
 impl Renders {
@@ -172,7 +191,11 @@ impl Renders {
 
     /// Every count, by name.
     pub fn all(&self) -> Vec<(&'static str, u32)> {
-        [("root", self.root.get()), ("view", self.view.get())].into_iter().chain(self.progress.all()).collect()
+        [("root", self.root.get()), ("view", self.view.get())]
+            .into_iter()
+            .chain(self.progress.all())
+            .chain(self.arrangement.all())
+            .collect()
     }
 }
 
@@ -235,6 +258,8 @@ pub struct Bench {
     pub refused: Signal<Option<String>>,
     pub rate: Signal<Option<FrameRate>>,
     pub renders: Rc<Renders>,
+    /// The peak store's version as last seen: what the waveforms watch.
+    pub peaks: Signal<u64>,
     meter: Rc<RefCell<Meter>>,
 }
 
@@ -254,6 +279,7 @@ impl Bench {
             refused: Signal::new(None),
             rate: Signal::new(None),
             renders: Rc::new(Renders::default()),
+            peaks: Signal::new(host.peaks.as_ref().map_or(0, |peaks| media::PeakStore::version(&**peaks))),
             meter: Rc::new(RefCell::new(Meter::default())),
             host,
         }
@@ -290,6 +316,9 @@ impl Bench {
         set_if_changed(self.timeline, source.timeline());
         set_if_changed(self.shown, &source.shown());
         set_if_changed(self.others, &source.others_selected());
+        if let Some(peaks) = &self.host.peaks {
+            set_if_changed(self.peaks, &media::PeakStore::version(&**peaks));
+        }
         let seconds = source.playhead(now) as f32;
         let mut playhead = self.playhead;
         if (*playhead.peek() - seconds).abs() > 0.000_5 {
@@ -340,6 +369,14 @@ pub fn Shell() -> Element {
     });
     use_context_provider(|| bench.clone());
     use_context_provider(|| bench.renders.progress.clone());
+    use_context_provider(|| bench.renders.arrangement.clone());
+    if let Some(store) = host.peaks.clone() {
+        use_context_provider(|| timeline_view::Waves {
+            store,
+            version: bench.peaks.into(),
+            media: host.media.clone(),
+        });
+    }
     Renders::count(&bench.renders.root);
     let next_frame = host.next_frame;
     let ticking = bench.clone();

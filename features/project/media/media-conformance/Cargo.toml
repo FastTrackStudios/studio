@@ -10,6 +10,7 @@ description = "What every media store promises: the tests each implementation of
 kind = "conformance"
 
 [dependencies]
-media.workspace = true
+# The fake media store the peak store's promises read through.
+media = { workspace = true, features = ["fake"] }
 # The promises write the files they load.
 hound.workspace = true

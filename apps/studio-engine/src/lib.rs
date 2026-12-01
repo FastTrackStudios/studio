@@ -34,6 +34,7 @@ mod automate;
 mod effects;
 mod meters;
 mod mixdown;
+mod peaks;
 mod prepare;
 mod taps;
 
@@ -226,6 +227,13 @@ pub struct Engine {
     /// folder made, opened and saved, text imported.
     session: SessionHistory,
     pub media: MediaStoreRef,
+    /// Each media file's peaks, built off the audio thread as audio items
+    /// appear: what the arrangement draws waveforms from.
+    pub peaks: media::PeakStoreRef,
+    peak_builder: Arc<peaks::Builder>,
+    /// Songs streamed in, the quality heard, songs prepared to share
+    /// (`streaming-store`).
+    pub streaming: media_streaming::StreamingRef,
     /// Computed edits and their reads, worked out against the project and
     /// its media (`editing-engine`).
     pub editor: EditorRef,
@@ -644,7 +652,15 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         Device::Offline(offline) => offline.open(device_config, Box::new(callback))?,
     }
 
-    let media: MediaStoreRef = Arc::new(Traced(media_store::FileStore::new(config.rate)));
+    // Playing through a sound card, a long WAV file is read while it plays
+    // (`media::Window`); rendering offline, every file is decoded whole, so
+    // a render is the same however fast it runs.
+    let store = media_store::FileStore::new(config.rate);
+    let store = match config.output {
+        Output::SoundCard => store.streaming(media_store::Streaming::at(config.rate)),
+        Output::Offline => store,
+    };
+    let media: MediaStoreRef = Arc::new(Traced(store));
     // Rendering offline, lighting is evaluated inside its processors (the
     // same frames every render); playing, on the lighting tick's thread.
     let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
@@ -710,6 +726,13 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         project: Arc::new(Traced(session.clone())),
         rate: config.rate.hz(),
     });
+    let peaks: media::PeakStoreRef = Arc::new(Traced(peak_store::PeakFiles::new(media.clone()).with_jobs(jobs.clone())));
+    let peak_builder = Arc::new(peaks::Builder::start(peaks.clone()));
+    let streaming: media_streaming::StreamingRef = Arc::new(Traced(streaming_store::StreamingStore::new(".", media.clone(), peaks.clone())));
+    {
+        let builder = peak_builder.clone();
+        session.on_change(move |project| builder.want(project));
+    }
     Ok(Engine {
         clock,
         transport: Arc::new(Traced(transport)),
@@ -728,6 +751,9 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         mixdown,
         media_folder,
         media,
+        peaks,
+        peak_builder,
+        streaming,
         config,
         mix,
         meters,
@@ -1492,6 +1518,19 @@ impl Engine {
                 .map_err(Refusal::Recording),
             Action::Transport(action) => self.move_transport(action.clone()).map(|()| None).map_err(Refusal::from),
             // The work going on: listed, and stopped where it can stop.
+            // Songs streamed in, the quality heard, stems, and songs
+            // prepared to share: this device's streaming store.
+            Action::Streaming(asked) => {
+                use media_streaming::{Streaming as _, StreamingAction as Asked};
+                let streaming = &self.streaming;
+                match asked {
+                    Asked::ReadStreams { song, top } => Ok(answer(serde_json::to_value(streaming.streams(song.clone(), *top)))),
+                    Asked::ReadStreamQuality => Ok(answer(serde_json::to_value(streaming.quality()))),
+                    Asked::SetStreamQuality { quality } => Ok(answer(serde_json::to_value(streaming.set_quality(*quality)))),
+                    Asked::LoadMultitracks => Ok(answer(serde_json::to_value(streaming.load_multitracks()))),
+                    Asked::PrepareForSharing(prepare) => streaming.prepare(prepare.clone()).map(|prepared| answer(serde_json::to_value(prepared))).map_err(Refusal::Streaming),
+                }
+            }
             Action::Jobs(asked) => {
                 use jobs::Jobs as _;
                 let answered = match asked {
@@ -1621,10 +1660,8 @@ impl Engine {
             // A block's offline analysis waits on signal-dsp's offline renderer.
             | Action::Analysis(_)
             | Action::ProjectExport(_)
-            // Services the engine doesn't hold yet (streaming), a window's
-            // (workspace, docks, windows, the arrangement's page), and reads
-            // that need them.
-            | Action::Streaming(_)
+            // A window's (workspace, docks, windows, the arrangement's page),
+            // and reads that need them.
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)
@@ -2192,6 +2229,13 @@ impl Engine {
         state.rate.seconds(state.position_at(self.transport.now())).0
     }
 
+    /// Blocks a streamed clip couldn't play since the engine started (the
+    /// reader hadn't reached where it plays yet): each heard as that
+    /// clip's silence for a block. Always 0 offline, where nothing streams.
+    pub fn media_underruns(&self) -> u64 {
+        self.media.underruns()
+    }
+
     /// How the real-time thread kept up since the last time this was
     /// asked (`read.get_audio_health`); `None` when no block ran since.
     pub fn audio_health(&self) -> Option<performance_meter::AudioHealth> {
@@ -2747,7 +2791,10 @@ impl Engine {
         let folder = folder.to_string_lossy().into_owned();
         let folder = if folder.is_empty() { ".".into() } else { folder };
         self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&folder);
-        self.media.set_folder(folder);
+        self.media.set_folder(folder.clone());
+        media::PeakStore::set_folder(&*self.peaks, folder);
+        self.peak_builder.forget();
+        self.peak_builder.want(&self.project.state());
     }
 
     /// What every effect slot in the graph is: playing (its processor's
@@ -3020,7 +3067,7 @@ fn document_actions(state: &ProjectState, action: &EngineAction) -> Result<Vec<P
         // An item linked to another (a picture and its sound) takes it along.
         EngineAction::Project(ProjectAction::Item(action)) => keep_linked(&state.items, action).into_iter().map(Into::into).collect(),
         EngineAction::Project(action) => vec![action.clone()],
-        EngineAction::AudioItem(action) => vec![action.to_item_action(&state.items)?.into()],
+        EngineAction::AudioItem(action) => action.to_item_actions(&state.items)?.into_iter().map(ProjectAction::from).collect(),
         // A MIDI edit is the item actions its contract says, against the
         // items and the tempo map as they are.
         EngineAction::MidiItem(action) => action.to_item_actions(&state.items, &state.tempo)?.into_iter().map(ProjectAction::from).collect(),
