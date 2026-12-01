@@ -303,6 +303,8 @@ impl Studio {
                 self.prune();
                 Ok(None)
             }
+            // The cue list by hand: the engine's, where the lights are played.
+            Action::Hand(_) => self.serve(action),
             // A lighting item's edit comes to edits of its item (its
             // contract's rule), run as one step, as a MIDI edit does.
             Action::LightingItem(action) => {

@@ -21,6 +21,8 @@ pub struct Editor {
     /// The show's library: its palette's named colours, what a palette
     /// clip's swatch recolours.
     pub library: show::Library,
+    /// The cue taken by hand over the items, if one is (the engine says).
+    pub hand: Option<(CueListId, CueId)>,
 }
 
 /// One clip, as the editor lists it.
@@ -68,6 +70,8 @@ pub struct CueChip {
 pub enum Change {
     Item(LightingItemAction),
     Show(Vec<ShowAction>),
+    /// The cue list by hand: GO, back, go to, release (the engine's).
+    Hand(show::HandAction),
 }
 
 /// A colour the editor offers: its name, its levels, and how it's drawn.
@@ -158,7 +162,7 @@ pub fn editor(project: &ProjectState, item: ItemId, now: f64) -> Option<Editor> 
             })
         })
         .collect();
-    Some(Editor { item, lanes, clips, cues, at, library: project.show.library.clone() })
+    Some(Editor { item, lanes, clips, cues, at, library: project.show.library.clone(), hand: None })
 }
 
 /// What a clip plays, by name, in its cue's colour, and the cue.

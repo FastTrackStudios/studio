@@ -63,6 +63,7 @@ fn a_palette_entry_and_a_chases_rate_change_what_the_engine_sends() {
         match change {
             Change::Item(action) => action.to_item_actions(&project.items).unwrap().into_iter().map(Into::into).collect(),
             Change::Show(actions) => actions.into_iter().map(Into::into).collect(),
+            Change::Hand(_) => panic!("the engine's, not the document's"),
         }
     };
     let red = SWATCHES.iter().find(|s| s.name == "Red").unwrap();
@@ -84,4 +85,46 @@ fn a_palette_entry_and_a_chases_rate_change_what_the_engine_sends() {
     let plain: Vec<f32> = moments.iter().map(|s| level(&at(*s))).collect();
     let doubled: Vec<f32> = moments.iter().map(|s| level(&at_after(*s, faster))).collect();
     assert_ne!(plain, doubled, "the chase's rate changed what plays: {plain:?} {doubled:?}");
+}
+
+/// The cue list by hand, by name through the engine: at 5 s the red plays
+/// on the pars; `hand.go_to` the Blue wash takes them blue from the next
+/// frames (what the hand sets wins, the heads it doesn't set stay the
+/// timeline's); `hand.release` gives them back to the red.
+#[test]
+fn a_cue_taken_by_hand_plays_over_the_lighting_items_until_released() {
+    let golden = view_fixtures::golden::golden().project;
+    let engine = engine(&golden).expect("the engine opens golden");
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let mut rendered = Vec::new();
+    let mut render = |seconds: f64| {
+        let mut left = (seconds * 48_000.0) as u64;
+        while left > 0 {
+            let step = left.min(4_800);
+            engine.render_into(step, &mut rendered).unwrap();
+            left -= step;
+        }
+    };
+    let stage = || {
+        let lights = engine.lights().expect("golden has lights");
+        let project = engine.project.state();
+        stage_picture::picture(&project.patch, &project.fixtures, |n| lights.universe(n))
+    };
+    let colour = |picture: &stage_picture::StagePicture, name: &str| picture.fixtures.iter().find(|f| f.name == name).map(|f| f.colour).unwrap();
+    let hand = |action: show::HandAction| engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::Hand(action) });
+    render(5.0);
+    let red = colour(&stage(), "Par 1");
+    assert!(red[0] > 200 && red[2] < 60, "the timeline's red: {red:?}");
+    let heads = colour(&stage(), "Spot 1");
+    hand(show::HandAction::GoTo { list: view_fixtures::lighting::LIST, cue: show::CueId(1) }).expect("the Blue wash is in the list");
+    assert_eq!(engine.hand(), Some((view_fixtures::lighting::LIST, show::CueId(1))));
+    render(0.3);
+    let blue = colour(&stage(), "Par 1");
+    assert!(blue[2] > 200 && blue[0] < 100, "taken by hand: blue over the red: {blue:?}");
+    assert_eq!(colour(&stage(), "Spot 1"), heads, "the heads, which the cue doesn't set, stay the timeline's");
+    hand(show::HandAction::Release).unwrap();
+    render(0.3);
+    let back = colour(&stage(), "Par 1");
+    assert!(back[0] > 200 && back[2] < 60, "released: the red again: {back:?}");
+    assert!(hand(show::HandAction::Back).is_err(), "nothing taken, nothing before it");
 }

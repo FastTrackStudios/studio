@@ -616,6 +616,7 @@ impl Screen {
         let done = match change {
             Change::Item(action) => self.platform.studio.borrow_mut().execute(Request { by, action: Action::LightingItem(action) }, now).map(drop),
             Change::Show(actions) => self.platform.studio.borrow_mut().execute_all(by, actions.into_iter().map(Action::Show).collect(), now),
+            Change::Hand(action) => self.platform.studio.borrow_mut().execute(Request { by, action: Action::Hand(action) }, now).map(drop),
         };
         let mut refused = self.refused;
         let done = match done {
@@ -1745,7 +1746,8 @@ fn CueEditorPanel() -> Element {
     let playhead = f64::from((screen.playhead)());
     let lighting = |id: &item::ItemId| project.items.get(*id).is_some_and(|item| item.kind == lighting_item::KIND);
     let item = timeline.presence.items.iter().copied().find(|id| lighting(id)).or_else(|| project.items.all().iter().find(|item| item.kind == lighting_item::KIND).map(|item| item.id));
-    let editor = item.and_then(|item| lighting_item_view::model::editor(&project, item, playhead));
+    let hand = screen.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().hand());
+    let editor = item.and_then(|item| lighting_item_view::model::editor(&project, item, playhead)).map(|editor| lighting_item_view::model::Editor { hand, ..editor });
     let look = ::theme::current::use_look();
     let look = lighting_item_view::EditorLook {
         ground: look.chrome.surface_sunken.css(),

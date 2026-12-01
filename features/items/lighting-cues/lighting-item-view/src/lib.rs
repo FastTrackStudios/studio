@@ -30,10 +30,7 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a cue placed at the playhead", "press a cue under Place"),
     ("a chase's rate", "chase slower or faster, the clip whose cue chases picked (its effect's loop length)"),
     ("a palette colour", "a swatch, a palette colour's clip picked: the entry itself, wherever it's used"),
-    (
-        "the cue list by hand (GO)",
-        "not yet: the show's cue-list player (`show-engine`) isn't in the engine; a song's lights are its lighting items",
-    ),
+    ("the cue list by hand", "GO, Back, Release: a cue taken over the timeline (it takes over what it sets, a dimmer the higher of the two)"),
 ];
 
 /// What the editor names, for scripts (`showcase_kit::point`).
@@ -184,6 +181,8 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
             }
         }
     });
+    let hand_name = editor.hand.and_then(|(list, cue)| editor.cues.iter().find(|c| c.list == list && c.cue == cue)).map(|c| c.name.clone()).unwrap_or_default();
+    let hand_label = if hand_name.is_empty() { "nothing taken: the timeline plays".to_owned() } else { format!("{hand_name} over the timeline") };
     let refusal = refused().map(|why| rsx! { div { "data-cue-refusal": "", style: "color:#ff6b5e; font-size:12px; padding-top:4px;", "{why}" } });
     rsx! {
         div {
@@ -191,6 +190,15 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
             style: "height:100%; overflow-y:auto; padding:6px 8px; box-sizing:border-box; background:{look.ground}; color:{look.ink}; font-family:Fira Sans, DejaVu Sans, sans-serif;",
             div { style: "font-size:12px; color:{look.faint}; margin-bottom:2px;", "Place a cue at the playhead" }
             div { style: "padding-bottom:4px; border-bottom:1px solid {look.rule}; margin-bottom:6px;", {chips} }
+            div {
+                "data-cue-hand": "",
+                style: "padding-bottom:4px; border-bottom:1px solid {look.rule}; margin-bottom:6px; font-size:11px;",
+                span { style: "color:{look.faint}; margin-right:6px;", "By hand" }
+                div { "data-cue-control": "go", style: "{button}", onclick: move |_| run(Some(Change::Hand(show::HandAction::Go))), "GO" }
+                div { "data-cue-control": "back", style: "{button}", onclick: move |_| run(Some(Change::Hand(show::HandAction::Back))), "Back" }
+                div { "data-cue-control": "release", style: "{button}", onclick: move |_| run(Some(Change::Hand(show::HandAction::Release))), "Release" }
+                span { "data-hand-cue": "{hand_name}", style: "margin-left:6px;", "{hand_label}" }
+            }
             div { style: "font-weight:700; font-size:13px; margin-bottom:4px;", "Cues on the timeline" }
             {rows}
             {controls}

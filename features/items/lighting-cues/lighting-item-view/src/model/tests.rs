@@ -41,6 +41,7 @@ fn done(project: &ProjectState, change: &Change) -> ProjectState {
     let actions: Vec<ProjectAction> = match change {
         Change::Item(action) => action.to_item_actions(&project.items).unwrap().into_iter().map(ProjectAction::from).collect(),
         Change::Show(actions) => actions.iter().cloned().map(ProjectAction::from).collect(),
+        Change::Hand(_) => panic!("the engine's, not the document's"),
     };
     project.apply_all(&actions).unwrap()
 }
