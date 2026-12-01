@@ -411,6 +411,7 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
     for step in &plan[next..] {
         out.reports.push(Report { step: step.clone(), outcome: Outcome::Failed(Failure::NoWay(format!("starts at {} s, after the clip ends", step.at))) });
     }
+    unedit(&plan);
     Ok(out)
 }
 
@@ -570,7 +571,36 @@ fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, n
             Ok(()) => Outcome::ViaAction,
             Err(why) => Outcome::Failed(Failure::Refused(why)),
         },
+        Does::Edit { file, text } => match edit(file, text) {
+            Ok(()) => Outcome::Done(Vec::new()),
+            Err(why) => Outcome::Failed(Failure::NoWay(why)),
+        },
         Does::Wait => Outcome::Done(Vec::new()),
+    }
+}
+
+/// A theme pack's file in the themes folder written (`text` empty: taken
+/// away), as a person saving it in an editor would.
+fn edit(file: &str, text: &str) -> Result<(), String> {
+    let folder = crate::chrome::themes_folder().ok_or("no themes folder to edit in")?;
+    let path = folder.join(file);
+    if text.is_empty() {
+        return match std::fs::remove_file(&path) {
+            Err(why) if why.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {why}", path.display())),
+            _ => Ok(()),
+        };
+    }
+    std::fs::write(&path, text).map_err(|why| format!("{}: {why}", path.display()))
+}
+
+/// Every file a script's `edit` steps wrote, taken away: a run leaves the
+/// themes folder as it found it.
+fn unedit(plan: &[Planned]) {
+    for step in plan {
+        if let Does::Edit { file, .. } = &step.does {
+            // Already gone, or never written: nothing to take away.
+            let _ = edit(file, "");
+        }
     }
 }
 

@@ -16,14 +16,17 @@ chart-reader.workspace = true
 automation.workspace = true
 timeline-view-model.workspace = true
 mixer-view-model.workspace = true
-mixer-view.workspace = true
+# The mixer's state on screen: the track store, where a row's edits go, meter levels, folds.
+mixer-store.workspace = true
 project.workspace = true
 mixer.workspace = true
 timeline.workspace = true
-strip-art.workspace = true
+# The meters' scale (a row's meter slot).
+level-scale.workspace = true
+# A slot's box (the pages' geometry).
+kurbo.workspace = true
 # The window's look, every colour the views draw.
 theme.workspace = true
-audio-controls.workspace = true
 dioxus.workspace = true
 tracing.workspace = true
 # The ids a pointer and a selection name.

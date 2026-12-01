@@ -27,21 +27,29 @@ Every picture is drawn by Studio's own views (the showcase: `just theme-gallery 
 
 ### Arrangement
 
-*Not yet:* Arrangement with automation (the showcase has no shot of it yet).
-
-*Not yet:* Arrangement with tempo and time signature changes (the showcase has no shot of it yet).
-
 **Arrangement**
 
 | Console |
 |---|
 | <a href="gallery/studio/arrangement.png"><img src="gallery/studio/arrangement.png" width="960" alt="Arrangement, Console"></a> |
 
+**Arrangement with automation**
+
+| Console |
+|---|
+| <a href="gallery/studio/arrangement-with-automation.png"><img src="gallery/studio/arrangement-with-automation.png" width="960" alt="Arrangement with automation, Console"></a> |
+
 **Arrangement with comping lanes**
 
 | Console |
 |---|
 | <a href="gallery/studio/arrangement-with-comping-lanes.png"><img src="gallery/studio/arrangement-with-comping-lanes.png" width="960" alt="Arrangement with comping lanes, Console"></a> |
+
+**Arrangement with tempo and time signature changes**
+
+| Console |
+|---|
+| <a href="gallery/studio/arrangement-with-tempo-and-time-signature-changes.png"><img src="gallery/studio/arrangement-with-tempo-and-time-signature-changes.png" width="960" alt="Arrangement with tempo and time signature changes, Console"></a> |
 
 ### Mixer
 
@@ -51,7 +59,9 @@ Every picture is drawn by Studio's own views (the showcase: `just theme-gallery 
 
 ### MIDI editor
 
-*Not yet:* Studio has the MIDI editor's view model (its hues are this pack's `editor.*` tokens, set and audited) and no editor view to draw yet.
+| Console |
+|---|
+| <a href="gallery/studio/midi-editor.png"><img src="gallery/studio/midi-editor.png" width="960" alt="Midi editor, Console"></a> |
 
 ### Transport and progress bar
 
@@ -65,11 +75,14 @@ Every picture is drawn by Studio's own views (the showcase: `just theme-gallery 
 
 **Sizes.** Each still is drawn at the size below and shown at 960 px wide (click for full size):
 
-- `tcp.png`: 343×697, at most 60 KiB
-- `arrangement.png`: 1280×800, at most 101 KiB
-- `arrangement-with-comping-lanes.png`: 937×58, at most 3 KiB
-- `mixer.png`: 1280×800, at most 35 KiB
-- `transport-and-progress.png`: 1280×360, at most 15 KiB
+- `tcp.png`: 343×644, at most 46 KiB
+- `arrangement.png`: 1280×800, at most 102 KiB
+- `arrangement-with-automation.png`: 1280×800, at most 91 KiB
+- `arrangement-with-comping-lanes.png`: 937×71, at most 3 KiB
+- `arrangement-with-tempo-and-time-signature-changes.png`: 1280×800, at most 104 KiB
+- `mixer.png`: 1280×800, at most 36 KiB
+- `midi-editor.png`: 1280×800, at most 29 KiB
+- `transport-and-progress.png`: 1280×360, at most 12 KiB
 
 <!-- /gallery -->
 ## What's in it

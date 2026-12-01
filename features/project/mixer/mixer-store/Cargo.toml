@@ -1,0 +1,17 @@
+[package]
+name = "mixer-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The mixer's state on screen, apart from how it's drawn: the track store, where edits go, meter levels, shut folders"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+mixer-view-model.workspace = true
+mixer.workspace = true
+track.workspace = true
+dioxus.workspace = true
+tracing.workspace = true

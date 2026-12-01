@@ -1,0 +1,218 @@
+              div [data-midi-editor=1] @0,0 1280x779
+                div [data-toolbar=midi] @0,0 1280x28
+                  button [data-grid=1/1 data-selected=false] @8,4 30x20 "1/1"
+                  button [data-grid=1/2 data-selected=false] @42,4 30x20 "1/2"
+                  button [data-grid=1/4 data-selected=false] @76,4 30x20 "1/4"
+                  button [data-grid=1/8 data-selected=false] @110,4 30x20 "1/8"
+                  button [data-grid=1/16 data-selected=true] @144,4 36x20 "1/16"
+                  button [data-grid=1/32 data-selected=false] @184,4 36x20 "1/32"
+                  button [data-grid=1/8T data-selected=false] @224,4 37x20 "1/8T"
+                  button [data-grid=1/16T data-selected=false] @265,4 43x20 "1/16T"
+                  button [data-control=snap data-on=true] @318,4 44x20 "Snap"
+                  span [] @376,5 38x17 "Key: Eb"
+                  span [data-notes=26] @428,5 96x17 "26 notes, 0 selected"
+                  div [data-roll-ruler=true] @56,28 1224x24
+                    div [data-roll-beat=1.1 data-roll-bar=1] @56,27 1x24
+                      span [] @59,29 7x17 "1"
+                    div [data-roll-beat=1.2] @128,43 1x8
+                    div [data-roll-beat=1.3] @200,43 1x8
+                    div [data-roll-beat=1.4] @272,43 1x8
+                    div [data-roll-beat=2.1 data-roll-bar=2] @344,27 1x24
+                      span [] @347,29 7x17 "2"
+                    div [data-roll-beat=2.2] @416,43 1x8
+                    div [data-roll-beat=2.3] @487,43 1x8
+                    div [data-roll-beat=2.4] @559,43 1x8
+                    div [data-roll-beat=3.1 data-roll-bar=3] @631,27 1x24
+                      span [] @634,29 7x17 "3"
+                    div [data-roll-beat=3.2] @703,43 1x8
+                    div [data-roll-beat=3.3] @775,43 1x8
+                    div [data-roll-beat=3.4] @847,43 1x8
+                    div [data-roll-beat=4.1 data-roll-bar=4] @919,27 1x24
+                      span [] @922,29 7x17 "4"
+                    div [data-roll-beat=4.2] @991,43 1x8
+                    div [data-roll-beat=4.3] @1063,43 1x8
+                    div [data-roll-beat=4.4] @1135,43 1x8
+                    div [data-roll-beat=5.1 data-roll-bar=5] @1207,27 1x24
+                      span [] @1210,29 7x17 "5"
+                    div [data-roll-beat=5.2] @1278,43 1x8
+                    div [data-roll-beat=5.3] @1350,43 1x8
+                    div [data-roll-beat=5.4] @1422,43 1x8
+                    div [data-roll-beat=6.1 data-roll-bar=6] @1494,27 1x24
+                      span [] @1497,29 7x17 "6"
+                  div [data-keys=true] @0,52 56x591
+                    div [data-key=90 data-key-name=Gb6] @0,40 35x12
+                    div [data-key=89 data-key-name=F6] @0,52 55x12
+                    div [data-key=88 data-key-name=E6] @0,64 55x12
+                    div [data-key=87 data-key-name=Eb6] @0,76 35x12
+                    div [data-key=86 data-key-name=D6] @0,88 55x12
+                    div [data-key=85 data-key-name=Db6] @0,100 35x12
+                    div [data-key=84 data-key-name=C6] @0,112 55x12 "C6"
+                    div [data-key=83 data-key-name=B5] @0,124 55x12
+                    div [data-key=82 data-key-name=Bb5] @0,136 35x12
+                    div [data-key=81 data-key-name=A5] @0,148 55x12
+                    div [data-key=80 data-key-name=Ab5] @0,160 35x12
+                    div [data-key=79 data-key-name=G5] @0,172 55x12
+                    div [data-key=78 data-key-name=Gb5] @0,184 35x12
+                    div [data-key=77 data-key-name=F5] @0,196 55x12
+                    div [data-key=76 data-key-name=E5] @0,208 55x12
+                    div [data-key=75 data-key-name=Eb5] @0,220 35x12
+                    div [data-key=74 data-key-name=D5] @0,232 55x12
+                    div [data-key=73 data-key-name=Db5] @0,244 35x12
+                    div [data-key=72 data-key-name=C5] @0,256 55x12 "C5"
+                    div [data-key=71 data-key-name=B4] @0,268 55x12
+                    div [data-key=70 data-key-name=Bb4] @0,280 35x12
+                    div [data-key=69 data-key-name=A4] @0,292 55x12
+                    div [data-key=68 data-key-name=Ab4] @0,304 35x12
+                    div [data-key=67 data-key-name=G4] @0,316 55x12
+                    div [data-key=66 data-key-name=Gb4] @0,328 35x12
+                    div [data-key=65 data-key-name=F4] @0,340 55x12
+                    div [data-key=64 data-key-name=E4] @0,352 55x12
+                    div [data-key=63 data-key-name=Eb4] @0,364 35x12
+                    div [data-key=62 data-key-name=D4] @0,376 55x12
+                    div [data-key=61 data-key-name=Db4] @0,388 35x12
+                    div [data-key=60 data-key-name=C4] @0,400 55x12 "C4"
+                    div [data-key=59 data-key-name=B3] @0,412 55x12
+                    div [data-key=58 data-key-name=Bb3] @0,424 35x12
+                    div [data-key=57 data-key-name=A3] @0,436 55x12
+                    div [data-key=56 data-key-name=Ab3] @0,448 35x12
+                    div [data-key=55 data-key-name=G3] @0,460 55x12
+                    div [data-key=54 data-key-name=Gb3] @0,472 35x12
+                    div [data-key=53 data-key-name=F3] @0,484 55x12
+                    div [data-key=52 data-key-name=E3] @0,496 55x12
+                    div [data-key=51 data-key-name=Eb3] @0,508 35x12
+                    div [data-key=50 data-key-name=D3] @0,520 55x12
+                    div [data-key=49 data-key-name=Db3] @0,532 35x12
+                    div [data-key=48 data-key-name=C3] @0,544 55x12 "C3"
+                    div [data-key=47 data-key-name=B2] @0,556 55x12
+                    div [data-key=46 data-key-name=Bb2] @0,568 35x12
+                    div [data-key=45 data-key-name=A2] @0,580 55x12
+                    div [data-key=44 data-key-name=Ab2] @0,592 35x12
+                    div [data-key=43 data-key-name=G2] @0,604 55x12
+                    div [data-key=42 data-key-name=Gb2] @0,616 35x12
+                    div [data-key=41 data-key-name=F2] @0,628 55x12
+                    div [data-key=40 data-key-name=E2] @0,640 55x12
+                    div [data-key=39 data-key-name=Eb2] @0,652 35x12
+                    div [data-key=38 data-key-name=D2] @0,664 55x12
+                    div [data-key=37 data-key-name=Db2] @0,676 35x12
+                    div [data-key=36 data-key-name=C2] @0,688 55x12 "C2"
+                    div [data-key=35 data-key-name=B1] @0,700 55x12
+                    div [data-key=34 data-key-name=Bb1] @0,712 35x12
+                  div [data-roll=1] @56,52 1224x591
+                    div [data-roll-row=90 data-key-name=Gb6] @56,40 1224x12
+                    div [data-roll-row=89 data-key-name=F6] @56,52 1224x12
+                    div [data-roll-row=88 data-key-name=E6] @56,64 1224x12
+                    div [data-roll-row=87 data-key-name=Eb6] @56,76 1224x12
+                    div [data-roll-row=86 data-key-name=D6] @56,88 1224x12
+                    div [data-roll-row=85 data-key-name=Db6] @56,100 1224x12
+                    div [data-roll-row=84 data-key-name=C6] @56,112 1224x12
+                    div [data-roll-row=83 data-key-name=B5] @56,124 1224x12
+                    div [data-roll-row=82 data-key-name=Bb5] @56,136 1224x12
+                    div [data-roll-row=81 data-key-name=A5] @56,148 1224x12
+                    div [data-roll-row=80 data-key-name=Ab5] @56,160 1224x12
+                    div [data-roll-row=79 data-key-name=G5] @56,172 1224x12
+                    div [data-roll-row=78 data-key-name=Gb5] @56,184 1224x12
+                    div [data-roll-row=77 data-key-name=F5] @56,196 1224x12
+                    div [data-roll-row=76 data-key-name=E5] @56,208 1224x12
+                    div [data-roll-row=75 data-key-name=Eb5] @56,220 1224x12
+                    div [data-roll-row=74 data-key-name=D5] @56,232 1224x12
+                    div [data-roll-row=73 data-key-name=Db5] @56,244 1224x12
+                    div [data-roll-row=72 data-key-name=C5] @56,256 1224x12
+                    div [data-roll-row=71 data-key-name=B4] @56,268 1224x12
+                    div [data-roll-row=70 data-key-name=Bb4] @56,280 1224x12
+                    div [data-roll-row=69 data-key-name=A4] @56,292 1224x12
+                    div [data-roll-row=68 data-key-name=Ab4] @56,304 1224x12
+                    div [data-roll-row=67 data-key-name=G4] @56,316 1224x12
+                    div [data-roll-row=66 data-key-name=Gb4] @56,328 1224x12
+                    div [data-roll-row=65 data-key-name=F4] @56,340 1224x12
+                    div [data-roll-row=64 data-key-name=E4] @56,352 1224x12
+                    div [data-roll-row=63 data-key-name=Eb4] @56,364 1224x12
+                    div [data-roll-row=62 data-key-name=D4] @56,376 1224x12
+                    div [data-roll-row=61 data-key-name=Db4] @56,388 1224x12
+                    div [data-roll-row=60 data-key-name=C4] @56,400 1224x12
+                    div [data-roll-row=59 data-key-name=B3] @56,412 1224x12
+                    div [data-roll-row=58 data-key-name=Bb3] @56,424 1224x12
+                    div [data-roll-row=57 data-key-name=A3] @56,436 1224x12
+                    div [data-roll-row=56 data-key-name=Ab3] @56,448 1224x12
+                    div [data-roll-row=55 data-key-name=G3] @56,460 1224x12
+                    div [data-roll-row=54 data-key-name=Gb3] @56,472 1224x12
+                    div [data-roll-row=53 data-key-name=F3] @56,484 1224x12
+                    div [data-roll-row=52 data-key-name=E3] @56,496 1224x12
+                    div [data-roll-row=51 data-key-name=Eb3] @56,508 1224x12
+                    div [data-roll-row=50 data-key-name=D3] @56,520 1224x12
+                    div [data-roll-row=49 data-key-name=Db3] @56,532 1224x12
+                    div [data-roll-row=48 data-key-name=C3] @56,544 1224x12
+                    div [data-roll-row=47 data-key-name=B2] @56,556 1224x12
+                    div [data-roll-row=46 data-key-name=Bb2] @56,568 1224x12
+                    div [data-roll-row=45 data-key-name=A2] @56,580 1224x12
+                    div [data-roll-row=44 data-key-name=Ab2] @56,592 1224x12
+                    div [data-roll-row=43 data-key-name=G2] @56,604 1224x12
+                    div [data-roll-row=42 data-key-name=Gb2] @56,616 1224x12
+                    div [data-roll-row=41 data-key-name=F2] @56,628 1224x12
+                    div [data-roll-row=40 data-key-name=E2] @56,640 1224x12
+                    div [data-roll-row=39 data-key-name=Eb2] @56,652 1224x12
+                    div [data-roll-row=38 data-key-name=D2] @56,664 1224x12
+                    div [data-roll-row=37 data-key-name=Db2] @56,676 1224x12
+                    div [data-roll-row=36 data-key-name=C2] @56,688 1224x12
+                    div [data-roll-row=35 data-key-name=B1] @56,700 1224x12
+                    div [data-roll-row=34 data-key-name=Bb1] @56,712 1224x12
+                    div [data-note=1 data-note-name=Eb3 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @56,508 288x11 "Eb3"
+                    div [data-note=2 data-note-name=G3 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @56,460 288x11 "G3"
+                    div [data-note=3 data-note-name=Bb3 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @56,424 288x11 "Bb3"
+                    div [data-note=4 data-note-name=C3 data-note-bar=2 data-selected=false data-velocity=80 data-spelt=false] @344,544 287x11 "C3"
+                    div [data-note=5 data-note-name=Eb3 data-note-bar=2 data-selected=false data-velocity=80 data-spelt=false] @344,508 287x11 "Eb3"
+                    div [data-note=6 data-note-name=G3 data-note-bar=2 data-selected=false data-velocity=80 data-spelt=false] @344,460 287x11 "G3"
+                    div [data-note=7 data-note-name=Ab2 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @631,592 288x11 "Ab2"
+                    div [data-note=8 data-note-name=C3 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @631,544 288x11 "C3"
+                    div [data-note=9 data-note-name=Eb3 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @631,508 288x11 "Eb3"
+                    div [data-note=10 data-note-name=Bb2 data-note-bar=4 data-selected=false data-velocity=80 data-spelt=false] @919,568 288x11 "Bb2"
+                    div [data-note=11 data-note-name=D3 data-note-bar=4 data-selected=false data-velocity=80 data-spelt=false] @919,520 288x11 "D3"
+                    div [data-note=12 data-note-name=F3 data-note-bar=4 data-selected=false data-velocity=80 data-spelt=false] @919,484 288x11 "F3"
+                    div [data-note=101 data-note-name=G5 data-note-bar=1 data-selected=false data-velocity=96 data-spelt=false] @56,172 72x11 "G5"
+                    div [data-note=102 data-note-name=Bb5 data-note-bar=1 data-selected=false data-velocity=88 data-spelt=false] @128,136 72x11 "Bb5"
+                    div [data-note=103 data-note-name=Ab5 data-note-bar=1 data-selected=false data-velocity=84 data-spelt=false] @200,160 72x11 "Ab5"
+                    div [data-note=104 data-note-name=G5 data-note-bar=1 data-selected=false data-velocity=80 data-spelt=false] @272,172 72x11 "G5"
+                    div [data-note=105 data-note-name=F5 data-note-bar=2 data-selected=false data-velocity=92 data-spelt=false] @344,196 143x11 "F5"
+                    div [data-note=106 data-note-name=Eb5 data-note-bar=2 data-selected=false data-velocity=76 data-spelt=false] @487,220 144x11 "Eb5"
+                    div [data-note=107 data-note-name=C6 data-note-bar=3 data-selected=false data-velocity=104 data-spelt=false] @631,112 72x11 "C6"
+                    div [data-note=108 data-note-name=Bb5 data-note-bar=3 data-selected=false data-velocity=96 data-spelt=false] @703,136 72x11 "Bb5"
+                    div [data-note=109 data-note-name=Ab5 data-note-bar=3 data-selected=false data-velocity=84 data-spelt=false] @775,160 36x11 "Ab5"
+                    div [data-note=110 data-note-name=G5 data-note-bar=3 data-selected=false data-velocity=80 data-spelt=false] @811,172 36x11 "G5"
+                    div [data-note=111 data-note-name=F5 data-note-bar=3 data-selected=false data-velocity=88 data-spelt=false] @847,196 72x11 "F5"
+                    div [data-note=112 data-note-name=C#5 data-note-bar=4 data-selected=false data-velocity=72 data-spelt=true] @1063,244 72x11 "C#5"
+                    div [data-note=113 data-note-name=D5 data-note-bar=4 data-selected=false data-velocity=100 data-spelt=false] @1135,232 72x11 "D5"
+                    div [data-note=114 data-note-name=Bb5 data-note-bar=4 data-selected=false data-velocity=90 data-spelt=false] @919,136 144x11 "Bb5"
+                  div [data-velocity-lane=true] @56,643 1224x64
+                    div [data-stem=1 data-note-name=Eb3 data-note-bar=1] @53,667 7x41
+                    div [data-stem=2 data-note-name=G3 data-note-bar=1] @53,667 7x41
+                    div [data-stem=3 data-note-name=Bb3 data-note-bar=1] @53,667 7x41
+                    div [data-stem=4 data-note-name=C3 data-note-bar=2] @341,667 7x41
+                    div [data-stem=5 data-note-name=Eb3 data-note-bar=2] @341,667 7x41
+                    div [data-stem=6 data-note-name=G3 data-note-bar=2] @341,667 7x41
+                    div [data-stem=7 data-note-name=Ab2 data-note-bar=3] @628,667 7x41
+                    div [data-stem=8 data-note-name=C3 data-note-bar=3] @628,667 7x41
+                    div [data-stem=9 data-note-name=Eb3 data-note-bar=3] @628,667 7x41
+                    div [data-stem=10 data-note-name=Bb2 data-note-bar=4] @916,667 7x41
+                    div [data-stem=11 data-note-name=D3 data-note-bar=4] @916,667 7x41
+                    div [data-stem=12 data-note-name=F3 data-note-bar=4] @916,667 7x41
+                    div [data-stem=101 data-note-name=G5 data-note-bar=1] @53,659 7x49
+                    div [data-stem=102 data-note-name=Bb5 data-note-bar=1] @125,663 7x45
+                    div [data-stem=103 data-note-name=Ab5 data-note-bar=1] @197,665 7x43
+                    div [data-stem=104 data-note-name=G5 data-note-bar=1] @269,667 7x41
+                    div [data-stem=105 data-note-name=F5 data-note-bar=2] @341,661 7x47
+                    div [data-stem=106 data-note-name=Eb5 data-note-bar=2] @484,669 7x39
+                    div [data-stem=107 data-note-name=C6 data-note-bar=3] @628,655 7x53
+                    div [data-stem=108 data-note-name=Bb5 data-note-bar=3] @700,659 7x49
+                    div [data-stem=109 data-note-name=Ab5 data-note-bar=3] @772,665 7x43
+                    div [data-stem=110 data-note-name=G5 data-note-bar=3] @808,667 7x41
+                    div [data-stem=111 data-note-name=F5 data-note-bar=3] @844,663 7x45
+                    div [data-stem=112 data-note-name=C#5 data-note-bar=4] @1060,671 7x37
+                    div [data-stem=113 data-note-name=D5 data-note-bar=4] @1132,657 7x51
+                    div [data-stem=114 data-note-name=Bb5 data-note-bar=4] @916,662 7x46
+                  div [] @0,643 56x64 "Velocity"
+                  div [data-cc-lane=CC 1] @56,707 1224x72
+                    div [data-point=10 data-point-index=1 data-value=20] @53,765 7x7
+                    div [data-point=11 data-point-index=2 data-value=60] @341,742 7x7
+                    div [data-point=12 data-point-index=3 data-value=100] @628,720 7x7
+                    div [data-point=13 data-point-index=4 data-value=70] @916,737 7x7
+                  button [data-control=lane] @0,707 56x72 "CC 1"
+          div [] @0,779 1280x21 "midi editor · measuring…"

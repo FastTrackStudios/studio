@@ -1,11 +1,10 @@
-//! The arrangement view — ruler, lanes, items — drawn native.
+//! The arrangement view — ruler, bands, lanes, items, envelopes, cursors —
+//! every part of it a page of the look's pack (`crate::painted`).
 //!
-//! The third panel of the main window, beside `components::tcp` and above
-//! `components::mixer`, built the same way: explicit inline layout on the
-//! theme's tokens, no stylesheet assumed, no WALTER, no bitmaps. The lanes
-//! share the TCP's row pitch — [`geometry::tcp::ROW_H`] plus its divider —
-//! so a row in one panel is the same row in the other, which is the whole
-//! contract between them.
+//! The view lays things out (where each row, item, bar and mark is, from
+//! the view model) and says what each shows; the pack draws it. The lanes
+//! share the track panel's row pitch (a row plus its divider), so a row in
+//! one panel is the same row in the other.
 //!
 //! # What Blitz allows here
 //!
@@ -17,12 +16,13 @@
 
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 
-use crate::art::geometry::tcp::ROW_W;
-use crate::tcp::{EnvcpRow, TrackRow};
+use crate::painted::{self, picture, place};
+use crate::tcp::{EmptyPanel, EnvcpRow, TrackRow, panel_width};
+use ::theme::pages::Values;
 use crate::toolbars::{ModeDropdown, ModeOption, RightToolbar, ToolbarAction, TopToolbar};
 use crate::prelude::*;
 use ::theme::{current::use_look, look::Look};
-use mixer_view::controls::{use_strips, use_track_store};
+use mixer_store::{use_strips, use_track_store};
 use mixer_view_model::Strip as Track;
 use project::ProjectState;
 use timeline::Timeline;
@@ -66,33 +66,33 @@ impl Renders {
 }
 
 /// An envelope's colour, from the look's lane tokens: `lane.volume`,
-/// `lane.pan` (pan and width), `lane.other`. (Old `EnvelopePreview::colour`.)
-fn envelope_colour(envelope: &EnvelopePreview, look: &Look) -> crate::theme::Color {
+/// `lane.pan` (pan and width), `lane.other`, handed to its pages as
+/// `lane.tint`. (Old `EnvelopePreview::colour`.)
+fn envelope_colour(envelope: &EnvelopePreview, look: &Look) -> ::theme::Color {
     let name = envelope.name.to_ascii_lowercase();
-    art(if name.contains("volume") {
+    if name.contains("volume") {
         look.lanes.volume
     } else if name.contains("pan") || name.contains("width") {
         look.lanes.pan
     } else {
         look.lanes.other
-    })
-}
-
-/// Text on `ground`: the look's brightest ink or its deepest surface,
-/// whichever reads better on it.
-fn ink_on(look: &Look, ground: ::theme::Color) -> String {
-    let (light, dark) = (look.chrome.text_bright, look.chrome.surface_deep);
-    if light.contrast(ground) >= dark.contrast(ground) { light.css() } else { dark.css() }
+    }
 }
 
 /// A project colour (`0xRRGGBB`) as a look colour.
 fn rgb(c: u32) -> ::theme::Color {
-    ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
+    painted::rgb(c)
 }
 
-/// A look colour as the art's colour type.
-fn art(c: ::theme::Color) -> crate::theme::Color {
-    crate::theme::Color::rgba(c.r, c.g, c.b, c.a)
+/// A page put in the canvas at `left, top`: its picture, the pointer
+/// passing through (what a press takes hold of is the view model's).
+fn placed(drawn: &::theme::pages::Drawn, left: f32, top: f32, z: i32) -> Element {
+    rsx! {
+        div {
+            style: "position:absolute; left:{left}px; top:{top}px; line-height:0; pointer-events:none; z-index:{z};",
+            dangerous_inner_html: "{drawn.svg}",
+        }
+    }
 }
 
 /// A row in the arrange's vertical layout — a track's lane or one of its
@@ -168,6 +168,8 @@ const RULER_H: f32 = 26.0;
 /// unified-scroll layout (see its module doc); `ArrangePreview`'s
 /// screenshot path doesn't have live marker/region data to show.
 const MARKER_BAND_H: f32 = 20.0;
+/// The tool bar over the arrangement.
+const HEADER_H: f32 = 30.0;
 /// The bands under the ruler: regions, markers, tempo, key, chords.
 const BANDS: f32 = 5.0;
 
@@ -229,7 +231,7 @@ pub fn ArrangePreview(
     bpm: f64,
     /// The lane pitch. Defaults to the TCP's row so the two panels line
     /// up; the caller that draws taller rows passes what it drew.
-    #[props(default = crate::art::geometry::tcp::ROW_H)]
+    #[props(default = 70.0)]
     row_h: f32,
     /// A lane was dragged to a new height: `(track guid, lane index,
     /// height)`. `None` makes the lanes fixed, which is what a
@@ -259,15 +261,8 @@ pub fn ArrangePreview(
     // Every colour from the window's look (`arrange.*`, `ruler.*`,
     // `grid.*`, the cursors).
     let look = use_look();
+    use_context_provider(painted::PageCache::default);
     let ground = look.arrange.ground.css();
-    let ruler_bg = look.ruler.ground.css();
-    let ruler_ink = look.ruler.ink_dim.css();
-    let rule = look.ruler.rule.css();
-    let bar_line = look.arrange.grid_bar.css();
-    let beat_line = look.arrange.grid_beat.css();
-    let lane_rule = look.arrange.divider.css();
-    let edit_cursor_colour = look.arrange.edit_cursor.css();
-    let play_cursor_colour = look.arrange.playhead.css();
 
     // The lanes area is a REAL scrollable region (native `overflow:scroll`
     // — always-visible scrollbars, per the module doc: Blitz supports
@@ -333,6 +328,7 @@ pub fn ArrangePreview(
         _ => 0..bars,
     };
 
+    let ruler = painted::draw(&look, "ruler", (width, RULER_H + 1.0), &Values::new(), "ruler");
     rsx! {
         div {
             style: "position:relative; width:{width}px; height:{height}px; \
@@ -342,9 +338,8 @@ pub fn ArrangePreview(
             // ── The ruler ── no scrollbar of its own; mirrors the lanes'
             // real horizontal scroll via `scroll_x`.
             div {
-                style: "position:relative; height:{RULER_H}px; flex:0 0 auto; \
-                        background:{ruler_bg}; border-bottom:1px solid {rule}; \
-                        overflow:hidden;",
+                style: "position:relative; height:{RULER_H + 1.0}px; flex:0 0 auto; overflow:hidden;",
+                {picture(&ruler, 0.0, 0.0)}
                 div {
                     style: "position:relative; transform:translateX(-{scroll_x()}px);",
                     // Only the bars in view get a number.
@@ -359,15 +354,7 @@ pub fn ArrangePreview(
                     // viewport since they were first hosted; the ruler
                     // over them was simply missed.
                     for bar in (0..bars).filter(|bar| ruler_range.contains(bar)) {
-                        div {
-                            key: "r{bar}",
-                            style: "position:absolute; left:{bar as f32 * bar_px}px; top:0; \
-                                    height:{RULER_H}px; border-left:1px solid {bar_line}; \
-                                    padding-left:4px; font-size:9px; \
-                                    line-height:{RULER_H}px; color:{ruler_ink}; \
-                                    font-family:Fira Sans, DejaVu Sans, sans-serif;",
-                            "{bar + 1}"
-                        }
+                        RulerBar { key: "r{bar}", bar, left: bar as f32 * bar_px, width: bar_px, beats: 4 }
                     }
                 }
             }
@@ -424,13 +411,40 @@ fn PositionCursor(
     position: ReadSignal<f32>,
     pixels_per_second: f32,
     height: f32,
-    colour: String,
+    /// Its page: `cursor.play` or `cursor.edit`.
+    role: &'static str,
 ) -> Element {
+    let look = use_look();
+    // The cursor's picture changes only with its height and the look: a
+    // move is the box's left, nothing redrawn.
+    let drawn = use_memo(use_reactive!(|height, look| painted::draw(&look, role, (1.0, height), &Values::new(), role)));
     rsx! {
         div {
+            "data-cursor": "{role}",
             style: "position:absolute; top:0; left:{position() * pixels_per_second}px; \
-                    width:1px; height:{height}px; background:{colour}; \
-                    pointer-events:none;",
+                    width:1px; height:{height}px; line-height:0; pointer-events:none; z-index:7;",
+            dangerous_inner_html: "{drawn.read().svg}",
+        }
+    }
+}
+
+/// One bar on the ruler, drawn by `ruler.bar`: its line, its number and a
+/// tick per beat. Its box carries `data-bar` (what "… at bar 5" points at).
+#[component]
+fn RulerBar(bar: usize, left: f32, width: f32, beats: u32) -> Element {
+    let look = use_look();
+    let values = Values::new()
+        .flag("tick.bar", true)
+        .text("tick.label", &(bar + 1).to_string())
+        .flag("tick.labelled", true)
+        .num("tick.beats", f64::from(beats))
+        .num("tick.beat_w", f64::from(width / beats.max(1) as f32));
+    let drawn = painted::draw(&look, "ruler.bar", (width, RULER_H), &values, &format!("bar{bar}"));
+    rsx! {
+        div {
+            "data-bar": "{bar + 1}",
+            style: "position:absolute; left:{left}px; top:0; width:{width}px; height:{RULER_H}px; line-height:0; pointer-events:none;",
+            dangerous_inner_html: "{drawn.svg}",
         }
     }
 }
@@ -459,7 +473,7 @@ fn ArrangeCanvas(
     width: f32,
     height: f32,
     #[props(default = PX_PER_SECOND)] pixels_per_second: f32,
-    #[props(default = crate::art::geometry::tcp::ROW_H)] row_h: f32,
+    #[props(default = 70.0)] row_h: f32,
     bar_px: f32,
     beat_px: f32,
     draw_beats: bool,
@@ -483,11 +497,10 @@ fn ArrangeCanvas(
     lane_bands: Vec<LaneBand>,
 ) -> Element {
     let look = use_look();
-    let bar_line = look.arrange.grid_bar.css();
-    let beat_line = look.arrange.grid_beat.css();
-    let lane_rule = look.arrange.divider.css();
-    let edit_cursor_colour = look.arrange.edit_cursor.css();
-    let play_cursor_colour = look.arrange.playhead.css();
+    // One line of the grid, drawn once for this height: every bar (and
+    // beat) line is the same picture, placed.
+    let bar_line = painted::draw(&look, "grid.bar", (1.0, height), &Values::new().flag("tick.bar", true), "grid-bar");
+    let beat_line = painted::draw(&look, "grid.beat", (1.0, height), &Values::new(), "grid-beat");
 
     let content_w = width;
     let content_h = height;
@@ -557,8 +570,8 @@ fn ArrangeCanvas(
             for bar in (1..bars).filter(|bar| bar_range.contains(bar)) {
                 div {
                     key: "b{bar}",
-                    style: "position:absolute; left:{bar as f32 * bar_px}px; top:0; \
-                            width:1px; height:{content_h}px; background:{bar_line};",
+                    style: "position:absolute; left:{bar as f32 * bar_px}px; top:0; line-height:0; pointer-events:none;",
+                    dangerous_inner_html: "{bar_line.svg}",
                 }
             }
             if draw_beats {
@@ -566,9 +579,8 @@ fn ArrangeCanvas(
                     if beat % 4 != 0 {
                         div {
                             key: "t{beat}",
-                            style: "position:absolute; left:{beat as f32 * beat_px}px; \
-                                    top:0; width:1px; height:{content_h}px; \
-                                    background:{beat_line};",
+                            style: "position:absolute; left:{beat as f32 * beat_px}px; top:0; line-height:0; pointer-events:none;",
+                            dangerous_inner_html: "{beat_line.svg}",
                         }
                     }
                 }
@@ -584,20 +596,43 @@ fn ArrangeCanvas(
             {
                 {
                     let top = track_top(i);
-                    let tint = track
-                        .color
-                        .map(|c| look.track(Some(rgb(c))).alpha(0.05).css())
-                        .unwrap_or_else(|| "transparent".to_string());
                     let bands = lane_bands.iter().find(|(guid, _, _)| *guid == track.guid).map(|(_, lanes, areas)| (*lanes, areas.clone()));
+                    let own = track.color.map(rgb);
+                    let lane = painted::draw(
+                        &look,
+                        "lane.track",
+                        (content_w, row_h + 1.0),
+                        &Values::new()
+                            .color("track.color", look.track(own))
+                            .flag("track.has_color", own.is_some())
+                            .flag("track.selected", track.selected)
+                            .color("track.tint", look.track(own))
+                            .flag("track.mute", track.muted)
+                            .flag("lane.alt", i % 2 == 1)
+                            .num("lane.takes", bands.as_ref().map_or(0.0, |(lanes, _)| *lanes as f64)),
+                        &format!("lane{}", track.guid),
+                    );
+                    let take = |n: usize, lanes: usize, active: bool| {
+                        painted::draw(
+                            &look,
+                            "lane.take",
+                            (content_w, row_h / lanes as f32),
+                            &Values::new()
+                                .num("take.index", n as f64)
+                                .num("take.count", lanes as f64)
+                                .flag("take.active", active)
+                                .color("track.color", look.track(own))
+                                .flag("track.has_color", own.is_some()),
+                            &format!("take{}-{n}", track.guid),
+                        )
+                    };
                     rsx! {
                         div {
                             key: "{track.guid}",
                             "data-track": "{track.guid}",
                             "data-track-name": "{track.name}",
                             style: "position:absolute; left:0; top:{top}px; \
-                                    width:{content_w}px; height:{row_h}px; \
-                                    background:{tint}; \
-                                    border-bottom:1px solid {lane_rule};",
+                                    width:{content_w}px; height:{row_h + 1.0}px;",
                             // Empty lane space, plain click — REAPER's
                             // `MM_CTX_TRACK_CLK` default ("Deselect all
                             // items"). Items sit above this div and stop
@@ -607,6 +642,7 @@ fn ArrangeCanvas(
                                     cb.call((None, false));
                                 }
                             },
+                            {picture(&lane, 0.0, 0.0)}
                             // Its lanes, when shown: a rule between each, and
                             // the comp's areas on the lanes they take from.
                             if let Some((lanes, areas)) = bands {
@@ -617,26 +653,25 @@ fn ArrangeCanvas(
                                         key: "lane{n}",
                                         "data-take-lane": "{n + 1}",
                                         style: "position:absolute; left:0; top:{row_h * n as f32 / lanes as f32}px; width:{content_w}px; \
-                                                height:{row_h / lanes as f32}px; pointer-events:none;",
-                                    }
-                                }
-                                for n in 1..lanes {
-                                    div {
-                                        key: "rule{n}",
-                                        style: "position:absolute; left:0; top:{row_h * n as f32 / lanes as f32}px; width:{content_w}px; \
-                                                height:0; border-top:1px dashed {lane_rule}; pointer-events:none;",
+                                                height:{row_h / lanes as f32}px; line-height:0; pointer-events:none;",
+                                        dangerous_inner_html: "{take(n, lanes, areas.iter().any(|(lane, _, _)| *lane == n)).svg}",
                                     }
                                 }
                                 for (n, (lane, start, end)) in areas.iter().copied().enumerate() {
-                                    div {
-                                        key: "area{n}",
-                                        "data-comp-area": "{lane}:{start}-{end}",
-                                        "data-comp-lane": "{lane + 1}",
-                                        style: "position:absolute; left:{start as f32 * pixels_per_second}px; \
-                                                top:{row_h * lane as f32 / lanes as f32}px; \
-                                                width:{(end - start) as f32 * pixels_per_second}px; height:{row_h / lanes as f32}px; \
-                                                background:{look.lanes.comp_active.alpha(0.18).css()}; border:1px solid {look.lanes.comp_active.alpha(0.6).css()}; \
-                                                box-sizing:border-box; pointer-events:none;",
+                                    {
+                                        let (w, h) = (((end - start) as f32 * pixels_per_second).max(1.0), row_h / lanes as f32);
+                                        let area = painted::draw(&look, "comp.area", (w, h), &Values::new().num("take.index", lane as f64).num("take.count", lanes as f64), &format!("comp{}-{n}", track.guid));
+                                        rsx! {
+                                            div {
+                                                key: "area{n}",
+                                                "data-comp-area": "{lane}:{start}-{end}",
+                                                "data-comp-lane": "{lane + 1}",
+                                                style: "position:absolute; left:{start as f32 * pixels_per_second}px; \
+                                                        top:{row_h * lane as f32 / lanes as f32}px; width:{w}px; height:{h}px; \
+                                                        line-height:0; pointer-events:none;",
+                                                dangerous_inner_html: "{area.svg}",
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -687,7 +722,7 @@ fn ArrangeCanvas(
                     match lane {
                         Some(i) => rsx! {
                             for (e, env) in lanes.iter().enumerate() {
-                                EnvelopeLane {
+                                EnvelopeOver {
                                     key: "{guid}/{e}",
                                     envelope: env.clone(),
                                     top: track_top(i),
@@ -710,6 +745,26 @@ fn ArrangeCanvas(
                     {
                         let view = &env_lanes[&tracks[*track].guid][*lane];
                         let (guid, lane_index, lane_h) = (tracks[*track].guid.clone(), *lane, *h);
+                        let tint = envelope_colour(&view.envelope, &look);
+                        let own = tracks[*track].color.map(rgb);
+                        let points: Vec<(f32, f32)> = view.envelope.points.clone();
+                        let drawn = painted::draw_with(
+                            &look,
+                            "lane.envelope",
+                            (content_w, lane_h + 1.0),
+                            &Values::new()
+                                .text("lane.name", &view.envelope.name)
+                                .color("lane.tint", tint)
+                                .color("track.color", look.track(own))
+                                .flag("track.has_color", own.is_some()),
+                            &format!("env{track}-{lane}"),
+                            Some(&format!("{pixels_per_second}:{points:?}")),
+                            &mut |slot, at| if slot == "curve" { curve_svg(&points, at, pixels_per_second) } else { String::new() },
+                        );
+                        // Where the lane's foot is (the page says): what a
+                        // resize takes hold of.
+                        let foot = place(&drawn, "foot");
+                        let point = painted::draw(&look, "envelope.point", (7.0, 7.0), &Values::new().color("lane.tint", tint).flag("point.selected", false), "pt");
                         let marks: Vec<(usize, f32, f32)> = view
                             .envelope
                             .points
@@ -723,9 +778,7 @@ fn ArrangeCanvas(
                                 "data-envelope-lane": "{view.envelope.name}",
                                 "data-track-name": "{tracks[*track].name}",
                                 style: "position:absolute; left:0; top:{top}px; \
-                                        width:{content_w}px; height:{h}px; \
-                                        background:{look.lanes.ground.css()}; \
-                                        border-bottom:1px solid {lane_rule};",
+                                        width:{content_w}px; height:{h + 1.0}px;",
                                 // A press: a point taken hold of, or (Shift) one added.
                                 onmousedown: move |evt: MouseEvent| {
                                     if let Some(press) = on_envelope_press {
@@ -745,22 +798,17 @@ fn ArrangeCanvas(
                                         });
                                     }
                                 },
+                                {picture(&drawn, 0.0, 0.0)}
                                 // Its points, where a press takes hold of one.
                                 for (n, x, y) in marks.iter().copied() {
                                     div {
                                         key: "pt{n}",
                                         "data-envelope-point": "{n + 1}",
-                                        style: "position:absolute; left:{x - 3.0}px; top:{y - 3.0}px; width:6px; height:6px; \
-                                                border-radius:3px; background:{look.lanes.point.css()}; pointer-events:none;",
+                                        style: "position:absolute; left:{x - 3.5}px; top:{y - 3.5}px; width:7px; height:7px; \
+                                                line-height:0; pointer-events:none;",
+                                        dangerous_inner_html: "{point.svg}",
                                     }
                                 }
-                            }
-                            EnvelopeLane {
-                                envelope: view.envelope.clone(),
-                                top: *top,
-                                height: *h,
-                                width: content_w,
-                                pixels_per_second,
                             }
                             for (a, ai) in view.automation_items.iter().enumerate() {
                                 AutomationItemBlock {
@@ -769,10 +817,10 @@ fn ArrangeCanvas(
                                     top: *top,
                                     height: *h,
                                     pixels_per_second,
-                                    colour: envelope_colour(&view.envelope, &look),
+                                    colour: tint,
                                 }
                             }
-                            if let Some(resize) = on_lane_resize {
+                            if let (Some(resize), Some(foot)) = (on_lane_resize, foot) {
                                 {
                                     let guid = tracks[*track].guid.clone();
                                     let lane = *lane;
@@ -780,14 +828,16 @@ fn ArrangeCanvas(
                                         // The lane's foot: pressed, the lane follows the
                                         // pointer's height; let go, one edit sets it.
                                         div {
-                                            "data-lane-foot": "{view.envelope.name}",
-                                            "data-track-name": "{tracks[*track].name}",
-                                            style: "position:absolute; left:0; top:{*top + *h - 2.0}px; \
-                                                    width:{content_w}px; height:5px; cursor:ns-resize; z-index:3;",
-                                            onmousedown: move |evt: MouseEvent| {
-                                                evt.stop_propagation();
-                                                resize.call((guid.clone(), lane, evt.client_coordinates().y as f32));
-                                            },
+                                            style: "position:absolute; left:0; top:{*top}px; width:{content_w}px; height:0; z-index:3;",
+                                            div {
+                                                "data-lane-foot": "{view.envelope.name}",
+                                                "data-track-name": "{tracks[*track].name}",
+                                                style: "{foot} cursor:ns-resize;",
+                                                onmousedown: move |evt: MouseEvent| {
+                                                    evt.stop_propagation();
+                                                    resize.call((guid.clone(), lane, evt.client_coordinates().y as f32));
+                                                },
+                                            }
                                         }
                                     }
                                 }
@@ -807,24 +857,38 @@ fn ArrangeCanvas(
                 position: edit_position,
                 pixels_per_second,
                 height: content_h,
-                colour: edit_cursor_colour,
+                role: "cursor.edit",
             }
             PositionCursor {
                 position: play_position,
                 pixels_per_second,
                 height: content_h,
-                colour: play_cursor_colour,
+                role: "cursor.play",
             }
         }
     }
 }
 
-/// One item on a lane.
+/// The page an item of `kind` is drawn by (`item.audio`, `item.midi`, …);
+/// one the pack lacks is FTS's.
+fn item_page(kind: &str, media: bool) -> &'static str {
+    match kind {
+        "audio" if media => "item.audio",
+        "midi" => "item.midi",
+        "cue" | "lighting" | "light" => "item.lighting",
+        "video" => "item.video",
+        _ => "item.empty",
+    }
+}
+
+/// One item on a lane, drawn by its kind's page: the pack draws the block,
+/// its name, its fades and edges and how it shows selected, muted, locked
+/// or offline; the view fills its slot (`%peaks`, `%notes`, `%swatches`)
+/// with what only the engine has, in the ink the page gives it.
 ///
-/// REAPER's item is a block of the track's colour with a thin darker
-/// outline and its label set small in the top-left; muted items fade and
-/// a selected item brightens its border. The fades and per-take lanes
-/// come later — this is the block.
+/// Its edges and fade handles are boxes where the page puts its hit areas
+/// (`data-edge`, `data-fade`), for a person or a script to aim at; what a
+/// press there does is the view model's (`drag::press`).
 #[component]
 fn ArrangeItem(
     item: Item,
@@ -836,12 +900,10 @@ fn ArrangeItem(
     height: f32,
     pixels_per_second: f32,
     #[props(default)] preview: Option<ItemPreview>,
-    /// Fired with the item's guid on plain click — REAPER's own default
-    /// `MM_CTX_ITEMLOWER_CLK` behavior ("select item"). `None` draws a
-    /// non-interactive item (`MainWindowPreview`'s screenshot use).
-    #[props(default)]
     /// A click: the item's guid, and whether it adds to the selection
-    /// (the add-to-selection keys held: Ctrl, Cmd on macOS).
+    /// (the add-to-selection keys held: Ctrl, Cmd on macOS). `None` draws
+    /// a non-interactive item.
+    #[props(default)]
     on_click: Option<EventHandler<(String, bool)>>,
     /// Someone else has it selected: their colour (a hue, 0 to 359).
     #[props(default)]
@@ -850,519 +912,288 @@ fn ArrangeItem(
     let look = use_look();
     let left = item.position.as_seconds() as f32 * pixels_per_second;
     let w = (item.length.as_seconds() as f32 * pixels_per_second).max(2.0);
-
-    // The item's own colour beats the track's, as in REAPER.
-    let colour = item.color.or(track_colour);
-    let body = colour
-        .map(|c| crate::art::dress::panel_tint(art(look.track(Some(rgb(c))))))
-        .unwrap_or(art(look.tracks.none));
-    let edge = match (item.selected, outline) {
-        (true, _) => look.items.selected.css(),
-        (false, Some(hue)) => format!("hsl({hue} 70% 60%)"),
-        (false, None) => body.shade(-0.45).css(),
-    };
-    // The label: the look's brightest ink or deepest surface, whichever
-    // reads on the item's body.
-    let ink = ink_on(&look, ::theme::Color::rgba(body.r, body.g, body.b, 255));
-    // A fade handle shows when its item has that fade or is selected; else
-    // it's an unpainted place to grab (REAPER shows it on hover).
-    let shown = |fade: f64| if fade > 0.0 || item.selected { 0.7 } else { 0.0 };
-    let (handle_in, handle_out) = (shown(item.fade_in), shown(item.fade_out));
-    // What a fade covers, shaded in the look's fade colour.
-    let fade_shade = look.items.fade.alpha(0.38).css();
-    let alpha = if item.muted { 0.45 } else { 1.0 };
-    let label = item.label.clone().unwrap_or_default();
     let box_h = height - 3.0;
-    // The content band: the label's row belongs to the label, the rest to
-    // the preview, which is how REAPER divides an item.
-    let band_top = if label.is_empty() { 2.0 } else { 12.0 };
-    let band_h = (box_h - band_top - 2.0).max(0.0);
-    // Peaks are the item's own colour pulled dark — content on the block,
-    // not a second surface.
-    let mark = body.shade(-0.38);
+    let label = item.label.clone().unwrap_or_default();
 
-    // A host with peaks draws an audio item's waveform; without, the block.
-    let waves = try_use_context::<Waves>().is_some();
-    let guid = item.guid.clone();
-    let cursor = if on_click.is_some() {
-        "pointer"
-    } else {
-        "default"
+    // An audio item's waveform, from its media's peaks: worked out again
+    // only when its peaks arrive or change (the version), its zoom bucket
+    // (`points`) or the part of the media it plays does.
+    let waves: Option<Waves> = try_use_context();
+    let points = timeline_view_model::waveform::points_for(w);
+    let (media, offset, length, rate) = (item.media.clone(), item.offset.as_seconds(), item.length.as_seconds(), item.rate);
+    let asking = waves.clone();
+    let renders = try_use_context::<Rc<Renders>>();
+    let offline = use_memo(use_reactive!(|media| {
+        let store = asking.as_ref()?.media.clone()?;
+        Some(media::MediaStore::availability(&*store, media.clone()?) == media::Availability::Offline)
+    }));
+    let wave = use_memo(use_reactive!(|media, offset, length, rate, points| {
+        let waves = waves.clone()?;
+        let _ = waves.version.read();
+        let peaks = media::PeakStore::peaks(&*waves.store, media.clone()?)?;
+        if let Some(renders) = &renders {
+            renders.waveforms.set(renders.waveforms.get() + 1);
+        }
+        Some(Rc::new(timeline_view_model::waveform::waveform(&peaks, offset, length, rate, points)))
+    }));
+    let offline = offline() == Some(true);
+    let wave = wave();
+
+    let own = item.color.or(track_colour).map(rgb);
+    let values = Values::new()
+        .text("item.name", &label)
+        .flag("item.labelled", !label.is_empty())
+        .color("item.color", own.map_or(look.tracks.none, |c| look.track(Some(c))))
+        .flag("item.selected", item.selected)
+        .flag("item.muted", item.muted)
+        .flag("item.locked", false)
+        .flag("item.offline", offline)
+        .num("item.fade_in", item.fade_in * f64::from(pixels_per_second))
+        .num("item.fade_out", item.fade_out * f64::from(pixels_per_second))
+        .flag("item.handles", item.selected)
+        .flag("item.other", outline.is_some())
+        .color("item.other_color", outline.map_or(look.chrome.accent, painted::person))
+        .flag("item.loops", false)
+        .num("item.loop_x", 0.0)
+        .num("item.takes", 1.0)
+        .num("item.take", 0.0);
+    let page = item_page(&item.kind, item.media.is_some());
+    // What the slot will hold, named so an unchanged item is drawn once:
+    // its waveform by its points (notes and lights are drawn every time).
+    let content = match (&preview, &wave) {
+        (None, Some(amps)) => Some(format!("wave:{}", hash_of(amps))),
+        (None, None) => Some(String::new()),
+        (Some(_), _) => None,
     };
+    let drawn = painted::draw_with(&look, page, (w, box_h), &values, &format!("item{}", item.guid), content.as_deref(), &mut |slot, at| {
+        match (slot, &preview) {
+            ("notes", Some(ItemPreview::Notes(notes))) => notes_svg(notes, item.length.as_seconds() as f32, at),
+            ("swatches", Some(ItemPreview::Lights(lights))) => lights_svg(lights, pixels_per_second, at),
+            ("peaks", Some(ItemPreview::Waveform(amps))) => waveform_svg(amps, at),
+            ("peaks", _) => wave.as_deref().map_or_else(String::new, |amps| waveform_svg(amps, at)),
+            _ => String::new(),
+        }
+    });
+
+    let guid = item.guid.clone();
+    let cursor = if on_click.is_some() { "pointer" } else { "default" };
+    let edge = |name: &str| place(&drawn, name).unwrap_or_else(|| "display:none;".to_owned());
+    let (start, end, fade_in, fade_out) = (edge("start"), edge("end"), edge("fade-in"), edge("fade-out"));
     rsx! {
         div {
             "data-item": "{item.guid}",
             "data-item-name": "{label}",
             "data-item-track-name": "{track_name}",
             "data-selected": "{item.selected}",
-            style: "position:absolute; left:{left}px; top:{top + 1.0}px; \
-                    width:{w}px; height:{box_h}px; \
-                    background:{body.css()}; border:1px solid {edge}; \
-                    border-radius:3px; opacity:{alpha}; overflow:hidden; \
-                    cursor:{cursor};",
+            style: "position:absolute; left:{left}px; top:{top + 1.0}px; width:{w}px; height:{box_h}px; cursor:{cursor};",
             onclick: move |evt: MouseEvent| {
                 if let Some(cb) = on_click {
                     let held = held_of(&evt);
                     cb.call((guid.clone(), held == timeline_view_model::bindings::Bindings::default().add_to_selection));
                 }
             },
-            // Its edges (a drag within 6 px trims) and its fades: the shaded
-            // corner a fade covers and the handle where it ends, in the top
-            // quarter (a drag there sets the fade). None of these take the
+            {picture(&drawn, 0.0, 0.0)}
+            // Where the page puts its edges and fade handles; none take the
             // pointer: the lanes decide what a press took hold of.
-            div { "data-edge": "start", style: "position:absolute; left:0; top:0; width:6px; height:100%; pointer-events:none;" }
-            div { "data-edge": "end", style: "position:absolute; right:0; top:0; width:6px; height:100%; pointer-events:none;" }
-            if item.fade_in > 0.0 {
+            div { "data-edge": "start", style: "{start} pointer-events:none;" }
+            div { "data-edge": "end", style: "{end} pointer-events:none;" }
+            div { "data-fade": "in", style: "{fade_in} pointer-events:none;" }
+            div { "data-fade": "out", style: "{fade_out} pointer-events:none;" }
+            // What its slot holds, named for whoever looks for it.
+            if let (Some((at, _)), true) = (drawn.slot("peaks"), wave.is_some() && !offline && page == "item.audio") {
                 div {
-                    style: "position:absolute; left:0; top:0; width:{item.fade_in as f32 * pixels_per_second}px; height:100%; \
-                            background:linear-gradient(to top left, transparent 49%, {fade_shade} 51%); pointer-events:none;",
+                    "data-waveform": "{points}",
+                    style: "position:absolute; left:{at.x0}px; top:{at.y0}px; width:{at.width()}px; height:{at.height()}px; pointer-events:none;",
                 }
             }
-            if item.fade_out > 0.0 {
+            if offline {
                 div {
-                    style: "position:absolute; right:0; top:0; width:{item.fade_out as f32 * pixels_per_second}px; height:100%; \
-                            background:linear-gradient(to top right, transparent 49%, {fade_shade} 51%); pointer-events:none;",
-                }
-            }
-            div {
-                "data-fade": "in",
-                style: "position:absolute; left:{(item.fade_in as f32 * pixels_per_second - 4.0).max(0.0)}px; top:0; width:8px; height:6px; \
-                        background:{ink}; opacity:{handle_in}; border-radius:0 0 2px 2px; pointer-events:none;",
-            }
-            div {
-                "data-fade": "out",
-                style: "position:absolute; right:{(item.fade_out as f32 * pixels_per_second - 4.0).max(0.0)}px; top:0; width:8px; height:6px; \
-                        background:{ink}; opacity:{handle_out}; border-radius:0 0 2px 2px; pointer-events:none;",
-            }
-            match &preview {
-                Some(ItemPreview::Waveform(amps)) if !amps.is_empty() && band_h > 3.0 => rsx! {
-                    Waveform {
-                        amps: amps.clone(),
-                        width: w,
-                        top: band_top,
-                        height: band_h,
-                        colour: mark.css(),
-                    }
-                },
-                Some(ItemPreview::Notes(notes)) if !notes.is_empty() && band_h > 3.0 => rsx! {
-                    NoteRoll {
-                        notes: notes.clone(),
-                        length: item.length.as_seconds() as f32,
-                        width: w,
-                        top: band_top,
-                        height: band_h,
-                        colour: mark.css(),
-                    }
-                },
-                Some(ItemPreview::Lights(lights)) if band_h > 3.0 => rsx! {
-                    LightClips {
-                        lights: lights.clone(),
-                        pixels_per_second,
-                        top: band_top,
-                        height: band_h,
-                        ink: ink.clone(),
-                    }
-                },
-                None if waves && band_h > 3.0 && item.media.is_some() => rsx! {
-                    ItemWaveform {
-                        media: item.media.clone().unwrap_or_default(),
-                        offset: item.offset.as_seconds(),
-                        length: item.length.as_seconds(),
-                        rate: item.rate,
-                        points: timeline_view_model::waveform::points_for(w),
-                        top: band_top,
-                        height: band_h,
-                        colour: mark.css(),
-                    }
-                },
-                _ => rsx! {},
-            }
-            if !label.is_empty() {
-                div {
-                    style: "position:absolute; left:0; top:0; width:{w}px; \
-                            padding:1px 4px; font-size:9px; line-height:11px; \
-                            color:{ink}; white-space:nowrap; overflow:hidden; \
-                            text-overflow:ellipsis; \
-                            font-family:Fira Sans, DejaVu Sans, sans-serif;",
-                    "{label}"
+                    "data-offline": "{item.media.as_ref().map(|m| m.0.clone()).unwrap_or_default()}",
+                    style: "position:absolute; left:0; top:0; width:{w}px; height:{box_h}px; pointer-events:none;",
                 }
             }
         }
     }
 }
 
-/// A lighting item's clips, each on its lane in its cue's colour with its
-/// name, its fades shaded at its edges (what the show composes, as myDMX's
-/// timeline shows it). A muted clip is drawn hollow.
-#[component]
-pub fn LightClips(lights: timeline_view_model::LightPreview, pixels_per_second: f32, top: f32, height: f32, ink: String) -> Element {
-    let lanes = lights.lanes.len().max(1) as f32;
-    let lane_h = height / lanes;
-    rsx! {
-        for (n, clip) in lights.clips.iter().enumerate() {
-            {
-                let colour = clip.colour.clone().unwrap_or_else(|| "#8a8f98".to_owned());
-                let (left, width) = (clip.start * pixels_per_second, (clip.length * pixels_per_second).max(2.0));
-                let (fade_in, fade_out) = (clip.fade_in * pixels_per_second, clip.fade_out * pixels_per_second);
-                let body = if clip.muted { "transparent".to_owned() } else { colour.clone() };
-                let opacity = 0.35 + 0.55 * clip.intensity.clamp(0.0, 1.0);
-                rsx! {
-                    div {
-                        key: "{n}",
-                        "data-light-clip": "{clip.name}",
-                        "data-light-lane": "{clip.lane + 1}",
-                        style: "position:absolute; left:{left}px; top:{top + lane_h * clip.lane as f32 + 1.0}px; width:{width}px; height:{(lane_h - 2.0).max(2.0)}px; \
-                                background:{body}; border:1px solid {colour}; border-radius:2px; box-sizing:border-box; opacity:{opacity}; overflow:hidden; pointer-events:none;",
-                        if fade_in > 0.5 {
-                            div { style: "position:absolute; left:0; top:0; width:{fade_in}px; height:100%; background:linear-gradient(to top left, transparent 49%, rgba(0,0,0,0.45) 51%);" }
-                        }
-                        if fade_out > 0.5 {
-                            div { style: "position:absolute; right:0; top:0; width:{fade_out}px; height:100%; background:linear-gradient(to top right, transparent 49%, rgba(0,0,0,0.45) 51%);" }
-                        }
-                        div {
-                            style: "position:absolute; left:3px; top:0; font-size:9px; line-height:{(lane_h - 2.0).max(2.0)}px; color:#000; white-space:nowrap; font-family:Fira Sans, DejaVu Sans, sans-serif;",
-                            "{clip.name}"
-                        }
-                    }
-                }
-            }
-        }
+/// A waveform's points as one number: what a drawn item is cached by.
+fn hash_of(amps: &[f32]) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for amp in amps {
+        amp.to_bits().hash(&mut hasher);
     }
+    hasher.finish()
 }
 
-/// The waveform, as one filled shape mirrored about the centre line.
-///
-/// A polygon rather than per-column strokes: the skill's stroke trap
-/// (resvg halves a stroke over its own path) and one shape instead of
-/// hundreds. The viewBox is one unit per block and the `<svg>` stretches
-/// to the item — `preserve_aspect_ratio: none`, the same move the fader's
-/// stretch band makes.
-#[component]
-pub fn Waveform(amps: Vec<f32>, width: f32, top: f32, height: f32, colour: String) -> Element {
-    let n = amps.len();
-    // Above ~4 blocks per pixel the polygon outruns what the pixel can
-    // show; fold blocks together so the shape stays a few hundred points.
-    //
-    // Quantised to a power of two, which is what makes a zoom affordable.
-    // The `d` string below is a few hundred coordinates, and it is an
-    // ATTRIBUTE: rewriting it means dioxus diffs it, blitz re-parses it
-    // and the node is restyled. Taken straight from the pixel width, it
-    // changed on every zoom notch, so every visible item rewrote its
-    // whole path several times a second. On a ladder it changes only
-    // when the item's width actually doubles — the shape carries the
-    // same detail, and the frames in between write nothing at all.
-    let max_points = (width as usize).clamp(64, 512).next_power_of_two().min(512);
-    let folded: Vec<f32> = if n > max_points {
-        let per = n as f32 / max_points as f32;
-        (0..max_points)
-            .map(|i| {
-                let a = (i as f32 * per) as usize;
-                let b = (((i + 1) as f32 * per) as usize).min(n);
-                amps[a..b.max(a + 1)].iter().fold(0.0f32, |m, v| m.max(*v))
-            })
-            .collect()
-    } else {
-        amps
-    };
-    let count = folded.len().max(2);
-    let span = count - 1;
-
-    // Top edge left to right, bottom edge right to left — one closed shape.
-    let mut d = String::with_capacity(count * 24);
-    for (i, a) in folded.iter().enumerate() {
-        let y = 1.0 - (*a).clamp(0.0, 1.0) * 0.96;
-        d.push_str(if i == 0 { "M" } else { "L" });
-        d.push_str(&format!(" {i} {y:.3} "));
-    }
-    for (i, a) in folded.iter().enumerate().rev() {
-        let y = 1.0 + (*a).clamp(0.0, 1.0) * 0.96;
-        d.push_str(&format!("L {i} {y:.3} "));
-    }
-    d.push('Z');
-
-    rsx! {
-        svg {
-            style: "position:absolute; left:0; top:{top}px; display:block; \
-                    width:{width}px; height:{height}px;",
-            width: "{width}",
-            height: "{height}",
-            preserve_aspect_ratio: "none",
-            view_box: "0 0 {span} 2",
-            xmlns: "http://www.w3.org/2000/svg",
-            path { d: "{d}", fill: "{colour}", fill_opacity: "0.85" }
-            // The centre line survives silence — an empty bar still reads
-            // as audio, which is REAPER's behaviour.
-            rect { x: "0", y: "0.985", width: "{span}", height: "0.03",
-                   fill: "{colour}", fill_opacity: "0.5" }
-        }
-    }
+/// A number short, for SVG.
+fn n(v: f64) -> String {
+    let s = format!("{v:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-/// An audio item's waveform, from its media's peaks: worked out again only
-/// when its peaks arrive or change (the version) or its zoom bucket
-/// (`points`) or the part of the media it plays does. A zoom inside the
-/// bucket re-renders the item, not this; a playhead move, neither.
-#[component]
-fn ItemWaveform(media: media::MediaId, offset: f64, length: f64, rate: f64, points: usize, top: f32, height: f32, colour: String) -> Element {
-    let waves: Option<Waves> = try_use_context();
-    let asking = waves.clone();
-    let offline = use_memo(use_reactive!(|media| {
-        let store = asking.as_ref()?.media.clone()?;
-        Some(media::MediaStore::availability(&*store, media) == media::Availability::Offline)
-    }));
-    let wave = use_memo(use_reactive!(|media, offset, length, rate, points| {
-        let waves = waves.clone()?;
-        let _ = waves.version.read();
-        let peaks = media::PeakStore::peaks(&*waves.store, media)?;
-        Some(Rc::new(timeline_view_model::waveform::waveform(&peaks, offset, length, rate, points)))
-    }));
-    if offline() == Some(true) {
-        // Its file isn't here (nor its proxy): silent until relinked.
-        return rsx! {
-            div {
-                "data-offline": "{media.0}",
-                style: "position:absolute; left:0; right:0; top:{top}px; height:{height}px; \
-                        display:flex; align-items:center; justify-content:center; \
-                        font-size:10px; font-style:italic; color:{colour}; \
-                        border-top:1px dashed {colour}; border-bottom:1px dashed {colour}; \
-                        font-family:Fira Sans, DejaVu Sans, sans-serif;",
-                "Offline"
-            }
-        };
+/// A waveform in `at`: one filled shape mirrored about the middle, a point
+/// at the middle of each slice, and the centre line (an empty bar still
+/// reads as audio, REAPER's way), in the slot's ink.
+fn waveform_svg(amps: &[f32], at: kurbo::Rect) -> String {
+    if amps.is_empty() || at.height() <= 3.0 {
+        return String::new();
     }
-    rsx! {
-        div {
-            "data-waveform": "{points}",
-            style: "position:absolute; left:0; right:0; top:{top}px; height:{height}px;",
-            WavePath { wave, colour }
-        }
-    }
-}
-
-/// The waveform's shape: one filled path mirrored about the middle, one
-/// unit a point across and stretched to its box (`preserve_aspect_ratio:
-/// none`), so a wider or narrower item draws the same path.
-#[component]
-fn WavePath(wave: ReadSignal<Option<Rc<Vec<f32>>>>, colour: String) -> Element {
-    if let Some(renders) = try_use_context::<Rc<Renders>>() {
-        renders.waveforms.set(renders.waveforms.get() + 1);
-    }
-    let Some(amps) = wave() else {
-        return rsx! {};
-    };
-    let span = amps.len().max(2) - 1;
-    // Each point at the middle of its slice, the edges held out to the box.
+    let span = (amps.len().max(2) - 1) as f64;
+    let (x0, mid, half) = (at.x0, at.y0 + at.height() / 2.0, at.height() / 2.0);
+    let x = |i: usize| x0 + at.width() * i as f64 / span;
     let mut d = String::with_capacity(amps.len() * 24 + 16);
     for (i, a) in amps.iter().enumerate() {
-        let y = 1.0 - a.clamp(0.0, 1.0) * 0.96;
-        d.push_str(&format!("{} {i} {y:.4} ", if i == 0 { "M" } else { "L" }));
+        let y = mid - f64::from(a.clamp(0.0, 1.0)) * 0.96 * half;
+        d.push_str(&format!("{}{} {} ", if i == 0 { "M" } else { "L" }, n(x(i)), n(y)));
     }
     for (i, a) in amps.iter().enumerate().rev() {
-        let y = 1.0 + a.clamp(0.0, 1.0) * 0.96;
-        d.push_str(&format!("L {i} {y:.4} "));
+        let y = mid + f64::from(a.clamp(0.0, 1.0)) * 0.96 * half;
+        d.push_str(&format!("L{} {} ", n(x(i)), n(y)));
     }
     d.push('Z');
-    rsx! {
-        svg {
-            style: "position:absolute; left:0; top:0; display:block; width:100%; height:100%;",
-            preserve_aspect_ratio: "none",
-            view_box: "0 0 {span} 2",
-            xmlns: "http://www.w3.org/2000/svg",
-            path { d: "{d}", fill: "{colour}", fill_opacity: "0.85" }
-            rect { x: "0", y: "0.985", width: "{span}", height: "0.03", fill: "{colour}", fill_opacity: "0.5" }
-        }
-    }
+    format!(
+        "<path d=\"{d}\" fill=\"currentColor\"/><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"currentColor\" fill-opacity=\"0.5\"/>",
+        n(x0),
+        n(mid - 0.015 * half),
+        n(at.width()),
+        n(0.03 * half)
+    )
 }
 
-/// The note preview — pitch rows across the item, REAPER's MIDI block.
-///
-/// Rows are normalised to the notes the item actually has, padded a
-/// semitone either side, so a two-note bassline does not draw as two
-/// hairlines at the bottom of a 128-row grid.
-#[component]
-pub fn NoteRoll(
-    notes: Vec<NotePreview>,
-    length: f32,
-    width: f32,
-    top: f32,
-    height: f32,
-    colour: String,
-) -> Element {
-    let lo = notes
+/// A MIDI item's notes in `at`: rows from the lowest note it has to the
+/// highest, a semitone either side, so a two-note bassline doesn't draw as
+/// two hairlines at the bottom of 128 rows.
+fn notes_svg(notes: &[NotePreview], length: f32, at: kurbo::Rect) -> String {
+    if notes.is_empty() || at.height() <= 3.0 {
+        return String::new();
+    }
+    let lo = notes.iter().map(|n| n.pitch).min().unwrap_or(60).saturating_sub(1);
+    let hi = notes.iter().map(|n| n.pitch).max().unwrap_or(72).saturating_add(1);
+    let rows = f64::from((hi - lo + 1).max(2));
+    let secs = f64::from(length.max(0.001));
+    let (sx, sy) = (at.width() / secs, at.height() / rows);
+    notes
         .iter()
-        .map(|n| n.pitch)
-        .min()
-        .unwrap_or(60)
-        .saturating_sub(1);
-    let hi = notes
-        .iter()
-        .map(|n| n.pitch)
-        .max()
-        .unwrap_or(72)
-        .saturating_add(1);
-    let rows = (hi - lo + 1).max(2) as f32;
-    let secs = length.max(0.001);
+        .map(|note| {
+            format!(
+                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"currentColor\"/>",
+                n(at.x0 + f64::from(note.start) * sx),
+                n(at.y0 + (f64::from(hi - note.pitch) + 0.15) * sy),
+                n((f64::from(note.length).max(secs * 0.004)) * sx),
+                n(0.7 * sy)
+            )
+        })
+        .collect()
+}
 
-    rsx! {
-        svg {
-            style: "position:absolute; left:0; top:{top}px; display:block; \
-                    width:{width}px; height:{height}px;",
-            width: "{width}",
-            height: "{height}",
-            preserve_aspect_ratio: "none",
-            view_box: "0 0 {secs} {rows}",
-            xmlns: "http://www.w3.org/2000/svg",
-            for (i, n) in notes.iter().enumerate() {
-                rect {
-                    key: "{i}",
-                    x: "{n.start}",
-                    // Row 0 at the top is the highest pitch.
-                    y: "{(hi - n.pitch) as f32 + 0.15}",
-                    width: "{n.length.max(secs * 0.004)}",
-                    height: "0.7",
-                    fill: "{colour}",
-                    fill_opacity: "0.9",
-                }
+/// A lighting item's clips in `at`, each on its lane in its cue's own
+/// colour (the show's data) with its name, its fades shaded; a muted clip
+/// hollow.
+fn lights_svg(lights: &timeline_view_model::LightPreview, pixels_per_second: f32, at: kurbo::Rect) -> String {
+    let lanes = lights.lanes.len().max(1) as f64;
+    let lane_h = at.height() / lanes;
+    let pps = f64::from(pixels_per_second);
+    lights
+        .clips
+        .iter()
+        .map(|clip| {
+            let colour = ::theme::pages::escape(clip.colour.as_deref().unwrap_or("currentColor"));
+            let (x, w) = (at.x0 + f64::from(clip.start) * pps, (f64::from(clip.length) * pps).max(2.0));
+            let (y, h) = (at.y0 + lane_h * clip.lane as f64 + 1.0, (lane_h - 2.0).max(2.0));
+            let body = if clip.muted { "none".to_owned() } else { colour.clone() };
+            let opacity = 0.35 + 0.55 * f64::from(clip.intensity.clamp(0.0, 1.0));
+            let (fade_in, fade_out) = (f64::from(clip.fade_in) * pps, f64::from(clip.fade_out) * pps);
+            let mut out = format!(
+                "<g data-light-clip=\"{}\" data-light-lane=\"{}\" opacity=\"{}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"2\" fill=\"{body}\" stroke=\"{colour}\"/>",
+                ::theme::pages::escape(&clip.name),
+                clip.lane + 1,
+                n(opacity),
+                n(x),
+                n(y),
+                n(w),
+                n(h)
+            );
+            if fade_in > 0.5 {
+                out.push_str(&format!("<path d=\"M{} {} L{} {} L{} {} Z\" fill=\"#000\" fill-opacity=\"0.45\"/>", n(x), n(y), n(x + fade_in), n(y), n(x), n(y + h)));
             }
-        }
-    }
+            if fade_out > 0.5 {
+                out.push_str(&format!("<path d=\"M{} {} L{} {} L{} {} Z\" fill=\"#000\" fill-opacity=\"0.45\"/>", n(x + w - fade_out), n(y), n(x + w), n(y), n(x + w), n(y + h)));
+            }
+            out.push_str(&format!(
+                "<text x=\"{}\" y=\"{}\" font-size=\"9\" font-family=\"Inter, Fira Sans, DejaVu Sans, sans-serif\" fill=\"#000\">{}</text></g>",
+                n(x + 3.0),
+                n(y + h / 2.0 + 3.0),
+                ::theme::pages::escape(&clip.name)
+            ));
+            out
+        })
+        .collect()
 }
 
-/// One envelope drawn over its lane: the line, and a square at each point.
-///
-/// Drawn in pixel space — the `<svg>`'s viewBox is its own box, no
-/// stretching — so the stroke stays a true 1.2px whatever the zoom, which
-/// a `preserve_aspect_ratio: none` band cannot promise. Only the value
-/// line for now: REAPER's fill-free look. Square shapes step, everything
-/// else draws linear until curves matter.
-#[component]
-fn EnvelopeLane(
-    envelope: EnvelopePreview,
-    top: f32,
-    height: f32,
-    width: f32,
-    pixels_per_second: f32,
-) -> Element {
-    let look = use_look();
-    let ink = envelope_colour(&envelope, &look).css();
-    // Two rows of margin so a full-scale envelope does not sit on the
-    // lane divider.
-    let (pad, h) = (2.0, height - 4.0);
-    let y_of = |v: f32| pad + (1.0 - v.clamp(0.0, 1.0)) * h;
-
-    // Linear between points, with the first value held back to the
-    // origin and the last held to the end of the view — REAPER's rule.
-    // Shape (square, bezier) refines this later; the *hold* semantics are
-    // the part a viewer misreads if absent.
+/// An envelope across `at`: linear between points, the first value held
+/// back to the start and the last on to the end (REAPER's rule), a true
+/// 1.2 px line in the slot's ink.
+fn curve_svg(points: &[(f32, f32)], at: kurbo::Rect, pixels_per_second: f32) -> String {
+    if points.is_empty() {
+        return String::new();
+    }
+    let (pad, h) = (2.0, (at.height() - 4.0).max(1.0));
+    let y = |v: f32| at.y0 + pad + (1.0 - f64::from(v.clamp(0.0, 1.0))) * h;
     let mut d = String::new();
-    let mut last_y = None;
-    for (i, (time, value)) in envelope.points.iter().enumerate() {
-        let x = time * pixels_per_second;
-        let y = y_of(*value);
+    for (i, (time, value)) in points.iter().enumerate() {
+        let x = at.x0 + f64::from(*time * pixels_per_second);
         if i == 0 {
-            d.push_str(&format!("M 0 {y:.2} L {x:.2} {y:.2} "));
+            d.push_str(&format!("M{} {} L{} {} ", n(at.x0), n(y(*value)), n(x), n(y(*value))));
         } else {
-            d.push_str(&format!("L {x:.2} {y:.2} "));
-        }
-        last_y = Some(y);
-    }
-    if let Some(y) = last_y {
-        d.push_str(&format!("L {width:.2} {y:.2}"));
-    }
-
-    rsx! {
-        svg {
-            style: "position:absolute; left:0; top:{top}px; display:block; \
-                    width:{width}px; height:{height}px; pointer-events:none;",
-            width: "{width}",
-            height: "{height}",
-            view_box: "0 0 {width} {height}",
-            xmlns: "http://www.w3.org/2000/svg",
-            path {
-                d: "{d}",
-                fill: "none",
-                stroke: "{ink}",
-                stroke_width: "1.2",
-                stroke_opacity: "0.9",
-            }
-            for (i, (time, value)) in envelope.points.iter().enumerate() {
-                rect {
-                    key: "{i}",
-                    x: "{time * pixels_per_second - 2.0}",
-                    y: "{y_of(*value) - 2.0}",
-                    width: "4",
-                    height: "4",
-                    fill: "{ink}",
-                }
-            }
+            d.push_str(&format!("L{} {} ", n(x), n(y(*value))));
         }
     }
+    if let Some((_, value)) = points.last() {
+        d.push_str(&format!("L{} {}", n(at.x1), n(y(*value))));
+    }
+    format!("<path d=\"{d}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\"/>")
 }
 
-/// One automation item on an envelope lane.
-///
-/// REAPER's shape: a translucent block in the envelope's own colour with
-/// a thin header carrying the name (and the pool mark — a pooled
-/// instance edits its siblings, so it must be tellable), the envelope
-/// segment drawn inside the body. The lane's underlying envelope shows
-/// through around it, which is what makes an AI read as a *window onto*
-/// automation rather than a second kind of media item.
+/// An envelope drawn over its track's lane (REAPER's overlay): only the
+/// curve, in the ink the pack's `lane.envelope` gives its own.
 #[component]
-fn AutomationItemBlock(
-    item: AutomationItemView,
-    top: f32,
-    height: f32,
-    pixels_per_second: f32,
-    colour: crate::theme::Color,
-) -> Element {
-    let lane_ground = use_look().lanes.ground.css();
-    let left = item.start * pixels_per_second;
-    let w = (item.length * pixels_per_second).max(8.0);
-    let header_h = 10.0f32;
-    let body_h = (height - header_h - 3.0).max(4.0);
-    let ink = colour.css();
-    let header_bg = colour.shade(-0.55).css();
-    let name = if item.pooled {
-        format!("∞ {}", item.name)
-    } else {
-        item.name.clone()
-    };
-
-    // The segment, in the body's pixel space.
-    let mut d = String::new();
-    for (i, (time, value)) in item.points.iter().enumerate() {
-        let x = (time * pixels_per_second).min(w);
-        let y = (1.0 - value.clamp(0.0, 1.0)) * (body_h - 4.0) + 2.0;
-        d.push_str(if i == 0 { "M" } else { "L" });
-        d.push_str(&format!(" {x:.2} {y:.2} "));
-    }
-
+fn EnvelopeOver(envelope: EnvelopePreview, top: f32, height: f32, width: f32, pixels_per_second: f32) -> Element {
+    let look = use_look();
+    let tint = envelope_colour(&envelope, &look);
+    let lane = painted::draw(&look, "lane.envelope", (width, height), &Values::new().text("lane.name", &envelope.name).color("lane.tint", tint), "over");
+    let ink = lane.slot("curve").map_or_else(|| tint.css(), |(_, ink)| ink.to_owned());
+    let curve = curve_svg(&envelope.points, kurbo::Rect::new(0.0, 0.0, f64::from(width), f64::from(height)), pixels_per_second);
+    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" style=\"display:block\">{curve}</svg>");
     rsx! {
         div {
-            style: "position:absolute; left:{left}px; top:{top + 1.0}px; \
-                    width:{w}px; height:{height - 3.0}px; \
-                    border:1px solid {ink}; border-radius:2px; \
-                    background:{lane_ground}; overflow:hidden;",
-            div {
-                style: "height:{header_h}px; background:{header_bg}; \
-                        font-size:7px; line-height:{header_h}px; padding:0 3px; \
-                        color:{ink}; white-space:nowrap; overflow:hidden; \
-                        font-family:Fira Sans, DejaVu Sans, sans-serif;",
-                "{name}"
-            }
-            svg {
-                style: "display:block;",
-                width: "{w}", height: "{body_h}",
-                view_box: "0 0 {w} {body_h}",
-                xmlns: "http://www.w3.org/2000/svg",
-                path {
-                    d: "{d}",
-                    fill: "none",
-                    stroke: "{ink}",
-                    stroke_width: "1.1",
-                    stroke_opacity: "0.95",
-                }
-            }
+            style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; line-height:0; pointer-events:none; color:{ink};",
+            dangerous_inner_html: "{svg}",
+        }
+    }
+}
+
+/// One automation item on an envelope lane, drawn by `automation.item`: the
+/// item's segment in its `%curve` slot.
+#[component]
+fn AutomationItemBlock(item: AutomationItemView, top: f32, height: f32, pixels_per_second: f32, colour: ::theme::Color) -> Element {
+    let look = use_look();
+    let left = item.start * pixels_per_second;
+    let w = (item.length * pixels_per_second).max(8.0);
+    let values = Values::new().text("item.name", &item.name).flag("automation.pooled", item.pooled).color("lane.tint", colour);
+    let points = item.points.clone();
+    let drawn = painted::draw_with(&look, "automation.item", (w, height - 3.0), &values, &format!("ai{}", item.name), Some(&format!("{pixels_per_second}:{points:?}")), &mut |slot, at| {
+        if slot == "curve" {
+            curve_svg(&points, at, pixels_per_second)
+        } else {
+            String::new()
+        }
+    });
+    rsx! {
+        div {
+            "data-automation-item": "{item.name}",
+            style: "position:absolute; left:{left}px; top:{top + 1.0}px; width:{w}px; height:{height - 3.0}px; line-height:0; pointer-events:none;",
+            dangerous_inner_html: "{drawn.svg}",
         }
     }
 }
@@ -1433,7 +1264,9 @@ pub fn ArrangementView(
     media: Vec<(String, f64)>,
 ) -> Element {
     let look = use_look();
-    let row_w = track_panel_width.map_or(ROW_W, |width| width.clamp(40.0, ROW_W));
+    use_context_provider(painted::PageCache::default);
+    let full_w = panel_width(&look);
+    let row_w = track_panel_width.map_or(full_w, |width| width.clamp(40.0, full_w));
     // A track's name being typed: this window's only, never sent.
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
     // A meter or a key being typed in the song's bands: this window's only.
@@ -1464,7 +1297,7 @@ pub fn ArrangementView(
     // mixer's store and hand their edits to the mixer's `Execute`, which
     // passes them on to this view's.
     use_context_provider(|| {
-        mixer_view::controls::Execute(Callback::new(move |edit: mixer_view_model::Edit| {
+        mixer_store::Execute(Callback::new(move |edit: mixer_view_model::Edit| {
             execute.call(edit.into()).map_err(timeline_view_model::mixer_refusal)
         }))
     });
@@ -1490,7 +1323,7 @@ pub fn ArrangementView(
     let view = timeline.view.clone();
     let pixels_per_second = view.zoom as f32;
     let mut vzoom = use_signal(|| 1.0f32);
-    let row_h = crate::art::geometry::tcp::ROW_H * vzoom();
+    let row_h = crate::tcp::row_height(&look) * vzoom();
 
     let (tracks, depths) = mixer_view_model::visible(&strips, &view.folded);
     let item_list = timeline_view_model::items(&project, Some(&timeline));
@@ -1524,9 +1357,6 @@ pub fn ArrangementView(
             (track, *top, *height)
         })
         .collect();
-    // The fills as the look gives them (a pack sets them see-through); the edges solid.
-    let (selection_fill, selection_edge) = (look.arrange.selection.css(), look.arrange.selection.alpha(0.6).css());
-    let (razor_fill, razor_edge) = (look.arrange.razor.css(), look.arrange.razor.alpha(0.85).css());
     // Each razor area's box: on its track's row, across its time.
     let razor_boxes: Vec<(String, f32, f32, f32, f32)> = timeline
         .presence
@@ -1643,15 +1473,18 @@ pub fn ArrangementView(
         .max(h - RULER_H - BANDS * MARKER_BAND_H);
     let bars = (content_w / bar_px).ceil() as usize + 1;
 
-    let ruler_bg = look.ruler.ground.css();
-    let ruler_ink = look.ruler.ink_dim.css();
-    let rule = look.ruler.rule.css();
-    let bar_line = look.arrange.grid_bar.css();
-    let header_ground = look.chrome.surface_bar.css();
-    let (header_ink, header_chip) = (look.chrome.text_dim.css(), look.chrome.control.css());
-    let header_rule = look.chrome.border.css();
-    let band_ground = look.ruler.region.css();
-    let panel_ground = look.tcp.column.css();
+    // The pack's pictures of what spans the view: the tool bar, the
+    // ruler and its corner, and each band and its name.
+    let header = crate::toolbars::ground(&look, w.max(1.0), HEADER_H);
+    let ruler_corner = painted::draw(&look, "ruler.corner", (row_w, RULER_H), &Values::new(), "ruler-corner");
+    let ruler_ground = painted::draw(&look, "ruler", (content_w, RULER_H), &Values::new(), "ruler");
+    let band = |label: &str| {
+        let values = Values::new().text("band.label", label);
+        (
+            painted::draw(&look, "band.head", (row_w, MARKER_BAND_H), &values, &format!("head-{label}")),
+            painted::draw(&look, "band", (content_w, MARKER_BAND_H), &values, &format!("band-{label}")),
+        )
+    };
     let lanes_ground = look.arrange.ground.css();
 
     let zoom_view = view.clone();
@@ -1839,30 +1672,25 @@ pub fn ArrangementView(
             // Mode dropdown (shows + changes the active mode) + the zoom
             // actions + the keybind profile picker, sharing one header row.
             div {
-                style: "display:flex; flex-direction:row; align-items:center; \
-                        justify-content:space-between; gap:8px; \
-                        background:{header_ground}; \
-                        border-bottom:1px solid {header_rule};",
-                div { style: "display:flex; align-items:center; gap:8px; padding:4px 0 4px 6px;",
+                style: "position:relative; flex:0 0 auto; height:{HEADER_H}px; display:flex; flex-direction:row; align-items:center; \
+                        justify-content:space-between; gap:8px; overflow:hidden;",
+                {picture(&header, 0.0, 0.0)}
+                div { style: "position:relative; display:flex; align-items:center; gap:8px; padding:0 0 0 6px;",
                     // The media browser: the session's files, dragged onto a lane.
                     if !media.is_empty() {
                         div {
                             "data-media-browser": "",
-                            style: "display:flex; align-items:center; gap:4px; font-size:10px; color:{header_ink};",
-                            "Media"
+                            style: "display:flex; align-items:center; gap:4px;",
+                            BrowserHead { label: "Media" }
                             for (file, seconds) in media.iter().cloned() {
                                 {
                                     let name = file.rsplit('/').next().unwrap_or(&file).trim_end_matches(".wav").to_owned();
                                     rsx! {
-                                        div {
+                                        BrowserChip {
                                             key: "{file}",
-                                            "data-media-file": "{name}",
-                                            style: "padding:2px 6px; border-radius:3px; background:{header_chip}; cursor:grab; white-space:nowrap;",
-                                            onmousedown: move |evt: MouseEvent| {
-                                                evt.stop_propagation();
-                                                media_held.set(Some((file.clone(), seconds)));
-                                            },
-                                            "{name}"
+                                            label: name.clone(),
+                                            attribute: "data-media-file",
+                                            onpress: move |_: MouseEvent| media_held.set(Some((file.clone(), seconds))),
                                         }
                                     }
                                 }
@@ -1872,19 +1700,17 @@ pub fn ArrangementView(
                     // The template browser: drag one onto the arrangement.
                     div {
                         "data-template-browser": "",
-                        style: "display:flex; align-items:center; gap:4px; font-size:10px; color:{header_ink};",
-                        "Templates"
+                        style: "display:flex; align-items:center; gap:4px;",
+                        BrowserHead { label: "Templates" }
                         for name in timeline_view_model::templates::OFFERED {
-                            div {
+                            BrowserChip {
                                 key: "{name}",
-                                "data-template": "{name}",
-                                style: "padding:2px 6px; border-radius:3px; background:{header_chip}; cursor:grab; white-space:nowrap;",
-                                onmousedown: move |evt: MouseEvent| {
-                                    evt.stop_propagation();
+                                label: name.to_string(),
+                                attribute: "data-template",
+                                onpress: move |evt: MouseEvent| {
                                     let at = evt.client_coordinates();
                                     template_held.set(Some((name, at.x, at.y)));
                                 },
-                                "{name}"
                             }
                         }
                     }
@@ -2076,16 +1902,15 @@ pub fn ArrangementView(
                         div {
                             style: "display:flex; flex-direction:row; position:sticky; \
                                     top:0; z-index:15; height:{RULER_H}px; \
-                                    width:{row_w + content_w}px; background:{ruler_bg}; \
-                                    border-bottom:1px solid {rule};",
+                                    width:{row_w + content_w}px;",
                             // The corner: sticky to the left WITHIN the
                             // already-sticky-top ruler, so it alone stays
                             // put in both directions — the one patch that
                             // needs to, since it sits over the TCP column.
                             div {
                                 style: "position:sticky; left:0; z-index:2; flex:0 0 auto; \
-                                        width:{row_w}px; height:{RULER_H}px; \
-                                        background:{ruler_bg};",
+                                        width:{row_w}px; height:{RULER_H}px; line-height:0;",
+                                dangerous_inner_html: "{ruler_corner.svg}",
                             }
                             div {
                                 "data-ruler": "time",
@@ -2116,18 +1941,9 @@ pub fn ArrangementView(
                                         }
                                     }
                                 },
+                                {picture(&ruler_ground, 0.0, 0.0)}
                                 for bar in 0..bars {
-                                    div {
-                                        key: "r{bar}",
-                                        "data-bar": "{bar + 1}",
-                                        style: "position:absolute; left:{bar as f32 * bar_px}px; top:0; \
-                                                height:{RULER_H}px; border-left:1px solid {bar_line}; \
-                                                padding-left:4px; font-size:9px; \
-                                                line-height:{RULER_H}px; color:{ruler_ink}; \
-                                                font-family:Fira Sans, DejaVu Sans, sans-serif; \
-                                                pointer-events:none;",
-                                        "{bar + 1}"
-                                    }
+                                    RulerBar { key: "r{bar}", bar, left: bar as f32 * bar_px, width: bar_px, beats: ruler.beats_per_bar.max(1) }
                                 }
                             }
                         }
@@ -2155,22 +1971,17 @@ pub fn ArrangementView(
                             ("markers", "Markers", RULER_H + MARKER_BAND_H),
                         ] {
                             {
+                                let (head, ground) = band(label);
                                 rsx! {
                                 div {
                                     key: "{lane_index}",
                                     style: "display:flex; flex-direction:row; position:sticky; \
                                             top:{lane_top}px; z-index:14; height:{MARKER_BAND_H}px; \
-                                            width:{row_w + content_w}px; \
-                                            background:{band_ground}; \
-                                            border-bottom:1px solid {rule};",
+                                            width:{row_w + content_w}px;",
                                     div {
                                         style: "position:sticky; left:0; z-index:2; flex:0 0 auto; \
-                                                width:{row_w}px; height:{MARKER_BAND_H}px; \
-                                                background:{band_ground}; \
-                                                font-size:9px; color:{ruler_ink}; display:flex; \
-                                                align-items:center; padding-left:4px; \
-                                                font-family:Fira Sans, DejaVu Sans, sans-serif;",
-                                        "{label}"
+                                                width:{row_w}px; height:{MARKER_BAND_H}px; line-height:0;",
+                                        dangerous_inner_html: "{head.svg}",
                                     }
                                     div {
                                         style: "position:relative; flex:1 1 auto; overflow:hidden; cursor:text;",
@@ -2178,54 +1989,33 @@ pub fn ArrangementView(
                                             let x = evt.element_coordinates().x as f32;
                                             run(Some(gesture::seek(x, pixels_per_second)));
                                         },
+                                        {picture(&ground, 0.0, 0.0)}
                                         if lane_index == "regions" {
                                             for region in regions.iter() {
                                                 {
                                                     let start = region.time_range.start.seconds().unwrap_or(0.0) as f32;
                                                     let end = region.time_range.end.seconds().unwrap_or(0.0) as f32;
-                                                    let left = start * pixels_per_second;
-                                                    let w = ((end - start) * pixels_per_second).max(2.0);
-                                                    let ground = region.color.map_or(look.ruler.region, rgb);
-                                                    let (bg, region_ink) = (ground.css(), ink_on(&look, ground));
                                                     rsx! {
-                                                        div {
+                                                        Mark {
                                                             key: "region-{region.id:?}",
-                                                            title: "{region.name}",
-                                                            style: "position:absolute; left:{left}px; top:2px; \
-                                                                    width:{w}px; height:{MARKER_BAND_H - 4.0}px; \
-                                                                    background:{bg}; border-radius:2px; \
-                                                                    overflow:hidden; white-space:nowrap; \
-                                                                    font-size:9px; font-weight:600; color:{region_ink}; \
-                                                                    padding:0 4px; line-height:{MARKER_BAND_H - 4.0}px; \
-                                                                    font-family:Fira Sans, DejaVu Sans, sans-serif; \
-                                                                    pointer-events:none;",
-                                                            "{region.name}"
+                                                            role: "band.region",
+                                                            label: region.name.clone(),
+                                                            color: region.color,
+                                                            left: start * pixels_per_second,
+                                                            width: ((end - start) * pixels_per_second).max(2.0),
                                                         }
                                                     }
                                                 }
                                             }
                                         } else {
                                             for marker in markers.iter() {
-                                                {
-                                                    let pos = marker.position.seconds().unwrap_or(0.0) as f32;
-                                                    let left = pos * pixels_per_second;
-                                                    let ground = marker.color.map_or(look.ruler.marker, rgb);
-                                                    let (bg, marker_ink) = (ground.css(), ink_on(&look, ground));
-                                                    rsx! {
-                                                        div {
-                                                            key: "marker-{marker.id:?}",
-                                                            title: "{marker.name}",
-                                                            style: "position:absolute; left:{left}px; top:2px; \
-                                                                    max-width:120px; height:{MARKER_BAND_H - 4.0}px; \
-                                                                    background:{bg}; border-radius:2px; \
-                                                                    overflow:hidden; white-space:nowrap; \
-                                                                    font-size:9px; font-weight:600; color:{marker_ink}; \
-                                                                    padding:0 4px; line-height:{MARKER_BAND_H - 4.0}px; \
-                                                                    font-family:Fira Sans, DejaVu Sans, sans-serif; \
-                                                                    pointer-events:none;",
-                                                            "{marker.name}"
-                                                        }
-                                                    }
+                                                Mark {
+                                                    key: "marker-{marker.id:?}",
+                                                    role: "band.marker",
+                                                    label: marker.name.clone(),
+                                                    color: marker.color,
+                                                    left: marker.position.seconds().unwrap_or(0.0) as f32 * pixels_per_second,
+                                                    width: chip_width(&marker.name).min(120.0),
                                                 }
                                             }
                                         }
@@ -2272,7 +2062,7 @@ pub fn ArrangementView(
                         div {
                             "data-tcp": "",
                             style: "position:sticky; left:0; z-index:10; width:{row_w}px; overflow:hidden; \
-                                    background:{panel_ground};",
+                                    background:{lanes_ground};",
                             for (kind , _ , row_height) in plan.iter().copied() {
                                 match kind {
                                     ArrangeRowKind::Track(i) => rsx! {
@@ -2366,6 +2156,7 @@ pub fn ArrangementView(
                                                 height: row_height,
                                                 fx_param,
                                                 armed: true,
+                                                tint: envelope_colour(&view.envelope, &look),
                                             }
                                         }
                                     }
@@ -2373,13 +2164,11 @@ pub fn ArrangementView(
                             }
                             // The empty space under the last track: a
                             // double-click adds a track (REAPER's).
-                            div {
-                                "data-tcp-empty": "",
-                                style: "width:{row_w}px; height:{(h - RULER_H - BANDS * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H)}px; \
-                                        background:{look.chrome.surface_deep.css()};",
-                                ondoubleclick: {
+                            EmptyPanel {
+                                height: (h - HEADER_H - RULER_H - BANDS * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H),
+                                onadd: {
                                     let project = project.clone();
-                                    move |_| run(Some(gesture::add_track(&project)))
+                                    move |()| run(Some(gesture::add_track(&project)))
                                 },
                             }
                         }
@@ -2392,25 +2181,25 @@ pub fn ArrangementView(
                             style: "position:absolute; left:{row_w}px; top:{RULER_H + BANDS * MARKER_BAND_H}px;",
                             // This person's razor areas: a tinted box on each
                             // track's row, the pointer passing through to the lanes.
-                            for (n, (name, left, top, width, height)) in razor_boxes.iter().cloned().enumerate() {
+                            for (n, (name, left, top, width, height), drawn) in razor_boxes.iter().cloned().enumerate().map(|(n, b)| { let drawn = painted::draw(&look, "razor", (b.3, b.4), &Values::new(), &format!("razor{n}")); (n, b, drawn) }) {
                                 div {
                                     key: "razor{n}",
                                     "data-razor": "{n}",
                                     "data-track-name": "{name}",
                                     style: "position:absolute; left:{left}px; top:{top}px; width:{width}px; height:{height}px; \
-                                            background:{razor_fill}; border:1px solid {razor_edge}; \
-                                            box-sizing:border-box; pointer-events:none; z-index:6;",
+                                            line-height:0; pointer-events:none; z-index:6;",
+                                    dangerous_inner_html: "{drawn.svg}",
                                 }
                             }
                             // This person's time selection, over every lane: a
                             // light band the pointer passes through.
-                            if let Some(range) = timeline.presence.time_selection {
+                            if let Some((range, drawn)) = timeline.presence.time_selection.map(|range| (range, painted::draw(&look, "selection.time", (((range.end - range.start) as f32 * pixels_per_second).max(1.0), content_h), &Values::new(), "selection"))) {
                                 div {
                                     "data-time-selection": "{range.start:.3}-{range.end:.3}",
                                     style: "position:absolute; left:{range.start as f32 * pixels_per_second}px; top:0; \
                                             width:{((range.end - range.start) as f32 * pixels_per_second).max(1.0)}px; height:{content_h}px; \
-                                            background:{selection_fill}; border-left:1px solid {selection_edge}; \
-                                            border-right:1px solid {selection_edge}; pointer-events:none; z-index:5;",
+                                            line-height:0; pointer-events:none; z-index:5;",
+                                    dangerous_inner_html: "{drawn.svg}",
                                 }
                             }
                             ArrangeCanvas {
@@ -2429,6 +2218,10 @@ pub fn ArrangementView(
                                 },
                                 envelopes: HashMap::new(),
                                 env_lanes: env_lanes_snapshot,
+                                // What's on screen: the view's scroll and the
+                                // lanes' box. Rows and items outside it (and an
+                                // overscan) aren't mounted.
+                                viewport: Some(((view.scroll * view.zoom) as f32, view.top as f32, arrange_w, h)),
                                 width: content_w,
                                 height: content_h,
                                 pixels_per_second,
@@ -2545,60 +2338,65 @@ fn SongBands(
     on_chords: EventHandler<f64>,
 ) -> Element {
     let look = use_look();
-    let (ground, ink, rule) = (look.ruler.ground.css(), look.ruler.ink_dim.css(), look.ruler.rule.css());
-    // A tempo, a meter and a key: each its own chip colour from the look.
-    let (tempo_chip, meter_chip, key_chip) = (look.ruler.region.css(), look.chrome.control_active.css(), look.chrome.accent.shade(-0.35).css());
-    let chord_chip = look.ruler.marker.shade(-0.3).css();
-    let typed = |what: &song_lanes::Retype| retyping.as_ref().filter(|r| &r.what == what).map(|r| format!("{}|", r.typed));
-    let band = |n: f32| format!(
-        "display:flex; flex-direction:row; position:sticky; top:{}px; z-index:14; height:{MARKER_BAND_H}px; width:{}px; background:{ground}; border-bottom:1px solid {rule};",
-        top + n * MARKER_BAND_H,
-        row_w + content_w
-    );
-    let label = format!(
-        "position:sticky; left:0; z-index:2; flex:0 0 auto; width:{row_w}px; height:{MARKER_BAND_H}px; background:{ground}; font-size:9px; color:{ink}; display:flex; align-items:center; padding-left:4px; font-family:Fira Sans, DejaVu Sans, sans-serif;"
-    );
-    let chip = |left: f32, colour: &str| format!(
-        "position:absolute; left:{left}px; top:2px; height:{}px; line-height:{}px; padding:0 4px; border-radius:2px; background:{colour}; color:#fff; font-size:9px; font-weight:600; white-space:nowrap; font-family:Fira Sans, DejaVu Sans, sans-serif;",
-        MARKER_BAND_H - 4.0,
-        MARKER_BAND_H - 4.0
-    );
+    let typed = |what: &song_lanes::Retype| retyping.as_ref().filter(|r| &r.what == what).map(|r| r.typed.clone());
+    let band = |n: f32| {
+        format!(
+            "display:flex; flex-direction:row; position:sticky; top:{}px; z-index:14; height:{MARKER_BAND_H}px; width:{}px;",
+            top + n * MARKER_BAND_H,
+            row_w + content_w
+        )
+    };
+    let head = format!("position:sticky; left:0; z-index:2; flex:0 0 auto; width:{row_w}px; height:{MARKER_BAND_H}px; line-height:0;");
+    let pictures = |label: &str| {
+        let values = Values::new().text("band.label", label);
+        (
+            painted::draw(&look, "band.head", (row_w, MARKER_BAND_H), &values, &format!("head-{label}")),
+            painted::draw(&look, "band", (content_w, MARKER_BAND_H), &values, &format!("band-{label}")),
+        )
+    };
+    let (tempo_head, tempo_band) = pictures("Tempo");
+    let (key_head, key_band) = pictures("Key");
+    let (chord_head, chord_band) = pictures("Chords");
     rsx! {
         div { style: "{band(0.0)}",
-            div { style: "{label}", "Tempo" }
+            div { style: "{head}", dangerous_inner_html: "{tempo_head.svg}" }
             div {
                 "data-song-band": "tempo",
                 style: "position:relative; flex:1 1 auto; overflow:hidden;",
                 ondoubleclick: move |evt: MouseEvent| on_add_tempo.call(song_lanes::on_bar(evt.element_coordinates().x / f64::from(pixels_per_second.max(f32::EPSILON)), bar_seconds)),
+                {picture(&tempo_band, 0.0, 0.0)}
                 for mark in tempo.iter() {
                     {
                         let what = song_lanes::Retype::Signature { index: mark.index };
-                        let meter = typed(&what).unwrap_or_else(|| format!("{}/{}", mark.signature.numerator, mark.signature.denominator));
-                        let bpm_shown = typed(&song_lanes::Retype::Tempo { index: mark.index }).unwrap_or_else(|| format!("{:.0}", mark.bpm));
+                        let tempo_what = song_lanes::Retype::Tempo { index: mark.index };
+                        let (meter, meter_typing) = typed(&what).map_or_else(|| (format!("{}/{}", mark.signature.numerator, mark.signature.denominator), false), |t| (t, true));
+                        let (bpm, bpm_typing) = typed(&tempo_what).map_or_else(|| (format!("{:.0}", mark.bpm), false), |t| (t, true));
                         let left = mark.at as f32 * pixels_per_second;
+                        let number = mark.index.map_or(0, |i| i + 1);
                         rsx! {
-                            div {
+                            Chip {
                                 key: "t{mark.at}",
-                                "data-tempo-point": "{mark.index.map_or(0, |i| i + 1)}",
-                                "data-at": "{mark.at:.3}",
-                                style: "{chip(left, &tempo_chip)}",
-                                ondoubleclick: {
-                                    let what = song_lanes::Retype::Tempo { index: mark.index };
-                                    move |evt: MouseEvent| {
-                                        evt.stop_propagation();
-                                        on_retype.call(what.clone());
-                                    }
+                                role: "band.tempo",
+                                text: bpm,
+                                typing: bpm_typing,
+                                left,
+                                attribute: ("data-tempo-point", number.to_string()),
+                                at: format!("{:.3}", mark.at),
+                                ondoubleclick: move |evt: MouseEvent| {
+                                    evt.stop_propagation();
+                                    on_retype.call(tempo_what.clone());
                                 },
-                                "{bpm_shown}"
                             }
-                            div {
-                                "data-signature": "{mark.index.map_or(0, |i| i + 1)}",
-                                style: "{chip(left + 30.0, &meter_chip)}",
+                            Chip {
+                                role: "band.signature",
+                                text: meter,
+                                typing: meter_typing,
+                                left: left + 30.0,
+                                attribute: ("data-signature", number.to_string()),
                                 ondoubleclick: move |evt: MouseEvent| {
                                     evt.stop_propagation();
                                     on_retype.call(what.clone());
                                 },
-                                "{meter}"
                             }
                         }
                     }
@@ -2606,7 +2404,7 @@ fn SongBands(
             }
         }
         div { style: "{band(1.0)}",
-            div { style: "{label}", "Key" }
+            div { style: "{head}", dangerous_inner_html: "{key_head.svg}" }
             div {
                 "data-song-band": "key",
                 style: "position:relative; flex:1 1 auto; overflow:hidden;",
@@ -2614,50 +2412,134 @@ fn SongBands(
                     let at = song_lanes::on_bar(evt.element_coordinates().x / f64::from(pixels_per_second.max(f32::EPSILON)), bar_seconds);
                     on_retype.call(song_lanes::Retype::Key { at });
                 },
+                {picture(&key_band, 0.0, 0.0)}
                 for mark in keys.iter() {
-                    div {
-                        key: "k{mark.at}",
-                        "data-key": "{mark.name}",
-                        style: "{chip(mark.at as f32 * pixels_per_second, &key_chip)} pointer-events:none;",
-                        "{mark.name}"
-                    }
+                    Chip { key: "k{mark.at}", role: "band.key", text: mark.name.clone(), left: mark.at as f32 * pixels_per_second, attribute: ("data-key", mark.name.clone()) }
                 }
-                if let Some(typing) = retyping.as_ref().and_then(|r| match r.what { song_lanes::Retype::Key { at } => Some((at, r.typed.clone())), _ => None }) {
-                    div {
-                        "data-key-typing": "",
-                        style: "{chip(typing.0 as f32 * pixels_per_second, &key_chip)} pointer-events:none;",
-                        "{typing.1}|"
-                    }
+                if let Some((at, typed)) = retyping.as_ref().and_then(|r| match r.what { song_lanes::Retype::Key { at } => Some((at, r.typed.clone())), _ => None }) {
+                    Chip { role: "band.key", text: typed, typing: true, left: at as f32 * pixels_per_second, attribute: ("data-key-typing", String::new()) }
                 }
             }
         }
         div { style: "{band(2.0)}",
-            div { style: "{label}", "Chords" }
+            div { style: "{head}", dangerous_inner_html: "{chord_head.svg}" }
             div {
                 "data-song-band": "chords",
                 style: "position:relative; flex:1 1 auto; overflow:hidden;",
                 ondoubleclick: move |evt: MouseEvent| on_chords.call(f64::from(evt.element_coordinates().x as f32 / pixels_per_second.max(f32::EPSILON))),
+                {picture(&chord_band, 0.0, 0.0)}
                 for (n, chord) in chords.iter().enumerate() {
-                    div {
-                        key: "c{n}",
-                        "data-chord": "{chord.name}",
-                        "data-chord-bar": "{chord.bar}",
-                        style: "{chip(chord.start as f32 * pixels_per_second, &chord_chip)} pointer-events:none;",
-                        "{chord.name}"
-                    }
+                    Chip { key: "c{n}", role: "band.chord", text: chord.name.clone(), left: chord.start as f32 * pixels_per_second, attribute: ("data-chord", chord.name.clone()), bar: Some(chord.bar) }
                 }
                 if let Some((at, typed)) = retyping.as_ref().and_then(|r| match r.what {
                     song_lanes::Retype::Chords => Some((0.0, r.typed.clone())),
                     song_lanes::Retype::Chord { at, .. } => Some((at, r.typed.clone())),
                     _ => None,
                 }) {
-                    div {
-                        "data-chords-typing": "",
-                        style: "{chip(at as f32 * pixels_per_second, &chord_chip)} pointer-events:none;",
-                        "{typed}|"
-                    }
+                    Chip { role: "band.chord", text: typed, typing: true, left: at as f32 * pixels_per_second, attribute: ("data-chords-typing", String::new()) }
                 }
             }
+        }
+    }
+}
+
+/// How wide a chip is for its text: about 6 px a character at the pages'
+/// 9 px semibold, and its padding.
+fn chip_width(text: &str) -> f32 {
+    text.chars().count() as f32 * 6.0 + 10.0
+}
+
+/// A mark on a song band (a tempo, a meter, a key, a chord), drawn by its
+/// page; `attribute` is the `data-` name a script finds it by.
+#[component]
+fn Chip(
+    role: &'static str,
+    text: String,
+    #[props(default)] typing: bool,
+    left: f32,
+    attribute: (&'static str, String),
+    /// A tempo point's time (`data-at`).
+    #[props(default)]
+    at: Option<String>,
+    /// A chord's bar (`data-chord-bar`).
+    #[props(default)]
+    bar: Option<u32>,
+    #[props(default)] ondoubleclick: Option<EventHandler<MouseEvent>>,
+) -> Element {
+    let look = use_look();
+    let width = chip_width(&text) + if typing { 6.0 } else { 0.0 };
+    let drawn = painted::draw(&look, role, (width, MARKER_BAND_H - 4.0), &Values::new().text("mark.text", &text).flag("mark.typing", typing), &format!("{role}-{left}"));
+    let (name, value) = attribute;
+    let pointer = if ondoubleclick.is_some() { "auto" } else { "none" };
+    rsx! {
+        div {
+            "data-tempo-point": if name == "data-tempo-point" { "{value}" },
+            "data-signature": if name == "data-signature" { "{value}" },
+            "data-key": if name == "data-key" { "{value}" },
+            "data-key-typing": if name == "data-key-typing" { "" },
+            "data-chord": if name == "data-chord" { "{value}" },
+            "data-chords-typing": if name == "data-chords-typing" { "" },
+            "data-chord-bar": bar.map(|bar| bar.to_string()),
+            "data-at": at,
+            style: "position:absolute; left:{left}px; top:2px; width:{width}px; height:{MARKER_BAND_H - 4.0}px; line-height:0; pointer-events:{pointer};",
+            ondoubleclick: move |evt| {
+                if let Some(handler) = ondoubleclick {
+                    handler.call(evt);
+                }
+            },
+            dangerous_inner_html: "{drawn.svg}",
+        }
+    }
+}
+
+/// A region or a marker on its band, drawn by `band.region` or
+/// `band.marker`, its own colour when it has one.
+#[component]
+fn Mark(role: &'static str, label: String, color: Option<u32>, left: f32, width: f32) -> Element {
+    let look = use_look();
+    let values = Values::new()
+        .text("marker.label", &label)
+        .flag("marker.has_color", color.is_some())
+        .color("marker.color", color.map_or(look.ruler.marker, rgb));
+    let drawn = painted::draw(&look, role, (width, MARKER_BAND_H - 4.0), &values, &format!("{role}-{left}"));
+    rsx! {
+        div {
+            title: "{label}",
+            style: "position:absolute; left:{left}px; top:2px; width:{width}px; height:{MARKER_BAND_H - 4.0}px; line-height:0; pointer-events:none;",
+            dangerous_inner_html: "{drawn.svg}",
+        }
+    }
+}
+
+/// A browser's name in the tool bar, drawn by `browser.head`.
+#[component]
+fn BrowserHead(label: &'static str) -> Element {
+    let look = use_look();
+    let width = chip_width(label) + 4.0;
+    let drawn = painted::draw(&look, "browser.head", (width, 20.0), &Values::new().text("band.label", label), &format!("head-{label}"));
+    rsx! {
+        div { style: "position:relative; flex:0 0 auto; width:{width}px; height:20px; line-height:0;", dangerous_inner_html: "{drawn.svg}" }
+    }
+}
+
+/// A file or template in a browser, drawn by `browser.chip`: pressed, it's
+/// picked up to be let go over the lanes. `attribute` says which browser's
+/// (`data-media-file` or `data-template`).
+#[component]
+fn BrowserChip(label: String, attribute: &'static str, onpress: EventHandler<MouseEvent>) -> Element {
+    let look = use_look();
+    let width = chip_width(&label) + 6.0;
+    let drawn = painted::draw(&look, "browser.chip", (width, 18.0), &Values::new().text("chip.label", &label), &format!("chip-{label}"));
+    rsx! {
+        div {
+            "data-media-file": if attribute == "data-media-file" { "{label}" },
+            "data-template": if attribute == "data-template" { "{label}" },
+            style: "position:relative; flex:0 0 auto; width:{width}px; height:18px; line-height:0; cursor:grab;",
+            onmousedown: move |evt: MouseEvent| {
+                evt.stop_propagation();
+                onpress.call(evt);
+            },
+            dangerous_inner_html: "{drawn.svg}",
         }
     }
 }

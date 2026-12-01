@@ -105,6 +105,11 @@ pub enum Does {
     Panel { name: String, open: bool },
     /// The named action, not through the UI: badged and counted.
     Action { name: String, args: String },
+    /// A theme pack's file written while the windows run (`name`: its path
+    /// in the themes folder; `text`: what it holds, empty to take it
+    /// away): live reload, filmed. Every file a run writes is taken away
+    /// when it ends.
+    Edit { file: String, text: String },
     Wait,
 }
 
@@ -189,6 +194,7 @@ impl Script {
                 "open" | "close" => Does::Panel { name: need(&step.name, "name")?, open: step.does == "open" },
                 "action" => Does::Action { name: need(&step.name, "name")?, args: step.args.clone().unwrap_or_else(|| "{}".into()) },
                 "wait" => Does::Wait,
+                "edit" => Does::Edit { file: need(&step.name, "name")?, text: step.text.clone().unwrap_or_default() },
                 other => return Err(bad(&format!("`does {other}` isn't something a person does here"))),
             };
             let lasts = step.lasts.unwrap_or(match does {
@@ -197,7 +203,8 @@ impl Script {
                 _ => 0.0,
             });
             let says = step.says.clone().unwrap_or_else(|| describe(&does));
-            let must_change = !matches!(does, Does::Wait | Does::Action { .. }) && step.quiet != Some(true);
+            // An edit changes the look, not the document, the presence or the view.
+            let must_change = !matches!(does, Does::Wait | Does::Action { .. } | Does::Edit { .. }) && step.quiet != Some(true);
             planned.push(Planned {
                 fallback: step.or_action.clone().map(|name| (name, step.or_args.clone().unwrap_or_else(|| "{}".into()))),
                 hold: step.hold.clone().unwrap_or_default(),
@@ -232,6 +239,7 @@ pub fn describe(does: &Does) -> String {
         Does::Panel { name, open: false } => format!("close the {name}"),
         Does::Action { name, .. } => format!("{name} (via action)"),
         Does::Wait => "wait".into(),
+        Does::Edit { file, .. } => format!("edit {file}"),
     }
 }
 

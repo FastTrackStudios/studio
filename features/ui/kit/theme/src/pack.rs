@@ -291,7 +291,20 @@ pub fn from_sources(manifest: &str, files: &[(&str, &str)], name: Option<&str>) 
     themes.sort_by(|a, b| a.name.cmp(&b.name));
     let pack = Pack { name: pack_name.clone(), title: manifest.title.unwrap_or_default(), root: PathBuf::new(), themes };
     let def = pack.theme(name)?.clone();
-    // A layer is a file, or a folder whose files come in name order.
+    let chosen = chosen(&def, files);
+    if chosen.is_empty() {
+        return Err(Error::Empty(def.name));
+    }
+    let theme = Theme::from_sources(&chosen, crate::spec::schema(), def.mode.as_deref())
+        .map_err(|errors| Error::Compile(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")))?;
+    Ok((pack_name, (def, theme)))
+}
+
+/// The files of `files` (each by its path in the pack) that theme `def`'s
+/// layers come to, in layering order: a layer is a file, or a folder whose
+/// files come in name order.
+#[must_use]
+pub fn chosen<'a>(def: &ThemeDef, files: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
     let mut chosen: Vec<(&str, &str)> = Vec::new();
     for layer in &def.layers {
         let layer = layer.to_string_lossy();
@@ -303,12 +316,7 @@ pub fn from_sources(manifest: &str, files: &[(&str, &str)], name: Option<&str>) 
         inside.sort_by(|a, b| a.0.cmp(b.0));
         chosen.extend(inside);
     }
-    if chosen.is_empty() {
-        return Err(Error::Empty(def.name));
-    }
-    let theme = Theme::from_sources(&chosen, crate::spec::schema(), def.mode.as_deref())
-        .map_err(|errors| Error::Compile(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")))?;
-    Ok((pack_name, (def, theme)))
+    chosen
 }
 
 impl ThemeDef {

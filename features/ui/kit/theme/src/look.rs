@@ -23,6 +23,7 @@ use std::sync::{Arc, OnceLock};
 use frame::theme::runtime::{Theme, Value};
 
 use crate::pack::{self, Pack};
+use crate::pages::Pages;
 use crate::spec::{self, Kind};
 use crate::tokens::{Resolved, Tokens};
 
@@ -707,6 +708,13 @@ pub struct Look {
     /// The pack's `vectors/` folder, when it has one: drawn art a view may
     /// use in place of its own (a knob, a fader cap).
     pub vectors: Option<PathBuf>,
+    /// The pack's pages over FTS's: what the views draw every row, item,
+    /// band and control from ([`crate::pages`]).
+    pub pages: Pages,
+    /// The pack's folder and the files its theme is made of, when it was
+    /// read from disk (a built-in pack's are in the app): what live reload
+    /// watches ([`crate::Watch`]) and reads again.
+    pub source: Option<(PathBuf, Vec<PathBuf>)>,
     /// Every colour by its token, for what names a token (the MIDI
     /// editor's view model says which hue, by token).
     by_token: BTreeMap<&'static str, Color>,
@@ -784,6 +792,8 @@ impl Look {
             progress: Progress::read(&mut r, base.map(|b| &b.progress)),
             automation: Automation::read(&mut r, base.map(|b| &b.automation)),
             vectors: None,
+            pages: Pages::fts(),
+            source: None,
             by_token: BTreeMap::new(),
         };
         if !r.errors.is_empty() {
@@ -802,8 +812,16 @@ impl Look {
     pub fn open(folder: &Path, theme: Option<&str>, base: Option<&Look>) -> Result<Look, LookError> {
         let pack = Pack::open(folder)?;
         let def = pack.theme(theme)?;
-        let compiled = def.compile()?;
-        let mut look = Look::read(&compiled, base)?;
+        // A pack is only what it changes: its pages may place FTS's
+        // components, so it may not compile alone. Its tokens are then read
+        // from it layered over FTS (a token it leaves out is still `base`'s).
+        let pages = pages_of(&pack::files(&def.layers), def.mode.as_deref())?;
+        let mut look = match def.compile() {
+            Ok(compiled) => Look::read(&compiled, base)?,
+            Err(alone) => Look::read(pages.theme_of("tcp.row").ok_or(LookError::Pack(alone))?, base)?,
+        };
+        look.pages = pages;
+        look.source = Some((folder.to_owned(), def.layers.clone()));
         look.name.clone_from(&def.name);
         look.title.clone_from(&def.title);
         look.pack.clone_from(&pack.name);
@@ -821,6 +839,10 @@ impl Look {
     pub fn from_sources(manifest: &str, files: &[(&str, &str)], theme: Option<&str>, base: Option<&Look>) -> Result<Look, LookError> {
         let (pack, def) = pack::from_sources(manifest, files, theme)?;
         let mut look = Look::read(&def.1, base)?;
+        // FTS's own pages are the base every look already has.
+        if manifest != fts_theme::MANIFEST {
+            look.pages = Pages::compile(&pack::chosen(&def.0, files), def.0.mode.as_deref()).map_err(|why| LookError::Pack(pack::Error::Compile(why)))?;
+        }
         look.name = def.0.name;
         look.title = def.0.title;
         look.pack = pack;
@@ -844,6 +866,42 @@ impl Look {
         .clone()
     }
 
+    /// This look read again from its pack's files, as they are now: what a
+    /// window shows after a file it's drawn from changed. `None` for a look
+    /// built into the app.
+    ///
+    /// # Errors
+    /// As [`Look::open`]: the window keeps the look it has.
+    pub fn reopen(&self) -> Option<Result<Look, LookError>> {
+        let (folder, _) = self.source.as_ref()?;
+        Some(Look::open(folder, Some(&self.name), Some(&Look::fts())))
+    }
+
+    /// FTS read from its folder rather than from the app, once: in a
+    /// development build when the source tree is there (`fts_theme::FOLDER`),
+    /// or wherever `STUDIO_FTS` says (`built-in`: never). A look read from
+    /// files is one a window watches, so editing FTS's files redraws it with
+    /// no rebuild. `None`: the built-in pack ([`Look::fts`]).
+    #[must_use]
+    pub fn fts_here() -> Option<Arc<Look>> {
+        // layout:allow(static) FTS read from its folder once: a window that opens on it watches its files from then on
+        static HERE: OnceLock<Option<Arc<Look>>> = OnceLock::new();
+        HERE.get_or_init(|| {
+            let folder = match std::env::var_os("STUDIO_FTS") {
+                Some(said) if said == "built-in" => return None,
+                Some(said) => PathBuf::from(said),
+                None if cfg!(debug_assertions) => PathBuf::from(fts_theme::FOLDER),
+                None => return None,
+            };
+            if !folder.join(pack::MANIFEST).is_file() {
+                return None;
+            }
+            // A folder that doesn't read: the built-in pack, as if it weren't there.
+            Look::open(&folder, Some(fts_theme::THEME), None).ok().map(Arc::new)
+        })
+        .clone()
+    }
+
     /// The look a window asks for by pack and theme: the built-in pack
     /// (`fts`), else the pack in `themes` (the folder people add packs to)
     /// named `pack` or `studio-<pack>-theme`, read over the default.
@@ -853,6 +911,7 @@ impl Look {
     pub fn find(themes: Option<&Path>, pack: &str, theme: Option<&str>) -> Result<Arc<Look>, LookError> {
         let fts = Look::fts();
         if pack == fts_theme::NAME {
+            let fts = Look::fts_here().unwrap_or(fts);
             return match theme {
                 None => Ok(fts),
                 Some(name) if name == fts_theme::THEME => Ok(fts),
@@ -966,6 +1025,17 @@ impl Look {
             Some(c) => c,
         }
     }
+}
+
+/// The pages of a pack's `files` (on disk) over FTS's, in `mode`.
+fn pages_of(files: &[PathBuf], mode: Option<&str>) -> Result<Pages, LookError> {
+    let mut sources = Vec::with_capacity(files.len());
+    for path in files {
+        let text = std::fs::read_to_string(path).map_err(|e| LookError::Pack(pack::Error::Io(path.clone(), e)))?;
+        sources.push((path.display().to_string(), text));
+    }
+    let sources: Vec<(&str, &str)> = sources.iter().map(|(label, text)| (label.as_str(), text.as_str())).collect();
+    Pages::compile(&sources, mode).map_err(|why| LookError::Pack(pack::Error::Compile(why)))
 }
 
 /// Whether a token name is one the spec has (for a test that the look and

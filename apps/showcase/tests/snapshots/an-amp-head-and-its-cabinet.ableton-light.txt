@@ -1,0 +1,40 @@
+                  div [data-layer=Amp data-form=amp_head] @8,444 1032x217
+                      span [] @15,451 23x16 "Amp"
+                      button [data-lane-form=Amp] @44,451 52x16 "amp_head"
+                      button [data-lane-mute=Amp] @102,451 25x16 "Mute"
+                      span [] @133,451 39x16 "→ Rack"
+                      div [data-meter=Amp] @178,456 60x6
+                      button [data-save-layer=Amp] @244,451 51x16 "Save layer"
+                      button [data-remove-layer=Amp] @301,451 7x16 "×"
+                      div [data-module=] @15,473 788x181
+                        div [data-block=2 data-block-named=Amp data-processor=fts:amp-sim data-face=own] @15,473 390x181
+                            span [data-block-name=2] @20,478 23x17 "Amp"
+                            button [data-block-bypass=2] @47,478 15x17 "On"
+                            button [data-group=2] @66,478 30x17 "Group"
+                            button [data-save-block=2] @100,478 25x17 "Save"
+                            button [data-remove-block=2] @129,478 7x17 "×"
+                          div [data-form=amp_head data-design=Amp] @20,499 380x150
+                                span [] @39,520 33x18 "Amp"
+                              div [data-face-display=] @199,514 160x30
+                                div [] @200,515 160x30 "gain and tone: the capture's"
+                              div [data-face-bypass=on] @369,523 12x12
+                              div [data-knob=input_db data-value=0.0 dB] @39,566 54x65
+                                span [] @46,566 41x13 "Input Gain"
+                                span [] @53,617 26x14 "0.0 dB"
+                              div [data-knob=output_db data-value=0.0 dB] @105,566 54x65
+                                span [] @108,566 48x13 "Output Gain"
+                                span [] @119,617 26x14 "0.0 dB"
+                        div [data-block=3 data-block-named=Cab data-processor=fts:cab data-face=own] @413,473 390x181
+                            span [data-block-name=3] @418,478 20x17 "Cab"
+                            button [data-block-bypass=3] @442,478 15x17 "On"
+                            button [data-group=3] @461,478 30x17 "Group"
+                            button [data-save-block=3] @495,478 25x17 "Save"
+                            button [data-remove-block=3] @524,478 7x17 "×"
+                          div [data-form=amp_head data-design=Cab] @418,499 380x150
+                                span [] @437,520 31x18 "Cab"
+                              div [data-face-display=] @597,514 160x30
+                              div [data-face-bypass=on] @767,523 12x12
+                              div [data-knob=level data-value=0.0 dB] @437,566 54x65
+                                span [] @453,566 22x13 "Level"
+                                span [] @451,617 26x14 "0.0 dB"
+                      div [data-lane-end=Amp] @811,543 40x40

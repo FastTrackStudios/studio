@@ -114,13 +114,13 @@ Every shot is made by `just gallery` (the shots are `apps/showcase/gallery.styx`
 
 | studio | ableton | ableton-light | pro-tools | pro-tools-classic |
 |---|---|---|---|---|
-| *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+| ![Signal, played live (studio)](studio/signal-played-live.png) | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
 
 ### A chain played live
 
 | studio | ableton | ableton-light | pro-tools | pro-tools-classic |
 |---|---|---|---|---|
-| *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+| ![A chain played live (studio)](studio/a-chain-played-live.png) | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
 
 ### An amp head and its cabinet
 

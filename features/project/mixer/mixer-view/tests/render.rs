@@ -73,9 +73,9 @@ fn every_track_gets_a_strip_with_its_values() {
     for name in ["Drums", "Kick", "Snare", "Bass"] {
         assert!(html.contains(name), "{name} is on its plate");
     }
-    // The kick's readout, half the gain: −6 dB; the others at unity.
-    assert!(html.contains(">-6.0<"), "the kick reads -6.0");
-    assert!(html.contains(">0.0<"), "unity reads 0.0");
+    // (The dB readout is the pack's to show: FTS's strip shows it while the
+    // fader is held. What the strip hands it is held in `components::strip`'s
+    // own test.)
     // The bass's input field names its input.
     assert!(html.contains("Input 3"));
     assert!(html.contains("No input"));
@@ -103,6 +103,7 @@ fn a_short_mixer_drops_the_input_section_as_reaper_does() {
     }
     let html = render(app);
     assert!(html.contains("data-testid=\"mcp-4\""));
+    // FTS's strip (the base pack, REAPER's shape) drops it below 340 px.
     assert!(!html.contains("Input 3"), "no room for the input field");
 }
 

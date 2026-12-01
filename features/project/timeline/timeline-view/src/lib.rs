@@ -20,13 +20,9 @@
 //! (Blitz widget) arrangement's canvas, and `views/arrangement`; see the
 //! port's report.
 
-// The kit and the mixer's controls, under the paths this code was written
-// against (`crate::art`, `crate::theme`, `crate::theming`, `crate::controls`).
-use audio_controls::theming;
-use mixer_view::controls;
-use strip_art::{art, theme};
 
 pub mod arrangement_view;
+mod painted;
 pub mod tcp;
 pub mod toolbars;
 
@@ -85,3 +81,11 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the razor area on track {track}", "[data-razor][data-track-name={track}]"),
     ("… at bar {bar}", "[data-ruler] [data-bar={bar}]"),
 ];
+
+/// Someone else's colour, from their hue (0 to 359): what their selection is
+/// outlined in and their pointer drawn in (`hsl(hue 70% 60%)`), as the
+/// pages are handed it.
+#[must_use]
+pub fn person_colour(hue: u16) -> ::theme::Color {
+    painted::person(hue)
+}

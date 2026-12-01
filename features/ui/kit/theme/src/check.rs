@@ -4,7 +4,9 @@
 //! binding names a field a view provides, and every `$token` it reads is
 //! defined) and names no token or page the spec lacks. What it leaves out
 //! is not a failure — each missing token falls back as the spec says, each
-//! missing page is drawn by the view itself — and the report lists both.
+//! missing page is FTS's (the base layer every pack is drawn over) — and
+//! the report lists both. A page it draws must place every hit area the
+//! spec lists for it, or a gesture can't be found on it.
 
 use frame::document::proto::NodeKind;
 use frame::theme::runtime::Theme;
@@ -30,13 +32,18 @@ pub struct Report {
     pub missing_components: Vec<String>,
     /// The pages it draws.
     pub pages: Vec<String>,
+    /// Spec pages it doesn't draw: FTS's are drawn in their place.
+    pub missing_pages: Vec<String>,
+    /// Hit areas a page it draws leaves out (`page @name`): that gesture
+    /// can't be found on it.
+    pub missing_targets: Vec<String>,
 }
 
 impl Report {
     /// Whether the theme passes.
     #[must_use]
     pub const fn is_clean(&self) -> bool {
-        self.errors.is_empty() && self.unknown_tokens.is_empty() && self.unknown_parts.is_empty()
+        self.errors.is_empty() && self.unknown_tokens.is_empty() && self.unknown_parts.is_empty() && self.missing_targets.is_empty()
     }
 
     /// For each view, the pages it asks for that this theme draws, and
@@ -128,14 +135,21 @@ pub fn check_compiled(theme: &Theme) -> Report {
         .filter(|p| p.kind == PartKind::Component && !components.iter().any(|c| c == p.name))
         .map(|p| p.name.to_owned())
         .collect();
-    Report {
-        errors: Vec::new(),
-        unknown_tokens,
-        unknown_parts,
-        missing_tokens,
-        missing_components,
-        pages,
-    }
+    let missing_pages =
+        spec::PARTS.iter().filter(|p| p.kind == PartKind::Page && !p.family && !theme.has_role(p.name) && p.name != "controls").map(|p| p.name.to_owned()).collect();
+    let missing_targets = pages
+        .iter()
+        .filter_map(|page| Some((page, spec::part(page)?, theme.authored_size(page)?)))
+        .flat_map(|(page, part, size)| {
+            // At the size it was drawn and three times as tall: a hit area
+            // a short row hides (phase) is still the page's.
+            let values = crate::pages::Values::new();
+            let mut placed = theme.targets(page, size, &values);
+            placed.extend(theme.targets(page, (size.0, size.1 * 3.0), &values));
+            part.targets.iter().filter(move |t| !placed.iter().any(|p| p.trim_start_matches('@') == **t)).map(move |t| format!("{page} @{t}"))
+        })
+        .collect();
+    Report { errors: Vec::new(), unknown_tokens, unknown_parts, missing_tokens, missing_components, pages, missing_pages, missing_targets }
 }
 
 /// The token `name`'s fallbacks end at in `theme`: the first it sets.

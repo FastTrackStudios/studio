@@ -19,7 +19,22 @@
         <Text name="Number" w=400 h=15 size=11 bind:x="row.number_x - 1" bind:y="row.number_baseline - 0.8 * row.number_size - 1" bind:size="row.number_size" bind:text="row.number" bind:fill="(luma(track.band) > 0.179 ? #000000 : #e8e8ea)" bind:visible="row.has_number">1</Text>
         <Frame name="%icon" w=16 h=16 bind:x="row.icon_x" bind:y="row.icon_y" bind:w="row.icon_size" bind:h="row.icon_size" bind:visible="row.icon" />
         <Text name="Name" w=400 h=15 size=11 bind:x="57 + row.indent" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + (h >= 58 ? 24 : min(24, max(h - 2, 1))) / 2 + 0.35 * row.name_size - 0.8 * row.name_size - 1" bind:size="row.name_size" bind:text="row.name" bind:fill="track.selected ? #e4e4e7 : #a1a1aa">Track</Text>
-        <Frame name="Row two" w=343 h=70 bind:visible="h >= 58 && track.armed">
+        <Rectangle name="Renaming" w=97 h=15 bind:x="56 + row.indent" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + 4" bind:w="max(155 - (58 + row.indent), 0)" bind:fill="alpha($accent, 0.35)" bind:visible="row.renaming" />
+        <Rectangle name="%meter" x=291 y=2 w=4 h=66 bind:h="max(h - 4, 1)" arg:ink="$meter.safe" />
+        <Frame name="Envelopes" x=29 y=34 w=22 h=20 bind:visible="h >= 58">
+          <Rectangle name="Face" w=22 h=20 radius=2 fill="#0a0a0c" />
+          <Vector name="Curve" x=4 y=5 w=14 h=10 geometry="M0,9 L4,2 L9,6 L14,1" stroke-weight=1.4 stroke-join="round" bind:stroke="$text.dim" />
+        </Frame>
+        <Frame name="@envelopes" x=29 y=34 w=22 h=20 bind:visible="h >= 58" />
+        <Frame name="Folder tools" x=56 y=34 w=96 h=16 bind:visible="h >= 58 && track.folder">
+          <Rectangle name="Hits face" w=34 h=16 radius=3 bind:fill="mix(track.tint, #000000, 0.25)" />
+          <Text name="Hits" w=34 y=2 h=12 size=10 text-align="center" bind:fill="$text.dim">Hits</Text>
+          <Rectangle name="Comp face" x=38 w=58 h=16 radius=3 bind:fill="mix(track.tint, #000000, 0.25)" />
+          <Text name="Best comp" x=38 y=2 w=58 h=12 size=10 text-align="center" bind:fill="$text.dim">Best comp</Text>
+        </Frame>
+        <Frame name="@hits" x=56 y=34 w=34 h=16 bind:visible="h >= 58 && track.folder" />
+        <Frame name="@best-comp" x=94 y=34 w=58 h=16 bind:visible="h >= 58 && track.folder" />
+        <Frame name="Row two" w=343 h=70 bind:visible="h >= 58 && track.armed && !track.folder">
           <Rectangle name="Input FX" x=56 y=34 w=34 h=20 fill="#0a0a0c" />
           <Text x=-128 y=39 w=400 h=14 size=10 text-align="center" fill="#71717a">FX</Text>
           <Rectangle name="Input" x=91 y=34 w=195 h=20 fill="#0a0a0c" />
@@ -36,7 +51,8 @@
         <Instance name="Pan" of="pan" w=24 h=25 bind:x="184" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + ((h >= 58 ? 24 : min(24, max(h - 2, 1))) - 25 * min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 25, 1)) / 2" bind:scale="min((h >= 58 ? 24 : min(24, max(h - 2, 1))) / 25, 1)" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" arg:value="track.pan" />
         <Rectangle name="Name hover" w=97 h=1 bind:x="58 + row.indent" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6)) + (h >= 58 ? 24 : min(24, max(h - 2, 1))) - 1" bind:w="max(155 - (58 + row.indent), 0)" fill="#38bdf8" bind:visible="!!(ui.pressed == \"name\" || (ui.hover == \"name\" && ui.pressed == \"\"))" />
         <Frame name="@name" w=10 h=10 bind:x="58 + row.indent" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="max(155 - (58 + row.indent), 0)" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" />
-        <Frame name="@folder" w=10 h=10 bind:x="row.indent" bind:y="0" bind:w="20" bind:h="h" />
+        <Frame name="@folder" w=10 h=10 bind:x="row.indent" bind:y="0" bind:w="20" bind:h="min(h, 16)" bind:visible="track.folder" />
+        <Frame name="@number" w=10 h=10 bind:x="row.indent" bind:y="track.folder ? 16 : 0" bind:w="20" bind:h="track.folder ? max(h - 16, 1) : h" />
         <Frame name="@fx" w=10 h=10 bind:x="248" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="36" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
         <Frame name="@routing" w=10 h=10 bind:x="214" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="26" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
         <Frame name="@pan" w=10 h=10 bind:x="184" bind:y="(h >= 58 ? 6 : clamp((h - min(24, max(h - 2, 1))) / 2, 1, 6))" bind:w="25" bind:h="(h >= 58 ? 24 : min(24, max(h - 2, 1)))" bind:visible="((h >= 58 ? 24 : min(24, max(h - 2, 1))) >= 20)" />
@@ -48,5 +64,34 @@
       </Frame>
     </Frame>
 
+  </Page>
+
+  <!-- An envelope lane's row: arm, bypass, its name, a fader and the
+       value it reads, on a ground a step darker than the tracks'. -->
+  <Page name="tcp.envelope">
+    <Frame name="Row" w=343 h=49 bind:w="w" bind:h="h" clip=true>
+      <Rectangle name="Ground" w=343 h=48 bind:w="w" bind:h="h - 1" bind:fill="lighten($hardware.edge, 0.05)" />
+      <Rectangle name="Tint" x=20 w=3 h=48 bind:h="h - 1" bind:fill="lane.tint" />
+      <Rectangle name="Rule" y=48 w=343 h=1 bind:y="h - 1" bind:w="w" bind:fill="darken($hardware.edge, 0.3)" />
+      <Frame name="Flow" x=24 y=14 w=313 h=20 bind:y="max((h - 20) / 2, 1)">
+        <Rectangle name="Arm" w=18 h=18 y=1 radius=9 bind:fill="envelope.armed ? $rec : $hardware" />
+        <Rectangle name="Bypass" x=22 y=3 w=13 h=14 radius=2 bind:fill="envelope.bypassed ? $hardware.mark : $hardware" />
+        <Text name="Name" x=40 y=5 w=150 h=11 size=9 bind:text="lane.name" bind:fill="lighten($hardware.mark, 0.35)">Volume</Text>
+        <Rectangle name="Fader" x=192 y=8 w=56 h=4 radius=2 bind:fill="$hardware" />
+        <Rectangle name="Cap" x=192 y=2 w=10 h=16 radius=2 bind:x="192 + 46 * clamp(envelope.value, 0, 1)" bind:fill="$hardware.mark" />
+        <Text name="Readout" x=252 y=6 w=58 h=10 size=8 text-align="right" bind:text="envelope.readout" bind:fill="$accent">0.0 dB</Text>
+      </Frame>
+      <Frame name="@arm" x=24 w=18 h=20 bind:y="max((h - 20) / 2, 1)" />
+      <Frame name="@bypass" x=46 w=13 h=20 bind:y="max((h - 20) / 2, 1)" />
+      <Frame name="@hide" x=310 w=27 h=20 bind:y="max((h - 20) / 2, 1)" />
+    </Frame>
+  </Page>
+
+  <!-- The panel under its last track: a double-click adds one. -->
+  <Page name="tcp.empty">
+    <Frame name="Empty" w=343 h=40 bind:w="w" bind:h="h">
+      <Rectangle name="Ground" w=343 h=40 bind:w="w" bind:h="h" bind:fill="$surface.deep" />
+      <Frame name="@add" w=343 h=40 bind:w="w" bind:h="h" />
+    </Frame>
   </Page>
 </Document>

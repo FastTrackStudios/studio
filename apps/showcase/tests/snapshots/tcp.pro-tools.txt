@@ -1,0 +1,113 @@
+                      div [data-tcp=] @0,156 343x2005
+                        div [data-testid=tcp-1 data-tcp-track=1 data-track-name=Drums data-selected=true] @0,156 343x61
+                          div [data-control=number] @0,156 8x60
+                          div [data-control=name data-renaming=false] @10,160 303x16
+                          div [data-control=folder] @10,160 14x16
+                          div [data-control=arm] @10,180 24x16
+                          div [data-control=mute] @88,180 24x16
+                          div [data-control=solo] @62,180 24x16
+                          div [data-control=phase] @146,180 18x16
+                          div [data-control=envelopes] @114,180 30x16
+                          div [data-control=hits] @166,180 28x16
+                          div [data-control=best-comp] @196,180 34x16
+                        div [data-testid=tcp-2 data-tcp-track=2 data-track-name=Kick data-selected=false] @0,217 343x61
+                          div [data-control=number] @10,217 8x60
+                          div [data-control=name data-renaming=false] @20,221 293x16
+                          div [data-control=arm] @20,241 24x16
+                          div [data-control=mute] @98,241 24x16
+                          div [data-control=solo] @72,241 24x16
+                          div [data-control=phase] @156,241 18x16
+                          div [data-control=envelopes] @124,241 30x16
+                        div [data-testid=tcp-3 data-tcp-track=3 data-track-name=Snare data-selected=false] @0,278 343x61
+                          div [data-control=number] @10,278 8x60
+                          div [data-control=name data-renaming=false] @20,282 293x16
+                          div [data-control=arm] @20,302 24x16
+                          div [data-control=mute] @98,302 24x16
+                          div [data-control=solo] @72,302 24x16
+                          div [data-control=phase] @156,302 18x16
+                          div [data-control=envelopes] @124,302 30x16
+                        div [data-testid=tcp-4 data-tcp-track=4 data-track-name=Overheads data-selected=false] @0,339 343x61
+                          div [data-control=number] @10,339 8x60
+                          div [data-control=name data-renaming=false] @20,343 293x16
+                          div [data-control=arm] @20,363 24x16
+                          div [data-control=mute] @98,363 24x16
+                          div [data-control=solo] @72,363 24x16
+                          div [data-control=phase] @156,363 18x16
+                          div [data-control=envelopes] @124,363 30x16
+                        div [data-testid=tcp-5 data-tcp-track=5 data-track-name=Bass data-selected=false] @0,400 343x61
+                          div [data-control=number] @0,400 8x60
+                          div [data-control=name data-renaming=false] @10,404 303x16
+                          div [data-control=arm] @10,424 24x16
+                          div [data-control=mute] @88,424 24x16
+                          div [data-control=solo] @62,424 24x16
+                          div [data-control=phase] @146,424 18x16
+                          div [data-control=envelopes] @114,424 30x16
+                        div [data-testid=tcp-6 data-tcp-track=6 data-track-name=Guitars data-selected=false] @0,461 343x61
+                          div [data-control=number] @0,461 8x60
+                          div [data-control=name data-renaming=false] @10,465 303x16
+                          div [data-control=folder] @10,465 14x16
+                          div [data-control=arm] @10,485 24x16
+                          div [data-control=mute] @88,485 24x16
+                          div [data-control=solo] @62,485 24x16
+                          div [data-control=phase] @146,485 18x16
+                          div [data-control=envelopes] @114,485 30x16
+                          div [data-control=hits] @166,485 28x16
+                          div [data-control=best-comp] @196,485 34x16
+                        div [data-testid=tcp-7 data-tcp-track=7 data-track-name=Guitar L data-selected=false] @0,522 343x61
+                          div [data-control=number] @10,522 8x60
+                          div [data-control=name data-renaming=false] @20,526 293x16
+                          div [data-control=arm] @20,546 24x16
+                          div [data-control=mute] @98,546 24x16
+                          div [data-control=solo] @72,546 24x16
+                          div [data-control=phase] @156,546 18x16
+                          div [data-control=envelopes] @124,546 30x16
+                        div [data-testid=tcp-8 data-tcp-track=8 data-track-name=Guitar R data-selected=false] @0,583 343x61
+                          div [data-control=number] @10,583 8x60
+                          div [data-control=name data-renaming=false] @20,587 293x16
+                          div [data-control=arm] @20,607 24x16
+                          div [data-control=mute] @98,607 24x16
+                          div [data-control=solo] @72,607 24x16
+                          div [data-control=phase] @156,607 18x16
+                          div [data-control=envelopes] @124,607 30x16
+                        div [data-testid=tcp-9 data-tcp-track=9 data-track-name=Keys data-selected=false] @0,644 343x61
+                          div [data-control=number] @0,644 8x60
+                          div [data-control=name data-renaming=false] @10,648 303x16
+                          div [data-control=arm] @10,668 24x16
+                          div [data-control=mute] @88,668 24x16
+                          div [data-control=solo] @62,668 24x16
+                          div [data-control=phase] @146,668 18x16
+                          div [data-control=envelopes] @114,668 30x16
+                        div [data-testid=tcp-10 data-tcp-track=10 data-track-name=Vocal data-selected=false] @0,705 343x61
+                          div [data-control=number] @0,705 8x60
+                          div [data-control=name data-renaming=false] @10,709 303x16
+                          div [data-control=arm] @10,729 24x16
+                          div [data-control=mute] @88,729 24x16
+                          div [data-control=solo] @62,729 24x16
+                          div [data-control=phase] @146,729 18x16
+                          div [data-control=envelopes] @114,729 30x16
+                        div [data-testid=tcp-11 data-tcp-track=11 data-track-name=Harmony data-selected=false] @0,766 343x61
+                          div [data-control=number] @0,766 8x60
+                          div [data-control=name data-renaming=false] @10,770 303x16
+                          div [data-control=arm] @10,790 24x16
+                          div [data-control=mute] @88,790 24x16
+                          div [data-control=solo] @62,790 24x16
+                          div [data-control=phase] @146,790 18x16
+                          div [data-control=envelopes] @114,790 30x16
+                        div [data-testid=tcp-12 data-tcp-track=12 data-track-name=Click data-selected=false] @0,827 343x61
+                          div [data-control=number] @0,827 8x60
+                          div [data-control=name data-renaming=false] @10,831 303x16
+                          div [data-control=arm] @10,851 24x16
+                          div [data-control=mute] @88,851 24x16
+                          div [data-control=solo] @62,851 24x16
+                          div [data-control=phase] @146,851 18x16
+                          div [data-control=envelopes] @114,851 30x16
+                        div [data-testid=tcp-1201 data-tcp-track=1201 data-track-name=Lights data-selected=false] @0,888 343x61
+                          div [data-control=number] @0,888 8x60
+                          div [data-control=name data-renaming=false] @10,892 303x16
+                          div [data-control=arm] @10,912 24x16
+                          div [data-control=mute] @88,912 24x16
+                          div [data-control=solo] @62,912 24x16
+                          div [data-control=phase] @146,912 18x16
+                          div [data-control=envelopes] @114,912 30x16
+                        div [data-tcp-empty=] @0,949 343x1212
+                          div [data-control=add] @0,949 343x1212

@@ -335,6 +335,42 @@ const PAGE_TYPE: &[&str] = &[
 ];
 
 /// The shared controls a track panel row and a mixer strip both place.
+/// The arrangement's own pages (spec 2), in the overview.
+const ARRANGEMENT_PAGES: &[&str] = &[
+    "tcp.empty",
+    "lane.track",
+    "grid.bar",
+    "grid.beat",
+    "selection.time",
+    "razor",
+    "marquee",
+    "cursor.play",
+    "cursor.edit",
+    "cursor.other",
+    "toolbar",
+    "toolbar.button",
+    "browser.head",
+    "browser.chip",
+];
+
+/// An item of every kind.
+const ITEM_PAGES: &[&str] = &["item.audio", "item.midi", "item.lighting", "item.video", "item.empty"];
+
+/// The ruler and its bands.
+const RULER_PAGES: &[&str] = &[
+    "ruler",
+    "ruler.bar",
+    "ruler.corner",
+    "band",
+    "band.head",
+    "band.region",
+    "band.marker",
+    "band.tempo",
+    "band.signature",
+    "band.key",
+    "band.chord",
+];
+
 const CONTROLS: &[&str] = &[
     "mute", "solo", "arm", "monitor", "phase", "pan", "volume", "fx", "routing",
 ];
@@ -456,7 +492,7 @@ pub const SHOTS: &[Shot] = &[
             CLIPS,
             &["mute", "solo", "rec", "pan"],
         ],
-        parts: &[&["tcp.row", "controls"], CONTROLS],
+        parts: &[&["tcp.row", "controls"], CONTROLS, ARRANGEMENT_PAGES],
     },
     Shot {
         name: "arrangement.track-states",
@@ -492,7 +528,7 @@ pub const SHOTS: &[Shot] = &[
             ..Frame::OPENING
         },
         tokens: &[INK, LANES, CLIPS, &["selected"]],
-        parts: &[&["tcp.row"]],
+        parts: &[&["tcp.row"], ITEM_PAGES],
     },
     Shot {
         name: "arrangement.ruler-tempo",
@@ -508,7 +544,7 @@ pub const SHOTS: &[Shot] = &[
             ..Frame::OPENING
         },
         tokens: &[INK, LANES],
-        parts: &[],
+        parts: &[RULER_PAGES],
     },
     Shot {
         name: "arrangement.automation",
@@ -526,7 +562,7 @@ pub const SHOTS: &[Shot] = &[
             ..Frame::OPENING
         },
         tokens: &[INK, LANES, AUTOMATION, &["surface.sunken", "tcp.column"]],
-        parts: &[&["tcp.row"]],
+        parts: &[&["tcp.row", "tcp.envelope", "lane.envelope", "envelope.point", "automation.item"]],
     },
     Shot {
         name: "arrangement.comping",
@@ -544,7 +580,7 @@ pub const SHOTS: &[Shot] = &[
             ..Frame::OPENING
         },
         tokens: &[INK, LANES, COMPING],
-        parts: &[&["tcp.row"]],
+        parts: &[&["tcp.row", "lane.take", "comp.area"]],
     },
     Shot {
         name: "tcp.closeup",

@@ -5998,7 +5998,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=fbc6c2031d9ac84c8f79fa793b603306d3afa1e6#fbc6c2031d9ac84c8f79fa793b603306d3afa1e6"
+source = "git+https://github.com/FastTrackStudios/frame?rev=a645669443708f99f31aef2dea5c61e3e18c0e38#a645669443708f99f31aef2dea5c61e3e18c0e38"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -10094,6 +10094,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mixer-store"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "mixer",
+ "mixer-view-model",
+ "tracing",
+ "track",
+]
+
+[[package]]
 name = "mixer-view"
 version = "0.1.0"
 dependencies = [
@@ -10101,8 +10112,10 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "effect-chains",
+ "level-scale",
  "lucide-dioxus",
  "mixer",
+ "mixer-store",
  "mixer-view-model",
  "project",
  "strip-art",
@@ -15390,6 +15403,7 @@ dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
  "blitz-dom",
+ "blitz-html",
  "blitz-paint",
  "blitz-traits",
  "color_quant",
@@ -16302,6 +16316,7 @@ dependencies = [
  "face",
  "face-form",
  "fontique 0.12.0",
+ "fts-theme",
  "futures-timer",
  "hound",
  "item",
@@ -16332,7 +16347,6 @@ dependencies = [
  "signal-view-model",
  "stage-picture",
  "stage-view",
- "strip-art",
  "studio-assembly",
  "studio-config",
  "studio-engine",
@@ -17545,6 +17559,8 @@ dependencies = [
  "facet-styx",
  "frame",
  "fts-theme",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
  "thiserror 2.0.21",
  "tw_merge",
 ]
@@ -17720,7 +17736,6 @@ dependencies = [
 name = "timeline-view"
 version = "0.1.0"
 dependencies = [
- "audio-controls",
  "audio-item",
  "automation",
  "chart-reader",
@@ -17729,13 +17744,14 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "item",
+ "kurbo 0.13.1",
+ "level-scale",
  "marker",
  "media",
  "mixer",
- "mixer-view",
+ "mixer-store",
  "mixer-view-model",
  "project",
- "strip-art",
  "theme",
  "timeline",
  "timeline-view-model",
@@ -19630,6 +19646,7 @@ dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
  "blitz-dom",
+ "blitz-html",
  "blitz-paint",
  "blitz-traits",
  "comping",

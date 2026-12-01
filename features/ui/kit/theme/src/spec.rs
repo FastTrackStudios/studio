@@ -10,6 +10,22 @@
 //! - A **field** is a value a view hands a page while it draws
 //!   (`track.name`, `button.on`, `meter.left`, …), bound as `bind:…`.
 //!
+//! - A **hit area** is a node named `@name` in a page: where a gesture
+//!   lands or a script points (`@mute`, `@fade-in`). Each page lists the
+//!   ones the view listens on ([`Part::targets`]); the view puts its
+//!   `data-` names on them (`data-control="mute"`, `data-fade="in"`).
+//! - A **slot** is a node named `%name` in a page: a place the view fills
+//!   with what only the engine has (an audio item's `%peaks`, a MIDI
+//!   item's `%notes`, a lighting item's `%swatches`, a row's `%meter`).
+//!   The page decides where it is and how big, and how it's drawn through
+//!   the slot's arguments (Frame's `arg:` on a `%` node, evaluated per
+//!   instance and never painted): `arg:ink` is the colour the view draws
+//!   the content in (`theme::pages`); a slot with no ink is drawn in the
+//!   page's default ink. The data is never the page's.
+//!
+//! Every page of the spec is drawn from a pack: a pack that lacks one
+//! draws FastTrackStudio's (`fts-theme`, the base layer), never code.
+//!
 //! The spec is versioned ([`VERSION`]): a pack says which version it was
 //! written against, and a newer spec only ever adds names.
 
@@ -21,7 +37,10 @@ use frame::theme::runtime::Schema;
 /// panel's ink, items, automation and comping lanes, the mixer strip,
 /// the transport and progress bar, the MIDI editor's controller, string
 /// and band colours): a version 1 pack still loads, each name it lacks
-/// falling back as below.
+/// falling back as below. Spec 2 also gave the arrangement a page for
+/// everything it draws (rows, lanes, items by kind, the ruler and its
+/// bands, envelopes, selections, cursors, the tool bar), each listing its
+/// fields, hit areas and slots.
 pub const VERSION: u32 = 2;
 
 /// A pack's private tokens start with this, and are never reported as
@@ -76,6 +95,13 @@ pub struct Part {
     /// particular version of it (`fx.macro.tone.kick`).
     pub family: bool,
     pub doc: &'static str,
+    /// The fields the view hands this page, every one listed.
+    pub fields: &'static [&'static str],
+    /// The hit areas (`@name`) the view listens on or a script points at.
+    /// A page that leaves one out loses that gesture.
+    pub targets: &'static [&'static str],
+    /// The slots (`%name`) the view fills with what only the engine has.
+    pub slots: &'static [&'static str],
 }
 
 /// When a view hands a field to a page.
@@ -382,29 +408,67 @@ pub const TOKENS: &[Token] = &[
 ];
 
 const fn page(name: &'static str, doc: &'static str) -> Part {
-    Part {
-        name,
-        kind: PartKind::Page,
-        family: false,
-        doc,
-    }
+    Part { name, kind: PartKind::Page, family: false, doc, fields: &[], targets: &[], slots: &[] }
+}
+
+/// A page the arrangement draws, with what it binds, where it is hit and
+/// what the view fills.
+const fn drawn(
+    name: &'static str,
+    doc: &'static str,
+    fields: &'static [&'static str],
+    targets: &'static [&'static str],
+    slots: &'static [&'static str],
+) -> Part {
+    Part { name, kind: PartKind::Page, family: false, doc, fields, targets, slots }
 }
 
 const fn component(name: &'static str, doc: &'static str) -> Part {
-    Part {
-        name,
-        kind: PartKind::Component,
-        family: false,
-        doc,
-    }
+    Part { name, kind: PartKind::Component, family: false, doc, fields: &[], targets: &[], slots: &[] }
 }
+
+/// What a mixer strip binds.
+const MCP_STRIP: &[&str] = &[
+    "track.name", "track.label", "track.label_size", "track.number", "track.color", "track.has_color", "track.selected", "track.folder",
+    "track.collapsed", "track.depth", "track.input", "track.ground", "track.has_edge", "track.edge", "track.tint", "track.band",
+    "track.parent_send", "ui.rack", "mixer.h", "ui.mixing", "ui.recording", "track.mute", "track.solo", "track.armed", "track.monitor",
+    "track.phase", "track.fader", "track.volume", "track.pan", "track.fx", "track.sends", "track.receives", "track.volume_label",
+    "track.volume_label_w", "meter.left", "meter.right", "meter.hold_left", "meter.hold_right", "meter.peak", "meter.clip", "ui.hover",
+    "ui.pressed",
+];
+
+/// What a track panel row binds.
+const TCP_ROW: &[&str] = &[
+    "track.name", "track.number", "track.color", "track.has_color", "track.selected", "track.folder", "track.collapsed", "track.depth",
+    "track.tint", "track.band", "track.parent_send", "track.mute", "track.solo", "track.armed", "track.monitor", "track.phase", "track.fader",
+    "track.volume", "track.pan", "track.fx", "track.sends", "track.receives", "row.indent", "row.number", "row.number_size", "row.number_x",
+    "row.number_baseline", "row.has_number", "row.icon", "row.icon_x", "row.icon_y", "row.icon_size", "row.name", "row.name_size", "row.input",
+    "row.renaming", "ui.recording", "ui.hover", "ui.pressed",
+];
+
+/// Where a track panel row is hit.
+const TCP_TARGETS: &[&str] =
+    &["number", "name", "folder", "arm", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp"];
+
+/// What a track's lane binds.
+const LANE: &[&str] = &["track.color", "track.has_color", "track.selected", "track.tint", "track.mute", "lane.alt", "lane.takes"];
+
+/// What an item binds, whatever its kind.
+const ITEM: &[&str] = &[
+    "item.name", "item.labelled", "item.color", "item.selected", "item.muted", "item.locked", "item.offline", "item.fade_in", "item.fade_out",
+    "item.handles", "item.other", "item.other_color", "item.loops", "item.loop_x", "item.takes", "item.take",
+];
+
+/// Where an item is pointed at (a press is the view model's to decide, by
+/// where it lands: these are where a person or a script aims).
+const ITEM_TARGETS: &[&str] = &["start", "end", "fade-in", "fade-out"];
 
 /// Every part.
 pub const PARTS: &[Part] = &[
     // ── the mixer ─────────────────────────────────────────────────────
-    page("mcp.strip", "one mixer channel strip"),
+    drawn("mcp.strip", "one mixer channel strip, the mixer's height", MCP_STRIP, &["fader", "pan", "mute", "solo", "arm", "monitor", "fx", "routing", "name", "folder", "clip"], &[]),
     page("mcp.rackback", "behind a strip's FX rack"),
-    page("mcp.step", "one folder step under a nested strip"),
+    drawn("mcp.step", "one folder step over a nested strip", &["folder.tint", "folder.level"], &[], &[]),
     page("rails", "the mixer's rails"),
     page("rail.button", "one rail button"),
     page("rack.unit", "one unit of the FX rack"),
@@ -416,9 +480,54 @@ pub const PARTS: &[Part] = &[
         kind: PartKind::Page,
         family: true,
         doc: "a macro knob; `fx.macro.<phase>` and `fx.macro.<phase>.<track>` are particular ones",
+        fields: &[],
+        targets: &[],
+        slots: &[],
     },
-    // ── the arrangement ───────────────────────────────────────────────
-    page("tcp.row", "one track control panel row"),
+    // ── the arrangement (spec 2: everything it draws) ─────────────────
+    drawn("tcp.row", "one track control panel row, the track's height", TCP_ROW, TCP_TARGETS, &["steps", "icon", "meter"]),
+    drawn(
+        "tcp.envelope",
+        "an envelope lane's row in the track panel, the lane's height",
+        &["lane.name", "envelope.armed", "envelope.bypassed", "envelope.fx_param", "envelope.value", "envelope.readout", "lane.tint"],
+        &["arm", "bypass", "hide"],
+        &[],
+    ),
+    drawn("tcp.empty", "the track panel under its last track", &[], &["add"], &[]),
+    drawn("lane.track", "a track's lane behind its items: its ground and the line under it", LANE, &[], &[]),
+    drawn("lane.take", "one take lane across a track whose lanes show", &["take.index", "take.count", "take.active", "track.color", "track.has_color"], &[], &[]),
+    drawn("comp.area", "the part of a take lane a comp plays", &["take.index", "take.count"], &[], &[]),
+    drawn("grid.bar", "a bar line down the lanes (1 wide)", &["tick.bar", "tick.label"], &[], &[]),
+    drawn("grid.beat", "a beat line down the lanes (1 wide)", &[], &[], &[]),
+    drawn("item.audio", "an audio item", ITEM, ITEM_TARGETS, &["peaks"]),
+    drawn("item.midi", "a MIDI item", ITEM, ITEM_TARGETS, &["notes"]),
+    drawn("item.lighting", "a lighting item", ITEM, ITEM_TARGETS, &["swatches"]),
+    drawn("item.video", "a video item", ITEM, ITEM_TARGETS, &["frames"]),
+    drawn("item.empty", "an item with no content yet (or none the view can show)", ITEM, ITEM_TARGETS, &[]),
+    drawn("lane.envelope", "an envelope in its own lane under its track", &["lane.name", "lane.tint", "track.color", "track.has_color"], &["foot"], &["curve"]),
+    drawn("envelope.point", "one point of an envelope, 7 square", &["lane.tint", "point.selected"], &[], &[]),
+    drawn("automation.item", "an automation item on an envelope lane", &["item.name", "automation.pooled", "lane.tint"], &[], &["curve"]),
+    drawn("ruler", "the ruler's ground, the lanes' width", &[], &[], &[]),
+    drawn("ruler.bar", "one bar on the ruler: its line and number", &["tick.bar", "tick.label", "tick.labelled", "tick.beats", "tick.beat_w"], &[], &[]),
+    drawn("ruler.corner", "the ruler over the track panel", &[], &[], &[]),
+    drawn("band", "one band under the ruler (regions, markers, tempo, key, chords), the lanes' width", &["band.label"], &[], &[]),
+    drawn("band.head", "a band's name, over the track panel", &["band.label"], &[], &[]),
+    drawn("band.region", "a region (section) on its band", &["marker.label", "marker.color", "marker.has_color"], &[], &[]),
+    drawn("band.marker", "a marker on its band", &["marker.label", "marker.color", "marker.has_color"], &[], &[]),
+    drawn("band.tempo", "a tempo change on the tempo band", &["mark.text", "mark.typing"], &[], &[]),
+    drawn("band.signature", "a meter change on the tempo band", &["mark.text", "mark.typing"], &[], &[]),
+    drawn("band.key", "a key change on the key band", &["mark.text", "mark.typing"], &[], &[]),
+    drawn("band.chord", "a chord on the chord band", &["mark.text", "mark.typing"], &[], &[]),
+    drawn("selection.time", "this person's time selection, over every lane", &[], &[], &[]),
+    drawn("razor", "a razor area on a track", &[], &[], &[]),
+    drawn("marquee", "a marquee being dragged", &[], &[], &[]),
+    drawn("cursor.play", "the play cursor, 1 wide, the lanes' height", &[], &[], &[]),
+    drawn("cursor.edit", "the edit cursor, 1 wide, the lanes' height", &[], &[], &[]),
+    drawn("cursor.other", "someone else's pointer over the lanes", &["person.name", "person.color"], &[], &[]),
+    drawn("toolbar", "the bar over the arrangement", &[], &[], &[]),
+    drawn("toolbar.button", "a tool bar button", &["button.label", "button.on", "button.hover", "button.enabled", "button.tint", "button.has_tint"], &[], &[]),
+    drawn("browser.head", "a browser's name in the tool bar (Media, Templates)", &["band.label"], &[], &[]),
+    drawn("browser.chip", "a file or template in a browser, to drag onto the lanes", &["chip.label"], &[], &[]),
     // ── the MIDI editor ───────────────────────────────────────────────
     page("editor.bar", "the tool bar"),
     page("editor.button", "a tool bar button"),
@@ -546,6 +655,48 @@ pub const FIELDS: &[Field] = &[
     field("row.name"),
     field("row.name_size"),
     field("row.input"),
+    // spec 2: the arrangement's pages.
+    field("row.renaming"),
+    field("lane.alt"),
+    field("lane.takes"),
+    field("take.index"),
+    field("take.count"),
+    field("take.active"),
+    field("item.name"),
+    field("item.labelled"),
+    field("item.color"),
+    field("item.selected"),
+    field("item.muted"),
+    field("item.locked"),
+    field("item.offline"),
+    field("item.fade_in"),
+    field("item.fade_out"),
+    field("item.handles"),
+    field("item.other"),
+    field("item.other_color"),
+    field("item.loops"),
+    field("item.loop_x"),
+    field("item.takes"),
+    field("item.take"),
+    field("automation.pooled"),
+    field("envelope.armed"),
+    field("envelope.bypassed"),
+    field("envelope.fx_param"),
+    field("envelope.value"),
+    field("envelope.readout"),
+    field("point.selected"),
+    field("tick.beats"),
+    field("tick.beat_w"),
+    field("band.label"),
+    field("marker.color"),
+    field("marker.has_color"),
+    field("mark.text"),
+    field("mark.typing"),
+    field("person.name"),
+    field("person.color"),
+    field("chip.label"),
+    field("button.tint"),
+    field("button.has_tint"),
     layout("mixer.h"),
     layout("ui.mixing"),
     layout("ui.recording"),
@@ -647,6 +798,21 @@ mod tests {
                 "{} falls back in a loop",
                 t.name
             );
+        }
+    }
+
+    #[test]
+    fn every_field_target_and_slot_a_page_lists_is_named_once_and_in_the_spec() {
+        for p in PARTS {
+            for f in p.fields {
+                assert!(field_named(f).is_some(), "{} binds {f}, not a field of the spec", p.name);
+            }
+            for list in [p.fields, p.targets, p.slots] {
+                let mut seen = std::collections::BTreeSet::new();
+                for n in list {
+                    assert!(seen.insert(n), "{} lists {n} twice", p.name);
+                }
+            }
         }
     }
 

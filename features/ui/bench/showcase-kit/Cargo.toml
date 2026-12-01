@@ -17,6 +17,8 @@ dioxus.workspace = true
 # painter on the CPU (no GPU on CI), as in `view-test`.
 dioxus-native-dom.workspace = true
 blitz-dom.workspace = true
+# Inner HTML (the pages a view hosts are SVG markup): the parser the app's window has.
+blitz-html.workspace = true
 blitz-traits.workspace = true
 blitz-paint.workspace = true
 anyrender.workspace = true

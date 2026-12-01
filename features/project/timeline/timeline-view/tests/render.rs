@@ -156,5 +156,6 @@ fn an_item_someone_else_has_selected_is_outlined_in_their_colour() {
         }
     }
     let html = render(app);
-    assert_eq!(html.matches("hsl(200 70% 60%)").count(), 1, "the bass item, in their colour, and nothing else");
+    // Their hue as the page is handed it: hsl(200 70% 60%), the bass item's edge.
+    assert_eq!(html.matches("stroke=\"rgb(82,177,224)\"").count(), 1, "the bass item, in their colour, and nothing else");
 }

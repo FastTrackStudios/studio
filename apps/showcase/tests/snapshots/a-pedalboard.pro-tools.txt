@@ -1,0 +1,75 @@
+                  div [data-layer=Board data-form=pedal] @8,39 1032x397
+                      span [] @15,46 29x16 "Board"
+                      button [data-lane-form=Board] @50,46 27x16 "pedal"
+                      button [data-lane-mute=Board] @83,46 25x16 "Mute"
+                      span [] @114,46 37x16 "→ Amp"
+                      div [data-meter=Board] @157,51 60x6
+                      button [data-save-layer=Board] @223,46 51x16 "Save layer"
+                      button [data-remove-layer=Board] @280,46 7x16 "×"
+                      div [data-module=] @15,68 348x361
+                        div [data-block=1 data-block-named=Drive data-processor=fts:saturation data-face=own] @15,68 170x361
+                            span [data-block-name=1] @20,73 26x17 "Drive"
+                            button [data-block-bypass=1] @50,73 15x17 "On"
+                            button [data-group=1] @69,73 30x17 "Group"
+                            button [data-save-block=1] @103,73 25x17 "Save"
+                            button [data-remove-block=1] @132,73 7x17 "×"
+                          div [data-form=pedal data-design=Drive] @20,94 160x330
+                                span [] @29,103 46x18 "Drive"
+                              div [data-face-bypass=on] @159,106 12x12
+                              div [data-knob=drive data-value=25.0 %] @45,127 50x61
+                                span [] @60,127 21x13 "Drive"
+                                span [] @56,174 28x14 "25.0 %"
+                              div [data-knob=tilt data-value=50.0 %] @105,127 50x61
+                                span [] @124,127 13x13 "Tilt"
+                                span [] @116,174 28x14 "50.0 %"
+                              div [data-knob=output data-value=0.0 dB] @45,194 50x61
+                                span [] @57,194 27x13 "Output"
+                                span [] @57,241 26x14 "0.0 dB"
+                              div [data-knob=mix data-value=100.0 %] @105,194 50x61
+                                span [] @123,194 14x13 "Mix"
+                                span [] @114,241 33x14 "100.0 %"
+                              div [data-knob=q_point data-value=50.0 %] @45,261 50x61
+                                span [] @61,261 18x13 "Bias"
+                                span [] @56,308 28x14 "50.0 %"
+                              div [data-knob=sag data-value=50.0 %] @105,261 50x61
+                                span [] @122,261 16x13 "Sag"
+                                span [] @116,308 28x14 "50.0 %"
+                              div [data-switch=profile] @79,328 43x32
+                                span [] @87,328 26x13 "Space"
+                                span [] @79,341 43x19 "Triode"
+                            div [data-footswitch=on] @78,372 44x43
+                        div [data-block=5 data-block-named=Echo data-processor=fts:delay data-face=own] @193,68 170x361
+                            span [data-block-name=5] @198,73 25x17 "Echo"
+                            button [data-block-bypass=5] @227,73 15x17 "On"
+                            button [data-group=5] @246,73 30x17 "Group"
+                            button [data-save-block=5] @280,73 25x17 "Save"
+                            button [data-remove-block=5] @309,73 7x17 "×"
+                          div [data-form=pedal data-design=Echo] @198,94 160x330
+                                span [] @207,103 43x18 "Echo"
+                              div [data-face-bypass=on] @337,106 12x12
+                              div [data-knob=time_l data-value=375.0 ms] @223,127 50x61
+                                span [] @234,127 28x13 "Time L"
+                                span [] @230,174 37x14 "375.0 ms"
+                              div [data-knob=feedback data-value=35.0 %] @283,127 50x61
+                                span [] @288,127 40x13 "Feedback"
+                                span [] @294,174 28x14 "35.0 %"
+                              div [data-knob=mix data-value=35.0 %] @223,194 50x61
+                                span [] @241,194 14x13 "Mix"
+                                span [] @234,241 28x14 "35.0 %"
+                              div [data-knob=tone data-value=50.0 %] @283,194 50x61
+                                span [] @298,194 21x13 "Tone"
+                                span [] @294,241 28x14 "50.0 %"
+                              div [data-knob=wow data-value=0.0 %] @223,261 50x61
+                                span [] @238,261 20x13 "Wow"
+                                span [] @237,308 23x14 "0.0 %"
+                              div [data-knob=flutter data-value=0.0 %] @283,261 50x61
+                                span [] @296,261 25x13 "Flutter"
+                                span [] @297,308 23x14 "0.0 %"
+                              div [data-switch=time_sync] @234,328 42x32
+                                span [] @234,328 42x13 "Time Sync"
+                                span [] @242,341 27x19 "Off"
+                              div [data-switch=profile] @280,328 42x32
+                                span [] @288,328 26x13 "Space"
+                                span [] @280,341 42x19 "Digital"
+                            div [data-footswitch=on] @256,372 44x43
+                      div [data-lane-end=Board] @371,228 40x40

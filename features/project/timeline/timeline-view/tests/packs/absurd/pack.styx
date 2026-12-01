@@ -1,0 +1,9 @@
+// A test pack: proves the arrangement draws what a pack says, with no code
+// change. Its items are magenta discs that say ABSURD, and its track panel
+// row puts mute on the left. Everything it doesn't draw is FTS's.
+name absurd
+title "Absurd"
+spec 2
+themes {
+    absurd { title Absurd, layers (themes/absurd), mode dark }
+}

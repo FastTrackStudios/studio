@@ -12,22 +12,19 @@ use showcase_kit::{chrome::LOOKS, gallery::file_name};
 const NOT_YET: &[&str] = &[
 ];
 
+/// Every shot is taken in every theme, each theme's structure its own
+/// snapshot: a pack decides the shape of what it draws (a row's height,
+/// where mute is), so the themes' structures differ by design, and each is
+/// held to what it was.
 #[test]
-fn every_shot_is_taken_with_the_same_structure_in_every_theme() {
+fn every_shot_is_taken_in_every_theme_as_it_was() {
     let mut not_yet = Vec::new();
     for shot in &gallery().shots {
-        let mut first: Option<String> = None;
-        for look in LOOKS {
+        for (n, look) in LOOKS.iter().enumerate() {
             match take(shot, look.name) {
                 Ok((_, tree)) => {
-                    let text = tree.snapshot();
-                    match &first {
-                        None => {
-                            view_test::assert_snapshot(&file_name(&shot.name), &text);
-                            first = Some(text);
-                        }
-                        Some(first) => assert_eq!(first, &text, "{} in {} has another structure", shot.name, look.name),
-                    }
+                    let name = if n == 0 { file_name(&shot.name) } else { format!("{}.{}", file_name(&shot.name), look.name) };
+                    view_test::assert_snapshot(&name, &tree.snapshot());
                 }
                 Err(NotTaken::NeedsTheApp) => {}
                 // An outside pack that isn't here: its shots are skipped, said.
