@@ -29,17 +29,18 @@ impl Process {
         let engine = common::engine();
         let join = |peer: u64| studio_assembly::join_counted(at, peer, traffic.clone()).expect("the relay takes a peer");
         let engine_author = Author { person: PersonId(0), device: DeviceId(seed) };
-        let hub = Hub::new(engine.clone(), join(engine_author.peer()));
+        let invite = carrier::Invite(at.to_string());
+        let hub = Hub::new(engine.clone(), join(engine_author.peer()), invite.clone());
         let author = Author { person: PersonId(seed + 1), device: DeviceId(seed + 100) };
         let copy = studio_assembly::copy(author.peer());
-        let parts = Parts { project: copy.project, shared: copy.shared, carrier: join(author.peer()), transport: engine.transport.clone() };
+        let parts = Parts { project: copy.project, shared: copy.shared, carrier: join(author.peer()), invite, transport: engine.transport.clone() };
         let who = Who { author, name: name.into(), role: Role::Member, device: DeviceKind::Desktop };
         Process { engine, hub, person: Rc::new(RefCell::new(Studio::new(who, parts, 0.0))) }
     }
 
     /// One frame: take in what arrived, answer, say what the engine was told.
     fn frame(&mut self) -> usize {
-        let hub = self.hub.receive();
+        let hub = self.hub.receive(0.0);
         let person = self.person.borrow_mut().receive(0.0);
         hub.frames + hub.joined.len() + person.frames + person.joined.len()
     }

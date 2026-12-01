@@ -1,0 +1,20 @@
+[package]
+name = "room-files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Rooms as plain files in a folder the configuration names: one Styx file a room, read again on every call, written whole; on any file system, nothing synced but by whatever keeps the folder"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+room.workspace = true
+# A value as Styx text and back (the .session text's serde mirror).
+session-text.workspace = true
+styx-tree = "5.0.0-rc.5"
+
+[dev-dependencies]
+room-conformance.workspace = true
+tempfile = "3.8"

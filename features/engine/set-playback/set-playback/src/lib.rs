@@ -142,6 +142,10 @@ pub enum SetError {
     NotATime { seconds: f64 },
     #[error("the hand-over is scheduled for frame {frame}: it can't change now")]
     Scheduled { frame: u64 },
+    /// Not the rule's: the engine's. The set open has no song by that id
+    /// it can load here (a section, a song not here, no such entry).
+    #[error("song {} can't be loaded here", song.0)]
+    NotHere { song: SongId },
 }
 
 fn check_time(seconds: f64) -> Result<f64, SetError> {

@@ -258,7 +258,8 @@ impl<E: Engine> Performer<E> {
             return Ok(());
         };
         let Some(performance) = inner.stage.performance.clone() else {
-            return Ok(());
+            // No setlist open: the next song is the project open, from its start.
+            return self.engine.locate(0.0, true).map_err(stage_error(""));
         };
         let performance = Performance {
             current: EntryId(after.0),
@@ -414,11 +415,32 @@ impl<E: Engine> SetPerformer for Performer<E> {
     }
 }
 
-/// Set playback by its rule, on the clock [`Performer::advance_to`] is told.
+/// Set playback by its rule, on the clock [`Performer::advance_to`] is
+/// told, done in the engine: playing a song of the setlist open loads it
+/// (in its key, heard as the performance says) and plays it from `from`;
+/// with no setlist open the song is the project open. Stopping stops the
+/// transport. Queueing and unqueueing are the rule's alone until the
+/// hand-over is made (`advance_to`).
 impl<E: Engine> SetPlayback for Performer<E> {
     fn execute(&self, action: SetAction) -> Result<(), SetError> {
         let mut inner = self.lock();
-        inner.set = inner.set.apply(&action, inner.now, self.engine.rate())?;
+        let next = inner.set.apply(&action, inner.now, self.engine.rate())?;
+        match action {
+            SetAction::PlaySong { song, from } => {
+                if let Some(performance) = inner.stage.performance.clone() {
+                    let performance = Performance {
+                        current: EntryId(song.0),
+                        ..performance
+                    };
+                    self.enter(&inner, &performance, performance.current).map_err(|_| SetError::NotHere { song })?;
+                    inner.stage.performance = Some(performance);
+                }
+                self.engine.locate(from, true).map_err(|_| SetError::NotHere { song })?;
+            }
+            SetAction::StopSong => self.engine.stop(),
+            SetAction::QueueSong { .. } | SetAction::Unqueue => {}
+        }
+        inner.set = next;
         Ok(())
     }
 

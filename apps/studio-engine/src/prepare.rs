@@ -1,8 +1,16 @@
 //! Preparing the project open now with the golden template (old Studio's
-//! prepare on open): `golden-template`'s pure `prepare`, given the media's
-//! audio and fresh ids, its actions run as one step (one undo).
+//! prepare on open): the song's chart laid over it first when it has one
+//! (`chart-apply`, so the guide covers the charted sections), then
+//! `golden-template`'s pure `prepare`, given the media's audio and fresh
+//! ids; all its actions run as one step (one undo).
+//!
+//! The chart is the one `.kf` file beside the song (old Studio's
+//! `engine-runtime/src/client/prepare.rs:11` `chart_beside`: "if there is
+//! exactly one. Two would be a guess, and a wrong chart is worse than
+//! none"): reading it is this assembly's, laying it the library's.
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use audio_item::AudioItem;
 use golden_template::{Golden, Heard, ItemAudio};
@@ -36,12 +44,130 @@ impl Heard for Media<'_> {
     }
 }
 
-/// What preparing did: how many actions it ran as one step, and what it
-/// found and couldn't carry.
+/// What preparing did: how many actions it ran as one step, what became
+/// of the song's chart, and what it found and couldn't carry.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct PrepareReport {
     pub actions: usize,
+    pub chart: ChartNote,
     pub notes: Vec<String>,
+}
+
+/// Where preparing finds the song's chart.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ChartSource {
+    /// None: the song is prepared as it is.
+    #[default]
+    None,
+    /// The one `.kf` beside the file or session folder opened (`path`).
+    Beside(PathBuf),
+    /// This Keyflow text.
+    Text(String),
+}
+
+/// How to prepare: the chart, and the guide's options.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PrepareOptions {
+    pub chart: ChartSource,
+    /// Only the reference comparison asks for anything but the default
+    /// (old Studio's early MIDI placement, `guide::Options::old_placement`,
+    /// to match its renders).
+    pub guide: guide::Options,
+}
+
+impl PrepareOptions {
+    /// Prepared with the chart beside `opened` (a file, or a session
+    /// folder), if there's one.
+    pub fn beside(opened: &Path) -> PrepareOptions {
+        PrepareOptions {
+            chart: ChartSource::Beside(opened.to_path_buf()),
+            ..PrepareOptions::default()
+        }
+    }
+}
+
+/// What became of the song's chart when it was prepared. As JSON
+/// `{"chart": "applied", "file": ..., "sections": 2, ...}`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "chart", rename_all = "snake_case")]
+pub enum ChartNote {
+    /// No chart: none asked for, or no `.kf` beside the song.
+    NoChart,
+    /// More than one `.kf` beside the song: none laid.
+    SeveralCharts { files: Vec<String> },
+    /// Laid over the song before its guide.
+    Applied {
+        file: Option<String>,
+        sections: u32,
+        bpm: f64,
+        song_start: f64,
+    },
+    /// The song keeps this chart already (laid when it was prepared
+    /// before): not laid again, so its sections and tempo as edited since
+    /// stand.
+    AlreadyLaid { file: Option<String> },
+    /// The chart didn't read, or read with no bars (Keyflow reads almost
+    /// any text, so a file that isn't a chart reads as one with no bars):
+    /// nothing of it laid, the song prepared as it is.
+    NotApplied { file: Option<String>, why: String },
+}
+
+/// The chart `source` names: its text and the file it's from, or the note
+/// saying why there's none.
+fn chart_text(source: &ChartSource) -> Result<(String, Option<PathBuf>), ChartNote> {
+    let opened = match source {
+        ChartSource::None => return Err(ChartNote::NoChart),
+        ChartSource::Text(text) => return Ok((text.clone(), None)),
+        ChartSource::Beside(opened) => opened,
+    };
+    let folder = if opened.is_dir() { opened.as_path() } else { opened.parent().unwrap_or(Path::new(".")) };
+    let mut charts: Vec<PathBuf> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("kf")))
+        .collect();
+    charts.sort();
+    match charts.as_slice() {
+        [] => Err(ChartNote::NoChart),
+        [one] => std::fs::read_to_string(one).map(|text| (text, Some(one.clone()))).map_err(|why| ChartNote::NotApplied {
+            file: Some(one.display().to_string()),
+            why: why.to_string(),
+        }),
+        several => Err(ChartNote::SeveralCharts {
+            files: several.iter().map(|path| path.display().to_string()).collect(),
+        }),
+    }
+}
+
+/// The chart laid over `state`: its actions (none when there's no chart to
+/// lay) and the note saying what became of it.
+fn lay_chart(state: &ProjectState, source: &ChartSource, title: &str, fresh: &mut dyn FnMut() -> u64) -> (Vec<project::ProjectAction>, ChartNote) {
+    let (text, file) = match chart_text(source) {
+        Ok(found) => found,
+        Err(note) => return (Vec::new(), note),
+    };
+    let shown = file.as_ref().map(|path| path.display().to_string());
+    if state.chart.text.as_deref() == Some(text.as_str()) {
+        return (Vec::new(), ChartNote::AlreadyLaid { file: shown });
+    }
+    let title = match (title.trim(), &file) {
+        ("", Some(path)) => path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(),
+        (title, _) => title.to_string(),
+    };
+    match chart_apply::apply(&text, &title, state, fresh) {
+        Ok(laid) => (
+            laid.actions,
+            ChartNote::Applied {
+                file: shown,
+                sections: laid.applied.sections,
+                bpm: laid.applied.bpm,
+                song_start: laid.applied.song_start,
+            },
+        ),
+        Err(why) => (Vec::new(), ChartNote::NotApplied { file: shown, why: why.to_string() }),
+    }
 }
 
 /// New ids for what preparing adds: random, none already in the project.
@@ -57,6 +183,8 @@ fn fresh(state: &ProjectState) -> impl FnMut() -> u64 {
         .map(|t| t.id.0)
         .chain(state.routing.sends().iter().map(|s| s.id.0))
         .chain(state.items.all().iter().map(|i| i.id.0))
+        .chain(state.marks.regions().iter().map(|r| r.id.0))
+        .chain(state.marks.markers().iter().map(|m| m.id.0))
         .collect();
     move || loop {
         next = next.wrapping_add(1);
@@ -66,11 +194,30 @@ fn fresh(state: &ProjectState) -> impl FnMut() -> u64 {
     }
 }
 
-/// The actions preparing `state` takes, and what it noted.
-pub(crate) fn actions(state: &ProjectState, golden: &Golden, media: &MediaStoreRef, guide: guide::Options) -> Result<golden_template::Prepared, golden_template::PrepareError> {
-    let heard = Media { media, items: &state.items };
+/// What preparing takes: its actions, as one step; what became of the
+/// chart; what it noted.
+pub(crate) struct Prepared {
+    pub actions: Vec<project::ProjectAction>,
+    pub chart: ChartNote,
+    pub notes: Vec<String>,
+}
+
+/// The actions preparing `state` takes: the chart laid over it (old
+/// Studio's `prepare::steps`, `rebuild_from_chart` before the guide), then
+/// the golden template's on the song as the chart leaves it. `title` is
+/// the song's, for its region when the chart has no title.
+pub(crate) fn actions(state: &ProjectState, golden: &Golden, media: &MediaStoreRef, options: &PrepareOptions, title: &str) -> Result<Prepared, golden_template::PrepareError> {
     let mut fresh = fresh(state);
-    golden_template::prepare_with(state, golden, &heard, &mut fresh, guide)
+    let (mut actions, chart) = lay_chart(state, &options.chart, title, &mut fresh);
+    let charted = state.apply_all(&actions)?;
+    let heard = Media { media, items: &charted.items };
+    let prepared = golden_template::prepare_with(&charted, golden, &heard, &mut fresh, options.guide)?;
+    actions.extend(prepared.actions);
+    Ok(Prepared {
+        actions,
+        chart,
+        notes: prepared.notes,
+    })
 }
 
 /// The guide's actions alone, for the song as it is now.

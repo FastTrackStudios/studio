@@ -34,7 +34,9 @@ use std::{
 };
 
 use account::Accounts as _;
-use session::{Author, DeviceId, DeviceKind, PersonId, Role};
+use actions::Request;
+use carrier::{ConnectionAction, Invite};
+use session::{Author, DeviceId, DeviceKind, Role};
 use studio::{
     hub::Hub,
     screen::Platform,
@@ -126,24 +128,35 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // This process's own numbers: nobody else's person, device or engine
     // is the same, in this session or one it joins.
     let seed = process_seed();
-    let (relay, at) = match options.join {
-        Some(at) => (None, at),
+    // The engine shares its session (a relay on 127.0.0.1), or joins the
+    // one asked for: its own `connection.*` actions, as any client's.
+    engine.set_session_network(studio_assembly::network());
+    let connect = match options.join {
+        Some(at) => ConnectionAction::Connect { invite: Invite(at.to_string()) },
         None => {
             if let Some(path) = &options.path {
                 open(&engine, path)?;
             }
-            let relay = studio_assembly::host().map_err(|why| format!("hosting the session: {why}"))?;
-            let at = relay.addr();
-            println!("studio: the session is at {at}; another studio joins with `studio --join {at}`");
-            (Some(relay), at)
+            ConnectionAction::Share
         }
     };
-    let engine_author = Author {
-        person: PersonId(0),
-        device: DeviceId(seed),
+    let status = engine
+        .run(Request {
+            by: Author::LOCAL,
+            action: connect.into(),
+        })
+        .map_err(|why| format!("the session: {why}"))?;
+    let at: SocketAddr = match options.join {
+        Some(at) => at,
+        None => {
+            let invite = status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?;
+            let at = invite.parse().map_err(|_| format!("the invite {invite} isn't an address"))?;
+            println!("studio: the session is at {at}; another studio joins with `studio --join {at}`");
+            at
+        }
     };
     let carrier = |peer: u64| studio_assembly::join(at, peer).map_err(|why| format!("joining the session at {at}: {why}"));
-    let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), carrier(engine_author.peer())?)));
+    let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
     let me = accounts.state();
     let platforms = (0..options.people)
         .map(|n| {
@@ -158,6 +171,7 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 project: copy.project,
                 shared: copy.shared,
                 carrier: carrier(author.peer())?,
+                invite: Invite(at.to_string()),
                 transport: engine.transport.clone(),
             };
             let who = Who {
@@ -194,8 +208,8 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     }
     #[cfg(feature = "window")]
     native::run(platforms);
-    // The relay lives as long as the windows: the session ends with them.
-    drop(relay);
+    // The relay lives as long as the engine's host shares it: the session
+    // ends with the process.
     Ok(())
 }
 

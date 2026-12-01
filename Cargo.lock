@@ -2298,6 +2298,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-apply"
+version = "0.1.0"
+dependencies = [
+ "chart-reader",
+ "chord-chart",
+ "keyflow-lang",
+ "marker",
+ "project",
+ "song-chart",
+ "song-key",
+ "tempo-map",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "chart-reader"
 version = "0.1.0"
 dependencies = [
@@ -13755,10 +13770,37 @@ dependencies = [
 name = "room"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "room-conformance"
+version = "0.1.0"
+dependencies = [
+ "room",
+]
+
+[[package]]
+name = "room-fake"
+version = "0.1.0"
+dependencies = [
+ "room",
+ "room-conformance",
+]
+
+[[package]]
+name = "room-files"
+version = "0.1.0"
+dependencies = [
+ "room",
+ "room-conformance",
+ "session-text",
+ "styx-tree",
+ "tempfile",
 ]
 
 [[package]]
@@ -14622,12 +14664,34 @@ dependencies = [
 name = "session"
 version = "0.1.0"
 dependencies = [
+ "architect",
+ "carrier",
  "schemars",
  "serde",
  "serde_json",
+ "sync",
  "thiserror 2.0.21",
  "timeline",
  "track",
+]
+
+[[package]]
+name = "session-conformance"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "session",
+ "sync",
+]
+
+[[package]]
+name = "session-fake"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "session",
+ "session-conformance",
+ "sync",
 ]
 
 [[package]]
@@ -14657,6 +14721,20 @@ dependencies = [
  "track",
  "track-conformance",
  "turso",
+]
+
+[[package]]
+name = "session-host"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "carrier-fake",
+ "session",
+ "session-conformance",
+ "session-link",
+ "sync",
+ "sync-fake",
+ "tracing",
 ]
 
 [[package]]
@@ -15794,8 +15872,11 @@ dependencies = [
  "audio-item-document",
  "audio-item-player",
  "automation",
+ "carrier",
+ "carrier-fake",
  "changes",
  "changes-conformance",
+ "chart-apply",
  "chart-reader",
  "clap-host",
  "click-instrument",
@@ -15890,6 +15971,8 @@ dependencies = [
  "reverb",
  "reverb-dsp",
  "reverb-engine",
+ "room",
+ "room-files",
  "routing",
  "rpp",
  "rpp-to-project",
@@ -15904,8 +15987,10 @@ dependencies = [
  "serde_json",
  "session",
  "session-history",
+ "session-host",
  "session-text",
  "set-performance",
+ "set-playback",
  "setlist",
  "setlist-files",
  "show",

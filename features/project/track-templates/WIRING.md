@@ -30,8 +30,12 @@ Prepare,
 Action::Prepare => self.prepare().map(|report| answer(serde_json::to_value(report))).map_err(|why| Refusal::from(EngineError::from(why))),
 ```
 
-`Engine::prepare` gives `PrepareReport { actions, notes }` (serializable);
-`EngineError: From<PrepareFailed>` is already there.
+`Engine::prepare` gives `PrepareReport { actions, chart, notes }`
+(serializable; `chart` is a `ChartNote`: what became of the song's
+chart); `EngineError: From<PrepareFailed>` is already there. A
+`session.prepare` that lays the chart beside the session calls
+`prepare_with(PrepareOptions::beside(folder))`, as `open` with
+`prepare: true` does.
 
 ## Coverage (`reference/6985ad98f/coverage.tsv`)
 

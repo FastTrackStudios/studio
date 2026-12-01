@@ -509,7 +509,7 @@ impl Screen {
         let now = self.now();
         if let Some(hub) = &self.platform.hub {
             let mut hub = hub.borrow_mut();
-            hub.receive();
+            hub.receive(now);
             hub.keep_time(now);
         }
         let arrived = self.platform.studio.borrow_mut().receive(now);
@@ -520,7 +520,7 @@ impl Screen {
         if frame % HEARTBEAT_FRAMES == 0 {
             self.platform.studio.borrow_mut().heartbeat(now);
             if let Some(hub) = &self.platform.hub {
-                hub.borrow_mut().heartbeat();
+                hub.borrow_mut().heartbeat(now);
             }
         }
         self.redraw();

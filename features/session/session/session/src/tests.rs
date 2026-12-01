@@ -176,13 +176,15 @@ fn presence_is_refused_off_the_timeline_from_nobody_or_at_no_rate() {
     let mut presence = Presence::default();
     presence.timeline.time_selection = Some(Range { start: 4.0, end: 2.0 });
     assert_eq!(room().apply(CARTER, &set(presence)), Err(SessionError::EmptyRange { start: 4.0, end: 2.0 }));
-    let mut presence = Presence::default();
-    presence.playhead = Some(Playhead {
-        playing: true,
-        seconds: 0.0,
-        at_ms: 0.0,
-        rate: 0.0,
-    });
+    let presence = Presence {
+        playhead: Some(Playhead {
+            playing: true,
+            seconds: 0.0,
+            at_ms: 0.0,
+            rate: 0.0,
+        }),
+        ..Presence::default()
+    };
     assert_eq!(room().apply(CARTER, &set(presence)), Err(SessionError::BadRate { rate: 0.0 }));
     assert_eq!(
         room().apply(author(8, 80), &set(Presence::default())),

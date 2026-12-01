@@ -1,16 +1,17 @@
 //! The engine in the session: its own document (the session folder's
-//! history) is a copy on the carrier like any window's. What arrives is
-//! taken into it, so the engine plays it and the history keeps it; what the
+//! history) is a copy on the carrier like any window's, through the
+//! engine's own session host (`session-host`, the one its dispatch serves
+//! `session.*`, `sync.*` and `connection.*` through). What arrives is taken
+//! into it, so the engine plays it and the history keeps it; what the
 //! engine is told directly (the command line, HTTP, MCP) goes out to every
 //! window on the next frame.
 
 use std::sync::Arc;
 
-use carrier::CarrierRef;
+use carrier::{CarrierRef, Connection, Invite};
+use studio_engine::SessionHost as Host;
+use session_link::link::Arrived;
 use studio_engine::{Engine, Output};
-use sync::{SharedDocument, Version};
-
-use session_link::link::{Arrived, Link};
 
 /// The most an offline engine renders at once to catch up: a second.
 const MOST_SECONDS: f64 = 1.0;
@@ -18,9 +19,7 @@ const MOST_SECONDS: f64 = 1.0;
 /// The engine, on the carrier.
 pub struct Hub {
     engine: Arc<Engine>,
-    link: Link,
-    /// What the others have been sent of the engine's document.
-    announced: Version,
+    host: Host,
     /// Offline, when time was last kept, and the frames owed below one.
     kept: Option<f64>,
     owed: f64,
@@ -33,14 +32,25 @@ impl Hub {
         self.engine.levels()
     }
 
-    /// Put `engine`'s document in the session, over `carrier`.
-    pub fn new(engine: Arc<Engine>, carrier: CarrierRef) -> Hub {
-        let shared = engine.shared();
-        let announced = shared.version();
+    /// Put `engine`'s document in the session at `invite`, over `carrier`
+    /// (one the app made).
+    pub fn new(engine: Arc<Engine>, carrier: CarrierRef, invite: Invite) -> Hub {
+        let host = engine.session_host();
+        host.attach(carrier, Connection::Joined { invite });
+        Hub::on(engine, host)
+    }
+
+    /// The engine on its own host as it is: alone, or sharing or joined by
+    /// its own `connection.*` actions.
+    pub fn alone(engine: Arc<Engine>) -> Hub {
+        let host = engine.session_host();
+        Hub::on(engine, host)
+    }
+
+    fn on(engine: Arc<Engine>, host: Host) -> Hub {
         Hub {
             engine,
-            link: Link::new(shared, carrier),
-            announced,
+            host,
             kept: None,
             owed: 0.0,
             rendered: Vec::new(),
@@ -53,31 +63,26 @@ impl Hub {
 
     /// Send what the engine was told since the last look, then take in what
     /// arrived and answer what's asked.
-    pub fn receive(&mut self) -> Arrived {
-        self.announce();
-        let arrived = self.link.take_in();
-        // What arrived came from the others: nobody needs it again.
-        self.announced = self.link.shared.version();
-        arrived
+    pub fn receive(&mut self, now_ms: f64) -> Arrived {
+        self.host.announce();
+        self.host.receive(now_ms)
     }
 
     /// Everyone gets what the engine's document gained that they weren't
     /// sent: an edit through the command line, HTTP or MCP, a folder opened.
     pub fn announce(&mut self) {
-        let now = self.link.shared.version();
-        if now != self.announced {
-            self.link.send_since(std::mem::replace(&mut self.announced, now));
-        }
+        self.host.announce();
     }
 
-    /// Now and then: say what the engine has, so anyone missing something gets it.
-    pub fn heartbeat(&mut self) {
-        self.link.say_version();
+    /// Now and then: say what the engine has, so anyone missing something
+    /// gets it, and forget whoever has gone quiet.
+    pub fn heartbeat(&mut self, now_ms: f64) {
+        self.host.heartbeat(now_ms);
     }
 
     /// Frames the hub has sent, ever.
     pub fn sent(&self) -> u64 {
-        self.link.sent
+        self.host.sent()
     }
 
     /// An engine with no sound card renders only when asked. So that time

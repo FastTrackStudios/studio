@@ -1,0 +1,13 @@
+[package]
+name = "room-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The room contract's promises for a store, as tests every store runs: actions by the rule and kept, refusals that change nothing, what was kept there when opened again"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+room.workspace = true

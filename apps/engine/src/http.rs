@@ -197,12 +197,13 @@ fn opened(engine: &Engine, path: &std::path::Path) -> Result<Value, EngineError>
 }
 
 /// Open `path`, then prepare it with the golden template (one more undo
-/// step): what opening said, and `prepared`: how many actions preparing
-/// ran, and what it found and couldn't carry.
+/// step), the chart beside it laid over it first: what opening said, and
+/// `prepared`: how many actions preparing ran, what became of the chart,
+/// and what it found and couldn't carry.
 fn opened_prepared(engine: &Engine, path: &std::path::Path) -> Result<Value, EngineError> {
     let mut answer = opened(engine, path)?;
-    let prepared = engine.prepare()?;
-    tracing::info!(path = %path.display(), actions = prepared.actions, notes = prepared.notes.len(), "prepared");
+    let prepared = engine.prepare_with(studio_engine::PrepareOptions::beside(path))?;
+    tracing::info!(path = %path.display(), actions = prepared.actions, chart = ?prepared.chart, notes = prepared.notes.len(), "prepared");
     answer["prepared"] = json!(prepared);
     Ok(answer)
 }

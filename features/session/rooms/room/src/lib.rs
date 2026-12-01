@@ -401,6 +401,26 @@ pub enum RoomError {
     NotTheLeader { room: RoomId },
     #[error("load {load} was replaced while it was shared")]
     ShareOfAnOldLoad { load: u64 },
+    /// The store couldn't keep the change (a folder not writable).
+    #[error("the rooms couldn't be kept: {why}")]
+    NotKept { why: String },
+}
+
+/// Where the rooms are kept: every room there is here, and the rooms'
+/// actions by their rule ([`Rooms::apply`]), each kept before it's answered.
+/// What a room's file holds and where is the store's; Studio's keeps one
+/// plain file a room in a folder the configuration names.
+#[architect::service]
+pub trait RoomStore {
+    /// Every room, read now.
+    fn rooms(&self) -> Rooms;
+
+    /// Do `action` to the rooms and keep it, or say why not; a refused
+    /// action changes nothing.
+    fn execute(&self, action: RoomAction) -> Result<(), RoomError>;
+
+    /// What couldn't be read (a room file that isn't one), each with its file.
+    fn problems(&self) -> Vec<String>;
 }
 
 /// The JSON Schema of [`RoomAction`].

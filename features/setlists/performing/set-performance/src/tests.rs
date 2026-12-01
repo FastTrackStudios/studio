@@ -334,3 +334,48 @@ set_playback_conformance::suite!(bare, |performer: &Performer<FakeEngine>, frame
     let now = SetPlayback::now(performer);
     performer.advance_to(now + frames).unwrap();
 });
+
+// ── set playback's actions, done in the engine ──────────────────────────
+
+#[test]
+fn set_actions_load_play_queue_and_stop_the_setlist_s_songs() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    performer.execute(SetAction::PlaySong { song: PlayingId(3), from: 0.5 }).unwrap();
+    assert_eq!(loaded(&engine), "/Two", "the entry's song loaded");
+    assert_eq!(engine.room().at, (0.5, true), "playing from where it was asked");
+    assert_eq!(current(&performer), 3, "the performance follows");
+    assert_eq!(engine.room().open.as_ref().unwrap().1.key.key().map(|key| key.root), Some(Key::major(2).root), "in its entry's key");
+    // Song two is two seconds: from 0.5 s it ends 1.5 s on.
+    performer.execute(SetAction::QueueSong { song: PlayingId(5), at: 2.0 }).unwrap();
+    performer.render(0, 2 * u64::from(RATE), |_| Ok::<(), ()>(())).unwrap();
+    assert_eq!(loaded(&engine), "/Three", "handed over");
+    assert_eq!(performer.state().playing.map(|playing| playing.since), Some(u64::from(RATE) * 3 / 2));
+    performer.execute(SetAction::StopSong).unwrap();
+    assert!(!engine.room().at.1, "stopped");
+    assert_eq!(performer.state(), SetState::default());
+}
+
+#[test]
+fn a_song_the_set_cant_load_is_refused_and_nothing_plays() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    for song in [1, 4, 99] {
+        assert_eq!(performer.execute(SetAction::PlaySong { song: PlayingId(song), from: 0.0 }), Err(SetError::NotHere { song: PlayingId(song) }), "entry {song}");
+    }
+    assert_eq!(performer.state(), SetState::default());
+    assert!(!engine.room().at.1);
+    assert_eq!(current(&performer), 2, "still on the first song");
+}
+
+#[test]
+fn with_no_setlist_the_song_is_the_project_open() {
+    let performer = bare();
+    performer.execute(SetAction::PlaySong { song: PlayingId(7), from: 1.0 }).unwrap();
+    assert_eq!(performer.engine().room().at, (1.0, true));
+    performer.execute(SetAction::QueueSong { song: PlayingId(8), at: 1.5 }).unwrap();
+    performer.advance_to(u64::from(RATE)).unwrap();
+    assert_eq!(performer.engine().room().at, (0.0, true), "the hand-over plays it again from its start");
+    performer.execute(SetAction::StopSong).unwrap();
+    assert!(!performer.engine().room().at.1);
+}
