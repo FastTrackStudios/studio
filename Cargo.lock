@@ -16778,6 +16778,7 @@ dependencies = [
  "audio-controls",
  "audio-item",
  "automation",
+ "comping",
  "dioxus",
  "dioxus-ssr",
  "item",
