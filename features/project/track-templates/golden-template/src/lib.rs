@@ -12,16 +12,19 @@
 //! - [`effects`] maps old Studio's plug-ins and their parameters (by name
 //!   and value text) onto the rewrite's effect ids and parameter indexes;
 //!   what can't be mapped is marked unavailable, with why, never dropped.
-//! - `prepare` (next) is preparing a project: the project and the template in,
+//! - [`prepare`] is preparing a project: the project and the template in,
 //!   one list of ordinary project actions out (one undo step), the same
 //!   project prepared again giving none.
 
 pub mod effects;
 pub mod file;
+pub mod listen;
+pub mod prepare;
 mod template;
 pub mod text;
 
 pub use file::Golden;
+pub use prepare::{Heard, ItemAudio, PrepareError, Prepared, prepare};
 pub use template::TemplateProblem;
 pub use track_template::TrackTemplate;
 

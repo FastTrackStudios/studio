@@ -6618,6 +6618,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "golden-template"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "comp",
+ "delay",
+ "eq",
+ "fx-chain",
+ "gate",
+ "item",
+ "mixer",
+ "parameters",
+ "pitch",
+ "project",
+ "realfft",
+ "reverb",
+ "routing",
+ "saturation",
+ "styx-tree",
+ "thiserror 2.0.21",
+ "track",
+ "track-template",
+]
+
+[[package]]
 name = "gpu-allocator"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
