@@ -80,6 +80,30 @@ a pure function; an assembly tests that everything is registered and the engine
 starts; an app tests that it starts and does its one thing. No sleeps, devices
 or network: seconds, not minutes. A ported crate brings its old tests first.
 
+## A command that "never applies": dropped, or not seen?
+
+A `#[processor]` pair has four stages: **sent** (`execute` returned `Ok`:
+it passed the rule and is in the queue; a full queue is `Busy`, never
+silence), **applied** (the processor popped it in a block), **readable**
+(the controller's `#[state]` getter), **woken** (subscribers, through the
+state pump thread). To tell which stage lost it:
+
+- Compare the processor's own getter (`processor.state()`, real-time side)
+  with the controller's straight after the block. Processor right,
+  controller wrong: not seen. Both wrong: not applied.
+- Stop rendering and wait (`controller.wait_for_<field>`). If it arrives
+  with no further block, it was applied and only not yet seen.
+- Since architect `d885d405` (branch `lean-transport-fix`) a state getter
+  reads what the last finished block set, so after `render_wav` or
+  `rig.run` returns, `state()` is exact: assert it, don't loop "until it
+  applies". Before it, the read came from the pump thread's copy, and an
+  offline engine could render 16 blocks before the OS ran the pump (the
+  transport flake: 1 run in 18). Only subscribers still lag, by a wakeup.
+- `state()` is what blocks have applied, not what has been sent. To restore
+  something after a temporary change, save what was *sent*, or render a
+  block first: reading `state()` right after an `execute` and writing it
+  back later undoes that `execute`.
+
 ## Telemetry
 
 `telemetry::setup::init(name)` once, first in each app's `main`, keeping the
