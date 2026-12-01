@@ -160,6 +160,9 @@ pub struct Screen {
     /// The engine's peak store's version as last seen: what the
     /// arrangement's waveforms watch (with an engine in this process).
     pub peaks: Signal<u64>,
+    /// The picture the video panel shows: the engine's frame in effect at
+    /// the clock frame being heard, worked out each refresh.
+    pub picture: Signal<Option<video_view::Picture>>,
 }
 
 impl Screen {
@@ -194,6 +197,7 @@ impl Screen {
             key_line: Signal::new(None),
             dock: Rc::new(Cell::new(None)),
             peaks: Signal::new(0),
+            picture: Signal::new(None),
             platform,
         }
     }
@@ -529,6 +533,14 @@ impl Screen {
             if *peaks.peek() != version {
                 peaks.set(version);
             }
+            // The picture heard now (video_outlet's rule); a different
+            // frame only redraws the panel.
+            let engine = hub.engine();
+            let frame = engine.picture_at(engine.heard_frame());
+            let mut picture = self.picture;
+            if picture.peek().as_ref().map(|shown| shown.frame) != frame {
+                picture.set(frame.and_then(|frame| video_view::picture_of(engine.video_pool(), frame)));
+            }
         }
         let arrived = self.platform.studio.borrow_mut().receive(now);
         self.meter.borrow_mut().took_in(arrived.frames);
@@ -718,6 +730,7 @@ fn catalog() -> Catalog {
         kind("transport", "Transport", "▶", Place::Edge(Side::Top), Chrome::Bare, |_| rsx! { TransportPanel {} }),
         kind("arrangement", "Arrangement", "ARR", Place::Center, Chrome::Bare, |_| rsx! { ArrangementPanel {} }),
         kind("mixer", "Mixer", "MIX", Place::Edge(Side::Bottom), Chrome::Bare, |_| rsx! { MixerPanelHere {} }),
+        kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
     ])
 }
 
@@ -743,7 +756,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 4] = [
+pub const LAYOUTS: [(&str, Holds); 5] = [
     // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
     (
         "Session",
@@ -784,6 +797,17 @@ pub const LAYOUTS: [(&str, Holds); 4] = [
             centre: "arrangement",
             under: Some(("mixer", OVER_THE_MIXER)),
             track_panel: Some(THIN_TRACK_PANEL),
+        },
+    ),
+    // By name: the picture over the arrangement, under the progress bar:
+    // what's recorded or placed on video tracks, played in sync.
+    (
+        crate::studio::VIDEO,
+        Holds {
+            transport: true,
+            centre: "video",
+            under: Some(("arrangement", 0.5)),
+            track_panel: None,
         },
     ),
 ];
@@ -912,6 +936,14 @@ fn TransportButtons() -> Element {
             on_forward: |()| {},
             show_recording: true,
         }
+    }
+}
+
+#[component]
+fn VideoPanelHere() -> Element {
+    let screen: Screen = use_context();
+    rsx! {
+        video_view::VideoPanel { picture: screen.picture }
     }
 }
 

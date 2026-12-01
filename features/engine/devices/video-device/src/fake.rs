@@ -58,13 +58,19 @@ impl FakeVideoDevice {
     /// Deliver `frames` frames, each filled with its index's low byte, on
     /// a clock that starts at 0 when the source opened.
     pub fn capture(&mut self, frames: u64) -> Result<(), VideoDeviceError> {
+        self.capture_painted(frames, |index, pixels| pixels.fill(index as u8))
+    }
+
+    /// [`capture`](Self::capture), each frame's pixels painted by `paint`
+    /// (its index, its bytes in the open format).
+    pub fn capture_painted(&mut self, frames: u64, mut paint: impl FnMut(u64, &mut [u8])) -> Result<(), VideoDeviceError> {
         let (Some(callback), Some((_, format))) = (&mut self.open, &self.status.open) else {
             return Err(VideoDeviceError::NotOpen);
         };
         let rate = format.rate;
         for _ in 0..frames {
             let index = self.status.frames + self.status.dropped;
-            self.pixels.fill(index as u8);
+            paint(index, &mut self.pixels);
             callback.frame(&CapturedFrame {
                 index,
                 captured_nanos: rate.nanos(index),

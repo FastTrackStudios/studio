@@ -1,0 +1,29 @@
+[package]
+name = "video-item-player"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Plays one track's video items: frames decoded ahead by a reader thread into the frame pool, sent as handles at the right timeline frame, a late frame repeating the last"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+item.workspace = true
+video-item.workspace = true
+video-decoder.workspace = true
+video.workspace = true
+media.workspace = true
+transport.workspace = true
+processor.workspace = true
+time.workspace = true
+architect = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+video-decoder-fake.workspace = true
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true
+track.workspace = true
+tempo-map.workspace = true
+timebase.workspace = true

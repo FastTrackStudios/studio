@@ -327,6 +327,8 @@ synth = { path = "features/instruments/synth/synth" }
 synth-dsp = { path = "features/instruments/synth/synth-dsp" }
 synth-engine = { path = "features/instruments/synth/synth-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
+system-video-decoder = { path = "features/items/video/system-video-decoder" }
+system-video-writer = { path = "features/items/video/system-video-writer" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }
 tempo-map = { path = "features/project/tempo/tempo-map" }
@@ -359,11 +361,18 @@ unison = { path = "features/dsp/pitch/unison" }
 unison-engine = { path = "features/dsp/pitch/unison-engine" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 video = { path = "foundation/video" }
+video-decoder = { path = "features/items/video/video-decoder" }
+video-decoder-conformance = { path = "features/items/video/video-decoder-conformance" }
+video-decoder-fake = { path = "features/items/video/video-decoder-fake" }
 video-device = { path = "features/engine/devices/video-device" }
 video-device-conformance = { path = "features/engine/devices/video-device-conformance" }
 video-edit-list = { path = "features/items/video/video-edit-list" }
 video-item = { path = "features/items/video/video-item" }
 video-item-document = { path = "features/items/video/video-item-document" }
+video-item-player = { path = "features/items/video/video-item-player" }
+video-outlet = { path = "features/items/video/video-outlet" }
+video-recorder = { path = "features/items/video/video-recorder" }
+video-view = { path = "features/items/video/video-view" }
 view-fixtures = { path = "features/ui/bench/view-fixtures" }
 view-shell = { path = "features/ui/bench/view-shell" }
 view-test = { path = "features/ui/bench/view-test" }

@@ -590,6 +590,8 @@ pub enum Refusal {
     #[error(transparent)]
     Streaming(media_streaming::StreamingError),
     #[error(transparent)]
+    VideoCapture(video_decoder::writer::CaptureError),
+    #[error(transparent)]
     PluginQuery(plugin_host::ReloadError),
     #[error(transparent)]
     Workspace(workspace::WorkspaceError),
@@ -685,6 +687,7 @@ from_errors!(
     Room(room::RoomError),
     Listen(render::ListenError),
     Streaming(media_streaming::StreamingError),
+    VideoCapture(video_decoder::writer::CaptureError),
     PluginQuery(plugin_host::ReloadError),
     Workspace(workspace::WorkspaceError),
     Dock(workspace::DockError),

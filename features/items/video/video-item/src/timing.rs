@@ -29,7 +29,7 @@ use alloc::vec::Vec;
 
 use item::Item;
 use track::TrackId;
-use video_device::FrameRate;
+use video::FrameRate;
 
 use crate::KIND;
 

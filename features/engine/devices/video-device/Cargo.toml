@@ -10,6 +10,8 @@ description = "A video capture source: sources that come and go, each with its f
 kind = "contract"
 
 [dependencies]
+# The frame rate every video crate shares.
+video.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

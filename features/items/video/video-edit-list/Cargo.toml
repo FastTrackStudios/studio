@@ -15,3 +15,8 @@ track.workspace = true
 media.workspace = true
 video-item.workspace = true
 video-device.workspace = true
+video.workspace = true
+
+[dev-dependencies]
+# A linked sound in the tests.
+audio-item.workspace = true

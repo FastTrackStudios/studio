@@ -100,7 +100,17 @@ impl Mounted {
         Mounted::hosted(view, fixture, size, Some(peaks), Some(media))
     }
 
+    /// `view` on `fixture`, the video panel showing what `pictures` says
+    /// at each playhead.
+    pub fn with_pictures(view: View, fixture: Fixture, size: (u32, u32), pictures: view_shell::Pictures) -> Mounted {
+        Mounted::hosted_with(view, fixture, size, None, None, Some(pictures))
+    }
+
     fn hosted(view: View, fixture: Fixture, size: (u32, u32), peaks: Option<media::PeakStoreRef>, media: Option<media::MediaStoreRef>) -> Mounted {
+        Mounted::hosted_with(view, fixture, size, peaks, media, None)
+    }
+
+    fn hosted_with(view: View, fixture: Fixture, size: (u32, u32), peaks: Option<media::PeakStoreRef>, media: Option<media::MediaStoreRef>, pictures: Option<view_shell::Pictures>) -> Mounted {
         NOW_MS.with(|now| now.set(0.0));
         let desk = Rc::new(RefCell::new(Desk::new(fixture)));
         let host = Host::new(desk.clone(), view, now_ms, view_shell::never);
@@ -110,6 +120,10 @@ impl Mounted {
         };
         let host = match media {
             Some(media) => host.with_media(media),
+            None => host,
+        };
+        let host = match pictures {
+            Some(pictures) => host.with_pictures(pictures),
             None => host,
         };
         let slot = host.bench.clone();

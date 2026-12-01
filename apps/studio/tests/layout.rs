@@ -18,7 +18,7 @@ use workspace::{ScreensetRef, WorkspaceAction};
 const TAB_STRIP: &str = "flex:0 0 30px; height:30px;";
 
 /// Every screenset this window shows.
-const SHOWN: [&str; 4] = ["Session", "Mix", "Edit", "Collaborate"];
+const SHOWN: [&str; 5] = ["Session", "Mix", "Edit", "Collaborate", "Video"];
 
 fn person() -> (Room, Rc<RefCell<Studio>>) {
     let mut room = Room::new(engine(), 0);
@@ -46,6 +46,15 @@ fn no_screenset_shows_a_tab_strip() {
         let window = Window::open_on(cody.clone(), None, screenset);
         assert!(!window.html().contains(TAB_STRIP), "{screenset} has no tab strip");
     }
+}
+
+#[test]
+fn the_video_screenset_shows_the_picture_over_the_arrangement() {
+    let (room, cody) = person();
+    let window = Window::open_on(cody, Some(room.hub.clone()), "Video");
+    let html = window.html();
+    assert!(html.contains(r#"data-video="panel""#), "the video panel");
+    assert!(html.find(r#"data-video="panel""#) < html.find("data-lanes"), "over the arrangement");
 }
 
 #[test]

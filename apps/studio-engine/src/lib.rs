@@ -70,7 +70,8 @@ use midi_item_document::MidiItemDocument;
 use midi_item_player::MidiItems;
 use lighting_item_document::LightingItemDocument;
 use lighting_item_player::{LightingItems, LightingSource};
-use video::Video;
+use video_item_document::VideoItemDocument;
+use video_item_player::VideoItems;
 use offline_device::OfflineDevice;
 use processor::Format;
 use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState, lanes::Owner};
@@ -191,18 +192,40 @@ pub fn action_schema() -> schemars::Schema {
 }
 
 /// Every kind of item the engine plays, each with its parts. A kind with a
-/// document part and no player fails the assembly's test.
-///
-/// Not registered yet, for want of what plays it: video (a decoder
-/// service: what its player must be is in `video-item`'s crate docs). The
-/// graph already routes what it would produce.
-pub fn kinds(media: &MediaStoreRef, rate: SampleRate) -> ItemKinds {
-    kinds_with(media, rate, &LightingSource::default())
+/// document part and no player fails the assembly's test. Video plays
+/// through `video`: the system's decoder, the engine's frame pool.
+pub fn kinds(media: &MediaStoreRef, rate: SampleRate, video: &VideoItems) -> ItemKinds {
+    kinds_with(media, rate, &LightingSource::default(), video)
+}
+
+/// Video capture: the device frames come from, and the recorder.
+struct Capture {
+    /// None until one is given (`Engine::set_video_device`). A system one,
+    /// AVFoundation's cameras and screens on macOS, isn't built: it needs
+    /// the camera and screen-recording permissions a person grants the app.
+    device: Option<Box<dyn video_device::VideoDevice>>,
+    recorder: video_recorder::VideoRecorder,
+}
+
+/// Each track's video outlet, as a display reads it.
+type Pictures = Arc<Mutex<BTreeMap<TrackId, video_outlet::Showing>>>;
+
+/// Frames the engine's pool holds, and their size: what a picture is
+/// decoded to (a quarter of HD; the display scales it).
+pub const VIDEO_FRAMES: u32 = 96;
+pub const VIDEO_SIZE: (u32, u32) = (480, 270);
+
+/// The video kind's player part: the system's decoder (AVFoundation on
+/// macOS; elsewhere none yet, and every video item shows black) decoding
+/// into a pool of [`VIDEO_FRAMES`] frames of [`VIDEO_SIZE`].
+pub fn video_items() -> std::io::Result<VideoItems> {
+    let pool = Arc::new(video::FramePool::new(VIDEO_FRAMES, VIDEO_SIZE.0, VIDEO_SIZE.1));
+    VideoItems::start(Arc::new(system_video_decoder::SystemDecoder::new()), pool)
 }
 
 /// [`kinds`], the lighting players finding what they play against in
 /// `lighting` (the engine sets it from the project before they follow).
-pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource) -> ItemKinds {
+pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource, video: &VideoItems) -> ItemKinds {
     ItemKinds::default()
         .with_document(AudioItemDocument)
         .with_player(AudioItems {
@@ -217,6 +240,8 @@ pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSo
             hz: show_player::DEFAULT_RATE_HZ,
             source: lighting.clone(),
         })
+        .with_document(VideoItemDocument)
+        .with_player(video.clone())
 }
 
 /// Everything the engine is made of, as the contracts' handles.
@@ -228,6 +253,12 @@ pub struct Engine {
     /// folder made, opened and saved, text imported.
     session: SessionHistory,
     pub media: MediaStoreRef,
+    /// The video kind's player part: its decoder, reader and frame pool.
+    pub video: VideoItems,
+    /// Video recorded into the session: the capture device and the recorder.
+    capture: Mutex<Capture>,
+    /// What capture writes files with: the system's writer.
+    video_writer: Arc<system_video_writer::SystemWriter>,
     /// Each media file's peaks, built off the audio thread as audio items
     /// appear: what the arrangement draws waveforms from.
     pub peaks: media::PeakStoreRef,
@@ -301,6 +332,8 @@ pub struct Engine {
     dmx: dmx_outlet::Target,
     lights: dmx_outlet::Source,
     _forwarding: dmx_outlet::Forwarding,
+    /// Each track's video outlet, as a display reads it.
+    pictures: Pictures,
     /// Old Studio's golden template, read at start: what [`Engine::prepare`]
     /// prepares a project with.
     golden: golden_template::Golden,
@@ -412,6 +445,8 @@ struct Mix {
     lighting: LightingSource,
     /// The lighting outlet whose universes are sent, once the graph has one.
     lights: dmx_outlet::Source,
+    /// Each track's video outlet, as a display reads it.
+    pictures: Pictures,
     /// The rate the click instrument is made for.
     rate: SampleRate,
     /// Every effect slot in the graph, by slot.
@@ -665,7 +700,10 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     // Rendering offline, lighting is evaluated inside its processors (the
     // same frames every render); playing, on the lighting tick's thread.
     let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
+    let video = video_items().map_err(|why| DeviceError::Driver(format!("the video reader couldn't start: {why}")))?;
+    let video_writer = Arc::new(system_video_writer::SystemWriter::new());
     let lights = dmx_outlet::Source::default();
+    let pictures = Pictures::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         live: Live {
@@ -676,9 +714,10 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
             outs: BTreeMap::new(),
         },
         lead: Lead::default(),
-        kinds: kinds_with(&media, config.rate, &lighting),
+        kinds: kinds_with(&media, config.rate, &lighting, &video),
         lighting,
         lights: lights.clone(),
+        pictures: pictures.clone(),
         applied: project_graph::fixed(),
         nodes,
         master,
@@ -752,6 +791,12 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         mixdown,
         media_folder,
         media,
+        video: video.clone(),
+        capture: Mutex::new(Capture {
+            device: None,
+            recorder: video_recorder::VideoRecorder::new(video_writer.clone()).map_err(|why| DeviceError::Driver(format!("the video writer couldn't start: {why}")))?,
+        }),
+        video_writer,
         peaks,
         peak_builder,
         streaming,
@@ -778,6 +823,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         dmx,
         lights,
         _forwarding: forwarding,
+        pictures,
         golden: golden_template::golden(),
         recorder,
         midi_clock: midi_ports::Clock::monotonic(),
@@ -1242,8 +1288,10 @@ impl Mix {
                 | Role::Outlet
                 | Role::MasterMeter
                 | Role::MidiOutlet(_)
-                | Role::Click(_)
-                | Role::VideoOutlet(_) => {}
+                | Role::Click(_) => {}
+                Role::VideoOutlet(track) => {
+                    self.pictures.lock().unwrap_or_else(PoisonError::into_inner).remove(&track);
+                }
             }
         }
         for role in &changes.add {
@@ -1324,7 +1372,12 @@ impl Mix {
                 self.lights.set(Some(outlet));
                 self.graph.add(processor)
             }
-            Role::VideoOutlet(_) => self.graph.add_outlet::<Video>(),
+            // Its frames, kept stamped for a display (`Engine::picture_at`).
+            Role::VideoOutlet(track) => {
+                let (showing, outlet) = video_outlet::VideoOutlet::pair();
+                self.pictures.lock().unwrap_or_else(PoisonError::into_inner).insert(track, showing);
+                self.graph.add(outlet)
+            }
             Role::Click(_) => self.graph.add(ClickInstrument::new(self.rate)),
             Role::Transport | Role::Metronome | Role::Master | Role::Outlet | Role::MasterMeter => {
                 unreachable!("the engine's own processors are made once, by `wire`")
@@ -1521,6 +1574,8 @@ impl Engine {
             // The work going on: listed, and stopped where it can stop.
             // Songs streamed in, the quality heard, stems, and songs
             // prepared to share: this device's streaming store.
+            // Video recorded into the session from the capture device.
+            Action::VideoCapture(asked) => self.capture_video(asked).map_err(Refusal::VideoCapture),
             Action::Streaming(asked) => {
                 use media_streaming::{Streaming as _, StreamingAction as Asked};
                 let streaming = &self.streaming;
@@ -1656,8 +1711,6 @@ impl Engine {
             Action::Read(ReadAction::GetSession) => Ok(answer(serde_json::to_value(self.session_service.session()))),
             // Held by a window or a device, not by the engine yet.
             Action::Timeline(_)
-            // A capture device's (video in), not the engine's yet.
-            | Action::VideoCapture(_)
             // A block's offline analysis waits on the audio arriving at a
             // block inside Signal, which nothing taps yet (mixdown.rs).
             | Action::Analysis(_)
@@ -2806,6 +2859,8 @@ impl Engine {
         let folder = if folder.is_empty() { ".".into() } else { folder };
         self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&folder);
         self.media.set_folder(folder.clone());
+        video_decoder::VideoDecoder::set_folder(&*self.video.decoder, &folder);
+        video_decoder::writer::VideoEncoder::set_folder(&*self.video_writer, &folder);
         media::PeakStore::set_folder(&*self.peaks, folder);
         self.peak_builder.forget();
         self.peak_builder.want(&self.project.state());
@@ -2889,6 +2944,121 @@ impl Engine {
 
     pub fn device_status(&self) -> Status {
         self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().status()
+    }
+
+    /// Record video from `device` from now on (a camera, a capture card, a
+    /// screen; a test's fake). Whatever was open closes, and a recording
+    /// running is stopped without its items.
+    pub fn set_video_device(&self, device: Box<dyn video_device::VideoDevice>) {
+        let mut capture = self.capture.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(open) = capture.device.as_mut() {
+            open.close();
+        }
+        let _ = capture.recorder.apply(&video_item::RecordAction::DisarmVideoCapture);
+        capture.device = Some(device);
+    }
+
+    /// The project's picture edit at `rate` frames a second, as a list to
+    /// hand to an editor (`video_edit_list::cmx3600` writes it as an EDL):
+    /// what's on top frame by frame, a picture with its linked sound on
+    /// channel B. A video item whose media hasn't been looked at is probed
+    /// here (the document isn't changed); one the decoder can't read (no
+    /// decoder on this platform, a file that's gone) is left out, and said.
+    pub fn edit_list(&self, title: &str, rate: video::FrameRate) -> video_edit_list::EditList {
+        use video_decoder::VideoDecoder as _;
+        let state = self.project.state();
+        let items: Vec<item::Item> = state
+            .items
+            .all()
+            .iter()
+            .map(|item| {
+                let Some(mut video) = video_item::VideoItem::of(item).filter(|video| video.info.is_none()) else {
+                    return item.clone();
+                };
+                video.info = self.video.decoder.probe(&video.source).ok();
+                item::Item { data: video.to_data(), ..item.clone() }
+            })
+            .collect();
+        let tracks: Vec<TrackId> = state.tracks.all().iter().map(|track| track.id).collect();
+        video_edit_list::edit_list(title, &items, &tracks, rate)
+    }
+
+    /// Where video recording is.
+    pub fn video_capture_state(&self) -> video_item::recording::RecordState {
+        self.capture.lock().unwrap_or_else(PoisonError::into_inner).recorder.state()
+    }
+
+    /// A video capture action: arming opens the source, disarming closes it;
+    /// starting opens the file (the system's writer); stopping finishes it
+    /// and puts its video item on its track, one step, and says which.
+    fn capture_video(&self, action: &video_item::RecordAction) -> Result<Option<serde_json::Value>, video_decoder::writer::CaptureError> {
+        use video_decoder::writer::CaptureError;
+        use video_item::RecordAction as Asked;
+        let mut capture = self.capture.lock().unwrap_or_else(PoisonError::into_inner);
+        let Capture { device, recorder } = &mut *capture;
+        match action {
+            Asked::ArmVideoCapture { source, format } => {
+                let Some(device) = device.as_mut() else {
+                    return Err(CaptureError::Device {
+                        error: video_device::VideoDeviceError::NoSuchSource { id: source.clone() },
+                    });
+                };
+                recorder.apply(action)?;
+                if let Err(error) = device.open(source, *format, recorder.callback()) {
+                    let _ = recorder.apply(&Asked::DisarmVideoCapture);
+                    return Err(CaptureError::Device { error });
+                }
+                Ok(None)
+            }
+            Asked::DisarmVideoCapture => {
+                recorder.apply(action)?;
+                if let Some(device) = device.as_mut() {
+                    device.close();
+                }
+                Ok(None)
+            }
+            Asked::StopVideoCapture => {
+                let Some(ran) = recorder.apply(action)? else { return Ok(None) };
+                let id = item::ItemId(self.project.state().items.all().iter().map(|item| item.id.0).max().unwrap_or(0) + 1);
+                let actions: Vec<ProjectAction> = ran.finish(id, None).into_iter().map(ProjectAction::from).collect();
+                if actions.is_empty() {
+                    return Ok(Some(serde_json::json!({ "written": 0 })));
+                }
+                self.project
+                    .execute_all(actions)
+                    .map_err(|why| CaptureError::Encode { error: video_decoder::writer::EncodeError::Failed { file: ran.file.clone(), why: why.to_string() } })?;
+                Ok(Some(serde_json::json!({
+                    "item": id.0,
+                    "file": ran.file.0,
+                    "written": ran.written,
+                    "dropped": ran.dropped,
+                    "repeated": ran.repeated,
+                })))
+            }
+            Asked::StartVideoCapture { .. } | Asked::RealignVideoCapture { .. } => recorder.apply(action).map(|_| None),
+        }
+    }
+
+    /// The clock frame being heard now: what the device has played, less
+    /// its output latency (offline, what has been rendered). What a
+    /// display shows the picture of (`video_outlet`'s rule).
+    pub fn heard_frame(&self) -> u64 {
+        let status = self.device_status();
+        status.frames.saturating_sub(u64::from(status.latency.output_frames))
+    }
+
+    /// The picture showing at clock frame `heard`: the top track (in the
+    /// project's order) whose video outlet has a frame in effect then that
+    /// isn't black. Read its pixels from [`Engine::video_pool`].
+    pub fn picture_at(&self, heard: u64) -> Option<video::FrameHandle> {
+        let pictures = self.pictures.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let black = self.video.black;
+        self.project.state().tracks.all().iter().find_map(|track| pictures.get(&track.id)?.at(heard).filter(|frame| Some(*frame) != black))
+    }
+
+    /// The frames pictures are decoded into.
+    pub fn video_pool(&self) -> &Arc<video::FramePool> {
+        self.video.reader.pool()
     }
 
     /// Hand the real-time side any graph change still waiting.

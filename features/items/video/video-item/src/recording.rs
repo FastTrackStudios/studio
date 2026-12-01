@@ -30,7 +30,8 @@ use media::MediaId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
-use video_device::{CaptureFormat, CaptureSourceId, round};
+use video::round;
+use video_device::{CaptureFormat, CaptureSourceId};
 
 use crate::{VideoInfo, VideoItem};
 

@@ -1,0 +1,32 @@
+[package]
+name = "system-video-decoder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The system's video decoder: AVFoundation on macOS (no codec bundled); a typed \"no decoder here\" elsewhere, for now"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+video-decoder.workspace = true
+video-item.workspace = true
+video.workspace = true
+media.workspace = true
+
+# AVFoundation through the system frameworks (objc2, MIT; no codec bundled).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSArray", "NSDictionary", "NSValue", "NSError", "NSObject"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVMediaFormat", "objc2-core-media", "objc2-core-video", "objc2-core-foundation"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMSampleBuffer", "CMTime", "CMTimeRange", "CMBase", "objc2-core-video"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVPixelBuffer", "CVImageBuffer", "CVBuffer", "CVBase", "CVReturn"] }
+
+[dev-dependencies]
+# The decoder's promises, on the committed clip (tests/conformance.rs).
+video-decoder-conformance.workspace = true
+media.workspace = true
+video.workspace = true
+video-decoder.workspace = true
