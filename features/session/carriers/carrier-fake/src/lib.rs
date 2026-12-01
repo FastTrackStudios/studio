@@ -38,7 +38,7 @@ impl Net {
         self.random ^= self.random << 13;
         self.random ^= self.random >> 7;
         self.random ^= self.random << 17;
-        self.random % self.lose_one_in == 0
+        self.random.is_multiple_of(self.lose_one_in)
     }
 }
 

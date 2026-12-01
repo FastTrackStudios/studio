@@ -517,3 +517,26 @@ So at load 50+ on 32 threads the bound fails about half the time, by the
 whole graph block (the thread descheduled), never by one processor's own
 work (mean 2.9 to 3.2 µs a block for a track's audio items, 0.1 µs for a
 fader). It's a claim for an idle machine: run it on one, and add the row.
+
+## The view bench: a one-line edit to a rebuilt bench (2026-12-01)
+
+THEBATTLESHIP, warm (kache), load average 20 to 55 from other work, so
+medians of 4 to 5 runs. Each run is a real edit, a value flipped in source:
+a ruler `font-size` in `timeline-view`, `EDGE_PX` in `timeline-view-model`.
+`apps/view-bench/edit-loop.sh <package> <view|model> <runs> [cargo flags]`, run
+from the workspace root, makes the edit and times `cargo build -p <package>`.
+
+| Edit in | Built | Crates rebuilt | Median |
+|---|---|---|---|
+| `timeline-view` | `view-bench` (dev profile) | 3 | 5.0 s |
+| `timeline-view` | `view-bench`, `just bench` (opt-level 0 for the 4 crates near the view) | 3 | 2.9 s |
+| `timeline-view-model` | `view-bench` (dev profile) | 5 | 8.0 s |
+| `timeline-view-model` | `view-bench`, `just bench` | 5 | 3.4 s |
+| `timeline-view` | `studio` (dev profile) | 2 | 5.1 s |
+
+`cargo build -p view-bench --timings` for one `timeline-view` edit:
+`timeline-view` 4.1 s, `view-shell` 1.3 s, the binary with its mold link 1.35 s.
+Compiling the view's own crate is most of it, so opt-level 0 there is the cut.
+
+Units compiled from clean (`cargo build -p <p> --message-format=json`,
+counting `compiler-artifact`): `view-bench` 628, `view-bench-join` 696, `studio` 1,134.

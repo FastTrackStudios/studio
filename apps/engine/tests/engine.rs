@@ -166,7 +166,7 @@ fn it_plays_seeks_and_renders_a_click_on_the_beat_and_meters_every_processor() {
     let stats = engine.get("/stats");
     let meters = stats["processors"].as_array().expect("a list of meters");
     let names: Vec<&str> = meters.iter().map(|meter| meter["name"].as_str().unwrap_or("?")).collect();
-    assert_eq!(names, ["graph", "transport", "metronome", "track fader", "outlet", "wake-up lateness"], "the track fader is the master's");
+    assert_eq!(names, ["graph", "transport", "metronome", "track fader", "recorder", "outlet", "wake-up lateness"], "the track fader is the master's; the recorder follows the transport");
     for meter in meters {
         assert!(
             meter["stats"]["blocks"].as_u64() >= Some(94),
@@ -580,8 +580,8 @@ fn an_unknown_action_is_refused_by_name_and_a_refusal_names_its_contract() {
     assert_eq!((status, project["tracks"].clone()), (200, json!([])));
     // The lock is the engine's session host's now: served.
     assert_eq!(post(json!({ "action": "lock" })).0, 204);
-    let (_, not_here) = post(json!({ "action": "stop_recording" }));
-    assert_eq!(not_here, json!({ "contract": "actions", "error": "not_served", "name": "recorder.stop_recording" }));
+    let (_, not_here) = post(json!({ "action": "stop_video_capture" }));
+    assert_eq!(not_here, json!({ "contract": "actions", "error": "not_served", "name": "video_capture.stop_video_capture" }));
 
     let called = engine.mcp(1, "tools/call", json!({ "name": "fly", "arguments": {} }));
     assert_eq!(

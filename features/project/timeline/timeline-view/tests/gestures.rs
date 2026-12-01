@@ -1,0 +1,126 @@
+//! The arrangement's gestures, done as a person does them: the view
+//! mounted headless on the `song` fixture (`view-test`), the pointer
+//! pressed, moved and let go at a time and a track, a key, a wheel; then
+//! what it sent and the project after.
+
+use comping::Area;
+use item::ItemAction;
+use project::lanes::{LaneAction, Owner};
+use timeline::Range;
+use timeline_view_model::Edit;
+use transport::TransportAction;
+use view_fixtures::song;
+use view_shell::View;
+use view_test::{Modifiers, Mounted};
+
+fn opened() -> Mounted {
+    Mounted::new(View::Arrangement, view_fixtures::song())
+}
+
+fn position(view: &Mounted, item: item::ItemId) -> Option<f64> {
+    view.project().items.get(item).map(|item| item.position)
+}
+
+#[test]
+fn an_item_dragged_along_the_timeline_moves_by_as_much() {
+    let mut view = opened();
+    let (from, to) = (view.at(2.0, song::BASS), view.at(5.0, song::BASS));
+    view.drag(from, to);
+    assert_eq!(view.applied(), [Edit::Project(ItemAction::MoveItem { id: song::BASS_INTRO, track: song::BASS, position: 3.0 }.into())]);
+    assert_eq!(position(&view, song::BASS_INTRO), Some(3.0));
+}
+
+#[test]
+fn an_items_end_dragged_trims_it() {
+    let mut view = opened();
+    // The harmony's one item, 24 s to 40 s, by its end.
+    let (end, to) = (view.at(40.0, song::HARMONY), view.at(36.0, song::HARMONY));
+    view.drag(end, to);
+    let item = view.project().items.get(item::ItemId(1101)).cloned().expect("still there");
+    assert_eq!((item.position, item.end()), (24.0, 36.0));
+}
+
+#[test]
+fn s_splits_the_selected_item_at_the_edit_cursor() {
+    let mut view = opened();
+    // The song opens with the bass's first item selected and the edit cursor at 4 s.
+    let on_it = view.at(2.0, song::BASS);
+    view.click(on_it).key("s");
+    let parts: Vec<_> = view.project().items.all().iter().filter(|item| item.track == song::BASS && item.position < 8.0).map(|item| (item.position, item.end())).collect();
+    assert_eq!(parts, [(0.0, 4.0), (4.0, 8.0)]);
+}
+
+#[test]
+fn empty_lane_dragged_selects_that_time() {
+    let mut view = opened();
+    let (from, to) = (view.at(6.0, song::HARMONY), view.at(2.0, song::HARMONY));
+    view.drag(from, to);
+    assert_eq!(view.timeline().presence.time_selection, Some(Range { start: 2.0, end: 6.0 }));
+}
+
+#[test]
+fn a_click_on_the_ruler_moves_the_playhead_there() {
+    let mut view = opened();
+    let (x, y, _, h) = view.find("data-ruler", "time").expect("the ruler");
+    let zoom = view.timeline().view.zoom as f32;
+    view.click((x + 10.0 * zoom, y + h / 2.0));
+    assert_eq!(view.applied(), [Edit::Transport(TransportAction::Seek { seconds: 10.0 })]);
+    assert_eq!(view.playhead(), 10.0);
+}
+
+#[test]
+fn ctrl_wheel_zooms_about_the_time_under_the_pointer() {
+    let mut view = opened();
+    let zoom = view.timeline().view.zoom;
+    let pointer = view.at(10.0, song::BASS);
+    view.hold(Modifiers::CONTROL).wheel(pointer, -1.0);
+    let after = view.timeline().view;
+    assert_eq!(after.zoom, zoom * 1.25);
+    assert!((after.x_of(10.0) - (10.0 * zoom)).abs() < 1e-6, "10 s stays under the pointer: {}", after.x_of(10.0));
+    let (x, _) = view.at(10.0, song::BASS);
+    assert!((x - pointer.0).abs() < 1.0, "and the lanes scrolled so it's drawn there: {x} against {}", pointer.0);
+}
+
+#[test]
+fn a_drag_on_a_shown_lane_swipes_that_lane_into_the_comp() {
+    let mut view = opened();
+    // The vocal's lanes are shown: take 2 is the lower half of its row.
+    let (from, to) = (view.at_height(30.0, song::VOCAL, 0.75), view.at_height(34.0, song::VOCAL, 0.75));
+    view.drag(from, to);
+    let swiped = LaneAction { owner: Owner::Track(song::VOCAL), action: comping::CompingAction::AddCompArea { comp: song::COMP, area: Area::new(30.0, 34.0, song::LANE_2) } };
+    assert_eq!(view.applied(), [Edit::Project(swiped.into())]);
+    let areas = view.project().comping(Owner::Track(song::VOCAL)).comp(song::COMP).map(|comp| comp.areas.len());
+    assert_eq!(areas, Some(3));
+    assert!(view.find("data-comp-area", "1:30-34").is_some(), "and it's drawn on take 2");
+}
+
+#[test]
+fn a_drag_re_renders_the_view_once_and_never_the_root() {
+    let mut view = opened();
+    let (from, to) = (view.at(2.0, song::BASS), view.at(5.0, song::BASS));
+    let rendered = view.rendered(|view| {
+        view.drag(from, to);
+    });
+    assert_eq!(rendered, [("view", 1)], "one edit, one draw of the panel that shows it");
+}
+
+#[test]
+fn the_song_draws_as_its_snapshot() {
+    let view = opened();
+    view_test::assert_snapshot("song-arrangement", &view.tree());
+}
+
+#[test]
+fn the_song_looks_as_its_picture() {
+    let mut view = Mounted::sized(View::Arrangement, view_fixtures::song(), (960, 540));
+    view_test::assert_pixels("song-arrangement", view.pixels(), 0.01);
+}
+
+#[test]
+fn undo_after_a_move_puts_the_item_back() {
+    let mut view = opened();
+    let (from, to) = (view.at(2.0, song::BASS), view.at(5.0, song::BASS));
+    view.drag(from, to);
+    view.run(Edit::Project(project::ProjectAction::History(project::HistoryAction::Undo))).expect("there's a step to undo");
+    assert_eq!(position(&view, song::BASS_INTRO), Some(0.0));
+}

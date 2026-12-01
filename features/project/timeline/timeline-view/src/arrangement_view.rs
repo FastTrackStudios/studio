@@ -436,6 +436,10 @@ fn ArrangeCanvas(
     /// Items someone else has selected, by guid, with their colour.
     #[props(default)]
     outlined: Vec<(String, u16)>,
+    /// Tracks whose lanes are shown, by guid: how many lanes, and the
+    /// comp's areas as (lane index, start, end) seconds.
+    #[props(default)]
+    lane_bands: Vec<(String, usize, Vec<(usize, f64, f64)>)>,
 ) -> Element {
     let t = crate::theme::Theme::default();
     let bar_line = t.chrome.surface_sunken.shade(-0.18).css();
@@ -547,9 +551,11 @@ fn ArrangeCanvas(
                             (c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff
                         ))
                         .unwrap_or_else(|| "transparent".to_string());
+                    let bands = lane_bands.iter().find(|(guid, _, _)| *guid == track.guid).map(|(_, lanes, areas)| (*lanes, areas.clone()));
                     rsx! {
                         div {
                             key: "{track.guid}",
+                            "data-track": "{track.guid}",
                             style: "position:absolute; left:0; top:{top}px; \
                                     width:{content_w}px; height:{row_h}px; \
                                     background:{tint}; \
@@ -563,6 +569,28 @@ fn ArrangeCanvas(
                                     cb.call(None);
                                 }
                             },
+                            // Its lanes, when shown: a rule between each, and
+                            // the comp's areas on the lanes they take from.
+                            if let Some((lanes, areas)) = bands {
+                                for n in 1..lanes {
+                                    div {
+                                        key: "rule{n}",
+                                        style: "position:absolute; left:0; top:{row_h * n as f32 / lanes as f32}px; width:{content_w}px; \
+                                                height:0; border-top:1px dashed {lane_rule}; pointer-events:none;",
+                                    }
+                                }
+                                for (n, (lane, start, end)) in areas.iter().copied().enumerate() {
+                                    div {
+                                        key: "area{n}",
+                                        "data-comp-area": "{lane}:{start}-{end}",
+                                        style: "position:absolute; left:{start as f32 * pixels_per_second}px; \
+                                                top:{row_h * lane as f32 / lanes as f32}px; \
+                                                width:{(end - start) as f32 * pixels_per_second}px; height:{row_h / lanes as f32}px; \
+                                                background:rgba(250, 204, 21, 0.18); border:1px solid rgba(250, 204, 21, 0.6); \
+                                                box-sizing:border-box; pointer-events:none;",
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -762,6 +790,7 @@ fn ArrangeItem(
     };
     rsx! {
         div {
+            "data-item": "{item.guid}",
             style: "position:absolute; left:{left}px; top:{top + 1.0}px; \
                     width:{w}px; height:{box_h}px; \
                     background:{body.css()}; border:1px solid {edge}; \
@@ -1263,6 +1292,69 @@ pub fn ArrangementView(
         })
         .collect();
     let outlined: Vec<(String, u16)> = others_selected.iter().map(|(item, hue)| (timeline_view_model::item_guid(*item), *hue)).collect();
+    // The lanes of each track whose lanes are shown, top first, and its
+    // comp's areas (lane index, start, end): drawn in its row, swiped on.
+    let shown_lanes: Vec<(track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>)> = view
+        .lanes_shown
+        .iter()
+        .filter_map(|track| {
+            let comping = project.comping(project::lanes::Owner::Track(*track));
+            let lanes: Vec<comping::LaneId> = comping.lanes().iter().map(|lane| lane.id).collect();
+            if lanes.is_empty() {
+                return None;
+            }
+            let areas = comping
+                .active_comp()
+                .or_else(|| comping.comps().first())
+                .map(|comp| comp.areas.iter().filter_map(|area| Some((lanes.iter().position(|lane| *lane == area.lane)?, area.start, area.end))).collect())
+                .unwrap_or_default();
+            Some((*track, lanes, areas))
+        })
+        .collect();
+    let lane_bands: Vec<(String, usize, Vec<(usize, f64, f64)>)> = shown_lanes
+        .iter()
+        .map(|(track, lanes, areas)| (mixer_view_model::guid_of(mixer::StripId::Track(*track)), lanes.len(), areas.clone()))
+        .collect();
+    // Where the pointer is in the lanes, from the window's coordinates:
+    // time, track and, on a track whose lanes are shown, the lane. `None`
+    // over the track panel or the ruler.
+    let locate: std::rc::Rc<dyn Fn(f64, f64) -> Option<(gesture::PointerAt, Option<comping::LaneId>)>> = {
+        let (origin, scrolled, rows, lanes) = (origin.clone(), scrolled.clone(), pointer_rows.clone(), shown_lanes.clone());
+        std::rc::Rc::new(move |client_x: f64, client_y: f64| {
+            let ((left, top), (across, down)) = (origin.get(), scrolled.get());
+            let x = client_x - left + across - f64::from(row_w);
+            let y = client_y - top + down - f64::from(RULER_H + 2.0 * MARKER_BAND_H);
+            if x < 0.0 || y < 0.0 {
+                return None;
+            }
+            let at = gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows);
+            let lane = rows
+                .iter()
+                .find(|(_, top, height)| (f64::from(*top)..f64::from(*top + *height)).contains(&y))
+                .and_then(|(track, top, height)| {
+                    let (_, lanes, _) = lanes.iter().find(|(shown, _, _)| Some(*shown) == *track)?;
+                    timeline_view_model::drag::lane_at(y - f64::from(*top), f64::from(*height), lanes)
+                });
+            Some((at, lane))
+        })
+    };
+    // What a press took hold of, until it's let go: a plain cell, so a
+    // drag re-renders nothing until the edit it ends in.
+    let grabbed = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<timeline_view_model::drag::Grab>)));
+    // The view's scroll (a zoom about the pointer moves it) onto the surface.
+    let scroll_px = view.scroll * view.zoom;
+    let (following, following_scroll) = (surface.clone(), scrolled.clone());
+    use_effect(use_reactive!(|scroll_px| {
+        let (surface, scrolled) = (following.clone(), following_scroll.clone());
+        let Some(data) = surface.borrow().clone() else { return };
+        let (across, down) = scrolled.get();
+        if (across - scroll_px).abs() > 0.5 {
+            spawn(async move {
+                // A surface that can't scroll stays where it is.
+                let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(scroll_px.max(0.0), down), ScrollBehavior::Instant).await;
+            });
+        }
+    }));
 
     // TCP and the arrange lanes are ONE scroll surface below (see the
     // module doc) — no separate scroll container to keep in sync, so
@@ -1347,6 +1439,20 @@ pub fn ArrangementView(
     rsx! {
         div {
             style: "height:100%; width:100%; outline:none; overflow:hidden; display:flex; flex-direction:column;",
+            tabindex: "0",
+            // `s` splits the selected items at the edit cursor (REAPER's).
+            onkeydown: {
+                let (project, timeline) = (project.clone(), timeline.clone());
+                move |evt: KeyboardEvent| {
+                    let held = evt.modifiers();
+                    if evt.key().to_string().eq_ignore_ascii_case("s") && !(held.ctrl() || held.alt() || held.meta()) {
+                        evt.prevent_default();
+                        for edit in timeline_view_model::drag::split_selected(&project, &timeline) {
+                            run(Some(edit));
+                        }
+                    }
+                }
+            },
             // (Old Studio's keybind dispatch sat here, `onkeydown` on a
             // focusable div: the keymap isn't on rewrite yet.)
             // `onmounted` gives the initial box; `onresize` (a real
@@ -1454,6 +1560,28 @@ pub fn ArrangementView(
                             }
                         }
                     },
+                    // A press takes hold of an item's body or edge, a lane
+                    // to swipe, or empty space to select time; letting go
+                    // is the one edit that gesture asks for.
+                    onmousedown: {
+                        let (locate, grabbed, project) = (locate.clone(), grabbed.clone(), project.clone());
+                        move |evt: MouseEvent| {
+                            let at = evt.client_coordinates();
+                            grabbed.set(locate(at.x, at.y).and_then(|(at, lane)| {
+                                timeline_view_model::drag::press(&project, at, lane, f64::from(pixels_per_second))
+                            }));
+                        }
+                    },
+                    onmouseup: {
+                        let (locate, grabbed) = (locate.clone(), grabbed.clone());
+                        move |evt: MouseEvent| {
+                            let Some(grab) = grabbed.take() else { return };
+                            let at = evt.client_coordinates();
+                            if let Some((at, _)) = locate(at.x, at.y) {
+                                run(timeline_view_model::drag::release(grab, at));
+                            }
+                        }
+                    },
                     // The pointer, as time and track: from the window's
                     // coordinates, less where this surface is, plus its scroll.
                     onmousemove: {
@@ -1481,6 +1609,24 @@ pub fn ArrangementView(
                     // doc), not something to intercept.
                     onwheel: move |evt: WheelEvent| {
                         let m = evt.modifiers();
+                        // Ctrl+wheel: the timeline zooms about the time
+                        // under the pointer (the view's scroll first taken
+                        // from the surface, which scrolls natively).
+                        if (m.ctrl() || m.meta()) && !m.alt() {
+                            evt.prevent_default();
+                            let dy = evt.delta().strip_units().y;
+                            let at = evt.client_coordinates();
+                            if let Some((at, _)) = locate(at.x, at.y) {
+                                let (across, _) = scrolled.get();
+                                let from = across / view.zoom.max(f64::EPSILON);
+                                if (from - view.scroll).abs() * view.zoom > 0.5 {
+                                    run(Some(timeline::TimelineAction::ScrollTo { at: from }.into()));
+                                }
+                                let scrolled_view = timeline::View { scroll: from, ..view.clone() };
+                                run(Some(timeline_view_model::drag::zoom_around(&scrolled_view, if dy < 0.0 { 1.25 } else { 0.8 }, at.seconds)));
+                            }
+                            return;
+                        }
                         if !m.alt() {
                             return;
                         }
@@ -1517,6 +1663,7 @@ pub fn ArrangementView(
                                         background:{ruler_bg};",
                             }
                             div {
+                                "data-ruler": "time",
                                 style: "position:relative; flex:1 1 auto; overflow:hidden; cursor:text;",
                                 // Plain click moves the edit cursor — REAPER's
                                 // own default for `MM_CTX_RULER_CLK` with no
@@ -1699,8 +1846,10 @@ pub fn ArrangementView(
                         // right of the TCP and below the ruler, in the
                         // SAME scroll box as both.
                         div {
+                            "data-lanes": "origin",
                             style: "position:absolute; left:{row_w}px; top:{RULER_H + 2.0 * MARKER_BAND_H}px;",
                             ArrangeCanvas {
+                                lane_bands,
                                 tracks,
                                 items: item_list,
                                 outlined,

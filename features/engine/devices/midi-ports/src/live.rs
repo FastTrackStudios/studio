@@ -15,11 +15,11 @@
 //! The audio thread never allocates, locks or waits: taps are a fixed
 //! array, and everything crosses in preallocated rings.
 //!
-//! **The recorder's tap.** What a [`LiveInput`] puts on its `out` (each
-//! message at its frame of the block, the block's start on the device
-//! clock) is what a recorder records from a track's MIDI input: a
-//! recorder adds a second ring here, pushed beside `out`, and writes the
-//! messages it drains into a MIDI item.
+//! **The recorder's tap.** [`MidiIn::block_with`] hands every channel
+//! message, with its input slot and its frame of the block, to whoever
+//! asks beside the taps: the engine pushes them onto the recorder's MIDI
+//! ring, which records each armed track's input by its slot and channel,
+//! whether or not the track hears it.
 
 use std::sync::{
     Arc,
@@ -178,6 +178,14 @@ impl MidiIn {
     /// came in for this block (of `frames` at `rate`) to the taps that take
     /// it. Never allocates, locks or waits.
     pub fn block(&mut self, frames: u32, rate: u32) {
+        self.block_with(frames, rate, |_, _| {});
+    }
+
+    /// [`block`](Self::block), and every channel message that came in also
+    /// to `also` (its input slot, the message at its frame of the block):
+    /// the recorder's tap, which records each armed track's input whatever
+    /// its monitoring. Never allocates, locks or waits (if `also` doesn't).
+    pub fn block_with(&mut self, frames: u32, rate: u32, mut also: impl FnMut(usize, MidiEvent)) {
         while let Ok(change) = self.changes.pop() {
             match change {
                 ToAudio::Reader(reader, clock) => {
@@ -221,6 +229,9 @@ impl MidiIn {
         self.block_us = clock.now_us();
         let taps = &mut self.taps;
         reader.read_block(self.block_us, frames, rate, |slot, event| {
+            if (0x80..0xf0).contains(&event.bytes[0]) {
+                also(slot, event);
+            }
             for tap in taps.iter_mut().flatten() {
                 if tap.route.takes(slot, &event) {
                     let _ = tap.to.push(event);

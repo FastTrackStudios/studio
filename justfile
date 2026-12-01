@@ -28,8 +28,13 @@ new kind name feature="":
 rebuilds:
     cargo xtask layout --rebuilds
 
+# The helpers the engine runs beside itself: `clap-scan`, the plug-in scan's
+# (a scan without it fails). Built where cargo puts the engine and the app.
+helpers:
+    cargo build -p clap-host --bin clap-scan
+
 # Run the engine. It exports to the collector on :4318 (OTEL_SDK_DISABLED=true to stop it)
-engine:
+engine: helpers
     cargo run --bin engine
 
 # Null every reference session against the old engine's render, and print the table (needs the renders: thebattleship)
@@ -39,14 +44,33 @@ reference:
 # The app on a session folder (made if it isn't there) or a .rpp, in a window.
 # `--people 2` opens a second person's window. Built first, then run with the
 # libraries the window loads (devenv.nix), so cargo never sees them
-studio path="" *args="":
+studio path="" *args="": helpers
     cargo build -p studio
     LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
     target/debug/studio {{path}} {{args}}
 
+# One view in a window, fast to rebuild: `just bench arrangement --fixture stress`,
+# `just bench mixer --session Song`. The crates around the view build at
+# opt-level 0 (their own keys; nothing else's change): a one-line edit in
+# timeline-view is back on screen in about 3 s instead of 5 (features/ui/README.md).
+bench_fast := "--config profile.dev.package.timeline-view.opt-level=0 --config profile.dev.package.timeline-view-model.opt-level=0 --config profile.dev.package.view-shell.opt-level=0 --config profile.dev.package.view-bench.opt-level=0"
+
+bench view *args="":
+    cargo build -p view-bench {{bench_fast}}
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/debug/view-bench {{view}} {{args}}
+
+# The same view joined to a running studio's session: `just bench-join arrangement 127.0.0.1:<port>`
+bench-join view at *args="":
+    cargo build -p view-bench-join
+    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
+    target/debug/view-bench-join {{view}} --join {{at}} {{args}}
+
 # The same, drawn off screen for two seconds, printing what it showed: no display, no window build
-studio-headless path="" *args="":
+studio-headless path="" *args="": helpers
     cargo run -p studio --no-default-features -- {{path}} --headless {{args}}
 
 # Every package's tests, run on its own, written to TESTS.md (`-- --only a,b` reruns a few)

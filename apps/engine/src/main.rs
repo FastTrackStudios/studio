@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! engine [serve] [--addr 127.0.0.1:7410] [--output card|offline] [--block 256]
-//! engine play | stop | seek <seconds> | status | stats
+//! engine play | record | stop | seek <seconds> | status | stats   (stop ends a recording, its takes in)
 //! engine new <folder>                               a new session folder, opened
 //! engine open <folder>                               a session folder: its history, and its
 //!                                                    `.session` text imported on top if edited

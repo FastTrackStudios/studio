@@ -11,6 +11,8 @@ kind = "assembly"
 
 [dependencies]
 guide-instrument.workspace = true
+# How prepare generates the guide (Engine::prepare_with).
+guide.workspace = true
 # Contracts: what the apps are handed.
 time.workspace = true
 processor.workspace = true
@@ -84,6 +86,10 @@ effect-slot.workspace = true
 fx-chain.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
+# Recording: armed inputs to disk, takes on lanes.
+recorder.workspace = true
+recording.workspace = true
+comping.workspace = true
 # CLAP plug-ins, hosted; the instruments' plug-in loading handed the same host.
 clap-host.workspace = true
 plugin-instance.workspace = true

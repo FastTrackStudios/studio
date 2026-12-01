@@ -25,7 +25,7 @@ mod template;
 pub mod text;
 
 pub use file::Golden;
-pub use prepare::{Heard, ItemAudio, PrepareError, Prepared, mute_guide, prepare};
+pub use prepare::{Heard, ItemAudio, PrepareError, Prepared, mute_guide, prepare, prepare_with};
 pub use template::TemplateProblem;
 
 /// The file as shipped.

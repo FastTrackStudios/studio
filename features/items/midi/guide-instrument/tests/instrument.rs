@@ -123,3 +123,19 @@ fn a_kit_in_the_fts_guide_layout_reads_and_what_it_lacks_is_synthesized() {
     assert_eq!(pre.len(), 400, "24 kHz taken to 48");
     assert!(kit.cues[0].is_none(), "no verse recording: silent, as old Studio was");
 }
+
+#[test]
+fn a_note_on_the_early_channel_sounds_as_if_begun_a_frame_before() {
+    let beat = Kit::synthesized(RATE).click[0].clone().unwrap();
+    let mut instrument = GuideInstrument::new(Kit::synthesized(RATE));
+    let format = Format { max_frames: BLOCK, channels: 2, events: 64 };
+    let mut rig = Rig::new(&instrument, &format);
+    rig.clear_inputs(BLOCK);
+    let early = 0x90 | midi_conventions::EARLY_CHANNEL;
+    assert!(rig.input::<Midi>(0).unwrap().push(MidiEvent { offset: 100, bytes: [early, click::BEAT, 96] }));
+    rig.run(&mut instrument, &Block::new(0, BLOCK, SampleRate::constant(RATE)));
+    let left = rig.output::<Audio>(0).unwrap().channel(0).to_vec();
+    assert_eq!(beat[0], 0.0);
+    assert!(left[..100].iter().all(|s| *s == 0.0));
+    assert_eq!(&left[100..BLOCK as usize], &beat[1..BLOCK as usize - 99], "from its second sample on frame 100: begun on 99");
+}

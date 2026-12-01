@@ -40,8 +40,8 @@ fn every_processor_is_in_the_graph_metered_and_named() {
     let names: Vec<_> = engine.meters().iter().map(|meter| meter.name).collect();
     assert_eq!(
         names,
-        ["graph", "transport", "metronome", "track fader", "outlet", "wake-up lateness"],
-        "in the order they run (the track fader is the master's)"
+        ["graph", "transport", "metronome", "track fader", "recorder", "outlet", "wake-up lateness"],
+        "in the order they run (the track fader is the master's; the recorder follows the transport)"
     );
     engine.render_wav(48_000).expect("it renders");
     for meter in engine.meters() {

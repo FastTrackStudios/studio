@@ -17,6 +17,7 @@ pub const CONFIG: Config = Config {
     rate: SampleRate::constant(48_000),
     block_frames: 100,
     channels: 2,
+    inputs: 2,
 };
 
 /// What the callback saw, counted without locks.
@@ -30,19 +31,22 @@ struct Seen {
 }
 
 /// It opens once; then running 1,050 frames calls back with consecutive
-/// blocks of at most `CONFIG.block_frames`, at its rate, each with a buffer
-/// of every channel at least that long; and its status says what it opened
-/// and counts the frames.
+/// blocks of at most `CONFIG.block_frames`, at its rate, each with an
+/// output buffer of every channel and an input buffer of every input
+/// channel at least that long; and its status says what it opened and
+/// counts the frames.
 pub fn it_opens_once_and_calls_back_block_after_block<D: AudioDevice>(new: impl Fn() -> D, mut run: impl FnMut(&mut D, u64)) {
     let mut device = new();
     let seen = Arc::new(Seen::default());
     let counted = seen.clone();
-    let callback = move |block: &time::Block, _: u64, out: &mut audio::AudioBuffer| {
+    let callback = move |block: &time::Block, _: u64, input: &audio::AudioBuffer, out: &mut audio::AudioBuffer| {
         let ok = block.start == counted.frames.load(Relaxed)
             && (1..=CONFIG.block_frames).contains(&block.frames)
             && block.rate == CONFIG.rate
             && out.channels() == usize::from(CONFIG.channels)
-            && out.frames() >= block.frames as usize;
+            && out.frames() >= block.frames as usize
+            && input.channels() == usize::from(CONFIG.inputs)
+            && input.frames() >= block.frames as usize;
         counted.wrong.fetch_add(u64::from(!ok), Relaxed);
         counted.blocks.fetch_add(1, Relaxed);
         counted.frames.fetch_add(u64::from(block.frames), Relaxed);
@@ -52,7 +56,7 @@ pub fn it_opens_once_and_calls_back_block_after_block<D: AudioDevice>(new: impl 
         .open(CONFIG, Box::new(callback))
         .expect("the device opens the conformance config");
     assert_eq!(
-        device.open(CONFIG, Box::new(|_: &time::Block, _: u64, _: &mut audio::AudioBuffer| {})),
+        device.open(CONFIG, Box::new(|_: &time::Block, _: u64, _: &audio::AudioBuffer, _: &mut audio::AudioBuffer| {})),
         Err(DeviceError::AlreadyOpen)
     );
 

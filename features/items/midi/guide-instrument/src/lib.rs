@@ -12,6 +12,12 @@
 //! - the click at unity, the count and the cues 8 dB under it
 //!   ([`VOICE_GAIN`]);
 //! - a mono sound on both channels;
+//! - a note on [`midi_conventions::EARLY_CHANNEL`] starts its sound a frame
+//!   in, as if begun a frame before (exactly that, for a sound whose first
+//!   sample is 0, as every synthesized one is). This reproduces old
+//!   Studio's reference renders, whose renderer played some notes a frame
+//!   early (a fault); never used in a project, whose guide has no note on
+//!   that channel;
 //! - a count note at [`count::UNDER_CUE_VELOCITY`] is silent: the cue on the
 //!   same moment says the word instead (old Studio sounded it again only
 //!   while the Guide track was muted; here it's always the cue's).
@@ -215,7 +221,10 @@ impl GuideInstrument {
                 self.playing[last] = None;
             }
         }
-        self.playing[slot] = Some(0);
+        // A note old Studio played a frame before its own: its sound a
+        // frame in, as if it had begun then.
+        let early = status & 0x0f == midi_conventions::EARLY_CHANNEL;
+        self.playing[slot] = Some(usize::from(early));
     }
 
     /// One frame of the slots `range`, each at `gain`, summed in slot order.

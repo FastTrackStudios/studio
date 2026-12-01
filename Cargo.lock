@@ -4939,6 +4939,7 @@ dependencies = [
  "serde_json",
  "studio-engine",
  "telemetry",
+ "test-plugins",
  "time 0.1.0",
  "tokio",
  "tracing",
@@ -13307,6 +13308,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03251193000f4bd3b042892be858ee50e8b3719f2b08e5833ac4353724632430"
 
 [[package]]
+name = "recorder"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "audio-item",
+ "comping",
+ "hound",
+ "item",
+ "midi",
+ "midi-item",
+ "mixer",
+ "processor",
+ "processor-conformance",
+ "recording",
+ "rtrb 0.4.1",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "timebase",
+ "track",
+ "transport",
+]
+
+[[package]]
 name = "recording"
 version = "0.1.0"
 dependencies = [
@@ -15438,6 +15465,7 @@ dependencies = [
  "audio-device",
  "audio-device-conformance",
  "cpal",
+ "rtrb 0.4.1",
  "time 0.1.0",
 ]
 
@@ -15703,6 +15731,7 @@ dependencies = [
  "actions",
  "app-shell",
  "app-shell-native",
+ "audio-device",
  "audio-item",
  "carrier",
  "carrier-fake",
@@ -15723,6 +15752,7 @@ dependencies = [
  "mixer-view-model",
  "progress-view",
  "project",
+ "recording",
  "serde",
  "serde_json",
  "session",
@@ -15822,6 +15852,7 @@ dependencies = [
  "golden-template",
  "graph",
  "graph-engine",
+ "guide",
  "guide-instrument",
  "history",
  "hound",
@@ -15871,6 +15902,8 @@ dependencies = [
  "project",
  "project-file",
  "project-graph",
+ "recorder",
+ "recording",
  "render",
  "render-conformance",
  "render-engine",
@@ -17027,6 +17060,7 @@ dependencies = [
  "audio-controls",
  "audio-item",
  "automation",
+ "comping",
  "dioxus",
  "dioxus-ssr",
  "item",
@@ -17040,6 +17074,10 @@ dependencies = [
  "timeline-view-model",
  "tracing",
  "track",
+ "transport",
+ "view-fixtures",
+ "view-shell",
+ "view-test",
 ]
 
 [[package]]
@@ -17048,6 +17086,7 @@ version = "0.1.0"
 dependencies = [
  "audio-item",
  "automation",
+ "comping",
  "fx-chain",
  "item",
  "marker",
@@ -18684,6 +18723,104 @@ dependencies = [
  "item",
  "track",
  "video-item",
+]
+
+[[package]]
+name = "view-bench"
+version = "0.1.0"
+dependencies = [
+ "project",
+ "rpp",
+ "rpp-to-project",
+ "session-text",
+ "telemetry",
+ "timeline",
+ "view-fixtures",
+ "view-shell",
+]
+
+[[package]]
+name = "view-bench-join"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "carrier-fake",
+ "item",
+ "project",
+ "session",
+ "session-link",
+ "studio-assembly",
+ "sync",
+ "telemetry",
+ "time 0.1.0",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "transport",
+ "view-shell",
+]
+
+[[package]]
+name = "view-fixtures"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "comping",
+ "item",
+ "marker",
+ "project",
+ "tempo-map",
+ "time 0.1.0",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "transport",
+]
+
+[[package]]
+name = "view-shell"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "dioxus-native",
+ "fontique 0.12.0",
+ "futures-timer",
+ "item",
+ "mixer-view",
+ "mixer-view-model",
+ "progress-view",
+ "project",
+ "timeline",
+ "timeline-view",
+ "timeline-view-model",
+ "tracing",
+ "transport",
+ "transport-bar",
+ "view-fixtures",
+]
+
+[[package]]
+name = "view-test"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "anyrender_vello_cpu",
+ "blitz-dom",
+ "blitz-paint",
+ "blitz-traits",
+ "comping",
+ "dioxus",
+ "dioxus-native-dom",
+ "fontique 0.12.0",
+ "item",
+ "png 0.17.16",
+ "project",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "transport",
+ "view-fixtures",
+ "view-shell",
 ]
 
 [[package]]
