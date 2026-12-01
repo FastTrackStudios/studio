@@ -84,3 +84,7 @@ each-alone *args:
 # The theme packs kept in their own repositories (ableton, protools), at their pinned commits, into the themes folder
 themes into="":
     scripts/themes.sh "{{into}}"
+
+# A theme pack's gallery, drawn by the views on the bench's song: the FTS pack's, or the pack in each folder given
+gallery *packs="features/ui/themes/fts":
+    for pack in {{packs}}; do cargo run -p view-test --example gallery -- "$pack"; done

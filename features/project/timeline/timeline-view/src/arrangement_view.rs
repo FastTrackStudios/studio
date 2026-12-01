@@ -797,7 +797,9 @@ fn ArrangeItem(
         (false, Some(hue)) => format!("hsl({hue} 70% 60%)"),
         (false, None) => body.shade(-0.45).css(),
     };
-    let ink = body.shade(0.6).css();
+    // The label: the look's brightest ink or deepest surface, whichever
+    // reads on the item's body.
+    let ink = ink_on(&look, ::theme::Color::rgba(body.r, body.g, body.b, 255));
     let alpha = if item.muted { 0.45 } else { 1.0 };
     let label = item.label.clone().unwrap_or_default();
     let box_h = height - 3.0;
@@ -1504,6 +1506,7 @@ pub fn ArrangementView(
     let header_rule = look.chrome.border.css();
     let band_ground = look.ruler.region.css();
     let panel_ground = look.tcp.column.css();
+    let lanes_ground = look.arrange.ground.css();
 
     let zoom_view = view.clone();
     let zoom_in_view = view.clone();
@@ -1644,7 +1647,7 @@ pub fn ArrangementView(
                 // apart.
                 div {
                     style: "position:relative; flex:1 1 0; min-width:0; \
-                            overflow:scroll; cursor:default;",
+                            overflow:scroll; cursor:default; background:{lanes_ground};",
                     onmounted: {
                         let (origin, surface) = (origin.clone(), surface.clone());
                         move |evt: MountedEvent| {

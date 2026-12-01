@@ -12,6 +12,43 @@ The pack is this folder. It's data a person can read and edit, built into
 the app by the `fts-theme` crate around it (`src/lib.rs` carries the files'
 text; nothing in it is a colour).
 
+<!-- gallery -->
+## Gallery
+
+Drawn by the views themselves on the view bench's song (`just gallery`); regenerate it rather than editing it.
+
+<img src="gallery/console/playing.png" width="480" alt="Console: the song playing">
+
+| | Console (`console`) |
+|---|---|
+| **Track panel**<br>Folders, track numbers and names, mute, solo, arm, the input and FX fields, a selected track | <a href="gallery/console/tcp.png"><img src="gallery/console/tcp.png" width="344" alt="Track panel, console"></a> |
+| **Arrangement**<br>The whole song: ruler, regions and markers, items, the edit cursor, a selected item | <a href="gallery/console/arrangement.png"><img src="gallery/console/arrangement.png" width="640" alt="Arrangement, console"></a> |
+| **Arrangement, automation**<br>The bass's volume and pan envelopes, each in its own lane under the track | <a href="gallery/console/arrangement-automation.png"><img src="gallery/console/arrangement-automation.png" width="640" alt="Arrangement, automation, console"></a> |
+| **Arrangement, comping lanes**<br>The vocal's two takes on its lanes and the comp's areas outlined across them (the view draws the lanes in the track's row for now) | <a href="gallery/console/arrangement-comping.png"><img src="gallery/console/arrangement-comping.png" width="640" alt="Arrangement, comping lanes, console"></a> |
+| **Mixer**<br>Every strip: folders, faders, pans, meters, the FX slots, names and numbers | <a href="gallery/console/mixer.png"><img src="gallery/console/mixer.png" width="640" alt="Mixer, console"></a> |
+| **Transport and progress**<br>The transport bar over the song's progress bar: sections, what has played, tempo and meter | <a href="gallery/console/transport.png"><img src="gallery/console/transport.png" width="640" alt="Transport and progress, console"></a> |
+| **Arrangement, phone**<br>The arrangement at a phone's width | <a href="gallery/console/arrangement-phone.png"><img src="gallery/console/arrangement-phone.png" width="390" alt="Arrangement, phone, console"></a> |
+
+**Sizes.** Each still is drawn at its window's size and shown at half that side by side (whole when a pack has one theme); click one for full size:
+
+- `tcp.png`: 344×480, at most 37 KiB
+- `arrangement.png`: 960×540, at most 69 KiB
+- `arrangement-automation.png`: 960×540, at most 63 KiB
+- `arrangement-comping.png`: 960×440, at most 55 KiB
+- `mixer.png`: 960×540, at most 30 KiB
+- `transport.png`: 960×380, at most 22 KiB
+- `arrangement-phone.png`: 390×844, at most 71 KiB
+- `playing.png`: 480×270, 16 frames at 4 a second (an animated PNG), at most 356 KiB
+
+**Not drawn yet** (the old gallery had them):
+
+- The MIDI editor (drum lanes, piano roll, controller lanes, a sung take, stacked lanes, its menu): the rewrite has its view model (whose hues are this pack's tokens) and no editor view yet.
+- The FX view's mix phases and macros: no FX view yet.
+- The mixer's inserts and Signal rack units, live (performance) strips, meters frozen at chosen levels: the mixer draws its own strip; a pack's Frame pages (`mcp.strip`, `rack.unit`) aren't drawn by the views yet, nor a meter held at a level.
+- Track states one by one (solo-safe, polarity, FX bypassed or missing, several selected): the bench's song has no such tracks yet.
+- The ruler across tempo and meter changes: the ruler is spaced by the first tempo.
+
+<!-- /gallery -->
 ## What's in it
 
 | File | What it holds | Used by |
@@ -64,8 +101,9 @@ read leaves the window as it was and says which file and token is at fault.
 
 ## Status
 
-Every spec 2 token is set (the pack's completeness and contrast test,
-`theme`'s `packs` tests). The gallery below is made by `just gallery`.
+Every spec 2 token is set, its text is readable on its grounds, its track
+colours are told apart and its meter runs green to red: `theme::audit`'s
+test holds it to that. The gallery at the top is made by `just gallery`.
 
 ## Licence
 

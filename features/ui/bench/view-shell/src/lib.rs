@@ -457,6 +457,11 @@ pub fn Shell() -> Element {
         });
     }
     Renders::count(&bench.renders.root);
+    // The shell's ground and ink are the look's: a switch redraws it.
+    let (ground, ink) = {
+        let look = bench.look.read();
+        (look.chrome.surface.css(), look.chrome.text.css())
+    };
     let next_frame = host.next_frame;
     let ticking = bench.clone();
     use_future(move || {
@@ -471,7 +476,7 @@ pub fn Shell() -> Element {
     rsx! {
         style { {mixer_view::TAILWIND_CSS} }
         div {
-            style: "position:absolute; inset:0; display:flex; flex-direction:column; background:#09090b; color:#e4e4e7; \
+            style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{ground}; color:{ink}; \
                     font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 match bench.view() {
@@ -534,6 +539,7 @@ fn SignalPanelHere() -> Element {
     let registry = use_hook(signal_view::builtin::registry);
     let running = bench.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| running.run_signal(edit));
+    let panel = theme::current::use_look().chrome.surface_raised.css();
     let whose = project.effects.chains().first().map_or(fx_chain::Chain::Master, |owned| owned.owner);
     let presets: Vec<signal_view::PresetEntry> = {
         let held = bench.presets.read();
@@ -544,7 +550,7 @@ fn SignalPanelHere() -> Element {
             .collect()
     };
     rsx! {
-        div { style: "flex:1 1 auto; overflow:auto; padding:8px; background:#141417;",
+        div { style: "flex:1 1 auto; overflow:auto; padding:8px; background:{panel};",
             signal_view::ChainEditor {
                 chains: project.effects.clone(),
                 whose,
@@ -644,11 +650,13 @@ fn TransportPanel() -> Element {
 #[component]
 fn BottomLine() -> Element {
     let bench: Bench = use_context();
+    let look = theme::current::use_look();
+    let (rule, ink) = (look.chrome.border.css(), look.chrome.text_dim.css());
     let rate = (bench.rate)().map_or_else(|| "measuring…".to_owned(), |rate| rate.line());
     let refused = (bench.refused)().map(|why| format!(" · refused: {why}")).unwrap_or_default();
     rsx! {
         div {
-            style: "flex:0 0 auto; padding:2px 8px; border-top:1px solid #2b2b31; color:#80808a; font-size:11px; \
+            style: "flex:0 0 auto; padding:2px 8px; border-top:1px solid {rule}; color:{ink}; font-size:11px; \
                     font-family:ui-monospace, monospace;",
             "{bench.view().name()} · {rate}{refused}"
         }

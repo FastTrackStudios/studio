@@ -102,8 +102,15 @@ pub fn TrackRow(
     // it (#752D3F against #9D3C55) and the FX slot 0.64 (#652637). The
     // effect is of a translucent panel over the colour, which is what makes
     // a REAPER row read as one surface rather than grey boxes on a tint.
-    let combo = tint.shade(-0.25).css();
-    let slot = tint.shade(-0.36).css();
+    let (combo_ground, slot_ground) = (tint.shade(-0.25), tint.shade(-0.36));
+    let (combo, slot) = (combo_ground.css(), slot_ground.css());
+    // Ink on a field: the look's brightest ink or its deepest surface,
+    // whichever reads better on it (a light pack's fields are light).
+    let ink_on = |ground: crate::theme::Color| {
+        let ground = ::theme::Color::rgba(ground.r, ground.g, ground.b, 255);
+        let (light, dark) = (look.chrome.text_bright, look.chrome.surface_deep);
+        if light.contrast(ground) >= dark.contrast(ground) { light } else { dark }
+    };
     // The name field is the exception: REAPER paints it the panel's own
     // #262626, flat, whatever the track's colour.
     let field = look.tcp.column.css();
@@ -112,9 +119,9 @@ pub fn TrackRow(
     let index_ink = look.tcp.index.css();
     let name_ink = look.tcp.ink.css();
     let edge = look.tcp.rail.css();
-    let combo_ink = theme.chrome.hardware_mark.shade(0.5).css();
-    let caret = theme.chrome.hardware_mark.shade(0.2).css();
-    let fx_ink = theme.chrome.hardware_mark.shade(-0.1).css();
+    let combo_ink = ink_on(combo_ground).mix(look.chrome.text_dim, 0.25).css();
+    let caret = ink_on(combo_ground).mix(look.chrome.text_dim, 0.5).css();
+    let fx_ink = ink_on(slot_ground).mix(look.chrome.text_dim, 0.25).css();
 
     // Where the lanes button lands: above phase in the corner when the row
     // has room for both, tucked under solo when it only has room for one.

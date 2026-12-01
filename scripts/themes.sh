@@ -10,8 +10,8 @@
 set -euo pipefail
 
 pins=(
-  "ableton FastTrackStudio/studio-ableton-theme 9633b6130277d3144008eafd8b151a7c53782919"
-  "protools FastTrackStudio/studio-protools-theme 0bfb9b99e1d7f006740cd8aaf7cafc0eae805cdc"
+  "ableton FastTrackStudio/studio-ableton-theme c7fbadf8c111d4c945f8ea33bbdbaf189104db32"
+  "protools FastTrackStudio/studio-protools-theme 69ca8d5f8742c52d2246032518606627543bc70e"
 )
 
 into="${1:-${STUDIO_THEMES:-}}"

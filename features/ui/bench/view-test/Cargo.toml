@@ -38,5 +38,7 @@ png = "0.17"
 fontique.workspace = true
 
 [dev-dependencies]
+# The gallery's automated song (examples/gallery.rs).
+automation.workspace = true
 comping.workspace = true
 transport.workspace = true
