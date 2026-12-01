@@ -22,6 +22,7 @@ golden-template.workspace = true
 track-template.workspace = true
 # A MIDI item's notes, drawn in its box.
 midi-item.workspace = true
+midi-conventions.workspace = true
 # An envelope point (the curve contract).
 curve.workspace = true
 parameters.workspace = true

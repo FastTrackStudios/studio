@@ -165,9 +165,35 @@ fn a_chart_item_reads_back_as_its_chart() {
 fn a_written_charts_chords_have_their_times() {
     // 120 bpm, 2 s bars, a chord a bar.
     let chart = "Song - Artist\n120bpm 4/4 #Eb\n\nVS 4\nEb | Cm | Ab | Bb\n";
-    let chords: Vec<(String, f64, f64)> = chart_reader::written_chords(chart).expect("it reads").into_iter().map(|c| (c.name, c.start, c.end)).collect();
+    let chords: Vec<(String, f64, f64)> = chart_reader::written_chords(chart, None).expect("it reads").into_iter().map(|c| (c.name, c.start, c.end)).collect();
     assert_eq!(chords, [("Eb".to_owned(), 0.0, 2.0), ("Cm".into(), 2.0, 4.0), ("Ab".into(), 4.0, 6.0), ("Bb".into(), 6.0, 8.0)]);
     // A repeat's second pass is the next bars along.
-    let repeated: Vec<String> = chart_reader::written_chords(REPEAT).unwrap().into_iter().take(4).map(|c| c.name).collect();
+    let repeated: Vec<String> = chart_reader::written_chords(REPEAT, None).unwrap().into_iter().take(4).map(|c| c.name).collect();
     assert_eq!(repeated, ["C", "G", "C", "G"]);
+}
+
+/// Each chord's (name, start, end), rounded to milliseconds.
+fn timed(text: &str, tempo: Option<&TempoMap>) -> Vec<(String, f64, f64)> {
+    let ms = |s: f64| (s * 1000.0).round() / 1000.0;
+    chart_reader::written_chords(text, tempo).expect("it reads").into_iter().map(|c| (c.name, ms(c.start), ms(c.end))).collect()
+}
+
+#[test]
+fn chords_in_one_bar_sit_on_their_beats_and_a_held_one_lasts_on() {
+    // 120 bpm, a beat 0.5 s: C on 1, G on 3 (two beats each), then F held
+    // through the next bar, then a bar that rests after beat 2.
+    let chart = "Song - Artist\n120bpm 4/4\n\nVS 3\nC // G // | F | Am // r2\n";
+    assert_eq!(timed(chart, None), [("C".to_owned(), 0.0, 1.0), ("G".into(), 1.0, 2.0), ("F".into(), 2.0, 4.0), ("Am".into(), 4.0, 5.0)]);
+    // The chart says where they fall: C for three beats, G on 4.
+    let late = "Song - Artist\n120bpm 4/4\n\nVS 1\nC /// G /\n";
+    assert_eq!(timed(late, None), [("C".to_owned(), 0.0, 1.5), ("G".into(), 1.5, 2.0)]);
+}
+
+#[test]
+fn on_the_song_s_tempo_map_the_chords_follow_its_changes() {
+    // The chart says 120, the song plays its first bar at 120 and from 2 s
+    // at 60 (a beat 1 s): bar 2 lasts 4 s, its G on beat 3 is at 4 s.
+    let chart = "Song - Artist\n120bpm 4/4\n\nVS 2\nC | F // G //\n";
+    let song = TempoMap::from_points(120.0, TimeSignature { numerator: 4, denominator: 4 }, [tempo_map::TempoPoint::new(2.0, 60.0)]);
+    assert_eq!(timed(chart, Some(&song)), [("C".to_owned(), 0.0, 2.0), ("F".into(), 2.0, 4.0), ("G".into(), 4.0, 6.0)]);
 }

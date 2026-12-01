@@ -17547,6 +17547,7 @@ dependencies = [
  "item",
  "marker",
  "media",
+ "midi-conventions",
  "midi-item",
  "mixer",
  "mixer-view-model",

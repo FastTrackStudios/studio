@@ -134,10 +134,17 @@ pub fn chart_text(song: &SongHead, typed: &str) -> Option<String> {
     Some(format!("Song - Studio\n{:.0}bpm {}/{}{key}\n\nVS {}\n{}\n", song.bpm, song.meter.0, song.meter.1, chords.len(), chords.join(" | ")))
 }
 
-/// The song's chords as its chart plays them (what the chord band draws):
-/// its written chart's, none when it has none.
+/// The song's chords as its chart plays them (what the chord band draws),
+/// on the song's tempo map: its written chart's, else its chart item's,
+/// none when it has neither.
 pub fn chord_marks(project: &ProjectState) -> Vec<chart_reader::TimedChord> {
-    chart_reader::chords_written(&project.chart, None)
+    let chart_item = project
+        .items
+        .all()
+        .iter()
+        .find(|item| midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart))
+        .and_then(midi_item::MidiItem::of);
+    chart_reader::chords_written(&project.chart, chart_item.as_ref(), Some(&project.tempo))
 }
 
 /// What a key does to a meter or key being typed.
@@ -228,7 +235,7 @@ mod tests {
         assert_eq!(parse_key("Bb").map(key_name), Some("Bb".into()));
         assert_eq!(parse_key("H"), None);
         let Retyped::Done(Some(Edit::Project(ProjectAction::SongChart(song_chart::SongChartAction::SetChart { text })))) = typed(Retype::Chords, "Eb Cm Ab Bb") else { panic!("a chart") };
-        let chords: Vec<String> = chart_reader::written_chords(&text).expect("it reads").into_iter().map(|c| c.name).collect();
+        let chords: Vec<String> = chart_reader::written_chords(&text, None).expect("it reads").into_iter().map(|c| c.name).collect();
         assert_eq!(chords, ["Eb", "Cm", "Ab", "Bb"]);
     }
 }
