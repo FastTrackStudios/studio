@@ -17,7 +17,7 @@ shots (
     {name "Chart on a phone", area chart, view chart, fixture lantern, width 390, height 844}
     {name "Chart following playback", area chart, script chart, at 12.6, who Cody}
     {name "Chart on a phone following playback", area chart, script chart, at 3.2, who Ana}
-    {name "Lighting on the timeline", area lighting, view arrangement, fixture golden, height 1300}
+    {name "Lighting on the timeline", area lighting, view arrangement, fixture golden, element "the lane of track Lights", height 1300}
     {name "Ignition", area lighting, script ignition, at 7.4, who Cody}
     {name "Stage following playback", area lighting, script ignition, at 4.4, who Ana}
     {name "Cue editor", area lighting, script ignition, at 7.4, who Cody, element "the cue editor"}

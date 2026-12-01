@@ -8,7 +8,7 @@ seconds 12
 opens golden
 clients (
     {name Cody, theme studio, screenset Ignition}
-    {name Ana, theme ableton, screenset Stage, width 960, height 600}
+    {name Ana, theme ableton, screenset Stage, width 800, height 500}
 )
 steps (
     {at 0.2, group follow, does key, key " ", says "play: the lights follow"}
