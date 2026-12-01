@@ -1,8 +1,7 @@
 extern crate std;
 use std::vec::Vec;
 
-use fx_chain::{ChainSlots, EffectId, FxAction, FxChains, Slot};
-use item::Items;
+use effect_chains::old::{ChainSlots, EffectId, FxAction, Slot};
 use mixer::MixerAction as M;
 use routing::Tap;
 use track::Track;
@@ -36,35 +35,30 @@ struct Song {
 }
 
 /// The song's effects as slots: what an old `FxAction` names its owner by.
-fn slots() -> FxChains {
-    let tracks = tracks();
+fn slots() -> Vec<ChainSlots> {
     let eq = Slot {
         params: [ParamValue { index: 0, value: 0.25 }, ParamValue { index: 3, value: 0.5 }].to_vec(),
         state: Some("eq-state".into()),
-        ..Slot::new(SlotId(1), EffectId::new("clap:fts.eq"), "EQ")
+        ..Slot::new(BlockId(1), EffectId::new("clap:fts.eq"), "EQ")
     };
-    let comp = Slot::new(SlotId(2), EffectId::new("clap:fts.comp"), "Comp");
-    let limiter = Slot::new(SlotId(3), EffectId::new("clap:fts.limit"), "Limit");
-    FxChains::from_parts(
-        [
+    let comp = Slot::new(BlockId(2), EffectId::new("clap:fts.comp"), "Comp");
+    let limiter = Slot::new(BlockId(3), EffectId::new("clap:fts.limit"), "Limit");
+    [
             ChainSlots { chain: Chain::Track(t(2)), slots: [eq].to_vec() },
             ChainSlots { chain: Chain::Track(t(4)), slots: [comp].to_vec() },
             ChainSlots { chain: Chain::Master, slots: [limiter].to_vec() },
-        ],
-        &tracks,
-        &Items::default(),
-    )
+        ].to_vec()
 }
 
 /// An effect change written as the slot action it was, on the chains.
 fn fx(action: FxAction) -> Change {
-    Change::Effects(effect_chains::slots::effects_action(&slots(), &action).expect("the song's slots"))
+    Change::Effects(effect_chains::slots::effects_action(&effect_chains::slots::chains_of(&slots(), |_| true), &action).expect("the song's slots"))
 }
 
 impl Song {
     fn new() -> Song {
         let tracks = tracks();
-        let effects = effect_chains::slots::chains_of(&slots()).expect("the song's slots map");
+        let effects = effect_chains::slots::chains_of(&slots(), |_| true);
         let routing = Routing::from_parts([Send::to_track(SendId(1), t(4), t(5)), Send::to_track(SendId(2), t(2), t(5))], [], &tracks);
         let mut song = Song {
             tracks,
@@ -134,10 +128,10 @@ fn scramble() -> Vec<Change> {
         Change::Routing(RoutingAction::SetSendTap { id: SendId(1), tap: Tap::PreFx }),
         Change::Routing(RoutingAction::RemoveSend { id: SendId(2) }),
         Change::Routing(RoutingAction::AddSend { send: Send::to_track(SendId(9), t(3), t(5)) }),
-        fx(FxAction::SetParameter { id: SlotId(1), index: 0, value: 0.9 }),
-        fx(FxAction::SetParameter { id: SlotId(1), index: 7, value: 0.1 }),
-        fx(FxAction::SetEffectEnabled { id: SlotId(2), enabled: false }),
-        fx(FxAction::SetEffectState { id: SlotId(3), state: Some("other".into()) }),
+        fx(FxAction::SetParameter { id: BlockId(1), index: 0, value: 0.9 }),
+        fx(FxAction::SetParameter { id: BlockId(1), index: 7, value: 0.1 }),
+        fx(FxAction::SetEffectEnabled { id: BlockId(2), enabled: false }),
+        fx(FxAction::SetEffectState { id: BlockId(3), state: Some("other".into()) }),
     ]
     .to_vec()
 }
@@ -153,8 +147,8 @@ fn a_whole_snapshot_keeps_every_strip_send_and_effect_and_the_master() {
     assert_eq!(snapshot.strips.len(), 5);
     assert_eq!(snapshot.strips[&t(2)].gain, 0.5);
     assert_eq!(snapshot.sends.len(), 2);
-    assert_eq!(snapshot.fx.keys().copied().collect::<Vec<_>>(), [SlotId(1), SlotId(2), SlotId(3)]);
-    assert_eq!(snapshot.fx[&SlotId(1)].state.as_deref(), Some("eq-state"));
+    assert_eq!(snapshot.fx.keys().copied().collect::<Vec<_>>(), [BlockId(1), BlockId(2), BlockId(3)]);
+    assert_eq!(snapshot.fx[&BlockId(1)].state.as_deref(), Some("eq-state"));
 }
 
 #[test]
@@ -164,7 +158,7 @@ fn a_scoped_snapshot_keeps_its_folders_and_whats_inside_and_not_the_master() {
     assert_eq!(snapshot.master, None);
     assert_eq!(snapshot.strips.keys().copied().collect::<Vec<_>>(), [t(1), t(2), t(3)]);
     assert_eq!(snapshot.sends.iter().map(|send| send.id).collect::<Vec<_>>(), [SendId(2)]);
-    assert_eq!(snapshot.fx.keys().copied().collect::<Vec<_>>(), [SlotId(1)]);
+    assert_eq!(snapshot.fx.keys().copied().collect::<Vec<_>>(), [BlockId(1)]);
 }
 
 #[test]
@@ -248,11 +242,11 @@ fn a_recall_can_be_narrowed_further() {
 fn what_is_gone_is_named_not_made_again() {
     let kept = Song::new().snapshot(None, None);
     let mut song = Song::new();
-    song.run(&[fx(FxAction::RemoveEffect { id: SlotId(2) })]);
+    song.run(&[fx(FxAction::RemoveEffect { id: BlockId(2) })]);
     song.tracks = song.tracks.apply(&track::TrackAction::RemoveTrack { id: t(3) }).expect("allowed");
     song.mixer = song.mixer.without_track(t(3));
     let recall = recall(&kept, None, song.mix());
-    assert_eq!(recall.missing, [Missing::Track(t(3)), Missing::Effect(SlotId(2))]);
+    assert_eq!(recall.missing, [Missing::Track(t(3)), Missing::Effect(BlockId(2))]);
     assert!(!recall.changes.iter().any(|change| matches!(change, Change::Effects(EffectsAction { action: ChainAction::AddBlock { .. }, .. }))));
 }
 
@@ -427,7 +421,7 @@ fn differences_name_each_thing_that_differs() {
     song.run(&[
         Change::Mixer(M::SetVolume { id: t(2).into(), gain: 1.0 }),
         Change::Routing(RoutingAction::SetSendMute { id: SendId(1), muted: true }),
-        fx(FxAction::SetEffectEnabled { id: SlotId(1), enabled: false }),
+        fx(FxAction::SetEffectEnabled { id: BlockId(1), enabled: false }),
     ]);
     let b = song.snapshot(None, None);
     assert_eq!(differences(&a, &b, None), [
@@ -441,7 +435,7 @@ fn differences_name_each_thing_that_differs() {
         },
         Difference {
             category: Category::FxEnabled,
-            subject: Subject::Effect(SlotId(1))
+            subject: Subject::Effect(BlockId(1))
         },
     ]);
     assert_eq!(differences(&a, &b, Some(&[Category::Sends].into())).len(), 1);
@@ -482,7 +476,7 @@ fn a_snapshot_saved_from_slots_loads_with_its_values_by_key() {
     let old = r#"{"chain": {"track": 2}, "name": "EQ", "enabled": true, "params": [{"index": 0, "value": 0.25}, {"index": 3, "value": 0.5}], "state": "eq-state"}"#;
     let read: FxMix = serde_json::from_str(old).unwrap();
     assert_eq!(read.params, BTreeMap::from([("0".into(), 0.25), ("3".into(), 0.5)]));
-    assert_eq!(Song::new().snapshot(None, None).fx[&SlotId(1)], read, "the same as one taken from the chains now");
+    assert_eq!(Song::new().snapshot(None, None).fx[&BlockId(1)], read, "the same as one taken from the chains now");
     let again: FxMix = serde_json::from_value(serde_json::to_value(&read).unwrap()).unwrap();
     assert_eq!(again, read, "and saved by key");
 }

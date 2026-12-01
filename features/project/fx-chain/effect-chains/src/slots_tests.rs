@@ -1,5 +1,5 @@
-//! Both ways, and each `fx-chain` action as the `signal` action it is: the
-//! same edit made on either side leaves the same chain.
+//! Both ways, and each old slot action as the `signal` action it is, on
+//! fixtures written in the old forms.
 
 extern crate std;
 
@@ -10,17 +10,15 @@ use alloc::{
 };
 
 
-use fx_chain::{Chain as Owner, ChainSlots, EffectId, FxAction, FxChains, ParamValue, Slot, SlotId};
-use item::Items;
-use proptest::prelude::*;
 use signal::{Block, Chain, LayerSend, Layer, Phase};
-use track::{Track, TrackId, Tracks};
+use track::TrackId;
 
 use super::slots::*;
-use crate::EffectChains;
+use crate::old::{ChainSlots, EffectId, FxAction, Slot};
+use crate::{BlockId, EffectChains, Owner, ParamValue};
 
 fn slot(n: u64, effect: &str, name: &str) -> Slot {
-    Slot::new(SlotId(n), EffectId::new(effect), name)
+    Slot::new(BlockId(n), EffectId::new(effect), name)
 }
 
 /// A vocal's effects: a built-in EQ with a value set, a bypassed hosted
@@ -81,100 +79,73 @@ fn what_a_slot_cant_hold_is_refused_by_name() {
 
 #[test]
 fn a_move_into_another_chain_is_two_actions() {
-    let action = FxAction::MoveEffect { id: SlotId(10), to: 0, chain: Some(Owner::Master) };
+    let action = FxAction::MoveEffect { id: BlockId(10), to: 0, chain: Some(Owner::Master) };
     assert_eq!(chain_action(&action), Err(MappingError::AcrossChains));
 }
 
-fn on_vocal(slots: Vec<Slot>) -> FxChains {
-    let tracks = Tracks::from_tracks([Track::new(TrackId(1), "Vocal")]);
-    FxChains::from_parts([ChainSlots { chain: Owner::Track(TrackId(1)), slots }], &tracks, &Items::default())
-}
-
-fn any_action() -> impl Strategy<Value = FxAction> {
-    let id = (10u64..14).prop_map(SlotId);
-    let unit = (0u32..=4).prop_map(|n| f64::from(n) / 4.0);
-    prop_oneof![
-        (13u64..15, 0u32..4).prop_map(|(n, at)| FxAction::AddEffect { chain: Owner::Track(TrackId(1)), slot: slot(n, "clap:x.gate", "Gate"), at: Some(at) }),
-        id.clone().prop_map(|id| FxAction::RemoveEffect { id }),
-        (id.clone(), 0u32..4).prop_map(|(id, to)| FxAction::MoveEffect { id, to, chain: None }),
-        id.clone().prop_map(|id| FxAction::ReplaceEffect { id, effect: EffectId::new("vst3:FFFF"), name: "New".into(), state: None }),
-        id.clone().prop_map(|id| FxAction::RenameEffect { id, name: "Renamed".into() }),
-        (id.clone(), any::<bool>()).prop_map(|(id, enabled)| FxAction::SetEffectEnabled { id, enabled }),
-        (id.clone(), any::<bool>()).prop_map(|(id, offline)| FxAction::SetEffectOffline { id, offline }),
-        (id.clone(), unit.clone()).prop_map(|(id, wet)| FxAction::SetEffectWet { id, wet }),
-        (id.clone(), 0u32..8, unit).prop_map(|(id, index, value)| FxAction::SetParameter { id, index, value }),
-        (id.clone(), 0u32..8).prop_map(|(id, index)| FxAction::RemoveParameter { id, index }),
-        id.prop_map(|id| FxAction::SetEffectState { id, state: Some("AQID".into()) }),
-    ]
-}
-
-proptest! {
-    /// Each `fx-chain` action and the `signal` action it maps to leave the
-    /// same chain, and are refused together.
-    #[test]
-    fn an_edit_on_either_side_leaves_the_same_chain(actions in prop::collection::vec(any_action(), 0..16)) {
-        let tracks = Tracks::from_tracks([Track::new(TrackId(1), "Vocal")]);
-        let mut fx = on_vocal(vocal());
-        let mut chain = chain_of("Vocal", &vocal()).expect("maps");
-        for action in &actions {
-            let on_fx = fx.apply(&tracks, &Items::default(), action);
-            let on_chain = chain.apply(&chain_action(action).expect("maps"));
-            prop_assert_eq!(on_fx.is_ok(), on_chain.is_ok(), "{:?}: {:?} / {:?}", action, on_fx, on_chain);
-            if let (Ok(next_fx), Ok(next_chain)) = (on_fx, on_chain) {
-                fx = next_fx;
-                chain = next_chain;
-                let slots = fx.slots(Owner::Track(TrackId(1))).to_vec();
-                prop_assert_eq!(chain_of("Vocal", &slots).expect("maps"), chain.clone());
-            }
-        }
-    }
-}
-
-/// Any action on any of three owners: track 1, its input, the master.
-fn any_project_action() -> impl Strategy<Value = FxAction> {
-    let owner = prop_oneof![Just(Owner::Track(TrackId(1))), Just(Owner::Input(TrackId(1))), Just(Owner::Master)];
-    prop_oneof![
-        (owner.clone(), 10u64..16, 0u32..4).prop_map(|(chain, n, at)| FxAction::AddEffect { chain, slot: slot(n, "clap:x.gate", "Gate"), at: Some(at) }),
-        (owner, 10u64..16, 0u32..4).prop_map(|(chain, n, to)| FxAction::MoveEffect { id: SlotId(n), to, chain: Some(chain) }),
-        any_action(),
-    ]
+/// The vocal's slots on track 1, as a project's chains.
+fn on_vocal() -> EffectChains {
+    chains_of(&[ChainSlots { chain: Owner::Track(TrackId(1)), slots: vocal() }], |_| true)
 }
 
 #[test]
-fn a_projects_slots_are_its_flat_chains_both_ways() {
-    let tracks = Tracks::from_tracks([Track::new(TrackId(1), "Vocal")]);
-    let fx = on_vocal(vocal());
-    let chains = chains_of(&fx).expect("maps");
+fn a_slot_list_in_its_stored_json_reads_as_the_projects_chains() {
+    // As a project description kept them: `"fx": [{"chain": {"track": 1}, "slots": [...]}]`.
+    let stored = r#"[{"chain": {"track": 1}, "slots": [
+        {"id": 10, "effect": "fts:eq", "name": "EQ", "params": [{"index": 2, "value": 0.125}, {"index": 7, "value": 0.9}]},
+        {"id": 11, "effect": "vst3:ABCDEF", "name": "Comp", "enabled": false, "state": "AAEC"},
+        {"id": 12, "effect": "clap:com.valhalla.supermassive", "name": "Supermassive", "wet": 0.5, "offline": true}
+    ]}, {"chain": "master", "slots": [{"id": 13, "effect": "ReaEQ"}]}]"#;
+    let fx: Vec<ChainSlots> = serde_json::from_str(stored).expect("the old form reads");
+    let chains = chains_of(&fx, |_| true);
+    assert_eq!(chains, on_vocal(), "the master's slot isn't an effect id: left out, the rest kept");
     assert_eq!(chains.chain(Owner::Track(TrackId(1))).map(|c| c.name.as_str()), Some("track 1"));
-    assert_eq!(fx_chains_of(&chains, &tracks, &Items::default()), Ok(fx));
-    assert_eq!(chains_of(&FxChains::default()), Ok(EffectChains::default()));
+    assert_eq!(flat_view(&chains).slots(Owner::Track(TrackId(1))), vocal().as_slice(), "and seen as slots again");
+    assert_eq!(flat_view(&chains).slot(BlockId(11)).map(|(owner, slot)| (owner, slot.enabled)), Some((Owner::Track(TrackId(1)), false)));
 }
 
-proptest! {
-    /// Each `fx-chain` action on a project and the `effect-chains` action
-    /// it maps to leave the same effects (both ways), and are refused
-    /// together: ids unique across every chain on both sides.
-    #[test]
-    fn a_projects_edit_on_either_side_leaves_the_same_effects(actions in prop::collection::vec(any_project_action(), 0..24)) {
-        let tracks = Tracks::from_tracks([Track::new(TrackId(1), "Vocal")]);
-        let items = Items::default();
-        let there = |_| true;
-        let mut fx = on_vocal(vocal());
-        let mut chains = chains_of(&fx).expect("maps");
-        for action in &actions {
-            let on_fx = fx.apply(&tracks, &items, action);
-            let on_chains = effects_change(&fx, action).map_err(|_| ()).and_then(|mapped| match mapped {
-                Mapped::Edit(edit) => chains.apply(&edit, there).map_err(|_| ()),
-                Mapped::Move(moved) => chains.move_block(&moved, there).map_err(|_| ()),
-            });
-            prop_assert_eq!(on_fx.is_ok(), on_chains.is_ok(), "{:?}: {:?} / {:?}", action, on_fx, on_chains);
-            if let (Ok(next_fx), Ok(next_chains)) = (on_fx, on_chains) {
-                fx = next_fx;
-                chains = next_chains;
-                prop_assert_eq!(chains_of(&fx).expect("maps"), chains.clone());
-                prop_assert_eq!(fx_chains_of(&chains, &tracks, &items).expect("flat"), fx.clone());
-            }
+/// `history`, a saved history's slot actions in their JSON, replayed on `chains`.
+fn replay(mut chains: EffectChains, history: &str) -> EffectChains {
+    for line in history.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let action: FxAction = serde_json::from_str(line).unwrap_or_else(|why| panic!("{line}: {why}"));
+        chains = match effects_change(&chains, &action).unwrap_or_else(|why| panic!("{line}: {why}")) {
+            Mapped::Edit(edit) => chains.apply(&edit, |_| true),
+            Mapped::Move(moved) => chains.move_block(&moved, |_| true),
         }
+        .unwrap_or_else(|why| panic!("{line}: {why:?}"));
     }
+    chains
 }
 
+#[test]
+fn every_old_slot_action_in_a_saved_history_replays_as_its_chain_action() {
+    let history = r#"
+        {"action": "add_effect", "chain": {"track": 1}, "slot": {"id": 14, "effect": "clap:x.gate", "name": "Gate"}, "at": 0}
+        {"action": "move_effect", "id": 12, "to": 1}
+        {"action": "replace_effect", "id": 11, "effect": "vst3:FFFF", "name": "New"}
+        {"action": "rename_effect", "id": 10, "name": "Tone"}
+        {"action": "set_effect_enabled", "id": 14, "enabled": false}
+        {"action": "set_effect_offline", "id": 12, "offline": false}
+        {"action": "set_effect_wet", "id": 10, "wet": 0.25}
+        {"action": "set_parameter", "id": 10, "index": 3, "value": 0.5}
+        {"action": "remove_parameter", "id": 10, "index": 2}
+        {"action": "set_effect_state", "id": 14, "state": "AQID"}
+        {"action": "move_effect", "id": 11, "to": 0, "chain": "master"}
+        {"action": "remove_effect", "id": 14}
+    "#;
+    let after = replay(on_vocal(), history);
+    let vocal = flat_view(&after).slots(Owner::Track(TrackId(1))).to_vec();
+    let master = flat_view(&after).slots(Owner::Master).to_vec();
+    let ids = |slots: &[Slot]| slots.iter().map(|s| s.id.0).collect::<Vec<_>>();
+    assert_eq!((ids(&vocal), ids(&master)), (vec![12, 10], vec![11]));
+    let (verb, eq) = (&vocal[0], &vocal[1]);
+    assert_eq!((verb.offline, verb.wet), (false, 0.5));
+    assert_eq!((eq.name.as_str(), eq.wet, eq.params.clone()), ("Tone", 0.25, vec![ParamValue { index: 3, value: 0.5 }, ParamValue { index: 7, value: 0.9 }]));
+    assert_eq!((master[0].effect.0.as_str(), master[0].name.as_str(), master[0].state.as_deref()), ("vst3:FFFF", "New", None));
+}
+
+#[test]
+fn an_old_action_on_a_block_no_chain_holds_is_refused_by_name() {
+    let action = FxAction::SetEffectWet { id: BlockId(99), wet: 0.5 };
+    assert_eq!(effects_change(&on_vocal(), &action), Err(MappingError::NoSuchBlock { block: "99".into() }));
+}

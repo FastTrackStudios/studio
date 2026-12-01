@@ -10,9 +10,10 @@
 //! - [`EffectsAction`]: a [`signal::ChainAction`] on one owner's chain;
 //!   [`EffectChains::apply`] and [`EffectsError`].
 //!
-//! A flat chain (one plain layer) is exactly an `fx-chain` slot list, both
-//! ways ([`slots::chains_of`] and [`slots::fx_chains_of`]); a chain can
-//! also hold layers, modules, macros and the rest, which slots can't.
+//! A flat chain (one plain layer) is exactly a slot list of old (the
+//! [`old`] forms), both ways ([`slots::chain_of`] and [`slots::slots_of`]);
+//! a chain can also hold layers, modules, macros and the rest, which slots
+//! can't. Old slot data and slot actions are only read, and mapped.
 //! Moving a block into another owner's chain is a remove and an add.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -27,6 +28,29 @@ use signal::{Block, Chain, ChainAction, SignalError};
 
 /// Who a chain belongs to: `fx-chain`'s owners.
 pub type Owner = fx_chain::Chain;
+
+/// A block's project-wide number (its id, `"7"`, as a number): what
+/// automation, snapshots and surfaces name an effect by
+/// (`Holder::Slot(7)`), and what an old slot's id was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct BlockId(pub u64);
+
+impl BlockId {
+    /// The block id this number is (`"7"`).
+    #[must_use]
+    pub fn text(self) -> String {
+        format!("{}", self.0)
+    }
+}
+
+/// A numbered parameter's value: the effect's own index and a normalized
+/// value, 0 to 1 (a block's `"3": 0.4`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ParamValue {
+    pub index: u32,
+    pub value: f64,
+}
 
 /// One owner's chain.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -85,6 +109,8 @@ pub enum EffectsError {
     NotAnEffectId { text: String },
     #[error("{owner:?} has no effects")]
     NoSuchChain { owner: Owner },
+    #[error("there's no block {block} in the project")]
+    NoSuchBlock { block: String },
     #[error("block {block} isn't an offline block: nothing to analyse")]
     NotOffline { block: String },
     #[error("{from} to {to} isn't a stretch of time")]
@@ -396,6 +422,7 @@ pub fn action_schema() -> schemars::Schema {
     schemars::schema_for!(EffectsAction)
 }
 
+pub mod old;
 pub mod slots;
 
 #[cfg(test)]

@@ -24,7 +24,7 @@
 
 use audio_item::{AudioItem, ChannelMode};
 use video_item::VideoItem;
-use fx_chain::Chain;
+use effect_chains::Owner as Chain;
 use comping::{Comping, LaneId};
 use item::{Fade, FadeShape, Item, ItemId, StretchMarker};
 use project::{

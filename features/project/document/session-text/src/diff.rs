@@ -13,7 +13,7 @@ extern crate alloc;
 use std::collections as alloc_map;
 
 use automation::{AutomationAction, Envelope};
-use fx_chain::{FxAction, Slot};
+use effect_chains::old::{FxAction, Slot};
 use comping::{Choice, Comp, Comping, CompingAction, Edge, LaneId};
 use item::{FadeEnd, Item, ItemAction, Take};
 use timebase::TimebaseAction;
@@ -132,9 +132,7 @@ impl Plan {
         // A block the target doesn't have, or has in a chain written
         // whole (which takes it back with the chain), out of its slots.
         let whole = whole_chains(&self.state, to);
-        let gone_effects: Vec<_> = self
-            .state
-            .fx
+        let gone_effects: Vec<_> = flat(&self.state)
             .chains()
             .iter()
             .filter(|c| !whole.contains(&c.chain))
@@ -1015,10 +1013,11 @@ impl Plan {
                 });
             }
         }
-        for chains in to.fx.chains().iter().filter(|chains| !whole.contains(&chains.chain)) {
+        let to_flat = flat(to);
+        for chains in to_flat.chains().iter().filter(|chains| !whole.contains(&chains.chain)) {
             for (at, slot) in chains.slots.iter().enumerate() {
-                let place = |state: &ProjectState| state.fx.slots(chains.chain).iter().position(|s| s.id == slot.id);
-                let Some((chain, now)) = self.state.fx.slot(slot.id).map(|(c, s)| (c, s.clone())) else {
+                let place = |state: &ProjectState| flat(state).slots(chains.chain).iter().position(|s| s.id == slot.id);
+                let Some((chain, now)) = flat(&self.state).slot(slot.id).map(|(c, s)| (c, s.clone())) else {
                     self.fx(FxAction::AddEffect {
                         chain: chains.chain,
                         slot: slot.clone(),
@@ -1038,7 +1037,7 @@ impl Plan {
                     });
                 }
                 edits.extend(slot_edits(&now, slot));
-                let done = |state: &ProjectState| state.fx.slot(slot.id) == Some((chains.chain, slot)) && place(state) == Some(at);
+                let done = |state: &ProjectState| flat(state).slot(slot.id) == Some((chains.chain, slot)) && place(state) == Some(at);
                 let edited = as_chain_changes(&self.state, edits).is_some_and(|edits| self.attempt(edits, done));
                 if !edited {
                     let again = vec![FxAction::RemoveEffect { id: slot.id }, FxAction::AddEffect {
@@ -1538,14 +1537,19 @@ fn whole_chains(from: &ProjectState, to: &ProjectState) -> alloc_map::BTreeSet<e
     not_slots(from).into_iter().chain(not_slots(to)).collect()
 }
 
-/// `fx-chain` edits as the chain changes they are, each mapped on the
+/// The flat chains of `state`, seen as slots.
+fn flat(state: &ProjectState) -> effect_chains::slots::FlatView {
+    effect_chains::slots::flat_view(&state.effects)
+}
+
+/// Slot edits as the chain changes they are, each mapped on the
 /// project the ones before it leave; none when one doesn't map or isn't
 /// allowed.
 fn as_chain_changes(state: &ProjectState, actions: Vec<FxAction>) -> Option<Vec<ProjectAction>> {
     let mut state = state.clone();
     let mut out = Vec::with_capacity(actions.len());
     for action in &actions {
-        let change: ProjectAction = match effect_chains::slots::effects_change(&state.fx, action).ok()? {
+        let change: ProjectAction = match effect_chains::slots::effects_change(&state.effects, action).ok()? {
             effect_chains::slots::Mapped::Edit(edit) => edit.into(),
             effect_chains::slots::Mapped::Move(moved) => moved.into(),
         };

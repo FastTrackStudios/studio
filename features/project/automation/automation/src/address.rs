@@ -9,7 +9,7 @@
 
 use alloc::format;
 
-use fx_chain::SlotId;
+use effect_chains::BlockId;
 use item::ItemId;
 use parameters::{Address, Holder, ParameterId, strip};
 use routing::SendId;
@@ -52,7 +52,7 @@ impl Target {
         let name = match &address.parameter {
             ParameterId::Number(index) => {
                 return match address.holder {
-                    Holder::Slot(slot) => Some(Target::Parameter { slot: SlotId(slot), index: *index }),
+                    Holder::Slot(slot) => Some(Target::Parameter { slot: BlockId(slot), index: *index }),
                     Holder::Track(_) | Holder::Send(_) | Holder::Item(_) | Holder::Master | Holder::Take { .. } => None,
                 };
             }

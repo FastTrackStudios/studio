@@ -7,7 +7,8 @@
 
 use automation::{Envelope, EnvelopeId, Mode, Target};
 use curve::{Point, Shape};
-use fx_chain::{Chain, EffectId, Slot, SlotId};
+use effect_chains::old::{EffectId, Slot};
+use effect_chains::{BlockId, Owner as Chain};
 use marker::{MarkId, Marker, Marks, Region};
 use group::Groups;
 use mixer::{Input, Look, MasterOutput, MidiOutput, Monitoring, PanMode, Settings, Strip};
@@ -358,9 +359,9 @@ impl Numbers {
         comping::CompId(self.comp)
     }
 
-    fn slot(&mut self) -> SlotId {
+    fn slot(&mut self) -> BlockId {
         self.slot += 1;
-        SlotId(self.slot)
+        BlockId(self.slot)
     }
 
     fn envelope(&mut self) -> EnvelopeId {

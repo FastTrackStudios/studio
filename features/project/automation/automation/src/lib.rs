@@ -51,7 +51,7 @@ use alloc::{string::String, vec::Vec};
 
 use parameters::{Address, Holder};
 
-use fx_chain::SlotId;
+use effect_chains::BlockId;
 use item::ItemId;
 use routing::SendId;
 use schemars::JsonSchema;
@@ -91,7 +91,7 @@ pub enum Target {
     MasterVolume,
     MasterPan,
     /// One of an effect's parameters, by its index.
-    Parameter { slot: SlotId, index: u32 },
+    Parameter { slot: BlockId, index: u32 },
     /// A track envelope REAPER has that's named nothing above, by its
     /// chunk's name: kept so nothing a file holds is dropped.
     Other { track: TrackId, name: String },

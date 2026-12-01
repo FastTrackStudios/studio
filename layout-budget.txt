@@ -79,7 +79,7 @@
    2 editing-conformance
    3 editing-engine
    0 editing-fake
-  40 effect-chains
+  43 effect-chains
    3 effect-slot
   22 effect-stack
    0 engine
@@ -203,7 +203,7 @@
   20 plugin-core
   16 plugin-editor
   17 plugin-faces
-  55 plugin-host
+  58 plugin-host
    2 plugin-host-conformance
    1 plugin-host-fake
   11 plugin-instance
@@ -273,7 +273,7 @@
    6 show-player
    0 showcase
    3 showcase-kit
-  50 signal
+  53 signal
    2 signal-conformance
    4 signal-dsp
    3 signal-engine

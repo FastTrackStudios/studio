@@ -1,11 +1,11 @@
-//! The old-data edge: `fx-chain`'s slots and a `signal` chain, both ways,
-//! as pure functions (moved here from `signal-fx-chain`). What reads a
-//! document, a `.session` file, a template or an `.rpp` written with slots
-//! comes through here; so do the slot actions a caller still sends.
+//! The old-data edge: a slot list ([`crate::old`]) and a `signal` chain,
+//! both ways, as pure functions. What reads a document, a `.session` file,
+//! a template or an `.rpp` written with slots comes through here; so does a
+//! slot action in a saved history, replayed as the chain action it is.
 //!
 //! A flat serial chain is a signal chain with one layer ([`signal::MAIN`]):
 //!
-//! | `fx_chain::Slot` | `signal::Block` |
+//! | `old::Slot` | `signal::Block` |
 //! |---|---|
 //! | `id: SlotId(7)` | `id: "7"` |
 //! | `effect: "clap:com.x.verb"` (an `EffectId`) | `kind`: the processor with that `PluginId` (`fts:` is Signal's own) |
@@ -16,21 +16,21 @@
 //! | `params: [{index: 3, value: 0.4}]` (normalized) | `params: {"3": 0.4}` (a numbered key holds a normalized position) |
 //! | `state` | `state` |
 //!
-//! [`chain_of`] is total over what `fx-chain` keeps (every effect id it
+//! [`chain_of`] is total over what a slot list kept (every effect id it
 //! accepts parses as a `PluginId`, or the slot is refused by name);
 //! [`slots_of`] refuses what a slot can't hold ([`MappingError`]): more
 //! than one layer, modules, macros, routing, phases, keys, assets,
 //! fallbacks, analyses, an algorithm, named (plain) values, a block id
 //! that isn't a slot's number. [`chain_action`] says which `signal` action
-//! each `fx-chain` action is.
+//! each slot action is.
 
 use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
 
-use crate::{EffectChains, EffectsAction, EffectsMove, OwnedChain};
-use fx_chain::{ChainSlots, EffectId, FxAction, FxChains, ParamValue, Slot, SlotId};
+use crate::old::{ChainSlots, EffectId, FxAction, Slot};
+use crate::{BlockId, EffectChains, EffectsAction, EffectsMove, Owner, OwnedChain, ParamValue};
 use plugin_host::PluginId;
 use signal::{Block, BlockKind, Chain, ChainAction, MAIN};
 
@@ -47,6 +47,8 @@ pub enum MappingError {
     NamedValue { block: String, key: String },
     #[error("a move into another chain is two actions, one on each chain")]
     AcrossChains,
+    #[error("there's no block {block} in the project")]
+    NoSuchBlock { block: String },
 }
 
 /// Slot `slot` as a block.
@@ -117,7 +119,7 @@ pub fn slot_of(block: &Block) -> Result<Slot, MappingError> {
     }
     params.sort_by_key(|p| p.index);
     Ok(Slot {
-        id: SlotId(id),
+        id: BlockId(id),
         effect: EffectId(block.kind.processor().to_string()),
         name: block.name.clone(),
         enabled: !block.bypass,
@@ -162,7 +164,7 @@ pub fn slots_of(chain: &Chain) -> Result<Vec<Slot>, MappingError> {
 /// for an effect id that isn't `format:id`.
 pub fn chain_action(action: &FxAction) -> Result<ChainAction, MappingError> {
     let layer = || String::from(MAIN);
-    let block = |id: &SlotId| id.0.to_string();
+    let block = |id: &BlockId| id.0.to_string();
     Ok(match action {
         FxAction::AddEffect { slot, at, .. } => ChainAction::AddBlock {
             layer: layer(),
@@ -227,55 +229,23 @@ pub fn chain_action(action: &FxAction) -> Result<ChainAction, MappingError> {
 }
 
 /// A project's slot lists as its chains: each owner's slots a flat chain
-/// named for its owner (`effect_chains::new_chain`'s name).
-///
-/// # Errors
-///
-/// [`MappingError::NotAnEffectId`] for a slot whose effect id isn't `format:id`.
-pub fn chains_of(fx: &FxChains) -> Result<EffectChains, MappingError> {
-    let chains = fx
-        .chains()
-        .iter()
-        .map(|owned| {
-            Ok(OwnedChain {
-                owner: owned.chain,
-                chain: chain_of(&crate::owner_name(owned.chain), &owned.slots)?,
-            })
-        })
-        .collect::<Result<Vec<_>, MappingError>>()?;
-    Ok(EffectChains::from_parts(chains, |_| true))
+/// named for its owner (`effect_chains::new_chain`'s name). A slot whose
+/// effect id isn't `format:id` is left out; an owner `there` says isn't
+/// there, and its slots, go.
+#[must_use]
+pub fn chains_of(fx: &[ChainSlots], there: impl Fn(Owner) -> bool) -> EffectChains {
+    let owned = fx.iter().map(|owned| OwnedChain {
+        owner: owned.chain,
+        chain: Chain::serial(crate::owner_name(owned.chain), owned.slots.iter().filter_map(|slot| block_of(slot).ok()).collect()),
+    });
+    EffectChains::from_parts(owned.collect::<Vec<_>>(), there)
 }
 
-/// A project's chains as slot lists, when every chain is flat, against
-/// the tracks and items there are.
-///
-/// # Errors
-///
-/// [`MappingError`]: a chain with more than a slot list holds.
-pub fn fx_chains_of(chains: &EffectChains, tracks: &track::Tracks, items: &item::Items) -> Result<FxChains, MappingError> {
-    let slots = chains
-        .chains()
-        .iter()
-        .map(|owned| {
-            Ok(ChainSlots {
-                chain: owned.owner,
-                slots: slots_of(&owned.chain)?,
-            })
-        })
-        .collect::<Result<Vec<_>, MappingError>>()?;
-    Ok(FxChains::from_parts(slots, tracks, items))
-}
-
-/// The `effect-chains` action an `fx-chain` action is, on the owner of the
-/// slot it names (`fx`'s), or its own chain for an add.
-///
-/// # Errors
-///
-/// As [`chain_action`]; and [`MappingError::NotASlotId`] for a slot `fx`
-/// doesn't have (its owner unknown).
-pub fn effects_action(fx: &FxChains, action: &FxAction) -> Result<EffectsAction, MappingError> {
-    let owner = match action {
-        FxAction::AddEffect { chain, .. } => *chain,
+/// The owner of the block an action names: an add's own chain, else the
+/// chain that holds the block now.
+fn owner_of(chains: &EffectChains, action: &FxAction) -> Result<Owner, MappingError> {
+    match action {
+        FxAction::AddEffect { chain, .. } => Ok(*chain),
         FxAction::RemoveEffect { id }
         | FxAction::MoveEffect { id, .. }
         | FxAction::ReplaceEffect { id, .. }
@@ -285,12 +255,19 @@ pub fn effects_action(fx: &FxChains, action: &FxAction) -> Result<EffectsAction,
         | FxAction::SetEffectWet { id, .. }
         | FxAction::SetParameter { id, .. }
         | FxAction::RemoveParameter { id, .. }
-        | FxAction::SetEffectState { id, .. } => fx.slot(*id).map(|(owner, _)| owner).ok_or(MappingError::NotASlotId { block: id.0.to_string() })?,
-    };
-    Ok(EffectsAction {
-        owner,
-        action: chain_action(action)?,
-    })
+        | FxAction::SetEffectState { id, .. } => chains.block(id.0).map(|(owner, ..)| owner).ok_or(MappingError::NoSuchBlock { block: id.0.to_string() }),
+    }
+}
+
+/// The `effect-chains` action a slot action is, on the owner of the block
+/// it names in `chains`, or its own chain for an add.
+///
+/// # Errors
+///
+/// As [`chain_action`]; and [`MappingError::NoSuchBlock`] for a block no
+/// chain holds.
+pub fn effects_action(chains: &EffectChains, action: &FxAction) -> Result<EffectsAction, MappingError> {
+    Ok(EffectsAction { owner: owner_of(chains, action)?, action: chain_action(action)? })
 }
 
 /// An owner's chain as slots when the slots hold all of it: reading them
@@ -298,27 +275,54 @@ pub fn effects_action(fx: &FxChains, action: &FxAction) -> Result<EffectsAction,
 /// plug-in's own name left blank, nothing a slot can't hold). What a text
 /// writes as `effects` lines; any other chain is written whole.
 #[must_use]
-pub fn exact_slots(owner: crate::Owner, chain: &Chain) -> Option<Vec<Slot>> {
+pub fn exact_slots(owner: Owner, chain: &Chain) -> Option<Vec<Slot>> {
     let slots = slots_of(chain).ok()?;
     (chain_of(&crate::owner_name(owner), &slots).ok()? == *chain).then_some(slots)
 }
 
-/// The flat chains as slot lists (a chain with more than one plain layer
-/// holds is left out), against the tracks and items there are: what reads
-/// slots while the rest of the engine moves to chains.
-#[must_use]
-pub fn flat_view(chains: &EffectChains, tracks: &track::Tracks, items: &item::Items) -> FxChains {
-    let flat = chains.chains().iter().filter_map(|owned| {
-        Some(ChainSlots {
-            chain: owned.owner,
-            slots: slots_of(&owned.chain).ok()?,
-        })
-    });
-    FxChains::from_parts(flat.collect::<Vec<_>>(), tracks, items)
+/// The flat chains seen as slot lists: derived from the chains whenever
+/// it's asked for, never kept. For what compares or edits a chain slot by
+/// slot (a `.session` text's `effects` lines).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FlatView {
+    chains: Vec<ChainSlots>,
 }
 
-/// What an `fx-chain` action is on the chains: an edit of one owner's
-/// chain, or a move into another owner's.
+impl FlatView {
+    /// Every flat chain's slots, in owner order.
+    #[must_use]
+    pub fn chains(&self) -> &[ChainSlots] {
+        &self.chains
+    }
+
+    /// `owner`'s slots: none when its chain isn't flat or there's none.
+    #[must_use]
+    pub fn slots(&self, owner: Owner) -> &[Slot] {
+        self.chains.iter().find(|chains| chains.chain == owner).map_or(&[], |chains| &chains.slots)
+    }
+
+    /// The slot numbered `id`, with its owner.
+    #[must_use]
+    pub fn slot(&self, id: BlockId) -> Option<(Owner, &Slot)> {
+        self.chains.iter().find_map(|chains| chains.slots.iter().find(|slot| slot.id == id).map(|slot| (chains.chain, slot)))
+    }
+}
+
+/// The flat chains as slot lists (a chain with more than one plain layer
+/// holds is left out).
+#[must_use]
+pub fn flat_view(chains: &EffectChains) -> FlatView {
+    FlatView {
+        chains: chains
+            .chains()
+            .iter()
+            .filter_map(|owned| Some(ChainSlots { chain: owned.owner, slots: slots_of(&owned.chain).ok()? }))
+            .collect(),
+    }
+}
+
+/// What a slot action is on the chains: an edit of one owner's chain, or a
+/// move into another owner's.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant, reason = "made one at a time and taken apart at once; a box would only add an allocation")]
 pub enum Mapped {
@@ -326,24 +330,18 @@ pub enum Mapped {
     Move(EffectsMove),
 }
 
-/// The change an `fx-chain` action is on the chains, every one of them
-/// (a move into another chain included).
+/// The change a slot action is on `chains`, every one of them (a move into
+/// another chain included).
 ///
 /// # Errors
 ///
 /// As [`effects_action`].
-pub fn effects_change(fx: &FxChains, action: &FxAction) -> Result<Mapped, MappingError> {
+pub fn effects_change(chains: &EffectChains, action: &FxAction) -> Result<Mapped, MappingError> {
     match action {
         FxAction::MoveEffect { id, to, chain: Some(owner) } => {
-            fx.slot(*id).ok_or(MappingError::NotASlotId { block: id.0.to_string() })?;
-            Ok(Mapped::Move(EffectsMove::MoveBlockToChain {
-                block: id.0.to_string(),
-                owner: *owner,
-                layer: None,
-                at: Some(*to),
-            }))
+            chains.block(id.0).ok_or(MappingError::NoSuchBlock { block: id.0.to_string() })?;
+            Ok(Mapped::Move(EffectsMove::MoveBlockToChain { block: id.0.to_string(), owner: *owner, layer: None, at: Some(*to) }))
         }
-        _ => effects_action(fx, action).map(Mapped::Edit),
+        _ => effects_action(chains, action).map(Mapped::Edit),
     }
 }
-

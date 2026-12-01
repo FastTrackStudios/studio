@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use automation::{Envelope, EnvelopeId, Target};
 use curve::{Point, Shape};
-use fx_chain::{Chain, ChainSlots, EffectId, ParamValue, Slot, SlotId};
+use effect_chains::old::{ChainSlots, EffectId, Slot};
+use effect_chains::{BlockId, Owner as Chain, ParamValue};
 use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
 use item::{Fade, Item, ItemId, KindData, KindValue, Rating, StretchMarker, Take, TakeMarker, TakeMarkerId};
 use timebase::{BeatPlace, Ruler};
@@ -896,7 +897,7 @@ impl<'t> Reader<'t> {
         if let Some(v) = fields.take("fx") {
             for entry in self.sequence(v, "effects ({slot 1, chain @track(1), name EQ, on true, params ()} …)")? {
                 let mut kept = self.fields(entry, "an effect ({slot 1, chain @track(1), name EQ, on true, params ()})")?;
-                let slot = SlotId(self.whole(self.required(&mut kept, "slot")?, "an effect's id")?);
+                let slot = BlockId(self.whole(self.required(&mut kept, "slot")?, "an effect's id")?);
                 let chain = self.chain(self.required(&mut kept, "chain")?)?;
                 let name = self.text(self.required(&mut kept, "name")?)?;
                 let enabled = self.flag(self.required(&mut kept, "on")?)?;
@@ -1192,7 +1193,7 @@ impl<'t> Reader<'t> {
 
     fn effect(&mut self, value: &Value) -> Result<(Chain, Slot)> {
         let mut fields = self.fields(value, "an effect ({id 1, chain @track(1), effect clap:fts.eq})")?;
-        let id = SlotId(self.id(&mut fields, Kind::Effect)?);
+        let id = BlockId(self.id(&mut fields, Kind::Effect)?);
         let chain = self.chain(self.required(&mut fields, "chain")?)?;
         let effect = EffectId::new(self.text(self.required(&mut fields, "effect")?)?);
         let mut slot = Slot::new(id, effect, "");
@@ -1270,7 +1271,7 @@ impl<'t> Reader<'t> {
             "parameter" => {
                 let args = self.args(value, payload, 2, WHAT)?;
                 Target::Parameter {
-                    slot: SlotId(self.whole(&args[0], "an effect's id")?),
+                    slot: BlockId(self.whole(&args[0], "an effect's id")?),
                     index: self.whole(&args[1], "a parameter's index")?,
                 }
             }
@@ -1924,7 +1925,7 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
         send.id = SendId(name(Kind::Send, n, send.id.0));
     }
     for (n, (chain, mut slot)) in effects.into_iter().enumerate() {
-        slot.id = SlotId(name(Kind::Effect, n, slot.id.0));
+        slot.id = BlockId(name(Kind::Effect, n, slot.id.0));
         match out.parts.fx.iter_mut().find(|chains| chains.chain == chain) {
             Some(chains) => chains.slots.push(slot),
             None => out.parts.fx.push(ChainSlots { chain, slots: vec![slot] }),

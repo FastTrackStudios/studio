@@ -28,7 +28,7 @@ fn automation() -> Automation {
             points: vec![pt(0.0, 1.0), pt(4.0, 0.5)],
             ..Envelope::new(e(1), Target::Volume(TrackId(1)))
         },
-        Envelope::new(e(2), Target::Parameter { slot: SlotId(7), index: 3 }),
+        Envelope::new(e(2), Target::Parameter { slot: BlockId(7), index: 3 }),
     ])
 }
 
@@ -107,7 +107,7 @@ fn an_envelope_is_retargeted_with_its_points_or_refused() {
     assert!(retargeted.on(&Target::Volume(TrackId(1)).address()).is_none(), "the old parameter is free");
     assert_eq!(times(&retargeted, 1), [0.0, 4.0], "its points kept");
     assert_eq!(
-        apply(SetEnvelopeTarget { id: e(1), target: Target::Parameter { slot: SlotId(7), index: 3 }.into() }),
+        apply(SetEnvelopeTarget { id: e(1), target: Target::Parameter { slot: BlockId(7), index: 3 }.into() }),
         Err(AutomationError::TargetTaken { id: e(2) })
     );
     assert_eq!(apply(SetEnvelopeTarget { id: e(9), target: Target::Pan(TrackId(1)).into() }), Err(AutomationError::NoSuchEnvelope { id: e(9) }));
@@ -295,7 +295,7 @@ fn json_round_trips() {
         serde_json::from_str(r#"{"action": "add_point", "id": 4, "point": {"at": 12.5, "value": 0.5}}"#).unwrap();
     assert_eq!(action, AddPoint { id: e(4), point: pt(12.5, 0.5) });
     let target: Target = serde_json::from_str(r#"{"parameter": {"slot": 7, "index": 3}}"#).unwrap();
-    assert_eq!(target, Target::Parameter { slot: SlotId(7), index: 3 });
+    assert_eq!(target, Target::Parameter { slot: BlockId(7), index: 3 });
     for shape in [Shape::Linear, Shape::Square, Shape::SlowStartEnd, Shape::FastStart, Shape::FastEnd, Shape::Bezier] {
         assert_eq!(Shape::from_reaper(shape.to_reaper()), shape);
     }
@@ -326,7 +326,7 @@ mod address {
             Target::TakeVolume { item: i, lane: comping::LaneId(5) },
             Target::MasterVolume,
             Target::MasterPan,
-            Target::Parameter { slot: SlotId(7), index: 3 },
+            Target::Parameter { slot: BlockId(7), index: 3 },
             Target::Other { track: t, name: "TRIMENV".into() },
             Target::Other { track: t, name: "volume".into() },
         ]
@@ -338,7 +338,7 @@ mod address {
             assert_eq!(Target::from_address(&target.address()), Some(target.clone()), "{target:?}");
         }
         assert_eq!(Target::Volume(TrackId(1)).address(), Address::new(Holder::Track(1), "volume"));
-        assert_eq!(Target::Parameter { slot: SlotId(7), index: 3 }.address(), Address::new(Holder::Slot(7), 3));
+        assert_eq!(Target::Parameter { slot: BlockId(7), index: 3 }.address(), Address::new(Holder::Slot(7), 3));
         let take = Target::TakeVolume { item: ItemId(10), lane: comping::LaneId(5) };
         assert_eq!(take.address(), Address::new(Holder::Take { item: 10, lane: 5 }, "volume"));
         assert_eq!((take.range(), take.neutral(), take.track()), ((0.0, MAX_GAIN), 1.0, None));
@@ -358,7 +358,7 @@ fn an_envelope_saved_with_a_target_loads_and_is_saved_with_its_address() {
     let old: Envelope = serde_json::from_str(r#"{"id": 1, "target": {"volume": 2}, "points": [{"at": 0, "value": 0.5}]}"#).unwrap();
     assert_eq!(old.target, Target::Volume(TrackId(2)).address());
     let parameter: Envelope = serde_json::from_str(r#"{"id": 2, "target": {"parameter": {"slot": 7, "index": 3}}}"#).unwrap();
-    assert_eq!(parameter.target, Target::Parameter { slot: SlotId(7), index: 3 }.address());
+    assert_eq!(parameter.target, Target::Parameter { slot: BlockId(7), index: 3 }.address());
     let saved = serde_json::to_value(&old).unwrap();
     assert_eq!(saved["target"], serde_json::json!({"holder": {"track": 2}, "parameter": "volume"}));
     assert_eq!(serde_json::from_value::<Envelope>(saved).unwrap(), old);

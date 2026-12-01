@@ -57,7 +57,7 @@ use vocal_leveling::{LevelerAction, LevelerError, VocalLevelers};
 use editing::{Editing, EditingAction, EditingError};
 use fixture::{FixtureAction, FixtureError, FixtureLibrary};
 use effect_chains::{EffectChains, EffectsAction, EffectsError, EffectsMove, OwnedChain};
-use fx_chain::{ChainSlots, FxAction, FxChains, FxError};
+use effect_chains::old::{ChainSlots, FxAction};
 use group::{GroupAction, GroupError, Groups};
 use item::{Item, ItemAction, ItemError, Items};
 use marker::{MarkerAction, MarkerError, Marks};
@@ -86,12 +86,9 @@ pub struct ProjectState {
     pub marks: Marks,
     pub routing: Routing,
     pub mixer: Mixer,
-    /// Every owner's effects: a signal chain each. The project's own.
+    /// Every owner's effects: a signal chain each. The project's own, and
+    /// its only form (a slot list of old opens as its chains).
     pub effects: EffectChains,
-    /// The flat chains among `effects` as slot lists: derived from them
-    /// after every action, never stored or set. What the graph reads until
-    /// it reads chains (features/signal/chain/WIRING.md, steps 10 and 11).
-    pub fx: FxChains,
     pub automation: Automation,
     /// Every track's lanes and comps, and every item's takes.
     pub compings: Compings,
@@ -178,10 +175,10 @@ pub struct Parts {
     /// Every owner's effects as a signal chain.
     #[serde(default)]
     pub effects: Vec<OwnedChain>,
-    /// The same flat chains as slot lists: what a description written
-    /// before chains holds, read when `effects` is empty (through
-    /// `effect_chains::slots`), and written beside it for readers of slots.
-    #[serde(default)]
+    /// The effects as slot lists, as a description written before chains
+    /// holds them: read when `effects` is empty (through
+    /// `effect_chains::slots::chains_of`), never written.
+    #[serde(default, skip_serializing)]
     pub fx: Vec<ChainSlots>,
     #[serde(default)]
     pub envelopes: Vec<Envelope>,
@@ -265,21 +262,12 @@ impl From<Parts> for ProjectState {
         );
         let there = |owner| owner_is_there(owner, &tracks, &items);
         let effects = if parts.effects.is_empty() {
-            // A slot whose effect id isn't `format:id` is left out (an
-            // effect added today is refused for it), the rest kept.
-            let slots = FxChains::from_parts(parts.fx, &tracks, &items);
-            let owned = slots.chains().iter().map(|chains| OwnedChain {
-                owner: chains.chain,
-                chain: signal::Chain::serial(
-                    effect_chains::owner_name(chains.chain),
-                    chains.slots.iter().filter_map(|slot| effect_chains::slots::block_of(slot).ok()).collect(),
-                ),
-            });
-            EffectChains::from_parts(owned.collect::<Vec<_>>(), there)
+            // Written with slots: each owner's slots its flat chain (a slot
+            // whose effect id isn't `format:id` left out, the rest kept).
+            effect_chains::slots::chains_of(&parts.fx, there)
         } else {
             EffectChains::from_parts(parts.effects, there)
         };
-        let fx = effect_chains::slots::flat_view(&effects, &tracks, &items);
         let mut project = ProjectState {
             tracks,
             items,
@@ -288,7 +276,6 @@ impl From<Parts> for ProjectState {
             routing,
             mixer,
             effects,
-            fx,
             automation: Automation::default(),
             compings: Compings::default(),
             recording: parts.recording,
@@ -382,7 +369,7 @@ impl From<ProjectState> for Parts {
             parent_send_off: project.routing.parent_send_off().to_vec(),
             master: project.mixer.master,
             effects: project.effects.chains().to_vec(),
-            fx: project.fx.chains().to_vec(),
+            fx: Vec::new(),
             envelopes: project.automation.envelopes().to_vec(),
             compings: project.compings.all().to_vec(),
             recording: project.recording,
@@ -464,7 +451,6 @@ impl ProjectState {
         }
         let (tracks, items) = (&self.tracks, &self.items);
         self.effects = self.effects.with_owners(|owner| owner_is_there(owner, tracks, items));
-        self.fx = effect_chains::slots::flat_view(&self.effects, tracks, items);
         let automation = self.automation.retain_targets(|target| self.has_target(target));
         self.automation = automation;
         let owners: Vec<Owner> = self
@@ -641,15 +627,15 @@ impl ProjectState {
                     next = next.apply(&change.into())?;
                 }
             }
-            // An old slot action: refused as the slots refuse it, then run
-            // as the chain change it is.
+            // An old slot action (a saved history's): run as the chain
+            // change it is, refused as the chains refuse it.
             ProjectAction::Fx(action) => {
-                self.fx.apply(&self.tracks, &self.items, action)?;
+                use effect_chains::slots::{Mapped, MappingError};
                 let there = |owner| owner_is_there(owner, &self.tracks, &self.items);
-                next.effects = match effect_chains::slots::effects_change(&self.fx, action) {
-                    Ok(effect_chains::slots::Mapped::Edit(edit)) => self.effects.apply(&edit, there)?,
-                    Ok(effect_chains::slots::Mapped::Move(moved)) => self.effects.move_block(&moved, there)?,
-                    // The slots took it, so only an effect id that isn't one is left.
+                next.effects = match effect_chains::slots::effects_change(&self.effects, action) {
+                    Ok(Mapped::Edit(edit)) => self.effects.apply(&edit, there)?,
+                    Ok(Mapped::Move(moved)) => self.effects.move_block(&moved, there)?,
+                    Err(MappingError::NoSuchBlock { block }) => return Err(EffectsError::NoSuchBlock { block }.into()),
                     Err(why) => return Err(EffectsError::NotAnEffectId { text: why.to_string() }.into()),
                 };
                 next = next.settle(&self.tracks);
@@ -1819,8 +1805,6 @@ pub enum ProjectError {
     Group(#[from] GroupError),
     #[error(transparent)]
     Snapshot(#[from] SnapshotError),
-    #[error(transparent)]
-    Fx(#[from] FxError),
     #[error(transparent)]
     Effects(#[from] EffectsError),
     #[error(transparent)]

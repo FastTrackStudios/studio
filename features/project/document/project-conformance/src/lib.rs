@@ -6,8 +6,8 @@
 
 use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
 use curve::Point;
-use effect_chains::{EffectsAction, Owner as Chain, slots::block_of};
-use fx_chain::{EffectId, Slot, SlotId};
+use effect_chains::old::{EffectId, FxAction, Slot};
+use effect_chains::{BlockId, EffectsAction, Owner as Chain, slots::block_of};
 use signal::{ChainAction, MAIN};
 use item::{Fade, Item, ItemAction, ItemError, ItemId};
 use marker::{MarkId, Marker, MarkerAction, Region};
@@ -113,12 +113,24 @@ fn actions() -> Vec<ProjectAction> {
             block: "2".into(),
             bypass: true,
         }),
+        // An old slot action, as a saved history holds it: replayed as the
+        // chain change it is.
+        FxAction::SetEffectWet { id: BlockId(1), wet: 0.5 }.into(),
+        // What only a chain holds: a second layer, on the master.
+        EffectsAction {
+            owner: Chain::Master,
+            action: ChainAction::AddLayer {
+                layer: signal::Layer { name: "Parallel".into(), ..signal::Layer::default() },
+                at: None,
+            },
+        }
+        .into(),
         AutomationAction::AddEnvelope {
             envelope: Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))),
         }
         .into(),
         AutomationAction::AddEnvelope {
-            envelope: Envelope::new(EnvelopeId(2), Target::Parameter { slot: SlotId(1), index: 3 }),
+            envelope: Envelope::new(EnvelopeId(2), Target::Parameter { slot: BlockId(1), index: 3 }),
         }
         .into(),
         AutomationAction::AddPoint {
@@ -753,7 +765,7 @@ pub fn a_refusal_changes_nothing<P: Project>(new: impl Fn() -> P) {
         refused,
         Err(ProjectError::Project(ProjectRefusal::NoTrackForItem { track: TrackId(9) }))
     );
-    let nowhere = Target::Parameter { slot: SlotId(9), index: 0 };
+    let nowhere = Target::Parameter { slot: BlockId(9), index: 0 };
     assert_eq!(
         project.execute(
             AutomationAction::AddEnvelope {
@@ -912,6 +924,6 @@ fn on_track_1(action: ChainAction) -> ProjectAction {
 /// A block named by an effect id, as a slot of it was (`slots::block_of`).
 fn block(id: &str, effect: &str, name: &str) -> signal::Block {
     let number = id.parse().expect("a block's number");
-    block_of(&Slot::new(SlotId(number), EffectId::new(effect), name)).expect("an effect id")
+    block_of(&Slot::new(BlockId(number), EffectId::new(effect), name)).expect("an effect id")
 }
 
