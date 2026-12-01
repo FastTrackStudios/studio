@@ -4482,6 +4482,27 @@ dependencies = [
 [[package]]
 name = "editing-engine"
 version = "0.1.0"
+dependencies = [
+ "analysis",
+ "comping",
+ "edit-classes-dsp",
+ "editing",
+ "editing-conformance",
+ "event-dsp",
+ "hits-dsp",
+ "item",
+ "jobs",
+ "jobs-fake",
+ "media",
+ "placement-dsp",
+ "quantize-dsp",
+ "serde_json",
+ "slicing-dsp",
+ "slip-dsp",
+ "tempo-map",
+ "time 0.1.0",
+ "track",
+]
 
 [[package]]
 name = "editing-fake"

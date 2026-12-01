@@ -3,7 +3,7 @@
 //! by the algorithms beside this contract (`placement-dsp`, `slip-dsp`,
 //! `quantize-dsp`, `edit-plan-dsp`, `event-dsp`), and comes to an
 //! [`EditOutcome`]: **ordinary** actions. Applying the outcome is applying
-//! each action in order (editing, then items, then comping) as one undo
+//! each action in order (comping, then items, then editing) as one undo
 //! step, so undo, sync and the session file know nothing of editing.
 //!
 //! [`EditRequest::check`] is the part of each request's rule that the
@@ -52,8 +52,10 @@ pub struct LevelChange {
     pub db: f64,
 }
 
-/// What a computed edit comes to: ordinary actions, applied in this order
-/// as one undo step, and what the edit reports.
+/// What a computed edit comes to: ordinary actions, applied as one undo
+/// step **comping first, then items, then editing** (a lane is there before
+/// an item lands on it and before the group records it), and what the
+/// edit reports. `notes` and `levels` are values for whoever writes them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EditOutcome {
     pub editing: Vec<EditingAction>,

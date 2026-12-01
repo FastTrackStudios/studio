@@ -174,6 +174,12 @@ pub fn what_the_document_refuses_is_refused<E: Editor>(new: impl Fn() -> E) {
     assert_eq!(editor.read(song, explain.clone()), Err(explain.check(&song_editing()).unwrap_err()));
 }
 
+/// An outcome with its timings cleared: they're the machine's, not the edit's.
+fn untimed(mut outcome: EditOutcome) -> EditOutcome {
+    outcome.report.took_ms.clear();
+    outcome
+}
+
 fn song_editing() -> Editing {
     song().editing
 }
@@ -239,7 +245,8 @@ pub fn an_outcome_applies_to_its_document<E: Editor>(new: impl Fn() -> E) {
     for request in requests {
         let outcome = editor.edit(song.clone(), request.clone()).expect("an edit the document alone decides");
         holds_to(&song, &outcome);
-        assert_eq!(editor.edit(song.clone(), request), Ok(outcome), "the same song and request, the same outcome");
+        let again = editor.edit(song.clone(), request).expect("the same edit again");
+        assert_eq!(untimed(again), untimed(outcome), "the same song and request, the same outcome (its timings aside)");
     }
     let added = editor
         .edit(song.clone(), EditRequest::AddSnappedEvent {
