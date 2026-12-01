@@ -219,6 +219,14 @@ impl Fast {
                 for cue in &editor.cues {
                     out.push_str(&format!("cue {} {}\n", cue.name, cue.colour.as_deref().unwrap_or("")));
                 }
+                for clip in editor.clips.iter().filter(|clip| !clip.effects.is_empty()) {
+                    for (_, effect, bars) in &clip.effects {
+                        out.push_str(&format!("{} runs {effect} once every {bars} bars\n", clip.name));
+                    }
+                }
+                for name in view_fixtures::lighting::COLOURS {
+                    out.push_str(&format!("palette {name} {}\n", lighting_item_view::model::palette_css(&editor, name).unwrap_or_default()));
+                }
             }
         }
         // On the chart, its bars: each bar's chord line (symbol, a push

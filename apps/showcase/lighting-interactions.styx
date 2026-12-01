@@ -33,6 +33,14 @@ interactions (
         {at 0.3, does click, on "the clip Sweep left in the cue editor", says "pick the sweep", quiet true}
         {at 0.8, does click, on "the faster button of the cue editor", says "twice as fast"}
     )}
+    {name "a chase's rate", binding "chase slower or faster, the clip whose cue chases picked", seconds 2.5, fixture golden, steps (
+        {at 0.3, does click, on "the clip Amber in the cue editor", says "pick the amber (its cue chases)", quiet true}
+        {at 0.9, does click, on "the chase faster button of the cue editor", says "the chase twice as fast"}
+    )}
+    {name "a palette colour", binding "a swatch, a palette colour's clip picked", seconds 2.5, fixture golden, steps (
+        {at 0.3, does click, on "the clip Sky in the cue editor", says "pick the heads' Sky", quiet true}
+        {at 0.9, does click, on "the Magenta swatch", says "Sky is magenta now, wherever it's used"}
+    )}
     {name "a cue placed at the playhead", binding "press a cue under Place", seconds 2.0, fixture golden, steps (
         {at 0.3, does click, on "the cue Amber to place", says "amber at the playhead"}
     )}

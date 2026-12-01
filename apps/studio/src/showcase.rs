@@ -344,7 +344,14 @@ impl Window for ShowWindow {
             ),
             // The view, and the room's state the window shows: the transport's
             // buttons (playing, looping, recording, armed).
-            format!("{:?}{:?}{:?}", timeline.view, studio.workspace().active().map(|set| &set.name), self.handles.transport.peek()),
+            // and the cue taken by hand, as the cue editor shows it.
+            format!(
+                "{:?}{:?}{:?}{:?}",
+                timeline.view,
+                studio.workspace().active().map(|set| &set.name),
+                self.handles.transport.peek(),
+                self.screen.tree().elements.iter().filter_map(|e| e.attr("data-hand-cue").map(str::to_owned)).collect::<Vec<_>>()
+            ),
         ]
     }
 

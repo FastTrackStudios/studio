@@ -30,7 +30,10 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a cue placed at the playhead", "press a cue under Place"),
     ("a chase's rate", "chase slower or faster, the clip whose cue chases picked (its effect's loop length)"),
     ("a palette colour", "a swatch, a palette colour's clip picked: the entry itself, wherever it's used"),
-    ("the cue list by hand", "GO, Back, Release: a cue taken over the timeline (it takes over what it sets, a dimmer the higher of the two)"),
+    (
+        "the cue list by hand",
+        "GO, Back, Release: a cue taken over the timeline (it takes over what it sets, a dimmer the higher of the two); played by the engine, so filmed in the ignition script, not here",
+    ),
 ];
 
 /// What the editor names, for scripts (`showcase_kit::point`).

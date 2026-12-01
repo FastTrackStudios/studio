@@ -51,9 +51,17 @@ lighting clip 3 Amber on Pars: beat 16 for 8, level 1.00, fades 0.50/0.00, speed
 lighting clip 4 Blue wash on Pars: beat 24 for 8, level 1.00, fades 0.00/2.00, speed 1.00
 lighting clip 5 Sweep left on Heads: beat 0 for 16, level 1.00, fades 2.00/0.00, speed 1.00
 lighting clip 6 Sweep right on Heads: beat 16 for 16, level 1.00, fades 4.00/0.00, speed 1.00
-lighting clip 7 Amber on Hits: beat 0 for 4, level 1.00, fades 0.00/0.00, speed 1.00
+lighting clip 7 Sky on Colour: beat 0 for 32, level 1.00, fades 0.00/0.00, speed 1.00
+lighting clip 8 Amber on Hits: beat 0 for 4, level 1.00, fades 0.00/0.00, speed 1.00
 cue Blue wash #2f6fff
 cue Red #ff3030
 cue Amber #ffb030
 cue Sweep left #e0e0ff
 cue Sweep right #c0d0ff
+Amber runs chase once every 4 bars
+Amber runs chase once every 4 bars
+palette Red #ff0d08
+palette Amber #ff8c1a
+palette Sky #73b8ff
+palette Blue #1a52ff
+palette Magenta #ff0f73
