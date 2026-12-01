@@ -336,6 +336,8 @@ impl Device {
 /// The graph, and the processors in it by what each is for.
 struct Mix {
     graph: GraphController,
+    /// Tracks' MIDI inputs: the taps made, and the ports they read.
+    live: Live,
     kinds: ItemKinds,
     /// The graph as last applied (`project-graph`'s description), and the
     /// node each role is.
@@ -509,8 +511,12 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         .expect("the engine's own graph is a valid graph");
     let outlet = nodes[&Role::Outlet];
 
+    let (mut midi_in, midi_in_control) = midi_ports::live::midi_in();
     let callback = move |block: &Block, late_nanos: u64, out: &mut AudioBuffer| {
         player.woke_late(late_nanos, block.budget_nanos());
+        // MIDI that came in since the last block, handed to the tracks
+        // whose input takes it, before the graph runs them.
+        midi_in.block(block.frames, block.rate.hz());
         // Never too long: the device's blocks are at most the graph's longest.
         let _ = player.process_into::<Audio>(block, outlet, out);
     };
@@ -533,6 +539,11 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let lights = dmx_outlet::Source::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
+        live: Live {
+            control: midi_in_control,
+            ports: None,
+            taps: BTreeMap::new(),
+        },
         kinds: kinds_with(&media, config.rate, &lighting),
         lighting,
         lights: lights.clone(),
@@ -602,6 +613,103 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     })
 }
 
+/// A track's MIDI input in the graph: a player of no kind of item.
+const LIVE_MIDI: &str = "midi input";
+
+/// Every track whose input is MIDI and is monitored gets a node of its
+/// input, fed like a MIDI item's player: the transport's timeline in, its
+/// MIDI out to the track's MIDI outlet and its first instrument.
+/// (project-graph has no node for a live input; this adds one beside what
+/// it describes.)
+fn live_inputs(next: &mut graph::Description<Role>, project: &ProjectState, takes: &dyn Fn(&Slot) -> Option<project_graph::Takes>) {
+    for track in project.tracks.all() {
+        let strip = project.mixer.strip(track.id);
+        if !matches!(strip.input, Some(mixer::Input::Midi { .. })) || strip.monitoring == mixer::Monitoring::Off {
+            continue;
+        }
+        let live = Role::Player { track: track.id, kind: LIVE_MIDI };
+        next.connect(Role::Transport, "timeline", live, "timeline");
+        next.connect(live, "out", Role::MidiOutlet(track.id), "in");
+        let instrument = project
+            .fx
+            .slots(fx_chain::Chain::Track(track.id))
+            .iter()
+            .find(|slot| next.has_node(&Role::Effect(slot.id)) && takes(slot).is_some_and(|takes| takes.midi()));
+        if let Some(instrument) = instrument {
+            next.connect(live, "out", Role::Effect(instrument.id), "midi");
+        }
+    }
+}
+
+/// Tracks' MIDI inputs: the control side of the audio thread's MIDI in.
+struct Live {
+    control: midi_ports::live::MidiInControl,
+    ports: Option<Arc<midi_ports::MidiPorts>>,
+    taps: BTreeMap<TrackId, (midi_ports::live::TapId, midi_ports::live::Route, Arc<std::sync::atomic::AtomicU8>)>,
+}
+
+impl Live {
+    /// What a track's input takes: `device` is the n-th MIDI input the
+    /// computer lists (REAPER's device number), none every input; one that
+    /// isn't open takes nothing.
+    fn route(&self, strip: &mixer::Strip) -> midi_ports::live::Route {
+        let (device, channel) = match strip.input {
+            Some(mixer::Input::Midi { device, channel }) => (device, channel),
+            _ => (None, None),
+        };
+        let slot = device.map(|n| {
+            self.ports
+                .as_ref()
+                .and_then(|ports| {
+                    let listed = ports.listed();
+                    let port = listed.ports.iter().filter(|port| port.direction == midi_device::Direction::Input).nth(usize::from(n))?.id.clone();
+                    ports.input_slot(&port)
+                })
+                .unwrap_or(usize::MAX)
+        });
+        midi_ports::live::Route { slot, channel }
+    }
+
+    /// When a track's input is heard: always when monitoring is on, while
+    /// stopped when it's auto and the track is armed (tape style).
+    fn heard(strip: &mixer::Strip) -> midi_ports::live::Heard {
+        use midi_ports::live::Heard;
+        match strip.monitoring {
+            mixer::Monitoring::On => Heard::Always,
+            mixer::Monitoring::Auto if strip.armed => Heard::WhileStopped,
+            mixer::Monitoring::Auto | mixer::Monitoring::Off => Heard::Never,
+        }
+    }
+
+    fn tap(&mut self, track: TrackId, project: &ProjectState) -> Option<midi_ports::live::LiveInput> {
+        let strip = project.mixer.strip(track);
+        let route = self.route(&strip);
+        let (tap, node, hearing) = self.control.tap(route, Live::heard(&strip))?;
+        self.taps.insert(track, (tap, route, hearing));
+        Some(node)
+    }
+
+    fn untap(&mut self, track: TrackId) {
+        if let Some((tap, _, _)) = self.taps.remove(&track) {
+            self.control.untap(tap);
+        }
+    }
+
+    /// Each tap's route and hearing as its strip says now.
+    fn follow(&mut self, project: &ProjectState) {
+        let tracks: Vec<TrackId> = self.taps.keys().copied().collect();
+        for track in tracks {
+            let strip = project.mixer.strip(track);
+            let route = self.route(&strip);
+            let Some((tap, held, hearing)) = self.taps.get_mut(&track) else { continue };
+            midi_ports::live::set_heard(hearing, Live::heard(&strip));
+            if *held != route && self.control.route(*tap, route) {
+                *held = route;
+            }
+        }
+    }
+}
+
 /// Add the engine's own processors, through the graph's meters, and
 /// connect them as `project-graph`'s fixed part says. Returns the node each
 /// is.
@@ -639,7 +747,8 @@ impl Mix {
             .collect();
         let hosting = self.hosting.as_ref();
         let takes = |slot: &Slot| Some(effects::takes(slot, hosting));
-        let next = project_graph::describe(project, &Makes { players: &plays, effect: &takes });
+        let mut next = project_graph::describe(project, &Makes { players: &plays, effect: &takes });
+        live_inputs(&mut next, project, &takes);
         // A slot given another effect (or state) is made again.
         let remade: Vec<Role> = self
             .effects
@@ -674,6 +783,7 @@ impl Mix {
         if self.uncommitted && self.graph.commit().is_ok() {
             self.uncommitted = false;
         }
+        self.live.follow(project);
         self.master.follow(project.mixer.master_mix());
         for (id, fader) in &self.faders {
             fader.follow(project.mixer.mix(&project.tracks, &project.routing, *id));
@@ -733,6 +843,7 @@ impl Mix {
                 Role::Fader(track) => {
                     self.faders.remove(&track);
                 }
+                Role::Player { track, kind } if kind == LIVE_MIDI => self.live.untap(track),
                 Role::Player { track, kind } => {
                     self.players.remove(&(track, kind));
                 }
@@ -765,6 +876,12 @@ impl Mix {
                 let (fader, processor) = TrackFader::pair(mixer::Mix::SILENT);
                 self.faders.insert(track, fader);
                 self.graph.add(processor)
+            }
+            Role::Player { track, kind } if kind == LIVE_MIDI => {
+                let node = self.live.tap(track, project).ok_or(GraphError::Full {
+                    capacity: midi_ports::live::TAPS,
+                })?;
+                self.graph.add(node)
             }
             Role::Player { track, kind } => {
                 let part = self
@@ -1345,6 +1462,17 @@ impl Engine {
         let (health, next) = counts.1.read(&readings, device);
         counts.1 = next;
         health
+    }
+
+    /// MIDI coming in from `ports` from now on: the audio thread reads
+    /// them, and each track whose input names one of them hears it.
+    pub fn open_midi(&self, ports: Arc<midi_ports::MidiPorts>) {
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(reader) = ports.take_reader() {
+            mix.live.control.give_reader(reader, ports.clock().clone());
+        }
+        mix.live.ports = Some(ports);
+        mix.live.follow(&self.project.state());
     }
 
     /// This device's settings now.

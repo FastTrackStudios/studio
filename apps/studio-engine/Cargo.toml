@@ -134,6 +134,8 @@ job-board.workspace = true
 performance-meter.workspace = true
 engine-readings.workspace = true
 chart-reader.workspace = true
+midi-ports.workspace = true
+midi-device.workspace = true
 session-text.workspace = true
 setlist-files.workspace = true
 set-performance.workspace = true
@@ -151,6 +153,8 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# A virtual keyboard: MIDI in from the computer's own port (tests/midi_in.rs).
+midir = "0.11.1"
 # The engine follows its own document as `changes` promises.
 changes-conformance.workspace = true
 # Lighting by name: the refusals its contracts give.

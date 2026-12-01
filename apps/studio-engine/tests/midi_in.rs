@@ -1,0 +1,141 @@
+//! MIDI in reaches an instrument: a note sent to a virtual port (the
+//! computer's own, CoreMIDI or ALSA) sounds from a synth track whose input
+//! is that port, in an offline engine stepped block by block, from the
+//! frame the stamping rule gives, as the synth plays that note handed it
+//! there by hand. Monitoring decides whether it's heard.
+//!
+//! The ports are stamped by a clock the test sets, so where the note lands
+//! is worked out, not timed. Windows can't make virtual ports.
+#![cfg(unix)]
+
+use std::sync::Arc;
+
+use audio::Audio;
+use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
+use midi::{Midi, MidiEvent};
+use midi_device::{Direction, MidiDevice, MidiDeviceAction};
+use midi_ports::{Clock, MidiPorts};
+use midir::os::unix::VirtualOutput;
+use mixer::{Input, MixerAction, Monitoring};
+use processor::{Format, Processor, Rig};
+use project::{Project, ProjectAction};
+use studio_engine::{Config, Engine, Output};
+use time::{Block, SampleRate};
+use track::{Track, TrackAction, TrackId};
+
+const BLOCK: u32 = 512;
+const RATE: SampleRate = SampleRate::constant(48_000);
+
+/// An offline engine with a synth track (track 1, the synth its first
+/// slot), its input a virtual keyboard, monitored as `monitoring` says;
+/// the keyboard to play.
+fn keys(monitoring: Monitoring, clock: &Clock) -> (Engine, Arc<MidiPorts>, midir::MidiOutputConnection) {
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    })
+    .unwrap();
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = format!("studio-engine-test-{}-{n} Keys", std::process::id());
+    let keyboard = midir::MidiOutput::new("studio test keyboard").unwrap().create_virtual(&name).expect("a virtual source");
+    let ports = Arc::new(MidiPorts::new("studio engine tests", clock.clone()).expect("the MIDI driver answers"));
+    let listed = ports.state();
+    let inputs: Vec<_> = listed.ports.iter().filter(|port| port.direction == Direction::Input).collect();
+    let device = inputs.iter().position(|port| port.name == name).expect("the keyboard is listed");
+    ports
+        .execute(MidiDeviceAction::EnableInput {
+            port: inputs[device].id.clone(),
+            enabled: true,
+        })
+        .unwrap();
+    engine.open_midi(ports.clone());
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: Track::new(TrackId(1), "Keys") }.into(),
+            ProjectAction::Fx(FxAction::AddEffect {
+                chain: Chain::Track(TrackId(1)),
+                slot: Slot::new(SlotId(10), EffectId::new("fts:synth"), "fts:synth"),
+                at: None,
+            }),
+            ProjectAction::Mixer(MixerAction::SetInput {
+                id: TrackId(1),
+                input: Some(Input::Midi {
+                    device: Some(u8::try_from(device).unwrap()),
+                    channel: None,
+                }),
+            }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(1), monitoring }),
+        ])
+        .unwrap();
+    (engine, ports, keyboard)
+}
+
+/// One block rendered; its left channel.
+fn block(engine: &Engine) -> Vec<f32> {
+    let mut samples = Vec::new();
+    engine.render_into(u64::from(BLOCK), &mut samples).unwrap();
+    samples.into_iter().step_by(2).collect()
+}
+
+/// The synth handed `note` at `offset` of its first block, by hand.
+fn by_hand(note: MidiEvent, blocks: u32) -> Vec<f32> {
+    let (controller, processor) = synth_engine::Synth::new(BLOCK, RATE.hz() as f32);
+    controller.play(Box::new(synth_dsp::NativeOscillator::new(RATE.hz()))).unwrap();
+    let mut synth: Box<dyn Processor> = Box::new(processor);
+    let format = Format { max_frames: BLOCK, channels: 2, events: 64 };
+    let mut rig = Rig::new(&mut *synth, &format);
+    let mut block = Block::new(0, BLOCK, RATE);
+    let mut out = Vec::new();
+    for n in 0..blocks {
+        rig.clear_inputs(BLOCK);
+        if n == 0 {
+            assert!(rig.input::<Midi>(0).unwrap().push(note));
+        }
+        rig.run(&mut *synth, &block);
+        out.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
+        block = block.next();
+    }
+    out
+}
+
+/// Play middle C on the keyboard at `at_us` on the test's clock, after a
+/// block rendered at 1 ms; render the blocks from 11 ms on.
+fn play_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::MidiOutputConnection, clock: &Clock, blocks: u32) -> Vec<f32> {
+    clock.set(1_000);
+    let before = block(engine);
+    assert!(before.iter().all(|sample| *sample == 0.0), "silent before the note");
+    clock.set(3_500);
+    keyboard.send(&[0x90, 60, 100]).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while ports.arrived() == 0 {
+        assert!(std::time::Instant::now() < deadline, "the note didn't arrive");
+        std::thread::yield_now();
+    }
+    clock.set(11_000);
+    (0..blocks).flat_map(|_| block(engine)).collect()
+}
+
+#[test]
+fn a_note_played_on_a_port_sounds_from_the_track_s_synth_on_its_frame() {
+    let clock = Clock::manual(0);
+    let (engine, ports, mut keyboard) = keys(Monitoring::On, &clock);
+    let heard = play_c(&engine, &ports, &mut keyboard, &clock, 4);
+    // Arrived 2.5 ms into the window that opened at 1 ms: 120 frames into
+    // the next block.
+    let expected = by_hand(MidiEvent::note_on(120, 0, 60, 100), 4);
+    let onset = heard.iter().position(|sample| *sample != 0.0).expect("it sounds");
+    assert!((120..124).contains(&onset), "from frame 120 of its block ({onset})");
+    assert_eq!(heard, expected, "frame for frame the synth handed the note there");
+}
+
+#[test]
+fn a_track_not_monitored_doesn_t_hear_its_input() {
+    let clock = Clock::manual(0);
+    let (engine, ports, mut keyboard) = keys(Monitoring::Auto, &clock);
+    // Auto and not armed: not heard.
+    let heard = play_c(&engine, &ports, &mut keyboard, &clock, 2);
+    assert!(heard.iter().all(|sample| *sample == 0.0), "auto monitoring, not armed");
+}
