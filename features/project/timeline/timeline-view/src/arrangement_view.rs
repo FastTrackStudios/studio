@@ -2191,6 +2191,14 @@ pub fn ArrangementView(
                                                     }
                                                 }
                                             },
+                                            onselect: {
+                                                let id = tracks[i].id;
+                                                move |add: bool| {
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        run(Some(gesture::select_track(track, add)));
+                                                    }
+                                                }
+                                            },
                                             ongrab: {
                                                 let id = tracks[i].id;
                                                 move |()| {

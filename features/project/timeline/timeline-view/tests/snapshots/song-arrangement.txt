@@ -1,12 +1,18 @@
-                      span [] @31,10 7x16 "−"
-                      span [] @44,10 46x16 "Zoom out"
-                      span [] @116,10 7x16 "+"
-                      span [] @129,10 39x16 "Zoom in"
-                      span [] @194,10 9x16 "↻"
-                      span [] @209,10 29x16 "Reset"
-                      span [] @264,10 31x16 "Row −"
-                      span [] @321,10 31x16 "Row +"
-                      span [] @378,10 34x16 "Row ↻"
+                    div [data-template-browser=] @6,9 261x19 "Templates"
+                      div [data-template=Drums] @56,9 41x19 "Drums"
+                      div [data-template=Bass] @101,9 34x19 "Bass"
+                      div [data-template=Guitars] @139,9 44x19 "Guitars"
+                      div [data-template=Keys] @187,9 34x19 "Keys"
+                      div [data-template=Vocals] @225,9 42x19 "Vocals"
+                      span [] @292,10 7x16 "−"
+                      span [] @305,10 46x16 "Zoom out"
+                      span [] @377,10 7x16 "+"
+                      span [] @390,10 39x16 "Zoom in"
+                      span [] @455,10 9x16 "↻"
+                      span [] @470,10 29x16 "Reset"
+                      span [] @525,10 31x16 "Row −"
+                      span [] @582,10 31x16 "Row +"
+                      span [] @639,10 34x16 "Row ↻"
                         div [data-ruler=time] @343,37 11497x25
                           div [data-bar=1] @343,37 11x26 "1"
                           div [data-bar=2] @543,37 11x26 "2"
@@ -86,7 +92,7 @@
                         div [] @0,123 343x20 "Key"
                         div [data-song-band=key] @343,123 11497x19
                       div [data-tcp=] @0,143 343x2055
-                        div [data-testid=tcp-1 data-tcp-track=1 data-track-name=Drums] @0,143 343x71
+                        div [data-testid=tcp-1 data-tcp-track=1 data-track-name=Drums data-selected=true] @0,143 343x71
                             button [data-testid=folder-Drums] @7,191 20x20 "▾"
                           div [data-control=number] @9,170 7x16 "1"
                           div [data-control=arm] @35,150 20x26
@@ -101,7 +107,7 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,168 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-2 data-tcp-track=2 data-track-name=Kick] @0,214 343x71
+                        div [data-testid=tcp-2 data-tcp-track=2 data-track-name=Kick data-selected=false] @0,214 343x71
                             button [data-testid=folder-Kick] @0,0 0x0 "▾"
                           div [data-control=number] @19,241 7x16 "2"
                           div [data-control=arm] @45,221 20x26
@@ -116,7 +122,7 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,239 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-3 data-tcp-track=3 data-track-name=Snare] @0,285 343x71
+                        div [data-testid=tcp-3 data-tcp-track=3 data-track-name=Snare data-selected=false] @0,285 343x71
                             button [data-testid=folder-Snare] @0,0 0x0 "▾"
                           div [data-control=number] @19,312 7x16 "3"
                           div [data-control=arm] @45,292 20x26
@@ -131,7 +137,7 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,310 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-4 data-tcp-track=4 data-track-name=Overheads] @0,356 343x71
+                        div [data-testid=tcp-4 data-tcp-track=4 data-track-name=Overheads data-selected=false] @0,356 343x71
                             button [data-testid=folder-Overheads] @0,0 0x0 "▾"
                           div [data-control=number] @19,383 7x16 "4"
                           div [data-control=arm] @45,363 20x26
@@ -146,7 +152,7 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,381 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-5 data-tcp-track=5 data-track-name=Bass] @0,427 343x71
+                        div [data-testid=tcp-5 data-tcp-track=5 data-track-name=Bass data-selected=false] @0,427 343x71
                             button [data-testid=folder-Bass] @0,0 0x0 "▾"
                           div [data-control=number] @9,454 7x16 "5"
                           div [data-control=arm] @35,434 20x26
@@ -161,7 +167,7 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,452 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-6 data-tcp-track=6 data-track-name=Guitars] @0,498 343x71
+                        div [data-testid=tcp-6 data-tcp-track=6 data-track-name=Guitars data-selected=false] @0,498 343x71
                             button [data-testid=folder-Guitars] @7,546 20x20 "▾"
                           div [data-control=number] @9,525 7x16 "6"
                           div [data-control=arm] @35,505 20x26
@@ -176,7 +182,7 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,523 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-7 data-tcp-track=7 data-track-name=Guitar L] @0,569 343x71
+                        div [data-testid=tcp-7 data-tcp-track=7 data-track-name=Guitar L data-selected=false] @0,569 343x71
                             button [data-testid=folder-Guitar L] @0,0 0x0 "▾"
                           div [data-control=number] @19,596 7x16 "7"
                           div [data-control=arm] @45,576 20x26
@@ -191,7 +197,7 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,594 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-8 data-tcp-track=8 data-track-name=Guitar R] @0,640 343x71
+                        div [data-testid=tcp-8 data-tcp-track=8 data-track-name=Guitar R data-selected=false] @0,640 343x71
                             button [data-testid=folder-Guitar R] @0,0 0x0 "▾"
                           div [data-control=number] @19,667 7x16 "8"
                           div [data-control=arm] @45,647 20x26
@@ -206,7 +212,7 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,665 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-9 data-tcp-track=9 data-track-name=Keys] @0,711 343x71
+                        div [data-testid=tcp-9 data-tcp-track=9 data-track-name=Keys data-selected=false] @0,711 343x71
                             button [data-testid=folder-Keys] @0,0 0x0 "▾"
                           div [data-control=number] @9,738 7x16 "9"
                           div [data-control=arm] @35,718 20x26
@@ -221,7 +227,7 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,736 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-10 data-tcp-track=10 data-track-name=Vocal] @0,782 343x71
+                        div [data-testid=tcp-10 data-tcp-track=10 data-track-name=Vocal data-selected=false] @0,782 343x71
                             button [data-testid=folder-Vocal] @0,0 0x0 "▾"
                           div [data-control=number] @9,809 13x16 "10"
                           div [data-control=arm] @35,789 20x26
@@ -236,7 +242,7 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,807 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-11 data-tcp-track=11 data-track-name=Harmony] @0,853 343x71
+                        div [data-testid=tcp-11 data-tcp-track=11 data-track-name=Harmony data-selected=false] @0,853 343x71
                             button [data-testid=folder-Harmony] @0,0 0x0 "▾"
                           div [data-control=number] @9,880 13x16 "11"
                           div [data-control=arm] @35,860 20x26
@@ -251,7 +257,7 @@
                                 text [] @0,0 0x0 "M"
                           div [data-control=solo] @317,878 21x30
                                 text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-12 data-tcp-track=12 data-track-name=Click] @0,924 343x71
+                        div [data-testid=tcp-12 data-tcp-track=12 data-track-name=Click data-selected=false] @0,924 343x71
                             button [data-testid=folder-Click] @0,0 0x0 "▾"
                           div [data-control=number] @9,951 13x16 "12"
                           div [data-control=arm] @35,931 20x26

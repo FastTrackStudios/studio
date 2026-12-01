@@ -414,3 +414,11 @@ fn a_midi_items_box_shows_its_notes_in_seconds() {
     // At 120 BPM a quarter is half a second.
     assert_eq!(previews.get(&crate::item_guid(ItemId(5))), Some(&crate::ItemPreview::Notes(vec![crate::NotePreview { pitch: 60, start: 0.5, length: 0.25 }])));
 }
+
+#[test]
+fn a_click_on_a_track_panel_selects_that_track() {
+    use timeline::{Pick, TimelineAction};
+    use track::TrackId;
+    assert_eq!(crate::gesture::select_track(TrackId(3), false), crate::Edit::Timeline(TimelineAction::SelectTracks { tracks: vec![TrackId(3)], how: Pick::Only }));
+    assert_eq!(crate::gesture::select_track(TrackId(3), true), crate::Edit::Timeline(TimelineAction::SelectTracks { tracks: vec![TrackId(3)], how: Pick::Add }));
+}

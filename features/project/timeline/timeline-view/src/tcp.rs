@@ -91,6 +91,9 @@ pub fn TrackRow(
     /// The track's number pressed: it's picked up to be moved.
     #[props(default)]
     ongrab: Option<EventHandler<()>>,
+    /// A click on the panel: select the track (true: add to the selection).
+    #[props(default)]
+    onselect: Option<EventHandler<bool>>,
 ) -> Element {
     // The store first, the prop as the seed — see `use_live_track`.
     let row_h = height;
@@ -164,6 +167,13 @@ pub fn TrackRow(
             "data-testid": "tcp-{track.guid}",
             "data-tcp-track": "{track.guid}",
             "data-track-name": "{track.name}",
+            "data-selected": "{selected}",
+            onclick: move |evt: MouseEvent| {
+                if let Some(onselect) = onselect {
+                    let held = evt.modifiers();
+                    onselect.call(held.ctrl() || held.meta());
+                }
+            },
             style: "position:relative; width:{ROW_W}px; height:{row_h + 1.0}px; \
                     border-bottom:1px solid {rule}; {selection_ring}",
 

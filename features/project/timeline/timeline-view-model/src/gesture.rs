@@ -289,3 +289,9 @@ pub fn reorder(project: &project::ProjectState, dragged: TrackId, onto: Option<T
     let parent = tracks[to].parent.filter(|parent| *parent != dragged);
     Some(Edit::Project(project::ProjectAction::Track(track::TrackAction::MoveTrack { id: dragged, to: to as u32, parent })))
 }
+
+/// A click on a track's panel: that track selected, and nothing else (or,
+/// `add`, as well as the others).
+pub fn select_track(track: TrackId, add: bool) -> Edit {
+    TimelineAction::SelectTracks { tracks: vec![track], how: if add { Pick::Add } else { Pick::Only } }.into()
+}
