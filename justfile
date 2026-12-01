@@ -52,3 +52,7 @@ studio-headless path="" *args="":
 # Every package's tests, run on its own, written to TESTS.md (`-- --only a,b` reruns a few)
 tests-md *args:
     python3 scripts/tests-md.py {{args}}
+
+# Check every package on its own (a feature another package switches on doesn't count)
+each-alone *args:
+    python3 scripts/tests-md.py --each-alone {{args}}

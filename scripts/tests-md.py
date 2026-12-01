@@ -4,6 +4,7 @@
     python3 scripts/tests-md.py              # run the workspace's tests, write TESTS.md
     python3 scripts/tests-md.py --only a,b   # rerun packages a and b, keep the rest
     python3 scripts/tests-md.py --from-logs  # write TESTS.md from the last run's results
+    python3 scripts/tests-md.py --each-alone # check every package on its own (`just each-alone`)
 
 Run it in the dev shell (`just tests-md`). It runs what `just test` runs,
 `cargo test --workspace --no-fail-fast` (libraries, binaries, integration
@@ -16,6 +17,13 @@ cargo built it at (`--no-run --message-format=json`), each doc-test section
 by its library's name. The logs and the results are kept in
 target/tests-md/, so `--only` reruns a few packages and keeps the rest.
 
+`--each-alone` (it needs room: about 75 GiB of new build output for the
+whole workspace, and it stops under 40 GiB free) checks every package on its own,
+`cargo check -p <package> --all-targets`, one at a time: a package that only
+builds because another package in the workspace switches a feature of a
+shared dependency on fails here (its manifest must name the feature itself).
+Its results go in target/tests-md/each-alone.json and TESTS.md.
+
 TESTS.md says, per package, how many tests passed, failed and were ignored;
 then every failure with its first error line; then every `#[ignore]` in the
 sources with its reason, grouped by what it waits on.
@@ -24,6 +32,7 @@ sources with its reason, grouped by what it waits on.
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections import defaultdict
@@ -33,6 +42,9 @@ ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / "target" / "tests-md"
 
 TIMEOUT = 4 * 60 * 60  # seconds the whole run may take
+# Free space `--each-alone` keeps on the drive: checking 308 packages alone
+# grew this worktree's target by about 75 GiB and filled a shared drive.
+FREE_FLOOR = 40 * 2**30
 
 def packages():
     meta = json.loads(subprocess.run(
@@ -238,6 +250,15 @@ def write(results, pkgs):
         lines.append("")
     if not any_failure:
         lines += ["None.", ""]
+    alone_file = LOGS / "each-alone.json"
+    if alone_file.exists():
+        alone = json.loads(alone_file.read_text())
+        bad = sorted((k, v) for k, v in alone.items() if v)
+        lines += ["## Each package on its own", "",
+                  f"`just each-alone` (`cargo check -p <package> --all-targets`, one at a time): {len(alone)} checked, "
+                  f"{len(bad)} don't build alone.", ""]
+        lines += [f"- `{k}`: {v[0].replace('|', '/')}" for k, v in bad] or ["Every one builds alone."]
+        lines.append("")
     off = switched_off()
     lines += ["## Targets whose tests are switched off", "",
               "A target with `test = false` or `doctest = false` in its manifest isn't run by `cargo test`; each, with "
@@ -261,8 +282,39 @@ def write(results, pkgs):
     (ROOT / "TESTS.md").write_text("\n".join(lines).rstrip() + "\n")
     print(f"TESTS.md: {len(rows)} packages, {total[0]} passed, {total[1]} failed, {total[2]} ignored")
 
+def each_alone(pkgs, only=None):
+    """`cargo check -p <package> --all-targets` for each package, alone."""
+    saved = LOGS / "each-alone.json"
+    found = json.loads(saved.read_text()) if saved.exists() else {}
+    for i, p in enumerate(pkgs, 1):
+        if only and p["name"] not in only:
+            continue
+        # Each package alone builds its dependencies with its own features:
+        # new artifacts every time. Stop before the drive fills (it's shared).
+        free = shutil.disk_usage(ROOT).free
+        if free < FREE_FLOOR:
+            print(f"stopping: {free // 2**30} GiB free, under the {FREE_FLOOR // 2**30} GiB floor; "
+                  f"rerun with --only for the rest after clearing target/ (cargo clean)", flush=True)
+            break
+        print(f"[{i}/{len(pkgs)}] {p['name']}", flush=True)
+        out = run(["cargo", "check", "-p", p["name"], "--all-targets"])
+        errors = [m.group(0)[:300] for m in re.finditer(r"^error(\[E\d+\])?: (?!could not compile|aborting).+$", out, re.M)]
+        failed = bool(re.search(r"^error: could not compile", out, re.M)) or "[tests-md] TIMED OUT" in out
+        found[p["name"]] = errors[:3] if failed else []
+        (LOGS / f"alone-{p['name']}.log").write_text(out)
+        saved.write_text(json.dumps(found))
+    bad = {k: v for k, v in found.items() if v}
+    print(f"each alone: {len(found)} checked, {len(bad)} don't build alone")
+    for k, v in sorted(bad.items()):
+        print(f"  {k}: {v[0] if v else ''}")
+
 def main():
     args = sys.argv[1:]
+    if "--each-alone" in args:
+        LOGS.mkdir(parents=True, exist_ok=True)
+        only = set(args[args.index("--only") + 1].split(",")) if "--only" in args else None
+        each_alone(packages(), only)
+        return
     only = args[args.index("--only") + 1].split(",") if "--only" in args else None
     LOGS.mkdir(parents=True, exist_ok=True)
     pkgs = packages()
