@@ -77,6 +77,7 @@ use session::SessionHost as _;
 use session_history::{Opened, SessionError, SessionHistory};
 use set_performance::Performer;
 use account::Accounts as _;
+use set_playback::SetPlayback as _;
 use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};
 use sync::SharedDocumentRef;
@@ -1342,6 +1343,8 @@ impl Engine {
             Action::Library(change) => {
                 self.setlist_store().ok_or_else(not_served).and_then(|store| store.change_library(change.clone()).map(|()| None).map_err(Refusal::Setlist))
             }
+            // Set playback: the performer's, which loads and plays the set's songs.
+            Action::SetPlayback(act) => self.set_playback().ok_or_else(not_served).and_then(|set| set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)),
             Action::Perform(act) => self.performer().ok_or_else(not_served).and_then(|performer| performer.perform(act.clone()).map(|()| None).map_err(Refusal::Perform)),
             Action::Read(ReadAction::GetSetlists) => self.setlist_store().ok_or_else(not_served).map(|store| answer(serde_json::to_value(store.setlists()))),
             Action::Read(ReadAction::GetSetlist { setlist }) => self
@@ -1405,7 +1408,6 @@ impl Engine {
             Action::Read(ReadAction::GetSession) => Ok(answer(serde_json::to_value(self.session_service.session()))),
             // Held by a window or a device, not by the engine yet.
             Action::Timeline(_)
-            | Action::SetPlayback(_)
             // A capture device's (video in), not the engine's yet.
             | Action::VideoCapture(_)
             // A recorder's: the engine records nothing yet.
@@ -2135,6 +2137,12 @@ impl Engine {
     /// The setlist being played, and playing one.
     pub fn performer(&self) -> Option<SetPerformerRef> {
         self.set().map(|set| -> SetPerformerRef { Arc::new(Traced(set.performer)) })
+    }
+
+    /// Set playback, the setlist's songs one after another: the same
+    /// performer, once [`open_setlists`](Self::open_setlists) said where.
+    pub fn set_playback(&self) -> Option<set_playback::SetPlaybackRef> {
+        self.set().map(|set| -> set_playback::SetPlaybackRef { Arc::new(Traced(set.performer)) })
     }
 
     /// A listening request answered by the render engine.

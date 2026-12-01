@@ -157,6 +157,7 @@ rtrb.workspace = true
 session-text.workspace = true
 setlist-files.workspace = true
 set-performance.workspace = true
+set-playback.workspace = true
 # The session's document, handed to the other copies of it.
 sync.workspace = true
 # `Traced`: a span round every service call, added once, here. `BlockStats`

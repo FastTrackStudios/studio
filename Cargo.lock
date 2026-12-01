@@ -15896,6 +15896,7 @@ dependencies = [
  "session-host",
  "session-text",
  "set-performance",
+ "set-playback",
  "setlist",
  "setlist-files",
  "show",

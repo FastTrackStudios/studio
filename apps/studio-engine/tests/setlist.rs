@@ -179,3 +179,57 @@ fn setlists_the_library_and_the_account_are_run_by_name_once_the_app_hands_them_
     assert_eq!((account["me"]["name"].as_str(), account["signed_in"].as_bool()), (Some("Sam"), Some(false)));
     assert!(matches!(by_name(&engine, serde_json::json!({"action": "sign_in"})), Err(actions::Refusal::Account(_))), "no account server");
 }
+
+#[test]
+fn set_playback_by_name_plays_a_song_of_the_set_and_hands_over_on_the_sample() {
+    let engine = engine();
+    assert!(
+        matches!(
+            by_name(&engine, serde_json::json!({"action": "play_song", "song": 1})),
+            Err(actions::Refusal::Action(actions::ActionError::NotServed { .. }))
+        ),
+        "no setlists yet"
+    );
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    for n in 1..=3 {
+        make_song(&engine, &folders.songs, n);
+    }
+    engine.open_setlists(folders);
+    by_name(&engine, serde_json::json!({"action": "create_setlist", "id": "gig", "name": "Gig"})).expect("made");
+    for n in 1..=3 {
+        by_name(&engine, serde_json::json!({"action": "add_entry", "setlist": "gig", "piece": {"kind": "song", "song": format!("song-{n}")}})).expect("added");
+    }
+    by_name(&engine, serde_json::json!({"action": "open_setlist", "setlist": "gig"})).expect("opened");
+
+    // Song 2 now, song 3 queued at its end (half a second).
+    by_name(&engine, serde_json::json!({"action": "play_song", "song": 2})).expect("plays");
+    assert!(engine.session_folder().unwrap().ends_with("Song 2"), "loaded");
+    by_name(&engine, serde_json::json!({"action": "queue_song", "song": 3, "at": 0.5})).expect("queued");
+    assert!(matches!(
+        by_name(&engine, serde_json::json!({"action": "play_song", "song": 3})),
+        Err(actions::Refusal::SetPlayback(set_playback::SetError::AlreadyPlaying))
+    ));
+    let start = engine.device_status().frames as usize;
+    let mut samples = Vec::new();
+    for _ in 0..(RATE * 3 / 4 / 1000) {
+        engine.render_into(1000, &mut samples).unwrap();
+    }
+    assert!(engine.session_folder().unwrap().ends_with("Song 3"), "handed over");
+    let handover = SONG as usize - start;
+    let (before, after) = (left(&samples, handover - 1), left(&samples, handover));
+    assert_eq!(after / before, level(3) / level(2), "frame {handover} is song 3's first; the one before is song 2's last");
+
+    by_name(&engine, serde_json::json!({"action": "stop_song"})).expect("stops");
+    assert!(matches!(
+        by_name(&engine, serde_json::json!({"action": "unqueue"})),
+        Err(actions::Refusal::SetPlayback(set_playback::SetError::NothingQueued))
+    ));
+    assert!(matches!(
+        by_name(&engine, serde_json::json!({"action": "play_song", "song": 9})),
+        Err(actions::Refusal::SetPlayback(set_playback::SetError::NotHere { .. }))
+    ));
+}

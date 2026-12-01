@@ -96,7 +96,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("streaming", "a media streaming store"),
     // The performer is a set player too; until it's served as one,
     // perform.* is the way in.
-    ("set_playback", "a set player (the setlist's)"),
     ("recorder", "the recorder"),
     ("project_export", "an .RPP writer"),
 ];
