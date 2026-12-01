@@ -292,3 +292,20 @@ mod pointer {
         assert_eq!(pointer_at(-30.0, 10.0, 40.0, &ROWS).seconds, 0.0);
     }
 }
+
+#[test]
+fn a_double_click_on_empty_track_panel_space_adds_the_next_track() {
+    use project::{ProjectAction, ProjectState};
+    use track::{Track, TrackAction, TrackId};
+    let empty = ProjectState::default();
+    assert_eq!(
+        crate::gesture::add_track(&empty),
+        crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Track 1") }))
+    );
+    let two = ProjectState::from_parts([Track::new(TrackId(1), "Drums"), Track::new(TrackId(7), "Bass")], []);
+    assert_eq!(
+        crate::gesture::add_track(&two),
+        crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(8), "Track 3") })),
+        "after the highest id, named by its place"
+    );
+}

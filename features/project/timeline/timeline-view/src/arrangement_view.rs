@@ -1962,6 +1962,17 @@ pub fn ArrangementView(
                                     }
                                 }
                             }
+                            // The empty space under the last track: a
+                            // double-click adds a track (REAPER's).
+                            div {
+                                "data-tcp-empty": "",
+                                style: "width:{row_w}px; height:{(h - RULER_H - 2.0 * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H)}px; \
+                                        background:{crate::theme::Theme::default().chrome.surface_deep().css()};",
+                                ondoubleclick: {
+                                    let project = project.clone();
+                                    move |_| run(Some(gesture::add_track(&project)))
+                                },
+                            }
                         }
 
                         // Arrange content — absolute, laid out to the

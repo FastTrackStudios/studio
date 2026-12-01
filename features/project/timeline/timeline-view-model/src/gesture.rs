@@ -140,3 +140,13 @@ pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackI
         .and_then(|(track, _, _)| *track);
     PointerAt { seconds, track }
 }
+
+/// A double-click on the track panel's empty space, below the last track:
+/// a new track at the end, named by its number ("Track 4"), with the next
+/// id after the highest in the project (REAPER's `MM_CTX_TCP_DBLCLK` on
+/// empty space: insert a track).
+pub fn add_track(project: &project::ProjectState) -> Edit {
+    let id = project.tracks.all().iter().map(|track| track.id.0).max().unwrap_or(0) + 1;
+    let name = format!("Track {}", project.tracks.all().len() + 1);
+    Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(TrackId(id), name) }))
+}

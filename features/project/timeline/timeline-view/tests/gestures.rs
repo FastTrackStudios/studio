@@ -124,3 +124,14 @@ fn undo_after_a_move_puts_the_item_back() {
     view.run(Edit::Project(project::ProjectAction::History(project::HistoryAction::Undo))).expect("there's a step to undo");
     assert_eq!(position(&view, song::BASS_INTRO), Some(0.0));
 }
+
+#[test]
+fn a_double_click_under_the_last_track_adds_a_track() {
+    let mut view = opened();
+    let before = view.project().tracks.all().len();
+    let at = view.middle("data-tcp-empty", "").expect("the track panel's empty space");
+    view.click(at).click(at);
+    let tracks = view.project().tracks.all().to_vec();
+    assert_eq!(tracks.len(), before + 1, "one track added");
+    assert_eq!(tracks.last().map(|track| track.name.as_str()), Some(format!("Track {}", before + 1).as_str()));
+}
