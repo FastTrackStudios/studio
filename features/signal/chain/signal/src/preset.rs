@@ -23,9 +23,24 @@ use crate::action::{Level, SignalError, check_block, check_name};
 use crate::block::Block;
 use crate::chain::{Chain, Layer, Module};
 
-/// Whose chain a preset is saved from or loaded into: the project's owner
-/// of a chain (a track's, its input's, an item's, the master's).
-pub type Owner = fx_chain::Chain;
+/// Whose chain a preset is saved from or loaded into: an owner of a chain
+/// in the project, by its numbers. The same JSON as the project's own
+/// owner (`effect_chains::Owner`: `{"track": 1}`, `"master"`), which
+/// depends on this crate, so it can't be named here; whoever holds a
+/// project turns one into the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Owner {
+    /// A track's effects, by the track's id.
+    Track(u64),
+    /// What a track records through.
+    Input(u64),
+    /// An item's own effects, by the item's id.
+    Item(u64),
+    Master,
+    /// The monitoring chain.
+    Monitoring,
+}
 
 /// A preset's id: unique across every level. Chosen by whoever saves it
 /// (a UUID's text in old presets).

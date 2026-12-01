@@ -256,6 +256,17 @@ pub struct Engine {
     golden: golden_template::Golden,
 }
 
+/// The project's owner of a chain that a preset action names by number.
+fn chain_owner(owner: signal::Owner) -> fx_chain::Chain {
+    match owner {
+        signal::Owner::Track(id) => fx_chain::Chain::Track(TrackId(id)),
+        signal::Owner::Input(id) => fx_chain::Chain::Input(TrackId(id)),
+        signal::Owner::Item(id) => fx_chain::Chain::Item(item::ItemId(id)),
+        signal::Owner::Master => fx_chain::Chain::Master,
+        signal::Owner::Monitoring => fx_chain::Chain::Monitoring,
+    }
+}
+
 /// The setlist store and the performer, as made by [`Engine::open_setlists`].
 #[derive(Clone)]
 struct Setlists {
@@ -1083,7 +1094,7 @@ impl Engine {
                 use signal::PresetLibrary as _;
                 let library = self.presets.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 let state = self.project.state();
-                let owner = preset.owner();
+                let owner = preset.owner().map(chain_owner);
                 let chain = owner.map_or_else(
                     || signal::Chain::serial("", Vec::new()),
                     |owner| state.effects.chain(owner).cloned().unwrap_or_else(|| effect_chains::new_chain(owner)),

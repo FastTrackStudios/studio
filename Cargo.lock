@@ -14761,7 +14761,6 @@ name = "signal"
 version = "0.1.0"
 dependencies = [
  "architect",
- "fx-chain",
  "parameters",
  "plugin-host",
  "proptest",

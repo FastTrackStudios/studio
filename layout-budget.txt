@@ -38,7 +38,7 @@
   16 color-palette
   22 comp
    3 comp-engine
-  83 comping
+  73 comping
    4 comping-dsp
    4 components
    4 control-surface
@@ -89,7 +89,7 @@
    1 finale-import
   42 fixture
   12 fts-audio-ui
-  39 fx-chain
+  29 fx-chain
   12 gate
    3 gate-engine
    0 gdtf
@@ -104,7 +104,7 @@
    0 history-fake
    4 hits-dsp
    1 interchange
-  81 item
+  71 item
    3 job-board
    9 jobs
    2 jobs-conformance
@@ -196,7 +196,7 @@
    4 preset-browser
    3 preset-library
    1 pro-tools
- 126 processor
+ 118 processor
   29 processor-conformance
    1 progress-view
    2 progress-view-model
@@ -282,18 +282,18 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  86 tempo-map
+  76 tempo-map
   14 theme
- 138 time
+ 130 time
    2 time-conformance
-  82 timebase
+  72 timebase
    0 timecode
   17 timeline
    1 timeline-editing
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  98 track
+  88 track
    2 track-conformance
    3 track-fader
    4 track-template
