@@ -17,8 +17,15 @@
 //! over by command before the values that pick it; the processor puts it in
 //! the chain, and never applies a profile whose engine hasn't arrived.
 //!
-//! There's no tempo on a block yet, so the transport reads as stopped, as
-//! the plug-in reads a host with none: a synced tremolo or wah stands still.
+//! **Tempo.** A synced tremolo or wah follows the transport: the processor
+//! takes the transport's [`Timeline`] on its `timeline` input and plays
+//! each run of a block at the run's tempo and place, counted in quarter
+//! notes. The count goes on from where the last run ended at the tempo it
+//! was at (so a tempo change bends the pattern on the frame it happens,
+//! without a jump), and is taken afresh from the playhead where the playhead
+//! jumps (a loop, a seek). With nothing on that input (run by hand) the
+//! transport reads as stopped, as the plug-in reads a host with none: a
+//! synced tremolo or wah stands still.
 
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
@@ -34,7 +41,8 @@ use modulation_dsp::trem::chain::TremChain;
 use modulation_dsp::wah::chain::WahChain;
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
-use time::{Block, SampleRate};
+use time::{Block, SampleRate, Samples};
+use transport::{Follow, Run, Timeline};
 
 /// How many engines may be on their way at once (sent, or back and not yet freed).
 const IN_FLIGHT: usize = 4;
@@ -192,8 +200,14 @@ impl Chains {
 
     /// Run the current chain over `left` and `right`, the transport stopped.
     pub fn play(&mut self, left: &mut [f64], right: &mut [f64]) {
-        self.trem.set_transport(TransportInfo::default());
-        self.wah.set_transport(TransportInfo::default());
+        self.play_at(TransportInfo::default(), left, right);
+    }
+
+    /// Run the current chain over `left` and `right`, the transport at
+    /// `transport` on their first frame.
+    pub fn play_at(&mut self, transport: TransportInfo, left: &mut [f64], right: &mut [f64]) {
+        self.trem.set_transport(transport);
+        self.wah.set_transport(transport);
         match self.current {
             Chain::Delay => self.chorus.process(left, right),
             Chain::Tremolo => self.trem.process(left, right),
@@ -244,9 +258,57 @@ pub struct Modulation {
     /// The block in `f64`, left and right.
     left: Vec<f64>,
     right: Vec<f64>,
+    /// The block's runs of the timeline (room for [`RUNS`]).
+    follow: Follow,
+    runs: Vec<Run>,
+    /// Where the transport is: in quarter notes, and the playhead that
+    /// count was at.
+    beats: Beats,
 }
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+/// How many runs of a block are played apart; any after play at the last one's.
+const RUNS: usize = 64;
+
+/// The transport's place in quarter notes, carried from run to run.
+#[derive(Debug, Clone, Copy, Default)]
+struct Beats {
+    /// The quarter notes on the frame after the last run…
+    count: f64,
+    /// …and the playhead there, while the transport plays (`None` before
+    /// any run, or stopped).
+    next: Option<Samples>,
+}
+
+impl Beats {
+    /// The transport on `run`'s first frame, at `rate` (Hz): the count gone
+    /// on from the last run, or taken from the playhead where it jumped.
+    fn start(&mut self, run: &Run, rate: f64) -> TransportInfo {
+        if self.next != Some(run.position) {
+            self.count = run.position.0 as f64 * run.bpm / (60.0 * rate);
+        }
+        TransportInfo {
+            position_qn: self.count,
+            tempo_bpm: run.bpm,
+            playing: run.playing,
+        }
+    }
+
+    /// `run` has played `frames` from its first frame.
+    fn played(&mut self, run: &Run, frames: usize, rate: f64) {
+        if run.playing {
+            self.count += frames as f64 * run.bpm / (60.0 * rate);
+            self.next = Some(Samples(run.position.0 + frames as i64));
+        } else {
+            self.next = Some(run.position);
+        }
+    }
+}
+
+const PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Timeline>("timeline"),
+    Port::output::<Audio>("out"),
+];
 
 impl Modulation {
     /// The modulation at `rate`, for blocks of up to `max_frames`, its
@@ -272,6 +334,9 @@ impl Modulation {
             values,
             vec![0.0; frames],
             vec![0.0; frames],
+            Follow::default(),
+            Vec::with_capacity(RUNS),
+            Beats::default(),
         )
     }
 }
@@ -403,7 +468,34 @@ impl Processor for ModulationProcessor {
                 *into = f64::from(*from);
             }
         }
-        self.chains.play(&mut self.left[..frames], &mut self.right[..frames]);
+        // The block in runs of the timeline, each at its tempo and place.
+        self.runs.clear();
+        if let Some(timeline) = inputs.get::<Timeline>(1) {
+            let runs = &mut self.runs;
+            self.follow.block(timeline, frames as u32, |run| {
+                if runs.len() < runs.capacity() {
+                    runs.push(run);
+                }
+            });
+        }
+        let rate = f64::from(block.rate.hz());
+        let mut at = 0;
+        for k in 0..self.runs.len() {
+            let run = self.runs[k];
+            let from = (run.offset as usize).max(at).min(frames);
+            let end = if k + 1 == self.runs.len() { frames } else { (run.offset + run.frames) as usize };
+            let end = end.max(from).min(frames);
+            if from > at {
+                self.chains.play(&mut self.left[at..from], &mut self.right[at..from]);
+            }
+            let transport = self.beats.start(&run, rate);
+            self.chains.play_at(transport, &mut self.left[from..end], &mut self.right[from..end]);
+            self.beats.played(&run, end - from, rate);
+            at = end;
+        }
+        if at < frames {
+            self.chains.play(&mut self.left[at..frames], &mut self.right[at..frames]);
+        }
         let gain = self.pointed.output_gain();
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {

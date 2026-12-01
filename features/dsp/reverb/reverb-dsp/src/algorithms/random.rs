@@ -70,7 +70,13 @@ impl Random {
         }
     }
 
-    fn make_fdn(sample_rate: f64, size: f64, offset: bool) -> Fdn {
+    /// The engine's size for the `size` parameter.
+    fn size_for(size: f64) -> f64 {
+        size.mul_add(1.2, 0.3)
+    }
+
+    /// The networks' line lengths at `size`.
+    fn delays(sample_rate: f64, size: f64, offset: bool) -> [usize; 8] {
         // Mutually prime, and deliberately not harmonically related — with
         // the lines wandering, any near-common factor would drift in and out
         // of alignment audibly.
@@ -80,15 +86,35 @@ impl Random {
             [1123, 1483, 1801, 2179, 2557, 2939, 3313, 3671]
         };
         let scale = sample_rate / 48_000.0 * size.max(0.2);
-        let delays: Vec<usize> = base.iter().map(|&d| num::f64_to_index(f64::from(d) * scale).max(4)).collect();
-        let mut fdn = Fdn::new(&delays, MixMatrix::Householder);
-        fdn.set_damping(9_000.0, sample_rate);
+        base.map(|d| num::f64_to_index(f64::from(d) * scale).max(4))
+    }
+
+    /// A network at `size`, its lines long enough for the largest size
+    /// (`size` 1), so a size is set in place ([`Self::resize_fdns`]).
+    fn make_fdn(sample_rate: f64, size: f64, offset: bool) -> Fdn {
+        let capacity = Self::delays(sample_rate, Self::size_for(1.0), offset);
+        let mut fdn = Fdn::with_capacity(&Self::delays(sample_rate, size, offset), &capacity, MixMatrix::Householder);
+        Self::tune(&mut fdn, sample_rate);
         fdn
     }
 
-    fn rebuild_fdns(&mut self) {
-        self.fdn_l = Self::make_fdn(self.sample_rate, self.size, false);
-        self.fdn_r = Self::make_fdn(self.sample_rate, self.size, true);
+    /// What a network starts with.
+    fn tune(fdn: &mut Fdn, sample_rate: f64) {
+        fdn.set_damping(9_000.0, sample_rate);
+    }
+
+    /// Both networks at `self.size`, in place: they keep ringing, each
+    /// line reading back its new length. Allocation-free for every size
+    /// the parameter reaches; past it (a `size` above 1), made anew.
+    fn resize_fdns(&mut self) {
+        let sample_rate = self.sample_rate;
+        for (fdn, offset) in [(&mut self.fdn_l, false), (&mut self.fdn_r, true)] {
+            if fdn.resize(&Self::delays(sample_rate, self.size, offset)) {
+                Self::tune(fdn, sample_rate);
+            } else {
+                *fdn = Self::make_fdn(sample_rate, self.size, offset);
+            }
+        }
     }
 }
 
@@ -107,10 +133,10 @@ impl ReverbAlgorithm for Random {
     }
 
     fn set_params(&mut self, params: &AlgorithmParams) {
-        let new_size = params.size.mul_add(1.2, 0.3);
+        let new_size = Self::size_for(params.size);
         if (new_size - self.size).abs() > 0.01 {
             self.size = new_size;
-            self.rebuild_fdns();
+            self.resize_fdns();
         }
 
         // Density first: the in-loop allpasses lengthen every recirculation,

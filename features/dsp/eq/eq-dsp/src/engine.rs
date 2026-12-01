@@ -516,6 +516,12 @@ impl FtsEq {
     /// Added latency in samples — non-zero only while a spectral band puts
     /// the STFT in the path.
     #[must_use]
+    /// The spectral engine's latency, whether or not it's in the path now:
+    /// what [`latency`](Self::latency) becomes once a band is spectral.
+    pub fn spectral_latency(&self) -> u32 {
+        u32::try_from(self.spectral.latency()).unwrap_or(u32::MAX)
+    }
+
     pub fn latency(&self) -> u32 {
         // Spectral bands put the STFT in the path; everything else is
         // zero-latency.

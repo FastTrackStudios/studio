@@ -39,7 +39,9 @@ pub struct AlgorithmDef {
     /// `eq`, `reverb`, `delay`, …
     pub family: String,
     pub name: String,
-    /// The engine and its target schema version: `eq.canonical@1`.
+    /// The engine and its target schema version: `eq.fts@2`. A file naming
+    /// `eq.canonical@1` (the EQ's old table) runs on `eq.fts@2`, its map
+    /// read through `crate::eq::legacy`.
     pub engine: String,
     #[cfg_attr(feature = "files", facet(default))]
     pub author: Option<String>,
@@ -127,9 +129,17 @@ pub struct Algorithm {
     pub look: Option<String>,
     /// The block's parameters while this algorithm is chosen.
     pub controls: &'static [ParamSpec],
-    /// Engine target index → its program.
+    /// Engine target index → its program. For an algorithm written against
+    /// the old EQ engine ([`Algorithm::old_eq`]), the old engine's target.
     outputs: Vec<(usize, Vec<Op>)>,
     curves: Vec<Curve>,
+    /// Each control drives the target of its id (no map): a value it's
+    /// given can go through unchanged, `f64` and all.
+    straight: bool,
+    /// Written against the old EQ engine (`eq.canonical@1`): its map's
+    /// targets are that engine's, read into the `eq` contract's through
+    /// `crate::eq::legacy` as it plays.
+    pub old_eq: bool,
 }
 
 /// A string for the life of the process. Algorithms are loaded once each
@@ -137,6 +147,22 @@ pub struct Algorithm {
 /// many there are, and it is what lets their controls be `ParamSpec`s.
 fn intern(s: &str) -> &'static str {
     Box::leak(String::from(s).into_boxed_str())
+}
+
+/// The EQ engine's id (the contract's), where this build has one.
+fn eq_engine_id() -> &'static str {
+    #[cfg(feature = "eq")]
+    return crate::eq::ENGINE;
+    #[cfg(not(feature = "eq"))]
+    return "";
+}
+
+/// The old EQ engine's table, where this build has the EQ.
+fn old_eq_targets() -> &'static [ParamSpec] {
+    #[cfg(feature = "eq")]
+    return crate::eq::legacy::targets();
+    #[cfg(not(feature = "eq"))]
+    return &[];
 }
 
 fn unit_of(def: &ControlDef, choices: Option<&'static [&'static str]>) -> Result<Unit, String> {
@@ -203,9 +229,16 @@ impl Algorithm {
         if def.id.is_empty() || def.family.is_empty() {
             return Err(fail("needs an id and a family".into()));
         }
+        // A file written against the old EQ engine runs on the one that
+        // replaced it, its map read through the old table.
+        #[cfg(feature = "eq")]
+        let old_eq = def.engine == crate::eq::legacy::ENGINE;
+        #[cfg(not(feature = "eq"))]
+        let old_eq = false;
+        let wanted = if old_eq { eq_engine_id() } else { def.engine.as_str() };
         let engine = crate::engines::all()
             .into_iter()
-            .find(|e| e.id == def.engine)
+            .find(|e| e.id == wanted)
             .ok_or_else(|| fail(format!("no engine `{}` in this build", def.engine)))?;
         if engine.family != def.family {
             return Err(fail(format!(
@@ -213,7 +246,10 @@ impl Algorithm {
                 engine.id, engine.family, def.family
             )));
         }
-        let targets = crate::engines::targets_of(engine.id).ok_or_else(|| fail("engine has no targets".into()))?;
+        let targets = if old_eq { old_eq_targets() } else { crate::engines::targets_of(engine.id).ok_or_else(|| fail("engine has no targets".into()))? };
+        if old_eq && def.controls.is_none() {
+            return Err(fail("an algorithm on the old EQ engine names its controls".into()));
+        }
 
         let controls: &'static [ParamSpec] = match &def.controls {
             None => targets,
@@ -288,6 +324,8 @@ impl Algorithm {
             controls,
             outputs,
             curves,
+            straight: def.map.is_none(),
+            old_eq,
         })
     }
 
@@ -306,9 +344,20 @@ pub struct FamilyBlock {
     algorithm: Arc<Algorithm>,
     engine: Box<dyn BlockProcessor>,
     controls: Vec<f32>,
-    /// What each target was last set to (f32 bits), per engine target.
+    /// What each target was last set to (f32 bits), per engine target (per
+    /// old target, for an algorithm on the old EQ engine).
     sent: Vec<u32>,
     targets: &'static [ParamSpec],
+    /// An algorithm on the old EQ engine: that engine's state, read into
+    /// the contract's values.
+    old_eq: Option<OldEq>,
+}
+
+/// The old EQ engine's targets as an algorithm last set them, and the
+/// contract values last sent for them (`f64` bits, by contract position).
+struct OldEq {
+    values: Vec<f32>,
+    sent: Vec<u64>,
 }
 
 impl FamilyBlock {
@@ -320,7 +369,9 @@ impl FamilyBlock {
     pub fn new(algorithm: Arc<Algorithm>, sample_rate: f32, max_block: usize) -> Result<Self, BuildError> {
         let engine = crate::engines::build(algorithm.engine, sample_rate, max_block)
             .ok_or_else(|| BuildError(format!("no engine {}", algorithm.engine)))??;
-        let targets = engine.params();
+        let engine_targets = engine.params();
+        let old_eq = algorithm.old_eq.then(|| OldEq::new(engine_targets.len()));
+        let targets = if old_eq.is_some() { old_eq_targets() } else { engine_targets };
         let controls = algorithm.controls.iter().map(|c| c.default).collect();
         let mut block = Self {
             sent: alloc::vec![u32::MAX; targets.len()],
@@ -328,6 +379,7 @@ impl FamilyBlock {
             algorithm,
             engine,
             controls,
+            old_eq,
         };
         block.push_all();
         // Settle the engine on its starting values (its smoothers on them,
@@ -350,16 +402,60 @@ impl FamilyBlock {
             controls,
             sent,
             targets,
+            old_eq,
         } = self;
+        let mut moved = false;
         for (t, v) in algorithm.targets_for(controls) {
             let v = targets.get(t).map_or(v, |spec| spec.clamp(v));
             if let Some(last) = sent.get_mut(t)
                 && *last != v.to_bits()
             {
                 *last = v.to_bits();
-                engine.set_param(t, v);
+                match old_eq {
+                    Some(old) => {
+                        if let Some(value) = old.values.get_mut(t) {
+                            *value = v;
+                        }
+                        moved = true;
+                    }
+                    None => engine.set_param(t, v),
+                }
             }
         }
+        if moved && let Some(old) = old_eq {
+            old.send(engine.as_mut());
+        }
+    }
+}
+
+impl OldEq {
+    /// The old engine at its defaults, sending to an engine of
+    /// `contract` parameters.
+    fn new(contract: usize) -> OldEq {
+        #[cfg(feature = "eq")]
+        let values = crate::eq::legacy::defaults();
+        #[cfg(not(feature = "eq"))]
+        let values = Vec::new();
+        OldEq {
+            values,
+            sent: alloc::vec![u64::MAX; contract],
+        }
+    }
+
+    /// The contract's values for the old ones, each sent as `f64` if it
+    /// moved. Allocation-free.
+    fn send(&mut self, engine: &mut dyn BlockProcessor) {
+        #[cfg(feature = "eq")]
+        for (position, value) in crate::eq::legacy::contract_values(&self.values) {
+            if let Some(last) = self.sent.get_mut(position)
+                && *last != value.to_bits()
+            {
+                *last = value.to_bits();
+                engine.set_param_exact(position, value);
+            }
+        }
+        #[cfg(not(feature = "eq"))]
+        let _ = engine;
     }
 }
 
@@ -379,6 +475,30 @@ impl BlockProcessor for FamilyBlock {
         // Every target re-evaluated (bounded, allocation-free), and only the
         // ones whose value moved are set.
         self.push_all();
+    }
+
+    /// A control that drives its target straight through gives the engine
+    /// the `f64` as it is; any other is set as `f32`.
+    fn set_param_exact(&mut self, index: usize, value: f64) {
+        if !self.takes_exact() {
+            self.set_param(index, dsp_core::num::narrow(value));
+            return;
+        }
+        let (Some(slot), Some((target, _))) = (self.controls.get_mut(index), self.algorithm.outputs.get(index)) else {
+            return;
+        };
+        let Some(spec) = self.targets.get(*target) else { return };
+        *slot = dsp_core::num::narrow(value);
+        // What `push_all` would send for it, so a later pass doesn't send
+        // the `f32` over the `f64`.
+        if let Some(last) = self.sent.get_mut(*target) {
+            *last = spec.clamp(*slot).to_bits();
+        }
+        self.engine.set_param_exact(*target, spec.clamp_exact(value));
+    }
+
+    fn takes_exact(&self) -> bool {
+        self.algorithm.straight && self.old_eq.is_none() && self.engine.takes_exact()
     }
 
     fn reset(&mut self) {
@@ -466,11 +586,11 @@ pub const DEFAULTS: &[(&str, &str)] = &[
 ];
 
 /// The id of the automatic, straight-through algorithm for an engine:
-/// `eq.canonical@1` → `parametric` (the FTS EQ's own face), `reverb.hall@1`
+/// `eq.fts@2` → `parametric` (the FTS EQ's own face), `reverb.hall@1`
 /// → `hall`.
 fn identity_id(engine_id: &str) -> &str {
     match engine_id {
-        "eq.canonical@1" => "parametric",
+        "eq.fts@2" => "parametric",
         "dyn_eq.bands@1" => "dynamic",
         "gain@1" => "gain",
         id => id
@@ -682,9 +802,12 @@ mod tests {
         };
         let lc = control("low_cut");
         let hc = control("high_cut");
+        // Written against the old engine: its map's targets are that one's.
+        assert!(ch.old_eq);
         let shape = |b: usize| {
-            crate::engines::targets_of(ch.engine)
-                .and_then(|t| t.iter().position(|t| t.id == format!("band.{b}.shape")))
+            crate::eq::legacy::targets()
+                .iter()
+                .position(|t| t.id == format!("band.{b}.shape"))
                 .unwrap_or_else(|| panic!("band.{b}.shape"))
         };
         let mut values: Vec<f32> = ch.controls.iter().map(|c| c.default).collect();
@@ -730,6 +853,24 @@ map {
         let a = load_styx(file).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(a.controls.len(), 1);
         assert!(find("eq", Some("tilt")).is_some());
+        // The same face against the contract's ids, on the engine that is.
+        let now = file
+            .replace("\nid tilt\n", "\nid tilt-now\n")
+            .replace("eq.canonical@1", "eq.fts@2")
+            .replace("band.1.used \"1\"", "on_1 \"1\"")
+            .replace("band.1.shape", "type_1")
+            .replace("band.1.freq", "freq_1")
+            .replace("band.1.gain", "gain_1");
+        let now = load_styx(&now).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!now.old_eq && a.old_eq);
+        for algorithm in [a.clone(), now] {
+            let mut block = FamilyBlock::new(algorithm, 48_000.0, 256).unwrap_or_else(|e| panic!("{e}"));
+            block.set_param(0, 6.0);
+            let mut l = alloc::vec![0.1_f32; 256];
+            let mut r = l.clone();
+            block.process(&mut l, &mut r);
+            assert!(l.iter().all(|s| s.is_finite()) && l.iter().any(|s| (s - 0.1).abs() > 1e-4), "{}: tilts", block.algorithm().id);
+        }
         let bad = file.replace("band.1.gain tilt", "band.1.gane tilt");
         assert!(
             load_styx(&bad)

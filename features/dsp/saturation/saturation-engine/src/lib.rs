@@ -18,11 +18,11 @@
 //!
 //! **Latency.** The Bluebox oversamples its tubes, which delays its sound
 //! (and its dry, to match) by [`Stage::latency`]; the other engines are
-//! immediate. The old plug-in told its host the latency of the profile it
-//! was on. A graph reads a processor's latency once, when it's added, so
-//! here it's the Bluebox's whatever the profile, and the other engines are
-//! delayed by as much: switching to or from a Bluebox doesn't move the
-//! track in time.
+//! immediate. It declares the latency of the profile it's on, as the old
+//! plug-in told its host ([`latency_of`]). In a graph a profile whose
+//! latency isn't the one compensated waits (the last profile plays on)
+//! until the graph has compensated it (`Processor::compensate`), so the
+//! track and everything around it move on the same block.
 
 use audio::Audio;
 use parameters::{Normalized, Parameter, ParameterId};
@@ -265,34 +265,11 @@ pub fn stage(values: &Values, rate: SampleRate) -> Stage {
     stage
 }
 
-/// A fixed delay of a few frames, for an engine that plays sooner than the
-/// stage's declared latency.
-#[derive(Debug, Clone)]
-pub struct Pad {
-    line: Vec<f32>,
-    at: usize,
-}
-
-impl Pad {
-    /// A delay of `frames`. Allocates: build it off the audio thread.
-    #[must_use]
-    pub fn new(frames: u32) -> Pad {
-        Pad {
-            line: vec![0.0; frames as usize],
-            at: 0,
-        }
-    }
-
-    /// Delay `samples` in place. Real-time safe.
-    pub fn run(&mut self, samples: &mut [f32]) {
-        if self.line.is_empty() {
-            return;
-        }
-        for sample in samples {
-            core::mem::swap(sample, &mut self.line[self.at]);
-            self.at = if self.at + 1 == self.line.len() { 0 } else { self.at + 1 };
-        }
-    }
+/// The latency `values`' profile has, given the Bluebox's: the Bluebox's
+/// on a Bluebox, none on the other engines.
+#[must_use]
+pub fn latency_of(values: &Values, bluebox: u32) -> u32 {
+    if matches!(values.profile().engine, Engine::Bluebox { .. }) { bluebox } else { 0 }
 }
 
 /// Why a parameter wasn't set.
@@ -312,10 +289,17 @@ pub struct Saturation {
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Values, Vec<Parameter>),
+    /// The Bluebox's latency, for the controller to say a profile's.
+    #[control]
+    bluebox_latency: u32,
     stage: Box<Stage>,
-    /// What delays the engines that play sooner than the Bluebox.
-    pads: [Pad; 2],
-    latency: u32,
+    /// The Bluebox's latency; the values last taken, and those playing (the
+    /// last profile, while a graph hasn't compensated a new one's latency).
+    bluebox: u32,
+    taken: Values,
+    playing: Values,
+    /// The latency a graph compensates; `None` run by hand.
+    granted: Option<u32>,
     /// The block, left and right.
     left: Vec<f32>,
     right: Vec<f32>,
@@ -334,7 +318,7 @@ impl Saturation {
     /// A saturator with `values` set from the start.
     #[must_use]
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (SaturationController, SaturationProcessor) {
-        Saturation::assemble(values, stage(&values, rate), max_frames)
+        Saturation::assemble(values, values, stage(&values, rate), max_frames)
     }
 
     /// A saturator playing `stage` as it's set up: how saturation-dsp's
@@ -342,17 +326,22 @@ impl Saturation {
     /// defaults; the first value set through it writes them all in.
     #[must_use]
     pub fn with_stage(stage: Stage, max_frames: u32) -> (SaturationController, SaturationProcessor) {
-        Saturation::assemble(Values::default(), stage, max_frames)
+        // A stage made elsewhere plays its own engine: its latency is that engine's.
+        let playing = stage_values(&stage).unwrap_or_default();
+        Saturation::assemble(Values::default(), playing, stage, max_frames)
     }
 
-    fn assemble(values: Values, stage: Stage, max_frames: u32) -> (SaturationController, SaturationProcessor) {
-        let latency = stage.latency();
+    fn assemble(values: Values, playing: Values, stage: Stage, max_frames: u32) -> (SaturationController, SaturationProcessor) {
+        let bluebox = stage.latency();
         let frames = max_frames as usize;
         Saturation::pair(
             (values, saturation::parameters()),
+            bluebox,
             Box::new(stage),
-            [Pad::new(latency), Pad::new(latency)],
-            latency,
+            bluebox,
+            playing,
+            playing,
+            None,
             vec![0.0; frames],
             vec![0.0; frames],
         )
@@ -407,6 +396,18 @@ impl SaturationController {
         self.held.lock().0
     }
 
+    /// The latency the values as last set ask for: their profile's.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        latency_of(&self.held.lock().0, *self.bluebox_latency.lock())
+    }
+
+    /// The most latency it can have: the Bluebox's.
+    #[must_use]
+    pub fn most_latency(&self) -> u32 {
+        *self.bluebox_latency.lock()
+    }
+
     fn place(&self, id: &ParameterId) -> Result<usize, SaturationError> {
         self.held
             .lock()
@@ -434,16 +435,21 @@ impl Processor for SaturationProcessor {
         PORTS
     }
 
-    /// The Bluebox's, on every profile (the module's note).
+    /// The profile's it plays (the module's note).
     fn latency(&self) -> u32 {
-        self.latency
+        latency_of(&self.playing, self.bluebox)
+    }
+
+    fn compensate(&mut self, frames: u32) {
+        self.granted = Some(frames);
+        self.follow();
     }
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.values.updated() {
-            let values = *self.values.read();
-            sync(&mut self.stage, &values);
+            self.taken = *self.values.read();
+            self.follow();
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
@@ -454,14 +460,36 @@ impl Processor for SaturationProcessor {
             }
         }
         self.stage.process(&mut self.left[..frames], &mut self.right[..frames]);
-        if !matches!(self.stage.engine, Engine::Bluebox { .. }) {
-            self.pads[0].run(&mut self.left[..frames]);
-            self.pads[1].run(&mut self.right[..frames]);
-        }
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 out.channel_mut(channel)[..frames].copy_from_slice(&buffer[..frames]);
             }
         }
     }
+}
+
+impl SaturationProcessor {
+    /// Play the values last taken; in a graph, a profile whose latency
+    /// isn't the one compensated waits, the last one playing on.
+    fn follow(&mut self) {
+        let mut next = self.taken;
+        if let Some(frames) = self.granted
+            && latency_of(&next, self.bluebox) != frames
+        {
+            next.0[PROFILE] = self.playing.0[PROFILE];
+        }
+        if next != self.playing {
+            sync(&mut self.stage, &next);
+            self.playing = next;
+        }
+    }
+}
+
+/// Values with a profile on the engine a stage made by hand plays, as far
+/// as its latency goes (the first profile on that engine).
+fn stage_values(stage: &Stage) -> Option<Values> {
+    let at = PROFILES.iter().position(|p| core::mem::discriminant(&p.engine) == core::mem::discriminant(&stage.engine))?;
+    let mut values = Values::default();
+    values.0[PROFILE] = at as f64;
+    Some(values)
 }

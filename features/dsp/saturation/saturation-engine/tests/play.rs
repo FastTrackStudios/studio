@@ -75,14 +75,11 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32
 
 /// The same, through saturation-dsp's parts called directly, frame by frame
 /// as the old plug-in's `SatStage::process` called them: the values written
-/// in where anything changes, the engines that play sooner than the
-/// Bluebox delayed by its latency.
+/// in where anything changes, each engine as late as it plays (run by hand
+/// the saturator switches profile at once, its latency with it).
 fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
     let mut values = Values::default();
     let mut stage = saturation_engine::stage(&values, RATE);
-    let latency = stage.latency() as usize;
-    let mut late = [vec![0.0_f32; latency], vec![0.0_f32; latency]];
-    let mut late_at = 0;
     let parameters = saturation::parameters();
     let mut out = [Vec::new(), Vec::new()];
     for n in 0..blocks {
@@ -112,13 +109,8 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
                 let (left, right) = if stage.engine == Engine::Deluxe { stage.deluxe.process(left, right) } else { stage.bluebox.process(left, right) };
                 [stage.emphasis[0].post(left as f32) * stage.output, stage.emphasis[1].post(right as f32) * stage.output]
             };
-            let bluebox = matches!(stage.engine, Engine::Bluebox { .. });
             for channel in 0..2 {
-                let sample = if bluebox || latency == 0 { played[channel] } else { std::mem::replace(&mut late[channel][late_at], played[channel]) };
-                out[channel].push(sample);
-            }
-            if !bluebox && latency > 0 {
-                late_at = (late_at + 1) % latency;
+                out[channel].push(played[channel]);
             }
         }
     }
@@ -163,10 +155,11 @@ fn it_plays_what_saturation_dsp_plays_called_directly_through_parameter_and_prof
 }
 
 /// All dry, on every profile: the impulse comes out where the saturator
-/// says it delays its sound by, which is the Bluebox's latency throughout.
+/// says it delays its sound by: the Bluebox's latency on a Bluebox, none on
+/// the other engines.
 #[test]
 fn its_declared_latency_is_what_an_impulse_measures_on_every_profile() {
-    let mut declared = None;
+    let mut bluebox = None;
     for (at, profile) in PROFILES.iter().enumerate() {
         let mut values = Values::default();
         values.0[0] = at as f64;
@@ -189,9 +182,12 @@ fn its_declared_latency_is_what_an_impulse_measures_on_every_profile() {
         let peak = heard.iter().enumerate().fold((0, 0.0_f32), |best, (k, s)| if s.abs() > best.1 { (k, s.abs()) } else { best });
         let measured = peak.0 as u32 - (FRAMES + 100);
         assert_eq!(measured, saturation.latency(), "{}: the impulse lands {measured} frames late", profile.id);
-        assert_eq!(*declared.get_or_insert(saturation.latency()), saturation.latency(), "one latency for every profile");
+        match profile.engine {
+            Engine::Bluebox { .. } => assert_eq!(*bluebox.get_or_insert(measured), measured, "every Bluebox as late"),
+            _ => assert_eq!(measured, 0, "{} plays at once", profile.id),
+        }
     }
-    assert!(declared.is_some_and(|frames| frames > 0), "the Bluebox oversamples: it plays late");
+    assert!(bluebox.is_some_and(|frames| frames > 0), "the Bluebox oversamples: it plays late");
 }
 
 #[test]

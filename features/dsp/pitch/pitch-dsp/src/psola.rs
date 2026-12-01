@@ -122,6 +122,14 @@ impl PsolaShifter {
         let tail_len = self.grain_size / 4;
         self.prev_tail_a.resize(tail_len, 0.0);
         self.prev_tail_b.resize(tail_len, 0.0);
+        // A tail is as long as the period found, up to `max_period`: room
+        // for the longest, so a grain boundary never grows one (an
+        // allocation on the audio thread when the voice fell). Capacity
+        // only: the tails' contents are what they were.
+        let most = self.max_period.max(tail_len);
+        for tail in [&mut self.prev_tail_a, &mut self.prev_tail_b] {
+            tail.reserve(most.saturating_sub(tail.len()));
+        }
 
         let (window, lags) = self.yin_extent();
         if self.yin_recent.len() < window {

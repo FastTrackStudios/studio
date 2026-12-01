@@ -113,13 +113,27 @@ fn hearing(state: &ProjectState, hears: &Hears) -> Result<Vec<ProjectAction>, St
     Ok(actions)
 }
 
-/// A copy of the song, playing offline.
+/// A copy of the song, playing offline, lined up: what it renders starts
+/// where the song does, not as late as its graph is.
 struct Copy {
     engine: Engine,
+    lined_up: bool,
 }
 
 impl Mixing for Copy {
+    /// The next `frames` frames. The first time, the graph's latency is
+    /// played and dropped first, as the old engine's render did (its
+    /// master `line_up` by the song's latency, `listen/render.rs`): the
+    /// render is the song in time, whatever its effects' latency.
     fn render(&mut self, frames: u64, out: &mut Vec<f32>) -> Result<(), String> {
+        if !self.lined_up {
+            self.lined_up = true;
+            let late = self.engine.latency().map_err(|why| why.to_string())?;
+            if late > 0 {
+                let mut dropped = Vec::new();
+                self.engine.render_into(u64::from(late), &mut dropped).map_err(|why| why.to_string())?;
+            }
+        }
         self.engine.render_into(frames, out).map_err(|why| why.to_string())
     }
 }
@@ -160,6 +174,6 @@ impl Mixdown for EngineMixdown {
         for action in [TransportAction::SetMetronome { on: false }, TransportAction::Seek { seconds: from }, TransportAction::Play] {
             copy.transport.execute(action).map_err(|why| why.to_string())?;
         }
-        Ok(Box::new(Copy { engine: copy }))
+        Ok(Box::new(Copy { engine: copy, lined_up: false }))
     }
 }

@@ -184,14 +184,19 @@ fn sample(path: &str, key: &str, note: u8, engine: Option<&AssetRef>, to: &str) 
 /// speakers. Blended under the drum on its fader. `fundamental` is a
 /// starting guess until it's measured off the hits.
 fn one_note(path: &str, key: &str, mode: f32, fundamental: f32, q: f32, to: &str) -> LaneSpec {
-    let band_pass = BlockSpec::signal("band_pass", "eq")
-        .algorithm("parametric")
-        .param("band.1.used", 1.0)
-        .param("band.1.shape", 6.0) // Band Pass
-        .param("band.1.freq", fundamental)
-        .param("band.1.q", q)
-        .param("band.1.slope", 2.0)
-        .phase(Phase::Tone);
+    // Voiced on the EQ's old engine (its Q, its knobs): written as that
+    // engine took it and read into the `eq` contract's ids the way a saved
+    // old block is, so it sounds as it did (`tests/legacy_eq.rs`).
+    let band_pass = crate::legacy::read_old(
+        BlockSpec::signal("band_pass", "eq")
+            .algorithm("parametric")
+            .param("band.1.used", 1.0)
+            .param("band.1.shape", 6.0) // Band Pass
+            .param("band.1.freq", fundamental)
+            .param("band.1.q", q)
+            .param("band.1.slope", 2.0)
+            .phase(Phase::Tone),
+    );
     at(
         with(
             track(path, &[], to),

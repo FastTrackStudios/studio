@@ -28,7 +28,6 @@ pub mod drums;
 pub mod envelope;
 pub mod events;
 pub mod filter;
-pub mod gate;
 pub mod rider;
 pub mod segment;
 pub mod stored;
@@ -37,7 +36,8 @@ pub use analyze::{Analysis, AnalyzedBlock, GainPoint, RenderConfig, analyze, app
 pub use classify::{BlockClass, BlockFeatures, Classifier, ClassifyConfig, adaptive_silence_db};
 pub use debreath::{DeBreathConfig, DeBreather};
 pub use deess::{DeEssConfig, DeEsser};
-pub use gate::{Gate, GateConfig};
+// The gate stage: `dynamics-dsp`'s classic gate (FTS Gate's Classic style).
+use dynamics_dsp::gate::classic::{Gate, GateConfig};
 pub use rider::{RiderConfig, VocalRider};
 pub use segment::{Segment, SegmentConfig, auto_target_db, build_segments};
 

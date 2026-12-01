@@ -30,6 +30,7 @@ gate.workspace = true
 eq.workspace = true
 saturation.workspace = true
 pitch.workspace = true
+unison.workspace = true
 thiserror.workspace = true
 # The file's parser, into a tree with spans (as session-text's and setlist-files').
 styx-tree = "5.0.0-rc.5"

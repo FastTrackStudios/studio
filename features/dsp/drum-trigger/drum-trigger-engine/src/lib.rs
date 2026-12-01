@@ -4,17 +4,24 @@
 //! detects hits and plays nothing of its own: every hit is a note.
 //!
 //! Ports: `in` (sound: the drum, or its trigger), `out` (that sound,
-//! untouched; with Listen on, silence and a 2 ms click at each hit, for
-//! setting the threshold) and `midi` out (a note-on at each hit's onset,
-//! its velocity from the hit's level, and a note-off 4 ms later, carried
-//! into the next block when it has to be). Latency: none, the sound passes
-//! through as it came. A hit is found once the level has held above the
-//! threshold for the confirmation window (Sensitivity), and its note is
-//! placed back at the onset, clamped to the block's start, as the plug-in
-//! placed it. An FFT algorithm finds its hits later still (its FFT's
-//! latency); the plug-in reported that to its host as latency, which
-//! delayed the sound that passes through for nothing: here it isn't, and
-//! its notes are that much late (a gap, noted in the report).
+//! untouched but late by the latency; with Listen on, silence and a 2 ms
+//! click at each hit, for setting the threshold) and `midi` out (a note-on
+//! at each hit's onset, its velocity from the hit's level, and a note-off
+//! 4 ms later, carried into later blocks when it has to be).
+//!
+//! **Latency: how late a hit is found** ([`latency_of`]). A hit is found
+//! once the level has held above the threshold for the confirmation window
+//! (Sensitivity), and an FFT algorithm finds it later still, by its FFT's
+//! latency. The trigger declares that, and plays both the sound and the
+//! notes that late: each note lands exactly on its hit's onset in the sound
+//! it passes on, never clamped to a block's start, and the graph lines up
+//! everything else (another track's instrument playing these notes is in
+//! time with the drums). The latency follows Sensitivity and the algorithm
+//! through its controller ([`TriggerController::latency`]); in a graph the
+//! trigger moves to a new one on the block the graph does
+//! ([`Processor::compensate`]), and until then a hit found later than the
+//! latency allows is played as soon as it's found. Run by hand it moves at
+//! once.
 //!
 //! The chain's sample player is not wired, as it wasn't in the plug-in.
 //!
@@ -35,7 +42,7 @@ use drum_trigger_dsp::{TriggerChain, VelocityMapper};
 use dsp_core::audio::{AudioConfig, Processor as _};
 use midi::{Midi, MidiEvent};
 use parameters::{Normalized, Parameter, ParameterId};
-use processor::{Inputs, Outputs, Port, Processor};
+use processor::{Events, Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 
 /// How many chains may be on their way at once (sent, or back and not yet freed).
@@ -248,16 +255,99 @@ pub struct Trigger {
     chain: Box<TriggerChain>,
     /// The values playing, the rate and the longest block.
     playing: (Values, SampleRate, u32),
-    /// Note-offs owed into later blocks: (frames from the next block's
-    /// start, note). A note is shorter than the shortest retrigger, so one
-    /// is owed at most; four is room to spare.
-    #[init([None; 4])]
-    owed: [Option<(u32, u8)>; 4],
+    /// Notes and note-offs on their way to later blocks.
+    #[init([None; PENDING])]
+    pending: [Option<Pending>; PENDING],
     #[init(Click::default())]
     click: Click,
+    /// How late each algorithm finds a hit beyond its window, for the
+    /// latency: the controller's copy, and the processor's.
+    #[control]
+    control_latencies: [u32; ALGORITHMS],
+    latencies: [u32; ALGORITHMS],
+    /// The latency the graph compensates, once it has said (`None` run by
+    /// hand: then the latency of the values playing).
+    granted: Option<u32>,
+    /// The sound on its way out, one ring per side, as long as the most
+    /// latency, written at `at`.
+    lines: [Vec<f32>; 2],
+    at: usize,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out"), Port::output::<Midi>("midi")];
+
+/// How many algorithms there are.
+const ALGORITHMS: usize = DetectAlgorithm::ALL.len();
+
+/// How many notes and note-offs can wait for a later block. Hits are at
+/// least 5 ms apart (the shortest retrigger), so at the most latency
+/// (10 ms and the slowest FFT) a few dozen at most are on their way.
+const PENDING: usize = 64;
+
+/// How late each algorithm finds a hit beyond the confirmation window, at
+/// `rate`: its FFT's latency (none for the peak envelope). Made on the
+/// control side: each spectral detector allocates.
+#[must_use]
+pub fn algorithm_latencies(rate: SampleRate, max_frames: u32) -> [u32; ALGORITHMS] {
+    core::array::from_fn(|n| {
+        let mut values = Values::default();
+        values.0[ALGORITHM] = n as f64;
+        chain(&values, rate, max_frames).latency_samples() as u32
+    })
+}
+
+/// How late `values` find a hit after its onset, at `rate`, frames: their
+/// confirmation window and their algorithm's latency (`latencies`, from
+/// [`algorithm_latencies`]). The trigger's latency.
+#[must_use]
+pub fn latency_of(values: &Values, rate: SampleRate, latencies: &[u32; ALGORITHMS]) -> u32 {
+    values.confirmation(rate) + latencies[index(values.0[ALGORITHM]).min(ALGORITHMS - 1)]
+}
+
+/// The most latency the trigger can have: the longest confirmation window
+/// and the slowest algorithm.
+#[must_use]
+pub fn most_latency(rate: SampleRate, latencies: &[u32; ALGORITHMS]) -> u32 {
+    let mut longest = Values::default();
+    longest.0[SENSITIVITY] = drum_trigger::parameters()[SENSITIVITY].plain(Normalized::new(1.0));
+    longest.confirmation(rate) + latencies.iter().copied().max().unwrap_or(0)
+}
+
+/// Put `event` out: in this block of `frames` if it falls in it, else on
+/// its way to a later one in `pending` (dropped if there's no room: no
+/// worse than a late note).
+fn send(pending: &mut [Option<Pending>; PENDING], midi: Option<&mut Events<MidiEvent>>, event: Pending, frames: u32) {
+    if event.at < frames {
+        if let Some(midi) = midi {
+            // A full buffer drops it: no worse than a late note.
+            let _ = midi.push(event.event(event.at));
+        }
+    } else if let Some(slot) = pending.iter_mut().find(|slot| slot.is_none()) {
+        *slot = Some(Pending {
+            at: event.at - frames,
+            ..event
+        });
+    }
+}
+
+/// A note-on (with its velocity) or a note-off, on its way to a later block.
+#[derive(Debug, Clone, Copy)]
+struct Pending {
+    /// Frames from the next block's start.
+    at: u32,
+    note: u8,
+    /// `Some` for a note-on.
+    velocity: Option<u8>,
+}
+
+impl Pending {
+    fn event(self, at: u32) -> MidiEvent {
+        match self.velocity {
+            Some(velocity) => MidiEvent::note_on(at, CHANNEL, self.note, velocity),
+            None => MidiEvent::note_off(at, CHANNEL, self.note),
+        }
+    }
+}
 
 impl Trigger {
     /// A drum trigger at `rate`, for blocks of up to `max_frames`, its
@@ -272,6 +362,8 @@ impl Trigger {
     #[must_use]
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (TriggerController, TriggerProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
+        let latencies = algorithm_latencies(rate, max_frames);
+        let most = most_latency(rate, &latencies) as usize;
         Trigger::pair(
             (values, drum_trigger::parameters()),
             (rate, max_frames),
@@ -279,6 +371,11 @@ impl Trigger {
             collector,
             Box::new(chain(&values, rate, max_frames)),
             (values, rate, max_frames),
+            latencies,
+            latencies,
+            None,
+            [vec![0.0; most], vec![0.0; most]],
+            0,
         )
     }
 }
@@ -338,6 +435,21 @@ impl TriggerController {
         self.held.lock().0
     }
 
+    /// The latency the parameters as last set have ([`latency_of`]): what
+    /// the graph is to compensate.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        let rate = self.format.lock().0;
+        latency_of(&self.values(), rate, &self.control_latencies.lock())
+    }
+
+    /// The most latency the trigger can have ([`most_latency`]).
+    #[must_use]
+    pub fn most_latency(&self) -> u32 {
+        let rate = self.format.lock().0;
+        most_latency(rate, &self.control_latencies.lock())
+    }
+
     /// Free the chains that have come back. Returns how many.
     pub fn collect(&self) -> usize {
         self.collector.lock().collect()
@@ -363,6 +475,14 @@ impl TriggerController {
 }
 
 impl TriggerProcessor {
+    /// How late the sound and the notes are played: the latency granted,
+    /// or (run by hand) the values'. Never more than the lines hold.
+    fn delay(&self) -> u32 {
+        let (values, rate, _) = self.playing;
+        let delay = self.granted.unwrap_or_else(|| latency_of(&values, rate, &self.latencies));
+        delay.min(self.lines[0].len() as u32)
+    }
+
     /// Take new chains and values, as the block starts.
     fn follow(&mut self) {
         while let Some((chain, values)) = self.chains.pop() {
@@ -395,6 +515,17 @@ impl Processor for TriggerProcessor {
         PORTS
     }
 
+    /// The latency it plays at: the granted one in a graph, its values' by hand.
+    fn latency(&self) -> u32 {
+        self.delay()
+    }
+
+    /// The graph compensates `frames` from this block: the sound and the
+    /// notes move to it now.
+    fn compensate(&mut self, frames: u32) {
+        self.granted = Some(frames);
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         self.follow();
@@ -404,43 +535,54 @@ impl Processor for TriggerProcessor {
         let note_length = ((NOTE_LENGTH_MS * 0.001 * hz) as u32).max(1);
         let click_length = ((CLICK_LENGTH_MS * 0.001 * hz) as u32).max(1);
         let click_step = (core::f64::consts::TAU * CLICK_HZ / hz) as f32;
-        let (note, listen, confirmation) = (values.note(), values.listen(), values.confirmation(rate));
+        let (note, listen) = (values.note(), values.listen());
+        // How late a hit is found, and how late it's played.
+        let (found, delay) = (latency_of(&values, rate, &self.latencies), self.delay());
 
-        if let Some(midi) = outputs.get_mut::<Midi>(1) {
-            for owed in &mut self.owed {
-                match *owed {
-                    Some((at, owed_note)) if at < frames => {
-                        // A full buffer drops it: no worse than late.
-                        let _ = midi.push(MidiEvent::note_off(at, CHANNEL, owed_note));
-                        *owed = None;
+        // What was on its way: out now, or still later.
+        for slot in &mut self.pending {
+            match *slot {
+                Some(event) if event.at < frames => {
+                    if let Some(midi) = outputs.get_mut::<Midi>(1) {
+                        let _ = midi.push(event.event(event.at));
                     }
-                    Some((at, owed_note)) => *owed = Some((at - frames, owed_note)),
-                    None => {}
+                    *slot = None;
                 }
+                Some(event) => {
+                    *slot = Some(Pending {
+                        at: event.at - frames,
+                        ..event
+                    });
+                }
+                None => {}
             }
         }
         let Some(input) = inputs.get::<Audio>(0) else { return };
         if input.channels() == 0 {
             return;
         }
-        let frames = (frames as usize).min(input.frames());
+        let length = self.lines[0].len();
         let right_channel = 1.min(input.channels() - 1);
-        for k in 0..frames {
-            let left = f64::from(input.channel(0)[k]);
-            let right = f64::from(input.channel(right_channel)[k]);
-            if let Some(hit) = self.chain.detect_tick(left, right) {
-                let onset = (k as u32).saturating_sub(confirmation);
+        for k in 0..(frames as usize).min(input.frames()) {
+            let (left, right) = (input.channel(0)[k], input.channel(right_channel)[k]);
+            if let Some(hit) = self.chain.detect_tick(f64::from(left), f64::from(right)) {
+                // Its onset was `found` frames ago: played `delay` late, it
+                // lands here (or, while a longer latency waits for the
+                // graph, as soon as it can).
+                let at = (k as u32 + delay).saturating_sub(found);
                 let velocity = velocity(hit);
-                if let Some(midi) = outputs.get_mut::<Midi>(1) {
-                    // A full buffer drops a note: no worse than a late one.
-                    let _ = midi.push(MidiEvent::note_on(onset, CHANNEL, note, velocity));
-                    let off = onset + note_length;
-                    if off < block.frames {
-                        let _ = midi.push(MidiEvent::note_off(off, CHANNEL, note));
-                    } else if let Some(slot) = self.owed.iter_mut().find(|slot| slot.is_none()) {
-                        *slot = Some((off - block.frames, note));
-                    }
-                }
+                let on = Pending {
+                    at,
+                    note,
+                    velocity: Some(velocity),
+                };
+                let off = Pending {
+                    at: at + note_length,
+                    velocity: None,
+                    ..on
+                };
+                send(&mut self.pending, outputs.get_mut::<Midi>(1), on, frames);
+                send(&mut self.pending, outputs.get_mut::<Midi>(1), off, frames);
                 if listen {
                     self.click = Click {
                         left: click_length,
@@ -449,22 +591,30 @@ impl Processor for TriggerProcessor {
                     };
                 }
             }
-            if listen && let Some(out) = outputs.get_mut::<Audio>(0) {
-                // The sound muted, the click in its place, from the frame
-                // the hit was found.
-                let sample = self.click.next(click_step);
+            // The sound, or with Listen on the click in its place from the
+            // frame the hit was found, out as it was `delay` frames ago.
+            let sound = if listen {
+                let click = self.click.next(click_step);
+                [click, click]
+            } else {
+                [left, right]
+            };
+            let played = if length == 0 {
+                sound
+            } else {
+                let back = (self.at + length - delay as usize) % length;
+                let old = [self.lines[0][back], self.lines[1][back]];
+                self.lines[0][self.at] = sound[0];
+                self.lines[1][self.at] = sound[1];
+                self.at = (self.at + 1) % length;
+                if delay == 0 { sound } else { old }
+            };
+            if let Some(out) = outputs.get_mut::<Audio>(0) {
                 for channel in 0..out.channels() {
-                    if let Some(at) = out.channel_mut(channel).get_mut(k) {
-                        *at = sample;
+                    if let Some(sample) = out.channel_mut(channel).get_mut(k) {
+                        *sample = played[channel.min(1)];
                     }
                 }
-            }
-        }
-        if !listen && let Some(out) = outputs.get_mut::<Audio>(0) {
-            let frames = frames.min(out.frames());
-            for channel in 0..out.channels() {
-                let from = input.channel(channel.min(input.channels() - 1));
-                out.channel_mut(channel)[..frames].copy_from_slice(&from[..frames]);
             }
         }
     }

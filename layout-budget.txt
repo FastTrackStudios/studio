@@ -15,7 +15,7 @@
    3 amp-sim-engine
    5 analysis
    0 analysis-dsp
-  41 audio
+  42 audio
    3 audio-controls
   11 audio-device
    2 audio-device-conformance
@@ -36,7 +36,7 @@
    0 clap-extensions
    3 click-instrument
   16 color-palette
-  22 comp
+  26 comp
    3 comp-engine
   83 comping
    4 comping-dsp
@@ -65,8 +65,8 @@
    7 drum-trigger-dsp
    3 drum-trigger-engine
    0 drum-trigger-view
-  59 dsp-core
-  10 dynamics-dsp
+  60 dsp-core
+  14 dynamics-dsp
    0 dynamics-view
    6 edit-classes-dsp
    0 edit-plan-dsp
@@ -80,7 +80,7 @@
    0 engine
    3 engine-readings
    3 engraver
-  26 eq
+  30 eq
   20 eq-dsp
    3 eq-engine
    3 eq-view
@@ -90,7 +90,7 @@
   42 fixture
   12 fts-audio-ui
   39 fx-chain
-  12 gate
+  16 gate
    3 gate-engine
    0 gdtf
    3 golden-template
@@ -173,17 +173,17 @@
    2 multiband
    0 multiband-dsp
   15 music-catalog
-   6 nam
+   8 nam
    3 nam-engine
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
- 102 parameters
+ 107 parameters
   40 patch
    5 performance-meter
-  24 pitch
+  26 pitch
    0 pitch-detection-dsp
-  22 pitch-dsp
+  23 pitch-dsp
    3 pitch-engine
    4 placement-dsp
   10 plugin-core
@@ -197,8 +197,8 @@
    4 preset-browser
    3 preset-library
    1 pro-tools
- 126 processor
-  29 processor-conformance
+ 127 processor
+  30 processor-conformance
    1 progress-view
    2 progress-view-model
   23 project
@@ -285,7 +285,7 @@
    0 tempo-detect
   86 tempo-map
   14 theme
- 138 time
+ 139 time
    2 time-conformance
   82 timebase
    0 timecode
@@ -301,13 +301,15 @@
    8 transient
    7 transient-dsp
    3 transient-engine
-  21 transport
+  24 transport
    1 transport-bar
    2 transport-conformance
    3 transport-engine
    0 transport-fake
    5 transport-link
    0 transport-sync
+   5 unison
+   3 unison-engine
    0 valverig-nam
    5 video
    9 video-device

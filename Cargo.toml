@@ -333,6 +333,8 @@ transport-engine = { path = "features/project/transport/transport-engine" }
 transport-fake = { path = "features/project/transport/transport-fake" }
 transport-link = { path = "features/session/transport-link/transport-link" }
 transport-sync = { path = "features/session/transport-link/transport-sync" }
+unison = { path = "features/dsp/pitch/unison" }
+unison-engine = { path = "features/dsp/pitch/unison-engine" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 video = { path = "foundation/video" }
 video-device = { path = "features/engine/devices/video-device" }

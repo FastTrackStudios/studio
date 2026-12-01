@@ -250,7 +250,7 @@ fn a_lead_vocal_gets_its_returns() {
     }
     assert_eq!(session.sends("Vocals/Vox").len(), 12, "the lead feeds every return");
     assert_eq!(session.fx("Vocals/Vox FX/Delay/Slap"), [("FTS Delay".to_string(), true)]);
-    assert_eq!(session.fx("Vocals/Vox FX/Wide"), [], "the Unison is unavailable");
+    assert_eq!(session.fx("Vocals/Vox FX/Wide"), [("FTS Unison".to_string(), true)], "the Unison is the rewrite's (its return muted, as the old engine's was)");
     assert_eq!(session.sends("Vocals"), [("MIX BUS/VOX BUS/LEAD VOX BUS".into(), Tap::PostFader, 0)]);
 }
 

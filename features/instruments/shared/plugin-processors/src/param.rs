@@ -105,6 +105,21 @@ impl ParamSpec {
         }
     }
 
+    /// [`clamp`](Self::clamp) on an `f64`, kept in `f64`: narrowed, it is
+    /// what `clamp` gives for the narrowed value.
+    #[must_use]
+    pub fn clamp_exact(&self, value: f64) -> f64 {
+        let v = if value.is_nan() {
+            f64::from(self.default)
+        } else {
+            value.clamp(f64::from(self.min), f64::from(self.max))
+        };
+        match self.unit {
+            Unit::Choice(_) | Unit::Toggle => libm::round(v),
+            _ => v,
+        }
+    }
+
     /// The value as 0–1 along the range, on its taper.
     #[must_use]
     pub fn normalize(&self, value: f32) -> f32 {

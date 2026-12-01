@@ -11,8 +11,20 @@
 //!   over [`FADE_SECONDS`] (10 ms), a straight line, frame by frame; turning
 //!   it back on moves it back the same way. Wet changes move the same way,
 //!   so nothing steps. A bypassed effect keeps running (a reverb's tail
-//!   and an instrument's voices stay where they'd be) and keeps its
-//!   latency, so bypassing never moves the rest of the graph.
+//!   and an instrument's voices stay where they'd be).
+//! - **A bypassed slot adds no latency**, as the old engine's didn't
+//!   (`render/offline.rs`, `prime`: a disabled FX's latency isn't counted):
+//!   the assembly has the graph compensate 0 for it, and its effect's
+//!   again when it's turned back on, and the graph moves every path around
+//!   it on the block that happens, each faded ([`FADE_FRAMES`], as the old
+//!   engine's lines were), never cut. The slot's own dry line moves with it,
+//!   crossfaded over as long. A bypassed effect isn't told the 0: it keeps
+//!   the latency it was last given, and is told its own again when it's on.
+//! - **A latency that changes**: the slot is the processor the graph
+//!   compensates, so it hears [`Processor::compensate`] and passes it to
+//!   the effect; its dry line, made as long as the most latency the effect
+//!   can have ([`EffectSlot::with_most_latency`]), is read at the latency
+//!   granted.
 //! - Exactly the effect at full share, exactly the dry sound at none: the
 //!   mix is only worked out while the share is between.
 //!
@@ -24,7 +36,7 @@
 
 use std::sync::{
     Arc,
-    atomic::{AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use audio::Audio;
@@ -35,11 +47,16 @@ use time::{Block, SampleRate};
 /// How long bypassing (and a wet change) takes, in seconds.
 pub const FADE_SECONDS: f64 = 0.01;
 
+/// How long the dry line's move to another latency is crossfaded, frames
+/// (the graph's lines', the old engine's: Ardour's `FADE_LEN`).
+pub const FADE_FRAMES: usize = 128;
+
 /// What the slot is told: how much of the effect is heard, 0 to 1 (its
 /// wet, or 0 while bypassed).
 #[derive(Clone)]
 pub struct EffectSlotController {
     share: Arc<AtomicU32>,
+    bypassed: Arc<AtomicBool>,
 }
 
 impl EffectSlotController {
@@ -47,6 +64,7 @@ impl EffectSlotController {
     pub fn follow(&self, enabled: bool, wet: f64) {
         let share = if enabled { wet.clamp(0.0, 1.0) as f32 } else { 0.0 };
         self.share.store(share.to_bits(), Ordering::Relaxed);
+        self.bypassed.store(!enabled, Ordering::Relaxed);
     }
 }
 
@@ -54,6 +72,7 @@ impl EffectSlotController {
 pub struct EffectSlot {
     effect: Box<dyn Processor>,
     share: Arc<AtomicU32>,
+    bypassed: Arc<AtomicBool>,
     /// The share heard on the last frame.
     now: f32,
     /// How far the share moves in a frame.
@@ -61,9 +80,15 @@ pub struct EffectSlot {
     /// Which input is the sound in, and which output the sound out.
     sound_in: Option<usize>,
     sound_out: Option<usize>,
-    /// The dry sound, one line per channel, the effect's latency long.
+    /// The dry sound, one ring per channel, as long as the most latency
+    /// the effect can have…
     lines: Vec<Vec<f32>>,
     at: usize,
+    /// …read this far back: the latency compensated now…
+    delay: usize,
+    /// …crossfaded from this far back over the frames left, after a move.
+    was: usize,
+    fading: usize,
 }
 
 /// Where the port called `name`, of sound, sits among the ports facing
@@ -77,11 +102,29 @@ impl EffectSlot {
     /// `effect` in a slot at `rate`, for up to `channels` channels, its
     /// share starting at `enabled` and `wet` (no fade at the start).
     pub fn new(effect: Box<dyn Processor>, rate: SampleRate, channels: u16, enabled: bool, wet: f64) -> (EffectSlotController, EffectSlot) {
+        let most = effect.latency();
+        EffectSlot::with_most_latency(effect, rate, channels, enabled, wet, most)
+    }
+
+    /// As [`new`](Self::new), for an effect whose latency can change while it
+    /// plays, up to `most` frames: the dry line is made that long, so a
+    /// change never allocates.
+    pub fn with_most_latency(
+        effect: Box<dyn Processor>,
+        rate: SampleRate,
+        channels: u16,
+        enabled: bool,
+        wet: f64,
+        most: u32,
+    ) -> (EffectSlotController, EffectSlot) {
         let controller = EffectSlotController {
             share: Arc::new(AtomicU32::new(0)),
+            bypassed: Arc::new(AtomicBool::new(!enabled)),
         };
         controller.follow(enabled, wet);
-        let latency = effect.latency() as usize;
+        let latency = (most as usize).max(effect.latency() as usize);
+        // Bypassed, it starts adding none.
+        let delay = if enabled { effect.latency() as usize } else { 0 };
         let ports = effect.ports();
         let slot = EffectSlot {
             sound_in: sound_port(ports, Direction::Input, "in"),
@@ -90,7 +133,11 @@ impl EffectSlot {
             step: (1.0 / (FADE_SECONDS * f64::from(rate.hz()))).min(1.0) as f32,
             lines: (0..channels).map(|_| vec![0.0; latency]).collect(),
             at: 0,
+            delay,
+            was: delay,
+            fading: 0,
             share: controller.share.clone(),
+            bypassed: controller.bypassed.clone(),
             effect,
         };
         (controller, slot)
@@ -106,8 +153,25 @@ impl Processor for EffectSlot {
         self.effect.ports()
     }
 
+    /// The latency compensated for it: its effect's, or none while it's
+    /// bypassed.
     fn latency(&self) -> u32 {
-        self.effect.latency()
+        self.delay as u32
+    }
+
+    /// The graph compensates `frames` from this block: the dry sound moves
+    /// to it (crossfaded), and the effect too unless it's bypassed (a
+    /// bypassed slot's 0 isn't its effect's latency).
+    fn compensate(&mut self, frames: u32) {
+        if !self.bypassed.load(Ordering::Relaxed) {
+            self.effect.compensate(frames);
+        }
+        let delay = (frames as usize).min(self.lines.first().map_or(0, Vec::len));
+        if delay != self.delay {
+            self.was = self.delay;
+            self.delay = delay;
+            self.fading = FADE_FRAMES;
+        }
     }
 
     /// One block. Real-time safe.
@@ -134,9 +198,16 @@ impl Processor for EffectSlot {
                 let delayed = if length == 0 {
                     input
                 } else {
-                    let old = line[self.at];
+                    let read = |delay: usize| if delay == 0 { input } else { line[(self.at + length - delay) % length] };
+                    let (now, then) = (read(self.delay), read(self.was));
                     line[self.at] = input;
-                    old
+                    if self.fading > 0 {
+                        // From the old read position to the new, a straight line.
+                        let g = (FADE_FRAMES - self.fading + 1) as f32 / (FADE_FRAMES + 1) as f32;
+                        then + (now - then) * g
+                    } else {
+                        now
+                    }
                 };
                 if settled || share == 1.0 {
                     continue;
@@ -147,6 +218,7 @@ impl Processor for EffectSlot {
             if length > 0 {
                 self.at = (self.at + 1) % length;
             }
+            self.fading = self.fading.saturating_sub(1);
         }
     }
 }

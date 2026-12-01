@@ -34,7 +34,11 @@ mod effects;
 mod mixdown;
 mod prepare;
 
-pub use effects::{EffectStatus, Hosting, Unmade};
+pub use effects::{EffectStatus, Hosting, Made, Making, Unmade};
+/// The registry of built-in effects: what each is, and making one alone (for tests that sweep them all).
+pub mod registry {
+    pub use crate::effects::{BLOCKS, ENGINES, built_ins, make, one_block};
+}
 
 use architect::{Traced, rt::BlockStats};
 use audio::{Audio, AudioBuffer};
@@ -45,7 +49,7 @@ use midi_item::{MidiItemAction, MidiItemError};
 use audio_item_document::AudioItemDocument;
 use audio_item_player::AudioItems;
 use effect_slot::{EffectSlot, EffectSlotController};
-use fx_chain::{ParamValue, Slot, SlotId};
+use fx_chain::{Slot, SlotId};
 use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::GraphController;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
@@ -333,6 +337,8 @@ struct Mix {
     /// The master's fader, into the outlet.
     master: TrackFaderController,
     faders: BTreeMap<TrackId, TrackFaderController>,
+    /// Each send's level and pan, applied (a fader of its own).
+    sends: BTreeMap<routing::SendId, TrackFaderController>,
     players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
     /// What lighting items play against (the patch, fixture types, the
     /// show's cue lists), set from the project before players follow.
@@ -359,7 +365,12 @@ struct EffectNode {
     made: Slot,
     /// Bypass and wet; none for an effect that couldn't be made.
     controller: Option<EffectSlotController>,
-    parameters: Box<dyn Fn(&[ParamValue]) + Send + Sync>,
+    parameters: effects::Parameters,
+    /// Its effect's latency (as its values last asked): what the graph
+    /// compensates while the slot is on; none while it's bypassed.
+    latency: u32,
+    /// Frees what its audio side has finished with (on the report timer).
+    collect: effects::Collect,
     /// Its hosted instance, released when the slot goes.
     instance: Option<InstanceId>,
     status: EffectStatus,
@@ -531,6 +542,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         nodes,
         master,
         faders: BTreeMap::new(),
+        sends: BTreeMap::new(),
         players: BTreeMap::new(),
         rate: config.rate,
         effects: BTreeMap::new(),
@@ -630,7 +642,16 @@ impl Mix {
             .collect();
         let hosting = self.hosting.as_ref();
         let takes = |slot: &Slot| Some(effects::takes(slot, hosting));
-        let next = project_graph::describe(project, &Makes { players: &plays, effect: &takes });
+        let next = project_graph::describe(
+            project,
+            &Makes {
+                players: &plays,
+                effect: &takes,
+                timeline: &effects::timeline,
+                midi_out: &effects::midi_out,
+                key_in: &effects::key_in,
+            },
+        );
         // A slot given another effect (or state) is made again.
         let remade: Vec<Role> = self
             .effects
@@ -669,15 +690,34 @@ impl Mix {
         for (id, fader) in &self.faders {
             fader.follow(project.mixer.mix(&project.tracks, &project.routing, *id));
         }
+        for (id, send) in &self.sends {
+            send.follow(send_mix(project, *id));
+        }
         for (id, node) in &mut self.effects {
             let Some((_, slot)) = project.fx.slot(*id) else { continue };
             if let Some(controller) = &node.controller {
                 controller.follow(slot.enabled, slot.wet);
             }
             if slot.params != node.made.params {
-                (node.parameters)(&slot.params);
+                if let Some(latency) = (node.parameters)(&slot.params) {
+                    node.latency = latency;
+                }
                 node.made.params.clone_from(&slot.params);
             }
+            // The latency compensated for the slot: its effect's while it's
+            // on, none while it's bypassed (the old engine's rule). A change
+            // is compensated from the commit below, the slot and the paths
+            // around it moving on the same block.
+            let compensated = if slot.enabled { node.latency } else { 0 };
+            if let Some(at) = self.nodes.get(&Role::Effect(*id))
+                && self.graph.latency_of(*at) != Some(compensated)
+                && self.graph.set_latency(*at, compensated).is_ok()
+            {
+                self.uncommitted = true;
+            }
+        }
+        if self.uncommitted && self.graph.commit().is_ok() {
+            self.uncommitted = false;
         }
         let song = Song {
             tempo: &project.tempo,
@@ -735,6 +775,9 @@ impl Mix {
                     }
                 }
                 Role::LightingOutlet => self.lights.set(None),
+                Role::Send(send) => {
+                    self.sends.remove(&send);
+                }
                 Role::Transport | Role::Metronome | Role::Master | Role::Outlet | Role::MidiOutlet(_) | Role::Click(_) | Role::VideoOutlet(_) => {}
             }
         }
@@ -755,6 +798,11 @@ impl Mix {
             Role::Fader(track) => {
                 let (fader, processor) = TrackFader::pair(mixer::Mix::SILENT);
                 self.faders.insert(track, fader);
+                self.graph.add(processor)
+            }
+            Role::Send(send) => {
+                let (fader, processor) = TrackFader::pair(send_mix(project, send));
+                self.sends.insert(send, fader);
                 self.graph.add(processor)
             }
             Role::Player { track, kind } => {
@@ -788,15 +836,19 @@ impl Mix {
                 };
                 let (processor, node) = match effects::make(slot, hosting, making) {
                     Ok(made) => {
-                        let (controller, processor) = EffectSlot::new(made.processor, self.rate, self.channels, slot.enabled, slot.wet);
+                        let latency = processor::Processor::latency(&*made.processor);
+                        let (controller, processor) =
+                            EffectSlot::with_most_latency(made.processor, self.rate, self.channels, slot.enabled, slot.wet, made.most_latency);
                         let status = EffectStatus::Ready {
                             name: processor::Processor::name(&processor),
-                            latency: processor::Processor::latency(&processor),
+                            latency,
                         };
                         (Box::new(processor) as Box<dyn processor::Processor>, EffectNode {
                             made: Slot { params: Vec::new(), ..slot.clone() },
                             controller: Some(controller),
                             parameters: made.parameters,
+                            latency,
+                            collect: made.collect,
                             instance: made.instance,
                             status,
                         })
@@ -806,7 +858,9 @@ impl Mix {
                         (effects::unavailable(effects::takes(slot, hosting)), EffectNode {
                             made: slot.clone(),
                             controller: None,
-                            parameters: Box::new(|_| {}),
+                            parameters: Box::new(|_| None),
+                            latency: 0,
+                            collect: Box::new(|| {}),
                             instance: None,
                             status: EffectStatus::Unavailable { why },
                         })
@@ -1581,6 +1635,9 @@ impl Engine {
     pub fn report(&self) {
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.graph.collect();
+        for effect in mix.effects.values() {
+            (effect.collect)();
+        }
         mix.graph.report();
         drop(mix);
         let status = self.device_status();
@@ -1629,6 +1686,18 @@ impl Engine {
             mix.uncommitted = false;
         }
         Ok(())
+    }
+
+    /// How late the graph's output is behind its sources, frames: the
+    /// latency it compensates (its effects' that aren't bypassed, along the
+    /// longest path), as the project now has it.
+    ///
+    /// # Errors
+    ///
+    /// The graph couldn't take the project's latest changes.
+    pub fn latency(&self) -> Result<u32, GraphError> {
+        self.commit()?;
+        Ok(self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.latency())
     }
 
     /// Render the next `frames` frames into `samples`, interleaved. With
@@ -1696,6 +1765,20 @@ impl Engine {
         offline_device::write_wav(&rendered, &mut wav)?;
         Ok(wav.into_inner())
     }
+}
+
+/// A send's level and pan as a fader applies them, by the old engine's
+/// rule (`render/node.rs`, `sends`): its gain panned by the balance law,
+/// turned over if its polarity is; silent while it's muted or its track
+/// plays nothing under a solo (the old engine ran no sends of a track it
+/// skipped).
+fn send_mix(project: &ProjectState, id: routing::SendId) -> mixer::Mix {
+    let Some(send) = project.routing.send(id) else { return mixer::Mix::SILENT };
+    if send.muted || project.mixer.pass(&project.tracks, &project.routing, send.from) == mixer::Pass::Off {
+        return mixer::Mix::SILENT;
+    }
+    let sign = if send.inverted { -1.0 } else { 1.0 };
+    mixer::Mix::of(sign * send.gain, send.pan)
 }
 
 /// A refusal of [`Engine::execute`], naming its contract.
