@@ -7,15 +7,26 @@
 //! it was due by the device's own count of frames. Every error the driver
 //! reports while running counts as an xrun.
 //!
+//! Inputs (`Config::inputs` above 0) are the default input device, opened
+//! beside the output at the same rate (none, or one that can't run at that
+//! rate, leaves them silent and unnamed; the output plays regardless): its callback pushes what it hears
+//! into a lock-free ring ([`Inlet`]), and each block takes its frames from
+//! there before the engine is called, deinterleaved. A frame missing when a
+//! block is due is handed over silent, and one that finds the ring full is
+//! dropped; both are counted ([`Status::input_dropped`]), never hidden.
+//! The latencies are measured from cpal's timestamps: output, from the
+//! callback to when its buffer is played; input, from when the sound was
+//! captured to when its callback ran, plus what waits in the ring.
+//!
 //! A cpal stream can't move between threads on every platform, so it lives
 //! on a thread of its own, which closes it when the [`SoundCard`] is
 //! dropped. No test opens a real device: the parts that don't need one
-//! ([`Interleaver`]) are tested by hand.
+//! ([`Interleaver`], [`Inlet`]) are tested by hand.
 
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
         mpsc,
     },
     thread,
@@ -23,7 +34,7 @@ use std::{
 };
 
 use audio::AudioBuffer;
-use audio_device::{AudioDevice, Callback, Config, DeviceError, Status};
+use audio_device::{AudioDevice, Callback, Config, DeviceError, Latency, Status};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use time::Block;
 
@@ -33,6 +44,9 @@ pub struct SoundCard {
     config: Option<Config>,
     frames: Arc<AtomicU64>,
     xruns: Arc<AtomicU64>,
+    measured: Arc<Measured>,
+    /// The input device's name and how many channels it has, once open.
+    input: Option<(String, u16)>,
     /// Dropping it ends the thread that holds the stream, which closes it.
     close: Option<mpsc::Sender<()>>,
 }
@@ -57,8 +71,13 @@ impl AudioDevice for SoundCard {
         }
         let (opened, result) = mpsc::channel();
         let (close, closed) = mpsc::channel::<()>();
-        let mut interleaver = Interleaver::new(config, callback, self.frames.clone());
+        let measured = self.measured.clone();
+        // Room for four blocks of input waiting: what the two streams'
+        // callbacks drifting apart can need.
+        let (into_ring, inlet) = Inlet::new(config, measured.clone());
+        let mut interleaver = Interleaver::new(config, callback, self.frames.clone()).with_inlet(inlet);
         let xruns = self.xruns.clone();
+        let input_xruns = self.xruns.clone();
         thread::Builder::new()
             .name("sound card".into())
             .spawn(move || {
@@ -70,8 +89,13 @@ impl AudioDevice for SoundCard {
                         buffer_size: cpal::BufferSize::Fixed(config.block_frames),
                     };
                     let started = Instant::now();
-                    let data =
-                        move |out: &mut [f32], _: &cpal::OutputCallbackInfo| interleaver.fill(out, started.elapsed().as_nanos() as u64);
+                    let rate = config.rate.hz();
+                    let output_latency = measured.clone();
+                    let data = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                        let stamp = info.timestamp();
+                        output_latency.output.store(frames_in(stamp.playback.duration_since(stamp.callback), rate), Relaxed);
+                        interleaver.fill(out, started.elapsed().as_nanos() as u64);
+                    };
                     let error = move |_: cpal::Error| {
                         xruns.fetch_add(1, Relaxed);
                     };
@@ -85,15 +109,23 @@ impl AudioDevice for SoundCard {
                             _ => DeviceError::Driver(why.to_string()),
                         })?;
                     stream.play().map_err(|why| DeviceError::Driver(why.to_string()))?;
-                    Ok(stream)
+                    // No input device, or one that can't run at the output's
+                    // rate, leaves the inputs silent (no names): the output
+                    // still plays.
+                    let input = match config.inputs {
+                        0 => None,
+                        _ => open_input(config, into_ring, measured, input_xruns).ok(),
+                    };
+                    Ok((stream, input))
                 });
                 match stream {
-                    Ok(stream) => {
+                    Ok((stream, input)) => {
                         // The opener waits for this answer, so it's still listening.
-                        let _ = opened.send(Ok(()));
-                        // Hold the stream until the sound card is dropped (its
+                        let _ = opened.send(Ok(input.as_ref().map(|(_, name, channels)| (name.clone(), *channels))));
+                        // Hold the streams until the sound card is dropped (its
                         // sender going away ends the wait, as an error).
                         let _ = closed.recv();
+                        drop(input);
                         drop(stream);
                     }
                     // As above: the opener is waiting for this.
@@ -103,7 +135,7 @@ impl AudioDevice for SoundCard {
                 }
             })
             .map_err(|why| DeviceError::Driver(why.to_string()))?;
-        result
+        self.input = result
             .recv()
             .map_err(|_| DeviceError::Driver("the sound card's thread stopped".into()))??;
         self.config = Some(config);
@@ -116,7 +148,124 @@ impl AudioDevice for SoundCard {
             config: self.config,
             frames: self.frames.load(Relaxed),
             xruns: self.xruns.load(Relaxed),
+            latency: Latency {
+                input_frames: self.measured.input.load(Relaxed) + self.measured.waiting.load(Relaxed),
+                output_frames: self.measured.output.load(Relaxed),
+            },
+            input_dropped: self.measured.dropped.load(Relaxed),
         }
+    }
+
+    fn input_names(&self) -> Vec<String> {
+        let Some((name, channels)) = &self.input else { return Vec::new() };
+        let opened = self.config.map_or(0, |config| config.inputs).min(*channels);
+        (1..=opened).map(|n| format!("{name} {n}")).collect()
+    }
+}
+
+/// What the streams measure, read by the status.
+#[derive(Default)]
+struct Measured {
+    /// Frames from the callback to playback, last measured.
+    output: AtomicU32,
+    /// Frames from capture to the input callback, last measured.
+    input: AtomicU32,
+    /// Frames waiting in the input ring when the last block took its own.
+    waiting: AtomicU32,
+    /// Input frames dropped or missing.
+    dropped: AtomicU64,
+}
+
+fn frames_in(duration: std::time::Duration, rate: u32) -> u32 {
+    u32::try_from(duration.as_nanos() * u128::from(rate) / 1_000_000_000).unwrap_or(u32::MAX)
+}
+
+/// The default input device opened at the output's rate, pushing into
+/// `ring`; the stream, its name and its channel count.
+fn open_input(
+    config: Config,
+    mut ring: rtrb::Producer<f32>,
+    measured: Arc<Measured>,
+    xruns: Arc<AtomicU64>,
+) -> Result<(cpal::Stream, String, u16), DeviceError> {
+    let device = cpal::default_host().default_input_device().ok_or(DeviceError::NoInput)?;
+    let name = device.description().map_or_else(|_| "input".into(), |about| about.to_string());
+    let channels = device.default_input_config().map_err(|why| DeviceError::Driver(why.to_string()))?.channels();
+    let wanted = cpal::StreamConfig {
+        channels,
+        sample_rate: config.rate.hz(),
+        buffer_size: cpal::BufferSize::Default,
+    };
+    let rate = config.rate.hz();
+    let (inputs, device_channels) = (usize::from(config.inputs), usize::from(channels.max(1)));
+    let data = move |heard: &[f32], info: &cpal::InputCallbackInfo| {
+        let stamp = info.timestamp();
+        measured.input.store(frames_in(stamp.callback.duration_since(stamp.capture), rate), Relaxed);
+        // The ring holds frames of the engine's input channels, interleaved.
+        for frame in heard.chunks_exact(device_channels) {
+            if ring.slots() < inputs {
+                measured.dropped.fetch_add(1, Relaxed);
+                continue;
+            }
+            for channel in 0..inputs {
+                let _ = ring.push(frame.get(channel).copied().unwrap_or(0.0));
+            }
+        }
+    };
+    let error = move |_: cpal::Error| {
+        xruns.fetch_add(1, Relaxed);
+    };
+    let stream = device
+        .build_input_stream(wanted, data, error, None)
+        .map_err(|why| match why.kind() {
+            cpal::ErrorKind::UnsupportedConfig => DeviceError::Unsupported {
+                hz: config.rate.hz(),
+                channels,
+            },
+            _ => DeviceError::Driver(why.to_string()),
+        })?;
+    stream.play().map_err(|why| DeviceError::Driver(why.to_string()))?;
+    Ok((stream, name, channels))
+}
+
+/// The real-time end of the input ring: each block's frames taken from it,
+/// deinterleaved into the input buffer the engine is handed.
+pub struct Inlet {
+    ring: rtrb::Consumer<f32>,
+    inputs: usize,
+    measured: Arc<Measured>,
+}
+
+impl Inlet {
+    /// The ring (its producer for the input stream) and its real-time end,
+    /// with room for four blocks.
+    fn new(config: Config, measured: Arc<Measured>) -> (rtrb::Producer<f32>, Inlet) {
+        let inputs = usize::from(config.inputs);
+        let (producer, ring) = rtrb::RingBuffer::new((4 * config.block_frames as usize * inputs).max(1));
+        (producer, Inlet { ring, inputs, measured })
+    }
+
+    /// The next `frames` of input into `input`; what isn't there is silent
+    /// and counted. Real-time safe.
+    pub fn take(&mut self, frames: u32, input: &mut AudioBuffer) {
+        let frames = frames as usize;
+        for channel in input.channels_mut() {
+            channel[..frames].fill(0.0);
+        }
+        if self.inputs == 0 {
+            return;
+        }
+        let have = (self.ring.slots() / self.inputs).min(frames);
+        for frame in 0..have {
+            for channel in 0..self.inputs {
+                let sample = self.ring.pop().unwrap_or(0.0);
+                if let Some(to) = input.channels_mut().nth(channel) {
+                    to[frame] = sample;
+                }
+            }
+        }
+        self.measured.dropped.fetch_add((frames - have) as u64, Relaxed);
+        self.measured.waiting.store((self.ring.slots() / self.inputs) as u32, Relaxed);
     }
 }
 
@@ -126,6 +275,8 @@ pub struct Interleaver {
     config: Config,
     callback: Box<dyn Callback>,
     block: AudioBuffer,
+    input: AudioBuffer,
+    inlet: Option<Inlet>,
     /// Frames asked for so far: the device's clock, shared with the status.
     frames: Arc<AtomicU64>,
 }
@@ -135,9 +286,16 @@ impl Interleaver {
         Self {
             config,
             block: AudioBuffer::new(config.channels, config.block_frames),
+            input: AudioBuffer::new(config.inputs, config.block_frames),
+            inlet: None,
             callback,
             frames,
         }
+    }
+
+    /// Each block's input taken from `inlet`.
+    pub fn with_inlet(self, inlet: Inlet) -> Self {
+        Self { inlet: Some(inlet), ..self }
     }
 
     /// Fill `out` (interleaved, every channel), woken `now_nanos` after the
@@ -150,8 +308,11 @@ impl Interleaver {
         let mut late = now_nanos.saturating_sub(due);
         for chunk in out.chunks_mut(channels * self.config.block_frames as usize) {
             let frames = (chunk.len() / channels) as u32;
+            if let Some(inlet) = &mut self.inlet {
+                inlet.take(frames, &mut self.input);
+            }
             self.callback
-                .block(&Block::new(clock, frames, self.config.rate), late, &mut self.block);
+                .block(&Block::new(clock, frames, self.config.rate), late, &self.input, &mut self.block);
             for (n, frame) in chunk.chunks_exact_mut(channels).enumerate() {
                 for (channel, sample) in frame.iter_mut().enumerate() {
                     *sample = self.block.channel(channel).get(n).copied().unwrap_or(0.0);
@@ -174,12 +335,13 @@ mod tests {
         rate: SampleRate::constant(48_000),
         block_frames: 4,
         channels: 2,
+        inputs: 1,
     };
 
     /// Plays frame `n` of the clock as `n` on the left and `-n` on the
     /// right, and records each block's start, length and lateness.
     fn ramp(seen: Arc<std::sync::Mutex<Vec<(u64, u32, u64)>>>) -> Box<dyn Callback> {
-        Box::new(move |block: &Block, late: u64, out: &mut AudioBuffer| {
+        Box::new(move |block: &Block, late: u64, _: &AudioBuffer, out: &mut AudioBuffer| {
             seen.lock().unwrap().push((block.start, block.frames, late));
             for n in 0..block.frames as usize {
                 let at = (block.start + n as u64) as f32;
@@ -201,6 +363,25 @@ mod tests {
         let mut next = [0.0; 2];
         interleaver.fill(&mut next, 1_000_000);
         assert_eq!(next, [10.0, -10.0], "the clock carries on");
+    }
+
+    #[test]
+    fn input_waiting_in_the_ring_is_handed_over_and_what_is_missing_is_silent_and_counted() {
+        let measured = Arc::new(Measured::default());
+        let (mut ring, mut inlet) = Inlet::new(CONFIG, measured.clone());
+        for sample in [1.0, 2.0, 3.0] {
+            ring.push(sample).unwrap();
+        }
+        let mut input = AudioBuffer::new(1, 4);
+        inlet.take(4, &mut input);
+        assert_eq!(input.channel(0), [1.0, 2.0, 3.0, 0.0]);
+        assert_eq!(measured.dropped.load(Relaxed), 1, "the missing frame is counted");
+        for sample in [4.0, 5.0, 6.0, 7.0, 8.0] {
+            ring.push(sample).unwrap();
+        }
+        inlet.take(4, &mut input);
+        assert_eq!(input.channel(0), [4.0, 5.0, 6.0, 7.0]);
+        assert_eq!(measured.waiting.load(Relaxed), 1, "one frame waits: part of the input latency");
     }
 
     #[test]

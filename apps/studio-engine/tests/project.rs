@@ -329,6 +329,8 @@ fn every_processor_shows_in_the_meters_timed_every_block_with_its_latency() {
             "graph",
             "transport",
             "metronome",
+            // Follows the transport: what's recorded and monitored.
+            "recorder",
             "audio items",
             "track fader",
             "audio items",

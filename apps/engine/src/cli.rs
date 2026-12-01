@@ -89,6 +89,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["play"] => act(json!({ "action": "play" })),
         ["stop"] => act(json!({ "action": "stop" })),
+        // The armed tracks from the playhead; `stop` ends it, the takes in.
+        ["record"] => act(json!({ "action": "recorder.start_recording" })),
         ["seek", seconds] => act(json!({ "action": "seek", "seconds": seconds.parse::<f64>().map_err(|_| format!("{seconds} isn't a number of seconds"))? })),
         ["do", name, ..] => act(action(name, args.get(2..).unwrap_or_default())),
         ["new", folder] => {
@@ -183,6 +185,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("rendered {seconds} s to {out} in {:.1} ms ({:.0}× real time)", micros / 1_000.0, seconds * 1e6 / micros.max(1.0));
             Ok(())
         }
-        _ => Err("usage: engine [serve] | play | stop | seek <seconds> | status | stats | new <folder> | open <folder|song.rpp|song.json> [--prepare] | save | import <file.session> | render [--seconds <n>] --out <file.wav> | do <action> [field=value…] | actions".into()),
+        _ => Err("usage: engine [serve] | play | record | stop | seek <seconds> | status | stats | new <folder> | open <folder|song.rpp|song.json> [--prepare] | save | import <file.session> | render [--seconds <n>] --out <file.wav> | do <action> [field=value…] | actions".into()),
     }
 }

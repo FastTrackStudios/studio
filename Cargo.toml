@@ -242,6 +242,7 @@ project-file-conformance = { path = "features/project/project-file/project-file-
 project-file-fake = { path = "features/project/project-file/project-file-fake" }
 project-graph = { path = "features/engine/graph/project-graph" }
 quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
+recorder = { path = "features/project/recording/recorder" }
 recording = { path = "features/project/recording/recording" }
 render = { path = "features/project/render/render" }
 render-ahead = { path = "features/engine/render-ahead/render-ahead" }

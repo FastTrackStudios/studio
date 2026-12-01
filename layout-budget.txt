@@ -15,12 +15,12 @@
    3 amp-sim-engine
    5 analysis
    0 analysis-dsp
-  44 audio
+  45 audio
    7 audio-controls
   11 audio-device
    2 audio-device-conformance
    0 audio-files
-  19 audio-item
+  20 audio-item
    3 audio-item-document
    3 audio-item-player
   30 automation
@@ -39,7 +39,7 @@
   18 color-palette
   26 comp
    3 comp-engine
-  82 comping
+  83 comping
    4 comping-dsp
    4 components
    5 control-surface
@@ -107,7 +107,7 @@
    0 history-fake
    4 hits-dsp
    1 interchange
-  80 item
+  81 item
    3 job-board
    9 jobs
    2 jobs-conformance
@@ -144,7 +144,7 @@
    4 mackie-control
    9 macro-modulation
   47 marker
-  22 media
+  23 media
    1 media-conformance
    3 media-store
    6 media-streaming
@@ -155,20 +155,20 @@
    4 mic-modeling-dsp
    3 mic-modeling-engine
    0 mic-modeling-view
-  19 midi
+  20 midi
    8 midi-conventions
    7 midi-device
    2 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-  15 midi-item
+  16 midi-item
    3 midi-item-document
    3 midi-item-player
    3 midi-ports
    4 midi-sync
   31 mix-snapshot
   30 mix-variants
-  36 mixer
+  37 mixer
    6 mixer-view
    9 mixer-view-model
   16 modulation
@@ -202,8 +202,8 @@
    4 preset-browser
    3 preset-library
    1 pro-tools
- 131 processor
-  33 processor-conformance
+ 132 processor
+  34 processor-conformance
    6 progress-view
    7 progress-view-model
   29 project
@@ -216,7 +216,8 @@
    0 project-file-fake
    3 project-graph
    4 quantize-dsp
-  30 recording
+   3 recorder
+  31 recording
   33 render
   33 render-ahead
    3 render-conformance
@@ -227,7 +228,7 @@
    3 reverb-engine
    0 reverb-view
    4 room
-  38 routing
+  39 routing
    6 rpp
    4 rpp-to-project
   13 sample-stream
@@ -290,26 +291,26 @@
    3 system-clock
    8 telemetry
    0 tempo-detect
-  85 tempo-map
+  86 tempo-map
    2 test-plugins
   14 theme
- 143 time
+ 144 time
    2 time-conformance
-  81 timebase
+  82 timebase
    5 timecode
   23 timeline
    1 timeline-editing
    0 timeline-state
    5 timeline-view
    7 timeline-view-model
-  97 track
+  98 track
    2 track-conformance
    3 track-fader
    4 track-template
    8 transient
    7 transient-dsp
    3 transient-engine
-  31 transport
+  32 transport
    6 transport-bar
    2 transport-conformance
    3 transport-engine
