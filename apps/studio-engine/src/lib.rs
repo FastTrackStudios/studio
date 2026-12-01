@@ -113,6 +113,13 @@ pub struct Config {
     /// The longest block: the device's buffer, and what the graph is sized for.
     pub block_frames: u32,
     pub channels: u16,
+    /// Input channels opened beside the output, for recording (none there:
+    /// silent).
+    pub inputs: u16,
+    /// Offline only: the inputs hear the output this late (split as the
+    /// device reports it), a cable from outputs to inputs, so recording is
+    /// tested with no sound card. `None`: silent inputs.
+    pub loopback: Option<audio_device::Latency>,
     pub bpm: f64,
     /// The most processors the graph holds: a fader per track, a player per
     /// kind of item a track holds, a MIDI outlet per track holding MIDI, and a few.
@@ -128,6 +135,8 @@ impl Default for Config {
             rate: SampleRate::constant(48_000),
             block_frames: 256,
             channels: 2,
+            inputs: 2,
+            loopback: None,
             bpm: 120.0,
             capacity: 512,
             dmx: DmxOutput::Off,
@@ -509,7 +518,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         .expect("the engine's own graph is a valid graph");
     let outlet = nodes[&Role::Outlet];
 
-    let callback = move |block: &Block, late_nanos: u64, out: &mut AudioBuffer| {
+    let callback = move |block: &Block, late_nanos: u64, _input: &AudioBuffer, out: &mut AudioBuffer| {
         player.woke_late(late_nanos, block.budget_nanos());
         // Never too long: the device's blocks are at most the graph's longest.
         let _ = player.process_into::<Audio>(block, outlet, out);
@@ -518,10 +527,15 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         rate: config.rate,
         block_frames: config.block_frames,
         channels: config.channels,
+        inputs: config.inputs,
     };
-    let mut device = match config.output {
-        Output::SoundCard => Device::SoundCard(SoundCard::new()),
-        Output::Offline => Device::Offline(OfflineDevice::new()),
+    let mut device = match (config.output, config.loopback) {
+        (Output::SoundCard, _) => Device::SoundCard(SoundCard::new()),
+        (Output::Offline, None) => Device::Offline(OfflineDevice::new()),
+        (Output::Offline, Some(latency)) => Device::Offline(OfflineDevice::with_input(
+            offline_device::Microphone::loopback(latency.input_frames + latency.output_frames),
+            latency,
+        )),
     };
     match &mut device {
         Device::SoundCard(card) => card.open(device_config, Box::new(callback))?,
@@ -1879,6 +1893,7 @@ impl Engine {
                 rate: self.config.rate,
                 block_frames: self.config.block_frames,
                 channels: self.config.channels,
+                inputs: 0,
             },
             start: 0,
             samples,

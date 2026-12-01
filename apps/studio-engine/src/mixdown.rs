@@ -162,8 +162,11 @@ impl Mixdown for EngineMixdown {
 
     fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String> {
         let state = self.project.state();
+        // A copy hears nothing: it renders what's in the song.
         let copy = crate::start(Config {
             output: Output::Offline,
+            inputs: 0,
+            loopback: None,
             ..self.config
         })
         .map_err(|why| why.to_string())?;
