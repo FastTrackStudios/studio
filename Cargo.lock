@@ -14020,18 +14020,47 @@ dependencies = [
 [[package]]
 name = "setlist"
 version = "0.1.0"
+dependencies = [
+ "architect",
+ "schemars",
+ "serde",
+ "serde_json",
+ "song",
+ "song-key",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "setlist-conformance"
 version = "0.1.0"
+dependencies = [
+ "setlist",
+ "song",
+ "song-key",
+]
 
 [[package]]
 name = "setlist-fake"
 version = "0.1.0"
+dependencies = [
+ "setlist",
+ "setlist-conformance",
+ "song",
+]
 
 [[package]]
 name = "setlist-files"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "setlist",
+ "setlist-conformance",
+ "song",
+ "song-key",
+ "styx-tree",
+ "tempfile",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "sha1"
