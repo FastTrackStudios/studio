@@ -52,6 +52,25 @@ pub struct EffectsAction {
     pub action: ChainAction,
 }
 
+/// A block moved out of its chain into another owner's: the one change
+/// that spans two chains (old `FxAction::MoveEffect` with a `chain`). As
+/// JSON `{"action": "move_block_to_chain", "block": "7", "owner": "master", "at": 0}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum EffectsMove {
+    MoveBlockToChain {
+        block: String,
+        /// Whose chain it goes into.
+        owner: Owner,
+        /// Which layer of it; `Main` when not given.
+        #[serde(default)]
+        layer: Option<String>,
+        /// Its place there (0 is first); the end when not given.
+        #[serde(default)]
+        at: Option<u32>,
+    },
+}
+
 /// Why an effects action was refused.
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
@@ -286,6 +305,48 @@ impl EffectChains {
         EffectChains {
             chains: self.chains.iter().filter(|owned| there(owned.owner)).cloned().collect(),
         }
+    }
+
+    /// The chains after a block moved into another owner's chain: taken
+    /// out of its own (as `remove_block` does) and put in the other (as
+    /// `add_block` does), or neither and why.
+    pub fn move_block(&self, action: &EffectsMove, there: impl Fn(Owner) -> bool) -> Result<EffectChains, EffectsError> {
+        let EffectsMove::MoveBlockToChain { block, owner, layer, at } = action;
+        let (from, from_layer, moved) = self
+            .chains
+            .iter()
+            .find_map(|owned| {
+                owned
+                    .chain
+                    .lanes
+                    .iter()
+                    .find_map(|l| l.blocks.iter().find(|b| b.id == *block).map(|b| (owned.owner, l.name.clone(), b.clone())))
+            })
+            .ok_or_else(|| SignalError::NoSuchBlock {
+                layer: String::from(signal::MAIN),
+                block: block.clone(),
+            })?;
+        let taken = self.apply(
+            &EffectsAction {
+                owner: from,
+                action: ChainAction::RemoveBlock {
+                    layer: from_layer,
+                    block: block.clone(),
+                },
+            },
+            &there,
+        )?;
+        taken.apply(
+            &EffectsAction {
+                owner: *owner,
+                action: ChainAction::AddBlock {
+                    layer: layer.clone().unwrap_or_else(|| String::from(signal::MAIN)),
+                    block: moved,
+                    at: *at,
+                },
+            },
+            &there,
+        )
     }
 
     /// The chains after `action`, or why it's refused: the owner must be

@@ -199,3 +199,23 @@ fn an_offline_block_is_analysed_and_its_result_lands_in_the_chain() {
     let json = serde_json::to_value(ask("5", None)).unwrap();
     assert_eq!(json["action"], "analyze_block");
 }
+
+#[test]
+fn a_block_moves_into_another_owners_chain_or_stays_and_says_why() {
+    let moved = chains()
+        .move_block(
+            &EffectsMove::MoveBlockToChain { block: "2".into(), owner: Owner::Master, layer: None, at: Some(0) },
+            there,
+        )
+        .unwrap();
+    assert_eq!(moved.block(2).map(|(owner, layer, _)| (owner, layer)), Some((Owner::Master, MAIN)));
+    let master: vec::Vec<&str> = moved.chain(Owner::Master).unwrap().lanes[0].blocks.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(master, ["2", "3"], "put first");
+    let gone = Owner::Track(TrackId(9));
+    let to_nowhere = EffectsMove::MoveBlockToChain { block: "2".into(), owner: gone, layer: None, at: None };
+    assert_eq!(chains().move_block(&to_nowhere, there), Err(EffectsError::NoSuchOwner { owner: gone }));
+    let nothing = EffectsMove::MoveBlockToChain { block: "9".into(), owner: T2, layer: None, at: None };
+    assert!(matches!(chains().move_block(&nothing, there), Err(EffectsError::Signal(SignalError::NoSuchBlock { .. }))));
+    let past = EffectsMove::MoveBlockToChain { block: "1".into(), owner: Owner::Master, layer: None, at: Some(5) };
+    assert!(matches!(chains().move_block(&past, there), Err(EffectsError::Signal(SignalError::OutOfRange { .. }))));
+}

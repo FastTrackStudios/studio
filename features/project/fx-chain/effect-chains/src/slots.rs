@@ -29,7 +29,7 @@ use alloc::{
     vec::Vec,
 };
 
-use crate::{EffectChains, EffectsAction, OwnedChain};
+use crate::{EffectChains, EffectsAction, EffectsMove, OwnedChain};
 use fx_chain::{ChainSlots, EffectId, FxAction, FxChains, ParamValue, Slot, SlotId};
 use plugin_host::PluginId;
 use signal::{Block, BlockKind, Chain, ChainAction, MAIN};
@@ -292,3 +292,33 @@ pub fn effects_action(fx: &FxChains, action: &FxAction) -> Result<EffectsAction,
         action: chain_action(action)?,
     })
 }
+
+/// What an `fx-chain` action is on the chains: an edit of one owner's
+/// chain, or a move into another owner's.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Mapped {
+    Edit(EffectsAction),
+    Move(EffectsMove),
+}
+
+/// The change an `fx-chain` action is on the chains, every one of them
+/// (a move into another chain included).
+///
+/// # Errors
+///
+/// As [`effects_action`].
+pub fn effects_change(fx: &FxChains, action: &FxAction) -> Result<Mapped, MappingError> {
+    match action {
+        FxAction::MoveEffect { id, to, chain: Some(owner) } => {
+            fx.slot(*id).ok_or(MappingError::NotASlotId { block: id.0.to_string() })?;
+            Ok(Mapped::Move(EffectsMove::MoveBlockToChain {
+                block: id.0.to_string(),
+                owner: *owner,
+                layer: None,
+                at: Some(*to),
+            }))
+        }
+        _ => effects_action(fx, action).map(Mapped::Edit),
+    }
+}
+
