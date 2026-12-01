@@ -12,6 +12,8 @@
 //! | `one-track` | one track, one item |
 //! | `song` | a dozen tracks in two folders, items, a region per section, markers, a tempo change, lanes and a comp on the vocal, a selection |
 //! | `stress` | 400 tracks, 4,000 items, a region and a marker every 16 s |
+//! | `guitar`, `vocal`, `synth` | a track whose effects are a signal chain: a rig in pedal, amp and rack lanes; a vocal chain with a send; a synth and its effects |
+//! | `live` | one track hearing its input always, no effects yet: built live through the chain editor ([`live`]: the riff, capture and cabinet made up for it) |
 //! | `midi` | one MIDI item: four bars in E♭, a chord a bar under a melody, a CC 1 swell (the MIDI editor's) |
 //!
 //! Adding one: a function returning [`built`]`(name, &actions, timeline)`,
@@ -21,6 +23,7 @@ pub mod chains;
 pub mod charts;
 pub mod golden;
 pub mod lighting;
+pub mod live;
 mod desk;
 pub mod midi;
 
@@ -45,7 +48,7 @@ pub struct Fixture {
 }
 
 /// Every fixture's name, in the order `view-bench --fixture` lists them.
-pub const NAMES: [&str; 13] = ["empty", "one-track", "song", "automation", "band", "golden", "tempo-changes", "stress", "guitar", "vocal", "synth", "midi", "lantern"];
+pub const NAMES: [&str; 14] = ["empty", "one-track", "song", "automation", "band", "golden", "tempo-changes", "stress", "guitar", "vocal", "synth", "live", "midi", "lantern"];
 
 /// The fixture called `name`, or none.
 pub fn named(name: &str) -> Option<Fixture> {
@@ -61,6 +64,7 @@ pub fn named(name: &str) -> Option<Fixture> {
         "guitar" => chains::guitar(),
         "vocal" => chains::vocal(),
         "synth" => chains::synth(),
+        "live" => live::live(),
         "midi" => midi::midi(),
         "lantern" => charts::lantern(),
         _ => return None,
