@@ -81,6 +81,9 @@ effect-slot.workspace = true
 fx-chain.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
+# CLAP plug-ins, hosted; the instruments' plug-in loading handed the same host.
+clap-host.workspace = true
+plugin-instance.workspace = true
 reverb-engine.workspace = true
 eq-engine.workspace = true
 modulation-engine.workspace = true
@@ -172,6 +175,8 @@ gate.workspace = true
 limiter.workspace = true
 # Hosted effects through the fake host's two made-up plug-ins (tests/effects.rs).
 plugin-host-fake.workspace = true
+# Real CLAP plug-ins built here, hosted (tests/plugins.rs).
+test-plugins.workspace = true
 # The saturator's parameter numbers (tests/effects.rs).
 saturation.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).

@@ -69,11 +69,23 @@ const ENGINES: &[&str] = &[
 ];
 
 /// What makes hosted plug-ins' sound: the host, and its implementation's
-/// way to an instance's processor (the service has none: `plugin-host`).
+/// way to an instance's processor (the service has none: `plugin-host`);
+/// and, when the host can, reloading rebuilt bundles.
 pub struct Hosting {
     pub host: PluginHostRef,
     #[allow(clippy::type_complexity)]
     pub sound: Box<dyn Fn(InstanceId, f32) -> Result<Box<dyn Processor>, PluginError> + Send + Sync>,
+    pub reloading: Option<plugin_host::ReloadingRef>,
+}
+
+/// CLAP plug-ins hosted by `host` (`clap-host`).
+pub fn clap(host: &clap_host::ClapHost) -> Hosting {
+    let sound = host.clone();
+    Hosting {
+        host: Arc::new(architect::Traced(host.clone())),
+        sound: Box::new(move |instance, _rate| sound.processor(instance)),
+        reloading: Some(Arc::new(architect::Traced(host.clone()))),
+    }
 }
 
 /// Why a slot's effect couldn't be made.

@@ -2482,6 +2482,7 @@ dependencies = [
  "parameters",
  "plugin-host",
  "plugin-host-conformance",
+ "plugin-instance",
  "processor",
  "processor-conformance",
  "rtrb 0.4.1",
@@ -15619,6 +15620,7 @@ dependencies = [
 name = "studio-config"
 version = "0.1.0"
 dependencies = [
+ "plugin-host",
  "styx-tree",
  "thiserror 2.0.21",
 ]
@@ -15642,6 +15644,7 @@ dependencies = [
  "changes",
  "changes-conformance",
  "chart-reader",
+ "clap-host",
  "click-instrument",
  "comp",
  "comp-engine",
@@ -15707,6 +15710,7 @@ dependencies = [
  "pitch-engine",
  "plugin-host",
  "plugin-host-fake",
+ "plugin-instance",
  "preset-library",
  "processor",
  "project",
@@ -15752,6 +15756,7 @@ dependencies = [
  "telemetry",
  "tempfile",
  "tempo-map",
+ "test-plugins",
  "thiserror 2.0.21",
  "time 0.1.0",
  "time-conformance",

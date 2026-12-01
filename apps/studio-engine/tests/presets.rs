@@ -37,6 +37,7 @@ fn engine(dir: &std::path::Path) -> Engine {
         factory_presets: Some(dir.join("Factory")),
         device_settings: None,
         person: None,
+        plugin_folders: Vec::new(),
         file: None,
     });
     run(&engine, "track.add_track", json!({"track": Track::new(TrackId(1), "Kick")})).unwrap();

@@ -39,6 +39,7 @@ fn engine(dir: &Path) -> Engine {
         factory_presets: None,
         device_settings: Some(dir.join("config/device.styx")),
         person: None,
+        plugin_folders: Vec::new(),
         file: None,
     });
     engine

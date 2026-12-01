@@ -34,7 +34,7 @@
   14 chord-chart
    0 chord-chart-view
    0 clap-extensions
-   0 clap-host
+   3 clap-host
    3 click-instrument
   16 color-palette
   22 comp
@@ -179,7 +179,7 @@
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
- 103 parameters
+ 104 parameters
   40 patch
    5 performance-meter
   24 pitch
@@ -190,10 +190,10 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-  41 plugin-host
+  42 plugin-host
    2 plugin-host-conformance
    1 plugin-host-fake
-  10 plugin-instance
+  11 plugin-instance
    5 plugin-processors
    4 preset-browser
    3 preset-library
@@ -285,7 +285,7 @@
    6 telemetry
    0 tempo-detect
   86 tempo-map
-   1 test-plugins
+   2 test-plugins
   14 theme
  139 time
    2 time-conformance

@@ -35,6 +35,9 @@ fn offline() -> (Engine, tempfile::TempDir) {
         setlists: library.path().join("Setlists"),
     });
     engine.open_accounts(std::sync::Arc::new(account_local::LocalAccount::new(None)));
+    // A CLAP host with no folders: the plug-in host's actions are served,
+    // and refused by its own rules.
+    engine.host_plugins(Vec::new());
     (engine, library)
 }
 
@@ -95,8 +98,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("transport_link", "a transport link (clock in and out)"),
     ("midi_device", "device hosts (MIDI devices, control surfaces)"),
     ("control_surface", "device hosts (MIDI devices, control surfaces)"),
-    ("plugin_host", "the plug-in host (scan, list, reload)"),
-    ("plugin_query", "the plug-in host (scan, list, reload)"),
     ("video_capture", "a video capture device"),
     ("streaming", "a media streaming store"),
     ("room", "a rooms store"),

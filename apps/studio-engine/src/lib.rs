@@ -26,7 +26,7 @@
 
 use std::{
     collections::BTreeMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
 
@@ -64,7 +64,7 @@ use video::Video;
 use offline_device::OfflineDevice;
 use processor::Format;
 use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState, lanes::Owner};
-use plugin_host::{InstanceId, PluginHost};
+use plugin_host::{InstanceId, PluginHost, Reloading as _};
 use project_graph::{Makes, Plays, Role};
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
@@ -593,6 +593,18 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     })
 }
 
+/// The scan's helper (`clap-scan`): beside this program, or one folder up
+/// (cargo puts tests in `deps/`).
+fn scan_helper() -> PathBuf {
+    let name = format!("clap-scan{}", std::env::consts::EXE_SUFFIX);
+    let here = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)).unwrap_or_default();
+    let beside = here.join(&name);
+    match (beside.exists(), here.parent()) {
+        (false, Some(up)) if up.join(&name).exists() => up.join(&name),
+        _ => beside,
+    }
+}
+
 /// Add the engine's own processors, through the graph's meters, and
 /// connect them as `project-graph`'s fixed part says. Returns the node each
 /// is.
@@ -1041,6 +1053,15 @@ impl Engine {
                 let answered = query.answer(&chains).map_err(|why| Refusal::Effects(why))?;
                 Ok(answer(serde_json::to_value(answered)))
             }
+            // A hosted plug-in's lifecycle, through the host (refused as not
+            // served when none runs).
+            Action::PluginHost(step) => {
+                let host = self.plugin_host().ok_or_else(not_served)?;
+                host.execute(step.clone()).map(|()| None).map_err(Refusal::PluginHost)
+            }
+            // A track's effects and an effect's parameters listed, and a
+            // rebuilt bundle reloaded under its instances.
+            Action::PluginQuery(query) => self.plugin_query(query).map(|listed| listed.map(Some)).unwrap_or_else(|| Err(not_served())),
             // Held by a session, a window or a device, not by the engine yet.
             Action::Read(ReadAction::GetSession)
             | Action::Timeline(_)
@@ -1050,7 +1071,6 @@ impl Engine {
             | Action::TransportLink(_)
             | Action::ControlSurface(_)
             | Action::MidiDevice(_)
-            | Action::PluginHost(_)
             | Action::SetPlayback(_)
             // A capture device's (video in), not the engine's yet.
             | Action::VideoCapture(_)
@@ -1064,7 +1084,6 @@ impl Engine {
             // windows, the arrangement's page), and reads that need them.
             | Action::Room(_)
             | Action::Streaming(_)
-            | Action::PluginQuery(_)
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)
@@ -1235,7 +1254,125 @@ impl Engine {
         }
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());
+        self.host_plugins(config.plugin_folders.clone());
         accounts
+    }
+
+    /// Host CLAP plug-ins (`clap-host`) found in `folders` (the app's
+    /// `plugin_folders`), scanned out of process by the `clap-scan` beside
+    /// this program (a scan without it fails, saying so: a plug-in is never
+    /// scanned inside the engine). Plug-ins' own editor windows stay shut:
+    /// they need the app's main thread. A host already set (a test's) is
+    /// kept. Every slot that was unavailable is made again, now that a host
+    /// may have its plug-in. The instruments' own plug-in loading
+    /// (`plugin_instance::HostedPlugin::load`) goes through the same host
+    /// (the first engine to host plug-ins installs it, for the process).
+    pub fn host_plugins(&self, folders: Vec<PathBuf>) {
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        if mix.hosting.is_some() {
+            return;
+        }
+        let host = clap_host::ClapHost::new(clap_host::Setup {
+            folders,
+            helper: Some(scan_helper()),
+            editors: false,
+        });
+        plugin_instance::hosted::install_loader(host.loader());
+        mix.hosting = Some(effects::clap(&host));
+        for node in mix.effects.values_mut() {
+            if matches!(node.status, EffectStatus::Unavailable { .. }) {
+                node.made.effect = fx_chain::EffectId(String::new());
+            }
+        }
+        mix.follow(&self.project.state());
+    }
+
+    fn plugin_host(&self) -> Option<plugin_host::PluginHostRef> {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host))
+    }
+
+    /// FX_LIST, FX_PARAMS and FX_RELOAD (`plugin_host::PluginQuery`), or
+    /// `None` with no host running.
+    fn plugin_query(&self, query: &plugin_host::PluginQuery) -> Option<Result<serde_json::Value, actions::Refusal>> {
+        use plugin_host::{EffectListing, ParameterListing, PluginError, PluginQuery, keeps};
+        let (host, reloading, instances) = {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let hosting = mix.hosting.as_ref()?;
+            let instances: BTreeMap<SlotId, InstanceId> = mix.effects.iter().filter_map(|(slot, node)| Some((*slot, node.instance?))).collect();
+            (Arc::clone(&hosting.host), hosting.reloading.clone(), instances)
+        };
+        let json = |value: Result<serde_json::Value, serde_json::Error>| value.expect("our own values serialize");
+        let state = self.project.state();
+        let refused = actions::Refusal::PluginHost;
+        Some(match query {
+            PluginQuery::ListEffects { track } => {
+                let listed: Vec<EffectListing> = state
+                    .fx
+                    .slots(fx_chain::Chain::Track(TrackId(*track)))
+                    .iter()
+                    .enumerate()
+                    .map(|(place, slot)| {
+                        let instance = instances.get(&slot.id).copied();
+                        let described = plugin_host::PluginId::parse(&slot.effect.0).ok().and_then(|id| host.describe(id).ok());
+                        let name = match (slot.name.is_empty(), described) {
+                            (false, _) => slot.name.clone(),
+                            (true, Some(described)) => described.name,
+                            (true, None) => slot.effect.0.clone(),
+                        };
+                        let parameters = instance.and_then(|instance| host.parameters(instance).ok()).map_or(slot.params.len(), |listed| listed.len());
+                        EffectListing {
+                            slot: slot.id.0,
+                            place: place as u32 + 1,
+                            name,
+                            on: slot.enabled,
+                            parameters: parameters as u32,
+                            instance,
+                        }
+                    })
+                    .collect();
+                Ok(json(serde_json::to_value(listed)))
+            }
+            PluginQuery::ListEffectParameters { slot, filter, choices } => {
+                let id = SlotId(*slot);
+                match (state.fx.slot(id), instances.get(&id)) {
+                    (None, _) => Err(refused(PluginError::NoSuchPlugin { id: format!("slot {slot}") })),
+                    // A hosted plug-in: its own parameters, values and text.
+                    (Some(_), Some(instance)) => host.parameters(*instance).map_err(refused).and_then(|parameters| {
+                        let listed = parameters.iter().enumerate().filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name)).map(|(index, parameter)| {
+                            let value = host.value(*instance, parameter.id.clone())?;
+                            let text = host.value_text(*instance, parameter.id.clone(), value)?;
+                            Ok(ParameterListing::of(index as u32, parameter, value, text, *choices))
+                        });
+                        listed.collect::<Result<Vec<_>, PluginError>>().map_err(refused).map(|listed| json(serde_json::to_value(listed)))
+                    }),
+                    // A built-in effect: the values its slot holds, by number.
+                    (Some((_, slot)), None) => {
+                        let listed: Vec<ParameterListing> = slot
+                            .params
+                            .iter()
+                            .map(|value| ParameterListing {
+                                index: value.index,
+                                id: parameters::ParameterId::Number(value.index),
+                                name: format!("Parameter {}", value.index),
+                                value: format!("{:.3}", value.value),
+                                normalized: parameters::Normalized::new(value.value),
+                                choices: Vec::new(),
+                            })
+                            .filter(|listed| keeps(filter.as_deref(), &listed.name))
+                            .collect();
+                        Ok(json(serde_json::to_value(listed)))
+                    }
+                }
+            }
+            PluginQuery::ReloadPlugin { path } => match reloading {
+                Some(reloading) => reloading
+                    .reload(path.clone())
+                    .map(|report| json(serde_json::to_value(report)))
+                    .map_err(actions::Refusal::PluginQuery),
+                None => Err(actions::Refusal::PluginQuery(plugin_host::ReloadError::NotABundle { path: path.clone() })),
+            },
+        })
     }
 
     /// What each meter measures, and its numbers: the graph's, the wake-up
