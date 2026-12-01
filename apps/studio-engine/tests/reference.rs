@@ -99,39 +99,38 @@ const AS_OPENED: Set = Set {
     expected_to_fail: &[
         (
             "arrangements",
-            "the guide (as in multitrack-click: the same audio, and the same render; the \"Big Chorus\" arrangement only relabels \
-             sections, so its render, arrangements-big-chorus.wav, is the same bytes too); and the old engine muted the file's own \
-             Click track, which plays here",
+            "the guide's sounds old Studio played a frame early are played so now (its renderer floored (time - block start) x rate over \
+             1,024-frame blocks: 16 clicks and 7 counts here, the EARLY_CHANNEL notes); but the worst window (14.0 s, bar 8's \
+             accent and the count's 1) was -40.9 dBFS after a one-sample shift, so something small besides remains there, not \
+             yet known; take it off if it nulls",
         ),
         (
             "chart-repeats",
-            "the guide only: the bass fits the old render at gain 1.00000, residual -143.5 dBFS away from guide hits; and the old \
-             song is 20 s, not 16: its song end counted the items it added for the chart's guide, not only the file's",
+            "its chart isn't laid over the song (old Studio rebuilt the song from the .kf beside it on opening: tempo, the \
+             sections and their repeat, and the guide over them; old song 20 s, its end counting the guide's items): the new \
+             engine prepares it with no sections, so with no guide, and renders the file's 16 s; needs the chart applied on \
+             prepare",
         ),
         (
             "drum-kit",
-            "the guide, and the template's drum buses with their effects; and the two Trig tracks (MAINSEND 0) play here; \
-             needs routing (step 4), the effects (steps 4-5) and the guide",
-        ),
-        (
-            "markers-only",
-            "the guide only: the old render is its guide alone to \"Bridge end\" (MIX_RENDER was given `to`); the length agrees \
-             now that the song ends at its last region (render::song_end); needs the guide",
+            "as prepared (-37.1 dBFS on the first kick only: the old render's start, before its gates had heard anything); its \
+             guide's early sounds (as arrangements', 120 bpm in 4/4) are fixed",
         ),
         (
             "multitrack-click",
-            "the guide, and the file's own Click track, which the old engine muted and plays here; bass and keys fit the old \
-             render at gain 1.0000 and 0.9999",
+            "as arrangements (the same song, sections and render): its early sounds fixed; the residual at 14.0 s after a \
+             one-sample shift (-40.9 dBFS) not yet known; take it off if it nulls",
         ),
         (
             "same-name",
-            "the guide; and the old engine played \"Bass DI\" (Media/bass.wav) 4.00 dB down (fit 0.63097), \"Bass Amp\" at unity: \
-             its template's level, not the file's (no VOLPAN); residual -126 dBFS away from guide hits",
+            "its early sounds fixed (7 clicks; the counts' 3 and 4 at 7.0 and 7.5 s); but the worst window was -52.0 dBFS after a \
+             one-sample shift, so something small besides remains there, not yet known; take it off if it nulls",
         ),
         (
             "Waltz",
-            "the guide; and the old render isn't a mix of the two files at any gains (residual -12.5 dBFS throughout; vox \
-             weighted -8.9 dB left, +2.2 dB right): its template processes and pans Piano and Vox; needs that template",
+            "as prepared: the old render's delay compensation primed at 0 learned the pitch returns' 2048 frames a block late, so \
+             from 0.085 s everything it played, its guide's clicks included, is 2048 frames late against ours; the clicks now \
+             make that the loudest difference (-5.06 dBFS)",
         ),
     ],
 };
