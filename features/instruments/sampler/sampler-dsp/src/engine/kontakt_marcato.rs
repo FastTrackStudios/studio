@@ -81,7 +81,7 @@ impl SampleEngine {
         let fade = ms(new_ms);
         self.sustain_fade_in = Some((0, fade, fade, 0));
         self.in_transition = true;
-        self.play_direction = if to >= from { "up" } else { "down" }.to_string();
+        self.play_direction = if to >= from { "up" } else { "down" };
         self.trigger_zoned_sustain(to);
         self.in_transition = false;
         self.sustain_fade_in = None;
@@ -231,7 +231,7 @@ impl SampleEngine {
         self.spawn_extra_start = ms(offs[usize::from(hard)] + extra);
         self.legato_glide = (bend != 0.0).then_some((-bend, glide));
         self.in_transition = true;
-        self.play_direction = if to >= from { "up" } else { "down" }.to_string();
+        self.play_direction = if to >= from { "up" } else { "down" };
         self.trigger_zoned_sustain(to);
         self.spawn_extra_hold = saved_hold;
         self.in_transition = false;

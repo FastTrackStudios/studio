@@ -199,8 +199,8 @@ fn a_slots_values_are_the_whole_truth_and_a_value_taken_off_goes_back_to_its_def
 }
 
 /// Every parameter, set to three values with a note held: the audio thread
-/// allocates nothing in the blocks after (a note starting does, in the
-/// voice engine: tests/no_alloc.rs).
+/// allocates nothing in the blocks after (nor when notes start and end:
+/// tests/no_alloc.rs, tests/real_time.rs).
 #[test]
 fn no_parameter_allocates_on_the_audio_thread() {
     let fixture = Fixture::new();

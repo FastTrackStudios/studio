@@ -81,7 +81,7 @@ impl SampleEngine {
             // No sounding line (document started mid-phrase, or annotation
             // was optimistic): start the note plainly.
             None => {
-                self.play_direction = "up".to_string();
+                self.play_direction = "up";
                 self.trigger_zoned_sustain(note);
                 self.line_mut().note = Some(note);
                 self.line_mut().connected = false;
@@ -113,7 +113,7 @@ impl SampleEngine {
                 let ioi_ms = frames_to_ms(now.saturating_sub(self.line().last_onset_frame), self.sample_rate);
                 self.line_mut().last_onset_frame = now;
                 let (_delay_ms, portamento) = self.legato_timing(velocity, 0);
-                self.play_direction = if note >= cur { "up" } else { "down" }.to_string();
+                self.play_direction = if note >= cur { "up" } else { "down" };
                 self.fire_legato_with_lead(cur, note, velocity, portamento, sched_lead, ioi_ms);
             }
         }

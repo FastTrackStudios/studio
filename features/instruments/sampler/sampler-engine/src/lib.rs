@@ -8,13 +8,13 @@
 //! the bank it replaces back, to be freed on the control side. Then it plays
 //! the block: it renders the bank up to each MIDI message's frame, gives the
 //! bank the message, and carries on, so a note starts on the frame it was
-//! sent for. It never loads, frees, locks or waits, and allocates nothing
-//! while voices sound and release or banks are swapped, **except when a note
-//! starts**: `sampler-dsp`'s note-on allocates (its envelopes and articulation
-//! strings, about 30 times a note; `tests/no_alloc.rs`), and a voice that
-//! note-on gave heap of its own (played sharp, or with the sampler's own
-//! envelope) frees it when it ends: voice-engine work still to do. Setting
-//! a parameter allocates nothing.
+//! sent for. It never loads, allocates, frees, locks or waits: not when a
+//! note starts (the voice engine's sustain note-on borrows its ids and
+//! keeps its envelopes inline), nor when a voice ends (the bank keeps
+//! finished voices and the processor sends them back, to be freed by
+//! [`SamplerController::collect`], which the control side calls on a timer
+//! as well as when it changes something), nor when a parameter is set or a
+//! bank swapped in. `tests/real_time.rs` and `tests/no_alloc.rs` prove it.
 //!
 //! This is the job today's `SamplerRig` did on the old engine through a
 //! `BankInstrument` that locked the bank on the audio thread and applied a
@@ -38,6 +38,7 @@ use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use sampler::{PARAMETER_COUNT, number};
 use sampler_bank::{Playback, SamplerBank};
+use sampler_dsp::engine::voice::Voice;
 #[cfg(doc)]
 use sampler_bank::SamplerRig;
 use time::Block;
@@ -48,6 +49,16 @@ const CHANNELS: usize = 16;
 /// How many banks may be on their way at once (sent, or back and not yet
 /// freed).
 const IN_FLIGHT: usize = 4;
+
+/// How many finished voices each instrument keeps between blocks: as many
+/// as its voice pool holds, so all of them may end in one block. A voice is
+/// about 10 KB.
+const KEPT: usize = 160;
+
+/// How many finished voices may be on their way back to be freed. Past it
+/// (the control side not collecting), a voice is freed where it ends, on
+/// the audio thread, as it was before.
+const FINISHED: usize = 256;
 
 /// Every parameter's plain value, in the contract's order.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,7 +116,8 @@ pub struct Loaded {
 }
 
 impl Loaded {
-    fn new(bank: SamplerBank) -> Loaded {
+    fn new(mut bank: SamplerBank) -> Loaded {
+        bank.keep_finished_voices(KEPT);
         let routes = core::array::from_fn(|channel| bank.channel_instrument(channel as u8).map(str::to_owned));
         Loaded { bank, routes }
     }
@@ -152,6 +164,11 @@ pub struct Sampler {
     /// The control side's end of `returns`.
     #[control]
     collector: Collector<Option<Box<Loaded>>>,
+    /// Voices that ended, back to the control side to be freed.
+    voices_back: GiveBack<Voice>,
+    /// The control side's end of `voices_back`.
+    #[control]
+    voice_collector: Collector<Voice>,
     /// Interleaved stereo for the longest block, made on the control side.
     scratch: Vec<f32>,
     /// How many banks have been swapped in.
@@ -167,7 +184,15 @@ impl Sampler {
     #[must_use]
     pub fn new(max_frames: u32) -> (SamplerController, SamplerProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
-        Sampler::pair((Values::default(), sampler::parameters()), returns, collector, vec![0.0; max_frames as usize * 2])
+        let (voice_collector, voices_back) = rt::give_back(FINISHED);
+        Sampler::pair(
+            (Values::default(), sampler::parameters()),
+            returns,
+            collector,
+            voices_back,
+            voice_collector,
+            vec![0.0; max_frames as usize * 2],
+        )
     }
 }
 
@@ -213,6 +238,8 @@ impl Processor for SamplerProcessor {
         if at < frames {
             loaded.render(&mut self.scratch, out, at, frames);
         }
+        let voices_back = &mut self.voices_back;
+        loaded.bank.take_finished_voices(|voice| voices_back.give(voice));
     }
 }
 
@@ -284,8 +311,9 @@ impl SamplerController {
         Ok(())
     }
 
-    /// Free the banks that have come back. Returns how many.
+    /// Free the banks and the voices that have come back. Returns how many.
+    /// Call it on a timer too: a voice that ended is freed here.
     pub fn collect(&self) -> usize {
-        self.collector.lock().collect()
+        self.collector.lock().collect() + self.voice_collector.lock().collect()
     }
 }

@@ -1,26 +1,10 @@
 //! `process` never allocates or frees, counted on the thread that runs it,
-//! while voices sound and release, another thread swaps in new banks and a
-//! third sets its parameters.
-//!
-//! **Not yet: starting a note.** `sampler-dsp`'s `SampleEngine::note_on`
-//! allocates about 30 times per note (it builds the note's envelope segments,
-//! clones a `FlexEnv` and articulation ids, lowercases a string in
-//! `is_vibrato`); it does the same called directly, with no processor
-//! around it. Making it allocation-free is voice-engine work, outside the
-//! move that brought it here. Until then the first test counts every block
-//! except the ones that start a note, and the second, the whole promise, is
-//! ignored with that reason; it turns green when note-on stops allocating.
-//!
-//! **Nor a note ending, when its note-on gave it heap of its own.** A voice
-//! frees on the audio thread, when it ends and is reaped
-//! (`VoicePool::render_multi_range`'s `retain`), what its note-on allocated
-//! for it. Measured here (2 to 379 frees over the test's notes): played
-//! above its sample's pitch (the sampler's tune or fine tune up), or with
-//! the sampler's own envelope set (an attack); in tune or flat, with the
-//! library's envelope, none. Setting any parameter allocates nothing
-//! (tests/parameters.rs measures each one), so the thread that sets
-//! parameters here keeps the tuning at or below the sample's pitch and the
-//! envelope the library's.
+//! while notes start, sound and end, another thread swaps in new banks and
+//! a third sets its parameters: every one of them across its range, the
+//! tuning sharp and flat and the sampler's own envelope set, which used to
+//! leave a voice holding heap it freed on the audio thread when it ended.
+//! (`tests/real_time.rs` storms it with chords and proves the sound is
+//! unchanged.)
 
 mod support;
 
@@ -53,10 +37,6 @@ fn message(n: u32) -> Option<MidiEvent> {
         5 => Some(MidiEvent::note_off(200, 0, note)),
         _ => None,
     }
-}
-
-fn starts_a_note(n: u32) -> bool {
-    message(n).is_some_and(|event| event.started_note().is_some())
 }
 
 /// A sampler playing the fixture, a rig for it, and a thread that keeps
@@ -111,7 +91,7 @@ fn run(rig: &mut Rig, processor: &mut SamplerProcessor, block: &Block, n: u32) -
 }
 
 #[test]
-fn sounding_releasing_swapping_banks_and_setting_parameters_allocate_nothing() {
+fn starting_sounding_ending_swapping_banks_and_setting_parameters_allocate_nothing() {
     let (controller, mut processor, mut rig, done, swapper) = playing();
     let turner = {
         let (done, controller) = (done.clone(), controller.clone());
@@ -119,15 +99,16 @@ fn sounding_releasing_swapping_banks_and_setting_parameters_allocate_nothing() {
             let mut n = 0_u32;
             while !done.load(Ordering::Relaxed) {
                 let index = n % sampler::PARAMETER_COUNT as u32;
-                let mut value = f64::from(n % 100) / 100.0;
-                if index == sampler::number::TUNE || index == sampler::number::FINE_TUNE {
-                    // Flat or in tune: see the module's note on a note ending.
-                    value /= 2.0;
-                } else if index == sampler::number::ENVELOPE {
-                    // The library's.
-                    value = 0.0;
-                }
+                // Across the range: tune and fine tune flat below 0.5 and
+                // sharp above, the envelope the library's or set in turn,
+                // attack and release from none to their longest.
+                let value = if index == sampler::number::ENVELOPE {
+                    f64::from(n / 7 % 2)
+                } else {
+                    f64::from(n % 100) / 100.0
+                };
                 controller.set_index(index, Normalized::new(value)).expect("a sampler parameter");
+                controller.collect();
                 n += 1;
                 thread::yield_now();
             }
@@ -137,13 +118,8 @@ fn sounding_releasing_swapping_banks_and_setting_parameters_allocate_nothing() {
     let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
     let mut peak = 0.0_f32;
     for n in 0..BLOCKS {
-        if starts_a_note(n) {
-            // Not counted: note-on allocates in the voice engine (see above).
-            peak = peak.max(run(&mut rig, &mut processor, &block, n));
-        } else {
-            let loudest = architect::rt::assert_no_alloc(|| run(&mut rig, &mut processor, &block, n));
-            peak = peak.max(loudest);
-        }
+        let loudest = architect::rt::assert_no_alloc(|| run(&mut rig, &mut processor, &block, n));
+        peak = peak.max(loudest);
         block = block.next();
     }
     done.store(true, Ordering::Relaxed);
@@ -154,10 +130,14 @@ fn sounding_releasing_swapping_banks_and_setting_parameters_allocate_nothing() {
     assert!(controller.swaps() > 1, "banks were swapped in while it played: {}", controller.swaps());
 }
 
+/// The whole run counted at once, sharp and with the sampler's attack set
+/// from the first note.
 #[test]
-#[ignore = "sampler-dsp's SampleEngine::note_on allocates ~30 times per note (envelope segments, FlexEnv and articulation clones, is_vibrato's lowercase); voice-engine work outside this move"]
-fn processing_allocates_nothing_even_when_a_note_starts() {
+fn processing_allocates_nothing_from_the_first_note_to_the_last() {
     let (controller, mut processor, mut rig, done, swapper) = playing();
+    for (index, value) in [(sampler::number::TUNE, 0.6), (sampler::number::ENVELOPE, 1.0), (sampler::number::ATTACK, 0.05)] {
+        controller.set_index(index, Normalized::new(value)).expect("a sampler parameter");
+    }
     let peak = architect::rt::assert_no_alloc(|| {
         let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
         let mut peak = 0.0_f32;

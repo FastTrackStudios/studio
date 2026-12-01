@@ -604,6 +604,14 @@ fn hermite(y0: f32, y1: f32, y2: f32, y3: f32, t: f32) -> f32 {
 /// level `(e^{a·t} − 1)/(e^a − 1)` along the segment.
 pub const FLEX_CURVE_SCALE: f32 = 15.0;
 
+/// An envelope's segments, inline up to [`INLINE_SEGMENTS`]: building,
+/// cloning and dropping one touches the allocator only past that.
+pub(crate) type Segments<T> = smallvec::SmallVec<[T; INLINE_SEGMENTS]>;
+
+/// Segments an envelope holds without the heap: every envelope the specs
+/// and the sampler's own attack and release build has fewer.
+pub(crate) const INLINE_SEGMENTS: usize = 8;
+
 /// One decoded Kontakt `ENV_FLEX` amplitude envelope, evaluated per frame and
 /// multiplied into the voice's output.
 ///
@@ -623,10 +631,10 @@ pub const FLEX_CURVE_SCALE: f32 = 15.0;
 #[derive(Debug, Clone)]
 pub struct FlexEnv {
     /// `(len_frames, from_level, to_level, tension)` per segment.
-    segs: Vec<(f64, f32, f32, f32)>,
+    segs: Segments<(f64, f32, f32, f32)>,
     /// Per segment, the shape's constants: curvature `a` (0 = linear),
     /// `1 / (e^a − 1)`, and `e^(a / len)` — one frame's step along it.
-    curve: Vec<(f64, f64, f64)>,
+    curve: Segments<(f64, f64, f64)>,
     /// Frames elapsed along the envelope timeline.
     pos: f64,
     /// While `Some`, `pos` is clamped to this value until the voice releases —
@@ -665,7 +673,7 @@ impl FlexEnv {
         if segments.is_empty() {
             return None;
         }
-        let mut segs = Vec::with_capacity(segments.len());
+        let mut segs = Segments::new();
         let mut from = seg0_from;
         let mut cum = 0.0f64;
         let mut hold_end: Option<f64> = None;
@@ -733,8 +741,8 @@ impl FlexEnv {
     #[must_use]
     pub fn kontakt_ahdsr(settings: super::kontakt_ahdsr::Settings) -> Self {
         Self {
-            segs: Vec::new(),
-            curve: Vec::new(),
+            segs: Segments::new(),
+            curve: Segments::new(),
             pos: 0.0,
             hold_end: None,
             seg: 0,
@@ -2710,6 +2718,12 @@ pub struct VoicePool {
     /// The engine frame the next rendered frame is (and a voice spawned now
     /// starts at): the grid Kontakt's resampler plans its blocks on.
     now: u64,
+    /// Voices that have ended (or were stolen or cut), kept for their owner
+    /// to take ([`take_finished`](Self::take_finished)) and free on another
+    /// thread, so the audio thread never frees what a voice holds. Off
+    /// (no room, and voices are dropped where they end) until the owner asks
+    /// with [`keep_finished`](Self::keep_finished).
+    finished: Vec<Voice>,
 }
 
 impl Default for VoicePool {
@@ -2734,6 +2748,7 @@ impl VoicePool {
             room_notes: Vec::with_capacity(128),
             interp: super::resample::Interp::Linear,
             now: 0,
+            finished: Vec::new(),
         }
     }
 
@@ -2753,6 +2768,7 @@ impl VoicePool {
             room_notes: Vec::with_capacity(128),
             interp: super::resample::Interp::Linear,
             now: 0,
+            finished: Vec::new(),
         }
     }
 
@@ -2834,7 +2850,7 @@ impl VoicePool {
             voice.kt = Some(KontaktVoice::new(self.now));
         }
         // Remove done voices first
-        self.voices.retain(|v| !v.is_done());
+        self.reap();
 
         if self.voices.len() >= self.max_voices && self.steal_one_for(&voice) == StealOutcome::DropIncoming {
             return;
@@ -2966,7 +2982,9 @@ impl VoicePool {
     }
 
     pub fn panic(&mut self) {
-        self.voices.clear();
+        while let Some(voice) = self.voices.pop() {
+            self.retire(voice);
+        }
     }
 
     /// Silence all voices for `note` immediately (used when legato transition fires).
@@ -3355,7 +3373,7 @@ impl VoicePool {
                 }
             }
         }
-        self.voices.retain(|v| !v.is_done());
+        self.reap();
     }
 
     /// Render voices into per-mic stereo buffers. Each voice writes only to
@@ -3395,7 +3413,7 @@ impl VoicePool {
             };
             v.render_block(&mut outputs[idx][a..b]);
         }
-        self.voices.retain(|v| !v.is_done());
+        self.reap();
     }
 
     /// Render voices into a flat (bus × mic) matrix of stereo buffers:
@@ -3440,7 +3458,7 @@ impl VoicePool {
             };
             v.render_block(&mut outputs[bus * nmics + mic][a..b]);
         }
-        self.voices.retain(|v| !v.is_done());
+        self.reap();
     }
 
     #[must_use]
@@ -3613,13 +3631,46 @@ impl VoicePool {
         self.stolen = self.stolen.saturating_add(1);
     }
 
+    /// Keep up to `capacity` finished voices for [`take_finished`]
+    /// (Self::take_finished) instead of dropping them where they end. Made
+    /// on the control side; `0` turns it off.
+    pub fn keep_finished(&mut self, capacity: usize) {
+        self.finished = Vec::with_capacity(capacity);
+    }
+
+    /// Hand every finished voice kept since the last call to `give`, to be
+    /// freed on another thread. Real-time safe.
+    pub fn take_finished(&mut self, give: &mut impl FnMut(Voice)) {
+        for voice in self.finished.drain(..) {
+            give(voice);
+        }
+    }
+
+    /// Drop the voices that are done, in place, keeping the rest in order:
+    /// into [`finished`](Self::finished) while it has room.
+    fn reap(&mut self) {
+        let finished = &mut self.finished;
+        for voice in self.voices.extract_if(.., |voice| voice.is_done()) {
+            if finished.len() < finished.capacity() {
+                finished.push(voice);
+            }
+        }
+    }
+
+    /// A voice taken out of play: kept while there's room, else dropped.
+    fn retire(&mut self, voice: Voice) {
+        if self.finished.len() < self.finished.capacity() {
+            self.finished.push(voice);
+        }
+    }
+
     /// Mutable iterator over all active voices (used by engine for CC1 updates).
     pub fn voices_mut(&mut self) -> &mut Vec<Voice> {
         &mut self.voices
     }
 
     fn enforce_limit(&mut self) {
-        self.voices.retain(|v| !v.is_done());
+        self.reap();
         while self.voices.len() > self.max_voices {
             if self.steal_one_for_note(None) == StealOutcome::DropIncoming {
                 break;
@@ -3645,7 +3696,8 @@ impl VoicePool {
             "voice steal — polyphony budget exceeded (a ringing note may be cut)"
         );
         if let Some(idx) = self.steal_index(incoming_note) {
-            self.voices.remove(idx);
+            let stolen = self.voices.remove(idx);
+            self.retire(stolen);
         } else if let Some(idx) = quietest_stealable_voice(&self.voices) {
             self.voices[idx].ramp_gain(0.0, STEAL_FADE_FRAMES);
             self.voices[idx].state = VoiceState::Releasing {
@@ -4002,6 +4054,41 @@ mod tests {
         assert_eq!(voice.next_frame().0, 2.0);
         assert_eq!(voice.next_frame().0, 0.0);
         assert!(voice.is_done());
+    }
+
+    /// A pool asked to keep its finished voices hands out the ones that
+    /// ended and the ones cut, so their owner frees them elsewhere; a pool
+    /// not asked drops them where they end, as it always did.
+    #[test]
+    fn finished_voices_are_kept_for_their_owner_only_when_asked() {
+        let data = Arc::new(SampleData::from_f32(vec![0.5; 4], 1, 48_000, 4));
+        let play = |pool: &mut VoicePool| {
+            for note in [60u8, 64] {
+                pool.spawn(Voice::with_rate(Arc::clone(&data), note, VoiceKind::Zoned, 1.0, 1.0, 8));
+            }
+            pool.render_multi(&mut [vec![0.0; 64]]);
+        };
+        let mut kept = Vec::new();
+
+        let mut pool = VoicePool::new();
+        pool.keep_finished(8);
+        play(&mut pool);
+        assert_eq!(pool.active_count(), 0, "both ended");
+        assert_eq!(Arc::strong_count(&data), 3, "kept, not dropped");
+        pool.take_finished(&mut |voice| kept.push(voice));
+        assert_eq!(kept.len(), 2);
+        pool.spawn(Voice::with_rate(Arc::clone(&data), 67, VoiceKind::Zoned, 1.0, 1.0, 8));
+        pool.panic();
+        pool.take_finished(&mut |voice| kept.push(voice));
+        assert_eq!(kept.len(), 3, "a voice cut is kept too");
+        kept.clear();
+        assert_eq!(Arc::strong_count(&data), 1, "freed by their owner");
+
+        let mut pool = VoicePool::new();
+        play(&mut pool);
+        assert_eq!(Arc::strong_count(&data), 1, "dropped where they ended");
+        pool.take_finished(&mut |voice| kept.push(voice));
+        assert!(kept.is_empty());
     }
 
     /// The sustain pedal catches strings whose keys are still down, and only

@@ -525,9 +525,16 @@ pub(crate) enum ZoneTrigger {
 /// few dozen notes; this leaves room for a pedalled wash.
 pub const DEFAULT_MAX_NOTES: usize = 48;
 
+/// Room for an articulation id in the engine's scratch strings: longer
+/// ids grow them once, on their first note.
+const ID_CAPACITY: usize = 128;
+
 /// Real-time sample playback engine for one sample library section.
 pub struct SampleEngine {
-    patch: PlayerPatch,
+    /// Behind an `Arc` (it never changes once loaded), so a note-on can
+    /// borrow ids and paths from it while it changes the engine, with no
+    /// copies on the audio thread.
+    patch: std::sync::Arc<PlayerPatch>,
     /// Per key (0..128): the attack-trigger zones whose key range covers it,
     /// in zone order — what `find_layer_zone` looks through instead of every
     /// zone in the patch (thousands on a sampled piano, scanned per layer per
@@ -582,7 +589,11 @@ pub struct SampleEngine {
     /// Current legato transition direction (`"up"` / `"down"`) — selects the
     /// directional legato zone (CSS records a separate sample per direction).
     /// Defaults to `"up"`; updated per note from the interval played.
-    play_direction: String,
+    play_direction: &'static str,
+    /// Strings a note-on copies articulation ids into, made here with room
+    /// for any id, so the audio thread reuses them and never allocates
+    /// ([`trigger_zoned_sustain_inner`](Self::trigger_zoned_sustain_inner)).
+    id_scratch: [String; 3],
     /// Pool of monophonic legato lines (see [`LineId`]). Line 0 is the
     /// default line used by the channel-less legacy API, so live single-line
     /// behavior is unchanged. The document scheduler (or a future
@@ -1210,7 +1221,7 @@ impl SampleEngine {
             zoned_idx: Vec::with_capacity(64),
             zoned_groups: Vec::with_capacity(16),
             rr_slots_scratch: Vec::with_capacity(32),
-            patch,
+            patch: std::sync::Arc::new(patch),
             cache,
             voices: VoicePool::new(),
             bend_range_st: 2.0,
@@ -1221,7 +1232,8 @@ impl SampleEngine {
             mic: mic.into(),
             solo_mic: None,
             keyswitch_notes,
-            play_direction: "up".to_string(),
+            play_direction: "up",
+            id_scratch: core::array::from_fn(|_| String::with_capacity(ID_CAPACITY)),
             lines: (0..MAX_LINES).map(|_| LegatoLine::default()).collect(),
             cur_line: 0,
             reactive_legato_fires: 0,
@@ -1985,6 +1997,19 @@ impl SampleEngine {
         self.voices.shed(level);
     }
 
+    /// Keep up to `capacity` finished voices for
+    /// [`take_finished_voices`](Self::take_finished_voices) instead of
+    /// freeing them on the audio thread. Control side.
+    pub fn keep_finished_voices(&mut self, capacity: usize) {
+        self.voices.keep_finished(capacity);
+    }
+
+    /// Hand the finished voices kept since the last call to `give`, to be
+    /// freed on another thread. Real-time safe.
+    pub fn take_finished_voices(&mut self, give: &mut impl FnMut(voice::Voice)) {
+        self.voices.take_finished(give);
+    }
+
     /// Play the NI piano with a saved snapshot of its controls (a gig's —
     /// see [`crate::piano_release::Snapshot`]); nothing for another engine.
     pub fn set_piano_snapshot(&mut self, snapshot: crate::piano_release::Snapshot) {
@@ -2661,7 +2686,7 @@ fn amp_env_for(
                 .map(|d| d.depth)
                 .or(a.amp_env_depth)
         });
-    let tuples: Vec<(f32, f32, f32)> = segs.iter().map(|s| (s.time_ms, s.level, s.curve)).collect();
+    let tuples: voice::Segments<(f32, f32, f32)> = segs.iter().map(|s| (s.time_ms, s.level, s.curve)).collect();
     FlexEnv::from_segments(&tuples, 0.0, sample_rate, hold).map(|e| {
         let e = e.with_release_segment(release);
         match depth {

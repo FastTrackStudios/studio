@@ -162,6 +162,19 @@ impl SamplerBlock {
         }
     }
 
+    /// Keep up to `capacity` finished voices for
+    /// [`take_finished_voices`](Self::take_finished_voices) instead of
+    /// freeing them where they end. Control side.
+    pub fn keep_finished_voices(&mut self, capacity: usize) {
+        self.engine.keep_finished_voices(capacity);
+    }
+
+    /// Hand the finished voices kept since the last call to `give`, to be
+    /// freed on another thread. Real-time safe.
+    pub fn take_finished_voices(&mut self, give: &mut impl FnMut(sampler_dsp::engine::voice::Voice)) {
+        self.engine.take_finished_voices(give);
+    }
+
     /// Pre-size the optional gain/pan render scratch for the expected audio
     /// callback size. No-op for default-gain/default-pan blocks at render time,
     /// but avoids a first-callback allocation when block params need scratch.

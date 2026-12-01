@@ -165,6 +165,17 @@ impl EngineInstance {
         }
     }
 
+    /// Keep up to `capacity` finished voices to hand out
+    /// ([`SamplerBlock::keep_finished_voices`]). Control side.
+    pub fn keep_finished_voices(&mut self, capacity: usize) {
+        self.block.keep_finished_voices(capacity);
+    }
+
+    /// Hand the finished voices kept to `give`. Real-time safe.
+    pub fn take_finished_voices(&mut self, give: &mut impl FnMut(sampler_dsp::engine::voice::Voice)) {
+        self.block.take_finished_voices(give);
+    }
+
     /// Render this engine into its Layer `out_buffers`.
     /// Always writes Layer outputs (zeroed when `muted`) — downstream
     /// edges still read them, just summing zeros.
