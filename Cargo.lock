@@ -14078,6 +14078,58 @@ dependencies = [
 ]
 
 [[package]]
+name = "show-cook"
+version = "0.1.0"
+dependencies = [
+ "dmx",
+ "dmx-encode",
+ "fixture",
+ "item",
+ "light-colour",
+ "light-fixture",
+ "light-patch",
+ "light-playback",
+ "light-show",
+ "lighting-data",
+ "lighting-item",
+ "patch",
+ "processor",
+ "serde",
+ "serde_json",
+ "show",
+ "show-player",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "transport",
+]
+
+[[package]]
+name = "show-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "dmx",
+ "dmx-encode",
+ "fixture",
+ "light-fixture",
+ "light-playback",
+ "light-show",
+ "lighting-data",
+ "processor",
+ "processor-conformance",
+ "serde_json",
+ "show",
+ "show-cook",
+ "show-player",
+ "song-map",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "transport",
+]
+
+[[package]]
 name = "show-player"
 version = "0.1.0"
 dependencies = [
@@ -14090,6 +14142,7 @@ dependencies = [
  "show",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]

@@ -1,0 +1,132 @@
+//! The plan's check for lighting: **a cue fires on the frame of its
+//! downbeat**. A cue at bar 3 of a 120 bpm project changes the output in
+//! exactly the DMX frame whose span holds bar 3's first sample, and not in
+//! the one before: at 44 and 30 frames a second, in blocks of 64, 256 and
+//! 1,024, with the transport started at the top and part-way in, with a
+//! constant tempo and through a tempo change.
+
+mod common;
+
+use common::{Desk, RATE, fixtures, state_at};
+use dmx_encode::{PatchTable, VenueFixture};
+use fixture::{Attribute, ColorChannel};
+use light_show::{Cue, CueList, CueValue};
+use show::{Bars, CueListId, Position};
+use show_cook::Stage;
+use show_engine::ShowControl;
+use show_player::PlayerCommand;
+use tempo_map::{BarPosition, TempoMap, TempoPoint, TimeSignature};
+
+/// One par at universe 1, channel 1.
+fn one_par() -> Stage {
+    let record = VenueFixture {
+        chan: Some(1),
+        manufacturer: Some("Uking".into()),
+        model: Some("Par".into()),
+        universe: Some(1),
+        address: Some(1),
+        ..VenueFixture::default()
+    };
+    let table = PatchTable::from_venue(&[record], &fixtures());
+    Stage {
+        defaults: table.defaults(),
+        table,
+        ..Stage::default()
+    }
+}
+
+fn cue(name: &str, bar: u32, level: f32) -> Cue {
+    Cue {
+        name: name.into(),
+        fade_secs: 0.0,
+        values: vec![
+            CueValue {
+                chan: 1,
+                attr: Attribute::Dimmer,
+                value: level,
+            },
+            CueValue {
+                chan: 1,
+                attr: Attribute::ColorAdd { channel: ColorChannel::Red },
+                value: 1.0,
+            },
+        ],
+        at: Some(Position::Absolute(Bars::bar(bar))),
+        ..Cue::default()
+    }
+}
+
+/// Dark from bar 1; full on bar 3.
+fn list() -> show::CueList {
+    let list = CueList {
+        name: "downbeat".into(),
+        cues: vec![cue("dark", 1, 0.0), cue("full", 3, 1.0)],
+        ..CueList::default()
+    };
+    light_show::contract::list_to_contract(&list, CueListId(1), 1)
+}
+
+/// The first sample at or after bar 3's downbeat.
+fn downbeat(tempo: &TempoMap) -> i64 {
+    let at = tempo.seconds_at_bar(BarPosition { bar: 3, beat: 1, fraction: 0.0 });
+    (at.0 * f64::from(RATE.hz())).ceil() as i64
+}
+
+/// The dimmer byte on the wire after everything sent up to timeline sample `at`.
+fn dimmer_at(desk: &Desk, at: i64) -> u8 {
+    state_at(&desk.sent, at, &[1]).byte(1, 1)
+}
+
+fn check(tempo: &TempoMap, hz: u32, block: u32, from: i64) -> (i64, u64, i64) {
+    let (controller, mut desk) = Desk::new(block, 64);
+    let mut control = ShowControl::new(controller, RATE, 8.0);
+    control.follow(one_par(), &[list()], tempo, &[]).expect("the show reads");
+    control.command(PlayerCommand::SetRate { hz }).expect("a rate");
+    control.command(PlayerCommand::Load { list: CueListId(1) }).expect("loads");
+    desk.at = from;
+    let beat = downbeat(tempo);
+    desk.play_to(beat + 48_000);
+    let k = (beat as u64 * u64::from(hz)) / u64::from(RATE.hz());
+    let start = show_player::frame_start(k, RATE.hz(), hz) as i64;
+    assert!(start <= beat && beat < show_player::frame_start(k + 1, RATE.hz(), hz) as i64, "frame {k} holds sample {beat}");
+    let context = format!("{hz} Hz, blocks of {block}, from sample {from}: bar 3 at sample {beat}, frame {k} from {start}");
+    assert_eq!(dimmer_at(&desk, start - 1), 0, "dark in the frame before; {context}");
+    assert_eq!(dimmer_at(&desk, start), 255, "full in the frame that holds the downbeat; {context}");
+    let lit: Vec<i64> = desk.sent.iter().filter(|(_, e)| e.channel == 0 && e.level == 255).map(|(at, _)| *at).collect();
+    assert_eq!(lit, [start], "sent once, on the frame's first sample; {context}");
+    (beat, k, start)
+}
+
+#[test]
+fn a_cue_fires_on_the_frame_of_its_downbeat_at_120_bpm() {
+    let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+    for hz in [44, 30] {
+        for block in [64, 256, 1_024] {
+            for from in [0, 30_011] {
+                let (beat, k, start) = check(&tempo, hz, block, from);
+                assert_eq!(beat, 192_000, "bar 3 at 120 bpm is 4 s in");
+                if block == 256 && from == 0 {
+                    println!("120 bpm, {hz} Hz: bar 3 at sample {beat}, DMX frame {k} from sample {start}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cue_fires_on_the_frame_of_its_downbeat_through_a_tempo_change() {
+    // 120 bpm for the first second (two beats), then 97: bar 3 is six
+    // beats of 97 later, 4.711 s in, between two frames' starts.
+    let tempo = TempoMap::from_points(120.0, TimeSignature::COMMON, [TempoPoint::new(1.0, 97.0)]);
+    for hz in [44, 30] {
+        for block in [64, 256, 1_024] {
+            for from in [0, 30_011] {
+                let (beat, k, start) = check(&tempo, hz, block, from);
+                assert!((226_140..226_150).contains(&beat), "bar 3 moved with the tempo: {beat}");
+                if block == 256 && from == 0 {
+                    println!("120 then 97 bpm, {hz} Hz: bar 3 at sample {beat}, DMX frame {k} from sample {start}");
+                }
+            }
+        }
+    }
+}

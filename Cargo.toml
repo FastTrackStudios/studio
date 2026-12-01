@@ -237,6 +237,8 @@ set-playback = { path = "features/engine/set-playback/set-playback" }
 set-playback-conformance = { path = "features/engine/set-playback/set-playback-conformance" }
 set-playback-fake = { path = "features/engine/set-playback/set-playback-fake" }
 show = { path = "features/lighting/shows/show" }
+show-cook = { path = "features/lighting/shows/show-cook" }
+show-engine = { path = "features/lighting/shows/show-engine" }
 show-player = { path = "features/lighting/shows/show-player" }
 signal = { path = "features/signal/chain/signal" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
