@@ -392,3 +392,23 @@ fn a_song_nobody_charted_shows_the_chords_its_midi_sounds() {
     let bars: Vec<&str> = text.lines().skip_while(|l| !l.starts_with("VERSE")).skip(1).filter(|l| !l.is_empty()).collect();
     assert_eq!(bars, ["C", "F"], "{text}");
 }
+
+#[test]
+fn a_chart_edit_is_served_by_name_written_into_the_chart_item_and_read_back() {
+    let engine = song();
+    let text = "Song - Artist\n120bpm 4/4 #C\n\nVS 4\nC | G | Am | F\n\nCH 2\nF | G\n";
+    run(&engine, "song_chart.set_chart", json!({"text": text})).unwrap();
+    // A written chart: the first edit makes the chart item and clears the text.
+    run(&engine, "chart.set_chord", json!({"bar": 2, "beat": 3, "chord": "Em7"})).expect("served by name");
+    let chart = run(&engine, "read.get_chart", json!({})).unwrap().unwrap();
+    assert!(chart["text"].as_str().is_some_and(|text| text.contains("Em7")), "{chart}");
+    let state = engine.project.state();
+    assert_eq!(state.chart.text, None, "the MIDI is the chart now");
+    assert!(chart_editing::chart_item(&state).is_some(), "its chart item");
+    run(&engine, "chart.name_section", json!({"section": 2, "name": "Tag"})).unwrap();
+    let chart = run(&engine, "read.get_chart", json!({})).unwrap().unwrap();
+    assert_eq!(chart["sections"][1]["name"], json!("Tag"), "{chart}");
+    // Refused by the chart's rule, as a value.
+    let refused = run(&engine, "chart.set_chord", json!({"bar": 9, "beat": 1, "chord": "C"})).unwrap_err();
+    assert_eq!(refused.to_string(), "there is no bar 9");
+}

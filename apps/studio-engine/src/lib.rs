@@ -165,6 +165,8 @@ pub enum EngineAction {
     Project(ProjectAction),
     AudioItem(AudioItemAction),
     MidiItem(MidiItemAction),
+    /// An edit of the song's chart: its chart item's MIDI written again.
+    Chart(chart::ChartAction),
     VideoItem(VideoItemAction),
     LightingItem(LightingItemAction),
 }
@@ -181,6 +183,8 @@ pub enum EngineError {
     AudioItem(#[from] AudioItemError),
     #[error(transparent)]
     MidiItem(#[from] MidiItemError),
+    #[error(transparent)]
+    Chart(#[from] chart::ChartRefusal),
     #[error(transparent)]
     VideoItem(#[from] VideoItemError),
     #[error(transparent)]
@@ -1666,6 +1670,7 @@ impl Engine {
                 .map(|settings| answer(serde_json::to_value(settings.output))),
             Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
+            Action::Chart(action) => self.execute(EngineAction::Chart(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::VideoItem(action) => self.execute(EngineAction::VideoItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::LightingItem(action) => self.execute(EngineAction::LightingItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
@@ -3262,6 +3267,7 @@ impl From<EngineError> for actions::Refusal {
             EngineError::Project(why) => why.into(),
             EngineError::AudioItem(why) => why.into(),
             EngineError::MidiItem(why) => why.into(),
+            EngineError::Chart(why) => why.into(),
             EngineError::VideoItem(why) => why.into(),
             EngineError::LightingItem(why) => why.into(),
         }
@@ -3348,6 +3354,9 @@ fn document_actions(state: &ProjectState, action: &EngineAction) -> Result<Vec<P
         // A MIDI edit is the item actions its contract says, against the
         // items and the tempo map as they are.
         EngineAction::MidiItem(action) => action.to_item_actions(&state.items, &state.tempo)?.into_iter().map(ProjectAction::from).collect(),
+        // A chart edit is its chart item's MIDI written again, the song laid
+        // out by the chart (`chart_editing`).
+        EngineAction::Chart(action) => chart_editing::edit_song(state, action)?,
         EngineAction::VideoItem(action) => action.to_item_actions(&state.items)?.into_iter().map(Into::into).collect(),
         // A lighting item's edit is its item's data, as its contract says.
         EngineAction::LightingItem(action) => action.to_item_actions(&state.items)?.into_iter().map(Into::into).collect(),
@@ -3360,6 +3369,7 @@ fn engine_action_of(action: &actions::Action) -> Option<EngineAction> {
     Some(match action {
         Action::AudioItem(action) => EngineAction::AudioItem(action.clone()),
         Action::MidiItem(action) => EngineAction::MidiItem(action.clone()),
+        Action::Chart(action) => EngineAction::Chart(action.clone()),
         Action::VideoItem(action) => EngineAction::VideoItem(action.clone()),
         Action::LightingItem(action) => EngineAction::LightingItem(action.clone()),
         other => EngineAction::Project(other.project()?),
