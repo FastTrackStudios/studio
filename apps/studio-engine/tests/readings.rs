@@ -147,3 +147,41 @@ fn the_audio_health_is_of_the_blocks_since_it_was_last_asked() {
     let next = run(&engine, "read.get_audio_health", json!({})).unwrap().unwrap();
     assert_eq!(next["blocks"], json!(10), "only the blocks since: {next}");
 }
+
+/// The graph's workers are in the audio health: how many, the priority
+/// they were given (real-time asked: on macOS the time-constraint policy,
+/// elsewhere real-time or why not, never unsaid), the audio thread's, and
+/// the blocks the real-time thread waited for them. Offline, nobody asks.
+#[test]
+fn the_audio_health_says_what_priority_the_workers_run_at_and_what_they_cost() {
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        workers: Some(3),
+        realtime_workers: Some(true),
+        ..Config::default()
+    })
+    .unwrap();
+    play_blocks(&engine, 50);
+    let health = run(&engine, "read.get_audio_health", json!({})).unwrap().unwrap();
+    assert_eq!(health["workers"], json!(3), "{health}");
+    let priority = health["worker_priority"].as_str().unwrap();
+    #[cfg(target_os = "macos")]
+    assert_eq!(priority, "time-constraint ×3");
+    #[cfg(not(target_os = "macos"))]
+    assert!(priority.starts_with("SCHED_") || priority.starts_with("normal (") && !priority.contains("not asked"), "{priority}");
+    assert_eq!(health["audio_priority"], json!("offline (no real-time thread)"));
+    assert!(health["worker_waits"].as_u64().unwrap() <= 50, "{health}");
+    assert!(health["worker_wait_max_ms"].as_f64().unwrap() >= 0.0);
+
+    let unasked = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        workers: Some(2),
+        ..Config::default()
+    })
+    .unwrap();
+    play_blocks(&unasked, 5);
+    let health = run(&unasked, "read.get_audio_health", json!({})).unwrap().unwrap();
+    assert_eq!(health["worker_priority"], json!("normal (not asked) ×2"), "offline: {health}");
+}

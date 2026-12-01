@@ -230,6 +230,7 @@
    0 project-file-fake
    3 project-graph
    4 quantize-dsp
+   4 realtime-thread
    3 recorder
   40 recording
   42 render

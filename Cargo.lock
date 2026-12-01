@@ -6980,6 +6980,7 @@ dependencies = [
  "graph-conformance",
  "processor",
  "processor-conformance",
+ "realtime-thread",
  "rtrb 0.4.1",
  "telemetry",
  "thiserror 2.0.21",
@@ -13587,6 +13588,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "realtime-thread"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "reborrow"
 version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16420,6 +16428,7 @@ dependencies = [
  "project",
  "project-file",
  "project-graph",
+ "realtime-thread",
  "recorder",
  "recording",
  "render",

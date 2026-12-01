@@ -19,15 +19,26 @@
 //! Real-time safe on the real-time side: no allocation, no lock, nothing
 //! waited on but the depth's own steps. Workers park between jobs (they
 //! don't spin), are made and joined on the control side.
+//!
+//! **Their priority** ([`Workers::set_priority`]): told the device's block
+//! (and on macOS its audio workgroup), each worker makes itself real-time
+//! from its own thread the next time it wakes (`realtime_thread`), and says
+//! what it was given ([`WorkerReading::granted`]); a worker left at normal
+//! priority says why. **Their cost to the real-time thread**: the blocks in
+//! which it waited for a worker's step once its own were done, and the
+//! longest such wait ([`WorkerReading`]).
 
 use std::{
     cell::UnsafeCell,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     thread::{JoinHandle, Thread},
+    time::{Duration, Instant},
 };
+
+use realtime_thread::{Granted, Promoted, Role, Workgroup};
 
 /// One step to run: what the job knows how to run, by its index.
 pub(crate) trait Steps: Sync {
@@ -58,6 +69,85 @@ struct Shared {
     /// generation, read by a worker only after it claims a step of it.
     job: UnsafeCell<Option<*const (dyn Steps + 'static)>>,
     quit: AtomicBool,
+    /// The priority the workers are to take, counted up at each change.
+    priority: Mutex<Option<WorkerPriority>>,
+    priority_changes: AtomicU64,
+    /// What each worker was given (`None`: not asked yet).
+    granted: Mutex<Vec<Option<Granted>>>,
+    /// Blocks in which the real-time thread waited for a worker, and the
+    /// longest wait since it was last read, ns.
+    waits: AtomicU64,
+    longest_wait: AtomicU64,
+}
+
+/// The priority the workers are to take: real-time for blocks of `period`,
+/// in the device's audio `workgroup` where there is one (macOS).
+#[derive(Clone, Debug)]
+pub struct WorkerPriority {
+    pub period: Duration,
+    pub workgroup: Option<Arc<Workgroup>>,
+}
+
+/// How the workers stand: how many, what each was given, and what they
+/// cost the real-time thread.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkerReading {
+    pub workers: usize,
+    /// Each worker's priority (`None`: not asked for one).
+    pub granted: Vec<Option<Granted>>,
+    /// Blocks, all told, in which the real-time thread waited for a
+    /// worker's step once its own were done.
+    pub waits: u64,
+    /// The longest such wait since the last reading, ns.
+    pub longest_wait_ns: u64,
+}
+
+/// The control side's hold on the workers: their priority and readings.
+#[derive(Clone)]
+pub struct Workers {
+    shared: Arc<Shared>,
+    threads: Vec<Thread>,
+}
+
+impl Workers {
+    /// The workers to take `priority` (`None`: as they are), each from its
+    /// own thread, at once.
+    pub fn set_priority(&self, priority: Option<WorkerPriority>) {
+        *self.shared.priority.lock().unwrap_or_else(PoisonError::into_inner) = priority;
+        self.shared.priority_changes.fetch_add(1, Ordering::AcqRel);
+        for thread in &self.threads {
+            thread.unpark();
+        }
+    }
+
+    /// How they stand; the longest wait starts again from here.
+    #[must_use]
+    pub fn reading(&self) -> WorkerReading {
+        WorkerReading {
+            workers: self.threads.len(),
+            granted: self.shared.granted.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            waits: self.shared.waits.load(Ordering::Relaxed),
+            longest_wait_ns: self.shared.longest_wait.swap(0, Ordering::Relaxed),
+        }
+    }
+
+    /// Until every worker has answered the last priority asked (at most
+    /// `limit`): whether they all did. For the control side and tests.
+    pub fn settled(&self, limit: Duration) -> bool {
+        let began = Instant::now();
+        loop {
+            let asked = self.shared.priority.lock().unwrap_or_else(PoisonError::into_inner).is_some();
+            let granted = self.shared.granted.lock().unwrap_or_else(PoisonError::into_inner);
+            if !asked || granted.iter().all(Option::is_some) {
+                return true;
+            }
+            drop(granted);
+            if began.elapsed() > limit {
+                return false;
+            }
+            std::thread::yield_now();
+        }
+    }
 }
 
 // SAFETY: `job` is written only by the real-time thread while no step of
@@ -75,6 +165,8 @@ pub(crate) struct Pool {
     threads: Vec<Thread>,
     handles: Vec<JoinHandle<()>>,
     generation: u32,
+    /// How long the real-time thread has waited for workers this block, ns.
+    block_wait: u64,
 }
 
 impl Pool {
@@ -86,13 +178,18 @@ impl Pool {
             done: AtomicUsize::new(0),
             job: UnsafeCell::new(None),
             quit: AtomicBool::new(false),
+            priority: Mutex::new(None),
+            priority_changes: AtomicU64::new(0),
+            granted: Mutex::new(vec![None; workers]),
+            waits: AtomicU64::new(0),
+            longest_wait: AtomicU64::new(0),
         });
         let handles: Vec<JoinHandle<()>> = (0..workers)
             .map(|n| {
                 let shared = Arc::clone(&shared);
                 std::thread::Builder::new()
                     .name(format!("graph worker {n}"))
-                    .spawn(move || work(&shared))
+                    .spawn(move || work(&shared, n))
                     .expect("a graph worker starts")
             })
             .collect();
@@ -102,6 +199,25 @@ impl Pool {
             threads,
             handles,
             generation: 0,
+            block_wait: 0,
+        }
+    }
+
+    /// The control side's hold on the workers.
+    pub(crate) fn handle(&self) -> Workers {
+        Workers {
+            shared: Arc::clone(&self.shared),
+            threads: self.threads.clone(),
+        }
+    }
+
+    /// A block over: whether the real-time thread waited for a worker in
+    /// it, counted, and how long, kept if the longest. Real-time safe.
+    pub(crate) fn end_block(&mut self) {
+        if self.block_wait > 0 {
+            self.shared.waits.fetch_add(1, Ordering::Relaxed);
+            self.shared.longest_wait.fetch_max(self.block_wait, Ordering::Relaxed);
+            self.block_wait = 0;
         }
     }
 
@@ -136,8 +252,14 @@ impl Pool {
             thread.unpark();
         }
         claim_and_run(shared, self.generation);
-        while shared.done.load(Ordering::Acquire) < count {
-            core::hint::spin_loop();
+        if shared.done.load(Ordering::Acquire) < count {
+            // Its own steps done, a worker's not yet: timed (a monotonic
+            // read, no allocation).
+            let began = Instant::now();
+            while shared.done.load(Ordering::Acquire) < count {
+                core::hint::spin_loop();
+            }
+            self.block_wait += u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX).max(1);
         }
     }
 }
@@ -180,12 +302,29 @@ fn claim_and_run(shared: &Shared, generation: u32) {
 }
 
 /// A worker: parked until a job of a generation it hasn't seen, then claim
-/// its steps; gone when told to quit.
-fn work(shared: &Shared) {
+/// its steps; taking the priority asked when it changes; gone when told to
+/// quit.
+fn work(shared: &Shared, n: usize) {
     let mut seen = 0u32;
+    let mut asked = 0u64;
+    let mut promoted: Option<Promoted> = None;
     loop {
         if shared.quit.load(Ordering::Acquire) {
             return;
+        }
+        let changes = shared.priority_changes.load(Ordering::Acquire);
+        if changes != asked {
+            asked = changes;
+            // Out of the workgroup it was in first (on this thread).
+            drop(promoted.take());
+            let priority = shared.priority.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            if let Some(priority) = priority {
+                let now = realtime_thread::promote_current(Role::Worker, priority.period, priority.workgroup.as_ref());
+                if let Some(slot) = shared.granted.lock().unwrap_or_else(PoisonError::into_inner).get_mut(n) {
+                    *slot = Some(now.granted.clone());
+                }
+                promoted = Some(now);
+            }
         }
         let generation = (shared.claim.load(Ordering::Acquire) >> 32) as u32;
         if generation == seen {
