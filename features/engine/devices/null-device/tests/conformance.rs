@@ -59,3 +59,40 @@ fn what_it_is_handed_is_heard_and_its_clock_follows_time() {
     assert_eq!(device.status().frames, device.heard().frames());
     assert_eq!(device.name(), "null");
 }
+
+/// Old Studio's `null_output.rs`, the gate's "null device 2 s, no xruns":
+/// two seconds of blocks are asked for as time passes, not as fast as the
+/// engine could fill them, and none comes late. The clock is real time, so
+/// the test waits the time it measures (sleeping until it's due, not
+/// spinning a core the clock thread needs).
+#[test]
+fn it_asks_for_blocks_at_real_time_not_as_fast_as_it_can() {
+    let config = audio_device::Config {
+        rate: time::SampleRate::new(48_000).expect("a rate"),
+        block_frames: 256,
+        channels: 2,
+        inputs: 0,
+    };
+    let mut device = NullDevice::new();
+    let began = std::time::Instant::now();
+    device
+        .open(
+            config,
+            Box::new(|_: &time::Block, _: u64, _: &audio::AudioBuffer, out: &mut audio::AudioBuffer| {
+                out.channel_mut(0).fill(0.1);
+            }),
+        )
+        .expect("it opens");
+    let two_seconds = 96_000;
+    while device.heard().frames() < two_seconds {
+        let due = std::time::Duration::from_secs_f64((two_seconds - device.heard().frames()) as f64 / 48_000.0);
+        std::thread::sleep(due.max(std::time::Duration::from_millis(1)));
+    }
+    let took = began.elapsed();
+    device.stop();
+    let status = device.status();
+    assert!(took >= std::time::Duration::from_millis(1_990), "two seconds of frames took {took:?}: real time, not as fast as it can");
+    assert!(took < std::time::Duration::from_millis(2_500), "and not much longer: {took:?}");
+    assert_eq!(status.xruns, 0, "no block came more than a block late in two seconds");
+    assert!(status.frames >= two_seconds);
+}
