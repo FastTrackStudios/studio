@@ -216,6 +216,12 @@ pub struct Engine {
     pub history: history::HistoryStoreRef,
     /// The song's versions, checkpoints and backups (`session-history`).
     pub files: project_file::ProjectFilesRef,
+    /// The long work going on (renders, listens, edits worked out), and
+    /// stopping it (`job-board`).
+    pub jobs: jobs::JobsRef,
+    /// How many performance readings were given, and where the last audio
+    /// health reading left off.
+    readings: Mutex<(u64, engine_readings::Health)>,
     /// What renders and listens play the song through.
     mixdown: Arc<mixdown::EngineMixdown>,
     /// Where relative media is found now, for the copies.
@@ -553,15 +559,18 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     });
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
+    let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
     Ok(Engine {
         clock,
         transport: Arc::new(Traced(transport)),
         project: Arc::new(Traced(session.clone())),
         session,
-        editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()))),
-        listening: Arc::new(Traced(render_engine::RenderEngine::new(mixdown.clone()))),
+        editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()).with_jobs(jobs.clone()))),
+        listening: Arc::new(Traced(render_engine::RenderEngine::new(mixdown.clone()).with_jobs(jobs.clone()))),
         history,
         files,
+        jobs,
+        readings: Mutex::new((0, engine_readings::Health::default())),
         mixdown,
         media_folder,
         media,
@@ -942,6 +951,24 @@ impl Engine {
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
             }
             Action::Transport(action) => self.move_transport(action.clone()).map(|()| None).map_err(Refusal::from),
+            // The work going on: listed, and stopped where it can stop.
+            Action::Jobs(asked) => {
+                use jobs::Jobs as _;
+                let answered = match asked {
+                    jobs::JobsAction::ListJobs => Ok(jobs::JobsAnswer::Jobs(self.jobs.list())),
+                    jobs::JobsAction::CancelJob { id } => self.jobs.cancel(*id).map(|()| jobs::JobsAnswer::Cancelled { id: *id }),
+                };
+                answered.map(|answered| answer(serde_json::to_value(answered))).map_err(Refusal::Jobs)
+            }
+            // The engine's own readings, from its meters.
+            Action::Read(ReadAction::GetPerformance { sort, limit }) => {
+                let mut meter = self.performance();
+                let order: Vec<performance_meter::TrackLoad> =
+                    meter.tracks_by(*sort, limit.map(|limit| limit as usize)).into_iter().cloned().collect();
+                meter.tracks = order;
+                Ok(answer(serde_json::to_value(meter)))
+            }
+            Action::Read(ReadAction::GetAudioHealth) => Ok(answer(serde_json::to_value(self.audio_health()))),
             // This device's settings: kept in its file, answered by group.
             Action::KeyBindings(keys) => self
                 .change_settings(device_settings::DeviceAction::KeyBindings(keys.clone()))
@@ -1033,13 +1060,10 @@ impl Engine {
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
-            | Action::Jobs(_)
             | Action::Read(
                 ReadAction::GetRooms
                 | ReadAction::GetChart
                 | ReadAction::GetChartAt { .. }
-                | ReadAction::GetPerformance { .. }
-                | ReadAction::GetAudioHealth
                 | ReadAction::ResolveSpan { .. },
             ) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
@@ -1115,6 +1139,7 @@ impl Engine {
                 analysis.action.check().map_err(Refusal::CompAnalysis)?;
                 let state = self.project.state();
                 let analysed = editing_engine::EditingEngine::new(self.media.clone())
+                    .with_jobs(self.jobs.clone())
                     .analyse_comps(&self.song(), Some(analysis.group), state.comp_holds.get(&analysis.group), &analysis.action)
                     .map_err(Refusal::Edit)?;
                 let actions: Vec<serde_json::Value> = analysed
@@ -1204,6 +1229,88 @@ impl Engine {
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());
         accounts
+    }
+
+    /// What each meter measures, and its numbers: the graph's, the wake-up
+    /// lateness, each track's effects and players.
+    fn readings(&self) -> Vec<engine_readings::Reading> {
+        use engine_readings::Part;
+        let state = self.project.state();
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let roles: BTreeMap<NodeId, &Role> = mix.nodes.iter().map(|(role, node)| (*node, role)).collect();
+        let of_track = |track: TrackId| track.0;
+        mix.graph
+            .meters()
+            .into_iter()
+            .map(|meter| {
+                let part = match meter.node.and_then(|node| roles.get(&node)) {
+                    None if meter.meter.name() == "wake-up lateness" => Part::Lateness,
+                    None if meter.node.is_none() => Part::Graph,
+                    Some(Role::Effect(slot)) => match state.fx.slot(*slot).map(|(chain, _)| chain) {
+                        Some(fx_chain::Chain::Track(track) | fx_chain::Chain::Input(track)) => Part::Effect { track: of_track(track) },
+                        Some(fx_chain::Chain::Item(item)) => {
+                            state.items.get(item).map_or(Part::Other, |item| Part::Effect { track: of_track(item.track) })
+                        }
+                        _ => Part::Other,
+                    },
+                    Some(Role::Player { track, .. } | Role::Fader(track) | Role::Click(track) | Role::MidiOutlet(track) | Role::VideoOutlet(track)) => {
+                        Part::Media { track: of_track(*track) }
+                    }
+                    _ => Part::Other,
+                };
+                engine_readings::Reading {
+                    part,
+                    stats: meter.meter.stats(),
+                    latency_frames: meter.meter.latency_frames(),
+                }
+            })
+            .collect()
+    }
+
+    fn reading_device(&self) -> engine_readings::Device {
+        engine_readings::Device {
+            block_frames: self.config.block_frames,
+            rate_hz: self.config.rate.hz(),
+            xruns: self.device_status().xruns,
+        }
+    }
+
+    /// The performance meter now (`read.get_performance`): the graph's
+    /// load, each track's effects and items, of one core.
+    pub fn performance(&self) -> performance_meter::PerformanceMeter {
+        let readings = self.readings();
+        let version = {
+            let mut counts = self.readings.lock().unwrap_or_else(PoisonError::into_inner);
+            counts.0 += 1;
+            counts.0
+        };
+        let state = self.project.state();
+        let tracks: Vec<engine_readings::Track> = state
+            .tracks
+            .all()
+            .iter()
+            .map(|track| engine_readings::Track {
+                id: track.id.0,
+                name: track.name.clone(),
+            })
+            .collect();
+        let song = self
+            .session_folder()
+            .and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        let cores = std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX));
+        engine_readings::meter(version, &song, &tracks, &readings, self.reading_device(), cores)
+    }
+
+    /// How the real-time thread kept up since the last time this was
+    /// asked (`read.get_audio_health`); `None` when no block ran since.
+    pub fn audio_health(&self) -> Option<performance_meter::AudioHealth> {
+        let readings = self.readings();
+        let device = self.reading_device();
+        let mut counts = self.readings.lock().unwrap_or_else(PoisonError::into_inner);
+        let (health, next) = counts.1.read(&readings, device);
+        counts.1 = next;
+        health
     }
 
     /// This device's settings now.
@@ -1533,7 +1640,7 @@ impl Engine {
     pub fn render_song_wav(&self) -> Result<(Vec<u8>, u64), RenderError> {
         // The render service's whole-song master, through a copy of the
         // song: playback isn't touched.
-        let renders = render_engine::RenderEngine::new(self.mixdown.clone());
+        let renders = render_engine::RenderEngine::new(self.mixdown.clone()).with_jobs(self.jobs.clone());
         let mut files = renders.render_samples(&render::RenderRequest::default()).map_err(RenderError::Render)?;
         let (_, samples) = files.pop().ok_or(RenderError::Render(render::ListenError::Render(render::RenderError::NothingToRender)))?;
         let rendered = offline_device::Rendered {

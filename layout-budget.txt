@@ -77,7 +77,7 @@
    3 effect-slot
   12 effect-stack
    0 engine
-   0 engine-readings
+   3 engine-readings
    3 engraver
   26 eq
   20 eq-dsp
@@ -104,7 +104,7 @@
    4 hits-dsp
    1 interchange
   81 item
-   0 job-board
+   3 job-board
    9 jobs
    2 jobs-conformance
    2 jobs-fake
