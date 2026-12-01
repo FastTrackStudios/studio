@@ -2,7 +2,7 @@
 
 One clip per pointer gesture, made by `just interactions` from `apps/showcase/interactions.styx`: real pointer and modifier events through the view, the held keys in the key badge. *Not yet* is a gesture the view can't do yet (the run says why); *no clip* is one listed by the view or the mouse map with no clip written.
 
-23 of 27 gestures done.
+27 of 27 gestures done.
 
 | clip | gesture | binding | |
 |---|---|---|---|
@@ -29,10 +29,10 @@ One clip per pointer gesture, made by `just interactions` from `apps/showcase/in
 | ![zoom about the pointer](studio/zoom-about-the-pointer.gif) | zoom about the pointer [ableton](ableton/zoom-about-the-pointer.gif) [pro-tools](pro-tools/zoom-about-the-pointer.gif) | ctrl+wheel | done |
 | ![scroll](studio/scroll.gif) | scroll [ableton](ableton/scroll.gif) [pro-tools](pro-tools/scroll.gif) | wheel | done |
 | ![track reorder](studio/track-reorder.gif) | track reorder [ableton](ableton/track-reorder.gif) [pro-tools](pro-tools/track-reorder.gif) | drag a track by its number | done |
-| ![envelope point add](studio/envelope-point-add.gif) | envelope point add [ableton](ableton/envelope-point-add.gif) [pro-tools](pro-tools/envelope-point-add.gif) | shift+click an envelope | **not yet**: step 1 (shift+click the envelope): no view names "the volume lane of track Bass at bar 2" (28 names known) |
-| ![envelope point drag](studio/envelope-point-drag.gif) | envelope point drag [ableton](ableton/envelope-point-drag.gif) [pro-tools](pro-tools/envelope-point-drag.gif) | drag an envelope point | **not yet**: step 1 (drag the point): no view names "the first point of the volume lane of track Bass" (28 names known) |
-| ![comp swipe](studio/comp-swipe.gif) | comp swipe [ableton](ableton/comp-swipe.gif) [pro-tools](pro-tools/comp-swipe.gif) | drag on a take lane | **not yet**: step 1 (swipe take 2): no view names "lane 2 of track Vocal at bar 2" (28 names known) |
-|  | envelope lane resize  | drag an envelope lane's bottom edge | no clip (the view's gestures) |
+| ![envelope point add](studio/envelope-point-add.gif) | envelope point add [ableton](ableton/envelope-point-add.gif) [pro-tools](pro-tools/envelope-point-add.gif) | shift+click an envelope lane | done |
+| ![envelope point drag](studio/envelope-point-drag.gif) | envelope point drag [ableton](ableton/envelope-point-drag.gif) [pro-tools](pro-tools/envelope-point-drag.gif) | drag an envelope point | done |
+| ![envelope lane resize](studio/envelope-lane-resize.gif) | envelope lane resize [ableton](ableton/envelope-lane-resize.gif) [pro-tools](pro-tools/envelope-lane-resize.gif) | drag an envelope lane's foot | done |
+| ![comp swipe](studio/comp-swipe.gif) | comp swipe [ableton](ableton/comp-swipe.gif) [pro-tools](pro-tools/comp-swipe.gif) | drag on a take lane | done |
 
 ## The mouse map's arrangement bindings (128)
 

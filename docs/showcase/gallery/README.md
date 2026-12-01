@@ -26,7 +26,7 @@ Every shot is made by `just gallery` (the shots are `apps/showcase/gallery.styx`
 
 | studio | ableton | pro-tools |
 |---|---|---|
-| *not yet: no fixture named automation* | *not yet: no fixture named automation* | *not yet: no fixture named automation* |
+| ![Arrangement with automation (studio)](studio/arrangement-with-automation.png) | ![Arrangement with automation (ableton)](ableton/arrangement-with-automation.png) | ![Arrangement with automation (pro-tools)](pro-tools/arrangement-with-automation.png) |
 
 ### Arrangement with tempo and time-signature changes
 
