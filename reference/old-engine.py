@@ -683,6 +683,7 @@ def cmd_manifest(a):
         steps = answer.get("steps") or [["SESSION_OPEN", {"path": f"<staged>/{name}/{SESSIONS[name]['song']}"}]]
         command = "; ".join(f"{act} {json.dumps(arg, sort_keys=True, separators=(',', ':'))}" for act, arg in steps) + f"; MIX_RENDER {args}"
         switches = [f"{k}={v}" for k, v in sorted((answer.get("env") or {}).items())]
+        switches += [f"staged without *{suffix}" for suffix in answer.get("dropped") or []]
         if answer["args"].get("full"):
             switches.append("MIX_RENDER full:true")
         row = [
