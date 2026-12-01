@@ -67,6 +67,9 @@ impl Headless {
             DocumentConfig {
                 viewport: Some(Viewport::new(size.0, size.1, 1.0, ColorScheme::Dark)),
                 font_ctx: Some(blitz_dom::build_single_font_ctx(FONT)),
+                // Inner HTML parsed as the window parses it: the pages a
+                // view hosts are SVG markup.
+                html_parser_provider: Some(std::sync::Arc::new(blitz_html::HtmlProvider)),
                 ..Default::default()
             },
         );

@@ -514,7 +514,7 @@ pub const PARTS: &[Part] = &[
     drawn("cursor.edit", "the edit cursor, 1 wide, the lanes' height", &[], &[], &[]),
     drawn("cursor.other", "someone else's pointer over the lanes", &["person.name", "person.color"], &[], &[]),
     drawn("toolbar", "the bar over the arrangement", &[], &[], &[]),
-    drawn("toolbar.button", "a tool bar button", &["button.label", "button.on", "button.hover", "button.enabled"], &[], &[]),
+    drawn("toolbar.button", "a tool bar button", &["button.label", "button.on", "button.hover", "button.enabled", "button.tint", "button.has_tint"], &[], &[]),
     drawn("browser.head", "a browser's name in the tool bar (Media, Templates)", &["band.label"], &[], &[]),
     drawn("browser.chip", "a file or template in a browser, to drag onto the lanes", &["chip.label"], &[], &[]),
     // ── the MIDI editor ───────────────────────────────────────────────
@@ -684,6 +684,8 @@ pub const FIELDS: &[Field] = &[
     field("person.name"),
     field("person.color"),
     field("chip.label"),
+    field("button.tint"),
+    field("button.has_tint"),
     layout("mixer.h"),
     layout("ui.mixing"),
     layout("ui.recording"),

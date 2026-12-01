@@ -123,7 +123,7 @@ impl Pages {
         let mut canvas = svg::Svg::new(key);
         theme.record_with(role, size, values, &mut canvas, Affine::IDENTITY, &mut |canvas, name, at| {
             let content = fill(name.trim_start_matches('%'), at);
-            canvas.slot(at, &content);
+            canvas.slot(name.trim_start_matches('%'), at, &content);
         });
         theme.live(role, size, values, &mut canvas, Affine::IDENTITY);
         let targets = theme
@@ -135,7 +135,8 @@ impl Pages {
             })
             .collect();
         let slots = theme.slots(role, size, values).into_iter().map(|(name, at)| (name.trim_start_matches('%').to_owned(), at)).collect();
-        Some(Drawn { svg: canvas.finish(size.0, size.1, &ink.css()), targets, slots })
+        let (svg, inks) = canvas.finish(size.0, size.1, &ink.css());
+        Some(Drawn { svg, targets, slots, inks })
     }
 
     /// The hit area under `point` (instance space), by name without its `@`.
@@ -154,9 +155,20 @@ pub struct Drawn {
     pub targets: Vec<(String, Rect)>,
     /// Each slot shown, in paint order: its name (no `%`) and box.
     pub slots: Vec<(String, Rect)>,
+    /// Each slot's ink (CSS colour), by name: for content the view draws
+    /// over the picture on its own clock (a meter).
+    pub inks: Vec<(String, String)>,
 }
 
 impl Drawn {
+    /// Slot `name`'s box and ink, when it's shown.
+    #[must_use]
+    pub fn slot(&self, name: &str) -> Option<(Rect, &str)> {
+        let at = self.slots.iter().find(|(n, _)| n == name).map(|(_, at)| *at)?;
+        let ink = self.inks.iter().find(|(n, _)| n == name).map_or("currentColor", |(_, ink)| ink.as_str());
+        Some((at, ink))
+    }
+
     /// Hit area `name`'s box, when it's shown.
     #[must_use]
     pub fn target(&self, name: &str) -> Option<Rect> {
@@ -199,6 +211,13 @@ impl Values {
             *at = value;
         }
         self
+    }
+
+    /// The fields set, by name: what a view's test holds to the spec's
+    /// list for its page.
+    #[must_use]
+    pub fn named(&self) -> Vec<&str> {
+        SCHEMA.names().zip(&self.0).filter(|(_, v)| !v.is_missing()).map(|(name, _)| name).collect()
     }
 
     #[must_use]
@@ -260,7 +279,7 @@ mod tests {
             .expect("drawn");
         assert_eq!(drawn.target("mute"), Some(Rect::new(70.0, 0.0, 80.0, 10.0)), "laid out at the size asked");
         assert_eq!(asked, [("peaks".to_owned(), Rect::new(2.0, 2.0, 8.0, 8.0))]);
-        assert!(drawn.svg.contains("color=\"#010203\""), "no fill of its own: the default ink: {}", drawn.svg);
+        assert!(drawn.svg.contains("fill=\"#010203\""), "no fill of its own: the default ink: {}", drawn.svg);
         assert_eq!(pages.hit("zz.test", (80.0, 10.0), &Values::new(), kurbo::Point::new(75.0, 5.0)).as_deref(), Some("mute"));
     }
 

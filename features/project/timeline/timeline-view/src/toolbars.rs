@@ -1,205 +1,125 @@
-//! Icon rails around the arrangement view — the session workflow-mode
-//! switcher (`ModeDropdown`, left of the header row) and action bars
-//! (top/right). The mode's OWN top-toolbar content (what buttons show
-//! for Organize vs. Edit vs. Mix, ...) is entirely caller-supplied — see
-//! `ArrangementView`'s `top_actions` prop, filled in by `apps/desktop`.
+//! The bar over the arrangement: the session-mode switcher (`ModeDropdown`)
+//! and the caller's actions (`TopToolbar`), each button the look's
+//! `toolbar.button` page.
 //!
-//! `daw-ui` doesn't know what a "session mode" is — `Organize`/`Write`/
-//! `Produce`/.../`Master` are `session::modes::Mode`, a real domain type
-//! that lives in the `session` repo (which depends on `daw`, not the
-//! other way around — `daw-ui` taking a dependency on `session` would be
-//! a backwards/cyclic edge). So `ModeDropdown`/`ModeIndicator` take a
-//! plain `Vec<ModeOption>` the caller builds from whatever its own mode
-//! vocabulary is; `apps/desktop` is the one that actually maps
-//! `session::modes::Mode::ALL` into these.
-//!
-//! `apps/desktop` owns mode STATE locally rather than calling
-//! `session::modes::set_mode` — that function unconditionally calls into
-//! `daw::reaper::Reaper` (`HighReaper::get()`), which panics
-//! (`"Reaper::load().setup() must be called before Reaper::get()"`) when
-//! there's no real REAPER process, which the standalone
-//! `daw-standalone`-backed app never has. So this is purely a display/
-//! selection switcher today — nothing (yet) reads the selection to
-//! change window layout the way REAPER's screenset-backed modes do.
-//!
-//! The keybind PROFILE (`ProfilePicker`) is a separate axis from the
-//! session mode — it picks which physical keys do what (FastTrackStudio/
-//! Logic/Ableton/Pro Tools/REAPER bindings), not which workflow you're
-//! in. `ArrangementView` is what actually loads the active profile's
-//! real `transport.styx`/`navigation.styx` data and dispatches matched
-//! keys (space, h/j/k/l, ...) — see its module doc.
+//! `daw-ui` doesn't know what a "session mode" is (`session::modes::Mode`
+//! lives in the session, which depends on the views, not the other way),
+//! so `ModeDropdown` takes a plain `Vec<ModeOption>` the caller builds, and
+//! the caller owns which mode is on. (Old daw-ui's `LeftToolbar` and
+//! `ModeIndicator`, a rail and a badge of the same modes, had no user here
+//! and did not move to pages.)
 
+use ::theme::current::use_look;
+use ::theme::look::{Color, Look};
+use ::theme::pages::Values;
+
+use crate::painted::{self, picture};
 use crate::prelude::*;
 
-/// One mode a `LeftToolbar`/`ModeIndicator` can show, entirely owned by
-/// the caller — see the module doc for why `daw-ui` doesn't define the
-/// real mode list itself.
+/// One mode a `ModeDropdown` can show, entirely owned by the caller.
 #[derive(Clone, PartialEq)]
 pub struct ModeOption {
     /// Stable id (`session::modes::Mode::slug()`, e.g. `"organize"`).
     pub slug: String,
     pub label: String,
-    /// A single glyph — `daw-ui` has no icon-font dependency, so this is
-    /// plain text/emoji, not an SVG set.
+    /// A single glyph (plain text).
     pub glyph: String,
 }
 
 /// One button in a `TopToolbar`/`RightToolbar` action list.
 #[derive(Clone, PartialEq)]
 pub struct ToolbarAction {
-    /// Stable id — the same id a keybind's `InputCommand::Action` would
-    /// carry, once the input engine is wired to more than the toolbar's
-    /// own actions (see the module doc on mouse-modifier panning for why
-    /// that's not yet the case).
-    /// Stable id, owned rather than `&'static str` — a per-time-signature
-    /// button (`"timesig-4-4"`, ...) is built at runtime from data, not
-    /// known at compile time the way the zoom/mode buttons are.
+    /// Stable id, owned: a per-time-signature button (`"timesig-4-4"`) is
+    /// built at runtime from data.
     pub id: String,
     pub label: String,
     pub glyph: String,
     pub active: bool,
-    /// Pill background, CSS color string — REAPER's own section-marker
-    /// colors for the Organize toolbar's section/marker buttons
-    /// (`session::keyflow::actions::section_type_color` /
-    /// `MarkerKind::css_color`), `None` for the ordinary neutral button
-    /// chrome (zoom, mixer switch, record toggle, ...).
+    /// The button's own colour (REAPER's section-marker colours for the
+    /// Organize toolbar's section and marker buttons), CSS `#rrggbb`;
+    /// `None` for an ordinary button.
     pub color: Option<String>,
-    /// Receives the raw click so a caller can branch on modifiers — the
-    /// time-signature buttons insert one bar with Shift held, the whole
-    /// signature change otherwise (mirrors `fts-extensions`' REAPER
-    /// action of the same shape).
+    /// Receives the raw click so a caller can branch on modifiers.
     pub on_click: EventHandler<MouseEvent>,
 }
 
-fn rail_button_style(t: &crate::theme::Theme, active: bool, enabled: bool) -> String {
-    let (bg, fg, border) = if !enabled {
-        (
-            t.chrome.surface.css(),
-            t.chrome.text_faint.css(),
-            t.chrome.surface_sunken.shade(-0.1).css(),
-        )
-    } else if active {
-        (
-            t.chrome.accent.shade(-0.5).css(),
-            t.chrome.text.css(),
-            t.chrome.accent.css(),
-        )
-    } else {
-        (
-            t.chrome.surface_raised.css(),
-            t.chrome.text_dim.css(),
-            t.chrome.surface_sunken.shade(-0.25).css(),
-        )
-    };
-    format!(
-        "display:flex; flex-direction:column; align-items:center; justify-content:center; \
-         gap:2px; width:100%; padding:8px 2px; background:{bg}; color:{fg}; \
-         border:1px solid {border}; border-radius:6px; cursor:{cursor}; font-size:9px; \
-         font-family:Fira Sans, DejaVu Sans, sans-serif;",
-        cursor = if enabled { "pointer" } else { "default" },
-    )
+/// The height of a tool bar button.
+const BUTTON_H: f32 = 22.0;
+
+/// A button's width for its text: about 6.4 px a character at the page's
+/// 10 px, and room either side.
+fn button_width(text: &str) -> f32 {
+    (text.chars().count() as f32 * 6.4 + 18.0).max(BUTTON_H)
 }
 
-/// The session-mode switcher — one column down the left edge, one
-/// button per caller-supplied [`ModeOption`] (see the module doc).
+/// A button's fields for `toolbar.button`.
+fn button_values(label: &str, on: bool, hover: bool, tint: Option<Color>) -> Values {
+    Values::new()
+        .text("button.label", label)
+        .flag("button.on", on)
+        .flag("button.hover", hover)
+        .flag("button.enabled", true)
+        .flag("button.has_tint", tint.is_some())
+        .color("button.tint", tint.unwrap_or(Color::rgb(0, 0, 0)))
+}
+
+/// One button, drawn by the pack.
 #[component]
-pub fn LeftToolbar(
-    modes: Vec<ModeOption>,
-    active_slug: String,
-    on_mode_change: EventHandler<String>,
-) -> Element {
-    let t = crate::theme::use_palette();
+fn ToolbarButton(id: String, label: String, #[props(default)] on: bool, #[props(default)] tint: Option<String>, onclick: EventHandler<MouseEvent>) -> Element {
+    let look = use_look();
+    let mut hover = use_signal(|| false);
+    let width = button_width(&label);
+    let tint = tint.as_deref().and_then(Color::hex);
+    let drawn = painted::draw(&look, "toolbar.button", (width, BUTTON_H), &button_values(&label, on, hover(), tint), &format!("tb-{id}"));
     rsx! {
         div {
-            style: "display:flex; flex-direction:column; gap:4px; width:44px; \
-                    flex:0 0 auto; padding:4px; background:{t.chrome.surface.css()}; \
-                    border-right:1px solid {t.chrome.surface_sunken.shade(-0.1).css()};",
-            for m in modes {
-                {
-                    let active = m.slug == active_slug;
-                    let slug = m.slug.clone();
-                    rsx! {
-                        button {
-                            key: "{m.slug}",
-                            style: rail_button_style(&t, active, true),
-                            title: "{m.label}",
-                            onclick: move |_| on_mode_change.call(slug.clone()),
-                            span { style: "font-size:14px;", "{m.glyph}" }
-                            span { "{m.label}" }
-                        }
-                    }
-                }
-            }
+            "data-toolbar": "{id}",
+            title: "{label}",
+            style: "position:relative; flex:0 0 auto; width:{width}px; height:{BUTTON_H}px; cursor:pointer;",
+            onmouseenter: move |_| hover.set(true),
+            onmouseleave: move |_| hover.set(false),
+            onclick: move |evt| onclick.call(evt),
+            {picture(&drawn, 0.0, 0.0)}
         }
     }
 }
 
-/// The session-mode switcher as a dropdown — shows the active mode,
-/// click to see the others and switch. Same interaction shape as
-/// `ProfilePicker`; a dropdown scales far better than a button rail once
-/// there are ten modes (`Mode::ALL`) instead of two or three.
+/// The text a button shows: its glyph and its label.
+fn shown(glyph: &str, label: &str) -> String {
+    match (glyph.is_empty(), label.is_empty()) {
+        (true, _) => label.to_owned(),
+        (false, true) => glyph.to_owned(),
+        (false, false) => format!("{glyph} {label}"),
+    }
+}
+
+/// The session-mode switcher as a dropdown: the active mode, and the
+/// others under it while open.
 #[component]
-pub fn ModeDropdown(
-    modes: Vec<ModeOption>,
-    active_slug: String,
-    on_mode_change: EventHandler<String>,
-) -> Element {
-    let t = crate::theme::use_palette();
+pub fn ModeDropdown(modes: Vec<ModeOption>, active_slug: String, on_mode_change: EventHandler<String>) -> Element {
     let mut open = use_signal(|| false);
     let active = modes.iter().find(|m| m.slug == active_slug).cloned();
-
+    let label = active.as_ref().map_or_else(|| "Mode".to_owned(), |m| format!("{} \u{25be}", shown(&m.glyph, &m.label)));
     rsx! {
         div { style: "position:relative;",
-            button {
-                style: "display:flex; align-items:center; gap:6px; padding:4px 10px; \
-                        background:{t.chrome.surface_raised.css()}; color:{t.chrome.text.css()}; \
-                        border:1px solid {t.chrome.accent.css()}; border-radius:6px; \
-                        cursor:pointer; font-size:11px; font-weight:600; \
-                        font-family:Fira Sans, DejaVu Sans, sans-serif;",
-                onclick: move |_| open.toggle(),
-                if let Some(active) = &active {
-                    span { "{active.glyph}" }
-                    span { "{active.label}" }
-                } else {
-                    span { "Mode" }
-                }
-                span { style: "color:{t.chrome.text_faint.css()};", "\u{25be}" }
-            }
+            ToolbarButton { id: "mode", label, on: true, onclick: move |_| open.toggle() }
             if open() {
+                div { style: "position:fixed; inset:0; z-index:20;", onclick: move |_| open.set(false) }
                 div {
-                    style: "position:fixed; inset:0; z-index:20;",
-                    onclick: move |_| open.set(false),
-                }
-                div {
-                    style: "position:absolute; top:100%; left:0; margin-top:4px; z-index:30; \
-                            min-width:160px; background:{t.chrome.surface_raised.css()}; \
-                            border:1px solid {t.chrome.surface_sunken.shade(-0.25).css()}; \
-                            border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,0.5); \
-                            padding:6px; display:flex; flex-direction:column; gap:2px;",
+                    style: "position:absolute; top:100%; left:0; margin-top:4px; z-index:30; display:flex; flex-direction:column; gap:2px;",
                     for m in modes {
                         {
-                            let selected = m.slug == active_slug;
                             let slug = m.slug.clone();
-                            let row_bg = if selected {
-                                t.chrome.accent.shade(-0.6).css()
-                            } else {
-                                "transparent".to_string()
-                            };
                             rsx! {
-                                button {
+                                ToolbarButton {
                                     key: "{m.slug}",
-                                    style: "display:flex; align-items:center; gap:8px; \
-                                            padding:6px 8px; width:100%; text-align:left; \
-                                            background:{row_bg}; color:{t.chrome.text.css()}; \
-                                            border:none; border-radius:6px; cursor:pointer; \
-                                            font-size:12px; \
-                                            font-family:Fira Sans, DejaVu Sans, sans-serif;",
+                                    id: "mode-{m.slug}",
+                                    label: shown(&m.glyph, &m.label),
+                                    on: m.slug == active_slug,
                                     onclick: move |_| {
                                         on_mode_change.call(slug.clone());
                                         open.set(false);
                                     },
-                                    span { "{m.glyph}" }
-                                    span { "{m.label}" }
                                 }
                             }
                         }
@@ -210,103 +130,66 @@ pub fn ModeDropdown(
     }
 }
 
-/// A horizontal action bar — REAPER's per-mode toolbar near the
-/// transport. Actions are entirely caller-supplied; this just lays them
-/// out and applies the shared rail-button look. No background/border of
-/// its own — callers compose it into a header row that already has one
-/// (see `ArrangementView`), so a second border here would double up.
-///
-/// Independently horizontally scrollable (`overflow-x:scroll`) with
-/// `min-width:0` so a mode with many buttons (Organize's section/marker/
-/// time-signature set) scrolls within its own strip instead of forcing
-/// the whole header row — and the window — wider. This is a real
-/// scroll like the arrange view's, not virtualized or wrapped.
+/// A horizontal action bar. Actions are entirely caller-supplied; its own
+/// scroll, so a mode with many buttons doesn't widen the window.
 #[component]
 pub fn TopToolbar(actions: Vec<ToolbarAction>) -> Element {
-    let t = crate::theme::use_palette();
-    // Text on an action's own colour: the look's brightest ink.
-    let bright = ::theme::current::use_look().chrome.text_bright.css();
     rsx! {
         div {
-            style: "display:flex; flex-direction:row; gap:4px; height:36px; \
+            style: "position:relative; display:flex; flex-direction:row; gap:4px; height:{BUTTON_H + 8.0}px; \
                     flex:1 1 0; min-width:0; overflow-x:scroll; overflow-y:hidden; \
                     padding:4px 6px; align-items:center;",
             for action in actions {
-                {
-                    let bg = match (&action.color, action.active) {
-                        (Some(color), _) => color.clone(),
-                        (None, true) => t.chrome.accent.shade(-0.5).css(),
-                        (None, false) => t.chrome.surface_raised.css(),
-                    };
-                    let fg = if action.color.is_some() {
-                        bright.clone()
-                    } else {
-                        t.chrome.text_dim.css()
-                    };
-                    rsx! {
-                        button {
-                            key: "{action.id}",
-                            style: "display:flex; align-items:center; gap:6px; padding:5px 10px; \
-                                    background:{bg}; color:{fg}; \
-                                    border:1px solid {t.chrome.surface_sunken.shade(-0.25).css()}; \
-                                    border-radius:6px; cursor:pointer; font-size:11px; font-weight:600; \
-                                    font-family:Fira Sans, DejaVu Sans, sans-serif;",
-                            onclick: move |evt| action.on_click.call(evt),
-                            if !action.glyph.is_empty() {
-                                span { "{action.glyph}" }
-                            }
-                            span { "{action.label}" }
-                        }
-                    }
+                ToolbarButton {
+                    key: "{action.id}",
+                    id: action.id.clone(),
+                    label: shown(&action.glyph, &action.label),
+                    on: action.active,
+                    tint: action.color.clone(),
+                    onclick: move |evt| action.on_click.call(evt),
                 }
             }
         }
     }
 }
 
-/// A vertical action rail on the right edge — the same shape as
-/// `LeftToolbar`, for actions rather than mode selection.
+/// A vertical action rail on the right edge.
 #[component]
 pub fn RightToolbar(actions: Vec<ToolbarAction>) -> Element {
-    let t = crate::theme::use_palette();
+    if actions.is_empty() {
+        return rsx! {};
+    }
     rsx! {
         div {
-            style: "display:flex; flex-direction:column; gap:4px; width:40px; \
-                    flex:0 0 auto; padding:4px; background:{t.chrome.surface.css()}; \
-                    border-left:1px solid {t.chrome.surface_sunken.shade(-0.1).css()};",
+            style: "display:flex; flex-direction:column; gap:4px; flex:0 0 auto; padding:4px;",
             for action in actions {
-                button {
+                ToolbarButton {
                     key: "{action.id}",
-                    style: rail_button_style(&t, action.active, true),
-                    title: "{action.label}",
+                    id: action.id.clone(),
+                    label: shown(&action.glyph, &action.label),
+                    on: action.active,
+                    tint: action.color.clone(),
                     onclick: move |evt| action.on_click.call(evt),
-                    span { style: "font-size:14px;", "{action.glyph}" }
-                    span { "{action.label}" }
                 }
             }
         }
     }
 }
 
-/// A plain, non-interactive badge showing the current [`ModeOption`] —
-/// `LeftToolbar` is how you CHANGE mode, this is how you can always SEE
-/// which one you're in without hunting for the highlighted rail button.
-#[component]
-pub fn ModeIndicator(mode: ModeOption) -> Element {
-    let t = crate::theme::use_palette();
-    rsx! {
-        div {
-            style: "display:flex; align-items:center; gap:6px; padding:4px 10px; \
-                    background:{t.chrome.surface_raised.css()}; color:{t.chrome.text.css()}; \
-                    border:1px solid {t.chrome.accent.css()}; border-radius:6px; \
-                    font-size:11px; font-weight:600; \
-                    font-family:Fira Sans, DejaVu Sans, sans-serif;",
-            span { "{mode.glyph}" }
-            span { "{mode.label}" }
+/// The bar's own ground, the width and height it's given: `toolbar`.
+pub(crate) fn ground(look: &Look, width: f32, height: f32) -> std::rc::Rc<::theme::pages::Drawn> {
+    painted::draw(look, "toolbar", (width, height), &Values::new(), "toolbar")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_buttons_fields_are_the_ones_the_spec_lists_for_it() {
+        let part = ::theme::spec::part("toolbar.button").expect("in the spec");
+        for name in button_values("Zoom", true, false, Some(Color::rgb(1, 2, 3))).named() {
+            assert!(part.fields.contains(&name), "{name}");
         }
     }
 }
-
-// The keybind profile (`KeybindProfile`) and its picker (`ProfilePicker`)
-// read the keymaps old `keybinds` compiled in (through `architect-input`):
-// neither is on rewrite, so they did not move.

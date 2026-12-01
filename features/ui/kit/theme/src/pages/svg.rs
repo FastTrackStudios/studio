@@ -36,8 +36,8 @@ pub(super) struct Svg<'a> {
     open: Vec<u8>,
     /// The slots still waiting for their node's fill: (index, its box).
     waiting: Vec<(usize, Rect)>,
-    /// Each slot's ink, by index, once seen.
-    inks: Vec<Option<String>>,
+    /// Each slot's name and ink, by index, the ink once seen.
+    inks: Vec<(String, Option<String>)>,
 }
 
 impl<'a> Svg<'a> {
@@ -47,16 +47,19 @@ impl<'a> Svg<'a> {
 
     /// The view's content for a slot at `at`: written now, in paint order,
     /// in the colour the slot's own fill gives it.
-    pub(super) fn slot(&mut self, at: Rect, content: &str) {
+    pub(super) fn slot(&mut self, name: &str, at: Rect, content: &str) {
         let index = self.inks.len();
-        self.inks.push(None);
+        self.inks.push((name.to_owned(), None));
         self.waiting.push((index, at));
-        let _ = write!(self.out, "<g color=\"{INK}{index}\u{1}\">{content}</g>");
+        // The ink goes straight into the content's paint (`currentColor`),
+        // so a renderer that doesn't carry `color` into an SVG still draws it.
+        let content = content.replace("currentColor", &format!("{INK}{index}\u{1}"));
+        let _ = write!(self.out, "<g>{content}</g>");
     }
 
-    /// The finished `<svg>`, `width × height`; a slot whose node had no fill
-    /// is drawn in `ink`.
-    pub(super) fn finish(mut self, width: f64, height: f64, ink: &str) -> String {
+    /// The finished `<svg>`, `width × height`, and each slot's ink by its
+    /// name; a slot whose node had no fill is drawn in `ink`.
+    pub(super) fn finish(mut self, width: f64, height: f64, ink: &str) -> (String, Vec<(String, String)>) {
         while self.open.pop().is_some_and(|groups| {
             for _ in 0..groups {
                 self.out.push_str("</g>");
@@ -64,15 +67,17 @@ impl<'a> Svg<'a> {
             true
         }) {}
         let mut body = self.out;
-        for (index, found) in self.inks.iter().enumerate() {
+        for (index, (_, found)) in self.inks.iter().enumerate() {
             body = body.replace(&format!("{INK}{index}\u{1}"), found.as_deref().unwrap_or(ink));
         }
+        let inks = self.inks.into_iter().map(|(name, found)| (name, found.unwrap_or_else(|| ink.to_owned()))).collect();
         let defs = if self.defs.is_empty() { String::new() } else { format!("<defs>{}</defs>", self.defs) };
-        format!(
+        let svg = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" style=\"display:block;overflow:visible\">{defs}{body}</svg>",
             w = num(width),
             h = num(height)
-        )
+        );
+        (svg, inks)
     }
 
     fn id(&mut self, kind: &str) -> String {
@@ -142,7 +147,7 @@ impl<'a> Svg<'a> {
             Brush::Image(_) => return false,
         };
         if let Some(slot) = self.inks.get_mut(index) {
-            *slot = Some(ink);
+            slot.1 = Some(ink);
         }
         true
     }
@@ -292,20 +297,21 @@ mod tests {
     fn a_slots_own_fill_is_its_ink_and_is_not_painted() {
         let mut svg = Svg::new("k");
         let at = Rect::new(0.0, 0.0, 10.0, 4.0);
-        svg.slot(at, "<path d=\"M0 0\" fill=\"currentColor\"/>");
+        svg.slot("peaks", at, "<path d=\"M0 0\" fill=\"currentColor\"/>");
         svg.fill(Affine::IDENTITY, Fill::NonZero, &Brush::Solid(Color::from_rgb8(255, 0, 0)), None, &at.to_path(0.1));
-        let out = svg.finish(10.0, 4.0, "black");
-        assert!(out.contains("color=\"rgb(255,0,0)\""), "{out}");
+        let (out, inks) = svg.finish(10.0, 4.0, "black");
+        assert_eq!(inks, [("peaks".to_owned(), "rgb(255,0,0)".to_owned())]);
+        assert!(out.contains("fill=\"rgb(255,0,0)\""), "{out}");
         assert_eq!(out.matches("<path").count(), 1, "only the view's content: {out}");
     }
 
     #[test]
     fn a_slot_with_no_fill_of_its_own_takes_the_default() {
         let mut svg = Svg::new("k");
-        svg.slot(Rect::new(0.0, 0.0, 10.0, 4.0), "");
+        svg.slot("peaks", Rect::new(0.0, 0.0, 10.0, 4.0), "<rect fill=\"currentColor\"/>");
         svg.fill(Affine::IDENTITY, Fill::NonZero, &Brush::Solid(Color::from_rgb8(1, 2, 3)), None, &Rect::new(0.0, 0.0, 3.0, 3.0).to_path(0.1));
-        let out = svg.finish(10.0, 4.0, "gold");
-        assert!(out.contains("color=\"gold\""), "{out}");
+        let (out, _) = svg.finish(10.0, 4.0, "gold");
+        assert!(out.contains("fill=\"gold\""), "{out}");
         assert!(out.contains("rgb(1,2,3)"), "the other fill is painted: {out}");
     }
 
@@ -314,7 +320,7 @@ mod tests {
         let mut svg = Svg::new("item-7");
         svg.push_clip(Affine::IDENTITY, &Rect::new(0.0, 0.0, 1.0, 1.0).to_path(0.1));
         svg.pop();
-        let out = svg.finish(1.0, 1.0, "black");
+        let (out, _) = svg.finish(1.0, 1.0, "black");
         assert!(out.contains("id=\"item-7-c1\"") && out.contains("url(#item-7-c1)"), "{out}");
     }
 

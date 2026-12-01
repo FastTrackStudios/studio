@@ -20,13 +20,12 @@
 //! (Blitz widget) arrangement's canvas, and `views/arrangement`; see the
 //! port's report.
 
-// The kit and the mixer's controls, under the paths this code was written
-// against (`crate::art`, `crate::theme`, `crate::theming`, `crate::controls`).
-use audio_controls::theming;
+// The mixer's controls (its track store, meters and edits), under the path
+// this code was written against.
 use mixer_view::controls;
-use strip_art::{art, theme};
 
 pub mod arrangement_view;
+mod painted;
 pub mod tcp;
 pub mod toolbars;
 

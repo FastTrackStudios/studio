@@ -15322,6 +15322,7 @@ dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
  "blitz-dom",
+ "blitz-html",
  "blitz-paint",
  "blitz-traits",
  "color_quant",
@@ -17466,6 +17467,8 @@ dependencies = [
  "facet-styx",
  "frame",
  "fts-theme",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
  "thiserror 2.0.21",
  "tw_merge",
 ]
@@ -17641,7 +17644,6 @@ dependencies = [
 name = "timeline-view"
 version = "0.1.0"
 dependencies = [
- "audio-controls",
  "audio-item",
  "automation",
  "chart-reader",
@@ -17650,13 +17652,14 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "item",
+ "kurbo 0.13.1",
+ "level-scale",
  "marker",
  "media",
  "mixer",
  "mixer-view",
  "mixer-view-model",
  "project",
- "strip-art",
  "theme",
  "timeline",
  "timeline-view-model",
@@ -19538,6 +19541,7 @@ dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
  "blitz-dom",
+ "blitz-html",
  "blitz-paint",
  "blitz-traits",
  "comping",

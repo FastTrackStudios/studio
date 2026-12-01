@@ -1,575 +1,668 @@
-                    div [data-template-browser=] @6,9 261x19 "Templates"
-                      div [data-template=Drums] @56,9 41x19 "Drums"
-                      div [data-template=Bass] @101,9 34x19 "Bass"
-                      div [data-template=Guitars] @139,9 44x19 "Guitars"
-                      div [data-template=Keys] @187,9 34x19 "Keys"
-                      div [data-template=Vocals] @225,9 42x19 "Vocals"
-                      span [] @292,10 7x16 "−"
-                      span [] @305,10 46x16 "Zoom out"
-                      span [] @377,10 7x16 "+"
-                      span [] @390,10 39x16 "Zoom in"
-                      span [] @455,10 9x16 "↻"
-                      span [] @470,10 29x16 "Reset"
-                      span [] @525,10 31x16 "Row −"
-                      span [] @582,10 31x16 "Row +"
-                      span [] @639,10 34x16 "Row ↻"
-                        div [data-ruler=time] @343,37 11497x25
-                          div [data-bar=1] @343,37 11x26 "1"
-                          div [data-bar=2] @543,37 11x26 "2"
-                          div [data-bar=3] @743,37 11x26 "3"
-                          div [data-bar=4] @943,37 11x26 "4"
-                          div [data-bar=5] @1143,37 11x26 "5"
-                          div [data-bar=6] @1343,37 11x26 "6"
-                          div [data-bar=7] @1543,37 11x26 "7"
-                          div [data-bar=8] @1743,37 11x26 "8"
-                          div [data-bar=9] @1943,37 11x26 "9"
-                          div [data-bar=10] @2143,37 16x26 "10"
-                          div [data-bar=11] @2343,37 16x26 "11"
-                          div [data-bar=12] @2543,37 16x26 "12"
-                          div [data-bar=13] @2743,37 16x26 "13"
-                          div [data-bar=14] @2943,37 16x26 "14"
-                          div [data-bar=15] @3143,37 16x26 "15"
-                          div [data-bar=16] @3343,37 16x26 "16"
-                          div [data-bar=17] @3543,37 16x26 "17"
-                          div [data-bar=18] @3743,37 16x26 "18"
-                          div [data-bar=19] @3943,37 16x26 "19"
-                          div [data-bar=20] @4143,37 16x26 "20"
-                          div [data-bar=21] @4343,37 16x26 "21"
-                          div [data-bar=22] @4543,37 16x26 "22"
-                          div [data-bar=23] @4743,37 16x26 "23"
-                          div [data-bar=24] @4943,37 16x26 "24"
-                          div [data-bar=25] @5143,37 16x26 "25"
-                          div [data-bar=26] @5343,37 16x26 "26"
-                          div [data-bar=27] @5543,37 16x26 "27"
-                          div [data-bar=28] @5743,37 16x26 "28"
-                          div [data-bar=29] @5943,37 16x26 "29"
-                          div [data-bar=30] @6143,37 16x26 "30"
-                          div [data-bar=31] @6343,37 16x26 "31"
-                          div [data-bar=32] @6543,37 16x26 "32"
-                          div [data-bar=33] @6743,37 16x26 "33"
-                          div [data-bar=34] @6943,37 16x26 "34"
-                          div [data-bar=35] @7143,37 16x26 "35"
-                          div [data-bar=36] @7343,37 16x26 "36"
-                          div [data-bar=37] @7543,37 16x26 "37"
-                          div [data-bar=38] @7743,37 16x26 "38"
-                          div [data-bar=39] @7943,37 16x26 "39"
-                          div [data-bar=40] @8143,37 16x26 "40"
-                          div [data-bar=41] @8343,37 16x26 "41"
-                          div [data-bar=42] @8543,37 16x26 "42"
-                          div [data-bar=43] @8743,37 16x26 "43"
-                          div [data-bar=44] @8943,37 16x26 "44"
-                          div [data-bar=45] @9143,37 16x26 "45"
-                          div [data-bar=46] @9343,37 16x26 "46"
-                          div [data-bar=47] @9543,37 16x26 "47"
-                          div [data-bar=48] @9743,37 16x26 "48"
-                          div [data-bar=49] @9943,37 16x26 "49"
-                          div [data-bar=50] @10143,37 16x26 "50"
-                          div [data-bar=51] @10343,37 16x26 "51"
-                          div [data-bar=52] @10543,37 16x26 "52"
-                          div [data-bar=53] @10743,37 16x26 "53"
-                          div [data-bar=54] @10943,37 16x26 "54"
-                          div [data-bar=55] @11143,37 16x26 "55"
-                          div [data-bar=56] @11343,37 16x26 "56"
-                          div [data-bar=57] @11543,37 16x26 "57"
-                          div [data-bar=58] @11743,37 16x26 "58"
-                          div [data-bar=59] @11943,37 16x26 "59"
-                        div [] @0,63 343x20 "Regions"
-                          div [] @343,65 800x16 "Intro"
-                          div [] @1143,65 1600x16 "Verse 1"
-                          div [] @2743,65 1600x16 "Chorus"
-                          div [] @4343,65 1600x16 "Verse 2"
-                          div [] @5943,65 1600x16 "Chorus 2"
-                          div [] @7543,65 800x16 "Outro"
-                        div [] @0,83 343x20 "Markers"
-                          div [] @2643,85 20x16 "Fill"
-                          div [] @5843,85 32x16 "Break"
-                        div [] @0,103 343x20 "Tempo"
-                        div [data-song-band=tempo] @343,103 11497x19
-                          div [data-tempo-point=0 data-at=0.000] @343,105 24x16 "120"
-                          div [data-signature=0] @373,105 21x16 "4/4"
-                          div [data-tempo-point=1 data-at=72.000] @7543,105 24x16 "100"
-                          div [data-signature=1] @7573,105 21x16 "4/4"
-                        div [] @0,123 343x20 "Key"
-                        div [data-song-band=key] @343,123 11497x19
-                        div [] @0,143 343x20 "Chords"
-                        div [data-song-band=chords] @343,143 11497x19
-                      div [data-tcp=] @0,163 343x2035
-                        div [data-testid=tcp-1 data-tcp-track=1 data-track-name=Drums data-selected=true] @0,163 343x71
-                            button [data-testid=folder-Drums] @7,211 20x20 "▾"
-                          div [data-control=number] @9,190 7x16 "1"
-                          div [data-control=arm] @35,170 20x26
-                          div [data-control=name data-renaming=false] @58,169 111x24 "Drums"
-                          div [data-control=volume] @157,169 24x30
-                          div [data-control=pan] @184,168 24x31
-                          div [data-control=fx] @248,169 36x22
-                                text [] @0,0 0x0 "FX"
-                            div [data-control=hits] @33,197 30x17 "Hits"
-                            div [data-control=best-comp] @67,197 59x17 "Best comp"
-                          div [data-control=envelopes] @29,197 22x26
-                          div [] @56,197 34x20 "FX"
-                            div [] @91,197 195x20 "No input"
-                          div [data-control=mute] @317,166 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,188 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-2 data-tcp-track=2 data-track-name=Kick data-selected=false] @0,234 343x71
-                            button [data-testid=folder-Kick] @0,0 0x0 "▾"
-                          div [data-control=number] @19,261 7x16 "2"
-                          div [data-control=arm] @45,241 20x26
-                          div [data-control=name data-renaming=false] @68,240 101x24 "Kick"
-                          div [data-control=volume] @157,240 24x30
-                          div [data-control=pan] @184,239 24x31
-                          div [data-control=fx] @248,240 36x22
-                                text [] @0,0 0x0 "FX"
-                          div [data-control=envelopes] @29,268 22x26
-                          div [] @56,268 34x20 "FX"
-                            div [] @91,268 195x20 "No input"
-                          div [data-control=mute] @317,237 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,259 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-3 data-tcp-track=3 data-track-name=Snare data-selected=false] @0,305 343x71
-                            button [data-testid=folder-Snare] @0,0 0x0 "▾"
-                          div [data-control=number] @19,332 7x16 "3"
-                          div [data-control=arm] @45,312 20x26
-                          div [data-control=name data-renaming=false] @68,311 101x24 "Snare"
-                          div [data-control=volume] @157,311 24x30
-                          div [data-control=pan] @184,310 24x31
-                          div [data-control=fx] @248,311 36x22
-                                text [] @0,0 0x0 "FX"
-                          div [data-control=envelopes] @29,339 22x26
-                          div [] @56,339 34x20 "FX"
-                            div [] @91,339 195x20 "No input"
-                          div [data-control=mute] @317,308 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,330 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-4 data-tcp-track=4 data-track-name=Overheads data-selected=false] @0,376 343x71
-                            button [data-testid=folder-Overheads] @0,0 0x0 "▾"
-                          div [data-control=number] @19,403 7x16 "4"
-                          div [data-control=arm] @45,383 20x26
-                          div [data-control=name data-renaming=false] @68,382 101x24 "Overheads"
-                          div [data-control=volume] @157,382 24x30
-                          div [data-control=pan] @184,381 24x31
-                          div [data-control=fx] @248,382 36x22
-                                text [] @0,0 0x0 "FX"
-                          div [data-control=envelopes] @29,410 22x26
-                          div [] @56,410 34x20 "FX"
-                            div [] @91,410 195x20 "No input"
-                          div [data-control=mute] @317,379 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,401 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-5 data-tcp-track=5 data-track-name=Bass data-selected=false] @0,447 343x71
-                            button [data-testid=folder-Bass] @0,0 0x0 "▾"
-                          div [data-control=number] @9,474 7x16 "5"
-                          div [data-control=arm] @35,454 20x26
-                          div [data-control=name data-renaming=false] @58,453 111x24 "Bass"
-                          div [data-control=volume] @157,453 24x30
-                          div [data-control=pan] @184,452 24x31
-                          div [data-control=fx] @248,453 36x22
-                                text [] @0,0 0x0 "FX"
-                          div [data-control=envelopes] @29,481 22x26
-                          div [] @56,481 34x20 "FX"
-                            div [] @91,481 195x20 "No input"
-                          div [data-control=mute] @317,450 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,472 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-6 data-tcp-track=6 data-track-name=Guitars data-selected=false] @0,518 343x71
-                            button [data-testid=folder-Guitars] @7,566 20x20 "▾"
-                          div [data-control=number] @9,545 7x16 "6"
-                          div [data-control=arm] @35,525 20x26
-                          div [data-control=name data-renaming=false] @58,524 111x24 "Guitars"
-                          div [data-control=volume] @157,524 24x30
-                          div [data-control=pan] @184,523 24x31
-                          div [data-control=fx] @248,524 36x22
-                                text [] @0,0 0x0 "FX"
-                            div [data-control=hits] @33,552 30x17 "Hits"
-                            div [data-control=best-comp] @67,552 59x17 "Best comp"
-                          div [data-control=envelopes] @29,552 22x26
-                          div [] @56,552 34x20 "FX"
-                            div [] @91,552 195x20 "No input"
-                          div [data-control=mute] @317,521 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,543 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-7 data-tcp-track=7 data-track-name=Guitar L data-selected=false] @0,589 343x71
-                            button [data-testid=folder-Guitar L] @0,0 0x0 "▾"
-                          div [data-control=number] @19,616 7x16 "7"
-                          div [data-control=arm] @45,596 20x26
-                          div [data-control=name data-renaming=false] @68,595 101x24 "Guitar L"
-                          div [data-control=volume] @157,595 24x30
-                          div [data-control=pan] @184,594 24x31
-                          div [data-control=fx] @248,595 36x22
-                                text [] @0,0 0x0 "FX"
-                          div [data-control=envelopes] @29,623 22x26
-                          div [] @56,623 34x20 "FX"
-                            div [] @91,623 195x20 "No input"
-                          div [data-control=mute] @317,592 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,614 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-8 data-tcp-track=8 data-track-name=Guitar R data-selected=false] @0,660 343x71
-                            button [data-testid=folder-Guitar R] @0,0 0x0 "▾"
-                          div [data-control=number] @19,687 7x16 "8"
-                          div [data-control=arm] @45,667 20x26
-                          div [data-control=name data-renaming=false] @68,666 101x24 "Guitar R"
-                          div [data-control=volume] @157,666 24x30
-                          div [data-control=pan] @184,665 24x31
-                          div [data-control=fx] @248,666 36x22
-                                text [] @0,0 0x0 "FX"
-                          div [data-control=envelopes] @29,694 22x26
-                          div [] @56,694 34x20 "FX"
-                            div [] @91,694 195x20 "No input"
-                          div [data-control=mute] @317,663 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,685 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-9 data-tcp-track=9 data-track-name=Keys data-selected=false] @0,731 343x71
-                            button [data-testid=folder-Keys] @0,0 0x0 "▾"
-                          div [data-control=number] @9,758 7x16 "9"
-                          div [data-control=arm] @35,738 20x26
-                          div [data-control=name data-renaming=false] @58,737 111x24 "Keys"
-                          div [data-control=volume] @157,737 24x30
-                          div [data-control=pan] @184,736 24x31
-                          div [data-control=fx] @248,737 36x22
-                                text [] @0,0 0x0 "FX"
-                          div [data-control=envelopes] @29,765 22x26
-                          div [] @56,765 34x20 "FX"
-                            div [] @91,765 195x20 "No input"
-                          div [data-control=mute] @317,734 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,756 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-10 data-tcp-track=10 data-track-name=Vocal data-selected=false] @0,802 343x71
-                            button [data-testid=folder-Vocal] @0,0 0x0 "▾"
-                          div [data-control=number] @9,829 13x16 "10"
-                          div [data-control=arm] @35,809 20x26
-                          div [data-control=name data-renaming=false] @58,808 111x24 "Vocal"
-                          div [data-control=volume] @157,808 24x30
-                          div [data-control=pan] @184,807 24x31
-                          div [data-control=fx] @248,808 36x22
-                                text [] @0,0 0x0 "FX"
-                          div [data-control=envelopes] @29,836 22x26
-                          div [] @56,836 34x20 "FX"
-                            div [] @91,836 195x20 "No input"
-                          div [data-control=mute] @317,805 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,827 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-11 data-tcp-track=11 data-track-name=Harmony data-selected=false] @0,873 343x71
-                            button [data-testid=folder-Harmony] @0,0 0x0 "▾"
-                          div [data-control=number] @9,900 13x16 "11"
-                          div [data-control=arm] @35,880 20x26
-                          div [data-control=name data-renaming=false] @58,879 111x24 "Harmony"
-                          div [data-control=volume] @157,879 24x30
-                          div [data-control=pan] @184,878 24x31
-                          div [data-control=fx] @248,879 36x22
-                                text [] @0,0 0x0 "FX"
-                          div [data-control=envelopes] @29,907 22x26
-                          div [] @56,907 34x20 "FX"
-                            div [] @91,907 195x20 "No input"
-                          div [data-control=mute] @317,876 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,898 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-testid=tcp-12 data-tcp-track=12 data-track-name=Click data-selected=false] @0,944 343x71
-                            button [data-testid=folder-Click] @0,0 0x0 "▾"
-                          div [data-control=number] @9,971 13x16 "12"
-                          div [data-control=arm] @35,951 20x26
-                          div [data-control=name data-renaming=false] @58,950 111x24 "Click"
-                          div [data-control=volume] @157,950 24x30
-                          div [data-control=pan] @184,949 24x31
-                          div [data-control=fx] @248,950 36x22
-                                text [] @0,0 0x0 "FX"
-                          div [data-control=envelopes] @29,978 22x26
-                          div [] @56,978 34x20 "FX"
-                            div [] @91,978 195x20 "No input"
-                          div [data-control=mute] @317,947 21x30
-                                text [] @0,0 0x0 "M"
-                          div [data-control=solo] @317,969 21x30
-                                text [] @0,0 0x0 "S"
-                        div [data-tcp-empty=] @0,1015 343x1183
-                      div [data-lanes=origin] @343,163 11497x2034
-                          div [data-track=1 data-track-name=Drums] @343,163 11497x70
-                          div [data-track=2 data-track-name=Kick] @343,234 11497x70
-                          div [data-track=3 data-track-name=Snare] @343,305 11497x70
-                          div [data-track=4 data-track-name=Overheads] @343,376 11497x70
-                          div [data-track=5 data-track-name=Bass] @343,447 11497x70
-                          div [data-track=6 data-track-name=Guitars] @343,518 11497x70
-                          div [data-track=7 data-track-name=Guitar L] @343,589 11497x70
-                          div [data-track=8 data-track-name=Guitar R] @343,660 11497x70
-                          div [data-track=9 data-track-name=Keys] @343,731 11497x70
-                          div [data-track=10 data-track-name=Vocal] @343,802 11497x70
-                            div [data-take-lane=1] @343,802 11497x35
-                            div [data-take-lane=2] @343,837 11497x35
-                            div [data-comp-area=0:8-16 data-comp-lane=1] @1143,802 800x35
-                            div [data-comp-area=1:16-24 data-comp-lane=2] @1943,837 800x35
-                          div [data-track=11 data-track-name=Harmony] @343,873 11497x70
-                          div [data-track=12 data-track-name=Click] @343,944 11497x70
-                          div [data-item=110 data-item-name=Kick Intro data-item-track-name=Kick data-selected=false] @343,235 800x67
-                            div [data-edge=start] @344,236 6x65
-                            div [data-edge=end] @1136,236 6x65
-                            div [data-fade=in] @344,236 8x6
-                            div [data-fade=out] @1134,236 8x6
-                            div [] @344,236 800x13 "Kick Intro"
-                          div [data-item=111 data-item-name=Kick Verse 1 data-item-track-name=Kick data-selected=false] @1143,235 1600x67
-                            div [data-edge=start] @1144,236 6x65
-                            div [data-edge=end] @2736,236 6x65
-                            div [data-fade=in] @1144,236 8x6
-                            div [data-fade=out] @2734,236 8x6
-                            div [] @1144,236 1600x13 "Kick Verse 1"
-                          div [data-item=112 data-item-name=Kick Chorus data-item-track-name=Kick data-selected=false] @2743,235 1600x67
-                            div [data-edge=start] @2744,236 6x65
-                            div [data-edge=end] @4336,236 6x65
-                            div [data-fade=in] @2744,236 8x6
-                            div [data-fade=out] @4334,236 8x6
-                            div [] @2744,236 1600x13 "Kick Chorus"
-                          div [data-item=113 data-item-name=Kick Verse 2 data-item-track-name=Kick data-selected=false] @4343,235 1600x67
-                            div [data-edge=start] @4344,236 6x65
-                            div [data-edge=end] @5936,236 6x65
-                            div [data-fade=in] @4344,236 8x6
-                            div [data-fade=out] @5934,236 8x6
-                            div [] @4344,236 1600x13 "Kick Verse 2"
-                          div [data-item=114 data-item-name=Kick Chorus 2 data-item-track-name=Kick data-selected=false] @5943,235 1600x67
-                            div [data-edge=start] @5944,236 6x65
-                            div [data-edge=end] @7536,236 6x65
-                            div [data-fade=in] @5944,236 8x6
-                            div [data-fade=out] @7534,236 8x6
-                            div [] @5944,236 1600x13 "Kick Chorus 2"
-                          div [data-item=115 data-item-name=Kick Outro data-item-track-name=Kick data-selected=false] @7543,235 800x67
-                            div [data-edge=start] @7544,236 6x65
-                            div [data-edge=end] @8336,236 6x65
-                            div [data-fade=in] @7544,236 8x6
-                            div [data-fade=out] @8334,236 8x6
-                            div [] @7544,236 800x13 "Kick Outro"
-                          div [data-item=210 data-item-name=Snare Intro data-item-track-name=Snare data-selected=false] @343,306 800x67
-                            div [data-edge=start] @344,307 6x65
-                            div [data-edge=end] @1136,307 6x65
-                            div [data-fade=in] @344,307 8x6
-                            div [data-fade=out] @1134,307 8x6
-                            div [] @344,307 800x13 "Snare Intro"
-                          div [data-item=211 data-item-name=Snare Verse 1 data-item-track-name=Snare data-selected=false] @1143,306 1600x67
-                            div [data-edge=start] @1144,307 6x65
-                            div [data-edge=end] @2736,307 6x65
-                            div [data-fade=in] @1144,307 8x6
-                            div [data-fade=out] @2734,307 8x6
-                            div [] @1144,307 1600x13 "Snare Verse 1"
-                          div [data-item=212 data-item-name=Snare Chorus data-item-track-name=Snare data-selected=false] @2743,306 1600x67
-                            div [data-edge=start] @2744,307 6x65
-                            div [data-edge=end] @4336,307 6x65
-                            div [data-fade=in] @2744,307 8x6
-                            div [data-fade=out] @4334,307 8x6
-                            div [] @2744,307 1600x13 "Snare Chorus"
-                          div [data-item=213 data-item-name=Snare Verse 2 data-item-track-name=Snare data-selected=false] @4343,306 1600x67
-                            div [data-edge=start] @4344,307 6x65
-                            div [data-edge=end] @5936,307 6x65
-                            div [data-fade=in] @4344,307 8x6
-                            div [data-fade=out] @5934,307 8x6
-                            div [] @4344,307 1600x13 "Snare Verse 2"
-                          div [data-item=214 data-item-name=Snare Chorus 2 data-item-track-name=Snare data-selected=false] @5943,306 1600x67
-                            div [data-edge=start] @5944,307 6x65
-                            div [data-edge=end] @7536,307 6x65
-                            div [data-fade=in] @5944,307 8x6
-                            div [data-fade=out] @7534,307 8x6
-                            div [] @5944,307 1600x13 "Snare Chorus 2"
-                          div [data-item=215 data-item-name=Snare Outro data-item-track-name=Snare data-selected=false] @7543,306 800x67
-                            div [data-edge=start] @7544,307 6x65
-                            div [data-edge=end] @8336,307 6x65
-                            div [data-fade=in] @7544,307 8x6
-                            div [data-fade=out] @8334,307 8x6
-                            div [] @7544,307 800x13 "Snare Outro"
-                          div [data-item=310 data-item-name=Overheads Intro data-item-track-name=Overheads data-selected=false] @343,377 800x67
-                            div [data-edge=start] @344,378 6x65
-                            div [data-edge=end] @1136,378 6x65
-                            div [data-fade=in] @344,378 8x6
-                            div [data-fade=out] @1134,378 8x6
-                            div [] @344,378 800x13 "Overheads Intro"
-                          div [data-item=311 data-item-name=Overheads Verse 1 data-item-track-name=Overheads data-selected=false] @1143,377 1600x67
-                            div [data-edge=start] @1144,378 6x65
-                            div [data-edge=end] @2736,378 6x65
-                            div [data-fade=in] @1144,378 8x6
-                            div [data-fade=out] @2734,378 8x6
-                            div [] @1144,378 1600x13 "Overheads Verse 1"
-                          div [data-item=312 data-item-name=Overheads Chorus data-item-track-name=Overheads data-selected=false] @2743,377 1600x67
-                            div [data-edge=start] @2744,378 6x65
-                            div [data-edge=end] @4336,378 6x65
-                            div [data-fade=in] @2744,378 8x6
-                            div [data-fade=out] @4334,378 8x6
-                            div [] @2744,378 1600x13 "Overheads Chorus"
-                          div [data-item=313 data-item-name=Overheads Verse 2 data-item-track-name=Overheads data-selected=false] @4343,377 1600x67
-                            div [data-edge=start] @4344,378 6x65
-                            div [data-edge=end] @5936,378 6x65
-                            div [data-fade=in] @4344,378 8x6
-                            div [data-fade=out] @5934,378 8x6
-                            div [] @4344,378 1600x13 "Overheads Verse 2"
-                          div [data-item=314 data-item-name=Overheads Chorus 2 data-item-track-name=Overheads data-selected=false] @5943,377 1600x67
-                            div [data-edge=start] @5944,378 6x65
-                            div [data-edge=end] @7536,378 6x65
-                            div [data-fade=in] @5944,378 8x6
-                            div [data-fade=out] @7534,378 8x6
-                            div [] @5944,378 1600x13 "Overheads Chorus 2"
-                          div [data-item=315 data-item-name=Overheads Outro data-item-track-name=Overheads data-selected=false] @7543,377 800x67
-                            div [data-edge=start] @7544,378 6x65
-                            div [data-edge=end] @8336,378 6x65
-                            div [data-fade=in] @7544,378 8x6
-                            div [data-fade=out] @8334,378 8x6
-                            div [] @7544,378 800x13 "Overheads Outro"
-                          div [data-item=411 data-item-name=Bass Verse 1 data-item-track-name=Bass data-selected=false] @1143,448 1600x67
-                            div [data-edge=start] @1144,449 6x65
-                            div [data-edge=end] @2736,449 6x65
-                            div [data-fade=in] @1144,449 8x6
-                            div [data-fade=out] @2734,449 8x6
-                            div [] @1144,449 1600x13 "Bass Verse 1"
-                          div [data-item=412 data-item-name=Bass Chorus data-item-track-name=Bass data-selected=false] @2743,448 1600x67
-                            div [data-edge=start] @2744,449 6x65
-                            div [data-edge=end] @4336,449 6x65
-                            div [data-fade=in] @2744,449 8x6
-                            div [data-fade=out] @4334,449 8x6
-                            div [] @2744,449 1600x13 "Bass Chorus"
-                          div [data-item=413 data-item-name=Bass Verse 2 data-item-track-name=Bass data-selected=false] @4343,448 1600x67
-                            div [data-edge=start] @4344,449 6x65
-                            div [data-edge=end] @5936,449 6x65
-                            div [data-fade=in] @4344,449 8x6
-                            div [data-fade=out] @5934,449 8x6
-                            div [] @4344,449 1600x13 "Bass Verse 2"
-                          div [data-item=414 data-item-name=Bass Chorus 2 data-item-track-name=Bass data-selected=false] @5943,448 1600x67
-                            div [data-edge=start] @5944,449 6x65
-                            div [data-edge=end] @7536,449 6x65
-                            div [data-fade=in] @5944,449 8x6
-                            div [data-fade=out] @7534,449 8x6
-                            div [] @5944,449 1600x13 "Bass Chorus 2"
-                          div [data-item=415 data-item-name=Bass Outro data-item-track-name=Bass data-selected=false] @7543,448 800x67
-                            div [data-edge=start] @7544,449 6x65
-                            div [data-edge=end] @8336,449 6x65
-                            div [data-fade=in] @7544,449 8x6
-                            div [data-fade=out] @8334,449 8x6
-                            div [] @7544,449 800x13 "Bass Outro"
-                          div [data-item=501 data-item-name=Bass Intro data-item-track-name=Bass data-selected=true] @343,448 800x67
-                            div [data-edge=start] @344,449 6x65
-                            div [data-edge=end] @1136,449 6x65
-                            div [data-fade=in] @344,449 8x6
-                            div [data-fade=out] @1134,449 8x6
-                            div [] @344,449 800x13 "Bass Intro"
-                          div [data-item=511 data-item-name=Guitar L Verse 1 data-item-track-name=Guitar L data-selected=false] @1143,590 1600x67
-                            div [data-edge=start] @1144,591 6x65
-                            div [data-edge=end] @2736,591 6x65
-                            div [data-fade=in] @1144,591 8x6
-                            div [data-fade=out] @2734,591 8x6
-                            div [] @1144,591 1600x13 "Guitar L Verse 1"
-                          div [data-item=512 data-item-name=Guitar L Chorus data-item-track-name=Guitar L data-selected=false] @2743,590 1600x67
-                            div [data-edge=start] @2744,591 6x65
-                            div [data-edge=end] @4336,591 6x65
-                            div [data-fade=in] @2744,591 8x6
-                            div [data-fade=out] @4334,591 8x6
-                            div [] @2744,591 1600x13 "Guitar L Chorus"
-                          div [data-item=513 data-item-name=Guitar L Verse 2 data-item-track-name=Guitar L data-selected=false] @4343,590 1600x67
-                            div [data-edge=start] @4344,591 6x65
-                            div [data-edge=end] @5936,591 6x65
-                            div [data-fade=in] @4344,591 8x6
-                            div [data-fade=out] @5934,591 8x6
-                            div [] @4344,591 1600x13 "Guitar L Verse 2"
-                          div [data-item=514 data-item-name=Guitar L Chorus 2 data-item-track-name=Guitar L data-selected=false] @5943,590 1600x67
-                            div [data-edge=start] @5944,591 6x65
-                            div [data-edge=end] @7536,591 6x65
-                            div [data-fade=in] @5944,591 8x6
-                            div [data-fade=out] @7534,591 8x6
-                            div [] @5944,591 1600x13 "Guitar L Chorus 2"
-                          div [data-item=515 data-item-name=Guitar L Outro data-item-track-name=Guitar L data-selected=false] @7543,590 800x67
-                            div [data-edge=start] @7544,591 6x65
-                            div [data-edge=end] @8336,591 6x65
-                            div [data-fade=in] @7544,591 8x6
-                            div [data-fade=out] @8334,591 8x6
-                            div [] @7544,591 800x13 "Guitar L Outro"
-                          div [data-item=611 data-item-name=Guitar R Verse 1 data-item-track-name=Guitar R data-selected=false] @1143,661 1600x67
-                            div [data-edge=start] @1144,662 6x65
-                            div [data-edge=end] @2736,662 6x65
-                            div [data-fade=in] @1144,662 8x6
-                            div [data-fade=out] @2734,662 8x6
-                            div [] @1144,662 1600x13 "Guitar R Verse 1"
-                          div [data-item=612 data-item-name=Guitar R Chorus data-item-track-name=Guitar R data-selected=false] @2743,661 1600x67
-                            div [data-edge=start] @2744,662 6x65
-                            div [data-edge=end] @4336,662 6x65
-                            div [data-fade=in] @2744,662 8x6
-                            div [data-fade=out] @4334,662 8x6
-                            div [] @2744,662 1600x13 "Guitar R Chorus"
-                          div [data-item=613 data-item-name=Guitar R Verse 2 data-item-track-name=Guitar R data-selected=false] @4343,661 1600x67
-                            div [data-edge=start] @4344,662 6x65
-                            div [data-edge=end] @5936,662 6x65
-                            div [data-fade=in] @4344,662 8x6
-                            div [data-fade=out] @5934,662 8x6
-                            div [] @4344,662 1600x13 "Guitar R Verse 2"
-                          div [data-item=614 data-item-name=Guitar R Chorus 2 data-item-track-name=Guitar R data-selected=false] @5943,661 1600x67
-                            div [data-edge=start] @5944,662 6x65
-                            div [data-edge=end] @7536,662 6x65
-                            div [data-fade=in] @5944,662 8x6
-                            div [data-fade=out] @7534,662 8x6
-                            div [] @5944,662 1600x13 "Guitar R Chorus 2"
-                          div [data-item=615 data-item-name=Guitar R Outro data-item-track-name=Guitar R data-selected=false] @7543,661 800x67
-                            div [data-edge=start] @7544,662 6x65
-                            div [data-edge=end] @8336,662 6x65
-                            div [data-fade=in] @7544,662 8x6
-                            div [data-fade=out] @8334,662 8x6
-                            div [] @7544,662 800x13 "Guitar R Outro"
-                          div [data-item=710 data-item-name=Keys Intro data-item-track-name=Keys data-selected=false] @343,732 800x67
-                            div [data-edge=start] @344,733 6x65
-                            div [data-edge=end] @1136,733 6x65
-                            div [data-fade=in] @344,733 8x6
-                            div [data-fade=out] @1134,733 8x6
-                            div [] @344,733 800x13 "Keys Intro"
-                          div [data-item=711 data-item-name=Keys Verse 1 data-item-track-name=Keys data-selected=false] @1143,732 1600x67
-                            div [data-edge=start] @1144,733 6x65
-                            div [data-edge=end] @2736,733 6x65
-                            div [data-fade=in] @1144,733 8x6
-                            div [data-fade=out] @2734,733 8x6
-                            div [] @1144,733 1600x13 "Keys Verse 1"
-                          div [data-item=712 data-item-name=Keys Chorus data-item-track-name=Keys data-selected=false] @2743,732 1600x67
-                            div [data-edge=start] @2744,733 6x65
-                            div [data-edge=end] @4336,733 6x65
-                            div [data-fade=in] @2744,733 8x6
-                            div [data-fade=out] @4334,733 8x6
-                            div [] @2744,733 1600x13 "Keys Chorus"
-                          div [data-item=713 data-item-name=Keys Verse 2 data-item-track-name=Keys data-selected=false] @4343,732 1600x67
-                            div [data-edge=start] @4344,733 6x65
-                            div [data-edge=end] @5936,733 6x65
-                            div [data-fade=in] @4344,733 8x6
-                            div [data-fade=out] @5934,733 8x6
-                            div [] @4344,733 1600x13 "Keys Verse 2"
-                          div [data-item=714 data-item-name=Keys Chorus 2 data-item-track-name=Keys data-selected=false] @5943,732 1600x67
-                            div [data-edge=start] @5944,733 6x65
-                            div [data-edge=end] @7536,733 6x65
-                            div [data-fade=in] @5944,733 8x6
-                            div [data-fade=out] @7534,733 8x6
-                            div [] @5944,733 1600x13 "Keys Chorus 2"
-                          div [data-item=715 data-item-name=Keys Outro data-item-track-name=Keys data-selected=false] @7543,732 800x67
-                            div [data-edge=start] @7544,733 6x65
-                            div [data-edge=end] @8336,733 6x65
-                            div [data-fade=in] @7544,733 8x6
-                            div [data-fade=out] @8334,733 8x6
-                            div [] @7544,733 800x13 "Keys Outro"
-                          div [data-item=1001 data-item-name=Vocal Verse take 1 data-item-track-name=Vocal data-selected=false] @1143,803 1600x67
-                            div [data-edge=start] @1144,804 6x65
-                            div [data-edge=end] @2736,804 6x65
-                            div [data-fade=in] @1144,804 8x6
-                            div [data-fade=out] @2734,804 8x6
-                            div [] @1144,804 1600x13 "Vocal Verse take 1"
-                          div [data-item=1002 data-item-name=Vocal Verse take 2 data-item-track-name=Vocal data-selected=false] @1143,803 1600x67
-                            div [data-edge=start] @1144,804 6x65
-                            div [data-edge=end] @2736,804 6x65
-                            div [data-fade=in] @1144,804 8x6
-                            div [data-fade=out] @2734,804 8x6
-                            div [] @1144,804 1600x13 "Vocal Verse take 2"
-                          div [data-item=1101 data-item-name=Harmony Chorus data-item-track-name=Harmony data-selected=false] @2743,874 1600x67
-                            div [data-edge=start] @2744,875 6x65
-                            div [data-edge=end] @4336,875 6x65
-                            div [data-fade=in] @2744,875 8x6
-                            div [data-fade=out] @4334,875 8x6
-                            div [] @2744,875 1600x13 "Harmony Chorus"
-                          div [data-item=1200 data-item-name=Click data-item-track-name=Click data-selected=false] @343,945 8000x67
-                            div [data-edge=start] @344,946 6x65
-                            div [data-edge=end] @8336,946 6x65
-                            div [data-fade=in] @344,946 8x6
-                            div [data-fade=out] @8334,946 8x6
-                            div [] @344,946 8000x13 "Click"
+                    div [data-template-browser=] @6,5 324x20
+                          text [] @0,0 0x0 "Templates"
+                      div [data-template=Drums] @78,6 46x18
+                          text [] @0,0 0x0 "Drums"
+                      div [data-template=Bass] @128,6 40x18
+                          text [] @0,0 0x0 "Bass"
+                      div [data-template=Guitars] @172,6 58x18
+                          text [] @0,0 0x0 "Guitars"
+                      div [data-template=Keys] @234,6 40x18
+                          text [] @0,0 0x0 "Keys"
+                      div [data-template=Vocals] @278,6 52x18
+                          text [] @0,0 0x0 "Vocals"
+                    div [data-toolbar=zoom-out] @344,4 82x22
+                          text [] @0,0 0x0 "− Zoom out"
+                    div [data-toolbar=zoom-in] @430,4 76x22
+                          text [] @0,0 0x0 "+ Zoom in"
+                    div [data-toolbar=zoom-reset] @510,4 62x22
+                          text [] @0,0 0x0 "↻ Reset"
+                    div [data-toolbar=vzoom-out] @576,4 50x22
+                          text [] @0,0 0x0 "Row −"
+                    div [data-toolbar=vzoom-in] @630,4 50x22
+                          text [] @0,0 0x0 "Row +"
+                    div [data-toolbar=vzoom-reset] @684,4 50x22
+                          text [] @0,0 0x0 "Row ↻"
+                        div [data-ruler=time] @343,30 11497x26
+                          div [data-bar=1] @343,30 200x26
+                              text [] @0,0 0x0 "1"
+                          div [data-bar=2] @543,30 200x26
+                              text [] @0,0 0x0 "2"
+                          div [data-bar=3] @743,30 200x26
+                              text [] @0,0 0x0 "3"
+                          div [data-bar=4] @943,30 200x26
+                              text [] @0,0 0x0 "4"
+                          div [data-bar=5] @1143,30 200x26
+                              text [] @0,0 0x0 "5"
+                          div [data-bar=6] @1343,30 200x26
+                              text [] @0,0 0x0 "6"
+                          div [data-bar=7] @1543,30 200x26
+                              text [] @0,0 0x0 "7"
+                          div [data-bar=8] @1743,30 200x26
+                              text [] @0,0 0x0 "8"
+                          div [data-bar=9] @1943,30 200x26
+                              text [] @0,0 0x0 "9"
+                          div [data-bar=10] @2143,30 200x26
+                              text [] @0,0 0x0 "10"
+                          div [data-bar=11] @2343,30 200x26
+                              text [] @0,0 0x0 "11"
+                          div [data-bar=12] @2543,30 200x26
+                              text [] @0,0 0x0 "12"
+                          div [data-bar=13] @2743,30 200x26
+                              text [] @0,0 0x0 "13"
+                          div [data-bar=14] @2943,30 200x26
+                              text [] @0,0 0x0 "14"
+                          div [data-bar=15] @3143,30 200x26
+                              text [] @0,0 0x0 "15"
+                          div [data-bar=16] @3343,30 200x26
+                              text [] @0,0 0x0 "16"
+                          div [data-bar=17] @3543,30 200x26
+                              text [] @0,0 0x0 "17"
+                          div [data-bar=18] @3743,30 200x26
+                              text [] @0,0 0x0 "18"
+                          div [data-bar=19] @3943,30 200x26
+                              text [] @0,0 0x0 "19"
+                          div [data-bar=20] @4143,30 200x26
+                              text [] @0,0 0x0 "20"
+                          div [data-bar=21] @4343,30 200x26
+                              text [] @0,0 0x0 "21"
+                          div [data-bar=22] @4543,30 200x26
+                              text [] @0,0 0x0 "22"
+                          div [data-bar=23] @4743,30 200x26
+                              text [] @0,0 0x0 "23"
+                          div [data-bar=24] @4943,30 200x26
+                              text [] @0,0 0x0 "24"
+                          div [data-bar=25] @5143,30 200x26
+                              text [] @0,0 0x0 "25"
+                          div [data-bar=26] @5343,30 200x26
+                              text [] @0,0 0x0 "26"
+                          div [data-bar=27] @5543,30 200x26
+                              text [] @0,0 0x0 "27"
+                          div [data-bar=28] @5743,30 200x26
+                              text [] @0,0 0x0 "28"
+                          div [data-bar=29] @5943,30 200x26
+                              text [] @0,0 0x0 "29"
+                          div [data-bar=30] @6143,30 200x26
+                              text [] @0,0 0x0 "30"
+                          div [data-bar=31] @6343,30 200x26
+                              text [] @0,0 0x0 "31"
+                          div [data-bar=32] @6543,30 200x26
+                              text [] @0,0 0x0 "32"
+                          div [data-bar=33] @6743,30 200x26
+                              text [] @0,0 0x0 "33"
+                          div [data-bar=34] @6943,30 200x26
+                              text [] @0,0 0x0 "34"
+                          div [data-bar=35] @7143,30 200x26
+                              text [] @0,0 0x0 "35"
+                          div [data-bar=36] @7343,30 200x26
+                              text [] @0,0 0x0 "36"
+                          div [data-bar=37] @7543,30 200x26
+                              text [] @0,0 0x0 "37"
+                          div [data-bar=38] @7743,30 200x26
+                              text [] @0,0 0x0 "38"
+                          div [data-bar=39] @7943,30 200x26
+                              text [] @0,0 0x0 "39"
+                          div [data-bar=40] @8143,30 200x26
+                              text [] @0,0 0x0 "40"
+                          div [data-bar=41] @8343,30 200x26
+                              text [] @0,0 0x0 "41"
+                          div [data-bar=42] @8543,30 200x26
+                              text [] @0,0 0x0 "42"
+                          div [data-bar=43] @8743,30 200x26
+                              text [] @0,0 0x0 "43"
+                          div [data-bar=44] @8943,30 200x26
+                              text [] @0,0 0x0 "44"
+                          div [data-bar=45] @9143,30 200x26
+                              text [] @0,0 0x0 "45"
+                          div [data-bar=46] @9343,30 200x26
+                              text [] @0,0 0x0 "46"
+                          div [data-bar=47] @9543,30 200x26
+                              text [] @0,0 0x0 "47"
+                          div [data-bar=48] @9743,30 200x26
+                              text [] @0,0 0x0 "48"
+                          div [data-bar=49] @9943,30 200x26
+                              text [] @0,0 0x0 "49"
+                          div [data-bar=50] @10143,30 200x26
+                              text [] @0,0 0x0 "50"
+                          div [data-bar=51] @10343,30 200x26
+                              text [] @0,0 0x0 "51"
+                          div [data-bar=52] @10543,30 200x26
+                              text [] @0,0 0x0 "52"
+                          div [data-bar=53] @10743,30 200x26
+                              text [] @0,0 0x0 "53"
+                          div [data-bar=54] @10943,30 200x26
+                              text [] @0,0 0x0 "54"
+                          div [data-bar=55] @11143,30 200x26
+                              text [] @0,0 0x0 "55"
+                          div [data-bar=56] @11343,30 200x26
+                              text [] @0,0 0x0 "56"
+                          div [data-bar=57] @11543,30 200x26
+                              text [] @0,0 0x0 "57"
+                          div [data-bar=58] @11743,30 200x26
+                              text [] @0,0 0x0 "58"
+                          div [data-bar=59] @11943,30 200x26
+                              text [] @0,0 0x0 "59"
+                            text [] @0,0 0x0 "Regions"
+                                text [] @0,0 0x0 "Intro"
+                                text [] @0,0 0x0 "Verse 1"
+                                text [] @0,0 0x0 "Chorus"
+                                text [] @0,0 0x0 "Verse 2"
+                                text [] @0,0 0x0 "Chorus 2"
+                                text [] @0,0 0x0 "Outro"
+                            text [] @0,0 0x0 "Markers"
+                                text [] @0,0 0x0 "Fill"
+                                text [] @0,0 0x0 "Break"
+                            text [] @0,0 0x0 "Tempo"
+                        div [data-song-band=tempo] @343,96 11497x20
+                          div [data-tempo-point=0 data-at=0.000] @343,98 28x16
+                              text [] @0,0 0x0 "120"
+                          div [data-signature=0] @373,98 28x16
+                              text [] @0,0 0x0 "4/4"
+                          div [data-tempo-point=1 data-at=72.000] @7543,98 28x16
+                              text [] @0,0 0x0 "100"
+                          div [data-signature=1] @7573,98 28x16
+                              text [] @0,0 0x0 "4/4"
+                            text [] @0,0 0x0 "Key"
+                        div [data-song-band=key] @343,116 11497x20
+                            text [] @0,0 0x0 "Chords"
+                        div [data-song-band=chords] @343,136 11497x20
+                      div [data-tcp=] @0,156 343x2005
+                        div [data-testid=tcp-1 data-tcp-track=1 data-track-name=Drums data-selected=true] @0,156 343x71
+                              text [] @0,0 0x0 "1"
+                              text [] @0,0 0x0 "Drums"
+                              text [] @0,0 0x0 "Hits"
+                              text [] @0,0 0x0 "Best comp"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=1] @291,158 4x66
+                          div [data-control=number] @0,172 20x54
+                          div [data-control=name data-renaming=false] @58,162 97x24
+                          div [data-control=folder] @0,156 20x16
+                          div [data-control=arm] @36,164 20x20
+                          div [data-control=volume] @157,162 24x24
+                          div [data-control=pan] @184,162 25x24
+                          div [data-control=routing] @214,162 26x24
+                          div [data-control=fx] @248,162 36x24
+                          div [data-control=mute] @298,164 21x20
+                          div [data-control=solo] @320,164 21x20
+                          div [data-control=envelopes] @29,190 22x20
+                          div [data-control=hits] @56,190 34x16
+                          div [data-control=best-comp] @94,190 58x16
+                        div [data-testid=tcp-2 data-tcp-track=2 data-track-name=Kick data-selected=false] @0,227 343x71
+                              text [] @0,0 0x0 "2"
+                              text [] @0,0 0x0 "Kick"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=2] @291,229 4x66
+                          div [data-control=number] @10,227 20x70
+                          div [data-control=name data-renaming=false] @68,233 87x24
+                          div [data-control=arm] @46,235 20x20
+                          div [data-control=volume] @157,233 24x24
+                          div [data-control=pan] @184,233 25x24
+                          div [data-control=routing] @214,233 26x24
+                          div [data-control=fx] @248,233 36x24
+                          div [data-control=mute] @298,235 21x20
+                          div [data-control=solo] @320,235 21x20
+                          div [data-control=envelopes] @29,261 22x20
+                        div [data-testid=tcp-3 data-tcp-track=3 data-track-name=Snare data-selected=false] @0,298 343x71
+                              text [] @0,0 0x0 "3"
+                              text [] @0,0 0x0 "Snare"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=3] @291,300 4x66
+                          div [data-control=number] @10,298 20x70
+                          div [data-control=name data-renaming=false] @68,304 87x24
+                          div [data-control=arm] @46,306 20x20
+                          div [data-control=volume] @157,304 24x24
+                          div [data-control=pan] @184,304 25x24
+                          div [data-control=routing] @214,304 26x24
+                          div [data-control=fx] @248,304 36x24
+                          div [data-control=mute] @298,306 21x20
+                          div [data-control=solo] @320,306 21x20
+                          div [data-control=envelopes] @29,332 22x20
+                        div [data-testid=tcp-4 data-tcp-track=4 data-track-name=Overheads data-selected=false] @0,369 343x71
+                              text [] @0,0 0x0 "4"
+                              text [] @0,0 0x0 "Overheads"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=4] @291,371 4x66
+                          div [data-control=number] @10,369 20x70
+                          div [data-control=name data-renaming=false] @68,375 87x24
+                          div [data-control=arm] @46,377 20x20
+                          div [data-control=volume] @157,375 24x24
+                          div [data-control=pan] @184,375 25x24
+                          div [data-control=routing] @214,375 26x24
+                          div [data-control=fx] @248,375 36x24
+                          div [data-control=mute] @298,377 21x20
+                          div [data-control=solo] @320,377 21x20
+                          div [data-control=envelopes] @29,403 22x20
+                        div [data-testid=tcp-5 data-tcp-track=5 data-track-name=Bass data-selected=false] @0,440 343x71
+                              text [] @0,0 0x0 "5"
+                              text [] @0,0 0x0 "Bass"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=5] @291,442 4x66
+                          div [data-control=number] @0,440 20x70
+                          div [data-control=name data-renaming=false] @58,446 97x24
+                          div [data-control=arm] @36,448 20x20
+                          div [data-control=volume] @157,446 24x24
+                          div [data-control=pan] @184,446 25x24
+                          div [data-control=routing] @214,446 26x24
+                          div [data-control=fx] @248,446 36x24
+                          div [data-control=mute] @298,448 21x20
+                          div [data-control=solo] @320,448 21x20
+                          div [data-control=envelopes] @29,474 22x20
+                        div [data-testid=tcp-6 data-tcp-track=6 data-track-name=Guitars data-selected=false] @0,511 343x71
+                              text [] @0,0 0x0 "6"
+                              text [] @0,0 0x0 "Guitars"
+                              text [] @0,0 0x0 "Hits"
+                              text [] @0,0 0x0 "Best comp"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=6] @291,513 4x66
+                          div [data-control=number] @0,527 20x54
+                          div [data-control=name data-renaming=false] @58,517 97x24
+                          div [data-control=folder] @0,511 20x16
+                          div [data-control=arm] @36,519 20x20
+                          div [data-control=volume] @157,517 24x24
+                          div [data-control=pan] @184,517 25x24
+                          div [data-control=routing] @214,517 26x24
+                          div [data-control=fx] @248,517 36x24
+                          div [data-control=mute] @298,519 21x20
+                          div [data-control=solo] @320,519 21x20
+                          div [data-control=envelopes] @29,545 22x20
+                          div [data-control=hits] @56,545 34x16
+                          div [data-control=best-comp] @94,545 58x16
+                        div [data-testid=tcp-7 data-tcp-track=7 data-track-name=Guitar L data-selected=false] @0,582 343x71
+                              text [] @0,0 0x0 "7"
+                              text [] @0,0 0x0 "Guitar L"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=7] @291,584 4x66
+                          div [data-control=number] @10,582 20x70
+                          div [data-control=name data-renaming=false] @68,588 87x24
+                          div [data-control=arm] @46,590 20x20
+                          div [data-control=volume] @157,588 24x24
+                          div [data-control=pan] @184,588 25x24
+                          div [data-control=routing] @214,588 26x24
+                          div [data-control=fx] @248,588 36x24
+                          div [data-control=mute] @298,590 21x20
+                          div [data-control=solo] @320,590 21x20
+                          div [data-control=envelopes] @29,616 22x20
+                        div [data-testid=tcp-8 data-tcp-track=8 data-track-name=Guitar R data-selected=false] @0,653 343x71
+                              text [] @0,0 0x0 "8"
+                              text [] @0,0 0x0 "Guitar R"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=8] @291,655 4x66
+                          div [data-control=number] @10,653 20x70
+                          div [data-control=name data-renaming=false] @68,659 87x24
+                          div [data-control=arm] @46,661 20x20
+                          div [data-control=volume] @157,659 24x24
+                          div [data-control=pan] @184,659 25x24
+                          div [data-control=routing] @214,659 26x24
+                          div [data-control=fx] @248,659 36x24
+                          div [data-control=mute] @298,661 21x20
+                          div [data-control=solo] @320,661 21x20
+                          div [data-control=envelopes] @29,687 22x20
+                        div [data-testid=tcp-9 data-tcp-track=9 data-track-name=Keys data-selected=false] @0,724 343x71
+                              text [] @0,0 0x0 "9"
+                              text [] @0,0 0x0 "Keys"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=9] @291,726 4x66
+                          div [data-control=number] @0,724 20x70
+                          div [data-control=name data-renaming=false] @58,730 97x24
+                          div [data-control=arm] @36,732 20x20
+                          div [data-control=volume] @157,730 24x24
+                          div [data-control=pan] @184,730 25x24
+                          div [data-control=routing] @214,730 26x24
+                          div [data-control=fx] @248,730 36x24
+                          div [data-control=mute] @298,732 21x20
+                          div [data-control=solo] @320,732 21x20
+                          div [data-control=envelopes] @29,758 22x20
+                        div [data-testid=tcp-10 data-tcp-track=10 data-track-name=Vocal data-selected=false] @0,795 343x71
+                              text [] @0,0 0x0 "10"
+                              text [] @0,0 0x0 "Vocal"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=10] @291,797 4x66
+                          div [data-control=number] @0,795 20x70
+                          div [data-control=name data-renaming=false] @58,801 97x24
+                          div [data-control=arm] @36,803 20x20
+                          div [data-control=volume] @157,801 24x24
+                          div [data-control=pan] @184,801 25x24
+                          div [data-control=routing] @214,801 26x24
+                          div [data-control=fx] @248,801 36x24
+                          div [data-control=mute] @298,803 21x20
+                          div [data-control=solo] @320,803 21x20
+                          div [data-control=envelopes] @29,829 22x20
+                        div [data-testid=tcp-11 data-tcp-track=11 data-track-name=Harmony data-selected=false] @0,866 343x71
+                              text [] @0,0 0x0 "11"
+                              text [] @0,0 0x0 "Harmony"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=11] @291,868 4x66
+                          div [data-control=number] @0,866 20x70
+                          div [data-control=name data-renaming=false] @58,872 97x24
+                          div [data-control=arm] @36,874 20x20
+                          div [data-control=volume] @157,872 24x24
+                          div [data-control=pan] @184,872 25x24
+                          div [data-control=routing] @214,872 26x24
+                          div [data-control=fx] @248,872 36x24
+                          div [data-control=mute] @298,874 21x20
+                          div [data-control=solo] @320,874 21x20
+                          div [data-control=envelopes] @29,900 22x20
+                        div [data-testid=tcp-12 data-tcp-track=12 data-track-name=Click data-selected=false] @0,937 343x71
+                              text [] @0,0 0x0 "12"
+                              text [] @0,0 0x0 "Click"
+                              text [] @0,0 0x0 "M"
+                              text [] @0,0 0x0 "S"
+                              text [] @0,0 0x0 "FX"
+                          div [data-meter=12] @291,939 4x66
+                          div [data-control=number] @0,937 20x70
+                          div [data-control=name data-renaming=false] @58,943 97x24
+                          div [data-control=arm] @36,945 20x20
+                          div [data-control=volume] @157,943 24x24
+                          div [data-control=pan] @184,943 25x24
+                          div [data-control=routing] @214,943 26x24
+                          div [data-control=fx] @248,943 36x24
+                          div [data-control=mute] @298,945 21x20
+                          div [data-control=solo] @320,945 21x20
+                          div [data-control=envelopes] @29,971 22x20
+                        div [data-tcp-empty=] @0,1008 343x1153
+                          div [data-control=add] @0,1008 343x1153
+                      div [data-lanes=origin] @343,156 11497x2034
+                          div [data-track=1 data-track-name=Drums] @343,156 11497x71
+                          div [data-track=2 data-track-name=Kick] @343,227 11497x71
+                          div [data-track=3 data-track-name=Snare] @343,298 11497x71
+                          div [data-track=4 data-track-name=Overheads] @343,369 11497x71
+                          div [data-track=5 data-track-name=Bass] @343,440 11497x71
+                          div [data-track=6 data-track-name=Guitars] @343,511 11497x71
+                          div [data-track=7 data-track-name=Guitar L] @343,582 11497x71
+                          div [data-track=8 data-track-name=Guitar R] @343,653 11497x71
+                          div [data-track=9 data-track-name=Keys] @343,724 11497x71
+                          div [data-track=10 data-track-name=Vocal] @343,795 11497x71
+                            div [data-take-lane=1] @343,795 11497x35
+                            div [data-take-lane=2] @343,830 11497x35
+                            div [data-comp-area=0:8-16 data-comp-lane=1] @1143,795 800x35
+                            div [data-comp-area=1:16-24 data-comp-lane=2] @1943,830 800x35
+                          div [data-track=11 data-track-name=Harmony] @343,866 11497x71
+                          div [data-track=12 data-track-name=Click] @343,937 11497x71
+                          div [data-item=110 data-item-name=Kick Intro data-item-track-name=Kick data-selected=false] @343,228 800x67
+                                  text [] @0,0 0x0 "Kick Intro"
+                            div [data-edge=start] @343,228 6x67
+                            div [data-edge=end] @1137,228 6x67
+                            div [data-fade=in] @343,228 8x6
+                            div [data-fade=out] @1135,228 8x6
+                          div [data-item=111 data-item-name=Kick Verse 1 data-item-track-name=Kick data-selected=false] @1143,228 1600x67
+                                  text [] @0,0 0x0 "Kick Verse 1"
+                            div [data-edge=start] @1143,228 6x67
+                            div [data-edge=end] @2737,228 6x67
+                            div [data-fade=in] @1143,228 8x6
+                            div [data-fade=out] @2735,228 8x6
+                          div [data-item=112 data-item-name=Kick Chorus data-item-track-name=Kick data-selected=false] @2743,228 1600x67
+                                  text [] @0,0 0x0 "Kick Chorus"
+                            div [data-edge=start] @2743,228 6x67
+                            div [data-edge=end] @4337,228 6x67
+                            div [data-fade=in] @2743,228 8x6
+                            div [data-fade=out] @4335,228 8x6
+                          div [data-item=113 data-item-name=Kick Verse 2 data-item-track-name=Kick data-selected=false] @4343,228 1600x67
+                                  text [] @0,0 0x0 "Kick Verse 2"
+                            div [data-edge=start] @4343,228 6x67
+                            div [data-edge=end] @5937,228 6x67
+                            div [data-fade=in] @4343,228 8x6
+                            div [data-fade=out] @5935,228 8x6
+                          div [data-item=114 data-item-name=Kick Chorus 2 data-item-track-name=Kick data-selected=false] @5943,228 1600x67
+                                  text [] @0,0 0x0 "Kick Chorus 2"
+                            div [data-edge=start] @5943,228 6x67
+                            div [data-edge=end] @7537,228 6x67
+                            div [data-fade=in] @5943,228 8x6
+                            div [data-fade=out] @7535,228 8x6
+                          div [data-item=115 data-item-name=Kick Outro data-item-track-name=Kick data-selected=false] @7543,228 800x67
+                                  text [] @0,0 0x0 "Kick Outro"
+                            div [data-edge=start] @7543,228 6x67
+                            div [data-edge=end] @8337,228 6x67
+                            div [data-fade=in] @7543,228 8x6
+                            div [data-fade=out] @8335,228 8x6
+                          div [data-item=210 data-item-name=Snare Intro data-item-track-name=Snare data-selected=false] @343,299 800x67
+                                  text [] @0,0 0x0 "Snare Intro"
+                            div [data-edge=start] @343,299 6x67
+                            div [data-edge=end] @1137,299 6x67
+                            div [data-fade=in] @343,299 8x6
+                            div [data-fade=out] @1135,299 8x6
+                          div [data-item=211 data-item-name=Snare Verse 1 data-item-track-name=Snare data-selected=false] @1143,299 1600x67
+                                  text [] @0,0 0x0 "Snare Verse 1"
+                            div [data-edge=start] @1143,299 6x67
+                            div [data-edge=end] @2737,299 6x67
+                            div [data-fade=in] @1143,299 8x6
+                            div [data-fade=out] @2735,299 8x6
+                          div [data-item=212 data-item-name=Snare Chorus data-item-track-name=Snare data-selected=false] @2743,299 1600x67
+                                  text [] @0,0 0x0 "Snare Chorus"
+                            div [data-edge=start] @2743,299 6x67
+                            div [data-edge=end] @4337,299 6x67
+                            div [data-fade=in] @2743,299 8x6
+                            div [data-fade=out] @4335,299 8x6
+                          div [data-item=213 data-item-name=Snare Verse 2 data-item-track-name=Snare data-selected=false] @4343,299 1600x67
+                                  text [] @0,0 0x0 "Snare Verse 2"
+                            div [data-edge=start] @4343,299 6x67
+                            div [data-edge=end] @5937,299 6x67
+                            div [data-fade=in] @4343,299 8x6
+                            div [data-fade=out] @5935,299 8x6
+                          div [data-item=214 data-item-name=Snare Chorus 2 data-item-track-name=Snare data-selected=false] @5943,299 1600x67
+                                  text [] @0,0 0x0 "Snare Chorus 2"
+                            div [data-edge=start] @5943,299 6x67
+                            div [data-edge=end] @7537,299 6x67
+                            div [data-fade=in] @5943,299 8x6
+                            div [data-fade=out] @7535,299 8x6
+                          div [data-item=215 data-item-name=Snare Outro data-item-track-name=Snare data-selected=false] @7543,299 800x67
+                                  text [] @0,0 0x0 "Snare Outro"
+                            div [data-edge=start] @7543,299 6x67
+                            div [data-edge=end] @8337,299 6x67
+                            div [data-fade=in] @7543,299 8x6
+                            div [data-fade=out] @8335,299 8x6
+                          div [data-item=310 data-item-name=Overheads Intro data-item-track-name=Overheads data-selected=false] @343,370 800x67
+                                  text [] @0,0 0x0 "Overheads Intro"
+                            div [data-edge=start] @343,370 6x67
+                            div [data-edge=end] @1137,370 6x67
+                            div [data-fade=in] @343,370 8x6
+                            div [data-fade=out] @1135,370 8x6
+                          div [data-item=311 data-item-name=Overheads Verse 1 data-item-track-name=Overheads data-selected=false] @1143,370 1600x67
+                                  text [] @0,0 0x0 "Overheads Verse 1"
+                            div [data-edge=start] @1143,370 6x67
+                            div [data-edge=end] @2737,370 6x67
+                            div [data-fade=in] @1143,370 8x6
+                            div [data-fade=out] @2735,370 8x6
+                          div [data-item=312 data-item-name=Overheads Chorus data-item-track-name=Overheads data-selected=false] @2743,370 1600x67
+                                  text [] @0,0 0x0 "Overheads Chorus"
+                            div [data-edge=start] @2743,370 6x67
+                            div [data-edge=end] @4337,370 6x67
+                            div [data-fade=in] @2743,370 8x6
+                            div [data-fade=out] @4335,370 8x6
+                          div [data-item=313 data-item-name=Overheads Verse 2 data-item-track-name=Overheads data-selected=false] @4343,370 1600x67
+                                  text [] @0,0 0x0 "Overheads Verse 2"
+                            div [data-edge=start] @4343,370 6x67
+                            div [data-edge=end] @5937,370 6x67
+                            div [data-fade=in] @4343,370 8x6
+                            div [data-fade=out] @5935,370 8x6
+                          div [data-item=314 data-item-name=Overheads Chorus 2 data-item-track-name=Overheads data-selected=false] @5943,370 1600x67
+                                  text [] @0,0 0x0 "Overheads Chorus 2"
+                            div [data-edge=start] @5943,370 6x67
+                            div [data-edge=end] @7537,370 6x67
+                            div [data-fade=in] @5943,370 8x6
+                            div [data-fade=out] @7535,370 8x6
+                          div [data-item=315 data-item-name=Overheads Outro data-item-track-name=Overheads data-selected=false] @7543,370 800x67
+                                  text [] @0,0 0x0 "Overheads Outro"
+                            div [data-edge=start] @7543,370 6x67
+                            div [data-edge=end] @8337,370 6x67
+                            div [data-fade=in] @7543,370 8x6
+                            div [data-fade=out] @8335,370 8x6
+                          div [data-item=411 data-item-name=Bass Verse 1 data-item-track-name=Bass data-selected=false] @1143,441 1600x67
+                                  text [] @0,0 0x0 "Bass Verse 1"
+                            div [data-edge=start] @1143,441 6x67
+                            div [data-edge=end] @2737,441 6x67
+                            div [data-fade=in] @1143,441 8x6
+                            div [data-fade=out] @2735,441 8x6
+                          div [data-item=412 data-item-name=Bass Chorus data-item-track-name=Bass data-selected=false] @2743,441 1600x67
+                                  text [] @0,0 0x0 "Bass Chorus"
+                            div [data-edge=start] @2743,441 6x67
+                            div [data-edge=end] @4337,441 6x67
+                            div [data-fade=in] @2743,441 8x6
+                            div [data-fade=out] @4335,441 8x6
+                          div [data-item=413 data-item-name=Bass Verse 2 data-item-track-name=Bass data-selected=false] @4343,441 1600x67
+                                  text [] @0,0 0x0 "Bass Verse 2"
+                            div [data-edge=start] @4343,441 6x67
+                            div [data-edge=end] @5937,441 6x67
+                            div [data-fade=in] @4343,441 8x6
+                            div [data-fade=out] @5935,441 8x6
+                          div [data-item=414 data-item-name=Bass Chorus 2 data-item-track-name=Bass data-selected=false] @5943,441 1600x67
+                                  text [] @0,0 0x0 "Bass Chorus 2"
+                            div [data-edge=start] @5943,441 6x67
+                            div [data-edge=end] @7537,441 6x67
+                            div [data-fade=in] @5943,441 8x6
+                            div [data-fade=out] @7535,441 8x6
+                          div [data-item=415 data-item-name=Bass Outro data-item-track-name=Bass data-selected=false] @7543,441 800x67
+                                  text [] @0,0 0x0 "Bass Outro"
+                            div [data-edge=start] @7543,441 6x67
+                            div [data-edge=end] @8337,441 6x67
+                            div [data-fade=in] @7543,441 8x6
+                            div [data-fade=out] @8335,441 8x6
+                          div [data-item=501 data-item-name=Bass Intro data-item-track-name=Bass data-selected=true] @343,441 800x67
+                                  text [] @0,0 0x0 "Bass Intro"
+                            div [data-edge=start] @343,441 6x67
+                            div [data-edge=end] @1137,441 6x67
+                            div [data-fade=in] @343,441 8x6
+                            div [data-fade=out] @1135,441 8x6
+                          div [data-item=511 data-item-name=Guitar L Verse 1 data-item-track-name=Guitar L data-selected=false] @1143,583 1600x67
+                                  text [] @0,0 0x0 "Guitar L Verse 1"
+                            div [data-edge=start] @1143,583 6x67
+                            div [data-edge=end] @2737,583 6x67
+                            div [data-fade=in] @1143,583 8x6
+                            div [data-fade=out] @2735,583 8x6
+                          div [data-item=512 data-item-name=Guitar L Chorus data-item-track-name=Guitar L data-selected=false] @2743,583 1600x67
+                                  text [] @0,0 0x0 "Guitar L Chorus"
+                            div [data-edge=start] @2743,583 6x67
+                            div [data-edge=end] @4337,583 6x67
+                            div [data-fade=in] @2743,583 8x6
+                            div [data-fade=out] @4335,583 8x6
+                          div [data-item=513 data-item-name=Guitar L Verse 2 data-item-track-name=Guitar L data-selected=false] @4343,583 1600x67
+                                  text [] @0,0 0x0 "Guitar L Verse 2"
+                            div [data-edge=start] @4343,583 6x67
+                            div [data-edge=end] @5937,583 6x67
+                            div [data-fade=in] @4343,583 8x6
+                            div [data-fade=out] @5935,583 8x6
+                          div [data-item=514 data-item-name=Guitar L Chorus 2 data-item-track-name=Guitar L data-selected=false] @5943,583 1600x67
+                                  text [] @0,0 0x0 "Guitar L Chorus 2"
+                            div [data-edge=start] @5943,583 6x67
+                            div [data-edge=end] @7537,583 6x67
+                            div [data-fade=in] @5943,583 8x6
+                            div [data-fade=out] @7535,583 8x6
+                          div [data-item=515 data-item-name=Guitar L Outro data-item-track-name=Guitar L data-selected=false] @7543,583 800x67
+                                  text [] @0,0 0x0 "Guitar L Outro"
+                            div [data-edge=start] @7543,583 6x67
+                            div [data-edge=end] @8337,583 6x67
+                            div [data-fade=in] @7543,583 8x6
+                            div [data-fade=out] @8335,583 8x6
+                          div [data-item=611 data-item-name=Guitar R Verse 1 data-item-track-name=Guitar R data-selected=false] @1143,654 1600x67
+                                  text [] @0,0 0x0 "Guitar R Verse 1"
+                            div [data-edge=start] @1143,654 6x67
+                            div [data-edge=end] @2737,654 6x67
+                            div [data-fade=in] @1143,654 8x6
+                            div [data-fade=out] @2735,654 8x6
+                          div [data-item=612 data-item-name=Guitar R Chorus data-item-track-name=Guitar R data-selected=false] @2743,654 1600x67
+                                  text [] @0,0 0x0 "Guitar R Chorus"
+                            div [data-edge=start] @2743,654 6x67
+                            div [data-edge=end] @4337,654 6x67
+                            div [data-fade=in] @2743,654 8x6
+                            div [data-fade=out] @4335,654 8x6
+                          div [data-item=613 data-item-name=Guitar R Verse 2 data-item-track-name=Guitar R data-selected=false] @4343,654 1600x67
+                                  text [] @0,0 0x0 "Guitar R Verse 2"
+                            div [data-edge=start] @4343,654 6x67
+                            div [data-edge=end] @5937,654 6x67
+                            div [data-fade=in] @4343,654 8x6
+                            div [data-fade=out] @5935,654 8x6
+                          div [data-item=614 data-item-name=Guitar R Chorus 2 data-item-track-name=Guitar R data-selected=false] @5943,654 1600x67
+                                  text [] @0,0 0x0 "Guitar R Chorus 2"
+                            div [data-edge=start] @5943,654 6x67
+                            div [data-edge=end] @7537,654 6x67
+                            div [data-fade=in] @5943,654 8x6
+                            div [data-fade=out] @7535,654 8x6
+                          div [data-item=615 data-item-name=Guitar R Outro data-item-track-name=Guitar R data-selected=false] @7543,654 800x67
+                                  text [] @0,0 0x0 "Guitar R Outro"
+                            div [data-edge=start] @7543,654 6x67
+                            div [data-edge=end] @8337,654 6x67
+                            div [data-fade=in] @7543,654 8x6
+                            div [data-fade=out] @8335,654 8x6
+                          div [data-item=710 data-item-name=Keys Intro data-item-track-name=Keys data-selected=false] @343,725 800x67
+                                  text [] @0,0 0x0 "Keys Intro"
+                            div [data-edge=start] @343,725 6x67
+                            div [data-edge=end] @1137,725 6x67
+                            div [data-fade=in] @343,725 8x6
+                            div [data-fade=out] @1135,725 8x6
+                          div [data-item=711 data-item-name=Keys Verse 1 data-item-track-name=Keys data-selected=false] @1143,725 1600x67
+                                  text [] @0,0 0x0 "Keys Verse 1"
+                            div [data-edge=start] @1143,725 6x67
+                            div [data-edge=end] @2737,725 6x67
+                            div [data-fade=in] @1143,725 8x6
+                            div [data-fade=out] @2735,725 8x6
+                          div [data-item=712 data-item-name=Keys Chorus data-item-track-name=Keys data-selected=false] @2743,725 1600x67
+                                  text [] @0,0 0x0 "Keys Chorus"
+                            div [data-edge=start] @2743,725 6x67
+                            div [data-edge=end] @4337,725 6x67
+                            div [data-fade=in] @2743,725 8x6
+                            div [data-fade=out] @4335,725 8x6
+                          div [data-item=713 data-item-name=Keys Verse 2 data-item-track-name=Keys data-selected=false] @4343,725 1600x67
+                                  text [] @0,0 0x0 "Keys Verse 2"
+                            div [data-edge=start] @4343,725 6x67
+                            div [data-edge=end] @5937,725 6x67
+                            div [data-fade=in] @4343,725 8x6
+                            div [data-fade=out] @5935,725 8x6
+                          div [data-item=714 data-item-name=Keys Chorus 2 data-item-track-name=Keys data-selected=false] @5943,725 1600x67
+                                  text [] @0,0 0x0 "Keys Chorus 2"
+                            div [data-edge=start] @5943,725 6x67
+                            div [data-edge=end] @7537,725 6x67
+                            div [data-fade=in] @5943,725 8x6
+                            div [data-fade=out] @7535,725 8x6
+                          div [data-item=715 data-item-name=Keys Outro data-item-track-name=Keys data-selected=false] @7543,725 800x67
+                                  text [] @0,0 0x0 "Keys Outro"
+                            div [data-edge=start] @7543,725 6x67
+                            div [data-edge=end] @8337,725 6x67
+                            div [data-fade=in] @7543,725 8x6
+                            div [data-fade=out] @8335,725 8x6
+                          div [data-item=1001 data-item-name=Vocal Verse take 1 data-item-track-name=Vocal data-selected=false] @1143,796 1600x67
+                                  text [] @0,0 0x0 "Vocal Verse take 1"
+                            div [data-edge=start] @1143,796 6x67
+                            div [data-edge=end] @2737,796 6x67
+                            div [data-fade=in] @1143,796 8x6
+                            div [data-fade=out] @2735,796 8x6
+                          div [data-item=1002 data-item-name=Vocal Verse take 2 data-item-track-name=Vocal data-selected=false] @1143,796 1600x67
+                                  text [] @0,0 0x0 "Vocal Verse take 2"
+                            div [data-edge=start] @1143,796 6x67
+                            div [data-edge=end] @2737,796 6x67
+                            div [data-fade=in] @1143,796 8x6
+                            div [data-fade=out] @2735,796 8x6
+                          div [data-item=1101 data-item-name=Harmony Chorus data-item-track-name=Harmony data-selected=false] @2743,867 1600x67
+                                  text [] @0,0 0x0 "Harmony Chorus"
+                            div [data-edge=start] @2743,867 6x67
+                            div [data-edge=end] @4337,867 6x67
+                            div [data-fade=in] @2743,867 8x6
+                            div [data-fade=out] @4335,867 8x6
+                          div [data-item=1200 data-item-name=Click data-item-track-name=Click data-selected=false] @343,938 8000x67
+                                  text [] @0,0 0x0 "Click"
+                            div [data-edge=start] @343,938 6x67
+                            div [data-edge=end] @8337,938 6x67
+                            div [data-fade=in] @343,938 8x6
+                            div [data-fade=out] @8335,938 8x6
+                          div [data-cursor=cursor.edit] @743,156 1x2034
+                          div [data-cursor=cursor.play] @343,156 1x2034
           div [] @0,779 1280x21 "arrangement · measuring…"
