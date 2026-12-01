@@ -28,3 +28,6 @@ track.workspace = true
 media = { workspace = true, features = ["fake"] }
 # The processor contract's promises (tests/conformance.rs).
 processor-conformance.workspace = true
+# A follower given a song (tests/streaming.rs).
+tempo-map.workspace = true
+timebase.workspace = true

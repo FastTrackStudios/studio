@@ -392,18 +392,20 @@ fn noise(frames: usize) -> Arc<Decoded> {
 }
 
 /// The media as the vocoder reads it straight: frame `at` of the item's
-/// content coordinate, `base + direction × at`.
+/// content coordinate, `base + direction × at`; silence before `floor`
+/// (the item's first content frame: what's before isn't the item's).
 struct Direct {
     media: Arc<Decoded>,
     base: i64,
     direction: i64,
+    floor: i64,
 }
 
 impl stretch_dsp::pv::Source for Direct {
     fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]) {
         for (j, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let at = self.base + self.direction * (start + j as i64);
-            let frame = |n: usize| usize::try_from(at).ok().and_then(|at| self.media.channel(n).get(at).copied()).unwrap_or(0.0);
+            let frame = |n: usize| (at >= self.floor).then_some(at).and_then(|at| usize::try_from(at).ok()).and_then(|at| self.media.channel(n).get(at).copied()).unwrap_or(0.0);
             (*l, *r) = (frame(0), frame(1));
         }
     }
@@ -434,7 +436,7 @@ fn a_kept_pitch_rate_and_a_pitch_shift_play_what_the_vocoder_plays_called_direct
         let mut player = Player::new();
         player.controller.play(clips(&[kept(9_600.0, rate, semitones)], &media));
         let (left, right) = player.run(9_600);
-        let mut direct = Direct { media: media.clone(), base: 0, direction: 1 };
+        let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800 };
         let (l, r) = vocoder(&mut direct, 4_800.0, rate, (semitones / 12.0).exp2() as f32, 9_600);
         assert_eq!((left, right), (l, r), "rate {rate}, {semitones} semitones: sample for sample");
     }
@@ -455,7 +457,7 @@ fn a_reversed_kept_pitch_rate_plays_the_vocoder_over_the_media_backwards() {
     // first frame is half a frame in (19,199 − 19,198.5).
     let first = 4_800.0f64 + 9_599.0 * 1.5;
     let base = first.round();
-    let mut direct = Direct { media: media.clone(), base: base as i64, direction: -1 };
+    let mut direct = Direct { media: media.clone(), base: base as i64, direction: -1, floor: i64::MIN };
     let (l, _) = vocoder(&mut direct, base - first, 1.5, 1.0, 9_600);
     assert_eq!(left, l);
 }
@@ -535,4 +537,36 @@ fn stretch_markers_without_kept_pitch_play_the_warp_s_frames() {
         let expected = frame as f32 / 1_000.0;
         assert!((left[k] - expected).abs() <= 1e-6, "frame {k}: {} against {expected}", left[k]);
     }
+}
+
+#[test]
+fn a_new_rate_while_playing_is_heard_from_the_next_block() {
+    // Rate 2 (tape) for 128 frames (two blocks), then made 1 between
+    // blocks: the warp is the item's, so from the next block item frame k
+    // plays media frame k.
+    let media = ramp(48_000);
+    let mut player = Player::new();
+    player.controller.play(clips(&[varispeed(1, 960.0, 2.0)], &media));
+    let (before, _) = player.run(128);
+    assert_eq!(before[127], 254.0 / 1_000.0);
+    player.controller.play(clips(&[varispeed(1, 960.0, 1.0)], &media));
+    let (after, _) = player.run(128);
+    let expected: Vec<f32> = (128..256).map(|k| k as f32 / 1_000.0).collect();
+    assert_eq!(after, expected);
+}
+
+#[test]
+fn a_jump_into_a_vocoder_clip_plays_what_the_vocoder_started_there_plays() {
+    // Rate 1.5 with its pitch kept, played from frame 0 for 1,024 frames,
+    // then the playhead jumps to item frame 6,400: from there it is the
+    // vocoder sought to content 4,800 + 6,400 × 1.5, exactly.
+    let media = noise(96_000);
+    let mut player = Player::new();
+    player.controller.play(clips(&[kept(19_200.0, 1.5, 0.0)], &media));
+    player.run(1_024);
+    player.at = 6_400;
+    let (left, _) = player.run(4_096);
+    let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800 };
+    let (l, _) = vocoder(&mut direct, 4_800.0 + 6_400.0 * 1.5, 1.5, 1.0, 4_096);
+    assert_eq!(left, l);
 }

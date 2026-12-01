@@ -31,6 +31,9 @@ const SPEEDS: (f64, f64) = (1e-3, 64.0);
 /// Where a voice's vocoder reads: a frame of its coordinate as `(left,
 /// right)`, zero where there's nothing.
 pub trait Frames {
+    /// The frames `from..until` are about to be read (a window fetches
+    /// them here).
+    fn prepare(&mut self, _from: i64, _until: i64) {}
     fn frame(&mut self, at: i64) -> (f32, f32);
 }
 
@@ -42,6 +45,9 @@ struct Pull<'a, F: Frames> {
 
 impl<F: Frames> Source for Pull<'_, F> {
     fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]) {
+        let end = start + left.len() as i64;
+        let (a, b) = (self.base + self.direction * start as f64, self.base + self.direction * (end - 1) as f64);
+        self.frames.prepare(a.min(b).round() as i64, a.max(b).round() as i64 + 1);
         for (j, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let x = start + j as i64;
             let content = (self.base + self.direction * x as f64).round() as i64;

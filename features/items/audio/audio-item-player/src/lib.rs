@@ -123,20 +123,72 @@ impl Media<'_> {
     }
 }
 
+/// Where a voice's frames come from.
+enum Feed<'a> {
+    Resident(&'a Decoded),
+    /// A window, read a request at a time: what the last request found.
+    Streamed { window: &'a Window, reading: Option<media::Reading<'a>> },
+}
+
 /// A clip's frames as its voice reads them: by content frame, looped or
-/// silent outside its media.
+/// silent outside its media; before the clip's first frame, silent too
+/// unless it loops (the vocoder reads half a frame or more around where
+/// it plays, and what's before the item isn't the item's, nor in its
+/// window).
 struct ClipFrames<'a> {
     clip: &'a Clip,
-    media: Media<'a>,
+    feed: Feed<'a>,
+}
+
+impl<'a> ClipFrames<'a> {
+    fn floor(&self) -> i64 {
+        if self.clip.looped || matches!(&self.clip.how, How::Vocoder(voice) if voice.warp.reversed.is_some()) { i64::MIN } else { self.clip.from }
+    }
+
+    /// The window's last reading checked: counted as missed if it was
+    /// rewritten under it.
+    fn finish(&mut self) {
+        if let Feed::Streamed { window, reading } = &mut self.feed
+            && let Some(reading) = reading.take()
+            && !reading.kept()
+        {
+            window.missed();
+        }
+    }
 }
 
 impl voice::Frames for ClipFrames<'_> {
+    fn prepare(&mut self, from: i64, until: i64) {
+        self.finish();
+        let floor = self.floor();
+        if let Feed::Streamed { window, reading } = &mut self.feed {
+            let from = from.max(floor).max(0);
+            if from < until {
+                *reading = window.read(from as u64, until as u64);
+                if reading.is_none() {
+                    window.missed();
+                }
+            }
+        }
+    }
+
     fn frame(&mut self, at: i64) -> (f32, f32) {
-        let frames = self.media.frames() as i64;
-        let Some(at) = self.clip.wrapped(at, frames) else { return (0.0, 0.0) };
-        let count = self.media.channel_count();
-        let media = &self.media;
-        self.clip.sample(count, |n| media.get(at as usize, n))
+        if at < self.floor() {
+            return (0.0, 0.0);
+        }
+        match &self.feed {
+            Feed::Resident(media) => {
+                let Some(at) = self.clip.wrapped(at, media.frames() as i64) else { return (0.0, 0.0) };
+                self.clip.sample(media.channel_count(), |n| media.channel(n).get(at as usize).copied().unwrap_or(0.0))
+            }
+            Feed::Streamed { window, reading } => {
+                let Some(reading) = reading else { return (0.0, 0.0) };
+                if !(0..window.frames() as i64).contains(&at) {
+                    return (0.0, 0.0);
+                }
+                self.clip.sample(window.channel_count(), |n| reading.sample(at as u64, n))
+            }
+        }
     }
 }
 
@@ -200,8 +252,8 @@ impl Clip {
         let (a, b) = match &self.how {
             How::Straight => ((self.from + from) as f64, (self.from + until) as f64),
             How::Varispeed(warp) => (warp.at(from as f64), warp.at((until - 1) as f64) + 1.0),
-            // The vocoder reads a frame's length around where it plays.
-            How::Vocoder(voice) => (voice.warp.at(from as f64) - 8192.0, voice.warp.at((until - 1) as f64) + 8192.0),
+            // Not asked: the vocoder asks its window a read at a time.
+            How::Vocoder(voice) => (voice.warp.at(from as f64), voice.warp.at(from as f64)),
         };
         (a.min(b).floor().max(0.0) as i64, a.max(b).ceil() as i64 + 1)
     }
@@ -213,9 +265,14 @@ impl Clip {
             return false;
         }
         let k = (from - self.start, until - self.start);
-        match &self.media {
-            Source::Resident(media) => self.read(run, out, k, Media::Resident(media)),
-            Source::Streamed(window) => {
+        match (&self.media, &self.how) {
+            (Source::Resident(media), _) => self.read(run, out, k, Media::Resident(media)),
+            (Source::Streamed(window), How::Vocoder(voice)) => {
+                let mut frames = ClipFrames { clip: self, feed: Feed::Streamed { window, reading: None } };
+                self.vocode(run, out, k, voice, &mut frames);
+                frames.finish();
+            }
+            (Source::Streamed(window), _) => {
                 let (lo, hi) = self.reads(k);
                 let source = |at: i64| u64::try_from(at).unwrap_or(0);
                 let Some(reading) = window.read(source(lo), source(hi)) else {
@@ -255,20 +312,27 @@ impl Clip {
                 }))
             }),
             How::Vocoder(voice) => {
-                let mut frames = ClipFrames { clip: self, media };
-                let run_start = run.position.0;
-                voice.play((from, until), &mut frames, |k, left, right| {
-                    let level = (self.gain * fade_level(k, self.length, self.fade_in, self.fade_out)) as f32;
-                    let frame = run.offset as usize + (self.start + k - run_start) as usize;
-                    if let Some(out) = out.channel_mut(0).get_mut(frame) {
-                        *out += left * level;
-                    }
-                    if let Some(out) = out.channel_mut(1).get_mut(frame) {
-                        *out += right * level;
-                    }
-                });
+                if let Media::Resident(media) = media {
+                    self.vocode(run, out, (from, until), voice, &mut ClipFrames { clip: self, feed: Feed::Resident(media) });
+                }
             }
         }
+    }
+
+    /// Item frames `from..until` through `voice`, reading `frames`, added
+    /// into `out` at their level.
+    fn vocode(&self, run: &Run, out: &mut AudioBuffer, (from, until): (i64, i64), voice: &Voice, frames: &mut ClipFrames<'_>) {
+        let run_start = run.position.0;
+        voice.play((from, until), frames, |k, left, right| {
+            let level = (self.gain * fade_level(k, self.length, self.fade_in, self.fade_out)) as f32;
+            let frame = run.offset as usize + (self.start + k - run_start) as usize;
+            if let Some(out) = out.channel_mut(0).get_mut(frame) {
+                *out += left * level;
+            }
+            if let Some(out) = out.channel_mut(1).get_mut(frame) {
+                *out += right * level;
+            }
+        });
     }
 
     /// Add item frames `from..until` into `out`, each `frame(k)` at its
