@@ -30,7 +30,8 @@
 //!   track's depth is `graph_engine::depths_of`'s rule (the graph's nodes
 //!   are run side by side on it), and the cells' promise is tested in
 //!   graph-engine (`tests/workers.rs`).
-//! - **The feed** belongs to rendering ahead.
+//! - **The feed** belongs to rendering ahead: its plan and player are
+//!   `render-ahead-player`; its lanes, meters and the split are not built.
 
 use std::collections::BTreeSet;
 
@@ -220,7 +221,7 @@ fn a_muted_send_is_not_a_route() {
 /// (frame 2: [2.0, 2.0]); the bus only the old one had fades out against
 /// silence (frame 2: 2.0).
 #[test]
-#[ignore = "not built: render-ahead (no feed between a part rendered ahead and the live part, nothing faded from a stale one)"]
+#[ignore = "not built: a feed's lanes (render-ahead-player's Feed carries the master only, and fades it: its tests; the per-track lanes into the live part come with the engine's split)"]
 fn a_fade_is_linear_between_the_two() {
     unimplemented!("a feed faded in over another, linearly, a lane only the old one has faded against silence");
 }
@@ -230,7 +231,7 @@ fn a_fade_is_linear_between_the_two() {
 /// 1 of the next (master 2.0, a bus of track 2 at 5.0): master [1, 1, 2, 2,
 /// 2, 2], the bus [0, 0, 5, 5, 5, 5].
 #[test]
-#[ignore = "not built: render-ahead (no feed, no live block's window over the feeds rendered ahead)"]
+#[ignore = "not built: a feed's lanes (render-ahead-player's window spans chunks on the master: its tests; the per-track lanes come with the engine's split)"]
 fn a_window_across_two_feeds_is_both_in_order() {
     unimplemented!(
         "a live block's window across two feeds: the end of one, the start of the next; a bus only the second has silent before it"
@@ -242,7 +243,7 @@ fn a_window_across_two_feeds_is_both_in_order() {
 /// meters (0.1, 0.1), track 0 unmetered; a window of frames 384 to 512
 /// meters (0.9, 0.1).
 #[test]
-#[ignore = "not built: render-ahead (no feed, so no meter peaks kept by the frame for a live block's window)"]
+#[ignore = "not built: meter peaks kept by the frame in a feed rendered ahead (comes with the engine's split)"]
 fn a_window_meters_its_own_frames() {
     unimplemented!("a window of a feed meters its own frames, not the whole chunk's");
 }
@@ -251,7 +252,7 @@ fn a_window_meters_its_own_frames() {
 /// with 2 frames of silence after it: master [1, 1, 0, 0, 0, 0], the bus 6
 /// samples long.
 #[test]
-#[ignore = "not built: render-ahead (no feed to pad where none was ready)"]
+#[ignore = "not built: a feed's lanes (render-ahead-player pads the master with silence where nothing was ready; the lanes come with the engine's split)"]
 fn silence_pads_every_lane() {
     unimplemented!("silence appended to a feed pads its master and every lane");
 }
@@ -260,7 +261,7 @@ fn silence_pads_every_lane() {
 /// track 1 not, a whole render runs both, an ahead part only track 1, a
 /// live part only track 0.
 #[test]
-#[ignore = "not built: render-ahead (no live set, no part rendered ahead or live)"]
+#[ignore = "not built: the engine's split into a part rendered ahead and a live part (render-ahead-player plans and plays chunks; nothing splits the graph)"]
 fn a_part_covers_its_side_of_the_live_set() {
     unimplemented!("which tracks the whole, ahead and live parts each run");
 }

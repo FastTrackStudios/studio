@@ -3,20 +3,17 @@
 //! the dual-buffer engine, its plan and its player unit by unit, then the
 //! song played whole and played ahead, nulled).
 //!
-//! Render-ahead is not built: `features/engine/render-ahead/render-ahead`
-//! holds the setting (`RenderAhead`, served as `render_ahead.*`) and the
-//! tracks kept live (`LiveTracks`), and the performance meter has its
-//! readings (`AudioHealth::ahead_*`), but nothing renders ahead: no thread,
-//! no chunks, no editions. Every test is ignored with that reason.
-//!
-//! - The 11 tests of the old machinery's parts (`Course`, `Place`, `Aim`,
-//!   `chunk_size`, `Player`) have no API at all: their scenario is in
-//!   their docs, their body `unimplemented!`.
-//! - The 9 tests of the song played ahead are written whole against the
-//!   engine: the song, its edits, render-ahead on and off by its setting,
-//!   the counters read from `audio_health`. They run, and fail at the
-//!   counters (no restarts, no rewinds counted), or pass where render-ahead
-//!   off and on can't differ yet.
+//! Render-ahead is half built. Its plan and its player are
+//! `render-ahead-player` (the course of the transport foreseen, the place
+//! rewound by an edit, the aim, the chunks, runs, editions and their fades,
+//! no allocation on the real-time side), and the old suite's 11 unit tests
+//! are that crate's. Not built: the engine's part. No thread renders the
+//! tracks nothing live touches, the graph isn't split into a part ahead and
+//! a live part fed by the player's window, and `audio_health`'s `ahead_*`
+//! readings stay at zero. The 9 tests of the song played ahead, written whole
+//! against the engine (the song, its edits, render-ahead on and off by its
+//! setting, the counters read from `audio_health`), stay ignored with that
+//! reason.
 //!
 //! What changed in the meaning, said once:
 //! - Old `play` paced each block like a device (slept a block's time) so
@@ -50,7 +47,6 @@ use time::Block;
 use track::{TrackAction, TrackId};
 use transport::TransportAction;
 
-const NOT_BUILT: &str = "not built: render-ahead";
 const BLOCK: u32 = 128;
 
 const THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -258,124 +254,26 @@ fn silent_blocks(out: &[f32], from: usize, to: usize) -> Vec<usize> {
         .collect()
 }
 
-// ── the parts (no API) ─────────────────────────────────────────────────
-
-/// Old `without_a_loop_the_course_runs_straight`: a course at 1,000 with
-/// blocks of 128, asked for 1,024 with no loop, takes 1,024 and runs on to
-/// 2,024, between blocks; from 0, 100 leaves it 100 into a block.
-#[test]
-#[ignore = "not built: render-ahead (no course of the transport foreseen ahead: old `Course`)"]
-fn without_a_loop_the_course_runs_straight() {
-    unimplemented!("{NOT_BUILT}: Course {{ at, block, into_block }}::next(frames, wrap)");
-}
-
-/// Old `a_loop_wraps_at_the_end_of_the_block_that_reaches_it`: looping
-/// 1,000 to 2,000, a course from 1,000 in blocks of 128 asked for 4,096
-/// takes 1,024 (the block from 1,896 plays to 2,024, past the loop) and
-/// goes on from 1,024 (2,024 wrapped), between blocks; asked for 512 it
-/// stops short at 1,512, unwrapped.
-#[test]
-#[ignore = "not built: render-ahead (no course of the transport foreseen ahead: old `Course`)"]
-fn a_loop_wraps_at_the_end_of_the_block_that_reaches_it() {
-    unimplemented!("{NOT_BUILT}: Course::next over a loop of 1,000 to 2,000");
-}
-
-/// Old `past_the_loop_the_next_block_end_wraps`: looping 0 to 500, a
-/// course at 600, 28 into a block of 128, takes 100 and wraps to 200, as
-/// the transport does.
-#[test]
-#[ignore = "not built: render-ahead (no course of the transport foreseen ahead: old `Course`)"]
-fn past_the_loop_the_next_block_end_wraps() {
-    unimplemented!("{NOT_BUILT}: Course::next past a loop's end");
-}
-
-/// Old `a_place_rewinds_to_any_frame_still_ahead`: looping 0 to 1,000, a
-/// place from 512 advanced four chunks of 256 (1,024 produced), rewound
-/// to 600 produced, is at 112 (the block ending 1,024 wrapped to 24, 88
-/// on), and skipping 424 brings it back to where it was.
-#[test]
-#[ignore = "not built: render-ahead (no place of the render ahead to rewind: old `Place`)"]
-fn a_place_rewinds_to_any_frame_still_ahead() {
-    unimplemented!("{NOT_BUILT}: Place::advance, rewind(600, wrap), course.skip(424, wrap)");
-}
-
-/// Old `the_aim_follows_the_machine`: an aim from 2,000 (floor) to 9,600
-/// (depth) starts deep; after calm windows (filled to 9,000 at 0.2 load)
-/// it steps down to 7,200; busy windows (0.8) keep it; a dip (1,000 seen)
-/// takes it deep at once; long calm takes it to its floor and no lower; a
-/// window unseen changes nothing.
-#[test]
-#[ignore = "not built: render-ahead (no aim of how far ahead to be: old `Aim`)"]
-fn the_aim_follows_the_machine() {
-    unimplemented!("{NOT_BUILT}: Aim::new(2_000, 9_600), saw(fill), settle(load)");
-}
-
-/// Old `chunks_start_small_and_grow`: `chunk_size(ahead, block 128, most
-/// 1,024, aim 9,600)`: 128 at 0 ahead, 512 at 300, 1,024 at 5,000, 128 at
-/// 9,500 (near the aim).
-#[test]
-#[ignore = "not built: render-ahead (no chunks: old `chunk_size`)"]
-fn chunks_start_small_and_grow() {
-    unimplemented!("{NOT_BUILT}: chunk_size(0|300|5000|9500, 128, 1024, 9600) == 128, 512, 1024, 128");
-}
-
-/// Old `a_block_plays_the_chunks_for_where_it_is`: a player's first block
-/// of a run, nothing ready, is silent and no underrun; chunks of 6 at
-/// frames 4 (all 1.0) and 10 (all 2.0) play across blocks of 4: frames
-/// 4..8 all 1.0, 8..12 two of 1.0 then two of 2.0; the first chunk,
-/// passed, is given back.
-#[test]
-#[ignore = "not built: render-ahead (no player of chunks rendered ahead: old `Player`)"]
-fn a_block_plays_the_chunks_for_where_it_is() {
-    unimplemented!("{NOT_BUILT}: Player::window(at, frames) over pushed chunks");
-}
-
-/// Old `a_chunk_for_elsewhere_starts_a_new_run`: a chunk of an older run
-/// is passed over; one for another place on the timeline from the block's
-/// start says `Elsewhere` and takes nothing; one from within the block
-/// plays what came before it and starts a new run from its frame (the
-/// rest of the block silent, the run's start rendered in the callback).
-#[test]
-#[ignore = "not built: render-ahead (no runs or generations: old `Player`)"]
-fn a_chunk_for_elsewhere_starts_a_new_run() {
-    unimplemented!("{NOT_BUILT}: Player::window with chunks of another generation and another place");
-}
-
-/// Old `an_edition_takes_over_at_its_cut_with_a_fade`: edition 0 of 1,024
-/// frames at 1.0, then a cut at 512 and edition 1 from there at 3.0: up
-/// to 512 it is 1.0, then a linear fade of 4 frames (1.4, 1.8, 2.2, 2.6,
-/// 3.0), then 3.0; no stale frames counted.
-#[test]
-#[ignore = "not built: render-ahead (no editions: old `Player`, `Control::cut`)"]
-fn an_edition_takes_over_at_its_cut_with_a_fade() {
-    unimplemented!("{NOT_BUILT}: Control::cut(1, 512) and the fade from edition 0 to 1");
-}
-
-/// Old `a_late_edition_plays_the_old_one_meanwhile`: a cut at 256 whose
-/// new frames haven't come: the old ones play on (no gap; 128 stale frames
-/// counted), and the new one fades in where it arrives (1.4 on its first
-/// frame); no underrun.
-#[test]
-#[ignore = "not built: render-ahead (no editions: old `Player`)"]
-fn a_late_edition_plays_the_old_one_meanwhile() {
-    unimplemented!("{NOT_BUILT}: a cut whose edition comes two blocks late");
-}
-
-/// Old `replaced_and_passed_chunks_are_given_back`: three chunks of 256,
-/// a cut at 256 and an edition of 512 from there: the chunk it replaces
-/// (at 512) is given back, and after six blocks every chunk passed is.
-#[test]
-#[ignore = "not built: render-ahead (no chunks given back: old `Player::pending`)"]
-fn replaced_and_passed_chunks_are_given_back() {
-    unimplemented!("{NOT_BUILT}: Player::pending after a cut and after the playhead passes");
-}
+// ── the parts ───────────────────────────────────────────────────────────
+//
+// The old machinery's 11 unit tests (`without_a_loop_the_course_runs_straight`,
+// `a_loop_wraps_at_the_end_of_the_block_that_reaches_it`,
+// `past_the_loop_the_next_block_end_wraps`,
+// `a_place_rewinds_to_any_frame_still_ahead`, `the_aim_follows_the_machine`,
+// `chunks_start_small_and_grow`, `a_block_plays_the_chunks_for_where_it_is`,
+// `a_chunk_for_elsewhere_starts_a_new_run`,
+// `an_edition_takes_over_at_its_cut_with_a_fade`,
+// `a_late_edition_plays_the_old_one_meanwhile`,
+// `replaced_and_passed_chunks_are_given_back`) are the plan's and the
+// player's own now, ported with them: `features/engine/render-ahead/
+// render-ahead-player/src/tests.rs` (and `a_block_allocates_nothing`).
 
 // ── the song played ahead ──────────────────────────────────────────────
 
 /// Once the render ahead has caught up, the dual render plays exactly
 /// what the whole render plays: nothing played short, one run.
 #[test]
-#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting; nothing renders ahead)"]
+#[ignore = "not built: render-ahead in the engine (render-ahead-player plans and plays chunks; no thread renders the tracks ahead, and the graph is not split into a part ahead and a live part)"]
 fn played_ahead_the_song_is_the_same_song() {
     let whole = play("same-whole", false, None, 160, &mut no_edit);
     let dual = play("same-dual", true, None, 160, &mut no_edit);
@@ -387,7 +285,7 @@ fn played_ahead_the_song_is_the_same_song() {
 /// A meter on a track rendered ahead moves with what is heard, block by
 /// block, as it does when everything renders in the callback.
 #[test]
-#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting; nothing renders ahead)"]
+#[ignore = "not built: render-ahead in the engine (render-ahead-player plans and plays chunks; no thread renders the tracks ahead, and the graph is not split into a part ahead and a live part)"]
 fn a_meter_ahead_moves_with_what_is_heard() {
     let whole = play("meter-whole", false, None, 160, &mut no_edit);
     let dual = play("meter-dual", true, None, 160, &mut no_edit);
@@ -404,7 +302,7 @@ fn a_meter_ahead_moves_with_what_is_heard() {
 /// The same over a loop (1,000 to 6,000): the render ahead wraps where the
 /// transport does, so the loop plays on without starting again.
 #[test]
-#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting; nothing renders ahead)"]
+#[ignore = "not built: render-ahead in the engine (render-ahead-player plans and plays chunks; no thread renders the tracks ahead, and the graph is not split into a part ahead and a live part)"]
 fn played_ahead_a_loop_wraps_where_the_transport_does() {
     let whole = play("loop-whole", false, Some((1_000, 6_000)), 220, &mut no_edit);
     let dual = play("loop-dual", true, Some((1_000, 6_000)), 220, &mut no_edit);
@@ -416,7 +314,7 @@ fn played_ahead_a_loop_wraps_where_the_transport_does() {
 /// heard within the guard and a block, not the depth later: about as soon
 /// as rendering everything in the callback hears it.
 #[test]
-#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting; nothing renders ahead)"]
+#[ignore = "not built: render-ahead in the engine (render-ahead-player plans and plays chunks; no thread renders the tracks ahead, and the graph is not split into a part ahead and a live part)"]
 fn an_edit_ahead_is_heard_at_once() {
     const AT: usize = 120;
     let mut turn_down = |s: &Song, b: usize| {
@@ -447,7 +345,7 @@ fn an_edit_ahead_is_heard_at_once() {
 /// A change nothing ahead hears (a live track's fader, a track's name)
 /// throws nothing away.
 #[test]
-#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting; nothing renders ahead)"]
+#[ignore = "not built: render-ahead in the engine (render-ahead-player plans and plays chunks; no thread renders the tracks ahead, and the graph is not split into a part ahead and a live part)"]
 fn a_change_nothing_ahead_hears_throws_nothing_away() {
     let mut edit = |s: &Song, b: usize| {
         if b == 80 {
@@ -470,7 +368,7 @@ fn a_change_nothing_ahead_hears_throws_nothing_away() {
 /// eight moves before every block, 128 frames at 48 kHz being 2.7 ms):
 /// every block plays, nothing short, the render ahead never runs dry.
 #[test]
-#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting; nothing renders ahead)"]
+#[ignore = "not built: render-ahead in the engine (render-ahead-player plans and plays chunks; no thread renders the tracks ahead, and the graph is not split into a part ahead and a live part)"]
 fn a_storm_of_edits_never_plays_short() {
     let mut moves = 0u32;
     let mut edit = |s: &Song, b: usize| {
@@ -502,7 +400,7 @@ fn a_storm_of_edits_never_plays_short() {
 /// Play from stop: the song is the same song from its very first block,
 /// not one frame of silence.
 #[test]
-#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting; nothing renders ahead)"]
+#[ignore = "not built: render-ahead in the engine (render-ahead-player plans and plays chunks; no thread renders the tracks ahead, and the graph is not split into a part ahead and a live part)"]
 fn a_run_starts_without_a_gap() {
     let whole = play("start-whole", false, None, 100, &mut no_edit);
     let dual = play("start-dual", true, None, 100, &mut no_edit);
@@ -515,7 +413,7 @@ fn a_run_starts_without_a_gap() {
 /// plays the new place with every track, and the song is the same song
 /// once the plug-ins ahead (which had heard past the locate) have settled.
 #[test]
-#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting; nothing renders ahead)"]
+#[ignore = "not built: render-ahead in the engine (render-ahead-player plans and plays chunks; no thread renders the tracks ahead, and the graph is not split into a part ahead and a live part)"]
 fn a_locate_starts_again_without_a_gap() {
     const AT: usize = 100;
     let mut locate = |s: &Song, b: usize| {
@@ -538,7 +436,7 @@ fn a_locate_starts_again_without_a_gap() {
 /// tracks ahead play on through both, each new live set's run started in
 /// the callback.
 #[test]
-#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting; nothing renders ahead)"]
+#[ignore = "not built: render-ahead in the engine (render-ahead-player plans and plays chunks; no thread renders the tracks ahead, and the graph is not split into a part ahead and a live part)"]
 fn arming_and_disarming_play_on_without_a_gap() {
     let mut arm = |s: &Song, b: usize| match b {
         80 => s.act(ProjectAction::Mixer(MixerAction::SetRecordArm {

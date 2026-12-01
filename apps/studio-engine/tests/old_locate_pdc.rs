@@ -351,7 +351,7 @@ fn a_locate_while_playing_is_declicked_rendered_whole() {
 }
 
 #[test]
-#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting, no ahead thread)"]
+#[ignore = "not built: render-ahead in the engine (render-ahead-player plans and plays chunks; no thread renders the tracks ahead, and the graph is not split)"]
 fn a_locate_while_playing_is_declicked_rendered_ahead() {
     a_locate_while_playing_is_declicked("declicked-ahead", true);
 }
