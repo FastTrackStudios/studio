@@ -24,11 +24,12 @@ click and drag, `look.sh stop`. It never touches a real desktop.
 | `08-mute-in-both.png` | Drums muted in Guest's mixer (left) is muted in You's (right). |
 | `10-split-two-people.png` | Two people side by side, each fullscreen on half the screen (`look.sh start 2`): Drums muted by one is muted in both. The track panel's arm buttons draw as a checker pattern (the icon's SVG; usvg warns of a rect with no height). |
 | `11-collaborate-pointers.png` | The Collaborate screenset (Ctrl+3; what `--people 2` opens on): a thin track panel and more timeline. Guest's pointer in You's window, labelled "Guest · Vocals": the time and the track Guest is pointing at, scroll honoured. |
+| `12-space-plays.png` | Space pressed in You's window (the default profile, through the key-bindings contract): the bottom line says `<space> → Play / Stop` and the playhead stands at bar 2 in both windows (one engine). |
 | `09-others-pointer.png` | Guest's pointer over the arrangement, drawn in You's window in Guest's colour. |
 
 Still wrong when these were taken: the mixer's meters stay at rest (the
 engine gives no level readings yet); a strip has no number for its gain;
 the strips don't grow when the mixer is made taller; a panel moved to an
-edge loses its tab strip; the other person's name label is hidden under
-the ruler; with no sound card the engine renders on the window's thread,
+edge loses its tab strip; the track panel's arm buttons draw as a checker
+pattern; with no sound card the engine renders on the window's thread,
 and playing drops the window to about 19 fps.
