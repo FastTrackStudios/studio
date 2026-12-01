@@ -70,7 +70,9 @@ fn all_in(theme: &str, out: &Path, check: bool) -> Result<(Vec<String>, Vec<(Str
         let path = out.join(theme).join(format!("{}.png", file_name(&shot.name)));
         let relative = format!("{theme}/{}.png", file_name(&shot.name));
         let taken = take(shot, theme);
-        made.push((shot.name.clone(), taken.as_ref().map(|_| relative.clone()).map_err(ToString::to_string)));
+        // A shot from a script is made by the app (`just showcase-shot`): the page shows it when it's there.
+        let made_by_the_app = matches!(taken, Err(NotTaken::NeedsTheApp)) && path.exists();
+        made.push((shot.name.clone(), if made_by_the_app { Ok(relative.clone()) } else { taken.as_ref().map(|_| relative.clone()).map_err(ToString::to_string) }));
         match taken {
             Ok((picture, _)) if check => {
                 let old = std::fs::read(&path).ok().and_then(|bytes| film::read_png(&bytes));

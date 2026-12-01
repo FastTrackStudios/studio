@@ -69,3 +69,20 @@ fn the_same_script_makes_the_same_frames() {
     assert!(differing.is_empty(), "frames {differing:?} differ between two runs");
     assert_eq!(film::gif(&first.frames, 10), film::gif(&second.frames, 10), "and so does the GIF");
 }
+
+/// The long renders: each shipped script runs to its end on real windows
+/// (`cargo test -p studio --features showcase --test showcase -- --ignored`).
+#[test]
+#[ignore = "the long renders: `just showcase` makes the files"]
+fn the_shipped_scripts_run_to_their_end() {
+    for name in ["everything", "three-clients"] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../showcase/scripts/{name}.styx"));
+        let script = Script::parse(&std::fs::read_to_string(&path).expect("the script is there")).expect("it reads");
+        let opens = view_fixtures::named(script.opens.as_deref().unwrap_or("empty")).expect("its fixture").project;
+        let mut room = ShowRoom::open(engine(&opens).expect("an engine"), &script.clients).expect("its windows");
+        let run = runner::run(&script, &mut room, &Filming { frames: false, ..Filming::default() }).expect("it runs");
+        assert_eq!(run.reports.len(), script.steps.len(), "{name}: every step was tried");
+        let projects = room.projects();
+        assert!(projects.windows(2).all(|pair| pair[0] == pair[1]), "{name}: everyone converged");
+    }
+}

@@ -80,3 +80,43 @@ tests-md *args:
 # Check every package on its own (a feature another package switches on doesn't count)
 each-alone *args:
     python3 scripts/tests-md.py --each-alone {{args}}
+
+# ── the showcase: scripted people in Studio's windows, filmed (apps/showcase/README.md) ──
+
+# A script on real windows in one session, filmed into target/showcase/ (`just showcase everything --steps --png-at 3.5`)
+showcase script="three-clients" *args="":
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p studio --features showcase --bin studio-showcase -- run {{script}} {{args}}
+
+# One gallery shot taken from a script's moment (the whole app): `just showcase-shot "Three people on one project" --theme ableton`
+showcase-shot name *args="":
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p studio --features showcase --bin studio-showcase -- shot "{{name}}" {{args}}
+
+# One gallery shot of one view on a fixture, fast (no engine): `just shot Arrangement --theme studio`
+shot name *args="":
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p showcase -- shot "{{name}}" {{args}}
+
+# Every fast gallery shot in every theme and the gallery page (docs/showcase/gallery); `--check` says which look changed
+gallery *args="":
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p showcase -- gallery {{args}}
+
+# One clip per arrangement gesture in every theme, and the page (docs/showcase/interactions)
+interactions *args="":
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p showcase -- interactions {{args}}
+
+# The showcase's tests: the kit, the gallery and the interactions, and three real windows in a session
+showcase-test:
+    OTEL_SDK_DISABLED=true cargo test -q -p showcase-kit -p showcase
+    OTEL_SDK_DISABLED=true cargo test -q -p studio --features showcase --test showcase
+
+# Make what the README shows into docs/showcase/: the clips, the step clips, the gallery, the interactions
+showcase-publish:
+    just showcase three-clients --out target/showcase/publish
+    just showcase everything --steps --out target/showcase/publish
+    mkdir -p docs/showcase/steps
+    cp target/showcase/publish/three-clients.gif target/showcase/publish/everything.gif docs/showcase/
+    cp target/showcase/publish/everything-*.gif docs/showcase/steps/
+    rm -f docs/showcase/steps/everything-start.gif
+    just gallery --out docs/showcase/gallery
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p studio --features showcase --bin studio-showcase -- shot "Three people on one project" --out docs/showcase/gallery/studio/three-people-on-one-project.png
+    just interactions --out docs/showcase/interactions
+    du -sh docs/showcase
