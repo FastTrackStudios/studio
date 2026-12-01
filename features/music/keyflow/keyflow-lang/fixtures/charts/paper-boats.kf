@@ -1,0 +1,24 @@
+Paper Boats (Lead Sheet) - Mara Quill
+#C 100bpm 4/4 treble
+
+Count 1
+
+VS 4
+<< C ; m{ E:44 G:44 A:44 G:44 } >>
+<< F ; m{ A:42 G:44 F:44 } >>
+<< G ; m{ D:44 E:48 F:48 G:42~ } >>
+<< C ; m{ G:41 } >>
+[lyrics lrc]
+@1 Fold @1:2 the @1:3 pa- @1:4 per
+@2 small @2:3 and @2:4 white
+@3 let @3:2 it @3:2.5 float @3:3 a- @3:4 way
+
+CH 4
+<< F ; m{ C:54 A:44 F:44 A:44 } >>
+<< C/E ; m{ G:42. E:44 } >>
+<< Dm7 ; m{ F:44-> E:44-. D:44-- C:44 } >>
+<< G ; m{ D:41-fermata } >>
+[lyrics lrc]
+@1 Sail @1:2 a- @1:3 way @1:4 my
+@2 boat @2:4 of
+@3 pa- @3:2 per @3:3 dreams

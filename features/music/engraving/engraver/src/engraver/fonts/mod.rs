@@ -264,12 +264,18 @@ impl<'a> SMuFLFont<'a> {
     /// The glyph path, or `None` if the glyph doesn't exist in the font.
     #[must_use]
     pub fn get_glyph_path(&self, codepoint: char, size: f64) -> Option<BezPath> {
+        Self::outline_of(&self.font, codepoint, size)
+    }
+
+    /// The outline of `codepoint` in `font` at `size`, if it has one.
+    #[must_use]
+    pub fn outline_of(font: &FontRef<'_>, codepoint: char, size: f64) -> Option<BezPath> {
         // Look up glyph ID from codepoint
-        let cmap = self.font.charmap();
+        let cmap = font.charmap();
         let glyph_id = cmap.map(codepoint)?;
 
         // Get outline glyphs
-        let outline_glyphs = self.font.outline_glyphs();
+        let outline_glyphs = font.outline_glyphs();
         let outline = outline_glyphs.get(glyph_id)?;
 
         // Draw the glyph outline at the specified size

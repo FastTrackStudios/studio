@@ -171,10 +171,48 @@ impl<'a> ChartParser<'a> {
                 section.measures_mut()[measure_idx].chords.insert(chord_idx, space_chord);
             }
 
+            // A pushed chord written right after a rest or a space (in the
+            // same bar, or at a bar's start after a bar ending in one) takes
+            // its time from that rest: the chord before it already stopped.
+            // For each bar, its pushed chords in order: the rest or space
+            // before each, as (bar, element), when there is one.
+            let after_rest: Vec<Vec<Option<(usize, usize)>>> = {
+                let measures = section.measures();
+                measures
+                    .iter()
+                    .enumerate()
+                    .map(|(m, measure)| {
+                        measure
+                            .rhythm_elements
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, e)| matches!(e, RhythmElement::Chord(c) if matches!(c.push_pull, Some((true, _)))))
+                            .map(|(e, _)| {
+                                let before = if e > 0 {
+                                    Some((m, e - 1))
+                                } else {
+                                    m.checked_sub(1).and_then(|p| measures[p].rhythm_elements.len().checked_sub(1).map(|last| (p, last)))
+                                };
+                                before.filter(|(bm, be)| matches!(measures[*bm].rhythm_elements[*be], RhythmElement::Rest(_) | RhythmElement::Space(_)))
+                            })
+                            .collect()
+                    })
+                    .collect()
+            };
+            let mut rests_shortened: Vec<((usize, usize), f64)> = Vec::new();
+
             // Second pass: flatten all chords and apply duration adjustments
             let mut all_chords: Vec<&mut ChordInstance> = Vec::new();
-            for measure in section.measures_mut() {
+            // Each chord's rest before it, when it's a pushed chord after one.
+            let mut rest_before: Vec<Option<(usize, usize)>> = Vec::new();
+            for (m, measure) in section.measures_mut().iter_mut().enumerate() {
+                let mut pushed = 0;
                 for chord in &mut measure.chords {
+                    let is_push = matches!(chord.push_pull, Some((true, _))) && chord.full_symbol != "s";
+                    rest_before.push(if is_push { after_rest.get(m).and_then(|bar| bar.get(pushed)).copied().flatten() } else { None });
+                    if is_push {
+                        pushed += 1;
+                    }
                     all_chords.push(chord);
                 }
             }
@@ -185,7 +223,12 @@ impl<'a> ChartParser<'a> {
                 if let Some((is_push, amount)) = all_chords[i].push_pull {
                     let adjustment = Self::push_pull_to_duration(amount);
 
-                    if is_push && i > 0 {
+                    if let (true, Some(rest)) = (is_push, rest_before[i]) {
+                        // After a rest: the rest gives the time, the chord before keeps its own.
+                        let curr_duration = all_chords[i].duration.to_beats(time_sig);
+                        all_chords[i].duration = MusicalDuration::from_beats((curr_duration - adjustment).max(0.0), time_sig);
+                        rests_shortened.push((rest, adjustment));
+                    } else if is_push && i > 0 {
                         // Push: shorten current chord, lengthen previous chord (or space) by same amount
                         // This makes the current chord play earlier by "stealing" time from itself
                         let prev_duration = all_chords[i - 1].duration.to_beats(time_sig);
@@ -228,6 +271,16 @@ impl<'a> ChartParser<'a> {
                         *nth += 1;
                     }
                 }
+            }
+
+            // The rests that gave a push its time sound that much less.
+            for ((m, e), adjustment) in rests_shortened {
+                let duration = match &mut section.measures_mut()[m].rhythm_elements[e] {
+                    RhythmElement::Rest(rest) => &mut rest.duration,
+                    RhythmElement::Space(space) => &mut space.duration,
+                    RhythmElement::Chord(_) => unreachable!("found as a rest or a space above"),
+                };
+                *duration = MusicalDuration::from_beats((duration.to_beats(time_sig) - adjustment).max(0.0), time_sig);
             }
         }
     }

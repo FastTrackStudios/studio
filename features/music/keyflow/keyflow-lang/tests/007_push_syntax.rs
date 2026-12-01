@@ -337,3 +337,37 @@ vs
     let chord6 = find_chord_by_symbol(verse_section, "6").expect("Should find 6 chord");
     assert_eq!(chord6.full_symbol, "6"); // vi chord (quality implied by key)
 }
+
+/// A push into the next bar after a bar ending in a rest takes its eighth
+/// from the rest, not from the last chord before it: `G_4 A_4 r2 | 'D` is
+/// G a beat, A a beat, the rest a beat and a half (the D sounds on the
+/// and of 4). Before, A grew to a beat and a half and the bar held four
+/// and a half beats.
+#[test]
+fn a_push_after_a_rest_takes_its_time_from_the_rest() {
+    use chord_chart::chart::types::RhythmElement;
+    use chord_chart::time::{MusicalPositionExt as _, TimeSignature};
+    let chart = keyflow_lang::parse("S\n120bpm 4/4\n\nVS 2\nG_4 A_4 r2 'D\n").unwrap();
+    let measures = chart.sections.iter().flat_map(|s| s.measures().iter()).collect::<Vec<_>>();
+    let four = TimeSignature::new(4, 4);
+    let beats = |m: usize| measures[m].rhythm_elements.iter().map(|e| e.duration().to_beats(four)).collect::<Vec<_>>();
+    assert_eq!(beats(0), vec![1.0, 1.0, 1.5], "G, A, the rest");
+    assert!(matches!(measures[0].rhythm_elements[2], RhythmElement::Rest(_)));
+    assert_eq!(beats(0).iter().sum::<f64>() + 0.5, 4.0, "the push's eighth completes the bar");
+    // A push after a chord still takes its time from the chord.
+    let chart = keyflow_lang::parse("S\n120bpm 4/4\n\nVS 2\nG_2 A_2 'D\n").unwrap();
+    let measures = chart.sections.iter().flat_map(|s| s.measures().iter()).collect::<Vec<_>>();
+    assert_eq!(measures[0].rhythm_elements.iter().map(|e| e.duration().to_beats(four)).collect::<Vec<_>>(), vec![2.0, 2.5]);
+}
+
+/// A tempo change doesn't move the chart's opening tempo: `chart.tempo` is
+/// the header's, each change runs from the one in force before it. (It
+/// ended as the last `->N`, so a chart written back from its MIDI opened
+/// at that tempo.)
+#[test]
+fn a_tempo_change_leaves_the_opening_tempo_the_header_s() {
+    let chart = keyflow_lang::parse("S\n92bpm 4/4\n\nVS 2\nG\n->84bpm D\n\nCH 1\n->70bpm C\n").unwrap();
+    assert_eq!(chart.tempo.as_ref().map(|t| t.bpm), Some(92.0));
+    let changes: Vec<(Option<f64>, f64)> = chart.tempo_changes.iter().map(|c| (c.from_tempo.as_ref().map(|t| t.bpm), c.to_tempo.bpm)).collect();
+    assert_eq!(changes, vec![(Some(92.0), 84.0), (Some(84.0), 70.0)]);
+}

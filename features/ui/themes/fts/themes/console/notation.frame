@@ -1,0 +1,45 @@
+<Document>
+  <!-- The engraved page (Keyflow's notation editor). The engraver lays the
+       music out and fills the paper's %engraving slot with it; everything
+       around and over the music is drawn here: the paper, the selection,
+       the caret, the chord being typed, the status line. The boxes come
+       from the engraver's published geometry (a bar, a beat). -->
+  <Page name="notation.paper">
+    <Frame name="Sheet" w=794 h=1123 bind:w="w" bind:h="h">
+      <Rectangle name="Shadow" x=2 y=3 w=794 h=1123 bind:w="w - 2" bind:h="h - 3" bind:fill="alpha(#000000, 0.28)" />
+      <Rectangle name="Paper" w=792 h=1120 bind:w="w - 2" bind:h="h - 3" bind:fill="#ffffff" />
+      <Rectangle name="%engraving" w=792 h=1120 bind:w="w - 2" bind:h="h - 3" arg:ink="#000000" />
+    </Frame>
+  </Page>
+  <Page name="notation.selection">
+    <Frame name="Selected" w=120 h=40 bind:w="w" bind:h="h">
+      <Rectangle name="Fill" x=-2 y=-6 w=124 h=52 bind:w="w + 4" bind:h="h + 12" bind:fill="alpha(person.is_me ? $accent : person.color, 0.16)" />
+      <Rectangle name="Edge" x=-1.5 y=-5.5 w=123 h=51 bind:w="w + 3" bind:h="h + 11" stroke-weight=1.5 bind:stroke="person.is_me ? $accent : person.color" />
+    </Frame>
+  </Page>
+  <Page name="notation.caret">
+    <Frame name="Caret" w=12 h=40 bind:w="w" bind:h="h">
+      <Rectangle name="Mark" x=-1 y=-10 w=3 h=60 bind:h="h + 20" bind:fill="typing ? $accent : alpha($accent, 0.7)" />
+    </Frame>
+  </Page>
+  <Page name="notation.typing">
+    <Frame name="Typing" w=120 h=26 bind:w="w" bind:h="h">
+      <Rectangle name="Plate" w=120 h=26 radius=4 bind:w="w" bind:h="h" bind:fill="$surface.deep" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=119 h=25 radius=4 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="$accent" />
+      <Text name="Typed" x=8 y=6 w=104 h=14 size=13 bind:w="w - 16" bind:text="typed" bind:fill="$text.bright">Am7</Text>
+    </Frame>
+  </Page>
+  <Page name="notation.playing">
+    <Frame name="Playing" w=120 h=40 bind:w="w" bind:h="h">
+      <Rectangle name="Light" x=-2 y=-6 w=124 h=52 bind:w="w + 4" bind:h="h + 12" bind:fill="alpha($playhead, 0.14)" />
+      <Rectangle name="Edge" x=-2 y=-6 w=3 h=52 bind:h="h + 12" bind:fill="$playhead" />
+    </Frame>
+  </Page>
+  <Page name="notation.status">
+    <Frame name="Status" w=1600 h=24 bind:w="w" bind:h="h">
+      <Rectangle name="Ground" w=1600 h=24 bind:w="w" bind:h="h" bind:fill="$surface.bar" />
+      <Rectangle name="Rule" y=23 w=1600 h=1 bind:y="h - 1" bind:w="w" bind:fill="$border" />
+      <Text name="Says" x=10 y=6 w=1580 h=13 size=11 bind:w="w - 20" bind:text="status.text" bind:fill="$text">Bar 1</Text>
+    </Frame>
+  </Page>
+</Document>

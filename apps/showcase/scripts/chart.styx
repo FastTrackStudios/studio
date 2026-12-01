@@ -1,4 +1,4 @@
-// The chart: Cody plays the song and the chart follows, then edits it in the
+// The chart (the engraved master rhythm chart): Cody plays the song and the chart follows, then edits it in the
 // Charts screenset (a chord typed on a bar, the chorus renamed, a stop on a
 // beat, a bar added, the verse's words); Ana reads the same chart on a phone
 // on her music stand and sees each edit arrive. "Morning Lantern" is a song
@@ -22,9 +22,10 @@ steps (
     {at 7.2, group section, does type, text "Big Chorus", lasts 0.4, says "Big Chorus", quiet true}
     {at 7.7, group section, does key, key "Enter", says "the chorus is the Big Chorus"}
     {at 8.2, group rhythm, does click, on "beat 3 of bar 14", says "pick beat 3 of bar 14"}
-    {at 8.4, group rhythm, does key, key "r", says "a stop on beat 3 (r)"}
-    {at 8.8, group rhythm, does click, on "the add-bar tool of the chart", says "a bar more after it"}
-    {at 9.3, group words, does double_click, on "the words of bar 7", says "edit the words", quiet true}
+    {at 8.4, group rhythm, does key, key "Delete", says "a stop on beat 3 (Delete)"}
+    {at 8.8, group rhythm, does key, key "Insert", says "a bar more after it (Insert)"}
+    {at 9.2, group words, does click, on "beat 1 of bar 7", says "pick bar 7", quiet true}
+    {at 9.3, group words, does key, key "ctrl+l", says "edit the words (Ctrl+L)", quiet true}
     {at 9.5, group words, does type, text " light", lasts 0.3, says "type", quiet true}
     {at 9.9, group words, does key, key "Enter", says "new words on bar 7"}
     {at 10.4, group follow, does click, on "beat 1 of bar 18", says "go to the Big Chorus (bar 18, one more before it now)"}

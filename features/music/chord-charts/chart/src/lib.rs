@@ -149,6 +149,13 @@ pub enum ChartAction {
     SetKey { bar: u32, key: String },
     /// `words` sung from bar `bar` (blank: none).
     SetLyric { bar: u32, words: String },
+    /// The whole chart as `text`, in Keyflow (`.kf`): what the text mode
+    /// sends when what was typed reads. The chart item's MIDI is written
+    /// from it, one step; a song with no chart gets one. Whether the text
+    /// reads is the chart language's to say, not the page's, so the page's
+    /// rule passes it and `chart-editing` refuses it with
+    /// [`ChartRefusal::DoesNotRead`] at its line and column.
+    SetChartText { text: String },
 }
 
 /// Why a chart edit was refused.
@@ -175,8 +182,32 @@ pub enum ChartRefusal {
     OnlyBar { bar: u32 },
     #[error("bar {bar} can't be edited here: {why}")]
     CannotEdit { bar: u32, why: String },
-    #[error("the chart this makes doesn't read: {why}")]
-    DoesNotRead { why: String },
+    /// `line` and `column` from 1 where the text stops reading; 0 when the
+    /// reason has no one place (a chart with no bars).
+    #[error("the chart this makes doesn't read{}: {why}", place(*line, *column))]
+    DoesNotRead {
+        #[serde(default)]
+        line: u32,
+        #[serde(default)]
+        column: u32,
+        why: String,
+    },
+}
+
+impl ChartRefusal {
+    /// A text that doesn't read, for a reason with no one place.
+    pub fn does_not_read(why: impl Into<String>) -> ChartRefusal {
+        ChartRefusal::DoesNotRead { line: 0, column: 0, why: why.into() }
+    }
+}
+
+/// ` at line 3, column 7`, or nothing when there is no place.
+fn place(line: u32, column: u32) -> String {
+    match (line, column) {
+        (0, _) => String::new(),
+        (line, 0) => alloc::format!(" at line {line}"),
+        (line, column) => alloc::format!(" at line {line}, column {column}"),
+    }
 }
 
 impl ChartPage {
@@ -207,6 +238,11 @@ impl ChartPage {
     /// [`ChartRefusal`]: what it names isn't there, or what it writes
     /// isn't written as it must be.
     pub fn check(&self, action: &ChartAction) -> Result<(), ChartRefusal> {
+        // A whole text: a song with no chart may be given one, and whether
+        // it reads is the language's to say.
+        if let ChartAction::SetChartText { .. } = action {
+            return Ok(());
+        }
         if self.sections.is_empty() {
             return Err(ChartRefusal::NoChart);
         }
@@ -278,6 +314,7 @@ impl ChartPage {
                 Ok(())
             }
             ChartAction::SetLyric { bar: number, .. } => bar(*number).map(|_| ()),
+            ChartAction::SetChartText { .. } => unreachable!("passed above"),
         }
     }
 }

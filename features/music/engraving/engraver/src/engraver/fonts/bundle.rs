@@ -92,6 +92,54 @@ impl ChartFontBundle {
         &self.smufl_font
     }
 
+    /// The outline of SMuFL glyph `codepoint` at `font_size` (points, y up
+    /// as fonts are): from the primary SMuFL face, else from Bravura (the
+    /// primary face lacks the slash noteheads every bar of a rhythm chart
+    /// draws), as the paint tier finds it. For drawing a page where the
+    /// music fonts aren't installed (an SVG put in a window).
+    #[must_use]
+    pub fn glyph_outline(&self, codepoint: char, font_size: f64) -> Option<kurbo::BezPath> {
+        self.smufl_font.get_glyph_path(codepoint, font_size).or_else(|| {
+            let font = skrifa::FontRef::new(self.bravura_font_data.as_slice()).ok()?;
+            SMuFLFont::outline_of(&font, codepoint, font_size)
+        })
+    }
+
+    /// `text` in `family` at `font_size` points as one outline (y up, from
+    /// its start on the baseline) and its advance: glyph by glyph, the
+    /// family's face found as the SVG export names them
+    /// ([`Self::embeddable_fonts`]; a family list's first known name;
+    /// FreeSans, its oblique when `italic`, for any other), a character the
+    /// face lacks from FreeSans. No kerning or shaping: the chart's text is
+    /// short Latin with music symbols. For drawing a page where these
+    /// fonts aren't installed.
+    #[must_use]
+    pub fn text_outline(&self, text: &str, family: &str, font_size: f64, italic: bool) -> (kurbo::BezPath, f64) {
+        use skrifa::MetadataProvider as _;
+        let fonts = self.embeddable_fonts();
+        let named = family
+            .split(',')
+            .map(|name| name.trim().trim_matches(['"', '\'']))
+            .find_map(|name| fonts.iter().find(|(known, _)| *known == name).map(|(_, data)| data.clone()));
+        let sans = if italic { self.freesans_oblique_font_data.clone() } else { self.freesans_font_data.clone() };
+        let face = named.unwrap_or_else(|| sans.clone());
+        let (Ok(face), Ok(sans)) = (skrifa::FontRef::new(face.as_slice()), skrifa::FontRef::new(sans.as_slice())) else {
+            return (kurbo::BezPath::new(), 0.0);
+        };
+        let size = skrifa::instance::Size::new(font_size as f32);
+        let mut out = kurbo::BezPath::new();
+        let mut x = 0.0;
+        for c in text.chars() {
+            let font = if face.charmap().map(c).is_some() { &face } else { &sans };
+            let Some(glyph) = font.charmap().map(c) else { continue };
+            if let Some(path) = SMuFLFont::outline_of(font, c, font_size) {
+                out.extend(kurbo::Affine::translate((x, 0.0)) * path);
+            }
+            x += f64::from(font.glyph_metrics(size, skrifa::prelude::LocationRef::default()).advance_width(glyph).unwrap_or(0.0));
+        }
+        (out, x)
+    }
+
     /// Get the text/chord font data (MuseJazzText).
     #[must_use]
     pub fn text_font_data(&self) -> &Arc<Vec<u8>> {

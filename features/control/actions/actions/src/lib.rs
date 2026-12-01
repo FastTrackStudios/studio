@@ -1249,6 +1249,7 @@ actions! {
         MoveSection "move_section" Changes,
         SetKey "set_key" Changes,
         SetLyric "set_lyric" Changes,
+        SetChartText "set_chart_text" Changes,
     }
     MidiItem("midi_item", midi_item::MidiItemAction, midi_item::MidiItemAction) {
         AddNotes "add_notes" Changes,

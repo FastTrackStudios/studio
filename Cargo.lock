@@ -2354,6 +2354,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-bench"
+version = "0.1.0"
+dependencies = [
+ "chart",
+ "chart-editing",
+ "dioxus",
+ "dioxus-native",
+ "fontique 0.12.0",
+ "keyflow-lang",
+ "notation-view",
+ "project",
+ "telemetry",
+ "theme",
+]
+
+[[package]]
 name = "chart-editing"
 version = "0.1.0"
 dependencies = [
@@ -10707,6 +10723,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "610a5acd306ec67f907abe5567859a3c693fb9886eb1f012ab8f2a47bef3db51"
 
 [[package]]
+name = "notation-view"
+version = "0.1.0"
+dependencies = [
+ "chart",
+ "chart-editing",
+ "chord-chart",
+ "dioxus",
+ "engraver",
+ "keyflow-lang",
+ "tempo-map",
+ "theme",
+ "tool",
+ "tool-conformance",
+ "tool-host",
+]
+
+[[package]]
 name = "nu-ansi-term"
 version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15405,7 +15438,6 @@ version = "0.1.0"
 dependencies = [
  "chart",
  "chart-editing",
- "chart-view",
  "dioxus",
  "facet",
  "facet-styx",
@@ -15416,6 +15448,7 @@ dependencies = [
  "media",
  "midi-editor-view",
  "mixer-view",
+ "notation-view",
  "showcase-kit",
  "signal-view",
  "stage-view",
@@ -16337,7 +16370,6 @@ dependencies = [
  "carrier-fake",
  "chart",
  "chart-editing",
- "chart-view",
  "comping",
  "dioxus",
  "dioxus-native",
@@ -16365,6 +16397,7 @@ dependencies = [
  "mixer",
  "mixer-view",
  "mixer-view-model",
+ "notation-view",
  "progress-view",
  "project",
  "recording",
@@ -19686,7 +19719,6 @@ version = "0.1.0"
 dependencies = [
  "chart",
  "chart-editing",
- "chart-view",
  "dioxus",
  "dioxus-native",
  "effect-chains",
@@ -19702,6 +19734,7 @@ dependencies = [
  "midi-item",
  "mixer-view",
  "mixer-view-model",
+ "notation-view",
  "progress-view",
  "project",
  "signal",

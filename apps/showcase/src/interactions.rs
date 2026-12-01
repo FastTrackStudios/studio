@@ -106,7 +106,7 @@ pub const SETS: [Set; 4] = [
         title: "The chart",
         file: "chart-interactions.styx",
         text: CHART_INTERACTIONS,
-        gestures: chart_view::gesture::GESTURES,
+        gestures: notation_view::gesture::GESTURES,
     },
     Set {
         folder: "lighting",

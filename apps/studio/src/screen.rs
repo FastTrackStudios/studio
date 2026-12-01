@@ -1798,9 +1798,11 @@ fn PerfLine() -> Element {
     }
 }
 
-/// The song's chart, following the playhead: what its chart item holds,
-/// edited here (each edit the named `chart` action), a press on a bar
-/// going there. Sized by the window and the screenset it's in.
+/// The song's chart: the engraved master rhythm chart its chart item holds,
+/// following the playhead, edited here in the chart view's input modes
+/// (each edit the named `chart` action), a press on a bar going there. On
+/// a narrow window (a phone's Music Stand) the chart is laid out again at
+/// the window's width. Sized by the window and the screenset it's in.
 #[component]
 fn ChartPanel() -> Element {
     let screen: Screen = use_context();
@@ -1811,30 +1813,25 @@ fn ChartPanel() -> Element {
     let (width, height) = (w as f32, ((h as f32 - top) * share).max(120.0));
     let reading = screen.clone();
     // Read again only when the song changes, not each frame it plays.
-    let page = use_memo(move || chart_editing::page(&reading.project.read(), chart_editing::UNTITLED));
+    let read = use_memo(move || {
+        let project = reading.project.read();
+        (chart_editing::page(&project, chart_editing::UNTITLED), chart_editing::chart_source(&project, chart_editing::UNTITLED).unwrap_or_default())
+    });
     let playhead = f64::from((screen.playhead)());
-    let look = ::theme::current::use_look();
-    let look = chart_view::ChartLook {
-        ground: look.chrome.surface_sunken.css(),
-        ink: look.chrome.text_bright.css(),
-        faint: look.chrome.text_faint.css(),
-        rule: look.chrome.border.css(),
-        accent: look.chrome.accent.css(),
-        playing: look.arrange.selection.css(),
-        change: look.states.rec.css(),
-    };
     let running = screen.clone();
     let execute = use_callback(move |action: chart::ChartAction| running.run_chart(action));
     let seeking = screen.clone();
+    let (page, text) = read();
     rsx! {
-        chart_view::ChartView {
-            page: page(),
-            playhead,
-            width,
-            height,
-            look,
-            execute,
-            onseek: move |seconds: f64| seeking.run_action(TransportAction::Seek { seconds }.into()),
+        div { style: "width:{width}px; height:{height}px; display:flex;",
+            notation_view::EngravedPage {
+                text,
+                page,
+                execute,
+                width,
+                playhead,
+                onseek: move |seconds: f64| seeking.run_action(TransportAction::Seek { seconds }.into()),
+            }
         }
     }
 }
