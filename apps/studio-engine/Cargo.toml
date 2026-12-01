@@ -29,8 +29,18 @@ video.workspace = true
 video-item.workspace = true
 # Its actions, dispatched (the kinds registry is not touched here).
 lighting-item.workspace = true
+# The project's effects read as signal chains.
+effect-chains.workspace = true
+# Whoever follows the document: the engine's change log, and batches.
+changes.workspace = true
+mix-snapshot.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tokio-stream.workspace = true
+session.workspace = true
 media.workspace = true
 project.workspace = true
+# Old Studio's golden template, and preparing a project with it.
+golden-template.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.
 actions.workspace = true
 # Reading a REAPER project, and opening it as the project's actions.
@@ -53,6 +63,17 @@ audio-item-document.workspace = true
 audio-item-player.workspace = true
 midi-item-document.workspace = true
 midi-item-player.workspace = true
+lighting-item-document.workspace = true
+lighting-item-player.workspace = true
+# What lighting items play against, made from the project; the DMX rate.
+show-cook.workspace = true
+show-player.workspace = true
+light-show.workspace = true
+# The lighting outlet and where its DMX goes: the output contract, and sACN
+# and Art-Net when the network is the output.
+dmx-outlet.workspace = true
+dmx-out.workspace = true
+dmx-artnet.workspace = true
 click-instrument.workspace = true
 # Effects: each slot in its node (bypass, wet, latency-aligned dry), the
 # chains it names, the built-in effects and instruments, and plug-in hosting.
@@ -88,7 +109,26 @@ signal-engine.workspace = true
 signal.workspace = true
 signal-dsp.workspace = true
 media-store.workspace = true
+# Computed edits: the editing contract's service, and the engine that does it.
+editing.workspace = true
+editing-engine.workspace = true
+# Renders and listens: the render contract's service, and the engine that does it.
+render.workspace = true
+render-engine.workspace = true
+# The history's steps and the song's files, kept by the session.
+history.workspace = true
+project-file.workspace = true
 session-history.workspace = true
+# Setlists: the contract, the files they're kept in, and playing one.
+setlist.workspace = true
+account.workspace = true
+# Who one is with no account server, and where the app says the songs are.
+account-local.workspace = true
+studio-config.workspace = true
+setlist-files.workspace = true
+set-performance.workspace = true
+# The session's document, handed to the other copies of it.
+sync.workspace = true
 # `Traced`: a span round every service call, added once, here. `BlockStats`
 # as JSON for whoever reports the meters.
 architect = { workspace = true, features = ["tracing", "rt", "serde"] }
@@ -101,9 +141,16 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# The engine follows its own document as `changes` promises.
+changes-conformance.workspace = true
 # Lighting by name: the refusals its contracts give.
 show.workspace = true
 patch.workspace = true
+# Lighting items through the graph (tests/lighting.rs): fixture types, the
+# bytes a frame predicts.
+fixture.workspace = true
+dmx-encode.workspace = true
+dmx-out-fake.workspace = true
 # A request as a front end sends it.
 action-call.workspace = true
 comping.workspace = true
@@ -125,6 +172,9 @@ modulation.workspace = true
 mic-modeling.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
+# The listening service's promises, and a marker past the items (tests/render.rs).
+render-conformance.workspace = true
+marker.workspace = true
 # The instruments' parameter numbers (tests/instruments.rs).
 synth.workspace = true
 sampler.workspace = true
@@ -134,6 +184,10 @@ time-conformance.workspace = true
 midi-conventions.workspace = true
 tempo-map.workspace = true
 divan.workspace = true
+# A setlist's songs named by id (tests/setlist.rs).
+song.workspace = true
+# The drums preset (tests/editing.rs).
+edit-classes-dsp.workspace = true
 
 [[bench]]
 name = "overhead"

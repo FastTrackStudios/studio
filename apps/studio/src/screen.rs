@@ -14,6 +14,7 @@
 //! | `others` | someone else moves, selects or comes and goes | their pointers' leaf |
 //! | `playhead` | the transport moves | the arrangement's playhead leaf |
 //! | `transport` | play, stop, loop | the transport bar |
+//! | (memos of `project` and `playhead`) | the sections; the playhead | the progress bar's leaves (`progress_view`'s table) |
 //! | `perf` | once a second | the bottom line |
 //!
 //! So moving the pointer re-renders the pointer, and nothing else
@@ -30,10 +31,12 @@ use std::{
 
 use actions::{Action, Request};
 use dioxus::prelude::*;
-use dock::host::{Catalog, DockHost, Kind, use_dock_provider};
-use dock_model::dockspace::{Chrome, Dockspace, InstanceId, Place, Side};
+use dock::host::{Catalog, Dock, DockHost, Kind, use_dock, use_dock_provider, use_panel};
+use dock_model::dockspace::{Chrome, Dockspace, InstanceId, Place, Share, Side, Zone};
+use dock_model::intent::DockIntent;
 use dock_model::screenset::{FormClass, Screenset, Screensets};
 use mixer_view::MixerPanel;
+use progress_view::ProgressBar;
 use project::ProjectState;
 use session::{Author, Device, Pointer, Presence, Tool};
 use strip_art::art::geometry::tcp::ROW_W;
@@ -69,6 +72,12 @@ pub struct Platform {
     /// Filled with the window's [`Screen`] once it's built: for the host
     /// and the tests.
     pub screen: Rc<RefCell<Option<Screen>>>,
+    /// The screenset the window opens on: its number key or its name
+    /// (`3`, `Session`, `Collaborate`).
+    pub screenset: String,
+    /// The host counts the frames the window presents ([`Screen::presented`],
+    /// a redraw on the desktop); without, each tick is a frame (headless).
+    pub presents: bool,
 }
 
 /// How often each part of the window has rendered. Not reactive state:
@@ -81,6 +90,8 @@ pub struct Renders {
     pub transport: Cell<u32>,
     pub pointer: Cell<u32>,
     pub others: Cell<u32>,
+    /// The progress bar's parts, counted by the bar itself.
+    pub progress: Rc<progress_view::Renders>,
 }
 
 impl Renders {
@@ -89,15 +100,16 @@ impl Renders {
     }
 
     /// Every count, by name, for a test to compare.
-    pub fn all(&self) -> [(&'static str, u32); 6] {
-        [
+    pub fn all(&self) -> Vec<(&'static str, u32)> {
+        let window = [
             ("root", self.root.get()),
             ("arrangement", self.arrangement.get()),
             ("mixer", self.mixer.get()),
             ("transport", self.transport.get()),
             ("pointer", self.pointer.get()),
             ("others", self.others.get()),
-        ]
+        ];
+        window.into_iter().chain(self.progress.all()).collect()
     }
 }
 
@@ -126,8 +138,17 @@ pub struct Screen {
     pub renders: Rc<Renders>,
     meter: Rc<RefCell<FrameMeter>>,
     frames: Rc<Cell<u64>>,
-    /// Where the arrangement's box starts, in the window, measured on mount.
-    arrangement_left: Rc<Cell<f64>>,
+    /// How far the arrangement's lanes are scrolled, `(left, top)`: read
+    /// only by what's drawn over them (the pointers).
+    pub scroll: Signal<(f64, f64)>,
+    /// The key profile in use, and the keys of a sequence begun (`z` …).
+    keys: Rc<key_bindings::KeyBindings>,
+    pending: Rc<RefCell<Vec<key_bindings::Chord>>>,
+    /// What the last key did, or the sequence waiting: the bottom line.
+    pub key_line: Signal<Option<String>>,
+    /// The window's dock, once it's built: what a screenset recalled
+    /// changes.
+    dock: Rc<Cell<Option<Dock>>>,
 }
 
 impl Screen {
@@ -152,9 +173,100 @@ impl Screen {
             renders: Rc::new(Renders::default()),
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
             frames: Rc::new(Cell::new(0)),
-            arrangement_left: Rc::new(Cell::new(0.0)),
+            scroll: Signal::new((0.0, 0.0)),
+            keys: Rc::new(crate::keys::bindings()),
+            pending: Rc::new(RefCell::new(Vec::new())),
+            key_line: Signal::new(None),
+            dock: Rc::new(Cell::new(None)),
             platform,
         }
+    }
+
+    /// The window's dock is built: panels stay where their screenset puts
+    /// them (no tab strip to grab them by, so no arranging), a recall from
+    /// the dock's own keys comes here as the named action, and the window
+    /// shows the screenset it opens on.
+    fn attach(&self, dock: Dock) {
+        self.dock.set(Some(dock));
+        dock.set_arrangeable(false);
+        let screen = self.clone();
+        dock.set_router(Rc::new(move |intent| screen.dock_asks(intent)));
+        let opens = workspace::ScreensetRef::parse(&self.platform.screenset);
+        self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: opens }.into());
+    }
+
+    /// What the dock asks for. A recall is the workspace's action, through
+    /// the one `execute`; a divider dragged changes the layout on show;
+    /// nothing else changes it here: a layout changes by screenset.
+    fn dock_asks(&self, intent: DockIntent) {
+        let Some(dock) = self.dock.get() else {
+            return;
+        };
+        match intent {
+            DockIntent::Recall { set } => {
+                let name = dock.sets.peek().get(set).map(|set| set.name.clone());
+                if let Some(name) = name {
+                    self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Name(name) }.into());
+                }
+            }
+            DockIntent::Share { .. } | DockIntent::EdgeSize { .. } => dock.apply(intent),
+            // Moving, opening, closing, tabs, floats, maximising, saving and
+            // arranging: none has a control in this window (no tab strips,
+            // arranging off), and a layout changes by screenset.
+            DockIntent::Move { .. }
+            | DockIntent::Attach { .. }
+            | DockIntent::Open { .. }
+            | DockIntent::Duplicate { .. }
+            | DockIntent::Close { .. }
+            | DockIntent::Show { .. }
+            | DockIntent::Maximize { .. }
+            | DockIntent::Chrome { .. }
+            | DockIntent::EdgeShown { .. }
+            | DockIntent::FloatBounds { .. }
+            | DockIntent::Save
+            | DockIntent::SaveAs { .. }
+            | DockIntent::Arrange => tracing::debug!(?intent, "a layout changes by screenset here"),
+        }
+    }
+
+    /// Show the workspace's screenset, when the dock shows another: what's
+    /// on show is kept in the set it belonged to first (a divider dragged
+    /// stays dragged when the set comes back, for as long as the window is
+    /// open), then the other is recalled.
+    fn follow_workspace(&self) {
+        let Some(dock) = self.dock.get() else {
+            return;
+        };
+        let wanted = self.platform.studio.borrow().workspace().active().map(|set| set.name.clone());
+        let mut sets = dock.sets;
+        let (shown, target) = {
+            let sets = sets.peek();
+            let shown = sets.active;
+            let target = wanted.and_then(|name| sets.sets.iter().find(|set| set.name == name).map(|set| set.id));
+            (shown, target)
+        };
+        let Some(target) = target else {
+            return;
+        };
+        if shown == Some(target) {
+            return;
+        }
+        let class = *dock.class.peek();
+        let mut sets = sets.write();
+        sets.save(class);
+        sets.recall(target);
+    }
+
+    /// The window's dock, once it's built.
+    pub fn dock(&self) -> Option<Dock> {
+        self.dock.get()
+    }
+
+    /// The screenset this window shows now, by name.
+    pub fn screenset(&self) -> Option<String> {
+        let dock = self.dock.get()?;
+        let sets = dock.sets.peek();
+        sets.active_set().map(|set| set.name.clone())
     }
 
     fn now(&self) -> f64 {
@@ -187,6 +299,12 @@ impl Screen {
     /// Run one named action, as this window's person: the one way any
     /// panel changes anything. A refusal is shown on the window's line.
     pub fn run_action(&self, action: Action) {
+        if let Some(why) = self.not_shown_here(&action) {
+            let mut refused = self.refused;
+            refused.set(Some(why));
+            return;
+        }
+        let workspace = matches!(action, Action::Workspace(_));
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
         let done = self.platform.studio.borrow_mut().execute(Request { by, action }, now);
@@ -202,7 +320,111 @@ impl Screen {
                 refused.set(Some(why.to_string()));
             }
         }
+        if workspace {
+            self.follow_workspace();
+        }
         self.redraw();
+    }
+
+    /// Why `action` can't be done in this window: a screenset it has no
+    /// layout for.
+    fn not_shown_here(&self, action: &Action) -> Option<String> {
+        let Action::Workspace(workspace::WorkspaceAction::RecallScreenset { screenset }) = action else {
+            return None;
+        };
+        let studio = self.platform.studio.borrow();
+        let set = studio.workspace().screenset(screenset)?;
+        if holds(&set.name).is_some() {
+            return None;
+        }
+        let what = NOT_HERE_YET.iter().find(|(name, _)| *name == set.name).map_or("its panels", |(_, what)| *what);
+        Some(format!("the {} screenset isn't in this window yet ({what})", set.name))
+    }
+
+    /// Several named actions as one step (Delete's items, all at once).
+    pub fn run_actions(&self, actions: Vec<Action>) {
+        if actions.len() == 1 {
+            return self.run_action(actions.into_iter().next().expect("one"));
+        }
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = self.platform.studio.borrow_mut().execute_all(by, actions, now);
+        if let Err(why) = done {
+            let mut refused = self.refused;
+            refused.set(Some(why.to_string()));
+        }
+        self.redraw();
+    }
+
+    /// A key pressed in the window: looked up in the profile in use (with
+    /// any sequence begun), and what its binding names run. True when the
+    /// key was the profile's (the window shouldn't use it otherwise).
+    pub fn key(&self, chord: key_bindings::Chord) -> bool {
+        use key_bindings::{Context, Keys, Lookup};
+        let mut pending = self.pending.borrow_mut();
+        pending.push(chord.clone());
+        let keys = Keys(pending.clone());
+        let found = match self.keys.lookup(&Context::Main, &keys) {
+            // A sequence that went nowhere: the key alone, as if fresh.
+            Lookup::Miss if pending.len() > 1 => {
+                *pending = vec![chord];
+                (Keys(pending.clone()), self.keys.lookup(&Context::Main, &Keys(pending.clone())))
+            }
+            found => (keys, found),
+        };
+        let mut line = self.key_line;
+        match found {
+            (keys, Lookup::Run(binding)) => {
+                pending.clear();
+                drop(pending);
+                let run = binding.run.clone();
+                line.set(Some(format!("{keys} → {}", binding.description.clone().unwrap_or_else(|| run.name.clone()))));
+                self.run_binding(run);
+                true
+            }
+            (keys, Lookup::Prefix) => {
+                line.set(Some(format!("{keys} …")));
+                true
+            }
+            (_, Lookup::Miss) => {
+                pending.clear();
+                false
+            }
+        }
+    }
+
+    /// What a binding names: a named action as it is, or a REAPER id
+    /// resolved from what the window shows now.
+    fn run_binding(&self, run: action_call::Call) {
+        if actions::is_action(&run.name) {
+            match Action::from_call(run) {
+                Ok(action) => self.run_action(action),
+                Err(why) => {
+                    let mut refused = self.refused;
+                    refused.set(Some(why.to_string()));
+                }
+            }
+            return;
+        }
+        let now = {
+            let studio = self.platform.studio.borrow();
+            let project = studio.project();
+            let ruler = timeline_view_model::ruler(&project);
+            crate::keys::Now {
+                playing: self.transport.peek().playing,
+                edit_cursor: studio.timeline().presence.edit_cursor,
+                bar: timeline_view_model::gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar),
+                selected_items: studio.timeline().presence.items.clone(),
+                view: studio.timeline().view.clone(),
+            }
+        };
+        match crate::keys::reaper(&run.name, &now) {
+            Some(actions) => self.run_actions(actions),
+            None => {
+                let mut refused = self.refused;
+                refused.set(Some(format!("REAPER action {} isn't served here yet", run.name)));
+            }
+        }
     }
 
     /// A panel's edit, as the named action it is.
@@ -222,15 +444,13 @@ impl Screen {
         self.run_action(action);
     }
 
-    /// The pointer is at `x` pixels across the window, over the
-    /// arrangement. Changes our presence and the pointer's own signal;
-    /// nothing else.
-    pub fn pointer_at(&self, x: f64) {
-        let view = self.timeline.peek().view.clone();
-        let seconds = view.time_at(x - self.arrangement_left.get() - f64::from(ROW_W)).max(0.0);
-        self.point(Some(Pointer {
-            seconds,
-            track: None,
+    /// The pointer over the arrangement, as the arrangement says it is
+    /// (time and track, scroll honoured), or none when it left. Changes our
+    /// presence and the pointer's own signal; nothing else.
+    pub fn pointer_at(&self, at: Option<timeline_view_model::gesture::PointerAt>) {
+        self.point(at.map(|at| Pointer {
+            seconds: at.seconds,
+            track: at.track,
             tool: Tool::Pointer,
         }));
     }
@@ -251,7 +471,9 @@ impl Screen {
         self.frames.set(frame);
         let now = self.now();
         if let Some(hub) = &self.platform.hub {
-            hub.borrow_mut().receive();
+            let mut hub = hub.borrow_mut();
+            hub.receive();
+            hub.keep_time(now);
         }
         let arrived = self.platform.studio.borrow_mut().receive(now);
         self.meter.borrow_mut().took_in(arrived.frames);
@@ -266,7 +488,23 @@ impl Screen {
         }
         self.redraw();
         self.follow_transport();
+        let report = if self.platform.presents {
+            self.meter.borrow_mut().due(now * 1_000.0)
+        } else {
+            self.meter.borrow_mut().frame(now * 1_000.0)
+        };
+        self.show(report);
+    }
+
+    /// The window presented a frame (the host says so: a redraw).
+    pub fn presented(&self) {
+        let now = self.now();
         let report = self.meter.borrow_mut().frame(now * 1_000.0);
+        self.show(report);
+    }
+
+    /// A report made: to the metrics and the bottom line.
+    fn show(&self, report: Option<Perf>) {
         if let Some(report) = report {
             report.report();
             let mut perf = self.perf;
@@ -320,6 +558,8 @@ pub fn App() -> Element {
         screen
     });
     use_context_provider(|| screen.clone());
+    // The progress bar counts its own parts into the window's counts.
+    use_context_provider(|| screen.renders.progress.clone());
     Renders::count(&screen.renders.root);
     screen.meter.borrow_mut().rendered();
 
@@ -335,23 +575,63 @@ pub fn App() -> Element {
         }
     });
 
-    let sets = use_signal(screensets);
+    let starting = screen.studio().borrow().workspace().clone();
+    let sets = use_signal(move || screensets(&starting));
     let class = use_signal(|| FormClass::Desk);
-    use_dock_provider(sets, class, catalog());
+    let dock = use_dock_provider(sets, class, catalog());
+    use_hook({
+        let screen = screen.clone();
+        move || screen.attach(dock)
+    });
 
     rsx! {
+        // The mixer's controls are written in Tailwind classes: its compiled sheet.
+        style { {mixer_view::TAILWIND_CSS} }
         div {
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:#09090b; color:#e4e4e7; \
                     font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
+            tabindex: "0",
+            // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…).
+            onkeydown: {
+                let screen = screen.clone();
+                move |e: KeyboardEvent| {
+                    let held = e.modifiers();
+                    // Ctrl (⌘) and a number: the screenset in that slot, as
+                    // the dock's keys have it, from anywhere in the window.
+                    if (held.ctrl() || held.meta())
+                        && let Some(slot) = screenset_key(&e.key().to_string())
+                    {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into());
+                        return;
+                    }
+                    let chord = crate::keys::chord(&e.key().to_string(), held.ctrl(), held.alt(), held.shift(), held.meta());
+                    if let Some(chord) = chord
+                        && screen.key(chord)
+                    {
+                        e.prevent_default();
+                    }
+                }
+            },
             div { style: "flex:1 1 0; min-height:0; display:flex;", DockHost {} }
             RefusedLine {}
+            KeyLine {}
             PerfLine {}
         }
     }
 }
 
+/// The screenset slot a number key names.
+fn screenset_key(key: &str) -> Option<u8> {
+    key.parse::<u8>().ok().filter(|slot| (1..=9).contains(slot))
+}
+
 /// The panels this window offers, each its own component so its hooks
-/// and its re-renders are its own.
+/// and its re-renders are its own. Every one bare: the screenset puts each
+/// panel where it goes, and no tab strip sits over any of them (switching
+/// layout is switching screenset, not clicking a tab). The kit's `dock`
+/// draws a stack's tab strip only for `Chrome::Tabs`.
 fn catalog() -> Catalog {
     let kind = |kind: &'static str, title: &'static str, short: &'static str, home: Place, chrome: Chrome, render: fn(InstanceId) -> Element| Kind {
         kind,
@@ -364,30 +644,179 @@ fn catalog() -> Catalog {
     };
     Catalog::new(vec![
         kind("transport", "Transport", "▶", Place::Edge(Side::Top), Chrome::Bare, |_| rsx! { TransportPanel {} }),
-        kind("arrangement", "Arrangement", "ARR", Place::Center, Chrome::Tabs, |_| rsx! { ArrangementPanel {} }),
-        kind("mixer", "Mixer", "MIX", Place::Edge(Side::Bottom), Chrome::Tabs, |_| rsx! { MixerPanelHere {} }),
+        kind("arrangement", "Arrangement", "ARR", Place::Center, Chrome::Bare, |_| rsx! { ArrangementPanel {} }),
+        kind("mixer", "Mixer", "MIX", Place::Edge(Side::Bottom), Chrome::Bare, |_| rsx! { MixerPanelHere {} }),
     ])
 }
 
-/// The one layout: the transport along the top, the arrangement, the mixer below.
-fn screensets() -> Screensets {
-    let mut space = Dockspace::empty();
-    for (kind, place) in [
-        ("transport", Place::Edge(Side::Top)),
-        ("arrangement", Place::Center),
-        ("mixer", Place::Edge(Side::Bottom)),
-    ] {
-        space.open(kind, place).expect("an empty dockspace takes each panel once");
+/// What a screenset holds in this window. Old Studio's main window was
+/// the progress bar over the arrangement over the mixer, the arrangement
+/// taking 0.62 of the height (`apps/studio/src/stage.rs:126` at
+/// `6985ad98f`); its screensets brought up a view in it
+/// (`apps/studio/src/session.rs:102`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Holds {
+    /// The progress bar and the transport's buttons along the top.
+    pub transport: bool,
+    /// The panel filling the centre.
+    pub centre: &'static str,
+    /// A panel under it, and the centre's share of the height.
+    pub under: Option<(&'static str, f32)>,
+    /// The arrangement's track panel this wide (pixels), when not full.
+    pub track_panel: Option<f32>,
+}
+
+/// The arrangement's share over the mixer: old Studio's.
+pub const OVER_THE_MIXER: f32 = 0.62;
+
+/// Every screenset this window shows, by the name the workspace gives it,
+/// and what it holds.
+pub const LAYOUTS: [(&str, Holds); 4] = [
+    // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
+    (
+        "Session",
+        Holds {
+            transport: true,
+            centre: "arrangement",
+            under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: None,
+        },
+    ),
+    // 4: the mixer, under the progress bar.
+    (
+        "Mix",
+        Holds {
+            transport: true,
+            centre: "mixer",
+            under: None,
+            track_panel: None,
+        },
+    ),
+    // 5: the arrangement over the mixer, nothing else (old Studio's Edit was
+    // the MIDI editor, which isn't in this window yet).
+    (
+        "Edit",
+        Holds {
+            transport: false,
+            centre: "arrangement",
+            under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: None,
+        },
+    ),
+    // By name: the arrangement with a thin track panel (numbers and names),
+    // so more of the timeline shows, over the mixer: what two or more open on.
+    (
+        crate::studio::COLLABORATE,
+        Holds {
+            transport: false,
+            centre: "arrangement",
+            under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: Some(THIN_TRACK_PANEL),
+        },
+    ),
+];
+
+/// The shipped screensets this window can't show yet, and what old Studio
+/// showed in each (`apps/studio/src/session.rs:102`).
+pub const NOT_HERE_YET: [(&str, &str); 4] = [
+    ("Performance", "the lighting"),
+    ("Overview", "the set at a glance"),
+    ("Charts", "the chart"),
+    ("Signal", "the FX"),
+];
+
+/// What screenset `name` holds in this window, if it shows it.
+pub fn holds(name: &str) -> Option<Holds> {
+    LAYOUTS.iter().find(|(each, _)| each.eq_ignore_ascii_case(name.trim())).map(|(_, holds)| *holds)
+}
+
+/// The dock's screensets: each of the workspace's that this window shows,
+/// with its number key and its layout, the workspace's shown one recalled.
+fn screensets(workspace: &workspace::Workspace) -> Screensets {
+    let sets = workspace
+        .screensets()
+        .iter()
+        .filter_map(|set| {
+            let holds = holds(&set.name)?;
+            let made = Screenset::new(set.name.clone()).with(FormClass::Desk, layout(holds));
+            Some(match set.slot {
+                Some(slot) => made.in_slot(slot),
+                None => made,
+            })
+        })
+        .collect();
+    let mut sets = Screensets::new(sets);
+    let shown = workspace.active().and_then(|active| sets.sets.iter().find(|set| set.name == active.name)).map(|set| set.id);
+    if let Some(id) = shown {
+        sets.recall(id);
     }
-    let set = Screenset::new("Studio").with(FormClass::Desk, space);
-    let id = set.id;
-    let mut sets = Screensets::new(vec![set]);
-    sets.recall(id);
     sets
 }
 
+/// The top edge's height in the Transport screenset, pixels: the progress
+/// bar (its meter cards over it, its tempo cards under it, the section
+/// line and the section bar) over the transport's row of buttons.
+const TRANSPORT_WITH_PROGRESS: f32 = 330.0;
+
+/// The thin track panel's width, pixels: the track's number and name.
+const THIN_TRACK_PANEL: f32 = 150.0;
+
+/// An arrangement panel's own state, as the dock keeps it per panel: the
+/// track panel's width, when it isn't full.
+fn track_panel_state(width: f32) -> String {
+    format!("tcp={width}")
+}
+
+fn track_panel_width(state: &str) -> Option<f32> {
+    state.split(';').find_map(|part| part.strip_prefix("tcp=")).and_then(|width| width.parse().ok())
+}
+
+/// The layout a screenset holding `holds` shows: every panel bare.
+pub fn layout(holds: Holds) -> Dockspace {
+    let mut space = Dockspace::empty();
+    if holds.transport {
+        space.open("transport", Place::Edge(Side::Top)).expect("an empty dockspace takes the transport");
+        space.set_edge_size(Side::Top, TRANSPORT_WITH_PROGRESS);
+    }
+    let centre = space.open(holds.centre, Place::Center).expect("an empty centre takes a panel");
+    if let (Some(width), "arrangement") = (holds.track_panel, holds.centre) {
+        space.panel_mut(centre).expect("just opened").state = track_panel_state(width);
+    }
+    if let Some((kind, share)) = holds.under {
+        let (_, stack) = space.locate(centre).expect("just opened");
+        space.open(kind, Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(share)))).expect("a split under the centre");
+    }
+    // The model opens every stack bare; said here as well, since it's the point.
+    let stacks: Vec<_> = space.areas().flat_map(|(_, root)| root.stacks()).map(|stack| stack.id).collect();
+    for stack in stacks {
+        space.set_chrome(stack, Chrome::Bare).expect("its own stack");
+    }
+    space
+}
+
+/// The transport panel: the song's progress bar over the transport's
+/// buttons, as old Studio pinned them (its shell's `PinnedProgress` over
+/// `PinnedTransport`). Reads no signal itself: each half re-renders alone.
 #[component]
 fn TransportPanel() -> Element {
+    let screen: Screen = use_context();
+    let seek = use_callback(move |seconds: f64| screen.run_action(TransportAction::Seek { seconds }.into()));
+    let screen: Screen = use_context();
+    rsx! {
+        div {
+            style: "width:100%; height:100%; display:flex; flex-direction:column; gap:12px; padding:4px 16px 8px; \
+                    box-sizing:border-box; overflow:hidden;",
+            div { style: "flex:1 1 auto; min-height:0;",
+                ProgressBar { project: screen.project, playhead: screen.playhead, on_seek: seek }
+            }
+            div { style: "flex:0 0 56px; min-height:0;", TransportButtons {} }
+        }
+    }
+}
+
+/// The transport's buttons: what play, stop and loop re-render.
+#[component]
+fn TransportButtons() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.transport);
     let Shown { playing, looping } = (screen.transport)();
@@ -416,30 +845,48 @@ fn TransportPanel() -> Element {
 fn ArrangementPanel() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.arrangement);
+    // This panel's own track panel width, from its state in the dock.
+    let (dock, me) = (use_dock(), use_panel());
+    let tcp = track_panel_width(&dock.state(me));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
+    // What others have selected, each in their colour: a memo, so their
+    // pointers moving (which changes `others`) doesn't change it.
+    let others = screen.others;
+    let others_selected = use_memo(move || {
+        others
+            .read()
+            .iter()
+            .flat_map(|(author, presence)| presence.timeline.items.iter().map(move |item| (*item, (author.person.0 % 360) as u16)))
+            .collect::<Vec<_>>()
+    })();
     let running = screen.clone();
     let execute = use_callback(move |edit: Edit| {
         running.run(edit);
         Ok(())
     });
-    let (moving, leaving, mounting) = (screen.clone(), screen.clone(), screen.clone());
+    let (pointing, scrolling) = (screen.clone(), screen.scroll);
+    let row_w = tcp.unwrap_or(ROW_W);
     rsx! {
         div {
             style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
-            onmounted: move |e| {
-                let left = mounting.arrangement_left.clone();
-                spawn(async move {
-                    if let Ok(rect) = e.get_client_rect().await {
-                        left.set(rect.origin.x);
+            ArrangementView {
+                project,
+                timeline,
+                play_position: screen.playhead,
+                execute,
+                track_panel_width: tcp,
+                others_selected,
+                on_pointer: move |at| pointing.pointer_at(at),
+                on_scroll: move |at: (f64, f64)| {
+                    let mut scroll = scrolling;
+                    if *scroll.peek() != at {
+                        scroll.set(at);
                     }
-                });
-            },
-            onmousemove: move |e| moving.pointer_at(e.client_coordinates().x),
-            onmouseleave: move |_| leaving.point(None),
-            ArrangementView { project, timeline, play_position: screen.playhead, execute }
-            OwnPointer {}
-            OthersPointers {}
+                },
+            }
+            OwnPointer { row_w }
+            OthersPointers { row_w }
         }
     }
 }
@@ -458,17 +905,21 @@ fn MixerPanelHere() -> Element {
     rsx! { MixerPanel { project, timeline: Some(timeline), execute } }
 }
 
-/// Where a time is across the arrangement's box, in pixels.
-fn x_of(timeline: &Timeline, seconds: f64) -> f64 {
-    timeline.view.x_of(seconds) + f64::from(ROW_W)
+/// Where a time is across the arrangement panel, in pixels: past the
+/// track panel, at the zoom, less the scroll. `None` when it's scrolled
+/// out of sight (under the track panel).
+fn x_of(timeline: &Timeline, seconds: f64, row_w: f32, scrolled_left: f64) -> Option<f64> {
+    let x = f64::from(row_w) + seconds * timeline.view.zoom - scrolled_left;
+    (x >= f64::from(row_w)).then_some(x)
 }
 
 /// Our pointer's hairline: the one thing a moving pointer re-renders.
 #[component]
-fn OwnPointer() -> Element {
+fn OwnPointer(row_w: f32) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.pointer);
-    let shown = (screen.pointer)().map(|pointer| x_of(&screen.timeline.peek(), pointer.seconds));
+    let (left, _) = (screen.scroll)();
+    let shown = (screen.pointer)().and_then(|pointer| x_of(&screen.timeline.peek(), pointer.seconds, row_w, left));
     // Every property in every state: Dioxus doesn't clear one that drops out.
     let (display, left) = match shown {
         Some(x) => ("block", x),
@@ -476,7 +927,7 @@ fn OwnPointer() -> Element {
     };
     rsx! {
         div {
-            style: "display:{display}; position:absolute; top:0; bottom:0; left:{left}px; width:1px; \
+            style: "display:{display}; position:absolute; top:0; bottom:0; left:{left}px; width:1px; z-index:30; \
                     background:rgba(228,228,231,0.35); pointer-events:none;",
         }
     }
@@ -484,10 +935,11 @@ fn OwnPointer() -> Element {
 
 /// Everyone else's pointers, each in their colour, with their name.
 #[component]
-fn OthersPointers() -> Element {
+fn OthersPointers(row_w: f32) -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.others);
     let others = (screen.others)();
+    let (scrolled_left, _) = (screen.scroll)();
     let timeline = screen.timeline.peek().clone();
     let session = screen.studio().borrow().session().clone();
     rsx! {
@@ -496,21 +948,53 @@ fn OthersPointers() -> Element {
                 let pointer = presence.pointer.expect("filtered: they have one");
                 let person = session.person(author.person);
                 let hue = person.map_or(0, session::Person::hue);
-                let name = person.map_or_else(String::new, |person| person.name.clone());
-                let left = x_of(&timeline, pointer.seconds);
+                // Their name, and the track they're over.
+                let track = pointer.track.and_then(|track| project_track_name(&screen, track));
+                let name = match (person.map(|person| person.name.clone()), track) {
+                    (Some(name), Some(track)) => format!("{name} · {track}"),
+                    (Some(name), None) => name,
+                    (None, _) => String::new(),
+                };
+                let (display, left) = match x_of(&timeline, pointer.seconds, row_w, scrolled_left) {
+                    Some(x) => ("block", x),
+                    None => ("none", 0.0),
+                };
                 rsx! {
                     div {
                         key: "{author.person.0}-{author.device.0}",
-                        style: "display:block; position:absolute; top:0; bottom:0; left:{left}px; width:2px; \
+                        style: "display:{display}; position:absolute; top:0; bottom:0; left:{left}px; width:2px; z-index:30; \
                                 background:hsl({hue} 70% 60%); pointer-events:none;",
                         span {
-                            style: "position:absolute; top:2px; left:4px; padding:0 4px; font-size:11px; \
+                            style: "position:absolute; top:34px; left:4px; padding:0 4px; font-size:11px; \
                                     background:hsl({hue} 70% 30%); color:#fff; white-space:nowrap;",
                             "{name}"
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/// A track's name, as the window's project has it.
+fn project_track_name(screen: &Screen, track: track::TrackId) -> Option<String> {
+    screen.project.peek().tracks.get(track).map(|track| track.name.clone())
+}
+
+/// What the last key did, or the sequence waiting for its next key.
+#[component]
+fn KeyLine() -> Element {
+    let screen: Screen = use_context();
+    let line = (screen.key_line)();
+    let (display, text) = match &line {
+        Some(text) => ("block", text.as_str()),
+        None => ("none", ""),
+    };
+    rsx! {
+        div {
+            style: "display:{display}; flex:0 0 auto; padding:2px 8px; color:#a1a1aa; font-size:11px; \
+                    font-family:ui-monospace, monospace; border-top:1px solid #2b2b31;",
+            "{text}"
         }
     }
 }

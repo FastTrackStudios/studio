@@ -2,13 +2,51 @@
 # the toolchain, mold, just and the kache wrapper; nothing here may set
 # RUSTFLAGS, CARGO_TARGET_DIR or CARGO_HOME. CI enters this same shell:
 # `devenv shell -- <cmd>`.
-{ pkgs, ... }:
+#
+# kache: every crate's key holds the build-script output and the variables
+# a build script says it reads. So the window's needs are given as the few
+# variables only their readers read (openssl-sys reads OPENSSL_*; nothing
+# reads STUDIO_WINDOW_LIBRARY_PATH but `just studio`), never as `packages`:
+# a package's dev output would join PKG_CONFIG_PATH, which alsa-sys's
+# build script watches, and every crate above it would miss.
+{ pkgs, lib, ... }:
+let
+  linux = pkgs.stdenv.isLinux;
+  # What the window loads at run time (dlopen), not at build time: winit's
+  # Wayland and X11, wgpu's Vulkan and GL, and fontconfig for Blitz's fonts
+  # (fontique's `fontconfig-dlopen`).
+  windowLibraries = lib.optionals linux (with pkgs; [
+    wayland
+    libxkbcommon
+    vulkan-loader
+    libGL
+    mesa
+    fontconfig
+    freetype
+    libx11
+    libxcursor
+    libxi
+    libxrandr
+    libxcb
+  ]);
+in
 {
   # The sound card (features/engine/devices/sound-card) is cpal, which links
   # ALSA on Linux and finds it with pkg-config. Today's Studio adds the same.
-  packages = with pkgs; [
-    pkg-config
-    alsa-lib
-    alsa-lib.dev
-  ];
+  packages = with pkgs; [ pkg-config ] ++ lib.optionals linux [ alsa-lib alsa-lib.dev ];
+
+  env = {
+    # The window's loader (blitz-net) builds reqwest with native-tls:
+    # openssl-sys finds OpenSSL here.
+    OPENSSL_LIB_DIR = "${lib.getLib pkgs.openssl}/lib";
+    OPENSSL_INCLUDE_DIR = "${lib.getDev pkgs.openssl}/include";
+    OPENSSL_NO_VENDOR = "1";
+  } // lib.optionalAttrs linux {
+    # Put on the library path by `just studio` only (never the whole
+    # shell's: rustc and the linker would see it too).
+    STUDIO_WINDOW_LIBRARY_PATH = lib.makeLibraryPath windowLibraries;
+    # Mesa's own Vulkan drivers (lavapipe, radeon, intel), from these
+    # nixpkgs, so the window doesn't load the host's, built for a newer glibc.
+    STUDIO_VK_ICD_DIR = "${pkgs.mesa}/share/vulkan/icd.d";
+  };
 }

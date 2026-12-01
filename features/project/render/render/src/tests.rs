@@ -318,3 +318,15 @@ fn json_reads_as_written() {
     assert_eq!(empty, RenderRequest::default());
     assert!(serde_json::to_string(&request_schema()).expect("writes").contains("each_region"));
 }
+
+#[test]
+fn a_tail_that_ends_at_silence_ends_under_a_level_a_file_can_have() {
+    let ask = |db| RenderRequest {
+        tail_ms: 5_000,
+        tail_until_db: Some(db),
+        ..RenderRequest::default()
+    };
+    assert_eq!(check(&ask(-60.0)), Ok(()));
+    assert_eq!(check(&ask(3.0)), Err(RenderError::TailLevel { db: 3.0 }));
+    assert_eq!(check(&ask(-200.0)), Err(RenderError::TailLevel { db: -200.0 }));
+}

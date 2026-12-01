@@ -241,6 +241,15 @@ pub struct KeyBindings {
 }
 
 impl KeyBindings {
+    /// Profiles as their files hold them, and the one in use: what reading
+    /// shipped profiles gives (as deserializing does). The actions' rule
+    /// ([`KeyBindings::apply`]) governs what's changed after; where a file
+    /// binds both a key and a sequence it starts, [`KeyBindings::lookup`]
+    /// runs the exact match.
+    pub fn from_profiles(profiles: Vec<Profile>, active: Option<String>) -> KeyBindings {
+        KeyBindings { profiles, active }
+    }
+
     pub fn profiles(&self) -> &[Profile] {
         &self.profiles
     }

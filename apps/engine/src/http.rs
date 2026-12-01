@@ -84,8 +84,16 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
         tokio::spawn(report(engine.clone()));
         let app = Router::new()
             .route("/action", post(action))
+            .route("/batch", post(batch))
             .route("/new", post(|state, body| session(state, body, made)))
-            .route("/open", post(|state, body| session(state, body, opened)))
+            .route(
+                "/open",
+                post(|state, Json(body): Json<Value>| {
+                    // `"prepare": true`: prepared with the golden template once open.
+                    let command = if body["prepare"] == json!(true) { opened_prepared } else { opened };
+                    session(state, Json(body), command)
+                }),
+            )
             .route("/save", post(|state, body| session(state, body, saved)))
             .route("/import", post(|state, body| session(state, body, imported)))
             .route("/status", get(status))
@@ -123,6 +131,19 @@ async fn action(State(engine): State<Arc<Engine>>, Json(body): Json<action_call:
         Ok(Some(answer)) => Json(answer).into_response(),
         Err(why) => (StatusCode::UNPROCESSABLE_ENTITY, Json(why)).into_response(),
     }
+}
+
+/// Several actions as one step, all or nothing (`actions::Batch`):
+/// answers the step's revision, or why it was refused and at which step.
+async fn batch(State(engine): State<Arc<Engine>>, Json(body): Json<action_call::Value>) -> Response {
+    match batched(&engine, body) {
+        Ok(revision) => Json(json!({ "revision": revision })).into_response(),
+        Err(why) => (StatusCode::UNPROCESSABLE_ENTITY, Json(why)).into_response(),
+    }
+}
+
+fn batched(engine: &Engine, body: action_call::Value) -> Result<u64, actions::BatchError> {
+    engine.run_batch(actions::Batch::from_value(body)?)
 }
 
 /// A request as a front end sends it, run.
@@ -173,6 +194,17 @@ fn opened(engine: &Engine, path: &std::path::Path) -> Result<Value, EngineError>
             Ok(json!({ "not_carried": entries }))
         }
     }
+}
+
+/// Open `path`, then prepare it with the golden template (one more undo
+/// step): what opening said, and `prepared`: how many actions preparing
+/// ran, and what it found and couldn't carry.
+fn opened_prepared(engine: &Engine, path: &std::path::Path) -> Result<Value, EngineError> {
+    let mut answer = opened(engine, path)?;
+    let prepared = engine.prepare()?;
+    tracing::info!(path = %path.display(), actions = prepared.actions, notes = prepared.notes.len(), "prepared");
+    answer["prepared"] = json!(prepared);
+    Ok(answer)
 }
 
 /// Save: the path isn't needed, the session knows its folder.
@@ -320,8 +352,8 @@ fn tools() -> Vec<Value> {
     }));
     tools.push(json!({
         "name": "open",
-        "description": "Open a session folder (its history, with its .session text imported on top if it was edited since the last save), or import a REAPER project (.rpp) or a project description (.json) as one step, answering what the file holds that the project can't yet.",
-        "inputSchema": path,
+        "description": "Open a session folder (its history, with its .session text imported on top if it was edited since the last save), or import a REAPER project (.rpp) or a project description (.json) as one step, answering what the file holds that the project can't yet. With `prepare`, then prepare it with the golden template (old Studio's prepare on open: tracks filed into the template's folders and buses, chains, returns, levels found by listening) as one more undo step.",
+        "inputSchema": { "type": "object", "properties": { "path": { "type": "string" }, "prepare": { "type": "boolean" } }, "required": ["path"] },
     }));
     tools.push(json!({
         "name": "save",
@@ -332,6 +364,19 @@ fn tools() -> Vec<Value> {
         "name": "import",
         "description": "Import session text (a .session file): its differences from the project now, applied as one undo step.",
         "inputSchema": path,
+    }));
+    tools.push(json!({
+        "name": "batch",
+        "description": "Several actions as one undo step, all or nothing: each checked against what the ones before leave; if one is refused none is applied and the answer names its step. At most 64. `if_revision` (from changes_since) runs it only if the document hasn't moved on.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "actions": { "type": "array", "items": { "type": "object" }, "maxItems": actions::MAX_BATCH },
+                "label": { "type": "string" },
+                "if_revision": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["actions"]
+        },
     }));
     tools.push(json!({
         "name": "status",
@@ -364,8 +409,18 @@ fn call(engine: &Engine, params: &Value) -> Value {
     if name == "status" {
         return json!({ "content": [{ "type": "text", "text": status_of(engine).to_string() }], "isError": false });
     }
+    if name == "batch" {
+        let ran = serde_json::from_value::<action_call::Value>(params["arguments"].clone())
+            .map_err(|why| why.to_string())
+            .and_then(|body| batched(engine, body).map_err(|why| why.to_string()));
+        return match ran {
+            Ok(revision) => json!({ "content": [{ "type": "text", "text": json!({ "revision": revision }).to_string() }], "isError": false }),
+            Err(why) => json!({ "content": [{ "type": "text", "text": why }], "isError": true }),
+        };
+    }
     let command: Option<fn(&Engine, &std::path::Path) -> Result<Value, EngineError>> = match name {
         "new" => Some(made),
+        "open" if params["arguments"]["prepare"] == json!(true) => Some(opened_prepared),
         "open" => Some(opened),
         "save" => Some(saved),
         "import" => Some(imported),

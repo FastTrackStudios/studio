@@ -77,5 +77,16 @@ fn player_commands_are_checked() {
         Err(PlayerError::BadLevel { level: 1.5 })
     );
     assert_eq!(PlayerCommand::Go.check(), Ok(()));
-    assert_eq!(PORTS.len(), 2);
+    assert_eq!(PORTS.len(), 3);
+    assert_eq!(PORTS[0].name, TIMELINE, "the timeline first, as every player's");
+}
+
+#[test]
+fn frames_on_the_timeline_start_where_the_timeline_says() {
+    // A run from timeline sample 1,000 holds the frames starting at 1,200 and 2,400.
+    let frames: Vec<DmxFrame> = frames_in_run(1_000, 1_500, 48_000, 40).collect();
+    assert_eq!(frames.iter().map(|f| (f.index, f.offset)).collect::<Vec<_>>(), [(1, 200), (2, 1_400)]);
+    // Before the start (pre-roll), frame 0 starts where the timeline reaches 0.
+    let frames: Vec<DmxFrame> = frames_in_run(-100, 200, 48_000, 40).collect();
+    assert_eq!(frames.iter().map(|f| (f.index, f.offset)).collect::<Vec<_>>(), [(0, 100)]);
 }

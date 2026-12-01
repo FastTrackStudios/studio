@@ -150,3 +150,72 @@ fn an_action_reads_as_written() {
     assert_eq!(serde_json::from_value::<EffectsAction>(json).unwrap(), add(T1, "4"));
     assert!(action_schema().as_object().is_some());
 }
+
+#[test]
+fn the_chains_are_read_by_owner_block_and_analysis() {
+    let chains = chains();
+    let read = |query: EffectsQuery| query.answer(&chains);
+    assert!(matches!(read(EffectsQuery::GetChain { owner: T1 }), Ok(EffectsAnswer::Chain { chain }) if chain.lanes[0].blocks.len() == 2));
+    assert_eq!(read(EffectsQuery::GetChain { owner: T2 }), Err(EffectsError::NoSuchChain { owner: T2 }));
+    let block = |id: &str| EffectsQuery::GetBlock { owner: T1, layer: MAIN.into(), block: id.into() };
+    assert_eq!(read(block("2")), Ok(EffectsAnswer::Block { block: eq("2") }));
+    assert!(matches!(read(block("9")), Err(EffectsError::Signal(SignalError::NoSuchBlock { .. }))));
+    assert_eq!(
+        read(EffectsQuery::GetBlockAnalysis { owner: T1, layer: MAIN.into(), block: "1".into() }),
+        Ok(EffectsAnswer::Analysis { analysis: None })
+    );
+    assert!(matches!(read(EffectsQuery::ListChains), Ok(EffectsAnswer::Chains { chains }) if chains.len() == 2));
+}
+
+#[test]
+fn an_offline_block_is_analysed_and_its_result_lands_in_the_chain() {
+    use signal::offline::{Analysis, Range, State};
+    let leveler = Block::new("5", BlockKind::Signal("level".into()));
+    let chains = chains()
+        .apply(
+            &EffectsAction {
+                owner: T1,
+                action: C::AddBlock { layer: MAIN.into(), block: leveler, at: None },
+            },
+            there,
+        )
+        .unwrap();
+    let ask = |block: &str, range| AnalysisRequest::AnalyzeBlock {
+        owner: T1,
+        layer: MAIN.into(),
+        block: block.into(),
+        range,
+        settings: [("consistency".into(), 80.0)].into(),
+    };
+    assert_eq!(ask("5", Some(Range { from: 0.0, to: 30.0 })).check(&chains), Ok(()));
+    assert_eq!(ask("1", None).check(&chains), Err(EffectsError::NotOffline { block: "1".into() }));
+    assert_eq!(ask("5", Some(Range { from: 4.0, to: 2.0 })).check(&chains), Err(EffectsError::BadRange { from: 4.0, to: 2.0 }));
+    let analysis = Analysis { state: State::Fresh, ..Analysis::default() };
+    let landed = chains.apply(&ask("5", None).result(analysis.clone()), there).unwrap();
+    assert_eq!(
+        EffectsQuery::GetBlockAnalysis { owner: T1, layer: MAIN.into(), block: "5".into() }.answer(&landed),
+        Ok(EffectsAnswer::Analysis { analysis: Some(analysis) })
+    );
+    let json = serde_json::to_value(ask("5", None)).unwrap();
+    assert_eq!(json["action"], "analyze_block");
+}
+
+#[test]
+fn a_block_moves_into_another_owners_chain_or_stays_and_says_why() {
+    let moved = chains()
+        .move_block(
+            &EffectsMove::MoveBlockToChain { block: "2".into(), owner: Owner::Master, layer: None, at: Some(0) },
+            there,
+        )
+        .unwrap();
+    assert_eq!(moved.block(2).map(|(owner, layer, _)| (owner, layer)), Some((Owner::Master, MAIN)));
+    let master: vec::Vec<&str> = moved.chain(Owner::Master).unwrap().lanes[0].blocks.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(master, ["2", "3"], "put first");
+    let gone = Owner::Track(TrackId(9));
+    let to_nowhere = EffectsMove::MoveBlockToChain { block: "2".into(), owner: gone, layer: None, at: None };
+    assert_eq!(chains().move_block(&to_nowhere, there), Err(EffectsError::NoSuchOwner { owner: gone }));
+    let nothing = EffectsMove::MoveBlockToChain { block: "9".into(), owner: T2, layer: None, at: None };
+    assert!(matches!(chains().move_block(&nothing, there), Err(EffectsError::Signal(SignalError::NoSuchBlock { .. }))));
+    let past = EffectsMove::MoveBlockToChain { block: "1".into(), owner: Owner::Master, layer: None, at: Some(5) };
+    assert!(matches!(chains().move_block(&past, there), Err(EffectsError::Signal(SignalError::OutOfRange { .. }))));
+}

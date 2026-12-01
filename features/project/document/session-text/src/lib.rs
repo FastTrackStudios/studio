@@ -33,7 +33,7 @@ mod write;
 use std::collections::BTreeSet;
 
 use automation::Target;
-use fx_chain::{Chain, SlotId};
+use fx_chain::Chain;
 use item::ItemId;
 use project::{ProjectAction, ProjectError, ProjectState, lanes::Owner};
 use routing::{Destination, Send, SendId};
@@ -41,14 +41,7 @@ use track::TrackId;
 
 pub use diff::changes;
 pub use read::{Kind, Place};
-pub use write::{chains_to_text, to_text};
-
-/// The project's effects as signal chains, read from the text
-/// [`chains_to_text`] writes. (The project still holds `fx-chain` slots;
-/// this is the text its chains will be written as.)
-pub fn chains_from_text(text: &str) -> Result<effect_chains::EffectChains, TextError> {
-    read::read_chains(text)
-}
+pub use write::to_text;
 
 /// The format's version: the number on the text's `version` line.
 pub const VERSION: u32 = 1;
@@ -122,7 +115,10 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         };
         track_gone(send.from) || to
     };
-    let slots: BTreeSet<SlotId> = parts.fx.iter().flat_map(|c| c.slots.iter().map(|s| s.id)).collect();
+    let block_ids = |owned: &effect_chains::OwnedChain| -> Vec<u64> {
+        owned.chain.lanes.iter().flat_map(|layer| layer.blocks.iter().filter_map(|block| block.id.parse().ok())).collect()
+    };
+    let blocks: BTreeSet<u64> = parts.effects.iter().flat_map(block_ids).collect();
     let chain_gone = |chain: Chain| match chain {
         Chain::Track(track) | Chain::Input(track) => track_gone(track),
         Chain::Item(item) => item_gone(item) || current.items.get(item).is_some_and(|item| track_gone(item.track)),
@@ -132,13 +128,11 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         Target::SendVolume(send) | Target::SendPan(send) | Target::SendMute(send) => {
             !sends.contains(send) || parts.sends.iter().any(|s| s.id == *send && send_gone(s))
         }
-        Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) => item_gone(*item),
+        Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) | Target::TakeVolume { item, .. } => {
+            item_gone(*item)
+        }
         Target::Parameter { slot, .. } => {
-            !slots.contains(slot)
-                || parts
-                    .fx
-                    .iter()
-                    .any(|c| chain_gone(c.chain) && c.slots.iter().any(|s| s.id == *slot))
+            !blocks.contains(&slot.0) || parts.effects.iter().any(|owned| chain_gone(owned.owner) && block_ids(owned).contains(&slot.0))
         }
         Target::MasterVolume | Target::MasterPan => false,
         Target::Volume(_)
@@ -224,15 +218,13 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
             ));
         }
     }
-    for chains in parts.fx.iter().filter(|chains| !chain_gone(chains.chain)) {
-        for slot in &chains.slots {
-            if project.fx.slot(slot.id) != Some((chains.chain, slot)) {
-                return Err(refuse(
-                    at(Kind::Effect, slot.id.0),
-                    "effect",
-                    "what it's on isn't there, it names no effect, or a value is out of range",
-                ));
-            }
+    for owned in parts.effects.iter().filter(|owned| !chain_gone(owned.owner)) {
+        if project.effects.chain(owned.owner) != Some(&owned.chain) {
+            return Err(refuse(
+                at(Kind::Effect, block_ids(owned).first().copied().unwrap_or_default()),
+                "effect",
+                "what it's on isn't there, it names no effect, a value is out of range, or its chain breaks the chain's rules",
+            ));
         }
     }
     let owner_gone = |owner: Owner| match owner {

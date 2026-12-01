@@ -20,6 +20,9 @@ strip-art.workspace = true
 audio-controls.workspace = true
 dioxus.workspace = true
 tracing.workspace = true
+# The ids a pointer and a selection name.
+item.workspace = true
+track.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true

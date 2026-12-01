@@ -276,8 +276,9 @@ pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
         Target::ItemPan(_) => "Item Pan".to_owned(),
         Target::ItemMute(_) => "Item Mute".to_owned(),
         Target::ItemPitch(_) => "Item Pitch".to_owned(),
-        Target::Parameter { slot, index } => match project.fx.slot(*slot) {
-            Some((_, slot)) => format!("{} / {}", slot.name, index + 1),
+        Target::TakeVolume { .. } => "Take Volume".to_owned(),
+        Target::Parameter { slot, index } => match project.effects.block(slot.0) {
+            Some((_, _, block)) => format!("{} / {}", block.name, index + 1),
             None => format!("Parameter {}", index + 1),
         },
         Target::Other { name, .. } => name.clone(),
@@ -290,7 +291,12 @@ pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
 pub fn lane_value(address: &Address, value: f64) -> f64 {
     let Some(target) = Target::from_address(address) else { return value.clamp(0.0, 1.0) };
     match &target {
-        Target::Volume(_) | Target::VolumePreFx(_) | Target::SendVolume(_) | Target::ItemVolume(_) | Target::MasterVolume => {
+        Target::Volume(_)
+        | Target::VolumePreFx(_)
+        | Target::SendVolume(_)
+        | Target::ItemVolume(_)
+        | Target::TakeVolume { .. }
+        | Target::MasterVolume => {
             mixer_view_model::fader::position(value)
         }
         Target::Other { .. } => value.clamp(0.0, 1.0),
@@ -319,8 +325,8 @@ pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLan
     let mut lanes: HashMap<String, Vec<EnvelopeLaneView>> = HashMap::new();
     for envelope in project.automation.envelopes().iter().filter(|envelope| envelope.visible) {
         let track = match Target::from_address(&envelope.target) {
-            Some(Target::Parameter { slot, .. }) => match project.fx.slot(slot) {
-                Some((fx_chain::Chain::Track(track) | fx_chain::Chain::Input(track), _)) => Some(track),
+            Some(Target::Parameter { slot, .. }) => match project.effects.block(slot.0) {
+                Some((fx_chain::Chain::Track(track) | fx_chain::Chain::Input(track), ..)) => Some(track),
                 _ => None,
             },
             _ => automation::track_of(&envelope.target),

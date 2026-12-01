@@ -253,6 +253,17 @@ pub struct MuteSoloSettings {
     pub solo_defeat: bool,    // field 3 - solo defeat
 }
 
+impl Default for MuteSoloSettings {
+    /// `MUTESOLO 0 0 0`.
+    fn default() -> Self {
+        MuteSoloSettings {
+            mute: false,
+            solo: TrackSoloState::NoSolo,
+            solo_defeat: false,
+        }
+    }
+}
+
 /// Folder settings for tracks
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FolderSettings {
@@ -558,8 +569,21 @@ impl FixedLaneFields {
 /// MIDI hardware output settings
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MidiOutputSettings {
-    pub device: i32,  // device index (floor(val / 32))
-    pub channel: i32, // channel number (val & 0x1F)
+    /// The device's index (the value / 32); -1 (with channel 0) for none.
+    pub device: i32,
+    /// The channel (the value & 0x1F).
+    pub channel: i32,
+    /// A second field, when the line has one (REAPER 7.75 writes `MIDIOUT -1 -1`).
+    #[serde(default)]
+    pub second: Option<i32>,
+}
+
+impl MidiOutputSettings {
+    /// The number REAPER writes: device × 32 + channel, or the device's
+    /// negative value for none.
+    pub fn value(&self) -> i32 {
+        if self.device < 0 { self.device } else { self.device * 32 + self.channel }
+    }
 }
 
 /// Master/parent send settings
@@ -1205,9 +1229,15 @@ impl Track {
             }
             "MIDIOUT" if tokens.len() > 1 => {
                 let value = Self::parse_int(&tokens[1])?;
-                track.midi_output = Some(MidiOutputSettings {
-                    device: value / 32,
-                    channel: value & 0x1F,
+                let second = tokens.get(2).map(Self::parse_int).transpose()?;
+                track.midi_output = Some(if value < 0 {
+                    MidiOutputSettings { device: value, channel: 0, second }
+                } else {
+                    MidiOutputSettings {
+                        device: value / 32,
+                        channel: value & 0x1F,
+                        second,
+                    }
                 });
             }
             "MAINSEND" if tokens.len() >= 3 => {
@@ -1357,6 +1387,8 @@ impl Track {
             }
         }
 
+        // No MUTESOLO line is "not muted, not soloed" (REAPER always writes one).
+        track.mutesolo.get_or_insert_with(MuteSoloSettings::default);
         Ok(track)
     }
 
@@ -1565,6 +1597,8 @@ impl Track {
             i += 1;
         }
 
+        // No MUTESOLO line is "not muted, not soloed" (REAPER always writes one).
+        track.mutesolo.get_or_insert_with(MuteSoloSettings::default);
         Ok(track)
     }
 }

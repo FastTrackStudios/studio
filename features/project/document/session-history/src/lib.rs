@@ -23,6 +23,7 @@
 //!
 //! Without a folder it's a document in memory, as `project-document` is.
 
+mod kept;
 mod store;
 
 use std::{
@@ -36,7 +37,7 @@ use project::{ProjectAction, ProjectError, ProjectState};
 use session_text::TextError;
 use track::{TrackAction, TrackError, Tracks};
 
-pub use store::{SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
+pub use store::{Checkpoint, SNAPSHOT_EVERY, SavePoint, StoreError, hash_of};
 use store::Store;
 use sync::{SyncError, Update, Version};
 
@@ -63,6 +64,8 @@ struct Shared {
 struct Inner {
     doc: LoroProject,
     folder: Option<Folder>,
+    /// The history's steps and marks, and the song's versions (`kept`).
+    kept: kept::Kept,
 }
 
 struct Folder {
@@ -123,7 +126,7 @@ fn history_error(path: &Path) -> impl FnOnce(StoreError) -> SessionError + '_ {
 
 /// A peer id no other opening has: from the process's random hash keys,
 /// so no new dependency for it.
-fn fresh_peer() -> u64 {
+pub fn fresh_peer() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     hasher.write_u64(std::process::id().into());
@@ -147,9 +150,14 @@ impl SessionHistory {
     pub fn new(peer: u64) -> SessionHistory {
         SessionHistory {
             shared: Arc::new(Shared {
-                inner: Mutex::new(Inner {
-                    doc: LoroProject::new(peer),
-                    folder: None,
+                inner: Mutex::new({
+                    let doc = LoroProject::new(peer);
+                    let version = doc.version();
+                    Inner {
+                        doc,
+                        folder: None,
+                        kept: kept::Kept::untitled("Untitled", version),
+                    }
                 }),
                 followers: Mutex::new(Vec::new()),
             }),
@@ -278,9 +286,12 @@ impl SessionHistory {
             (true, None) => Opened::History,
             (false, None) => Opened::New,
         };
+        let before = self.inner().kept.files.clone();
+        let kept = kept::Kept::load(&folder, doc.version(), &before).map_err(history_error(&history))?;
         *self.inner() = Inner {
             doc,
             folder: Some(folder),
+            kept,
         };
         self.changed();
         Ok(opened)
@@ -292,7 +303,7 @@ impl SessionHistory {
     pub fn save(&self) -> Result<PathBuf, SessionError> {
         let mut inner = self.inner();
         let text = session_text::to_text(&inner.doc.state());
-        let Inner { doc, folder } = &mut *inner;
+        let Inner { doc, folder, .. } = &mut *inner;
         let folder = folder.as_mut().ok_or(SessionError::NoFolder)?;
         folder.keep(doc);
         folder.check()?;
@@ -323,7 +334,7 @@ impl SessionHistory {
             if !actions.is_empty() {
                 inner.doc.execute_all(&actions).map_err(|why| SessionError::Refused { path: shown(file), why })?;
             }
-            let Inner { doc, folder } = &mut *inner;
+            let Inner { doc, folder, .. } = &mut *inner;
             if let Some(folder) = folder {
                 folder.keep(doc);
                 folder.check()?;
@@ -342,7 +353,7 @@ impl SessionHistory {
 impl Inner {
     /// Append to the history whatever it lacks.
     fn keep(&mut self) {
-        let Inner { doc, folder } = self;
+        let Inner { doc, folder, .. } = self;
         if let Some(folder) = folder {
             folder.keep(doc);
         }

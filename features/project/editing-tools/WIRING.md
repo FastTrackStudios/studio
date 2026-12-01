@@ -1,4 +1,4 @@
-# Wiring the editing tools into the project (done)
+# Wiring the editing tools into the project (done; the engine on `rw/editing-engine`)
 
 Wired on `rw/wire-remaining`: the state is in `project`, stored by
 `loro-project`, written and imported by `session-text` (the `editing`,
@@ -24,14 +24,17 @@ What was asked for, kept as the record:
     comping.
   - `RemoveTrack` drops the track from any edit group.
   - Removing a lane clears `lanes` of a group track that names it.
-- **Computed edits**: `EditRequest` is not a `ProjectAction`. An engine service
-  (an `editing-engine` implementation, to be written) runs it:
+- **Computed edits**: `EditRequest` is not a `ProjectAction`. The `Editor`
+  service (`editing::service`; `editing-engine` implements it, built on
+  `rw/editing-engine`) runs it:
   1. `check` it.
   2. Read the audio and run the libraries (`placement-dsp`, `slip-dsp`,
      `slicing-dsp::render`, `quantize-dsp`, `edit-plan-dsp`, `event-dsp`).
   3. Apply the resulting `EditOutcome` as one batch, which is one undo step:
-     `editing` actions as `ProjectAction::Editing`, then `items` as
-     `ProjectAction::Item`, then `comping` as the track's comping action.
+     `comping` as the track's comping action, then `items` as
+     `ProjectAction::Item`, then `editing` actions as `ProjectAction::Editing`
+     (changed from editing-first on `rw/editing-engine`: the project refuses
+     an item on a lane, and a group's lanes, before the lane exists).
      `notes` go to the MIDI item contract (`midi-item`, not built).
      `levels` wait for `item` to have a take volume envelope. `mark` is a
      history mark set before the batch.

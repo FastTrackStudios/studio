@@ -7,11 +7,15 @@
 //! - [`hub::Hub`]: the engine in the session, following the project.
 //! - [`frame`] and [`link`]: what copies send each other, and the version
 //!   exchange that repairs whatever was lost.
+//! - [`library`]: where the songs and setlists are, and who one is: the
+//!   app's one configuration read, handed to the engine.
 //! - [`screen`]: the window, drawn from signals that each change only when
 //!   their value does, and [`meter`]: how it's performing.
 
 pub mod frame;
 pub mod hub;
+pub mod keys;
+pub mod library;
 pub mod link;
 pub mod meter;
 pub mod screen;

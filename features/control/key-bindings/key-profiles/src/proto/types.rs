@@ -104,7 +104,37 @@ pub struct KeybindDef {
 
 /// Which-key prefix trees are architect-input's: the same shape, so a
 /// section file's `which_key` block parses straight into them.
-pub use architect_input::which_key::{WhichKeyEntryDef, WhichKeyTreeDef};
+/// A which-key tree: a prefix that opens a menu of what can follow it,
+/// each entry a leaf (an action) or a branch (more entries). Flattened
+/// into key sequences by [`crate::bridge::flatten`]. (The same fields the
+/// files were written for; architect-input defined them before.)
+#[derive(Facet, Debug, Clone, PartialEq)]
+pub struct WhichKeyTreeDef {
+    /// The prefix that opens the tree, in vim notation (`z`, `<S-m>`).
+    pub prefix: String,
+    /// The popup title for the prefix.
+    pub label: String,
+    /// What can follow the prefix.
+    pub entries: Vec<WhichKeyEntryDef>,
+    /// Children match with or without the prefix's modifiers held.
+    #[facet(skip_serializing_if = Option::is_none)]
+    pub case_insensitive: Option<bool>,
+}
+
+/// One entry under a which-key prefix.
+#[derive(Facet, Debug, Clone, PartialEq)]
+pub struct WhichKeyEntryDef {
+    /// The key under the current prefix, in vim notation.
+    pub key: String,
+    pub label: String,
+    /// The action of a leaf.
+    #[facet(skip_serializing_if = Option::is_none)]
+    pub action: Option<String>,
+    /// The entries of a branch.
+    #[facet(skip_serializing_if = Option::is_none)]
+    #[allow(clippy::use_self, reason = "the Facet derive cannot see `Self`")]
+    pub children: Option<Vec<WhichKeyEntryDef>>,
+}
 
 /// A single mouse wheel binding.
 #[derive(Facet, Debug, Clone, PartialEq)]

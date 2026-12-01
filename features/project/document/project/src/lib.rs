@@ -42,7 +42,7 @@
 
 extern crate alloc;
 
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use alloc::{collections::BTreeMap, string::{String, ToString}, vec::Vec};
 
 pub mod lanes;
 
@@ -56,6 +56,7 @@ use song_key::{SongKey, SongKeyAction, SongKeyError};
 use vocal_leveling::{LevelerAction, LevelerError, VocalLevelers};
 use editing::{Editing, EditingAction, EditingError};
 use fixture::{FixtureAction, FixtureError, FixtureLibrary};
+use effect_chains::{EffectChains, EffectsAction, EffectsError, EffectsMove, OwnedChain};
 use fx_chain::{ChainSlots, FxAction, FxChains, FxError};
 use group::{GroupAction, GroupError, Groups};
 use item::{Item, ItemAction, ItemError, Items};
@@ -85,6 +86,11 @@ pub struct ProjectState {
     pub marks: Marks,
     pub routing: Routing,
     pub mixer: Mixer,
+    /// Every owner's effects: a signal chain each. The project's own.
+    pub effects: EffectChains,
+    /// The flat chains among `effects` as slot lists: derived from them
+    /// after every action, never stored or set. What the graph reads until
+    /// it reads chains (features/signal/chain/WIRING.md, steps 10 and 11).
     pub fx: FxChains,
     pub automation: Automation,
     /// Every track's lanes and comps, and every item's takes.
@@ -169,6 +175,12 @@ pub struct Parts {
     pub parent_send_off: Vec<TrackId>,
     #[serde(default)]
     pub master: Strip,
+    /// Every owner's effects as a signal chain.
+    #[serde(default)]
+    pub effects: Vec<OwnedChain>,
+    /// The same flat chains as slot lists: what a description written
+    /// before chains holds, read when `effects` is empty (through
+    /// `effect_chains::slots`), and written beside it for readers of slots.
     #[serde(default)]
     pub fx: Vec<ChainSlots>,
     #[serde(default)]
@@ -251,7 +263,23 @@ impl From<Parts> for ProjectState {
             parts.snapshots.all().map(|(id, snapshot)| (id, snapshot.clone())),
             parts.snapshots.head,
         );
-        let fx = FxChains::from_parts(parts.fx, &tracks, &items);
+        let there = |owner| owner_is_there(owner, &tracks, &items);
+        let effects = if parts.effects.is_empty() {
+            // A slot whose effect id isn't `format:id` is left out (an
+            // effect added today is refused for it), the rest kept.
+            let slots = FxChains::from_parts(parts.fx, &tracks, &items);
+            let owned = slots.chains().iter().map(|chains| OwnedChain {
+                owner: chains.chain,
+                chain: signal::Chain::serial(
+                    effect_chains::owner_name(chains.chain),
+                    chains.slots.iter().filter_map(|slot| effect_chains::slots::block_of(slot).ok()).collect(),
+                ),
+            });
+            EffectChains::from_parts(owned.collect::<Vec<_>>(), there)
+        } else {
+            EffectChains::from_parts(parts.effects, there)
+        };
+        let fx = effect_chains::slots::flat_view(&effects, &tracks, &items);
         let mut project = ProjectState {
             tracks,
             items,
@@ -259,6 +287,7 @@ impl From<Parts> for ProjectState {
             marks: parts.marks,
             routing,
             mixer,
+            effects,
             fx,
             automation: Automation::default(),
             compings: Compings::default(),
@@ -352,6 +381,7 @@ impl From<ProjectState> for Parts {
             sends: project.routing.sends().to_vec(),
             parent_send_off: project.routing.parent_send_off().to_vec(),
             master: project.mixer.master,
+            effects: project.effects.chains().to_vec(),
             fx: project.fx.chains().to_vec(),
             envelopes: project.automation.envelopes().to_vec(),
             compings: project.compings.all().to_vec(),
@@ -400,7 +430,9 @@ impl ProjectState {
             Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) => {
                 self.items.get(*item).is_some()
             }
-            Target::Parameter { slot, .. } => self.fx.slot(*slot).is_some(),
+            // A take's envelope is there while the item has that take.
+            Target::TakeVolume { item, lane } => self.items.get(*item).is_some_and(|item| item.takes.iter().any(|take| take.lane == *lane)),
+            Target::Parameter { slot, .. } => self.effects.block(slot.0).is_some(),
             Target::MasterVolume | Target::MasterPan => true,
             Target::Volume(_)
             | Target::VolumePreFx(_)
@@ -430,7 +462,9 @@ impl ProjectState {
             self.timebases = self.timebases.clone().without_track(gone.id);
             self.editing = self.editing.without_track(gone.id);
         }
-        self.fx = self.fx.with_owners(&self.tracks, &self.items);
+        let (tracks, items) = (&self.tracks, &self.items);
+        self.effects = self.effects.with_owners(|owner| owner_is_there(owner, tracks, items));
+        self.fx = effect_chains::slots::flat_view(&self.effects, tracks, items);
         let automation = self.automation.retain_targets(|target| self.has_target(target));
         self.automation = automation;
         let owners: Vec<Owner> = self
@@ -480,7 +514,7 @@ impl ProjectState {
             tracks: &self.tracks,
             mixer: &self.mixer,
             routing: &self.routing,
-            fx: &self.fx,
+            effects: &self.effects,
         }
     }
 
@@ -601,20 +635,31 @@ impl ProjectState {
             }
             ProjectAction::Group(action) => next.groups = self.groups.apply(&self.tracks, action)?,
             ProjectAction::Snapshot(action) => {
-                let mix = Mix {
-                    tracks: &self.tracks,
-                    mixer: &self.mixer,
-                    routing: &self.routing,
-                    fx: &self.fx,
-                };
-                let (snapshots, recall) = self.snapshots.apply(action, mix)?;
+                let (snapshots, recall) = self.snapshots.apply(action, self.mix())?;
                 next.snapshots = snapshots;
                 for change in recall.changes {
                     next = next.apply(&change.into())?;
                 }
             }
+            // An old slot action: refused as the slots refuse it, then run
+            // as the chain change it is.
             ProjectAction::Fx(action) => {
-                next.fx = self.fx.apply(&self.tracks, &self.items, action)?;
+                self.fx.apply(&self.tracks, &self.items, action)?;
+                let there = |owner| owner_is_there(owner, &self.tracks, &self.items);
+                next.effects = match effect_chains::slots::effects_change(&self.fx, action) {
+                    Ok(effect_chains::slots::Mapped::Edit(edit)) => self.effects.apply(&edit, there)?,
+                    Ok(effect_chains::slots::Mapped::Move(moved)) => self.effects.move_block(&moved, there)?,
+                    // The slots took it, so only an effect id that isn't one is left.
+                    Err(why) => return Err(EffectsError::NotAnEffectId { text: why.to_string() }.into()),
+                };
+                next = next.settle(&self.tracks);
+            }
+            ProjectAction::Effects(action) => {
+                next.effects = self.effects.apply(action, |owner| owner_is_there(owner, &self.tracks, &self.items))?;
+                next = next.settle(&self.tracks);
+            }
+            ProjectAction::EffectsMove(action) => {
+                next.effects = self.effects.move_block(action, |owner| owner_is_there(owner, &self.tracks, &self.items))?;
                 next = next.settle(&self.tracks);
             }
             ProjectAction::Automation(action) => {
@@ -929,16 +974,13 @@ impl ProjectState {
                 .map(ProjectAction::from),
         );
         actions.extend(self.groups.building_actions().into_iter().map(ProjectAction::from));
-        for chain in self.fx.chains() {
-            actions.extend(chain.slots.iter().map(|slot| {
-                FxAction::AddEffect {
-                    chain: chain.chain,
-                    slot: slot.clone(),
-                    at: None,
-                }
-                .into()
-            }));
-        }
+        actions.extend(self.effects.chains().iter().map(|owned| {
+            EffectsAction {
+                owner: owned.owner,
+                action: signal::ChainAction::ReplaceChain { chain: owned.chain.clone() },
+            }
+            .into()
+        }));
         actions.extend(self.automation.envelopes().iter().map(|envelope| {
             AutomationAction::AddEnvelope {
                 envelope: envelope.clone(),
@@ -1144,9 +1186,15 @@ impl ProjectState {
                 .iter()
                 .map(|envelope| AutomationAction::RemoveEnvelope { id: envelope.id }.into()),
         );
-        for chain in self.fx.chains() {
-            actions.extend(chain.slots.iter().map(|slot| FxAction::RemoveEffect { id: slot.id }.into()));
-        }
+        actions.extend(self.effects.chains().iter().map(|owned| {
+            EffectsAction {
+                owner: owned.owner,
+                action: signal::ChainAction::ReplaceChain {
+                    chain: effect_chains::new_chain(owned.owner),
+                },
+            }
+            .into()
+        }));
         actions.extend(
             self.routing
                 .sends()
@@ -1345,7 +1393,10 @@ pub enum ProjectAction {
     },
     Group(GroupAction),
     Snapshot(SnapshotAction),
+    /// An old slot action, run as the chain change it is.
     Fx(FxAction),
+    Effects(EffectsAction),
+    EffectsMove(EffectsMove),
     Automation(AutomationAction),
     Lanes(LaneAction),
     Takes(TakesAction),
@@ -1419,6 +1470,8 @@ from_actions!(
     Group(GroupAction),
     Snapshot(SnapshotAction),
     Fx(FxAction),
+    Effects(EffectsAction),
+    EffectsMove(EffectsMove),
     Automation(AutomationAction),
     Lanes(LaneAction),
     Takes(TakesAction),
@@ -1439,11 +1492,13 @@ from_actions!(
     LiveTracks(LiveTrackAction)
 );
 
-/// What a group comped as one holds, changed: `{"group": 3, "action":
-/// {"action": "keep_comp_stretch", …}}`, the group named by its folder track.
+/// What a group comped as one holds, changed: the action's own fields
+/// and its group, named by its folder track: `{"action": "keep_comp_stretch",
+/// "group": 3, "start": 1, "end": 2, "take": "2"}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompHoldsAction {
     pub group: TrackId,
+    #[serde(flatten)]
     pub action: CompHoldAction,
 }
 
@@ -1466,7 +1521,7 @@ impl From<Change> for ProjectAction {
         match change {
             Change::Mixer(action) => action.into(),
             Change::Routing(action) => action.into(),
-            Change::Fx(action) => action.into(),
+            Change::Effects(action) => action.into(),
         }
     }
 }
@@ -1607,6 +1662,8 @@ impl ProjectAction {
                 F::SetParameter { .. } | F::RemoveParameter { .. } => "Effect parameter",
                 F::SetEffectState { .. } => "Effect state",
             },
+            ProjectAction::Effects(action) => effects_undo_name(&action.action),
+            ProjectAction::EffectsMove(_) => "Move effect",
             ProjectAction::Lanes(action) => lanes::undo_name(&action.action),
             ProjectAction::Takes(TakesAction::ExplodeTakes { .. }) => "Explode takes to lanes",
             ProjectAction::Takes(TakesAction::ImplodeTakes { .. }) => "Implode lanes to takes",
@@ -1692,6 +1749,7 @@ impl ProjectAction {
                 EditingAction::RenameEditGroup { .. }
                 | EditingAction::SetGroupTracks { .. }
                 | EditingAction::SetTrackLanes { .. }
+                | EditingAction::SetTrackKind { .. }
                 | EditingAction::LinkGroup { .. } => "Edit group",
                 EditingAction::SetPreset { .. }
                 | EditingAction::SetSettings { .. }
@@ -1756,6 +1814,8 @@ pub enum ProjectError {
     Snapshot(#[from] SnapshotError),
     #[error(transparent)]
     Fx(#[from] FxError),
+    #[error(transparent)]
+    Effects(#[from] EffectsError),
     #[error(transparent)]
     Automation(#[from] AutomationError),
     #[error(transparent)]
@@ -1886,3 +1946,35 @@ pub fn list_building_actions(list: &CueList) -> Vec<ProjectAction> {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether an owner of effects is there: a track's or its input's chain
+/// while the track is, an item's while the item is, the master's and the
+/// monitoring chain always.
+fn owner_is_there(owner: effect_chains::Owner, tracks: &Tracks, items: &Items) -> bool {
+    match owner {
+        effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track) => tracks.get(track).is_some(),
+        effect_chains::Owner::Item(item) => items.get(item).is_some(),
+        effect_chains::Owner::Master | effect_chains::Owner::Monitoring => true,
+    }
+}
+
+/// An effects action's undo step name.
+fn effects_undo_name(action: &signal::ChainAction) -> &'static str {
+    use signal::ChainAction as C;
+    match action {
+        C::AddBlock { .. } => "Add effect",
+        C::RemoveBlock { .. } => "Remove effect",
+        C::MoveBlock { .. } => "Move effect",
+        C::ReplaceBlock { .. } => "Replace effect",
+        C::RenameBlock { .. } => "Rename effect",
+        C::BypassBlock { .. } => "Bypass effect",
+        C::SetBlockUnloaded { .. } => "Effect offline",
+        C::SetBlockWet { .. } => "Effect wet",
+        C::SetBlockParameter { .. } | C::ResetBlockParameter { .. } => "Effect parameter",
+        C::SetBlockState { .. } => "Effect state",
+        C::BypassChain { .. } => "Bypass effects",
+        C::ReplaceChain { .. } => "Replace effects",
+        _ => "Edit effects",
+    }
+}
+

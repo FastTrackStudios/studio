@@ -7,7 +7,15 @@
 //! snapshots  upto → at, data           the whole document as of update `upto`
 //! saves      seq → upto, hash, file    each `.session` write: the update it
 //!                                      corresponds to and the SHA-256 of its text
+//! steps       revision → version, step  the history's steps (`history::Step`
+//!                                      as JSON) and the document's version after each
+//! marks       name → at, at_when        names set on the history
+//! checkpoints name → at, parent, text   versions of the song: its text as it
+//!                                      was, so a checkpoint outlives a prune
 //! ```
+//!
+//! The last three came after the first four, beside them: a file written
+//! before them opens and gains them empty.
 //!
 //! Opening reads the newest snapshot and every update after it. Turso's
 //! API is async; the store drives it to completion on the calling thread
@@ -95,6 +103,10 @@ impl Store {
                 "CREATE TABLE IF NOT EXISTS snapshots (upto INTEGER PRIMARY KEY, at INTEGER NOT NULL, data BLOB NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS saves (seq INTEGER PRIMARY KEY AUTOINCREMENT, upto INTEGER NOT NULL, \
                  hash TEXT NOT NULL, file TEXT NOT NULL, at INTEGER NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS steps (revision INTEGER PRIMARY KEY, version BLOB NOT NULL, step TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS marks (name TEXT PRIMARY KEY, at INTEGER NOT NULL, at_when INTEGER NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS checkpoints (name TEXT PRIMARY KEY, at INTEGER NOT NULL, parent TEXT, \
+                 text TEXT NOT NULL, at_when INTEGER NOT NULL)",
             ] {
                 conn.execute(sql, ()).await?;
             }
@@ -232,4 +244,150 @@ impl Store {
             })
         })
     }
+
+    /// Keep (or keep again) the history's step `revision`: the document's
+    /// version after it, and the step as JSON.
+    pub fn put_step(&self, revision: i64, version: &[u8], step: &str) -> StoreResult<()> {
+        run(async {
+            self.conn
+                .execute(
+                    "INSERT INTO steps (revision, version, step) VALUES (?1, ?2, ?3) \
+                     ON CONFLICT(revision) DO UPDATE SET version = excluded.version, step = excluded.step",
+                    (revision, version.to_vec(), step.to_string()),
+                )
+                .await?;
+            Ok(())
+        })
+    }
+
+    /// Every step kept: revision, version, step as JSON, in revision order.
+    pub fn steps(&self) -> StoreResult<Vec<(i64, Vec<u8>, String)>> {
+        run(async {
+            let mut rows = self.conn.query("SELECT revision, version, step FROM steps ORDER BY revision", ()).await?;
+            let mut out = Vec::new();
+            while let Some(row) = rows.next().await? {
+                out.push((row.get(0)?, bytes(&row, 1)?, row.get(2)?));
+            }
+            Ok(out)
+        })
+    }
+
+    pub fn put_mark(&self, name: &str, at: i64, when: i64) -> StoreResult<()> {
+        run(async {
+            self.conn
+                .execute("INSERT INTO marks (name, at, at_when) VALUES (?1, ?2, ?3)", (name.to_string(), at, when))
+                .await?;
+            Ok(())
+        })
+    }
+
+    pub fn delete_mark(&self, name: &str) -> StoreResult<()> {
+        run(async {
+            self.conn.execute("DELETE FROM marks WHERE name = ?1", (name.to_string(),)).await?;
+            Ok(())
+        })
+    }
+
+    /// Every mark: name, the revision it names, when it was set.
+    pub fn marks(&self) -> StoreResult<Vec<(String, i64, i64)>> {
+        run(async {
+            let mut rows = self.conn.query("SELECT name, at, at_when FROM marks ORDER BY at", ()).await?;
+            let mut out = Vec::new();
+            while let Some(row) = rows.next().await? {
+                out.push((row.get(0)?, row.get(1)?, row.get(2)?));
+            }
+            Ok(out)
+        })
+    }
+
+    /// Keep a checkpoint: the song's text as it is, at revision `at`.
+    pub fn put_checkpoint(&self, checkpoint: &Checkpoint) -> StoreResult<()> {
+        run(async {
+            self.conn
+                .execute(
+                    "INSERT INTO checkpoints (name, at, parent, text, at_when) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    (
+                        checkpoint.name.clone(),
+                        checkpoint.at,
+                        checkpoint.parent.clone().map_or(turso::Value::Null, turso::Value::Text),
+                        checkpoint.text.clone(),
+                        checkpoint.when,
+                    ),
+                )
+                .await?;
+            Ok(())
+        })
+    }
+
+    pub fn delete_checkpoint(&self, name: &str) -> StoreResult<()> {
+        run(async {
+            self.conn.execute("DELETE FROM checkpoints WHERE name = ?1", (name.to_string(),)).await?;
+            Ok(())
+        })
+    }
+
+    /// Every checkpoint, oldest first.
+    pub fn checkpoints(&self) -> StoreResult<Vec<Checkpoint>> {
+        run(async {
+            let mut rows = self
+                .conn
+                .query("SELECT name, at, parent, text, at_when FROM checkpoints ORDER BY at_when, name", ())
+                .await?;
+            let mut out = Vec::new();
+            while let Some(row) = rows.next().await? {
+                let parent = match row.get_value(2)? {
+                    turso::Value::Text(parent) => Some(parent),
+                    _ => None,
+                };
+                out.push(Checkpoint {
+                    name: row.get(0)?,
+                    at: row.get(1)?,
+                    parent,
+                    text: row.get(3)?,
+                    when: row.get(4)?,
+                });
+            }
+            Ok(out)
+        })
+    }
+
+    /// Let go of every update and snapshot, keeping `shallow` (the document
+    /// as it is, with no history before it) as of update `upto`. The bytes
+    /// given back: what was let go of, less what's kept in its place.
+    pub fn compact(&self, upto: i64, shallow: &[u8]) -> StoreResult<u64> {
+        run(async {
+            let mut rows = self
+                .conn
+                .query(
+                    "SELECT COALESCE((SELECT SUM(LENGTH(data)) FROM updates WHERE seq <= ?1), 0) + \
+                     COALESCE((SELECT SUM(LENGTH(data)) FROM snapshots), 0)",
+                    (upto,),
+                )
+                .await?;
+            let before: i64 = match rows.next().await? {
+                Some(row) => row.get(0)?,
+                None => 0,
+            };
+            drop(rows);
+            self.conn.execute("DELETE FROM updates WHERE seq <= ?1", (upto,)).await?;
+            self.conn.execute("DELETE FROM snapshots", ()).await?;
+            self.conn
+                .execute("INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3)", (upto, now(), shallow.to_vec()))
+                .await?;
+            Ok(u64::try_from(before).unwrap_or(0).saturating_sub(shallow.len() as u64))
+        })
+    }
+}
+
+/// A version of the song kept in its history: its text as it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checkpoint {
+    pub name: String,
+    /// The history's revision when it was made.
+    pub at: i64,
+    /// The version open when it was made.
+    pub parent: Option<String>,
+    pub text: String,
+    /// Seconds since 1970.
+    pub when: i64,
 }

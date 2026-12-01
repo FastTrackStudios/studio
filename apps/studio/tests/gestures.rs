@@ -5,6 +5,7 @@
 
 mod common;
 
+use dioxus::prelude::*;
 use common::{Room, Window, engine};
 use item::{Item, ItemId};
 use mixer::StripId;
@@ -59,12 +60,24 @@ fn a_click_on_an_item_selects_it_in_this_persons_presence() {
     assert!(studio.borrow().presence().timeline.items.contains(&ItemId(10)), "and it's in what others are sent");
 }
 
+/// The click is the transport's seek, and the engine takes it.
+#[test]
+fn a_click_on_the_ruler_is_a_seek_the_engine_accepts() {
+    let (_room, mut window) = opened();
+    // 80 pixels in at 40 pixels a second.
+    assert_eq!(seek(80.0, 40.0), timeline_view_model::Edit::Transport(transport::TransportAction::Seek { seconds: 2.0 }));
+    window.does(|screen| screen.run(seek(80.0, 40.0)));
+    assert_eq!(window.does(|screen| screen.refused.peek().clone()), None, "the engine accepted the seek");
+}
+
+/// And the playhead goes there, on the next block.
 #[test]
 fn a_click_on_the_ruler_moves_the_engines_playhead() {
     let (room, mut window) = opened();
-    // 80 pixels in at 40 pixels a second.
+    room.engine.render_wav(256).expect("a first block");
     window.does(|screen| screen.run(seek(80.0, 40.0)));
-    // Offline, the transport takes its actions as the next block runs.
+    // The seek is applied on the next block's first frame, and the
+    // transport's state is read back as that block left it.
     room.engine.render_wav(256).expect("a block");
     let state = room.engine.transport.state();
     let at = state.rate.seconds(state.position_at(room.engine.transport.now())).0;

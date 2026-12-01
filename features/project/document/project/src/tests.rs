@@ -1324,3 +1324,119 @@ mod the_rest {
         assert_eq!(ProjectState::from(Parts::from(project.clone())), project);
     }
 }
+
+mod take_envelopes {
+    extern crate std;
+    use std::vec;
+
+    use automation::{AutomationAction, Envelope, EnvelopeId, Point, Target};
+    use comping::LaneId;
+    use item::{Item, ItemAction, ItemId, Take};
+    use track::{Track, TrackId};
+
+    use crate::{ProjectError, ProjectRefusal, ProjectState};
+
+    /// A kick item with two takes, on lanes 5 and 6.
+    fn kick() -> ProjectState {
+        let mut item = Item::new(ItemId(10), TrackId(1), "audio", 0.0, 4.0);
+        item.takes = vec![Take::new(LaneId(5), 0.0, Default::default()), Take::new(LaneId(6), 0.0, Default::default())];
+        ProjectState::from_parts([Track::new(TrackId(1), "Kick In")], [item])
+    }
+
+    #[test]
+    fn a_take_has_a_volume_envelope_of_its_own_while_it_is_there() {
+        let mut envelope = Envelope::new(EnvelopeId(1), Target::TakeVolume { item: ItemId(10), lane: LaneId(6) });
+        envelope.points = vec![Point::new(0.0, 0.5), Point::new(1.0, 1.0)];
+        let leveled = kick().apply(&AutomationAction::AddEnvelope { envelope: envelope.clone() }.into()).unwrap();
+        assert_eq!(leveled.automation.get(EnvelopeId(1)), Some(&envelope));
+        let nowhere = Target::TakeVolume { item: ItemId(10), lane: LaneId(9) };
+        assert_eq!(
+            kick().apply(&AutomationAction::AddEnvelope { envelope: Envelope::new(EnvelopeId(2), nowhere.clone()) }.into()),
+            Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere.address() }))
+        );
+        let gone = leveled.apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).unwrap();
+        assert!(gone.automation.get(EnvelopeId(1)).is_none(), "the take's envelope goes with its item");
+    }
+}
+
+mod effects_as_chains {
+    extern crate std;
+    use std::vec;
+
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    use effect_chains::{EffectsAction, EffectsError, Owner};
+    use fx_chain::{ChainSlots, EffectId, FxAction, FxError, Slot, SlotId};
+    use signal::{ChainAction as C, Layer, MAIN};
+    use track::{Track, TrackAction, TrackId};
+
+    use crate::{Parts, ProjectError, ProjectState};
+
+    const T1: Owner = Owner::Track(TrackId(1));
+
+    fn slot(n: u64) -> Slot {
+        Slot::new(SlotId(n), EffectId::new("fts:eq"), "EQ")
+    }
+
+    /// A vocal with an EQ (7), as a description written with slots has it.
+    fn vocal() -> ProjectState {
+        let mut parts = Parts::from(ProjectState::from_parts([Track::new(TrackId(1), "Vocal")], []));
+        parts.effects = vec![];
+        parts.fx = vec![ChainSlots { chain: T1, slots: vec![slot(7)] }];
+        ProjectState::from(parts)
+    }
+
+    #[test]
+    fn a_description_written_with_slots_reads_as_chains_and_the_slots_are_their_view() {
+        let project = vocal();
+        assert_eq!(project.effects.block(7).map(|(owner, layer, _)| (owner, layer)), Some((T1, MAIN)));
+        assert_eq!(project.fx.slot(SlotId(7)).map(|(owner, _)| owner), Some(T1), "the flat view");
+        let parts = Parts::from(project.clone());
+        assert_eq!(parts.effects.len(), 1, "written as chains");
+        assert_eq!(ProjectState::from(parts), project);
+    }
+
+    #[test]
+    fn an_old_slot_action_is_refused_as_before_and_runs_as_its_chain_change() {
+        let bypassed = vocal().apply(&FxAction::SetEffectEnabled { id: SlotId(7), enabled: false }.into()).unwrap();
+        assert!(bypassed.effects.block(7).unwrap().2.bypass);
+        assert!(!bypassed.fx.slot(SlotId(7)).unwrap().1.enabled, "and its view follows");
+        assert_eq!(
+            vocal().apply(&FxAction::RemoveEffect { id: SlotId(9) }.into()),
+            Err(ProjectError::Fx(FxError::NoSuchSlot { id: SlotId(9) }))
+        );
+        let by_chain = vocal()
+            .apply(&EffectsAction { owner: T1, action: C::BypassBlock { layer: MAIN.into(), block: "7".into(), bypass: true } }.into())
+            .unwrap();
+        assert_eq!(by_chain, bypassed, "the same edit either way");
+    }
+
+    #[test]
+    fn a_layered_chain_is_the_projects_but_not_in_the_slot_view() {
+        let layered = vocal()
+            .apply(&EffectsAction { owner: T1, action: C::AddLayer { layer: Layer { name: "Parallel".into(), ..Layer::default() }, at: None } }.into())
+            .unwrap();
+        assert!(layered.fx.slot(SlotId(7)).is_none(), "slots can't hold layers");
+        assert_eq!(layered.effects.chain(T1).map(|chain| chain.lanes.len()), Some(2));
+        assert_eq!(
+            layered.apply(&FxAction::AddEffect { chain: Owner::Master, slot: slot(7), at: None }.into()),
+            Err(ProjectError::Effects(EffectsError::BlockExists { block: "7".into() })),
+            "ids are the project's, layered chains included"
+        );
+        let envelope = Envelope::new(EnvelopeId(1), Target::Parameter { slot: SlotId(7), index: 3 });
+        assert!(layered.apply(&AutomationAction::AddEnvelope { envelope }.into()).is_ok(), "a block's parameter is a target");
+    }
+
+    #[test]
+    fn effects_are_built_cleared_and_go_with_their_track() {
+        let project = vocal()
+            .apply(&EffectsAction { owner: Owner::Master, action: C::AddBlock { layer: MAIN.into(), block: signal::Block::new("8", signal::BlockKind::Signal("gain".into())), at: None } }.into())
+            .unwrap();
+        let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();
+        assert_eq!(built.effects, project.effects);
+        let cleared = project.apply_all(&project.clearing_actions()).unwrap();
+        assert!(cleared.effects.chains().is_empty() && cleared.fx.chains().is_empty());
+        let gone = project.apply(&TrackAction::RemoveTrack { id: TrackId(1) }.into()).unwrap();
+        assert_eq!(gone.effects.chain(T1), None);
+        assert!(gone.effects.chain(Owner::Master).is_some());
+    }
+}

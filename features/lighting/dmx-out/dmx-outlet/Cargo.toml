@@ -1,0 +1,22 @@
+[package]
+name = "dmx-outlet"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The lighting outlet: the graph's DMX applied to universes on the real-time side, offered to the DMX output service at its rate from the control side"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+dmx.workspace = true
+dmx-out.workspace = true
+processor.workspace = true
+time.workspace = true
+architect = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+dmx-out-fake.workspace = true
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

@@ -143,6 +143,8 @@ mod tests {
         MidiEvent {
             delta_ticks: delta,
             bytes: bytes.to_vec(),
+            selected: false,
+            muted: false,
         }
     }
 

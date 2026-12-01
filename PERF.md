@@ -299,3 +299,55 @@ Guest: 3 tracks, 3 items, 3 regions; 1 others here; 57 fps · frame 17.2 ms, 99%
 $ time cargo test -p studio        (built)
 21 tests; 8.4 s wall, of which the tests run 0.2 s
 ```
+
+## The show engine: lighting cooked and played (2026-12-02, rw/show-engine)
+
+Measured on airlock (Apple M4, 10 cores, macOS), in the devenv shell (Rust
+1.99.1), the `dev` profile (optimised, with debug info), **with the machine
+busy**: load average 9 to 11 from other builds. Each number is one run.
+
+The show is **cooked** on the control side (every DMX frame played through
+the cue engine, `light-show` and `light-playback`, and encoded by
+`dmx-encode`, with each fixture's colour solved onto its emitters) and
+**played** on the real-time side (`show-cook`'s `Player`: a frame's changes,
+written as DMX events on the frame it starts on). So the cost is in two
+places: cooking, once per edit, for the whole stretch of timeline; and a
+few nanoseconds a block on the audio thread.
+
+### By fixture count
+
+RGBW pars (8 channels, so every frame solves four emitters per par), 64 to a
+universe; a cue every beat for 10 s at 120 bpm, a different colour and level
+on every par with a quarter-second fade, so every DMX frame changes every
+par. 40 DMX frames a second; blocks of 256 frames at 48 kHz.
+
+```text
+$ cargo test -p show-engine --test cost -- --nocapture
+| fixtures | universes | cook, per DMX frame | play, per 256-frame block | play, a block with a frame that changes | events in it |
+|---|---|---|---|---|---|
+| 8 | 1 | 27 µs | 84 ns | 0.4 µs | 24 |
+| 32 | 1 | 106 µs | 88 ns | 1.1 µs | 97 |
+| 128 | 2 | 433 µs | 118 ns | 3.7 µs | 389 |
+| 512 | 8 | 1887 µs | 232 ns | 14.4 µs | 1557 |
+```
+
+Cooking is about 3.5 µs a fixture a frame: 10 s of a 512-fixture rig takes
+0.75 s to cook, a four-minute song 18 s. Playing is under 15 µs for the
+heaviest block (1,557 channels changing at once), against a block's budget
+of 5,333 µs.
+
+### A real show
+
+Bye Bye Bye's shipped cue list at the Norco venue (69 fixtures on two
+universes, the shipped profile's effects and looks), a cue a bar at 173 bpm:
+
+```text
+$ cargo test -p show-engine --test no_alloc a_block -- --nocapture
+Bye Bye Bye at Norco: cooked 30 s (1201 frames) in 1038 ms (865 µs a frame); played 5000 blocks of 256: 71 ns a block, 12927 events
+```
+
+The recipes (selections, tricks, phasers) cost far more to cook than direct
+values: 865 µs a frame for 69 fixtures, against 433 µs for 128 pars of
+plain values. A four-minute song at Norco cooks in about 8 s, so an edit
+reaches the lights seconds later for a whole song; cooking only around the
+playhead (or in the background, nearest first) is the next thing to do.

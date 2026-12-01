@@ -251,6 +251,9 @@ pub enum ItemTimebase {
     ProjectDefault = -1,
     Time = 0,
     Beats = 1,
+    /// REAPER's "beats (position only)": the position follows the tempo,
+    /// the length and rate don't (`C_BEATATTACHMODE` 2).
+    BeatsPositionOnly = 2,
     Unknown(i32),
 }
 
@@ -260,6 +263,7 @@ impl From<i32> for ItemTimebase {
             -1 => ItemTimebase::ProjectDefault,
             0 => ItemTimebase::Time,
             1 => ItemTimebase::Beats,
+            2 => ItemTimebase::BeatsPositionOnly,
             _ => ItemTimebase::Unknown(value),
         }
     }
@@ -271,6 +275,7 @@ impl fmt::Display for ItemTimebase {
             ItemTimebase::ProjectDefault => write!(f, "Project Default"),
             ItemTimebase::Time => write!(f, "Time"),
             ItemTimebase::Beats => write!(f, "Beats"),
+            ItemTimebase::BeatsPositionOnly => write!(f, "Beats (position only)"),
             ItemTimebase::Unknown(val) => write!(f, "Unknown({})", val),
         }
     }
@@ -298,6 +303,10 @@ pub struct Item {
     pub color: Option<i32>,         // COLOR - Item color (optional)
     pub beat: Option<ItemTimebase>, // BEAT - Item timebase (optional)
     pub selected: bool,             // SEL - Is item selected
+    /// GROUP: the item group it's in (REAPER selects and edits a group's
+    /// items together). In vienna_couch each group is one section's stems,
+    /// all starting together.
+    pub group: Option<i32>,
 
     // Fade settings
     pub fade_in: Option<FadeSettings>,  // FADEIN - Fade in settings
@@ -327,6 +336,11 @@ pub struct Item {
 
     // Takes
     pub takes: Vec<Take>,
+    /// The first take opened with its own `TAKE` line instead of sitting on
+    /// the item (a comped item, or one REAPER writes `TAKE SEL` for first):
+    /// written back the same way.
+    #[serde(default)]
+    pub first_take_marked: bool,
 
     // Stretch markers
     pub stretch_markers: Vec<StretchMarker>,
@@ -346,6 +360,7 @@ impl Default for Item {
             color: None,
             beat: None,
             selected: false,
+            group: None,
             fade_in: None,
             fade_out: None,
             mute: None,
@@ -361,6 +376,7 @@ impl Default for Item {
             lane: None,
             y_pos: None,
             takes: vec![],
+            first_take_marked: false,
             stretch_markers: vec![],
             raw_content: String::new(),
         }
@@ -372,7 +388,11 @@ impl Default for Item {
 pub struct FadeSettings {
     pub curve_type: FadeCurveType, // field 1 - fade curve type
     pub time: f64,                 // field 2 - fade time in seconds
-    pub unknown_field_3: f64,      // field 3 - unknown
+    /// Field 3: the automatic crossfade's length, seconds (0: none). It's
+    /// what plays when set: in every REAPER-saved file here it equals the
+    /// item's overlap with its neighbour to the last digit (vienna_couch),
+    /// while `time` keeps the manual length. Not a curve.
+    pub auto_time: f64,
     pub unknown_field_4: i32,      // field 4 - unknown
     pub unknown_field_5: i32,      // field 5 - unknown
     pub unknown_field_6: i32,      // field 6 - unknown
@@ -509,6 +529,30 @@ pub struct MidiEvent {
     pub delta_ticks: u32,
     /// Raw MIDI bytes (status + data, parsed from hex)
     pub bytes: Vec<u8>,
+    /// Written `e`: selected in REAPER's MIDI editor (vienna_couch has one
+    /// such note, on and off).
+    #[serde(default)]
+    pub selected: bool,
+    /// Written `Em` / `em`: muted. Its delta still counts.
+    #[serde(default)]
+    pub muted: bool,
+}
+
+impl MidiEvent {
+    /// An event `delta_ticks` after the one before, neither selected nor muted.
+    pub fn new(delta_ticks: u32, bytes: Vec<u8>) -> MidiEvent {
+        MidiEvent { delta_ticks, bytes, selected: false, muted: false }
+    }
+
+    /// Its line's tag: `E`, `e` when selected, with `m` when muted.
+    pub fn tag(&self) -> &'static str {
+        match (self.selected, self.muted) {
+            (false, false) => "E",
+            (true, false) => "e",
+            (false, true) => "Em",
+            (true, true) => "em",
+        }
+    }
 }
 
 /// Extended MIDI event block (`<X ...>` / `<x ...>`) with base64 payload.
@@ -746,6 +790,9 @@ impl Item {
             "SNAPOFFS" if tokens.len() > 1 => {
                 item.snap_offset = Self::parse_float(&tokens[1])?;
             }
+            "GROUP" if tokens.len() > 1 => {
+                item.group = Some(Self::parse_int(&tokens[1])?);
+            }
             "LENGTH" if tokens.len() > 1 => {
                 item.length = Self::parse_float(&tokens[1])?;
             }
@@ -768,7 +815,7 @@ impl Item {
                 item.fade_in = Some(FadeSettings {
                     curve_type: FadeCurveType::from(Self::parse_int(&tokens[1])?),
                     time: Self::parse_float(&tokens[2])?,
-                    unknown_field_3: if tokens.len() > 3 { Self::parse_float(&tokens[3])? } else { 0.0 },
+                    auto_time: if tokens.len() > 3 { Self::parse_float(&tokens[3])? } else { 0.0 },
                     unknown_field_4: if tokens.len() > 4 { Self::parse_int(&tokens[4])? } else { 0 },
                     unknown_field_5: if tokens.len() > 5 { Self::parse_int(&tokens[5])? } else { 0 },
                     unknown_field_6: if tokens.len() > 6 { Self::parse_int(&tokens[6])? } else { 0 },
@@ -779,7 +826,7 @@ impl Item {
                 item.fade_out = Some(FadeSettings {
                     curve_type: FadeCurveType::from(Self::parse_int(&tokens[1])?),
                     time: Self::parse_float(&tokens[2])?,
-                    unknown_field_3: if tokens.len() > 3 { Self::parse_float(&tokens[3])? } else { 0.0 },
+                    auto_time: if tokens.len() > 3 { Self::parse_float(&tokens[3])? } else { 0.0 },
                     unknown_field_4: if tokens.len() > 4 { Self::parse_int(&tokens[4])? } else { 0 },
                     unknown_field_5: if tokens.len() > 5 { Self::parse_int(&tokens[5])? } else { 0 },
                     unknown_field_6: if tokens.len() > 6 { Self::parse_int(&tokens[6])? } else { 0 },
@@ -922,6 +969,9 @@ impl Item {
                         item.takes.push(take);
                     }
                 }
+                if item.takes.is_empty() {
+                    item.first_take_marked = true;
+                }
                 *current_take = Some(Take {
                     is_selected,
                     ..Self::default_take()
@@ -985,6 +1035,7 @@ impl Item {
             color: None,
             beat: None,
             selected: false,
+            group: None,
             fade_in: None,
             fade_out: None,
             mute: None,
@@ -1000,6 +1051,7 @@ impl Item {
             lane: None,
             y_pos: None,
             takes: Vec::new(),
+            first_take_marked: false,
             stretch_markers: Vec::new(),
             raw_content: String::new(),
         };
@@ -1104,6 +1156,7 @@ impl Item {
             color: None,
             beat: None,
             selected: false,
+            group: None,
             fade_in: None,
             fade_out: None,
             mute: None,
@@ -1119,6 +1172,7 @@ impl Item {
             lane: None,
             y_pos: None,
             takes: Vec::new(),
+            first_take_marked: false,
             stretch_markers: Vec::new(),
             raw_content: block_content.to_string(),
         };
@@ -1473,14 +1527,20 @@ impl Item {
                 };
                 midi.extended_events.push(event.clone());
                 midi.event_stream.push(MidiSourceEvent::Extended(event));
-            } else if line.starts_with("E ") || line.starts_with("e ") {
-                // MIDI event: E <delta_ticks> <status_hex> <data1_hex> [data2_hex ...]
-                let parts: Vec<&str> = line[2..].split_whitespace().collect();
+            } else if let Some((tag @ ("E" | "e" | "Em" | "em"), rest)) = line.split_once(' ') {
+                // MIDI event: E <delta_ticks> <status_hex> <data1_hex> [data2_hex ...];
+                // `e` selected, `m` muted.
+                let parts: Vec<&str> = rest.split_whitespace().collect();
                 if parts.len() >= 2 {
                     let delta_ticks = parts[0].parse::<u32>().unwrap_or(0);
                     let bytes: Vec<u8> = parts[1..].iter().filter_map(|s| u8::from_str_radix(s, 16).ok()).collect();
                     if !bytes.is_empty() {
-                        let event = MidiEvent { delta_ticks, bytes };
+                        let event = MidiEvent {
+                            delta_ticks,
+                            bytes,
+                            selected: tag.starts_with('e'),
+                            muted: tag.ends_with('m'),
+                        };
                         midi.events.push(event.clone());
                         midi.event_stream.push(MidiSourceEvent::Midi(event));
                     }
@@ -1796,7 +1856,7 @@ mod tests {
         let fade_in = item.fade_in.unwrap();
         assert_eq!(fade_in.curve_type, FadeCurveType::Square);
         assert_eq!(fade_in.time, 0.01);
-        assert_eq!(fade_in.unknown_field_3, 0.0);
+        assert_eq!(fade_in.auto_time, 0.0);
         assert_eq!(fade_in.unknown_field_4, 1);
         assert_eq!(fade_in.unknown_field_5, 0);
         assert_eq!(fade_in.unknown_field_6, 0);
@@ -1806,7 +1866,7 @@ mod tests {
         let fade_out = item.fade_out.unwrap();
         assert_eq!(fade_out.curve_type, FadeCurveType::Square);
         assert_eq!(fade_out.time, 0.01);
-        assert_eq!(fade_out.unknown_field_3, 0.0);
+        assert_eq!(fade_out.auto_time, 0.0);
         assert_eq!(fade_out.unknown_field_4, 1);
         assert_eq!(fade_out.unknown_field_5, 0);
         assert_eq!(fade_out.unknown_field_6, 0);
@@ -2140,6 +2200,8 @@ mod tests {
         let cc = MidiEvent {
             delta_ticks: 0,
             bytes: vec![0xB5, 0x07, 0x7F],
+            selected: false,
+            muted: false,
         };
         assert_eq!(cc.event_type(), MidiEventType::ControlChange);
         assert_eq!(cc.channel(), 5);
@@ -2149,6 +2211,8 @@ mod tests {
         let pc = MidiEvent {
             delta_ticks: 0,
             bytes: vec![0xC0, 0x05],
+            selected: false,
+            muted: false,
         };
         assert_eq!(pc.event_type(), MidiEventType::ProgramChange);
         assert_eq!(pc.channel(), 0);
@@ -2157,6 +2221,8 @@ mod tests {
         let pb = MidiEvent {
             delta_ticks: 0,
             bytes: vec![0xE3, 0x00, 0x40],
+            selected: false,
+            muted: false,
         };
         assert_eq!(pb.event_type(), MidiEventType::PitchBend);
         assert_eq!(pb.channel(), 3);
@@ -2165,6 +2231,8 @@ mod tests {
         let cp = MidiEvent {
             delta_ticks: 0,
             bytes: vec![0xD0, 0x64],
+            selected: false,
+            muted: false,
         };
         assert_eq!(cp.event_type(), MidiEventType::ChannelPressure);
 
@@ -2172,6 +2240,8 @@ mod tests {
         let at = MidiEvent {
             delta_ticks: 0,
             bytes: vec![0xA1, 0x3C, 0x40],
+            selected: false,
+            muted: false,
         };
         assert_eq!(at.event_type(), MidiEventType::Aftertouch);
 
@@ -2179,6 +2249,8 @@ mod tests {
         let sys = MidiEvent {
             delta_ticks: 0,
             bytes: vec![0xF0, 0x7E, 0x7F],
+            selected: false,
+            muted: false,
         };
         assert_eq!(sys.event_type(), MidiEventType::System);
         // System messages: channel nibble is 0 (0xF0 & 0x0F)
@@ -2188,6 +2260,8 @@ mod tests {
         let empty = MidiEvent {
             delta_ticks: 0,
             bytes: vec![],
+            selected: false,
+            muted: false,
         };
         assert_eq!(empty.event_type(), MidiEventType::Unknown);
         assert_eq!(empty.status(), 0);

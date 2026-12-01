@@ -95,6 +95,28 @@ pub mod read {
             #[serde(default)]
             tracks: alloc::vec::Vec<alloc::string::String>,
         },
+        /// Every setlist and series (`setlist::Setlists`), from the setlist store.
+        GetSetlists,
+        /// One setlist with each entry's song here or not (`setlist::Resolved`).
+        GetSetlist { setlist: setlist::SetlistId },
+        /// The song library (`song::Library`), or the songs whose title or
+        /// artist has `query` in it.
+        GetLibrary {
+            #[serde(default)]
+            query: Option<alloc::string::String>,
+        },
+        /// The song and setlist files that couldn't be read, and why
+        /// (`setlist::FileProblem`s).
+        GetSetlistProblems,
+        /// The setlist being played: the current song and the order
+        /// (`Option<setlist::Performance>`). `get_performance` is the
+        /// engine's load.
+        GetSetPerformance,
+        /// The song the set follows now (`Option<setlist::Followed>`).
+        GetFollowedSong,
+        /// Who one is: signed in or out, the organisations
+        /// (`account::AccountState`), from the app's accounts.
+        GetAccount,
     }
 }
 
@@ -246,7 +268,6 @@ impl Action {
             Action::Marker(action) => P::Marker(action.clone()),
             Action::Routing(action) => P::Routing(action.clone()),
             Action::Mixer(action) => P::Mixer(action.clone()),
-            Action::Fx(action) => P::Fx(action.clone()),
             Action::Automation(action) => P::Automation(action.clone()),
             Action::Comping(action) => P::Lanes(action.clone()),
             Action::Takes(action) => P::Takes(action.clone()),
@@ -259,6 +280,8 @@ impl Action {
             Action::Patch(action) => P::Patch(action.clone()),
             Action::Show(action) => P::Show(action.clone()),
             Action::Grouped(gesture) => gesture.clone().into(),
+            Action::Effects(action) => P::Effects(action.clone()),
+            Action::EffectsMove(action) => P::EffectsMove(action.clone()),
             Action::TrackMarks(action) => P::TrackMarks(action.clone()),
             Action::PointsOfInterest(action) => P::PointsOfInterest(action.clone()),
             Action::MixVariants(action) => P::MixVariants(action.clone()),
@@ -277,7 +300,10 @@ impl Action {
             | Action::LightingItem(_)
             | Action::VideoCapture(_)
             | Action::Recorder(_)
-            | Action::Effects(_)
+            | Action::Watch(_)
+            | Action::EffectsRead(_)
+            | Action::Analysis(_)
+            | Action::ProjectExport(_)
             | Action::Presets(_)
             | Action::TransportPreferences(_)
             | Action::Room(_)
@@ -308,6 +334,11 @@ impl Action {
             | Action::MidiDevice(_)
             | Action::PluginHost(_)
             | Action::SetPlayback(_)
+            // Songs, setlists and who one is: files and an account, not the document.
+            | Action::Setlist(_)
+            | Action::Library(_)
+            | Action::Perform(_)
+            | Action::Account(_)
             | Action::Read(_) => return None,
         })
     }
@@ -345,6 +376,106 @@ impl Request {
             by,
             action: Action::from_call(call)?,
         })
+    }
+}
+
+/// Several actions as one call and **one undo step**, all or nothing:
+/// each is checked against the document the ones before it leave; if any
+/// is refused, none is applied and the answer names the step that was
+/// (old MCP `batch`, which was one undo step but not all or nothing).
+/// As JSON `{"actions": [{"action": "add_track", …}, …], "label": "Drum
+/// setup", "if_revision": 41, "by": {…}}`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Batch {
+    pub by: Author,
+    pub actions: Vec<Action>,
+    /// The undo step's name.
+    pub label: Option<String>,
+    /// Run only if the document is still at this revision (`changes`').
+    pub if_revision: Option<u64>,
+}
+
+/// The most actions one batch holds (old Studio's limit).
+pub const MAX_BATCH: usize = 64;
+
+/// Why a batch was refused; none of it was applied.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum BatchError {
+    #[error("a batch needs at least one action")]
+    Empty,
+    #[error("a batch holds at most {MAX_BATCH} actions, not {count}")]
+    TooMany { count: usize },
+    #[error("step {step} ({name}) doesn't change the document: a batch is document edits, one undo step")]
+    NotADocumentEdit { step: usize, name: String },
+    #[error("the document moved on from revision {expected} to {now}")]
+    Stale { expected: u64, now: u64 },
+    #[error("step {step} isn't an action: {why}")]
+    NotAnAction { step: usize, why: ActionError },
+    #[error("step {step} was refused: {why}")]
+    Refused { step: usize, why: alloc::boxed::Box<Refusal> },
+}
+
+impl Action {
+    /// Whether it edits the document (and so can be one step of a batch):
+    /// a project action other than undo and redo, or an item kind's edit.
+    #[must_use]
+    pub fn is_document_edit(&self) -> bool {
+        match self {
+            Action::History(_) => false,
+            Action::AudioItem(_) | Action::MidiItem(_) | Action::VideoItem(_) | Action::LightingItem(_) => true,
+            other => other.project().is_some(),
+        }
+    }
+}
+
+impl Batch {
+    /// The batch in a value as a front end sends it.
+    pub fn from_value(value: Value) -> Result<Batch, BatchError> {
+        let not_an_action = |why: ActionError| BatchError::NotAnAction { step: 0, why };
+        let Value::Map(mut fields) = value else { return Err(not_an_action(ActionError::NotAnObject)) };
+        let by = match fields.remove(BY) {
+            None => Author::LOCAL,
+            Some(by) => Author::deserialize(by).map_err(|why| {
+                not_an_action(ActionError::BadArguments {
+                    name: BY.to_owned(),
+                    why: why.0,
+                })
+            })?,
+        };
+        let label = match fields.remove("label") {
+            Some(Value::Text(label)) => Some(label),
+            _ => None,
+        };
+        let if_revision = match fields.remove("if_revision") {
+            Some(Value::Uint(revision)) => Some(revision),
+            _ => None,
+        };
+        let Some(Value::List(steps)) = fields.remove("actions") else { return Err(BatchError::Empty) };
+        let actions = steps
+            .into_iter()
+            .enumerate()
+            .map(|(step, value)| Action::from_value(value).map_err(|why| BatchError::NotAnAction { step, why }))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Batch { by, actions, label, if_revision })
+    }
+
+    /// What the batch alone refuses: none, too many, a step that isn't a
+    /// document edit.
+    pub fn check(&self) -> Result<(), BatchError> {
+        if self.actions.is_empty() {
+            return Err(BatchError::Empty);
+        }
+        if self.actions.len() > MAX_BATCH {
+            return Err(BatchError::TooMany { count: self.actions.len() });
+        }
+        match self.actions.iter().enumerate().find(|(_, action)| !action.is_document_edit()) {
+            Some((step, action)) => Err(BatchError::NotADocumentEdit {
+                step,
+                name: action.name().to_string(),
+            }),
+            None => Ok(()),
+        }
     }
 }
 
@@ -441,8 +572,17 @@ pub enum Refusal {
     AutomationItems(automation::AutomationItemError),
     #[error(transparent)]
     Effects(effect_chains::EffectsError),
+    /// A setlist's or the library's (a song's refusal comes inside it).
+    #[error(transparent)]
+    Setlist(setlist::SetlistError),
+    #[error(transparent)]
+    Perform(setlist::PerformError),
+    #[error(transparent)]
+    Account(account::AccountError),
     #[error(transparent)]
     Presets(signal::SignalError),
+    #[error(transparent)]
+    ProjectExport(project_export::ExportError),
     #[error(transparent)]
     Room(room::RoomError),
     #[error(transparent)]
@@ -486,6 +626,7 @@ impl From<project::ProjectError> for Refusal {
             E::Routing(why) => Refusal::Routing(why),
             E::Mixer(why) => Refusal::Mixer(why),
             E::Fx(why) => Refusal::Fx(why),
+            E::Effects(why) => Refusal::Effects(why),
             E::Automation(why) => Refusal::Automation(why),
             E::Comping(why) => Refusal::Comping(why),
             E::Recording(why) => Refusal::Recording(why),
@@ -536,7 +677,11 @@ from_errors!(
     PluginHost(plugin_host::PluginError),
     SetPlayback(set_playback::SetError),
     Effects(effect_chains::EffectsError),
+    Setlist(setlist::SetlistError),
+    Perform(setlist::PerformError),
+    Account(account::AccountError),
     Presets(signal::SignalError),
+    ProjectExport(project_export::ExportError),
     Room(room::RoomError),
     Listen(render::ListenError),
     Streaming(media_streaming::StreamingError),
@@ -650,7 +795,6 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "marker",
         "routing",
         "mixer",
-        "fx",
         "automation",
         "comping",
         "takes",
@@ -666,6 +810,9 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "lighting_item",
         "grouped",
         "effects",
+        "effects_move",
+        // An analysis lands in a chain.
+        "analysis",
         "track_marks",
         "points_of_interest",
         "mix_variants",
@@ -693,7 +840,12 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         n += 1;
     }
     // Capturing video records, as the transport's record does.
-    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") || is(contract, "video_capture") {
+    // Changing the songs and setlists everyone plays from.
+    if is(contract, "setlist") || is(contract, "library") {
+        return Some(Permission::Edit);
+    }
+    // Playing a set is what everyone hears, as the transport is.
+    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") || is(contract, "perform") || is(contract, "video_capture") {
         return Some(Permission::Transport);
     }
     // Opening or making a song replaces what everyone has open.
@@ -822,19 +974,6 @@ actions! {
         SetIcon "set_icon" Changes,
         SetMasterOutputs "set_master_outputs" Changes,
     }
-    Fx("fx", fx_chain::FxAction, fx_chain::FxAction) {
-        AddEffect "add_effect" Changes,
-        RemoveEffect "remove_effect" Changes,
-        MoveEffect "move_effect" Changes,
-        ReplaceEffect "replace_effect" Changes,
-        RenameEffect "rename_effect" Changes,
-        SetEffectEnabled "set_effect_enabled" Changes,
-        SetEffectOffline "set_effect_offline" Changes,
-        SetEffectWet "set_effect_wet" Changes,
-        SetParameter "set_parameter" Changes,
-        RemoveParameter "remove_parameter" Changes,
-        SetEffectState "set_effect_state" Changes,
-    }
     Automation("automation", automation::AutomationAction, automation::AutomationAction) {
         AddEnvelope "add_envelope" Changes,
         RemoveEnvelope "remove_envelope" Changes,
@@ -917,6 +1056,7 @@ actions! {
         RenameEditGroup "rename_edit_group" Changes,
         SetGroupTracks "set_group_tracks" Changes,
         SetTrackLanes "set_track_lanes" Changes,
+        SetTrackKind "set_track_kind" Changes,
         LinkGroup "link_group" Changes,
         SetPreset "set_preset" Changes,
         SetSettings "set_settings" Changes,
@@ -1009,6 +1149,7 @@ actions! {
     }
     Edit("edit", editing::EditRequest, editing::EditRequest) {
         SetUpLanes "set_up_lanes" Changes,
+        MarkKinds "mark_kinds" Changes,
         Detect "detect" Changes,
         AddSnappedEvent "add_snapped_event" Changes,
         Apply "apply" Changes,
@@ -1046,6 +1187,7 @@ actions! {
         Zones "zones" Reads,
         ChangeList "change_list" Reads,
         Scope "scope" Reads,
+        WrittenNotes "written_notes" Reads,
     }
     History("history", project::HistoryAction, project::HistoryAction) {
         Undo "undo" Changes,
@@ -1190,6 +1332,44 @@ actions! {
         QueueSong "queue_song" Changes,
         Unqueue "unqueue" Changes,
     }
+    Setlist("setlist", setlist::SetlistAction, setlist::SetlistAction) {
+        CreateSetlist "create_setlist" Changes,
+        RenameSetlist "rename_setlist" Changes,
+        SetDetails "set_details" Changes,
+        DeleteSetlist "delete_setlist" Destroys,
+        DuplicateSetlist "duplicate_setlist" Changes,
+        AddEntry "add_entry" Changes,
+        RemoveEntry "remove_entry" Destroys,
+        MoveEntry "move_entry" Changes,
+        SetEntryKey "set_entry_key" Changes,
+        SetEntryArrangement "set_entry_arrangement" Changes,
+        SetEntryNotes "set_entry_notes" Changes,
+        SetEntryColour "set_entry_colour" Changes,
+        SetEntryTransition "set_entry_transition" Changes,
+        PutSeries "put_series" Changes,
+        RemoveSeries "remove_series" Destroys,
+    }
+    Library("library", song::LibraryAction, song::LibraryAction) {
+        PutSong "put_song" Changes,
+        RemoveSong "remove_song" Destroys,
+    }
+    Perform("perform", setlist::PerformAction, setlist::PerformAction) {
+        OpenSetlist "open_setlist" Changes,
+        CloseSetlist "close_setlist" Changes,
+        PlaySetlist "play_setlist" Changes,
+        StopSetlist "stop_setlist" Changes,
+        NextSong "next_song" Changes,
+        PreviousSong "previous_song" Changes,
+        GoToSong "go_to_song" Changes,
+        SetLive "set_live" Changes,
+        Hear "hear" Changes,
+    }
+    Account("account", account::AccountAction, account::AccountAction) {
+        SignIn "sign_in" Changes,
+        SignOut "sign_out" Changes,
+        SwitchOrganisation "switch_organisation" Changes,
+        Refresh "refresh" Reads,
+    }
     TrackMarks("track_marks", marker::TrackMarkAction, marker::TrackMarkAction) {
         AddTrackMarker "add_track_marker" Changes,
         SetTrackMarkers "set_track_markers" Changes,
@@ -1303,6 +1483,21 @@ actions! {
         AssignMacro "assign_macro" Changes,
         UnassignMacro "unassign_macro" Changes,
         SetMacro "set_macro" Changes,
+    }
+    EffectsMove("effects_move", effect_chains::EffectsMove, effect_chains::EffectsMove) {
+        MoveBlockToChain "move_block_to_chain" Changes,
+    }
+    EffectsRead("effects_read", effect_chains::EffectsQuery, effect_chains::EffectsQuery) {
+        GetChain "get_chain" Reads,
+        GetBlock "get_block" Reads,
+        GetBlockAnalysis "get_block_analysis" Reads,
+        ListChains "list_chains" Reads,
+    }
+    Analysis("analysis", effect_chains::AnalysisRequest, effect_chains::AnalysisRequest) {
+        AnalyzeBlock "analyze_block" Changes,
+    }
+    ProjectExport("project_export", project_export::ExportAction, project_export::ExportAction) {
+        ExportProject "export_project" Reads,
     }
     Presets("presets", signal::PresetAction, signal::PresetAction) {
         SaveBlockPreset "save_block_preset" Changes,
@@ -1432,6 +1627,9 @@ actions! {
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,
     }
+    Watch("watch", changes::WatchQuery, changes::WatchQuery) {
+        ChangesSince "changes_since" Reads,
+    }
     Read("read", read::ReadAction, read::ReadAction) {
         GetProject "get_project" Reads,
         GetTransport "get_transport" Reads,
@@ -1443,6 +1641,13 @@ actions! {
         GetPerformance "get_performance" Reads,
         GetAudioHealth "get_audio_health" Reads,
         ResolveSpan "resolve_span" Reads,
+        GetSetlists "get_setlists" Reads,
+        GetSetlist "get_setlist" Reads,
+        GetLibrary "get_library" Reads,
+        GetSetlistProblems "get_setlist_problems" Reads,
+        GetSetPerformance "get_set_performance" Reads,
+        GetFollowedSong "get_followed_song" Reads,
+        GetAccount "get_account" Reads,
     }
 }
 

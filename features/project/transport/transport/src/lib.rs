@@ -47,6 +47,12 @@ pub trait Transport {
     #[traced(skip)]
     fn state(&self) -> TransportState;
 
+    /// The state once everything already sent is applied: what to read to
+    /// put a setting back as it was asked to be (a render that switches the
+    /// metronome off and back), before any block has run.
+    #[traced(skip)]
+    fn sent(&self) -> TransportState;
+
     /// The engine's clock, in frames: where the next block starts.
     #[traced(skip)]
     fn now(&self) -> u64;

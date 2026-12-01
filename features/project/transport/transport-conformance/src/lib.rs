@@ -107,6 +107,18 @@ pub fn each_action_is_checked_against_the_ones_before<R: Rig>(new: impl Fn(Trans
     assert!(!rig.transport().state().playing, "play, then stop: both happened");
 }
 
+/// What was sent is readable before any block runs: each action counts
+/// at once in `sent`, as `execute` checks the next against it.
+pub fn what_was_sent_is_readable_before_any_block_runs<R: Rig>(new: impl Fn(TransportState) -> R) {
+    let rig = new(START);
+    assert_eq!(rig.transport().sent(), START);
+    rig.transport().execute(SetMetronome { on: !START.metronome }).expect("the metronome switches");
+    rig.transport().execute(Play).expect("a stopped transport plays");
+    let sent = rig.transport().sent();
+    assert_eq!(sent.metronome, !START.metronome, "no block ran, and the switch is there");
+    assert!(sent.playing, "and so is the play");
+}
+
 /// The clock moves the position, not the state: the state changes only
 /// when something happens, and the playhead moves a sample a frame.
 pub fn time_moves_the_position_not_the_state<R: Rig>(new: impl Fn(TransportState) -> R) {
@@ -194,6 +206,11 @@ macro_rules! suite {
             #[test]
             fn each_action_is_checked_against_the_ones_before() {
                 $crate::each_action_is_checked_against_the_ones_before($new);
+            }
+
+            #[test]
+            fn what_was_sent_is_readable_before_any_block_runs() {
+                $crate::what_was_sent_is_readable_before_any_block_runs($new);
             }
 
             #[test]

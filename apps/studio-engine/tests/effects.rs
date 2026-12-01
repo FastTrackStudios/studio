@@ -144,7 +144,14 @@ fn a_missing_plug_in_is_shown_unavailable_and_its_sound_passes_through_exactly()
     click_track(&hosted, 1, 0.0);
     add(&hosted, 1, slot(10, "vst3:not-installed"));
     add(&hosted, 1, slot(11, "fts:no-such-effect"));
-    add(&hosted, 1, slot(12, "not an id"));
+    // An effect id that isn't one is refused at the door now: a track's
+    // effects are a signal chain, and a block names its processor.
+    let refused = hosted.project.execute(ProjectAction::Fx(FxAction::AddEffect {
+        chain: Chain::Track(TrackId(1)),
+        slot: slot(12, "not an id"),
+        at: None,
+    }));
+    assert!(matches!(refused, Err(project::ProjectError::Effects(effect_chains::EffectsError::NotAnEffectId { .. }))), "{refused:?}");
     let unhosted = engine(None);
     click_track(&unhosted, 1, 0.0);
     add(&unhosted, 1, slot(10, "clap:com.example.gain"));
@@ -161,13 +168,13 @@ fn a_missing_plug_in_is_shown_unavailable_and_its_sound_passes_through_exactly()
     let hosted_why = why(&hosted);
     assert!(matches!(&hosted_why[0], Unmade::Host { error: PluginError::NoSuchPlugin { .. } }), "{hosted_why:?}");
     assert!(matches!(&hosted_why[1], Unmade::Host { error: PluginError::NoSuchPlugin { .. } }), "the host has no such built-in either");
-    assert!(matches!(&hosted_why[2], Unmade::NotAnEffectId { .. }));
+    assert_eq!(hosted_why.len(), 2);
     assert!(matches!(&why(&unhosted)[0], Unmade::NoHost { .. }));
     let names: Vec<&str> = hosted.meters().iter().map(|meter| meter.name).collect();
-    assert_eq!(names.iter().filter(|name| **name == "unavailable").count(), 3, "seen in the meters: {names:?}");
+    assert_eq!(names.iter().filter(|name| **name == "unavailable").count(), 2, "seen in the meters: {names:?}");
 
     let dry = dry(48_000);
-    assert_eq!(from_the_start(&hosted, 48_000), dry, "three unavailable effects: the dry sound, to the bit");
+    assert_eq!(from_the_start(&hosted, 48_000), dry, "two unavailable effects: the dry sound, to the bit");
     assert_eq!(from_the_start(&unhosted, 48_000), dry);
 }
 

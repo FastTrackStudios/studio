@@ -26,13 +26,23 @@ pollster.workspace = true
 sha2 = "0.10"
 thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
+# The history's steps and marks, and the song's versions and backups, kept
+# beside the document.
+history.workspace = true
+project-file.workspace = true
+item.workspace = true
+marker.workspace = true
+tempo-map.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 sync-conformance.workspace = true
-marker.workspace = true
 # The contracts' promises (tests/conformance.rs).
 project-conformance.workspace = true
 track-conformance.workspace = true
 mixer.workspace = true
 item.workspace = true
 tempfile = "3"
+# The two stores' promises (tests/kept.rs).
+history-conformance.workspace = true
+project-file-conformance.workspace = true

@@ -325,9 +325,12 @@ fn decode_marker_color_v12(entry: &Block, data: &[u8]) -> Option<(u8, u8, u8)> {
     if payload + 8 > data.len() {
         return None;
     }
-    let r = data[payload + 2];
+    // REAPER reads the converter's `0x01D86E41` as blue 0xD8, green 0x6E,
+    // red 0x41 (it keeps `0x01BBGGRR`), so the byte at +2 is blue and the
+    // one at +6 red.
+    let b = data[payload + 2];
     let g = data[payload + 4];
-    let b = data[payload + 6];
+    let r = data[payload + 6];
     // Uncolored markers store all-zeros in this field; treat that as None.
     if r == 0 && g == 0 && b == 0 {
         return None;

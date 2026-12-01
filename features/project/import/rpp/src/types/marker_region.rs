@@ -325,13 +325,25 @@ impl MarkerRegionCollection {
     pub fn process_regions(&mut self) {
         // Group all entries by ID so we can repair compact REAPER region pairs even if
         // the first line was initially classified as a region.
-        let mut markers_by_id: std::collections::HashMap<i32, Vec<MarkerRegion>> = std::collections::HashMap::new();
+        // In the file's order: ids as they first appear, and each line's
+        // place, so regions and `all` come out in the order they were
+        // written, the same on every parse (a hash map's order isn't).
+        let place = |all: &[MarkerRegion], m: &MarkerRegion| {
+            all.iter().position(|x| x.id == m.id && x.position.to_bits() == m.position.to_bits()).unwrap_or(usize::MAX)
+        };
+        let written: Vec<MarkerRegion> = self.all.clone();
+        let mut ids: Vec<i32> = Vec::new();
+        let mut markers_by_id: std::collections::BTreeMap<i32, Vec<MarkerRegion>> = std::collections::BTreeMap::new();
         for marker in self.all.iter() {
+            if !ids.contains(&marker.id) {
+                ids.push(marker.id);
+            }
             markers_by_id.entry(marker.id).or_default().push(marker.clone());
         }
 
         // Process each ID group
-        for (_id, mut markers) in markers_by_id {
+        for id in ids {
+            let mut markers = markers_by_id.remove(&id).unwrap_or_default();
             if markers.len() >= 2 {
                 // Sort by position
                 markers.sort_by(|a, b| a.position.partial_cmp(&b.position).unwrap_or(std::cmp::Ordering::Equal));
@@ -403,6 +415,9 @@ impl MarkerRegionCollection {
                 }
             }
         }
+        self.all.sort_by_key(|m| place(&written, m));
+        self.regions.sort_by_key(|m| place(&written, m));
+        self.markers.sort_by_key(|m| place(&written, m));
     }
 
     /// Get a marker/region by ID and position
