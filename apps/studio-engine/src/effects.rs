@@ -304,14 +304,12 @@ fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmad
     host.describe(id.clone()).map_err(host_error)?;
     let instance = host.instantiate(id).map_err(host_error)?;
     let started = host
-        .execute(
+        .execute(InstanceAction::Activate {
             instance,
-            InstanceAction::Activate {
-                rate: making.rate.hz(),
-                max_frames: making.max_frames,
-            },
-        )
-        .and_then(|()| host.execute(instance, InstanceAction::StartProcessing))
+            rate: making.rate.hz(),
+            max_frames: making.max_frames,
+        })
+        .and_then(|()| host.execute(InstanceAction::StartProcessing { instance }))
         .and_then(|()| (hosting.sound)(instance, making.rate.hz() as f32));
     let processor = match started {
         Ok(processor) => processor,
