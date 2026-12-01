@@ -1,0 +1,118 @@
+//! Sessions on this machine over Unix sockets, as a [`carrier::Network`]:
+//! sharing starts a [`Relay`] in the private runtime folder with a new
+//! pass and joins it (the invite is `unix:<socket>`, with no pass in it);
+//! connecting joins the relay at an invite's socket with the pass: this
+//! process's own (it hosts that session), else the ticket's.
+
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+};
+
+use carrier::{CarrierError, Invite, Local, PeerId, Refusal};
+
+use crate::door::{self, DoorError, Pass};
+use crate::peer::{SocketCarrier, join_with};
+use crate::relay::{Admit, Relay};
+use crate::{Traffic, guard};
+
+/// Sessions on this machine, over Unix sockets in `folder`.
+pub struct SocketNetwork {
+    folder: PathBuf,
+    traffic: Traffic,
+    wrap: Arc<dyn Fn(SocketCarrier) -> carrier::CarrierRef + Send + Sync>,
+    /// The passes of the sessions this process hosts, by socket.
+    hosted: Mutex<BTreeMap<PathBuf, Pass>>,
+    /// Raised when a session this process joined was stopped by its host.
+    host_gone: Arc<AtomicBool>,
+    next: AtomicU64,
+}
+
+impl SocketNetwork {
+    /// Sockets in the user's runtime folder ([`door::runtime_folder`]).
+    ///
+    /// # Errors
+    /// The folder can't be made, or isn't private.
+    pub fn new(wrap: impl Fn(SocketCarrier) -> carrier::CarrierRef + Send + Sync + 'static) -> Result<SocketNetwork, DoorError> {
+        Ok(SocketNetwork::in_folder(door::runtime_folder()?, Traffic::default(), wrap))
+    }
+
+    /// Sockets in `folder` (private already), counting in `traffic` (a test
+    /// waits on it).
+    pub fn in_folder(folder: PathBuf, traffic: Traffic, wrap: impl Fn(SocketCarrier) -> carrier::CarrierRef + Send + Sync + 'static) -> SocketNetwork {
+        SocketNetwork {
+            folder,
+            traffic,
+            wrap: Arc::new(wrap),
+            hosted: Mutex::default(),
+            host_gone: Arc::default(),
+            next: AtomicU64::new(0),
+        }
+    }
+
+    /// Whether a session this process joined was stopped by its host.
+    pub fn host_gone(&self) -> bool {
+        self.host_gone.load(Ordering::Acquire)
+    }
+
+    /// A socket name no other session on this machine has now.
+    fn new_socket(&self) -> PathBuf {
+        let n = self.next.fetch_add(1, Ordering::Relaxed);
+        self.folder.join(format!("session-{}-{n}.sock", std::process::id()))
+    }
+
+    /// The pass for the session at `socket`: this process's own, else
+    /// picked up from the ticket; with none there, a knock without one
+    /// (refused) has the relay lay the ticket again.
+    fn pass_for(&self, socket: &Path, me: PeerId) -> Result<Pass, DoorError> {
+        if let Some(pass) = guard(&self.hosted).get(socket) {
+            return Ok(pass.clone());
+        }
+        if let Some(pass) = door::pick_up_ticket(socket)? {
+            return Ok(pass);
+        }
+        match join_with(socket, me, None, self.traffic.clone(), Arc::default()) {
+            Err(DoorError::Refused(Refusal::NoToken)) => {}
+            Err(other) => return Err(other),
+            Ok(_) => return Err(DoorError::Io("the relay let in a knock without a pass".into())),
+        }
+        door::pick_up_ticket(socket)?.ok_or(DoorError::Refused(Refusal::NoToken))
+    }
+}
+
+fn carrier_error(why: DoorError) -> CarrierError {
+    match why {
+        DoorError::Refused(reason) => CarrierError::Refused { reason },
+        DoorError::Io(why) => CarrierError::Unreachable { why },
+    }
+}
+
+impl carrier::Network for SocketNetwork {
+    fn share(&self, me: PeerId) -> Result<carrier::Shared, CarrierError> {
+        let socket = self.new_socket();
+        let pass = Pass::mint().map_err(|why| CarrierError::Unreachable { why: why.to_string() })?;
+        let relay = Relay::start_with(&socket, pass.clone(), Admit::default(), self.traffic.clone()).map_err(carrier_error)?;
+        guard(&self.hosted).insert(socket.clone(), pass.clone());
+        let carrier = join_with(&socket, me, Some(&pass), self.traffic.clone(), Arc::default()).map_err(carrier_error)?;
+        Ok(carrier::Shared {
+            invite: Invite::socket(&socket.to_string_lossy()),
+            carrier: (self.wrap)(carrier),
+            keep: Box::new(relay),
+        })
+    }
+
+    fn connect(&self, invite: &Invite, me: PeerId) -> Result<carrier::CarrierRef, CarrierError> {
+        let Local::Socket(socket) = invite.local()? else {
+            return Err(CarrierError::NotLoopback);
+        };
+        let socket = PathBuf::from(socket);
+        let pass = self.pass_for(&socket, me).map_err(carrier_error)?;
+        join_with(&socket, me, Some(&pass), self.traffic.clone(), self.host_gone.clone())
+            .map(|carrier| (self.wrap)(carrier))
+            .map_err(carrier_error)
+    }
+}

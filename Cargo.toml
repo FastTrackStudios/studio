@@ -314,6 +314,7 @@ signal-view-model = { path = "features/signal/chain/signal-view-model" }
 signal-widgets = { path = "features/ui/kit/signal-widgets" }
 slicing-dsp = { path = "features/project/editing-tools/slicing-dsp" }
 slip-dsp = { path = "features/project/editing-tools/slip-dsp" }
+socket-carrier = { path = "features/session/carriers/socket-carrier" }
 song = { path = "features/setlists/songs/song" }
 song-chart = { path = "features/music/chord-charts/song-chart" }
 song-key = { path = "features/music/key/song-key" }
@@ -403,6 +404,10 @@ thiserror = { version = "2", default-features = false }
 # Rust, a saved state that isn't text as base64, a blob's hash, and the
 # document file's frame checksums.
 ruzstd = "0.8"
+# A session's door on this machine (socket-carrier): its pass from the
+# system's randomness, and the user a socket's peer runs as.
+getrandom = "0.3"
+libc = "0.2"
 base64 = "0.22"
 sha2 = "0.10"
 crc32fast = "1"

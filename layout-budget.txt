@@ -24,8 +24,8 @@
    3 audio-item-document
    3 audio-item-player
   40 automation
-  22 carrier
-   2 carrier-conformance
+  23 carrier
+   3 carrier-conformance
    4 carrier-fake
    6 changes
    2 changes-conformance
@@ -289,6 +289,7 @@
    0 signal-widgets
    4 slicing-dsp
    4 slip-dsp
+   0 socket-carrier
    9 song
   39 song-chart
   44 song-key
