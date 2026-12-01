@@ -115,7 +115,10 @@ fn run(slot: &mut EffectSlot, blocks: usize, mut between: impl FnMut(usize)) -> 
 #[test]
 fn a_slot_is_its_effect_by_name_ports_and_latency_and_at_full_share_exactly_it() {
     let (_, mut slot) = EffectSlot::new(Box::new(Inverting::new()), RATE, 2, true, 1.0);
-    assert_eq!((slot.name(), slot.ports(), slot.latency()), ("inverting", THROUGH, 64));
+    assert_eq!((slot.name(), slot.latency()), ("inverting", 64));
+    // Its effect's ports, then the `timeline` its automation plays by.
+    assert_eq!(&slot.ports()[..THROUGH.len()], THROUGH);
+    assert_eq!(slot.ports()[THROUGH.len()], processor::Port::input::<transport::Timeline>("timeline"));
     let left = run(&mut slot, 4, |_| {});
     for (n, sample) in left.iter().enumerate() {
         let expected = if n < 64 { 0.0 } else { -input(n - 64, 0) };

@@ -124,6 +124,12 @@ impl Link {
         }
     }
 
+    /// Each parameter with CLAP's id for it, in the plug-in's order (an
+    /// effect slot's numbering). Control side.
+    pub(crate) fn numbered(&self) -> Vec<(u32, Parameter)> {
+        lock(&self.parameters).clone()
+    }
+
     pub fn parameters(&self) -> Vec<Parameter> {
         lock(&self.parameters).iter().map(|(_, parameter)| parameter.clone()).collect()
     }

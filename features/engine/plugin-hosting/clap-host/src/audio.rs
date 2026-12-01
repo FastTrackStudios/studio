@@ -105,6 +105,9 @@ pub struct HostedProcessor {
     values: CommandReceiver<ParameterIn>,
     /// Values taken off the queue that land in a later block, in time order.
     waiting: Vec<ParameterIn>,
+    /// Each parameter by its number (an effect slot's), with CLAP's id for
+    /// it: what automation sets ([`Processor::automate`]).
+    parameters: Vec<(u32, parameters::Parameter)>,
     changes: rtrb::Producer<ParameterOut>,
     tail: Option<PluginTail>,
     /// Notes as CLAP note events (else as MIDI 1.0 bytes).
@@ -138,6 +141,7 @@ impl HostedProcessor {
     }
 
     pub(crate) fn new(making: Making) -> HostedProcessor {
+        let parameters = making.link.numbered();
         let frames = making.max_frames as usize;
         let ports = ports_for(&making.ports);
         let ins = Buffers::new(&making.ports.audio_in, frames);
@@ -165,6 +169,7 @@ impl HostedProcessor {
             events_out: EventBuffer::with_capacity(EVENTS_OUT),
             values: making.values,
             waiting: Vec::with_capacity(QUEUE),
+            parameters,
             changes: making.changes,
             tail: making.tail,
             clap_notes: making.clap_notes,
@@ -261,6 +266,24 @@ impl Processor for HostedProcessor {
 
     fn latency(&self) -> u32 {
         self.latency
+    }
+
+    /// Automation: the value on its frame, as `set_value_at` lands one
+    /// (in time order among the values waiting; past ones on the next
+    /// block's first frame). A full list drops it, counted.
+    fn automate(&mut self, at: u64, index: u32, value: f64) {
+        let Some((id, described)) = self.parameters.get(index as usize) else { return };
+        let value = ParameterIn {
+            id: *id,
+            value: described.plain(parameters::Normalized::new(value)),
+            at,
+        };
+        if self.waiting.len() < self.waiting.capacity() {
+            let place = self.waiting.partition_point(|waiting| waiting.at <= value.at);
+            self.waiting.insert(place, value);
+        } else {
+            self.link.dropped.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {

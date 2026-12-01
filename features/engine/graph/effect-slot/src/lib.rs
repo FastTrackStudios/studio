@@ -28,6 +28,15 @@
 //! - Exactly the effect at full share, exactly the dry sound at none: the
 //!   mix is only worked out while the share is between.
 //!
+//! - **Automation**: the slot plays its effect's envelopes (an effect
+//!   parameter's, by its number), sample-accurately. It has a `timeline`
+//!   input (the effect's own if it reads the tempo, else one beside its
+//!   inputs); on each frame where an envelope's value changes it tells the
+//!   effect, [`Processor::automate`], before the effect runs the block: a
+//!   hosted plug-in lands it on that frame, a built-in from where it can.
+//!   Envelopes are made on the control side ([`EffectSlotController::play`])
+//!   and handed over; the ones they replace go back to be freed there.
+//!
 //! An instrument takes no sound in, so its dry sound is silence: bypassed,
 //! it fades out. [`Unavailable`] is the node for an effect the engine
 //! couldn't make (not found, its host gone): it passes its sound through,
@@ -35,9 +44,13 @@
 //! dry track and seen, never a silent drop.
 
 use std::sync::{
-    Arc,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicBool, AtomicU32, Ordering},
 };
+
+use architect::rt::{self, Busy, Collector, GiveBack};
+use automation::Point;
+use transport::{Follow, Run, Timeline};
 
 use audio::Audio;
 use midi::Midi;
@@ -57,7 +70,37 @@ pub const FADE_FRAMES: usize = 128;
 pub struct EffectSlotController {
     share: Arc<AtomicU32>,
     bypassed: Arc<AtomicBool>,
+    /// Envelopes on their way to the slot, and those coming back.
+    lanes: Arc<Mutex<(rtrb::Producer<Box<Lanes>>, Collector<Box<Lanes>>)>>,
 }
+
+/// An effect's envelopes as its slot plays them: each parameter's number
+/// and points, and the value last told.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Lanes {
+    lanes: Vec<(u32, Vec<Point>, Option<f64>)>,
+}
+
+impl Lanes {
+    /// Envelopes on parameters by number (normalized values, the effect's
+    /// slot numbering), each in time order.
+    #[must_use]
+    pub fn new(lanes: impl IntoIterator<Item = (u32, Vec<Point>)>) -> Lanes {
+        Lanes {
+            lanes: lanes.into_iter().filter(|(_, points)| !points.is_empty()).map(|(index, points)| (index, points, None)).collect(),
+        }
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.lanes.is_empty()
+    }
+}
+
+/// How many envelope sets may be on their way at once.
+const IN_FLIGHT: usize = 4;
+/// How many runs of a block are told apart.
+const RUNS: usize = 64;
 
 impl EffectSlotController {
     /// Follow the slot: on and `wet`, or bypassed. Never waits.
@@ -65,6 +108,26 @@ impl EffectSlotController {
         let share = if enabled { wet.clamp(0.0, 1.0) as f32 } else { 0.0 };
         self.share.store(share.to_bits(), Ordering::Relaxed);
         self.bypassed.store(!enabled, Ordering::Relaxed);
+    }
+
+    /// Play `lanes` from the next block on (made here: they allocate), and
+    /// free what came back.
+    ///
+    /// # Errors
+    ///
+    /// [`Busy`] while too many are still on their way: try after a block.
+    pub fn play(&self, lanes: Lanes) -> Result<(), Busy> {
+        let mut held = self.lanes.lock().unwrap_or_else(PoisonError::into_inner);
+        let (sender, collector) = &mut *held;
+        collector.reserve()?;
+        // `reserve` keeps the sets in flight within the queue's capacity.
+        let _ = sender.push(Box::new(lanes));
+        Ok(())
+    }
+
+    /// Free the envelopes that have come back. Returns how many.
+    pub fn collect(&self) -> usize {
+        self.lanes.lock().unwrap_or_else(PoisonError::into_inner).1.collect()
     }
 }
 
@@ -89,6 +152,17 @@ pub struct EffectSlot {
     /// …crossfaded from this far back over the frames left, after a move.
     was: usize,
     fading: usize,
+    /// Its effect's ports, and a `timeline` input when the effect has none:
+    /// where the timeline comes in.
+    ports: Vec<Port>,
+    timeline: usize,
+    /// The envelopes it plays, those on their way, and those going back.
+    playing: Box<Lanes>,
+    arriving: rtrb::Consumer<Box<Lanes>>,
+    returns: GiveBack<Box<Lanes>>,
+    follow: Follow,
+    runs: Vec<Run>,
+    rate: f64,
 }
 
 /// Where the port called `name`, of sound, sits among the ports facing
@@ -117,15 +191,27 @@ impl EffectSlot {
         wet: f64,
         most: u32,
     ) -> (EffectSlotController, EffectSlot) {
+        let (sender, arriving) = rtrb::RingBuffer::new(IN_FLIGHT);
+        let (collector, returns) = rt::give_back(IN_FLIGHT);
         let controller = EffectSlotController {
             share: Arc::new(AtomicU32::new(0)),
             bypassed: Arc::new(AtomicBool::new(!enabled)),
+            lanes: Arc::new(Mutex::new((sender, collector))),
         };
         controller.follow(enabled, wet);
         let latency = (most as usize).max(effect.latency() as usize);
         // Bypassed, it starts adding none.
         let delay = if enabled { effect.latency() as usize } else { 0 };
         let ports = effect.ports();
+        let mut all: Vec<Port> = ports.to_vec();
+        let inputs = ports.iter().filter(|port| port.direction == Direction::Input).count();
+        let timeline = match ports.iter().filter(|port| port.direction == Direction::Input).position(|port| port.name == "timeline") {
+            Some(own) => own,
+            None => {
+                all.push(Port::input::<Timeline>("timeline"));
+                inputs
+            }
+        };
         let slot = EffectSlot {
             sound_in: sound_port(ports, Direction::Input, "in"),
             sound_out: sound_port(ports, Direction::Output, "out"),
@@ -138,6 +224,14 @@ impl EffectSlot {
             fading: 0,
             share: controller.share.clone(),
             bypassed: controller.bypassed.clone(),
+            ports: all,
+            timeline,
+            playing: Box::new(Lanes::default()),
+            arriving,
+            returns,
+            follow: Follow::default(),
+            runs: Vec::with_capacity(RUNS),
+            rate: f64::from(rate.hz()),
             effect,
         };
         (controller, slot)
@@ -150,7 +244,7 @@ impl Processor for EffectSlot {
     }
 
     fn ports(&self) -> &[Port] {
-        self.effect.ports()
+        &self.ports
     }
 
     /// The latency compensated for it: its effect's, or none while it's
@@ -176,6 +270,7 @@ impl Processor for EffectSlot {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        self.automate(block, inputs);
         self.effect.process(block, inputs, outputs);
         let target = f32::from_bits(self.share.load(Ordering::Relaxed));
         let dry = self.sound_in.and_then(|n| inputs.get::<Audio>(n));
@@ -223,6 +318,49 @@ impl Processor for EffectSlot {
     }
 }
 
+impl EffectSlot {
+    /// Tell the effect, before it runs `block`, each envelope's value on
+    /// each frame it changes (at the transport's place on that frame;
+    /// stopped, at the playhead).
+    fn automate(&mut self, block: &Block, inputs: &Inputs<'_>) {
+        while let Ok(lanes) = self.arriving.pop() {
+            let replaced = core::mem::replace(&mut self.playing, lanes);
+            self.returns.give(replaced);
+        }
+        if self.playing.is_empty() {
+            return;
+        }
+        self.runs.clear();
+        let Some(timeline) = inputs.get::<Timeline>(self.timeline) else { return };
+        let runs = &mut self.runs;
+        self.follow.block(timeline, block.frames, |run| {
+            if runs.len() < runs.capacity() {
+                runs.push(run);
+            }
+        });
+        if self.runs.is_empty() {
+            return;
+        }
+        let (rate, effect, runs) = (self.rate, &mut self.effect, &self.runs);
+        for (index, points, told) in &mut self.playing.lanes {
+            let mut run = 0;
+            for k in 0..block.frames as usize {
+                while run + 1 < runs.len() && runs[run + 1].offset as usize <= k {
+                    run += 1;
+                }
+                let at = runs[run];
+                let into = (k as i64 - i64::from(at.offset)).max(0);
+                let position = if at.playing { at.position.0 + into } else { at.position.0 };
+                let Some(value) = automation::value_at(points, position as f64 / rate) else { continue };
+                if *told != Some(value) {
+                    effect.automate(block.start + k as u64, *index, value);
+                    *told = Some(value);
+                }
+            }
+        }
+    }
+}
+
 /// The node for an effect that couldn't be made: whatever sound comes in
 /// passes through, and it has the ports the slot was wired for (an
 /// instrument's `midi`, with no sound in, plays silence).
@@ -230,9 +368,11 @@ pub struct Unavailable {
     ports: &'static [Port],
 }
 
-const THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
-const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
-const BOTH: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+// Each with a `timeline` input, as every slot has (heard by nothing here).
+const TIMELINE: Port = Port::input::<Timeline>("timeline");
+const THROUGH: &[Port] = &[Port::input::<Audio>("in"), TIMELINE, Port::output::<Audio>("out")];
+const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), TIMELINE, Port::output::<Audio>("out")];
+const BOTH: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), TIMELINE, Port::output::<Audio>("out")];
 
 impl Unavailable {
     /// In place of an effect taking sound, MIDI, or both.

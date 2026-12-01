@@ -64,6 +64,23 @@ fn lanes(project: &ProjectState, volume: Option<Target>, volume_pre_fx: Option<T
     }
 }
 
+/// The envelopes on slot `slot`'s parameters that play, by number (the
+/// slot's numbering), in number order.
+pub(crate) fn effect_lanes(project: &ProjectState, slot: fx_chain::SlotId) -> Vec<(u32, Vec<automation::Point>)> {
+    let mut lanes: Vec<(u32, Vec<automation::Point>)> = project
+        .automation
+        .envelopes()
+        .iter()
+        .filter(|envelope| envelope.mode != Mode::Off && !envelope.points.is_empty())
+        .filter_map(|envelope| match Target::from_address(&envelope.target) {
+            Some(Target::Parameter { slot: on, index }) if on == slot => Some((index, envelope.points.clone())),
+            _ => None,
+        })
+        .collect();
+    lanes.sort_by_key(|(index, _)| *index);
+    lanes
+}
+
 /// A track's fader's settings: its strip, silent while it's muted or left
 /// out of what's soloed (`mixer::Mixer::mix`'s rule).
 pub(crate) fn track_settings(project: &ProjectState, track: TrackId) -> Settings {

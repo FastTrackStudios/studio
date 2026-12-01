@@ -184,10 +184,6 @@ pub struct Makes<'a> {
     /// still puts a node there (one that passes its sound through, shown
     /// as unavailable), so it says [`Takes::Audio`] rather than `None`.
     pub effect: &'a dyn Fn(&Slot) -> Option<Takes>,
-    /// Whether a slot's effect follows the transport: it has a `timeline`
-    /// input (a synced delay or tremolo), which the transport's timeline
-    /// goes into, as it goes into the players and the metronome.
-    pub timeline: &'a dyn Fn(&Slot) -> bool,
     /// Whether a slot's effect puts out MIDI on a `midi` output (a drum
     /// trigger): it's part of its track's MIDI.
     pub midi_out: &'a dyn Fn(&Slot) -> bool,
@@ -202,7 +198,6 @@ impl<'a> Makes<'a> {
         Makes {
             players,
             effect: &|_| None,
-            timeline: &|_| false,
             midi_out: &|_| false,
             key_in: &|_| false,
         }
@@ -460,15 +455,14 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
 /// `effects` in order, the last into `then`. Each effect that takes sound
 /// hears what came before it (the previous effect, and any instrument since);
 /// an instrument takes no sound, so it adds its own to what goes on. One
-/// that follows the transport hears its timeline too.
+/// hears the transport's timeline: its automation plays at the
+/// transport's place, and an effect that follows the tempo reads it.
 fn chain(description: &mut Description<Role>, effects: &[(&Slot, Takes)], makes: &Makes<'_>, then: Role) {
     let mut pending: Vec<Role> = Vec::new();
     for (slot, takes) in effects {
         let node = Role::Effect(slot.id);
         description.node(node);
-        if (makes.timeline)(slot) {
-            description.connect(Role::Transport, "timeline", node, "timeline");
-        }
+        description.connect(Role::Transport, "timeline", node, "timeline");
         if takes.audio() {
             for from in pending.drain(..) {
                 description.connect(from, "out", node, "in");

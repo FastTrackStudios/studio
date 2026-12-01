@@ -11,6 +11,11 @@ kind = "impl"
 
 [dependencies]
 processor.workspace = true
+# Automation: an effect's envelopes, played at the transport's place.
+automation.workspace = true
+transport.workspace = true
+architect = { workspace = true, features = ["rt"] }
+rtrb.workspace = true
 audio.workspace = true
 midi.workspace = true
 time.workspace = true
@@ -18,4 +23,3 @@ time.workspace = true
 [dev-dependencies]
 # The processor contract's promises (tests/conformance.rs).
 processor-conformance.workspace = true
-architect = { workspace = true, features = ["rt"] }

@@ -379,6 +379,8 @@ struct EffectNode {
     latency: u32,
     /// Frees what its audio side has finished with (on the report timer).
     collect: effects::Collect,
+    /// The envelopes on its parameters, as last sent to its slot.
+    lanes: Vec<(u32, Vec<automation::Point>)>,
     /// Its hosted instance, released when the slot goes.
     instance: Option<InstanceId>,
     status: EffectStatus,
@@ -675,7 +677,6 @@ impl Mix {
             &Makes {
                 players: &plays,
                 effect: &takes,
-                timeline: &effects::timeline,
                 midi_out: &effects::midi_out,
                 key_in: &effects::key_in,
             },
@@ -725,6 +726,12 @@ impl Mix {
             let Some((_, slot)) = project.fx.slot(*id) else { continue };
             if let Some(controller) = &node.controller {
                 controller.follow(slot.enabled, slot.wet);
+                // Its automation, sent when it changed (a busy queue: the next follow).
+                let lanes = automate::effect_lanes(project, *id);
+                controller.collect();
+                if lanes != node.lanes && controller.play(effect_slot::Lanes::new(lanes.clone())).is_ok() {
+                    node.lanes = lanes;
+                }
             }
             if slot.params != node.made.params {
                 if let Some(latency) = (node.parameters)(&slot.params) {
@@ -890,6 +897,7 @@ impl Mix {
                             parameters: made.parameters,
                             latency,
                             collect: made.collect,
+                            lanes: Vec::new(),
                             instance: made.instance,
                             status,
                         })
@@ -902,6 +910,7 @@ impl Mix {
                             parameters: Box::new(|_| None),
                             latency: 0,
                             collect: Box::new(|| {}),
+                            lanes: Vec::new(),
                             instance: None,
                             status: EffectStatus::Unavailable { why },
                         })

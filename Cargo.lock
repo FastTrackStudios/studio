@@ -4872,10 +4872,13 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "audio",
+ "automation",
  "midi",
  "processor",
  "processor-conformance",
+ "rtrb 0.4.1",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]

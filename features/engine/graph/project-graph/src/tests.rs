@@ -61,10 +61,10 @@ fn player(id: u64) -> Role {
     }
 }
 
-/// What feeds `role`: every connection into it (but a fader's, a send's or
-/// the master's timeline: every one hears it, its own test).
+/// What feeds `role`: every connection into it (but a fader's, a send's,
+/// an effect's or the master's timeline: every one hears it, their own tests).
 fn into(description: &Description<Role>, role: Role) -> Vec<Role> {
-    let fader = matches!(role, Role::Fader(_) | Role::Send(_) | Role::Master);
+    let fader = matches!(role, Role::Fader(_) | Role::Send(_) | Role::Master | Role::Effect(_));
     description.into_node(&role).filter(|connection| !(fader && connection.input == "timeline")).map(|connection| connection.from).collect()
 }
 
@@ -84,11 +84,6 @@ fn takes(slot: &Slot) -> Option<Takes> {
     }
 }
 
-/// A delay follows the transport; nothing else here does.
-fn timeline(slot: &Slot) -> bool {
-    slot.effect.0.starts_with("clap:delay")
-}
-
 /// A gate takes a key; nothing else here does.
 fn key_in(slot: &Slot) -> bool {
     slot.effect.0.starts_with("clap:gate")
@@ -103,7 +98,6 @@ fn makes() -> Makes<'static> {
     Makes {
         players: AUDIO,
         effect: &takes,
-        timeline: &timeline,
         midi_out: &midi_out,
         key_in: &key_in,
     }
@@ -422,7 +416,8 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
     Some(match role {
         Role::Transport => TRANSPORT,
         Role::Metronome => METRONOME,
-        Role::Outlet | Role::Effect(_) => AUDIO_THROUGH,
+        Role::Outlet => AUDIO_THROUGH,
+        Role::Effect(_) => FADER,
         Role::Master | Role::Fader(_) | Role::Send(_) => FADER,
         Role::Player { kind: "midi", .. } => midi_player,
         Role::Player { .. } => PLAYER_AUDIO,
@@ -543,8 +538,10 @@ fn a_chain_with_an_instrument_keeps_the_graphs_rule_with_real_ports() {
     const AUDIO_PLAYER: &[Port] = &[TIMELINE_IN, Port::output::<Audio>("out")];
     const MIDI_PLAYER: &[Port] = &[TIMELINE_IN, Port::output::<Midi>("out")];
     const THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
-    const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
-    const RIG: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+    // An effect's ports, with the `timeline` input every slot has.
+    const EFFECT: &[Port] = &[Port::input::<Audio>("in"), TIMELINE_IN, Port::output::<Audio>("out")];
+    const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), TIMELINE_IN, Port::output::<Audio>("out")];
+    const RIG: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), TIMELINE_IN, Port::output::<Audio>("out")];
     const MIDI_THROUGH: &[Port] = &[Port::input::<Midi>("in"), Port::output::<Midi>("out")];
     const TRANSPORT: &[Port] = &[Port::output::<Timeline>("timeline")];
     const FADER: &[Port] = &[Port::input::<Audio>("in"), TIMELINE_IN, Port::output::<Audio>("out")];
@@ -561,6 +558,7 @@ fn a_chain_with_an_instrument_keeps_the_graphs_rule_with_real_ports() {
             Role::Player { .. } => AUDIO_PLAYER,
             Role::Effect(SlotId(11)) => INSTRUMENT,
             Role::Effect(SlotId(12)) => RIG,
+            Role::Effect(_) => EFFECT,
             Role::MidiOutlet(_) => MIDI_THROUGH,
             Role::Master | Role::Fader(_) | Role::Send(_) => FADER,
             Role::Meter(_) | Role::MasterMeter => METER,
@@ -611,13 +609,13 @@ fn a_muted_or_unsoloed_tracks_midi_is_muted_with_it_and_its_sound_is_left_to_the
 }
 
 #[test]
-fn an_effect_that_follows_the_transport_hears_its_timeline_and_no_other_does() {
+fn every_effect_hears_the_timeline_to_play_its_automation() {
     let described = chained(vec![slot(10, "clap:eq"), slot(11, "clap:delay"), slot(12, "clap:comp")], vec![audio_item(1, 1)]);
     let timeline = |role| Connection::new(Role::Transport, "timeline", role, "timeline");
-    assert!(described.connections().contains(&timeline(effect(11))));
-    assert!(!described.connections().contains(&timeline(effect(10))));
-    assert!(!described.connections().contains(&timeline(effect(12))));
-    assert_eq!(into(&described, effect(11)), [Role::Transport, effect(10)], "the timeline, and its sound as before");
+    for id in [10, 11, 12] {
+        assert!(described.connections().contains(&timeline(effect(id))), "{id}");
+    }
+    assert_eq!(into(&described, effect(11)), [effect(10)], "its sound as before");
 }
 
 /// A drum trigger on track 1 (its audio), a synth on track 2, and the sends
