@@ -18196,12 +18196,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-conformance"
+version = "0.1.0"
+dependencies = [
+ "tool",
+]
+
+[[package]]
 name = "tool-host"
 version = "0.1.0"
 dependencies = [
  "dioxus",
  "theme",
  "tool",
+ "tool-conformance",
 ]
 
 [[package]]

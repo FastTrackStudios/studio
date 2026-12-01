@@ -375,6 +375,7 @@ timeline-state = { path = "features/project/transport/timeline-state" }
 timeline-view = { path = "features/project/timeline/timeline-view" }
 timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 tool = { path = "features/ui/tools/tool" }
+tool-conformance = { path = "features/ui/tools/tool-conformance" }
 tool-host = { path = "features/ui/tools/tool-host" }
 track = { path = "features/project/tracks/track" }
 track-colours = { path = "features/project/track-templates/track-colours" }

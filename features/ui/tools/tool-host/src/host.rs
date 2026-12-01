@@ -208,19 +208,73 @@ mod tests {
         Geometry { anchors: vec![Anchor::new("lane:1", "lane", r(0.0, 0.0, 500.0, 60.0)), Anchor::new("item:1", "item", r(100.0, 0.0, 200.0, 60.0)).inside("lane:1")], ..Geometry::default() }
     }
 
-    fn mover() -> Box<dyn Tool<Action = &'static str>> {
-        Box::new(Scripted {
-            id: "move",
-            marks: Vec::new(),
-            answer: |input| match input {
-                Input::Hover { .. } => Out::Cursor("grab".into()),
-                Input::Move { .. } => Out::Preview { actions: vec!["moved"], readout: None },
-                Input::Release { .. } => Out::Commit(vec!["moved"]),
-                Input::Cancel => Out::Cancel,
-                _ => Out::Nothing,
-            },
-        })
+    /// Moves what's pressed: previews while held, commits on release, and
+    /// remembers whether it holds anything (so a cancel leaves nothing).
+    #[derive(Default)]
+    struct Mover {
+        holding: bool,
     }
+
+    impl Tool for Mover {
+        type Action = &'static str;
+        fn id(&self) -> &str {
+            "move"
+        }
+        fn marks(&self, _: &Geometry) -> Vec<Mark> {
+            Vec::new()
+        }
+        fn input(&mut self, _: &Geometry, input: &Input) -> Out<&'static str> {
+            match input {
+                Input::Hover { .. } => Out::Cursor("grab".into()),
+                Input::Press { .. } => {
+                    self.holding = true;
+                    Out::Nothing
+                }
+                Input::Move { .. } if self.holding => Out::Preview { actions: vec!["moved"], readout: None },
+                Input::Release { .. } if self.holding => {
+                    self.holding = false;
+                    Out::Commit(vec!["moved"])
+                }
+                Input::Cancel => {
+                    self.holding = false;
+                    Out::Cancel
+                }
+                _ => Out::Nothing,
+            }
+        }
+    }
+
+    fn mover() -> Box<dyn Tool<Action = &'static str>> {
+        Box::new(Mover::default())
+    }
+
+    /// The mover, checked against the contract's promises.
+    struct MoverRig(Mover);
+
+    impl tool_conformance::Rig for MoverRig {
+        type Tool = Mover;
+        fn tool(&mut self) -> &mut Mover {
+            &mut self.0
+        }
+        fn geometry(&self) -> Geometry {
+            geometry()
+        }
+        fn start(&self) -> Vec<Input> {
+            vec![
+                Input::Press { at: at(200.0, 40.0), mark: None, anchors: vec!["item:1".into()], held: Held::NONE, button: 0 },
+                Input::Move { at: at(260.0, 40.0), held: Held::NONE },
+            ]
+        }
+        fn finish(&self) -> Input {
+            Input::Release { at: at(260.0, 40.0), held: Held::NONE }
+        }
+    }
+
+    fn mover_rig() -> MoverRig {
+        MoverRig(Mover::default())
+    }
+
+    tool_conformance::suite!(mover_rig);
 
     /// A tool of several steps with a handle: a release previews (the next
     /// step), Enter commits.

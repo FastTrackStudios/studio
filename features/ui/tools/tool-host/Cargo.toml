@@ -13,3 +13,6 @@ kind = "ui"
 tool.workspace = true
 theme.workspace = true
 dioxus.workspace = true
+
+[dev-dependencies]
+tool-conformance.workspace = true
