@@ -27,7 +27,7 @@
 //!
 //! A continuous control adds a fourth: the value under the pointer is the
 //! UI's, not the engine's, so it never waits on a round trip. That lives in
-//! [`Drafts`], drained by [`ControlSync`].
+//! [`Drafts`], written once on release by [`commit`].
 
 mod collapse;
 mod combo;
@@ -59,7 +59,7 @@ pub use meters::{MeterFeed, Meters, TrackMeter, use_meters};
 pub use mute::MuteButton;
 pub use pan::{PanKnob, RecordInputLabel, TrackName};
 pub use reach::{Execute, run, use_execute};
-pub use sync::ControlSync;
+pub use sync::commit;
 pub use toggles::{
     EnvelopeButton, IoButton, MonitorButton, PhaseButton, RecordArmButton, SoloButton,
 };

@@ -668,10 +668,6 @@ pub fn TrackPanel(
     let (visible, depths) = mixer_view_model::visible(&strips, &folded);
 
     rsx! {
-        // The flush loop, so a fader or knob in here reaches the engine.
-        // Harmless if a window above already mounts one: each drains the
-        // drafts it finds, and an empty pass does nothing.
-        crate::controls::ControlSync {}
         div {
             class: "daw-tcp",
             "data-testid": "tcp-panel",

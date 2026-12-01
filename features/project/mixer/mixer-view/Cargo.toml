@@ -23,7 +23,6 @@ theme.workspace = true
 audio-controls.workspace = true
 dioxus.workspace = true
 lucide-dioxus.workspace = true
-futures-timer.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

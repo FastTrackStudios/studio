@@ -9,7 +9,7 @@
 //! - Track name + number
 
 use crate::controls::{
-    Caret, Collapse, ControlSync, EnvelopeButton, Execute, FxButton, IoButton, MeterFeed,
+    Caret, Collapse, EnvelopeButton, Execute, FxButton, IoButton, MeterFeed,
     MonitorButton, MuteButton, PanKnob, PhaseButton, RecordArmButton, SoloButton, TrackMeter,
     TrackName, VolumeFader, VolumeWidget, run, use_live_track, use_strips, use_track_store,
 };
@@ -75,8 +75,6 @@ pub fn MixerPanel(
 
     rsx! {
         div { "data-mixer": "", class: "h-full w-full flex flex-col bg-zinc-900 overflow-hidden",
-            // The single place a drag becomes an engine write.
-            ControlSync {}
             // One meter feed for the whole mixer. Mounted here rather than
             // per strip: the reading carries every track.
             if let Some(levels) = levels {

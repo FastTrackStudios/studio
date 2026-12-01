@@ -23,7 +23,7 @@
 use crate::art::slice::{self, Pane};
 use crate::art::vector_controls as art;
 
-use crate::controls::use_track_store;
+use crate::controls::{Held, commit, use_execute, use_track_store};
 use crate::core::sensitivity::DragSensitivity;
 use mixer_view_model::fader::position;
 use mixer_view_model::gesture::{self, Feel};
@@ -53,6 +53,7 @@ pub fn VolumeFader(
     height: Option<f32>,
 ) -> Element {
     let store = use_track_store();
+    let execute = use_execute();
     let mut drafts = store.drafts();
 
     let mut dragging = use_signal(|| false);
@@ -113,7 +114,7 @@ pub fn VolumeFader(
     let guid = track.clone();
     let release = move |_| {
         if dragging.replace(false) {
-            drafts.release_volume(&guid);
+            commit(execute, drafts, &guid, Held::Volume);
         }
     };
 

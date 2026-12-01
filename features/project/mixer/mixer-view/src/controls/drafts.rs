@@ -5,28 +5,18 @@
 //! cap behind the pointer by however long the trip takes, and the user feels
 //! it as the control being loose. So the in-flight value belongs to the UI:
 //! the drag writes a **draft**, the control renders the draft, and the
-//! engine is told separately.
+//! engine is told once, when the drag ends.
 //!
-//! That inverts the usual direction and buys two problems, both handled
-//! here.
+//! **Press and release.** A drag is one gesture, so it is one edit (one undo
+//! step), written on release with the value the user let go at
+//! ([`commit`][crate::controls::commit]). Nothing runs on a timer: what the
+//! engine is told, and when, follows the pointer's events alone, so a
+//! scripted drag lands the same way every run.
 //!
-//! **The engine must not be shouted at.** A 60fps drag is 60 writes a
-//! second, which is invisible in-process and wasteful over a socket. Drafts
-//! are therefore *coalesced*: [`Drafts::take_dirty`] hands out the latest
-//! value per track and nothing in between, and a sync loop calls it on a
-//! timer. The trailing edge matters more than the rate — whatever the timing,
-//! the last value a user chose is the one that must land, which is why a
-//! draft stays dirty until it has actually been taken rather than being
-//! dropped when the drag ends.
-//!
-//! **The engine echoes.** Set a volume and the backend sends `VolumeChanged`
-//! back, including for your own write. Applying that mid-drag drops the cap
-//! back to wherever the engine had got to, and the fader fights the finger —
-//! two steps forward, one back, for the length of the gesture. While a draft
-//! exists the store therefore *ignores* inbound volume for that track
-//! ([`TrackStore::apply`][crate::controls::TrackStore::apply] consults
-//! [`Drafts::holds`]), and the draft is retired a beat after the last write
-//! lands, by which time the echo of that write has been and gone.
+//! **The engine echoes.** The released draft is still drawn until the
+//! project's rows next change (the change that write made, or a later one):
+//! retiring it at release would show the old value for the frame between the
+//! write and its echo. A write that's refused drops the draft at once.
 //!
 //! Nothing here knows what a fader is. A draft is "a value the UI is holding
 //! for this track", and volume is simply the first control that needs one.
@@ -35,14 +25,12 @@ use std::collections::HashMap;
 
 use crate::prelude::*;
 
-/// One value the UI is holding, and how far through its life it is.
+/// One value the UI is holding, and whether its gesture is over.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Draft {
     value: f64,
-    /// Changed since the last flush — the engine has not been told yet.
-    dirty: bool,
-    /// The gesture is over. The draft outlives it by one retire pass, so
-    /// the echo of the final write lands while it is still suppressed.
+    /// The gesture is over and its value written; drawn until the rows
+    /// move on.
     released: bool,
 }
 
@@ -95,26 +83,10 @@ impl Drafts {
         self.get(guid, Held::Pan)
     }
 
-    /// Record where the user has just dragged to.
-    ///
-    /// Re-entering a released draft revives it: a user who grabs the cap
-    /// again before the retire pass is still dragging, and dropping the
-    /// suppression under them would let the previous write's echo through
-    /// mid-gesture.
+    /// Record where the user has just dragged to. Grabbing a released
+    /// draft again is a new gesture on it.
     pub fn set(&mut self, guid: &str, what: Held, value: f64) {
-        self.held
-            .write()
-            .entry((guid.to_string(), what))
-            .and_modify(|d| {
-                d.value = value;
-                d.dirty = true;
-                d.released = false;
-            })
-            .or_insert(Draft {
-                value,
-                dirty: true,
-                released: false,
-            });
+        self.held.write().insert((guid.to_string(), what), Draft { value, released: false });
     }
 
     /// Record where the user has just dragged this track's volume to.
@@ -127,52 +99,71 @@ impl Drafts {
         self.set(guid, Held::Pan, value);
     }
 
-    /// The gesture ended. The draft stays — and stays suppressing — until
-    /// its last value has been written and retired.
-    pub fn release(&mut self, guid: &str, what: Held) {
-        if let Some(d) = self.held.write().get_mut(&(guid.to_string(), what)) {
-            d.released = true;
+    /// The gesture ended: the value to write, if it moved. The draft stays
+    /// drawn until [`Drafts::landed`].
+    pub fn release(&mut self, guid: &str, what: Held) -> Option<f64> {
+        let mut held = self.held.write();
+        let draft = held.get_mut(&(guid.to_string(), what))?;
+        draft.released = true;
+        Some(draft.value)
+    }
+
+    /// The write of a released draft was refused: the engine's value is the
+    /// one to draw.
+    pub fn forget(&mut self, guid: &str, what: Held) {
+        self.held.write().remove(&(guid.to_string(), what));
+    }
+
+    /// The project's rows moved on: every released draft has been written
+    /// and its write is in them (or was refused), so the controls draw the
+    /// project again.
+    pub fn landed(&mut self) {
+        if self.held.peek().values().any(|draft| draft.released) {
+            self.held.write().retain(|_, draft| !draft.released);
         }
-    }
-
-    pub fn release_volume(&mut self, guid: &str) {
-        self.release(guid, Held::Volume);
-    }
-
-    pub fn release_pan(&mut self, guid: &str) {
-        self.release(guid, Held::Pan);
-    }
-
-    /// Every value the engine has not been told about yet, newest only.
-    ///
-    /// Coalescing lives here rather than in the caller: a drag that moved
-    /// forty times between two flushes yields one write, of the value the
-    /// user actually stopped on.
-    pub fn take_dirty(&mut self) -> Vec<(String, Held, f64)> {
-        let mut out = Vec::new();
-        for ((guid, what), d) in self.held.write().iter_mut() {
-            if d.dirty {
-                d.dirty = false;
-                out.push((guid.clone(), *what, d.value));
-            }
-        }
-        out
-    }
-
-    /// Drop the drafts whose gesture is over and whose last value has been
-    /// written.
-    ///
-    /// Called one pass *after* the flush that cleaned them, so the window
-    /// covers the round trip of that final write. Once a draft is gone the
-    /// track reads from the store again, and a volume change made anywhere
-    /// else reaches the control normally.
-    pub fn retire(&mut self) {
-        self.held.write().retain(|_, d| !(d.released && !d.dirty));
     }
 
     /// How many values the UI is holding. Zero means every control on
     /// screen is showing the engine's own state.
     pub fn count(&self) -> usize {
         self.held.read().len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `body` with a runtime to own the drafts' signal.
+    fn with_drafts(body: impl FnOnce(Drafts)) {
+        let mut dom = VirtualDom::new(|| rsx! {});
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::ROOT, || body(Drafts::new()));
+    }
+
+    #[test]
+    fn a_drag_is_drawn_while_held_and_its_last_value_is_written_once_on_release() {
+        with_drafts(|mut drafts| {
+            assert_eq!(drafts.release("t", Held::Volume), None, "no drag, nothing to write");
+            drafts.set_volume("t", 0.4);
+            drafts.set_volume("t", 0.7);
+            assert_eq!(drafts.volume("t"), Some(0.7), "drawn from the draft");
+            assert_eq!(drafts.release("t", Held::Volume), Some(0.7), "the value let go at");
+            assert_eq!(drafts.volume("t"), Some(0.7), "still drawn until the rows move on");
+            drafts.landed();
+            assert_eq!(drafts.count(), 0, "the project's value is drawn again");
+        });
+    }
+
+    #[test]
+    fn rows_moving_mid_drag_leave_it_held_and_a_refused_write_drops_it() {
+        with_drafts(|mut drafts| {
+            drafts.set_pan("t", 0.2);
+            drafts.landed();
+            assert_eq!(drafts.pan("t"), Some(0.2), "someone else's change doesn't end my drag");
+            drafts.release("t", Held::Pan);
+            drafts.forget("t", Held::Pan);
+            assert_eq!(drafts.pan("t"), None);
+        });
     }
 }

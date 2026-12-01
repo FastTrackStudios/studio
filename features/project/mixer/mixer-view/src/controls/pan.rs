@@ -3,8 +3,8 @@
 //! Pan is the fader's problem again in a smaller box: a drag has to move the
 //! knob now, not when the engine gets round to confirming it, and the
 //! engine's echo of our own write must not fight the finger. So it uses the
-//! same [`Drafts`][crate::controls::Drafts] mechanism, and the same
-//! [`ControlSync`][crate::controls::ControlSync] loop drains it.
+//! same [`Drafts`][crate::controls::Drafts] mechanism, written on release
+//! by the same [`commit`][crate::controls::commit].
 //!
 //! The name plate is here because a strip without a name and a colour is not
 //! a strip anybody can use — and because both come from fields that already
@@ -12,7 +12,7 @@
 
 use crate::art::vector_controls as art;
 
-use crate::controls::{use_track, use_track_store};
+use crate::controls::{Held, commit, use_execute, use_track, use_track_store};
 use crate::core::sensitivity::DragSensitivity;
 use mixer_view_model::gesture::{self, Feel};
 use crate::prelude::*;
@@ -34,6 +34,7 @@ pub fn PanKnob(
     #[props(default = 1.0)] scale: f32,
 ) -> Element {
     let store = use_track_store();
+    let execute = use_execute();
     let mut drafts = store.drafts();
 
     let mut dragging = use_signal(|| false);
@@ -77,7 +78,7 @@ pub fn PanKnob(
     let guid = track.clone();
     let release = move |_| {
         if dragging.replace(false) {
-            drafts.release_pan(&guid);
+            commit(execute, drafts, &guid, Held::Pan);
         }
     };
 

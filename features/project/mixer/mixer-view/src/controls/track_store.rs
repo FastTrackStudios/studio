@@ -90,7 +90,7 @@ impl TrackStore {
     }
 
     /// The values the UI is holding. A control writes its drag here and
-    /// reads it back the same frame; the sync loop drains it.
+    /// reads it back the same frame; its release writes it to the project.
     pub fn drafts(&self) -> Drafts {
         self.drafts
     }
@@ -126,7 +126,8 @@ impl TrackStore {
     ///
     /// A held value (a fader mid-drag) is not overwritten: the store keeps
     /// the engine's value and [`TrackStore::volume`] reads the draft first,
-    /// so the echo of our own write never drags the cap back.
+    /// so the echo of our own write never drags the cap back. Rows that
+    /// moved on carry every released drag's write, so those drafts retire.
     pub fn update(&mut self, tracks: &[Track]) {
         let same = {
             let held = self.tracks.peek();
@@ -134,6 +135,7 @@ impl TrackStore {
         };
         if !same {
             self.seed(tracks.iter().cloned());
+            self.drafts.landed();
         }
     }
 
