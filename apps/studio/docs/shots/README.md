@@ -25,7 +25,15 @@ click and drag, `look.sh stop`. It never touches a real desktop.
 | `10-split-two-people.png` | Two people side by side, each fullscreen on half the screen (`look.sh start 2`): Drums muted by one is muted in both. The track panel's arm buttons draw as a checker pattern (the icon's SVG; usvg warns of a rect with no height). |
 | `11-collaborate-pointers.png` | The Collaborate screenset (Ctrl+3; what `--people 2` opens on): a thin track panel and more timeline. Guest's pointer in You's window, labelled "Guest · Vocals": the time and the track Guest is pointing at, scroll honoured. |
 | `12-space-plays.png` | Space pressed in You's window (the default profile, through the key-bindings contract): the bottom line says `<space> → Play / Stop` and the playhead stands at bar 2 in both windows (one engine). |
+| `13-progress-stopped.png` | The Transport screenset (`--screenset 2`) on `reference/6985ad98f/sessions/arrangements/arrangements.RPP` with its three regions given colours (a scratch copy), stopped at 0: the progress bar over the buttons. Intro, Verse 1 and Chorus 1 as spans of the song in their colours, all under the dark "still to play" overlay; the 4/4 card over its start and 120 bpm under it; the line "Intro … next: Verse 1"; the section bar in the intro's colour with its one bar line (two 2-second bars). |
+| `14-progress-playing.png` | The same, Play pressed, about 5 s in: the bar is lit up to 31% (5 of 16 s), the line says "Verse 1 … next: Chorus 1", the section bar is green, an eighth filled (1 of 8 s), its four bars marked; the arrangement's playhead at bar 3½ agrees. |
 | `09-others-pointer.png` | Guest's pointer over the arrangement, drawn in You's window in Guest's colour. |
+
+Still wrong when 13 and 14 were taken (2026-12-01): the regions were given
+REAPER colours (`0x01BBGGRR`) and the import drew them as `0xRRGGBB`
+(meant red, drawn blue: in the ruler too, so it's the import, not the bar);
+the bottom line read "0 fps … 1 renders/s" in both shots, six seconds
+apart, while the bar and the playhead moved (not looked into).
 
 Still wrong when these were taken: the mixer's meters stay at rest (the
 engine gives no level readings yet); a strip has no number for its gain;

@@ -48,6 +48,7 @@ timeline-view-model.workspace = true
 mixer-view.workspace = true
 mixer-view-model.workspace = true
 transport-bar.workspace = true
+progress-view.workspace = true
 strip-art.workspace = true
 # The window's frame timer.
 futures-timer.workspace = true
@@ -72,3 +73,5 @@ dioxus-ssr.workspace = true
 # The lossy network the convergence test needs (a fake: tests only).
 carrier-fake.workspace = true
 mixer.workspace = true
+# The regions the progress test plays through.
+marker.workspace = true
