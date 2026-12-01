@@ -1,7 +1,7 @@
 //! The golden multitrack: the band (`band`) with real audio behind every
-//! audio item, so an arrangement draws waveforms, not "Offline". Each
-//! track plays one media file, `media/<Track>.wav`: an 8-bar pattern at
-//! 120 BPM that every section's item plays from its start. The audio is
+//! audio item, so an arrangement draws waveforms, not "Offline". Every
+//! item keeps its file's name (so its own: "Bass Intro"), and every file
+//! of one instrument is the same audio, an 8-bar pattern at 120 BPM. The audio is
 //! synthesized here, the same samples every time: a kick on 1 and 3, a
 //! snare on 2 and 4, hats in eighths, a bass and guitars on E♭ C A♭ B♭, a
 //! vocal line with breaths between its phrases.
@@ -23,33 +23,60 @@ pub fn golden() -> Fixture {
     let Fixture { project, timeline, .. } = crate::band();
     let mut actions: Vec<ProjectAction> = Vec::new();
     for item in project.items.all() {
-        let Some(audio) = AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND) else { continue };
-        let Some(track) = project.tracks.get(item.track) else { continue };
+        if item.kind != audio_item::KIND {
+            continue;
+        }
         // No item plays past its file's end (the click ran the whole song).
         if item.length > SECONDS {
             actions.push(ItemAction::TrimItem { id: item.id, start: item.position, end: item.position + SECONDS }.into());
         }
-        let source = media_of(&track.name);
-        if audio.source.0 == source {
-            continue;
+        if item.offset != 0.0 {
+            actions.push(ItemAction::SetItemOffset { id: item.id, offset: 0.0 }.into());
         }
-        let data = AudioItem { source: media::MediaId(source), ..audio }.to_data();
-        actions.push(ItemAction::SetItemData { id: item.id, data }.into());
-        actions.push(ItemAction::SetItemOffset { id: item.id, offset: 0.0 }.into());
+    }
+    // Each track coloured by its name, by the golden template's rules (what
+    // the engine does when a track is named: `studio_engine::colours`).
+    if let Ok(template) = golden_template::golden().template() {
+        for track in project.tracks.all() {
+            let color = template.find(&track.name).and_then(|path| path.iter().rev().find_map(|key| template.tracks.get(key.0 as usize).and_then(|t| t.look.color)));
+            if color.is_some() {
+                actions.push(mixer::MixerAction::SetColor { id: track.id, color }.into());
+            }
+        }
     }
     let project = project.apply_all(&actions).expect("the golden fixture's items are plain values the project takes");
     Fixture { name: "golden", project, timeline }
 }
 
-/// The media file a track's items read.
-pub fn media_of(track: &str) -> String {
-    format!("media/{track}.wav")
+/// The instruments, each one file's worth of audio.
+pub const INSTRUMENTS: [&str; 10] = ["Kick", "Snare", "Overheads", "Bass", "Guitar L", "Guitar R", "Keys", "Vocal", "Harmony", "Click"];
+
+/// The instrument media file `id` plays: its name's first words
+/// ("media/Bass Intro.wav" is the bass; "media/Vocal Verse take 1.wav" the vocal).
+pub fn instrument_of(id: &str) -> Option<&'static str> {
+    let stem = id.strip_prefix("media/")?.strip_suffix(".wav")?;
+    INSTRUMENTS.iter().copied().filter(|name| stem == *name || stem.starts_with(&format!("{name} "))).max_by_key(|name| name.len())
 }
 
-/// The samples of golden media file `id` (`media/<Track>.wav`): mono, at
+/// Every media file `project` reads that the fixture makes.
+pub fn files(project: &project::ProjectState) -> Vec<String> {
+    let mut files: Vec<String> = project
+        .items
+        .all()
+        .iter()
+        .filter_map(|item| AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND))
+        .map(|audio| audio.source.0)
+        .filter(|id| instrument_of(id).is_some())
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// The samples of golden media file `id`: its instrument's, mono, at
 /// [`RATE`], [`SECONDS`] long. None for a file the fixture doesn't make.
 pub fn audio(id: &str) -> Option<Vec<f32>> {
-    let track = id.strip_prefix("media/")?.strip_suffix(".wav")?;
+    let track = instrument_of(id)?;
     let frames = (SECONDS * f64::from(RATE)) as usize;
     let voice: fn(f64, &mut Noise) -> f64 = match track {
         "Kick" => kick,
@@ -66,11 +93,6 @@ pub fn audio(id: &str) -> Option<Vec<f32>> {
     };
     let mut noise = Noise(0x5EED ^ track.len() as u32);
     Some((0..frames).map(|n| (voice(n as f64 / f64::from(RATE), &mut noise) * 0.8).clamp(-1.0, 1.0) as f32).collect())
-}
-
-/// Every golden media file, by id.
-pub fn files() -> Vec<String> {
-    ["Kick", "Snare", "Overheads", "Bass", "Guitar L", "Guitar R", "Keys", "Vocal", "Harmony", "Click"].iter().map(|track| media_of(track)).collect()
 }
 
 /// A repeatable noise: the same samples for the same seed.
@@ -194,10 +216,13 @@ mod tests {
 
     #[test]
     fn the_same_file_is_the_same_samples_and_has_sound() {
-        let kick = audio("media/Kick.wav").expect("a kick");
-        assert_eq!(kick, audio("media/Kick.wav").unwrap());
+        let kick = audio("media/Kick Intro.wav").expect("a kick");
+        assert_eq!(kick, audio("media/Kick Intro.wav").unwrap());
         assert_eq!(kick.len(), (SECONDS * f64::from(RATE)) as usize);
         assert!(kick.iter().any(|s| s.abs() > 0.5), "it's loud somewhere");
         assert_eq!(audio("media/Nothing.wav"), None);
+        assert_eq!(instrument_of("media/Guitar L Verse 1.wav"), Some("Guitar L"));
+        assert_eq!(instrument_of("media/Vocal Verse take 2.wav"), Some("Vocal"));
+        assert_eq!(audio("media/Kick Chorus.wav"), Some(kick), "every kick file is the kick");
     }
 }

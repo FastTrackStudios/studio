@@ -84,15 +84,22 @@ pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
     engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
     // The golden media the project reads, in a session folder of its own, so
     // the engine has them and their peaks: no item reads "Offline".
-    let files: Vec<String> = view_fixtures::golden::files().into_iter().filter(|file| reads(opens, file)).collect();
+    let files = view_fixtures::golden::files(opens);
     if !files.is_empty() {
         let folder = session_folder()?;
         engine.new_session(&folder).map_err(|why| format!("no session in {}: {why}", folder.display()))?;
+        // One file an instrument, each of its names a link to it.
+        let originals = folder.join("media/golden");
+        std::fs::create_dir_all(&originals).map_err(|why| why.to_string())?;
         for file in &files {
-            let samples = view_fixtures::golden::audio(file).expect("a golden file the fixture makes");
+            let instrument = view_fixtures::golden::instrument_of(file).expect("a golden file has an instrument");
+            let original = originals.join(format!("{instrument}.wav"));
+            if !original.exists() {
+                let samples = view_fixtures::golden::audio(file).expect("a golden file the fixture makes");
+                audio_files::write_wav_f32(&original, view_fixtures::golden::RATE, &[samples]).map_err(|why| format!("{}: {why}", original.display()))?;
+            }
             let path = folder.join(file);
-            std::fs::create_dir_all(path.parent().expect("media/ has a folder")).map_err(|why| why.to_string())?;
-            audio_files::write_wav_f32(&path, view_fixtures::golden::RATE, &[samples]).map_err(|why| format!("{}: {why}", path.display()))?;
+            std::fs::hard_link(&original, &path).map_err(|why| format!("{}: {why}", path.display()))?;
         }
     }
     use project::Project as _;
@@ -105,11 +112,6 @@ pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
         media::PeakStore::build(&*engine.peaks, media::MediaId(file.clone())).map_err(|why| format!("{file}'s peaks: {why}"))?;
     }
     Ok(Arc::new(engine))
-}
-
-/// Whether any of `project`'s audio items reads `file`.
-fn reads(project: &project::ProjectState, file: &str) -> bool {
-    project.items.all().iter().any(|item| audio_item::AudioItem::from_data(&item.data).is_some_and(|audio| item.kind == audio_item::KIND && audio.source.0 == file))
 }
 
 /// A new, empty folder for one showcase run's session: under

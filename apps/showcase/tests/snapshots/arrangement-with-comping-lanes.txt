@@ -8,10 +8,12 @@
                             div [data-edge=end] @2736,784 6x65
                             div [data-fade=in] @1144,784 8x6
                             div [data-fade=out] @2734,784 8x6
+                            div [data-waveform=1024] @1144,796 1598x53
                             div [] @1144,784 1600x13 "Vocal Verse take 1"
                           div [data-item=1002 data-item-name=Vocal Verse take 2 data-selected=false] @1143,783 1600x67
                             div [data-edge=start] @1144,784 6x65
                             div [data-edge=end] @2736,784 6x65
                             div [data-fade=in] @1144,784 8x6
                             div [data-fade=out] @2734,784 8x6
+                            div [data-waveform=1024] @1144,796 1598x53
                             div [] @1144,784 1600x13 "Vocal Verse take 2"
