@@ -94,9 +94,10 @@ fn processing_allocates_nothing_while_the_document_changes() {
 
 /// What one message costs on the real-time thread: a block of 256 frames
 /// holding 32 notes (64 messages, the most one port holds), run many times.
-/// Prints the number; the bound only catches a gross regression (an
-/// unoptimised build on a busy machine stays far under it).
+/// Prints the number; the bound only catches a gross regression. A speed is
+/// the machine's, so it's run on purpose, not by `cargo test`.
 #[test]
+#[ignore = "a speed, not a behaviour: run in release on an idle machine, `cargo test --release -p midi-item-player --test no_alloc a_message -- --ignored --nocapture`"]
 fn a_message_costs_well_under_a_microsecond() {
     let (controller, mut processor) = MidiItemPlayer::pair();
     let format = Format {

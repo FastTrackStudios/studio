@@ -1,11 +1,18 @@
 //! Step 2's baselines (PERF.md): a generated project of 16 tracks, three
 //! minutes long, rendered offline, with every processor's meter printed.
 //! Ignored by `just test` (it renders three minutes and writes 8 MB of
-//! media); run it on purpose:
+//! media); run it on purpose, in the release profile, on a machine doing
+//! nothing else:
 //!
 //! ```sh
-//! cargo test -p studio-engine --test perf -- --ignored --nocapture
+//! cargo test --release -p studio-engine --test perf -- --ignored --nocapture
 //! ```
+//!
+//! It's also where "no block over its budget" is claimed: real timings are
+//! this machine's speed, so they're asserted here, with the machine named in
+//! PERF.md, and never in `cargo test` (where a debug build on a busy machine
+//! makes them noise). The rule that counts a block over is tested with given
+//! numbers in `tests/graph/meters.rs`.
 
 use std::time::Instant;
 
@@ -95,6 +102,13 @@ fn a_sixteen_track_three_minute_project_renders() {
             entry.2 + s.mean_micros,
             entry.3.max(s.max_micros),
         );
+    }
+    // The bound: in the release profile, rendering offline, no processor's
+    // block takes longer than the block lasts (PERF.md records the machine).
+    if !cfg!(debug_assertions) {
+        for meter in engine.meters().iter().filter(|meter| meter.name != "wake-up lateness") {
+            assert_eq!(meter.stats.over_budget, 0, "{} ({:?}) over budget: {:?}", meter.name, meter.node, meter.stats);
+        }
     }
     for (name, (count, load, mean, longest)) in seen.iter().filter(|(_, (count, ..))| *count > 1) {
         println!(

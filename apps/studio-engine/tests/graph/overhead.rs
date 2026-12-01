@@ -26,6 +26,7 @@ impl Processor for Empty {
 }
 
 #[test]
+#[ignore = "a speed, not a behaviour: run in release on an idle machine, `cargo test --release -p studio-engine --test graph overhead -- --ignored --nocapture` (the benchmark is benches/overhead.rs; PERF.md has the numbers)"]
 fn the_graph_costs_little_per_processor_per_block() {
     const NODES: usize = 100;
     const BLOCKS: u32 = 2_000;

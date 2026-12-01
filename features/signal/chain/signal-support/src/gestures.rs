@@ -151,13 +151,19 @@ impl FootswitchEngine {
     /// gesture press returns nothing — its Tap/Hold comes on release or via
     /// [`poll_holds`](Self::poll_holds)).
     pub fn on_cc(&mut self, map: &FootswitchMap, cc: u8, value: u8) -> Option<FootswitchAction> {
+        self.on_cc_at(map, cc, value, Instant::now())
+    }
+
+    /// [`on_cc`](Self::on_cc) at `now`: time as a parameter, for whoever
+    /// replays or tests gestures.
+    pub fn on_cc_at(&mut self, map: &FootswitchMap, cc: u8, value: u8, now: Instant) -> Option<FootswitchAction> {
         let gesture = map.tap_ccs.iter().position(|c| *c == u32::from(cc));
         let direct = map
             .direct
             .iter()
             .find(|(dc, _)| *dc == u32::from(cc))
             .map(|(_, slot)| *slot);
-        self.edge(gesture, direct, value > 0)
+        self.edge(gesture, direct, value > 0, now)
     }
 
     /// Feed one note: `down` for Note On, `false` for Note Off (a Note On at
@@ -169,8 +175,13 @@ impl FootswitchEngine {
         note: u8,
         down: bool,
     ) -> Option<FootswitchAction> {
+        self.on_note_at(map, note, down, Instant::now())
+    }
+
+    /// [`on_note`](Self::on_note) at `now`.
+    pub fn on_note_at(&mut self, map: &FootswitchMap, note: u8, down: bool, now: Instant) -> Option<FootswitchAction> {
         let gesture = map.tap_notes.iter().position(|n| *n == u32::from(note));
-        self.edge(gesture, None, down)
+        self.edge(gesture, None, down, now)
     }
 
     /// Whether the switch `note` maps to is down — for resolving a Note On at
@@ -192,6 +203,7 @@ impl FootswitchEngine {
         gesture: Option<usize>,
         direct: Option<u32>,
         down: bool,
+        now: Instant,
     ) -> Option<FootswitchAction> {
         let idx = gesture.or_else(|| direct.map(|s| self.switches + s as usize))?;
         let idx = idx.min(self.cc_down.len().saturating_sub(1));
@@ -212,7 +224,7 @@ impl FootswitchEngine {
                         continue;
                     };
                     let with = self.down.get(partner).copied().flatten();
-                    if with.is_some_and(|t| t.elapsed() <= CHORD_WINDOW) {
+                    if with.is_some_and(|t| now.saturating_duration_since(t) <= CHORD_WINDOW) {
                         for x in [sw, partner] {
                             self.chorded[x] = true;
                             self.hold_fired[x] = true;
@@ -224,7 +236,7 @@ impl FootswitchEngine {
                     }
                 }
                 if self.chorded[sw] {
-                    self.down[sw] = Some(Instant::now());
+                    self.down[sw] = Some(now);
                     return None;
                 }
             }
@@ -240,7 +252,7 @@ impl FootswitchEngine {
             Some(sw) if sw < self.switches && self.momentary[sw] => {
                 // Held-only: the press is the action, the release undoes it.
                 if down {
-                    self.down[sw] = Some(Instant::now());
+                    self.down[sw] = Some(now);
                     self.hold_fired[sw] = true; // no hold for a momentary
                     Some(FootswitchAction::Press(sw))
                 } else {
@@ -250,11 +262,11 @@ impl FootswitchEngine {
             }
             Some(sw) if sw < self.switches => {
                 if down {
-                    self.down[sw] = Some(Instant::now());
+                    self.down[sw] = Some(now);
                     self.hold_fired[sw] = false;
                     None
                 } else {
-                    let held_for = self.down[sw].map(|t| t.elapsed());
+                    let held_for = self.down[sw].map(|t| now.saturating_duration_since(t));
                     let tapped = !self.hold_fired[sw];
                     self.down[sw] = None;
                     if tapped && self.long[sw] && held_for.is_some_and(|d| d >= self.hold) {
@@ -271,6 +283,12 @@ impl FootswitchEngine {
     /// Fire due holds — call once per pump tick. Each returned `Hold(i)`
     /// fires at most once per press.
     pub fn poll_holds(&mut self) -> Vec<FootswitchAction> {
+        self.poll_holds_at(Instant::now())
+    }
+
+    /// [`poll_holds`](Self::poll_holds) at `now`.
+    pub fn poll_holds_at(&mut self, now: Instant) -> Vec<FootswitchAction> {
+        let since = |t: Instant| now.saturating_duration_since(t);
         let mut fired = std::mem::take(&mut self.pending);
         for &(a, b) in &self.chords {
             let (Some(ta), Some(tb)) = (self.down[a], self.down[b]) else {
@@ -279,7 +297,7 @@ impl FootswitchEngine {
             if self.chorded[a]
                 && self.chorded[b]
                 && !self.chord_fired.contains(&(a, b))
-                && ta.elapsed().min(tb.elapsed()) >= CHORD_HOLD
+                && since(ta).min(since(tb)) >= CHORD_HOLD
             {
                 self.chord_fired.push((a, b));
                 fired.push(FootswitchAction::Chord(a, b));
@@ -289,11 +307,11 @@ impl FootswitchEngine {
             if let Some(t) = self.down[sw] {
                 if self.long[sw] {
                     // Its hold comes on release; only the long hold fires here.
-                    if !self.hold_fired[sw] && t.elapsed() >= self.long_hold {
+                    if !self.hold_fired[sw] && since(t) >= self.long_hold {
                         self.hold_fired[sw] = true;
                         fired.push(FootswitchAction::LongHold(sw));
                     }
-                } else if !self.hold_fired[sw] && t.elapsed() >= self.hold {
+                } else if !self.hold_fired[sw] && since(t) >= self.hold {
                     self.hold_fired[sw] = true;
                     fired.push(FootswitchAction::Hold(sw));
                 }
@@ -417,42 +435,46 @@ mod tests {
 
     #[test]
     fn a_long_hold_switch_holds_on_release_and_long_holds_when_held_on() {
+        // Time is a parameter: the test moves its own clock, no sleeping.
+        let mut now = Instant::now();
         let m = map();
         let mut e = FootswitchEngine::new(5, 5, Duration::from_millis(0));
         e.set_long_hold(2, Duration::from_millis(40));
         // Past the hold, released before the long hold: its Hold, on release.
-        assert_eq!(e.on_note(&m, 3, true), None);
-        assert_eq!(e.poll_holds(), Vec::new(), "no hold while still down");
-        assert_eq!(e.on_note(&m, 3, false), Some(FootswitchAction::Hold(2)));
+        assert_eq!(e.on_note_at(&m, 3, true, now), None);
+        assert_eq!(e.poll_holds_at(now), Vec::new(), "no hold while still down");
+        assert_eq!(e.on_note_at(&m, 3, false, now), Some(FootswitchAction::Hold(2)));
         // Held on past the long hold: LongHold, and nothing on release.
-        assert_eq!(e.on_note(&m, 3, true), None);
-        std::thread::sleep(Duration::from_millis(50));
-        assert_eq!(e.poll_holds(), vec![FootswitchAction::LongHold(2)]);
-        assert_eq!(e.on_note(&m, 3, false), None);
+        assert_eq!(e.on_note_at(&m, 3, true, now), None);
+        now += Duration::from_millis(50);
+        assert_eq!(e.poll_holds_at(now), vec![FootswitchAction::LongHold(2)]);
+        assert_eq!(e.on_note_at(&m, 3, false, now), None);
         // A quick tap is still a tap.
         let mut e = FootswitchEngine::new(5, 5, Duration::from_millis(500));
         e.set_long_hold(2, Duration::from_secs(2));
-        assert_eq!(e.on_note(&m, 3, true), None);
-        assert_eq!(e.on_note(&m, 3, false), Some(FootswitchAction::Tap(2)));
+        assert_eq!(e.on_note_at(&m, 3, true, now), None);
+        assert_eq!(e.on_note_at(&m, 3, false, now), Some(FootswitchAction::Tap(2)));
     }
 
     #[test]
     fn two_switches_pressed_together_and_held_make_a_chord_and_nothing_else() {
+        // Time is a parameter: the test moves its own clock, no sleeping.
+        let mut now = Instant::now();
         let m = map();
         let mut e = engine();
         e.add_chord(3, 4);
-        assert_eq!(e.on_note(&m, 4, true), None);
-        assert_eq!(e.on_note(&m, 5, true), None);
-        assert_eq!(e.poll_holds(), Vec::new(), "not yet held");
-        std::thread::sleep(CHORD_HOLD + Duration::from_millis(20));
-        assert_eq!(e.poll_holds(), vec![FootswitchAction::Chord(3, 4)]);
-        assert_eq!(e.poll_holds(), Vec::new(), "once per press");
+        assert_eq!(e.on_note_at(&m, 4, true, now), None);
+        assert_eq!(e.on_note_at(&m, 5, true, now), None);
+        assert_eq!(e.poll_holds_at(now), Vec::new(), "not yet held");
+        now += CHORD_HOLD + Duration::from_millis(20);
+        assert_eq!(e.poll_holds_at(now), vec![FootswitchAction::Chord(3, 4)]);
+        assert_eq!(e.poll_holds_at(now), Vec::new(), "once per press");
         // Neither taps on the way up, nor holds.
-        assert_eq!(e.on_note(&m, 4, false), None);
-        assert_eq!(e.on_note(&m, 5, false), None);
+        assert_eq!(e.on_note_at(&m, 4, false, now), None);
+        assert_eq!(e.on_note_at(&m, 5, false, now), None);
         // Afterwards each is its own switch again.
-        assert_eq!(e.on_note(&m, 4, true), None);
-        assert_eq!(e.on_note(&m, 4, false), Some(FootswitchAction::Tap(3)));
+        assert_eq!(e.on_note_at(&m, 4, true, now), None);
+        assert_eq!(e.on_note_at(&m, 4, false, now), Some(FootswitchAction::Tap(3)));
     }
 
     #[test]
@@ -478,12 +500,14 @@ mod tests {
 
     #[test]
     fn switches_pressed_apart_are_not_a_chord() {
+        // Time is a parameter: the test moves its own clock, no sleeping.
+        let mut now = Instant::now();
         let (m, mut e) = (map(), engine());
         e.add_chord(3, 4);
-        assert_eq!(e.on_note(&m, 4, true), None);
-        std::thread::sleep(CHORD_WINDOW + Duration::from_millis(30));
-        assert_eq!(e.on_note(&m, 5, true), None);
-        assert_eq!(e.on_note(&m, 5, false), Some(FootswitchAction::Tap(4)));
+        assert_eq!(e.on_note_at(&m, 4, true, now), None);
+        now += CHORD_WINDOW + Duration::from_millis(30);
+        assert_eq!(e.on_note_at(&m, 5, true, now), None);
+        assert_eq!(e.on_note_at(&m, 5, false, now), Some(FootswitchAction::Tap(4)));
     }
 
     #[test]

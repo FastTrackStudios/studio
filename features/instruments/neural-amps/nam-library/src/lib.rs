@@ -669,9 +669,9 @@ mod tests {
     }
 
     /// Generate pack skeletons from the real NAM Captures directory.
-    /// Run with: `cargo test -p nam-manager -- --ignored generate_real_packs --nocapture`
+    /// Run with: `cargo test -p nam-library -- --ignored generate_real_packs --nocapture`
     #[test]
-    #[ignore]
+    #[ignore = "a tool, not a test: writes pack skeletons from the owner's NAM Captures folder (hard-coded macOS paths, private data)"]
     fn generate_real_packs() {
         let source = std::path::Path::new("/Users/codywright/Music/Audiohaven/NAM Captures");
         if !source.exists() {

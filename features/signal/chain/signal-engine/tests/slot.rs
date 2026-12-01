@@ -136,13 +136,16 @@ fn nothing_is_allocated_on_the_audio_thread_while_another_thread_sets_the_slot()
     let turner = {
         let (slot, done) = (slot.clone(), done.clone());
         thread::spawn(move || {
-            let mut k = 0_u32;
+            let (mut k, mut turns) = (0_u32, 0_u64);
             while !done.load(Ordering::Relaxed) {
-                slot.set_all([(k % count, Normalized::new(f64::from(k % 10) / 10.0)), ((k * 7) % count, Normalized::new(0.3))]);
+                // Wrapping: how many turns this makes depends on how long the
+                // audio side takes (a loaded machine reached u32::MAX / 7).
+                slot.set_all([(k % count, Normalized::new(f64::from(k % 10) / 10.0)), (k.wrapping_mul(7) % count, Normalized::new(0.3))]);
                 slot.collect();
-                k += 1;
+                k = k.wrapping_add(1);
+                turns += 1;
             }
-            k
+            turns
         })
     };
     let mut rig = Rig::new(&processor, &FORMAT);

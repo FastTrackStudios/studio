@@ -183,7 +183,7 @@ fn run_detector(audio: &Audio, threshold_db: f64, sc_hpf_freq: f64) -> Vec<Trigg
 // ── Tests ───────────────────────────────────────────────────────────
 
 #[test]
-#[ignore]
+#[ignore = "needs the RomanStyx_SevenFeel multitrack WAVs in ~/Downloads/RomanStyx_SevenFeel (private recordings, not in the repo): `cargo test -p drum-trigger-dsp --test drum_material -- --ignored` with them there"]
 fn kick_detection_finds_all_hits() {
     let Some(audio) = load_wav("01_KickIn.wav") else {
         return;
@@ -202,7 +202,7 @@ fn kick_detection_finds_all_hits() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "needs the RomanStyx_SevenFeel multitrack WAVs in ~/Downloads/RomanStyx_SevenFeel (private recordings, not in the repo): `cargo test -p drum-trigger-dsp --test drum_material -- --ignored` with them there"]
 fn kick_detection_no_false_triggers_on_snare() {
     let Some(audio) = load_wav("03_SnareUp.wav") else {
         return;
@@ -218,7 +218,7 @@ fn kick_detection_no_false_triggers_on_snare() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "needs the RomanStyx_SevenFeel multitrack WAVs in ~/Downloads/RomanStyx_SevenFeel (private recordings, not in the repo): `cargo test -p drum-trigger-dsp --test drum_material -- --ignored` with them there"]
 fn kick_velocity_distribution() {
     let Some(audio) = load_wav("01_KickIn.wav") else {
         return;
@@ -252,7 +252,7 @@ fn kick_velocity_distribution() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "needs the RomanStyx_SevenFeel multitrack WAVs in ~/Downloads/RomanStyx_SevenFeel (private recordings, not in the repo): `cargo test -p drum-trigger-dsp --test drum_material -- --ignored` with them there"]
 fn kick_retrigger_spacing() {
     let Some(audio) = load_wav("01_KickIn.wav") else {
         return;
@@ -285,7 +285,7 @@ fn kick_retrigger_spacing() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "needs the RomanStyx_SevenFeel multitrack WAVs in ~/Downloads/RomanStyx_SevenFeel (private recordings, not in the repo): `cargo test -p drum-trigger-dsp --test drum_material -- --ignored` with them there"]
 fn kick_replacement_output_finite() {
     let Some(audio) = load_wav("01_KickIn.wav") else {
         return;
@@ -328,7 +328,7 @@ fn kick_replacement_output_finite() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "needs the RomanStyx_SevenFeel multitrack WAVs in ~/Downloads/RomanStyx_SevenFeel (private recordings, not in the repo): `cargo test -p drum-trigger-dsp --test drum_material -- --ignored` with them there"]
 fn kick_in_vs_kick_out_hit_count() {
     let Some(kick_in) = load_wav("01_KickIn.wav") else {
         return;
