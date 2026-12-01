@@ -356,6 +356,7 @@ tempo-detect = { path = "features/project/tempo/tempo-detect" }
 tempo-map = { path = "features/project/tempo/tempo-map" }
 test-plugins = { path = "features/engine/plugin-hosting/test-plugins" }
 theme = { path = "features/ui/kit/theme" }
+theme-widget = { path = "features/ui/kit/theme-widget" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
 timebase = { path = "features/project/tempo/timebase" }

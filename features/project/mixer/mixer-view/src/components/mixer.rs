@@ -106,6 +106,9 @@ pub fn MixerPanel(
             // Channel strips — horizontal scroll
             div {
                 class: "flex-1 overflow-x-auto overflow-y-hidden",
+                // The strips' height: the panel's, less its header (each
+                // strip is laid out to it, so no measuring).
+                style: "flex:1 1 0; min-height:0;",
                 // The same measurement arrange_view takes: the strips are
                 // drawn — and collapsed — at the row's real height, not at
                 // a number chosen before the dock existed.
@@ -136,9 +139,9 @@ pub fn MixerPanel(
                         }
                     });
                 },
-                div { class: "flex h-full",
+                div { class: "flex h-full", style: "display:flex; height:100%;",
                     for (i, track) in track_list.iter().enumerate() {
-                        div { key: "{track.guid}", style: "display:flex; flex-direction:column; flex:0 0 auto;",
+                        div { key: "{track.guid}", style: "display:flex; flex-direction:column; flex:0 0 auto; height:100%;",
                         // The track's effects above its strip, REAPER's MCP FX
                         // list: a slot opens its embedded face where the app
                         // registered one (the chain editor's strip form).
@@ -205,7 +208,7 @@ pub fn ChannelStripPreview(
             .unwrap_or_default()
     });
     rsx! {
-        div { "data-testid": "mcp-{guid}", style: "display:flex;flex-direction:column;flex:0 0 auto;",
+        div { "data-testid": "mcp-{guid}", style: "display:flex; flex-direction:column; flex:0 0 auto; height:100%;",
             if let Some(step) = step {
                 div {
                     style: "position:relative; width:{width}px; height:{STEP_H}px; line-height:0;",

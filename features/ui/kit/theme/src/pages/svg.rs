@@ -13,7 +13,7 @@
 use std::fmt::Write as _;
 
 use frame::theme::runtime::{Canvas, TextAlign, TextRun};
-use kurbo::{Affine, BezPath, Rect, RoundedRect, Shape as _, Stroke};
+use kurbo::{Affine, BezPath, RoundedRect, Shape as _, Stroke};
 use peniko::{Brush, Color, Fill};
 
 /// An SVG being written.
@@ -310,6 +310,7 @@ pub fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kurbo::Rect;
 
     #[test]
     fn numbers_are_short_and_never_minus_zero() {

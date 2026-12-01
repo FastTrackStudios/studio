@@ -20,7 +20,8 @@ blitz-dom.workspace = true
 # Inner HTML (the pages a view hosts are SVG markup): the parser the app's window has.
 blitz-html.workspace = true
 blitz-traits.workspace = true
-blitz-paint.workspace = true
+# Custom widgets painted (a page Frame paints into the scene), as the window's dioxus-native does.
+blitz-paint = { workspace = true, features = ["custom-widget"] }
 anyrender.workspace = true
 anyrender_vello_cpu.workspace = true
 # Scripts and the gallery are Styx, like the project's other text formats.

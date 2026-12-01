@@ -10093,6 +10093,7 @@ dependencies = [
  "project",
  "strip-art",
  "theme",
+ "theme-widget",
  "timeline",
  "tracing",
  "track",
@@ -17534,6 +17535,21 @@ dependencies = [
  "peniko 0.6.1",
  "thiserror 2.0.21",
  "tw_merge",
+]
+
+[[package]]
+name = "theme-widget"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "fontique 0.12.0",
+ "frame",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "theme",
 ]
 
 [[package]]
