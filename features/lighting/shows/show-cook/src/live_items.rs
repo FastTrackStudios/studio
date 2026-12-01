@@ -52,6 +52,8 @@ struct State {
     speeds: SpeedMasters,
     /// The lighting items, each read.
     items: Vec<(Item, LightingItem)>,
+    /// A cue taken by hand (GO, back, go to), over every clip.
+    hand: Option<HandTake>,
     /// Every clip that can play, by item and path.
     clips: Vec<Prepared>,
     silent: bool,
@@ -65,6 +67,17 @@ pub struct ItemLights {
     frame: Frame,
 }
 
+/// A cue of the show taken by hand, played on wall time over the items
+/// (the `show` contract's "hand and timeline": it takes over what it sets,
+/// a dimmer is the higher of it and what's under it).
+#[derive(Clone)]
+struct HandTake {
+    cue: (show::CueListId, show::CueId),
+    player: CuePlayer,
+    /// Seconds since it was taken, on wall time.
+    elapsed: f32,
+}
+
 /// What [`ItemLights::build`] plays.
 pub struct PlayingItems<'s> {
     pub stage: Arc<Stage>,
@@ -75,6 +88,8 @@ pub struct PlayingItems<'s> {
     pub tempo: &'s TempoMap,
     pub rate: SampleRate,
     pub hz: u32,
+    /// The cue taken by hand, if one is (list, cue): played over the items.
+    pub hand: Option<(show::CueListId, show::CueId)>,
 }
 
 /// One contribution found in a frame: its clip, where in its content it
@@ -94,13 +109,25 @@ impl ItemLights {
     /// (found by evaluating a spread of them here, on a copy).
     #[must_use]
     pub fn build(playing: &PlayingItems<'_>) -> ItemLights {
-        let PlayingItems { stage, lists, items, tempo, rate, hz } = playing;
+        let PlayingItems { stage, lists, items, tempo, rate, hz, hand } = playing;
         let items: Vec<(Item, LightingItem)> = items
             .iter()
             .filter(|item| item.kind == lighting_item::KIND)
             .filter_map(|item| LightingItem::from_data(&item.data).map(|read| (item.clone(), read)))
             .collect();
         let clips = prepare(stage, lists, &items, tempo);
+        let hand = hand.and_then(|(list, cue)| {
+            let taken = lists.get(&list)?.iter().find(|(id, _)| *id == cue)?.1.clone();
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            let bpm = tempo.tempo_at(Seconds(0.0)) as f32;
+            let mut speeds = default_speeds();
+            speeds.insert("Song".to_string(), bpm);
+            let show = stage.show(&speeds);
+            let mut player = CuePlayer::new(vec![taken]);
+            player.go(&show);
+            player.prepare(&show);
+            Some(HandTake { cue: (list, cue), player, elapsed: 0.0 })
+        });
         let end = items.iter().map(|(item, _)| item.end()).fold(0.0, f64::max);
         let state = State {
             stage: stage.clone(),
@@ -111,6 +138,7 @@ impl ItemLights {
             speeds: default_speeds(),
             items,
             clips,
+            hand,
             silent: false,
         };
         let frame = Frame::new(&stage.table.universes());
@@ -146,6 +174,7 @@ impl ItemLights {
             speeds: default_speeds(),
             items: Vec::new(),
             clips: Vec::new(),
+            hand: None,
             silent: true,
         };
         ItemLights {
@@ -164,6 +193,12 @@ impl ItemLights {
     /// Work out timeline frame `k` (its state at the last sample of its
     /// span). Allocates nothing.
     pub fn evaluate(&mut self, k: u64) -> &Frame {
+        self.evaluate_with(k, 0.0)
+    }
+
+    /// [`ItemLights::evaluate`], a hand take run on by `wall_dt` seconds of
+    /// wall time first (its fades go on while the transport stands still).
+    pub fn evaluate_with(&mut self, k: u64, wall_dt: f32) -> &Frame {
         if self.state.silent {
             return &self.frame;
         }
@@ -178,6 +213,7 @@ impl ItemLights {
             speeds,
             items,
             clips,
+            hand,
             ..
         } = &mut self.state;
         let at = seconds_of(k, *rate, *hz);
@@ -262,6 +298,23 @@ impl ItemLights {
                 intents.extend(own.into_iter().filter(|(chan, _)| plays(chan)));
             }
         }
+        // The hand take, over everything: the latest for what it sets, the
+        // higher of the two for a dimmer.
+        if let Some(hand) = hand.as_mut() {
+            hand.elapsed += wall_dt.max(0.0);
+            hand.player.set_elapsed(hand.elapsed);
+            hand.player.set_clock(clock);
+            let (values, own) = hand.player.output_in(&show, &none, &floor);
+            for (key, value) in values {
+                if key.1 == Attribute::Dimmer {
+                    let slot = out.entry(key).or_insert(value);
+                    *slot = slot.max(value);
+                } else {
+                    out.insert(key, value);
+                }
+            }
+            intents.extend(own);
+        }
         for (key, value) in defaults.get() {
             out.entry(key.clone()).or_insert(*value);
         }
@@ -284,13 +337,21 @@ impl ItemLights {
 
 impl crate::tick::Evaluate for ItemLights {
     type Hand = ();
-    fn evaluate(&mut self, k: u64, _wall_dt: f32) -> &Frame {
-        ItemLights::evaluate(self, k)
+    fn evaluate(&mut self, k: u64, wall_dt: f32) -> &Frame {
+        ItemLights::evaluate_with(self, k, wall_dt)
     }
     fn rate_hz(&self) -> (u32, u32) {
         (self.state.rate.hz(), self.state.hz)
     }
-    fn carry_from(&mut self, _older: &mut Self) {}
+    /// A new build keeps the hand take's place in its fade when it's the
+    /// same cue (an edit while it fades doesn't start it again).
+    fn carry_from(&mut self, older: &mut Self) {
+        if let (Some(new), Some(old)) = (self.state.hand.as_mut(), older.state.hand.as_ref())
+            && new.cue == old.cue
+        {
+            new.elapsed = old.elapsed;
+        }
+    }
     fn take_hand(&mut self, (): &mut ()) {}
     fn silent(&self) -> bool {
         self.state.silent

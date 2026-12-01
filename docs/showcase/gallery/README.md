@@ -108,6 +108,38 @@ Every shot is made by `just gallery` (the shots are `apps/showcase/gallery.styx`
 |---|---|---|---|---|
 | ![Cue editor (studio)](studio/cue-editor.png) | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
 
+## Signal
+
+### Signal, played live
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+
+### A chain played live
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+
+### An amp head and its cabinet
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![An amp head and its cabinet (studio)](studio/an-amp-head-and-its-cabinet.png) | ![An amp head and its cabinet (ableton)](ableton/an-amp-head-and-its-cabinet.png) | ![An amp head and its cabinet (ableton-light)](ableton-light/an-amp-head-and-its-cabinet.png) | ![An amp head and its cabinet (pro-tools)](pro-tools/an-amp-head-and-its-cabinet.png) | ![An amp head and its cabinet (pro-tools-classic)](pro-tools-classic/an-amp-head-and-its-cabinet.png) |
+
+### A pedalboard
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![A pedalboard (studio)](studio/a-pedalboard.png) | ![A pedalboard (ableton)](ableton/a-pedalboard.png) | ![A pedalboard (ableton-light)](ableton-light/a-pedalboard.png) | ![A pedalboard (pro-tools)](pro-tools/a-pedalboard.png) | ![A pedalboard (pro-tools-classic)](pro-tools-classic/a-pedalboard.png) |
+
+### A rack
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![A rack (studio)](studio/a-rack.png) | ![A rack (ableton)](ableton/a-rack.png) | ![A rack (ableton-light)](ableton-light/a-rack.png) | ![A rack (pro-tools)](pro-tools/a-rack.png) | ![A rack (pro-tools-classic)](pro-tools-classic/a-rack.png) |
+
 ## Transport
 
 ### Transport and progress

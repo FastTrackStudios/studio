@@ -4,16 +4,18 @@
                             div [data-edge=end] @1936,1017 6x65
                             div [data-fade=in] @344,1017 8x6
                             div [data-fade=out] @1934,1017 8x6
-                            div [data-light-clip=Blue wash data-light-lane=1] @344,1030 400x16
-                              div [] @348,1031 41x16 "Blue wash"
-                            div [data-light-clip=Red data-light-lane=1] @744,1030 400x16
-                              div [] @748,1031 17x16 "Red"
-                            div [data-light-clip=Amber data-light-lane=1] @1144,1030 400x16
-                              div [] @1148,1031 27x16 "Amber"
-                            div [data-light-clip=Blue wash data-light-lane=1] @1544,1030 400x16
-                              div [] @1548,1031 41x16 "Blue wash"
-                            div [data-light-clip=Sweep left data-light-lane=2] @344,1048 800x15
-                              div [] @348,1049 42x15 "Sweep left"
-                            div [data-light-clip=Sweep right data-light-lane=2] @1144,1048 800x15
-                              div [] @1148,1049 47x15 "Sweep right"
+                            div [data-light-clip=Blue wash data-light-lane=1] @344,1030 400x11
+                              div [] @348,1031 41x11 "Blue wash"
+                            div [data-light-clip=Red data-light-lane=1] @744,1030 400x11
+                              div [] @748,1031 17x11 "Red"
+                            div [data-light-clip=Amber data-light-lane=1] @1144,1030 400x11
+                              div [] @1148,1031 27x11 "Amber"
+                            div [data-light-clip=Blue wash data-light-lane=1] @1544,1030 400x11
+                              div [] @1548,1031 41x11 "Blue wash"
+                            div [data-light-clip=Sweep left data-light-lane=2] @344,1043 800x12
+                              div [] @348,1044 42x12 "Sweep left"
+                            div [data-light-clip=Sweep right data-light-lane=2] @1144,1043 800x12
+                              div [] @1148,1044 47x12 "Sweep right"
+                            div [data-light-clip=Sky data-light-lane=4] @344,1070 1600x11
+                              div [] @348,1071 15x11 "Sky"
                             div [] @344,1017 1600x13 "Lighting"

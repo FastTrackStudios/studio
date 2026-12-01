@@ -92,8 +92,12 @@ stage-picture.workspace = true
 stage-view.workspace = true
 lighting-item-view.workspace = true
 lighting-item.workspace = true
+show.workspace = true
 # The signal chain screen and the mixer strip's faces.
 signal-view.workspace = true
+# The engine's taps between a chain's blocks, read by the Signal panel (live.rs).
+render.workspace = true
+signal.workspace = true
 signal-view-model.workspace = true
 face.workspace = true
 face-form.workspace = true

@@ -15,6 +15,9 @@ fixture.workspace = true
 patch.workspace = true
 show.workspace = true
 lighting-item.workspace = true
+# A little of the default profile: its chase and named colours.
+lighting-data.workspace = true
+serde_json.workspace = true
 # The golden fixture's tracks' colours by the template's rules; the tempo fixture's key and chart.
 song-key.workspace = true
 song-chart.workspace = true

@@ -14,9 +14,9 @@ kind = "ui"
 # OpenSSL, which the dev shell does not carry yet.
 [features]
 default = ["saturate-ui", "saturate-viz"]
-# Its faces in the `face` kit's registry: the hand-made Frame faces of
-# `plugin-faces`, through its adapter (`registered::FACES`).
-faces = ["dep:face", "dep:face-form", "dep:plugin-faces"]
+# Its faces in the `face` kit's registry (`registered::FACES`), drawn by the
+# kit's hardware from the contract's parameters.
+faces = ["dep:face", "dep:face-form", "dep:dioxus"]
 saturate-ui = ["dep:crossbeam-channel", "dep:dioxus", "dep:fts-audio-ui"]
 saturate-viz = []
 saturate-native = ["saturate-ui", "dep:plugin-core", "plugin-core/fx-saturate", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-saturate", "dep:theme", "dep:atomic_float", "dep:eq-view", "eq-view/eq-ui", "eq-view/eq-native", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot"]
@@ -24,7 +24,6 @@ saturate-native = ["saturate-ui", "dep:plugin-core", "plugin-core/fx-saturate", 
 [dependencies]
 face = { workspace = true, optional = true }
 face-form = { workspace = true, optional = true }
-plugin-faces = { workspace = true, optional = true }
 # The saturator's profiles, rail and band count: the contract, not the DSP.
 saturation.workspace = true
 # Kept: the face draws each profile's transfer curve and harmonics by running
@@ -55,6 +54,7 @@ eq-view = { workspace = true, optional = true, default-features = false }
 fontique.workspace = true
 
 [dev-dependencies]
+dioxus-ssr.workspace = true
 parameters.workspace = true
 nice-plug.workspace = true
 serde_json.workspace = true

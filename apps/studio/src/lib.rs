@@ -19,6 +19,7 @@ pub mod devices;
 pub mod hub;
 pub mod keys;
 pub mod library;
+pub mod live;
 pub mod meter;
 pub mod presses;
 pub mod screen;

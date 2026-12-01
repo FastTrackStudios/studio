@@ -10,9 +10,10 @@
    3 actions
    1 alignment
    0 alignment-dsp
-  13 amp-sim
+  14 amp-sim
    7 amp-sim-dsp
    3 amp-sim-engine
+  10 amp-sim-view
    5 analysis
    0 analysis-dsp
   50 audio
@@ -63,7 +64,7 @@
   10 dmx
    3 dmx-artnet
    7 dmx-encode
-   7 dmx-out
+   8 dmx-out
    2 dmx-out-conformance
    2 dmx-out-fake
    3 dmx-outlet
@@ -93,8 +94,8 @@
    3 eq-engine
   13 eq-view
    4 event-dsp
-  18 face
-  21 face-form
+  19 face
+  22 face-form
    1 finale-import
   60 fixture
   22 fts-audio-ui
@@ -137,7 +138,7 @@
    7 light-playback
    9 light-show
    0 light-show-authoring
-  10 lighting-data
+  22 lighting-data
   25 lighting-item
    3 lighting-item-document
    3 lighting-item-player
@@ -181,7 +182,7 @@
   40 mix-variants
   51 mixer
   10 mixer-view
-  13 mixer-view-model
+  14 mixer-view-model
   25 modulation
   24 modulation-dsp
    3 modulation-engine
@@ -189,14 +190,14 @@
   12 multiband
    0 multiband-dsp
   31 music-catalog
-  17 nam
+  18 nam
    3 nam-engine
    0 nam-library
    0 nam-plugin-chunk
    3 null-device
    3 offline-device
    3 old-session
- 129 parameters
+ 130 parameters
   58 patch
    3 peak-store
    5 performance-meter
@@ -207,7 +208,7 @@
    4 placement-dsp
   20 plugin-core
   16 plugin-editor
-  17 plugin-faces
+  12 plugin-faces
   62 plugin-host
    2 plugin-host-conformance
    1 plugin-host-fake
@@ -338,7 +339,7 @@
    1 timeline-editing
    0 timeline-state
    9 timeline-view
-  11 timeline-view-model
+  12 timeline-view-model
  123 track
    2 track-conformance
    3 track-fader
@@ -371,7 +372,7 @@
    9 video-view
    0 view-bench
    0 view-bench-join
-  10 view-fixtures
+  11 view-fixtures
    8 view-shell
    5 view-test
   40 vocal-leveling

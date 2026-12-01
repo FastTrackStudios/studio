@@ -187,6 +187,8 @@ engine-readings.workspace = true
 chart-reader.workspace = true
 chart.workspace = true
 chart-editing.workspace = true
+# The cue list by hand: its rule (which cue GO takes).
+show.workspace = true
 # The chart beside a song, laid over it when it is prepared.
 chart-apply.workspace = true
 # Which MIDI items are music, for the chart derived from the song's notes.
@@ -236,6 +238,8 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# The live fixture: a riff, a capture and a cabinet made up (tests/signal_live.rs).
+view-fixtures.workspace = true
 # The chain editor's edits, run by name (tests/signal_view.rs).
 signal-view-model.workspace = true
 # Video items played with the fake decoder (tests/video_linked.rs).

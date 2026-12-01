@@ -515,10 +515,61 @@ fn lighting_actions() -> Vec<ProjectAction> {
             triggers: vec![Json("{\"at\":\"chorus\"}".into())],
         }
         .into(),
+        S::SetLibrary { library: library() }.into(),
+        P::SetBindings { bindings: bindings() }.into(),
         ItemAction::AddItem { item: lighting_item }.into(),
     ];
     actions.extend(edit.to_item_actions(&items).expect("a lane mutes").into_iter().map(ProjectAction::from));
     actions
+}
+
+/// A profile's playable part: an effect, a look, a beam preset, two named
+/// colours, the venue's palettes and its name.
+fn library() -> show::Library {
+    use show::Json;
+    show::Library {
+        name: "Ignition".into(),
+        effects: [("chase".to_owned(), Json("{\"steps\":4}".into()))].into(),
+        looks: [("warm".to_owned(), Json("{\"colour\":\"amber\"}".into()))].into(),
+        beams: [("tight".to_owned(), Json("{\"zoom\":0.1}".into()))].into(),
+        colours: vec![Json("{\"name\":\"Red\"}".into()), Json("{\"name\":\"Blue\"}".into())],
+        palettes: Some(Json("{\"colors\":[]}".into())),
+        ..show::Library::default()
+    }
+}
+
+/// A venue binding the profile's Wash role to the Front group, and its key
+/// light's focus point.
+fn bindings() -> patch::Bindings {
+    patch::Bindings {
+        roles: [("Wash".to_owned(), patch::Selection::Group("Front".into()))].into(),
+        focus: [("Key".to_owned(), "Riser".to_owned())].into(),
+        ..patch::Bindings::default()
+    }
+}
+
+/// The show's library and the patch's role bindings are stored (and read
+/// back) as set, and one undo takes each back.
+pub fn the_shows_library_and_the_patchs_bindings_are_stored_and_undone<P: Project>(new: impl Fn() -> P) {
+    let project = new();
+    project.execute_all(song().building_actions()).expect("a valid project builds");
+    let before = project.state();
+    project.execute(show::ShowAction::SetLibrary { library: library() }.into()).expect("a named library");
+    assert_eq!(project.state().show.library, library(), "the library as set");
+    project.execute(patch::PatchAction::SetBindings { bindings: bindings() }.into()).expect("named roles");
+    assert_eq!(project.state().patch.bindings(), &bindings(), "the bindings as set");
+    let mut fewer = library();
+    fewer.effects.clear();
+    project.execute(show::ShowAction::SetLibrary { library: fewer.clone() }.into()).expect("a smaller library");
+    assert_eq!(project.state().show.library, fewer, "an entry taken out is gone");
+    // Opened again from its building actions, and emptied by its clearing ones.
+    let state = project.state();
+    assert_eq!(ProjectState::default().apply_all(&state.building_actions()), Ok(state.clone()), "built again whole");
+    let cleared = state.apply_all(&state.clearing_actions()).expect("it clears");
+    assert!(cleared.show.library.is_empty() && cleared.patch.bindings().is_empty(), "cleared");
+    let undo = || project.execute(ProjectAction::History(HistoryAction::Undo));
+    assert_eq!((undo(), undo(), undo()), (Ok(()), Ok(()), Ok(())));
+    assert_eq!(project.state(), before, "each undone");
 }
 
 /// Track marks, a point of interest, the key (and a change of it, which
@@ -907,6 +958,11 @@ macro_rules! suite {
             #[test]
             fn a_grouped_gesture_and_a_recall_are_one_step() {
                 $crate::a_grouped_gesture_and_a_recall_are_one_step($new);
+            }
+
+            #[test]
+            fn the_shows_library_and_the_patchs_bindings_are_stored_and_undone() {
+                $crate::the_shows_library_and_the_patchs_bindings_are_stored_and_undone($new);
             }
         }
     };

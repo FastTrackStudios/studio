@@ -327,6 +327,9 @@ impl Action {
             | Action::Jobs(_)
             | Action::RenderAhead(_)
             | Action::AudioOutput(_)
+            | Action::DmxOutput(_)
+            | Action::DmxOutputRead(_)
+            | Action::Hand(_)
             | Action::MixRead(_)
             | Action::Edit(_)
             | Action::EditRead(_)
@@ -577,6 +580,12 @@ pub enum Refusal {
     AutomationItems(automation::AutomationItemError),
     #[error(transparent)]
     Effects(effect_chains::EffectsError),
+    /// A DMX output's (a bad universe, a rate DMX can't carry, …).
+    #[error(transparent)]
+    DmxOutput(dmx_out::OutputError),
+    /// The cue list by hand's: no cue to take there.
+    #[error(transparent)]
+    Hand(show::HandError),
     /// A setlist's or the library's (a song's refusal comes inside it).
     #[error(transparent)]
     Setlist(setlist::SetlistError),
@@ -684,6 +693,8 @@ from_errors!(
     PluginHost(plugin_host::PluginError),
     SetPlayback(set_playback::SetError),
     Effects(effect_chains::EffectsError),
+    DmxOutput(dmx_out::OutputError),
+    Hand(show::HandError),
     Setlist(setlist::SetlistError),
     Perform(setlist::PerformError),
     Account(account::AccountError),
@@ -854,7 +865,8 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         return Some(Permission::Edit);
     }
     // Playing a set is what everyone hears, as the transport is.
-    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") || is(contract, "perform") || is(contract, "video_capture") {
+    // The cue list by hand is what everyone sees, as the transport is what everyone hears.
+    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") || is(contract, "perform") || is(contract, "video_capture") || is(contract, "hand") {
         return Some(Permission::Transport);
     }
     // Opening or making a song replaces what everyone has open.
@@ -1113,6 +1125,7 @@ actions! {
         SetFocusPoint "set_focus_point" Changes,
         RemoveFocusPoint "remove_focus_point" Destroys,
         SetVenue "set_venue" Changes,
+        SetBindings "set_bindings" Changes,
     }
     Show("show", show::ShowAction, show::ShowAction) {
         RenameShow "rename_show" Changes,
@@ -1146,6 +1159,7 @@ actions! {
         RemovePart "remove_part" Destroys,
         SetEffectParam "set_effect_param" Changes,
         ReplaceCues "replace_cues" Destroys,
+        SetLibrary "set_library" Changes,
     }
     LightingItem("lighting_item", lighting_item::LightingItemAction, lighting_item::LightingItemAction) {
         EditLighting "edit_lighting" Changes,
@@ -1660,6 +1674,23 @@ actions! {
     }
     AudioOutput("audio_output", audio_device::OutputAction, audio_device::OutputAction) {
         ChooseOutput "choose_output" Changes,
+    }
+    DmxOutput("dmx_output", dmx_out::OutputAction, dmx_out::OutputAction) {
+        AddOutput "add_output" Changes,
+        ReplaceOutput "replace_output" Changes,
+        RemoveOutput "remove_output" Changes,
+        SetUniverseEnabled "set_universe_enabled" Changes,
+        SetEnabled "set_enabled" Changes,
+    }
+    Hand("hand", show::HandAction, show::HandAction) {
+        Go "go" Changes,
+        Back "back" Changes,
+        GoTo "go_to" Changes,
+        Release "release" Changes,
+    }
+    DmxOutputRead("dmx_output_read", dmx_out::OutputRead, dmx_out::OutputRead) {
+        ListOutputs "list_outputs" Reads,
+        OutputStatus "output_status" Reads,
     }
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,

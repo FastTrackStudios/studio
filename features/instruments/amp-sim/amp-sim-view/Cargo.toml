@@ -1,0 +1,20 @@
+[package]
+name = "amp-sim-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The amp's and the cabinet's faces: an amp head with its capture's trims, a speaker cabinet with its level, in every form factor"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+amp-sim.workspace = true
+dioxus.workspace = true
+face.workspace = true
+face-form.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true
+parameters.workspace = true

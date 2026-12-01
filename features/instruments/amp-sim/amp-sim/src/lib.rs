@@ -58,9 +58,41 @@ pub fn parameters() -> Vec<Parameter> {
     nam::parameters()
 }
 
+/// The cabinet on its own: Signal's `cab` block (`fts:cab`), an impulse
+/// response the block's asset names, played as it is, and its one control.
+/// Its ids and range are `signal-dsp`'s cab block's (`blocks/cab.rs`;
+/// `studio-engine`'s tests hold the two equal).
+pub mod cab {
+    use alloc::vec::Vec;
+
+    use parameters::{Parameter, Unit};
+
+    /// The processor id a block names it by.
+    pub const PROCESSOR: &str = "fts:cab";
+
+    /// Its parameters' ids.
+    pub mod id {
+        pub const LEVEL: &str = "level";
+    }
+
+    /// Its parameters: the level after the cabinet.
+    #[must_use]
+    pub fn parameters() -> Vec<Parameter> {
+        alloc::vec![Parameter::new(id::LEVEL, "Level", Unit::Decibels, -24.0, 24.0, 0.0)]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cabinet_has_its_level_and_nothing_else() {
+        let level = cab::parameters();
+        assert_eq!(level.len(), 1);
+        assert_eq!((level[0].min, level[0].max, level[0].default), (-24.0, 24.0, 0.0));
+        assert!(level[0].check().is_ok());
+    }
 
     #[test]
     fn its_parameters_are_the_amps_trims() {

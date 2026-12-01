@@ -55,6 +55,7 @@
 extern crate alloc;
 
 mod document;
+mod hand;
 pub mod store;
 mod time;
 mod timing;
@@ -69,6 +70,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use document::{Cue, CueId, CueList, CueListId, EffectPart, Finding, Json, Library, ListRestart, Part, Severity, ShowDocument};
+pub use hand::{HandAction, HandError, hand_schema};
 pub use store::StoreMode;
 pub use time::{Bars, Position};
 pub use timing::{
@@ -211,6 +213,10 @@ pub enum ShowAction {
     /// Replace a list's cues with generated ones (from the song map,
     /// `light-show-authoring`'s `generate`), keeping the list.
     ReplaceCues { list: CueListId, cues: Vec<Cue> },
+    /// Carry the profile's playable part (and the venue's palettes) in the
+    /// show: what it names, from now on, wherever it's opened. Refused when
+    /// an entry has no name.
+    SetLibrary { library: Library },
 }
 
 /// Why a show action was refused.
@@ -305,8 +311,12 @@ impl ShowDocument {
     }
 
     pub fn apply(&self, action: &ShowAction) -> Result<ShowDocument, ShowError> {
+        if let ShowAction::SetLibrary { library } = action {
+            return self.set_library(library);
+        }
         let mut next = self.clone();
         match action {
+            ShowAction::SetLibrary { .. } => unreachable!("taken above"),
             ShowAction::RenameShow { name } => next.name.clone_from(name),
             ShowAction::SetProfile { profile } => next.profile.clone_from(profile),
             ShowAction::SetShowVenue { venue } => next.venue.clone_from(venue),

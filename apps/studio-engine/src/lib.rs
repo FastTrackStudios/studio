@@ -510,6 +510,10 @@ struct Mix {
     /// The open live taps (`listen.open_live_tap`), each placed by
     /// `project_graph::place_taps` on every follow.
     taps: BTreeMap<project_graph::TapPlace, taps::Tapped>,
+    /// How many effects have been made, ever: one made again (a processor
+    /// changed, a chain run as one changed) counts again; a value moved
+    /// live doesn't.
+    made_effects: u64,
 }
 
 /// One effect node in the graph.
@@ -831,6 +835,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         input,
         inputs: BTreeMap::new(),
         taps: BTreeMap::new(),
+        made_effects: 0,
     }));
     // A peer no other engine has: two engines can share one session.
     let session = SessionHistory::new(session_history::fresh_peer());
@@ -1526,6 +1531,7 @@ impl Mix {
                     rate: self.rate,
                     max_frames: self.max_frames,
                 };
+                self.made_effects += 1;
                 let (processor, node) = match effects::make_caught(&block, hosting, making) {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
@@ -1772,6 +1778,34 @@ impl Engine {
             Action::AudioOutput(output) => self
                 .change_settings(device_settings::DeviceAction::Output(output.clone()))
                 .map(|settings| answer(serde_json::to_value(settings.output))),
+            // The cue list by hand: the cue the show's rule takes, played
+            // over every lighting item from the next frame.
+            Action::Hand(hand) => {
+                let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
+                let next = self.project.state().show.hand(lighting.hand(), *hand).map_err(Refusal::from)?;
+                lighting.take_hand(next);
+                Ok(answer(serde_json::to_value(next)))
+            }
+            // Where the lights go out (WIRING.md 2): refused as not served
+            // when no DMX output is configured.
+            Action::DmxOutput(output) => match self.dmx_out() {
+                Some(out) => {
+                    use dmx_out::DmxOut as _;
+                    out.execute(output.clone()).map(|()| None).map_err(Refusal::from)
+                }
+                None => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
+            },
+            Action::DmxOutputRead(read) => match (self.dmx_out(), read) {
+                (Some(out), dmx_out::OutputRead::ListOutputs) => {
+                    use dmx_out::DmxOut as _;
+                    Ok(answer(serde_json::to_value(out.outputs())))
+                }
+                (Some(out), dmx_out::OutputRead::OutputStatus) => {
+                    use dmx_out::DmxOut as _;
+                    Ok(answer(serde_json::to_value(out.status())))
+                }
+                (None, _) => Err(Refusal::Action(actions::ActionError::NotServed { name: action.name().to_string() })),
+            },
             Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::Chart(action) => self.execute(EngineAction::Chart(action.clone())).map(|()| None).map_err(Refusal::from),
@@ -2485,6 +2519,11 @@ impl Engine {
         self.session_folder()
             .and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))
             .unwrap_or_default()
+    }
+
+    /// The cue taken by hand over the lighting items, if one is.
+    pub fn hand(&self) -> Option<(show::CueListId, show::CueId)> {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.hand()
     }
 
     /// The lights as they leave the engine: every universe the lighting
@@ -3506,8 +3545,39 @@ impl Engine {
         })
     }
 
+    /// Offline only: from now on the inputs hear `channels` (one list of
+    /// samples per input, at the engine's rate), round and round, in place
+    /// of the loopback: an instrument at the inputs, so a track monitoring
+    /// its input plays through its chain live with no sound card.
+    pub fn play_at_inputs(&self, channels: Vec<Vec<f32>>) -> Result<(), RenderError> {
+        let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+        let Device::Offline(offline) = &mut *device else {
+            return Err(RenderError::NotOffline);
+        };
+        offline.hear(audio_device::fake::Microphone::looping(channels))?;
+        Ok(())
+    }
+
+    /// How many effects the engine has made, ever: what a change that
+    /// should move a value live (and not make its effect again) is held to.
+    pub fn effects_made(&self) -> u64 {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).made_effects
+    }
+
+    /// The signal presets the engine keeps (the user's and the factory's),
+    /// for a front end's list: what a save added is there at once.
+    pub fn presets(&self) -> signal::Presets {
+        use signal::PresetLibrary as _;
+        self.presets.lock().unwrap_or_else(PoisonError::into_inner).presets()
+    }
+
     fn render_part(&self, frames: u64, samples: &mut Vec<f32>) -> Result<(), RenderError> {
-        self.commit()?;
+        // Changes still waiting for the real-time side are taken by the
+        // blocks rendered now: refusing to render would wait for ever.
+        match self.commit() {
+            Ok(()) | Err(GraphError::Busy { .. }) => {}
+            Err(other) => return Err(other.into()),
+        }
         let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let Device::Offline(offline) = &mut *device else {
             return Err(RenderError::NotOffline);

@@ -18,6 +18,11 @@ pub struct Editor {
     pub cues: Vec<CueChip>,
     /// Where the playhead is in the item, beats from its start.
     pub at: f64,
+    /// The show's library: its palette's named colours, what a palette
+    /// clip's swatch recolours.
+    pub library: show::Library,
+    /// The cue taken by hand over the items, if one is (the engine says).
+    pub hand: Option<(CueListId, CueId)>,
 }
 
 /// One clip, as the editor lists it.
@@ -38,6 +43,11 @@ pub struct ClipRow {
     pub phase: f64,
     /// The cue it plays, when it plays one.
     pub cue: Option<(CueListId, CueId)>,
+    /// The palette colour it plays, when it plays one.
+    pub palette: Option<String>,
+    /// The library effects its cue runs (a chase), each its part's index in
+    /// the cue and its loop length in bars (its rate).
+    pub effects: Vec<(usize, String, f32)>,
     /// The playhead is inside it.
     pub playing: bool,
 }
@@ -60,6 +70,8 @@ pub struct CueChip {
 pub enum Change {
     Item(LightingItemAction),
     Show(Vec<ShowAction>),
+    /// The cue list by hand: GO, back, go to, release (the engine's).
+    Hand(show::HandAction),
 }
 
 /// A colour the editor offers: its name, its levels, and how it's drawn.
@@ -93,6 +105,28 @@ pub fn editor(project: &ProjectState, item: ItemId, now: f64) -> Option<Editor> 
         .values()
         .map(|clip| {
             let (name, colour, cue) = named(project, &clip.content);
+            let palette = match &clip.content {
+                ClipContent::Preset { kind: lighting_item::PresetKind::Colour, name } => Some(name.clone()),
+                _ => None,
+            };
+            let effects = match &clip.content {
+                ClipContent::Cue { list, cue } => project
+                    .show
+                    .cue(*list, *cue)
+                    .map(|found| {
+                        found
+                            .parts
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(index, part)| match part {
+                                show::Part::Effect(effect) => Some((index, effect.effect.clone(), bars_of(effect, &project.show.library))),
+                                _ => None,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
             ClipRow {
                 id: clip.id,
                 lane: clip.lane,
@@ -107,6 +141,8 @@ pub fn editor(project: &ProjectState, item: ItemId, now: f64) -> Option<Editor> 
                 speed: clip.speed,
                 phase: clip.phase,
                 cue,
+                palette,
+                effects,
                 playing: clip.start <= at && at < clip.start + clip.length,
             }
         })
@@ -126,7 +162,7 @@ pub fn editor(project: &ProjectState, item: ItemId, now: f64) -> Option<Editor> 
             })
         })
         .collect();
-    Some(Editor { item, lanes, clips, cues, at })
+    Some(Editor { item, lanes, clips, cues, at, library: project.show.library.clone(), hand: None })
 }
 
 /// What a clip plays, by name, in its cue's colour, and the cue.
@@ -190,6 +226,53 @@ pub fn colour(editor: &Editor, row: &ClipRow, swatch: &Swatch) -> Option<Change>
     }
     let appearance = Some(Appearance { color: swatch.css.into(), label: found.label.clone() });
     Some(Change::Show(vec![ShowAction::SetValues { list, cue, values }, ShowAction::SetCueAppearance { list, cue, appearance }]))
+}
+
+/// An effect part's loop length in bars: its own `bars` param, else the
+/// part's, else its recipe's in the library (`timing.measure`), else one.
+fn bars_of(effect: &show::EffectPart, library: &show::Library) -> f32 {
+    let recipe = || {
+        let json = library.effects.get(&effect.effect)?;
+        let value: serde_json::Value = serde_json::from_str(&json.0).ok()?;
+        value["timing"]["measure"].as_f64().map(|bars| bars as f32)
+    };
+    effect.params.get("bars").copied().or(effect.bars).or_else(recipe).unwrap_or(1.0)
+}
+
+/// The chase `row`'s cue runs made `factor` times as fast: its loop length
+/// in bars divided by `factor` (the cue's effect part's `bars`, as the cue
+/// engine reads it), kept within an eighth of a bar and 64 bars. None for a
+/// clip whose cue runs no effect.
+pub fn chase_rate(row: &ClipRow, factor: f32) -> Option<Change> {
+    let (list, cue) = row.cue?;
+    let (index, _, bars) = row.effects.first()?;
+    let value = ((bars / factor) * 1000.0).round() / 1000.0;
+    Some(Change::Show(vec![ShowAction::SetEffectParam { list, cue, index: *index, name: "bars".into(), value: value.clamp(0.125, 64.0) }]))
+}
+
+/// The palette colour `row` plays made `swatch`'s: the entry itself, so
+/// everything using it changes (`show::ShowAction::SetLibrary`, the whole
+/// library with that one colour's levels changed). None for a clip that
+/// plays no palette colour, or one the library doesn't name.
+pub fn palette(editor: &Editor, row: &ClipRow, swatch: &Swatch) -> Option<Change> {
+    let name = row.palette.as_ref()?;
+    let mut library = editor.library.clone();
+    let entry = library.colours.iter_mut().find(|json| serde_json::from_str::<serde_json::Value>(&json.0).is_ok_and(|v| v["name"].as_str() == Some(name)))?;
+    let mut colour: serde_json::Value = serde_json::from_str(&entry.0).ok()?;
+    let (red, green, blue) = swatch.rgb;
+    colour["red"] = serde_json::json!(red);
+    colour["green"] = serde_json::json!(green);
+    colour["blue"] = serde_json::json!(blue);
+    entry.0 = colour.to_string();
+    Some(Change::Show(vec![ShowAction::SetLibrary { library }]))
+}
+
+/// A palette colour's levels as CSS, for its swatch (None when the library
+/// doesn't name it).
+pub fn palette_css(editor: &Editor, name: &str) -> Option<String> {
+    let colour = editor.library.colours.iter().filter_map(|json| serde_json::from_str::<serde_json::Value>(&json.0).ok()).find(|v| v["name"].as_str() == Some(name))?;
+    let level = |key: &str| (colour[key].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(format!("#{:02x}{:02x}{:02x}", level("red"), level("green"), level("blue")))
 }
 
 /// Beats a cue placed from the editor lasts.

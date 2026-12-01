@@ -42,6 +42,7 @@ alignment-dsp = { path = "features/dsp/alignment/alignment-dsp" }
 amp-sim = { path = "features/instruments/amp-sim/amp-sim" }
 amp-sim-dsp = { path = "features/instruments/amp-sim/amp-sim-dsp" }
 amp-sim-engine = { path = "features/instruments/amp-sim/amp-sim-engine" }
+amp-sim-view = { path = "features/instruments/amp-sim/amp-sim-view" }
 analysis = { path = "features/dsp/analysis/analysis" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
 audio = { path = "foundation/audio" }
