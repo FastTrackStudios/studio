@@ -26,8 +26,10 @@ fn another_persons_selection_is_outlined_in_their_colour() {
     let mut room = room();
     let (cody, carter) = (room.join(1, "Cody"), room.join(2, "Carter"));
     room.pump();
+    // Cody's colour as Carter's session gives it (`Session::hue_of`: by
+    // place among the people here, so no two share one).
+    let hue = carter.borrow().session().hue_of(common::author(1).person);
     let mut carters = Window::open(carter, None);
-    let hue = common::author(1).person.0 % 360;
     assert!(!carters.html().contains(&format!("hsl({hue} 70% 60%)")), "nothing of Cody's yet");
 
     run(&cody, TimelineAction::SelectItems { items: vec![ItemId(10)], how: Pick::Only }).expect("a selection");

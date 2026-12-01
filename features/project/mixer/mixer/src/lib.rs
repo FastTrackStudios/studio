@@ -42,9 +42,8 @@
 //! that only needs names and folders.
 //!
 //! **Not here:** groups and VCAs (`group`, which builds on this crate:
-//! ganged edits and the VCA rule), sidechain keys in the solo rule
-//! (`with_keys`), the automation mode a fader writes in (`automation`),
-//! mix snapshots (`mix-snapshot`).
+//! ganged edits and the VCA rule), the automation mode a fader writes in
+//! (`automation`), mix snapshots (`mix-snapshot`).
 #![no_std]
 #![forbid(unsafe_code)]
 

@@ -730,6 +730,47 @@ fn a_gate_keyed_by_a_send_into_its_tracks_channels_3_and_4_opens_on_the_key() {
     assert!(peak(&opened) > 0.1, "keyed by the send: it opens ({})", peak(&opened));
 }
 
+/// Soloing the gated track keeps its key: the track keying it isn't
+/// soloed, yet it feeds the gate (`mixer`'s solo rule, old `with_keys`):
+/// soloing a kick mic doesn't shut the gate its trigger keys. (Before,
+/// the key's track was Off under the solo and its key send silenced.)
+#[test]
+fn soloing_a_gated_track_keeps_the_key_that_opens_it() {
+    let parameters = gate::parameters();
+    let at = |id: &str| gate::position(id).unwrap();
+    let gate = with_values(
+        slot(20, "fts:gate"),
+        &[value_of(&parameters, at(gate::id::KEY), 1.0), value_of(&parameters, at(gate::id::THRESHOLD), -20.0)],
+    );
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    click_track(&engine, 2, 0.0);
+    add(&engine, 2, gate);
+    let send = routing::Send {
+        tap: routing::Tap::PreFx,
+        to: routing::Destination::Track {
+            track: TrackId(2),
+            channels: routing::Channels { start: 2, count: 2 },
+        },
+        ..routing::Send::to_track(routing::SendId(1), TrackId(1), TrackId(2))
+    };
+    engine.project.execute(ProjectAction::Routing(routing::RoutingAction::AddSend { send })).unwrap();
+    engine
+        .project
+        .execute(ProjectAction::Mixer(mixer::MixerAction::SetSolo {
+            id: TrackId(2),
+            soloed: true,
+        }))
+        .unwrap();
+    let state = engine.project.state();
+    assert_eq!(state.mixer.pass(&state.tracks, &state.routing, TrackId(1)), mixer::Pass::Feed, "the key feeds, unheard");
+    let heard = from_the_start(&engine, 24_000);
+    let peak = heard.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    assert!(peak > 0.1, "the soloed track's gate opens on its key ({peak})");
+    // Track 1's own click isn't heard: only the gated track's comes through.
+    assert!(peak < 0.75, "the key itself isn't heard beside it ({peak})");
+}
+
 #[test]
 fn two_tracks_stay_aligned_when_a_saturator_moves_to_a_bluebox_while_playing() {
     let (at, parameters) = (saturation::position(saturation::id::PROFILE).unwrap(), saturation::parameters());

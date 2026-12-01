@@ -113,16 +113,8 @@ fn having(mask: &[Pass], pass: Pass) -> Vec<usize> {
 /// Trig folder, 3 T1 Trig (in 2), 2 keying Kick; 4 a stranger. Soloing In
 /// passes Kick (its folder): the trigger folder feeds it and the trigger in
 /// it sums into the folder; not the stranger. With Kick not passing
-/// (the stranger soloed), nothing keys.
-///
-/// Not built: `mixer`'s solo rule leaves keys out ("Not here: sidechain
-/// keys in the solo rule (`with_keys`)", `mixer/src/lib.rs`), so soloing
-/// In gives `[On, On, Off, Off, Off]`, and a key send from a track that's
-/// `Off` is silenced (`studio-engine/src/automate.rs`, `send_settings`):
-/// soloing a kick mic shuts the gate its trigger keys, the fault
-/// `with_keys` was written for.
+/// (the stranger soloed), nothing keys. (`mixer`'s solo rule, `with_keys`.)
 #[test]
-#[ignore = "not built: sidechain keys in the solo rule (old with_keys; mixer says 'Not here'): soloing a track silences the sends that key its gates"]
 fn a_key_feeds_what_it_keys() {
     use Pass::{Feed, Off, On};
     let parents = [None, Some(0), None, Some(2), None];

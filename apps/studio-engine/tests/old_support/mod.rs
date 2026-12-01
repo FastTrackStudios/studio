@@ -160,6 +160,16 @@ impl InProcess {
         }))
     }
 
+    /// Every instance of plug-in `id` made so far, in the order they were
+    /// made.
+    pub fn instances_of(&self, id: &str) -> Vec<InstanceId> {
+        self.lock()
+            .iter()
+            .filter(|(_, running)| self.plugs[running.plug].id == id)
+            .map(|(instance, _)| *instance)
+            .collect()
+    }
+
     /// Blocks run by every instance of plug-in `id` made so far, in the
     /// order they were made.
     pub fn ran(&self, id: &str) -> Vec<u64> {

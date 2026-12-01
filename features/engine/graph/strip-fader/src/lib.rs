@@ -19,6 +19,14 @@
 //! command; the ones they replace go back to be freed there. Stopped, the
 //! envelopes play their value at the playhead; with nothing on `timeline`
 //! (run by hand), the strip's settings alone. Real-time safe.
+//!
+//! **The declick** (the master's: its `declick` input is the transport's):
+//! on an event there, a locate while playing has started, and the playhead
+//! jumps [`transport::DECLICK_FRAMES`] later. The fader fades what it
+//! plays out over those frames, to nothing on the jump, and in over as
+//! many after (old Studio's `declick.rs`: Ardour's fade). The graph delays
+//! the event as it delays the audio, so the splice is where the jump is
+//! heard, latency and all.
 
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
@@ -145,13 +153,29 @@ pub struct StripFader {
     follow: Follow,
     runs: Vec<Run>,
     rate: f64,
+    /// Frames into a declick, while one is under way.
+    declick: Option<u64>,
 }
 
 const PORTS: &[Port] = &[
     Port::input::<Audio>("in"),
     Port::input::<Timeline>("timeline"),
+    Port::input::<Timeline>("declick"),
     Port::output::<Audio>("out"),
 ];
+
+/// The declick's gain `into` frames after it started: down to nothing over
+/// [`transport::DECLICK_FRAMES`], back to one over as many; `None` after.
+fn declick_gain(into: u64) -> Option<f32> {
+    let fade = transport::DECLICK_FRAMES;
+    if into < fade {
+        Some((fade - into) as f32 / fade as f32)
+    } else if into < 2 * fade {
+        Some((into - fade) as f32 / fade as f32)
+    } else {
+        None
+    }
+}
 
 impl StripFader {
     /// A fader at `rate` set to `settings`, nothing automated.
@@ -170,6 +194,7 @@ impl StripFader {
             Follow::default(),
             Vec::with_capacity(RUNS),
             f64::from(rate.hz()),
+            None,
         )
     }
 }
@@ -210,6 +235,40 @@ impl Processor for StripFaderProcessor {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        self.mix(block, inputs, outputs);
+        self.declick(block, inputs, outputs);
+    }
+}
+
+impl StripFaderProcessor {
+    /// The declick over what [`mix`](Self::mix) wrote: a fade started by an
+    /// event on `declick` (or one under way from a block before).
+    fn declick(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let starts = inputs.get::<Timeline>(2).and_then(|events| events.iter().map(|event| event.offset).last());
+        if self.declick.is_none() && starts.is_none() {
+            return;
+        }
+        let Some(out) = outputs.get_mut::<Audio>(0) else { return };
+        let frames = (block.frames as usize).min(out.frames());
+        for k in 0..frames {
+            if starts == Some(k as u32) {
+                self.declick = Some(0);
+            }
+            let Some(into) = self.declick else { continue };
+            match declick_gain(into) {
+                Some(gain) => {
+                    for channel in out.channels_mut() {
+                        channel[k] *= gain;
+                    }
+                    self.declick = Some(into + 1);
+                }
+                None => self.declick = None,
+            }
+        }
+    }
+
+    /// The strip's mix, its automation played, into `out`.
+    fn mix(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         while let Some(lanes) = self.lanes.pop() {
             let replaced = core::mem::replace(&mut self.playing, lanes);
             self.returns.give(replaced);

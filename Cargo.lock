@@ -16164,6 +16164,7 @@ dependencies = [
  "tempfile",
  "theme",
  "thiserror 2.0.21",
+ "time 0.1.0",
  "timeline",
  "timeline-view",
  "timeline-view-model",

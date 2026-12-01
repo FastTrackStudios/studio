@@ -441,7 +441,12 @@ fn here_and_a_roster_see_each_other() {
     assert_eq!(seen.timeline.tracks, [TrackId(1)], "her selection is washed in the arrangement");
     let session = bob.host.session();
     let her = session.person(ann.author.person).expect("Ann");
-    assert_eq!((her.name.as_str(), her.hue()), ("Ann", 1), "in her colour (her id's)");
+    // In her colour: by her place among the people here (`Session::hue_of`;
+    // it was her id modulo 360, 1, which put person 361 in the same colour),
+    // and the same on her own screen.
+    assert_eq!(her.name, "Ann");
+    assert_eq!(session.hue_of(her.id), ann.host.session().hue_of(her.id), "her colour, the same on every screen");
+    assert_ne!(session.hue_of(her.id), session.hue_of(bob.author.person), "not Bob's");
 
     assert_eq!(
         ann.sees(bob.author).expect("Bob").pointer,
