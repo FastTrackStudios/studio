@@ -115,10 +115,9 @@ const AS_OPENED: Set = Set {
         ),
         (
             "chart-repeats",
-            "its chart isn't laid over the song (old Studio rebuilt the song from the .kf beside it on opening: tempo, the \
-             sections and their repeat, and the guide over them; old song 20 s, its end counting the guide's items): the new \
-             engine prepares it with no sections, so with no guide, and renders the file's 16 s; needs the chart applied on \
-             prepare",
+            "its chart laid over it on prepare as old Studio laid it (VS 0-12 s with its repeat, CH 12-16, =END at 20 s, so \
+             both 960,000 frames) and its guide over those sections; expected to differ only where old Studio played the \
+             guide's sounds a frame early (120 bpm in 4/4, as arrangements': see AS_OPENED_OLD_PLACEMENT)",
         ),
         (
             "drum-kit",
@@ -174,8 +173,9 @@ const AS_OPENED_OLD_PLACEMENT: Set = Set {
     expected_to_fail: &[
         (
             "chart-repeats",
-            "its chart isn't laid over the song: no sections, so no guide, and the file's 16 s against old Studio's 20; needs the \
-             chart applied on prepare",
+            "measured after the chart was laid on prepare: the length matches (20 s) and seconds 0-12 and 14-15 are exact \
+             (-198 dBFS); two things differ: at 13 s the new render has a sound the old one lacks (-20.2 dBFS), and from \
+             16 s to 20 s the new render is silent where the old one's guide plays on (-7.3 dBFS)",
         ),
         ("drum-kit", "as prepared (-37.1 dBFS on the first kick only: the old render's start, before its gates had heard anything)"),
         (
@@ -214,7 +214,13 @@ const PREPARED: Set = Set {
     old_placement: false,
     pass: "pass",
     expected_to_fail: &[
-        ("chart-repeats", "the old render is 60 s, not 16: MIX_RENDER renders to the last item's end, and the muted guide's items run on (-198.7 dBFS over the 16 s both have)"),
+        (
+            "chart-repeats",
+            "the old render is 60 s, not 16: staged without its .kf (no chart, so no sections), old Studio's MIX_RENDER \
+             rendered to the last item's end, and its muted guide's items ran on to 60 s; the new engine finds no chart \
+             beside it either, so no sections, no guide and no =END, and renders to its last item, the file's 16 s, which \
+             is the song (-198.7 dBFS over the 16 s both have)",
+        ),
         (
             "drum-kit",
             "-37.1 dBFS, on the first kick only (its first 7 ms, the old 0.2 dB louder: the old render's start, before its gates had heard anything); every later hit, the snare's Plate tails included, agrees to about -48 dBFS now that a synced reverb follows the tempo",
@@ -284,7 +290,13 @@ fn render(rpp: &Path, set: &Set, keep: &Path) -> (Vec<f32>, Vec<String>) {
             old_placement: set.old_placement.then_some(guide::OldPlacement::REFERENCES),
             ..guide::Options::default()
         };
-        let prepared = engine.prepare_with(guide).unwrap_or_else(|why| panic!("{}: preparing: {why}", rpp.display()));
+        // The chart beside the staged session, as old Studio's prepare
+        // found it: the prepared set was staged without it.
+        let options = studio_engine::PrepareOptions {
+            chart: studio_engine::ChartSource::Beside(rpp.to_path_buf()),
+            guide,
+        };
+        let prepared = engine.prepare_with(options).unwrap_or_else(|why| panic!("{}: preparing: {why}", rpp.display()));
         not_carried.extend(prepared.notes.into_iter().filter(|note| note.contains("not carried") || note.contains("unavailable")));
         engine.mute_guide(set.guide_muted).unwrap_or_else(|why| panic!("{}: muting the guide: {why}", rpp.display()));
     }

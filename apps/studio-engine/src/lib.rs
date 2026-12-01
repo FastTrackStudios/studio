@@ -527,7 +527,7 @@ pub enum PrepareFailed {
     Refused(#[from] ProjectError),
 }
 
-pub use prepare::PrepareReport;
+pub use prepare::{ChartNote, ChartSource, PrepareOptions, PrepareReport};
 
 /// Build the engine and open its output, with no plug-in host: every hosted
 /// effect is unavailable (its sound passes through).
@@ -2439,25 +2439,30 @@ impl Engine {
     /// Prepare the project open now with the golden template, as old Studio
     /// did on opening a song (`engine_core::prepare`, organize on): its
     /// tracks filed into the template's folders and buses, their chains,
-    /// the kit's and vocals' returns, the levels it finds by listening; as
-    /// one step, so one undo takes it back. A project prepared already
-    /// takes no step. The guide and the chart aren't part of it.
+    /// the kit's and vocals' returns, the levels it finds by listening, its
+    /// guide; as one step, so one undo takes it back. A project prepared
+    /// already takes no step. No chart: [`prepare_with`](Self::prepare_with)
+    /// lays one.
     pub fn prepare(&self) -> Result<PrepareReport, PrepareFailed> {
-        self.prepare_with(guide::Options::default())
+        self.prepare_with(PrepareOptions::default())
     }
 
-    /// [`prepare`](Self::prepare), its guide generated with `guide`. Only the
-    /// reference comparison asks for anything but the default (old Studio's
-    /// early MIDI placement, `guide::Options::old_placement`, to match its
-    /// renders).
-    pub fn prepare_with(&self, guide: guide::Options) -> Result<PrepareReport, PrepareFailed> {
+    /// [`prepare`](Self::prepare), as `options` say: the song's chart laid
+    /// over it first (its tempo map, sections, key and song markers, then
+    /// the guide over its sections; `PrepareOptions::beside` for the `.kf`
+    /// beside the file opened), the guide with the options given.
+    pub fn prepare_with(&self, options: PrepareOptions) -> Result<PrepareReport, PrepareFailed> {
         let state = self.project.state();
-        let prepared = prepare::actions(&state, &self.golden, &self.media, guide)?;
+        let prepared = prepare::actions(&state, &self.golden, &self.media, &options, &self.song_title())?;
         let actions = prepared.actions.len();
         if actions > 0 {
             self.project.execute_all(prepared.actions)?;
         }
-        Ok(PrepareReport { actions, notes: prepared.notes })
+        Ok(PrepareReport {
+            actions,
+            chart: prepared.chart,
+            notes: prepared.notes,
+        })
     }
 
     /// The guide's generated tracks muted, or heard again, as one step:

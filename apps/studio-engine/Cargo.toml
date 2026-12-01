@@ -147,6 +147,8 @@ job-board.workspace = true
 performance-meter.workspace = true
 engine-readings.workspace = true
 chart-reader.workspace = true
+# The chart beside a song, laid over it when it is prepared.
+chart-apply.workspace = true
 midi-ports.workspace = true
 midi-device.workspace = true
 surface-host.workspace = true

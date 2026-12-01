@@ -59,6 +59,7 @@ carrier-fake = { path = "features/session/carriers/carrier-fake" }
 changes = { path = "features/control/changes/changes" }
 changes-conformance = { path = "features/control/changes/changes-conformance" }
 changes-fake = { path = "features/control/changes/changes-fake" }
+chart-apply = { path = "features/music/chord-charts/chart-apply" }
 chart-reader = { path = "features/music/chord-charts/chart-reader" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
