@@ -140,9 +140,9 @@ pub fn built_ins() -> impl Iterator<Item = &'static str> {
 }
 
 /// The built-ins that follow the transport: each has a `timeline` input,
-/// which the graph connects to the transport's timeline (a synced delay
-/// time, a synced tremolo or wah).
-pub const FOLLOW_THE_TRANSPORT: &[&str] = &["delay", "modulation"];
+/// which the graph connects to the transport's timeline (a synced reverb
+/// decay or pre-delay, a synced delay time, a synced tremolo or wah).
+pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation"];
 
 /// The built-ins that put out MIDI: each has a `midi` output, part of its
 /// track's MIDI (and so sent on by the track's MIDI sends).

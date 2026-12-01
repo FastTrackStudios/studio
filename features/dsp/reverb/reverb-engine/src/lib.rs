@@ -19,8 +19,16 @@
 //! changes it in place: a hall's or room's size, a Reflections setting
 //! included, within buffers the chain made for the largest.
 //!
-//! There's no tempo on a block yet, so a synced pre-delay or decay plays
-//! its free time.
+//! **Tempo.** A synced decay or pre-delay follows the transport, as the
+//! plug-in's followed the host's tempo (`sync_chain`): the processor takes
+//! the transport's `Timeline` on its `timeline` input and plays each run
+//! of a block at the run's tempo, the times re-resolved where it changes.
+//! The first tempo heard starts the reverb afresh at the synced times
+//! (nothing has played yet in a graph). With nothing on that input (run by
+//! hand) there's no tempo, and a synced time plays its free time. (A
+//! convolution's decay is its impulse, made again where it changes: a
+//! tempo change under a synced convolution decay remakes it on the audio
+//! thread, allocation-free but slow, 4 to 15 ms.)
 
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
@@ -28,6 +36,7 @@ use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
+use transport::{Follow, Run, Timeline};
 use reverb::{DECAY_BANDS, PARAMETER_COUNT, POST_EQ_BANDS, id};
 use reverb_dsp::ReverbChain;
 use reverb_dsp::algorithm::DecayBand;
@@ -135,6 +144,11 @@ pub fn places() -> Vec<(usize, &'static str)> {
 /// chain). Allocation-free: `update_params` re-tunes, it doesn't rebuild.
 /// The plug-in's `sync_chain`, with no tempo.
 pub fn sync(chain: &mut ReverbChain, values: &Values) {
+    sync_at(chain, values, None);
+}
+
+/// [`sync`], a synced decay or pre-delay at `tempo` (bpm).
+pub fn sync_at(chain: &mut ReverbChain, values: &Values, tempo: Option<f64>) {
     let v = &values.0;
     chain.params.decay = v[DECAY];
     chain.params.size = v[SIZE];
@@ -149,7 +163,7 @@ pub fn sync(chain: &mut ReverbChain, values: &Values) {
     // A time-set tail: the engine's own setting for that time.
     let decay_seconds = match v[DECAY_MODE].round() as i32 {
         1 => Some(v[DECAY_TIME]),
-        2 => Some(synced(true, v[DECAY_TIME] * 1000.0, v[DECAY_NOTE]) / 1000.0),
+        2 => Some(synced(true, v[DECAY_TIME] * 1000.0, v[DECAY_NOTE], tempo) / 1000.0),
         _ => None,
     };
     if let Some(seconds) = decay_seconds
@@ -165,7 +179,7 @@ pub fn sync(chain: &mut ReverbChain, values: &Values) {
     chain.chorale.mod_amount = v[SINGERS];
     chain.magneto.feedback = v[REGEN];
     chain.nonlinear.chop_depth = v[CHOP];
-    chain.predelay_ms = synced(v[PREDELAY_SYNC] >= 0.5, v[PREDELAY], v[PREDELAY_NOTE]).clamp(0.0, reverb::MAX_PREDELAY_S * 1000.0);
+    chain.predelay_ms = synced(v[PREDELAY_SYNC] >= 0.5, v[PREDELAY], v[PREDELAY_NOTE], tempo).clamp(0.0, reverb::MAX_PREDELAY_S * 1000.0);
     chain.width = v[WIDTH];
     chain.mix = v[MIX];
     for (band, at) in chain.post_eq.iter_mut().zip((POST_EQ..).step_by(4)) {
@@ -187,15 +201,15 @@ pub fn sync(chain: &mut ReverbChain, values: &Values) {
     chain.update_params();
 }
 
-/// A time in ms: `free_ms`, or (synced) note value `note` at the tempo,
-/// which a block doesn't carry yet: the free time.
-fn synced(sync: bool, free_ms: f64, note: f64) -> f64 {
+/// A time in ms: `free_ms`, or (synced) note value `note` at `tempo`
+/// (without one, the free time).
+fn synced(sync: bool, free_ms: f64, note: f64, tempo: Option<f64>) -> f64 {
     SyncedTime {
         mode: if sync { TimeMode::Synced } else { TimeMode::Free },
         free_ms,
         division: MusicalTime::from_param(note.round() as i32),
     }
-    .resolve_ms(None)
+    .resolve_ms(tempo)
 }
 
 /// The chain `values` select, at `rate` for blocks of `max_frames`: how the
@@ -273,11 +287,19 @@ pub struct Reverb {
     /// The values `chain` was made with, or last had written in.
     playing: Values,
     /// The block in `f64`, left and right.
+    /// The tempo the playing values are resolved at (`None` before any).
+    tempo: Option<f64>,
+    /// The block's runs of the timeline (room for [`RUNS`]).
+    follow: Follow,
+    runs: Vec<Run>,
     left: Vec<f64>,
     right: Vec<f64>,
 }
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Timeline>("timeline"), Port::output::<Audio>("out")];
+
+/// How many runs of a block are played apart; any after play at the last one's.
+const RUNS: usize = 64;
 
 impl Reverb {
     /// A reverb at `rate`, for blocks of up to `max_frames`, its parameters
@@ -313,6 +335,9 @@ impl Reverb {
             collector,
             chain,
             values,
+            None,
+            Follow::default(),
+            Vec::with_capacity(RUNS),
             vec![0.0; frames],
             vec![0.0; frames],
         )
@@ -431,8 +456,8 @@ impl Processor for ReverbProcessor {
             // controller sends it before it publishes them, but it can
             // publish them after this block took its chains, and writing
             // them into this one would rebuild it here, which allocates.
-            if values != self.playing && !rebuilds(&self.playing, &values) {
-                sync(&mut self.chain, &values);
+            if (values != self.playing || (arrived && self.tempo.is_some())) && !rebuilds(&self.playing, &values) {
+                sync_at(&mut self.chain, &values, self.tempo);
                 self.playing = values;
             }
         }
@@ -444,7 +469,42 @@ impl Processor for ReverbProcessor {
                 *into = f64::from(*from);
             }
         }
-        self.chain.process(&mut self.left[..frames], &mut self.right[..frames]);
+        // The block in runs of the timeline, each at its tempo.
+        self.runs.clear();
+        if let Some(timeline) = inputs.get::<Timeline>(1) {
+            let runs = &mut self.runs;
+            self.follow.block(timeline, frames as u32, |run| {
+                if runs.len() < runs.capacity() {
+                    runs.push(run);
+                }
+            });
+        }
+        let mut at = 0;
+        for k in 0..self.runs.len() {
+            let run = self.runs[k];
+            let end = if k + 1 == self.runs.len() { frames } else { (run.offset + run.frames) as usize };
+            if self.tempo != Some(run.bpm) {
+                let first = self.tempo.is_none();
+                self.tempo = Some(run.bpm);
+                if first {
+                    // The first tempo heard is where playing starts: begin
+                    // at the synced times (the plug-in knew the host's tempo
+                    // before it played).
+                    self.chain.reset();
+                }
+                sync_at(&mut self.chain, &self.playing, self.tempo);
+            }
+            let from = (run.offset as usize).max(at).min(frames);
+            let end = end.max(from).min(frames);
+            if from > at {
+                self.chain.process(&mut self.left[at..from], &mut self.right[at..from]);
+            }
+            self.chain.process(&mut self.left[from..end], &mut self.right[from..end]);
+            at = end;
+        }
+        if at < frames {
+            self.chain.process(&mut self.left[at..frames], &mut self.right[at..frames]);
+        }
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {

@@ -157,11 +157,11 @@ const PREPARED: Set = Set {
         ("chart-repeats", "the old render is 60 s, not 16: MIX_RENDER renders to the last item's end, and the muted guide's items run on (-198.7 dBFS over the 16 s both have)"),
         (
             "drum-kit",
-            "-31.7 dBFS, in the snare's tails (every 2 s from 0.53 s, 30 ms after the hit, which agrees to -70 dB): the Snare Plate return differs from the old one (-34 dBFS alone; muting it takes the difference to -35.0), and something under it at about -35 (the keyed gate's release, or the Fund: muting the Fund makes it -27.4); the returns' effects are item 5",
+            "-37.1 dBFS, on the first kick only (its first 7 ms, the old 0.2 dB louder: the old render's start, before its gates had heard anything); every later hit, the snare's Plate tails included, agrees to about -48 dBFS now that a synced reverb follows the tempo",
         ),
         (
             "Waltz",
-            "-12.0 dBFS: the vocal returns (Slap, Verb Short and Long, Oct-) play now, but their effects' sound isn't the old one's yet (the Wide's unison plays too, muted as in the old render)",
+            "-12.0 dBFS: the old render's start: it primed its delay compensation at 0 (its answer's latency: 0), learned the pitch returns' 2048 frames a block late, and moved its lines then: a hole from frame 2176 to 4096 (0.045 to 0.085 s), the song 2048 frames late after it, never lined up. Ours is lined up from the start. Moved 2048 frames to meet it, from 0.1 s: -29.1 dBFS, the dry sound and the Slap, Verb Short and Oct- returns each within 0.5 dB of the old in a least-squares fit; the Verb Long return isn't (it fits at -1.39: inverted and 2.8 dB louder; refitting it alone takes the residual from -18.3 to -29.5 dB of the old's energy)",
         ),
     ],
 };

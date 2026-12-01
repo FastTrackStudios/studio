@@ -10,6 +10,8 @@ description = "The reverb on the engine: reverb-dsp's chain as a processor, its 
 kind = "impl"
 
 [dependencies]
+# The transport's timeline: a synced decay or pre-delay follows its tempo.
+transport.workspace = true
 reverb.workspace = true
 reverb-dsp.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }
