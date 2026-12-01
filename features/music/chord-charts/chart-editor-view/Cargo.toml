@@ -1,0 +1,21 @@
+[package]
+name = "chart-editor-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The chart editor: one chart made three ways (bars and chords, the engraved page, the .kf text), each edit a chart action on the chart item"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What an edit is; the song's chart read (page, source) and the text checked.
+chart.workspace = true
+chart-editing.workspace = true
+project.workspace = true
+# The three modes.
+chart-view.workspace = true
+notation-view.workspace = true
+chord-chart-view = { workspace = true, features = ["view"] }
+dioxus.workspace = true

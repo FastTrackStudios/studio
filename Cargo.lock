@@ -2357,7 +2357,17 @@ dependencies = [
 name = "chart-bench"
 version = "0.1.0"
 dependencies = [
+ "chart",
+ "chart-editing",
+ "chart-editor-view",
+ "chart-view",
+ "chord-chart-view",
+ "dioxus",
+ "dioxus-native",
+ "notation-view",
+ "project",
  "telemetry",
+ "theme",
 ]
 
 [[package]]
@@ -2384,6 +2394,15 @@ dependencies = [
 [[package]]
 name = "chart-editor-view"
 version = "0.1.0"
+dependencies = [
+ "chart",
+ "chart-editing",
+ "chart-view",
+ "chord-chart-view",
+ "dioxus",
+ "notation-view",
+ "project",
+]
 
 [[package]]
 name = "chart-heard"
@@ -19631,6 +19650,7 @@ version = "0.1.0"
 dependencies = [
  "chart",
  "chart-editing",
+ "chart-editor-view",
  "chart-view",
  "dioxus",
  "dioxus-native",

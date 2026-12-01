@@ -1,0 +1,32 @@
+[package]
+name = "chart-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The chart views alone, fast to build: a made-up chart (or any .kf) in memory, no engine, in one mode (chart, engraved, text) or all three"
+
+[package.metadata.style]
+kind = "app"
+
+[dependencies]
+# Where spans and metrics go: one setup function, called first in `main`.
+telemetry = { workspace = true, features = ["setup"] }
+# The chart editor and what it edits: the chart's actions, done to a
+# project in memory by the chart's own rules.
+chart-editor-view.workspace = true
+notation-view.workspace = true
+chart-view.workspace = true
+chart-editing.workspace = true
+chart.workspace = true
+project.workspace = true
+theme.workspace = true
+dioxus.workspace = true
+# The window (`window`): dioxus-native (Blitz) with only what the editor
+# needs, as the view bench declares it, and the text editor's Blitz side.
+dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1", default-features = false, features = ["prelude", "system-fonts", "svg", "vello"], optional = true }
+chord-chart-view = { workspace = true, features = ["native"], optional = true }
+
+[features]
+default = ["window"]
+window = ["dep:dioxus-native", "dep:chord-chart-view"]
