@@ -2333,6 +2333,13 @@ impl Engine {
             .unwrap_or_default()
     }
 
+    /// The lights as they leave the engine: every universe the lighting
+    /// outlet last published (what DMX out sends), as the stage reads them.
+    /// None when the project has no lighting.
+    pub fn lights(&self) -> Option<dmx_outlet::Lights> {
+        self.lights.lights()
+    }
+
     /// The chart the song shows: its own, or, when it has none that reads,
     /// the one its chart item's MIDI holds, or failing that the one generated from its sections, tempo map and key, its bars
     /// holding the chords its MIDI sounds (`heard`).
