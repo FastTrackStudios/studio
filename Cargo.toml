@@ -132,6 +132,7 @@ light-show-authoring = { path = "features/lighting/shows/light-show-authoring" }
 lighting-data = { path = "features/lighting/shared/lighting-data" }
 lighting-item = { path = "features/items/lighting-cues/lighting-item" }
 lighting-item-document = { path = "features/items/lighting-cues/lighting-item-document" }
+lighting-item-player = { path = "features/items/lighting-cues/lighting-item-player" }
 limiter = { path = "features/dsp/dynamics/limiter" }
 limiter-engine = { path = "features/dsp/dynamics/limiter-engine" }
 logic = { path = "features/project/import/logic" }

@@ -1,1 +1,204 @@
-//! Lighting items' clips, cooked (step 3).
+//! Lighting items, cooked: what each clip contributes at every DMX frame
+//! (`lighting_item::LightingItem::contributions`, the one function the
+//! view and the player both call) turned into fixture values and encoded.
+//!
+//! A contribution's content becomes values through the cue engine: a cue
+//! of the show's lists is taken at the clip's start and played for as long
+//! as the clip has been playing (its own fades run); a look and a catalogue
+//! effect (with its parameters and loop length) are a cue of that one
+//! recipe. The lane's target, where set, is who it plays on: a cue's
+//! values on other fixtures are dropped, an effect is aimed at it. Then
+//! the clip's level (intensity × its fades × the item's) scales its
+//! dimmers, and its blend says how it meets what's under it (later
+//! contributions are on top: by priority, then lanes top to bottom): `Ltp`
+//! takes over what it sets, `Htp` keeps the higher of the two, `Add` adds.
+//! What's set by nobody rests at its default.
+//!
+//! **Not cooked yet:** a `Preset` clip (a palette's colour, position or
+//! beam look onto the target) contributes nothing; a cue's own triggers
+//! and the trigger bus.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use dmx_encode::{OutputFrame, Universes, encode};
+use fixture::{Attribute, ChanId};
+use item::{Item, ItemId};
+use light_colour::color::Intent;
+use light_show::{Cue, CuePlayer, RecipeRef, Show, SpeedMasters};
+use lighting_item::{Blend, ClipContent, Contribution, LightingItem};
+use tempo_map::TempoMap;
+use time::{SampleRate, Samples, Seconds};
+
+use crate::list::shows;
+use crate::schedule::{Builder, Schedule};
+use crate::stage::{Stage, default_speeds};
+
+/// The show's cue lists, read for the cue engine, by list id.
+pub type Lists = BTreeMap<show::CueListId, Vec<(show::CueId, Cue)>>;
+
+/// The show's lists as the cue engine reads them; a list that doesn't
+/// read is left out (its cues contribute nothing).
+#[must_use]
+pub fn lists(show: &[show::CueList]) -> Lists {
+    show.iter()
+        .filter_map(|list| {
+            let cues = list
+                .cues
+                .iter()
+                .map(|cue| light_show::contract::from_contract(cue).map(|read| (cue.id, read)))
+                .collect::<Result<Vec<_>, _>>()
+                .ok()?;
+            Some((list.id, cues))
+        })
+        .collect()
+}
+
+/// What one contribution sets, before its level and blend.
+fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, elapsed: f32, clock: f32) -> Option<(HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>)> {
+    let target = contribution.target.as_ref().map(lighting_item::Target::selection);
+    let cue = match &contribution.content {
+        ClipContent::Cue { list, cue } => lists.get(list)?.iter().find(|(id, _)| id == cue)?.1.clone(),
+        ClipContent::Look { look } => Cue {
+            recipes: vec![RecipeRef::Look { look: look.clone() }],
+            ..Cue::default()
+        },
+        ClipContent::Effect { effect, bars, params } => Cue {
+            #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+            recipes: vec![RecipeRef::Named {
+                effect: effect.clone(),
+                name: None,
+                note: None,
+                cue_timing: None,
+                target: target.clone(),
+                bars: bars.map(|b| b as f32),
+                tricks: None,
+                params: params.iter().map(|(k, v)| (k.clone(), *v as f32)).collect(),
+                filter: None,
+                speed: None,
+            }],
+            ..Cue::default()
+        },
+        ClipContent::Preset { .. } | ClipContent::Item { .. } => return None,
+    };
+    let mut player = CuePlayer::new(vec![cue]);
+    player.go(show);
+    player.tick(elapsed);
+    player.set_clock(clock);
+    let mut values = player.output(show);
+    let mut intents = player.output_intents(show);
+    if let Some(selection) = &target {
+        let on: HashSet<ChanId> = light_patch::selection::resolve_with(selection, show.groups, show.rig, show.roles).into_iter().collect();
+        values.retain(|(chan, _), _| on.contains(chan));
+        intents.retain(|chan, _| on.contains(chan));
+    }
+    Some((values, intents))
+}
+
+/// Everything `contributions` set, stacked in order, over `defaults`.
+#[must_use]
+pub fn values_of(
+    contributions: &[Contribution],
+    lists: &Lists,
+    show: &Show<'_>,
+    seconds_per_beat: f64,
+    clock: f32,
+    defaults: &HashMap<(ChanId, Attribute), f32>,
+) -> (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>) {
+    let mut out: HashMap<(ChanId, Attribute), f32> = HashMap::new();
+    let mut intents: HashMap<ChanId, Intent> = HashMap::new();
+    for contribution in contributions {
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let elapsed = (contribution.at * seconds_per_beat) as f32;
+        let Some((values, own)) = content(contribution, lists, show, elapsed, clock) else { continue };
+        #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+        let level = contribution.level as f32;
+        for (key, value) in values {
+            let value = if key.1 == Attribute::Dimmer { value * level } else { value };
+            match contribution.blend {
+                Blend::Ltp => {
+                    out.insert(key, value);
+                }
+                Blend::Htp => {
+                    let slot = out.entry(key).or_insert(value);
+                    *slot = slot.max(value);
+                }
+                Blend::Add => *out.entry(key).or_insert(0.0) += value,
+            }
+        }
+        if contribution.blend == Blend::Ltp {
+            intents.extend(own);
+        }
+    }
+    for (key, value) in defaults {
+        out.entry(key.clone()).or_insert(*value);
+    }
+    (out, intents)
+}
+
+/// What a track's lighting items play against.
+#[derive(Clone, Copy)]
+pub struct ItemsCook<'a> {
+    pub stage: &'a Stage,
+    pub lists: &'a Lists,
+    pub tempo: &'a TempoMap,
+    pub rate: SampleRate,
+    pub hz: u32,
+}
+
+/// One DMX frame's bytes for `items` (each with its own fields read), at
+/// frame `k`.
+#[must_use]
+pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speeds: &mut SpeedMasters) -> Universes {
+    let ItemsCook { stage, lists, tempo, rate, hz } = cook;
+    let at = rate.seconds(Samples(i64::try_from(shows(k, rate, hz)).unwrap_or(i64::MAX)));
+    let bpm = tempo.tempo_at(at);
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    speeds.insert("Song".to_string(), bpm as f32);
+    let show = stage.show(speeds);
+    let nested = |id: ItemId| items.iter().find(|(item, _)| item.id == id).map(|(_, read)| read.clone());
+    let mut contributions: Vec<Contribution> = items
+        .iter()
+        .flat_map(|(item, read)| read.contributions(item, at, tempo, &nested))
+        .collect();
+    // Several items at once (overlapping on the track): by priority, the
+    // later item on top within one.
+    contributions.sort_by_key(|c| c.priority);
+    #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
+    let (values, intents) = values_of(&contributions, lists, &show, 60.0 / bpm.max(1.0), at.0 as f32, &stage.defaults);
+    let mut universes = Universes::new();
+    universes.set_channels(encode(
+        &stage.table,
+        &OutputFrame {
+            values: &values,
+            intents: &intents,
+            parked_dmx: &BTreeMap::new(),
+        },
+    ));
+    universes
+}
+
+/// A track's lighting items, cooked from the start of the timeline to the
+/// end of the last one (and one frame past, at rest).
+#[must_use]
+pub fn cook_items(cook: ItemsCook<'_>, items: &[&Item]) -> Schedule {
+    let read: Vec<(&Item, LightingItem)> = items
+        .iter()
+        .filter(|item| item.kind == lighting_item::KIND)
+        .filter_map(|item| LightingItem::from_data(&item.data).map(|read| (*item, read)))
+        .collect();
+    let end = read.iter().map(|(item, _)| item.end()).fold(0.0, f64::max);
+    let until = crate::list::frames_for(end, cook.rate, cook.hz) + 1;
+    let mut builder = Builder::new(&cook.stage.table.universes(), 0, cook.rate.hz(), cook.hz);
+    let mut speeds = default_speeds();
+    for k in 0..until {
+        builder.push(&frame(cook, &read, k, &mut speeds));
+    }
+    builder.finish()
+}
+
+/// The time a contribution's content has been playing at `at`, for a
+/// clip at `clip_beats` content beats in, through the tempo there.
+#[must_use]
+pub fn elapsed(tempo: &TempoMap, at: Seconds, beats: f64) -> f64 {
+    beats * 60.0 / tempo.tempo_at(at).max(1.0)
+}
