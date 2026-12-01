@@ -2944,6 +2944,31 @@ impl Engine {
         capture.device = Some(device);
     }
 
+    /// The project's picture edit at `rate` frames a second, as a list to
+    /// hand to an editor (`video_edit_list::cmx3600` writes it as an EDL):
+    /// what's on top frame by frame, a picture with its linked sound on
+    /// channel B. A video item whose media hasn't been looked at is probed
+    /// here (the document isn't changed); one the decoder can't read (no
+    /// decoder on this platform, a file that's gone) is left out, and said.
+    pub fn edit_list(&self, title: &str, rate: video::FrameRate) -> video_edit_list::EditList {
+        use video_decoder::VideoDecoder as _;
+        let state = self.project.state();
+        let items: Vec<item::Item> = state
+            .items
+            .all()
+            .iter()
+            .map(|item| {
+                let Some(mut video) = video_item::VideoItem::of(item).filter(|video| video.info.is_none()) else {
+                    return item.clone();
+                };
+                video.info = self.video.decoder.probe(&video.source).ok();
+                item::Item { data: video.to_data(), ..item.clone() }
+            })
+            .collect();
+        let tracks: Vec<TrackId> = state.tracks.all().iter().map(|track| track.id).collect();
+        video_edit_list::edit_list(title, &items, &tracks, rate)
+    }
+
     /// Where video recording is.
     pub fn video_capture_state(&self) -> video_item::recording::RecordState {
         self.capture.lock().unwrap_or_else(PoisonError::into_inner).recorder.state()

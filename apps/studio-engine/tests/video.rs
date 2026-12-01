@@ -91,3 +91,45 @@ fn without_a_decoder_the_picture_stays_black() {
     engine.render_into(24_000, &mut samples).unwrap();
     assert_eq!(engine.picture_at(engine.heard_frame()), None);
 }
+
+/// The picture edit of what the engine holds, for an editor: the card clip
+/// (probed here where there's a decoder) with its sound linked, written on
+/// channel B; where there's no decoder, it's left out and said.
+#[test]
+fn the_edit_list_is_the_items_the_engine_holds() {
+    use item::ItemAction;
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: Track::new(TrackId(2), "Sound") }.into(),
+            ItemAction::AddItem { item: audio_item::AudioItem::new("card.mp4").item(ItemId(2), TrackId(2), 0.2, 0.88) }.into(),
+        ])
+        .unwrap();
+    engine.execute(studio_engine::EngineAction::VideoItem(video_item::VideoItemAction::LinkAudio { id: ItemId(1), audio: ItemId(2) })).unwrap();
+    let list = engine.edit_list("Card", video::FrameRate::PAL);
+    if cfg!(target_os = "macos") {
+        let edl = video_edit_list::cmx3600(&list, 25 * 3_600);
+        let events: Vec<&str> = edl.lines().filter(|line| line.starts_with("00")).collect();
+        // From 0.2 s (frame 5) for 0.88 s (22 frames), 0.12 s (3 frames) in:
+        // source 3 to 25 (one second, 1:00 at 25 fps).
+        assert_eq!(events, ["001  AX       B     C        00:00:00:03 00:00:01:00 01:00:00:05 01:00:01:02"], "{edl}");
+        assert!(list.left_out.is_empty());
+    } else {
+        assert!(list.clips.is_empty());
+        assert_eq!(list.left_out, [ItemId(1)]);
+    }
+}
+
+/// A video's sound plays from the file itself: the media store reads the
+/// card clip's AAC track (symphonia, every platform), a second of it.
+#[test]
+fn a_videos_sound_is_read_from_its_own_file() {
+    use media::MediaStore as _;
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    let info = engine.media.load("card.mp4".into()).expect("its sound loads");
+    assert_eq!(info.channels, 1);
+    assert!(info.frames.abs_diff(48_000) < 2_100, "about a second: {} frames", info.frames);
+}

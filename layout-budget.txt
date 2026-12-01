@@ -341,7 +341,7 @@
    3 video-decoder-fake
   18 video-device
    0 video-device-conformance
-   0 video-edit-list
+   3 video-edit-list
   16 video-item
    3 video-item-document
    3 video-item-player

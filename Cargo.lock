@@ -16110,6 +16110,7 @@ dependencies = [
  "video-decoder",
  "video-decoder-fake",
  "video-device",
+ "video-edit-list",
  "video-item",
  "video-item-document",
  "video-item-player",
@@ -18926,6 +18927,7 @@ dependencies = [
 name = "video-edit-list"
 version = "0.1.0"
 dependencies = [
+ "audio-item",
  "item",
  "media",
  "track",

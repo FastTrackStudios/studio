@@ -46,6 +46,8 @@ video-item-document.workspace = true
 video-item-player.workspace = true
 system-video-decoder.workspace = true
 video-outlet.workspace = true
+# The picture edit handed to an editor.
+video-edit-list.workspace = true
 # Video capture: the device contract, the recorder, the system's writer.
 video-device.workspace = true
 video-recorder.workspace = true
