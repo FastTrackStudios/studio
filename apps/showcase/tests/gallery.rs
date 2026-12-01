@@ -24,7 +24,7 @@ fn every_shot_is_taken_in_every_theme_as_it_was() {
             match take(shot, look.name) {
                 Ok((_, tree)) => {
                     let name = if n == 0 { file_name(&shot.name) } else { format!("{}.{}", file_name(&shot.name), look.name) };
-                    view_test::assert_snapshot(&name, &tree.snapshot());
+                    headless_window::assert_snapshot(&name, &tree.snapshot());
                 }
                 Err(NotTaken::NeedsTheApp) => {}
                 // An outside pack that isn't here: its shots are skipped, said.

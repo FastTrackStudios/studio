@@ -22,23 +22,10 @@ item.workspace = true
 dioxus.workspace = true
 # The peak store a test hands the arrangement.
 media.workspace = true
-# The view, laid out and drawn headless: Blitz's document, its events, and
-# its painter on the CPU (no GPU on CI).
-dioxus-native-dom.workspace = true
-blitz-dom.workspace = true
-# Inner HTML (the pages a view hosts are SVG markup): the parser the app's window has.
-blitz-html.workspace = true
+# The window: headless, drawn by Blitz on the CPU (every view's tests have it).
+headless-window.workspace = true
+# The modifier keys a gesture holds.
 blitz-traits.workspace = true
-# Custom widgets painted (a page Frame paints into the scene), as the window's dioxus-native does.
-blitz-paint = { workspace = true, features = ["custom-widget"] }
-anyrender.workspace = true
-anyrender_vello_cpu.workspace = true
-# Pixel snapshots on disk.
-png = "0.17"
-
-# Blitz's fonts load fontconfig at run time (see the root manifest).
-[target.'cfg(target_os = "linux")'.dependencies]
-fontique.workspace = true
 
 [dev-dependencies]
 comping.workspace = true

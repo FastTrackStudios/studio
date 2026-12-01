@@ -111,13 +111,13 @@ fn a_drag_re_renders_the_view_once_and_never_the_root() {
 #[test]
 fn the_song_draws_as_its_snapshot() {
     let view = opened();
-    view_test::assert_snapshot("song-arrangement", &view.tree());
+    headless_window::assert_snapshot("song-arrangement", &view.tree());
 }
 
 #[test]
 fn the_song_looks_as_its_picture() {
     let mut view = Mounted::sized(View::Arrangement, view_fixtures::song(), (960, 540));
-    view_test::assert_pixels("song-arrangement", view.pixels(), 0.01);
+    headless_window::assert_pixels("song-arrangement", view.pixels(), 0.01);
 }
 
 #[test]

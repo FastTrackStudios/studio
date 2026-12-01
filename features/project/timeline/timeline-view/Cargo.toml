@@ -51,6 +51,8 @@ track.workspace = true
 comping.workspace = true
 # The gesture tests: the view mounted headless on a fixture (tests/gestures.rs).
 view-test.workspace = true
+# The headless window's snapshot asserts.
+headless-window.workspace = true
 view-fixtures.workspace = true
 view-shell.workspace = true
 transport.workspace = true
