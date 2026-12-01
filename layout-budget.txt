@@ -8,7 +8,7 @@
    4 amp-sim
    7 amp-sim-dsp
    3 amp-sim-engine
-   2 analysis
+   5 analysis
    0 analysis-dsp
   34 audio
    3 audio-controls
@@ -56,11 +56,11 @@
   57 dsp-core
   10 dynamics-dsp
    0 dynamics-view
-   3 edit-classes-dsp
+   6 edit-classes-dsp
    0 edit-plan-dsp
   28 editing
    2 editing-conformance
-   0 editing-engine
+   3 editing-engine
    0 editing-fake
   10 effect-chains
    3 effect-slot
@@ -71,7 +71,7 @@
   20 eq-dsp
    3 eq-engine
    3 eq-view
-   1 event-dsp
+   4 event-dsp
    1 face
    1 finale-import
   32 fixture
@@ -86,7 +86,7 @@
    0 graph-fake
   18 group
    4 history
-   1 hits-dsp
+   4 hits-dsp
    1 interchange
   58 item
    7 jobs
@@ -166,7 +166,7 @@
    0 pitch-detection-dsp
   22 pitch-dsp
    3 pitch-engine
-   1 placement-dsp
+   4 placement-dsp
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
@@ -186,7 +186,7 @@
    4 project-export
    4 project-file
    3 project-graph
-   1 quantize-dsp
+   4 quantize-dsp
   18 recording
   20 render
   18 render-ahead
@@ -225,8 +225,8 @@
    7 signal-model
    8 signal-support
    0 signal-widgets
-   1 slicing-dsp
-   1 slip-dsp
+   4 slicing-dsp
+   4 slip-dsp
   18 song-chart
   18 song-key
    4 song-map

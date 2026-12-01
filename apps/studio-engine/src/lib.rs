@@ -48,6 +48,7 @@ use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::GraphController;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use item::{ItemKinds, ItemPlayer, Song};
+use editing::{EditOutcome, Editor, service::EditorRef};
 use media::{MediaStore, MediaStoreRef};
 use click_instrument::ClickInstrument;
 use dmx::Dmx;
@@ -171,6 +172,9 @@ pub struct Engine {
     /// folder made, opened and saved, text imported.
     session: SessionHistory,
     pub media: MediaStoreRef,
+    /// Computed edits and their reads, worked out against the project and
+    /// its media (`editing-engine`).
+    pub editor: EditorRef,
     pub config: Config,
     mix: Arc<Mutex<Mix>>,
     device: Mutex<Device>,
@@ -395,6 +399,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         transport: Arc::new(Traced(transport)),
         project: Arc::new(Traced(session.clone())),
         session,
+        editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()))),
         media,
         config,
         mix,
@@ -813,12 +818,30 @@ impl Engine {
                 | ReadAction::GetPerformance { .. }
                 | ReadAction::GetAudioHealth
                 | ReadAction::ResolveSpan { .. },
-            )
-            // Computed edits and their reads: an editing engine's, not built yet.
-            | Action::Edit(_)
-            | Action::EditRead(_) => Err(Refusal::Action(ActionError::NotServed {
+            ) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
+            // What the editing engine doesn't work out yet (each with its reason there).
+            Action::Edit(_) | Action::EditRead(_) if editing_engine::waiting(&action.name().to_string()).is_some() => {
+                Err(Refusal::Action(ActionError::NotServed {
+                    name: action.name().to_string(),
+                }))
+            }
+            // A computed edit: worked out against the project and its media,
+            // applied as one step, answered with what it came to.
+            Action::Edit(edit) => {
+                let outcome = self.editor.edit(self.song(), edit.clone()).map_err(Refusal::Edit)?;
+                let actions = outcome_actions(&outcome);
+                if !actions.is_empty() {
+                    self.project.execute_all(actions).map_err(Refusal::from)?;
+                    self.record(request.by, vec![action.name().to_string()], None);
+                }
+                Ok(answer(serde_json::to_value(&outcome)))
+            }
+            Action::EditRead(query) => {
+                let answered = self.editor.read(self.song(), query.clone()).map_err(Refusal::Edit)?;
+                Ok(answer(serde_json::to_value(answered)))
+            }
             // What happened since a revision: this engine's change log.
             Action::Watch(changes::WatchQuery::ChangesSince { since }) => Ok(answer(serde_json::to_value(self.changes().since(*since)))),
         };
@@ -826,6 +849,40 @@ impl Engine {
             self.record(request.by, vec![action.name().to_string()], None);
         }
         ran
+    }
+
+    /// The song as the editor reads it: the project as it is now, each
+    /// track's lanes, its regions as the sections a `where` names.
+    fn song(&self) -> editing::Song {
+        let state = self.project.state();
+        editing::Song {
+            lanes: state
+                .compings
+                .all()
+                .iter()
+                .filter_map(|owned| match owned.owner {
+                    Owner::Track(track) => Some((track, owned.comping.clone())),
+                    Owner::Item(_) => None,
+                })
+                .collect(),
+            sections: state
+                .marks
+                .regions()
+                .iter()
+                .filter(|region| !region.name.is_empty())
+                .map(|region| editing::Section {
+                    name: region.name.clone(),
+                    span: editing::Span {
+                        from: region.start,
+                        to: region.end,
+                    },
+                })
+                .collect(),
+            editing: state.editing,
+            tracks: state.tracks,
+            items: state.items,
+            tempo: state.tempo,
+        }
     }
 
     /// Open `path`: a session folder (or the `.session` file in one), by
@@ -1030,6 +1087,20 @@ impl From<EngineError> for actions::Refusal {
             EngineError::LightingItem(why) => why.into(),
         }
     }
+}
+
+/// An edit's outcome as the project's actions, in the order the editing
+/// contract applies them: comping, then items, then editing.
+fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
+    let comping = outcome.comping.iter().map(|(track, action)| {
+        ProjectAction::Lanes(project::lanes::LaneAction {
+            owner: Owner::Track(*track),
+            action: action.clone(),
+        })
+    });
+    let items = outcome.items.iter().cloned().map(ProjectAction::Item);
+    let editing = outcome.editing.iter().cloned().map(ProjectAction::Editing);
+    comping.chain(items).chain(editing).collect()
 }
 
 /// Every action there is, as the command line and MCP list them: its

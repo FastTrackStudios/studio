@@ -97,6 +97,9 @@ signal-engine.workspace = true
 signal.workspace = true
 signal-dsp.workspace = true
 media-store.workspace = true
+# Computed edits: the editing contract's service, and the engine that does it.
+editing.workspace = true
+editing-engine.workspace = true
 session-history.workspace = true
 # The session's document, handed to the other copies of it.
 sync.workspace = true
@@ -141,6 +144,8 @@ time-conformance.workspace = true
 midi-conventions.workspace = true
 tempo-map.workspace = true
 divan.workspace = true
+# The drums preset (tests/editing.rs).
+edit-classes-dsp.workspace = true
 
 [[bench]]
 name = "overhead"
