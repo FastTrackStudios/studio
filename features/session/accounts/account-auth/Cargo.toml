@@ -11,8 +11,17 @@ kind = "impl"
 
 [dependencies]
 account.workspace = true
-auth-client.workspace = true
 serde_json.workspace = true
+
+# Not on Apple Silicon Macs: auth-client (the auth repository at the
+# pinned rev) depends on vox with its default features, which turn on
+# weavy's JIT; phon-jit's build script then compiles its macOS-aarch64
+# stencils, and on a stable compiler that fails (`become` is gated before
+# `cfg` strips it), whatever compiler is on the PATH. Until the auth
+# repository (or phon-jit) changes, this crate is empty there; the local
+# account (`account-local`) is what the app uses either way. See README.md.
+[target.'cfg(not(all(target_os = "macos", target_arch = "aarch64")))'.dependencies]
+auth-client.workspace = true
 
 [dev-dependencies]
 account-conformance.workspace = true

@@ -13,7 +13,7 @@ use project::{HistoryAction, Project as _, ProjectAction};
 use serde_json::{Value, json};
 use session::{Author, DeviceId, PersonId};
 use studio_engine::{Config, Engine, EngineAction, Output};
-use track::{Track, TrackAction, TrackId};
+use track::{Track, TrackId};
 
 const RATE: u32 = 48_000;
 
