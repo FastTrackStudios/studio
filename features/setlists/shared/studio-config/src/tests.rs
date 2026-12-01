@@ -1,0 +1,73 @@
+use std::collections::BTreeMap;
+
+use super::*;
+
+fn platform() -> Platform {
+    Platform {
+        config_dir: Some("/home/me/.config".into()),
+        data_dir: Some("/home/me/.local/share".into()),
+        home_dir: Some("/home/me".into()),
+    }
+}
+
+fn run(env: &[(&str, &str)], files: &[(&str, &str)], platform: &Platform) -> Result<Config, ConfigError> {
+    let env: BTreeMap<String, String> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let files: BTreeMap<PathBuf, String> = files.iter().map(|(k, v)| (PathBuf::from(k), v.to_string())).collect();
+    load(&|name| env.get(name).cloned(), platform, &|path| Ok(files.get(path).cloned()))
+}
+
+#[test]
+fn with_nothing_set_the_folders_are_under_the_data_folder() {
+    let config = run(&[], &[], &platform()).unwrap();
+    assert_eq!(config.songs, PathBuf::from("/home/me/.local/share/studio/Songs"));
+    assert_eq!(config.setlists, PathBuf::from("/home/me/.local/share/studio/Setlists"));
+    assert_eq!(config.person, None);
+    assert_eq!(config.file, None);
+}
+
+#[test]
+fn the_config_file_moves_them_anywhere() {
+    let file = "version 1\nsongs \"~/Drive/Studio/Songs\"\nsetlists Setlists\nperson \"Cody Wright\"\n";
+    let config = run(&[], &[("/home/me/.config/studio/studio.styx", file)], &platform()).unwrap();
+    assert_eq!(config.songs, PathBuf::from("/home/me/Drive/Studio/Songs"));
+    assert_eq!(config.setlists, PathBuf::from("/home/me/.config/studio/Setlists"), "relative to the file");
+    assert_eq!(config.person.as_deref(), Some("Cody Wright"));
+    assert_eq!(config.file, Some(PathBuf::from("/home/me/.config/studio/studio.styx")));
+}
+
+#[test]
+fn the_environment_wins_and_can_name_another_file() {
+    let file = "version 1\nsongs /media/usb/Songs\n";
+    let config = run(
+        &[(ENV_CONFIG, "/media/usb/studio.styx"), (ENV_SETLISTS, "/srv/Setlists"), (ENV_PERSON, "Carter")],
+        &[("/media/usb/studio.styx", file)],
+        &platform(),
+    )
+    .unwrap();
+    assert_eq!(config.songs, PathBuf::from("/media/usb/Songs"));
+    assert_eq!(config.setlists, PathBuf::from("/srv/Setlists"));
+    assert_eq!(config.person.as_deref(), Some("Carter"));
+}
+
+#[test]
+fn a_named_file_that_isnt_there_is_refused() {
+    assert!(matches!(run(&[(ENV_CONFIG, "/nope.styx")], &[], &platform()), Err(ConfigError::Read { .. })));
+}
+
+#[test]
+fn a_file_that_doesnt_read_says_where() {
+    let refused = run(&[], &[("/home/me/.config/studio/studio.styx", "version 1\nsongz x\n")], &platform()).unwrap_err();
+    assert!(matches!(refused, ConfigError::File { line: 2, column: 1, .. }), "{refused}");
+    let refused = run(&[], &[("/home/me/.config/studio/studio.styx", "songs x\n")], &platform()).unwrap_err();
+    assert!(refused.to_string().contains("`version` is missing"), "{refused}");
+    let refused = run(&[], &[("/home/me/.config/studio/studio.styx", "version 2\n")], &platform()).unwrap_err();
+    assert!(matches!(refused, ConfigError::File { line: 1, column: 9, .. }), "{refused}");
+}
+
+#[test]
+fn with_no_data_folder_the_folders_must_be_set() {
+    let bare = Platform::default();
+    assert_eq!(run(&[], &[], &bare), Err(ConfigError::NoDataFolder));
+    let config = run(&[(ENV_SONGS, "/a"), (ENV_SETLISTS, "/b")], &[], &bare).unwrap();
+    assert_eq!((config.songs, config.setlists), (PathBuf::from("/a"), PathBuf::from("/b")));
+}

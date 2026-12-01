@@ -1,0 +1,40 @@
+[package]
+name = "editing-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The editing engine: runs a computed edit or a read against a song and its audio, with the editing libraries, and answers ordinary actions"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+editing.workspace = true
+comping.workspace = true
+item.workspace = true
+track.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+# Hearing a track: its items' media, through the engine's store.
+media.workspace = true
+# Progress and cancelling, when the engine is given jobs.
+jobs.workspace = true
+# The detector's trust setting.
+analysis.workspace = true
+# The algorithms.
+hits-dsp.workspace = true
+slip-dsp.workspace = true
+slicing-dsp.workspace = true
+placement-dsp.workspace = true
+quantize-dsp.workspace = true
+event-dsp.workspace = true
+# Generated notes, written as a MIDI item.
+midi-item.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+editing-conformance.workspace = true
+jobs-fake.workspace = true
+# The drums preset: the drum workflow through the general tools.
+edit-classes-dsp.workspace = true

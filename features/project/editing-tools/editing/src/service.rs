@@ -1,0 +1,503 @@
+//! **The service**: what runs a computed edit or a read against a song
+//! and its audio ([`Editor`]), what it reads ([`Song`]), and what a read
+//! answers ([`EditAnswer`]).
+//!
+//! An [`Editor`] never changes the song: [`Editor::edit`] works out an
+//! [`EditOutcome`] (ordinary actions) and the caller applies it as one
+//! undo step; [`Editor::read`] answers a value. `editing-engine` is the
+//! one that hears audio (through the `media` contract); `editing-fake`
+//! answers what the document alone says; `editing-conformance` holds the
+//! promises both keep.
+//!
+//! What the document alone decides is here, as pure rules both use:
+//! where an event plays now ([`Song::plays`]: derived from the edit
+//! lane's items, never stored) and every read that needs no audio
+//! ([`read_document`]).
+
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
+
+use comping::{Comping, LaneId};
+use item::{Item, ItemId, Items, KindValue};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use tempo_map::{BarPosition, TempoMap};
+use track::{TrackId, Tracks};
+
+use crate::{
+    ChangeList, ClassLabel, DetectSettings, EditGroup, EditGroupId, EditOutcome, EditQuery, EditRequest, Editing, EditingError, Event, EventId,
+    GroupTrack, ListedEvent, RequestError, Settings, Span, Zone, ZoneId, ZoneKind,
+    request::EventFilter,
+    scope::{self, Node},
+};
+
+/// The kind-data field naming an item's recording (`audio-item`'s `source`).
+pub const SOURCE: &str = "source";
+
+/// A named stretch of the song: a section a [`Where`](crate::Where) names.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Section {
+    pub name: String,
+    pub span: Span,
+}
+
+/// The song as an edit reads it: the editing state, the tracks, their
+/// items and lanes, the tempo map and the sections. The caller takes it
+/// from the project as it is (`Song::default()` is an empty song).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Song {
+    pub editing: Editing,
+    pub tracks: Tracks,
+    pub items: Items,
+    /// Each track's comping (its lanes), where it has one.
+    pub lanes: BTreeMap<TrackId, Comping>,
+    pub tempo: TempoMap,
+    pub sections: Vec<Section>,
+}
+
+/// The recording an item plays, when its kind names one.
+#[must_use]
+pub fn source_of(item: &Item) -> Option<&str> {
+    match item.data.get(SOURCE)? {
+        KindValue::Text(source) if !source.is_empty() => Some(source),
+        KindValue::Text(_) | KindValue::Flag(_) | KindValue::Number(_) => None,
+    }
+}
+
+impl Song {
+    /// The group, or why not.
+    ///
+    /// # Errors
+    ///
+    /// There is no such group.
+    pub fn group(&self, id: EditGroupId) -> Result<&EditGroup, RequestError> {
+        self.editing.group(id).ok_or(RequestError::Editing(EditingError::NoSuchGroup { id }))
+    }
+
+    /// `track`'s items on `lane` (none: the items on no lane), in time order.
+    #[must_use]
+    pub fn on_lane(&self, track: TrackId, lane: Option<LaneId>) -> Vec<Item> {
+        let mut items: Vec<Item> = self.items.on(track).filter(|item| item.lane == lane).cloned().collect();
+        items.sort_by(|a, b| a.position.total_cmp(&b.position).then(a.id.cmp(&b.id)));
+        items
+    }
+
+    /// What a group track is cut from: its source lane's items once its
+    /// lanes are set up, else what it holds on no lane.
+    #[must_use]
+    pub fn source_items(&self, track: &GroupTrack) -> Vec<Item> {
+        self.on_lane(track.track, track.lanes.map(|lanes| lanes.source))
+    }
+
+    /// What a group track plays: its edit lane's items once its lanes are
+    /// set up, else its source.
+    #[must_use]
+    pub fn edit_items(&self, track: &GroupTrack) -> Vec<Item> {
+        match track.lanes {
+            Some(lanes) => self.on_lane(track.track, Some(lanes.edit)),
+            None => self.source_items(track),
+        }
+    }
+
+    /// Every edit-lane item that plays the moment `event` was recorded at,
+    /// on the track that says where its class plays (its first source with
+    /// lanes, else any track of the group with lanes): where each plays it.
+    /// Before any lanes are set up, it plays where it was recorded.
+    #[must_use]
+    pub fn plays_all(&self, group: &EditGroup, at: f64, class: &ClassLabel) -> Vec<f64> {
+        let mut order: Vec<&GroupTrack> = group.sources(class).collect();
+        order.extend(group.tracks.iter().filter(|t| !t.classes.contains(class)));
+        let mut any_lanes = false;
+        for track in order {
+            let Some(lanes) = track.lanes else { continue };
+            any_lanes = true;
+            let source = self.on_lane(track.track, Some(lanes.source));
+            let Some(heard) = source.iter().find(|s| s.position <= at + 1e-9 && at < s.end() - 1e-9) else {
+                continue;
+            };
+            let content = heard.content_time(at);
+            let file = source_of(heard);
+            let mut out: Vec<f64> = self
+                .on_lane(track.track, Some(lanes.edit))
+                .iter()
+                .filter(|e| source_of(e) == file)
+                .map(|e| (e.timeline_time(content), e))
+                .filter(|(t, e)| *t >= e.position - 1e-9 && *t < e.end() - 1e-9)
+                .map(|(t, _)| t)
+                .collect();
+            out.sort_by(f64::total_cmp);
+            return out;
+        }
+        if any_lanes { Vec::new() } else { alloc::vec![at] }
+    }
+
+    /// Where `event` plays now: the edit-lane item playing its recorded
+    /// moment farthest from that item's ends (two only overlap at a
+    /// crossfade); none when its sound has gone.
+    #[must_use]
+    pub fn plays(&self, group: &EditGroup, event: &Event) -> Option<f64> {
+        let mut order: Vec<&GroupTrack> = group.sources(&event.class).collect();
+        order.extend(group.tracks.iter().filter(|t| !t.classes.contains(&event.class)));
+        let Some(track) = order.into_iter().find(|t| t.lanes.is_some()) else {
+            return Some(event.at);
+        };
+        let lanes = track.lanes?;
+        let source = self.on_lane(track.track, Some(lanes.source));
+        let heard = source.iter().find(|s| s.position <= event.at + 1e-9 && event.at < s.end() - 1e-9)?;
+        let content = heard.content_time(event.at);
+        let file = source_of(heard);
+        self.on_lane(track.track, Some(lanes.edit))
+            .iter()
+            .filter(|e| source_of(e) == file)
+            .map(|e| (e.timeline_time(content), e))
+            .filter(|(t, e)| *t >= e.position - 1e-9 && *t < e.end() - 1e-9)
+            .max_by(|(a, x), (b, y)| {
+                let room = |t: f64, i: &Item| (t - i.position).min(i.end() - t);
+                room(*a, x).total_cmp(&room(*b, y))
+            })
+            .map(|(t, _)| t)
+    }
+
+    /// The tracks as a tree, for [`scope::group_of`].
+    #[must_use]
+    pub fn tree(&self) -> Vec<Node<'_>> {
+        self.tracks
+            .all()
+            .iter()
+            .map(|t| Node {
+                id: t.id,
+                name: &t.name,
+                parent: t.parent,
+            })
+            .collect()
+    }
+
+    /// The stretches a `Where` names: its spans and its sections'.
+    ///
+    /// # Errors
+    ///
+    /// A section the song hasn't.
+    pub fn spans(&self, place: &crate::Where) -> Result<Vec<Span>, RequestError> {
+        let mut out = place.spans.clone();
+        for name in &place.sections {
+            let section = self
+                .sections
+                .iter()
+                .find(|s| &s.name == name)
+                .ok_or_else(|| RequestError::NoSuchSection { name: name.clone() })?;
+            out.push(section.span);
+        }
+        Ok(out)
+    }
+}
+
+/// One event as a list gives it: the event, and where it plays now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EventRow {
+    #[serde(flatten)]
+    pub event: Event,
+    /// Project seconds; none when its sound has gone.
+    pub plays: Option<f64>,
+}
+
+/// One bar (old `DRUMS_BARS`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BarRow {
+    pub bar: i32,
+    pub start: f64,
+    pub end: f64,
+    /// Events recorded in it, by class.
+    pub events: BTreeMap<ClassLabel, u32>,
+    /// Zones over it.
+    pub zones: Vec<ZoneId>,
+    /// Sections it is in.
+    pub sections: Vec<String>,
+}
+
+/// One slice of an edit lane (old `SLICES_LIST`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SliceRow {
+    pub track: TrackId,
+    pub item: ItemId,
+    pub start: f64,
+    pub end: f64,
+    pub rate: f64,
+    /// Played slower or faster than recorded.
+    pub flagged: bool,
+}
+
+/// How an edit plays one event of its recording (old `HITS_AUDIT`): `0`
+/// nowhere, `1` once, `2` twice (a seam that sounds its attack again).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AuditRow {
+    pub event: EventId,
+    pub class: ClassLabel,
+    pub at: f64,
+    pub plays: Vec<f64>,
+}
+
+/// What each track heard around a moment (old `HITS_EXPLAIN`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Explained {
+    pub event: Option<EventId>,
+    /// The moment, recorded time, project seconds.
+    pub at: f64,
+    /// The window read, project seconds.
+    pub from: f64,
+    pub to: f64,
+    pub tracks: Vec<Heard>,
+}
+
+/// One track's peaks over a window, dBFS, evenly spaced.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Heard {
+    pub track: TrackId,
+    pub peaks_db: Vec<f64>,
+}
+
+/// A class's fundamental (old `DRUMS_FUNDAMENTAL`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Fundamental {
+    pub class: ClassLabel,
+    /// Hz; none when nothing was heard in the band.
+    pub hz: Option<f64>,
+    /// How many of the key's events it was read after.
+    pub events: u32,
+    pub band_hz: (f64, f64),
+}
+
+/// What an edit would act on (old `EDIT_SCOPE`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ScopeAnswer {
+    pub group: EditGroupId,
+    pub tracks: Vec<TrackId>,
+    pub spans: Vec<Span>,
+}
+
+/// What a read answers. As JSON, `{"settings": {...}}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EditAnswer {
+    Events(Vec<EventRow>),
+    Settings(Settings),
+    DetectSettings(DetectSettings),
+    Zones(Vec<Zone>),
+    NoteMap(BTreeMap<ClassLabel, u8>),
+    ChangeList(ChangeList),
+    Scope(ScopeAnswer),
+    Bars(Vec<BarRow>),
+    Slices(Vec<SliceRow>),
+    Audit(Vec<AuditRow>),
+    Explain(Explained),
+    Fundamental(Fundamental),
+}
+
+/// The most bars one read gives (old `DRUMS_BARS`).
+pub const MOST_BARS: i32 = 64;
+
+/// What runs computed edits and reads against a song and its audio.
+#[architect::service(fake)]
+pub trait Editor {
+    /// What `request` comes to against `song`, as ordinary actions to
+    /// apply as one undo step: nothing is changed here. Refused as
+    /// [`EditRequest::check`] refuses, or as the audio decides.
+    fn edit(&self, song: Song, request: EditRequest) -> Result<EditOutcome, RequestError>;
+
+    /// The answer to `query` from `song` (and its audio, for the reads that
+    /// hear it). Refused as [`EditQuery::check`] refuses.
+    fn read(&self, song: Song, query: EditQuery) -> Result<EditAnswer, RequestError>;
+}
+
+/// The answer to `query` from the document alone, when the document alone
+/// answers it (every read but `explain` and `fundamental`, which hear the
+/// audio, and the ones waiting on the written part). `None`: it needs
+/// more than the document.
+///
+/// # Errors
+///
+/// As [`EditQuery::check`]; a scope's tracks in no group, or in two.
+pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer, RequestError>> {
+    if let Err(why) = query.check(&song.editing) {
+        return Some(Err(why));
+    }
+    let group = |id: &EditGroupId| song.editing.group(*id).expect("checked");
+    Some(Ok(match query {
+        EditQuery::Settings { group: id } => EditAnswer::Settings(group(id).settings.clone()),
+        EditQuery::DetectSettings { group: id } => EditAnswer::DetectSettings(group(id).detect),
+        EditQuery::Zones { group: id } => {
+            let mut zones = group(id).zones.clone();
+            // Protect zones first, as before; each kind in time order.
+            zones.sort_by_key(|z| z.kind != ZoneKind::Protect);
+            EditAnswer::Zones(zones)
+        }
+        EditQuery::NoteMap { group: id } => {
+            let g = group(id);
+            let mut map: BTreeMap<ClassLabel, u8> = g.preset.classes.iter().filter_map(|c| Some((c.label.clone(), c.note?))).collect();
+            for (class, note) in &g.note_map {
+                map.retain(|_, n| n != note);
+                map.insert(class.clone(), *note);
+            }
+            EditAnswer::NoteMap(map)
+        }
+        EditQuery::ChangeList { group: id } => {
+            let g = group(id);
+            EditAnswer::ChangeList(ChangeList {
+                format: String::from(crate::request::LIST_FORMATS[0]),
+                events: g
+                    .events
+                    .iter()
+                    .map(|e| ListedEvent {
+                        class: e.class.clone(),
+                        take: e.take.0.clone(),
+                        recorded: e.at,
+                        to: song.plays(g, e).unwrap_or(e.at),
+                    })
+                    .collect(),
+            })
+        }
+        EditQuery::Events { group: id, filter } => EditAnswer::Events(events(song, group(id), filter)),
+        EditQuery::Scope { scope } => {
+            let tree = song.tree();
+            match scope::group_of(&tree, song.editing.groups(), scope) {
+                Ok(id) => EditAnswer::Scope(ScopeAnswer {
+                    group: id,
+                    tracks: group(&id).tracks.iter().map(|t| t.track).collect(),
+                    spans: scope.spans.clone(),
+                }),
+                Err(why) => return Some(Err(RequestError::Scope { why: alloc::string::ToString::to_string(&why) })),
+            }
+        }
+        EditQuery::Bars { group: id, from_bar, to_bar } => EditAnswer::Bars(bars(song, group(id), *from_bar, *to_bar)),
+        EditQuery::Slices { group: id, span, track, flagged } => EditAnswer::Slices(slices(song, group(id), *span, *track, *flagged)),
+        EditQuery::Audit { group: id, span } => {
+            let g = group(id);
+            EditAnswer::Audit(
+                g.events
+                    .iter()
+                    .filter(|e| span.is_none_or(|s| s.contains(e.at)))
+                    .map(|e| AuditRow {
+                        event: e.id.clone(),
+                        class: e.class.clone(),
+                        at: e.at,
+                        plays: song.plays_all(g, e.at, &e.class),
+                    })
+                    .collect(),
+            )
+        }
+        EditQuery::Explain { .. }
+        | EditQuery::Fundamental { .. }
+        | EditQuery::Review { .. }
+        | EditQuery::Compare { .. }
+        | EditQuery::Groove { .. }
+        | EditQuery::NotesInStep { .. }
+        | EditQuery::WrittenNotes { .. } => return None,
+    }))
+}
+
+fn events(song: &Song, group: &EditGroup, filter: &EventFilter) -> Vec<EventRow> {
+    let bar_of = |t: f64| song.tempo.bar_at(time::Seconds(t)).bar;
+    group
+        .events
+        .iter()
+        .map(|e| EventRow {
+            event: e.clone(),
+            plays: song.plays(group, e),
+        })
+        .filter(|row| {
+            let e = &row.event;
+            (filter.classes.is_empty() || filter.classes.contains(&e.class))
+                && filter.span.is_none_or(|s| row.plays.is_some_and(|t| s.contains(t)))
+                && (!filter.playing || row.plays.is_some())
+                && filter.bars.is_none_or(|(from, to)| (from..=to).contains(&bar_of(e.at)))
+                && filter.take.as_ref().is_none_or(|take| &e.take.0 == take)
+                && filter.flag.is_none_or(|flag| e.has(flag))
+                && filter.origin.is_none_or(|origin| e.origin == origin)
+                && filter.heard.is_none_or(|heard| e.heard == heard)
+        })
+        .skip(filter.offset as usize)
+        .take(filter.limit.map_or(usize::MAX, |n| n as usize))
+        .collect()
+}
+
+fn bars(song: &Song, group: &EditGroup, from: i32, to: Option<i32>) -> Vec<BarRow> {
+    let to = to.unwrap_or(from).clamp(from, from.saturating_add(MOST_BARS - 1));
+    let at = |bar: i32| {
+        song.tempo
+            .seconds_at_bar(BarPosition {
+                bar,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0
+    };
+    (from..=to)
+        .map(|bar| {
+            let (start, end) = (at(bar), at(bar + 1));
+            let mut events = BTreeMap::new();
+            for e in group.events.iter().filter(|e| e.at >= start && e.at < end) {
+                *events.entry(e.class.clone()).or_insert(0) += 1;
+            }
+            BarRow {
+                bar,
+                start,
+                end,
+                events,
+                zones: group.zones.iter().filter(|z| z.start < end && z.end > start).map(|z| z.id).collect(),
+                sections: song.sections.iter().filter(|s| s.span.from < end && s.span.to > start).map(|s| s.name.clone()).collect(),
+            }
+        })
+        .collect()
+}
+
+fn slices(song: &Song, group: &EditGroup, span: Option<Span>, track: Option<TrackId>, flagged: bool) -> Vec<SliceRow> {
+    group
+        .tracks
+        .iter()
+        .filter(|t| track.is_none_or(|only| only == t.track) && t.lanes.is_some())
+        .flat_map(|t| song.edit_items(t))
+        .filter(|item| span.is_none_or(|s| item.position < s.to && item.end() > s.from))
+        .map(|item| SliceRow {
+            track: item.track,
+            item: item.id,
+            start: item.position,
+            end: item.end(),
+            rate: item.rate,
+            flagged: (item.rate - 1.0).abs() > 1e-3,
+        })
+        .filter(|row| !flagged || row.flagged)
+        .collect()
+}
+
+/// The JSON Schema of [`EditAnswer`].
+pub fn answer_schema() -> schemars::Schema {
+    schemars::schema_for!(EditAnswer)
+}
+
+/// Whether `request` is one an editor works out from the document alone
+/// (no audio heard, no cut made).
+#[must_use]
+pub fn needs_no_audio(request: &EditRequest) -> bool {
+    matches!(
+        request,
+        EditRequest::RenewIds { .. } | EditRequest::SetUpLanes { .. } | EditRequest::MarkKinds { .. } | EditRequest::AddSnappedEvent { snap: false, .. }
+    )
+}
+
+/// What `MarkKinds` comes to: each track of the group marked with the kind
+/// its name gives ([`crate::kit_kind_of`]), where that changes it.
+#[must_use]
+pub fn kinds_marked(song: &Song, group: &EditGroup) -> Vec<crate::EditingAction> {
+    group
+        .tracks
+        .iter()
+        .filter_map(|t| {
+            let named = song.tracks.get(t.track)?;
+            let is_folder = song.tracks.all().iter().any(|other| other.parent == Some(t.track));
+            let kind = Some(crate::kit_kind_of(&named.name, is_folder));
+            (kind != t.kind).then_some(crate::EditingAction::SetTrackKind {
+                id: group.id,
+                track: t.track,
+                kind,
+            })
+        })
+        .collect()
+}

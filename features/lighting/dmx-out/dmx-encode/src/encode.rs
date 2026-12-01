@@ -1,0 +1,437 @@
+//! Fixture state (attributes) to DMX bytes, through each fixture's mode.
+//!
+//! Moved as it was from old Studio's `ignition-viz` (`show.rs`,
+//! `apply_output` and the functions it calls, 6985ad98f): the byte
+//! encoding is the literal inverse of the visualizer's decoding for `Pan`
+//! and `Tilt` (the only two attributes with an offset range, 540° and 270°
+//! of travel, 16-bit where the mode has a fine channel); everything else
+//! is the attribute's 0 to 1 value through its channel map's `Curve`.
+//!
+//! Colour is the one place a value is not written byte for byte: a
+//! fixture whose frame carries a colour *intent* has it solved against its
+//! own emitters, or snapped to its nearest wheel slot; a fixture with
+//! emitters beyond red, green and blue has its RGB triple solved the same
+//! way. What changed in the move: the bytes are returned (and applied to
+//! [`Universes`]) instead of written into the visualizer's shared
+//! `DmxUniverses`, and the wire log (`IGNITION_WIRE_LOG`) stays behind.
+
+use std::collections::{BTreeMap, HashMap};
+
+use fixture::{Attribute, ChanId, ChannelMap, ColorChannel};
+use light_colour::color::{ColorPreference, DEFAULT_QUALITY, Intent, Rgb, nearest_wheel_slot};
+
+use crate::profile::{FixtureEmitters, FixtureProfile};
+use crate::table::{PatchTable, Patched};
+
+/// Channels in a universe.
+pub const CHANNELS: usize = 512;
+
+/// The one place a float becomes a DMX byte, clamped so the cast is
+/// total: NaN and anything at or below 0 land on 0, anything at or above
+/// 255 lands on 255 (old `num::byte_of_f32`).
+#[expect(clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped first")]
+fn byte_of_f32(value: f32) -> u8 {
+    if value.is_nan() {
+        return 0;
+    }
+    value.round().clamp(0.0, 255.0) as u8
+}
+
+/// A float clamped into `u16`'s range and truncated (old `num::u16_of_f32`).
+#[expect(clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped first")]
+fn u16_of_f32(value: f32) -> u16 {
+    if value.is_nan() || value <= 0.0 {
+        return 0;
+    }
+    value.min(f32::from(u16::MAX)) as u16
+}
+
+/// `value`'s unit depends on `attr`: degrees for pan and tilt, 0 to 1
+/// for everything else.
+// r[impl playback.no-merge-at-dmx] - a pure function of one resolved value per attribute
+// r[impl playback.clamp-at-output] - clamped here, after the stack is folded
+// r[impl files.venue.dmx-curves] - the attribute's curve decides the wire byte
+#[must_use]
+pub fn encode_attribute_byte(map: &ChannelMap, attr: &Attribute, value: f32) -> u8 {
+    match attr {
+        Attribute::Pan => byte_of_f32(((value / 540.0) + 0.5) * 255.0),
+        Attribute::Tilt => byte_of_f32(((value / 270.0) + 0.5) * 255.0),
+        _ => map.curve_of(attr).apply(value),
+    }
+}
+
+/// Pan or tilt at 16 bits — `[coarse, fine]`, the coarse byte being the
+/// high one, which is how every fixture with a fine channel reads it.
+/// Same formula as the 8-bit case over 65535 steps, so a fixture without
+/// a fine channel and one with agree on where 0° is.
+fn encode_wide(range_deg: f32, value: f32) -> [u8; 2] {
+    // `u16_of_f32` clamps and truncates but does not round, so the
+    // rounding this byte encoding relies on happens here first.
+    let steps = u16_of_f32((((value / range_deg) + 0.5) * 65535.0).round());
+    steps.to_be_bytes()
+}
+
+/// The bytes one resolved attribute writes at its fixture's offsets:
+/// two for a pan or tilt whose personality has a fine channel, one
+/// otherwise (on every channel the chart gives that attribute: a tower
+/// of six warm whites patched as one fixture lights all six for "white").
+#[must_use]
+pub fn encode_attribute(map: &ChannelMap, attr: &Attribute, value: f32) -> Vec<(u16, u8)> {
+    let Some(offset) = map.offset_of(attr) else {
+        return Vec::new();
+    };
+    let wide = match attr {
+        Attribute::Pan => map.offset_of(&Attribute::PanFine).map(|f| (540.0, f)),
+        Attribute::Tilt => map.offset_of(&Attribute::TiltFine).map(|f| (270.0, f)),
+        _ => None,
+    };
+    match wide {
+        Some((range, fine)) => {
+            let [coarse, low] = encode_wide(range, value);
+            vec![(offset, coarse), (fine, low)]
+        }
+        None => {
+            let byte = encode_attribute_byte(map, attr, value);
+            map.channels.iter().filter(|(_, a)| a == attr).map(|(o, _)| (*o, byte)).collect()
+        }
+    }
+}
+
+/// One resolved frame from the playback stack, everything the output
+/// stage needs to put it on the wire.
+#[derive(Debug, Clone, Copy)]
+pub struct OutputFrame<'a> {
+    /// One value per `(chan, attr)` — the folded stack.
+    pub values: &'a HashMap<(ChanId, Attribute), f32>,
+    /// The colour each fixture is meant to be, where a cue said so in
+    /// something richer than a triple. Solved here against the fixture.
+    // r[impl color.intent-to-output]
+    pub intents: &'a HashMap<ChanId, Intent>,
+    /// Raw parked DMX, `(universe, 1-based channel) -> byte`, written
+    /// last over everything the frame encoded.
+    // r[impl playback.park] - a parked DMX channel is the value on the wire
+    pub parked_dmx: &'a BTreeMap<(u16, u16), u8>,
+}
+
+/// The bytes of a frame of attribute values only: no intents, nothing
+/// parked (the old `apply_cue_output`).
+#[must_use]
+pub fn encode_values(patch: &PatchTable, values: &HashMap<(ChanId, Attribute), f32>) -> Vec<(u16, u16, u8)> {
+    encode(
+        patch,
+        &OutputFrame {
+            values,
+            intents: &HashMap::new(),
+            parked_dmx: &BTreeMap::new(),
+        },
+    )
+}
+
+/// The bytes a whole frame — values, colour intents and parked DMX —
+/// puts on the wire against `patch`, every mirror of a multipatched
+/// fixture included, as `(universe, 0-based channel, byte)` in the order
+/// they're written (a later one on the same channel wins: of two lamps
+/// of one fixture that disagree, the higher byte; a park over all).
+///
+/// Colour is the one place a value is not written byte for byte. Where
+/// the frame carries an intent for a fixture, the intent (read in the
+/// fixture type's declared colour space) is solved against that
+/// fixture's emitters, or snapped to its nearest wheel slot, per the
+/// type's preference — so "3200 K" lands on the white LED of a four-
+/// emitter wash and on the amber gel of a wheel spot. Without an intent
+/// the `ColorAdd{Red,Green,Blue}` triple every older cue carries is read
+/// back as an RGB intent and solved the same way when the fixture has
+/// emitters beyond those three; fixtures with only RGB, or with no
+/// colour at all, take the plain path.
+// r[impl playback.no-merge-at-dmx] - one resolved value per (chan, attr) in; no HTP/LTP on bytes
+// r[impl color.space-independent] - emitter levels are computed here, at output, per fixture
+// r[impl color.emitter-solve] - the colour reaching output is solved against the fixture's emitters
+// r[impl color.intent-to-output] - the intent, not a re-derived triple, is what is solved
+// r[impl color.mix-or-wheel] - mixing or the nearest slot, per the fixture type's preference
+// r[impl files.venue.multipatch] - every mirror receives the same bytes
+// r[impl playback.park] - parked DMX overlays the encoded frame
+#[must_use]
+pub fn encode(patch: &PatchTable, frame: &OutputFrame<'_>) -> Vec<(u16, u16, u8)> {
+    let mut bytes = Vec::with_capacity(frame.values.len());
+    let solved = solve_colors(patch, frame.values, frame.intents);
+    let mut push = |fixture: &Patched, offset: u16, byte: u8| {
+        // Every address this fixture drives, not just its first: four
+        // house pars on one address are one fixture in the show and
+        // four on the wire.
+        // r[impl patch.multipatch] - the same bytes to each address
+        for addr in fixture.addresses() {
+            let channel0 = addr.start_channel.saturating_sub(1).saturating_add(offset);
+            bytes.push((addr.universe, channel0, byte));
+        }
+    };
+    // A fixture with no dimmer channel (a bare RGB bar) still has a
+    // level in the show: the cue's Dimmer scales its emitters here, where
+    // the bytes are made.
+    //
+    // A fixture patched lamp by lamp has one level byte for all of it,
+    // and the show has a level per record: the fixture's own (its shared
+    // colour) and one per lamp (its warm white). The byte goes to the
+    // highest of them and every emitter is scaled by its own record's
+    // level over that, so each is as bright as it was asked to be.
+    // r[impl playback.clamp-at-output]
+    let own = |chan: ChanId| -> f32 { frame.values.get(&(chan, Attribute::Dimmer)).map_or(0.0, |d| d.clamp(0.0, 1.0)) };
+    let mut masters: HashMap<(u16, u16), f32> = HashMap::new();
+    for (chan, attr) in frame.values.keys() {
+        if *attr == Attribute::Dimmer
+            && let Some(fixture) = patch.by_chan(*chan)
+            && fixture.cell.is_some()
+        {
+            let master = masters.entry((fixture.address.universe, fixture.address.start_channel)).or_insert(0.0);
+            *master = master.max(own(*chan));
+        }
+    }
+    let master_of = |fixture: &Patched| -> f32 {
+        masters
+            .get(&(fixture.address.universe, fixture.address.start_channel))
+            .copied()
+            .unwrap_or(0.0)
+    };
+    // What `attr` of `chan` is worth on the wire, or `None` where this
+    // record is not the one that writes it.
+    let scaled = |chan: ChanId, fixture: &Patched, attr: &Attribute, value: f32| -> Option<f32> {
+        let emitter = matches!(attr, Attribute::ColorAdd { .. });
+        let Some((cell, mine)) = &fixture.cell else {
+            let no_dimmer = fixture.map.offset_of(&Attribute::Dimmer).is_none();
+            let level = if emitter && no_dimmer {
+                frame.values.get(&(chan, Attribute::Dimmer)).map_or(1.0, |d| d.clamp(0.0, 1.0))
+            } else {
+                1.0
+            };
+            return Some(value * level);
+        };
+        // A fixture patched section by section with no level byte at
+        // all (a bar of red, green and blue triplets): each section's
+        // level simply scales its own emitters.
+        if fixture.map.offset_of(&Attribute::Dimmer).is_none() {
+            return (*cell == 0 || mine.contains(attr)).then(|| if emitter { value * own(chan) } else { value });
+        }
+        let master = master_of(fixture);
+        if *attr == Attribute::Dimmer {
+            return Some(master);
+        }
+        let writes = if *cell == 0 { !mine.contains(attr) } else { mine.contains(attr) };
+        if !writes {
+            return None;
+        }
+        if !emitter {
+            return Some(value);
+        }
+        Some(if master > 0.0 { value * own(chan) / master } else { 0.0 })
+    };
+    for ((chan, attr), &value) in frame.values {
+        let Some(fixture) = patch.by_chan(*chan) else {
+            continue;
+        };
+        if let Some(color) = solved.get(chan) {
+            let taken = match attr {
+                Attribute::ColorAdd { .. } => color.emitters.is_some(),
+                Attribute::ColorWheel { .. } => color.wheel.is_some(),
+                _ => false,
+            };
+            if taken {
+                continue; // written below, from the solve
+            }
+        }
+        let Some(value) = scaled(*chan, fixture, attr, value) else {
+            continue;
+        };
+        for (offset, byte) in encode_attribute(&fixture.map, attr, value) {
+            push(fixture, offset, byte);
+        }
+    }
+    for (chan, color) in &solved {
+        let Some(fixture) = patch.by_chan(*chan) else {
+            continue;
+        };
+        for (channel, emitter) in color.emitters.iter().flatten() {
+            let attr = Attribute::ColorAdd { channel: *channel };
+            let Some(value) = scaled(*chan, fixture, &attr, *emitter) else {
+                continue;
+            };
+            for (offset, byte) in encode_attribute(&fixture.map, &attr, value) {
+                push(fixture, offset, byte);
+            }
+        }
+        if let Some(slot) = color.wheel
+            && let Some(offset) = wheel_offset(&fixture.map)
+        {
+            push(fixture, offset, slot);
+        }
+    }
+    // A moving head nothing has aimed sits at its rest, straight out of
+    // its base, rather than at the end of its travel where byte zero is.
+    // r[impl playback.defaults]
+    for (chan, fixture) in patch.iter() {
+        for attr in [Attribute::Pan, Attribute::Tilt] {
+            if !frame.values.contains_key(&(chan, attr.clone())) {
+                for (offset, byte) in encode_attribute(&fixture.map, &attr, 0.0) {
+                    push(fixture, offset, byte);
+                }
+            }
+        }
+    }
+    // Several lamps of one fixture share its level, strobe and colour
+    // bytes. Where they disagree the highest wins, every frame the same
+    // way, rather than whichever the map happened to walk last.
+    bytes.sort_unstable();
+    for ((universe, channel1), byte) in frame.parked_dmx {
+        if let Some(channel0) = channel1.checked_sub(1) {
+            bytes.push((*universe, channel0, *byte));
+        }
+    }
+    bytes
+}
+
+/// The offset of a map's colour wheel channel, whatever slot index the
+/// map spelled it with.
+fn wheel_offset(map: &ChannelMap) -> Option<u16> {
+    map.channels.iter().find(|(_, a)| matches!(a, Attribute::ColorWheel { .. })).map(|(o, _)| *o)
+}
+
+/// What one fixture's colour resolved to: emitter levels to write over
+/// its `ColorAdd` channels, and/or a wheel byte. `None` in a field means
+/// that channel group is not the solve's to write.
+#[derive(Debug, Default, PartialEq)]
+pub struct SolvedColor {
+    pub emitters: Option<Vec<(ColorChannel, f32)>>,
+    pub wheel: Option<u8>,
+}
+
+/// The colour of every fixture the frame says something about, solved
+/// against that fixture's profile: an intent where the frame carries
+/// one, else the fixture's full RGB triple where it has emitters beyond
+/// RGB. A fixture with a partial triple and no intent (a cue touching
+/// only Red) is left alone: there is no colour to solve, only a channel
+/// to write.
+// r[impl color.emitter-solve]
+// r[impl color.intent-to-output]
+// r[impl color.mix-or-wheel]
+// r[impl color.spaces] - an RGB intent is read in the fixture's declared space first
+// r[impl color.quality] - no preset reaches this point, so the fixture picks the default
+fn solve_colors(patch: &PatchTable, values: &HashMap<(ChanId, Attribute), f32>, intents: &HashMap<ChanId, Intent>) -> HashMap<ChanId, SolvedColor> {
+    let mut out = HashMap::new();
+    for (chan, intent) in intents {
+        let Some(fixture) = patch.by_chan(*chan) else {
+            continue;
+        };
+        if let Some(color) = solve_intent(&fixture.profile, intent) {
+            out.insert(*chan, color);
+        }
+    }
+    let mut triples: HashMap<ChanId, [Option<f32>; 3]> = HashMap::new();
+    for ((chan, attr), &value) in values {
+        if out.contains_key(chan) {
+            continue;
+        }
+        let Attribute::ColorAdd { channel } = attr else {
+            continue;
+        };
+        let slot = match channel {
+            ColorChannel::Red => 0,
+            ColorChannel::Green => 1,
+            ColorChannel::Blue => 2,
+            _ => continue,
+        };
+        if let Some(cell) = triples.entry(*chan).or_default().get_mut(slot) {
+            *cell = Some(value);
+        }
+    }
+    for (chan, rgb) in triples {
+        let [Some(r), Some(g), Some(b)] = rgb else {
+            continue;
+        };
+        let Some(fixture) = patch.by_chan(chan) else {
+            continue;
+        };
+        let Some(emitters) = FixtureEmitters::from_channel_map(&fixture.map) else {
+            continue;
+        };
+        if !emitters.beyond_rgb() {
+            continue;
+        }
+        let intent = Intent::Rgb(Rgb::new(r, g, b));
+        out.insert(
+            chan,
+            SolvedColor {
+                emitters: Some(emitters.solve(&intent, DEFAULT_QUALITY)),
+                wheel: None,
+            },
+        );
+    }
+    out
+}
+
+/// One intent against one fixture type. Mixing where the type prefers
+/// it and can; otherwise the nearest wheel slot, with any mixing held
+/// at white so the gel is what colours the beam. `None` for a type with
+/// no colour system at all.
+// r[impl color.intent-to-output]
+// r[impl color.mix-or-wheel]
+#[must_use]
+pub fn solve_intent(profile: &FixtureProfile, intent: &Intent) -> Option<SolvedColor> {
+    let intent = profile.color_space.interpret(intent);
+    let mix = profile.emitters.as_ref();
+    let wheel = (!profile.wheel.is_empty()).then(|| profile.wheel_slots());
+    match (profile.color_preference, mix, wheel) {
+        (ColorPreference::Mix, Some(emitters), _) | (ColorPreference::Wheel, Some(emitters), None) => Some(SolvedColor {
+            emitters: Some(emitters.solve(&intent, DEFAULT_QUALITY)),
+            wheel: None,
+        }),
+        (_, mix, Some(slots)) => {
+            let slot = nearest_wheel_slot(&intent, &slots)?;
+            let white = Intent::Rgb(Rgb::WHITE);
+            Some(SolvedColor {
+                emitters: mix.map(|e| e.solve(&white, DEFAULT_QUALITY)),
+                wheel: Some(slot),
+            })
+        }
+        (_, None, None) => None,
+    }
+}
+
+/// Every universe's 512 channels, as the bytes of a frame leave them:
+/// what an output sends and the stage reads back.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Universes {
+    universes: BTreeMap<u16, [u8; CHANNELS]>,
+}
+
+impl Universes {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Write `(universe, 0-based channel, byte)`s in order: a later one on
+    /// the same channel wins. A channel past the universe is dropped.
+    pub fn set_channels(&mut self, bytes: impl IntoIterator<Item = (u16, u16, u8)>) {
+        for (universe, channel, byte) in bytes {
+            if let Some(slot) = self.universes.entry(universe).or_insert([0; CHANNELS]).get_mut(usize::from(channel)) {
+                *slot = byte;
+            }
+        }
+    }
+
+    /// One universe's channels, if anything was ever written to it.
+    #[must_use]
+    pub fn universe(&self, universe: u16) -> Option<&[u8; CHANNELS]> {
+        self.universes.get(&universe)
+    }
+
+    /// The byte on `(universe, 1-based channel)`: 0 where nothing was written.
+    #[must_use]
+    pub fn byte(&self, universe: u16, channel1: u16) -> u8 {
+        let index = usize::from(channel1.saturating_sub(1));
+        self.universes.get(&universe).and_then(|u| u.get(index)).copied().unwrap_or(0)
+    }
+
+    /// Every universe written, by number.
+    pub fn iter(&self) -> impl Iterator<Item = (u16, &[u8; CHANNELS])> {
+        self.universes.iter().map(|(n, levels)| (*n, levels))
+    }
+}

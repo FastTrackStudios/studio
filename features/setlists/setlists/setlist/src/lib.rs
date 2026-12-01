@@ -1,0 +1,1082 @@
+//! Setlists: what a show plays, in order, and playing one.
+//!
+//! - [`Setlist`]: its id (written in its file), name, [`Details`] (kind,
+//!   date, times, venue, notes, how many songs it wants, colour, the series
+//!   it's a meeting of), and its running order: [`Entry`]s, each a song
+//!   (by id, with this set's key, arrangement and tempo), a section that
+//!   starts a run of the set ("Act II"), or something that isn't a song (a
+//!   break, a reading); each with its notes, colour and how it goes into
+//!   the next ([`Transition`]).
+//! - [`Series`]: a recurring event (a weekly service) whose meetings are
+//!   setlists (old `STUDIO_SERIES_PUT`).
+//! - [`Setlists`]: every setlist and series under one folder.
+//!   [`SetlistAction`] and [`Setlists::apply`]: everything a person does
+//!   to them, and when each is refused.
+//! - Playing one: [`Resolved`] (a setlist with each entry's song found,
+//!   or a typed [`NotHere`]: a missing song folder never stops a setlist
+//!   loading), [`Performance`] (the setlist open, its current song, roll-on,
+//!   how it's heard), [`PerformAction`] and [`Stage::apply`].
+//! - The services: [`SetlistStore`] (the files) and [`SetPerformer`]
+//!   (the engine playing a setlist).
+//!
+//! Setlists are **not** project document state: nothing here is in a
+//! session's history.
+//!
+//! Old Studio, at `6985ad98f`: `apps/studio/src/setlist.rs` (`Info`,
+//! `Kind`, `Entry`, `ItemKind`, `Overrides`, `Series`), `setfile.rs` (acts
+//! as comment lines; a song named by id with its title as a hint),
+//! `features/library/src/model.rs` (`Setlist`: venue; `Entry`: key, bpm,
+//! notes) and the engine's `SESSION_SONG*`, `SESSION_LIVE`,
+//! `SESSION_HEAR`, `SESSION_FOLLOWED`, `SESSION_CLOSE`. What changed is in
+//! `features/setlists/README.md`.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use song::{Library, SongError, SongId, is_id};
+use song_key::Key;
+
+// ── ids and small values ────────────────────────────────────────────────
+
+/// A setlist's id, written in its file: letters, digits, `-` and `_`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct SetlistId(pub String);
+
+/// A series' id, the same rule.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct SeriesId(pub String);
+
+/// An entry of a setlist: unique in it, kept across moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct EntryId(pub u64);
+
+macro_rules! shown {
+    ($($id:ty),*) => {$(
+        impl core::fmt::Display for $id {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                core::fmt::Display::fmt(&self.0, f)
+            }
+        }
+    )*};
+}
+shown!(SetlistId, SeriesId, EntryId);
+
+/// A day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct Date {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+}
+
+impl Date {
+    /// Whether it's a day of the calendar.
+    pub fn is_valid(&self) -> bool {
+        let leap = self.year % 4 == 0 && (self.year % 100 != 0 || self.year % 400 == 0);
+        let days = match self.month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if leap => 29,
+            2 => 28,
+            _ => return false,
+        };
+        (1..=days).contains(&self.day)
+    }
+}
+
+/// A time of day, on a 24-hour clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct TimeOfDay {
+    pub hour: u8,
+    pub minute: u8,
+}
+
+impl TimeOfDay {
+    pub fn is_valid(&self) -> bool {
+        self.hour < 24 && self.minute < 60
+    }
+}
+
+/// What a setlist is for (old `setlist.rs` `Kind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// A church's Sunday, a youth night.
+    #[default]
+    Service,
+    Rehearsal,
+    /// A show, a recital, a concert.
+    Show,
+    /// An album or a record being made (old setlist files' `# kind: studio`).
+    Record,
+    /// Not played: a setlist to start others from.
+    Template,
+}
+
+/// A setlist's own facts, apart from its running order.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Details {
+    #[serde(default)]
+    pub kind: Kind,
+    #[serde(default)]
+    pub date: Option<Date>,
+    /// When it starts, and when the band is called.
+    #[serde(default)]
+    pub starts: Option<TimeOfDay>,
+    #[serde(default)]
+    pub call: Option<TimeOfDay>,
+    #[serde(default)]
+    pub venue: String,
+    #[serde(default)]
+    pub notes: String,
+    /// How many songs it wants (0: no count).
+    #[serde(default)]
+    pub size: u32,
+    /// `0xrrggbb`.
+    #[serde(default)]
+    pub colour: Option<u32>,
+    /// The series it's a meeting of.
+    #[serde(default)]
+    pub series: Option<SeriesId>,
+    /// The setlist it was started from.
+    #[serde(default)]
+    pub from: Option<SetlistId>,
+}
+
+/// What isn't a song but takes a place in the running order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemKind {
+    Break,
+    Reading,
+    Announcement,
+    Prayer,
+    Video,
+    Other,
+}
+
+/// What an entry plays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Piece {
+    /// A song of the library, by id; `title` is its title when it was
+    /// added (what's shown when the song isn't here). In this set: `key`,
+    /// `arrangement` and `tempo` when they differ from the song's.
+    Song {
+        song: SongId,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        arrangement: Option<String>,
+        #[serde(default)]
+        key: Option<Key>,
+        #[serde(default)]
+        tempo: Option<f64>,
+    },
+    /// Starts a named run of the set: an act, a Top Set, an encore.
+    Section { name: String },
+    /// A break, a reading, a prayer: `length` in seconds, when known.
+    Item {
+        item: ItemKind,
+        title: String,
+        #[serde(default)]
+        length: Option<f64>,
+    },
+}
+
+impl Piece {
+    /// A song, as the library has it (no overrides).
+    pub fn song(song: SongId, title: &str) -> Piece {
+        Piece::Song {
+            song,
+            title: title.into(),
+            arrangement: None,
+            key: None,
+            tempo: None,
+        }
+    }
+}
+
+/// How an entry goes into the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Transition {
+    /// It ends, and the next waits to be started.
+    #[default]
+    Stop,
+    /// The next follows on the sample it ends, even with roll-on off.
+    Segue,
+}
+
+/// A place in the running order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Entry {
+    pub id: EntryId,
+    pub piece: Piece,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub colour: Option<u32>,
+    #[serde(default)]
+    pub transition: Transition,
+}
+
+impl Entry {
+    /// The song it plays, if it's a song.
+    pub fn song(&self) -> Option<&SongId> {
+        match &self.piece {
+            Piece::Song { song, .. } => Some(song),
+            Piece::Section { .. } | Piece::Item { .. } => None,
+        }
+    }
+}
+
+/// A setlist.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Setlist {
+    pub id: SetlistId,
+    pub name: String,
+    #[serde(default)]
+    pub details: Details,
+    #[serde(default)]
+    pub entries: Vec<Entry>,
+}
+
+impl Setlist {
+    pub fn entry(&self, id: EntryId) -> Option<&Entry> {
+        self.entries.iter().find(|entry| entry.id == id)
+    }
+
+    fn place(&self, id: EntryId) -> Result<usize, SetlistError> {
+        self.entries.iter().position(|entry| entry.id == id).ok_or_else(|| SetlistError::NoSuchEntry {
+            setlist: self.id.clone(),
+            entry: id,
+        })
+    }
+
+    /// The id the next entry added gets: one past the highest.
+    pub fn next_entry_id(&self) -> EntryId {
+        EntryId(self.entries.iter().map(|entry| entry.id.0).max().map_or(1, |most| most + 1))
+    }
+
+    /// Its song entries, in order.
+    pub fn songs(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().filter(|entry| entry.song().is_some())
+    }
+
+    /// Whether every field holds what it may, or the first that doesn't.
+    pub fn check(&self) -> Result<(), SetlistError> {
+        if !is_id(&self.id.0) {
+            return Err(SetlistError::NotAnId { id: self.id.0.clone() });
+        }
+        if self.name.trim().is_empty() {
+            return Err(SetlistError::NoName);
+        }
+        check_details(&self.details)?;
+        let mut ids: Vec<EntryId> = self.entries.iter().map(|entry| entry.id).collect();
+        ids.sort_unstable();
+        if let Some(pair) = ids.windows(2).find(|pair| pair[0] == pair[1]) {
+            return Err(SetlistError::RepeatedEntry { entry: pair[0] });
+        }
+        for entry in &self.entries {
+            check_entry(entry)?;
+        }
+        Ok(())
+    }
+}
+
+fn check_colour(colour: Option<u32>) -> Result<(), SetlistError> {
+    match colour {
+        Some(colour) if colour > 0xff_ffff => Err(SetlistError::NotAColour { colour }),
+        Some(_) | None => Ok(()),
+    }
+}
+
+fn check_details(details: &Details) -> Result<(), SetlistError> {
+    if let Some(date) = details.date
+        && !date.is_valid()
+    {
+        return Err(SetlistError::NotADate { date });
+    }
+    for time in [details.starts, details.call].into_iter().flatten() {
+        if !time.is_valid() {
+            return Err(SetlistError::NotATime { time });
+        }
+    }
+    check_colour(details.colour)
+}
+
+fn check_entry(entry: &Entry) -> Result<(), SetlistError> {
+    check_colour(entry.colour)?;
+    match &entry.piece {
+        Piece::Song { key, tempo, arrangement, .. } => {
+            if let Some(key) = key
+                && key.root > 11
+            {
+                return Err(SetlistError::NoSuchRoot { root: key.root });
+            }
+            if let Some(bpm) = *tempo
+                && !(bpm.is_finite() && bpm > 0.0 && bpm <= 999.0)
+            {
+                return Err(SetlistError::NotATempo { bpm });
+            }
+            if arrangement.as_deref().is_some_and(|name| name.trim().is_empty()) {
+                return Err(SetlistError::UnnamedArrangement);
+            }
+            Ok(())
+        }
+        Piece::Section { name } if name.trim().is_empty() => Err(SetlistError::NoName),
+        Piece::Item { title, .. } if title.trim().is_empty() => Err(SetlistError::NoName),
+        Piece::Item { length: Some(seconds), .. } if !(seconds.is_finite() && *seconds >= 0.0) => {
+            Err(SetlistError::NotALength { seconds: *seconds })
+        }
+        Piece::Section { .. } | Piece::Item { .. } => Ok(()),
+    }
+}
+
+/// A recurring event whose meetings are setlists (old `setlist.rs`
+/// `Series`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Series {
+    pub id: SeriesId,
+    pub name: String,
+    /// The weekdays it meets, 0 for Sunday, in order.
+    pub days: Vec<u8>,
+    /// How many songs a meeting's setlist wants (0: no count).
+    #[serde(default)]
+    pub size: u32,
+    #[serde(default)]
+    pub room: String,
+    #[serde(default)]
+    pub starts: Option<TimeOfDay>,
+    #[serde(default)]
+    pub call: Option<TimeOfDay>,
+    #[serde(default)]
+    pub colour: Option<u32>,
+}
+
+impl Series {
+    /// The id of its meeting on `date` (old `meeting_id`: `<series>_<date>`),
+    /// so two people planning the same day open one setlist.
+    pub fn meeting(&self, date: Date) -> SetlistId {
+        SetlistId(alloc::format!("{}_{:04}-{:02}-{:02}", self.id.0, date.year, date.month, date.day))
+    }
+
+    pub fn check(&self) -> Result<(), SetlistError> {
+        if !is_id(&self.id.0) {
+            return Err(SetlistError::NotAnId { id: self.id.0.clone() });
+        }
+        if self.name.trim().is_empty() {
+            return Err(SetlistError::NoName);
+        }
+        if let Some(day) = self.days.iter().find(|day| **day > 6) {
+            return Err(SetlistError::NotAWeekday { day: *day });
+        }
+        for time in [self.starts, self.call].into_iter().flatten() {
+            if !time.is_valid() {
+                return Err(SetlistError::NotATime { time });
+            }
+        }
+        check_colour(self.colour)
+    }
+}
+
+// ── every setlist, and what a person does to them ───────────────────────
+
+/// Every setlist and series under the setlists' folder.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Setlists {
+    setlists: BTreeMap<SetlistId, Setlist>,
+    series: BTreeMap<SeriesId, Series>,
+}
+
+/// Everything a person does to setlists. As JSON
+/// `{"action": "move_entry", "setlist": "sunday", "entry": 3, "to": 0}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum SetlistAction {
+    /// A new, empty setlist (old `STUDIO_SET_CREATE`). As a series'
+    /// meeting (`details.series` and a date), its id is the meeting's and
+    /// what isn't given (name, times, size, venue) comes from the series.
+    CreateSetlist {
+        id: SetlistId,
+        name: String,
+        #[serde(default)]
+        details: Details,
+    },
+    RenameSetlist { setlist: SetlistId, name: String },
+    /// Every one of its details (old `STUDIO_SET_UPDATE`).
+    SetDetails { setlist: SetlistId, details: Details },
+    /// Old `STUDIO_SET_DELETE`: its file goes.
+    DeleteSetlist { setlist: SetlistId },
+    /// A copy, under a new id and name, started from it.
+    DuplicateSetlist { setlist: SetlistId, id: SetlistId, name: String },
+    /// Add `piece` at `at` (from 0; the end when not given). A song must
+    /// be in the library; its title is filled in from there when empty
+    /// (old `STUDIO_SET_SONG_ADD`).
+    AddEntry {
+        setlist: SetlistId,
+        piece: Piece,
+        #[serde(default)]
+        at: Option<usize>,
+    },
+    /// Old `STUDIO_SET_SONG_REMOVE`.
+    RemoveEntry { setlist: SetlistId, entry: EntryId },
+    /// Move an entry to place `to` (from 0) (old `STUDIO_SET_SONG_MOVE`,
+    /// `SESSION_SONG_SET`'s `to`).
+    MoveEntry { setlist: SetlistId, entry: EntryId, to: usize },
+    /// Play a song entry in `key`; none goes back to the song's own (old
+    /// `STUDIO_SET_SONG_KEY`).
+    SetEntryKey {
+        setlist: SetlistId,
+        entry: EntryId,
+        #[serde(default)]
+        key: Option<Key>,
+    },
+    /// Play an arrangement of a song entry's song; none: as recorded.
+    SetEntryArrangement {
+        setlist: SetlistId,
+        entry: EntryId,
+        #[serde(default)]
+        arrangement: Option<String>,
+    },
+    SetEntryNotes { setlist: SetlistId, entry: EntryId, notes: String },
+    /// Old `SESSION_SONG_SET`'s `color`.
+    SetEntryColour {
+        setlist: SetlistId,
+        entry: EntryId,
+        #[serde(default)]
+        colour: Option<u32>,
+    },
+    SetEntryTransition { setlist: SetlistId, entry: EntryId, transition: Transition },
+    /// Make series `series.id`, or change every field of it (old
+    /// `STUDIO_SERIES_PUT`).
+    PutSeries { series: Series },
+    RemoveSeries { series: SeriesId },
+}
+
+/// Why a setlist action was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum SetlistError {
+    #[error("`{id}` can't be an id: letters, digits, `-` and `_`, at most 64")]
+    NotAnId { id: String },
+    #[error("it needs a name")]
+    NoName,
+    #[error("there's no setlist `{setlist}`")]
+    NoSuchSetlist { setlist: SetlistId },
+    #[error("there's already a setlist `{setlist}`")]
+    SetlistTaken { setlist: SetlistId },
+    #[error("setlist `{setlist}` has no entry {entry}")]
+    NoSuchEntry { setlist: SetlistId, entry: EntryId },
+    #[error("two entries are numbered {entry}")]
+    RepeatedEntry { entry: EntryId },
+    #[error("entry {entry} isn't a song")]
+    NotASong { entry: EntryId },
+    #[error("there's no song `{song}` in the library")]
+    NoSuchSong { song: SongId },
+    #[error("there's no series `{series}`")]
+    NoSuchSeries { series: SeriesId },
+    #[error("a series' meeting needs a date")]
+    MeetingWithoutADate,
+    #[error("place {at} is past the end ({len} entries)")]
+    PastTheEnd { at: usize, len: usize },
+    #[error("{date:?} isn't a day")]
+    NotADate { date: Date },
+    #[error("{time:?} isn't a time of day")]
+    NotATime { time: TimeOfDay },
+    #[error("{day} isn't a weekday (0 for Sunday to 6)")]
+    NotAWeekday { day: u8 },
+    #[error("{colour:#x} isn't a colour (0xrrggbb)")]
+    NotAColour { colour: u32 },
+    #[error("there's no root {root}: a root is 0 (C) to 11 (B)")]
+    NoSuchRoot { root: u8 },
+    #[error("{bpm} isn't a tempo (above 0, at most 999 BPM)")]
+    NotATempo { bpm: f64 },
+    #[error("{seconds} isn't a length in seconds")]
+    NotALength { seconds: f64 },
+    #[error("an arrangement needs a name")]
+    UnnamedArrangement,
+    #[error(transparent)]
+    Song(#[from] SongError),
+    /// The files couldn't be written (the store's): the words, and where.
+    #[error("{path}: {why}")]
+    Files { path: String, why: String },
+}
+
+impl Setlists {
+    pub fn from_parts(setlists: impl IntoIterator<Item = Setlist>, series: impl IntoIterator<Item = Series>) -> Setlists {
+        Setlists {
+            setlists: setlists.into_iter().map(|setlist| (setlist.id.clone(), setlist)).collect(),
+            series: series.into_iter().map(|series| (series.id.clone(), series)).collect(),
+        }
+    }
+
+    pub fn get(&self, id: &SetlistId) -> Option<&Setlist> {
+        self.setlists.get(id)
+    }
+
+    /// Every setlist, by id.
+    pub fn setlists(&self) -> impl Iterator<Item = &Setlist> {
+        self.setlists.values()
+    }
+
+    /// Every series, by id.
+    pub fn series(&self) -> impl Iterator<Item = &Series> {
+        self.series.values()
+    }
+
+    pub fn series_of(&self, id: &SeriesId) -> Option<&Series> {
+        self.series.get(id)
+    }
+
+    fn setlist(&self, id: &SetlistId) -> Result<&Setlist, SetlistError> {
+        self.setlists.get(id).ok_or_else(|| SetlistError::NoSuchSetlist { setlist: id.clone() })
+    }
+
+    /// The setlists after `action`, or why it's refused. `library` is where
+    /// an added song must be.
+    pub fn apply(&self, action: &SetlistAction, library: &Library) -> Result<Setlists, SetlistError> {
+        let mut next = self.clone();
+        match action {
+            SetlistAction::CreateSetlist { id, name, details } => {
+                let mut made = Setlist {
+                    id: id.clone(),
+                    name: name.clone(),
+                    details: details.clone(),
+                    entries: Vec::new(),
+                };
+                if let Some(series) = &details.series {
+                    let series = self.series.get(series).ok_or_else(|| SetlistError::NoSuchSeries { series: series.clone() })?;
+                    let date = details.date.ok_or(SetlistError::MeetingWithoutADate)?;
+                    made = meeting(series, date, made);
+                }
+                if self.setlists.contains_key(&made.id) {
+                    return Err(SetlistError::SetlistTaken { setlist: made.id });
+                }
+                made.check()?;
+                next.setlists.insert(made.id.clone(), made);
+            }
+            SetlistAction::RenameSetlist { setlist, name } => {
+                let mut changed = self.setlist(setlist)?.clone();
+                changed.name = name.clone();
+                next.put(changed)?;
+            }
+            SetlistAction::SetDetails { setlist, details } => {
+                let mut changed = self.setlist(setlist)?.clone();
+                if let Some(series) = &details.series
+                    && !self.series.contains_key(series)
+                {
+                    return Err(SetlistError::NoSuchSeries { series: series.clone() });
+                }
+                changed.details = details.clone();
+                next.put(changed)?;
+            }
+            SetlistAction::DeleteSetlist { setlist } => {
+                self.setlist(setlist)?;
+                next.setlists.remove(setlist);
+            }
+            SetlistAction::DuplicateSetlist { setlist, id, name } => {
+                let mut copy = self.setlist(setlist)?.clone();
+                if self.setlists.contains_key(id) {
+                    return Err(SetlistError::SetlistTaken { setlist: id.clone() });
+                }
+                copy.id = id.clone();
+                copy.name = name.clone();
+                copy.details.from = Some(setlist.clone());
+                copy.check()?;
+                next.setlists.insert(id.clone(), copy);
+            }
+            SetlistAction::AddEntry { setlist, piece, at } => {
+                let mut changed = self.setlist(setlist)?.clone();
+                let mut piece = piece.clone();
+                if let Piece::Song {
+                    song, title, arrangement, ..
+                } = &mut piece
+                {
+                    let placed = library.get(song).ok_or_else(|| SetlistError::NoSuchSong { song: song.clone() })?;
+                    placed.song.session_of(arrangement.as_deref())?;
+                    if title.trim().is_empty() {
+                        title.clone_from(&placed.song.title);
+                    }
+                }
+                let at = at.unwrap_or(changed.entries.len());
+                if at > changed.entries.len() {
+                    return Err(SetlistError::PastTheEnd {
+                        at,
+                        len: changed.entries.len(),
+                    });
+                }
+                let entry = Entry {
+                    id: changed.next_entry_id(),
+                    piece,
+                    notes: String::new(),
+                    colour: None,
+                    transition: Transition::Stop,
+                };
+                changed.entries.insert(at, entry);
+                next.put(changed)?;
+            }
+            SetlistAction::RemoveEntry { setlist, entry } => {
+                let mut changed = self.setlist(setlist)?.clone();
+                let at = changed.place(*entry)?;
+                changed.entries.remove(at);
+                next.put(changed)?;
+            }
+            SetlistAction::MoveEntry { setlist, entry, to } => {
+                let mut changed = self.setlist(setlist)?.clone();
+                let at = changed.place(*entry)?;
+                let last = changed.entries.len() - 1;
+                if *to > last {
+                    return Err(SetlistError::PastTheEnd { at: *to, len: changed.entries.len() });
+                }
+                let moved = changed.entries.remove(at);
+                changed.entries.insert(*to, moved);
+                next.put(changed)?;
+            }
+            SetlistAction::SetEntryKey { setlist, entry, key } => {
+                next.put(self.with_song_entry(setlist, *entry, |piece| {
+                    if let Piece::Song { key: was, .. } = piece {
+                        *was = *key;
+                    }
+                    Ok(())
+                })?)?;
+            }
+            SetlistAction::SetEntryArrangement {
+                setlist,
+                entry,
+                arrangement,
+            } => {
+                next.put(self.with_song_entry(setlist, *entry, |piece| {
+                    if let Piece::Song { song, arrangement: was, .. } = piece {
+                        // A song no longer in the library keeps what it had.
+                        if let Some(placed) = library.get(song) {
+                            placed.song.session_of(arrangement.as_deref())?;
+                        }
+                        was.clone_from(arrangement);
+                    }
+                    Ok(())
+                })?)?;
+            }
+            SetlistAction::SetEntryNotes { setlist, entry, notes } => {
+                next.put(self.with_entry(setlist, *entry, |changed| changed.notes.clone_from(notes))?)?;
+            }
+            SetlistAction::SetEntryColour { setlist, entry, colour } => {
+                next.put(self.with_entry(setlist, *entry, |changed| changed.colour = *colour)?)?;
+            }
+            SetlistAction::SetEntryTransition { setlist, entry, transition } => {
+                next.put(self.with_entry(setlist, *entry, |changed| changed.transition = *transition)?)?;
+            }
+            SetlistAction::PutSeries { series } => {
+                series.check()?;
+                next.series.insert(series.id.clone(), series.clone());
+            }
+            SetlistAction::RemoveSeries { series } => {
+                next.series
+                    .remove(series)
+                    .ok_or_else(|| SetlistError::NoSuchSeries { series: series.clone() })?;
+            }
+        }
+        Ok(next)
+    }
+
+    /// Put a changed setlist back, once it's checked.
+    fn put(&mut self, setlist: Setlist) -> Result<(), SetlistError> {
+        setlist.check()?;
+        self.setlists.insert(setlist.id.clone(), setlist);
+        Ok(())
+    }
+
+    fn with_entry(&self, setlist: &SetlistId, entry: EntryId, change: impl FnOnce(&mut Entry)) -> Result<Setlist, SetlistError> {
+        let mut changed = self.setlist(setlist)?.clone();
+        let at = changed.place(entry)?;
+        change(&mut changed.entries[at]);
+        Ok(changed)
+    }
+
+    fn with_song_entry(
+        &self,
+        setlist: &SetlistId,
+        entry: EntryId,
+        change: impl FnOnce(&mut Piece) -> Result<(), SetlistError>,
+    ) -> Result<Setlist, SetlistError> {
+        let mut changed = self.setlist(setlist)?.clone();
+        let at = changed.place(entry)?;
+        let piece = &mut changed.entries[at].piece;
+        if !matches!(piece, Piece::Song { .. }) {
+            return Err(SetlistError::NotASong { entry });
+        }
+        change(piece)?;
+        Ok(changed)
+    }
+}
+
+/// A series' meeting on `date`: its id, and what `made` doesn't say
+/// taken from the series (old `STUDIO_SET_CREATE` with `series`).
+fn meeting(series: &Series, date: Date, made: Setlist) -> Setlist {
+    let Setlist { name, details, entries, .. } = made;
+    let or = |given: String, from: &str| if given.trim().is_empty() { String::from(from) } else { given };
+    Setlist {
+        id: series.meeting(date),
+        name: or(name, &series.name),
+        details: Details {
+            starts: details.starts.or(series.starts),
+            call: details.call.or(series.call),
+            venue: or(details.venue, &series.room),
+            size: if details.size == 0 { series.size } else { details.size },
+            colour: details.colour.or(series.colour),
+            ..details
+        },
+        entries,
+    }
+}
+
+// ── playing a setlist ───────────────────────────────────────────────────
+
+/// Why a song entry can't be played here. Never an error that stops the
+/// setlist loading: the entry is shown, and skipped when playing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "not_here", rename_all = "snake_case")]
+pub enum NotHere {
+    /// The library has no song with its id.
+    NotInLibrary,
+    /// The song has no session yet (old `= Title` lines).
+    NoSession,
+    /// Its session folder isn't on this disk (or can't be read): where it
+    /// was looked for.
+    Missing { folder: String },
+    /// The entry's arrangement isn't one of the song's.
+    NoSuchArrangement { name: String },
+}
+
+/// Where an entry's song is, on this machine.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Availability {
+    /// Not a song: a section or an item.
+    NotASong,
+    /// Its session folder, as a path on this machine; its chart file,
+    /// when it has one; its length in seconds, when the song says.
+    Here {
+        folder: String,
+        #[serde(default)]
+        chart: Option<String>,
+        #[serde(default)]
+        length: Option<f64>,
+        /// The song's own key, for the entry's key to move from.
+        #[serde(default)]
+        key: Option<Key>,
+    },
+    NotHere(NotHere),
+}
+
+/// A setlist, every entry's song looked for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Resolved {
+    pub setlist: Setlist,
+    /// One for each entry, in the same order.
+    pub availability: Vec<Availability>,
+}
+
+impl Resolved {
+    /// The song entries that can be played here, in order.
+    pub fn playable(&self) -> Vec<EntryId> {
+        self.setlist
+            .entries
+            .iter()
+            .zip(&self.availability)
+            .filter(|(_, availability)| matches!(availability, Availability::Here { .. }))
+            .map(|(entry, _)| entry.id)
+            .collect()
+    }
+
+    /// Entry `id`, and where its song is.
+    pub fn find(&self, id: EntryId) -> Option<(&Entry, &Availability)> {
+        self.setlist.entries.iter().zip(&self.availability).find(|(entry, _)| entry.id == id)
+    }
+}
+
+/// How every song of the setlist is heard (old `SESSION_HEAR`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Hearing {
+    /// The multitracks: the instrument folders on, the reference muted.
+    #[default]
+    Stems,
+    /// Each song's stereo reference: its top-level `Reference` folder on,
+    /// every instrument folder muted.
+    Reference,
+}
+
+/// A setlist being played.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Performance {
+    pub setlist: SetlistId,
+    /// The song entry loaded as the project.
+    pub current: EntryId,
+    /// Roll-on (old `SESSION_LIVE`): when the song playing ends, the next
+    /// plays from the same frame.
+    pub live: bool,
+    pub hearing: Hearing,
+    /// The song entries that can be played here, in order: what next and
+    /// previous step through.
+    pub playable: Vec<EntryId>,
+}
+
+impl Performance {
+    /// The playable entry after the current, if any.
+    pub fn next(&self) -> Option<EntryId> {
+        let at = self.playable.iter().position(|id| *id == self.current)?;
+        self.playable.get(at + 1).copied()
+    }
+
+    pub fn previous(&self) -> Option<EntryId> {
+        let at = self.playable.iter().position(|id| *id == self.current)?;
+        at.checked_sub(1).map(|before| self.playable[before])
+    }
+
+    /// The same performance once `resolved` (its setlist, changed or
+    /// looked for again) is what's played: the current entry kept if it's
+    /// still playable, else the next playable one after where it was, else
+    /// the last. None when nothing is playable any more.
+    pub fn follow(&self, resolved: &Resolved) -> Option<Performance> {
+        let playable = resolved.playable();
+        let current = if playable.contains(&self.current) {
+            self.current
+        } else {
+            let was = self.playable.iter().position(|id| *id == self.current).unwrap_or(0);
+            let later = self.playable[was..].iter().find(|id| playable.contains(id)).copied();
+            later.or_else(|| playable.last().copied())?
+        };
+        Some(Performance {
+            current,
+            playable,
+            setlist: resolved.setlist.id.clone(),
+            ..self.clone()
+        })
+    }
+}
+
+/// What a person does while playing a setlist.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum PerformAction {
+    /// Open `setlist` in the engine, at entry `from` (its first playable
+    /// song when not given): that song loaded as the project, the next
+    /// queued (old `STUDIO_SESSION_OPEN`, `STUDIO_SET_PLAY`, `session_open`).
+    OpenSetlist {
+        setlist: SetlistId,
+        #[serde(default)]
+        from: Option<EntryId>,
+    },
+    /// Stop and close it (old `SESSION_CLOSE`).
+    CloseSetlist,
+    /// Play the current song from its start, as the set: with roll-on, or
+    /// an entry's segue, each song hands over to the next on the sample it
+    /// ends (old `STUDIO_SET_PLAY`, `STUDIO_PLAYBACK`).
+    PlaySetlist,
+    /// Stop the set: what was queued is called off.
+    StopSetlist,
+    /// Old `SESSION_SONG_NEXT`, `STUDIO_NEXT`.
+    NextSong,
+    /// Old `SESSION_SONG_PREV`, `STUDIO_PREVIOUS`.
+    PreviousSong,
+    /// Old `SESSION_SONG`'s `to`.
+    GoToSong { entry: EntryId },
+    /// Roll-on on or off (old `SESSION_LIVE`).
+    SetLive { on: bool },
+    /// Old `SESSION_HEAR`'s `by`.
+    Hear { by: Hearing },
+}
+
+/// Why a perform action was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "error", rename_all = "snake_case")]
+pub enum PerformError {
+    #[error("no setlist is open")]
+    NothingOpen,
+    #[error("setlist `{setlist}` has no song that's here to play")]
+    NothingToPlay { setlist: SetlistId },
+    #[error("entry {entry} isn't a song")]
+    NotASong { entry: EntryId },
+    #[error("entry {entry}'s song isn't here: {why:?}")]
+    NotHere { entry: EntryId, why: NotHere },
+    #[error("there's no entry {entry}")]
+    NoSuchEntry { entry: EntryId },
+    #[error("that's the last song")]
+    AtTheEnd,
+    #[error("that's the first song")]
+    AtTheStart,
+    #[error(transparent)]
+    Setlist(#[from] SetlistError),
+    /// The engine couldn't load or play the song: its words.
+    #[error("the engine couldn't load {folder}: {why}")]
+    Stage { folder: String, why: String },
+}
+
+/// What's open: a performance, or nothing.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Stage {
+    pub performance: Option<Performance>,
+}
+
+impl Stage {
+    /// The stage after `action`, or why it's refused. Opening a setlist
+    /// needs it `resolved` (the store's); nothing else looks at it.
+    pub fn apply(&self, action: &PerformAction, resolved: Option<&Resolved>) -> Result<Stage, PerformError> {
+        let open = || self.performance.clone().ok_or(PerformError::NothingOpen);
+        let performance = match action {
+            PerformAction::OpenSetlist { setlist, from } => {
+                let resolved = resolved
+                    .filter(|resolved| &resolved.setlist.id == setlist)
+                    .ok_or_else(|| SetlistError::NoSuchSetlist { setlist: setlist.clone() })?;
+                let playable = resolved.playable();
+                let current = match from {
+                    Some(entry) => playable_entry(resolved, *entry)?,
+                    None => *playable.first().ok_or_else(|| PerformError::NothingToPlay { setlist: setlist.clone() })?,
+                };
+                let was = self.performance.as_ref();
+                Some(Performance {
+                    setlist: setlist.clone(),
+                    current,
+                    live: was.is_some_and(|was| was.live),
+                    hearing: was.map(|was| was.hearing).unwrap_or_default(),
+                    playable,
+                })
+            }
+            PerformAction::CloseSetlist => {
+                open()?;
+                None
+            }
+            PerformAction::NextSong => {
+                let was = open()?;
+                Some(Performance {
+                    current: was.next().ok_or(PerformError::AtTheEnd)?,
+                    ..was
+                })
+            }
+            PerformAction::PreviousSong => {
+                let was = open()?;
+                Some(Performance {
+                    current: was.previous().ok_or(PerformError::AtTheStart)?,
+                    ..was
+                })
+            }
+            PerformAction::GoToSong { entry } => {
+                let was = open()?;
+                if !was.playable.contains(entry) {
+                    return Err(match resolved.and_then(|resolved| resolved.find(*entry)) {
+                        Some((_, Availability::NotASong)) => PerformError::NotASong { entry: *entry },
+                        Some((_, Availability::NotHere(why))) => PerformError::NotHere { entry: *entry, why: why.clone() },
+                        Some((_, Availability::Here { .. })) | None => PerformError::NoSuchEntry { entry: *entry },
+                    });
+                }
+                Some(Performance { current: *entry, ..was })
+            }
+            PerformAction::PlaySetlist | PerformAction::StopSetlist => Some(open()?),
+            PerformAction::SetLive { on } => Some(Performance { live: *on, ..open()? }),
+            PerformAction::Hear { by } => Some(Performance { hearing: *by, ..open()? }),
+        };
+        Ok(Stage { performance })
+    }
+}
+
+fn playable_entry(resolved: &Resolved, entry: EntryId) -> Result<EntryId, PerformError> {
+    match resolved.find(entry) {
+        None => Err(PerformError::NoSuchEntry { entry }),
+        Some((_, Availability::NotASong)) => Err(PerformError::NotASong { entry }),
+        Some((_, Availability::NotHere(why))) => Err(PerformError::NotHere { entry, why: why.clone() }),
+        Some((_, Availability::Here { .. })) => Ok(entry),
+    }
+}
+
+/// The song followed: the one open in the engine, where its session and
+/// chart are (old `SESSION_FOLLOWED`: what the chart and the lighting
+/// follow).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Followed {
+    pub setlist: SetlistId,
+    pub entry: EntryId,
+    pub song: SongId,
+    pub title: String,
+    pub folder: String,
+    #[serde(default)]
+    pub chart: Option<String>,
+    /// The key it's played in: the entry's, else the song's.
+    #[serde(default)]
+    pub key: Option<Key>,
+}
+
+/// A file under a root that didn't load: which, where in it, and why.
+/// Shown beside what did load; never stops the rest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FileProblem {
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+    pub why: String,
+}
+
+// ── the services ────────────────────────────────────────────────────────
+
+/// The songs and setlists, kept somewhere (the files: `setlist-files`).
+/// Every answer is as of now.
+#[architect::service(fake)]
+pub trait SetlistStore {
+    /// Run a setlist action, by [`Setlists::apply`]'s rule.
+    #[traced(name = "setlist action", record(action))]
+    fn execute(&self, action: SetlistAction) -> Result<(), SetlistError>;
+
+    /// Run a library action, by `Library::apply`'s rule.
+    #[traced(name = "library action", record(action))]
+    fn change_library(&self, action: song::LibraryAction) -> Result<(), SetlistError>;
+
+    #[traced(skip)]
+    fn setlists(&self) -> Setlists;
+
+    #[traced(skip)]
+    fn library(&self) -> Library;
+
+    /// Setlist `id` with each entry's song looked for on this machine.
+    fn resolve(&self, id: SetlistId) -> Result<Resolved, SetlistError>;
+
+    /// What didn't load, and why.
+    #[traced(skip)]
+    fn problems(&self) -> Vec<FileProblem>;
+}
+
+/// A setlist played in the engine.
+#[architect::service(fake)]
+pub trait SetPerformer {
+    /// Run a perform action, by [`Stage::apply`]'s rule.
+    #[traced(name = "perform action", record(action))]
+    fn perform(&self, action: PerformAction) -> Result<(), PerformError>;
+
+    #[traced(skip)]
+    fn performance(&self) -> Option<Performance>;
+
+    /// The song open in the engine.
+    #[traced(skip)]
+    fn followed(&self) -> Option<Followed>;
+}
+
+/// The JSON Schema of [`SetlistAction`].
+pub fn action_schema() -> schemars::Schema {
+    schemars::schema_for!(SetlistAction)
+}
+
+/// The JSON Schema of [`PerformAction`].
+pub fn perform_schema() -> schemars::Schema {
+    schemars::schema_for!(PerformAction)
+}
+
+#[cfg(test)]
+mod tests;

@@ -61,6 +61,17 @@ audio-item-document.workspace = true
 audio-item-player.workspace = true
 midi-item-document.workspace = true
 midi-item-player.workspace = true
+lighting-item-document.workspace = true
+lighting-item-player.workspace = true
+# What lighting items play against, made from the project; the DMX rate.
+show-cook.workspace = true
+show-player.workspace = true
+light-show.workspace = true
+# The lighting outlet and where its DMX goes: the output contract, and sACN
+# and Art-Net when the network is the output.
+dmx-outlet.workspace = true
+dmx-out.workspace = true
+dmx-artnet.workspace = true
 click-instrument.workspace = true
 # Effects: each slot in its node (bypass, wet, latency-aligned dry), the
 # chains it names, the built-in effects and instruments, and plug-in hosting.
@@ -96,7 +107,14 @@ signal-engine.workspace = true
 signal.workspace = true
 signal-dsp.workspace = true
 media-store.workspace = true
+# Computed edits: the editing contract's service, and the engine that does it.
+editing.workspace = true
+editing-engine.workspace = true
 session-history.workspace = true
+# Setlists: the contract, the files they're kept in, and playing one.
+setlist.workspace = true
+setlist-files.workspace = true
+set-performance.workspace = true
 # The session's document, handed to the other copies of it.
 sync.workspace = true
 # `Traced`: a span round every service call, added once, here. `BlockStats`
@@ -116,6 +134,11 @@ changes-conformance.workspace = true
 # Lighting by name: the refusals its contracts give.
 show.workspace = true
 patch.workspace = true
+# Lighting items through the graph (tests/lighting.rs): fixture types, the
+# bytes a frame predicts.
+fixture.workspace = true
+dmx-encode.workspace = true
+dmx-out-fake.workspace = true
 # A request as a front end sends it.
 action-call.workspace = true
 comping.workspace = true
@@ -140,6 +163,10 @@ time-conformance.workspace = true
 midi-conventions.workspace = true
 tempo-map.workspace = true
 divan.workspace = true
+# A setlist's songs named by id (tests/setlist.rs).
+song.workspace = true
+# The drums preset (tests/editing.rs).
+edit-classes-dsp.workspace = true
 
 [[bench]]
 name = "overhead"

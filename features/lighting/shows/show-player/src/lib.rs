@@ -11,9 +11,14 @@
 //! [`frames_in`] says, so a cue lands on the DMX frame that contains its
 //! downbeat at any block size.
 //!
-//! The implementation (`show-engine`, not built yet) would wrap
-//! `light_playback::Playbacks` and `light_show::CuePlayer`; see the
-//! branch report for what it needs.
+//! Like every player in the graph it takes the transport's `timeline`
+//! (`transport::Timeline`) on its first input, so it stops with the
+//! transport and follows seeks and loops; its frames are counted on the
+//! timeline ([`frames_in_run`]) while it follows the transport.
+//!
+//! The implementation is `show-engine`: the show is cooked on the control
+//! side by the cue engine (`light-show`, `light-playback`) and `dmx-encode`
+//! (`show-cook`), and the processor plays what's cooked.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -30,9 +35,18 @@ use show::{Class, CueId, CueListId};
 /// The processor's name, for the graph and its meter.
 pub const NAME: &str = "cue-player";
 
-/// Its ports: the sound it listens to (band levels for sound-reactive
-/// recipes and `Trig::Sound`, `r[playback.sound-in]`) and the DMX it plays.
-pub const PORTS: &[Port] = &[Port::input::<audio::Audio>(SOUND), Port::output::<dmx::Dmx>(DMX)];
+/// Its ports: the transport's timeline (where each frame of the block is
+/// on the timeline, and whether it's playing), the sound it listens to
+/// (band levels for sound-reactive recipes and `Trig::Sound`,
+/// `r[playback.sound-in]`; not fed by the graph yet) and the DMX it plays.
+pub const PORTS: &[Port] = &[
+    Port::input::<transport::Timeline>(TIMELINE),
+    Port::input::<audio::Audio>(SOUND),
+    Port::output::<dmx::Dmx>(DMX),
+];
+/// The timeline input's name: the same as every player's, so the graph
+/// connects the transport to it (`project-graph`).
+pub const TIMELINE: &str = "timeline";
 /// The input port's name.
 pub const SOUND: &str = "sound";
 /// The output port's name.
@@ -156,15 +170,34 @@ pub fn frame_start(index: u64, rate: u32, dmx_hz: u32) -> u64 {
     u64::try_from(start).unwrap_or(u64::MAX)
 }
 
+/// The DMX frames that start inside a run of `frames` frames whose first
+/// sits at timeline sample `position`, counted on the timeline: frame `k`
+/// starts on timeline sample [`frame_start`]`(k)`, so a cue at a timeline
+/// position is in the frame whose span holds it wherever the transport
+/// started. `offset` is where in the run each starts. No allocation. A
+/// position before the start has no frames.
+pub fn frames_in_run(position: i64, frames: u32, rate: u32, dmx_hz: u32) -> impl Iterator<Item = DmxFrame> {
+    let start = u64::try_from(position).unwrap_or(0);
+    let skip = u64::try_from(position.saturating_neg().max(0)).unwrap_or(0);
+    let frames = u32::try_from(u64::from(frames).saturating_sub(skip)).unwrap_or(0);
+    frames_between(start, frames, rate, dmx_hz).map(move |frame| DmxFrame {
+        offset: frame.offset + u32::try_from(skip).unwrap_or(0),
+        ..frame
+    })
+}
+
 /// The DMX frames that start inside `block`, in order. No allocation.
-pub fn frames_in(block: &Block, dmx_hz: u32) -> impl Iterator<Item = DmxFrame> {
-    let rate = block.rate.hz();
+pub fn frames_in(block: &Block, dmx_hz: u32) -> impl Iterator<Item = DmxFrame> + use<> {
+    frames_between(block.start, block.frames, block.rate.hz(), dmx_hz)
+}
+
+/// The DMX frames that start in `frames` frames from clock position `start`.
+fn frames_between(start: u64, frames: u32, rate: u32, dmx_hz: u32) -> impl Iterator<Item = DmxFrame> {
     let hz = dmx_hz.max(1);
-    let end = block.start + u64::from(block.frames);
+    let end = start + u64::from(frames);
     // The first frame whose start is at or after the block's.
-    let first = (u128::from(block.start) * u128::from(hz)).div_ceil(u128::from(rate));
+    let first = (u128::from(start) * u128::from(hz)).div_ceil(u128::from(rate.max(1)));
     let first = u64::try_from(first).unwrap_or(u64::MAX);
-    let start = block.start;
     (first..)
         .map(move |index| (index, frame_start(index, rate, hz)))
         .take_while(move |(_, at)| *at < end)

@@ -1,0 +1,351 @@
+//! The song progress bar a performer watches: old Studio's
+//! `SongProgressBar` over its `SectionProgressBar` (`kit/transport-ui`
+//! `progress.rs`, `kit/studio-ui/src/components/section_progress.rs` at
+//! `6985ad98f`), drawn as they were, from `progress-view-model` instead of
+//! `studio-proto` and `daw`.
+//!
+//! [`ProgressBar`] takes the project and the playhead as signals and
+//! derives, in memos, one value per thing drawn, each of which changes only
+//! when what it shows does:
+//!
+//! | Memo | Changes when | Re-renders |
+//! |---|---|---|
+//! | the song | the project's sections, length or tempo change | the song bar ([`Renders::bar`]) |
+//! | how far through the song | the playhead moves | the song bar's dark overlay, a leaf ([`Renders::song_fill`]) |
+//! | the heading | the section changes | the line over the section bar ([`Renders::heading`]) |
+//! | the strip | the section changes | the section bar's bars ([`Renders::strip`]) |
+//! | how far through the section | the playhead moves | the section bar's fill, a leaf ([`Renders::section_fill`]) |
+//!
+//! So while a song plays, two leaves re-render a frame, and a section
+//! change re-renders the heading and the strip once.
+//!
+//! **What moved, and why.** Old Studio filled each bar of the section bar
+//! separately, so every bar's cell redrew every frame; here one fill sits
+//! under the bar lines, which draws the same picture. The cards are drawn
+//! with inline styles where old Studio used Tailwind classes, since the
+//! app's window has no Tailwind sheet for them. Old Studio's comment
+//! markers, loop overlay, queued-target pulse and the share-link island's
+//! song key have no source in the rewrite's contracts yet and aren't drawn.
+//!
+//! **The theme**: the theme kit's tokens (`--color-secondary`,
+//! `--color-accent`, `--color-accent-foreground`, `--color-border`, from
+//! `features/ui/kit/theme`'s stylesheet) with old Studio's colours as the
+//! fallbacks, so a host that installs the theme recolours the bar and one
+//! that doesn't draws old Studio's. The section colours are the regions'.
+
+use std::{cell::Cell, rc::Rc};
+
+use dioxus::prelude::*;
+use progress_view_model::{Card, CardKind, Heading, Song, Strip, heading, label, place, seek_to_bar, seek_to_section, song, strip};
+use project::ProjectState;
+
+/// The song bar's height unless given: old Studio's `5rem`.
+pub const BAR_HEIGHT: &str = "5rem";
+/// The section bar's: old Studio's `1rem`.
+pub const STRIP_HEIGHT: &str = "1rem";
+/// The bar's ground where no section covers it (`--color-secondary`).
+const GROUND: &str = "var(--color-secondary, #26282e)";
+const CARD_COLOURS: &str = "background-color: var(--color-accent, #27272a); color: var(--color-accent-foreground, #fafafa); \
+                            border: 1px solid var(--color-border, #3f3f46);";
+
+/// How often each part of the bar has rendered. Not reactive state:
+/// counting a render mustn't cause one. A host that wants the counts
+/// provides an `Rc<Renders>` as context; without one nothing is counted.
+#[derive(Debug, Default)]
+pub struct Renders {
+    pub bar: Cell<u32>,
+    pub song_fill: Cell<u32>,
+    pub heading: Cell<u32>,
+    pub strip: Cell<u32>,
+    pub section_fill: Cell<u32>,
+}
+
+impl Renders {
+    /// Every count, by name.
+    pub fn all(&self) -> [(&'static str, u32); 5] {
+        [
+            ("progress bar", self.bar.get()),
+            ("progress fill", self.song_fill.get()),
+            ("section heading", self.heading.get()),
+            ("section bar", self.strip.get()),
+            ("section fill", self.section_fill.get()),
+        ]
+    }
+}
+
+/// Count one render of `part`, when the host is counting.
+fn count(part: impl Fn(&Renders) -> &Cell<u32>) {
+    if let Some(renders) = try_consume_context::<Rc<Renders>>() {
+        let cell = part(&renders);
+        cell.set(cell.get() + 1);
+    }
+}
+
+/// The song bar over the section bar. A tap on a section, or on a bar of
+/// the section bar, calls `on_seek` with where it starts, in seconds.
+#[component]
+pub fn ProgressBar(
+    project: ReadSignal<ProjectState>,
+    /// Where the playhead is, in seconds.
+    playhead: ReadSignal<f32>,
+    on_seek: Callback<f64>,
+    /// The song bar's height as CSS ([`BAR_HEIGHT`] unless given).
+    #[props(default)]
+    height: Option<String>,
+) -> Element {
+    // Read only in memos, never here: this body reads no signal, so
+    // nothing re-renders it.
+    let song = use_memo(move || song(&project.read()));
+    let at = use_memo(move || place(&song.read(), f64::from(playhead())));
+    let song_fill = use_memo(move || at().through_song);
+    let section = use_memo(move || at().section);
+    let section_fill = use_memo(move || at().through_section);
+    let heading = use_memo(move || heading(&song.read(), f64::from(playhead())));
+    let strip = use_memo(move || strip(&song.read(), section()));
+    let height = height.unwrap_or_else(|| BAR_HEIGHT.to_owned());
+    rsx! {
+        div {
+            // Room over the bar for the meter cards (old Studio hung them
+            // 4.25rem over it).
+            style: "display: flex; flex-direction: column; width: 100%; gap: 0.5rem; padding-top: 4.5rem; box-sizing: border-box;",
+            SongBar { song, fill: song_fill, on_seek, height }
+            SectionHeading { heading }
+            SectionBar { song, section, strip, fill: section_fill, on_seek }
+        }
+    }
+}
+
+/// The song bar: its sections in their colours, named where the name fits,
+/// the tempo and meter cards, and the dark overlay over what's still to
+/// play (its own leaf).
+#[component]
+fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>, height: String) -> Element {
+    count(|renders| &renders.bar);
+    let song = song.read();
+    let percent = |fraction: f64| fraction * 100.0;
+    // Where the meter cards' lines reach up to: 0.75rem over the bar, the
+    // cards over that (old Studio's `line_end_rem` and `sm` card height).
+    let meter_line = format!("calc({height} + 0.75rem)");
+    rsx! {
+        div {
+            style: "position: relative; display: flex; flex-direction: column; align-items: center; \
+                    justify-content: center; width: 100%; height: {height};",
+            for (index, card) in song.cards.iter().enumerate() {
+                CardMark { key: "card-{index}", card: card.clone(), height: height.clone(), meter_line: meter_line.clone() }
+            }
+            div {
+                style: "position: relative; width: 100%; height: {height}; overflow: hidden; \
+                        border-radius: 0.5rem; background-color: {GROUND};",
+                // The sections, as background layers.
+                for (index, section) in song.sections.iter().enumerate() {
+                    div {
+                        key: "section-{index}",
+                        style: "position: absolute; top: 0; height: 100%; z-index: 0; cursor: pointer; \
+                                left: {percent(section.from)}%; width: {percent(section.width())}%;",
+                        // Hover names it even where the span is too narrow to.
+                        title: "{section.name}",
+                        onclick: {
+                            let song = song.clone();
+                            move |_| {
+                                if let Some(at) = seek_to_section(&song, index) {
+                                    on_seek.call(at);
+                                }
+                            }
+                        },
+                        div {
+                            style: "position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: {section.colour};",
+                        }
+                    }
+                }
+                // The lines between sections.
+                for (index, section) in song.sections.iter().enumerate().filter(|(_, section)| section.from > 0.0) {
+                    div {
+                        key: "boundary-{index}",
+                        style: "position: absolute; pointer-events: none; z-index: 20; left: {percent(section.from)}%; \
+                                width: 1px; top: 0; bottom: 0; background-color: rgba(255, 255, 255, 0.15);",
+                    }
+                }
+                Unplayed { fill }
+                // The names, over everything.
+                for (index, section) in song.sections.iter().enumerate() {
+                    if let Some(name) = label(&section.name, section.width()) {
+                        div {
+                            key: "name-{index}",
+                            style: "position: absolute; top: 0; height: 100%; pointer-events: none; z-index: 30; overflow: hidden; \
+                                    left: {percent(section.from)}%; width: {percent(section.width())}%;",
+                            div {
+                                style: "position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; \
+                                        flex-direction: column; align-items: center; justify-content: center; \
+                                        overflow: hidden; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);",
+                                span {
+                                    style: "font-size: 12px; font-weight: 500; color: #ffffff; white-space: nowrap; max-width: 100%;",
+                                    "{name}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The dark overlay over what's still to play: the one part of the song
+/// bar that moves.
+#[component]
+fn Unplayed(fill: ReadSignal<f64>) -> Element {
+    count(|renders| &renders.song_fill);
+    let played = (fill() * 100.0).clamp(0.0, 100.0);
+    let left = 100.0 - played;
+    rsx! {
+        div {
+            style: "position: absolute; top: 0; height: 100%; z-index: 10; pointer-events: none; left: {played}%; width: {left}%; \
+                    background-color: rgba(0, 0, 0, 0.6); border-top-right-radius: 0.5rem; border-bottom-right-radius: 0.5rem;",
+        }
+    }
+}
+
+/// A tempo card under the bar, or a meter card over it as a fraction, with
+/// its line (old Studio's `TempoCard` and `TimeSignatureCard`).
+#[component]
+fn CardMark(card: Card, height: String, meter_line: String) -> Element {
+    let at = card.at * 100.0;
+    // The first card, at the very start, hangs right of its place.
+    let (transform, align) = if card.at < 0.005 { ("", "left") } else { ("transform: translateX(-50%);", "center") };
+    match card.kind {
+        CardKind::Tempo => rsx! {
+            div {
+                style: "position: absolute; pointer-events: none; left: {at}%; {transform} top: calc(100% + 0.5rem);",
+                div {
+                    style: "font-size: 12px; line-height: 16px; font-weight: 500; text-align: {align}; white-space: nowrap; \
+                            padding: 4px 4px; border-radius: 4px; {CARD_COLOURS}",
+                    "{card.label}"
+                }
+            }
+            if card.at >= 0.005 {
+                div {
+                    style: "position: absolute; pointer-events: none; z-index: 50; left: {at}%; width: 1px; top: {height}; \
+                            height: 2rem; background-color: rgba(255, 255, 255, 0.7); transform: translateX(-50%);",
+                }
+            }
+        },
+        CardKind::Meter => {
+            let (top, bottom) = card.label.split_once('/').unwrap_or((card.label.as_str(), ""));
+            rsx! {
+                div {
+                    style: "position: absolute; pointer-events: none; left: {at}%; transform: translateX(-50%); top: -4.25rem;",
+                    div {
+                        style: "font-size: 12px; line-height: 16px; font-weight: 500; text-align: center; white-space: nowrap; \
+                                padding: 2px 4px; border-radius: 4px; {CARD_COLOURS}",
+                        div {
+                            style: "display: flex; flex-direction: column; align-items: center; line-height: 1.25;",
+                            span { "{top}" }
+                            span { style: "border-top: 1px solid currentColor; width: 100%; margin: 2px 0;" }
+                            span { "{bottom}" }
+                        }
+                    }
+                }
+                if card.at >= 0.005 {
+                    div {
+                        style: "position: absolute; pointer-events: none; z-index: 50; left: {at}%; width: 1px; bottom: 0; \
+                                height: {meter_line}; background-color: rgba(255, 255, 255, 0.7); transform: translateX(-50%);",
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The section the playhead is in, in its colour, and the one after it.
+#[component]
+fn SectionHeading(heading: ReadSignal<Heading>) -> Element {
+    count(|renders| &renders.heading);
+    let Heading { current, colour, next } = heading();
+    let (current, current_shown) = match current {
+        Some(name) => (name, "inline"),
+        None => (String::new(), "none"),
+    };
+    let (next, next_shown) = match next {
+        Some(name) => (name, "inline"),
+        None => (String::new(), "none"),
+    };
+    // Every property in every state: Dioxus doesn't clear one that drops out.
+    rsx! {
+        div {
+            style: "display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; \
+                    margin-top: 2.25rem; font-size: 12px; line-height: 16px; white-space: nowrap;",
+            span {
+                style: "display: {current_shown}; font-weight: 600; color: {colour};",
+                "{current}"
+            }
+            span {
+                style: "display: {next_shown}; margin-left: auto; color: rgba(255, 255, 255, 0.55);",
+                "next: {next}"
+            }
+        }
+    }
+}
+
+/// The section bar: the current section's bars in its colour, a heavier
+/// line after every four, and its fill (its own leaf). A tap on a bar
+/// seeks to it.
+#[component]
+fn SectionBar(song: ReadSignal<Song>, section: ReadSignal<Option<usize>>, strip: ReadSignal<Strip>, fill: ReadSignal<f64>, on_seek: Callback<f64>) -> Element {
+    count(|renders| &renders.strip);
+    let Strip { colour, bars, phrases } = strip();
+    let percent = |fraction: f64| fraction * 100.0;
+    let cells: Vec<(usize, f64, f64)> =
+        bars.iter().enumerate().map(|(index, from)| (index, *from, bars.get(index + 1).copied().unwrap_or(1.0) - from)).collect();
+    rsx! {
+        div {
+            style: "position: relative; width: 100%; height: {STRIP_HEIGHT}; border-radius: 0.5rem; overflow: hidden; \
+                    background-color: {GROUND};",
+            div {
+                style: "position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: {colour}; opacity: 0.3;",
+            }
+            Played { fill, colour: colour.clone() }
+            // Each bar, to tap.
+            for (index, from, width) in cells {
+                div {
+                    key: "bar-{index}",
+                    style: "position: absolute; top: 0; height: 100%; z-index: 10; cursor: pointer; left: {percent(from)}%; width: {percent(width)}%;",
+                    onclick: move |_| {
+                        if let Some(at) = section.peek().and_then(|section| seek_to_bar(&song.peek(), section, index)) {
+                            on_seek.call(at);
+                        }
+                    },
+                }
+            }
+            for (index, from) in bars.iter().enumerate().filter(|(_, from)| **from > 0.0) {
+                div {
+                    key: "bar-line-{index}",
+                    style: "position: absolute; pointer-events: none; z-index: 30; left: {percent(*from)}%; width: 1px; top: 0; bottom: 0; \
+                            background-color: rgba(255, 255, 255, 0.3); transform: translateX(-50%);",
+                }
+            }
+            for (index, at) in phrases.iter().enumerate() {
+                div {
+                    key: "phrase-{index}",
+                    style: "position: absolute; pointer-events: none; z-index: 40; left: {percent(*at)}%; width: 2px; top: -0.25rem; \
+                            bottom: -0.25rem; background-color: rgba(255, 255, 255, 0.6); transform: translateX(-50%);",
+                }
+            }
+        }
+    }
+}
+
+/// How much of the section has played, in its colour: the one part of the
+/// section bar that moves.
+#[component]
+fn Played(fill: ReadSignal<f64>, colour: String) -> Element {
+    count(|renders| &renders.section_fill);
+    let played = (fill() * 100.0).clamp(0.0, 100.0);
+    rsx! {
+        div {
+            style: "position: absolute; left: 0; top: 0; height: 100%; width: {played}%; background-color: {colour}; opacity: 0.8;",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

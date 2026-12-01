@@ -48,13 +48,16 @@ use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::GraphController;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use item::{ItemKinds, ItemPlayer, Song};
+use editing::{EditOutcome, Editor, service::EditorRef};
 use media::{MediaStore, MediaStoreRef};
 use click_instrument::ClickInstrument;
-use dmx::Dmx;
+use dmx_out::DmxOutRef;
 use metronome::Metronome;
 use midi::Midi;
 use midi_item_document::MidiItemDocument;
 use midi_item_player::MidiItems;
+use lighting_item_document::LightingItemDocument;
+use lighting_item_player::{LightingItems, LightingSource};
 use video::Video;
 use offline_device::OfflineDevice;
 use processor::Format;
@@ -64,6 +67,9 @@ use project_graph::{Makes, Plays, Role};
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
 use session_history::{Opened, SessionError, SessionHistory};
+use set_performance::Performer;
+use setlist::{SetPerformerRef, SetlistStoreRef};
+use setlist_files::{FolderStore, Folders};
 use sync::SharedDocumentRef;
 use serde::{Deserialize, Serialize};
 use sound_card::SoundCard;
@@ -81,6 +87,17 @@ pub enum Output {
     Offline,
 }
 
+/// Where the lighting outlet's DMX goes, unless [`Engine::set_dmx_out`] says otherwise.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DmxOutput {
+    /// Nowhere.
+    #[default]
+    Off,
+    /// sACN and Art-Net on the network (`dmx-artnet`), each universe once
+    /// it's patched to an output ([`Engine::dmx_out`]).
+    Network,
+}
+
 /// How to build the engine.
 #[derive(Debug, Clone, Copy)]
 pub struct Config {
@@ -93,6 +110,8 @@ pub struct Config {
     /// The most processors the graph holds: a fader per track, a player per
     /// kind of item a track holds, a MIDI outlet per track holding MIDI, and a few.
     pub capacity: usize,
+    /// Where the lighting goes.
+    pub dmx: DmxOutput,
 }
 
 impl Default for Config {
@@ -104,6 +123,7 @@ impl Default for Config {
             channels: 2,
             bpm: 120.0,
             capacity: 512,
+            dmx: DmxOutput::Off,
         }
     }
 }
@@ -147,11 +167,16 @@ pub fn action_schema() -> schemars::Schema {
 /// Every kind of item the engine plays, each with its parts. A kind with a
 /// document part and no player fails the assembly's test.
 ///
-/// Not registered yet, each for want of what plays it: video (a decoder
-/// service: what its player must be is in `video-item`'s crate docs) and
-/// lighting cues (the show engine: `lighting-item`'s). The graph already
-/// routes what each would produce.
+/// Not registered yet, for want of what plays it: video (a decoder
+/// service: what its player must be is in `video-item`'s crate docs). The
+/// graph already routes what it would produce.
 pub fn kinds(media: &MediaStoreRef, rate: SampleRate) -> ItemKinds {
+    kinds_with(media, rate, &LightingSource::default())
+}
+
+/// [`kinds`], the lighting players finding what they play against in
+/// `lighting` (the engine sets it from the project before they follow).
+pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource) -> ItemKinds {
     ItemKinds::default()
         .with_document(AudioItemDocument)
         .with_player(AudioItems {
@@ -160,6 +185,12 @@ pub fn kinds(media: &MediaStoreRef, rate: SampleRate) -> ItemKinds {
         })
         .with_document(MidiItemDocument)
         .with_player(MidiItems { rate })
+        .with_document(LightingItemDocument)
+        .with_player(LightingItems {
+            rate,
+            hz: show_player::DEFAULT_RATE_HZ,
+            source: lighting.clone(),
+        })
 }
 
 /// Everything the engine is made of, as the contracts' handles.
@@ -171,13 +202,76 @@ pub struct Engine {
     /// folder made, opened and saved, text imported.
     session: SessionHistory,
     pub media: MediaStoreRef,
+    /// Computed edits and their reads, worked out against the project and
+    /// its media (`editing-engine`).
+    pub editor: EditorRef,
     pub config: Config,
     mix: Arc<Mutex<Mix>>,
     device: Mutex<Device>,
+    /// The songs and setlists, and the setlist being played, once
+    /// [`Engine::open_setlists`] is told where they are.
+    setlists: Mutex<Option<Setlists>>,
     /// Every document step applied through `run` and `run_batch`, numbered,
     /// for whoever follows it (`changes`).
     changes: Mutex<changes::ChangeLog>,
     applied: tokio::sync::broadcast::Sender<changes::Applied>,
+    /// Where the lighting outlet's universes are offered, and the thread
+    /// that offers them.
+    dmx: dmx_outlet::Target,
+    lights: dmx_outlet::Source,
+    _forwarding: dmx_outlet::Forwarding,
+}
+
+/// The setlist store and the performer, as made by [`Engine::open_setlists`].
+#[derive(Clone)]
+struct Setlists {
+    store: SetlistStoreRef,
+    performer: Arc<Performer<SetStage>>,
+}
+
+/// The engine as playing a setlist needs it: handles on its own parts.
+struct SetStage {
+    session: SessionHistory,
+    project: ProjectRef,
+    transport: TransportRef,
+    media: MediaStoreRef,
+    rate: u32,
+}
+
+impl set_performance::Engine for SetStage {
+    fn load(&self, folder: &Path) -> Result<(), String> {
+        self.media.set_folder(folder.to_string_lossy().into_owned());
+        self.session.open(folder).map(drop).map_err(|why| why.to_string())
+    }
+
+    fn project(&self) -> ProjectState {
+        self.project.state()
+    }
+
+    fn change(&self, actions: Vec<ProjectAction>) -> Result<(), String> {
+        self.project.execute_all(actions).map_err(|why| why.to_string())
+    }
+
+    fn locate(&self, seconds: f64, play: bool) -> Result<(), String> {
+        self.transport.execute(TransportAction::Seek { seconds }).map_err(|why| why.to_string())?;
+        match play {
+            // Already playing is playing: the state read back can lag on the offline output.
+            true => match self.transport.execute(TransportAction::Play) {
+                Ok(()) | Err(TransportError::AlreadyPlaying) => Ok(()),
+                Err(why) => Err(why.to_string()),
+            },
+            false => Ok(()),
+        }
+    }
+
+    fn stop(&self) {
+        // Not playing is stopped.
+        let _ = self.transport.execute(TransportAction::Stop);
+    }
+
+    fn rate(&self) -> u32 {
+        self.rate
+    }
 }
 
 enum Device {
@@ -206,6 +300,11 @@ struct Mix {
     master: TrackFaderController,
     faders: BTreeMap<TrackId, TrackFaderController>,
     players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
+    /// What lighting items play against (the patch, fixture types, the
+    /// show's cue lists), set from the project before players follow.
+    lighting: LightingSource,
+    /// The lighting outlet whose universes are sent, once the graph has one.
+    lights: dmx_outlet::Source,
     /// The rate the click instrument is made for.
     rate: SampleRate,
     /// Every effect slot in the graph, by slot.
@@ -266,6 +365,8 @@ pub enum RenderError {
     Wav(#[from] hound::Error),
     #[error("the transport: {0}")]
     Transport(#[from] TransportError),
+    #[error("the setlist: {0}")]
+    Set(setlist::PerformError),
 }
 
 /// How a session folder opened, as the front ends say it (the app sees
@@ -370,9 +471,13 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     }
 
     let media: MediaStoreRef = Arc::new(Traced(media_store::FileStore::new(config.rate)));
+    let lighting = LightingSource::default();
+    let lights = dmx_outlet::Source::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
-        kinds: kinds(&media, config.rate),
+        kinds: kinds_with(&media, config.rate, &lighting),
+        lighting,
+        lights: lights.clone(),
         applied: project_graph::fixed(),
         nodes,
         master,
@@ -390,17 +495,30 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let following = mix.clone();
     session.on_change(move |project| following.lock().unwrap_or_else(PoisonError::into_inner).follow(project));
 
+    let clock: ClockRef = Arc::new(Traced(system_clock::SystemClock::new()));
+    let dmx = dmx_outlet::Target::default();
+    if config.dmx == DmxOutput::Network {
+        let network: DmxOutRef = Arc::new(Traced(dmx_artnet::service::ArtnetOut::new("Studio", dmx_artnet::BindAddrs::default())));
+        dmx.set(Some(network));
+    }
+    #[expect(clippy::cast_precision_loss, reason = "a DMX rate is at most 44")]
+    let forwarding = dmx_outlet::Forwarding::start(lights.clone(), dmx.clone(), clock.clone(), show_player::DEFAULT_RATE_HZ as f32);
     Ok(Engine {
-        clock: Arc::new(Traced(system_clock::SystemClock::new())),
+        clock,
         transport: Arc::new(Traced(transport)),
         project: Arc::new(Traced(session.clone())),
         session,
+        editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()))),
         media,
         config,
         mix,
         device: Mutex::new(device),
+        setlists: Mutex::new(None),
         changes: Mutex::new(changes::ChangeLog::default()),
         applied: tokio::sync::broadcast::Sender::new(1024),
+        dmx,
+        lights,
+        _forwarding: forwarding,
     })
 }
 
@@ -494,6 +612,10 @@ impl Mix {
             tempo: &project.tempo,
             timebases: &project.timebases,
         };
+        if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
+            let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, light_show::profile::Profile::default());
+            self.lighting.set(stage, &project.show.lists);
+        }
         for ((id, kind), player) in &self.players {
             let muted = plays
                 .iter()
@@ -541,14 +663,8 @@ impl Mix {
                         let _ = hosting.host.release(instance);
                     }
                 }
-                Role::Transport
-                | Role::Metronome
-                | Role::Master
-                | Role::Outlet
-                | Role::MidiOutlet(_)
-                | Role::Click(_)
-                | Role::LightingOutlet
-                | Role::VideoOutlet(_) => {}
+                Role::LightingOutlet => self.lights.set(None),
+                Role::Transport | Role::Metronome | Role::Master | Role::Outlet | Role::MidiOutlet(_) | Role::Click(_) | Role::VideoOutlet(_) => {}
             }
         }
         for role in &changes.add {
@@ -581,7 +697,12 @@ impl Mix {
                 self.graph.add_boxed(processor)
             }
             Role::MidiOutlet(_) => self.graph.add_outlet::<Midi>(),
-            Role::LightingOutlet => self.graph.add_outlet::<Dmx>(),
+            // The universes it holds are offered to the DMX output.
+            Role::LightingOutlet => {
+                let (outlet, processor) = dmx_outlet::DmxOutlet::pair();
+                self.lights.set(Some(outlet));
+                self.graph.add(processor)
+            }
             Role::VideoOutlet(_) => self.graph.add_outlet::<Video>(),
             Role::Click(_) => self.graph.add(ClickInstrument::new(self.rate)),
             Role::Transport | Role::Metronome | Role::Master | Role::Outlet => {
@@ -813,12 +934,30 @@ impl Engine {
                 | ReadAction::GetPerformance { .. }
                 | ReadAction::GetAudioHealth
                 | ReadAction::ResolveSpan { .. },
-            )
-            // Computed edits and their reads: an editing engine's, not built yet.
-            | Action::Edit(_)
-            | Action::EditRead(_) => Err(Refusal::Action(ActionError::NotServed {
+            ) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
+            // What the editing engine doesn't work out yet (each with its reason there).
+            Action::Edit(_) | Action::EditRead(_) if editing_engine::waiting(&action.name().to_string()).is_some() => {
+                Err(Refusal::Action(ActionError::NotServed {
+                    name: action.name().to_string(),
+                }))
+            }
+            // A computed edit: worked out against the project and its media,
+            // applied as one step, answered with what it came to.
+            Action::Edit(edit) => {
+                let outcome = self.editor.edit(self.song(), edit.clone()).map_err(Refusal::Edit)?;
+                let actions = outcome_actions(&outcome);
+                if !actions.is_empty() {
+                    self.project.execute_all(actions).map_err(Refusal::from)?;
+                    self.record(request.by, vec![action.name().to_string()], None);
+                }
+                Ok(answer(serde_json::to_value(&outcome)))
+            }
+            Action::EditRead(query) => {
+                let answered = self.editor.read(self.song(), query.clone()).map_err(Refusal::Edit)?;
+                Ok(answer(serde_json::to_value(answered)))
+            }
             // What happened since a revision: this engine's change log.
             Action::Watch(changes::WatchQuery::ChangesSince { since }) => Ok(answer(serde_json::to_value(self.changes().since(*since)))),
         };
@@ -826,6 +965,69 @@ impl Engine {
             self.record(request.by, vec![action.name().to_string()], None);
         }
         ran
+    }
+
+    /// Keep songs and setlists in `folders` (the app's configuration,
+    /// handed down) and play setlists from them. Replaces any before.
+    pub fn open_setlists(&self, folders: Folders) {
+        let store: SetlistStoreRef = Arc::new(Traced(FolderStore::new(folders)));
+        let stage = SetStage {
+            session: self.session.clone(),
+            project: self.project.clone(),
+            transport: self.transport.clone(),
+            media: self.media.clone(),
+            rate: self.config.rate.hz(),
+        };
+        let performer = Arc::new(Performer::new(stage, store.clone()));
+        *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists { store, performer });
+    }
+
+    fn set(&self) -> Option<Setlists> {
+        self.setlists.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The songs and setlists, once [`open_setlists`](Self::open_setlists) said where.
+    pub fn setlist_store(&self) -> Option<SetlistStoreRef> {
+        self.set().map(|set| set.store)
+    }
+
+    /// The setlist being played, and playing one.
+    pub fn performer(&self) -> Option<SetPerformerRef> {
+        self.set().map(|set| -> SetPerformerRef { Arc::new(Traced(set.performer)) })
+    }
+
+    /// The song as the editor reads it: the project as it is now, each
+    /// track's lanes, its regions as the sections a `where` names.
+    fn song(&self) -> editing::Song {
+        let state = self.project.state();
+        editing::Song {
+            lanes: state
+                .compings
+                .all()
+                .iter()
+                .filter_map(|owned| match owned.owner {
+                    Owner::Track(track) => Some((track, owned.comping.clone())),
+                    Owner::Item(_) => None,
+                })
+                .collect(),
+            sections: state
+                .marks
+                .regions()
+                .iter()
+                .filter(|region| !region.name.is_empty())
+                .map(|region| editing::Section {
+                    name: region.name.clone(),
+                    span: editing::Span {
+                        from: region.start,
+                        to: region.end,
+                    },
+                })
+                .collect(),
+            editing: state.editing,
+            tracks: state.tracks,
+            items: state.items,
+            tempo: state.tempo,
+        }
     }
 
     /// Open `path`: a session folder (or the `.session` file in one), by
@@ -949,6 +1151,27 @@ impl Engine {
         self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().name()
     }
 
+    /// Where the lighting goes from now on: an output service (the network,
+    /// or an in-memory one in a test), or nowhere.
+    pub fn set_dmx_out(&self, out: Option<DmxOutRef>) {
+        self.dmx.set(out);
+    }
+
+    /// The DMX output the lighting goes to: its outputs listed, a universe
+    /// patched to one (`dmx_out::OutputAction`).
+    pub fn dmx_out(&self) -> Option<DmxOutRef> {
+        self.dmx.get()
+    }
+
+    /// Offer the lighting outlet's universes to the DMX output now, stamped
+    /// `at` seconds (what the forwarding thread does a few dozen times a
+    /// second). Whether there was anything to offer.
+    pub fn send_lights(&self, at: f64) -> bool {
+        let offered = self.lights.lights().is_some() && self.dmx.get().is_some();
+        dmx_outlet::forward_once(&self.lights, &self.dmx, at);
+        offered
+    }
+
     pub fn device_status(&self) -> Status {
         self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().status()
     }
@@ -967,6 +1190,19 @@ impl Engine {
     /// room for them already, the rendering thread allocates nothing. Only
     /// the offline output renders.
     pub fn render_into(&self, frames: u64, samples: &mut Vec<f32>) -> Result<(), RenderError> {
+        let Some(set) = self.set() else {
+            return self.render_part(frames, samples);
+        };
+        // A setlist's hand-over is made on its frame: rendered up to it,
+        // the next song loaded, rendered on from it.
+        let now = self.device_status().frames;
+        set.performer.render(now, frames, |part| self.render_part(part, samples)).map_err(|why| match why {
+            set_performance::RenderError::Render(why) => why,
+            set_performance::RenderError::Perform(why) => RenderError::Set(why),
+        })
+    }
+
+    fn render_part(&self, frames: u64, samples: &mut Vec<f32>) -> Result<(), RenderError> {
         self.commit()?;
         let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let Device::Offline(offline) = &mut *device else {
@@ -1032,6 +1268,20 @@ impl From<EngineError> for actions::Refusal {
             EngineError::LightingItem(why) => why.into(),
         }
     }
+}
+
+/// An edit's outcome as the project's actions, in the order the editing
+/// contract applies them: comping, then items, then editing.
+fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
+    let comping = outcome.comping.iter().map(|(track, action)| {
+        ProjectAction::Lanes(project::lanes::LaneAction {
+            owner: Owner::Track(*track),
+            action: action.clone(),
+        })
+    });
+    let items = outcome.items.iter().cloned().map(ProjectAction::Item);
+    let editing = outcome.editing.iter().cloned().map(ProjectAction::Editing);
+    comping.chain(items).chain(editing).collect()
 }
 
 /// Every action there is, as the command line and MCP list them: its
