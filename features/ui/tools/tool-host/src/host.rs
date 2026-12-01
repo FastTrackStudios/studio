@@ -1,0 +1,288 @@
+//! The tool host's rules, apart from any window: which tool an input goes
+//! to, and what the view does with what the tool says. Pure, so every
+//! routing rule is a test.
+//!
+//! - A press on a tool's own mark goes to that tool; anywhere else the
+//!   profile picks the tool by what's under it and the keys held.
+//! - The tool a press went to has every input until it's done: a move, a
+//!   release, the wheel, a key. Escape cancels it.
+//! - A release that still previews keeps the tool (a tool of several
+//!   steps); one that commits, cancels or says nothing lets it go.
+//! - Hovering asks the tool under the pointer for its cursor.
+
+use tool::{Geometry, Held, Input, Mark, Out, Point, Profile, Tool};
+
+/// An input as the window has it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Raw {
+    Down { at: Point, held: Held, button: u8 },
+    Move { at: Point, held: Held },
+    Up { at: Point, held: Held },
+    Wheel { at: Point, lines: f64, held: Held },
+    Key { name: String, held: Held },
+}
+
+/// What the view shows of a tool at work.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Preview<A> {
+    /// As it was.
+    Keep,
+    /// What letting go now would do, and what the tool says of it.
+    Show { actions: Vec<A>, readout: Option<String> },
+    /// None any more.
+    Clear,
+}
+
+/// What the view does after an input.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Effects<A> {
+    /// The cursor to show, when the tool said.
+    pub cursor: Option<String>,
+    pub preview: Preview<A>,
+    /// Actions to write, as one undo step; empty for none.
+    pub commit: Vec<A>,
+    /// The tool that has the input now, by id.
+    pub holding: Option<String>,
+}
+
+impl<A> Effects<A> {
+    fn nothing(holding: Option<String>) -> Effects<A> {
+        Effects { cursor: None, preview: Preview::Keep, commit: Vec::new(), holding }
+    }
+}
+
+/// The tools of one view, and which has the input.
+pub struct Host<A> {
+    tools: Vec<Box<dyn Tool<Action = A>>>,
+    profile: Profile,
+    active: Option<usize>,
+}
+
+impl<A> Host<A> {
+    #[must_use]
+    pub fn new(tools: Vec<Box<dyn Tool<Action = A>>>, profile: Profile) -> Host<A> {
+        Host { tools, profile, active: None }
+    }
+
+    /// Use `profile` from now on (a theme's, asked once).
+    pub fn set_profile(&mut self, profile: Profile) {
+        self.profile = profile;
+    }
+
+    /// Every tool's marks now, each with its tool's id, in drawing order.
+    #[must_use]
+    pub fn marks(&self, geometry: &Geometry) -> Vec<(String, Mark)> {
+        self.tools.iter().flat_map(|tool| tool.marks(geometry).into_iter().map(|mark| (tool.id().to_owned(), mark))).collect()
+    }
+
+    /// The tool and mark whose hit area is under `at`, the highest order
+    /// winning, then the last drawn.
+    fn mark_at(&self, geometry: &Geometry, at: Point) -> Option<(usize, String)> {
+        self.tools
+            .iter()
+            .enumerate()
+            .flat_map(|(n, tool)| tool.marks(geometry).into_iter().map(move |mark| (n, mark)))
+            .filter_map(|(n, mark)| mark.hit.as_ref().filter(|_| mark.rect.contains(at)).map(|hit| (hit.order, n, mark.name.clone())))
+            .max_by_key(|(order, ..)| *order)
+            .map(|(_, n, name)| (n, name))
+    }
+
+    fn picked(&self, geometry: &Geometry, at: Point, held: Held) -> Option<usize> {
+        let id = self.profile.pick(geometry, at, held)?;
+        self.tools.iter().position(|tool| tool.id() == id)
+    }
+
+    fn anchors(geometry: &Geometry, at: Point) -> Vec<String> {
+        geometry.at(at).into_iter().map(|anchor| anchor.id.clone()).collect()
+    }
+
+    fn holding(&self) -> Option<String> {
+        self.active.map(|n| self.tools[n].id().to_owned())
+    }
+
+    /// Hand `input` to tool `n` and say what follows. `releasing`: the
+    /// gesture has ended, so a tool that doesn't keep previewing lets go.
+    fn ask(&mut self, n: usize, geometry: &Geometry, input: &Input, releasing: bool) -> Effects<A> {
+        let out = self.tools[n].input(geometry, input);
+        let mut effects = Effects::nothing(None);
+        match out {
+            Out::Nothing => {
+                if releasing {
+                    self.active = None;
+                    effects.preview = Preview::Clear;
+                }
+            }
+            Out::Cursor(cursor) => effects.cursor = Some(cursor),
+            Out::Preview { actions, readout } => effects.preview = Preview::Show { actions, readout },
+            Out::Commit(actions) => {
+                self.active = None;
+                effects.preview = Preview::Clear;
+                effects.commit = actions;
+            }
+            Out::Cancel => {
+                self.active = None;
+                effects.preview = Preview::Clear;
+            }
+        }
+        effects.holding = self.holding();
+        effects
+    }
+
+    /// One input from the window.
+    pub fn input(&mut self, geometry: &Geometry, raw: &Raw) -> Effects<A> {
+        match raw {
+            Raw::Down { at, held, button } => {
+                let (n, mark) = match self.mark_at(geometry, *at) {
+                    Some((n, mark)) => (Some(n), Some(mark)),
+                    None => (self.active.or_else(|| self.picked(geometry, *at, *held)), None),
+                };
+                let Some(n) = n else { return Effects::nothing(self.holding()) };
+                self.active = Some(n);
+                let input = Input::Press { at: *at, mark, anchors: Self::anchors(geometry, *at), held: *held, button: *button };
+                self.ask(n, geometry, &input, false)
+            }
+            Raw::Move { at, held } => match self.active {
+                Some(n) => self.ask(n, geometry, &Input::Move { at: *at, held: *held }, false),
+                None => {
+                    let (n, mark) = match self.mark_at(geometry, *at) {
+                        Some((n, mark)) => (Some(n), Some(mark)),
+                        None => (self.picked(geometry, *at, *held), None),
+                    };
+                    match n {
+                        Some(n) => self.ask(n, geometry, &Input::Hover { at: *at, mark, anchors: Self::anchors(geometry, *at) }, false),
+                        None => Effects { cursor: Some("default".into()), ..Effects::nothing(None) },
+                    }
+                }
+            },
+            Raw::Up { at, held } => match self.active {
+                Some(n) => self.ask(n, geometry, &Input::Release { at: *at, held: *held }, true),
+                None => Effects::nothing(None),
+            },
+            Raw::Wheel { at, lines, held } => match self.active {
+                Some(n) => self.ask(n, geometry, &Input::Wheel { at: *at, lines: *lines, held: *held }, false),
+                None => Effects::nothing(None),
+            },
+            Raw::Key { name, held } => match self.active {
+                Some(n) if name == "Escape" => self.ask(n, geometry, &Input::Cancel, true),
+                Some(n) => self.ask(n, geometry, &Input::Key { name: name.clone(), held: *held }, false),
+                None => Effects::nothing(None),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tool::{Anchor, Hit, Pick, Rect};
+
+    /// A tool that records what it's asked and answers from a script.
+    struct Scripted {
+        id: &'static str,
+        marks: Vec<Mark>,
+        answer: fn(&Input) -> Out<&'static str>,
+    }
+
+    impl Tool for Scripted {
+        type Action = &'static str;
+        fn id(&self) -> &str {
+            self.id
+        }
+        fn marks(&self, _: &Geometry) -> Vec<Mark> {
+            self.marks.clone()
+        }
+        fn input(&mut self, _: &Geometry, input: &Input) -> Out<&'static str> {
+            (self.answer)(input)
+        }
+    }
+
+    fn r(x: f64, y: f64, w: f64, h: f64) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    fn at(x: f64, y: f64) -> Point {
+        Point { x, y }
+    }
+
+    fn geometry() -> Geometry {
+        Geometry { anchors: vec![Anchor::new("lane:1", "lane", r(0.0, 0.0, 500.0, 60.0)), Anchor::new("item:1", "item", r(100.0, 0.0, 200.0, 60.0)).inside("lane:1")], ..Geometry::default() }
+    }
+
+    fn mover() -> Box<dyn Tool<Action = &'static str>> {
+        Box::new(Scripted {
+            id: "move",
+            marks: Vec::new(),
+            answer: |input| match input {
+                Input::Hover { .. } => Out::Cursor("grab".into()),
+                Input::Move { .. } => Out::Preview { actions: vec!["moved"], readout: None },
+                Input::Release { .. } => Out::Commit(vec!["moved"]),
+                Input::Cancel => Out::Cancel,
+                _ => Out::Nothing,
+            },
+        })
+    }
+
+    /// A tool of several steps with a handle: a release previews (the next
+    /// step), Enter commits.
+    fn stepper() -> Box<dyn Tool<Action = &'static str>> {
+        Box::new(Scripted {
+            id: "stepper",
+            marks: vec![Mark { name: "handle".into(), page: "tool.handle".into(), rect: r(140.0, 10.0, 20.0, 20.0), fields: Vec::new(), hit: Some(Hit { cursor: "ew-resize".into(), order: 1 }) }],
+            answer: |input| match input {
+                Input::Hover { mark: Some(_), .. } => Out::Cursor("ew-resize".into()),
+                Input::Press { mark, .. } if mark.as_deref() == Some("handle") => Out::Nothing,
+                Input::Move { .. } | Input::Release { .. } => Out::Preview { actions: vec!["stretched"], readout: Some("x1.5".into()) },
+                Input::Key { name, .. } if name == "Enter" => Out::Commit(vec!["stretched"]),
+                Input::Cancel => Out::Cancel,
+                _ => Out::Nothing,
+            },
+        })
+    }
+
+    fn host() -> Host<&'static str> {
+        Host::new(vec![mover(), stepper()], Profile { name: "test".into(), picks: vec![Pick { over: "item".into(), held: Held::NONE, tool: "move".into() }] })
+    }
+
+    #[test]
+    fn a_press_goes_to_the_profiles_tool_which_holds_until_it_commits_once() {
+        let (geometry, mut host) = (geometry(), host());
+        assert_eq!(host.input(&geometry, &Raw::Move { at: at(200.0, 40.0), held: Held::NONE }).cursor.as_deref(), Some("grab"), "hover asks the tool under it");
+        assert_eq!(host.input(&geometry, &Raw::Down { at: at(200.0, 40.0), held: Held::NONE, button: 0 }).holding.as_deref(), Some("move"));
+        let moved = host.input(&geometry, &Raw::Move { at: at(260.0, 40.0), held: Held::NONE });
+        assert_eq!(moved.preview, Preview::Show { actions: vec!["moved"], readout: None });
+        assert!(moved.commit.is_empty(), "nothing written while it moves");
+        let done = host.input(&geometry, &Raw::Up { at: at(260.0, 40.0), held: Held::NONE });
+        assert_eq!((done.commit, done.preview, done.holding), (vec!["moved"], Preview::Clear, None));
+    }
+
+    #[test]
+    fn a_press_on_a_tools_own_mark_goes_to_it_over_the_profile() {
+        let (geometry, mut host) = (geometry(), host());
+        assert_eq!(host.input(&geometry, &Raw::Move { at: at(150.0, 20.0), held: Held::NONE }).cursor.as_deref(), Some("ew-resize"));
+        assert_eq!(host.input(&geometry, &Raw::Down { at: at(150.0, 20.0), held: Held::NONE, button: 0 }).holding.as_deref(), Some("stepper"));
+        assert_eq!(host.marks(&geometry).len(), 1, "its handle, drawn");
+    }
+
+    #[test]
+    fn a_tool_of_several_steps_keeps_the_input_after_a_release_until_it_commits_or_is_cancelled() {
+        let (geometry, mut host) = (geometry(), host());
+        host.input(&geometry, &Raw::Down { at: at(150.0, 20.0), held: Held::NONE, button: 0 });
+        let step = host.input(&geometry, &Raw::Up { at: at(170.0, 20.0), held: Held::NONE });
+        assert_eq!((step.holding.as_deref(), step.preview), (Some("stepper"), Preview::Show { actions: vec!["stretched"], readout: Some("x1.5".into()) }));
+        let done = host.input(&geometry, &Raw::Key { name: "Enter".into(), held: Held::NONE });
+        assert_eq!((done.commit, done.holding), (vec!["stretched"], None));
+
+        host.input(&geometry, &Raw::Down { at: at(150.0, 20.0), held: Held::NONE, button: 0 });
+        host.input(&geometry, &Raw::Up { at: at(170.0, 20.0), held: Held::NONE });
+        let gone = host.input(&geometry, &Raw::Key { name: "Escape".into(), held: Held::NONE });
+        assert_eq!((gone.commit.len(), gone.preview, gone.holding), (0, Preview::Clear, None), "escape: nothing written, the preview gone");
+    }
+
+    #[test]
+    fn a_press_nothing_is_bound_on_does_nothing() {
+        let (geometry, mut host) = (geometry(), host());
+        let pressed = host.input(&geometry, &Raw::Down { at: at(400.0, 20.0), held: Held::NONE, button: 0 });
+        assert_eq!((pressed.holding, pressed.commit.len()), (None, 0), "the lane has no pick here");
+        assert_eq!(host.input(&geometry, &Raw::Up { at: at(400.0, 20.0), held: Held::NONE }).preview, Preview::Keep);
+    }
+}

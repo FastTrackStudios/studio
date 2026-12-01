@@ -18188,6 +18188,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+]
+
+[[package]]
+name = "tool-host"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "theme",
+ "tool",
+]
+
+[[package]]
 name = "tower"
 version = "0.4.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"

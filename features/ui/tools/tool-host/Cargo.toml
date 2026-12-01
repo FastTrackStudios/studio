@@ -1,0 +1,15 @@
+[package]
+name = "tool-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The tools of a view in the window: which tool an input goes to, and their marks drawn by the look"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+tool.workspace = true
+theme.workspace = true
+dioxus.workspace = true
