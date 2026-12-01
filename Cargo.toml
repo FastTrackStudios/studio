@@ -186,6 +186,7 @@ midi-editor-view-model = { path = "features/items/midi/midi-editor-view-model" }
 midi-item = { path = "features/items/midi/midi-item" }
 midi-item-document = { path = "features/items/midi/midi-item-document" }
 midi-item-player = { path = "features/items/midi/midi-item-player" }
+midi-ports = { path = "features/engine/devices/midi-ports" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mix-variants = { path = "features/project/mix-snapshots/mix-variants" }
 mixer = { path = "features/project/mixer/mixer" }
