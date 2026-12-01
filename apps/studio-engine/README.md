@@ -1,0 +1,14 @@
+# studio-engine
+
+The engine: the song's graph, its device, and every action the front ends send (`Engine::run`).
+
+## Where does X go
+
+- **A new action of a contract**: its arm in that part's `run_<part>` (`src/parts/<part>.rs`); a new contract gets its routing line in `Engine::run` (`src/lib.rs`) and a part.
+- **An engine method**: the `impl Engine` block of its part in `src/parts/` (one module per part: `project`, `transport`, `hosting` (effects, signal, plug-ins), `recording`, `video`, `render` (renders, listens, jobs), `media`, `health` (readings, meters), `midi` (ports, devices, surfaces), `devices` (audio device, settings), `lighting`, `chart`, `setlists` (set player, library, accounts, rooms), `session` (sessions, presence, files), `import_export`, `template`, `recolour`).
+- **A part's own types and helpers**: in its part's file; re-imported in `src/lib.rs` (`pub use` when public) so their paths don't change.
+- **The live graph's state and how the project becomes nodes**: `src/parts/mix.rs` (`Mix::follow`, `make`, `wire`).
+- **Building the engine** (`Config`, `start`, `start_shared`): `src/lib.rs`, which keeps the `Engine` type, the public surface and the wiring, and nothing else.
+- **A part's fields**: on `Engine` (`src/lib.rs`): the parts are its child modules and see them as they are.
+- **Effects made, automation, meters, taps, mixdown copies, prepare, colours, peaks**: their existing modules in `src/` (`effects.rs`, `automate.rs`, `meters.rs`, `taps.rs`, `mixdown.rs`, `prepare.rs`, `colours.rs`, `peaks.rs`).
+- **Tests**: `tests/<part or feature>.rs`; old Studio's ported suites keep their `old_` names.

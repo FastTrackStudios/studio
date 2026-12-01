@@ -22,6 +22,10 @@ folders = "features"
 # The plan's step 0: an implementation is used by assemblies only, so editing
 # one recompiles at most three crates (itself aside), recorded or not.
 impl-recompile-limit = 3
+# An assembly wires parts and holds no logic: its own code, in tokens, is
+# capped (layout rule 9, read once the layout pin carries it). The engine's
+# today; lowered as its logic moves to the features it belongs to.
+assembly-token-limit = 48000
 # Outside crates a contract may depend on. `architect` is the service macro;
 # a contract uses it with no features, so it stays no_std. `schemars` lists
 # an action enum's variants for the CLI and MCP, so those can't drift from it.
@@ -63,6 +67,7 @@ changes-fake = { path = "features/control/changes/changes-fake" }
 chart = { path = "features/music/chord-charts/chart" }
 chart-apply = { path = "features/music/chord-charts/chart-apply" }
 chart-editing = { path = "features/music/chord-charts/chart-editing" }
+chart-heard = { path = "features/music/chord-charts/chart-heard" }
 chart-midi = { path = "features/music/chord-charts/chart-midi" }
 chart-reader = { path = "features/music/chord-charts/chart-reader" }
 chart-view = { path = "features/music/chord-charts/chart-view" }
@@ -131,6 +136,7 @@ fts-theme = { path = "features/ui/themes/fts" }
 gate = { path = "features/dsp/dynamics/gate" }
 gate-engine = { path = "features/dsp/dynamics/gate-engine" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
+golden-prepare = { path = "features/project/track-templates/golden-prepare" }
 golden-template = { path = "features/project/track-templates/golden-template" }
 graph = { path = "features/engine/graph/graph" }
 graph-conformance = { path = "features/engine/graph/graph-conformance" }
@@ -365,6 +371,7 @@ timeline-state = { path = "features/project/transport/timeline-state" }
 timeline-view = { path = "features/project/timeline/timeline-view" }
 timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
 track = { path = "features/project/tracks/track" }
+track-colours = { path = "features/project/track-templates/track-colours" }
 track-conformance = { path = "features/project/tracks/track-conformance" }
 track-fader = { path = "features/project/tracks/track-fader" }
 track-template = { path = "features/project/track-templates/track-template" }

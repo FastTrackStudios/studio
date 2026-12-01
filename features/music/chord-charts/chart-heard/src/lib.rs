@@ -46,7 +46,7 @@ fn notes_of(state: &ProjectState, item: &Item, content: &MidiItem) -> Vec<chart_
 }
 
 /// The notes `state` sounds, as above.
-pub(crate) fn heard(state: &ProjectState) -> Vec<chart_reader::Heard> {
+pub fn heard(state: &ProjectState) -> Vec<chart_reader::Heard> {
     state
         .items
         .all()

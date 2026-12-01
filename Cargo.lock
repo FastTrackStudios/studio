@@ -2375,6 +2375,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-heard"
+version = "0.1.0"
+dependencies = [
+ "chart-reader",
+ "item",
+ "midi-conventions",
+ "midi-item",
+ "project",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
 name = "chart-midi"
 version = "0.1.0"
 dependencies = [
@@ -6898,6 +6911,20 @@ dependencies = [
  "glib-sys",
  "libc",
  "system-deps",
+]
+
+[[package]]
+name = "golden-prepare"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "chart-apply",
+ "golden-template",
+ "guide",
+ "item",
+ "media",
+ "project",
+ "serde",
 ]
 
 [[package]]
@@ -16371,8 +16398,8 @@ dependencies = [
  "changes",
  "changes-conformance",
  "chart",
- "chart-apply",
  "chart-editing",
+ "chart-heard",
  "chart-reader",
  "clap-host",
  "click-instrument",
@@ -16406,6 +16433,7 @@ dependencies = [
  "fixture",
  "gate",
  "gate-engine",
+ "golden-prepare",
  "golden-template",
  "graph",
  "graph-engine",
@@ -16533,6 +16561,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "track",
+ "track-colours",
  "track-fader",
  "track-template",
  "transient",
@@ -18311,6 +18340,17 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "track-colours"
+version = "0.1.0"
+dependencies = [
+ "golden-template",
+ "mixer",
+ "project",
+ "track",
+ "track-template",
 ]
 
 [[package]]
