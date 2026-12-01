@@ -28,6 +28,11 @@ pub struct Hub {
 }
 
 impl Hub {
+    /// Every strip's levels: the engine's meters, read at the window's pace.
+    pub fn levels(&self) -> studio_engine::Meters {
+        self.engine.levels()
+    }
+
     /// Put `engine`'s document in the session, over `carrier`.
     pub fn new(engine: Arc<Engine>, carrier: CarrierRef) -> Hub {
         let shared = engine.shared();

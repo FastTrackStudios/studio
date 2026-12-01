@@ -11,7 +11,8 @@
 //!                           │          and through its MIDI sends to theirs
 //!                           ├─dmx────▶ the lighting outlet (one, every track merged)
 //!                           └─video──▶ the track's video outlet
-//! master's effects ──▶ master ──▶ outlet
+//! master's effects ──▶ master ──▶ outlet, and its meter
+//! every fader ──▶ its track's meter
 //! a track's tap (pre-FX, pre-fader, post-fader) ──▶ send ──▶ a track's entry, an effect's key, or the outlet
 //! ```
 //!
@@ -106,6 +107,10 @@ pub enum Role {
     /// A send's sound: its level and pan applied to what it taps, into
     /// where it goes (a fader, as the old engine's send was: `mixer::Mix::of`).
     Send(SendId),
+    /// A track's meter: what its fader puts out (`strip-meter`).
+    Meter(TrackId),
+    /// The master's meter: what the master's fader puts out.
+    MasterMeter,
 }
 
 /// Where a player output of each media goes. The one table of it.
@@ -253,7 +258,8 @@ pub fn fixed() -> Description<Role> {
         .node(Role::Outlet)
         .connect(Role::Transport, "timeline", Role::Metronome, "timeline")
         .connect(Role::Metronome, "out", Role::Outlet, "in")
-        .connect(Role::Master, "out", Role::Outlet, "in");
+        .connect(Role::Master, "out", Role::Outlet, "in")
+        .connect(Role::Master, "out", Role::MasterMeter, "in");
     description
 }
 
@@ -281,6 +287,8 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
     for track in project.tracks.all() {
         let fader = Role::Fader(track.id);
         description.node(fader);
+        // Its meter reads what its fader puts out (the old engine metered post-fader).
+        description.connect(fader, "out", Role::Meter(track.id), "in");
         let plays: Vec<&Plays> = makes
             .players
             .iter()

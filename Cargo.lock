@@ -9219,6 +9219,7 @@ dependencies = [
  "eyre",
  "facet",
  "facet-styx",
+ "mixer",
 ]
 
 [[package]]
@@ -15503,6 +15504,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "strip-meter"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "mixer",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15757,6 +15770,7 @@ dependencies = [
  "signal-engine",
  "song",
  "sound-card",
+ "strip-meter",
  "studio-config",
  "sync",
  "synth",

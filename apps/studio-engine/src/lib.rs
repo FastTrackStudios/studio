@@ -31,9 +31,11 @@ use std::{
 };
 
 mod effects;
+mod meters;
 mod mixdown;
 mod prepare;
 
+pub use meters::{Meters, MixLevels};
 pub use effects::{EffectStatus, Hosting, Made, Making, Unmade};
 /// The registry of built-in effects: what each is, and making one alone (for tests that sweep them all).
 pub mod registry {
@@ -232,6 +234,8 @@ pub struct Engine {
     media_folder: Arc<Mutex<String>>,
     pub config: Config,
     mix: Arc<Mutex<Mix>>,
+    /// Every strip's levels, as readers read them.
+    meters: Meters,
     device: Mutex<Device>,
     /// The songs and setlists, and the setlist being played, once
     /// [`Engine::open_setlists`] is told where they are.
@@ -339,6 +343,8 @@ struct Mix {
     faders: BTreeMap<TrackId, TrackFaderController>,
     /// Each send's level and pan, applied (a fader of its own).
     sends: BTreeMap<routing::SendId, TrackFaderController>,
+    /// Every strip's meter, as readers read them.
+    meters: Meters,
     players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
     /// What lighting items play against (the patch, fixture types, the
     /// show's cue lists), set from the project before players follow.
@@ -505,7 +511,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let (mut graph, mut player) = graph_engine::graph(format, config.capacity);
     let (transport, transport_processor) = transport_engine::transport(TransportState::new(config.rate, config.bpm));
     let (master, master_processor) = TrackFader::pair(mixer::Mix::UNITY);
-    let nodes = wire(&mut graph, transport_processor, Metronome::new(config.rate), master_processor)
+    let meters = Meters::default();
+    let nodes = wire(&mut graph, transport_processor, Metronome::new(config.rate), master_processor, &meters)
         .expect("the engine's own graph is a valid graph");
     let outlet = nodes[&Role::Outlet];
 
@@ -543,6 +550,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         master,
         faders: BTreeMap::new(),
         sends: BTreeMap::new(),
+        meters: meters.clone(),
         players: BTreeMap::new(),
         rate: config.rate,
         effects: BTreeMap::new(),
@@ -590,6 +598,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         media,
         config,
         mix,
+        meters,
         device: Mutex::new(device),
         setlists: Mutex::new(None),
         accounts: Mutex::new(None),
@@ -625,12 +634,16 @@ fn wire(
     transport: transport_engine::TransportProcessor,
     metronome: Metronome,
     master: track_fader::TrackFaderProcessor,
+    meters: &Meters,
 ) -> Result<BTreeMap<Role, NodeId>, GraphError> {
+    let (master_meter, master_meter_processor) = strip_meter::StripMeter::new();
+    meters.set_master(master_meter);
     let nodes = BTreeMap::from([
         (Role::Transport, graph.add(transport)?),
         (Role::Metronome, graph.add(metronome)?),
         (Role::Master, graph.add(master)?),
         (Role::Outlet, graph.add_outlet::<Audio>()?),
+        (Role::MasterMeter, graph.add(master_meter_processor)?),
     ]);
     for connection in project_graph::fixed().connections() {
         graph.connect(nodes[&connection.from], connection.output, nodes[&connection.to], connection.input)?;
@@ -790,7 +803,15 @@ impl Mix {
                 Role::Send(send) => {
                     self.sends.remove(&send);
                 }
-                Role::Transport | Role::Metronome | Role::Master | Role::Outlet | Role::MidiOutlet(_) | Role::Click(_) | Role::VideoOutlet(_) => {}
+                Role::Meter(track) => self.meters.remove(track),
+                Role::Transport
+                | Role::Metronome
+                | Role::Master
+                | Role::Outlet
+                | Role::MasterMeter
+                | Role::MidiOutlet(_)
+                | Role::Click(_)
+                | Role::VideoOutlet(_) => {}
             }
         }
         for role in &changes.add {
@@ -810,6 +831,11 @@ impl Mix {
             Role::Fader(track) => {
                 let (fader, processor) = TrackFader::pair(mixer::Mix::SILENT);
                 self.faders.insert(track, fader);
+                self.graph.add(processor)
+            }
+            Role::Meter(track) => {
+                let (meter, processor) = strip_meter::StripMeter::new();
+                self.meters.insert(track, meter);
                 self.graph.add(processor)
             }
             Role::Send(send) => {
@@ -836,7 +862,7 @@ impl Mix {
             }
             Role::VideoOutlet(_) => self.graph.add_outlet::<Video>(),
             Role::Click(_) => self.graph.add(ClickInstrument::new(self.rate)),
-            Role::Transport | Role::Metronome | Role::Master | Role::Outlet => {
+            Role::Transport | Role::Metronome | Role::Master | Role::Outlet | Role::MasterMeter => {
                 unreachable!("the engine's own processors are made once, by `wire`")
             }
             Role::Effect(id) => {
@@ -1823,6 +1849,15 @@ impl Engine {
             mix.uncommitted = false;
         }
         Ok(())
+    }
+
+    /// Every strip's levels after its fader (peak, hold, RMS, clips), read
+    /// at the caller's pace: keep the handle and call
+    /// [`Meters::levels`] (or [`Meters::track`], [`Meters::master`]) as often
+    /// as it draws. Never waits on the audio thread.
+    #[must_use]
+    pub fn levels(&self) -> Meters {
+        self.meters.clone()
     }
 
     /// How late the graph's output is behind its sources, frames: the

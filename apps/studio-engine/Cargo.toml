@@ -18,6 +18,8 @@ transport.workspace = true
 audio-device.workspace = true
 track.workspace = true
 mixer.workspace = true
+# Each strip's meter, after its fader.
+strip-meter.workspace = true
 # Each send's level and pan.
 routing.workspace = true
 item.workspace = true

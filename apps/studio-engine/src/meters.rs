@@ -1,0 +1,69 @@
+//! The strips' levels, for whoever shows them: a mixer's meters, a control
+//! surface's. Each strip has a meter in the graph after its fader
+//! (`strip-meter`, placed by `project-graph`); [`Meters`] holds their
+//! controllers and reads them at the reader's pace. Clone it and keep it:
+//! reading takes a read lock for as long as it copies the readings, never
+//! the engine's, and never waits on the audio thread.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, PoisonError, RwLock};
+
+use mixer::Levels;
+use strip_meter::StripMeterController;
+use track::TrackId;
+
+/// Every strip's meter: the master's and each track's.
+#[derive(Clone, Default)]
+pub struct Meters {
+    bank: Arc<RwLock<Bank>>,
+}
+
+#[derive(Default)]
+struct Bank {
+    master: Option<StripMeterController>,
+    tracks: BTreeMap<TrackId, StripMeterController>,
+}
+
+/// One reading of the whole mix.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MixLevels {
+    pub master: Levels,
+    /// Each track's, in track id order.
+    pub tracks: Vec<(TrackId, Levels)>,
+}
+
+impl Meters {
+    /// Every strip's levels now.
+    #[must_use]
+    pub fn levels(&self) -> MixLevels {
+        let bank = self.bank.read().unwrap_or_else(PoisonError::into_inner);
+        MixLevels {
+            master: bank.master.as_ref().map(StripMeterController::levels).unwrap_or_default(),
+            tracks: bank.tracks.iter().map(|(id, meter)| (*id, meter.levels())).collect(),
+        }
+    }
+
+    /// Track `id`'s levels now; `None` for a track the engine hasn't (yet).
+    #[must_use]
+    pub fn track(&self, id: TrackId) -> Option<Levels> {
+        self.bank.read().unwrap_or_else(PoisonError::into_inner).tracks.get(&id).map(StripMeterController::levels)
+    }
+
+    /// The master's levels now.
+    #[must_use]
+    pub fn master(&self) -> Levels {
+        self.bank.read().unwrap_or_else(PoisonError::into_inner).master.as_ref().map(StripMeterController::levels).unwrap_or_default()
+    }
+
+    pub(crate) fn set_master(&self, meter: StripMeterController) {
+        self.bank.write().unwrap_or_else(PoisonError::into_inner).master = Some(meter);
+    }
+
+    pub(crate) fn insert(&self, track: TrackId, meter: StripMeterController) {
+        self.bank.write().unwrap_or_else(PoisonError::into_inner).tracks.insert(track, meter);
+    }
+
+    pub(crate) fn remove(&self, track: TrackId) {
+        self.bank.write().unwrap_or_else(PoisonError::into_inner).tracks.remove(&track);
+    }
+}

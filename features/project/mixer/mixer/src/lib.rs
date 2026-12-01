@@ -864,15 +864,28 @@ pub enum MixerError {
     BadOutput { output: MasterOutput },
 }
 
-/// A meter's reading: one track's levels as linear magnitudes (not dB),
-/// each side's block peak and its decaying hold. A Measurement: read at
-/// the reader's pace, never stored (the old `TrackLevels`).
+/// A meter's reading: one strip's levels as linear magnitudes (not dB),
+/// after its fader: each side's block peak and its decaying hold (the old
+/// `TrackLevels`), the block's RMS, and how many blocks have gone over full
+/// scale since the meter began. A Measurement: read at the reader's pace,
+/// never stored.
+///
+/// Clip hold is the reader's: it keeps the `clips` it last acknowledged,
+/// and shows a clip while the meter's count is past it
+/// ([`Levels::clipped_since`]); nothing travels back to the audio thread.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Levels {
     pub peak_left: f32,
     pub peak_right: f32,
     pub hold_left: f32,
     pub hold_right: f32,
+    #[serde(default)]
+    pub rms_left: f32,
+    #[serde(default)]
+    pub rms_right: f32,
+    /// Blocks that went over full scale on either side, so far.
+    #[serde(default)]
+    pub clips: u64,
 }
 
 /// How much a hold falls each block: about half a second after a transient
@@ -889,12 +902,20 @@ impl Levels {
             peak_right: right,
             hold_left: (self.hold_left * HOLD_DECAY).max(left),
             hold_right: (self.hold_right * HOLD_DECAY).max(right),
+            ..self
         }
     }
 
     /// Whether either side went over full scale.
     pub fn clipped(&self) -> bool {
         self.peak_left > 1.0 || self.peak_right > 1.0
+    }
+
+    /// Whether the meter has clipped since the reader acknowledged
+    /// `acknowledged` clips: a clip indicator held until it's cleared (the
+    /// reader clears it by keeping this reading's `clips`).
+    pub fn clipped_since(&self, acknowledged: u64) -> bool {
+        self.clips > acknowledged
     }
 }
 

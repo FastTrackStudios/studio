@@ -134,6 +134,10 @@ pub struct Screen {
     pub playhead: Signal<f32>,
     pub transport: Signal<Shown>,
     pub perf: Signal<Option<Perf>>,
+    /// Every strip's levels, for the mixer's meters: the engine's meters
+    /// read each frame (none without an engine in this process).
+    pub levels: Signal<Vec<(mixer::StripId, mixer::Levels)>>,
+    meters: Option<studio_engine::Meters>,
     pub refused: Signal<Option<String>>,
     pub renders: Rc<Renders>,
     meter: Rc<RefCell<FrameMeter>>,
@@ -169,6 +173,8 @@ impl Screen {
                 looping: false,
             }),
             perf: Signal::new(None),
+            levels: Signal::new(Vec::new()),
+            meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             refused: Signal::new(None),
             renders: Rc::new(Renders::default()),
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
@@ -488,6 +494,7 @@ impl Screen {
         }
         self.redraw();
         self.follow_transport();
+        self.follow_levels();
         let report = if self.platform.presents {
             self.meter.borrow_mut().due(now * 1_000.0)
         } else {
@@ -509,6 +516,18 @@ impl Screen {
             report.report();
             let mut perf = self.perf;
             perf.set(Some(report));
+        }
+    }
+
+    /// The mixer's meters, from the engine's: set only when a reading moved.
+    fn follow_levels(&self) {
+        let Some(meters) = &self.meters else { return };
+        let now = meters.levels();
+        let read: Vec<(mixer::StripId, mixer::Levels)> =
+            std::iter::once((mixer::StripId::MASTER, now.master)).chain(now.tracks.into_iter().map(|(id, levels)| (mixer::StripId::Track(id), levels))).collect();
+        let mut levels = self.levels;
+        if *levels.peek() != read {
+            levels.set(read);
         }
     }
 
@@ -902,7 +921,8 @@ fn MixerPanelHere() -> Element {
         running.run(edit.into());
         Ok(())
     });
-    rsx! { MixerPanel { project, timeline: Some(timeline), execute } }
+    let levels = screen.levels;
+    rsx! { MixerPanel { project, timeline: Some(timeline), levels: Some(levels.into()), execute } }
 }
 
 /// Where a time is across the arrangement panel, in pixels: past the

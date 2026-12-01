@@ -120,9 +120,9 @@ fn a_track_plays_its_items_through_its_fader_into_the_master() {
     });
     let described = describe(&project, &makes());
     assert_eq!(
-        &described.nodes()[4..],
-        [fader(1), player(1)],
-        "a track's fader, then its players, after the engine's own"
+        &described.nodes()[5..],
+        [fader(1), Role::Meter(TrackId(1)), player(1)],
+        "a track's fader and its meter, then its players, after the engine's own"
     );
     assert_eq!(into(&described, player(1)), [Role::Transport]);
     assert_eq!(into(&described, fader(1)), [player(1)]);
@@ -150,7 +150,7 @@ fn a_track_whose_parent_send_is_off_reaches_only_where_its_send_goes() {
     });
     let described = describe(&project, &makes());
     // Only into its send (post-fader), the send into track 3.
-    assert_eq!(described.connections().iter().filter(|c| c.from == fader(2)).map(|c| c.to).collect::<Vec<_>>(), [Role::Send(SendId(7))]);
+    assert_eq!(described.connections().iter().filter(|c| c.from == fader(2)).map(|c| c.to).collect::<Vec<_>>(), [Role::Meter(TrackId(2)), Role::Send(SendId(7))]);
     assert_eq!(into(&described, fader(1)), [player(1)]);
     assert_eq!(into(&described, fader(3)), [player(3), Role::Send(SendId(7))]);
 }
@@ -167,8 +167,8 @@ fn a_tracks_effects_sit_between_its_players_and_its_fader_in_chain_order() {
     });
     let described = describe(&project, &makes());
     assert_eq!(
-        &described.nodes()[4..],
-        [fader(1), player(1), Role::Effect(SlotId(10)), Role::Effect(SlotId(11))]
+        &described.nodes()[5..],
+        [fader(1), Role::Meter(TrackId(1)), player(1), Role::Effect(SlotId(10)), Role::Effect(SlotId(11))]
     );
     assert_eq!(into(&described, Role::Effect(SlotId(10))), [player(1)]);
     assert_eq!(into(&described, Role::Effect(SlotId(11))), [Role::Effect(SlotId(10))]);
@@ -268,11 +268,12 @@ fn a_mix_change_is_no_change_to_the_graph_and_a_new_track_adds_only_its_own() {
         ..Parts::default()
     });
     let changes = a.changes_to(&describe(&more, &makes()));
-    assert_eq!(changes.add, [fader(2), player(2)]);
+    assert_eq!(changes.add, [fader(2), Role::Meter(TrackId(2)), player(2)]);
     assert!(changes.remove.is_empty() && changes.disconnect.is_empty());
     assert_eq!(
         changes.connect,
         [
+            Connection::new(fader(2), "out", Role::Meter(TrackId(2)), "in"),
             Connection::new(Role::Transport, "timeline", player(2), "timeline"),
             Connection::new(player(2), "out", fader(2), "in"),
             Connection::new(fader(2), "out", Role::Master, "in"),
@@ -412,6 +413,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
     const CLICK: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
     const TRANSPORT: &[Port] = &[Port::output::<Timeline>("timeline")];
     const METRONOME: &[Port] = &[TIMELINE_IN, Port::output::<Audio>("out")];
+    const METER: &[Port] = &[Port::input::<Audio>("in")];
     Some(match role {
         Role::Transport => TRANSPORT,
         Role::Metronome => METRONOME,
@@ -420,6 +422,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
         Role::Player { .. } => PLAYER_AUDIO,
         Role::MidiOutlet(_) => MIDI_THROUGH,
         Role::Click(_) => CLICK,
+        Role::Meter(_) | Role::MasterMeter => METER,
         Role::LightingOutlet | Role::VideoOutlet(_) => return None,
     })
 }
@@ -741,4 +744,15 @@ fn a_muted_send_stays_in_the_graph_and_a_midi_only_send_has_no_sound() {
         ..send(1, 1, 2)
     }]);
     assert!(!midi_only.connections().iter().any(|c| c.to == Role::Send(SendId(1)) || c.from == Role::Send(SendId(1))));
+}
+
+#[test]
+fn every_fader_and_the_master_feed_their_meter() {
+    let described = describe(&project(Parts {
+        tracks: vec![track(1, None), track(2, Some(1))],
+        ..Parts::default()
+    }), &makes());
+    assert_eq!(into(&described, Role::Meter(TrackId(1))), [fader(1)]);
+    assert_eq!(into(&described, Role::Meter(TrackId(2))), [fader(2)]);
+    assert_eq!(into(&described, Role::MasterMeter), [Role::Master]);
 }
