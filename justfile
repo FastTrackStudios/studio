@@ -80,3 +80,7 @@ tests-md *args:
 # Check every package on its own (a feature another package switches on doesn't count)
 each-alone *args:
     python3 scripts/tests-md.py --each-alone {{args}}
+
+# The theme packs kept in their own repositories (ableton, protools), at their pinned commits, into the themes folder
+themes into="":
+    scripts/themes.sh "{{into}}"

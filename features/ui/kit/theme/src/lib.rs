@@ -8,6 +8,8 @@
 //!   themes, compiled with Frame.
 //! - [`source`]: a pack's link (`owner/repo[@rev]`, a GitHub URL, a
 //!   folder), installed with `git` into a cache, pinned by commit.
+//! - [`audit`]: a theme held to what makes it usable: complete, readable,
+//!   its track colours told apart, its meters in order.
 //! - [`check`]: a theme held to the spec — what it names that the spec
 //!   lacks, what it leaves out and what that falls back to.
 //! - [`tokens`]: a token's value, with the spec's fallback when a pack
@@ -24,6 +26,7 @@
 //! `studio-<name>-theme` repositories of Frame documents. Every view loads
 //! the same pack, so a mute looks the same on a strip as in the track panel.
 
+pub mod audit;
 pub mod check;
 pub mod gallery;
 pub mod library;
