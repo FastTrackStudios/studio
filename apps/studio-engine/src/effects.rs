@@ -47,7 +47,7 @@ use serde::Serialize;
 use time::SampleRate;
 
 /// The signal blocks a slot can hold on their own, as `fts:<name>`.
-const BLOCKS: &[&str] = &["gain", "drive"];
+pub const BLOCKS: &[&str] = &["gain", "drive"];
 
 /// The effects with an engine of their own that take sound (each an arm of
 /// [`built_in`]).
@@ -123,6 +123,12 @@ pub struct Made {
 pub struct Making {
     pub rate: SampleRate,
     pub max_frames: u32,
+}
+
+/// Every built-in the registry makes: the engines, the instruments, a
+/// signal chain and the signal blocks that stand alone in a slot.
+pub fn built_ins() -> impl Iterator<Item = &'static str> {
+    ENGINES.iter().chain(&["synth", "sampler", "signal"]).chain(BLOCKS).copied()
 }
 
 /// The built-ins that follow the transport: each has a `timeline` input,

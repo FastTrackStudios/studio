@@ -120,6 +120,9 @@ saturation.workspace = true
 pitch.workspace = true
 # The drum trigger's parameter numbers (tests/effects.rs).
 drum-trigger.workspace = true
+# Every engine's parameters, swept (tests/no_allocation.rs).
+modulation.workspace = true
+mic-modeling.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
 # The instruments' parameter numbers (tests/instruments.rs).

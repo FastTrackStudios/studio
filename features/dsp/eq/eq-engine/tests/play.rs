@@ -288,3 +288,28 @@ fn no_parameter_of_any_model_allocates_on_the_audio_thread() {
     }
     assert!(allocated.is_empty(), "{}", allocated.join("\n"));
 }
+
+/// In a graph (once it has compensated a latency) a band turning spectral
+/// waits, playing as before at the old latency, until the graph
+/// compensates the new one; then the impulse lands there. Run by hand
+/// (never compensated) it moves at once (the test above).
+#[test]
+fn in_a_graph_a_band_turning_spectral_waits_for_its_latency_to_be_compensated() {
+    let (controller, mut eq) = Eq::new(RATE, FRAMES);
+    eq.compensate(0);
+    let set = |field: &str, value: f64| {
+        let at = eq::band_position(2, field).unwrap();
+        controller.set_index(at as u32, eq::parameters()[at].normalize(value)).unwrap();
+    };
+    set(id::BAND_ON, 1.0);
+    set(id::BAND_DYN_RANGE, -6.0);
+    set(id::BAND_SPECTRAL, 1.0);
+    let wanted = controller.latency();
+    assert!(wanted > 0, "the controller asks for the spectral latency");
+    assert_eq!(impulse_lands(&mut eq, 4), 0, "not compensated yet: as before");
+    assert_eq!(eq.latency(), 0);
+    eq.compensate(wanted);
+    assert_eq!(eq.latency(), wanted);
+    let blocks = wanted as usize / FRAMES as usize + 4;
+    assert_eq!(impulse_lands(&mut eq, blocks), wanted as usize);
+}

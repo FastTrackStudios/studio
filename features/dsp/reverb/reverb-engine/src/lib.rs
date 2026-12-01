@@ -282,6 +282,8 @@ pub struct Reverb {
     #[control]
     collector: Collector<Box<ReverbChain>>,
     chain: Box<ReverbChain>,
+    /// The values `chain` was made with, or last had written in.
+    playing: Values,
     /// The block in `f64`, left and right.
     left: Vec<f64>,
     right: Vec<f64>,
@@ -322,6 +324,7 @@ impl Reverb {
             returns,
             collector,
             chain,
+            values,
             vec![0.0; frames],
             vec![0.0; frames],
         )
@@ -425,18 +428,24 @@ impl Processor for ReverbProcessor {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let mut made_with = None;
+        let mut arrived = false;
         while let Some((chain, values)) = self.chains.pop() {
             let replaced = core::mem::replace(&mut self.chain, chain);
             self.returns.give(replaced);
-            made_with = Some(values);
+            self.playing = values;
+            arrived = true;
         }
-        if self.values.updated() || made_with.is_some() {
+        if self.values.updated() || arrived {
             let values = *self.values.read();
             // A chain is made with its values: write them in again only if
-            // they've moved since (on Reflections, a write rebuilds).
-            if made_with != Some(values) {
+            // they've moved since (on Reflections, a write rebuilds). Values
+            // that need another chain wait for it: the controller sends it
+            // before it publishes them, but it can publish them after this
+            // block took its chains, and writing them into this one would
+            // rebuild it here, which allocates.
+            if values != self.playing && !rebuilds(&self.playing, &values) {
                 sync(&mut self.chain, &values);
+                self.playing = values;
             }
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };

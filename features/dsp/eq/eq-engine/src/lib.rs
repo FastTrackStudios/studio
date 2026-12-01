@@ -545,12 +545,19 @@ impl Processor for EqProcessor {
         self.declared
     }
 
+    /// The graph compensates `frames` from this block: values whose
+    /// latency that is play from now.
+    fn compensate(&mut self, frames: u32) {
+        self.granted = Some(frames);
+        self.follow();
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.values.updated() {
-            let values = *self.values.read();
-            sync(&mut self.stage, &values);
+            self.taken = *self.values.read();
         }
+        self.follow();
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());
         let last = input.channels().saturating_sub(1);

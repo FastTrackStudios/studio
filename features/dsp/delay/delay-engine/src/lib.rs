@@ -404,19 +404,26 @@ impl Processor for DelayProcessor {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let mut made_with = None;
+        let mut arrived = false;
         while let Some((chain, values)) = self.chains.pop() {
             let replaced = core::mem::replace(&mut self.chain, chain);
             self.returns.give(replaced);
-            made_with = Some(values);
-        }
-        if self.values.updated() || made_with.is_some() {
-            let values = *self.values.read();
             self.playing = values;
+            arrived = true;
+        }
+        if self.values.updated() || arrived {
+            let values = *self.values.read();
             // A chain is made with its values (and no tempo): write them in
-            // again only if they've moved since, or to resolve them at the tempo.
-            if made_with != Some(values) || self.tempo.is_some() {
-                sync_at(&mut self.chain, &values, self.config, self.tempo);
+            // again only if they've moved since, or to resolve them at the
+            // tempo. Values for another profile wait for their chain: the
+            // controller sends it before it publishes them, but it can
+            // publish them after this block took its chains, and writing
+            // them into this one would rebuild it here, which allocates.
+            if !rebuilds(&self.playing, &values) {
+                if !(arrived && values == self.playing) || self.tempo.is_some() {
+                    sync_at(&mut self.chain, &values, self.config, self.tempo);
+                }
+                self.playing = values;
             }
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };

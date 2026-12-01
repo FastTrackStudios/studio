@@ -32,7 +32,11 @@ use std::{
 
 mod effects;
 
-pub use effects::{EffectStatus, Hosting, Unmade};
+pub use effects::{EffectStatus, Hosting, Made, Making, Unmade};
+/// The registry of built-in effects: what each is, and making one alone (for tests that sweep them all).
+pub mod registry {
+    pub use crate::effects::{BLOCKS, ENGINES, built_ins, make, one_block};
+}
 
 use architect::{Traced, rt::BlockStats};
 use audio::{Audio, AudioBuffer};
