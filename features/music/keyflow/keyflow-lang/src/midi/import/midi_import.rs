@@ -1748,12 +1748,8 @@ pub fn detect_key_by_pitch_class(notes: &[MidiNote]) -> Option<Key> {
 /// PC and mode (e.g. PC=1 → `Db` major but `C#` minor).
 #[allow(dead_code)] // helper for the unwired `detect_key_by_pitch_class`
 fn pc_to_keyflow_text(pc: usize, is_major: bool) -> String {
-    // Standard circle-of-fifths spellings for the 12 keys, separately for
-    // major and minor, chosen to minimize accidental count in the key sig.
-    const MAJOR_SPELLING: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
-    const MINOR_SPELLING: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "Bb", "B"];
-    let table = if is_major { MAJOR_SPELLING } else { MINOR_SPELLING };
-    table[pc % 12].to_string()
+    // The key with the fewest accidentals (the `spelling` crate's).
+    spelling::KeySignature::fewest((pc % 12) as u8, !is_major).tonic.to_string()
 }
 
 fn respell_chord_name_for_key(chord_name: &str, key: &Key) -> String {
@@ -1847,10 +1843,8 @@ impl MidiNote {
     /// Get the note name (e.g., "C4", "F#5").
     #[must_use]
     pub fn note_name(&self) -> String {
-        let note_names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
         let octave = (self.pitch / 12) as i8 - 1;
-        let note_idx = (self.pitch % 12) as usize;
-        format!("{}{}", note_names[note_idx], octave)
+        format!("{}{}", spelling::Spelling::plain(self.pitch, true), octave)
     }
 
     /// Check if this is a "black key" note.

@@ -2306,9 +2306,11 @@ dependencies = [
 name = "chart-apply"
 version = "0.1.0"
 dependencies = [
+ "chart-midi",
  "chart-reader",
  "chord-chart",
  "color-palette",
+ "engraver",
  "item",
  "keyflow-lang",
  "lyrics",
@@ -2318,6 +2320,7 @@ dependencies = [
  "project",
  "song-chart",
  "song-key",
+ "spelling",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
@@ -2325,12 +2328,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "chart-reader"
+name = "chart-midi"
 version = "0.1.0"
 dependencies = [
  "chord-chart",
+ "item",
+ "keyflow-lang",
+ "midi-conventions",
+ "midi-item",
+ "spelling",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "chart-reader"
+version = "0.1.0"
+dependencies = [
+ "chart-midi",
+ "chord-chart",
  "keyflow-lang",
  "marker",
+ "midi-item",
  "song-chart",
  "song-key",
  "tempo-map",
@@ -2346,6 +2364,7 @@ dependencies = [
  "helgoboss-midi",
  "music-catalog",
  "serde",
+ "spelling",
  "thiserror 2.0.21",
  "tracing",
  "uuid",
@@ -5039,6 +5058,7 @@ dependencies = [
  "serde_json",
  "skrifa 0.26.6",
  "smufl",
+ "spelling",
  "svg2pdf",
  "thiserror 2.0.21",
  "tracing",
@@ -8265,6 +8285,7 @@ dependencies = [
  "roxmltree 0.20.0",
  "serde",
  "serde_json",
+ "spelling",
  "thiserror 2.0.21",
  "tracing",
  "zip 2.6.1",
@@ -9747,6 +9768,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "spelling",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
@@ -15644,6 +15666,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "spelling",
  "thiserror 2.0.21",
 ]
 
@@ -15715,6 +15738,16 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
+]
+
+[[package]]
+name = "spelling"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

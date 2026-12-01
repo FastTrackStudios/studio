@@ -16,6 +16,7 @@ time = { workspace = true, features = ["serde"] }
 tempo-map.workspace = true
 timebase.workspace = true
 serde.workspace = true
+spelling.workspace = true
 schemars.workspace = true
 thiserror.workspace = true
 

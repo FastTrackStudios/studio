@@ -28,6 +28,14 @@
 //!   per bar: where in the bar each starts isn't written (Keyflow shares
 //!   a bar evenly).
 //!
+//! - **Read from the chart's MIDI** ([`from_chart_midi`]): the chart item
+//!   (`midi_conventions::Role::Chart`) holds the chart as spelt notes and
+//!   notation events (`chart_midi`); its `.kf` text is read back from them,
+//!   so a chart written as MIDI (or a chart item whose notes were edited)
+//!   shows as the chart it is: the same sections, bars, chords and
+//!   spellings, rhythm and cues. [`shown_with`] puts it between a written
+//!   chart and one derived from the song's notes.
+//!
 //! A written chart that doesn't parse, or has no sections, shows the
 //! generated one ([`shown`]), as old Studio showed the generated chart for
 //! a `.kf` that didn't fit (and refused one with no sections).
@@ -95,6 +103,27 @@ pub fn shown(chart: &SongChart, song: &Song<'_>) -> Read {
         .as_deref()
         .and_then(|text| written(song.title, text).ok())
         .filter(|read| !read.summary.sections.is_empty())
+        .unwrap_or_else(|| generated(song))
+}
+
+/// The chart a chart item's MIDI holds, read back as written: `None` when
+/// the item holds no chart notation (an item written before it had any,
+/// or ordinary music) or what it holds doesn't read.
+pub fn from_chart_midi(title: &str, item: &midi_item::MidiItem) -> Option<Read> {
+    let text = chart_midi::read(item).ok()?;
+    written(title, &text).ok().filter(|read| !read.summary.sections.is_empty())
+}
+
+/// The chart the song shows: its own written chart when it reads, else
+/// the chart its chart item's MIDI holds, else the one generated from its
+/// sections, tempo map, key and notes.
+pub fn shown_with(chart: &SongChart, song: &Song<'_>, chart_item: Option<&midi_item::MidiItem>) -> Read {
+    chart
+        .text
+        .as_deref()
+        .and_then(|text| written(song.title, text).ok())
+        .filter(|read| !read.summary.sections.is_empty())
+        .or_else(|| chart_item.and_then(|item| from_chart_midi(song.title, item)))
         .unwrap_or_else(|| generated(song))
 }
 

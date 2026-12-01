@@ -127,3 +127,15 @@ fn actions_read_as_json_and_errors_say_why() {
     assert!(SongKeyError::NoKey.to_string().contains("no key"));
     assert!(action_schema().as_object().is_some());
 }
+
+#[test]
+fn root_names_are_the_spelling_rules_plain_names() {
+    for root in 0..12u8 {
+        for sharps in [false, true] {
+            let key = Key { root, minor: false, sharps };
+            assert_eq!(key.root_name(), spelling::Spelling::plain(root, sharps).to_string());
+            assert_eq!(key.tonic().pitch_class(), root);
+        }
+    }
+    assert_eq!(Key { root: 3, minor: true, sharps: false }.signature().sharps(), -6, "Ebm: six flats");
+}

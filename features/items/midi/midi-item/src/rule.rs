@@ -9,7 +9,9 @@ use tempo_map::TempoMap;
 use time::Beats;
 use timebase::{Ruler, Timebase};
 
-use super::{Body, CurveShape, Event, EventId, Lane, MidiItem, Note, NoteId, TICKS_PER_QUARTER};
+use spelling::{Interval, Spelling};
+
+use super::{Body, CurveShape, Event, EventId, Lane, MidiItem, Note, NoteId, Notation, TICKS_PER_QUARTER};
 
 /// A note to add, with the id its adder chose.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -48,12 +50,19 @@ pub enum MidiItemAction {
     RemoveNotes { id: ItemId, notes: Vec<NoteId> },
     /// Replace one note's fields: place, pitch, velocity, channel, mute, release.
     SetNote { id: ItemId, note: NoteId, value: Note },
-    /// Move notes by `ticks` and `semitones` together.
+    /// Move notes by `ticks` and `semitones` together; a spelt note is
+    /// respelt by the interval `semitones` is read as (the `spelling`
+    /// crate's `Interval::for_semitones`).
     MoveNotes { id: ItemId, notes: Vec<NoteId>, ticks: i64, semitones: i32 },
     /// Move one note's edges: it starts at `start` and lasts `length` ticks.
     ResizeNote { id: ItemId, note: NoteId, start: i64, length: i64 },
     /// Transpose notes by `semitones`; refused if one would leave 0 to 127.
+    /// A spelt note is respelt by the interval `semitones` is read as: up
+    /// four is a major third, so Db becomes F and C# becomes E#.
     TransposeNotes { id: ItemId, notes: Vec<NoteId>, semitones: i32 },
+    /// Transpose notes by an interval named exactly (`steps` letters and
+    /// `semitones`: a diminished fourth is 3 and 4), spelt notes respelt by it.
+    TransposeNotesByInterval { id: ItemId, notes: Vec<NoteId>, interval: Interval },
     /// Set notes' velocity, 1 to 127.
     SetVelocity { id: ItemId, notes: Vec<NoteId>, velocity: u8 },
     /// Add `by` to notes' velocity, kept inside 1 to 127.
@@ -112,6 +121,17 @@ pub enum MidiItemAction {
     ScaleLane { id: ItemId, channel: u8, lane: Lane, start: i64, end: i64, pivot: i32, factor: f64 },
     /// Erase a lane's events on `channel` from `start` to `end`.
     EraseLane { id: ItemId, channel: u8, lane: Lane, start: i64, end: i64 },
+    /// Say how a note is written (C# or Db): the spelling must name its pitch.
+    SetNoteSpelling { id: ItemId, note: NoteId, spelling: Spelling },
+    /// Let the `spelling` rule write these notes again.
+    ClearNoteSpelling { id: ItemId, notes: Vec<NoteId> },
+    /// Replace a note's notation events (articulations, ornaments, dynamics,
+    /// text, fingering, custom); an empty list clears them.
+    SetNoteNotation { id: ItemId, note: NoteId, notation: Vec<Notation> },
+    /// Add one notation event to a note, after its others.
+    AddNoteNotation { id: ItemId, note: NoteId, notation: Notation },
+    /// Clear these notes' notation events.
+    ClearNoteNotation { id: ItemId, notes: Vec<NoteId> },
     /// Set how long the content is, in ticks (0: as long as its last event).
     SetContentLength { id: ItemId, length: i64 },
     /// Join two MIDI items on one track into the first: it lasts to the second's end and takes its notes and events; the second goes.
@@ -160,6 +180,10 @@ pub enum MidiItemError {
     CantJoinNotes { first: NoteId, second: NoteId },
     #[error("items {} and {} aren't MIDI items one after the other on one track", first.0, second.0)]
     CantJoinItems { first: ItemId, second: ItemId },
+    #[error("a spelling must name its note's pitch, with at most a double sharp or flat")]
+    WrongSpelling,
+    #[error("a notation event needs a name")]
+    EmptyNotation,
 }
 
 type Refused = MidiItemError;
@@ -182,7 +206,20 @@ pub(crate) fn check_note(note: &Note) -> Result<(), Refused> {
     if note.channel > 15 {
         return Err(Refused::ChannelOutOfRange);
     }
+    if note.spelling.is_some_and(|s| !s.is_valid() || !s.names(note.pitch)) {
+        return Err(Refused::WrongSpelling);
+    }
     Ok(())
+}
+
+/// A notation event as the rule allows.
+pub(crate) fn check_notation(notation: &Notation) -> Result<(), Refused> {
+    if notation.is_valid() { Ok(()) } else { Err(Refused::EmptyNotation) }
+}
+
+/// A spelling moved with its note by `interval`.
+fn respelt(spelling: Option<Spelling>, interval: Interval) -> Option<Spelling> {
+    spelling.map(|s| s.transposed(interval))
 }
 
 /// An event as the rule allows. That an expression's note is in the item
@@ -217,6 +254,7 @@ pub(crate) fn check_event(event: &Event) -> Result<(), Refused> {
                 return Err(Refused::BadKey);
             }
         }
+        Body::Notation { notation } => check_notation(notation)?,
     }
     Ok(())
 }
@@ -293,6 +331,12 @@ impl MidiItem {
                 return Err(Refused::BadExpression);
             }
         }
+        for (note, list) in &self.notation {
+            if !self.notes.contains_key(note) {
+                return Err(Refused::NoSuchNote { note: *note });
+            }
+            list.iter().try_for_each(check_notation)?;
+        }
         if self.length < 0 { Err(Refused::BeforeTheContent) } else { Ok(()) }
     }
 
@@ -356,17 +400,26 @@ impl MidiItem {
                 }
                 next.events
                     .retain(|_, event| !matches!(&event.body, Body::Expression { note, .. } if notes.contains(note)));
+                next.notation.retain(|note, _| !notes.contains(note));
             }
             A::SetNote { note, value, .. } => *next.note_mut(*note)? = *value,
             A::MoveNotes { notes, ticks, semitones, .. } => next.each(notes, |note| {
                 note.start += ticks;
                 note.pitch = shifted(note.pitch, *semitones);
+                note.spelling = respelt(note.spelling, Interval::for_semitones(*semitones));
             })?,
             A::ResizeNote { note, start, length, .. } => {
                 let note = next.note_mut(*note)?;
                 (note.start, note.length) = (*start, *length);
             }
-            A::TransposeNotes { notes, semitones, .. } => next.each(notes, |note| note.pitch = shifted(note.pitch, *semitones))?,
+            A::TransposeNotes { notes, semitones, .. } => next.each(notes, |note| {
+                note.pitch = shifted(note.pitch, *semitones);
+                note.spelling = respelt(note.spelling, Interval::for_semitones(*semitones));
+            })?,
+            A::TransposeNotesByInterval { notes, interval, .. } => next.each(notes, |note| {
+                note.pitch = shifted(note.pitch, interval.semitones);
+                note.spelling = respelt(note.spelling, *interval);
+            })?,
             A::SetVelocity { notes, velocity, .. } => next.each(notes, |note| note.velocity = *velocity)?,
             A::NudgeVelocity { notes, by, .. } => {
                 next.each(notes, |note| note.velocity = velocity(i64::from(note.velocity) + i64::from(*by)))?;
@@ -483,6 +536,15 @@ impl MidiItem {
                 }
                 next.note_mut(*first)?.length = b.end().max(a.end()) - a.start;
                 next.notes.remove(second);
+                // The second's notation goes on with the first, after its own.
+                if let Some(theirs) = next.notation.remove(second) {
+                    let list = next.notation.entry(*first).or_default();
+                    for event in theirs {
+                        if !list.contains(&event) {
+                            list.push(event);
+                        }
+                    }
+                }
                 for event in next.events.values_mut() {
                     if let Body::Expression { note, .. } = &mut event.body
                         && note == second
@@ -571,6 +633,26 @@ impl MidiItem {
             A::EraseLane {
                 channel, lane, start, end, ..
             } => next.erase(*channel, *lane, *start, *end),
+            A::SetNoteSpelling { note, spelling, .. } => next.note_mut(*note)?.spelling = Some(*spelling),
+            A::ClearNoteSpelling { notes, .. } => next.each(notes, |note| note.spelling = None)?,
+            A::SetNoteNotation { note, notation, .. } => {
+                next.note_mut(*note)?;
+                if notation.is_empty() {
+                    next.notation.remove(note);
+                } else {
+                    next.notation.insert(*note, notation.clone());
+                }
+            }
+            A::AddNoteNotation { note, notation, .. } => {
+                next.note_mut(*note)?;
+                next.notation.entry(*note).or_default().push(notation.clone());
+            }
+            A::ClearNoteNotation { notes, .. } => {
+                for id in notes {
+                    next.note_mut(*id)?;
+                    next.notation.remove(id);
+                }
+            }
             A::SetContentLength { length, .. } => next.length = *length,
             A::JoinItems { .. } => {}
         }
@@ -590,6 +672,7 @@ impl MidiItemAction {
             | A::MoveNotes { id, .. }
             | A::ResizeNote { id, .. }
             | A::TransposeNotes { id, .. }
+            | A::TransposeNotesByInterval { id, .. }
             | A::SetVelocity { id, .. }
             | A::NudgeVelocity { id, .. }
             | A::RampVelocity { id, .. }
@@ -610,6 +693,11 @@ impl MidiItemAction {
             | A::RampLane { id, .. }
             | A::ScaleLane { id, .. }
             | A::EraseLane { id, .. }
+            | A::SetNoteSpelling { id, .. }
+            | A::ClearNoteSpelling { id, .. }
+            | A::SetNoteNotation { id, .. }
+            | A::AddNoteNotation { id, .. }
+            | A::ClearNoteNotation { id, .. }
             | A::SetContentLength { id, .. } => *id,
             A::JoinItems { first, .. } => *first,
         }
@@ -690,6 +778,9 @@ fn join(content: &MidiItem, a: &item::Item, theirs: &MidiItem, b: &item::Item, t
             *note = renamed[note];
         }
         joined.events.insert(EventId(fresh(&mut taken, id.0)), event);
+    }
+    for (id, list) in &theirs.notation {
+        joined.notation.insert(renamed[id], list.clone());
     }
     joined.length = 0;
     joined.check()?;

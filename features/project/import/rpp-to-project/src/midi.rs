@@ -10,10 +10,14 @@
 //! (`FF 59`) or sysex (`F0 … F7`). `IGNTEMPO 1 <bpm> <num> <den>` is the
 //! item's own tempo. Old Studio kept the whole source as an opaque blob
 //! (`session/import.rs:717`), so these rules are REAPER's file format's.
+//! REAPER's notation events (type 15, `TRAC` and `NOTE`) become the item's
+//! own notation ([`crate::notation`]): on its note, or at its place.
 
 use std::collections::BTreeMap;
 
-use midi_item::{Body, CurveShape, Event, EventId, Message, MidiItem, Note, NoteId, TICKS_PER_QUARTER, TextKind};
+use midi_item::{Body, CurveShape, Event, EventId, Message, MidiItem, Notation, Note, NoteId, TICKS_PER_QUARTER, TextKind};
+
+use crate::notation::{self, Read};
 use rpp::types::item::{MidiExtendedEvent, MidiSource, MidiSourceEvent};
 use timebase::Ruler;
 
@@ -41,6 +45,9 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
         content.events.insert(EventId(event_id), event);
         event_id += 1;
     };
+    // Notation for a note: (tick, channel, pitch, its events), placed once
+    // every note is read.
+    let mut on_notes: Vec<(i64, u8, u8, Vec<Notation>)> = Vec::new();
     let stream = &source.event_stream;
     for (n, event) in stream.iter().enumerate() {
         match event {
@@ -99,8 +106,14 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
             MidiSourceEvent::Extended(block) => {
                 at += i64::from(block.delta_ticks());
                 last = at;
-                if let Some(body) = extended(block) {
-                    add(&mut content, Event { at: scale(at), body });
+                match extended(block) {
+                    Some(Body::Text { kind: TextKind::Notation, text }) => match notation::read(&text) {
+                        Some(Read::Place(notation)) => add(&mut content, Event { at: scale(at), body: Body::Notation { notation } }),
+                        Some(Read::Note { channel, pitch, notation }) => on_notes.push((scale(at), channel, pitch, notation)),
+                        None => add(&mut content, Event { at: scale(at), body: Body::Text { kind: TextKind::Notation, text } }),
+                    },
+                    Some(body) => add(&mut content, Event { at: scale(at), body }),
+                    None => {}
                 }
             }
         }
@@ -116,7 +129,44 @@ pub(crate) fn content(source: &MidiSource) -> MidiItem {
             note_id += 1;
         }
     }
+    for (at, channel, pitch, list) in on_notes {
+        let note = content.notes.iter().find(|(_, n)| n.start == at && n.channel == channel && n.pitch == pitch).map(|(id, _)| *id);
+        match note.filter(|id| !content.notation.contains_key(id)) {
+            Some(id) => {
+                content.notation.insert(id, list);
+            }
+            // No such note, or a second text for one: kept at its place, as written.
+            None => add(&mut content, Event {
+                at,
+                body: Body::Notation {
+                    notation: Notation::custom(notation::RAW_NOTE, [notation::note_text(channel, pitch, &list)["NOTE ".len()..].to_string()]),
+                },
+            }),
+        }
+    }
     content
+}
+
+/// The item's notation as REAPER's type-15 texts, `(tick, text)` in time
+/// order: what writing it back into a REAPER file puts there.
+pub(crate) fn reaper_notation(content: &MidiItem) -> Vec<(i64, String)> {
+    let mut out: Vec<(i64, String)> = Vec::new();
+    for event in content.events.values() {
+        if let Body::Notation { notation } = &event.body {
+            let text = if notation.name == notation::RAW_NOTE {
+                format!("NOTE {}", notation.values.first().map_or("", String::as_str))
+            } else {
+                notation::place_text(notation)
+            };
+            out.push((event.at, text));
+        }
+    }
+    for (id, list) in &content.notation {
+        let note = &content.notes[id];
+        out.push((note.start, notation::note_text(note.channel, note.pitch, list)));
+    }
+    out.sort();
+    out
 }
 
 /// What an `<X>` block holds, if it's one a MIDI item has.
@@ -166,7 +216,114 @@ fn base64(text: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+
     use super::*;
+
+    /// Every REAPER file in the tree: the reader's fixtures and the reference sessions.
+    fn fixtures() -> Vec<PathBuf> {
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpp")) {
+                    out.push(path);
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut out = Vec::new();
+        for dir in ["../rpp/resources", "../rpp/tests/fixtures", "../../../../reference/6985ad98f/sessions"] {
+            walk(&root.join(dir), &mut out);
+        }
+        out.sort();
+        out
+    }
+
+    fn sources(project: &rpp::ReaperProject) -> Vec<&MidiSource> {
+        let items = project.tracks.iter().flat_map(|t| t.items.iter()).chain(project.items.iter());
+        items.flat_map(|i| i.takes.iter()).filter_map(|t| t.source.as_ref()?.midi_data.as_ref()).collect()
+    }
+
+    /// The type-15 texts a source holds, `(tick, text)` at 960 to the quarter.
+    fn texts(source: &MidiSource) -> Vec<(i64, String)> {
+        let per_quarter = i64::from(source.ticks_per_qn.max(1));
+        let mut at = 0i64;
+        let mut out = Vec::new();
+        for event in &source.event_stream {
+            match event {
+                MidiSourceEvent::Midi(event) => at += i64::from(event.delta_ticks),
+                MidiSourceEvent::Extended(block) => {
+                    at += i64::from(block.delta_ticks());
+                    if let Some([0xff, 0x0f, text @ ..]) = base64(&block.data_lines.concat()).as_deref() {
+                        out.push(((at * TICKS_PER_QUARTER + per_quarter / 2).div_euclid(per_quarter), String::from_utf8_lossy(text).into_owned()));
+                    }
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// Read, written back as REAPER's texts, read again: the same texts,
+    /// the same notation, for every REAPER file in the tree.
+    #[test]
+    fn every_fixtures_notation_reads_writes_and_reads_back_the_same() {
+        let files = fixtures();
+        assert!(files.len() >= 18, "{files:?}");
+        let mut seen = 0;
+        for path in &files {
+            let text = std::fs::read_to_string(path).unwrap();
+            let Ok(project) = rpp::parse_project_text(&text) else { continue };
+            for source in sources(&project) {
+                let content = content(source);
+                let written = reaper_notation(&content);
+                assert_eq!(written, texts(source), "{}", path.display());
+                let again: Vec<Option<Read>> = written.iter().map(|(_, text)| notation::read(text)).collect();
+                let first: Vec<Option<Read>> = texts(source).iter().map(|(_, text)| notation::read(text)).collect();
+                assert_eq!(again, first, "{}", path.display());
+                seen += written.len();
+            }
+        }
+        assert!(seen >= 4, "the key-signatures fixture's four TRAC events, at least: {seen}");
+    }
+
+    /// A source written by hand in REAPER's form (no fixture holds a `NOTE`
+    /// event): notation lands on its note, and comes back out as it went in.
+    #[test]
+    fn note_notation_lands_on_its_note() {
+        let b64 = |bytes: &[u8]| -> String {
+            const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            bytes
+                .chunks(3)
+                .flat_map(|chunk| {
+                    let word = chunk.iter().enumerate().fold(0u32, |w, (n, b)| w | (u32::from(*b) << (16 - 8 * n)));
+                    (0..4).map(move |n| if n <= chunk.len() { DIGITS[((word >> (18 - 6 * n)) & 63) as usize] as char } else { '=' })
+                })
+                .collect()
+        };
+        let x = |delta: u32, text: &str| format!("<X {delta} 0\n{}\n>\n", b64(&[&[0xff, 0x0f][..], text.as_bytes()].concat()));
+        let project = format!(
+            "<REAPER_PROJECT 0.1 \"7.0\" 0\n<TRACK\n<ITEM\nPOSITION 0\nLENGTH 2\n<SOURCE MIDI\nHASDATA 1 960 QN\nE 0 90 3d 60\n{}{}{}E 960 80 3d 00\nE 0 b0 7b 00\n>\n>\n>\n>\n",
+            x(0, "NOTE 0 61 articulation staccato text \"let ring\""),
+            x(0, "NOTE 0 61 spelling Db"),
+            x(480, "TRAC dynamic mf"),
+        );
+        let project = rpp::parse_project_text(&project).unwrap();
+        let source = sources(&project)[0];
+        let content = content(source);
+        let (id, note) = content.notes.iter().next().unwrap();
+        assert_eq!(note.pitch, 61);
+        assert_eq!(
+            content.notation[id],
+            [midi_item::Notation::new(midi_item::NotationKind::Articulation, "staccato"), midi_item::Notation::new(midi_item::NotationKind::Text, "let ring")]
+        );
+        assert_eq!(note.spelling, None, "REAPER's spelling form isn't known for certain: not guessed");
+        let places: Vec<&Body> = content.events.values().map(|e| &e.body).collect();
+        assert!(places.contains(&&Body::Notation { notation: midi_item::Notation::new(midi_item::NotationKind::Dynamic, "mf") }));
+        assert_eq!(reaper_notation(&content), texts(source), "and every text goes back out as it came");
+    }
 
     #[test]
     fn base64_reads_a_marker() {

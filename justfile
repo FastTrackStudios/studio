@@ -41,6 +41,11 @@ engine: helpers
 reference:
     cargo test --workspace --test reference -- --ignored --nocapture
 
+# The owner's two setlists' charts through the MIDI and back, engraved, with their lyrics; prints the table and checks
+# features/music/CHARTS.md (needs the setlists on this machine). `UPDATE_CHARTS=1 just charts` rewrites the table.
+charts:
+    cargo test -p chart-apply --test charts -- --ignored --nocapture
+
 # The app on a session folder (made if it isn't there) or a .rpp, in a window.
 # `--people 2` opens a second person's window. Built first, then run with the
 # libraries the window loads (devenv.nix), so cargo never sees them

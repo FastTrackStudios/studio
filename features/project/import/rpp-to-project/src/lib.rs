@@ -44,6 +44,7 @@ use track::{Track, TrackId};
 
 mod carry;
 mod midi;
+mod notation;
 mod words;
 
 /// A REAPER project, opened.

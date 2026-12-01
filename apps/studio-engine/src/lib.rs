@@ -2271,13 +2271,19 @@ impl Engine {
     }
 
     /// The chart the song shows: its own, or, when it has none that reads,
-    /// the one generated from its sections, tempo map and key, its bars
+    /// the one its chart item's MIDI holds, or failing that the one generated from its sections, tempo map and key, its bars
     /// holding the chords its MIDI sounds (`heard`).
     pub fn chart(&self) -> chart_reader::Read {
         let state = self.project.state();
         let notes = heard::heard(&state);
         let title = self.song_title();
-        chart_reader::shown(
+        let chart_item = state
+            .items
+            .all()
+            .iter()
+            .find(|item| midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart))
+            .and_then(midi_item::MidiItem::of);
+        chart_reader::shown_with(
             &state.chart,
             &chart_reader::Song {
                 title: &title,
@@ -2286,6 +2292,7 @@ impl Engine {
                 key: state.key.key(),
                 notes: &notes,
             },
+            chart_item.as_ref(),
         )
     }
 

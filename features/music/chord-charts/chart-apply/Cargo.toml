@@ -25,6 +25,8 @@ item.workspace = true
 track.workspace = true
 midi-item.workspace = true
 midi-conventions.workspace = true
+# The chart as spelt MIDI with notation.
+chart-midi.workspace = true
 time.workspace = true
 # Section colours.
 color-palette.workspace = true
@@ -34,3 +36,6 @@ lyrics.workspace = true
 [dev-dependencies]
 # The chart a song shows once it's laid: its bars must meet the sections.
 chart-reader.workspace = true
+# `just charts`: the owner's charts through the MIDI and back, engraved.
+spelling.workspace = true
+engraver = { workspace = true, default-features = false, features = ["svg"] }
