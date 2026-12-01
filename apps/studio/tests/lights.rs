@@ -9,8 +9,17 @@ use transport::{Transport as _, TransportAction};
 
 /// The pars' and the heads' levels and colours at `seconds`, played from 0.
 fn at(seconds: f64) -> stage_picture::StagePicture {
+    at_after(seconds, |_| Vec::new())
+}
+
+/// The stage at `seconds` once `edit` (given golden) is done.
+fn at_after(seconds: f64, edit: impl Fn(&project::ProjectState) -> Vec<project::ProjectAction>) -> stage_picture::StagePicture {
     let golden = view_fixtures::golden::golden().project;
     let engine = engine(&golden).expect("the engine opens golden");
+    let actions = edit(&engine.project.state());
+    if !actions.is_empty() {
+        engine.project.execute_all(actions).expect("the edit is allowed");
+    }
     engine.transport.execute(TransportAction::Play).unwrap();
     let mut rendered = Vec::new();
     let mut left = (seconds * 48_000.0) as u64;
@@ -40,4 +49,39 @@ fn the_heads_are_the_palettes_sky_and_the_chase_moves_the_pars() {
     let chased: Vec<f32> = [9.0, 9.25, 9.5, 9.75].iter().map(|s| level(&at(*s))).collect();
     let (low, high) = chased.iter().fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
     assert!(high - low > 0.2, "the chase moves the level: {chased:?}");
+}
+
+
+/// The cue editor's palette swatch, through the engine: Sky made red, the
+/// heads go red; and its chase-faster button: the amber cue's chase twice
+/// as fast, the pars on a different step at the same moments.
+#[test]
+fn a_palette_entry_and_a_chases_rate_change_what_the_engine_sends() {
+    use lighting_item_view::model::{Change, SWATCHES, chase_rate, editor, palette};
+    let item = |project: &project::ProjectState| view_fixtures::lighting::lights_item(project).expect("golden's lights");
+    let actions_of = |project: &project::ProjectState, change: Change| -> Vec<project::ProjectAction> {
+        match change {
+            Change::Item(action) => action.to_item_actions(&project.items).unwrap().into_iter().map(Into::into).collect(),
+            Change::Show(actions) => actions.into_iter().map(Into::into).collect(),
+        }
+    };
+    let red = SWATCHES.iter().find(|s| s.name == "Red").unwrap();
+    let recoloured = at_after(3.0, |project| {
+        let editor = editor(project, item(project), 0.0).unwrap();
+        let sky = editor.clips.iter().find(|c| c.palette.as_deref() == Some("Sky")).unwrap().clone();
+        actions_of(project, palette(&editor, &sky, red).unwrap())
+    });
+    let head = recoloured.fixtures.iter().find(|f| f.name == "Spot 1").unwrap();
+    assert!(head.colour[0] > 200 && head.colour[2] < 120, "the heads red now: {:?}", head.colour);
+    let level = |picture: &stage_picture::StagePicture| picture.fixtures.iter().find(|f| f.name == "Par 1").map(|f| f.intensity).unwrap();
+    let faster = |project: &project::ProjectState| {
+        let editor = editor(project, item(project), 0.0).unwrap();
+        let amber = editor.clips.iter().find(|c| c.name == "Amber").unwrap().clone();
+        assert_eq!(amber.effects.iter().map(|(_, name, _)| name.as_str()).collect::<Vec<_>>(), ["chase"], "its cue chases");
+        actions_of(project, chase_rate(&amber, 2.0).expect("a chase"))
+    };
+    let moments = [9.0, 9.125, 9.25, 9.375];
+    let plain: Vec<f32> = moments.iter().map(|s| level(&at(*s))).collect();
+    let doubled: Vec<f32> = moments.iter().map(|s| level(&at_after(*s, faster))).collect();
+    assert_ne!(plain, doubled, "the chase's rate changed what plays: {plain:?} {doubled:?}");
 }

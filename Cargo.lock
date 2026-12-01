@@ -8852,6 +8852,7 @@ dependencies = [
  "item",
  "lighting-item",
  "project",
+ "serde_json",
  "show",
  "time 0.1.0",
  "track",

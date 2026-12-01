@@ -28,14 +28,8 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a clip's fades", "fade in or out, longer or shorter"),
     ("a clip's speed", "slower or faster"),
     ("a cue placed at the playhead", "press a cue under Place"),
-    (
-        "a chase's rate",
-        "not yet: a chase is an effect of the show's profile, and a project's show can't carry its profile (`show::ShowAction::SetLibrary`, asked for in `features/lighting/WIRING.md` §1, isn't wired), so no chase plays to change",
-    ),
-    (
-        "a palette",
-        "not yet: no show action changes a palette (palettes are the profile's, carried by the same unwired `SetLibrary`)",
-    ),
+    ("a chase's rate", "chase slower or faster, the clip whose cue chases picked (its effect's loop length)"),
+    ("a palette colour", "a swatch, a palette colour's clip picked: the entry itself, wherever it's used"),
     (
         "the cue list by hand (GO)",
         "not yet: the show's cue-list player (`show-engine`) isn't in the engine; a song's lights are its lighting items",
@@ -98,7 +92,7 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
         let id = row.id;
         let on = chosen.as_ref().is_some_and(|c| c.id == id);
         let edge = if on { look.accent.clone() } else { "transparent".to_owned() };
-        let dot = row.colour.clone().unwrap_or_else(|| "#8a8f98".to_owned());
+        let dot = row.colour.clone().or_else(|| row.palette.as_deref().and_then(|name| model::palette_css(&editor, name))).unwrap_or_else(|| "#8a8f98".to_owned());
         let level = (row.intensity * 100.0).round();
         let playing = if row.playing { "▸ " } else { "" };
         rsx! {
@@ -121,6 +115,9 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
             rsx! { div { "data-cue-control": "{name}", style: "{button}", onclick: move |_| run(Some(change.clone())), "{name}" } }
         };
         let level = (row.intensity * 100.0).round();
+        let rate = format!("Speed ×{:.2}", row.speed);
+        let chase = row.effects.first().map(|(_, name, bars)| format!("{name}: once every {bars} bars"));
+        let palette = row.palette.clone();
         rsx! {
             div {
                 "data-cue-controls": "",
@@ -139,15 +136,25 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
                     {step("fade out shorter", model::fades(&e, &r, 0.0, -FADE_STEP))}
                 }
                 div {
-                    span { style: "font-size:11px; margin-right:6px;", "Speed ×{row.speed:.2}" }
+                    span { style: "font-size:11px; margin-right:6px;", "{rate}" }
                     {step("slower", model::speed(&e, &r, 0.5))}
                     {step("faster", model::speed(&e, &r, 2.0))}
                 }
-                if row.cue.is_some() {
+                if let (Some(chase), Some(slower), Some(faster)) = (chase.clone(), model::chase_rate(&r, 0.5), model::chase_rate(&r, 2.0)) {
+                    div {
+                        span { style: "font-size:11px; margin-right:6px;", "{chase}" }
+                        {step("chase slower", slower)}
+                        {step("chase faster", faster)}
+                    }
+                }
+                if let Some(name) = palette.clone() {
+                    div { style: "font-size:11px; color:{look.faint}; margin-top:2px;", "Palette colour {name}: recolour it everywhere" }
+                }
+                if row.cue.is_some() || palette.is_some() {
                     div { style: "margin-top:4px;",
                         for swatch in SWATCHES.iter() {
                             {
-                                let change = model::colour(&e, &r, swatch);
+                                let change = if palette.is_some() { model::palette(&e, &r, swatch) } else { model::colour(&e, &r, swatch) };
                                 rsx! {
                                     div {
                                         key: "{swatch.name}",
