@@ -711,6 +711,10 @@ pub struct Look {
     /// The pack's pages over FTS's: what the views draw every row, item,
     /// band and control from ([`crate::pages`]).
     pub pages: Pages,
+    /// The pack's folder and the files its theme is made of, when it was
+    /// read from disk (a built-in pack's are in the app): what live reload
+    /// watches ([`crate::Watch`]) and reads again.
+    pub source: Option<(PathBuf, Vec<PathBuf>)>,
     /// Every colour by its token, for what names a token (the MIDI
     /// editor's view model says which hue, by token).
     by_token: BTreeMap<&'static str, Color>,
@@ -789,6 +793,7 @@ impl Look {
             automation: Automation::read(&mut r, base.map(|b| &b.automation)),
             vectors: None,
             pages: Pages::fts(),
+            source: None,
             by_token: BTreeMap::new(),
         };
         if !r.errors.is_empty() {
@@ -816,6 +821,7 @@ impl Look {
             Err(alone) => Look::read(pages.theme_of("tcp.row").ok_or(LookError::Pack(alone))?, base)?,
         };
         look.pages = pages;
+        look.source = Some((folder.to_owned(), def.layers.clone()));
         look.name.clone_from(&def.name);
         look.title.clone_from(&def.title);
         look.pack.clone_from(&pack.name);
@@ -858,6 +864,17 @@ impl Look {
             )
         })
         .clone()
+    }
+
+    /// This look read again from its pack's files, as they are now: what a
+    /// window shows after a file it's drawn from changed. `None` for a look
+    /// built into the app.
+    ///
+    /// # Errors
+    /// As [`Look::open`]: the window keeps the look it has.
+    pub fn reopen(&self) -> Option<Result<Look, LookError>> {
+        let (folder, _) = self.source.as_ref()?;
+        Some(Look::open(folder, Some(&self.name), Some(&Look::fts())))
     }
 
     /// The look a window asks for by pack and theme: the built-in pack

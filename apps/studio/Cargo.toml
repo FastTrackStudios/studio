@@ -144,3 +144,5 @@ marker.workspace = true
 # A take recorded in one studio, seen in the other (tests/recording_together.rs,
 # tests/gestures.rs: an offline loopback).
 audio-device.workspace = true
+# FTS's files, standing in for a pack the live-reload test edits (tests/showcase.rs).
+fts-theme.workspace = true

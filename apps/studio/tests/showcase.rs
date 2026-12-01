@@ -155,3 +155,42 @@ steps (
     assert_eq!(after, here, "nothing new in the working folder");
     assert_eq!(status(), before, "the repository is as it was");
 }
+
+/// Live reload: a pack file saved while the window runs restyles it with
+/// nobody touching it, and taking the file away puts the pack back as it
+/// shipped (`scripts/live-theme.styx`, on FTS's files standing in for the
+/// Ableton pack in a themes folder of the test's own: no outside pack is
+/// fetched for a test).
+#[test]
+fn a_saved_theme_file_restyles_the_running_window() {
+    let themes = std::env::temp_dir().join(format!("studio-live-theme-{}", std::process::id()));
+    let pack = themes.join("ableton");
+    let console = pack.join("themes/console");
+    std::fs::create_dir_all(&console).expect("a themes folder");
+    std::fs::write(pack.join("pack.styx"), "name ableton\ntitle Stand-in\nspec 2\nthemes {\n    ableton-dark { title Dark, layers (themes/console), mode dark }\n}\n").expect("its manifest");
+    for (path, text) in fts_theme::FILES {
+        std::fs::write(pack.join(path), text).expect("FTS's files");
+    }
+    // SAFETY: the variable is read by this process's own windows, and no
+    // other thread reads the environment while it is set.
+    unsafe { std::env::set_var("STUDIO_THEMES", &themes) };
+    let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../showcase/scripts/live-theme.styx")).expect("the script");
+    let script = Script::parse(&text.replace("ableton/themes/ableton/", "ableton/themes/console/")).expect("it reads");
+    let lanes = |name: &str, seconds: f64| Still { name: name.into(), client: 0, seconds, element: Some("the arrangement".into()) };
+    let opens = view_fixtures::named("golden").expect("the golden session").project;
+    let mut room = ShowRoom::open(engine(&opens).expect("an engine"), &script.clients).expect("its window");
+    let run = runner::run(&script, &mut room, &Filming { stills: vec![lanes("shipped", 0.6), lanes("gold", 2.6), lanes("teal", 4.6), lanes("back", 5.8)], frames: false, ..Filming::default() }).expect("it runs");
+    let still = |name: &str| run.stills.iter().find(|(n, _)| n == name).and_then(|(_, p)| p.clone().ok()).unwrap_or_else(|| panic!("the {name} still"));
+    // Above the window's bottom line (its frame times, which move on their own).
+    let lanes = |name: &str| {
+        let picture = still(name);
+        let height = picture.height as f32 - 24.0;
+        film::crop(&picture, (0.0, 0.0, picture.width as f32, height))
+    };
+    assert!(diff::changed_share(&lanes("shipped"), &lanes("gold")) > 0.02, "the saved file restyled the clips");
+    assert!(diff::changed_share(&lanes("gold"), &lanes("teal")) > 0.02, "and saved again, again");
+    assert_eq!(film::changed(&lanes("shipped"), &lanes("back")), None, "the file taken away: as it shipped");
+    assert!(!console.join("zz-live.frame").exists(), "the run took away what it wrote");
+    drop(room);
+    let _ = std::fs::remove_dir_all(&themes);
+}

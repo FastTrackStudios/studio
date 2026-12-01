@@ -1,0 +1,16 @@
+// Live reload: the arrangement is drawn from the pack's Frame files, so
+// saving one restyles the running window, with nobody touching it. The pack
+// gains a layer that redraws its audio clips; the layer changes again (the
+// waveform kept in its slot); then it's taken away and the pack is as it
+// shipped. (`edit` writes a file in the themes folder; a run takes away
+// every file it wrote.)
+name live-theme
+seconds 6
+opens golden
+clients ({name Ana, theme ableton, screenset Edit})
+steps (
+    {at 0.0, group before, does wait, says "the Ableton pack, as it ships"}
+    {at 1.0, group gold, does edit, name "ableton/themes/ableton/zz-live.frame", says "zz-live.frame saved: the audio clips are gold now", text r##"<Document><Page name="item.audio"><Frame name="Clip" w=160 h=47 bind:w="w" bind:h="h" clip=true><Rectangle name="Body" w=160 h=47 radius=10 bind:w="w" bind:h="h" fill="#ffcc00" /><Text name="Name" x=8 y=4 w=150 h=16 size=13 weight=800 bind:w="max(w - 16, 0)" bind:text="upper(item.name)" fill="#000000">CLIP</Text><Frame name="@start" w=6 h=47 bind:h="h" /><Frame name="@end" w=6 h=47 bind:x="w - 6" bind:h="h" /><Frame name="@fade-in" w=8 h=6 /><Frame name="@fade-out" w=8 h=6 bind:x="w - 8" /></Frame></Page></Document>"##}
+    {at 3.0, group teal, does edit, name "ableton/themes/ableton/zz-live.frame", says "saved again: teal, the waveform back in its slot, white", text r##"<Document><Page name="item.audio"><Frame name="Clip" w=160 h=47 bind:w="w" bind:h="h" clip=true><Rectangle name="Body" w=160 h=47 radius=20 bind:w="w" bind:h="h" fill="#0f766e" /><Rectangle name="%peaks" x=6 y=14 w=148 h=30 bind:w="max(w - 12, 0)" bind:h="max(h - 17, 0)" fill="#ffffff" /><Text name="Name" x=10 y=2 w=150 h=12 size=10 weight=700 bind:w="max(w - 20, 0)" bind:text="item.name" fill="#99f6e4">Clip</Text><Frame name="@start" w=6 h=47 bind:h="h" /><Frame name="@end" w=6 h=47 bind:x="w - 6" bind:h="h" /><Frame name="@fade-in" w=8 h=6 /><Frame name="@fade-out" w=8 h=6 bind:x="w - 8" /></Frame></Page></Document>"##}
+    {at 5.0, group back, does edit, name "ableton/themes/ableton/zz-live.frame", says "the layer taken away: the pack as it ships", text ""}
+)

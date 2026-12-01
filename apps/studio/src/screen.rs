@@ -187,7 +187,17 @@ pub struct Screen {
     taps: Rc<RefCell<crate::live::Taps>>,
     /// The signal presets the engine keeps, looked at every [`PRESETS_EVERY_FRAMES`].
     pub presets: Signal<signal::Presets>,
+    /// The files the look is drawn from (a pack read from disk), as last
+    /// seen, and when they were last looked at: a change to any redraws
+    /// the window in them ([`THEME_EVERY_MS`]).
+    theme_files: Rc<RefCell<Option<(String, theme::Watch)>>>,
+    theme_looked: Rc<Cell<f64>>,
 }
+
+/// How often the window looks at its theme's files, by its clock: four
+/// times a second (Frame's `ThemeHost` cadence, `POLL`), whatever the
+/// frame rate.
+const THEME_EVERY_MS: f64 = 250.0;
 
 /// How often the Signal panel's taps are read: fifteen times a second.
 const LIVE_EVERY_FRAMES: u64 = 4;
@@ -249,6 +259,8 @@ impl Screen {
             live: Signal::new(None),
             taps: Rc::default(),
             presets: Signal::new(platform.hub.as_ref().map(|hub| hub.borrow().engine().presets()).unwrap_or_default()),
+            theme_files: Rc::default(),
+            theme_looked: Rc::new(Cell::new(f64::NEG_INFINITY)),
             platform,
         }
     }
@@ -363,6 +375,45 @@ impl Screen {
                 let mut refused = self.refused;
                 refused.set(Some(format!("the theme: {why}")));
             }
+        }
+    }
+
+    /// Live reload: when a file the look is drawn from changed (an edit
+    /// to a pack's `.frame` file, one added or taken away), the window is
+    /// drawn in the pack as it is now. A pack that no longer compiles
+    /// leaves the last good look on screen, and the window's line says why.
+    fn follow_theme_files(&self) {
+        let shown = self.look.peek().clone();
+        let Some((_, layers)) = &shown.source else { return };
+        let key = format!("{}/{}", shown.pack, shown.name);
+        let mut watched = self.theme_files.borrow_mut();
+        match watched.as_mut() {
+            Some((watching, watch)) if *watching == key => {
+                if !watch.changed() {
+                    return;
+                }
+            }
+            // A new look: watch its files from how they are now.
+            _ => {
+                *watched = Some((key, theme::Watch::new(layers.clone())));
+                return;
+            }
+        }
+        drop(watched);
+        match shown.reopen() {
+            Some(Ok(next)) => {
+                tracing::info!(pack = %next.pack, theme = %next.name, "the theme's files changed: redrawn in them");
+                let mut look = self.look;
+                look.set(std::sync::Arc::new(next));
+                let mut refused = self.refused;
+                refused.set(None);
+            }
+            Some(Err(why)) => {
+                tracing::info!(refusal = %why, "the theme's files changed and don't compile: the last good one stays");
+                let mut refused = self.refused;
+                refused.set(Some(format!("the theme: {why}")));
+            }
+            None => {}
         }
     }
 
@@ -825,6 +876,10 @@ impl Screen {
         }
         if frame % MEDIA_EVERY_FRAMES == 1 {
             self.follow_media();
+        }
+        if now - self.theme_looked.get() >= THEME_EVERY_MS {
+            self.theme_looked.set(now);
+            self.follow_theme_files();
         }
         // One deferred action a frame, after the engine has had this frame's block.
         let next = self.deferred.borrow_mut().pop_front();
