@@ -5,7 +5,8 @@
 #![cfg(feature = "reverb-ui")]
 
 use dioxus::prelude::*;
-use face::{FaceProps, FormFactor, ProcessorFace, Registry, Resolved};
+use face::{FaceProps, ProcessorFace, Registry, Resolved};
+use face_form::FormFactor;
 use parameters::ParameterId;
 use reverb_view::ui::forms::{FACES, PROCESSOR};
 

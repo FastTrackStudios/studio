@@ -1,7 +1,7 @@
 //! Faces: what a processor looks like, in each of a few **form factors**,
 //! defined once here and used by every chain view.
 //!
-//! - [`FormFactor`]: the shapes a face comes in, taken from what the old
+//! - `face_form::FormFactor` (its own crate, plain data): the shapes a face comes in, taken from what the old
 //!   faces are (`plugin-faces`, `fts-audio-ui`'s editor forms): a block of
 //!   Signal's routing grid, a strip in a track's FX lane (one of two stacked,
 //!   or alone), a pedal, an amp head, a rack unit, a 500-series module, the
@@ -19,10 +19,8 @@
 //! Splitting `plugin-faces` into per-processor crates is not done here:
 //! `README.md` says how it would go and what stops it.
 
-mod form;
 mod generic;
 mod registry;
 
-pub use self::form::{Exposes, FormFactor, Size, SizeRule};
 pub use self::generic::{GenericFace, generic_face};
 pub use self::registry::{FaceProps, ProcessorFace, ProcessorFaces, Registry, Render, Resolved};

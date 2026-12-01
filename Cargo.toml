@@ -117,6 +117,7 @@ eq-engine = { path = "features/dsp/eq/eq-engine" }
 eq-view = { path = "features/dsp/eq/eq-view" }
 event-dsp = { path = "features/project/editing-tools/event-dsp" }
 face = { path = "features/ui/kit/face" }
+face-form = { path = "features/ui/kit/face-form" }
 finale-import = { path = "features/music/finale-import/finale-import" }
 fixture = { path = "features/lighting/fixtures/fixture" }
 fts-audio-ui = { path = "features/ui/kit/fts-audio-ui" }
@@ -300,6 +301,8 @@ signal-fake = { path = "features/signal/chain/signal-fake" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
 signal-support = { path = "features/signal/chain/signal-support" }
+signal-view = { path = "features/signal/chain/signal-view" }
+signal-view-model = { path = "features/signal/chain/signal-view-model" }
 signal-widgets = { path = "features/ui/kit/signal-widgets" }
 slicing-dsp = { path = "features/project/editing-tools/slicing-dsp" }
 slip-dsp = { path = "features/project/editing-tools/slip-dsp" }

@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use parameters::{Parameter, ParameterId};
 
-use crate::form::FormFactor;
+use face_form::FormFactor;
 use crate::generic::GenericFace;
 
 /// What a face is drawn from: the processor's parameters and values, what

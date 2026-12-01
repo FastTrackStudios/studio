@@ -7,7 +7,8 @@ use std::collections::HashMap;
 
 use dioxus::prelude::*;
 use futures_util::StreamExt;
-use face::{FaceProps, FormFactor, ProcessorFaces};
+use face::{FaceProps, ProcessorFaces};
+use face_form::FormFactor;
 use fts_audio_ui::ParamHandle;
 use parameters::{Normalized, ParameterId};
 

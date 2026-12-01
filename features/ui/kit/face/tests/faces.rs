@@ -2,7 +2,8 @@
 //! drawn for a parameter list no processor declared.
 
 use dioxus::prelude::*;
-use face::{FaceProps, FormFactor, GenericFace, ProcessorFace, ProcessorFaces, Registry, Resolved, Size, SizeRule, generic_face};
+use face::{FaceProps, GenericFace, ProcessorFace, ProcessorFaces, Registry, Resolved, generic_face};
+use face_form::{FormFactor, Size, SizeRule};
 use parameters::{Parameter, ParameterId, Taper, Unit};
 
 /// A made-up processor: a gain, a mode, a switch, a log frequency.

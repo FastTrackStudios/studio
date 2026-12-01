@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use parameters::{Normalized, Parameter, ParameterId, Unit};
 
-use crate::form::FormFactor;
+use face_form::FormFactor;
 use crate::registry::FaceProps;
 
 /// The controls a generic face shows in `form`: the automatable

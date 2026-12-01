@@ -10,8 +10,10 @@ description = "Form factors (a grid block, an FX lane, a pedal, an amp head, a r
 kind = "ui"
 
 [dependencies]
+face-form.workspace = true
 dioxus.workspace = true
 parameters.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true
+face-form.workspace = true
