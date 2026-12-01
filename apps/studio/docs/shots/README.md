@@ -7,6 +7,11 @@ tracks (Drums, Bass at −6 dB, Keys panned left, Vocals), four audio items
 on generated WAVs, regions Intro and Verse 1, and markers Hit and Break.
 The window is fullscreen (niri's fullscreen-window), 2026-11-30.
 
+To take them again: `apps/studio/docs/look.sh start` (or `start 2` for two
+people side by side, each fullscreen on half), `look.sh run <folder>` (add
+`--people 2`), `look.sh shot out.png --max 1000`, `look.sh input …` to
+click and drag, `look.sh stop`. It never touches a real desktop.
+
 | Shot | Shows |
 |---|---|
 | `01-edit-screenset.png` | The window opens on the Edit screenset: the arrangement (track names, bar numbers 1–7, the regions and markers, each item named by its media) over the mixer (a strip for every track, named, with its dB scale; Bass's fader lower at −6 dB). 57 fps on the bottom line. |
@@ -17,6 +22,7 @@ The window is fullscreen (niri's fullscreen-window), 2026-11-30.
 | `06-fader-before.png`, `06-fader-dragged.png` | Bass's fader dragged up from −6 dB. |
 | `07-two-people.png` | `--people 2`: You's window and Guest's (an app-shell pop-out), one project. |
 | `08-mute-in-both.png` | Drums muted in Guest's mixer (left) is muted in You's (right). |
+| `10-split-two-people.png` | Two people side by side, each fullscreen on half the screen (`look.sh start 2`): Drums muted by one is muted in both. The track panel's arm buttons draw as a checker pattern (the icon's SVG; usvg warns of a rect with no height). |
 | `09-others-pointer.png` | Guest's pointer over the arrangement, drawn in You's window in Guest's colour. |
 
 Still wrong when these were taken: the mixer's meters stay at rest (the
