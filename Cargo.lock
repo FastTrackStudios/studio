@@ -16792,6 +16792,10 @@ dependencies = [
  "timeline-view-model",
  "tracing",
  "track",
+ "transport",
+ "view-fixtures",
+ "view-shell",
+ "view-test",
 ]
 
 [[package]]
@@ -18479,6 +18483,26 @@ dependencies = [
 [[package]]
 name = "view-test"
 version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "anyrender_vello_cpu",
+ "blitz-dom",
+ "blitz-paint",
+ "blitz-traits",
+ "comping",
+ "dioxus",
+ "dioxus-native-dom",
+ "fontique 0.12.0",
+ "item",
+ "png 0.17.16",
+ "project",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "transport",
+ "view-fixtures",
+ "view-shell",
+]
 
 [[package]]
 name = "vocal-leveling"

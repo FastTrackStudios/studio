@@ -1663,6 +1663,7 @@ pub fn ArrangementView(
                                         background:{ruler_bg};",
                             }
                             div {
+                                "data-ruler": "time",
                                 style: "position:relative; flex:1 1 auto; overflow:hidden; cursor:text;",
                                 // Plain click moves the edit cursor — REAPER's
                                 // own default for `MM_CTX_RULER_CLK` with no
