@@ -1,0 +1,23 @@
+[package]
+name = "strip-fader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A strip's fader that plays its automation sample-accurately: volume, pan and mute from the strip and its envelopes"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+automation.workspace = true
+mixer.workspace = true
+transport.workspace = true
+processor.workspace = true
+audio.workspace = true
+time.workspace = true
+architect = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

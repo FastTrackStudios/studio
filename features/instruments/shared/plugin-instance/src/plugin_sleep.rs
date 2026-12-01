@@ -48,26 +48,6 @@ pub const SILENCE: f32 = 3.162_277_7e-8;
 /// honest: it may sleep the block it says so.
 pub const EXT_SLEEP: &std::ffi::CStr = c"com.fasttrackstudio.sleep/1";
 
-/// Whether `plugin` answers [`EXT_SLEEP`].
-///
-/// # Safety
-///
-/// `plugin` is a valid, initialized `clap_plugin`, on its main thread.
-#[cfg(feature = "clap-host")]
-#[allow(unsafe_code)]
-#[must_use]
-pub unsafe fn honest_quiet(plugin: *const clap_sys::plugin::clap_plugin) -> bool {
-    if plugin.is_null() {
-        return false;
-    }
-    // SAFETY: the caller's.
-    let Some(get) = (unsafe { (*plugin).get_extension }) else {
-        return false;
-    };
-    // SAFETY: as above; the id is a valid C string.
-    !unsafe { get(plugin, EXT_SLEEP.as_ptr()) }.is_null()
-}
-
 /// 0 not read yet, 1 on, 2 off (`FTS_PLUGIN_SLEEP=0`).
 static ENABLED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -97,19 +77,6 @@ pub enum ProcessStatus {
     Tail,
     /// Nothing to do until an event or input (CLAP_PROCESS_SLEEP).
     Sleep,
-}
-
-#[cfg(feature = "clap-host")]
-impl From<clack_host::process::ProcessStatus> for ProcessStatus {
-    fn from(s: clack_host::process::ProcessStatus) -> Self {
-        use clack_host::process::ProcessStatus as Clap;
-        match s {
-            Clap::Continue => Self::Continue,
-            Clap::ContinueIfNotQuiet => Self::ContinueIfNotQuiet,
-            Clap::Tail => Self::Tail,
-            Clap::Sleep => Self::Sleep,
-        }
-    }
 }
 
 /// How long a plugin rings after its input stops (`clap_plugin_tail`).

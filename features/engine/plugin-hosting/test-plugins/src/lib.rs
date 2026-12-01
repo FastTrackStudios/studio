@@ -10,6 +10,10 @@
 //!   0 to 1, id 0; Octave -2 to 2, stepped, id 1); CLAP note events or MIDI.
 //! - **Crash** ([`CRASH`]): aborts the process when an instance is made. Its
 //!   descriptor reads fine.
+//! - **Latency** ([`LATENCY`]): a stereo effect playing its input as many
+//!   frames late as Latency says (0 to 256, stepped, id 0, default 64). A
+//!   new Latency asks the host to restart; the latency changes from the
+//!   next activation, as CLAP has it, and is what it reports.
 //!
 //! Each declares its parameters and keeps them as its state; the two that
 //! work have an editor that opens no window. Each is an example of this
@@ -31,20 +35,25 @@ pub const GAIN_DELAY: &str = "com.fasttrackstudio.test.gain-delay";
 pub const SYNTH: &str = "com.fasttrackstudio.test.synth";
 /// The crashing plug-in's CLAP id.
 pub const CRASH: &str = "com.fasttrackstudio.test.crash";
+/// The CLAP id of the effect whose latency changes across a restart.
+pub const LATENCY: &str = "com.fasttrackstudio.test.latency";
 
 /// Where the built plug-ins are.
 #[derive(Debug, Clone)]
 pub struct Bundles {
     /// A folder holding the gain-and-delay effect and the synth.
     pub good: PathBuf,
+    /// A folder holding only the effect whose latency changes.
+    pub changing: PathBuf,
     /// A folder holding only the crashing plug-in.
     pub crashing: PathBuf,
     pub gain_delay: PathBuf,
     pub synth: PathBuf,
     pub crash: PathBuf,
+    pub latency: PathBuf,
 }
 
-/// The three plug-ins, built and laid out as `.clap`s. Built once per
+/// The four plug-ins, built and laid out as `.clap`s. Built once per
 /// process; a failed build panics with cargo's own words (this is a test's
 /// setup).
 pub fn bundles() -> &'static Bundles {
@@ -78,6 +87,7 @@ fn build_bundles() -> Result<Bundles, String> {
     let gain_delay = library("fts_test_gain_delay")?;
     let synth = library("fts_test_synth")?;
     let crash = library("fts_test_crash")?;
+    let latency = library("fts_test_latency")?;
     // Beside cargo's own output: `target/<profile>/test-plugins`.
     let root = gain_delay
         .parent()
@@ -86,12 +96,15 @@ fn build_bundles() -> Result<Bundles, String> {
         .join("test-plugins");
     let good = root.join("good");
     let crashing = root.join("crashing");
+    let changing = root.join("changing");
     Ok(Bundles {
         gain_delay: lay_out(&gain_delay, &good, "FTS Test Gain Delay", GAIN_DELAY)?,
         synth: lay_out(&synth, &good, "FTS Test Synth", SYNTH)?,
         crash: lay_out(&crash, &crashing, "FTS Test Crash", CRASH)?,
+        latency: lay_out(&latency, &changing, "FTS Test Latency", LATENCY)?,
         good,
         crashing,
+        changing,
     })
 }
 

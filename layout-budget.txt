@@ -15,7 +15,7 @@
    3 amp-sim-engine
    5 analysis
    0 analysis-dsp
-  45 audio
+  48 audio
    7 audio-controls
   11 audio-device
    2 audio-device-conformance
@@ -23,7 +23,7 @@
   20 audio-item
    3 audio-item-document
    3 audio-item-player
-  32 automation
+  34 automation
   22 carrier
    2 carrier-conformance
    4 carrier-fake
@@ -40,7 +40,7 @@
   19 color-palette
   26 comp
    3 comp-engine
-  88 comping
+  90 comping
    4 comping-dsp
    4 components
    5 control-surface
@@ -50,6 +50,7 @@
   18 delay-dsp
    3 delay-engine
    0 delay-view
+   3 device-input
    6 device-settings
    2 device-settings-conformance
    0 device-settings-fake
@@ -91,7 +92,7 @@
    1 finale-import
   50 fixture
   12 fts-audio-ui
-  37 fx-chain
+  39 fx-chain
   16 gate
    3 gate-engine
    0 gdtf
@@ -108,7 +109,7 @@
    0 history-fake
    4 hits-dsp
    1 interchange
-  86 item
+  88 item
    3 job-board
    9 jobs
    2 jobs-conformance
@@ -169,7 +170,7 @@
    4 midi-sync
   33 mix-snapshot
   32 mix-variants
-  39 mixer
+  42 mixer
    6 mixer-view
    9 mixer-view-model
   16 modulation
@@ -184,7 +185,7 @@
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
- 117 parameters
+ 119 parameters
   48 patch
    5 performance-meter
   26 pitch
@@ -203,8 +204,8 @@
    4 preset-browser
    3 preset-library
    1 pro-tools
- 137 processor
-  34 processor-conformance
+ 140 processor
+  37 processor-conformance
    6 progress-view
    7 progress-view-model
   31 project
@@ -232,7 +233,7 @@
    2 room-conformance
    0 room-fake
    3 room-files
-  41 routing
+  45 routing
    6 rpp
    4 rpp-to-project
   13 sample-stream
@@ -283,6 +284,8 @@
   13 sound-tags
    0 stretch-dsp
    7 strip-art
+   3 strip-fader
+   3 strip-meter
    0 studio
    2 studio-assembly
    3 studio-config
@@ -298,26 +301,26 @@
    3 system-clock
    8 telemetry
    0 tempo-detect
-  91 tempo-map
+  93 tempo-map
    3 test-plugins
   14 theme
- 149 time
+ 152 time
    2 time-conformance
-  87 timebase
+  89 timebase
    5 timecode
   26 timeline
    1 timeline-editing
    0 timeline-state
    5 timeline-view
    7 timeline-view-model
- 103 track
+ 107 track
    2 track-conformance
    3 track-fader
    4 track-template
    8 transient
    7 transient-dsp
    3 transient-engine
-  32 transport
+  36 transport
    6 transport-bar
    2 transport-conformance
    3 transport-engine

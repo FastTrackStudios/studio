@@ -245,3 +245,79 @@ fn a_plugin_the_host_doesnt_have_stays_unavailable_with_why_and_passes_through()
     assert!(why.contains("Unavailable") && why.contains("NoSuchPlugin"), "{why}");
     assert_eq!(from_the_start(&engine, 48_000), dry(48_000));
 }
+
+/// Automation of a hosted plug-in's parameter is sample-accurate: a steady
+/// level through the gain-and-delay effect, its Gain moved from -12 dB to
+/// 0 dB over a second by an envelope (read), comes out at the level times
+/// the plug-in's gain at each frame's value, frame by frame (each change a
+/// CLAP event on its own frame), once its 64 frames of delay are through.
+#[test]
+fn automating_a_hosted_plug_ins_gain_is_sample_accurate() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Point, Target};
+    const LEVEL: f32 = 0.5;
+    let dir = tempfile::tempdir().expect("a folder");
+    let path = dir.path().join("steady.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
+    for _ in 0..96_000 {
+        writer.write_sample(LEVEL).expect("write");
+    }
+    writer.finalize().expect("finish the wav");
+    let engine = engine();
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }.into(),
+            ItemAction::AddItem { item: audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0) }.into(),
+        ])
+        .unwrap();
+    add(&engine, 1, gain_slot(10, 0.0));
+    // Gain's range is -60 to 12 dB, linear: -12 dB is 48/72, 0 dB 60/72.
+    let (from, to) = (48.0 / 72.0, 60.0 / 72.0);
+    let envelope = Envelope {
+        points: vec![Point::new(0.0, from), Point::new(1.0, to)],
+        mode: Mode::Read,
+        ..Envelope::new(EnvelopeId(1), Target::Parameter { slot: SlotId(10), index: 0 })
+    };
+    engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })).unwrap();
+    let heard = from_the_start(&engine, 48_000);
+    for n in sound::DELAY as usize..48_000 {
+        let value = from + (to - from) * (n as f64 / RATE);
+        let db = -60.0 + 72.0 * value;
+        let expected = LEVEL * sound::gain_factor(db, false);
+        assert!((heard[n] - expected).abs() <= expected * 1e-6, "frame {n}: {} against {expected}", heard[n]);
+    }
+}
+
+/// A built-in effect lists its parameters as a hosted plug-in does: by its
+/// contract's ids and names, each with its value and its text, the slot's
+/// value or the contract's default.
+#[test]
+fn a_built_in_effect_lists_its_parameters_by_its_contracts_names() {
+    let engine = engine();
+    click_track(&engine, 1);
+    let mix = reverb::position(reverb::id::MIX).unwrap() as u32;
+    add(&engine, 1, Slot {
+        params: vec![ParamValue { index: mix, value: 1.0 }],
+        ..Slot::new(SlotId(10), EffectId::new("fts:reverb"), "")
+    });
+    let listed = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10})).unwrap().unwrap();
+    let listed = listed.as_array().expect("a list");
+    assert_eq!(listed.len(), reverb::PARAMETER_COUNT, "every parameter of the contract");
+    let mix_listed = &listed[mix as usize];
+    assert_eq!(mix_listed["name"], json!("Mix"));
+    assert_eq!(mix_listed["id"], json!(reverb::id::MIX));
+    assert_eq!(mix_listed["normalized"], json!(1.0));
+    // One the slot doesn't hold reads the contract's default.
+    let size = reverb::position(reverb::id::SIZE).unwrap();
+    let default = reverb::parameters()[size].default;
+    assert_eq!(listed[size]["normalized"], json!(reverb::parameters()[size].normalize(default).get()));
+    // And a filter keeps those whose name it's in.
+    let filtered = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "pre-delay"})).unwrap().unwrap();
+    assert!(filtered.as_array().unwrap().iter().all(|p| p["name"].as_str().unwrap().to_lowercase().contains("pre-delay")));
+}

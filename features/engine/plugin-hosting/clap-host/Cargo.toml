@@ -19,6 +19,8 @@ name = "clap-scan"
 path = "src/bin/clap-scan.rs"
 
 [dependencies]
+# The transport's timeline: CLAP's transport for each block.
+transport.workspace = true
 plugin-host.workspace = true
 parameters.workspace = true
 processor.workspace = true

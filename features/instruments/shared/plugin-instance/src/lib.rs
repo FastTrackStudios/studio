@@ -10,14 +10,14 @@
 //! (state chunks, view embedding, MIDI ports) live as inherent
 //! methods on the concrete backends.
 
-
 // ── Moved with it ───────────────────────────────────────────────────────
 //
 // Today's `daw-standalone` `plugin.rs` (this file, as it was) and
 // `plugin_sleep.rs`, and `signal-plugin-host`'s `HostedPlugin`. Built without
-// the `clap-host` and `vst3-host` features: their loaders live in the old
-// engine (`audio_engine::{plugin_host, vst3_host}`), which is not moved, so
-// `load_plugin` answers `UnsupportedFormat`, as any build without them did.
+// the old engine's `clap-host` and `vst3-host` loaders (`audio_engine::{plugin_host,
+// vst3_host}`, not moved; their branches are gone), so `load_plugin` answers
+// `UnsupportedFormat` for a bundle. A CLAP is loaded through the loader the
+// assembly installs ([`hosted::install_loader`]: `clap-host`'s); VST3 isn't built.
 
 pub mod hosted;
 pub mod midi_event;
@@ -415,12 +415,6 @@ pub trait PluginInstance: Send {
         crate::plugin_sleep::Tail::Infinite
     }
 
-    /// The plugin's `com.fasttrackstudio.signal/1`, if it has it.
-    #[cfg(feature = "clap-host")]
-    fn signal(&self) -> Option<daw_clap_ext::host::SignalPluginClient> {
-        None
-    }
-
     /// Run what the plugin asked its host's main thread to (a CLAP's
     /// `request_callback`). The embedder calls it from its main thread now
     /// and then.
@@ -430,31 +424,6 @@ pub trait PluginInstance: Send {
     /// since it last ran (a CLAP's `request_callback`). `false` from a
     /// backend that never asks.
     fn wants_main_thread(&self) -> bool {
-        false
-    }
-
-    /// Where the host delivers the events this plugin subscribed to
-    /// (`com.fasttrackstudio.host-events/1`), if it has it. Main thread.
-    #[cfg(feature = "clap-host")]
-    fn event_sink(&self) -> Option<daw_clap_ext::host::EventSink> {
-        None
-    }
-
-    /// Bind the plugin's `com.fasttrackstudio.host-timeline/1` to its
-    /// track's timeline (or unbind it with `None`). `false` from a backend
-    /// or instance the extension wasn't offered to.
-    #[cfg(feature = "clap-host")]
-    fn bind_timeline(
-        &mut self,
-        timeline: Option<std::sync::Arc<dyn daw_clap_ext::host::HostTimeline>>,
-    ) -> bool {
-        let _ = timeline;
-        false
-    }
-
-    /// Whether [`bind_timeline`](Self::bind_timeline) bound it to a track.
-    #[cfg(feature = "clap-host")]
-    fn timeline_bound(&self) -> bool {
         false
     }
 
@@ -573,8 +542,8 @@ pub enum PluginError {
     BlockTooLarge,
     /// Backend reported an error during processing.
     ProcessFailed(String),
-    /// Backend not compiled in (e.g. `vst3` backend requested
-    /// without the `vst3-host` feature).
+    /// No backend here for the format (VST3, LV2; a CLAP bundle outside
+    /// the installed loader).
     UnsupportedFormat(PluginFormat),
 }
 
@@ -645,61 +614,11 @@ pub fn load_plugin(name_or_path: &str) -> Result<Option<Box<dyn PluginInstance>>
     load_plugin_with(name_or_path, &LoadOptions::default())
 }
 
-/// What [`load_plugin_with`] offers the plugin.
+/// What [`load_plugin_with`] offers the plugin: nothing yet (the old
+/// engine's CLAP extensions, host actions, automation and timeline, went
+/// with its loader, which wasn't moved).
 #[derive(Clone, Default)]
-pub struct LoadOptions {
-    /// The host's actions, offered to a CLAP as
-    /// `com.fasttrackstudio.host-actions/1` (signal#26).
-    #[cfg(feature = "clap-host")]
-    pub actions: Option<std::sync::Arc<dyn daw_clap_ext::host::HostActions>>,
-    /// The host's automation, offered to a CLAP as
-    /// `com.fasttrackstudio.host-automation/1`: its own parameters' lanes.
-    #[cfg(feature = "clap-host")]
-    pub automation: Option<std::sync::Arc<dyn daw_clap_ext::automation::HostAutomation>>,
-    /// Offer a CLAP `com.fasttrackstudio.host-timeline/1`; the embedder
-    /// binds each instance to its track after it is placed
-    /// (`PluginInstance::bind_timeline`).
-    #[cfg(feature = "clap-host")]
-    pub timeline: bool,
-}
-
-/// A CLAP compiled into this process (Signal, in Studio's engine): an FX
-/// whose name [`names`](Self::names) recognises is made from its entry,
-/// through the same CLAP host as a bundle, with no file found or loaded.
-#[cfg(feature = "clap-host")]
-#[derive(Clone, Copy)]
-pub struct BuiltinClap {
-    /// Whether `name` (an FX's name, a `CLAP: … (vendor)` name, a bundle's
-    /// path from any machine) is this plugin.
-    pub names: fn(&str) -> bool,
-    /// Its entry, as a bundle's `clap_entry` is.
-    pub entry: &'static clack_host::entry::EntryDescriptor,
-}
-
-#[cfg(feature = "clap-host")]
-// layout:allow(static) the built-in CLAPs registered by the host (clap-host only, not built here); ported as it was
-static BUILTIN_CLAPS: std::sync::RwLock<Vec<BuiltinClap>> = std::sync::RwLock::new(Vec::new());
-
-/// Make every FX `clap.names` recognises from `clap` (the engine's start).
-#[cfg(feature = "clap-host")]
-pub fn register_builtin_clap(clap: BuiltinClap) {
-    BUILTIN_CLAPS
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(clap);
-}
-
-/// The CLAP built into this process that `name` is, if any.
-#[cfg(feature = "clap-host")]
-#[must_use]
-pub fn builtin_clap(name: &str) -> Option<BuiltinClap> {
-    BUILTIN_CLAPS
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .iter()
-        .find(|c| (c.names)(name))
-        .copied()
-}
+pub struct LoadOptions {}
 
 /// [`load_plugin`], offering the plugin what `options` holds.
 pub fn load_plugin_with(
@@ -709,10 +628,6 @@ pub fn load_plugin_with(
     // A plugin built in is made before any file is looked for: it wins over
     // an installed bundle of the same plugin, and over a path from another
     // machine that is not here.
-    #[cfg(feature = "clap-host")]
-    if let Some(builtin) = builtin_clap(name_or_path) {
-        return load_builtin_clap(builtin, options);
-    }
     let format = PluginFormat::from_path_or_name(name_or_path);
     match format {
         PluginFormat::Synthetic => Ok(None),
@@ -722,49 +637,6 @@ pub fn load_plugin_with(
     }
 }
 
-/// The CLAP host a plugin is loaded through, offered what `options` holds.
-#[cfg(feature = "clap-host")]
-fn clap_host_for(options: &LoadOptions) -> crate::audio_engine::plugin_host::ClapHost {
-    let mut host = crate::audio_engine::plugin_host::ClapHost::default();
-    if let Some(actions) = &options.actions {
-        host = host.with_actions(actions.clone());
-    }
-    if let Some(automation) = &options.automation {
-        host = host.with_automation(automation.clone());
-    }
-    if options.timeline {
-        host = host.with_timeline();
-    }
-    host
-}
-
-/// [`load_clap`] for a CLAP built into this process.
-#[cfg(feature = "clap-host")]
-fn load_builtin_clap(
-    builtin: BuiltinClap,
-    options: &LoadOptions,
-) -> Result<Option<Box<dyn PluginInstance>>, PluginError> {
-    let plugin = clap_host_for(options)
-        .load_builtin(builtin.entry)
-        .map_err(|e| PluginError::LoadFailed(format!("{e:?}")))?;
-    Ok(Some(Box::new(plugin.into_send())))
-}
-
-#[cfg(feature = "clap-host")]
-fn load_clap(
-    path: &str,
-    options: &LoadOptions,
-) -> Result<Option<Box<dyn PluginInstance>>, PluginError> {
-    let plugin = clap_host_for(options)
-        .load(Path::new(path), 0)
-        .map_err(|e| PluginError::LoadFailed(format!("{e:?}")))?;
-    // Wrap so the instance is `Send` for storage in the shared
-    // `Mutex<HashMap<..>>`. Safety: all access goes through the
-    // mutex, so concurrent thread access is impossible.
-    Ok(Some(Box::new(plugin.into_send())))
-}
-
-#[cfg(not(feature = "clap-host"))]
 fn load_clap(
     _path: &str,
     _options: &LoadOptions,
@@ -772,16 +644,6 @@ fn load_clap(
     Err(PluginError::UnsupportedFormat(PluginFormat::Clap))
 }
 
-#[cfg(feature = "vst3-host")]
-fn load_vst3(path: &str) -> Result<Option<Box<dyn PluginInstance>>, PluginError> {
-    use crate::audio_engine::vst3_host::Vst3Host;
-    let plugin = Vst3Host::new()
-        .load(Path::new(path), 0)
-        .map_err(|e| PluginError::LoadFailed(format!("{e:?}")))?;
-    Ok(Some(Box::new(plugin.into_send())))
-}
-
-#[cfg(not(feature = "vst3-host"))]
 fn load_vst3(_path: &str) -> Result<Option<Box<dyn PluginInstance>>, PluginError> {
     Err(PluginError::UnsupportedFormat(PluginFormat::Vst3))
 }
@@ -1046,10 +908,6 @@ pub struct PluginCell {
     /// This instance, apart from every other loaded in the process.
     instance: u64,
     notices: Option<std::sync::Arc<PluginNotices>>,
-    /// Its `signal/1`, kept from the instance as it was loaded: read
-    /// without its lock, valid while the cell lives.
-    #[cfg(feature = "clap-host")]
-    signal: Option<daw_clap_ext::host::SignalPluginClient>,
     /// Bumped every time a control thread takes the plugin to change it
     /// ([`PluginCell::lock`]; a render's [`PluginCell::try_lock_spinning`]
     /// and a read's [`PluginCell::lock_reading`] do not).
@@ -1090,14 +948,10 @@ impl PluginCell {
     #[must_use]
     pub fn new(plugin: Box<dyn PluginInstance>) -> Self {
         let notices = plugin.notices();
-        #[cfg(feature = "clap-host")]
-        let signal = plugin.signal();
         let cell = Self {
             plugin: std::sync::Mutex::new(plugin),
             instance: NEXT_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             notices,
-            #[cfg(feature = "clap-host")]
-            signal,
             touched: std::sync::atomic::AtomicU64::new(0),
             gui_open: std::sync::atomic::AtomicBool::new(false),
             sleep: crate::plugin_sleep::SleepState::default(),
@@ -1152,15 +1006,6 @@ impl PluginCell {
     #[must_use]
     pub fn notices(&self) -> Option<&std::sync::Arc<PluginNotices>> {
         self.notices.as_ref()
-    }
-
-    /// The plugin's `signal/1`, read without its lock: its thread-safe
-    /// calls (revisions, meter values) may be made while the cell lives,
-    /// that is while the map is held and its generation has not moved.
-    #[cfg(feature = "clap-host")]
-    #[must_use]
-    pub const fn signal(&self) -> Option<daw_clap_ext::host::SignalPluginClient> {
-        self.signal
     }
 
     /// Its sleep: whether the renderer calls it this block.

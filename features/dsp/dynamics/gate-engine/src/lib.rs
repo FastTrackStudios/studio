@@ -197,6 +197,10 @@ impl Gate {
     /// A gate at `rate`, its parameters at their defaults (the contract's:
     /// Classic, keyed by its input).
     #[must_use]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     pub fn new(rate: SampleRate) -> (GateController, GateProcessor) {
         Gate::with_values(Values::default(), rate)
     }

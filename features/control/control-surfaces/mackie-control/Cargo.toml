@@ -10,6 +10,8 @@ description = "Control surfaces, the pure half: the Mackie Control (MCU / X-Touc
 kind = "library"
 
 [dependencies]
+# A strip's levels, as the engine reads them (`mcu::meter_level`).
+mixer.workspace = true
 eyre = "0.6"
 facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
 facet-styx = "5.0.0-rc.7"

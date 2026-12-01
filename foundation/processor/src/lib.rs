@@ -391,6 +391,19 @@ pub trait Processor: Send {
         let _ = frames;
     }
 
+    /// Set parameter `index` (its number, as an effect slot numbers its
+    /// parameters) to `value` (normalized, 0 to 1) from clock position `at`
+    /// on: automation, played on its frame. Called on the real-time thread
+    /// before `process`, for the block about to run, in time order; `at`
+    /// falls in that block (a value whose time has passed applies on the
+    /// block's first frame). A processor that can apply a value mid-block
+    /// does it on that frame; one that can't applies it from the block's
+    /// start; one that has no such parameter ignores it, as does the
+    /// default. Real-time safe.
+    fn automate(&mut self, at: u64, index: u32, value: f64) {
+        let _ = (at, index, value);
+    }
+
     /// One block. Inputs are filled and outputs are empty.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>);
 }

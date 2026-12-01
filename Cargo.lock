@@ -2505,6 +2505,7 @@ dependencies = [
  "serde_json",
  "test-plugins",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -3659,6 +3660,18 @@ dependencies = [
  "rustc_version",
  "syn 2.0.119",
  "unicode-xid",
+]
+
+[[package]]
+name = "device-input"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -4887,10 +4900,13 @@ version = "0.1.0"
 dependencies = [
  "architect",
  "audio",
+ "automation",
  "midi",
  "processor",
  "processor-conformance",
+ "rtrb 0.4.1",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -9268,6 +9284,7 @@ dependencies = [
  "eyre",
  "facet",
  "facet-styx",
+ "mixer",
 ]
 
 [[package]]
@@ -15681,6 +15698,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "strip-fader"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "automation",
+ "mixer",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+ "transport",
+]
+
+[[package]]
+name = "strip-meter"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "mixer",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15828,6 +15871,7 @@ dependencies = [
  "audio-item",
  "audio-item-document",
  "audio-item-player",
+ "automation",
  "carrier",
  "carrier-fake",
  "changes",
@@ -15842,6 +15886,7 @@ dependencies = [
  "control-surface",
  "delay",
  "delay-engine",
+ "device-input",
  "device-settings",
  "device-settings-file",
  "divan",
@@ -15956,6 +16001,8 @@ dependencies = [
  "signal-engine",
  "song",
  "sound-card",
+ "strip-fader",
+ "strip-meter",
  "studio-config",
  "surface-host",
  "sync",
