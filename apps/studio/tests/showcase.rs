@@ -111,3 +111,47 @@ fn a_renamed_track_is_coloured_for_everyone() {
     assert!(colours[0].is_some(), "the kick is coloured: {colours:?}");
     assert!(colours.windows(2).all(|pair| pair[0] == pair[1]), "the same for everyone: {colours:?}");
 }
+
+/// A run records into its own session folder and leaves the repository as
+/// it was. (Three showcase runs once committed their takes and peaks to the
+/// repository's root: a run on the `empty` fixture had no session folder,
+/// and the engine's media folder is `.` until one is opened.)
+#[test]
+fn a_run_that_records_leaves_the_working_tree_as_it_was() {
+    let status = || {
+        let out = std::process::Command::new("git")
+            .args(["status", "--porcelain", "--untracked-files=all"])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output()
+            .expect("git runs");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let here: Vec<_> = std::fs::read_dir(".").expect("the working folder").filter_map(Result::ok).map(|e| e.file_name()).collect();
+    let before = status();
+    let script = Script::parse(
+        r#"
+name records
+seconds 2
+opens empty
+clients ({name Cody, theme studio, screenset Edit})
+steps (
+    {at 0.2, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 1, \"name\": \"Bass\"}}"}
+    {at 0.5, does click, on "the record arm of track Bass", says "arm it", or_action mixer.set_record_arm, or_args "{\"id\": 1, \"armed\": true}"}
+    {at 0.7, does key, key "r", says "record"}
+    {at 1.6, does key, key "space", says "stop"}
+)
+"#,
+    )
+    .expect("the script reads");
+    let opens = view_fixtures::named("empty").expect("the empty fixture").project;
+    let mut room = ShowRoom::open(engine(&opens).expect("an engine"), &script.clients).expect("a window");
+    let folder = room.engine.session_folder().expect("every showcase engine has a session folder, an empty project's too");
+    assert!(folder.is_absolute() && folder.components().any(|c| c.as_os_str() == "sessions"), "under target/showcase/sessions: {}", folder.display());
+    runner::run(&script, &mut room, &Filming { frames: false, ..Filming::default() }).expect("it runs");
+    let takes: Vec<_> = std::fs::read_dir(&folder).expect("the session folder").filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "wav")).collect();
+    assert!(!takes.is_empty(), "the take is in the run's session folder");
+    drop(room);
+    let after: Vec<_> = std::fs::read_dir(".").expect("the working folder").filter_map(Result::ok).map(|e| e.file_name()).collect();
+    assert_eq!(after, here, "nothing new in the working folder");
+    assert_eq!(status(), before, "the repository is as it was");
+}
