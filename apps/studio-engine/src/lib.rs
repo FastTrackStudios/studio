@@ -1808,9 +1808,13 @@ impl Engine {
             | Action::Read(ReadAction::ResolveSpan { .. }) => Err(Refusal::Action(ActionError::WindowsOwn {
                 name: action.name().to_string(),
             })),
+            // The song as a REAPER project, beside its own file.
+            Action::ProjectExport(project_export::ExportAction::ExportProject { request }) => {
+                self.export_project(request).map(|exported| answer(serde_json::to_value(exported))).map_err(Refusal::ProjectExport)
+            }
             // A block's offline analysis waits on the audio arriving at a
             // block inside Signal, which nothing taps yet (mixdown.rs).
-            Action::Analysis(_) | Action::ProjectExport(_) => Err(Refusal::Action(ActionError::NotServed {
+            Action::Analysis(_) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
             // What the render engine doesn't do yet (each with its reason there).
@@ -2400,6 +2404,26 @@ impl Engine {
     }
 
     /// The song's title: its session folder's name, or none yet.
+    /// Write the song as `request` asks (a REAPER project) beside its
+    /// session's text file, so its media paths still find the audio; what
+    /// the file can't hold is said in the answer (`project-to-rpp`).
+    fn export_project(&self, request: &project_export::ExportRequest) -> Result<project_export::Exported, project_export::ExportError> {
+        let opened_from = self.session.text_file();
+        let name = opened_from.as_ref().and_then(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned());
+        let file = project_export::file_name(request, &self.song_title(), name.as_deref())?;
+        let folder = self.session_folder().ok_or(project_export::ExportError::NoFile)?;
+        let state = self.project.state();
+        let written = project_to_rpp::write(&state);
+        let path = folder.join(&file);
+        std::fs::write(&path, &written.text).map_err(|why| project_export::ExportError::Unwritable { why: why.to_string() })?;
+        Ok(project_export::Exported {
+            file: path.display().to_string(),
+            tracks: u32::try_from(state.tracks.len()).unwrap_or(u32::MAX),
+            chained: Vec::new(),
+            not_written: written.not_written.iter().map(ToString::to_string).collect(),
+        })
+    }
+
     fn song_title(&self) -> String {
         self.session_folder()
             .and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))

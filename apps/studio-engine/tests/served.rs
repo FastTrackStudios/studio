@@ -77,9 +77,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     // The render engine serves the rest of listen; these wait
     // (render_engine::WAITING says each one's reason).
     ("listen.measure_sections", "which tracks are sung: the song says no track's part (render engine: a section's sung part)"),
-    // The performer is a set player too; until it's served as one,
-    // perform.* is the way in.
-    ("project_export", "an .RPP writer"),
 ];
 
 /// The engine an action waits on: its own name's entry, else its contract's.

@@ -255,6 +255,7 @@ project-file = { path = "features/project/project-file/project-file" }
 project-file-conformance = { path = "features/project/project-file/project-file-conformance" }
 project-file-fake = { path = "features/project/project-file/project-file-fake" }
 project-graph = { path = "features/engine/graph/project-graph" }
+project-to-rpp = { path = "features/project/export/project-to-rpp" }
 quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
 recorder = { path = "features/project/recording/recorder" }
 recording = { path = "features/project/recording/recording" }
