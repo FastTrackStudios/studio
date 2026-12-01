@@ -37,6 +37,8 @@ transport.workspace = true
 track.workspace = true
 mixer.workspace = true
 actions.workspace = true
+# The window's screensets and which is shown (View state).
+workspace.workspace = true
 # Keys: the contract, the shipped profiles, and what a binding names.
 key-bindings.workspace = true
 key-profiles.workspace = true

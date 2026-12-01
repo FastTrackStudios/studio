@@ -15315,6 +15315,7 @@ dependencies = [
  "track",
  "transport",
  "transport-bar",
+ "workspace",
 ]
 
 [[package]]

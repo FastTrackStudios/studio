@@ -31,8 +31,9 @@ use std::{
 
 use actions::{Action, Request};
 use dioxus::prelude::*;
-use dock::host::{Catalog, DockHost, Kind, use_dock, use_dock_provider, use_panel};
-use dock_model::dockspace::{Chrome, Dockspace, InstanceId, Place, Side};
+use dock::host::{Catalog, Dock, DockHost, Kind, use_dock, use_dock_provider, use_panel};
+use dock_model::dockspace::{Chrome, Dockspace, InstanceId, Place, Share, Side, Zone};
+use dock_model::intent::DockIntent;
 use dock_model::screenset::{FormClass, Screenset, Screensets};
 use mixer_view::MixerPanel;
 use progress_view::ProgressBar;
@@ -71,9 +72,9 @@ pub struct Platform {
     /// Filled with the window's [`Screen`] once it's built: for the host
     /// and the tests.
     pub screen: Rc<RefCell<Option<Screen>>>,
-    /// The screenset the window opens on, by its number key (1 Edit,
-    /// 2 Transport, 3 Collaborate).
-    pub screenset: u8,
+    /// The screenset the window opens on: its number key or its name
+    /// (`3`, `Session`, `Collaborate`).
+    pub screenset: String,
 }
 
 /// How often each part of the window has rendered. Not reactive state:
@@ -142,6 +143,9 @@ pub struct Screen {
     pending: Rc<RefCell<Vec<key_bindings::Chord>>>,
     /// What the last key did, or the sequence waiting: the bottom line.
     pub key_line: Signal<Option<String>>,
+    /// The window's dock, once it's built: what a screenset recalled
+    /// changes.
+    dock: Rc<Cell<Option<Dock>>>,
 }
 
 impl Screen {
@@ -170,8 +174,96 @@ impl Screen {
             keys: Rc::new(crate::keys::bindings()),
             pending: Rc::new(RefCell::new(Vec::new())),
             key_line: Signal::new(None),
+            dock: Rc::new(Cell::new(None)),
             platform,
         }
+    }
+
+    /// The window's dock is built: panels stay where their screenset puts
+    /// them (no tab strip to grab them by, so no arranging), a recall from
+    /// the dock's own keys comes here as the named action, and the window
+    /// shows the screenset it opens on.
+    fn attach(&self, dock: Dock) {
+        self.dock.set(Some(dock));
+        dock.set_arrangeable(false);
+        let screen = self.clone();
+        dock.set_router(Rc::new(move |intent| screen.dock_asks(intent)));
+        let opens = workspace::ScreensetRef::parse(&self.platform.screenset);
+        self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: opens }.into());
+    }
+
+    /// What the dock asks for. A recall is the workspace's action, through
+    /// the one `execute`; a divider dragged changes the layout on show;
+    /// nothing else changes it here: a layout changes by screenset.
+    fn dock_asks(&self, intent: DockIntent) {
+        let Some(dock) = self.dock.get() else {
+            return;
+        };
+        match intent {
+            DockIntent::Recall { set } => {
+                let name = dock.sets.peek().get(set).map(|set| set.name.clone());
+                if let Some(name) = name {
+                    self.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Name(name) }.into());
+                }
+            }
+            DockIntent::Share { .. } | DockIntent::EdgeSize { .. } => dock.apply(intent),
+            // Moving, opening, closing, tabs, floats, maximising, saving and
+            // arranging: none has a control in this window (no tab strips,
+            // arranging off), and a layout changes by screenset.
+            DockIntent::Move { .. }
+            | DockIntent::Attach { .. }
+            | DockIntent::Open { .. }
+            | DockIntent::Duplicate { .. }
+            | DockIntent::Close { .. }
+            | DockIntent::Show { .. }
+            | DockIntent::Maximize { .. }
+            | DockIntent::Chrome { .. }
+            | DockIntent::EdgeShown { .. }
+            | DockIntent::FloatBounds { .. }
+            | DockIntent::Save
+            | DockIntent::SaveAs { .. }
+            | DockIntent::Arrange => tracing::debug!(?intent, "a layout changes by screenset here"),
+        }
+    }
+
+    /// Show the workspace's screenset, when the dock shows another: what's
+    /// on show is kept in the set it belonged to first (a divider dragged
+    /// stays dragged when the set comes back, for as long as the window is
+    /// open), then the other is recalled.
+    fn follow_workspace(&self) {
+        let Some(dock) = self.dock.get() else {
+            return;
+        };
+        let wanted = self.platform.studio.borrow().workspace().active().map(|set| set.name.clone());
+        let mut sets = dock.sets;
+        let (shown, target) = {
+            let sets = sets.peek();
+            let shown = sets.active;
+            let target = wanted.and_then(|name| sets.sets.iter().find(|set| set.name == name).map(|set| set.id));
+            (shown, target)
+        };
+        let Some(target) = target else {
+            return;
+        };
+        if shown == Some(target) {
+            return;
+        }
+        let class = *dock.class.peek();
+        let mut sets = sets.write();
+        sets.save(class);
+        sets.recall(target);
+    }
+
+    /// The window's dock, once it's built.
+    pub fn dock(&self) -> Option<Dock> {
+        self.dock.get()
+    }
+
+    /// The screenset this window shows now, by name.
+    pub fn screenset(&self) -> Option<String> {
+        let dock = self.dock.get()?;
+        let sets = dock.sets.peek();
+        sets.active_set().map(|set| set.name.clone())
     }
 
     fn now(&self) -> f64 {
@@ -204,6 +296,12 @@ impl Screen {
     /// Run one named action, as this window's person: the one way any
     /// panel changes anything. A refusal is shown on the window's line.
     pub fn run_action(&self, action: Action) {
+        if let Some(why) = self.not_shown_here(&action) {
+            let mut refused = self.refused;
+            refused.set(Some(why));
+            return;
+        }
+        let workspace = matches!(action, Action::Workspace(_));
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
         let done = self.platform.studio.borrow_mut().execute(Request { by, action }, now);
@@ -219,7 +317,25 @@ impl Screen {
                 refused.set(Some(why.to_string()));
             }
         }
+        if workspace {
+            self.follow_workspace();
+        }
         self.redraw();
+    }
+
+    /// Why `action` can't be done in this window: a screenset it has no
+    /// layout for.
+    fn not_shown_here(&self, action: &Action) -> Option<String> {
+        let Action::Workspace(workspace::WorkspaceAction::RecallScreenset { screenset }) = action else {
+            return None;
+        };
+        let studio = self.platform.studio.borrow();
+        let set = studio.workspace().screenset(screenset)?;
+        if holds(&set.name).is_some() {
+            return None;
+        }
+        let what = NOT_HERE_YET.iter().find(|(name, _)| *name == set.name).map_or("its panels", |(_, what)| *what);
+        Some(format!("the {} screenset isn't in this window yet ({what})", set.name))
     }
 
     /// Several named actions as one step (Delete's items, all at once).
@@ -440,10 +556,14 @@ pub fn App() -> Element {
         }
     });
 
-    let opens = platform.screenset;
-    let sets = use_signal(move || screensets(opens));
+    let starting = screen.studio().borrow().workspace().clone();
+    let sets = use_signal(move || screensets(&starting));
     let class = use_signal(|| FormClass::Desk);
-    use_dock_provider(sets, class, catalog());
+    let dock = use_dock_provider(sets, class, catalog());
+    use_hook({
+        let screen = screen.clone();
+        move || screen.attach(dock)
+    });
 
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
@@ -457,6 +577,16 @@ pub fn App() -> Element {
                 let screen = screen.clone();
                 move |e: KeyboardEvent| {
                     let held = e.modifiers();
+                    // Ctrl (⌘) and a number: the screenset in that slot, as
+                    // the dock's keys have it, from anywhere in the window.
+                    if (held.ctrl() || held.meta())
+                        && let Some(slot) = screenset_key(&e.key().to_string())
+                    {
+                        e.prevent_default();
+                        e.stop_propagation();
+                        screen.run_action(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into());
+                        return;
+                    }
                     let chord = crate::keys::chord(&e.key().to_string(), held.ctrl(), held.alt(), held.shift(), held.meta());
                     if let Some(chord) = chord
                         && screen.key(chord)
@@ -471,6 +601,11 @@ pub fn App() -> Element {
             PerfLine {}
         }
     }
+}
+
+/// The screenset slot a number key names.
+fn screenset_key(key: &str) -> Option<u8> {
+    key.parse::<u8>().ok().filter(|slot| (1..=9).contains(slot))
 }
 
 /// The panels this window offers, each its own component so its hooks
@@ -495,21 +630,107 @@ fn catalog() -> Catalog {
     ])
 }
 
-/// The layouts, by number key (Ctrl+1, Ctrl+2, Ctrl+3: the dock's
-/// screenset keys): 1, **Edit**: the arrangement and the mixer, nothing
-/// else; 2, **Transport**: the same under the transport's buttons;
-/// 3, **Collaborate**: the arrangement with a thin track panel (numbers and
-/// names), so more of the timeline shows, over the mixer. The window opens
-/// on `opens` (Edit when there's no such set).
-fn screensets(opens: u8) -> Screensets {
-    let edit = Screenset::new("Edit").in_slot(1).with(FormClass::Desk, layout(&["arrangement", "mixer"], None));
-    let mut transport_layout = layout(&["transport", "arrangement", "mixer"], None);
-    transport_layout.set_edge_size(Side::Top, TRANSPORT_WITH_PROGRESS);
-    let transport = Screenset::new("Transport").in_slot(2).with(FormClass::Desk, transport_layout);
-    let collaborate = Screenset::new("Collaborate").in_slot(3).with(FormClass::Desk, layout(&["arrangement", "mixer"], Some(THIN_TRACK_PANEL)));
-    let mut sets = Screensets::new(vec![edit, transport, collaborate]);
-    let id = sets.in_slot(opens).or_else(|| sets.in_slot(1)).map(|set| set.id).expect("Edit is in slot 1");
-    sets.recall(id);
+/// What a screenset holds in this window. Old Studio's main window was
+/// the progress bar over the arrangement over the mixer, the arrangement
+/// taking 0.62 of the height (`apps/studio/src/stage.rs:126` at
+/// `6985ad98f`); its screensets brought up a view in it
+/// (`apps/studio/src/session.rs:102`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Holds {
+    /// The progress bar and the transport's buttons along the top.
+    pub transport: bool,
+    /// The panel filling the centre.
+    pub centre: &'static str,
+    /// A panel under it, and the centre's share of the height.
+    pub under: Option<(&'static str, f32)>,
+    /// The arrangement's track panel this wide (pixels), when not full.
+    pub track_panel: Option<f32>,
+}
+
+/// The arrangement's share over the mixer: old Studio's.
+pub const OVER_THE_MIXER: f32 = 0.62;
+
+/// Every screenset this window shows, by the name the workspace gives it,
+/// and what it holds.
+pub const LAYOUTS: [(&str, Holds); 4] = [
+    // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
+    (
+        "Session",
+        Holds {
+            transport: true,
+            centre: "arrangement",
+            under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: None,
+        },
+    ),
+    // 4: the mixer, under the progress bar.
+    (
+        "Mix",
+        Holds {
+            transport: true,
+            centre: "mixer",
+            under: None,
+            track_panel: None,
+        },
+    ),
+    // 5: the arrangement over the mixer, nothing else (old Studio's Edit was
+    // the MIDI editor, which isn't in this window yet).
+    (
+        "Edit",
+        Holds {
+            transport: false,
+            centre: "arrangement",
+            under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: None,
+        },
+    ),
+    // By name: the arrangement with a thin track panel (numbers and names),
+    // so more of the timeline shows, over the mixer: what two or more open on.
+    (
+        crate::studio::COLLABORATE,
+        Holds {
+            transport: false,
+            centre: "arrangement",
+            under: Some(("mixer", OVER_THE_MIXER)),
+            track_panel: Some(THIN_TRACK_PANEL),
+        },
+    ),
+];
+
+/// The shipped screensets this window can't show yet, and what old Studio
+/// showed in each (`apps/studio/src/session.rs:102`).
+pub const NOT_HERE_YET: [(&str, &str); 4] = [
+    ("Performance", "the lighting"),
+    ("Overview", "the set at a glance"),
+    ("Charts", "the chart"),
+    ("Signal", "the FX"),
+];
+
+/// What screenset `name` holds in this window, if it shows it.
+pub fn holds(name: &str) -> Option<Holds> {
+    LAYOUTS.iter().find(|(each, _)| each.eq_ignore_ascii_case(name.trim())).map(|(_, holds)| *holds)
+}
+
+/// The dock's screensets: each of the workspace's that this window shows,
+/// with its number key and its layout, the workspace's shown one recalled.
+fn screensets(workspace: &workspace::Workspace) -> Screensets {
+    let sets = workspace
+        .screensets()
+        .iter()
+        .filter_map(|set| {
+            let holds = holds(&set.name)?;
+            let made = Screenset::new(set.name.clone()).with(FormClass::Desk, layout(holds));
+            Some(match set.slot {
+                Some(slot) => made.in_slot(slot),
+                None => made,
+            })
+        })
+        .collect();
+    let mut sets = Screensets::new(sets);
+    let shown = workspace.active().and_then(|active| sets.sets.iter().find(|set| set.name == active.name)).map(|set| set.id);
+    if let Some(id) = shown {
+        sets.recall(id);
+    }
     sets
 }
 
@@ -531,23 +752,26 @@ fn track_panel_width(state: &str) -> Option<f32> {
     state.split(';').find_map(|part| part.strip_prefix("tcp=")).and_then(|width| width.parse().ok())
 }
 
-/// The panels of these `kinds`, each in its kind's home, with its kind's
-/// chrome; an arrangement with a track panel `tcp` wide, when given.
-fn layout(kinds: &[&str], tcp: Option<f32>) -> Dockspace {
-    let catalog = catalog();
+/// The layout a screenset holding `holds` shows: every panel bare.
+pub fn layout(holds: Holds) -> Dockspace {
     let mut space = Dockspace::empty();
-    for kind in catalog.kinds().filter(|kind| kinds.contains(&kind.kind)) {
-        let id = space.open(kind.kind, kind.home).expect("an empty dockspace takes each panel once");
-        // The model opens every stack bare; the kind says whether it has tabs.
-        let (_, stack) = space.locate(id).expect("just opened");
-        space.set_chrome(stack, kind.chrome).expect("its own stack");
-        if let (Some(width), "arrangement") = (tcp, kind.kind) {
-            space.panel_mut(id).expect("just opened").state = track_panel_state(width);
-        }
+    if holds.transport {
+        space.open("transport", Place::Edge(Side::Top)).expect("an empty dockspace takes the transport");
+        space.set_edge_size(Side::Top, TRANSPORT_WITH_PROGRESS);
     }
-    // The transport is one row of buttons; the mixer's strips want room.
-    space.set_edge_size(Side::Top, 64.0);
-    space.set_edge_size(Side::Bottom, 300.0);
+    let centre = space.open(holds.centre, Place::Center).expect("an empty centre takes a panel");
+    if let (Some(width), "arrangement") = (holds.track_panel, holds.centre) {
+        space.panel_mut(centre).expect("just opened").state = track_panel_state(width);
+    }
+    if let Some((kind, share)) = holds.under {
+        let (_, stack) = space.locate(centre).expect("just opened");
+        space.open(kind, Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(share)))).expect("a split under the centre");
+    }
+    // The model opens every stack bare; said here as well, since it's the point.
+    let stacks: Vec<_> = space.areas().flat_map(|(_, root)| root.stacks()).map(|stack| stack.id).collect();
+    for stack in stacks {
+        space.set_chrome(stack, Chrome::Bare).expect("its own stack");
+    }
     space
 }
 
