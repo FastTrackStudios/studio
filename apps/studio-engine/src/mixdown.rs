@@ -28,6 +28,9 @@ use crate::{Config, Engine, Output};
 
 /// The engine's mix for renders and listens.
 pub struct EngineMixdown {
+    /// The live engine's mix: its plug-in host and its instances' state,
+    /// which a copy hosts and loads instances of its own from.
+    pub(crate) mix: Arc<Mutex<crate::Mix>>,
     pub(crate) project: ProjectRef,
     pub(crate) session: SessionHistory,
     /// Where relative media is found: the live engine's.
@@ -175,18 +178,30 @@ impl Mixdown for EngineMixdown {
 
     fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String> {
         let state = self.project.state();
+        // The live engine's plug-in host, and what its instances hold now:
+        // the copy makes instances of its own (the live ones play on,
+        // untouched) and loads that state into them (old Studio's render
+        // ran copies: `locate_pdc`/`pdc_tests`, old_pdc.rs).
+        let (hosting, states) = {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            (mix.hosting.clone(), mix.plugin_states())
+        };
         // A copy hears nothing: it renders what's in the song.
-        let copy = crate::start(Config {
-            output: Output::Offline,
-            inputs: 0,
-            loopback: None,
-            ..self.config
-        })
+        let copy = crate::start_shared(
+            Config {
+                output: Output::Offline,
+                inputs: 0,
+                loopback: None,
+                ..self.config
+            },
+            hosting,
+        )
         .map_err(|why| why.to_string())?;
         copy.media_in(Path::new(&self.folder()));
         let mut actions = state.building_actions();
         actions.extend(hearing(&state, hears)?);
         copy.project.execute_all(actions).map_err(|why| why.to_string())?;
+        copy.load_plugin_states(states);
         for action in [TransportAction::SetMetronome { on: false }, TransportAction::Seek { seconds: from }, TransportAction::Play] {
             copy.transport.execute(action).map_err(|why| why.to_string())?;
         }

@@ -454,8 +454,9 @@ struct Mix {
     /// Every effect node in the graph: a block of a plain chain, or a
     /// whole chain (`project_graph::effects`).
     effects: BTreeMap<Effect, EffectNode>,
-    /// What makes hosted plug-ins' sound, when a host runs.
-    hosting: Option<Hosting>,
+    /// What makes hosted plug-ins' sound, when a host runs. Shared with
+    /// the mixdown, whose copies of the song host instances of their own.
+    hosting: Option<Arc<Hosting>>,
     /// What effects are made for: the longest block, and its channels.
     max_frames: u32,
     channels: u16,
@@ -619,6 +620,12 @@ pub fn start(config: Config) -> Result<Engine, DeviceError> {
 
 /// Build the engine and open its output, hosting plug-ins through `hosting`.
 pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine, DeviceError> {
+    start_shared(config, hosting.map(Arc::new))
+}
+
+/// [`start_hosting`] with a host another engine shares (the mixdown's
+/// copies of the song use the live engine's).
+fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine, DeviceError> {
     let format = Format {
         max_frames: config.block_frames,
         channels: config.channels,
@@ -761,6 +768,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let session_host = session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0);
     let media_folder = Arc::new(Mutex::new(String::from(".")));
     let mixdown = Arc::new(mixdown::EngineMixdown {
+        mix: Arc::clone(&mix),
         project: Arc::new(Traced(session.clone())),
         session: session.clone(),
         media_folder: media_folder.clone(),
@@ -1095,6 +1103,16 @@ impl Mix {
         }
     }
 
+    /// Each hosted effect's state as its host saves it now, by node: what
+    /// a copy of the song loads into instances of its own.
+    fn plugin_states(&self) -> Vec<(Effect, plugin_host::State)> {
+        let Some(hosting) = &self.hosting else { return Vec::new() };
+        self.effects
+            .iter()
+            .filter_map(|(id, node)| Some((*id, hosting.host.save_state(node.instance?).ok()?)))
+            .collect()
+    }
+
     /// Hosted plug-ins' latencies as their host reports them now: one that
     /// restarted for a new latency while it played (nothing in the project
     /// changed) is compensated from the commit here, its new instance
@@ -1130,7 +1148,7 @@ impl Mix {
                 outputs: part.outputs(),
             })
             .collect();
-        let hosting = self.hosting.as_ref();
+        let hosting = self.hosting.as_deref();
         let takes = |block: &signal::Block| Some(effects::takes(block, hosting));
         let makes = Makes {
             players: &plays,
@@ -1413,7 +1431,7 @@ impl Mix {
             Role::Effect(id) => {
                 let run = project_graph::effects::find(&project.effects, id).expect("an effect is described only for a node the project's chains have");
                 let block = run.block.into_owned();
-                let hosting = self.hosting.as_ref();
+                let hosting = self.hosting.as_deref();
                 let making = effects::Making {
                     rate: self.rate,
                     max_frames: self.max_frames,
@@ -1950,7 +1968,7 @@ impl Engine {
             editors: false,
         });
         plugin_instance::hosted::install_loader(host.loader());
-        mix.hosting = Some(effects::clap(&host));
+        mix.hosting = Some(Arc::new(effects::clap(&host)));
         for node in mix.effects.values_mut() {
             if matches!(node.status, EffectStatus::Unavailable { .. }) {
                 node.made.kind = signal::BlockKind::Signal(String::new());
@@ -2941,6 +2959,19 @@ impl Engine {
     /// The session folder open, if one is.
     pub fn session_folder(&self) -> Option<std::path::PathBuf> {
         self.session.folder()
+    }
+
+    /// Load each hosted effect's `state` (by node) into this engine's own
+    /// instance of it: a copy of the song starting where the live one is.
+    /// A state an instance refuses leaves it as it was made (its block's).
+    fn load_plugin_states(&self, states: Vec<(Effect, plugin_host::State)>) {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(hosting) = &mix.hosting else { return };
+        for (id, state) in states {
+            if let Some(instance) = mix.effects.get(&id).and_then(|node| node.instance) {
+                let _ = hosting.host.load_state(instance, state);
+            }
+        }
     }
 
     fn media_in(&self, folder: &Path) {
