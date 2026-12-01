@@ -30,12 +30,12 @@
    6 changes
    2 changes-conformance
    0 changes-fake
-   0 chart-reader
-  11 chord-chart
+   3 chart-reader
+  14 chord-chart
    0 chord-chart-view
    0 clap-extensions
    3 click-instrument
-  13 color-palette
+  16 color-palette
   22 comp
    3 comp-engine
   83 comping
@@ -113,7 +113,7 @@
    1 key-profiles
    2 keyboard-focus
    5 keyflow-annotate
-   6 keyflow-lang
+   9 keyflow-lang
    0 keyflow-lsp
    0 kf
    4 level-scale
@@ -171,7 +171,7 @@
    0 modulation-view
    2 multiband
    0 multiband-dsp
-  12 music-catalog
+  15 music-catalog
    6 nam
    3 nam-engine
    0 nam-library

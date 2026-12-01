@@ -133,6 +133,7 @@ jobs.workspace = true
 job-board.workspace = true
 performance-meter.workspace = true
 engine-readings.workspace = true
+chart-reader.workspace = true
 session-text.workspace = true
 setlist-files.workspace = true
 set-performance.workspace = true

@@ -106,8 +106,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("set_playback", "a set player (the setlist's)"),
     ("recorder", "the recorder"),
     ("project_export", "an .RPP writer"),
-    ("read.get_chart", "a chart reader (chord-chart parsing)"),
-    ("read.get_chart_at", "a chart reader (chord-chart parsing)"),
 ];
 
 /// The engine an action waits on: its own name's entry, else its contract's.

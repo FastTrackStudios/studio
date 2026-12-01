@@ -960,6 +960,13 @@ impl Engine {
                 };
                 answered.map(|answered| answer(serde_json::to_value(answered))).map_err(Refusal::Jobs)
             }
+            // The chart the song shows (its own, or generated from its
+            // sections and tempo map), and where it is now or at `at`.
+            Action::Read(ReadAction::GetChart) => Ok(answer(serde_json::to_value(self.chart().summary))),
+            Action::Read(ReadAction::GetChartAt { at }) => {
+                let at = at.unwrap_or_else(|| self.playhead());
+                Ok(answer(serde_json::to_value(self.chart().at(at))))
+            }
             // The engine's own readings, from its meters.
             Action::Read(ReadAction::GetPerformance { sort, limit }) => {
                 let mut meter = self.performance();
@@ -1062,8 +1069,6 @@ impl Engine {
             | Action::Arrangement(_)
             | Action::Read(
                 ReadAction::GetRooms
-                | ReadAction::GetChart
-                | ReadAction::GetChartAt { .. }
                 | ReadAction::ResolveSpan { .. },
             ) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
@@ -1294,12 +1299,30 @@ impl Engine {
                 name: track.name.clone(),
             })
             .collect();
-        let song = self
-            .session_folder()
-            .and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))
-            .unwrap_or_default();
+        let song = self.song_title();
         let cores = std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX));
         engine_readings::meter(version, &song, &tracks, &readings, self.reading_device(), cores)
+    }
+
+    /// The song's title: its session folder's name, or none yet.
+    fn song_title(&self) -> String {
+        self.session_folder()
+            .and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))
+            .unwrap_or_default()
+    }
+
+    /// The chart the song shows: its own, or the one generated from its
+    /// sections and tempo map when it has none that reads.
+    pub fn chart(&self) -> chart_reader::Read {
+        let state = self.project.state();
+        chart_reader::shown(&self.song_title(), &state.chart, state.marks.regions(), &state.tempo)
+    }
+
+    /// Where the transport is, seconds, once what was sent is applied.
+    fn playhead(&self) -> f64 {
+        use transport::Transport as _;
+        let state = self.transport.sent();
+        state.rate.seconds(state.position_at(self.transport.now())).0
     }
 
     /// How the real-time thread kept up since the last time this was
@@ -1341,7 +1364,7 @@ impl Engine {
         // As it will be once what's already sent is applied: a stop right
         // after play is a stop while playing.
         let before = self.transport.sent();
-        let here = before.rate.seconds(before.position_at(self.transport.now())).0;
+        let here = self.playhead();
         let stopping = matches!(action, transport::TransportAction::Stop) && before.playing;
         let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
         let next = transport::play_started(*started, &action, here, before.playing);
