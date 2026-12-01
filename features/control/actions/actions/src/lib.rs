@@ -865,6 +865,8 @@ actions! {
         Play "play" Changes,
         Stop "stop" Changes,
         Seek "seek" Changes,
+        SeekNow "seek_now" Changes,
+        CancelSeek "cancel_seek" Changes,
         SetTempo "set_tempo" Changes,
         SetLoopRange "set_loop_range" Changes,
         SetLooping "set_looping" Changes,
@@ -1637,6 +1639,7 @@ actions! {
         BackupSession "backup_session" Changes,
         PruneCheckpoints "prune_checkpoints" Destroys,
         CheckSavedSession "check_saved_session" Reads,
+        ImportOldSession "import_old_session" Changes,
     }
     ProjectFileRead("project_file_read", project_file::ProjectFileQuery, project_file::ProjectFileQuery) {
         ListVersions "list_versions" Reads,

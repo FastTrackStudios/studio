@@ -186,6 +186,16 @@ impl LoroProject {
         if theirs.includes_vv(&self.doc.oplog_vv()) {
             return Ok(None);
         }
+        // A shallow copy (opened from a shallow snapshot) keeps no history
+        // before where it was folded: a copy that hasn't reached that point
+        // can't be sent the steps after it, which build on steps this copy
+        // no longer has (Loro's export carries none of the song then, and
+        // the import takes it without error). It gets the copy as it is,
+        // folded the same way, as old Studio sent a newcomer its shallow
+        // snapshot.
+        if self.doc.is_shallow() && !self.doc.shallow_since_frontiers().iter().all(|id| theirs.includes_id(id)) {
+            return Ok(Some(self.shallow_snapshot()));
+        }
         Ok(Some(changes_since(&self.doc, &theirs)))
     }
 

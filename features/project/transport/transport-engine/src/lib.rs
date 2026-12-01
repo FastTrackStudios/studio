@@ -18,7 +18,7 @@
 //! - **the clock is a measurement**: one number, read by anyone.
 
 use processor::{Inputs, Outputs, Port, Processor};
-use time::Block;
+use time::{Block, Samples};
 use tokio_stream::wrappers::WatchStream;
 use transport::{Timeline, TimelineEvent, TransportAction, TransportError, TransportState};
 
@@ -49,7 +49,10 @@ pub fn transport(initial: TransportState) -> (TransportController, TransportProc
     Transport::pair(initial)
 }
 
-const PORTS: &[Port] = &[Port::output::<Timeline>("timeline")];
+/// `timeline`, and `declick`: an event on the frame a locate while
+/// playing starts, its position the target, for the master to fade the old
+/// place out over [`transport::DECLICK_FRAMES`] and the new one in after.
+const PORTS: &[Port] = &[Port::output::<Timeline>("timeline"), Port::output::<Timeline>("declick")];
 
 impl Processor for TransportProcessor {
     fn name(&self) -> &'static str {
@@ -63,12 +66,15 @@ impl Processor for TransportProcessor {
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, _: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let mut state = self.state.get();
+        let before = state.locating;
         // Actions take effect on the block's first frame.
         while let Some(action) = self.actions.pop() {
             // Refused here only if it was refused when sent, which `execute` already said.
             state = state.apply(action, block.start).unwrap_or(state);
         }
         self.state.set(state); // tells subscribers, and only if it changed
+        // A locate started this block: the master's notice to fade.
+        let started = state.locating.filter(|locate| Some(*locate) != before && locate.at == block.start + transport::DECLICK_FRAMES);
 
         if let Some(timeline) = outputs.get_mut::<Timeline>(0) {
             let event = |at: u64| TimelineEvent {
@@ -80,11 +86,29 @@ impl Processor for TransportProcessor {
                 metronome: state.metronome,
             };
             timeline.push(event(block.start));
+            // The playhead's jumps in the block, in order: a loop going
+            // round, a locate landing.
             let mut from = block.start;
-            while let Some(jump) = state.loop_jump_in(from, block.end()) {
-                timeline.push(event(jump));
-                from = jump;
+            loop {
+                let next = match (state.loop_jump_in(from, block.end()), state.locate_in(from + 1, block.end())) {
+                    (Some(a), Some(b)) => a.min(b),
+                    (a, b) => match a.or(b) {
+                        Some(at) => at,
+                        None => break,
+                    },
+                };
+                timeline.push(event(next));
+                from = next;
             }
+        }
+        if let (Some(locate), Some(declick)) = (started, outputs.get_mut::<Timeline>(1)) {
+            declick.push(TimelineEvent {
+                offset: 0,
+                position: Samples(locate.to.0 - transport::DECLICK_FRAMES as i64),
+                playing: true,
+                bpm: state.bpm,
+                metronome: state.metronome,
+            });
         }
         self.now.set(block.end());
     }

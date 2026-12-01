@@ -334,3 +334,44 @@ fn a_piece_s_hits_say_each_mic_s_offset_and_its_alignment_puts_it_right() {
     assert!((-24..=-20).contains(&fix.delay_samples), "{fix:?}");
     assert!(aligned.predicted.level > 3.0, "the sum is fuller: {:?}", aligned.predicted);
 }
+
+/// Every progress a job reports, as (done, total).
+struct Recorded(jobs_fake::BoardJobs, std::sync::Mutex<Vec<(u64, u64)>>);
+
+impl jobs::Jobs for Recorded {
+    fn start(&self, label: String, total: u64, cancellable: bool) -> jobs::JobId {
+        self.0.start(label, total, cancellable)
+    }
+    fn progress(&self, id: jobs::JobId, done: u64, total: u64) -> Result<(), jobs::JobError> {
+        self.1.lock().unwrap().push((done, total));
+        self.0.progress(id, done, total)
+    }
+    fn finish(&self, id: jobs::JobId) {
+        self.0.finish(id);
+    }
+    fn is_cancelled(&self, id: jobs::JobId) -> bool {
+        self.0.is_cancelled(id)
+    }
+    fn list(&self) -> Vec<jobs::Job> {
+        self.0.list()
+    }
+    fn cancel(&self, id: jobs::JobId) -> Result<(), jobs::JobError> {
+        self.0.cancel(id)
+    }
+}
+
+/// A render of samples (what `Engine::render_song_wav` asks for) says how
+/// big it is: its job's progress counts up to a total that is the frames
+/// it renders, not 0 of 0.
+#[test]
+fn rendering_samples_reports_its_progress_out_of_its_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = Arc::new(Recorded(jobs_fake::BoardJobs::new(), std::sync::Mutex::default()));
+    let engine = RenderEngine::new(song(dir.path())).with_jobs(board.clone());
+    let files = engine.render_samples(&request(Source::Master, Range::WholeSong)).unwrap();
+    let frames = (files[0].1.len() / 2) as u64;
+    let seen = board.1.lock().unwrap().clone();
+    assert!(!seen.is_empty(), "it reported progress");
+    assert!(seen.iter().all(|(_, total)| *total == frames), "every report out of {frames}: {seen:?}");
+    assert_eq!(seen.last().map(|(done, _)| *done), Some(frames), "and it ends done");
+}

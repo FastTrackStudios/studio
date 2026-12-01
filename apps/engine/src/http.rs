@@ -7,6 +7,8 @@
 //! POST /open      {"path": "Song"}: open a session folder by its rules, answering {"session": "history"
 //!                 | "history_and_text" | "text" | "new", "actions": n}; or {"path": "song.rpp"}: import a
 //!                 REAPER project or a project description, as one step, answering {"not_carried": [...]}
+//!                 A song old Studio saved is refused, nothing written: run the action
+//!                 `project_file.import_old_session` {"from": old, "to": new folder} to import it
 //! POST /save      {}: write the session's text, <folder>/<name>.session; answers {"file": …}
 //! POST /import    {"path": "Song.session"}: import session text, its differences as one undo step;
 //!                 answers {"actions": n}

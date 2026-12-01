@@ -1,0 +1,267 @@
+# Writes the old-session fixtures with old Studio's own writers (6985ad98f),
+# called as a library: its crates by path from a checkout of old Studio at
+# 6985ad98f. `just old-session-fixtures <checkout>` writes Cargo.toml from
+# this file (Cargo.toml.in) with the checkout's path for @OLD_STUDIO@
+# and copies its Cargo.lock beside it. The writer builds here (this
+# folder's `target`), never in that checkout.
+# Not a member of the rewrite's workspace. See ../README.md.
+[package]
+name = "old-session-fixture-writer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+session-sync = { path = "@OLD_STUDIO@/crates/studio-core/session/session-sync" }
+session-format = { path = "@OLD_STUDIO@/crates/studio-core/session/session-format", features = ["store", "read"] }
+song-file = { path = "@OLD_STUDIO@/crates/studio-core/session/song-file" }
+fts-session = { package = "session", path = "@OLD_STUDIO@/crates/studio-core/session/session" }
+dawfile-reaper = { path = "@OLD_STUDIO@/crates/studio-engine/adapters/reaper/dawfile-reaper", default-features = false, features = ["session"] }
+loro = "=1.18.0"
+uuid = { version = "1", features = ["v4"] }
+
+[patch.crates-io]
+# app-shell-native (the one app's Blitz window) names the published
+# dioxus-native; this hands it Studio's own, built for the blitz fork
+# patched below (the published one wants blitz-shell features the fork
+# does not have).
+dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+# app-shell and Drive (apps/studio) are on crates.io's dioxus 0.8.0-alpha.3;
+# this hands them the workspace's revision (also 0.8.0-alpha.3), so one
+# dioxus is built. Keep the rev equal to the dioxus lines above.
+dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "430cfb563f1b70602ef387f0c80f171d84527b41" }
+# One wasm-streams in a browser build: 0.4 (reqwest 0.12's `stream`) as a
+# re-export of 0.5 (dioxus-web's), or the two copies' `#[wasm_bindgen]`
+# classes collide at link time. See vendor/wasm-streams-0.4/FTS-PATCH.md.
+wasm-streams = { path = "@OLD_STUDIO@/vendor/wasm-streams-0.4" }
+# Ignition's fork of gdtf 0.3.0 (a parsed matrix's rows: its vendor/gdtf
+# FTS-PATCH.md), for its visualizer, which studio-web links (Ignition's
+# room in a browser). The same revision as ignition-pane.
+gdtf = {path = "@OLD_STUDIO@/crates/studio-engine/lighting/vendor/gdtf"}
+# tone3000 on reqwest 0.12's ring-backed rustls instead of 0.13's `rustls`,
+# whose only backend is aws-lc-rs: aws-lc-sys's build script (a cmake C
+# build) was 186 s of a 375 s clean `cargo check --workspace`, all of it on
+# the critical path. tone3000 was the only crate in the graph asking for it.
+# See vendor/tone3000/FTS-PATCH.md; drop it once upstream lets a consumer
+# pick the TLS backend.
+tone3000 = {path = "@OLD_STUDIO@/crates/studio-engine/signal/vendor/tone3000"}
+# Vendored one-line fix: parse_schema_bytes rejected every real schema
+# exchange with "schema decode consumed N of M bytes" — it compared
+# phon_schema::schema_from_bytes's owned-allocation byte count (added in
+# 0.2.0-rc.6) against the encoded slice length, two unrelated numbers.
+# schema_from_bytes already guarantees full-slice consumption internally.
+# Surfaced by daw's architect v0.7.1 bump (which pulls vox). Drop the
+# vendor once upstream removes/fixes the check. See vendor's README.
+vox-phon = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.3.0" }
+# baseview from the FTS fork (upstream v0.3 + one fix): the macOS frame timer
+# is registered in kCFRunLoopCommonModes rather than kCFRunLoopDefaultMode.
+# AppKit runs the run loop modally for the whole of a live window resize, so a
+# default-mode timer stops firing mid-drag — the editor's on_frame is frozen,
+# nothing relayouts, and AppKit stretches the stale surface until the mouse
+# comes up. Still present upstream at 0.3.1.
+#
+# Pinned by rev: this is a plugin-editor dependency, and a moving branch would
+# let a window-system change land in a released plugin without a bump.
+#
+# Superseded: baseview 0.3.3 with the same one-line fix now lives in
+# FastTrackStudios/vendor (baseview/FTS-PATCH.md), pinned like the other
+# forks there. nice-plug-dioxus at `fts-baseview-03` is written against
+# 0.3.3 — `host_main_thread_callback` takes `&Self::Window` there — and
+# does not compile against 0.3.0.
+baseview = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.6.1" }
+# pipewire-rs one commit past its v0.10.0 release. PipeWire 1.6 rewrote
+# constants like SPA_ID_INVALID from a bare `0xffffffff` into a cast form,
+# `((uint32_t)0xffffffff)`, which bindgen's own macro evaluator cannot fold —
+# it needs the clang fallback, which 0.10.0 asks for but never gives a
+# writable build dir, so the fallback silently produces nothing and the
+# constants vanish from the generated bindings. The result is
+# `error[E0425]: cannot find value SPA_ID_INVALID in crate spa_sys` in
+# libspa, which takes out everything downstream of daw-audio-io (patchbay,
+# signal-sampler, and with it the FTS Signal plugin). Upstream commit
+# 9b54509 "sys: Set clang macro fallback build dir to OUT_DIR" is the fix;
+# drop this patch when a release carrying it lands on crates.io.
+libspa-sys = { git = "https://gitlab.freedesktop.org/pipewire/pipewire-rs.git", rev = "9b54509e848e53ffa971ace15d7adf4908c09358" }
+pipewire-sys = { git = "https://gitlab.freedesktop.org/pipewire/pipewire-rs.git", rev = "9b54509e848e53ffa971ace15d7adf4908c09358" }
+# Blitz from the FTS fork, at the revision architect v0.12.6 pins (past the
+# `fts-upstream-2026-11` tag; the `www.` host so it is the same source as
+# architect's workspace-hack, which names it directly): DioxusLabs/blitz
+# main (0.3.0-beta.4) with the FTS work rebased on top — focus follows
+# pointerdown for all focusable content (the editor's tabindex div),
+# touch as pointer events, the iOS safe area and pacing, layered
+# compositing of texture widgets, a press/release click target (a knob
+# let go over a footswitch does not press it, studio#178), a pointer held
+# outside the window keeps its target (studio#141, nice-plug-dioxus stops
+# clamping to match), the measure fix. Upstream's versioned `NodeId` and
+# `Node::final_layout()` replace the stale-id patches this tree carried.
+# The fork's FTS.md lists where it departs from upstream (architect#211
+# has the full kept/dropped table). One revision across all blitz crates,
+# and anyrender from the same one.
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+# The fork's anyrender (0.14), carried in the blitz repo at the same tag:
+# the compositor's `composite` module and `RenderContext::render`, which
+# the processor's painted visualisers and the vendored anyrender_vello use.
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+# From the vendor repo (a sibling checkout path would build on one machine
+# and nowhere else). Three
+# measured changes to the present path — the GPU barrier removed, frame
+# latency 1 instead of 2, a switchable present mode — each reversible
+# from the environment. See anyrender_vello/UPSTREAM.md in FastTrackStudios/vendor.
+anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+# Vendored one-line fix, for the iOS simulator (the one place this
+# renderer runs): a resize that arrives before the renderer is ready left
+# the surface at its first size. See
+# anyrender_vello_hybrid/UPSTREAM.md in FastTrackStudios/vendor.
+anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+# The three forks below sat in [workspace.dependencies] after the October
+# merge, where nothing consumed them, so their fixes silently stopped
+# applying; they are patches. Each carries its UPSTREAM.md/FTS-PATCH.md in
+# the vendor repo.
+# A tap that came while a frame was drawn is handled at once, not when the
+# next touch arrives (the proxy wake-up never drained winit's event queue).
+winit-uikit = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+# The iOS Simulator has indirect draw/dispatch, so full Vello runs there.
+wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+# No explicit ObjC class name: each plugin bundle links its own copy, and a
+# second plugin registering the same name crashed the host.
+raw-window-metal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+# Vendored one-line fix: quote scalars containing `<`/`>` — upstream
+# (facet-rs/facet) styx-format emits them bare but styx-parse rejects
+# them, so serialized keybind configs (`keys "<C-s>"`) could not be
+# re-parsed. Drop the vendor once upstream fixes can_be_bare.
+styx-format = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.1.0" }
+# Vendored phon rc.7 + derive support for parse/display opaque scalars
+# (Uuid, chrono DateTime/NaiveDate, url, …). Upstream (rc.5 through rc.7)
+# PANICS (and the reply path aborts the process) the first time a vox RPC
+# reply contains such a field — every task-server list/stats call died.
+# Drop the vendor once upstream phon derives these scalars.
+#
+# (This entry used to point at vendor v0.1.0, which is phon rc.5: against
+# this repo's rc.7 graph cargo filed it under [patch.unused] and quietly
+# used unpatched upstream rc.7.)
+#
+# The rc.7 forward-ports, as is facet-core's below: vendor v0.4.1.
+phon = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.4.1" }
+# Vendored facet-core rc.7 with one change: chrono's display fns keep
+# sub-second precision. chrono types are opaque scalars whose only encode
+# path is `display`, so upstream's `SecondsFormat::Secs` rounded EVERY
+# timestamp on every vox RPC to the second — and anything ordered by one
+# could invert when two events shared a second.
+facet-core = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.4.1" }
+# Vendored phon-jit rc.5 with a one-line build.rs fix: force the stable,
+# call-based stencils. Upstream's nightly detection can be true while no real
+# nightly is present (the pinned nix toolchain), so it compiled the `become`
+# (explicit tail calls) stencils on stable rustc 1.94 → E0658, breaking the
+# macOS-aarch64 build. Drop the vendor once phon-jit builds on stable.
+phon-jit = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.2.3" }
+# mermaid-rs-renderer's patch died 2026-09: task moved it out again, into
+# its own `editor` repo (consumed there as `editor-mermaid`, tag v0.0.3) —
+# it now arrives as an ordinary transitive dep of `editor`/`editor-keyflow`,
+# same as task's own [patch] table no longer needs to redirect it either.
+
+# ── Lints — merged union of the dissolved workspaces' policies ─────────
+valverig-nam = {path = "@OLD_STUDIO@/crates/studio-engine/signal/vendor/valverig-nam"}
+
+[patch."https://github.com/FastTrackStudios/blitz"]
+blitz-dom = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-traits = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-paint = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-shell = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-net = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+blitz-html = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "c995d2722c3c9ece4882d28474b70e71ee7bb277" }
+
+[patch."https://github.com/FastTrackStudios/vendor"]
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96" }
+
+[patch."https://github.com/bevyengine/bevy"]
+bevy_pbr = {path = "@OLD_STUDIO@/crates/studio-connect/views/lighting/vendor/bevy_pbr"}
+
+[patch."https://github.com/DioxusLabs/dioxus"]
+dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "25bf4bcdfd0b6acb268ca91a93bc8ff8da683a96" }
+dioxus-vdom = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+
+# keyflow (a git dependency) still takes daw and fts-sample from the daw
+# repo's old tag v0.0.7. This table hands it the copies Studio builds, so
+# there is one of each. A [patch] may not point back at the source it
+# patches, so it names Studio's revision on the `www.` host (a different
+# source to cargo, the same repo; the trick the editor table below uses).
+# It replaces every crate from the plain URL, this workspace's own
+# included, and so it must name EVERY daw-repo crate Studio builds: one
+# left out would come from the plain URL while `daw`'s own path
+# dependencies come from `www.`, two copies whose types do not unify.
+# Cargo.lock holds the `www.` ones only. Keep each rev equal to the
+# [workspace.dependencies] above. Goes when keyflow pins the daw repo at
+# the revision Studio does.
+[patch."https://github.com/FastTrackStudios/editor"]
+editor-ext = { git = "https://www.github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528" }
+editor-lsp = { git = "https://www.github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528" }
+editor-state = { git = "https://www.github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528" }
+editor-syntax = { git = "https://www.github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528" }
+editor-view = { git = "https://www.github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528" }
+editor-vim = { git = "https://www.github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528" }
+editor-crdt = { git = "https://www.github.com/FastTrackStudios/editor", rev = "6817dc2c709fbb5a7858229592bbbc85eed49528" }
+
+# One Architect for the whole graph: the application framework at its
+# main (7e366566, architect#995: auth gone to FastTrackStudios/auth), the one
+# app-shell-extensions builds on.
+# Studio's own workspace pins name the plain URL at that revision; signal
+# and task still name older tags on it. Patching the plain URL to the www. spelling
+# (another source to cargo, so the patch is allowed) gives every one of
+# them this revision. Every Architect crate the lock names is listed, or it
+# lands twice.
+[patch."https://github.com/FastTrackStudios/architect"]
+architect = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-accounts = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-action-derive = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-atom = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-commands = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-control = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-derive = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-devices = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-editor = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-extension-archive = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-extension-wasi = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-extensions = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-extensions-dioxus = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-favourites = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-files = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-guide = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-input = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-mcp = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-navigator-api = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-orgs = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-palette = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-permissions = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-presence = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-rpc-derive = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-scripting = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-settings = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-settings-derive = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-shell = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-spaces = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-story-core = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-story-macros = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-story-runtime = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-theme = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-ui = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-views = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-scene = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-workspace = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+crdt = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+crdt-derive = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+vault = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+vault-collab = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+vault-doc = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+vault-live = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+vault-obsidian = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+vault-proto = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+architect-process-view = { git = "https://www.github.com/FastTrackStudios/architect", rev = "7e366566fba79c27b832b9cfeeffd5bd08fdf0f3" }
+

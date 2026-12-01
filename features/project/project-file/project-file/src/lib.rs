@@ -304,6 +304,15 @@ impl ProjectFile {
             ProjectFileAction::BackupSession { .. } | ProjectFileAction::CheckSavedSession { .. } => {
                 self.saved_song()?;
             }
+            ProjectFileAction::ImportOldSession { from, to } => {
+                if from.trim().is_empty() || to.trim().is_empty() {
+                    return Err(ProjectFileError::ImportWhere);
+                }
+                next.opening = Opening::Opening {
+                    step: OpenStep::Opening,
+                    title: title_of(to),
+                };
+            }
             ProjectFileAction::PruneCheckpoints {
                 keep,
                 older_than_days,
@@ -631,6 +640,38 @@ pub enum ProjectFileAction {
     /// Reopen a saved file as a second song and set it beside the one open
     /// (old `SESSION_CHECK_SAVED`). Answers a [`SavedCheck`]; changes nothing.
     CheckSavedSession { path: String },
+    /// Open a song old Studio saved (`from`: its song folder, a file in it,
+    /// or its Styx folder) as a new session at `to`, built from it as one
+    /// step and saved there. The old song is only read and stays as it
+    /// was. Opening an old song any other way is refused with this offered
+    /// ([`ProjectFileError::OldSession`]): importing is a choice. Answers an
+    /// [`ImportReport`].
+    ImportOldSession { from: String, to: String },
+}
+
+/// What importing an old song came to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ImportReport {
+    /// Which of old Studio's layouts it was in (`one_file`, `pair`,
+    /// `pair_snapshot`, `styx`).
+    pub format: String,
+    pub title: String,
+    /// The new session's folder and its text file.
+    pub folder: String,
+    pub file: String,
+    /// How many of the project's actions built it.
+    pub actions: u32,
+    /// What it holds that the project can't yet.
+    pub not_carried: Vec<NotCarriedNote>,
+}
+
+/// One thing an imported song holds that the project doesn't: where, what
+/// kind of thing, and what that means for the song, in words.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NotCarriedNote {
+    pub place: String,
+    pub what: String,
+    pub said: String,
 }
 
 /// What a reader can ask of the song's files.
@@ -713,6 +754,10 @@ pub enum ProjectFileError {
     /// What this store can't do yet, and what it waits on.
     #[error("not yet: {why}")]
     NotYet { why: String },
+    #[error("{path} is a song old Studio saved ({format}): import it into a new session folder with `import_old_session` (the old song is left as it is)")]
+    OldSession { path: String, format: String },
+    #[error("import from an old song (`from`) into a new session folder (`to`), both")]
+    ImportWhere,
 }
 
 /// What a file action came to, besides the files it changed.
@@ -726,6 +771,7 @@ pub enum FileDone {
     Backup(BackupReport),
     Pruned(Pruned),
     Checked(SavedCheck),
+    Imported(ImportReport),
 }
 
 /// The song's files as a store keeps them: each action checked by

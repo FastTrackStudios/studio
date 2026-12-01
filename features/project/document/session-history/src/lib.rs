@@ -110,6 +110,32 @@ pub enum SessionError {
     NoFolder,
     #[error("{path}'s changes were refused: {why}")]
     Refused { path: String, why: ProjectError },
+    #[error("{path} is a song old Studio saved: import it into a new session folder (it is left as it is)")]
+    OldStudio { path: String },
+}
+
+/// Whether `folder` holds a song old Studio saved, which a session must
+/// never be opened over (opening writes `.session-history`): its song
+/// store (a `.session` that is SQLite), the old pair's `.fts-session`, or
+/// a Styx folder (`objects/` beside a manifest). `old-session` reads them.
+fn old_studio(folder: &Path) -> bool {
+    use std::io::Read as _;
+    let Ok(entries) = fs::read_dir(folder) else { return false };
+    let mut manifest = false;
+    for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
+        let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+        if path.is_file() && extension == "fts-session" {
+            return true;
+        }
+        if path.is_file() && extension == EXTENSION {
+            let mut head = [0u8; 16];
+            if fs::File::open(&path).and_then(|mut file| file.read_exact(&mut head)).is_ok() && &head == b"SQLite format 3\0" {
+                return true;
+            }
+        }
+        manifest |= path.is_file() && (extension == EXTENSION || extension == "daw");
+    }
+    manifest && folder.join("objects").is_dir()
 }
 
 fn shown(path: &Path) -> String {
@@ -233,6 +259,9 @@ impl SessionHistory {
     /// whatever was open. Its media is the folder's.
     #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
     pub fn open(&self, folder: &Path) -> Result<Opened, SessionError> {
+        if !folder.join(HISTORY).exists() && old_studio(folder) {
+            return Err(SessionError::OldStudio { path: shown(folder) });
+        }
         fs::create_dir_all(folder).map_err(file_error(folder))?;
         let history = folder.join(HISTORY);
         let had_history = history.exists();

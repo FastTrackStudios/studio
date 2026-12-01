@@ -85,6 +85,10 @@ fn sample(name: &str, dir: &Path) -> Option<Value> {
         "project_file.backup_session" => json!({"to": backups}),
         "project_file.prune_checkpoints" => json!({"keep": 1}),
         "project_file.check_saved_session" => json!({"path": saved}),
+        "project_file.import_old_session" => json!({
+            "from": dir.join("Old").join("Small Song").display().to_string(),
+            "to": dir.join("Imported").display().to_string(),
+        }),
         "project_file_read.list_versions" | "project_file_read.list_recent" | "project_file_read.get_opening" | "project_file_read.get_song_file" => {
             json!({})
         }
@@ -101,7 +105,7 @@ fn every_history_file_and_comp_analysis_name_is_served() {
         .filter(|e| matches!(e.name.contract, "project_history" | "project_history_read" | "project_file" | "project_file_read" | "comp_analysis"))
         .map(|e| e.name.to_string())
         .collect();
-    assert_eq!(names.len(), 21, "{names:?}");
+    assert_eq!(names.len(), 22, "{names:?}");
     let mut problems = Vec::new();
     for name in &names {
         let dir = tempfile::tempdir().unwrap();
@@ -114,6 +118,13 @@ fn every_history_file_and_comp_analysis_name_is_served() {
         }
         if name == "project_history.remove_history_mark" {
             run(&engine, "project_history.mark_history", json!({"name": "Here"}), 5).unwrap();
+        }
+        if name == "project_file.import_old_session" {
+            // A song old Studio saved (tests/old_sessions.rs has the rest).
+            let old = dir.path().join("Old").join("Small Song");
+            std::fs::create_dir_all(&old).unwrap();
+            let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/old-session/Small Song/Small Song.session");
+            std::fs::copy(fixture, old.join("Small Song.session")).unwrap();
         }
         let Some(value) = sample(name, dir.path()) else {
             problems.push(format!("{name}: no sample: serve it and give it one"));

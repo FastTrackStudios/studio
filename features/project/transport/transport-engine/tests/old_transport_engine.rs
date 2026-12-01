@@ -11,8 +11,8 @@
 //! command applied on the next block, once, in order.
 //!
 //! Not built, ported `#[ignore]`d with what's missing: the transport's play
-//! rate (varispeed), cancelling a locate already sent, and a clock that
-//! keeps the playhead moving when no device calls back (the old soft clock).
+//! rate (varispeed), and a clock that keeps the playhead moving when no
+//! device calls back (the old soft clock).
 
 use processor::{Format, Rig};
 use time::{Block, SampleRate, Samples};
@@ -130,23 +130,26 @@ fn snapshot_seconds_and_musical_track_playhead() {
 
 /// Old `armed_locate_is_seen_until_consumed`: a locate sent is what the
 /// transport will do (`sent`) until the processor applies it, on the next
-/// block's first frame, and then once: the block after moves on from it.
+/// block, and then once: the block after moves on from it. Playing, it is
+/// a locate under way: the old place plays on [`transport::DECLICK_FRAMES`]
+/// (128) and the playhead lands as far past the target (old Studio's
+/// declick).
 #[test]
 fn armed_locate_is_seen_until_consumed() {
     let (controller, mut processor) = transport(TransportState { playing: true, ..START });
     let mut rig = Rig::new(&processor, &FORMAT);
     controller.execute(Seek { seconds: 1.0 }).unwrap();
-    assert_eq!(controller.sent().anchor, Samples(48_000), "seen as sent");
-    assert_eq!(controller.state().anchor, Samples(0), "not yet applied");
+    assert_eq!(controller.sent().locating.map(|locate| locate.to), Some(Samples(48_128)), "seen as sent");
+    assert_eq!(controller.state().locating, None, "not yet applied");
     let block = Block::new(0, 256, RATE);
     rig.run(&mut processor, &block);
-    assert_eq!(timeline(&rig), [(0, 48_000, true)], "applied on the block's first frame");
+    assert_eq!(timeline(&rig), [(0, 0, true), (128, 48_128, true)], "the old place, then the jump");
     rig.run(&mut processor, &block.next());
     assert_eq!(timeline(&rig), [(0, 48_256, true)], "and consumed: not applied again");
 }
 
 /// Old `a_newer_arm_survives_consuming_the_older`: two locates sent before
-/// a block: the newer is where the block starts.
+/// a block: the newer is where it lands.
 #[test]
 fn a_newer_arm_survives_consuming_the_older() {
     let (controller, mut processor) = transport(TransportState { playing: true, ..START });
@@ -154,14 +157,25 @@ fn a_newer_arm_survives_consuming_the_older() {
     controller.execute(Seek { seconds: 5.0 / 48.0 }).unwrap();
     controller.execute(Seek { seconds: 9.0 / 48.0 }).unwrap();
     rig.run(&mut processor, &Block::new(0, 256, RATE));
-    assert_eq!(timeline(&rig), [(0, 9_000, true)]);
+    assert_eq!(timeline(&rig), [(0, 0, true), (128, 9_128, true)]);
 }
 
-/// Old `cancel_disarms`: a locate armed, then cancelled, never happens.
+/// Old `cancel_disarms`: a locate armed, then cancelled, never happens:
+/// sent before the block applies it, the seek is taken back and the block
+/// plays on from where it was, with no jump and no declick notice.
 #[test]
-#[ignore = "not built: taking back an action already sent (a seek is a command, applied on the next block); the old locate slot's cancel"]
 fn cancel_disarms() {
-    unimplemented!("cancelling a seek sent but not yet applied");
+    let (controller, mut processor) = transport(TransportState { playing: true, ..START });
+    let mut rig = Rig::new(&processor, &FORMAT);
+    controller.execute(Seek { seconds: 1.0 }).unwrap();
+    controller.execute(CancelSeek).unwrap();
+    assert_eq!(controller.sent().locating, None, "taken back as sent");
+    rig.run(&mut processor, &Block::new(0, 256, RATE));
+    assert_eq!(timeline(&rig), [(0, 0, true)], "no jump");
+    let declick = rig.output::<Timeline>(1).expect("the declick output");
+    assert_eq!(declick.iter().count(), 0, "and nothing to fade");
+    rig.run(&mut processor, &Block::new(256, 256, RATE));
+    assert_eq!(timeline(&rig), [(0, 256, true)], "playing on");
 }
 
 // ── bundle.rs (the soft clock) ──────────────────────────────────────────

@@ -391,7 +391,9 @@ impl set_performance::Engine for SetStage {
     }
 
     fn locate(&self, seconds: f64, play: bool) -> Result<(), String> {
-        self.transport.execute(TransportAction::Seek { seconds }).map_err(|why| why.to_string())?;
+        // A hand-over starts the next song on its sample: no declick (its
+        // old place is the song before).
+        self.transport.execute(TransportAction::SeekNow { seconds }).map_err(|why| why.to_string())?;
         match play {
             // Already playing is playing: the state read back can lag on the offline output.
             true => match self.transport.execute(TransportAction::Play) {
@@ -458,8 +460,9 @@ struct Mix {
     /// Every effect node in the graph: a block of a plain chain, or a
     /// whole chain (`project_graph::effects`).
     effects: BTreeMap<Effect, EffectNode>,
-    /// What makes hosted plug-ins' sound, when a host runs.
-    hosting: Option<Hosting>,
+    /// What makes hosted plug-ins' sound, when a host runs. Shared with
+    /// the mixdown, whose copies of the song host instances of their own.
+    hosting: Option<Arc<Hosting>>,
     /// What effects are made for: the longest block, and its channels.
     max_frames: u32,
     channels: u16,
@@ -602,6 +605,13 @@ pub enum OpenError {
     NotAReaperProject { path: String, why: String },
     #[error(transparent)]
     Refused(#[from] ProjectError),
+    /// A song old Studio saved: opened only by importing it, a choice.
+    #[error(
+        "{path} is a song old Studio saved ({format}): import it into a new session folder with `project_file.import_old_session` (`{{\"from\": \"{path}\", \"to\": <new folder>}}`); the old song is left as it is"
+    )]
+    OldSession { path: String, format: String },
+    #[error("importing {path}: {why}")]
+    OldSessionUnread { path: String, why: old_session::OpenError },
 }
 
 /// Why preparing failed: the template's rule, or the project refusing a step.
@@ -623,6 +633,12 @@ pub fn start(config: Config) -> Result<Engine, DeviceError> {
 
 /// Build the engine and open its output, hosting plug-ins through `hosting`.
 pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine, DeviceError> {
+    start_shared(config, hosting.map(Arc::new))
+}
+
+/// [`start_hosting`] with a host another engine shares (the mixdown's
+/// copies of the song use the live engine's).
+fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine, DeviceError> {
     let format = Format {
         max_frames: config.block_frames,
         channels: config.channels,
@@ -765,6 +781,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let session_host = session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0);
     let media_folder = Arc::new(Mutex::new(String::from(".")));
     let mixdown = Arc::new(mixdown::EngineMixdown {
+        mix: Arc::clone(&mix),
         project: Arc::new(Traced(session.clone())),
         session: session.clone(),
         media_folder: media_folder.clone(),
@@ -1099,6 +1116,16 @@ impl Mix {
         }
     }
 
+    /// Each hosted effect's state as its host saves it now, by node: what
+    /// a copy of the song loads into instances of its own.
+    fn plugin_states(&self) -> Vec<(Effect, plugin_host::State)> {
+        let Some(hosting) = &self.hosting else { return Vec::new() };
+        self.effects
+            .iter()
+            .filter_map(|(id, node)| Some((*id, hosting.host.save_state(node.instance?).ok()?)))
+            .collect()
+    }
+
     /// Hosted plug-ins' latencies as their host reports them now: one that
     /// restarted for a new latency while it played (nothing in the project
     /// changed) is compensated from the commit here, its new instance
@@ -1134,7 +1161,7 @@ impl Mix {
                 outputs: part.outputs(),
             })
             .collect();
-        let hosting = self.hosting.as_ref();
+        let hosting = self.hosting.as_deref();
         let takes = |block: &signal::Block| Some(effects::takes(block, hosting));
         let makes = Makes {
             players: &plays,
@@ -1417,12 +1444,12 @@ impl Mix {
             Role::Effect(id) => {
                 let run = project_graph::effects::find(&project.effects, id).expect("an effect is described only for a node the project's chains have");
                 let block = run.block.into_owned();
-                let hosting = self.hosting.as_ref();
+                let hosting = self.hosting.as_deref();
                 let making = effects::Making {
                     rate: self.rate,
                     max_frames: self.max_frames,
                 };
-                let (processor, node) = match effects::make(&block, hosting, making) {
+                let (processor, node) = match effects::make_caught(&block, hosting, making) {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
                         let (controller, processor) =
@@ -1812,6 +1839,27 @@ impl Engine {
                 use history::HistoryStore as _;
                 Ok(answer(serde_json::to_value(self.history.answer(query.clone()))))
             }
+            // An old Studio song: imported into a new session folder, by
+            // choice; opened any other way, refused with the import offered.
+            Action::ProjectFile(project_file::ProjectFileAction::ImportOldSession { from, to }) => {
+                if from.trim().is_empty() || to.trim().is_empty() {
+                    return Err(Refusal::ProjectFile(project_file::ProjectFileError::ImportWhere));
+                }
+                let report = self.import_old_session(Path::new(from), Path::new(to)).map_err(|why| {
+                    Refusal::ProjectFile(project_file::ProjectFileError::Disk {
+                        path: from.clone(),
+                        why: why.to_string(),
+                    })
+                })?;
+                self.record_change(request.by, vec![action.name().to_string()], None);
+                Ok(answer(serde_json::to_value(project_file::FileDone::Imported(report))))
+            }
+            Action::ProjectFile(
+                project_file::ProjectFileAction::OpenSession { path: Some(path), .. } | project_file::ProjectFileAction::NewSession(project_file::NewSong { from: Some(path), .. }),
+            ) if old_session::find(Path::new(path)).is_some() => {
+                let format = old_session::find(Path::new(path)).map(|found| found.format.name().to_owned()).unwrap_or_default();
+                Err(Refusal::ProjectFile(project_file::ProjectFileError::OldSession { path: path.clone(), format }))
+            }
             // The song's files: what opens or makes a session finds its media there.
             Action::ProjectFile(file) => {
                 use project_file::ProjectFiles as _;
@@ -1955,7 +2003,7 @@ impl Engine {
             editors: false,
         });
         plugin_instance::hosted::install_loader(host.loader());
-        mix.hosting = Some(effects::clap(&host));
+        mix.hosting = Some(Arc::new(effects::clap(&host)));
         for node in mix.effects.values_mut() {
             if matches!(node.status, EffectStatus::Unavailable { .. }) {
                 node.made.kind = signal::BlockKind::Signal(String::new());
@@ -2803,8 +2851,11 @@ impl Engine {
     /// the session's rules; or a REAPER project (`.rpp`) or the JSON
     /// description of one, imported into the session open now as one step.
     /// Media is found from the folder. Gives back how a session opened, or
-    /// what an imported file holds that the project can't yet.
+    /// what an imported file holds that the project can't yet. A song old
+    /// Studio saved is refused, nothing written, with the import offered
+    /// ([`OpenError::OldSession`], [`import_old_session`](Self::import_old_session)).
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
+        refuse_old(path)?;
         let is = |extension: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension));
         if path.is_dir() || is(session_history::EXTENSION) {
             let folder = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
@@ -2912,9 +2963,51 @@ impl Engine {
     /// Make a new, empty session in `folder` and open it. Refused if the
     /// folder holds a session already.
     pub fn new_session(&self, folder: &Path) -> Result<SessionOpened, OpenError> {
+        refuse_old(folder)?;
         let (how, _) = SessionOpened::of(self.session.create(folder)?);
         self.media_in(folder);
         Ok(how)
+    }
+
+    /// Import the song old Studio saved at `from` (its song folder, a file
+    /// in it, or its Styx folder) into a new session at `to`: made there,
+    /// built from it as one step (one undo takes it back to empty), and
+    /// saved. The old song is only read, and left as it was. Refused, before
+    /// anything is written, when `from` isn't an old song or `to` holds a
+    /// session already. Gives what it came to, and what it holds that the
+    /// project can't yet.
+    pub fn import_old_session(&self, from: &Path, to: &Path) -> Result<project_file::ImportReport, OpenError> {
+        let opened = old_session::open(from, to).map_err(|why| OpenError::OldSessionUnread {
+            path: from.display().to_string(),
+            why,
+        })?;
+        self.session.create(to)?;
+        self.media_in(to);
+        let actions = opened.actions.len();
+        if actions > 0 {
+            self.project.execute_all(opened.actions)?;
+        }
+        let file = self.save()?;
+        let not_carried = opened
+            .not_carried
+            .iter()
+            .map(|entry| project_file::NotCarriedNote {
+                place: entry.place.to_string(),
+                what: serde_json::to_value(&entry.what)
+                    .ok()
+                    .and_then(|value| value.get("what")?.as_str().map(str::to_owned))
+                    .unwrap_or_default(),
+                said: entry.what.to_string(),
+            })
+            .collect();
+        Ok(project_file::ImportReport {
+            format: opened.format.name().to_owned(),
+            title: opened.title,
+            folder: to.display().to_string(),
+            file: file.display().to_string(),
+            actions: u32::try_from(actions).unwrap_or(u32::MAX),
+            not_carried,
+        })
     }
 
     /// Write the session's text, `<folder>/<name>.session`. Gives the file.
@@ -2953,6 +3046,19 @@ impl Engine {
     /// The session folder open, if one is.
     pub fn session_folder(&self) -> Option<std::path::PathBuf> {
         self.session.folder()
+    }
+
+    /// Load each hosted effect's `state` (by node) into this engine's own
+    /// instance of it: a copy of the song starting where the live one is.
+    /// A state an instance refuses leaves it as it was made (its block's).
+    fn load_plugin_states(&self, states: Vec<(Effect, plugin_host::State)>) {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(hosting) = &mix.hosting else { return };
+        for (id, state) in states {
+            if let Some(instance) = mix.effects.get(&id).and_then(|node| node.instance) {
+                let _ = hosting.host.load_state(instance, state);
+            }
+        }
     }
 
     fn media_in(&self, folder: &Path) {
@@ -3327,6 +3433,17 @@ pub fn catalog() -> serde_json::Value {
         })
         .collect();
     serde_json::Value::Array(entries)
+}
+
+/// A song old Studio saved at `path`, refused: opening one is importing it.
+fn refuse_old(path: &Path) -> Result<(), OpenError> {
+    match old_session::find(path) {
+        Some(found) => Err(OpenError::OldSession {
+            path: path.display().to_string(),
+            format: found.format.name().to_owned(),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// An `open` that can't happen is the project's refusal.

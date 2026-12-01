@@ -11335,6 +11335,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "old-session"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "automation",
+ "base64 0.22.1",
+ "comping",
+ "crc32fast",
+ "curve",
+ "effect-chains",
+ "group",
+ "item",
+ "loro",
+ "marker",
+ "midi-item",
+ "mixer",
+ "plugin-host",
+ "project",
+ "routing",
+ "rpp",
+ "rpp-to-project",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "sha2",
+ "song-chart",
+ "tempfile",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "timebase",
+ "tracing",
+ "track",
+ "video-item",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16204,6 +16240,7 @@ dependencies = [
  "tempfile",
  "theme",
  "thiserror 2.0.21",
+ "time 0.1.0",
  "timeline",
  "timeline-view",
  "timeline-view-model",
@@ -16336,6 +16373,7 @@ dependencies = [
  "nam",
  "nam-engine",
  "offline-device",
+ "old-session",
  "parameters",
  "patch",
  "peak-store",

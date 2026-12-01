@@ -72,7 +72,7 @@ use project::{Project, ProjectAction};
 use project_graph::{Makes, Plays, Role};
 use render::{Listen, Listening, Point, ReadTaps, RenderPoints, Span, Tap};
 use routing::{Channels, Destination, RoutingAction, Send, SendId};
-use studio_engine::{Config, EffectStatus, Engine, Hosting, Output};
+use studio_engine::{Config, EffectStatus, Engine, Hosting, Output, Unmade};
 use time::{Block, SampleRate, Samples};
 use track::{Track, TrackAction, TrackId};
 use transport::{Timeline, TimelineEvent, Transport, TransportAction};
@@ -584,9 +584,14 @@ fn gain_block(id: u64) -> signal::Block {
 /// Old `render_survives_poisoned_plugin_instances`: a control-thread panic
 /// while the plug-ins' map was held must not cascade: the control seams
 /// answered and the next block rendered. Here the plug-in host's sound
-/// panics while the engine makes a plug-in's node (on a thread of its own,
-/// holding whatever the engine holds then); after it the engine still
-/// reports its effects, makes the next plug-in, and renders.
+/// panics while the engine makes a plug-in's node: the edit goes through,
+/// the plug-in is reported unavailable (panicked) and its node passes its
+/// sound through; the engine still reports its effects, makes the next
+/// plug-in, and renders. (As first ported it asserted the panic came out of
+/// the edit, `assert!(crashed.is_err(), "the making panicked")`, and that
+/// the engine survived it: it didn't, the graph was left half-changed and
+/// every later edit panicked. The panic is now caught where the node is
+/// made, which keeps the old promise more strictly.)
 #[test]
 fn render_survives_poisoned_plugin_instances() {
     let host = Arc::new(FakeHost::new());
@@ -610,8 +615,16 @@ fn render_survives_poisoned_plugin_instances() {
             })
             .join()
     });
-    assert!(crashed.is_err(), "the making panicked");
-    assert!(!panics.load(Ordering::SeqCst));
+    assert!(crashed.is_ok(), "the edit went through: the making's panic is caught");
+    assert!(!panics.load(Ordering::SeqCst), "and it did panic");
+    assert!(
+        engine
+            .effects()
+            .iter()
+            .any(|report| report.slot == Some(10) && matches!(&report.status, EffectStatus::Unavailable { why: Unmade::Panicked { .. } })),
+        "the plug-in is reported, as panicked: {:?}",
+        engine.effects()
+    );
     // The control side answers, and makes the next one.
     let _ = engine.effects();
     engine.project.execute(add_block(SNARE, gain_block(11))).unwrap();

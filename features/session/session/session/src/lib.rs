@@ -158,11 +158,25 @@ pub struct Person {
     pub role: Role,
 }
 
+/// The `n`th hue round the colour wheel by the golden ratio, 0 to 359:
+/// `n / φ`'s fraction of a turn (Fibonacci hashing: `n × 2⁶⁴/φ`, wrapping,
+/// its top bits scaled to 360). One after another they never land near
+/// each other for long (each falls in the widest gap left), and nothing
+/// repeats every 360 as a remainder would.
+fn golden_hue(n: u64) -> u16 {
+    const STEP: u64 = 0x9E37_79B9_7F4A_7C15; // 2^64 / φ
+    let turn = n.wrapping_mul(STEP) >> 32;
+    ((turn * 360) >> 32) as u16
+}
+
 impl Person {
-    /// The colour others draw them in, 0 to 359, from their id (so it's
-    /// the same on every screen).
-    pub const fn hue(&self) -> u16 {
-        (self.id.0 % 360) as u16
+    /// Their colour from their id alone, 0 to 359, where no session says
+    /// who else is here: ids one apart are a golden angle apart. (It was
+    /// the id modulo 360: people 1, 2 and 3 were 1°, 2° and 3°, the same
+    /// colour to the eye, and 1 and 361 exactly the same.) In a session,
+    /// [`Session::hue_of`].
+    pub fn hue(&self) -> u16 {
+        golden_hue(self.id.0)
     }
 }
 
@@ -274,6 +288,21 @@ impl Session {
 
     pub fn person(&self, id: PersonId) -> Option<&Person> {
         self.people.iter().find(|person| person.id == id)
+    }
+
+    /// The colour everyone draws `person` in, 0 to 359: by their place
+    /// among the people here in id order, a golden angle apart, so no two
+    /// people here share a colour (or come near: 0, 222, 84, 307, 169…),
+    /// and every screen, seeing the same people, draws the same. Someone
+    /// not here: their own [`Person::hue`].
+    pub fn hue_of(&self, person: PersonId) -> u16 {
+        let mut ids: Vec<PersonId> = self.people.iter().map(|person| person.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        match ids.binary_search(&person) {
+            Ok(place) => golden_hue(place as u64),
+            Err(_) => golden_hue(person.0),
+        }
     }
 
     pub fn devices(&self) -> &[Device] {
@@ -633,3 +662,55 @@ pub fn action_schema() -> schemars::Schema {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod hue_tests {
+    use super::*;
+
+    fn session_of(ids: &[u64]) -> Session {
+        let mut session = Session::default();
+        for id in ids {
+            session.people.push(Person {
+                id: PersonId(*id),
+                name: alloc::format!("person {id}"),
+                kind: PersonKind::Human,
+                role: Role::Member,
+            });
+        }
+        session
+    }
+
+    /// The degrees between two hues round the wheel.
+    fn apart(a: u16, b: u16) -> u16 {
+        let d = a.abs_diff(b);
+        d.min(360 - d)
+    }
+
+    /// Everyone here gets a colour of their own, well apart, whatever
+    /// their ids (1 and 361 were the same colour; 1, 2 and 3 a degree
+    /// apart), and every screen, with the same people, draws the same.
+    #[test]
+    fn no_two_people_here_share_a_colour() {
+        let session = session_of(&[361, 1, 2, 3]);
+        let hues: Vec<u16> = [1, 2, 3, 361].iter().map(|id| session.hue_of(PersonId(*id))).collect();
+        assert_eq!(hues, [0, 222, 84, 307], "a golden angle apart, in id order");
+        let crowd = session_of(&(1..=32).map(|n| n * 360 + 7).collect::<Vec<_>>());
+        let hues: Vec<u16> = crowd.people().iter().map(|person| crowd.hue_of(person.id)).collect();
+        for (i, a) in hues.iter().enumerate() {
+            for b in &hues[i + 1..] {
+                assert!(apart(*a, *b) >= 4, "32 people whose ids are all 7 modulo 360: {hues:?}");
+            }
+        }
+        assert_eq!(session_of(&[3, 1, 2]).hue_of(PersonId(2)), session_of(&[1, 2, 3]).hue_of(PersonId(2)), "the same on every screen");
+    }
+
+    /// Someone not in the session: by their id alone, ids one apart far
+    /// apart.
+    #[test]
+    fn someone_not_here_has_a_colour_of_their_own() {
+        let session = session_of(&[1]);
+        assert_eq!(session.hue_of(PersonId(9)), golden_hue(9));
+        assert!(apart(golden_hue(1), golden_hue(2)) > 90 && apart(golden_hue(2), golden_hue(3)) > 90);
+        assert_ne!(golden_hue(1), golden_hue(361));
+    }
+}

@@ -189,7 +189,10 @@ impl Source for Joined {
             .devices()
             .iter()
             .filter(|device| device.author != self.author)
-            .flat_map(|device| device.presence.timeline.items.iter().map(move |item| (*item, (device.author.person.0 % 360) as u16)))
+            .flat_map(|device| {
+                let hue = self.session.hue_of(device.author.person);
+                device.presence.timeline.items.iter().map(move |item| (*item, hue))
+            })
             .collect()
     }
 }

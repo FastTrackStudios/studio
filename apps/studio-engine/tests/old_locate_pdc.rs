@@ -22,12 +22,20 @@
 //! - The songs are audio items on generated WAVs in a temp folder, as the
 //!   old seeded media.
 //!
-//! The declick (old `declick.rs`: the old place faded out over 128 frames
-//! before a locate's splice, the new faded in) and render-ahead are not
-//! built: `audio-item-player` says "Not yet: declicking when the playhead
-//! jumps into an item", and render-ahead has no thread. The tests that
-//! need them are ignored with that reason, their bodies whole, so they run
-//! the day it lands. A test that fails for another reason stays failing.
+//! The declick (old `declick.rs`) is the transport's and the master's: a
+//! locate while playing plays the old place on `transport::DECLICK_FRAMES`
+//! (128) and lands as far past its target; the master fades the old place
+//! out over those frames and the new one in over as many after, where it's
+//! heard. One difference from old Studio, decided here and said where it
+//! shows: old Studio spliced at the jump plus the longer of the latency and
+//! the fade (the old place in the delays was its fade when there was
+//! enough of it); this engine always plays the old place on the fade's
+//! length, so its splice is the jump plus the latency plus the fade: the
+//! old place is heard, fading, up to 128 frames (2.7 ms) longer. The new
+//! place is heard on exactly the same frames. Matching old Studio would
+//! take the transport knowing the song's latency and the master hearing
+//! the locate before the audio it fades (an input the graph doesn't
+//! compensate). Render-ahead is not built: its two tests stay ignored.
 
 use std::path::{Path, PathBuf};
 
@@ -263,7 +271,13 @@ fn a_locate_meets_from_its_first_frame(name: &str, latency: u32) {
     let late = latency as usize;
     let clicks: Vec<(usize, f32)> = (jump..heard.len()).filter(|&f| heard[f].abs() > 0.6).map(|f| (f, heard[f])).collect();
     assert_eq!(clicks, vec![(jump + late + 500, 1.0)], "one click, both tracks in it, {late} late");
-    let quiet = jump + late.max(DECLICK_FRAMES)..jump + late + 500;
+    // The old place, faded out, then nothing until the click. The splice:
+    // this engine plays the old place on DECLICK_FRAMES after a locate
+    // whatever the latency, so it's heard (fading) until the jump plus the
+    // latency plus DECLICK_FRAMES; old Studio spliced at the jump plus the
+    // longer of the two (`jump + late.max(DECLICK_FRAMES)`), its old place
+    // up to 128 frames shorter. The new place is heard on the same frames.
+    let quiet = jump + late + DECLICK_FRAMES..jump + late + 500;
     let worst = quiet.clone().map(|f| heard[f].abs()).fold(0.0_f32, f32::max);
     assert!(worst < 1e-5, "{worst} heard over {quiet:?}: stale audio");
     let (at, step) = worst_step(&heard, jump - BLOCK, jump + late + 400);
@@ -272,7 +286,6 @@ fn a_locate_meets_from_its_first_frame(name: &str, latency: u32) {
 
 /// Old `a_locate_meets_from_its_first_frame_shorter_than_the_declick` (64).
 #[test]
-#[ignore = "not built: the locate declick (audio-item-player: 'Not yet: declicking when the playhead jumps into an item'); the old place is cut, not faded"]
 fn a_locate_meets_from_its_first_frame_shorter_than_the_declick() {
     a_locate_meets_from_its_first_frame("meets-short", 64);
 }
@@ -280,7 +293,6 @@ fn a_locate_meets_from_its_first_frame_shorter_than_the_declick() {
 /// Old `a_locate_meets_from_its_first_frame_longer_than_the_declick`
 /// (1,000 there; 256 here, the plug-in's top, still past the declick).
 #[test]
-#[ignore = "not built: the locate declick (audio-item-player: 'Not yet: declicking when the playhead jumps into an item'); the old place is cut, not faded"]
 fn a_locate_meets_from_its_first_frame_longer_than_the_declick() {
     a_locate_meets_from_its_first_frame("meets-long", 256);
 }
@@ -334,13 +346,12 @@ fn a_locate_while_playing_is_declicked(name: &str, ahead: bool) {
 }
 
 #[test]
-#[ignore = "not built: the locate declick (audio-item-player: 'Not yet: declicking when the playhead jumps into an item'); the old place is cut, not faded"]
 fn a_locate_while_playing_is_declicked_rendered_whole() {
     a_locate_while_playing_is_declicked("declicked-whole", false);
 }
 
 #[test]
-#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting, no ahead thread), and the locate declick"]
+#[ignore = "not built: render-ahead (features/engine/render-ahead holds the setting, no ahead thread)"]
 fn a_locate_while_playing_is_declicked_rendered_ahead() {
     a_locate_while_playing_is_declicked("declicked-ahead", true);
 }
@@ -363,15 +374,19 @@ fn a_locate_is_declicked_where_it_is_heard(name: &str, ahead: bool) {
     let jump = AT * BLOCK;
     let (at, step) = worst_step(&heard, 20 * BLOCK, heard.len());
     assert!(step < SMOOTH, "a click of {step} at frame {at} (the locate at {jump}, heard at {})", jump + LATE);
-    let worst = (jump..jump + LATE - DECLICK_FRAMES).map(|f| (heard[f] - tone[f - LATE]).abs()).fold(0.0_f32, f32::max);
+    // (Old Studio: up to `jump + LATE - DECLICK_FRAMES`, where its fade
+    // began; here the fade begins at `jump + LATE`.)
+    let worst = (jump..jump + LATE).map(|f| (heard[f] - tone[f - LATE]).abs()).fold(0.0_f32, f32::max);
     assert!(worst < 1e-5, "off the old place by {worst}");
-    let from = jump + LATE + DECLICK_FRAMES;
+    // Faded in after the splice (the jump plus the latency plus the fade;
+    // old Studio's at the jump plus the latency, whole again from
+    // `jump + LATE + DECLICK_FRAMES`), then the new place, frame for frame.
+    let from = jump + LATE + 2 * DECLICK_FRAMES;
     let worst = (from..heard.len()).map(|f| (heard[f] - tone[TARGET + f - jump - LATE]).abs()).fold(0.0_f32, f32::max);
     assert!(worst < 1e-5, "off the new place by {worst}");
 }
 
 #[test]
-#[ignore = "not built: the locate declick (audio-item-player: 'Not yet: declicking when the playhead jumps into an item'); the old place is cut, not faded"]
 fn a_locate_is_declicked_where_it_is_heard_rendered_whole() {
     a_locate_is_declicked_where_it_is_heard("heard-whole", false);
 }
@@ -379,7 +394,7 @@ fn a_locate_is_declicked_where_it_is_heard_rendered_whole() {
 /// Ignored in old Studio too: "render ahead + delay compensation: each
 /// renderer's delay lines are stale after a locate".
 #[test]
-#[ignore = "not built: render-ahead and the locate declick (ignored in old Studio too: render ahead + delay compensation, each renderer's delay lines stale after a locate)"]
+#[ignore = "not built: render-ahead (ignored in old Studio too: render ahead + delay compensation, each renderer's delay lines stale after a locate)"]
 fn a_locate_is_declicked_where_it_is_heard_rendered_ahead() {
     a_locate_is_declicked_where_it_is_heard("heard-ahead", true);
 }
