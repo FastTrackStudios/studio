@@ -558,3 +558,49 @@ mod colours {
     }
 }
 
+
+/// `FADEIN`/`FADEOUT`'s third field is the automatic crossfade's length
+/// (in vienna_couch it's each item's overlap with its neighbour, exactly),
+/// and that's what plays; it isn't a curve.
+#[test]
+fn an_automatic_crossfade_plays_for_its_own_length() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    <ITEM\n      POSITION 0\n      LENGTH 1\n      FADEIN 1 0.01 0.0231561445469 1 1 0 0\n      FADEOUT 1 0.01 0 1 0 0 0\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n        E 3840 b0 7b 00\n      >\n    >\n  >\n>\n";
+    let (state, _) = opened(file);
+    let item = &state.items.all()[0];
+    assert_eq!(item.fade_in.seconds, 0.0231561445469, "the crossfade's length, not the manual 10 ms");
+    assert_eq!(item.fade_in.curve, 0.0, "field 3 isn't a curve");
+    assert_eq!(item.fade_out.seconds, 0.01, "no crossfade: the manual length");
+}
+
+/// `PANLAW` is a gain at the centre, a fraction (ReaScript's `D_PANLAW`:
+/// 0.5 is -6 dB): the mixer's project law, not its whole part.
+#[test]
+fn the_projects_pan_law_is_carried_as_the_fraction_it_is() {
+    let (state, notes) = opened("<REAPER_PROJECT 0.1 \"7.0\" 0\n  PANLAW 0.70710678118655\n>\n");
+    assert!(notes.is_empty(), "{notes:#?}");
+    assert_eq!(state.mixer.settings().pan_law, 0.70710678118655);
+}
+
+/// Item `BEAT 2` is REAPER's "beats (position only)" (`C_BEATATTACHMODE`).
+#[test]
+fn an_items_beats_position_only_is_named_and_carried() {
+    let file = rpp::parse_project_text(MIDI_ITEM).expect("a project");
+    assert_eq!(file.tracks[0].items[0].beat, Some(crate::ItemTimebase::BeatsPositionOnly));
+}
+
+/// `Em` is a muted event and `e` a selected one; each one's delta counts,
+/// so what comes after stays where it was. A note muted by its note-on is
+/// carried muted.
+#[test]
+fn a_muted_midi_note_keeps_its_place_and_whats_after_it_too() {
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    <ITEM\n      POSITION 0\n      LENGTH 4\n      <SOURCE MIDI\n        HASDATA 1 960 QN\n        E 0 90 3c 60\n        Em 960 90 3e 60\n        E 960 80 3c 00\n        Em 0 80 3e 00\n        e 960 90 40 60\n        e 960 80 40 00\n        E 960 b0 7b 00\n      >\n    >\n  >\n>\n";
+    let parsed = read(file);
+    let midi = parsed.tracks[0].items[0].takes[0].source.as_ref().and_then(|source| source.midi_data.as_ref()).expect("MIDI");
+    let flags: Vec<(bool, bool)> = midi.events.iter().map(|event| (event.selected, event.muted)).collect();
+    assert_eq!(flags, [(false, false), (false, true), (false, false), (false, true), (true, false), (true, false), (false, false)]);
+    let (state, _) = opened(file);
+    let content = midi_item::MidiItem::of(&state.items.all()[0]).expect("a MIDI item");
+    let mut notes: Vec<(i64, i64, u8, bool)> = content.notes.values().map(|note| (note.start, note.length, note.pitch, note.muted)).collect();
+    notes.sort();
+    assert_eq!(notes, [(0, 1920, 60, false), (960, 960, 62, true), (2880, 960, 64, false)], "after the muted note, nothing moves");
+}

@@ -206,6 +206,7 @@ fn item_timebase_to_i32(t: &super::item::ItemTimebase) -> i32 {
         super::item::ItemTimebase::ProjectDefault => -1,
         super::item::ItemTimebase::Time => 0,
         super::item::ItemTimebase::Beats => 1,
+        super::item::ItemTimebase::BeatsPositionOnly => 2,
         super::item::ItemTimebase::Unknown(v) => *v,
     }
 }
@@ -280,7 +281,7 @@ impl RppSerialize for SourceBlock {
                 for evt in &midi.event_stream {
                     match evt {
                         crate::types::item::MidiSourceEvent::Midi(e) => {
-                            out.push_str(&format!("{}E {}", inner, e.delta_ticks));
+                            out.push_str(&format!("{}{} {}", inner, e.tag(), e.delta_ticks));
                             for byte in &e.bytes {
                                 out.push_str(&format!(" {:02x}", byte));
                             }
@@ -299,7 +300,7 @@ impl RppSerialize for SourceBlock {
             } else {
                 // Fallback: write from events vec directly
                 for e in &midi.events {
-                    out.push_str(&format!("{}E {}", inner, e.delta_ticks));
+                    out.push_str(&format!("{}{} {}", inner, e.tag(), e.delta_ticks));
                     for byte in &e.bytes {
                         out.push_str(&format!(" {:02x}", byte));
                     }
@@ -486,6 +487,9 @@ impl RppSerialize for Item {
             out.push_str(&format!("{}BEAT {}\n", inner, item_timebase_to_i32(beat)));
         }
         out.push_str(&format!("{}SEL {}\n", inner, b(self.selected)));
+        if let Some(group) = self.group {
+            out.push_str(&format!("{}GROUP {}\n", inner, group));
+        }
 
         if let Some(fi) = &self.fade_in {
             out.push_str(&format!(
@@ -493,7 +497,7 @@ impl RppSerialize for Item {
                 inner,
                 fade_curve_to_i32(&fi.curve_type),
                 fi.time,
-                fi.unknown_field_3,
+                fi.auto_time,
                 fi.unknown_field_4,
                 fi.unknown_field_5,
                 fi.unknown_field_6,
@@ -506,7 +510,7 @@ impl RppSerialize for Item {
                 inner,
                 fade_curve_to_i32(&fo.curve_type),
                 fo.time,
-                fo.unknown_field_3,
+                fo.auto_time,
                 fo.unknown_field_4,
                 fo.unknown_field_5,
                 fo.unknown_field_6,

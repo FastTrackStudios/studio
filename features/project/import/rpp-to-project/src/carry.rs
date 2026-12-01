@@ -136,6 +136,10 @@ pub(crate) fn mixing(file: &ReaperProject) -> Settings {
     };
     Settings {
         pan_mode: properties.pan_mode.and_then(PanMode::from_reaper).unwrap_or_default(),
+        pan_law: properties
+            .pan_law
+            .filter(|law| (mixer::MIN_PAN_LAW..=mixer::MAX_PAN_LAW).contains(law))
+            .unwrap_or(Settings::default().pan_law),
         master_outputs,
         ..Settings::default()
     }

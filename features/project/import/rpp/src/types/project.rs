@@ -266,7 +266,9 @@ pub struct ProjectProperties {
     pub env_fade_sz10: Option<i32>,         // ENVFADESZ10 40
     pub peak_gain: Option<i32>,             // PEAKGAIN 1
     pub feedback: Option<i32>,              // FEEDBACK 0
-    pub pan_law: Option<i32>,               // PANLAW 1
+    /// PANLAW: the gain at the centre (1 = 0 dB, 0.5 = -6 dB, 0.707 = -3 dB),
+    /// a fraction, as ReaScript's `D_PANLAW`.
+    pub pan_law: Option<f64>,
 
     // Project settings
     pub proj_offs: Option<(i32, i32, i32)>,                     // PROJOFFS 0 0 0
@@ -672,7 +674,7 @@ impl ProjectProperties {
             }
             "PANLAW" => {
                 if let Some(val) = tokens.first().and_then(|t| t.as_number()) {
-                    self.pan_law = Some(val as i32);
+                    self.pan_law = Some(val);
                 }
             }
             "PROJOFFS" => {
@@ -1567,7 +1569,7 @@ mod tests {
         assert_eq!(props.env_fade_sz10, Some(40));
         assert_eq!(props.peak_gain, Some(1));
         assert_eq!(props.feedback, Some(0));
-        assert_eq!(props.pan_law, Some(1));
+        assert_eq!(props.pan_law, Some(1.0));
         assert_eq!(props.proj_offs, Some((0, 0, 0)));
         assert_eq!(props.max_proj_len, Some((0, 0)));
         assert_eq!(props.grid, Some((3199, 8, 1, 8, 1, 0, 0, 0)));
