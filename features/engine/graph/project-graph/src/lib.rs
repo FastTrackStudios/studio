@@ -385,8 +385,10 @@ pub fn fixed() -> Description<Role> {
         .connect(Role::Metronome, "out", Role::Outlet, "in")
         .connect(Role::Master, "out", Role::Outlet, "in")
         .connect(Role::Master, "out", Role::MasterMeter, "in")
-        // The master's fader plays its automation at the transport's place.
-        .connect(Role::Transport, "timeline", Role::Master, "timeline");
+        // The master's fader plays its automation at the transport's place,
+        // and fades out and in round a locate while playing (the declick).
+        .connect(Role::Transport, "timeline", Role::Master, "timeline")
+        .connect(Role::Transport, "declick", Role::Master, "declick");
     description
 }
 

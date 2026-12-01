@@ -94,7 +94,7 @@ fn into(description: &Description<Role>, role: Role) -> Vec<Role> {
     let fader = matches!(role, Role::Fader(_) | Role::Send(_) | Role::Master | Role::Effect(_));
     description
         .into_node(&role)
-        .filter(|connection| !(fader && connection.input == "timeline"))
+        .filter(|connection| !(fader && matches!(connection.input, "timeline" | "declick")))
         .map(|connection| connection.from)
         .collect()
 }
@@ -537,10 +537,10 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
     const AUDIO_THROUGH: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
     const MIDI_THROUGH: &[Port] = &[Port::input::<Midi>("in"), Port::output::<Midi>("out")];
     const CLICK: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
-    const TRANSPORT: &[Port] = &[Port::output::<Timeline>("timeline")];
+    const TRANSPORT: &[Port] = &[Port::output::<Timeline>("timeline"), Port::output::<Timeline>("declick")];
     const METRONOME: &[Port] = &[TIMELINE_IN, Port::output::<Audio>("out")];
     const METER: &[Port] = &[Port::input::<Audio>("in")];
-    const FADER: &[Port] = &[Port::input::<Audio>("in"), TIMELINE_IN, Port::output::<Audio>("out")];
+    const FADER: &[Port] = &[Port::input::<Audio>("in"), TIMELINE_IN, Port::input::<Timeline>("declick"), Port::output::<Audio>("out")];
     const LIVE: &[Port] = &[TIMELINE_IN, Port::output::<Midi>("out")];
     const CLOCK_OUT: &[Port] = &[TIMELINE_IN];
     const MIDI_IN: &[Port] = &[Port::input::<Midi>("in")];
@@ -678,8 +678,8 @@ fn a_chain_with_an_instrument_keeps_the_graphs_rule_with_real_ports() {
         Port::output::<Audio>("out"),
     ];
     const MIDI_THROUGH: &[Port] = &[Port::input::<Midi>("in"), Port::output::<Midi>("out")];
-    const TRANSPORT: &[Port] = &[Port::output::<Timeline>("timeline")];
-    const FADER: &[Port] = &[Port::input::<Audio>("in"), TIMELINE_IN, Port::output::<Audio>("out")];
+    const TRANSPORT: &[Port] = &[Port::output::<Timeline>("timeline"), Port::output::<Timeline>("declick")];
+    const FADER: &[Port] = &[Port::input::<Audio>("in"), TIMELINE_IN, Port::input::<Timeline>("declick"), Port::output::<Audio>("out")];
     const METER: &[Port] = &[Port::input::<Audio>("in")];
     let described = chained(
         vec![slot(10, "clap:eq"), slot(11, "clap:synth"), slot(12, "clap:rig"), slot(13, "clap:comp")],

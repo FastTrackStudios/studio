@@ -387,7 +387,9 @@ impl set_performance::Engine for SetStage {
     }
 
     fn locate(&self, seconds: f64, play: bool) -> Result<(), String> {
-        self.transport.execute(TransportAction::Seek { seconds }).map_err(|why| why.to_string())?;
+        // A hand-over starts the next song on its sample: no declick (its
+        // old place is the song before).
+        self.transport.execute(TransportAction::SeekNow { seconds }).map_err(|why| why.to_string())?;
         match play {
             // Already playing is playing: the state read back can lag on the offline output.
             true => match self.transport.execute(TransportAction::Play) {

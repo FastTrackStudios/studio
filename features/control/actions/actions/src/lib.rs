@@ -863,6 +863,7 @@ actions! {
         Play "play" Changes,
         Stop "stop" Changes,
         Seek "seek" Changes,
+        SeekNow "seek_now" Changes,
         SetTempo "set_tempo" Changes,
         SetLoopRange "set_loop_range" Changes,
         SetLooping "set_looping" Changes,

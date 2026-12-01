@@ -130,23 +130,26 @@ fn snapshot_seconds_and_musical_track_playhead() {
 
 /// Old `armed_locate_is_seen_until_consumed`: a locate sent is what the
 /// transport will do (`sent`) until the processor applies it, on the next
-/// block's first frame, and then once: the block after moves on from it.
+/// block, and then once: the block after moves on from it. Playing, it is
+/// a locate under way: the old place plays on [`transport::DECLICK_FRAMES`]
+/// (128) and the playhead lands as far past the target (old Studio's
+/// declick).
 #[test]
 fn armed_locate_is_seen_until_consumed() {
     let (controller, mut processor) = transport(TransportState { playing: true, ..START });
     let mut rig = Rig::new(&processor, &FORMAT);
     controller.execute(Seek { seconds: 1.0 }).unwrap();
-    assert_eq!(controller.sent().anchor, Samples(48_000), "seen as sent");
-    assert_eq!(controller.state().anchor, Samples(0), "not yet applied");
+    assert_eq!(controller.sent().locating.map(|locate| locate.to), Some(Samples(48_128)), "seen as sent");
+    assert_eq!(controller.state().locating, None, "not yet applied");
     let block = Block::new(0, 256, RATE);
     rig.run(&mut processor, &block);
-    assert_eq!(timeline(&rig), [(0, 48_000, true)], "applied on the block's first frame");
+    assert_eq!(timeline(&rig), [(0, 0, true), (128, 48_128, true)], "the old place, then the jump");
     rig.run(&mut processor, &block.next());
     assert_eq!(timeline(&rig), [(0, 48_256, true)], "and consumed: not applied again");
 }
 
 /// Old `a_newer_arm_survives_consuming_the_older`: two locates sent before
-/// a block: the newer is where the block starts.
+/// a block: the newer is where it lands.
 #[test]
 fn a_newer_arm_survives_consuming_the_older() {
     let (controller, mut processor) = transport(TransportState { playing: true, ..START });
@@ -154,7 +157,7 @@ fn a_newer_arm_survives_consuming_the_older() {
     controller.execute(Seek { seconds: 5.0 / 48.0 }).unwrap();
     controller.execute(Seek { seconds: 9.0 / 48.0 }).unwrap();
     rig.run(&mut processor, &Block::new(0, 256, RATE));
-    assert_eq!(timeline(&rig), [(0, 9_000, true)]);
+    assert_eq!(timeline(&rig), [(0, 0, true), (128, 9_128, true)]);
 }
 
 /// Old `cancel_disarms`: a locate armed, then cancelled, never happens.
