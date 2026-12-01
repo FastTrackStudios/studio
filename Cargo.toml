@@ -22,6 +22,10 @@ folders = "features"
 # The plan's step 0: an implementation is used by assemblies only, so editing
 # one recompiles at most three crates (itself aside), recorded or not.
 impl-recompile-limit = 3
+# An assembly wires parts and holds no logic: its own code, in tokens, is
+# capped (layout rule 9, read once the layout pin carries it). The engine's
+# today; lowered as its logic moves to the features it belongs to.
+assembly-token-limit = 48000
 # Outside crates a contract may depend on. `architect` is the service macro;
 # a contract uses it with no features, so it stays no_std. `schemars` lists
 # an action enum's variants for the CLI and MCP, so those can't drift from it.
