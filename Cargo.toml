@@ -30,6 +30,11 @@ contract-allow = ["architect", "schemars", "serde", "thiserror"]
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 ableton = { path = "features/project/import/ableton" }
+account = { path = "features/session/accounts/account" }
+account-auth = { path = "features/session/accounts/account-auth" }
+account-conformance = { path = "features/session/accounts/account-conformance" }
+account-fake = { path = "features/session/accounts/account-fake" }
+account-local = { path = "features/session/accounts/account-local" }
 action-call = { path = "features/control/actions/action-call" }
 actions = { path = "features/control/actions/actions" }
 alignment = { path = "features/dsp/alignment/alignment" }
@@ -232,9 +237,14 @@ saturation-view = { path = "features/dsp/saturation/saturation-view" }
 session = { path = "features/session/session/session" }
 session-history = { path = "features/project/document/session-history" }
 session-text = { path = "features/project/document/session-text" }
+set-performance = { path = "features/setlists/performing/set-performance" }
 set-playback = { path = "features/engine/set-playback/set-playback" }
 set-playback-conformance = { path = "features/engine/set-playback/set-playback-conformance" }
 set-playback-fake = { path = "features/engine/set-playback/set-playback-fake" }
+setlist = { path = "features/setlists/setlists/setlist" }
+setlist-conformance = { path = "features/setlists/setlists/setlist-conformance" }
+setlist-fake = { path = "features/setlists/setlists/setlist-fake" }
+setlist-files = { path = "features/setlists/setlists/setlist-files" }
 show = { path = "features/lighting/shows/show" }
 show-player = { path = "features/lighting/shows/show-player" }
 signal = { path = "features/signal/chain/signal" }
@@ -247,6 +257,7 @@ signal-support = { path = "features/signal/chain/signal-support" }
 signal-widgets = { path = "features/ui/kit/signal-widgets" }
 slicing-dsp = { path = "features/project/editing-tools/slicing-dsp" }
 slip-dsp = { path = "features/project/editing-tools/slip-dsp" }
+song = { path = "features/setlists/songs/song" }
 song-chart = { path = "features/music/chord-charts/song-chart" }
 song-key = { path = "features/music/key/song-key" }
 song-map = { path = "features/lighting/shared/song-map" }
@@ -256,6 +267,7 @@ sound-tags = { path = "features/signal/tags/sound-tags" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }
 studio-assembly = { path = "apps/studio-assembly" }
+studio-config = { path = "features/setlists/shared/studio-config" }
 studio-engine = { path = "apps/studio-engine" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 sync = { path = "features/session/sync/sync" }

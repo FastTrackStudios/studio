@@ -88,6 +88,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "account"
+version = "0.1.0"
+
+[[package]]
+name = "account-auth"
+version = "0.1.0"
+
+[[package]]
+name = "account-conformance"
+version = "0.1.0"
+
+[[package]]
+name = "account-fake"
+version = "0.1.0"
+
+[[package]]
+name = "account-local"
+version = "0.1.0"
+
+[[package]]
 name = "action-call"
 version = "0.1.0"
 dependencies = [
@@ -13967,6 +13987,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "set-performance"
+version = "0.1.0"
+
+[[package]]
 name = "set-playback"
 version = "0.1.0"
 dependencies = [
@@ -13992,6 +14016,22 @@ dependencies = [
  "set-playback",
  "set-playback-conformance",
 ]
+
+[[package]]
+name = "setlist"
+version = "0.1.0"
+
+[[package]]
+name = "setlist-conformance"
+version = "0.1.0"
+
+[[package]]
+name = "setlist-fake"
+version = "0.1.0"
+
+[[package]]
+name = "setlist-files"
+version = "0.1.0"
 
 [[package]]
 name = "sha1"
@@ -14504,6 +14544,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c63890bd112432d974bab5e562a256e2ea23c6b690c02f0e2210d774e6ead2b"
 
 [[package]]
+name = "song"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "song-key",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "song-chart"
 version = "0.1.0"
 dependencies = [
@@ -14839,6 +14890,10 @@ dependencies = [
  "project-document",
  "sync",
 ]
+
+[[package]]
+name = "studio-config"
+version = "0.1.0"
 
 [[package]]
 name = "studio-engine"
