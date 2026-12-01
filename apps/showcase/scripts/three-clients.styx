@@ -5,7 +5,7 @@
 // the arrangement in view. Sam (Pro Tools): arrangement and mixer.
 name three-clients
 seconds 15
-opens band
+opens golden
 clients (
     {name Cody, theme studio, screenset Edit}
     {name Ana, theme ableton, screenset MIDI}

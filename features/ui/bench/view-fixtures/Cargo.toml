@@ -10,6 +10,8 @@ description = "Projects built in memory from plain values, by name (empty, one-t
 kind = "library"
 
 [dependencies]
+# The golden fixture's media ids.
+media.workspace = true
 # The automation fixture's envelopes and their points.
 automation.workspace = true
 curve.workspace = true

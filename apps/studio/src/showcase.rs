@@ -82,9 +82,42 @@ pub struct ShowRoom {
 pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
     let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).map_err(|why| format!("the engine didn't start: {why}"))?;
     engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
+    // The golden media the project reads, in a session folder of its own, so
+    // the engine has them and their peaks: no item reads "Offline".
+    let files: Vec<String> = view_fixtures::golden::files().into_iter().filter(|file| reads(opens, file)).collect();
+    if !files.is_empty() {
+        let folder = session_folder()?;
+        engine.new_session(&folder).map_err(|why| format!("no session in {}: {why}", folder.display()))?;
+        for file in &files {
+            let samples = view_fixtures::golden::audio(file).expect("a golden file the fixture makes");
+            let path = folder.join(file);
+            std::fs::create_dir_all(path.parent().expect("media/ has a folder")).map_err(|why| why.to_string())?;
+            audio_files::write_wav_f32(&path, view_fixtures::golden::RATE, &[samples]).map_err(|why| format!("{}: {why}", path.display()))?;
+        }
+    }
     use project::Project as _;
     engine.project.execute_all(opens.building_actions()).map_err(|why| format!("the project didn't open: {why}"))?;
+    // Every file's peaks built before the first frame (a build reads the file
+    // through; done here, the frames don't depend on when it finishes).
+    for file in &files {
+        media::PeakStore::build(&*engine.peaks, media::MediaId(file.clone())).map_err(|why| format!("{file}'s peaks: {why}"))?;
+    }
     Ok(Arc::new(engine))
+}
+
+/// Whether any of `project`'s audio items reads `file`.
+fn reads(project: &project::ProjectState, file: &str) -> bool {
+    project.items.all().iter().any(|item| audio_item::AudioItem::from_data(&item.data).is_some_and(|audio| item.kind == audio_item::KIND && audio.source.0 == file))
+}
+
+/// A new, empty folder for one showcase run's session: under
+/// `target/showcase/sessions/`, named by the process and a count, never reused.
+fn session_folder() -> Result<std::path::PathBuf, String> {
+    static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); // layout:allow(static) a count of this process's runs, for a fresh folder each
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/showcase/sessions").join(format!("{}-{run}", std::process::id()));
+    std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+    Ok(folder)
 }
 
 /// Where a window's caption signal is put once its root has made it.
@@ -135,8 +168,10 @@ impl ShowRoom {
             let platform = Platform {
                 kind: "headless",
                 studio: studio.clone(),
-                // The engine's frame loop runs in the first window, as in the app.
-                hub: (n == 0).then(|| hub.clone()),
+                // One engine in this process, every window on it: its peaks
+                // (waveforms) and meters for all; its frame work is the same
+                // for the same clock, so taking it in each window is harmless.
+                hub: Some(hub.clone()),
                 now_ms,
                 next_frame: never,
                 screen: Rc::new(RefCell::new(None)),
