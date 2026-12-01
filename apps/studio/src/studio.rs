@@ -91,8 +91,11 @@ impl Recording for studio_engine::Engine {
 /// no number key of its own.
 pub const COLLABORATE: &str = "Collaborate";
 
+/// The window's own screenset for the picture: the video over the arrangement.
+pub const VIDEO: &str = "Video";
+
 /// The window's workspace as it starts: the contract's shipped screensets
-/// (old Studio's seven, by number) and [`COLLABORATE`].
+/// (old Studio's seven, by number), [`COLLABORATE`] and [`VIDEO`].
 pub fn starting_workspace() -> workspace::Workspace {
     use workspace::{ScreensetId, WorkspaceAction};
     let shipped = workspace::Workspace::default();
@@ -102,7 +105,12 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 1),
             name: Some(COLLABORATE.into()),
         })
-        .expect("Collaborate is a new name and a new id");
+        .expect("Collaborate is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 2),
+            name: Some(VIDEO.into()),
+        })
+        .expect("Video is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours

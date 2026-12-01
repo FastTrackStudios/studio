@@ -35,10 +35,11 @@ pub enum View {
     Mixer,
     Progress,
     Transport,
+    Video,
 }
 
 impl View {
-    pub const ALL: [View; 4] = [View::Arrangement, View::Mixer, View::Progress, View::Transport];
+    pub const ALL: [View; 5] = [View::Arrangement, View::Mixer, View::Progress, View::Transport, View::Video];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -46,6 +47,7 @@ impl View {
             View::Mixer => "mixer",
             View::Progress => "progress",
             View::Transport => "transport",
+            View::Video => "video",
         }
     }
 
@@ -138,7 +140,12 @@ pub struct Host {
     pub peaks: Option<media::PeakStoreRef>,
     /// Whether each item's media is here, if anyone says.
     pub media: Option<media::MediaStoreRef>,
+    /// The picture showing at a playhead (seconds), for the video panel.
+    pub pictures: Option<Pictures>,
 }
+
+/// What the video panel shows at a playhead, in seconds.
+pub type Pictures = Rc<dyn Fn(f64) -> Option<video_view::Picture>>;
 
 impl Host {
     pub fn new(source: SourceRef, view: View, now_ms: fn() -> f64, next_frame: fn() -> Pin<Box<dyn Future<Output = ()>>>) -> Host {
@@ -151,7 +158,13 @@ impl Host {
             presents: false,
             peaks: None,
             media: None,
+            pictures: None,
         }
+    }
+
+    /// The same host, the video panel showing what `pictures` says.
+    pub fn with_pictures(self, pictures: Pictures) -> Host {
+        Host { pictures: Some(pictures), ..self }
     }
 
     /// The same host, the arrangement drawing an item whose media `media`
@@ -260,6 +273,8 @@ pub struct Bench {
     pub renders: Rc<Renders>,
     /// The peak store's version as last seen: what the waveforms watch.
     pub peaks: Signal<u64>,
+    /// The picture the video panel shows.
+    pub picture: Signal<Option<video_view::Picture>>,
     meter: Rc<RefCell<Meter>>,
 }
 
@@ -280,6 +295,7 @@ impl Bench {
             rate: Signal::new(None),
             renders: Rc::new(Renders::default()),
             peaks: Signal::new(host.peaks.as_ref().map_or(0, |peaks| media::PeakStore::version(&**peaks))),
+            picture: Signal::new(None),
             meter: Rc::new(RefCell::new(Meter::default())),
             host,
         }
@@ -318,6 +334,14 @@ impl Bench {
         set_if_changed(self.others, &source.others_selected());
         if let Some(peaks) = &self.host.peaks {
             set_if_changed(self.peaks, &media::PeakStore::version(&**peaks));
+        }
+        if let Some(pictures) = &self.host.pictures {
+            // Only a different frame redraws the panel.
+            let picture = pictures(source.playhead(now));
+            let mut shown = self.picture;
+            if shown.peek().as_ref().map(|shown| (shown.index, shown.frame)) != picture.as_ref().map(|picture| (picture.index, picture.frame)) {
+                shown.set(picture);
+            }
         }
         let seconds = source.playhead(now) as f32;
         let mut playhead = self.playhead;
@@ -400,6 +424,7 @@ pub fn Shell() -> Element {
                     View::Mixer => rsx! { MixerPanelHere {} },
                     View::Progress => rsx! { ProgressPanel {} },
                     View::Transport => rsx! { TransportPanel {} },
+                    View::Video => rsx! { VideoPanelHere {} },
                 }
             }
             BottomLine {}
@@ -427,6 +452,15 @@ fn ArrangementPanel() -> Element {
                 on_pointer: move |at| pointing.host.source.borrow_mut().pointer(at),
             }
         }
+    }
+}
+
+#[component]
+fn VideoPanelHere() -> Element {
+    let bench: Bench = use_context();
+    Renders::count(&bench.renders.view);
+    rsx! {
+        video_view::VideoPanel { picture: bench.picture }
     }
 }
 

@@ -370,6 +370,7 @@ video-item = { path = "features/items/video/video-item" }
 video-item-document = { path = "features/items/video/video-item-document" }
 video-item-player = { path = "features/items/video/video-item-player" }
 video-outlet = { path = "features/items/video/video-outlet" }
+video-view = { path = "features/items/video/video-view" }
 view-fixtures = { path = "features/ui/bench/view-fixtures" }
 view-shell = { path = "features/ui/bench/view-shell" }
 view-test = { path = "features/ui/bench/view-test" }

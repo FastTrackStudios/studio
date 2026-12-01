@@ -57,6 +57,8 @@ item.workspace = true
 timeline-view.workspace = true
 # The engine's peak store, for the arrangement's waveforms.
 media.workspace = true
+# The video panel.
+video-view.workspace = true
 timeline-view-model.workspace = true
 mixer-view.workspace = true
 mixer-view-model.workspace = true

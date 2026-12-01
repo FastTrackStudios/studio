@@ -15899,6 +15899,7 @@ dependencies = [
  "track",
  "transport",
  "transport-bar",
+ "video-view",
  "workspace",
 ]
 
@@ -18967,6 +18968,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "video-view"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "png 0.17.16",
+ "timeline-view-model",
+ "transport",
+ "video",
+ "video-decoder",
+ "video-decoder-fake",
+ "video-item",
+ "view-fixtures",
+ "view-shell",
+ "view-test",
+]
+
+[[package]]
 name = "view-bench"
 version = "0.1.0"
 dependencies = [
@@ -19038,6 +19056,7 @@ dependencies = [
  "tracing",
  "transport",
  "transport-bar",
+ "video-view",
  "view-fixtures",
 ]
 
