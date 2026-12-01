@@ -749,10 +749,10 @@ impl Screen {
         }
         let arrived = self.platform.studio.borrow_mut().receive(now);
         self.meter.borrow_mut().took_in(arrived.frames);
-        if frame % PRESENCE_EVERY_FRAMES == 0 {
+        if frame.is_multiple_of(PRESENCE_EVERY_FRAMES) {
             self.platform.studio.borrow_mut().send_presence(now);
         }
-        if frame % HEARTBEAT_FRAMES == 0 {
+        if frame.is_multiple_of(HEARTBEAT_FRAMES) {
             self.platform.studio.borrow_mut().heartbeat(now);
             if let Some(hub) = &self.platform.hub {
                 hub.borrow_mut().heartbeat(now);

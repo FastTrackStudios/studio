@@ -226,10 +226,10 @@ pub fn film(interaction: &Interaction, theme: &str, filming: &Filming) -> Result
 /// Whether every step was done through the UI and everything expected is there.
 pub fn done(filmed: &Filmed) -> Result<(), String> {
     let run = &filmed.run;
-    if let Some(unmet) = filmed.unmet.first() {
-        if !run.reports.iter().any(|r| r.outcome.is_gap()) {
-            return Err(unmet.clone());
-        }
+    if let Some(unmet) = filmed.unmet.first()
+        && !run.reports.iter().any(|r| r.outcome.is_gap())
+    {
+        return Err(unmet.clone());
     }
     match run.reports.iter().find(|r| r.outcome.is_gap()) {
         None => Ok(()),

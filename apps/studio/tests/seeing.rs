@@ -5,7 +5,6 @@
 mod common;
 
 use common::{Room, Window, engine, run};
-use dioxus::prelude::*;
 use item::{Item, ItemId};
 use project::{Project, ProjectState};
 use timeline::{Pick, TimelineAction};

@@ -133,7 +133,7 @@ pub fn changed(before: &Picture, after: &Picture) -> Option<(u32, u32, u32, u32)
         return Some((0, 0, after.width, after.height));
     }
     let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
-    for (n, (a, b)) in before.rgba.chunks_exact(4).zip(after.rgba.chunks_exact(4)).enumerate() {
+    for (n, (a, b)) in before.rgba.as_chunks::<4>().0.iter().zip(after.rgba.as_chunks::<4>().0).enumerate() {
         if a != b {
             let (x, y) = (n as u32 % after.width, n as u32 / after.width);
             (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
@@ -179,7 +179,7 @@ impl Palette {
         let mut sample = Vec::new();
         let picks = frames.iter().step_by(8).chain(frames.last());
         for frame in picks {
-            for px in frame.rgba.chunks_exact(4).step_by(3) {
+            for px in frame.rgba.as_chunks::<4>().0.iter().step_by(3) {
                 sample.extend_from_slice(&[px[0], px[1], px[2], 255]);
             }
         }
