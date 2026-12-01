@@ -161,7 +161,7 @@ const PREPARED: Set = Set {
         ),
         (
             "Waltz",
-            "-12.0 dBFS: the vocal returns (Slap, Verb Short and Long, Oct-) play now, but their effects' sound isn't the old one's yet; and the Wide's unison is unavailable (muted in the old render)",
+            "-12.0 dBFS: the vocal returns (Slap, Verb Short and Long, Oct-) play now, but their effects' sound isn't the old one's yet (the Wide's unison plays too, muted as in the old render)",
         ),
     ],
 };

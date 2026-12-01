@@ -1380,7 +1380,7 @@ mix {
         @return{folder delay, name short, fx (@fx{effect "FTS Delay", set {"Time Sync" Sync, "Time L Div" "1/8", Link On, Feedback "20%", Mix "100%"}})}
         @return{folder delay, name long, fx (@fx{effect "FTS Delay", set {"Time Sync" Sync, "Time L Div" "1/4D", Link On, Feedback "35%", Mix "100%"}})}
         @return{folder delay, name throw, fx (@fx{effect "FTS Delay", set {"Time Sync" Sync, "Time L Div" "1/2", Link On, Feedback "50%", Mix "100%"}})}
-        @return{folder "vox fx", name wide, fx (@fx{effect "FTS Unison", set {Voices 2, Spread "100%", Dry "0%", "Voices Mix" "100%"}, unavailable "the rewrite has no unison (a doubler of pitch-shifted, delayed voices): no fts:unison engine, and neither fts:pitch nor fts:modulation does it"})}
+        @return{folder "vox fx", name wide, fx (@fx{effect "FTS Unison", set {Voices 2, Spread "100%", Dry "0%", "Voices Mix" "100%"}})}
         @return{folder pitch, name "oct+", fx (@fx{effect "FTS Pitch", set {Semitones 12, Mix "100%"}})}
         @return{folder pitch, name "oct-", fx (@fx{effect "FTS Pitch", set {Semitones -12, Mix "100%"}})}
     )

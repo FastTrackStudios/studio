@@ -339,3 +339,37 @@ fn no_parameter_of_any_engine_allocates_on_the_audio_thread() {
     }
     assert!(allocated.is_empty(), "{}", allocated.join("\n"));
 }
+
+#[test]
+fn psola_follows_a_falling_voice_without_allocating() {
+    // PSOLA's grain tails are as long as the period it finds: a voice
+    // falling from 400 Hz to 60 Hz makes them longer and longer. They were
+    // grown on the audio thread; now there's room for the longest from the
+    // start (`max_period`).
+    let psola = pitch::ENGINES.iter().position(|engine| *engine == pitch::Algorithm::Psola).unwrap();
+    let mut values = Values::default();
+    values.0[pitch::position(id::ENGINE).unwrap()] = psola as f64;
+    values.0[pitch::position(id::SEMITONES).unwrap()] = -5.0;
+    let (_, mut shifter) = Pitch::with_values(values, RATE, FRAMES);
+    let mut rig = Rig::new(&shifter, &FORMAT);
+    let blocks = 48_000 * 3 / FRAMES as usize;
+    let mut phase = 0.0_f64;
+    architect::rt::assert_no_alloc(|| {
+        let mut block = Block::new(0, FRAMES, RATE);
+        for n in 0..blocks {
+            rig.clear_inputs(FRAMES);
+            let sound = rig.input::<Audio>(0).unwrap();
+            for k in 0..FRAMES as usize {
+                let t = (n * FRAMES as usize + k) as f64 / 48_000.0;
+                let hz = 400.0 * (60.0_f64 / 400.0).powf(t / 3.0);
+                phase += hz / 48_000.0;
+                let sample = (phase * std::f64::consts::TAU).sin() as f32 * 0.5;
+                for channel in 0..2 {
+                    sound.channel_mut(channel)[k] = sample;
+                }
+            }
+            rig.run(&mut shifter, &block);
+            block = block.next();
+        }
+    });
+}

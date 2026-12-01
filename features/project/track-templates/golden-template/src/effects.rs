@@ -68,6 +68,11 @@ pub const TABLE: &[Mapping] = &[
         id: "fts:pitch",
         parameters: pitch::parameters,
     },
+    Mapping {
+        old: "FTS Unison",
+        id: "fts:unison",
+        parameters: unison::parameters,
+    },
     // Old Studio's dual-capsule mic, set up with nothing set: the rewrite's
     // mic modeling, which plays once its models are installed.
     Mapping {

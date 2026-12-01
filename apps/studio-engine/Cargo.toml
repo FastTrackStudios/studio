@@ -87,6 +87,7 @@ reverb-engine.workspace = true
 eq-engine.workspace = true
 modulation-engine.workspace = true
 pitch-engine.workspace = true
+unison-engine.workspace = true
 reverb.workspace = true
 reverb-dsp.workspace = true
 delay-engine.workspace = true
@@ -172,6 +173,7 @@ drum-trigger.workspace = true
 # Every engine's parameters, swept (tests/no_allocation.rs).
 modulation.workspace = true
 mic-modeling.workspace = true
+unison.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
 # The listening service's promises, and a marker past the items (tests/render.rs).

@@ -19,6 +19,7 @@
 //! | `fts:saturation` | `saturation-engine` (the profiled saturator) | sound |
 //! | `fts:modulation` | `modulation-engine` (chorus, flanger, vibrato, tremolo, wah) | sound |
 //! | `fts:pitch` | `pitch-engine` (PSOLA, WSOLA, granular, spectral); latency the longest engine's | sound |
+//! | `fts:unison` | `unison-engine`: two to eight detuned, spread, delayed voices around the dry centre (FTS Unison), late by its engine | sound |
 //! | `fts:transient` | `transient-engine` | sound |
 //! | `fts:mic-modeling` | `mic-modeling-engine`; its models from `$FTS_MIC_MODELS` (else `fts/mic-models` under the data folder), unavailable without them | sound |
 //! | `fts:drum-trigger` | `drum-trigger-engine`: its sound through, a note at each hit on its `midi` out (its track's MIDI, sent on by MIDI sends), late by how late it finds a hit | sound |
@@ -61,6 +62,7 @@ pub const ENGINES: &[&str] = &[
     "saturation",
     "modulation",
     "pitch",
+    "unison",
     "transient",
     "mic-modeling",
     "drum-trigger",
@@ -305,6 +307,7 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
         "saturation" => made!(saturation_engine::Saturation::new(making.rate, making.max_frames), latency),
         "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
+        "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
         "transient" => made!(transient_engine::Transient::new(making.rate)),
         "mic-modeling" => {
             // The models are private files, installed where old Studio put them.

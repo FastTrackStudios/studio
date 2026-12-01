@@ -130,6 +130,7 @@ fn parameters_of(name: &str) -> Result<Option<Vec<Parameter>>, String> {
         "saturation" => saturation::parameters(),
         "modulation" => modulation::parameters(),
         "pitch" => pitch::parameters(),
+        "unison" => unison::parameters(),
         "transient" => transient::parameters(),
         "mic-modeling" => mic_modeling::parameters(),
         "drum-trigger" => drum_trigger::parameters(),
