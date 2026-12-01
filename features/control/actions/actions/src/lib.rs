@@ -178,6 +178,10 @@ pub enum ActionError {
     BadArguments { name: String, why: String },
     #[error("this engine doesn't run {name}")]
     NotServed { name: String },
+    /// One window's own (its view, its docks, its screensets): run in that
+    /// window, and never sent to anyone, the engine included.
+    #[error("{name} is a window's own: run it in the window (it never leaves it)")]
+    WindowsOwn { name: String },
 }
 
 impl From<CallError> for ActionError {

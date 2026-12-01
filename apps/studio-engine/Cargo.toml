@@ -68,6 +68,8 @@ tokio-stream.workspace = true
 session.workspace = true
 media.workspace = true
 project.workspace = true
+# A person's presence in the arrangement, asked of the engine by a front end with no window.
+timeline.workspace = true
 # Old Studio's golden template, and preparing a project with it.
 golden-template.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.

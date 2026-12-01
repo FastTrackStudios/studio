@@ -77,3 +77,33 @@ fn only_this_machine_is_reached_and_the_lock_keeps_its_rule() {
     assert!(matches!(run(&engine, 0, serde_json::json!({"action": "lock"})), Err(actions::Refusal::Sync(_))));
     run(&engine, 0, serde_json::json!({"action": "unlock"})).expect("unlocks");
 }
+
+/// A person's presence in the arrangement, asked of an engine by a front
+/// end with no window (an agent, the command line): kept for them and sent
+/// to everyone as theirs. A window's own (zoom) is refused as such, and a
+/// presence is a person's: someone not in the session is refused.
+#[test]
+fn an_agent_s_selection_and_razor_reach_the_others_and_its_zoom_is_a_window_s_own() {
+    let network = carrier_fake::FakeNetwork::new();
+    let (first, second) = (engine(&network), engine(&network));
+    let shared = run(&first, 0, serde_json::json!({"action": "share"})).expect("shares").expect("its status");
+    run(&second, 0, serde_json::json!({"action": "connect", "invite": shared["invite"]})).expect("connects");
+    run(&first, 7, serde_json::json!({"action": "join", "name": "Agent", "role": "member", "device": "desktop", "at_ms": 0})).expect("joins");
+    pump(&[&first, &second]);
+
+    run(&first, 7, serde_json::json!({"action": "timeline.set_time_selection", "range": {"start": 1.0, "end": 3.0}})).expect("a time selection");
+    run(&first, 7, serde_json::json!({"action": "timeline.set_razor", "areas": [{"track": 1, "range": {"start": 2.0, "end": 4.0}}]})).expect("a razor area");
+    run(&first, 7, serde_json::json!({"action": "timeline.select_items", "items": [10]})).expect("a selection");
+    pump(&[&first, &second]);
+    let session = run(&second, 0, serde_json::json!({"action": "get_session"})).expect("read").expect("an answer");
+    let agent = session["devices"].as_array().expect("devices").iter().find(|device| device["author"]["person"] == 7).expect("the agent's device");
+    let timeline = &agent["presence"]["timeline"];
+    assert_eq!(timeline["time_selection"], serde_json::json!({"start": 1.0, "end": 3.0}), "{timeline}");
+    assert_eq!(timeline["razor"], serde_json::json!([{"track": 1, "range": {"start": 2.0, "end": 4.0}}]));
+    assert_eq!(timeline["items"], serde_json::json!([10]));
+
+    let zoom = run(&first, 7, serde_json::json!({"action": "timeline.set_zoom", "zoom": 50.0}));
+    assert!(matches!(zoom, Err(actions::Refusal::Action(actions::ActionError::WindowsOwn { .. }))), "{zoom:?}");
+    let nobody = run(&first, 9, serde_json::json!({"action": "timeline.set_edit_cursor", "at": 1.0}));
+    assert!(matches!(nobody, Err(actions::Refusal::Session(_))), "a presence is a person's: {nobody:?}");
+}
