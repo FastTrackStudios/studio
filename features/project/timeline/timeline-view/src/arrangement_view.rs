@@ -1926,6 +1926,7 @@ pub fn ArrangementView(
                         // content directly below the ruler, not absolute
                         // — that's what lets `position:sticky` work).
                         div {
+                            "data-tcp": "",
                             style: "position:sticky; left:0; z-index:10; width:{row_w}px; overflow:hidden; \
                                     background:{crate::theme::Theme::default().chrome.surface.css()};",
                             for (kind , _ , row_height) in plan.iter().copied() {

@@ -69,8 +69,9 @@ pub fn file_name(name: &str) -> String {
 }
 
 /// The gallery's page: one section per area, a grid per theme, captions.
-/// `shots` are (shot, theme, path relative to the page).
-pub fn page(gallery: &Gallery, themes: &[&str], path: impl Fn(&str, &Shot) -> String) -> String {
+/// `path` says where each (theme, shot) picture is, relative to the page,
+/// or why there is none ("not yet: …"), which the page says in its place.
+pub fn page(gallery: &Gallery, themes: &[&str], path: impl Fn(&str, &Shot) -> Result<String, String>) -> String {
     let mut out = String::from("# Studio, in pictures\n\nEvery shot is made by `just gallery` (the shots are `apps/showcase/gallery.styx`); one shot alone: `showcase shot <name> --theme <theme>`.\n");
     let mut areas: Vec<&str> = gallery.shots.iter().map(|s| s.area.as_str()).collect();
     areas.dedup();
@@ -79,7 +80,10 @@ pub fn page(gallery: &Gallery, themes: &[&str], path: impl Fn(&str, &Shot) -> St
         for shot in gallery.shots.iter().filter(|s| s.area == area) {
             out.push_str(&format!("\n### {}\n\n| {} |\n|{}\n|", shot.name, themes.join(" | "), "---|".repeat(themes.len())));
             for theme in themes {
-                out.push_str(&format!(" ![{} ({theme})]({}) |", shot.name, path(theme, shot)));
+                match path(theme, shot) {
+                    Ok(path) => out.push_str(&format!(" ![{} ({theme})]({path}) |", shot.name)),
+                    Err(why) => out.push_str(&format!(" *{}* |", why.replace('|', "\\|"))),
+                }
             }
             out.push('\n');
         }
@@ -104,8 +108,9 @@ mod tests {
         assert!(!gallery.shots[1].is_fast());
         assert_eq!(file_name(&gallery.shots[0].name), "arrangement-with-comping-lanes");
         assert_eq!(gallery.shot("arrangement-with-comping-lanes").map(|s| s.area.as_str()), Some("arrangement"));
-        let page = page(&gallery, &["studio", "ableton"], |theme, shot| format!("{theme}/{}.png", file_name(&shot.name)));
+        let page = page(&gallery, &["studio", "ableton"], |theme, shot| if shot.is_fast() { Ok(format!("{theme}/{}.png", file_name(&shot.name))) } else { Err("not yet".into()) });
         assert!(page.contains("## Arrangement"), "{page}");
-        assert!(page.contains("![Mixer (ableton)](ableton/mixer.png)"), "{page}");
+        assert!(page.contains("![Arrangement with comping lanes (ableton)](ableton/arrangement-with-comping-lanes.png)"), "{page}");
+        assert!(page.contains("*not yet*"), "{page}");
     }
 }

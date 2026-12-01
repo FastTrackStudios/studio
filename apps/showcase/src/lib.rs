@@ -1,0 +1,109 @@
+//! Studio in pictures, fast: a gallery shot is one view mounted alone on a
+//! fixture (the view bench's shell, no engine, no session), drawn headless
+//! on the CPU in a theme's look, and cropped to a named element. A one-line
+//! edit in a view rebuilds this and the view, not the app.
+//!
+//! Shots taken from a script's moment need the whole app: those are
+//! `studio-showcase shot` (apps/studio, feature `showcase`).
+
+use std::{cell::RefCell, rc::Rc};
+
+use dioxus::prelude::*;
+use showcase_kit::{
+    chrome::{self, Look},
+    film,
+    gallery::{Gallery, Shot},
+    headless::{Headless, Picture},
+    point::{Tree, Vocabulary},
+};
+use view_fixtures::Desk;
+use view_shell::{Host, Shell, View};
+
+/// Where the gallery's shots are written down.
+pub const GALLERY: &str = include_str!("../gallery.styx");
+
+/// The gallery.
+pub fn gallery() -> Gallery {
+    Gallery::parse(GALLERY).expect("apps/showcase/gallery.styx reads")
+}
+
+/// Every name a one-view shot can be cropped to.
+pub fn vocabulary() -> Vocabulary {
+    Vocabulary::new().with_pairs("arrangement", timeline_view::POINTING).with_pairs("mixer", mixer_view::POINTING)
+}
+
+/// The size a shot is taken at unless it says.
+pub const SIZE: (u32, u32) = (1280, 800);
+
+fn now_ms() -> f64 {
+    0.0
+}
+
+#[component]
+fn Root() -> Element {
+    let look: Look = use_context();
+    let (w, h): (u32, u32) = use_context();
+    rsx! {
+        style { "html, body {{ margin: 0; padding: 0; width: 100%; height: 100%; }}" }
+        style { ".showcase-body > div {{ background: {look.backdrop} !important; }}" }
+        div { class: "showcase-body", style: "position:relative; width:{w}px; height:{h}px; overflow:hidden; background:{look.backdrop};", Shell {} }
+    }
+}
+
+/// Why a shot can't be taken here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotTaken {
+    /// It needs the app: a script's moment.
+    NeedsTheApp,
+    /// What the shot asks for doesn't exist yet: say what.
+    NotYet(String),
+}
+
+impl std::fmt::Display for NotTaken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotTaken::NeedsTheApp => f.write_str("taken from a script: `just showcase-shot <name>` (the app)"),
+            NotTaken::NotYet(what) => write!(f, "not yet: {what}"),
+        }
+    }
+}
+
+/// One view on one fixture in one look, headless.
+pub fn mount(view: View, fixture: &str, look: Look, size: (u32, u32)) -> Result<Headless, NotTaken> {
+    let fixture = view_fixtures::named(fixture).ok_or_else(|| NotTaken::NotYet(format!("no fixture named {fixture}")))?;
+    let desk = Rc::new(RefCell::new(Desk::new(fixture)));
+    let host = Host::new(desk, view, now_ms, view_shell::never);
+    let vdom = VirtualDom::new(Root).with_root_context(host).with_root_context(size).with_root_context(look);
+    Ok(Headless::new(vdom, size, 0.0))
+}
+
+/// `shot` in theme `theme`: the picture, and the tree it was cropped from.
+pub fn take(shot: &Shot, theme: &str) -> Result<(Picture, Tree), NotTaken> {
+    if !shot.is_fast() {
+        return Err(NotTaken::NeedsTheApp);
+    }
+    let look = chrome::look(theme).ok_or_else(|| NotTaken::NotYet(format!("no theme named {theme}")))?;
+    let name = shot.view.as_deref().unwrap_or("arrangement");
+    let view = View::parse(name).ok_or_else(|| NotTaken::NotYet(format!("no view named {name}")))?;
+    let size = (shot.width.unwrap_or(SIZE.0), shot.height.unwrap_or(SIZE.1));
+    let mut screen = mount(view, shot.fixture.as_deref().unwrap_or("song"), look, size)?;
+    let tree = screen.tree();
+    let picture = screen.pixels();
+    match &shot.element {
+        None => Ok((picture, tree)),
+        Some(phrase) => {
+            let element = vocabulary().element(phrase, &tree, size).map_err(|why| NotTaken::NotYet(why.to_string()))?;
+            // The tree as the crop sees it: what's inside the element only.
+            let (x, y, w, h) = element.rect;
+            let inside = Tree {
+                elements: tree
+                    .elements
+                    .iter()
+                    .filter(|e| e.rect.0 >= x && e.rect.1 >= y && e.rect.0 + e.rect.2 <= x + w + 0.5 && e.rect.1 + e.rect.3 <= y + h + 0.5)
+                    .cloned()
+                    .collect(),
+            };
+            Ok((film::crop(&picture, element.rect), inside))
+        }
+    }
+}

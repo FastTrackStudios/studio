@@ -15128,7 +15128,14 @@ dependencies = [
 name = "showcase"
 version = "0.1.0"
 dependencies = [
+ "dioxus",
+ "mixer-view",
+ "showcase-kit",
  "telemetry",
+ "timeline-view",
+ "view-fixtures",
+ "view-shell",
+ "view-test",
 ]
 
 [[package]]
