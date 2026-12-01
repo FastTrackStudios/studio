@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "A show cooked into DMX frames on the timeline (a cue list following the transport, lighting items' clips), and the allocation-free player of what's cooked"
+description = "A show worked out live: each DMX frame of a cue list (with hand takes) or of lighting items evaluated when due, allocating nothing, and the lighting tick that times it from the audio clock"
 
 [package.metadata.style]
 kind = "library"

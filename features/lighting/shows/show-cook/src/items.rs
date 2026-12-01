@@ -1,4 +1,6 @@
-//! Lighting items, cooked: what each clip contributes at every DMX frame
+//! Lighting items, one frame at a time, as the old items cook worked each
+//! out (kept as the oracle the live evaluator, `live_items`, is tested
+//! against): what each clip contributes at a DMX frame
 //! (`lighting_item::LightingItem::contributions`, the one function the
 //! view and the player both call) turned into fixture values and encoded.
 //!
@@ -33,8 +35,7 @@ use tempo_map::TempoMap;
 use time::{SampleRate, Samples, Seconds};
 
 use crate::list::shows;
-use crate::schedule::{Builder, Schedule};
-use crate::stage::{Stage, default_speeds};
+use crate::stage::Stage;
 
 /// The show's cue lists, read for the cue engine, by list id.
 pub type Lists = BTreeMap<show::CueListId, Vec<(show::CueId, Cue)>>;
@@ -229,79 +230,9 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
     universes
 }
 
-/// A track's lighting items, cooked from the start of the timeline to the
-/// end of the last one (and one frame past, at rest).
-#[must_use]
-pub fn cook_items(cook: ItemsCook<'_>, items: &[&Item]) -> Schedule {
-    let read: Vec<(&Item, LightingItem)> = items
-        .iter()
-        .filter(|item| item.kind == lighting_item::KIND)
-        .filter_map(|item| LightingItem::from_data(&item.data).map(|read| (*item, read)))
-        .collect();
-    let end = read.iter().map(|(item, _)| item.end()).fold(0.0, f64::max);
-    let until = crate::list::frames_for(end, cook.rate, cook.hz) + 1;
-    let mut builder = Builder::new(&cook.stage.table.universes(), 0, cook.rate.hz(), cook.hz);
-    let mut speeds = default_speeds();
-    for k in 0..until {
-        builder.push(&frame(cook, &read, k, &mut speeds));
-    }
-    builder.finish()
-}
-
 /// The time a contribution's content has been playing at `at`, for a
 /// clip at `clip_beats` content beats in, through the tempo there.
 #[must_use]
 pub fn elapsed(tempo: &TempoMap, at: Seconds, beats: f64) -> f64 {
     beats * 60.0 / tempo.tempo_at(at).max(1.0)
-}
-
-/// A track's lighting items, owned, for the cook thread.
-pub struct ItemsSource {
-    pub stage: std::sync::Arc<Stage>,
-    pub lists: std::sync::Arc<Lists>,
-    pub items: Vec<Item>,
-    pub tempo: TempoMap,
-    pub rate: SampleRate,
-    pub hz: u32,
-}
-
-impl crate::cooker::Source for ItemsSource {
-    fn rate(&self) -> SampleRate {
-        self.rate
-    }
-    fn hz(&self) -> u32 {
-        self.hz
-    }
-    fn universes(&self) -> Vec<u16> {
-        self.stage.table.universes()
-    }
-    /// To the end of the last item, and one frame past it, at rest.
-    fn frames(&self) -> u64 {
-        let end = self.items.iter().map(Item::end).fold(0.0, f64::max);
-        crate::list::frames_for(end, self.rate, self.hz) + 1
-    }
-    fn stateless(&self) -> bool {
-        true
-    }
-    fn play(&self) -> crate::cooker::Play<'_> {
-        let read: Vec<(&Item, LightingItem)> = self
-            .items
-            .iter()
-            .filter(|item| item.kind == lighting_item::KIND)
-            .filter_map(|item| LightingItem::from_data(&item.data).map(|read| (item, read)))
-            .collect();
-        let mut speeds = default_speeds();
-        Box::new(move |k, encode| {
-            encode.then(|| {
-                let cook = ItemsCook {
-                    stage: &self.stage,
-                    lists: &self.lists,
-                    tempo: &self.tempo,
-                    rate: self.rate,
-                    hz: self.hz,
-                };
-                frame(cook, &read, k, &mut speeds)
-            })
-        })
-    }
 }

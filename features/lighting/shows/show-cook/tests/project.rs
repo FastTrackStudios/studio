@@ -4,9 +4,11 @@
 //! does, frame for frame; and a show or patch saved before any of this
 //! still loads, carrying none.
 
-use show_cook::list::{ListCook, cook_list};
+use std::sync::Arc;
+
+use show_cook::Stage;
+use show_cook::live::{Lights, Playing};
 use show_cook::stage::venue_project;
-use show_cook::{MAX_UNIVERSES, Stage};
 use tempo_map::{TempoMap, TimeSignature};
 use time::SampleRate;
 
@@ -48,36 +50,29 @@ fn a_show_carried_in_the_project_plays_as_it_does_at_the_venue() {
         cue.at = Some(show::Position::Absolute(show::Bars::bar(1 + u32::try_from(i).unwrap())));
     }
     let tempo = TempoMap::constant(173.0, TimeSignature::COMMON);
-    let cook = |stage: &Stage| {
-        cook_list(
-            ListCook {
-                stage,
-                list: &list,
-                tempo: &tempo,
-                rate: RATE,
-                hz: 40,
-                master: 1.0,
-                song: None,
-            },
-            0,
-            600,
-        )
+    let play = |stage: &Stage| {
+        Lights::build(&Playing {
+            stage: Arc::new(stage.clone()),
+            list: Some(&list),
+            tempo: &tempo,
+            rate: RATE,
+            hz: 40,
+            master: 1.0,
+        })
     };
-    let (want, got) = (cook(&venue), cook(&project));
-    let (mut a, mut b) = ([[0; 512]; MAX_UNIVERSES], [[0; 512]; MAX_UNIVERSES]);
+    let (mut want, mut got) = (play(&venue), play(&project));
     let mut lit = 0;
     for k in 0..600 {
-        want.state_into(k, &mut a);
-        got.state_into(k, &mut b);
-        assert_eq!(a, b, "frame {k}");
-        lit += usize::from(a.iter().any(|u| u.iter().any(|l| *l > 0)));
+        let a = want.evaluate(k, 0.025).clone();
+        assert_eq!(&a, got.evaluate(k, 0.025), "frame {k}");
+        lit += usize::from(a.levels.iter().any(|u| u.iter().any(|l| *l > 0)));
     }
     assert!(lit > 500, "the show lights the room ({lit} frames)");
 
     // Without the library and the bindings (as a show opened before them),
     // the effects and roles it names don't play: the frames differ.
     let bare = Stage::from_project(&imported.patch.set_bindings(&patch::Bindings::default()).unwrap(), &imported.fixtures, &show::ShowDocument::default());
-    assert_ne!(cook(&bare).changes(300), want.changes(300));
+    assert_ne!(play(&bare).evaluate(300, 0.0).levels, play(&venue).evaluate(300, 0.0).levels);
 }
 
 #[test]

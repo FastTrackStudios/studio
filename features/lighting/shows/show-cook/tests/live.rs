@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use show_cook::list::{ListCook, ListPlayer};
 use show_cook::live::{Lights, Playing};
-use show_cook::{MAX_UNIVERSES, Stage};
+use show_cook::Stage;
+use show_cook::live::UNIVERSES;
 use song_map::{Section, SongMap};
 use tempo_map::{TempoMap, TimeSignature};
 use time::SampleRate;
@@ -97,7 +98,7 @@ fn every_frame_evaluated_live_is_the_old_runtimes() {
     }
     println!("{FRAMES} frames equal, {changing} differ from the one before");
     assert!(changing > 2_000, "the show moves ({changing} of {FRAMES})");
-    assert!(numbers.len() <= MAX_UNIVERSES);
+    assert!(numbers.len() <= UNIVERSES);
 }
 
 /// Jump to 1:00 and back to 0:20: each is the frame play-through shows.

@@ -302,6 +302,10 @@ $ time cargo test -p studio        (built)
 
 ## The show engine: lighting cooked and played (2026-12-02, rw/show-engine)
 
+(Superseded: the show is no longer cooked. See "Lighting evaluated live"
+below; this and the next two sections are the cook's numbers, kept for
+the comparison.)
+
 Measured on airlock (Apple M4, 10 cores, macOS), in the devenv shell (Rust
 1.99.1), the `dev` profile (optimised, with debug info), **with the machine
 busy**: load average 9 to 11 from other builds. Each number is one run.
@@ -396,3 +400,92 @@ list's tracking needs it) and cooking the 160 frames there. The whole
 four-minute show is recooked 7.1 s after the edit, behind it; the real-time
 side ran 50 million blocks meanwhile (parked, as fast as the test could run
 them), the longest 46 µs.
+
+## Lighting evaluated live, on a lighting tick (2026-12-03, rw/show-engine-2)
+
+Nothing is cooked ahead. The control side **builds** what plays
+(`show_cook::live::Lights` for a cue list, `live_items::ItemLights` for a
+track's lighting items: what time doesn't change, worked out once, and an
+arena sized for a frame's working memory); the **lighting tick**
+evaluates each DMX frame just before it's due by the audio clock,
+allocating nothing; the processor places each frame's changes on the
+sample it starts on.
+
+```bash
+devenv shell -- cargo test -q --release -p show-engine --test cost -- --nocapture --test-threads 1
+```
+
+Measured on airlock (M-series Mac mini), release, with other builds
+running (load average about 7): a slower machine or a busier one is
+slower, so no test asserts any of these.
+
+| rig | fixtures | build (control side) | evaluate a frame: mean | worst | arena | `process`, block of 64: mean, worst | block of 256: mean, worst |
+|---|---|---|---|---|---|---|---|
+| Bye Bye Bye at Norco (shipped profile) | 69 | 131 ms | 452 µs | 625 µs | 4,223 KiB | 0.4 µs, 11 µs | 0.5 µs, 9 µs |
+| RGBW pars, a cue a beat | 8 | 4 ms | 11 µs | 26 µs | 1,027 KiB | 0.2 µs, 2 µs | 0.3 µs, 16 µs |
+| RGBW pars, a cue a beat | 69 | 30 ms | 105 µs | 128 µs | 1,055 KiB | 0.4 µs, 13 µs | 0.5 µs, 13 µs |
+| RGBW pars, a cue a beat | 128 | 55 ms | 192 µs | 245 µs | 1,323 KiB | 0.4 µs, 10 µs | 0.5 µs, 7 µs |
+| RGBW pars, a cue a beat | 512 | 236 ms | 872 µs | 1,000 µs | 5,043 KiB | 1.4 µs, 26 µs | 1.8 µs, 26 µs |
+
+### Why a tick and not `process`
+
+At 48 kHz a block of 64 frames has 1,333 µs and a block of 256 has
+5,333 µs, for the whole graph. Evaluated inside `process`, the block
+holding a DMX frame start would spend up to 625 µs (Norco, 47 % of a
+64-frame block) or 1,000 µs (512 pars, 75 %) on the lights alone, before
+any audio, once every 19 blocks: a deadline missed as soon as the audio
+graph needs the rest. On the tick, `process` only copies bytes that are
+already worked out: at most 26 µs a block at 512 fixtures, 11 µs at Norco
+(the worst is a block with a whole frame's changes to send). The tick has
+25 ms per frame at 40 Hz; its worst frame uses 4 % of that at 512
+fixtures.
+
+The tick is timed from the audio clock, not its own: every block the
+processor says where the playhead is and on which engine sample; the tick
+evaluates the frames that start in the next block and two DMX frames
+beyond, each stamped with its timeline frame and due sample; the processor
+writes each on that sample. A cue at bar 3 lands in exactly the frame
+holding bar 3's sample, through a tempo change, in blocks of 64, 256 and
+1,024, with the tick inline and stepped between blocks
+(`show-engine/tests/downbeat.rs`). Offline renders run the tick inside the
+processor before each block reads (`ShowEngine::offline`,
+`LightingSource::offline`): the same frames every render.
+
+### What the control side rebuilds per change (Norco)
+
+```bash
+devenv shell -- cargo test -q --release -p show-engine --test cost what_each_change -- --nocapture
+```
+
+| change | what's rebuilt | control side |
+|---|---|---|
+| a cue's value | the lights, whole | 133 ms |
+| the tempo | the lights, whole | 135 ms |
+| the Song master | the lights, whole | 131 ms |
+| the DMX rate | the lights, whole | 130 ms |
+| GO by hand (first) | the hand's player | 17 ms |
+| go to a cue by hand | the hand's player | 9 ms |
+| release the hand | nothing (an empty player) | 0 ms |
+
+Every change but a hand command rebuilds the lights whole; most of the
+131 ms is sizing the arena (evaluating each cue's first frames once, on a
+copy) and landing each cue's player. The tick takes a build before the
+next frame it evaluates, so a change is in the **next frame evaluated**
+after the build is handed over (`tests/edit.rs`: an edit at 2:00 of Bye
+Bye Bye is in the first frame evaluated after it, on the wire in the next
+block's first sample). Cheaper later, if needed: the master and the DMX
+rate as messages to the tick instead of builds; a cue edit rebuilding only
+the landed players from that cue on.
+
+### No allocation, under load
+
+`show-engine/tests/no_alloc.rs`: Bye Bye Bye at Norco evaluated inside the
+processor (so every frame on the counted thread), 28,557 blocks of 256
+(152 s of show, jumping back every 10 s and stopping for a second in
+every 10) with no allocation or free, while another thread made 13 edits
+(each a whole build: cue values, the master, the DMX rate) and 40 hand
+commands (GO, go to, pause, resume, back, release), and four threads
+spun on the CPU. The loop stops on counts, not time.
+`lighting-item-player/tests/no_alloc.rs`: the same for lighting items,
+while 533 edits were built and handed over.
+

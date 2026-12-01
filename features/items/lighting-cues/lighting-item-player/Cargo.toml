@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Plays one track's lighting items as DMX on the frame: their clips' contributions cooked through the show on the control side, played on the real-time side"
+description = "Plays one track's lighting items as DMX on the frame: their clips' contributions evaluated live on a lighting tick, each frame placed on its sample"
 
 [package.metadata.style]
 kind = "impl"
@@ -21,9 +21,10 @@ transport.workspace = true
 processor.workspace = true
 dmx.workspace = true
 time.workspace = true
-architect = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
+# The allocation counter the real-time tests use.
+architect = { workspace = true, features = ["rt"] }
 timebase.workspace = true
 fixture.workspace = true
 light-show.workspace = true

@@ -159,3 +159,41 @@ fn what_live_evaluation_costs_by_fixture_count() {
         );
     }
 }
+
+/// What the control side does per kind of change on Bye Bye Bye at Norco,
+/// and how long it takes: every change to what plays rebuilds the lights
+/// whole (`Lights::build`: each cue's landed player, every recipe planned
+/// on the rig, the arena sized); a hand command works on the hand's player
+/// only. Prints the table; the tick takes the result before its next frame.
+#[test]
+fn what_each_change_rebuilds_on_norco() {
+    let tempo = TempoMap::constant(173.0, TimeSignature::COMMON);
+    let (list, sections) = bye_bye_bye();
+    let contract = |list: &CueList| light_show::contract::list_to_contract(list, CueListId(1), 1);
+    let (controller, mut desk) = Desk::with(256, 8_192, Ticking::AfterEachBlock);
+    let mut control = ShowControl::new(controller, RATE);
+    control.follow(norco(), &[contract(&list)], &tempo, &sections).unwrap();
+    control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
+    desk.at = common::seconds(60.0);
+    desk.play_to(common::seconds(61.0));
+    let mut edited = list.clone();
+    edited.cues[5].values.push(CueValue { chan: 3, attr: Attribute::Dimmer, value: 1.0 });
+    let faster = TempoMap::constant(180.0, TimeSignature::COMMON);
+    let cue = contract(&list).cues[7].id;
+    println!("| change | what's rebuilt | control side |");
+    println!("|---|---|---|");
+    let mut time = |name: &str, rebuilt: &str, change: &mut dyn FnMut(&mut ShowControl)| {
+        let started = Instant::now();
+        change(&mut control);
+        println!("| {name} | {rebuilt} | {:.0} ms |", started.elapsed().as_secs_f64() * 1e3);
+        desk.settle();
+        desk.block();
+    };
+    time("a cue's value", "the lights, whole", &mut |c| c.follow(norco(), &[contract(&edited)], &tempo, &sections).unwrap());
+    time("the tempo", "the lights, whole", &mut |c| c.follow(norco(), &[contract(&edited)], &faster, &sections).unwrap());
+    time("the Song master", "the lights, whole", &mut |c| c.command(PlayerCommand::SetMaster { class: show::Class::Song, level: 0.5 }).unwrap());
+    time("the DMX rate", "the lights, whole", &mut |c| c.command(PlayerCommand::SetRate { hz: 44 }).unwrap());
+    time("GO by hand (first)", "the hand's player", &mut |c| c.command(PlayerCommand::Go).unwrap());
+    time("go to a cue by hand", "the hand's player", &mut |c| c.command(PlayerCommand::GoTo { cue }).unwrap());
+    time("release the hand", "nothing (an empty player)", &mut |c| c.command(PlayerCommand::Release).unwrap());
+}

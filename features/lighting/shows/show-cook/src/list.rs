@@ -11,7 +11,7 @@
 //! What isn't carried: the programmer (busking), which the engine doesn't
 //! hold yet.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use dmx_encode::{OutputFrame, Universes, encode};
 use light_playback::{Class, Playbacks};
@@ -19,7 +19,6 @@ use light_show::{CueList, CuePlayer, SpeedMasters, TriggerBus};
 use tempo_map::TempoMap;
 use time::{SampleRate, Seconds};
 
-use crate::schedule::{Builder, Schedule};
 use crate::stage::{Stage, default_speeds};
 use light_show::Show;
 
@@ -138,113 +137,12 @@ impl<'a> ListPlayer<'a> {
     }
 }
 
-/// Frames `from .. until` of `cook`, played from the start of the
-/// timeline (frames before `from` are played and not encoded, so the
-/// tracking, fades and clock are as they would be).
-#[must_use]
-pub fn cook_list(cook: ListCook<'_>, from: u64, until: u64) -> Schedule {
-    let mut player = ListPlayer::new(cook);
-    let mut builder = Builder::new(&cook.stage.table.universes(), from, cook.rate.hz(), cook.hz);
-    for k in 0..until {
-        if let Some(state) = player.frame(k, k >= from) {
-            builder.push(&state);
-        }
-    }
-    builder.finish()
-}
-
 /// The number of DMX frames that cover `seconds` of timeline.
 #[must_use]
 pub fn frames_for(seconds: f64, rate: SampleRate, hz: u32) -> u64 {
     let samples = rate.samples(Seconds(seconds)).0.max(0);
     let k = u128::try_from(samples).unwrap_or(0) * u128::from(hz.max(1)) / u128::from(rate.hz());
     u64::try_from(k).unwrap_or(u64::MAX) + 1
-}
-
-/// Nothing to play: a schedule of every patched universe at its rest.
-#[must_use]
-pub fn at_rest(stage: &Stage, rate: SampleRate, hz: u32) -> Schedule {
-    let mut builder = Builder::new(&stage.table.universes(), 0, rate.hz(), hz);
-    let values: HashMap<_, _> = stage.defaults.clone();
-    let mut universes = Universes::new();
-    universes.set_channels(dmx_encode::encode_values(&stage.table, &values));
-    builder.push(&universes);
-    builder.finish()
-}
-
-/// A cue list following the transport, owned, for the cook thread.
-pub struct ListSource {
-    pub stage: std::sync::Arc<Stage>,
-    pub list: CueList,
-    pub tempo: TempoMap,
-    pub rate: SampleRate,
-    pub hz: u32,
-    pub master: f32,
-    /// How much timeline to cook, in seconds.
-    pub seconds: f64,
-    /// The song's tempo map as the cue engine reads it.
-    pub song: Option<song_map::TempoMap>,
-}
-
-impl crate::cooker::Source for ListSource {
-    fn rate(&self) -> SampleRate {
-        self.rate
-    }
-    fn hz(&self) -> u32 {
-        self.hz
-    }
-    fn universes(&self) -> Vec<u16> {
-        self.stage.table.universes()
-    }
-    fn frames(&self) -> u64 {
-        frames_for(self.seconds, self.rate, self.hz)
-    }
-    fn stateless(&self) -> bool {
-        false
-    }
-    fn play(&self) -> crate::cooker::Play<'_> {
-        let mut player = ListPlayer::new(ListCook {
-            stage: &self.stage,
-            list: &self.list,
-            tempo: &self.tempo,
-            rate: self.rate,
-            hz: self.hz,
-            master: self.master,
-            song: self.song.as_ref(),
-        });
-        Box::new(move |k, encode| player.frame(k, encode))
-    }
-}
-
-/// Every patched universe at rest, for as long as the timeline runs.
-pub struct RestSource {
-    pub stage: std::sync::Arc<Stage>,
-    pub rate: SampleRate,
-    pub hz: u32,
-    pub seconds: f64,
-}
-
-impl crate::cooker::Source for RestSource {
-    fn rate(&self) -> SampleRate {
-        self.rate
-    }
-    fn hz(&self) -> u32 {
-        self.hz
-    }
-    fn universes(&self) -> Vec<u16> {
-        self.stage.table.universes()
-    }
-    fn frames(&self) -> u64 {
-        frames_for(self.seconds, self.rate, self.hz)
-    }
-    fn stateless(&self) -> bool {
-        true
-    }
-    fn play(&self) -> crate::cooker::Play<'_> {
-        let mut universes = Universes::new();
-        universes.set_channels(dmx_encode::encode_values(&self.stage.table, &self.stage.defaults));
-        Box::new(move |_, encode| encode.then(|| universes.clone()))
-    }
 }
 
 /// The project's tempo map as the cue engine's (`song_map`): each tempo
