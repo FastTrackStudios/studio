@@ -6,7 +6,6 @@
 use dioxus::prelude::*;
 use effect_chains::EffectsAction;
 use effect_chains::Owner;
-use parameters::Normalized;
 use project::ProjectAction;
 use signal::{ChainAction, PresetAction};
 use timeline_view_model::Edit;
@@ -44,6 +43,16 @@ fn lanes(view: &Mounted) -> Vec<(String, Vec<String>)> {
     let project = view.project();
     let chain = project.effects.chain(GUITAR).expect("the rig");
     chain.lanes.iter().map(|layer| (layer.name.clone(), layer.blocks.iter().map(|block| block.id.clone()).collect())).collect()
+}
+
+/// The drive's knob (`fts:saturation`'s own face) dragged `up` pixels from
+/// its middle; what that sets it to.
+fn turn_drive(view: &mut Mounted, up: f32) -> (String, f64) {
+    let drive = saturation::parameters().into_iter().find(|parameter| parameter.name == "Drive").expect("the drive");
+    let key = signal::parameter_key(&drive.id);
+    let (x, y) = view.middle("data-knob", &key).expect("the drive's knob");
+    view.drag((x, y), (x, y - up));
+    (key, face::hardware::turned(&drive, drive.default_position(), f64::from(up)))
 }
 
 fn ids(names: &[&str]) -> Vec<String> {
@@ -100,13 +109,9 @@ fn dragging_a_block_moves_it_within_its_lane_and_into_another() {
 #[test]
 fn a_face_control_dragged_sets_that_parameter_by_its_id() {
     let mut view = opened();
-    let drive = saturation::parameters().into_iter().find(|parameter| parameter.name == "Drive").expect("the drive");
-    let key = signal::parameter_key(&drive.id);
-    let (x, y, _, _) = view.find("data-slider", &key).expect("the drive's slider");
-    view.drag((x + 10.0, y + 7.0), (x + 70.0, y + 7.0));
+    let (key, wanted) = turn_drive(&mut view, 40.0);
     let sent = sent(&mut view);
     let Some(ChainAction::SetBlockParameter { block, parameter, value, .. }) = sent.last() else { panic!("{sent:?}") };
-    let wanted = drive.plain(Normalized::new(70.0 / face::TRACK));
     assert_eq!((block.as_str(), parameter.as_str()), ("1", key.as_str()));
     assert!((value - wanted).abs() < 1e-6, "{value} against {wanted}");
     let project = view.project();
@@ -120,9 +125,7 @@ fn layers_modules_forms_and_macros() {
     press(&mut view, "data-lane-form", "Rack");
     press(&mut view, "data-group", "2");
     // A control touched, then the macro's "assign".
-    let drive = saturation::parameters().into_iter().find(|parameter| parameter.name == "Drive").unwrap();
-    let (x, y, _, _) = view.find("data-slider", &signal::parameter_key(&drive.id)).unwrap();
-    view.click((x + 30.0, y + 7.0));
+    turn_drive(&mut view, 20.0);
     press(&mut view, "data-assign", "Push");
     press(&mut view, "data-remove-layer", "Layer 4");
     let sent = sent(&mut view);
@@ -135,6 +138,13 @@ fn layers_modules_forms_and_macros() {
         ChainAction::RemoveLayer { .. } => "remove_layer",
         _ => "other",
     }).collect();
+    let names: Vec<&str> = names.into_iter().fold(Vec::new(), |mut kept, name| {
+        // A drag sends a value per step: one gesture's worth here.
+        if kept.last() != Some(&name) {
+            kept.push(name);
+        }
+        kept
+    });
     assert_eq!(names, ["add_layer", "set_layer_form", "create_module", "set_block_parameter", "assign_macro", "remove_layer"]);
     let project = view.project();
     let chain = project.effects.chain(GUITAR).unwrap();
@@ -168,12 +178,14 @@ fn selecting_a_block_shows_its_panel_face() {
 fn a_parameter_change_re_renders_that_control_only_and_a_meter_no_face() {
     let mut view = opened();
     let drive = saturation::parameters().into_iter().find(|parameter| parameter.name == "Drive").unwrap();
-    let (x, y, _, _) = view.find("data-slider", &signal::parameter_key(&drive.id)).unwrap();
+    let (x, y) = view.middle("data-knob", &signal::parameter_key(&drive.id)).unwrap();
+    view.move_to((x, y), false).down((x, y));
     let rendered = view.rendered(|view| {
-        view.click((x + 90.0, y + 7.0));
+        view.move_to((x, y - 30.0), true);
     });
     let count = |name: &str| rendered.iter().find(|(part, _)| *part == name).map_or(0, |(_, n)| *n);
-    assert_eq!((count("face"), count("control")), (1, 1), "the drive's face, and its one control: {rendered:?}");
+    assert_eq!((count("face"), count("control")), (1, 1), "the drive's face, and its one knob: {rendered:?}");
+    view.up((x, y - 30.0));
     let rendered = view.rendered(|view| {
         view.with_bench(|bench| {
             let mut levels = bench.levels;
@@ -221,9 +233,14 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
         }
     }
     let own: Vec<&str> = catalog.processors.iter().map(|processor| processor.id.as_str()).filter(|id| !generic.contains(id)).collect();
-    // In a 2U rack: the reverb's drawn space, and the Frame faces of the
-    // EQ, the compressor, the saturator, the modulation and the delay.
-    assert_eq!(own, ["fts:eq", "fts:comp", "fts:saturation", "fts:modulation", "fts:delay", "fts:reverb"], "generic: {generic:?}");
+    // In a 2U rack: the reverb's drawn space, the modulation's Frame face,
+    // and the hardware of the EQ, the compressor, the drive, the delay, the
+    // amp (and the NAM player) and the cabinet.
+    assert_eq!(
+        own,
+        ["fts:eq", "fts:comp", "fts:saturation", "fts:modulation", "fts:delay", "fts:reverb", "fts:amp-sim", "fts:cab", "fts:nam"],
+        "generic: {generic:?}"
+    );
     assert_eq!(generic.len(), catalog.processors.len() - own.len());
 }
 
@@ -236,8 +253,6 @@ fn a_mixer_strips_fx_slot_shows_the_block_in_strip_form() {
     press(&mut view, "data-fx-slot", "1");
     assert!(view.find("data-strip-face", "1").is_some(), "the drive's strip face");
     assert!(view.find("data-form", "lane").is_some(), "in the strip form");
-    let drive = saturation::parameters().into_iter().find(|parameter| parameter.name == "Drive").unwrap();
-    let (x, y, _, _) = view.find("data-slider", &signal::parameter_key(&drive.id)).expect("its slider");
-    view.click((x + 60.0, y + 7.0));
+    turn_drive(&mut view, 20.0);
     assert!(matches!(sent(&mut view).last(), Some(ChainAction::SetBlockParameter { block, .. }) if block == "1"));
 }

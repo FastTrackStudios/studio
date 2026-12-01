@@ -45,7 +45,7 @@ delay-view = { workspace = true, features = ["faces"] }
 saturation-view = { workspace = true, features = ["faces"] }
 modulation-view = { workspace = true, features = ["faces"] }
 mic-modeling-view = { workspace = true, features = ["faces"] }
-plugin-faces.workspace = true
+amp-sim-view.workspace = true
 
 [dev-dependencies]
 # The editor mounted headless in the view bench (tests/).

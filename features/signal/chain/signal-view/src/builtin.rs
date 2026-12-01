@@ -31,6 +31,7 @@ pub fn built_in() -> Vec<Processor> {
         processor("mic-modeling", mic_modeling::parameters()),
         processor("drum-trigger", drum_trigger::parameters()),
         processor("amp-sim", amp_sim::parameters()),
+        processor("cab", amp_sim::cab::parameters()),
         processor("nam", nam::parameters()),
         processor("synth", synth::parameters()),
         processor("sampler", sampler::parameters()),
@@ -56,9 +57,8 @@ pub fn catalog(hosted: Vec<Processor>) -> Catalog {
     Catalog { processors }
 }
 
-/// Every processor's faces: each `-view` crate's declaration, and the
-/// amp heads `plugin-faces` declares for the two processors with no
-/// `-view` crate (the amp model, the NAM player).
+/// Every processor's faces: each `-view` crate's declaration (the amp's
+/// and the cabinet's in `amp-sim-view`).
 pub fn registry() -> Registry {
     Registry::new()
         .with(&reverb_view::ui::forms::FACES)
@@ -68,6 +68,7 @@ pub fn registry() -> Registry {
         .with(&saturation_view::registered::FACES)
         .with(&modulation_view::registered::FACES)
         .with(&mic_modeling_view::registered::FACES)
-        .with(&plugin_faces::adapter::AMP_SIM)
-        .with(&plugin_faces::adapter::NAM)
+        .with(&amp_sim_view::AMP_SIM)
+        .with(&amp_sim_view::NAM)
+        .with(&amp_sim_view::CABINET)
 }

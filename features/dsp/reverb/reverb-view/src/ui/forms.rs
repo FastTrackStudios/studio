@@ -1,7 +1,7 @@
 //! The reverb's faces in the shared form factors (the `face` crate): its
-//! drawn space ([`SpaceFace`]) as a 2U rack unit and as its panel. Every
-//! other form factor is the generic face, from the `reverb` contract's
-//! parameters.
+//! drawn space ([`SpaceFace`]) as a 2U rack unit and as its panel; the
+//! kit's hardware ([`DESIGN`], from the `reverb` contract's parameters) as a
+//! pedal, a strip in the FX lane and a grid block.
 
 use std::collections::HashMap;
 
@@ -21,9 +21,33 @@ pub const PROCESSOR: &str = "fts:reverb";
 /// What the reverb has a face of its own for.
 pub static FACES: ProcessorFaces = ProcessorFaces {
     processor: PROCESSOR,
-    faces: &[(FormFactor::Rack { units: 2 }, space), (FormFactor::Panel, space)],
+    faces: &[
+        (FormFactor::Rack { units: 2 }, space),
+        (FormFactor::Panel, space),
+        (FormFactor::Pedal, hardware_face),
+        (FormFactor::Lane, hardware_face),
+        (FormFactor::LaneTall, hardware_face),
+        (FormFactor::Block, hardware_face),
+        (FormFactor::AmpHead, hardware_face),
+    ],
     named: &[],
 };
+
+/// How the reverb looks where its space has no room: decay, size, pre-delay,
+/// damping, tone and mix as knobs, its space as a switch.
+pub static DESIGN: face::hardware::Design = face::hardware::Design {
+    label: "Space",
+    finish: "#3b2f5c",
+    ink: "#efe9ff",
+    accent: "#b79cff",
+    knobs: &[reverb::id::DECAY, reverb::id::SIZE, reverb::id::PREDELAY, reverb::id::DAMPING, reverb::id::TONE, reverb::id::MIX],
+    switches: &[reverb::id::PROFILE],
+    display: None,
+};
+
+fn hardware_face(props: FaceProps) -> Element {
+    face::hardware::draw(props, &DESIGN)
+}
 
 /// The space, with the drag state its controls share: a face brings what
 /// it needs, so any host (a chain lane, a panel) can draw it.

@@ -48,7 +48,7 @@ pub struct PresetEntry {
 pub struct Meters(pub ReadSignal<Vec<(String, f32)>>);
 
 /// The forms a lane's form button goes round.
-pub const LANE_FORMS: [FormFactor; 5] = [FormFactor::Pedal, FormFactor::Rack { units: 2 }, FormFactor::Lane, FormFactor::Block, FormFactor::Mini];
+pub const LANE_FORMS: [FormFactor; 6] = [FormFactor::Pedal, FormFactor::AmpHead, FormFactor::Rack { units: 2 }, FormFactor::Lane, FormFactor::Block, FormFactor::Mini];
 
 /// Where a person is: the selected lane and block, the last control
 /// touched (for "assign"), a block being dragged, and replace mode.
