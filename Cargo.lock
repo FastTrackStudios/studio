@@ -15224,6 +15224,8 @@ dependencies = [
 name = "showcase"
 version = "0.1.0"
 dependencies = [
+ "chart",
+ "chart-editing",
  "chart-view",
  "dioxus",
  "facet",

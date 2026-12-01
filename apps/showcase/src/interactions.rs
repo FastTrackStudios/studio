@@ -15,6 +15,7 @@ use dioxus::prelude::*;
 use facet::Facet;
 use showcase_kit::{
     chrome::{self, Caption, Framed, Look},
+    gallery::file_name,
     headless::Headless,
     point::Vocabulary,
     runner::{self, Filming, Outcome, Room, Run, Window},
@@ -49,14 +50,65 @@ pub fn interactions() -> Interactions {
     facet_styx::from_str(INTERACTIONS).expect("apps/showcase/interactions.styx reads")
 }
 
+/// The chart's clips.
+pub const CHART_INTERACTIONS: &str = include_str!("../chart-interactions.styx");
+
+/// One view's clips: where they're written, the view they're on, the
+/// page's title, and the view's own list of gestures (a gesture with no
+/// clip is a gap on the page).
+pub struct Set {
+    /// The folder under the interactions folder ("" for the arrangement's,
+    /// written at its top as they always were).
+    pub folder: &'static str,
+    pub view: View,
+    pub title: &'static str,
+    pub file: &'static str,
+    text: &'static str,
+    pub gestures: &'static [(&'static str, &'static str)],
+}
+
+impl Set {
+    pub fn interactions(&self) -> Interactions {
+        facet_styx::from_str(self.text).unwrap_or_else(|why| panic!("apps/showcase/{} reads: {why}", self.file))
+    }
+
+    /// A clip's snapshot's name.
+    pub fn snapshot(&self, name: &str) -> String {
+        match self.folder {
+            "" => format!("interactions/{}", file_name(name)),
+            folder => format!("interactions/{folder}-{}", file_name(name)),
+        }
+    }
+}
+
+/// Every view's clips: the arrangement's, then the chart's.
+pub const SETS: [Set; 2] = [
+    Set {
+        folder: "",
+        view: View::Arrangement,
+        title: "The arrangement",
+        file: "interactions.styx",
+        text: INTERACTIONS,
+        gestures: timeline_view_model::GESTURES,
+    },
+    Set {
+        folder: "chart",
+        view: View::Chart,
+        title: "The chart",
+        file: "chart-interactions.styx",
+        text: CHART_INTERACTIONS,
+        gestures: chart_view::gesture::GESTURES,
+    },
+];
+
 impl Interaction {
-    /// As a one-client script in `theme`.
-    pub fn script(&self, theme: &str) -> Script {
+    /// As a one-client script in `theme`, on `view`.
+    pub fn script(&self, theme: &str, view: View) -> Script {
         Script {
             name: self.name.clone(),
             seconds: self.seconds,
             opens: Some(self.fixture.clone().unwrap_or_else(|| "golden".into())),
-            clients: vec![Client::new("You", theme, "Arrangement")],
+            clients: vec![Client::new("You", theme, view.name())],
             steps: self.steps.clone(),
         }
     }
@@ -98,23 +150,30 @@ pub struct Fast {
     look: Look,
     words: Vocabulary,
     refused: Option<String>,
+    view: View,
 }
 
 impl Fast {
+    /// The arrangement on `fixture`.
     pub fn open(fixture: &str, theme: &str, size: (u32, u32)) -> Result<Fast, String> {
+        Fast::open_on(View::Arrangement, fixture, theme, size)
+    }
+
+    /// `view` on `fixture`, in a showcase frame.
+    pub fn open_on(view: View, fixture: &str, theme: &str, size: (u32, u32)) -> Result<Fast, String> {
         NOW_MS.with(|now| now.set(0.0));
         let fixture = view_fixtures::named(fixture).ok_or_else(|| format!("no fixture named {fixture}"))?;
         let look = chrome::look(theme).ok_or_else(|| format!("no theme named {theme}"))?;
         let desk = Rc::new(RefCell::new(Desk::new(fixture)));
         let views = chrome::load(&look, chrome::themes_folder().as_deref())?;
-        let host = Host::new(desk.clone(), View::Arrangement, now_ms, view_shell::never).with_look(views).with_peaks(crate::golden_peaks());
+        let host = Host::new(desk.clone(), view, now_ms, view_shell::never).with_look(views).with_peaks(crate::golden_peaks());
         let bench_slot = host.bench.clone();
         let slot = Slot::default();
         let vdom = VirtualDom::new(Clip).with_root_context(host).with_root_context(look).with_root_context(slot.clone()).with_root_context(size);
         let screen = Headless::new(vdom, size, 0.0);
         let bench = bench_slot.borrow().clone().ok_or("the shell didn't make its bench")?;
         let caption = (*slot.0.borrow()).ok_or("the clip didn't make its caption")?;
-        Ok(Fast { screen, bench, desk, caption, look, words: crate::vocabulary(), refused: None })
+        Ok(Fast { screen, bench, desk, caption, look, words: crate::vocabulary(), refused: None, view })
     }
 
     /// What the gesture left: the selection, the time selection, and every
@@ -126,6 +185,30 @@ impl Fast {
         let mut items: Vec<_> = desk.project().items.all().iter().map(|item| format!("item {} on track {}: {:.3} s, {:.3} s long\n", item.id.0, item.track.0, item.position, item.length)).collect();
         items.sort();
         out.extend(items);
+        // On the chart, its bars: each bar's chord line (symbol, a push
+        // mark, the beat), its key and words; each section.
+        let page = if self.view == View::Chart { chart_editing::page(desk.project(), chart_editing::UNTITLED) } else { chart::ChartPage::default() };
+        for section in &page.sections {
+            out.push_str(&format!("section {}\n", section.name));
+            for bar in &section.bars {
+                let beat = f64::from(bar.beat_ticks().max(1));
+                let line: Vec<String> = bar
+                    .slots
+                    .iter()
+                    .filter_map(|slot| {
+                        let at = f64::from(slot.at) / beat + 1.0;
+                        match &slot.kind {
+                            chart::SlotKind::Chord { symbol, pushed } => Some(format!("{symbol}{}@{at}", if *pushed { "'" } else { "" })),
+                            chart::SlotKind::Rest => Some(format!("r@{at}")),
+                            chart::SlotKind::Hold => None,
+                        }
+                    })
+                    .collect();
+                let key = bar.key.as_deref().map(|key| format!(" key {key}")).unwrap_or_default();
+                let words = bar.lyric.as_deref().map(|words| format!(" \"{words}\"")).unwrap_or_default();
+                out.push_str(&format!("  bar {}: {}{key}{words}\n", bar.number, line.join(" ")));
+            }
+        }
         out
     }
 }
@@ -161,7 +244,7 @@ impl Window for Fast {
     }
 
     fn screenset(&self) -> String {
-        "Arrangement".into()
+        self.view.name().into()
     }
 
     fn caption(&mut self, caption: Caption) {
@@ -197,10 +280,10 @@ pub struct Filmed {
     pub unmet: Vec<String>,
 }
 
-/// `interaction` in `theme`, filmed.
-pub fn film(interaction: &Interaction, theme: &str, filming: &Filming) -> Result<Filmed, String> {
-    let script = interaction.script(theme);
-    let mut room = Fast::open(script.opens.as_deref().unwrap_or("song"), theme, (1280, 800))?;
+/// `interaction` on `view` in `theme`, filmed.
+pub fn film(interaction: &Interaction, view: View, theme: &str, filming: &Filming) -> Result<Filmed, String> {
+    let script = interaction.script(theme, view);
+    let mut room = Fast::open_on(view, script.opens.as_deref().unwrap_or("song"), theme, (1280, 800))?;
     let run = runner::run(&script, &mut room, filming).map_err(|why| why.to_string())?;
     let tree = room.screen.tree();
     let size = room.screen.size();

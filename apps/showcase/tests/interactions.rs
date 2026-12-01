@@ -4,21 +4,23 @@
 //! snapshot in `tests/snapshots/interactions/`. The gestures the view
 //! can't do yet are listed: closing one shows up here.
 
-use showcase::interactions::{done, film, interactions};
-use showcase_kit::{gallery::file_name, runner::Filming};
+use showcase::interactions::{SETS, done, film};
+use showcase_kit::runner::Filming;
 
-/// The clips that don't do what they show yet: each a gap in the view.
+/// The clips that don't do what they show yet, by view: each a gap.
 const NOT_YET: &[&str] = &[];
 
 #[test]
 fn every_clip_leaves_what_its_snapshot_says() {
     let filming = Filming { frames: false, ..Filming::default() };
     let mut not_yet = Vec::new();
-    for interaction in interactions().interactions {
-        let filmed = film(&interaction, "studio", &filming).expect("the clip runs");
-        view_test::assert_snapshot(&format!("interactions/{}", file_name(&interaction.name)), &filmed.outcome);
-        if done(&filmed).is_err() {
-            not_yet.push(interaction.name.clone());
+    for set in &SETS {
+        for interaction in set.interactions().interactions {
+            let filmed = film(&interaction, set.view, "studio", &filming).expect("the clip runs");
+            view_test::assert_snapshot(&set.snapshot(&interaction.name), &filmed.outcome);
+            if let Err(why) = done(&filmed) {
+                not_yet.push(format!("{}: {why}", interaction.name));
+            }
         }
     }
     assert_eq!(not_yet, NOT_YET, "the gestures not done yet changed: update NOT_YET (and the report)");

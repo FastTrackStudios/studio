@@ -24,6 +24,8 @@ timeline-view.workspace = true
 mixer-view.workspace = true
 midi-editor-view.workspace = true
 chart-view.workspace = true
+chart.workspace = true
+chart-editing.workspace = true
 dioxus.workspace = true
 # The golden fixture's waveforms, from its audio: the contract's in-memory
 # peak store (this app is fixtures only, no engine).

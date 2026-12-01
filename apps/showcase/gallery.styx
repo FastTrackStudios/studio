@@ -15,6 +15,8 @@ shots (
     {name "Chart", area chart, view chart, fixture lantern, width 820, height 1180}
     {name "Chart with lyrics", area chart, view chart, fixture lantern, element "the Verse heading", width 820, height 1180}
     {name "Chart on a phone", area chart, view chart, fixture lantern, width 390, height 844}
+    {name "Chart following playback", area chart, script chart, at 12.6, who Cody}
+    {name "Chart on a phone following playback", area chart, script chart, at 3.2, who Ana}
     {name "Transport and progress", area transport, view progress, fixture golden, height 360}
     {name "Three people on one project", area collaboration, script three-clients, at 7.2}
 )

@@ -4,6 +4,21 @@
 
 use chart::{ChartAction, ChartPage, PageBar, SlotKind};
 
+/// Every gesture the chart view has, and its binding: the page of clips
+/// lists them, so one with no clip is a gap anyone can see.
+pub const GESTURES: &[(&str, &str)] = &[
+    ("go to a bar", "press a beat: it's picked, and the song goes to its bar"),
+    ("type a chord", "a chord's letter with a beat picked (or the Chord tool), then Enter"),
+    ("a rest on a beat", "r or Delete with a beat picked (or the Rest tool)"),
+    ("a push", "' with a beat picked (or the Push tool)"),
+    ("add a bar", "+ with a beat picked (or the + Bar tool)"),
+    ("remove a bar", "- with a beat picked (or the − Bar tool)"),
+    ("rename a section", "double-press its heading, type, Enter"),
+    ("move a section", "drag its heading onto another's"),
+    ("a key change", "the Key tool with a beat picked, type, Enter"),
+    ("words", "double-press a bar's words (or the Words tool), type, Enter"),
+];
+
 /// Bars a row at `width` pixels: two on a phone, four on a tablet in
 /// portrait and up, eight on a wide screen.
 pub fn bars_a_row(width: f32) -> usize {
