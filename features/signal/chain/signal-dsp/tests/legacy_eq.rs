@@ -17,6 +17,17 @@
 //! `RECORD=1 cargo test -p signal-dsp --test legacy_eq -- --nocapture`
 //! prints them again (only ever to compare by eye: the constants are the
 //! old engine's and never change).
+//!
+//! **Where it's bit for bit.** The hashes were taken on x86_64 Linux and
+//! are checked there. Elsewhere each render is compared with its golden
+//! reference (`tests/golden/`, `dsp_core::golden`: bit-exact, else every
+//! window and probe within 2.5e-4 of peak, the harness's `f32` tolerance):
+//! the blocks' coefficients come from libm (`sin`, `tan`, `powf`, `tanh`,
+//! `exp`), which on macOS differs from glibc in the last bit for some
+//! inputs, and a filter or a network carries that bit on, so the hashes
+//! never matched on a Mac (the parity walk, 2026-12-01). The references
+//! were recorded on macOS; on Linux the hash pins the old engine and the
+//! references are checked within tolerance of it too.
 
 architect::rt::count_allocations!();
 
@@ -157,7 +168,8 @@ fn input() -> (Vec<f32>, Vec<f32>) {
 }
 
 /// `preset` played on the fixed input, its output's bits hashed (FNV-1a).
-fn render(preset: &Preset) -> u64 {
+/// Both channels, the left then the right.
+fn render(preset: &Preset) -> Vec<f32> {
     let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
     let options = BuildOptions {
         sample_rate: SR,
@@ -183,8 +195,14 @@ fn render(preset: &Preset) -> u64 {
     }
     controller.collect();
     assert_ne!(left, dry_left, "the EQ did something");
+    left.extend(right);
+    left
+}
+
+/// FNV-1a over the samples' bits.
+fn hash(samples: &[f32]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for sample in left.iter().chain(&right) {
+    for sample in samples {
         for byte in sample.to_bits().to_le_bytes() {
             hash ^= u64::from(byte);
             hash = hash.wrapping_mul(0x0100_0000_01b3);
@@ -193,13 +211,22 @@ fn render(preset: &Preset) -> u64 {
     hash
 }
 
+/// Whether this is where the old engine's hashes were taken.
+const HASHES_HOLD: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
+
+
 fn check(name: &str, preset: &Preset, before: u64) {
-    let now = render(preset);
+    let samples = render(preset);
+    let now = hash(&samples);
     if std::env::var_os("RECORD").is_some() {
         println!("{name}: {now:#018x}");
         return;
     }
-    assert_eq!(now, before, "{name} renders as it did with the old engine");
+    let reference = format!("legacy_eq/{}", name.replace(|c: char| !c.is_ascii_alphanumeric(), "_"));
+    dsp_core::assert_golden!(dsp_core::golden!(), &reference, &samples);
+    if HASHES_HOLD {
+        assert_eq!(now, before, "{name} renders as it did with the old engine");
+    }
 }
 
 #[test]
