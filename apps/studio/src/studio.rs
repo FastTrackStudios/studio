@@ -78,6 +78,9 @@ pub trait Recording {
     /// recorder's own copy of the project, so the recording that starts
     /// next reads it.
     fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal>;
+    /// What only the engine serves (it listens to the audio: hits, comp
+    /// analysis, quantising), run on its own copy; its answer, if any.
+    fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
 }
 
 impl Recording for studio_engine::Engine {
@@ -87,6 +90,10 @@ impl Recording for studio_engine::Engine {
 
     fn recording(&self) -> bool {
         self.recorder_state().recording()
+    }
+
+    fn serve(&self, request: Request) -> Result<Option<Value>, Refusal> {
+        self.run(request)
     }
 
     fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal> {
@@ -203,6 +210,16 @@ impl Studio {
     /// Record through `recorder` (the engine's) from now on.
     pub fn set_recorder(&mut self, recorder: std::sync::Arc<dyn Recording>) {
         self.recorder = Some(recorder);
+    }
+
+    /// Run what only the engine serves (`edit.*`, `comp_analysis.*`, or a
+    /// project edit it must have first) on the engine in this process, as
+    /// this person. Refused as not served without one.
+    pub fn serve(&self, action: Action) -> Result<Option<Value>, Refusal> {
+        match &self.recorder {
+            Some(engine) => engine.serve(Request { by: self.who.author, action }),
+            None => Err(ActionError::NotServed { name: action.name().to_string() }.into()),
+        }
     }
 
     /// Whether the engine's recorder is recording.

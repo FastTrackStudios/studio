@@ -165,7 +165,7 @@ impl ShowRoom {
             studios.push(studio);
         }
         room.pump();
-        for (n, (client, studio)) in clients.iter().zip(studios).enumerate() {
+        for (client, studio) in clients.iter().zip(studios) {
             let look = chrome::look(&client.theme).ok_or_else(|| format!("no theme named {} (the looks: studio, ableton, pro-tools)", client.theme))?;
             // The window opens in the workspace's theme: the client's pack's,
             // or the run stops and says the pack isn't here.

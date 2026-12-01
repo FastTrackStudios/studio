@@ -69,11 +69,12 @@ steps (
     {at 9.15, group drums, does key, key "r", says "record four passes, a take each (fast)"}
     {at 11.4, group drums, does key, key "r", says "stop"}
     {at 11.5, group drums, does key, key "c", says "repeat off"}
-    {at 11.7, group drums, does click, on "the hit analysis button of track Drums", says "analyse the hits"}
-    {at 12.0, group comp, does drag, on "lane 2 of track Drums at bar 1", to "lane 2 of track Drums at bar 2", says "swipe a comp area on take 2"}
-    {at 12.5, group comp, does click, on "the best comp button of track Drums", says "apply the proposed best comp"}
-    {at 12.8, group edit, does key, key "q", says "quantise to the grid"}
-    {at 13.0, group edit, does drag, on "the item Drums take 3", by "6 0", hold "alt", says "slip take 3"}
+    {at 11.7, group drums, does click, on "the hit analysis button of track Drum Kit", says "find the kit's hits"}
+    {at 12.0, group comp, does drag, on "lane 2 of track Kick at bar 1", to "lane 2 of track Kick at bar 2", lasts 0.3, says "swipe take 2 into the comp"}
+    {at 12.4, group comp, does click, on "the best comp button of track Drum Kit", says "apply the proposed best comp"}
+    {at 12.6, group edit, does click, on "the track panel of track Kick", says "select the kick", quiet true}
+    {at 12.75, group edit, does key, key "q", says "quantise the kit to the grid (q)"}
+    {at 13.0, group edit, does drag, on "the first item of track Kick", by "8 0", hold "ctrl+alt", lasts 0.3, says "slip the take that plays (ctrl+alt)"}
 
     // Automation: volume and pan drawn.
     {at 13.5, group automation, does click, on "the envelope button of track Keys", says "show Keys' envelopes"}

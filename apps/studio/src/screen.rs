@@ -517,6 +517,20 @@ impl Screen {
     /// What a binding names: a named action as it is, or a REAPER id
     /// resolved from what the window shows now.
     fn run_binding(&self, run: action_call::Call) {
+        // Quantise names no group: it's the selected track's (its folder's).
+        if run.name == "edit.quantize_events" && !run.args.contains_key("group") {
+            let project = self.platform.studio.borrow().project();
+            let selected = self.platform.studio.borrow().timeline().presence.tracks.first().copied();
+            let folder = selected.map(|track| project.tracks.get(track).and_then(|t| t.parent).filter(|_| timeline_view_model::editing_ui::inside(&project, track).is_empty()).unwrap_or(track));
+            match folder {
+                Some(folder) => self.run(timeline_view_model::editing_ui::quantise(&project, folder)),
+                None => {
+                    let mut refused = self.refused;
+                    refused.set(Some("select a drum track to quantise its kit".into()));
+                }
+            }
+            return;
+        }
         if actions::is_action(&run.name) {
             match Action::from_call(run) {
                 Ok(action) => self.run_action(action),
@@ -573,6 +587,7 @@ impl Screen {
                 }
                 return;
             }
+            Edit::Engine(asks) => return self.ask_engine(asks),
             Edit::Timeline(action) => action.into(),
             Edit::Transport(action) => action.into(),
         };
@@ -615,6 +630,38 @@ impl Screen {
             track: Some(item.track),
             tool: Tool::Pointer,
         }));
+    }
+
+    /// Asks of the engine, in order (each on its own copy, so the next sees
+    /// it): an answer proposing a best comp is applied here as one step.
+    fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
+        use timeline_view_model::editing_ui::EngineAsk;
+        for ask in asks {
+            let (action, folder) = match ask {
+                EngineAsk::Editing(action) => (Action::Editing(action), None),
+                EngineAsk::Edit(request) => (Action::Edit(request), None),
+                EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), Some(group)),
+            };
+            let answer = self.platform.studio.borrow().serve(action);
+            match answer {
+                Ok(Some(value)) => {
+                    let best = serde_json::from_value::<comping::CompAnalysisAnswer>(value).ok();
+                    if let (Some(folder), Some(comping::CompAnalysisAnswer::Best { choices, .. })) = (folder, best) {
+                        let project = self.platform.studio.borrow().project();
+                        if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
+                            self.run(edit);
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(why) => {
+                    let mut refused = self.refused;
+                    refused.set(Some(why.to_string()));
+                    return;
+                }
+            }
+        }
+        self.redraw();
     }
 
     /// The pointer over the arrangement, as the arrangement says it is

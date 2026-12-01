@@ -70,6 +70,8 @@ key-bindings.workspace = true
 key-profiles.workspace = true
 action-call.workspace = true
 item.workspace = true
+# A best comp the engine proposes, applied.
+comping.workspace = true
 # The screens.
 timeline-view.workspace = true
 # The engine's peak store, for the arrangement's waveforms.

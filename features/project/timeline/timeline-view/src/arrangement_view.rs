@@ -658,6 +658,7 @@ fn ArrangeCanvas(
                                 key: "{item.guid}",
                                 item: item.clone(),
                                 track_colour: tracks[i].color,
+                                track_name: tracks[i].name.clone(),
                                 top: track_top(i),
                                 height: row_h,
                                 pixels_per_second,
@@ -738,6 +739,7 @@ fn ArrangeCanvas(
                                             seconds: at.x / f64::from(pixels_per_second.max(f32::EPSILON)),
                                             lane_value: lane_v,
                                             add: evt.modifiers().shift(),
+                                            draw: evt.modifiers().ctrl() || evt.modifiers().meta(),
                                             client: (client.x, client.y),
                                             height: f64::from(lane_h),
                                         });
@@ -827,6 +829,9 @@ fn ArrangeCanvas(
 fn ArrangeItem(
     item: Item,
     track_colour: Option<u32>,
+    /// Its track's name (what a script names an item by: "the first item of track Kick").
+    #[props(default)]
+    track_name: String,
     top: f32,
     height: f32,
     pixels_per_second: f32,
@@ -888,6 +893,7 @@ fn ArrangeItem(
         div {
             "data-item": "{item.guid}",
             "data-item-name": "{label}",
+            "data-item-track-name": "{track_name}",
             "data-selected": "{item.selected}",
             style: "position:absolute; left:{left}px; top:{top + 1.0}px; \
                     width:{w}px; height:{box_h}px; \
@@ -1386,6 +1392,8 @@ pub fn ArrangementView(
     let mut track_held = use_signal(|| None::<track::TrackId>);
     // An envelope point taken hold of, and the press it was taken by.
     let mut point_held = use_signal(|| None::<(automation::EnvelopeId, usize, EnvelopePress)>);
+    // A line being drawn on an envelope lane (Ctrl+drag), from its press.
+    let mut draw_held = use_signal(|| None::<(automation::EnvelopeId, EnvelopePress)>);
     // An envelope lane's foot held: whose, its height, and where it was grabbed.
     let mut lane_held = use_signal(|| None::<(automation::EnvelopeId, f32, f32)>);
     // A template picked up from the browser, and where it was picked up.
@@ -1480,8 +1488,7 @@ pub fn ArrangementView(
     let outlined: Vec<(String, u16)> = others_selected.iter().map(|(item, hue)| (timeline_view_model::item_guid(*item), *hue)).collect();
     // The lanes of each track whose lanes are shown, top first, and its
     // comp's areas (lane index, start, end): drawn in its row, swiped on.
-    let shown_lanes: Vec<(track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>)> = view
-        .lanes_shown
+    let shown_lanes: Vec<(track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>)> = timeline_view_model::lanes_shown(&project, &view)
         .iter()
         .filter_map(|track| {
             let comping = project.comping(project::lanes::Owner::Track(*track));
@@ -1716,6 +1723,13 @@ pub fn ArrangementView(
                     if dy.abs() >= 1.0 {
                         run(Some(gesture::resize_lane(id, height + dy)));
                     }
+                }
+                if let Some((id, press)) = draw_held() {
+                    draw_held.set(None);
+                    let at = evt.client_coordinates();
+                    let seconds = press.seconds + (at.x - press.client.0) / f64::from(pixels_per_second.max(f32::EPSILON));
+                    let lane = press.lane_value - (at.y - press.client.1) / (press.height - 4.0).max(1.0);
+                    run(timeline_view_model::envelope::draw_line(&project_for_reorder, id, (press.seconds, press.lane_value), (seconds, lane.clamp(0.0, 1.0))));
                 }
                 if let Some((id, index, press)) = point_held() {
                     point_held.set(None);
@@ -2191,6 +2205,30 @@ pub fn ArrangementView(
                                                     }
                                                 }
                                             },
+                                            onenvelopes: {
+                                                let (id, project) = (tracks[i].id, project.clone());
+                                                move |()| {
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        run(timeline_view_model::envelope::show_envelopes(&project, track));
+                                                    }
+                                                }
+                                            },
+                                            onhits: {
+                                                let (id, project) = (tracks[i].id, project.clone());
+                                                move |()| {
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        run(Some(timeline_view_model::editing_ui::hits(&project, track)));
+                                                    }
+                                                }
+                                            },
+                                            onbestcomp: {
+                                                let id = tracks[i].id;
+                                                move |()| {
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        run(Some(timeline_view_model::editing_ui::best_comp(track)));
+                                                    }
+                                                }
+                                            },
                                             onselect: {
                                                 let id = tracks[i].id;
                                                 move |add: bool| {
@@ -2318,6 +2356,10 @@ pub fn ArrangementView(
                                     move |press: EnvelopePress| {
                                         let Some(id) = lanes.get(&press.guid).and_then(|lanes| lanes.get(press.lane)).map(|view| view.id) else { return };
                                         let pps = f64::from(pixels_per_second);
+                                        if press.draw {
+                                            draw_held.set(Some((id, press)));
+                                            return;
+                                        }
                                         match timeline_view_model::envelope::point_at(&project, id, press.seconds, press.lane_value, pps, press.height) {
                                             Some(index) => point_held.set(Some((id, index, press))),
                                             None if press.add => run(timeline_view_model::envelope::add_point(&project, id, press.seconds, press.lane_value)),
@@ -2363,6 +2405,8 @@ pub struct EnvelopePress {
     pub seconds: f64,
     pub lane_value: f64,
     pub add: bool,
+    /// Ctrl held: a line drawn from here to where it's let go.
+    pub draw: bool,
     pub client: (f64, f64),
     pub height: f64,
 }

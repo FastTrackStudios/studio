@@ -10,6 +10,10 @@ description = "What the arrangement draws, as rows built from the project and th
 kind = "library"
 
 [dependencies]
+# The editing tools asked of the engine.
+editing.workspace = true
+edit-classes-dsp.workspace = true
+serde_json.workspace = true
 # The template browser: the golden template's groups, inserted.
 golden-template.workspace = true
 track-template.workspace = true

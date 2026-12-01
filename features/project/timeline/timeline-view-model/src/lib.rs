@@ -38,6 +38,7 @@ use transport::{TransportAction, TransportError};
 
 pub mod bindings;
 pub mod drag;
+pub mod editing_ui;
 pub mod envelope;
 pub mod gesture;
 pub mod song_lanes;
@@ -391,6 +392,9 @@ pub enum Edit {
     /// gesture that touches several items asks for (a razor move splits and
     /// moves them).
     Together(Vec<ProjectAction>),
+    /// Asked of the engine, in order, on its own copy of the project: what
+    /// listens to the audio (hits found, a best comp proposed, quantising).
+    Engine(Vec<editing_ui::EngineAsk>),
     Timeline(TimelineAction),
     Transport(TransportAction),
 }
@@ -431,6 +435,10 @@ pub enum Refusal {
     Timeline(#[from] TimelineError),
     #[error(transparent)]
     Transport(#[from] TransportError),
+    /// What only the engine does (it listens to the audio) asked where
+    /// there's no engine.
+    #[error("there's no engine here to do that")]
+    NoEngine,
 }
 
 impl From<mixer_view_model::Refusal> for Refusal {
@@ -449,6 +457,7 @@ pub fn mixer_refusal(refusal: Refusal) -> mixer_view_model::Refusal {
         Refusal::Project(error) => mixer_view_model::Refusal::Project(error),
         Refusal::Timeline(error) => mixer_view_model::Refusal::Timeline(error),
         Refusal::Transport(error) => unreachable!("a mixer edit is never the transport's, yet it was refused: {error}"),
+        Refusal::NoEngine => unreachable!("a mixer edit is never asked of the engine"),
     }
 }
 
@@ -518,4 +527,23 @@ pub fn note_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
             Some((item_guid(item.id), ItemPreview::Notes(notes)))
         })
         .collect()
+}
+
+/// The tracks whose lanes are drawn: every track with two or more take
+/// lanes (recorded takes are seen where they were made), and any the view
+/// shows lanes for.
+pub fn lanes_shown(project: &ProjectState, view: &timeline::View) -> Vec<track::TrackId> {
+    let mut shown: Vec<track::TrackId> = project
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|track| project.comping(project::lanes::Owner::Track(*track)).lanes().len() >= 2)
+        .collect();
+    for track in &view.lanes_shown {
+        if !shown.contains(track) {
+            shown.push(*track);
+        }
+    }
+    shown
 }

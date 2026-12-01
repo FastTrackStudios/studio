@@ -105,8 +105,8 @@ pub fn reaper(id: &str, now: &Now) -> Option<Vec<Action>> {
         Edit::Project(action) => named(action),
         Edit::Timeline(action) => Some(action.into()),
         Edit::Transport(action) => Some(action.into()),
-        // No key asks for several at once.
-        Edit::Together(_) => None,
+        // No key asks for several at once, or of the engine.
+        Edit::Together(_) | Edit::Engine(_) => None,
     };
     Some(match id {
         // Play/stop, to the start, the edit cursor a bar back or on.
