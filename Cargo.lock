@@ -2320,6 +2320,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-midi"
+version = "0.1.0"
+dependencies = [
+ "chord-chart",
+ "keyflow-lang",
+ "midi-conventions",
+ "midi-item",
+ "spelling",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "chart-reader"
 version = "0.1.0"
 dependencies = [
