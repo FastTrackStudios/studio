@@ -13246,6 +13246,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03251193000f4bd3b042892be858ee50e8b3719f2b08e5833ac4353724632430"
 
 [[package]]
+name = "recorder"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "audio-item",
+ "comping",
+ "hound",
+ "item",
+ "midi",
+ "midi-item",
+ "mixer",
+ "processor",
+ "processor-conformance",
+ "recording",
+ "rtrb 0.4.1",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "timebase",
+ "track",
+ "transport",
+]
+
+[[package]]
 name = "recording"
 version = "0.1.0"
 dependencies = [
@@ -15303,6 +15329,7 @@ dependencies = [
  "audio-device",
  "audio-device-conformance",
  "cpal",
+ "rtrb 0.4.1",
  "time 0.1.0",
 ]
 

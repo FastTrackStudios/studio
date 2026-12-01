@@ -9,7 +9,7 @@
 use std::{io, path::Path};
 
 use audio::AudioBuffer;
-pub use audio_device::fake::Microphone;
+use audio_device::fake::Microphone;
 use audio_device::{AudioDevice, Callback, Config, DeviceError, Latency, Status};
 use time::Block;
 
