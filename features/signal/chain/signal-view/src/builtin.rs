@@ -56,7 +56,18 @@ pub fn catalog(hosted: Vec<Processor>) -> Catalog {
     Catalog { processors }
 }
 
-/// Every processor's faces: each `-view` crate's declaration.
+/// Every processor's faces: each `-view` crate's declaration, and the
+/// amp heads `plugin-faces` declares for the two processors with no
+/// `-view` crate (the amp model, the NAM player).
 pub fn registry() -> Registry {
-    Registry::new().with(&reverb_view::ui::forms::FACES)
+    Registry::new()
+        .with(&reverb_view::ui::forms::FACES)
+        .with(&dynamics_view::registered::FACES)
+        .with(&eq_view::registered::FACES)
+        .with(&delay_view::registered::FACES)
+        .with(&saturation_view::registered::FACES)
+        .with(&modulation_view::registered::FACES)
+        .with(&mic_modeling_view::registered::FACES)
+        .with(&plugin_faces::adapter::AMP_SIM)
+        .with(&plugin_faces::adapter::NAM)
 }

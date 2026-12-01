@@ -185,7 +185,7 @@ fn a_parameter_change_re_renders_that_control_only_and_a_meter_no_face() {
 
 /// A rack of one block of every processor the editor offers (built in and
 /// hosted): each drawn with a face, its own or the generic one, none
-/// missing; which used the generic, said.
+/// missing; which used the generic, said (and which didn't).
 #[test]
 fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
     let catalog = signal_view::builtin::catalog(vec![signal_view::builtin::example_hosted()]);
@@ -221,6 +221,8 @@ fn a_chain_of_every_processor_has_a_face_for_each_and_says_which_are_generic() {
         }
     }
     let own: Vec<&str> = catalog.processors.iter().map(|processor| processor.id.as_str()).filter(|id| !generic.contains(id)).collect();
-    assert_eq!(own, ["fts:reverb"], "in a 2U rack only the reverb has its own face; generic: {generic:?}");
-    assert_eq!(generic.len(), catalog.processors.len() - 1);
+    // In a 2U rack: the reverb's drawn space, and the Frame faces of the
+    // EQ, the compressor, the saturator, the modulation and the delay.
+    assert_eq!(own, ["fts:eq", "fts:comp", "fts:saturation", "fts:modulation", "fts:delay", "fts:reverb"], "generic: {generic:?}");
+    assert_eq!(generic.len(), catalog.processors.len() - own.len());
 }

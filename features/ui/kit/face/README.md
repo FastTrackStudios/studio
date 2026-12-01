@@ -38,6 +38,15 @@ generic face, from what `plugin-host` describes.
 
 ## Splitting `plugin-faces` (not done here)
 
+Checked again with the adapter in place (`plugin_faces::adapter`, which
+paints a Frame face for the registry): the leaf faces themselves (`eq`,
+`modulation`, `comp_fet`) are imported only by `lib.rs`, but each imports
+drawing helpers that live inside another processor's module, so none can
+move to its `-view` crate yet. Uses from outside the module that holds them:
+`reverb::ui` 92, `reverb::jitter` 41, `delay::parts` 46, `delay::art` 6,
+`reverb::spring` 4; and the shared modules `face` (152 files), `rigkit`
+(19), `lane` (15). Step 1 below (a kit crate for those) comes first.
+
 `plugin-faces` (one crate, 49 modules) draws `frame` scenes, not Dioxus
 elements. Its faces become `.frame` files a host plays, so even after a split
 they reach the registry through a frame player. The split would go:

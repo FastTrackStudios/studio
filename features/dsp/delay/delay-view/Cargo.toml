@@ -14,11 +14,17 @@ kind = "ui"
 # OpenSSL, which the dev shell does not carry yet.
 [features]
 default = ["delay-ui", "delay-viz"]
+# Its faces in the `face` kit's registry: the hand-made Frame faces of
+# `plugin-faces`, through its adapter (`registered::FACES`).
+faces = ["dep:face", "dep:face-form", "dep:plugin-faces"]
 delay-ui = ["dep:crossbeam-channel", "dep:dioxus", "dep:fts-audio-ui", "dep:web-time"]
 delay-viz = ["dep:blitz-dom", "blitz-dom/custom-widget", "dep:bytemuck", "bytemuck/derive", "dep:dioxus-native-dom", "dep:vello", "dep:fts-audio-ui", "fts-audio-ui/shader"]
 delay-native = ["delay-ui", "dep:plugin-core", "plugin-core/fx-delay", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-delay", "dep:theme", "dep:atomic_float", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot"]
 
 [dependencies]
+face = { workspace = true, optional = true }
+face-form = { workspace = true, optional = true }
+plugin-faces = { workspace = true, optional = true }
 # The delay's parameters and profiles: the contract, not the DSP.
 delay.workspace = true
 anyrender.workspace = true

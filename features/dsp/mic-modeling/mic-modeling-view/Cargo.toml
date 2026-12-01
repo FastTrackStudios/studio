@@ -14,9 +14,15 @@ kind = "ui"
 # OpenSSL, which the dev shell does not carry yet.
 [features]
 default = []
+# Its faces in the `face` kit's registry: the hand-made Frame faces of
+# `plugin-faces`, through its adapter (`registered::FACES`).
+faces = ["dep:face", "dep:face-form", "dep:plugin-faces"]
 mic-ui = ["dep:plugin-core", "plugin-core/fx-mic", "plugin-core/editor", "dep:dioxus", "dep:fts-audio-ui", "dep:nice-plug", "dep:nice-plug-dioxus"]
 
 [dependencies]
+face = { workspace = true, optional = true }
+face-form = { workspace = true, optional = true }
+plugin-faces = { workspace = true, optional = true }
 # The mic modeller's tables and parameters: the contract, not the DSP.
 mic-modeling.workspace = true
 # Neither the DSP nor `dsp-core`: the face reads its parameter tree from the

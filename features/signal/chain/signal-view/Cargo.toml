@@ -37,6 +37,13 @@ synth.workspace = true
 sampler.workspace = true
 # The faces each processor's view declares.
 reverb-view = { workspace = true, features = ["reverb-ui"] }
+dynamics-view = { workspace = true, features = ["faces"] }
+eq-view = { workspace = true, features = ["faces"] }
+delay-view = { workspace = true, features = ["faces"] }
+saturation-view = { workspace = true, features = ["faces"] }
+modulation-view = { workspace = true, features = ["faces"] }
+mic-modeling-view = { workspace = true, features = ["faces"] }
+plugin-faces.workspace = true
 
 [dev-dependencies]
 # The editor mounted headless in the view bench (tests/).

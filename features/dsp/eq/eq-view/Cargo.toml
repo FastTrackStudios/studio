@@ -15,6 +15,9 @@ kind = "ui"
 # whose network stack needs OpenSSL, which the dev shell does not carry yet.
 [features]
 default = ["eq-ui", "eq-graph-paint"]
+# Its faces in the `face` kit's registry: the hand-made Frame faces of
+# `plugin-faces`, through its adapter (`registered::FACES`).
+faces = ["dep:face", "dep:face-form", "dep:plugin-faces"]
 eq-ui = ["dep:dioxus", "dep:fts-audio-ui", "dep:blitz-dom", "blitz-dom/autofocus", "dep:parking_lot", "dep:web-time"]
 eq-graph-paint = []
 eq-graph = ["eq-graph-paint", "dep:components", "dep:atomic_float", "dep:blitz-traits", "dep:bytemuck", "bytemuck/derive", "dep:dioxus-native", "dep:futures-timer", "dep:fts-audio-ui", "fts-audio-ui/shader"]
@@ -22,6 +25,9 @@ eq-panel = ["dep:components", "dep:plugin-core", "plugin-core/editor", "dep:fts-
 eq-native = ["dep:plugin-core", "plugin-core/fx-eq", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/editor", "dep:theme", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:preset-browser", "preset-browser/ui", "eq-graph", "eq-panel"]
 
 [dependencies]
+face = { workspace = true, optional = true }
+face-form = { workspace = true, optional = true }
+plugin-faces = { workspace = true, optional = true }
 # The EQ's parameters, models and hardware profiles: the contract.
 eq.workspace = true
 # Kept: the graph draws the response with the EQ's own filters
