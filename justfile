@@ -48,3 +48,7 @@ studio path="" *args="":
 # The same, drawn off screen for two seconds, printing what it showed: no display, no window build
 studio-headless path="" *args="":
     cargo run -p studio --no-default-features -- {{path}} --headless {{args}}
+
+# Every package's tests, run on its own, written to TESTS.md (`-- --only a,b` reruns a few)
+tests-md *args:
+    python3 scripts/tests-md.py {{args}}

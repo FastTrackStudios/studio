@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Run every test in the workspace and write TESTS.md at the repository root.
+
+    python3 scripts/tests-md.py              # run the workspace's tests, write TESTS.md
+    python3 scripts/tests-md.py --only a,b   # rerun packages a and b, keep the rest
+    python3 scripts/tests-md.py --from-logs  # write TESTS.md from the last run's results
+
+Run it in the dev shell (`just tests-md`). It runs what CI would:
+`cargo test --workspace --all-targets --no-fail-fast` (unit, integration,
+bench and example targets, the benches in test mode) and
+`cargo test --workspace --doc --no-fail-fast`, so features are unified as in
+any workspace build. Each test binary is put to its package by the path
+cargo built it at (`--no-run --message-format=json`), each doc-test section
+by its library's name. The logs and the results are kept in
+target/tests-md/, so `--only` reruns a few packages and keeps the rest.
+
+TESTS.md says, per package, how many tests passed, failed and were ignored;
+then every failure with its first error line; then every `#[ignore]` in the
+sources with its reason, grouped by what it waits on.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LOGS = ROOT / "target" / "tests-md"
+
+TIMEOUT = 4 * 60 * 60  # seconds the whole run may take
+
+def packages():
+    meta = json.loads(subprocess.run(
+        ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+        cwd=ROOT, check=True, capture_output=True, text=True).stdout)
+    out = []
+    for p in meta["packages"]:
+        libs = [t["name"].replace("-", "_") for t in p["targets"] if set(t["kind"]) & {"lib", "rlib", "proc-macro"}]
+        rel = str(Path(p["manifest_path"]).parent.relative_to(ROOT))
+        out.append({"name": p["name"], "dir": rel, "libs": libs})
+    return sorted(out, key=lambda p: p["dir"])
+
+def run(cmd):
+    try:
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=TIMEOUT)
+        return r.stdout + r.stderr
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        return out + f"\n[tests-md] TIMED OUT after {TIMEOUT} s\n"
+
+def executables(selection):
+    """Each test binary's path, to the package it's of."""
+    out = subprocess.run(["cargo", "test", *selection, "--all-targets", "--no-run", "--message-format=json"],
+                         cwd=ROOT, capture_output=True, text=True).stdout
+    owners = {}
+    for line in out.splitlines():
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if msg.get("reason") == "compiler-artifact" and msg.get("executable"):
+            owners[os.path.basename(msg["executable"])] = msg["package_id"]
+    return owners
+
+SECTION = re.compile(r"^\s+(Running) .*\((.+?)\)\s*$|^\s+(Doc-tests) (\S+)\s*$", re.M)
+
+def sections(log):
+    """The log cut at each test binary's start: (kind, key, text)."""
+    marks = list(SECTION.finditer(log))
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(log)
+        if m.group(1):
+            yield "bin", os.path.basename(m.group(2)), log[m.start():end]
+        else:
+            yield "doc", m.group(4), log[m.start():end]
+
+def package_of_id(package_id, pkgs):
+    """`path+file:///…/dir#name@0.1.0` or `…/dir#0.1.0`: the package whose folder it is."""
+    path = package_id.split("#")[0].removeprefix("path+file://")
+    for p in pkgs:
+        if str((ROOT / p["dir"]).resolve()) == path:
+            return p["name"]
+    return None
+
+def run_tests(selection, pkgs):
+    owners = executables(selection)
+    log = "$ cargo test " + " ".join(selection) + " --all-targets --no-fail-fast\n"
+    log += run(["cargo", "test", *selection, "--all-targets", "--no-fail-fast"])
+    log += "\n$ cargo test " + " ".join(selection) + " --doc --no-fail-fast\n"
+    log += run(["cargo", "test", *selection, "--doc", "--no-fail-fast"])
+    by_lib = {lib: p["name"] for p in pkgs for lib in p["libs"]}
+    per = defaultdict(str)
+    for kind, key, text in sections(log):
+        if kind == "bin":
+            owner = owners.get(key)
+            name = package_of_id(owner, pkgs) if owner else None
+        else:
+            name = by_lib.get(key)
+        per[name or "(unknown)"] += text
+    # A target that didn't build stops the run before its section: keep the
+    # build errors under the packages they name.
+    for m in re.finditer(r"^error: could not compile `([^`]+)`.*$", log, re.M):
+        per[m.group(1)] += "\n" + m.group(0) + "\n"
+    if "[tests-md] TIMED OUT" in log:
+        per["(the run)"] += "\n[tests-md] TIMED OUT\n"
+    return log, per
+
+RESULT = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored")
+
+def parse(log):
+    passed = failed = ignored = 0
+    for m in RESULT.finditer(log):
+        passed += int(m.group(1)); failed += int(m.group(2)); ignored += int(m.group(3))
+    failures = []
+    # A test's own failure: its "---- name stdout ----" block's first panic line.
+    for m in re.finditer(r"^---- (.+?) stdout ----\n(.*?)(?=^---- |^failures:|\Z)", log, re.S | re.M):
+        name, body = m.group(1), m.group(2)
+        first = ""
+        lines = body.splitlines()
+        for i, line in enumerate(lines):
+            if "panicked at" in line:
+                message = lines[i + 1].strip() if i + 1 < len(lines) else ""
+                first = f"{line.split('panicked at', 1)[1].strip().rstrip(':')}: {message}"
+                break
+            if line.startswith("error") or "error[" in line:
+                first = line.strip(); break
+        if not first:
+            first = next((l.strip() for l in lines if l.strip()), "")
+        failures.append((name.strip(), first[:300]))
+    # A target that didn't build, or a run that timed out.
+    for m in re.finditer(r"^error: could not compile `[^`]+` \(([^)]+)\).*$", log, re.M):
+        failures.append(("(build)", f"{m.group(1)} doesn't build: {m.group(0)[7:200]}"))
+        failed += 1
+    if "[tests-md] TIMED OUT" in log:
+        failures.append(("(timeout)", f"the run took more than {TIMEOUT} s"))
+        failed += 1
+    return passed, failed, ignored, failures
+
+# `#[ignore]` and `#[ignore = "..."]`, and the test it's on.
+IGNORE = re.compile(r'#\[ignore(?:\s*=\s*"((?:[^"\\]|\\.)*)")?\s*\]')
+FN = re.compile(r"\bfn\s+(\w+)")
+
+GROUPS = [
+    ("needs private or large data (a corpus, media, a library not in the repo)", r"corpus|media|private|commercial|not redistributable|library|samples? (on|in)|kontakt|\.nki|dataset|recording|fixture.*(missing|absent|not in)|local file|user's|home|~/|on disk|download|weights|model"),
+    ("needs a device (audio, MIDI, display, a GPU)", r"device|hardware|sound ?card|audio (output|interface)|midi (port|device)|display|window|gpu|wayland|x11|screen"),
+    ("needs the reference renders or the old engine", r"reference|old engine|6985ad98f|renders?"),
+    ("needs the network or a server", r"network|server|http|internet|online|socket"),
+    ("a speed, a benchmark or a long run: run on purpose", r"speed|bench|perf|baseline|slow|long|minutes|seconds|stress|soak|wall clock|timing|release"),
+    ("waits on something not built yet", r"wait|until|not (yet )?(built|implemented|ported|served)|todo|later|pending|blocked|missing"),
+]
+
+def ignores():
+    found = []
+    for dirpath, dirnames, files in os.walk(ROOT):
+        rel = Path(dirpath).relative_to(ROOT)
+        if rel.parts and rel.parts[0] in ("target", ".git", "spikes", "node_modules", ".devenv", ".direnv"):
+            dirnames[:] = []; continue
+        for f in files:
+            if not f.endswith(".rs"):
+                continue
+            path = Path(dirpath) / f
+            text = path.read_text(errors="replace")
+            for m in IGNORE.finditer(text):
+                line_start = text.rfind("\n", 0, m.start()) + 1
+                if text[line_start:m.start()].lstrip().startswith("//"):
+                    continue  # the words in a comment, not the attribute
+                line = text.count("\n", 0, m.start()) + 1
+                after = FN.search(text, m.end())
+                name = after.group(1) if after else "?"
+                found.append((str(path.relative_to(ROOT)), line, name, (m.group(1) or "").replace('\\"', '"')))
+    return found
+
+def group_of(reason):
+    if not reason.strip():
+        return "no reason given"
+    low = reason.lower()
+    for title, pattern in GROUPS:
+        if re.search(pattern, low):
+            return title
+    return "other"
+
+def write(results, pkgs):
+    total = [0, 0, 0]
+    lines = ["# Tests", "",
+             "Generated by `scripts/tests-md.py` (`just tests-md`): every package's tests, run on their own "
+             "(`cargo test -p <package> --all-targets --no-fail-fast`, then `--doc` for a library). Don't edit by hand.", ""]
+    rows = []
+    for p in pkgs:
+        r = results.get(p["name"])
+        if r is None:
+            continue
+        passed, failed, ignored, _ = r
+        total[0] += passed; total[1] += failed; total[2] += ignored
+        rows.append(f"| `{p['name']}` | `{p['dir']}` | {passed} | {failed} | {ignored} |")
+    lines += [f"**{len(rows)} packages; {total[0]} passed, {total[1]} failed, {total[2]} ignored.**", "",
+              "## By package", "", "| package | folder | passed | failed | ignored |", "|---|---|---|---|---|"] + rows
+    lines += ["", "## Failures", ""]
+    any_failure = False
+    for p in pkgs:
+        r = results.get(p["name"])
+        if not r or not r[3]:
+            continue
+        any_failure = True
+        lines.append(f"### `{p['name']}`")
+        lines.append("")
+        for name, first in r[3]:
+            lines.append(f"- `{name}`: {first.replace('|', '/')}")
+        lines.append("")
+    if not any_failure:
+        lines += ["None.", ""]
+    found = ignores()
+    by_group = defaultdict(list)
+    for item in found:
+        by_group[group_of(item[3])].append(item)
+    lines += ["## Ignored tests, by why", "", f"{len(found)} `#[ignore]`s in the sources.", ""]
+    order = [g for g, _ in GROUPS] + ["other", "no reason given"]
+    for group in order:
+        items = by_group.get(group)
+        if not items:
+            continue
+        lines += [f"### {group} ({len(items)})", ""]
+        for path, line, name, reason in sorted(items):
+            lines.append(f"- `{path}:{line}` `{name}`: {reason or '(no reason)'}")
+        lines.append("")
+    (ROOT / "TESTS.md").write_text("\n".join(lines).rstrip() + "\n")
+    print(f"TESTS.md: {len(rows)} packages, {total[0]} passed, {total[1]} failed, {total[2]} ignored")
+
+def main():
+    args = sys.argv[1:]
+    only = args[args.index("--only") + 1].split(",") if "--only" in args else None
+    LOGS.mkdir(parents=True, exist_ok=True)
+    pkgs = packages()
+    saved = LOGS / "results.json"
+    results = json.loads(saved.read_text()) if saved.exists() else {}
+    if "--from-logs" not in args:
+        selection = ["--workspace"] if only is None else [x for name in only for x in ("-p", name)]
+        print("running", " ".join(selection), flush=True)
+        log, per = run_tests(selection, pkgs)
+        (LOGS / ("workspace.log" if only is None else "only.log")).write_text(log)
+        if only is None:
+            results = {}
+        else:
+            for name in only:
+                results.pop(name, None)
+        for name, text in per.items():
+            (LOGS / f"{name}.log").write_text(text)
+            results[name] = parse(text)
+        saved.write_text(json.dumps(results))
+    write({k: tuple(v) for k, v in results.items()}, pkgs)
+
+if __name__ == "__main__":
+    main()
