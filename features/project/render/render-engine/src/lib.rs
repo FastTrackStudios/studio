@@ -21,6 +21,7 @@
 //! What it can't do yet is [`WAITING`], each with what it waits on.
 
 pub mod files;
+pub mod hits;
 pub mod measure;
 
 use std::{
@@ -40,11 +41,6 @@ use track::TrackId;
 /// The listening names this engine doesn't answer yet, each with what it
 /// waits on. Every other `listen.*` name is answered.
 pub const WAITING: &[(&str, &str)] = &[
-    (
-        "listen.listen_hits",
-        "a drum piece's averaged hits and mic offsets (old engine-listen listen.rs) aren't ported: they wait on the editing engine's events as the piece's hits and the analysis libraries' hit windows",
-    ),
-    ("listen.align_mics", "the alignment search (delay, polarity, all-pass sections over the hits) isn't ported, and waits on listen_hits"),
     ("listen.measure_sections", "how much of a section is sung needs to know which tracks are sung, which the song doesn't say yet"),
     ("listen.open_live_tap", "a live tap copies a point out of the audio thread while the song plays; the graph has no tap points yet"),
     ("listen.close_live_tap", "a live tap copies a point out of the audio thread while the song plays; the graph has no tap points yet"),
@@ -249,6 +245,47 @@ impl RenderEngine {
     }
 }
 
+/// The stretch every hit's window lies in.
+fn hits_span(hits: &[f64], pre: f64, post: f64) -> Span {
+    let first = hits.iter().copied().fold(f64::INFINITY, f64::min);
+    let last = hits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    Span::new((first - pre - 0.01).max(0.0), last + post + 0.01)
+}
+
+fn averages_power(x: &[Vec<f64>]) -> f64 {
+    x.iter().flatten().map(|s| s * s).sum::<f64>() / x.iter().map(Vec::len).sum::<usize>().max(1) as f64
+}
+
+fn db(power: f64) -> f64 {
+    if power > 0.0 { 10.0 * power.log10() } else { render::SILENCE }
+}
+
+impl RenderEngine {
+    /// A piece's mics: those asked, else every track in its sum's folder.
+    fn mics(&self, sum: TrackId, asked: &std::collections::BTreeSet<TrackId>) -> Result<Vec<TrackId>, ListenError> {
+        self.has(sum)?;
+        let song = self.mix.song();
+        let mics: Vec<TrackId> = if asked.is_empty() {
+            song.tracks.all().iter().filter(|t| t.parent == Some(sum)).map(|t| t.id).collect()
+        } else {
+            asked.iter().copied().collect()
+        };
+        for mic in &mics {
+            self.has(*mic)?;
+        }
+        if mics.is_empty() {
+            return Err(ListenError::NoSuchTrack { track: sum });
+        }
+        Ok(mics)
+    }
+
+    /// `point` heard over `span`, cut into a window around each hit.
+    fn windows(&self, point: Point, span: Span, at: &[f64], pre: f64, post: f64) -> Result<hits::Windows, ListenError> {
+        let (stereo, _) = self.heard(&Hears::Point { point }, span, false)?;
+        Ok(hits::windows(&stereo, self.mix.rate(), span.from, at, pre, post))
+    }
+}
+
 /// Interleaved stereo at `from` frames a second as `to`, `frames` long.
 fn resampled(samples: &[f32], from: u32, to: u32, frames: usize) -> Result<Vec<f32>, ListenError> {
     if from == to {
@@ -322,12 +359,77 @@ impl Listening for RenderEngine {
 
     fn listen_hits(&self, request: ListenHits) -> Result<HitsHeard, ListenError> {
         request.check()?;
-        Err(not_yet("listen.listen_hits"))
+        let started = Instant::now();
+        let (pre, post) = (hits::pre_s(&request), hits::post_s(&request.hits, request.window_ms));
+        let mics = self.mics(request.sum, &request.mics)?;
+        let span = hits_span(&request.hits, pre, post);
+        let sum = self.windows(Point { track: request.sum, at: Tap::PreFx }, span, &request.hits, pre, post)?;
+        let windows: Vec<hits::Windows> = mics
+            .iter()
+            .map(|mic| self.windows(Point { track: *mic, at: request.at.clone() }, span, &request.hits, pre, post))
+            .collect::<Result<_, _>>()?;
+        let averages: Vec<Vec<f64>> = windows.iter().map(hits::Windows::average).collect();
+        let reference = request.reference.and_then(|r| mics.iter().position(|m| *m == r)).unwrap_or(0);
+        let rate = self.mix.rate();
+        let figures = hits::mic_figures(&averages, reference, rate, sum.pre);
+        let sum_power = averages_power(&[sum.average()]);
+        let mics_power: f64 = averages.iter().map(|a| averages_power(std::slice::from_ref(a))).sum();
+        let ms = |samples: i32| f64::from(samples) * 1000.0 / f64::from(rate);
+        Ok(HitsHeard {
+            bands_hz: render::Bands::Octave.centres(),
+            sum: hits::averaged(&sum),
+            coherence: (db(sum_power), db(mics_power), db(sum_power) - db(mics_power)),
+            mics: mics
+                .iter()
+                .zip(&windows)
+                .zip(figures)
+                .map(|((track, windows), (lag, clear, inverted, correlation, against_rest, without_db, share))| render::MicHit {
+                    track: *track,
+                    hit: hits::averaged(windows),
+                    offset_samples: lag,
+                    offset_ms: ms(lag),
+                    offset_clear: clear,
+                    inverted,
+                    correlation,
+                    against_rest,
+                    without_db,
+                    share,
+                })
+                .collect(),
+            rendered: how(Answered::Rendered, mics.len() as u32 + 1, 0, span.seconds(), started),
+        })
     }
 
     fn align_mics(&self, request: AlignMics) -> Result<Alignment, ListenError> {
         request.check()?;
-        Err(not_yet("listen.align_mics"))
+        let started = Instant::now();
+        let mics = self.mics(request.sum, &request.mics)?;
+        let (pre, post) = (render::HIT_PRE_MS / 1000.0, hits::post_s(&request.hits, None));
+        let span = hits_span(&request.hits, pre, post);
+        let averages: Vec<Vec<f64>> = mics
+            .iter()
+            .map(|mic| self.windows(Point::post_fader(*mic), span, &request.hits, pre, post).map(|w| w.average()))
+            .collect::<Result<_, _>>()?;
+        let reference = request.reference.and_then(|r| mics.iter().position(|m| *m == r)).unwrap_or(0);
+        let rate = self.mix.rate();
+        // The most of the sum first, the reference left where it is.
+        let mut order: Vec<usize> = (0..mics.len()).filter(|k| *k != reference).collect();
+        order.sort_by(|a, b| averages_power(std::slice::from_ref(&averages[*b])).total_cmp(&averages_power(std::slice::from_ref(&averages[*a]))));
+        let pre_samples = (pre * f64::from(rate)) as usize;
+        let (fixes, predicted) = hits::align(&averages, &order, rate, pre_samples, &request);
+        Ok(Alignment {
+            mics: fixes
+                .into_iter()
+                .map(|(k, now, candidates, chosen)| render::MicAlignment {
+                    track: mics[k],
+                    now,
+                    candidates,
+                    chosen,
+                })
+                .collect(),
+            predicted,
+            rendered: how(Answered::Rendered, mics.len() as u32, 0, span.seconds(), started),
+        })
     }
 
     fn measure_mix(&self, request: MeasureMix) -> Result<Measured, ListenError> {

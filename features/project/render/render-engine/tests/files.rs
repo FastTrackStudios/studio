@@ -264,3 +264,73 @@ fn a_listen_is_kept_until_the_song_changes_and_the_same_render_twice_nulls() {
     let (a, b) = (render("a"), render("b"));
     assert!(a.iter().zip(&b).all(|(x, y)| x - y == 0.0) && a.iter().any(|s| *s != 0.0));
 }
+
+/// A sum (track 1) of two mics: track 3 hears track 2's strokes 24 samples
+/// later, turned over.
+fn piece(dir: &Path) -> (Arc<Tones>, Vec<f64>) {
+    let hits: Vec<f64> = (0..8).map(|n| 0.5 + n as f64 * 0.25).collect();
+    let mut close = vec![0.0_f32; 2 * 3 * RATE as usize];
+    for (n, at) in hits.iter().enumerate() {
+        let one = tone(180.0, 0.6, *at, 0.15, 3.0);
+        close.iter_mut().zip(one).for_each(|(c, s)| *c += s);
+        // A stick's click: a millisecond of noise on the attack.
+        let start = 2 * (*at * f64::from(RATE)) as usize;
+        let mut state = 0x9e37_79b9_u64 + n as u64;
+        for k in 0..96 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            close[start + k] += ((state >> 40) as f32 / (1u64 << 23) as f32 - 1.0) * 0.5 * (1.0 - k as f32 / 96.0);
+        }
+    }
+    let far: Vec<f32> = (0..close.len()).map(|i| i.checked_sub(48).map_or(0.0, |j| -close[j] * 0.7)).collect();
+    let sum: Vec<f32> = close.iter().zip(&far).map(|(a, b)| a + b).collect();
+    let mut folder = Track::new(TrackId(1), "Piece");
+    folder.parent = None;
+    let mut near = Track::new(TrackId(2), "Near");
+    near.parent = Some(TrackId(1));
+    let mut away = Track::new(TrackId(3), "Far");
+    away.parent = Some(TrackId(1));
+    (Tones::new(vec![(folder, sum), (near, close), (away, far)], Marks::default(), &dir.display().to_string()), hits)
+}
+
+#[test]
+fn a_piece_s_hits_say_each_mic_s_offset_and_its_alignment_puts_it_right() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tones, hits) = piece(dir.path());
+    let engine = RenderEngine::new(tones);
+    let heard = engine
+        .listen_hits(render::ListenHits {
+            sum: TrackId(1),
+            mics: Default::default(),
+            reference: Some(TrackId(2)),
+            hits: hits.clone(),
+            at: render::Tap::PostFader,
+            window_pre_ms: 10.0,
+            window_ms: None,
+            exact: true,
+        })
+        .unwrap();
+    let far = heard.mics.iter().find(|m| m.track == TrackId(3)).unwrap();
+    assert_eq!((far.offset_samples, far.inverted, far.offset_clear), (24, true, true), "{far:?}");
+    assert!(far.against_rest < 0.0, "it pulls against the near mic");
+    assert!(heard.coherence.2 < 0.0, "the two cancel in the sum");
+    let aligned = engine
+        .align_mics(render::AlignMics {
+            sum: TrackId(1),
+            mics: Default::default(),
+            reference: Some(TrackId(2)),
+            hits,
+            max_ms: 1.0,
+            invert: true,
+            allpass: true,
+            exact: true,
+        })
+        .unwrap();
+    let fix = aligned.mics[0].chosen.clone().expect("a fix gains");
+    // Moved back by about its 24 samples (within 0.1 dB of the best, the
+    // smaller move wins: `choose_fix`), and turned over.
+    assert_eq!((aligned.mics[0].track, fix.invert), (TrackId(3), true), "{fix:?}");
+    assert!((-24..=-20).contains(&fix.delay_samples), "{fix:?}");
+    assert!(aligned.predicted.level > 3.0, "the sum is fuller: {:?}", aligned.predicted);
+}
