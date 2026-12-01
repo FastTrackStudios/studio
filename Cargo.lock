@@ -2327,6 +2327,7 @@ name = "chart-midi"
 version = "0.1.0"
 dependencies = [
  "chord-chart",
+ "item",
  "keyflow-lang",
  "midi-conventions",
  "midi-item",

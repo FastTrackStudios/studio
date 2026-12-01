@@ -20,3 +20,6 @@ midi-conventions.workspace = true
 spelling.workspace = true
 thiserror.workspace = true
 
+
+[dev-dependencies]
+item.workspace = true
