@@ -10,6 +10,8 @@ description = "Every action of every contract under one type: a stable name for 
 kind = "contract"
 
 [dependencies]
+# A video capture's refusals.
+video-decoder.workspace = true
 action-call.workspace = true
 # Every contract with actions: the dispatch type gathers them all.
 transport.workspace = true

@@ -111,3 +111,61 @@ pub mod card {
         }
     }
 }
+
+/// Writing a video file: what a recording leaves. Called on a writer
+/// thread, never the audio or graph thread.
+pub mod writer {
+    use alloc::{boxed::Box, string::String, sync::Arc};
+
+    use media::MediaId;
+    use serde::{Deserialize, Serialize};
+    use video::FrameRate;
+
+    /// Why a file couldn't be written.
+    #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+    #[serde(tag = "error", rename_all = "snake_case")]
+    pub enum EncodeError {
+        /// No encoder on this platform (yet): what it would take.
+        #[error("no video encoder here: {why}")]
+        NotAvailable { why: String },
+        #[error("{} couldn't be written: {why}", file.0)]
+        Failed { file: MediaId, why: String },
+    }
+
+    /// Makes video files.
+    pub trait VideoEncoder: Send + Sync {
+        /// A new file `file` (relative to the folder, or absolute) of
+        /// `width × height` frames at `rate`, to be written frame by frame.
+        fn create(&self, file: &MediaId, width: u32, height: u32, rate: FrameRate) -> Result<Box<dyn VideoFileWriter>, EncodeError>;
+
+        /// Where relative files go from now on: the project's folder.
+        fn set_folder(&self, folder: &str);
+    }
+
+    /// An encoder, shared.
+    pub type VideoEncoderRef = Arc<dyn VideoEncoder>;
+
+    /// Why a capture action couldn't be done: the recording's rules, the
+    /// device, or the file.
+    #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+    #[serde(tag = "refused", rename_all = "snake_case")]
+    pub enum CaptureError {
+        #[error(transparent)]
+        Record { error: video_item::RecordError },
+        #[error(transparent)]
+        Device { error: video_device::VideoDeviceError },
+        #[error(transparent)]
+        Encode { error: EncodeError },
+    }
+
+    /// One file being written, by one thread.
+    pub trait VideoFileWriter: Send {
+        /// The next frame, RGBA rows top first (`width × height × 4`
+        /// bytes), written `1 + repeat` times: a late frame fills the
+        /// slots before it.
+        fn write(&mut self, rgba: &[u8], repeat: u64) -> Result<(), EncodeError>;
+
+        /// Finish the file: how many frames it holds.
+        fn finish(self: Box<Self>) -> Result<u64, EncodeError>;
+    }
+}

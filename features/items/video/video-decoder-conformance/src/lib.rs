@@ -6,7 +6,7 @@
 
 use media::MediaId;
 use video::FramePool;
-use video_decoder::{DecodeError, FrameReader, VideoDecoder, card};
+use video_decoder::{DecodeError, FrameReader, VideoDecoder, card, writer::VideoEncoder};
 
 /// The frame a read wrote, by the colour in its middle.
 fn number(pool: &FramePool, reader: &mut dyn FrameReader, frame: u64) -> Result<u64, DecodeError> {
@@ -56,9 +56,58 @@ pub fn a_reader_goes_where_its_asked<D: VideoDecoder>(new: impl Fn() -> (D, Medi
     assert_eq!(number(&pool, reader.as_mut(), 7), Ok(7));
 }
 
+/// A folder of its own for one promise, removed when dropped.
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new() -> Folder {
+        // layout:allow(static) a count of folders made, so each promise's is its own
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("video-writer-conformance-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&path).expect("a temporary folder");
+        Folder(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        // Ours, made above; failing to tidy up leaves one small file.
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A writer takes frames, each written once and again as many times as it
+/// repeats, and its finished file holds them all.
+pub fn frames_written_and_repeated_are_all_in_the_file<E: VideoEncoder>(new: impl Fn() -> E) {
+    let folder = Folder::new();
+    let encoder = new();
+    encoder.set_folder(&folder.0.to_string_lossy());
+    let mut file = encoder.create(&MediaId::from("written.mov"), 32, 18, video::FrameRate::PAL).expect("a file");
+    for frame in 0..10_u64 {
+        let colour = card::numbered(frame).to_be_bytes();
+        let pixels: Vec<u8> = (0..32 * 18).flat_map(|_| colour).collect();
+        file.write(&pixels, if frame == 4 { 2 } else { 0 }).expect("a frame");
+    }
+    assert_eq!(file.finish(), Ok(12), "ten frames, one written three times");
+    assert!(folder.0.join("written.mov").is_file(), "where it was asked for");
+}
+
 /// Each promise is a test in the crate that calls this.
 #[macro_export]
 macro_rules! suite {
+    (writer: $new:expr) => {
+        /// The video writer's promises (`video-decoder-conformance`), one test each.
+        #[allow(unused_imports)]
+        mod conformance {
+            use super::*;
+
+            #[test]
+            fn frames_written_and_repeated_are_all_in_the_file() {
+                $crate::frames_written_and_repeated_are_all_in_the_file($new);
+            }
+        }
+    };
     ($new:expr) => {
         /// The video decoder's promises (`video-decoder-conformance`), one test each.
         #[allow(unused_imports)]

@@ -12,6 +12,8 @@ kind = "contract"
 [dependencies]
 video.workspace = true
 video-item.workspace = true
+# What a capture refusal can come from.
+video-device.workspace = true
 media.workspace = true
 serde.workspace = true
 thiserror.workspace = true
