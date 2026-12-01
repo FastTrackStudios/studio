@@ -2303,13 +2303,20 @@ version = "0.1.0"
 dependencies = [
  "chart-reader",
  "chord-chart",
+ "color-palette",
+ "item",
  "keyflow-lang",
+ "lyrics",
  "marker",
+ "midi-conventions",
+ "midi-item",
  "project",
  "song-chart",
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
+ "track",
 ]
 
 [[package]]
@@ -2320,6 +2327,7 @@ dependencies = [
  "keyflow-lang",
  "marker",
  "song-chart",
+ "song-key",
  "tempo-map",
  "time 0.1.0",
 ]
@@ -4791,6 +4799,7 @@ dependencies = [
  "comping",
  "comping-dsp",
  "edit-classes-dsp",
+ "edit-plan-dsp",
  "editing",
  "editing-conformance",
  "event-dsp",
@@ -4799,6 +4808,7 @@ dependencies = [
  "jobs",
  "jobs-fake",
  "media",
+ "midi-conventions",
  "midi-item",
  "placement-dsp",
  "quantize-dsp",
@@ -4807,6 +4817,7 @@ dependencies = [
  "slip-dsp",
  "tempo-map",
  "time 0.1.0",
+ "timebase",
  "track",
 ]
 
@@ -16040,6 +16051,7 @@ dependencies = [
  "signal-dsp",
  "signal-engine",
  "song",
+ "song-key",
  "sound-card",
  "streaming-store",
  "strip-fader",

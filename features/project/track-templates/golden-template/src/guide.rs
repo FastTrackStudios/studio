@@ -33,12 +33,16 @@ pub const SHAKER: &str = "Shaker";
 /// (`guide/mod.rs:69` `GUIDE_FOLDER_ORDER`).
 const ORDER: [&str; 7] = ["Click", SHAKER, "Count", "Guide", "Click Audio", "Guide Audio", "Count Audio"];
 
-/// The track a role's items go on.
-fn track_name(role: Role) -> &'static str {
+/// The track a role's items go on; none for the chart's or the lyrics',
+/// which are never the guide's (they're on the Keyflow folder's CHORD and
+/// Lyrics tracks; the chart's chord notes would sound as clicks under the
+/// guide's instrument).
+fn track_name(role: Role) -> Option<&'static str> {
     match role {
-        Role::Click => "Click",
-        Role::Count => "Count",
-        Role::Guide | Role::Chart => "Guide",
+        Role::Click => Some("Click"),
+        Role::Count => Some("Count"),
+        Role::Guide => Some("Guide"),
+        Role::Chart | Role::Lyrics => None,
     }
 }
 
@@ -186,7 +190,8 @@ pub(crate) fn add(work: &mut Work) -> Result<(), PrepareError> {
         }
     }
     for each in &written {
-        let id = generated_track(work, folder, track_name(each.role))?;
+        let Some(name) = track_name(each.role) else { continue };
+        let id = generated_track(work, folder, name)?;
         write(work, id, each)?;
     }
     if work.state.mixer.strip(folder).gain == 1.0 {

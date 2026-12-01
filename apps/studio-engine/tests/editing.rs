@@ -62,7 +62,7 @@ fn write(path: &Path, samples: &[f32]) {
 }
 
 /// An engine holding a kit (kick, snare, overhead; a kick-notes track
-/// outside the group) of strokes a few ms off their sixteenths, in WAV
+/// and the drum MIDI outside the group) of strokes a few ms off their sixteenths, in WAV
 /// files in `dir`, as edit group 1 with the drums preset. Gives the
 /// strokes' lines, kick first.
 fn kit(dir: &Path) -> (Engine, Vec<f64>) {
@@ -95,6 +95,22 @@ fn kit(dir: &Path) -> (Engine, Vec<f64>) {
             track: Track::new(TrackId(4), "Kick Notes"),
         })))
         .unwrap();
+    // The part as written: each stroke on its line, the kick on 36 and the
+    // snare on 38, on the track the editing engine finds by its name.
+    engine
+        .execute(EngineAction::Project(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(5), "Drum MIDI"),
+        })))
+        .unwrap();
+    let mut written = midi_item::MidiItem::new();
+    for (n, line) in lines.iter().enumerate() {
+        // 120 a minute: two quarter notes a second.
+        let start = (line * 2.0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
+        let pitch = if n % 2 == 0 { 36 } else { 38 };
+        written.notes.insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, 240, pitch, 100));
+    }
+    let item = written.item(item::ItemId(5), TrackId(5), 0.0, 9.0);
+    engine.execute(EngineAction::Project(ProjectAction::Item(ItemAction::AddItem { item }))).unwrap();
     let mut drums = EditGroup::new(GROUP, "Drums", edit_classes_dsp::presets::drums());
     drums.tracks = vec![
         GroupTrack::new(TrackId(1), [ClassLabel::new("Kick")]),
@@ -177,7 +193,8 @@ fn sample(name: &str, kick: &str) -> Option<Value> {
         "edit.remove_span" => json!({"span": {"from": 2.0, "to": 2.4}}),
         "edit.events_to_notes" => json!({"track": 4}),
         "edit.bench" => json!({"from": "events"}),
-        "edit_read.events" | "edit_read.audit" | "edit_read.slices" | "edit_read.review" | "edit_read.groove" | "edit_read.notes_in_step" => json!({}),
+        "edit_read.events" | "edit_read.audit" | "edit_read.slices" | "edit_read.review" | "edit_read.groove" => json!({}),
+        "edit_read.notes_in_step" => json!({"track": 4}),
         "edit_read.note_map" | "edit_read.settings" | "edit_read.detect_settings" | "edit_read.zones" | "edit_read.change_list" => json!({}),
         "edit_read.explain" => json!({"id": kick}),
         "edit_read.bars" => json!({"from_bar": 1, "to_bar": 4}),

@@ -34,10 +34,11 @@ argument becomes `EditOutcome::mark`, a restore point the host sets first. A
 | `DRUMS_FIX` | `EditRequest::Fix` | `fixes: [Move {at, to: Address/Seconds/Ms, class}, Remove {at}, Delete {at}]` |
 | `DRUMS_FUNDAMENTAL` | `EditQuery::Fundamental` | `class`, `key` (the trigger track), `sources` (the close mics). The band comes from the drums preset: Kick 35–110 Hz, Snare 120–330 Hz, Tom n 55–300 Hz; or pass `band_hz` |
 | `DRUMS_GROOVE` | `EditQuery::Groove` | `where` (sections or spans), `triplets` |
-| `DRUMS_HITS_CHECK` | `EditQuery::NotesInStep` | `span` |
+| `DRUMS_HITS_CHECK` | `EditQuery::NotesInStep` | `track` (the view to check: old Studio found `Drum Hits` by name), `span` |
 | `DRUMS_HITS_MIDI` | `EditRequest::EventsToNotes` | `track` (the old `Drum Hits` track). Notes come from the drums preset: kick 36, snare 38, toms 45/47/41/43. Each old per-piece `Sample` track is one more call with `classes: [that class]` |
 | `DRUMS_LEVEL` | `EditRequest::Level` | `classes` (old `pieces`), `consistency` (none: the preset's kick 75, snare 60, toms 50), `range_db` (6), `whole_song`. Its result is `LevelChange`s; see "not expressible" |
-| `DRUMS_PLAN` | `EditRequest::Plan` | `where`, `settings` (`grid_hint`, `anchors` with `class: "Snare"`, `lock_runs`, `prefer`, `plan_fills`), `apply`. Planned by `edit-plan-dsp` with its drums plan preset |
+| `DRUMS_PLAN` | `EditRequest::Plan` | `where`, `settings` (`grid_hint`, `anchors` with `class: "Snare"`, `lock_runs`, `prefer`, `plan_fills`), `apply`. Planned by `edit-plan-dsp` with its drums plan preset; the plan is the outcome's `report.plan` (old `targets`/`detail` columns are its fields) |
+| `DRUMS_REFERENCE` | `EditQuery::WrittenNotes` | `written: {class}` (old `piece`) or `{note}` (old `pitch`), `span`, `page` (256 a page; old `offset`/`limit`). The drum MIDI is the track named for the group's material and MIDI (`Drum MIDI`); old `track` isn't taken |
 | `DRUMS_REFERENCE_MAP` | `EditQuery::NoteMap` (read); `EditingAction::SetNoteMap` (`set`, `clear`) | `set: {"Kick": 24}`, 0 takes one out |
 | `DRUMS_REMOVE` | `EditRequest::RemoveSpan` | `span` (old `from`/`to`), `tracks` (old Trig paths → track ids; empty = the whole group) |
 | `DRUMS_REQUANTIZE` | `EditRequest::Requantize` | `plan` (kept with `EditingAction::SetPlan`; none uses the last), `keep_manual` |

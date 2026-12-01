@@ -497,14 +497,23 @@ fn is_separated_record(work: &Work) -> bool {
     stems >= rule.at_least as usize
         && leaves.iter().all(|t| {
             let top = work.path(t.id).first().cloned().unwrap_or_default();
-            stem(&t.name) || top.eq_ignore_ascii_case("Guide") || top.eq_ignore_ascii_case("Reference")
+            stem(&t.name) || top.eq_ignore_ascii_case("Guide") || top.eq_ignore_ascii_case("Reference") || top.eq_ignore_ascii_case(KEYFLOW)
         })
 }
+
+/// The chart's folder (`chart_apply::midi::FOLDER`, old Studio's
+/// `keyflow/scaffold.rs:83`): left where it is by filing, and nothing in it
+/// mixed (the template's `referenced`), so the chart's MIDI never reaches
+/// an instrument: its chord notes (octave 4) are the guide instrument's
+/// click notes, and filed anywhere with one they'd sound. Not music of the
+/// record either (a separated record is its stems, the Guide, the
+/// references and this).
+pub const KEYFLOW: &str = "Keyflow";
 
 /// 1. Every top-level track filed into the golden template.
 pub(crate) fn file(work: &mut Work) -> Result<(), PrepareError> {
     let template = work.golden.template()?;
-    let incoming = work.children(None);
+    let incoming: Vec<TrackId> = work.children(None).into_iter().filter(|id| !work.track(*id).name.trim().eq_ignore_ascii_case(KEYFLOW)).collect();
     let state = work.state.clone();
     let song = Song {
         tracks: &state.tracks,

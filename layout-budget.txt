@@ -72,7 +72,7 @@
   14 dynamics-dsp
    0 dynamics-view
    6 edit-classes-dsp
-   0 edit-plan-dsp
+   4 edit-plan-dsp
   42 editing
    2 editing-conformance
    3 editing-engine
@@ -142,7 +142,7 @@
    3 loopback-carrier
    7 loro-project
    1 lyric-alignment
-   1 lyrics
+   5 lyrics
    0 lyrics-view
    4 mackie-control
    9 macro-modulation
@@ -159,12 +159,12 @@
    3 mic-modeling-engine
    0 mic-modeling-view
   20 midi
-   8 midi-conventions
+  10 midi-conventions
    7 midi-device
    2 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-  16 midi-item
+  17 midi-item
    3 midi-item-document
    3 midi-item-player
    3 midi-ports
@@ -279,7 +279,7 @@
    4 slip-dsp
    9 song
   33 song-chart
-  37 song-key
+  38 song-key
   10 song-map
    3 sound-card
    1 sound-space

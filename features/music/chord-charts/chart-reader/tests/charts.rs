@@ -2,7 +2,7 @@
 //! passes as the next bars along) or generated from its sections and tempo
 //! map, which Keyflow reads back as the same sections and bars.
 
-use chart_reader::{generated, shown, written};
+use chart_reader::{Heard, Song, generated, shown, written};
 use marker::{MarkId, Region};
 use song_chart::{ChartSource, SongChart};
 use tempo_map::{TempoMap, TempoPoint, TimeSignature};
@@ -46,11 +46,17 @@ fn region(id: u64, start: f64, end: f64, name: &str) -> Region {
     Region::new(MarkId(id), start, end, name)
 }
 
+/// A song of `regions` on `tempo`, with no key and no notes.
+fn song<'a>(regions: &'a [Region], tempo: &'a TempoMap) -> Song<'a> {
+    Song { title: "Song", regions, tempo, key: None, notes: &[] }
+}
+
 #[test]
 fn a_song_nobody_charted_shows_its_sections_bars_and_reads_back() {
     // 120 in 4/4: 2 s bars. Two bars before the intro, a gap after it.
     let regions = [region(1, 4.0, 12.0, "Intro"), region(2, 16.0, 32.0, "Verse 1"), region(3, 32.0, 36.0, "Tag (big)")];
-    let read = shown("Song", &SongChart::default(), &regions, &TempoMap::default());
+    let tempo = TempoMap::default();
+    let read = shown(&SongChart::default(), &song(&regions, &tempo));
     assert_eq!((read.summary.source, read.summary.count_in), (ChartSource::Generated, 2));
     let sections: Vec<(&str, i32, u32)> = read.summary.sections.iter().map(|s| (s.name.as_str(), s.first_bar, s.bars)).collect();
     assert_eq!(sections, [("Intro", 1, 4), ("", 5, 2), ("Verse 1", 7, 8), ("Tag (big)", 15, 2)]);
@@ -71,7 +77,7 @@ fn a_meter_change_is_written_where_the_tempo_map_has_one() {
     three.signature = Some(TimeSignature::new(3, 4));
     let tempo = TempoMap::from_points(120.0, TimeSignature::COMMON, [three]);
     let regions = [region(1, 0.0, 8.0, "Verse"), region(2, 8.0, 14.0, "Chorus")];
-    let read = generated("Song", &regions, &tempo);
+    let read = generated(&song(&regions, &tempo));
     assert!(read.summary.text.contains("T3/4 s4 s4 s4"), "{}", read.summary.text);
     let bars: Vec<u32> = read.summary.sections.iter().map(|s| s.bars).collect();
     assert_eq!(bars, [4, 4]);
@@ -84,6 +90,49 @@ fn a_meter_change_is_written_where_the_tempo_map_has_one() {
 #[test]
 fn a_chart_with_no_sections_shows_the_generated_one() {
     let chart = SongChart { text: Some("Just a title\n".into()) };
-    let read = shown("Song", &chart, &[region(1, 0.0, 4.0, "Intro")], &TempoMap::default());
+    let (regions, tempo) = ([region(1, 0.0, 4.0, "Intro")], TempoMap::default());
+    let read = shown(&chart, &song(&regions, &tempo));
     assert_eq!(read.summary.source, ChartSource::Generated);
+}
+
+/// A chord's notes from `start` to `end` quarters.
+fn chord(pitches: &[u8], start: f64, end: f64) -> Vec<Heard> {
+    pitches.iter().map(|&pitch| Heard { start, end, pitch, velocity: 90 }).collect()
+}
+
+/// The generated chart's bar lines, after its header and section line.
+fn bar_lines(text: &str) -> Vec<&str> {
+    text.lines().skip_while(|l| !l.starts_with("VERSE")).skip(1).filter(|l| !l.is_empty()).collect()
+}
+
+#[test]
+fn a_song_s_notes_give_its_chart_chords_per_bar() {
+    // 120 in 4/4 (4 quarters a bar), a verse of four bars: C, G, then Am
+    // and F sharing bar 3 (F held through bar 4), bar 4 starting nothing.
+    let notes: Vec<Heard> = [chord(&[60, 64, 67], 0.0, 4.0), chord(&[55, 59, 62], 4.0, 8.0), chord(&[57, 60, 64], 8.0, 10.0), chord(&[53, 57, 60], 10.0, 16.0)].concat();
+    let (regions, tempo) = ([region(1, 0.0, 8.0, "Verse")], TempoMap::default());
+    let read = generated(&Song { notes: &notes, key: Some(song_key::Key::major(0)), ..song(&regions, &tempo) });
+    assert_eq!(bar_lines(&read.summary.text), ["C", "G", "Am F |", "F"], "{}", read.summary.text);
+    assert!(read.summary.text.contains("120bpm 4/4 #C"), "the key in the header: {}", read.summary.text);
+    // Keyflow reads it back: one section of four bars, the chords in them.
+    let again = written("Song", &read.summary.text).unwrap_or_else(|why| panic!("{why}\n{}", read.summary.text));
+    assert_eq!(again.bars.len(), 4);
+    let chart = keyflow_lang::text::chart::parse_chart(&read.summary.text).unwrap();
+    let symbols: Vec<Vec<String>> = chart.sections[0].measures().iter().map(|m| m.chords.iter().map(|c| c.full_symbol.clone()).collect()).collect();
+    assert_eq!(symbols, [vec!["C"], vec!["G"], vec!["Am", "F"], vec!["F"]]);
+}
+
+#[test]
+fn the_parts_together_make_the_chord_and_the_key_spells_it() {
+    // A bass's Eb under a pad's G and Bb: one Eb chord between them,
+    // spelt Eb in Eb (not D#), as an orchestra's parts would sound it.
+    let notes: Vec<Heard> = [chord(&[39], 0.0, 4.0), chord(&[67, 70], 0.0, 4.0)].concat();
+    let (regions, tempo) = ([region(1, 0.0, 2.0, "Intro")], TempoMap::default());
+    let read = generated(&Song { notes: &notes, key: Some(song_key::Key::major(3)), ..song(&regions, &tempo) });
+    assert!(read.summary.text.contains("#Eb"), "{}", read.summary.text);
+    let line = read.summary.text.lines().last().unwrap();
+    assert_eq!(line, "Eb", "{}", read.summary.text);
+    // With no notes, a bar is slashes, as before.
+    let bare = generated(&song(&regions, &tempo));
+    assert_eq!(bare.summary.text.lines().last(), Some("s4 s4 s4 s4"));
 }

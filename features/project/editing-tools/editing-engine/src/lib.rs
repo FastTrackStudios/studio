@@ -16,6 +16,10 @@
 //!   lane (`slicing-dsp`), so the group stays phase-locked.
 //! - **Quantizing** ([`quantize`]): each moment's target from the settings,
 //!   zones, plan and the tempo map's grid (`quantize-dsp` for locked runs).
+//! - **The written part** ([`written`]): the song's MIDI of what the
+//!   player meant, found by name, read through the learned and hand note
+//!   map; the reads against it, the groove, the planner (`edit-plan-dsp`),
+//!   fills found and grid zones from it.
 //! - Leveling (`event-dsp`), notes from events, key notes where a key
 //!   track heard nothing, ids renewed from takes.
 //!
@@ -31,6 +35,7 @@ pub mod comps;
 pub mod cut;
 pub mod detect;
 pub mod quantize;
+pub mod written;
 
 use std::{collections::BTreeMap, time::Instant};
 
@@ -51,17 +56,10 @@ use crate::cut::{Base, Ids};
 
 /// The action names this engine doesn't work out yet, each with what it
 /// waits on. Every other `edit.*` and `edit_read.*` name is served.
-pub const WAITING: &[(&str, &str)] = &[
-    ("edit.plan", "the planner (edit-plan-dsp) plans against the written part and the song's bar lines, and an edit group holds no written part yet"),
-    ("edit.grid_from_notes", "it reads the written part (a MIDI reference), which an edit group doesn't hold yet"),
-    ("edit.find_zones", "the fill finder (quantize-dsp fills) compares each bar with the written part and the section's groove, which an edit group doesn't hold yet"),
-    ("edit.stretch", "a stretch draws the slices either side of an event with stretch markers; the hybrid slip-or-stretch plan (placement-dsp hybrid) isn't wired to item stretch markers yet"),
-    ("edit_read.review", "it reads every event against the written part, which an edit group doesn't hold yet"),
-    ("edit_read.compare", "it compares a class's events with its written notes, which an edit group doesn't hold yet"),
-    ("edit_read.groove", "the groove read (quantize-dsp groove) needs the song's sections as bars and the written part"),
-    ("edit_read.written_notes", "no edit group says which track holds its written part (the song's drum MIDI), and the song an edit reads has no MIDI notes yet"),
-    ("edit_read.notes_in_step", "it compares the MIDI written from the events with the events, and nothing records which MIDI item an earlier events_to_notes wrote"),
-];
+pub const WAITING: &[(&str, &str)] = &[(
+    "edit.stretch",
+    "a stretch plays the slices either side of an event at rates other than 1, and the audio item player leaves an item at any rate but 1 silent (audio-item-player: 'until stretch'); the stretch around an event (old daw-view/src/stretch.rs:99 stretch_around) isn't ported either",
+)];
 
 /// Why a name in [`WAITING`] waits.
 #[must_use]
@@ -411,9 +409,20 @@ impl EditingEngine {
                     }
                 }
             }
-            EditRequest::Plan { .. } => return Err(not_yet("edit.plan")),
-            EditRequest::GridFromNotes { .. } => return Err(not_yet("edit.grid_from_notes")),
-            EditRequest::FindZones { .. } => return Err(not_yet("edit.find_zones")),
+            EditRequest::Plan { place, settings, apply, .. } => {
+                let (request, plan) = written::plan(song, &group, place, settings)?;
+                work.step()?;
+                let mut outcome = if *apply {
+                    cut::cut(song, &group, &group.settings, &written::decisions(&plan), Base::Now, &mut ids)?
+                } else {
+                    EditOutcome::default()
+                };
+                outcome.report.events = request.hits.len() as u32;
+                outcome.report.plan = Some(plan);
+                outcome
+            }
+            EditRequest::GridFromNotes { span, .. } => written::grid_from_notes(song, &group, *span)?,
+            EditRequest::FindZones { span, .. } => written::find_zones(song, &group, *span),
             EditRequest::Stretch { .. } => return Err(not_yet("edit.stretch")),
         };
         if !outcome.notes.is_empty() {
@@ -542,11 +551,17 @@ impl Editor for EditingEngine {
                 band_hz,
                 ..
             } => Ok(EditAnswer::Fundamental(detect::fundamental(&self.media, &song, &group(id)?, &class, &sources, band_hz)?)),
-            EditQuery::Review { .. } => Err(not_yet("edit_read.review")),
-            EditQuery::Compare { .. } => Err(not_yet("edit_read.compare")),
-            EditQuery::Groove { .. } => Err(not_yet("edit_read.groove")),
-            EditQuery::NotesInStep { .. } => Err(not_yet("edit_read.notes_in_step")),
-            EditQuery::WrittenNotes { .. } => Err(not_yet("edit_read.written_notes")),
+            EditQuery::Review { group: id, place, fills, limit } => written::review(&song, &group(id)?, &place, fills, limit),
+            EditQuery::Compare {
+                group: id,
+                class,
+                span,
+                window_ms,
+                limit,
+            } => written::compare(&song, &group(id)?, &class, span, window_ms, limit),
+            EditQuery::Groove { group: id, place, triplets } => written::groove(&song, &group(id)?, &place, triplets),
+            EditQuery::NotesInStep { group: id, track, span } => Ok(written::notes_in_step(&song, &group(id)?, track, span)),
+            EditQuery::WrittenNotes { group: id, written: which, span, page } => written::written_notes(&song, &group(id)?, &which, span, page),
             _ => unreachable!("the document answers every other read"),
         }
     }

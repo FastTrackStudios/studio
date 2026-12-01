@@ -1254,8 +1254,10 @@ mix {
             @fx{effect "FTS Comp", on false}
         )
         not-groups ("drum kit" process fx sum rehearsal "vox fx" delay verb pitch)
-        /// What isn't mixed: anything under these.
-        referenced (references guide "mix bus")
+        /// What isn't mixed: anything under these. Keyflow (the chart's
+        /// MIDI) wasn't in old Studio's list, which gave its folder a bus
+        /// chain (bypassed); it holds no sound to mix.
+        referenced (references guide "mix bus" keyflow)
     }
 
     /// The colour of a drum part: Drums' red, lighter or darker by the part

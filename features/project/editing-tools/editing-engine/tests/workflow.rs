@@ -660,29 +660,34 @@ fn explain_and_fundamental_hear_the_tracks() {
     assert!((hz - 60.0).abs() <= 1.0, "the kick rings at 60 Hz, heard {hz} in the preset's band {:?}", fundamental.band_hz);
 }
 
+/// The planner on a kit with no written part: every stroke planned to its
+/// line (none written, so none by a note), and with `apply` the plan cut
+/// into the edit lanes as an apply. The stretch still waits, and says on
+/// what.
 #[test]
-fn what_waits_says_what_it_waits_on() {
+fn a_plan_is_made_without_a_written_part_and_applied() {
     let (song, _, _, engine) = prepared();
-    let waits = [
-        engine.edit(song.clone(), EditRequest::Plan {
-            group: GROUP,
-            place: Where::everywhere(),
-            settings: editing::plan::Settings::default(),
-            apply: false,
-        }),
-        engine.edit(song.clone(), EditRequest::FindZones { group: GROUP, span: None }),
-        engine.edit(song.clone(), EditRequest::GridFromNotes { group: GROUP, span: None }),
-    ];
-    for refused in waits {
-        assert!(matches!(&refused, Err(editing::RequestError::NotYet { why }) if !why.is_empty()), "{refused:?}");
-    }
-    let read = engine.read(song, editing::EditQuery::Groove {
+    let plan = |apply| EditRequest::Plan {
         group: GROUP,
         place: Where::everywhere(),
-        triplets: false,
+        settings: editing::plan::Settings::default(),
+        apply,
+    };
+    let looked = engine.edit(song.clone(), plan(false)).unwrap();
+    let planned = looked.report.plan.clone().expect("the plan is the answer");
+    assert_eq!(planned.hits.len(), 14, "every stroke planned");
+    assert!(planned.hits.iter().all(|h| h.reason != editing::plan::Reason::Midi), "no stroke goes to a written note: none is written");
+    assert!(looked.items.is_empty(), "a plan alone cuts nothing");
+    let (_, applied, _) = run(&engine, &song, plan(true));
+    assert!(!applied.items.is_empty() && applied.report.plan.is_some(), "applied: {:?}", applied.report);
+
+    let stretch = engine.edit(song.clone(), EditRequest::Stretch {
+        group: GROUP,
+        id: first_kick(&song).id,
+        to: editing::Shift::By { ms: 2.0 },
     });
-    assert!(matches!(read, Err(editing::RequestError::NotYet { .. })));
-    assert_eq!(editing_engine::WAITING.len(), 9);
+    assert!(matches!(&stretch, Err(editing::RequestError::NotYet { why }) if why.contains("audio item player")), "{stretch:?}");
+    assert_eq!(editing_engine::WAITING.len(), 1);
 }
 
 /// Jobs that ask every job to stop as soon as it starts.

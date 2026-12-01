@@ -30,13 +30,15 @@ pub enum Role {
     /// The chart's chords: [`chart`] notes, chord symbols and sections as
     /// text events, and the chart's source in [`chart::SOURCE`].
     Chart,
+    /// The song's sung lines: [`lyrics`] events, no notes.
+    Lyrics,
 }
 
 /// The item data field that holds a MIDI item's [`Role`].
 pub const ROLE: &str = "role";
 
 impl Role {
-    const ALL: [(Role, &'static str); 4] = [(Role::Click, "click"), (Role::Count, "count"), (Role::Guide, "guide"), (Role::Chart, "chart")];
+    const ALL: [(Role, &'static str); 5] = [(Role::Click, "click"), (Role::Count, "count"), (Role::Guide, "guide"), (Role::Chart, "chart"), (Role::Lyrics, "lyrics")];
 
     pub fn name(self) -> &'static str {
         Role::ALL.iter().find(|(role, _)| *role == self).expect("every role is listed").1
@@ -277,6 +279,51 @@ pub mod chart {
     }
 }
 
+/// A song's lyrics as MIDI: a lyric text event where each line starts,
+/// an empty one where a gap (an instrumental, a breath) ends the line
+/// before it; a line lasts until the next event, or the item's end. Old
+/// Studio kept a line as an empty item labelled with its text on the
+/// Keyflow folder's Lyrics track (`engine-domain/src/lyrics.rs:15`
+/// `stamp_lines` at `6985ad98f`); an item here has no label, and a lyric
+/// event is what a MIDI file says a sung line with.
+pub mod lyrics {
+    use super::*;
+
+    /// A line starting at `at` ticks.
+    pub fn line(at: i64, text: &str) -> Event {
+        Event {
+            at,
+            body: Body::Text {
+                kind: TextKind::Lyric,
+                text: text.into(),
+            },
+        }
+    }
+
+    /// The end of the line before, at `at` ticks, with no line after it.
+    pub fn gap(at: i64) -> Event {
+        line(at, "")
+    }
+
+    /// The lines `events` hold, `(start, end, text)` in ticks, in time
+    /// order, the last held to `end`.
+    pub fn lines<'a>(events: impl IntoIterator<Item = &'a Event>, end: i64) -> Vec<(i64, i64, String)> {
+        let mut said: Vec<(i64, &str)> = events
+            .into_iter()
+            .filter_map(|event| match &event.body {
+                Body::Text { kind: TextKind::Lyric, text } => Some((event.at, text.as_str())),
+                _ => None,
+            })
+            .collect();
+        said.sort_by_key(|(at, _)| *at);
+        said.iter()
+            .enumerate()
+            .filter(|(_, (_, text))| !text.is_empty())
+            .map(|(k, (at, text))| (*at, said.get(k + 1).map_or(end, |next| next.0), (*text).to_string()))
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,12 +362,12 @@ mod tests {
     fn a_role_reads_back_from_item_data() {
         let mut data = KindData::new();
         assert_eq!(Role::of(&data), None);
-        for role in [Role::Click, Role::Count, Role::Guide, Role::Chart] {
+        for role in [Role::Click, Role::Count, Role::Guide, Role::Chart, Role::Lyrics] {
             role.write_into(&mut data);
             assert_eq!(Role::of(&data), Some(role));
         }
         let content = midi_item::MidiItem::new().write_into(&data);
-        assert_eq!(Role::of(&content), Some(Role::Chart), "a MIDI item's content leaves its role alone");
+        assert_eq!(Role::of(&content), Some(Role::Lyrics), "a MIDI item's content leaves its role alone");
     }
 
     #[test]
@@ -334,5 +381,14 @@ mod tests {
         assert_eq!(chart::key_name(&name), Some("Eb major"));
         assert_eq!(chart::key_name(&chart::symbol(0, "Ebmaj7")), None);
         assert_eq!(chart::section(0, "VS").body, Body::Text { kind: TextKind::Marker, text: "VS".into() });
+    }
+
+    #[test]
+    fn lyrics_read_back_as_their_lines_and_gaps() {
+        let events = [lyrics::line(0, "Amazing grace"), lyrics::line(960, "How sweet the sound"), lyrics::gap(1920), lyrics::line(3840, "That saved")];
+        assert_eq!(
+            lyrics::lines(&events, 4800),
+            [(0, 960, "Amazing grace".into()), (960, 1920, "How sweet the sound".into()), (3840, 4800, "That saved".into())]
+        );
     }
 }

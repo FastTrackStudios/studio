@@ -67,19 +67,13 @@ fn proved(by: &str) -> bool {
 /// its full name where its contract's others are served), and the engine
 /// each waits on.
 const WAITS_ON: &[(&str, &str)] = &[
-    // An offline render exists; a block's analysis needs the block in the project.
-    ("analysis", "a block's offline analysis (signal-dsp's offline renderer)"),
-    // The editing engine serves the rest of edit and edit_read; these wait
-    // (editing_engine::WAITING says each one's reason).
-    ("edit.plan", "the written part in an edit group (the editing engine's planner, fills, grid zones, reviews)"),
-    ("edit.grid_from_notes", "the written part in an edit group (the editing engine's planner, fills, grid zones, reviews)"),
-    ("edit.find_zones", "the written part in an edit group (the editing engine's planner, fills, grid zones, reviews)"),
-    ("edit_read.review", "the written part in an edit group (the editing engine's planner, fills, grid zones, reviews)"),
-    ("edit_read.compare", "the written part in an edit group (the editing engine's planner, fills, grid zones, reviews)"),
-    ("edit_read.groove", "the written part in an edit group (the editing engine's planner, fills, grid zones, reviews)"),
-    ("edit_read.written_notes", "the written part in an edit group (the editing engine's planner, fills, grid zones, reviews)"),
-    ("edit_read.notes_in_step", "the written part in an edit group (the editing engine's planner, fills, grid zones, reviews)"),
-    ("edit.stretch", "item stretch markers from an edit (the editing engine's stretch)"),
+    // A block's analysis reads the audio arriving at it, and nothing taps a
+    // block inside Signal yet (mixdown.rs: "a block inside Signal isn't
+    // tapped yet"); signal-dsp's level and align analyses are there.
+    ("analysis", "the audio arriving at a block inside Signal, rendered offline (a block tap), for a block's offline analysis"),
+    // The editing engine serves the rest of edit and edit_read; this waits
+    // (editing_engine::WAITING says its reason).
+    ("edit.stretch", "a player of items at a rate other than 1 (the audio item player leaves them silent), for the editing engine's stretch"),
     ("timeline", "a window (its view, held by a front end)"),
     ("arrangement", "a window (its view, held by a front end)"),
     ("workspace", "a window (its view, held by a front end)"),
@@ -88,7 +82,7 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("read.resolve_span", "a window (its view, held by a front end)"),
     // The render engine serves the rest of listen; these wait
     // (render_engine::WAITING says each one's reason).
-    ("listen.measure_sections", "which tracks are sung (render engine: a section's sung part)"),
+    ("listen.measure_sections", "which tracks are sung: the song says no track's part (render engine: a section's sung part)"),
     ("video_capture", "a video capture device"),
     // The performer is a set player too; until it's served as one,
     // perform.* is the way in.

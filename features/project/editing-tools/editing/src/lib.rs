@@ -370,6 +370,20 @@ impl EditGroup {
         self.note_map.get(class).copied().or_else(|| self.preset.class(class)?.note)
     }
 
+    /// Every class with a written note, and its note: the preset's, with
+    /// the hand's over them (a note the hand gives one class is no other
+    /// class's). What [`EditQuery::NoteMap`] answers and what the written
+    /// part is read through.
+    #[must_use]
+    pub fn written_notes(&self) -> BTreeMap<ClassLabel, u8> {
+        let mut map: BTreeMap<ClassLabel, u8> = self.preset.classes.iter().filter_map(|c| Some((c.label.clone(), c.note?))).collect();
+        for (class, note) in &self.note_map {
+            map.retain(|_, n| n != note);
+            map.insert(class.clone(), *note);
+        }
+        map
+    }
+
     fn event_mut(&mut self, id: &EventId) -> Result<&mut Event, EditingError> {
         self.events
             .iter_mut()

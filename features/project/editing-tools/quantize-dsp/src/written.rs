@@ -179,6 +179,72 @@ pub fn align(hits: &[f64], notes: &[f64], step: f64, feel: impl Fn(f64) -> f64) 
     }
 }
 
+/// The triplet grids, coarse to fine, as a whole note's division
+/// (`TRIPLETS`, `track_regions.rs:1004` at `6985ad98f`).
+pub const TRIPLETS: [u32; 4] = [3, 6, 12, 24];
+
+/// The stretches of `notes` (seconds, in order) written on a triplet
+/// grid: old Studio's `triplet_stretches` (`engine-edit/src/track_regions.rs:1022`
+/// at `6985ad98f`).
+///
+/// Runs of at least three notes each on a line of a triplet grid and not
+/// on a straight sixteenth (a note on a beat, which both share, goes on
+/// with the run it is in), from the beat the first is in to the end of
+/// the beat the last is in, on the finest grid any of them needs.
+/// `on(t, division)` says whether `t` is on a line of that grid (a whole
+/// note's division); `beat_at(t)` the beat holding `t`: `(length,
+/// start)`. `(start, end, division)`.
+///
+/// Old Studio counted a grid's lines from the song's start at the tempo
+/// where the note is (`t / (240 / bpm / division)`), so past a tempo
+/// change every line it tested was off; the caller's `on` counts them on
+/// the tempo map's beats instead.
+#[must_use]
+pub fn triplet_stretches(notes: &[f64], on: impl Fn(f64, u32) -> bool, beat_at: impl Fn(f64) -> (f64, f64)) -> Vec<(f64, f64, u32)> {
+    // Each note's coarsest triplet grid, when it is on one and not on a
+    // straight sixteenth.
+    let grid_of = |t: f64| {
+        if on(t, 16) {
+            return None;
+        }
+        TRIPLETS.iter().copied().find(|d| on(t, *d))
+    };
+    let mut out: Vec<(f64, f64, u32)> = Vec::new();
+    let mut run: Vec<(f64, u32)> = Vec::new();
+    let close = |run: &mut Vec<(f64, u32)>, out: &mut Vec<(f64, f64, u32)>| {
+        if run.len() >= 3
+            && let (Some(&(first, _)), Some(&(last, _))) = (run.first(), run.last())
+        {
+            let division = run.iter().map(|(_, d)| *d).max().unwrap_or(12);
+            let (_, from) = beat_at(first);
+            let (len, start) = beat_at(last);
+            out.push((from, start + len, division));
+        }
+        run.clear();
+    };
+    for &t in notes {
+        match grid_of(t) {
+            Some(d) => run.push((t, d)),
+            None if on(t, 4) => {}
+            None => close(&mut run, &mut out),
+        }
+    }
+    close(&mut run, &mut out);
+    out
+}
+
+/// How near a line a note is on it, of the line's spacing, and at most,
+/// seconds (`ON_A_LINE`, `ON_A_LINE_MOST`, `track_regions.rs:996`).
+pub const ON_A_LINE: f64 = 0.12;
+pub const ON_A_LINE_MOST: f64 = 0.012;
+
+/// Whether a note `off` seconds from the nearest line of a grid whose
+/// lines are `spacing` seconds apart is on it.
+#[must_use]
+pub fn on_a_line(off: f64, spacing: f64) -> bool {
+    off.abs() <= (spacing * ON_A_LINE).min(ON_A_LINE_MOST)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,5 +360,24 @@ mod tests {
             Some(notes[3]),
             "read on the whole it is out of the feel's reach, and its note's as the nearest"
         );
+    }
+
+    /// At 120 bpm (a beat is 0.5 s): eighth triplets across beats 2 and 3,
+    /// then straight sixteenths. The triplets are one stretch on the
+    /// eighth-triplet grid, from beat 2's start to beat 3's end; the
+    /// sixteenths, and a note on a beat between, are none.
+    #[test]
+    fn a_run_on_triplets_is_a_stretch_on_its_grid() {
+        let beat = 0.5;
+        let on = |t: f64, division: u32| {
+            let spacing = 4.0 * beat / f64::from(division);
+            on_a_line(t - (t / spacing).round() * spacing, spacing)
+        };
+        let beat_at = |t: f64| (beat, (t / beat + 1e-9).floor() * beat);
+        let third = beat / 3.0;
+        let mut notes = vec![0.5, 0.5 + third, 0.5 + 2.0 * third, 1.0, 1.0 + third, 1.0 + 2.0 * third];
+        notes.extend([1.5, 1.625, 1.75, 1.875]);
+        assert_eq!(triplet_stretches(&notes, on, beat_at), [(0.5, 1.5, 12)]);
+        assert!(triplet_stretches(&[1.5, 1.625, 1.75, 1.875], on, beat_at).is_empty());
     }
 }

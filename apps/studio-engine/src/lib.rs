@@ -32,6 +32,7 @@ use std::{
 
 mod automate;
 mod effects;
+mod heard;
 mod meters;
 mod mixdown;
 mod peaks;
@@ -1657,7 +1658,8 @@ impl Engine {
             Action::Timeline(_)
             // A capture device's (video in), not the engine's yet.
             | Action::VideoCapture(_)
-            // A block's offline analysis waits on signal-dsp's offline renderer.
+            // A block's offline analysis waits on the audio arriving at a
+            // block inside Signal, which nothing taps yet (mixdown.rs).
             | Action::Analysis(_)
             | Action::ProjectExport(_)
             // A window's (workspace, docks, windows, the arrangement's page),
@@ -2215,11 +2217,23 @@ impl Engine {
             .unwrap_or_default()
     }
 
-    /// The chart the song shows: its own, or the one generated from its
-    /// sections and tempo map when it has none that reads.
+    /// The chart the song shows: its own, or, when it has none that reads,
+    /// the one generated from its sections, tempo map and key, its bars
+    /// holding the chords its MIDI sounds (`heard`).
     pub fn chart(&self) -> chart_reader::Read {
         let state = self.project.state();
-        chart_reader::shown(&self.song_title(), &state.chart, state.marks.regions(), &state.tempo)
+        let notes = heard::heard(&state);
+        let title = self.song_title();
+        chart_reader::shown(
+            &state.chart,
+            &chart_reader::Song {
+                title: &title,
+                regions: state.marks.regions(),
+                tempo: &state.tempo,
+                key: state.key.key(),
+                notes: &notes,
+            },
+        )
     }
 
     /// Where the transport is, seconds, once what was sent is applied.

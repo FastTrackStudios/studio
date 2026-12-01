@@ -20,6 +20,16 @@ tempo-map.workspace = true
 song-key.workspace = true
 song-chart.workspace = true
 thiserror.workspace = true
+# The chart reflected as MIDI: a chart item on the Keyflow folder's CHORD track.
+item.workspace = true
+track.workspace = true
+midi-item.workspace = true
+midi-conventions.workspace = true
+time.workspace = true
+# Section colours.
+color-palette.workspace = true
+# The synced lyrics that come with a chart.
+lyrics.workspace = true
 
 [dev-dependencies]
 # The chart a song shows once it's laid: its bars must meet the sections.
