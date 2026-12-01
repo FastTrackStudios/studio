@@ -631,3 +631,7 @@ view re-rendering on a scroll and Blitz's work over the SVG nodes (Frame's
 #51, one paint node per view, is the lever; rect primitives and fewer
 clips, #6, cut the nodes). The code-drawn view on the same bench: golden
 10.9 to 11.9 ms, 100 tracks 89 to 92 ms scrolling and 11 to 16 ms playing.
+
+On Frame a645669 (rectangles and rectangle clips through `Canvas`, written
+as `<rect>`; repeated clips gone at the source), load 13: golden 8.5 ms
+scrolling, 0.6 ms playing; 100 tracks 65 ms scrolling, 2.5 ms playing.

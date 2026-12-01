@@ -17,7 +17,7 @@
 use std::fmt::Write as _;
 
 use frame::theme::runtime::{Canvas, TextAlign, TextRun};
-use kurbo::{Affine, BezPath, Rect, Shape as _, Stroke};
+use kurbo::{Affine, BezPath, Rect, RoundedRect, Shape as _, Stroke};
 use peniko::{Brush, Color, Fill};
 
 /// An SVG being written.
@@ -132,28 +132,31 @@ impl Canvas for Svg<'_> {
 
     fn stroke(&mut self, transform: Affine, style: &Stroke, brush: &Brush, shape: &BezPath) {
         let paint = self.paint(brush, None);
-        let cap = match style.start_cap {
-            kurbo::Cap::Butt => "",
-            kurbo::Cap::Round => " stroke-linecap=\"round\"",
-            kurbo::Cap::Square => " stroke-linecap=\"square\"",
-        };
-        let join = match style.join {
-            kurbo::Join::Miter => "",
-            kurbo::Join::Round => " stroke-linejoin=\"round\"",
-            kurbo::Join::Bevel => " stroke-linejoin=\"bevel\"",
-        };
-        let dash = if style.dash_pattern.is_empty() {
-            String::new()
-        } else {
-            format!(" stroke-dasharray=\"{}\"", style.dash_pattern.iter().map(|d| num(*d)).collect::<Vec<_>>().join(" "))
-        };
-        let _ = write!(
-            self.out,
-            "<path d=\"{}\" fill=\"none\" stroke=\"{paint}\" stroke-width=\"{}\"{cap}{join}{dash}{}/>",
-            path(shape),
-            num(style.width),
-            at(transform)
-        );
+        let _ = write!(self.out, "<path d=\"{}\" fill=\"none\" stroke=\"{paint}\"{}{}/>", path(shape), stroke_attrs(style), at(transform));
+    }
+
+    fn fill_rounded(&mut self, transform: Affine, brush: &Brush, brush_transform: Option<Affine>, rect: &RoundedRect) {
+        let paint = self.paint(brush, brush_transform);
+        let _ = write!(self.out, "{} fill=\"{paint}\"{}/>", open_rect(rect), at(transform));
+    }
+
+    fn stroke_rounded(&mut self, transform: Affine, style: &Stroke, brush: &Brush, rect: &RoundedRect) {
+        let paint = self.paint(brush, None);
+        let _ = write!(self.out, "{} fill=\"none\" stroke=\"{paint}\"{}{}/>", open_rect(rect), stroke_attrs(style), at(transform));
+    }
+
+    fn push_clip_rounded(&mut self, transform: Affine, rect: &RoundedRect) {
+        let bounds = transform.transform_rect_bbox(rect.rect());
+        let square = rect.radii().as_single_radius().is_some_and(|r| r <= 0.0);
+        if square && bounds.x0 <= 0.5 && bounds.y0 <= 0.5 && bounds.x1 >= self.size.0 - 0.5 && bounds.y1 >= self.size.1 - 0.5 {
+            // The whole box: nothing to clip.
+            self.open.push(0);
+            return;
+        }
+        let id = self.id("c");
+        let _ = write!(self.defs, "<clipPath id=\"{id}\">{}{}/></clipPath>", open_rect(rect), at(transform));
+        let _ = write!(self.out, "<g clip-path=\"url(#{id})\">");
+        self.open.push(1);
     }
 
     fn push_clip(&mut self, transform: Affine, shape: &BezPath) {
@@ -212,6 +215,39 @@ impl Canvas for Svg<'_> {
         );
         true
     }
+}
+
+/// A rectangle's `<rect` and its box (and its corners, when they're one
+/// radius), its tag left open for paint; four different corners as a path.
+fn open_rect(rect: &RoundedRect) -> String {
+    let r = rect.rect();
+    match rect.radii().as_single_radius() {
+        Some(radius) => {
+            let rx = if radius > 0.0 { format!(" rx=\"{}\"", num(radius)) } else { String::new() };
+            format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{rx}", num(r.x0), num(r.y0), num(r.width()), num(r.height()))
+        }
+        None => format!("<path d=\"{}\"", path(&rect.to_path(0.1))),
+    }
+}
+
+/// A stroke's width, caps, joins and dashes as attributes.
+fn stroke_attrs(style: &Stroke) -> String {
+    let cap = match style.start_cap {
+        kurbo::Cap::Butt => "",
+        kurbo::Cap::Round => " stroke-linecap=\"round\"",
+        kurbo::Cap::Square => " stroke-linecap=\"square\"",
+    };
+    let join = match style.join {
+        kurbo::Join::Miter => "",
+        kurbo::Join::Round => " stroke-linejoin=\"round\"",
+        kurbo::Join::Bevel => " stroke-linejoin=\"bevel\"",
+    };
+    let dash = if style.dash_pattern.is_empty() {
+        String::new()
+    } else {
+        format!(" stroke-dasharray=\"{}\"", style.dash_pattern.iter().map(|d| num(*d)).collect::<Vec<_>>().join(" "))
+    };
+    format!(" stroke-width=\"{}\"{cap}{join}{dash}", num(style.width))
 }
 
 /// A path's `d`, its numbers short.
@@ -348,6 +384,16 @@ mod tests {
         let (out, _) = svg.finish(10.0, 4.0, "black");
         assert!(!out.contains("clip"), "{out}");
         assert!(out.contains("d=\"M0,0L3,0L3,3L0,3Z\""), "short numbers: {out}");
+    }
+
+    #[test]
+    fn a_rectangle_is_a_rect_with_its_radius() {
+        let mut svg = Svg::new("k", (100.0, 100.0));
+        svg.fill_rounded(Affine::IDENTITY, &Brush::Solid(Color::from_rgb8(1, 2, 3)), None, &RoundedRect::new(2.0, 3.0, 12.0, 8.0, 3.0));
+        svg.stroke_rounded(Affine::IDENTITY, &Stroke::new(1.0), &Brush::Solid(Color::from_rgb8(4, 5, 6)), &RoundedRect::new(0.0, 0.0, 5.0, 5.0, 0.0));
+        let (out, _) = svg.finish(100.0, 100.0, "black");
+        assert!(out.contains("<rect x=\"2\" y=\"3\" width=\"10\" height=\"5\" rx=\"2.5\" fill=\"rgb(1,2,3)\"/>"), "the radius as kurbo keeps it, at most half the short side: {out}");
+        assert!(out.contains("<rect x=\"0\" y=\"0\" width=\"5\" height=\"5\" fill=\"none\" stroke=\"rgb(4,5,6)\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"), "a square one has no rx: {out}");
     }
 
     #[test]
