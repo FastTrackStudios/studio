@@ -257,3 +257,45 @@ fn an_empty_razor_area_is_refused_and_a_gone_tracks_areas_go() {
     let pruned = made.prune(|track| track != track::TrackId(1), |_| true, |_| true);
     assert_eq!(pruned.presence.razor, [area(2, 1.0, 2.0)]);
 }
+
+/// What a presence action changes is the presence alone, and a view action
+/// the view alone: what's sent to the others and what stays in the window
+/// never mix.
+#[test]
+fn a_presence_action_changes_only_presence_and_a_view_action_only_the_view() {
+    let actions = [
+        SetEditCursor { at: 1.0 },
+        SetTimeSelection { range: Some(range(1.0, 2.0)) },
+        MarkLoopRange { range: Some(range(1.0, 3.0)) },
+        SelectTracks { tracks: vec![t(1)], how: Pick::Only },
+        SelectItems { items: vec![ItemId(1)], how: Pick::Only },
+        SetRazor { areas: vec![RazorArea { track: t(1), range: range(1.0, 2.0) }], how: Pick::Only },
+        ClearRazor,
+        SelectMarks { marks: vec![MarkId(1)], how: Pick::Only },
+        ClearSelection,
+        SetZoom { zoom: 50.0 },
+        ZoomAround { factor: 2.0, at: 1.0 },
+        ScrollTo { at: 3.0 },
+        ScrollTracks { top: 10.0 },
+        FoldTrack { track: t(1), folded: true },
+        SetTrackHeight { track: t(1), height: Some(80) },
+        ShowLanes { track: t(1), shown: true },
+        SetSnap { on: false },
+        SetFollow { on: true },
+    ];
+    // Something to change: a selection and a razor area to clear.
+    let start = Timeline::default()
+        .apply(&SelectItems { items: vec![ItemId(2)], how: Pick::Only })
+        .and_then(|timeline| timeline.apply(&SetRazor { areas: vec![RazorArea { track: t(2), range: range(0.0, 1.0) }], how: Pick::Only }))
+        .unwrap();
+    for action in actions {
+        let after = start.apply(&action).unwrap_or_else(|why| panic!("{action:?}: {why}"));
+        if action.is_presence() {
+            assert_eq!(after.view, start.view, "{action:?} leaves the view");
+            assert_ne!(after.presence, start.presence, "{action:?} changes the presence");
+        } else {
+            assert_eq!(after.presence, start.presence, "{action:?} leaves the presence");
+            assert_ne!(after.view, start.view, "{action:?} changes the view");
+        }
+    }
+}
