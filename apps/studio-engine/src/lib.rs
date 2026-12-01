@@ -35,6 +35,7 @@ mod effects;
 mod meters;
 mod mixdown;
 mod prepare;
+mod taps;
 
 pub use meters::{Meters, MixLevels};
 pub use effects::{EffectStatus, Hosting, Made, Making, Unmade};
@@ -417,6 +418,9 @@ struct Mix {
     input: device_input::InputReader,
     /// Each monitored track's input node, told which channel and when it's heard.
     inputs: BTreeMap<TrackId, device_input::TrackInputController>,
+    /// The open live taps (`listen.open_live_tap`), each placed by
+    /// `project_graph::place_taps` on every follow.
+    taps: BTreeMap<project_graph::TapPlace, taps::Tapped>,
 }
 
 /// One effect slot in the graph.
@@ -673,6 +677,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         uncommitted: false,
         input,
         inputs: BTreeMap::new(),
+        taps: BTreeMap::new(),
     }));
     // A peer no other engine has: two engines can share one session.
     let session = SessionHistory::new(session_history::fresh_peer());
@@ -700,13 +705,22 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
     let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
+    let live_taps = Arc::new(taps::EngineTaps {
+        mix: Arc::clone(&mix),
+        project: Arc::new(Traced(session.clone())),
+        rate: config.rate.hz(),
+    });
     Ok(Engine {
         clock,
         transport: Arc::new(Traced(transport)),
         project: Arc::new(Traced(session.clone())),
         session,
         editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()).with_jobs(jobs.clone()))),
-        listening: Arc::new(Traced(render_engine::RenderEngine::new(mixdown.clone()).with_jobs(jobs.clone()))),
+        listening: Arc::new(Traced(
+            render_engine::RenderEngine::new(mixdown.clone())
+                .with_jobs(jobs.clone())
+                .with_live_taps(live_taps),
+        )),
         history,
         files,
         jobs,
@@ -1026,15 +1040,15 @@ impl Mix {
             .collect();
         let hosting = self.hosting.as_ref();
         let takes = |slot: &Slot| Some(effects::takes(slot, hosting));
-        let mut next = project_graph::describe(
-            project,
-            &Makes {
-                players: &plays,
-                effect: &takes,
-                midi_out: &effects::midi_out,
-                key_in: &effects::key_in,
-            },
-        );
+        let makes = Makes {
+            players: &plays,
+            effect: &takes,
+            midi_out: &effects::midi_out,
+            key_in: &effects::key_in,
+        };
+        let mut next = project_graph::describe(project, &makes);
+        // The open live taps, by edges off the strips' nodes.
+        project_graph::place_taps(&mut next, project, &makes, self.taps.keys().copied());
         // Leading a clock is the computer's setting, not the project's.
         if self.lead.leading.clock.is_some() || self.lead.leading.mtc.is_some() {
             next.connect(Role::Transport, "timeline", Role::ClockOut, "timeline");
@@ -1172,6 +1186,8 @@ impl Mix {
                 Role::Input(track) => {
                     self.inputs.remove(&track);
                 }
+                // Its entry went when it closed: nothing holds its ring but the reader's.
+                Role::LiveTap(_) => {}
                 Role::MidiOutput(track) => self.live.unout(track),
                 Role::ClockOut => {
                     if let Some((out, _)) = self.lead.node.take() {
@@ -1250,6 +1266,12 @@ impl Mix {
                 let node = self.live.tap(track, project).ok_or(GraphError::Full {
                     capacity: midi_ports::live::TAPS,
                 })?;
+                self.graph.add(node)
+            }
+            Role::LiveTap(place) => {
+                let tapped = self.taps.get_mut(&place).expect("a tap is placed only while it's open");
+                let (node, reader) = live_tap::live_tap(tapped.keep);
+                tapped.reader = Some(reader);
                 self.graph.add(node)
             }
             Role::Input(track) => {

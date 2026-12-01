@@ -10,6 +10,10 @@
 //! - **Listens**: a point (or the master) rendered over a span and
 //!   measured; a measure of tracks and the master; a point to a file; a
 //!   track's own samples and peaks.
+//! - **Live taps**: a point copied out of playback while the song plays,
+//!   by the engine that plays it ([`LiveTapping`], given with
+//!   [`RenderEngine::with_live_taps`]); opened and closed by the contract's
+//!   rule ([`LiveTaps`]) and measured over its last seconds as a listen is.
 //! - **The cache**: what a listen rendered, kept by everything that made
 //!   it: the song's key (it changes with any edit), what was heard, where
 //!   and how long. A stale answer can't be found; the oldest heard goes
@@ -33,7 +37,7 @@ use std::{
 use jobs::{JobId, Jobs as _, JobsRef};
 use render::{
     AlignMics, Alignment, Answered, Hears, Heard, HitsHeard, HowRendered, LISTEN_FORMAT, Listen, ListenCache, ListenError, ListenHits, Listening,
-    LiveTaps, MeasureMix, Measured, Mixdown, Peaks, Point, PointFile, PointHeard, ReadTaps, RenderMix, RenderPoints, RenderedFile, Samples,
+    LiveTapping, LiveTaps, MeasureMix, Measured, Mixdown, Peaks, Point, PointFile, PointHeard, ReadTaps, RenderMix, RenderPoints, RenderedFile, Samples,
     SectionContent, Span, Tap, TapReading, TapState, TrackMeasured, TrackPeaks, TrackSamples, cache_limit_bytes,
 };
 use track::TrackId;
@@ -42,9 +46,6 @@ use track::TrackId;
 /// waits on. Every other `listen.*` name is answered.
 pub const WAITING: &[(&str, &str)] = &[
     ("listen.measure_sections", "how much of a section is sung needs to know which tracks are sung, which the song doesn't say yet"),
-    ("listen.open_live_tap", "a live tap copies a point out of the audio thread while the song plays; the graph has no tap points yet"),
-    ("listen.close_live_tap", "a live tap copies a point out of the audio thread while the song plays; the graph has no tap points yet"),
-    ("listen.read_live_taps", "a live tap copies a point out of the audio thread while the song plays; the graph has no tap points yet"),
 ];
 
 /// Why a name in [`WAITING`] waits.
@@ -56,6 +57,15 @@ pub fn waiting(name: &str) -> Option<&'static str> {
 fn not_yet(name: &str) -> ListenError {
     ListenError::NotYet {
         why: waiting(name).unwrap_or("not built").to_string(),
+    }
+}
+
+fn state_of(tap: render::LiveTap, heard: &render::TapHeard) -> TapState {
+    TapState {
+        tap,
+        heard_s: heard.heard_s,
+        receiving: heard.receiving,
+        dropped_blocks: heard.dropped_blocks,
     }
 }
 
@@ -152,6 +162,8 @@ struct Inner {
 pub struct RenderEngine {
     mix: Arc<dyn Mixdown>,
     jobs: Option<JobsRef>,
+    /// What feeds live taps; none: they open and close by the rule and hear nothing.
+    live: Option<Arc<dyn LiveTapping>>,
     inner: Mutex<Inner>,
 }
 
@@ -161,6 +173,7 @@ impl RenderEngine {
         RenderEngine {
             mix,
             jobs: None,
+            live: None,
             inner: Mutex::new(Inner {
                 cache: Cache {
                     limit: cache_limit_bytes(None),
@@ -169,6 +182,12 @@ impl RenderEngine {
                 taps: LiveTaps::default(),
             }),
         }
+    }
+
+    /// And live taps fed by `live` (the engine playing the song).
+    #[must_use]
+    pub fn with_live_taps(self, live: Arc<dyn LiveTapping>) -> RenderEngine {
+        RenderEngine { live: Some(live), ..self }
     }
 
     /// And each render a job, which can be stopped.
@@ -542,39 +561,55 @@ impl Listening for RenderEngine {
 
     fn open_live_tap(&self, point: Point, keep_s: Option<f64>) -> Result<TapState, ListenError> {
         let mut inner = self.inner();
-        inner.taps = inner.taps.open(point.clone(), keep_s)?;
-        let tap = inner.taps.tap(&point).cloned().expect("just opened");
-        Ok(TapState {
-            tap,
-            heard_s: 0.0,
-            receiving: false,
-            dropped_blocks: 0,
-        })
+        let next = inner.taps.open(point.clone(), keep_s)?;
+        let tap = next.tap(&point).cloned().expect("just opened");
+        if inner.taps.tap(&point).is_none()
+            && let Some(live) = &self.live
+        {
+            live.open(&point, tap.keep_s).map_err(|why| ListenError::Failed { why })?;
+        }
+        inner.taps = next;
+        let heard = self.live.as_ref().and_then(|live| live.heard(&point, 0.0)).unwrap_or_default();
+        Ok(state_of(tap, &heard))
     }
 
     fn close_live_tap(&self, point: Point) -> bool {
         let mut inner = self.inner();
         let was = inner.taps.tap(&point).is_some();
         inner.taps = inner.taps.close(&point);
+        if was && let Some(live) = &self.live {
+            live.close(&point);
+        }
         was
     }
 
-    /// The open taps by the rule; nothing heard (no tap is fed yet).
+    /// Each open tap (or the one asked), measured over its last seconds as
+    /// a listen is ([`measure::figures`], octave bands); nothing measured
+    /// before it has heard anything.
     fn read_live_taps(&self, request: ReadTaps) -> Vec<TapReading> {
-        self.inner()
+        let taps: Vec<render::LiveTap> = self
+            .inner()
             .taps
             .taps()
             .iter()
             .filter(|tap| request.point.as_ref().is_none_or(|point| *point == tap.point))
-            .map(|tap| TapReading {
-                seconds: request.seconds_of(tap),
-                state: TapState {
-                    tap: tap.clone(),
-                    heard_s: 0.0,
-                    receiving: false,
-                    dropped_blocks: 0,
-                },
-                figures: None,
+            .cloned()
+            .collect();
+        taps.into_iter()
+            .map(|tap| {
+                let seconds = request.seconds_of(&tap);
+                let heard = self
+                    .live
+                    .as_ref()
+                    .and_then(|live| live.heard(&tap.point, seconds))
+                    .unwrap_or_default();
+                let figures = (heard.heard_s > 0.0 && !heard.samples.is_empty())
+                    .then(|| measure::figures(&heard.samples, heard.rate, render::Bands::default()));
+                TapReading {
+                    seconds,
+                    state: state_of(tap, &heard),
+                    figures,
+                }
             })
             .collect()
     }

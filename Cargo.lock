@@ -8826,6 +8826,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
+name = "live-tap"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15927,6 +15938,7 @@ dependencies = [
  "lighting-item-player",
  "limiter",
  "limiter-engine",
+ "live-tap",
  "mackie-control",
  "marker",
  "media",

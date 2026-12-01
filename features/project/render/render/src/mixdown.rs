@@ -68,3 +68,38 @@ pub trait Mixdown: Send + Sync {
     /// couldn't be made.
     fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String>;
 }
+
+/// What a live tap heard, as the engine playing the song keeps it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TapHeard {
+    /// Audio heard since it opened (not silence), seconds.
+    pub heard_s: f64,
+    /// Heard in the last half second: the song plays through the point.
+    pub receiving: bool,
+    /// Blocks that went over frames no one read.
+    pub dropped_blocks: u64,
+    /// Its last frames, interleaved stereo at `rate`, oldest first.
+    pub samples: Vec<f32>,
+    pub rate: u32,
+}
+
+/// **Where live taps are fed from**: the engine that plays the song, which
+/// copies a point of its mix out of the audio thread while it plays. The
+/// listening service keeps the rule for opening and closing them
+/// ([`crate::LiveTaps`]) and measures what they heard; a test provides one
+/// of its own.
+pub trait LiveTapping: Send + Sync {
+    /// Start copying `point` out, keeping its last `keep_s` seconds.
+    ///
+    /// # Errors
+    ///
+    /// The point can't be tapped (a track the song hasn't).
+    fn open(&self, point: &crate::Point, keep_s: f64) -> Result<(), String>;
+
+    /// Stop; one that isn't open changes nothing.
+    fn close(&self, point: &crate::Point);
+
+    /// What `point`'s tap heard, its last `seconds` at most; `None` when it
+    /// isn't open.
+    fn heard(&self, point: &crate::Point, seconds: f64) -> Option<TapHeard>;
+}
