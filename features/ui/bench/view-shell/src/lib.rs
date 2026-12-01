@@ -37,10 +37,11 @@ pub enum View {
     Transport,
     Video,
     Signal,
+    MidiEditor,
 }
 
 impl View {
-    pub const ALL: [View; 6] = [View::Arrangement, View::Mixer, View::Progress, View::Transport, View::Video, View::Signal];
+    pub const ALL: [View; 7] = [View::Arrangement, View::Mixer, View::Progress, View::Transport, View::Video, View::Signal, View::MidiEditor];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -50,11 +51,18 @@ impl View {
             View::Transport => "transport",
             View::Video => "video",
             View::Signal => "signal",
+            View::MidiEditor => "midi editor",
         }
     }
 
+    /// The view by its name; `midi` and `midi-editor` are the MIDI editor
+    /// too (a name with no space, for a command line).
     pub fn parse(name: &str) -> Option<View> {
-        View::ALL.into_iter().find(|view| view.name() == name.trim())
+        let name = name.trim();
+        if matches!(name, "midi" | "midi-editor") {
+            return Some(View::MidiEditor);
+        }
+        View::ALL.into_iter().find(|view| view.name() == name)
     }
 }
 
@@ -353,6 +361,25 @@ impl Bench {
         done
     }
 
+    /// A MIDI editor's action: what it comes to on the project's items
+    /// (`midi_item::MidiItemAction::to_item_actions`), each run as any edit
+    /// is. A refusal is shown on the window's line.
+    pub fn run_midi(&self, action: midi_item::MidiItemAction) -> Result<(), String> {
+        let actions = {
+            let source = self.host.source.borrow();
+            let project = source.project();
+            action.to_item_actions(&project.items, &project.tempo)
+        };
+        match actions {
+            Ok(actions) => actions.into_iter().try_for_each(|action| self.run(Edit::Project(action.into())).map_err(|why| why.to_string())),
+            Err(why) => {
+                let mut refused = self.refused;
+                refused.set(Some(why.to_string()));
+                Err(why.to_string())
+            }
+        }
+    }
+
     /// A chain editor's edit: an effects edit run on the project as any
     /// edit is, a preset edit applied to the presets held here (a load
     /// replacing the chain it loads into, as one project edit).
@@ -494,6 +521,7 @@ pub fn Shell() -> Element {
                     View::Transport => rsx! { TransportPanel {} },
                     View::Video => rsx! { VideoPanelHere {} },
                     View::Signal => rsx! { SignalPanelHere {} },
+                    View::MidiEditor => rsx! { MidiEditorPanel {} },
                 }
             }
             BottomLine {}
@@ -519,6 +547,40 @@ fn ArrangementPanel() -> Element {
                 execute,
                 others_selected,
                 on_pointer: move |at| pointing.host.source.borrow_mut().pointer(at),
+            }
+        }
+    }
+}
+
+/// The MIDI editor on the first MIDI item selected. Its pointer is the
+/// person's presence, in the project's seconds.
+#[component]
+fn MidiEditorPanel() -> Element {
+    let bench: Bench = use_context();
+    Renders::count(&bench.renders.view);
+    let project = bench.project.read().clone();
+    let timeline = bench.timeline.read().clone();
+    let opened = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items).cloned();
+    let running = bench.clone();
+    let execute = use_callback(move |action: midi_item::MidiItemAction| running.run_midi(action));
+    let Some(item) = opened else {
+        return rsx! { div { "data-midi-editor": "none", style: "padding:12px;", "Select a MIDI item to edit it here." } };
+    };
+    let (pointing, placed, tempo) = (bench.clone(), item.clone(), project.tempo.clone());
+    let timebase = project.timebases.resolve(item.timebase, item.track);
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            midi_editor_view::MidiEditor {
+                item,
+                tempo: project.tempo.clone(),
+                execute,
+                on_pointer: move |at: Option<midi_editor_view::Pointing>| {
+                    let at = at.and_then(|at| midi_editor_view::model::measure::seconds_of(&placed, &tempo, timebase, at.ticks)).map(|seconds| PointerAt {
+                        seconds,
+                        track: Some(placed.track),
+                    });
+                    pointing.host.source.borrow_mut().pointer(at);
+                },
             }
         }
     }

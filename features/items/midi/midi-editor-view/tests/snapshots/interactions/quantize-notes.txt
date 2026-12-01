@@ -1,0 +1,32 @@
+note 1: 0 +3840 pitch 51 velocity 80
+note 2: 0 +3840 pitch 55 velocity 80
+note 3: 0 +3840 pitch 58 velocity 80
+note 4: 3840 +3840 pitch 48 velocity 80
+note 5: 3840 +3840 pitch 51 velocity 80
+note 6: 3840 +3840 pitch 55 velocity 80
+note 7: 7680 +3840 pitch 44 velocity 80
+note 8: 7680 +3840 pitch 48 velocity 80
+note 9: 7680 +3840 pitch 51 velocity 80
+note 10: 11520 +3840 pitch 46 velocity 80
+note 11: 11520 +3840 pitch 50 velocity 80
+note 12: 11520 +3840 pitch 53 velocity 80
+note 101: 0 +960 pitch 79 velocity 96
+note 102: 960 +960 pitch 82 velocity 88
+note 103: 1920 +960 pitch 80 velocity 84
+note 104: 2880 +960 pitch 79 velocity 80
+note 105: 3840 +1920 pitch 77 velocity 92
+note 106: 5760 +1920 pitch 75 velocity 76
+note 107: 8160 +880 pitch 84 velocity 104
+note 108: 8640 +960 pitch 82 velocity 96
+note 109: 9600 +480 pitch 80 velocity 84
+note 110: 10080 +480 pitch 79 velocity 80
+note 111: 10560 +960 pitch 77 velocity 88
+note 112: 13440 +960 pitch 73 velocity 72 spelt C#
+note 113: 14400 +960 pitch 74 velocity 100
+note 114: 11520 +1920 pitch 82 velocity 90
+event 1: 0 key -3 0
+event 10: 0 cc 0 0 1 20
+event 11: 3840 cc 0 0 1 60
+event 12: 7680 cc 0 0 1 100
+event 13: 11520 cc 0 0 1 70
+selected: ["107"]

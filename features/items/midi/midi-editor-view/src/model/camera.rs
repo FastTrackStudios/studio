@@ -1,0 +1,94 @@
+//! Where the piano roll looks: content ticks across, pitches down, both
+//! zoomed and scrolled. Pixels are the roll's own (0, 0 at its top left).
+
+use super::TPQ;
+
+/// The fewest and most pixels a quarter note is drawn.
+pub const ZOOM: (f64, f64) = (4.0, 2000.0);
+/// The shortest and tallest a key's row is drawn, pixels.
+pub const ROW: (f64, f64) = (4.0, 40.0);
+/// MIDI's pitches: 0 to 127.
+pub const PITCHES: f64 = 128.0;
+
+/// The roll's view: view state, this window's only.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Camera {
+    /// Pixels a quarter note.
+    pub zoom: f64,
+    /// Pixels a key's row is tall.
+    pub row: f64,
+    /// The content tick at the roll's left edge, 0 or more.
+    pub left: f64,
+    /// The pitch line at the roll's top edge: 128 puts 127's row first.
+    pub top: f64,
+}
+
+impl Default for Camera {
+    fn default() -> Camera {
+        Camera { zoom: 80.0, row: 12.0, left: 0.0, top: 96.0 }
+    }
+}
+
+impl Camera {
+    /// Where content tick `ticks` is across the roll, pixels.
+    pub fn x_of(&self, ticks: f64) -> f64 {
+        (ticks - self.left) / TPQ * self.zoom
+    }
+
+    /// The content tick at `x` pixels across: [`Camera::x_of`]'s inverse.
+    pub fn ticks_at(&self, x: f64) -> f64 {
+        self.left + x * TPQ / self.zoom
+    }
+
+    /// The top of `pitch`'s row, pixels down the roll.
+    pub fn y_of(&self, pitch: u8) -> f64 {
+        (self.top - f64::from(pitch) - 1.0) * self.row
+    }
+
+    /// The pitch whose row is at `y` pixels down, if it's one (0 to 127).
+    pub fn pitch_at(&self, y: f64) -> Option<u8> {
+        let pitch = (self.top - y / self.row).ceil() - 1.0;
+        (0.0..PITCHES).contains(&pitch).then_some(pitch as u8)
+    }
+
+    /// Zoomed across by `factor`, the tick under `x` staying there; the zoom
+    /// kept inside [`ZOOM`], never scrolled before the content.
+    pub fn zoom_around(self, factor: f64, x: f64) -> Camera {
+        let at = self.ticks_at(x);
+        let zoom = (self.zoom * factor).clamp(ZOOM.0, ZOOM.1);
+        Camera { zoom, left: (at - x * TPQ / zoom).max(0.0), ..self }
+    }
+
+    /// Rows made taller by `factor`, the pitch under `y` staying there, in
+    /// a roll `height` pixels tall.
+    pub fn rows_around(self, factor: f64, y: f64, height: f64) -> Camera {
+        let at = self.top - y / self.row;
+        let row = (self.row * factor).clamp(ROW.0, ROW.1);
+        Camera { row, top: at + y / row, ..self }.held(height)
+    }
+
+    /// Scrolled `dx` pixels right and `dy` pixels down, in a roll `height`
+    /// pixels tall.
+    pub fn scrolled(self, dx: f64, dy: f64, height: f64) -> Camera {
+        Camera { left: (self.left + dx * TPQ / self.zoom).max(0.0), top: self.top - dy / self.row, ..self }.held(height)
+    }
+
+    /// Kept so the rows fill `height`: never above 127's row, never below 0's.
+    pub fn held(self, height: f64) -> Camera {
+        let shown = height / self.row;
+        let top = if shown >= PITCHES { PITCHES } else { self.top.clamp(shown, PITCHES) };
+        Camera { top, ..self }
+    }
+
+    /// A camera showing ticks `start` to `end` and pitches `low` to `high`
+    /// in a roll `width` by `height`: what an editor opens on.
+    pub fn fitting(start: i64, end: i64, low: u8, high: u8, width: f64, height: f64) -> Camera {
+        let quarters = ((end - start).max(1) as f64 / TPQ).max(1.0);
+        let zoom = (width * 0.94 / quarters).clamp(ZOOM.0, ZOOM.1);
+        let rows = f64::from(high.saturating_sub(low)) + 9.0;
+        let row = (height / rows).clamp(ROW.0, Camera::default().row.max(ROW.0));
+        let middle = (f64::from(low) + f64::from(high) + 1.0) / 2.0;
+        let left = (start as f64 - width * 0.03 * TPQ / zoom).max(0.0);
+        Camera { zoom, row, left, top: middle + height / row / 2.0 }.held(height)
+    }
+}

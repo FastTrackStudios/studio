@@ -31,7 +31,10 @@ pub fn gallery() -> Gallery {
 
 /// Every name a one-view shot can be cropped to.
 pub fn vocabulary() -> Vocabulary {
-    Vocabulary::new().with_pairs("arrangement", timeline_view::POINTING).with_pairs("mixer", mixer_view::POINTING)
+    Vocabulary::new()
+        .with_pairs("arrangement", timeline_view::POINTING)
+        .with_pairs("mixer", mixer_view::POINTING)
+        .with_pairs("midi editor", midi_editor_view::POINTING)
 }
 
 /// The size a shot is taken at unless it says.

@@ -24,5 +24,8 @@ time.workspace = true
 timeline-view-model.workspace = true
 # The chain fixtures: a track's effects as a signal chain.
 signal.workspace = true
+# The `midi` fixture: a MIDI item, its notes spelt.
+midi-item.workspace = true
+spelling.workspace = true
 effect-chains.workspace = true
 fx-chain.workspace = true

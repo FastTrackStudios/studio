@@ -12,7 +12,6 @@ use showcase_kit::{chrome::LOOKS, gallery::file_name};
 const NOT_YET: &[&str] = &[
     "Arrangement with automation",
     "Arrangement with tempo and time-signature changes",
-    "MIDI editor",
 ];
 
 #[test]

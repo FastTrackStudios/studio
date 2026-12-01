@@ -251,3 +251,43 @@ proptest! {
         prop_assert_eq!(Notation::decode(&one.encode()), Some(one));
     }
 }
+
+#[test]
+fn copy_notes_copies_them_whole_with_new_ids_counting_up() {
+    let next = after(MidiItemAction::CopyNotes { id: ID, notes: vec![n(1), n(2)], ticks: 3840, semitones: 0, first: n(10) });
+    assert_eq!(next.notes.len(), 5);
+    let copy = next.notes[&n(10)];
+    assert_eq!((copy.start, copy.length, copy.pitch, copy.spelling), (3840, 960, 61, Some(sp("Db"))));
+    assert_eq!(next.notes[&n(11)].start, 4800);
+    assert_eq!(next.notation.get(&n(10)), content().notation.get(&n(1)), "the copy keeps its notation");
+    assert_eq!(next.notes[&n(1)], content().notes[&n(1)], "the original stays");
+}
+
+#[test]
+fn copy_notes_moves_a_spelling_by_the_interval() {
+    let next = after(MidiItemAction::CopyNotes { id: ID, notes: vec![n(1)], ticks: 0, semitones: 4, first: n(10) });
+    assert_eq!((next.notes[&n(10)].pitch, next.notes[&n(10)].spelling), (65, Some(sp("F"))));
+}
+
+#[test]
+fn copy_notes_is_refused_onto_a_taken_id_before_the_content_or_out_of_range() {
+    let copy = |notes: Vec<NoteId>, ticks, semitones, first| MidiItemAction::CopyNotes { id: ID, notes, ticks, semitones, first };
+    assert_eq!(refused(copy(vec![n(1)], 0, 0, n(3))), MidiItemError::NoteExists { note: n(3) });
+    assert_eq!(refused(copy(vec![n(1)], -1, 0, n(10))), MidiItemError::BeforeTheContent);
+    assert_eq!(refused(copy(vec![n(3)], 0, 60, n(10))), MidiItemError::PitchOutOfRange);
+    assert_eq!(refused(copy(vec![n(9)], 0, 0, n(10))), MidiItemError::NoSuchNote { note: n(9) });
+}
+
+#[test]
+fn respell_notes_writes_each_with_sharps_or_flats() {
+    let sharps = after(MidiItemAction::RespellNotes { id: ID, notes: vec![n(1), n(2), n(3)], sharps: true });
+    let spelt: Vec<_> = sharps.notes.values().map(|note| note.spelling.map(|s| s.to_string())).collect();
+    assert_eq!(spelt, [Some("C#".into()), Some("E".into()), Some("G#".into())]);
+    let flats = after(MidiItemAction::RespellNotes { id: ID, notes: vec![n(3)], sharps: false });
+    assert_eq!(flats.notes[&n(3)].spelling, Some(sp("Ab")));
+}
+
+#[test]
+fn respell_notes_is_refused_for_a_missing_note() {
+    assert_eq!(refused(MidiItemAction::RespellNotes { id: ID, notes: vec![n(7)], sharps: true }), MidiItemError::NoSuchNote { note: n(7) });
+}

@@ -22,6 +22,7 @@ timeline-view-model.workspace = true
 # What each view names for a script.
 timeline-view.workspace = true
 mixer-view.workspace = true
+midi-editor-view.workspace = true
 dioxus.workspace = true
 # The interactions and the mouse map are Styx.
 facet.workspace = true

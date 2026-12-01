@@ -11,7 +11,7 @@ shots (
     {name "Arrangement with automation", area arrangement, view arrangement, fixture automation}
     {name "Arrangement with tempo and time-signature changes", area arrangement, view arrangement, fixture tempo-changes}
     {name "Mixer", area mixer, view mixer, fixture song}
-    {name "MIDI editor", area "midi editor", view "midi editor", fixture song}
+    {name "MIDI editor", area "midi editor", view "midi editor", fixture midi}
     {name "Transport and progress", area transport, view progress, fixture song, height 360}
     {name "Three people on one project", area collaboration, script three-clients, at 7.2}
 )

@@ -48,7 +48,7 @@ Every shot is made by `just gallery` (the shots are `apps/showcase/gallery.styx`
 
 | studio | ableton | pro-tools |
 |---|---|---|
-| *not yet: no view named midi editor* | *not yet: no view named midi editor* | *not yet: no view named midi editor* |
+| ![MIDI editor (studio)](studio/midi-editor.png) | ![MIDI editor (ableton)](ableton/midi-editor.png) | ![MIDI editor (pro-tools)](pro-tools/midi-editor.png) |
 
 ## Transport
 
