@@ -77,8 +77,9 @@ pub trait FrameReader: Send {
 }
 
 /// The test card every video test shares: frame `n` is one solid colour
-/// that says `n`, kept within a lossy codec's error for the first 25 frames
-/// (red steps by 10 a frame, green the other way; blue counts blocks of 25).
+/// that says `n` within a lossy codec's error (red steps by 10 a frame
+/// through 25, green the other way; blue counts blocks of 25 in steps of
+/// 20), for the first 325 frames.
 /// The fake decoder's frames, and the committed clip's (made to match).
 pub mod card {
     use video::rgba;
@@ -86,14 +87,14 @@ pub mod card {
     /// Frame `n`'s colour, `0xRRGGBBAA`.
     pub fn numbered(n: u64) -> u32 {
         let step = (n % 25) as u8 * 10;
-        rgba(step, 250 - step, (n / 25 % 256) as u8, 255)
+        rgba(step, 250 - step, (n / 25 % 13) as u8 * 20, 255)
     }
 
     /// The frame a colour says it is: red to the nearest step, blue as its
     /// block.
     pub fn number_of(colour: u32) -> u64 {
         let (red, blue) = ((colour >> 24) & 0xff, (colour >> 8) & 0xff);
-        u64::from(blue) * 25 + u64::from(((red + 5) / 10).min(24))
+        u64::from(((blue + 10) / 20).min(12)) * 25 + u64::from(((red + 5) / 10).min(24))
     }
 
     #[cfg(test)]
@@ -102,11 +103,11 @@ pub mod card {
 
         #[test]
         fn every_frame_reads_back_and_a_little_error_doesnt_change_it() {
-            for n in 0..2_000 {
+            for n in 0..325 {
                 assert_eq!(number_of(numbered(n)), n);
             }
-            let off = numbered(13).wrapping_add(4 << 24);
-            assert_eq!(number_of(off), 13);
+            let off = numbered(38).wrapping_add(4 << 24).wrapping_add(9 << 8);
+            assert_eq!(number_of(off), 38);
         }
     }
 }
