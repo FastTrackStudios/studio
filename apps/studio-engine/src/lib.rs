@@ -709,7 +709,6 @@ impl Engine {
             | Action::Marker(_)
             | Action::Routing(_)
             | Action::Mixer(_)
-            | Action::Fx(_)
             | Action::Automation(_)
             | Action::Comping(_)
             | Action::Takes(_)

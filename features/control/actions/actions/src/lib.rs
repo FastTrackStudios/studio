@@ -246,7 +246,6 @@ impl Action {
             Action::Marker(action) => P::Marker(action.clone()),
             Action::Routing(action) => P::Routing(action.clone()),
             Action::Mixer(action) => P::Mixer(action.clone()),
-            Action::Fx(action) => P::Fx(action.clone()),
             Action::Automation(action) => P::Automation(action.clone()),
             Action::Comping(action) => P::Lanes(action.clone()),
             Action::Takes(action) => P::Takes(action.clone()),
@@ -759,7 +758,6 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "marker",
         "routing",
         "mixer",
-        "fx",
         "automation",
         "comping",
         "takes",
@@ -933,19 +931,6 @@ actions! {
         SetColor "set_color" Changes,
         SetIcon "set_icon" Changes,
         SetMasterOutputs "set_master_outputs" Changes,
-    }
-    Fx("fx", fx_chain::FxAction, fx_chain::FxAction) {
-        AddEffect "add_effect" Changes,
-        RemoveEffect "remove_effect" Changes,
-        MoveEffect "move_effect" Changes,
-        ReplaceEffect "replace_effect" Changes,
-        RenameEffect "rename_effect" Changes,
-        SetEffectEnabled "set_effect_enabled" Changes,
-        SetEffectOffline "set_effect_offline" Changes,
-        SetEffectWet "set_effect_wet" Changes,
-        SetParameter "set_parameter" Changes,
-        RemoveParameter "remove_parameter" Changes,
-        SetEffectState "set_effect_state" Changes,
     }
     Automation("automation", automation::AutomationAction, automation::AutomationAction) {
         AddEnvelope "add_envelope" Changes,

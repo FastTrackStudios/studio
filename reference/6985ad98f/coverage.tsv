@@ -66,7 +66,7 @@ action	DRUMS_REVERT	covered: edit.revert	a general action with the drums preset 
 action	DRUMS_REVIEW	covered: edit_read.review	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	DRUMS_TRIGGERS	covered: mixer.set_mute, routing.set_send_tap	each trigger muted and its sends pre-fader; the trigger tracks found by the template's names
 action	DRUMS_TRIGGERS_FROM_MICS	covered: edit.key_from_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
-action	DRUMS_VERBS	covered: fx.add_effect, fx.set_parameter, mixer.set_volume	the template's reverb values on each Verb return
+action	DRUMS_VERBS	covered: effects.add_block, effects.set_block_parameter, mixer.set_volume	the template's reverb values on each Verb return
 action	EDIT_LEVEL	covered: edit.level, automation.add_envelope, automation.write_points	the leveling (edit.level, the drums preset's consistency) is written as each close mic's take volume envelope, target @take-volume(item lane): a take envelope addressed like any parameter (Holder::Take), riding with the audio through every edit
 action	EDIT_QUANTIZE	covered: edit.quantize_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	EDIT_REVERT	covered: edit.revert	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
@@ -75,18 +75,18 @@ action	ENGINE_EXT_DEV	not carried: the old engine's out-of-process extensions (a
 action	ENGINE_EXT_DEV_END	not carried: as ENGINE_EXT_DEV: the old process model's extension processes
 action	ENGINE_EXT_LIST	not carried: as ENGINE_EXT_DEV: which extension processes are loaded and which provides each service
 action	ENGINE_EXT_USE	not carried: as ENGINE_EXT_DEV: choosing an extension process to provide a service at run time; the rewrite's assembly names implementations
-action	FX_ADD	covered: fx.add_effect
+action	FX_ADD	covered: effects.add_block
 action	FX_AUTOMATE	covered: automation.add_envelope, automation.write_points	a parameter target; by a parameter's name is the host's
 action	FX_AUTOMATION	covered: read.get_project
-action	FX_ENABLE	covered: fx.set_effect_enabled
+action	FX_ENABLE	covered: effects.bypass_block
 action	FX_LIST	covered: plugin_query.list_effects	plugin_host::EffectListing (slot, place, name, on, parameter count)
-action	FX_MOVE	covered: fx.move_effect
+action	FX_MOVE	covered: effects.move_block, effects_move.move_block_to_chain
 action	FX_PARAMS	covered: plugin_query.list_effect_parameters	plugin_host::ParameterListing; the filter keeps names containing it, in any case
 action	FX_RELOAD	covered: plugin_query.reload_plugin	plugin_host::Reloading; refused for a path that isn't a bundle or has no instance
-action	FX_REMOVE	covered: fx.remove_effect
-action	FX_SET	covered: fx.set_parameter	by index or normalized value; by name or the plugin's own words is the host's
-action	FX_STATE	covered: read.get_project	an effect's state is in the project (set_effect_state)
-action	FX_STATE_SET	covered: fx.set_effect_state
+action	FX_REMOVE	covered: effects.remove_block
+action	FX_SET	covered: effects.set_block_parameter	by key (an index is its number) or normalized value; by name or the plugin's own words is the host's
+action	FX_STATE	covered: read.get_project	an effect's state is in the project (effects.set_block_state)
+action	FX_STATE_SET	covered: effects.set_block_state
 action	FX_UNAUTOMATE	covered: automation.clear_points, automation.remove_envelope
 action	HITS_ADD	covered: edit.add_snapped_event, editing.add_event	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	HITS_AUDIT	covered: edit_read.audit	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
@@ -308,7 +308,7 @@ studio-mcp	drums_fundamental	covered: edit_read.fundamental	a general action wit
 studio-mcp	drums_level	covered: edit.level, automation.add_envelope, automation.write_points	the leveling (edit.level, the drums preset's consistency) is written as each close mic's take volume envelope, target @take-volume(item lane): a take envelope addressed like any parameter (Holder::Take), riding with the audio through every edit
 studio-mcp	engine_status	covered: read.get_audio_health	the device's status with its health
 studio-mcp	fx_params	covered: plugin_query.list_effect_parameters	`choices: true` adds each choice's names
-studio-mcp	fx_set	covered: fx.set_parameter	by index or normalized value; by name or text is the host's
+studio-mcp	fx_set	covered: effects.set_block_parameter	by key (an index is its number) or normalized value; by name or text is the host's
 studio-mcp	hits_list	covered: edit_read.events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 studio-mcp	hits_mark	covered: editing.mark_events	a general action, run by the engine; the drum behaviour is the drums preset
 studio-mcp	job	not carried: studio-mcp's wait for a call it forwarded to the engine over its connection (a separate MCP process: the old process model); long work is a job (jobs.list_jobs) and its result is the action's answer

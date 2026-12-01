@@ -38,7 +38,6 @@ const HEARD: &[(&str, &str)] = &[
     ("item", "project.rs: a_project_renders_to_exactly_the_samples_worked_out_by_hand"),
     ("audio_item", "project.rs: a_project_renders_to_exactly_the_samples_worked_out_by_hand"),
     ("comping", "project.rs: a_two_lane_comp_renders_to_hand_worked_samples"),
-    ("fx", "effects.rs: effects_run_in_chain_order_and_moving_one_moves_it"),
     ("effects", "chains.rs: a_reverb_added_and_bypassed_as_a_chain_is_heard_and_then_not"),
     ("midi_item", "instruments.rs: an_edit_to_a_note_is_heard_from_the_next_block"),
 ];
