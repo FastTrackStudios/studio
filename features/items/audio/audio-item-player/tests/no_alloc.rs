@@ -78,3 +78,60 @@ fn processing_allocates_nothing_while_the_document_changes() {
     let edits = editor.join().expect("the editor finished");
     assert!(edits > 0 && peak > 0.0, "it played while {edits} edits were published");
 }
+
+#[test]
+fn warped_reversed_looped_and_shifted_items_allocate_nothing_while_the_document_changes() {
+    // Every way of reading at once (varispeed, the vocoder for a kept-pitch
+    // rate and a pitch shift, reversed, looped, stretch markers), the
+    // editor publishing new clips (new voices, built and freed on its
+    // side) as fast as it can, the playhead jumping every 500 blocks.
+    let rate = SampleRate::constant(48_000);
+    let wave: Vec<f32> = (0..96_000).map(|n| ((n as f32) * 0.03).sin() * 0.5).collect();
+    let media = Arc::new(Decoded::new(48_000, 48_000, vec![wave.clone(), wave]));
+    let (controller, mut processor) = AudioItemPlayer::pair();
+    let format = Format { max_frames: 256, channels: 2, events: 8 };
+    let mut rig = Rig::new(&processor, &format);
+    let done = Arc::new(AtomicBool::new(false));
+    let editor = {
+        let (done, media) = (done.clone(), media.clone());
+        thread::spawn(move || {
+            let mut n = 0_u64;
+            while !done.load(Ordering::Relaxed) {
+                let items = (0..6u64).map(|i| {
+                    let mut item = AudioItem::new("a.wav").item(ItemId(i), TrackId(1), i as f64 * 0.05, 0.5);
+                    item.fade_in = Fade::linear(0.01);
+                    match i {
+                        0 => (item.rate, item.preserve_pitch) = (1.5 + (n % 3) as f64 * 0.1, true),
+                        1 => (item.rate, item.preserve_pitch) = (0.5, false),
+                        2 => item.pitch = 3.0 + (n % 2) as f64,
+                        3 => (item.reversed, item.rate, item.preserve_pitch) = (true, 1.25, true),
+                        4 => (item.loop_source, item.rate, item.preserve_pitch) = (true, 2.0, false),
+                        _ => item.stretch_markers = vec![item::StretchMarker::new(0.0, 0.0), item::StretchMarker::new(0.25, 0.4)],
+                    }
+                    item
+                });
+                controller.play(items.filter_map(|item| clip(&item, rate, |_| Some(media.clone()))).collect::<Vec<_>>());
+                n += 1;
+            }
+            n
+        })
+    };
+    let peak = architect::rt::assert_no_alloc(|| {
+        let mut block = Block::new(0, 256, rate);
+        let mut peak = 0.0_f32;
+        for n in 0..8_000_i64 {
+            rig.clear_inputs(256);
+            if let Some(input) = rig.input::<Timeline>(0) {
+                let jump = if n % 500 == 499 { 7_000 } else { 0 };
+                input.push(TimelineEvent { offset: 0, position: Samples((n * 256 + jump) % 48_000), playing: true, bpm: 120.0, metronome: false });
+            }
+            rig.run(&mut processor, &block);
+            peak = rig.output::<audio::Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |peak, s| peak.max(s.abs())));
+            block = block.next();
+        }
+        peak
+    });
+    done.store(true, Ordering::Relaxed);
+    let edits = editor.join().expect("the editor finished");
+    assert!(edits > 0 && peak > 0.0, "it played while {edits} edits were published");
+}

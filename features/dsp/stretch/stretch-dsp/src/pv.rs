@@ -249,6 +249,16 @@ impl Stretcher {
         transpose: f32,
         source: &mut impl Source,
     ) {
+        // The next frame is centred half a frame past the output it yields
+        // (`seek`), so it reads `n / 2 × ratio` input frames ahead of what
+        // plays: a new ratio moves it by that lead's change, or the input
+        // would run on at the old ratio's lead (a switch from 2 to 0.5 ran
+        // 3,072 frames early, at n = 4,096).
+        if ratio != self.ratio {
+            let unplayed = self.hop.saturating_sub(self.ready_at);
+            let ahead = count_to_f64((self.n >> 1).saturating_add(unplayed));
+            self.centre = ahead.mul_add(ratio - self.ratio, self.centre);
+        }
         self.ratio = ratio;
         self.transpose = transpose;
         let mut outputs = left.iter_mut().zip(right.iter_mut());

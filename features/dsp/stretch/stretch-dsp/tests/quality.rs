@@ -227,3 +227,43 @@ fn clicks_slowed_down_land_on_their_new_beats() {
         assert!(peak > 0.25, "beat {beat}: click kept its punch ({peak:.2})");
     }
 }
+
+/// Silence with a burst of 480 frames from `at`.
+struct Burst {
+    at: i64,
+}
+
+impl Source for Burst {
+    fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]) {
+        for (j, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let n = start + j as i64 - self.at;
+            let s = if (0..480).contains(&n) { ((n * 7_919) % 1_000) as f32 / 1_000.0 - 0.5 } else { 0.0 };
+            (*l, *r) = (s, s);
+        }
+    }
+}
+
+#[test]
+fn a_new_ratio_moves_the_read_ahead_so_the_input_keeps_its_place() {
+    // From input 4,800 at ratio 2 for 4,800 output frames (to input
+    // 14,400), then 0.5: input 19,200 plays at output 4,800 + 4,800 / 0.5
+    // = 14,400 (centred at 14,640 for the burst's 480 frames). Before the
+    // fix the read-ahead kept ratio 2's lead and it played 3,072 frames
+    // of input early (output ~7,700).
+    let mut source = Burst { at: 19_200 };
+    let mut stretcher = Stretcher::new(Config::for_sample_rate(48_000.0));
+    stretcher.seek(4_800.0, 2.0, 1.0, &mut source);
+    let (mut left, mut right) = (vec![0.0f32; 24_000], vec![0.0f32; 24_000]);
+    stretcher.render(&mut left[..4_800], &mut right[..4_800], 2.0, 1.0, &mut source);
+    for chunk in (4_800..24_000).step_by(512) {
+        let end = (chunk + 512).min(24_000);
+        stretcher.render(&mut left[chunk..end], &mut right[chunk..end], 0.5, 1.0, &mut source);
+    }
+    let (mut weighted, mut total) = (0.0f64, 0.0f64);
+    for (n, s) in left.iter().enumerate() {
+        let e = f64::from(*s) * f64::from(*s);
+        (weighted, total) = (weighted + e * n as f64, total + e);
+    }
+    let centre = weighted / total;
+    assert!((centre - 14_640.0).abs() < 320.0, "the burst centred at output {centre:.1}");
+}

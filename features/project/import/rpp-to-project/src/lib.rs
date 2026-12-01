@@ -143,20 +143,12 @@ pub enum What {
     Takes { count: usize },
     /// More than one fixed lane plays (`LANESOLO`): the first is chosen.
     SeveralLanesPlay { count: usize },
-    /// A play rate other than 1 (`project/stretch-markers`).
-    PlayRate { rate: f64 },
-    /// A pitch shift, in semitones (`project/stretch-markers`).
-    Pitch { semitones: f64 },
     /// A fade shape other than a straight line.
     FadeShape { end: End, shape: String },
     /// The take's own pan.
     TakePan { pan: f64 },
     /// A channel mode the audio item doesn't have (reversed stereo, or a channel past the second).
     ChannelMode { mode: String },
-    /// Loop source: REAPER repeats the source when the item runs past its end (`items/audio`).
-    LoopSource,
-    /// Stretch markers (`project/stretch-markers`).
-    StretchMarkers { count: usize },
     /// The item starts before its source and fades in: the silent start is
     /// trimmed (so it plays as REAPER plays it), and the fade in shortened by as much.
     BeforeItsSource { seconds: f64 },
@@ -483,16 +475,8 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
     if item.offset < 0.0 {
         before_its_source(item, place, notes);
     }
-    // The MIDI player loops; the audio player doesn't yet.
-    let midi = take.source.as_ref().is_some_and(|source| source.source_type == SourceType::Midi);
-    if from.loop_source && !midi {
-        notes.add(place, What::LoopSource);
-    }
     if from.takes.iter().any(|take| take.take_color.is_some_and(|native| carry::color(native).is_some())) {
         notes.add(place, What::TakeColor);
-    }
-    if !take.stretch_markers.is_empty() {
-        notes.add(place, What::StretchMarkers { count: take.stretch_markers.len() });
     }
     let envelopes = take.extra_blocks.iter().filter(|block| is_envelope(block)).count();
     if envelopes > 0 {
@@ -578,20 +562,12 @@ fn channel_mode(mode: &RppChannelMode, place: &Place, notes: &mut Notes) -> Chan
     }
 }
 
-/// The take's play rate, held by the item (the player leaves such an item
-/// silent until stretching is built). Its pitch is noted: the old loader
-/// dropped it (`project_loader.rs:907`, `pitch: 0.0`).
-fn take_rate(take: &Take, place: &Place, notes: &mut Notes) -> f64 {
-    let Some(playrate) = &take.playrate else { return 1.0 };
-    if playrate.rate != 1.0 {
-        notes.add(place, What::PlayRate { rate: playrate.rate });
-    }
-    if playrate.pitch_adjust != 0.0 {
-        notes.add(place, What::Pitch {
-            semitones: playrate.pitch_adjust,
-        });
-    }
-    playrate.rate
+/// The take's play rate, held by the item and played (`audio-item-player`:
+/// varispeed, or the phase vocoder when its pitch is kept). Its pitch is
+/// carried too: the old loader dropped it (`project_loader.rs:907`,
+/// `pitch: 0.0`).
+fn take_rate(take: &Take, _place: &Place, _notes: &mut Notes) -> f64 {
+    take.playrate.as_ref().map_or(1.0, |playrate| playrate.rate)
 }
 
 /// A fade: its length, its shape (`FADEIN`'s first field, REAPER's item
