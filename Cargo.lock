@@ -2338,9 +2338,11 @@ dependencies = [
 name = "chart-reader"
 version = "0.1.0"
 dependencies = [
+ "chart-midi",
  "chord-chart",
  "keyflow-lang",
  "marker",
+ "midi-item",
  "song-chart",
  "song-key",
  "tempo-map",

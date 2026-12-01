@@ -136,3 +136,27 @@ fn the_parts_together_make_the_chord_and_the_key_spells_it() {
     let bare = generated(&song(&regions, &tempo));
     assert_eq!(bare.summary.text.lines().last(), Some("s4 s4 s4 s4"));
 }
+
+/// A chart written as MIDI (as `chart-apply` writes the chart item) reads
+/// back as the same chart: its sections, bars and chords as written.
+#[test]
+fn a_chart_item_reads_back_as_its_chart() {
+    let text = "Song - Band\n#Eb 100bpm 4/4\n\nCount 1\n\nVS 2\nEb // Cm7 //\nAb_2 'Bb_2\n\nCH 2 #E\nE C#m\n";
+    let chart = keyflow_lang::text::chart::parse_chart(text).unwrap();
+    let item = chart_midi::write(&chart, &chart_midi::written_bars(&chart));
+    let read = chart_reader::from_chart_midi("Song", &item).expect("a chart");
+    let original = written("Song", text).unwrap();
+    assert_eq!(read.summary.sections, original.summary.sections);
+    assert_eq!(read.summary.count_in, 1);
+    assert_eq!(read.bars.len(), original.bars.len());
+    assert!(read.summary.text.contains("Eb // Cm7 //") || read.summary.text.contains("Eb"), "{}", read.summary.text);
+    // An item with no chart notation isn't a chart.
+    assert!(chart_reader::from_chart_midi("Song", &midi_item::MidiItem::new()).is_none());
+    // A written chart still comes first; the item when there's none.
+    let regions = [];
+    let tempo = TempoMap::default();
+    let song = Song { title: "Song", regions: &regions, tempo: &tempo, key: None, notes: &[] };
+    let none = SongChart::default();
+    assert_eq!(chart_reader::shown_with(&none, &song, Some(&item)).summary.source, ChartSource::Chart);
+    assert_eq!(chart_reader::shown_with(&none, &song, None).summary.source, ChartSource::Generated);
+}

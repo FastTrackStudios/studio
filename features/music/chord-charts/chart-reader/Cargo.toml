@@ -21,3 +21,6 @@ tempo-map.workspace = true
 time.workspace = true
 # The key a generated chart is spelt in and names.
 song-key.workspace = true
+# A chart read back from its MIDI: the chart item's notes and notation.
+chart-midi.workspace = true
+midi-item.workspace = true
