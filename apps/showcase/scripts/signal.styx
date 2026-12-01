@@ -5,7 +5,9 @@
 // moves it before the amp, adds an echo and a reverb, turns the drive up
 // and the echo's mix, kicks the echo off with its footswitch and on again,
 // and saves the chain. The meters between the blocks and the spectrum are
-// what the engine's taps hear. Ana's window lists the saved chain.
+// what the engine's taps hear. Ana's window lists the saved chain. (The
+// same faces in the mixer's insert are a bench clip: the Signal
+// screenset's mixer is too short to show a strip's FX list.)
 name signal
 seconds 12
 opens live

@@ -335,12 +335,14 @@ impl Window for Fast {
     fn state(&self) -> [String; 3] {
         let desk = self.desk.borrow();
         let playhead = desk.playhead(view_shell::desk_clock(now_ms()));
-        // The view, and the presets the bench keeps (a preset saved changes
-        // no document: the library is the engine's).
+        // The view, the presets the bench keeps (a preset saved changes no
+        // document: the library is the engine's), and the strip faces the
+        // mixer has open (an FX slot pressed opens one, the mixer's own).
+        let open: Vec<String> = self.screen.tree().elements.iter().filter_map(|e| e.attr("data-strip-face").map(str::to_owned)).collect();
         [
             format!("{:?}", desk.project()),
             format!("{:?}", desk.timeline().presence),
-            format!("{:?} {playhead:.3} {:?}", desk.timeline().view, self.bench.presets.peek()),
+            format!("{:?} {playhead:.3} {:?} {open:?}", desk.timeline().view, self.bench.presets.peek()),
         ]
     }
 

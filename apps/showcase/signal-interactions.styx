@@ -27,6 +27,10 @@ interactions (
     {name "a lane's form", binding "the lane's form button", seconds 2.0, fixture guitar, steps (
         {at 0.3, does click, on "the form button of lane Board", says "the board as an amp head"}
     )}
+    {name "the same face in the mixer's insert", binding "an FX slot pressed in the mixer", seconds 2.5, fixture guitar, view mixer, expect ("the strip face of block 1"), steps (
+        {at 0.3, does click, on "the FX slot Drive", says "the drive's slot: its own face, in the strip"}
+        {at 1.2, does drag, on "the drive knob of the strip face of block 1", by "0 -30", lasts 0.8, says "turned there: the same action"}
+    )}
     {name "save a block preset", binding "Save on the block", seconds 2.0, fixture guitar, expect ("the preset Drive"), steps (
         {at 0.3, does click, on "the save button of block Drive", says "the drive kept as a preset"}
     )}

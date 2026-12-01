@@ -43,4 +43,5 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the fader of track {track}", "[data-strip][data-track-name={track}] [data-control=fader]"),
     ("the mixer mute of track {track}", "[data-strip][data-track-name={track}] [data-control=mute]"),
     ("the mixer solo of track {track}", "[data-strip][data-track-name={track}] [data-control=solo]"),
+    ("the FX slot {name}", "[data-fx-slot-named={name}]"),
 ];

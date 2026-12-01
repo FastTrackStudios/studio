@@ -89,6 +89,7 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("group blocks into a module", "Group on a block"),
     ("a macro", "touch a control, then assign on the macro"),
     ("the chain played live", "an armed track monitoring its input: filmed in the signal script, where the engine plays"),
+    ("the same face in the mixer's insert", "an FX slot pressed in the mixer: the block's face in the strip, a block where it's narrow"),
     ("save a module preset", "not yet: no button for it (the action is there, presets.save_module_preset)"),
     ("parallel layers drawn as branches", "not yet: a send is shown as its text beside the lane"),
 ];
@@ -114,6 +115,8 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the meter after block {n}", "[data-tap-meter={n}]"),
     ("the spectrum", "[data-spectrum]"),
     ("the live line", "[data-live]"),
+    ("the strip face of block {id}", "[data-strip-face={id}]"),
+    ("the {knob} knob of the strip face of block {id}", "[data-strip-face={id}] [data-knob={knob}]"),
 ];
 
 /// The forms a lane's form button goes round.
