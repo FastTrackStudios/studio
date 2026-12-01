@@ -246,7 +246,9 @@ def convert(name, folder, declared, check):
         if file.name != "main.rs" and installers:
             file.write_text(strip_installers(file.read_text()))
     (tests / "it" / "main.rs").write_text(main_rs(name, modules, support, installers))
-    subprocess.run(["git", "add", str(tests / "it" / "main.rs")], cwd=ROOT, check=True)
+    # Stage what was written too, not only the moves: a commit of the moves
+    # alone has the files' old text and doesn't build.
+    subprocess.run(["git", "add", "--", str(tests / "it")], cwd=ROOT, check=True)
     print(f"{folder.relative_to(ROOT)}: {len(modules)} files in one binary")
     return True
 
