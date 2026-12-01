@@ -212,7 +212,7 @@
    0 project-file-fake
    3 project-graph
    4 quantize-dsp
-   0 recorder
+   3 recorder
   25 recording
   27 render
   27 render-ahead
