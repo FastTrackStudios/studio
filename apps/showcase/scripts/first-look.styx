@@ -1,0 +1,12 @@
+// Three people open the song and do nothing: what each window looks like.
+name first-look
+seconds 0.3
+opens song
+clients (
+    {name Cody, theme studio, screenset Edit}
+    {name Ana, theme ableton, screenset Session}
+    {name Sam, theme pro-tools, screenset Mix}
+)
+steps (
+    {at 0.0, does wait}
+)

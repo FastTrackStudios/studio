@@ -140,3 +140,76 @@ pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackI
         .and_then(|(track, _, _)| *track);
     PointerAt { seconds, track }
 }
+
+/// A double-click on the track panel's empty space, below the last track:
+/// a new track at the end, named by its number ("Track 4"), with the next
+/// id after the highest in the project (REAPER's `MM_CTX_TCP_DBLCLK` on
+/// empty space: insert a track).
+pub fn add_track(project: &project::ProjectState) -> Edit {
+    let id = project.tracks.all().iter().map(|track| track.id.0).max().unwrap_or(0) + 1;
+    let name = format!("Track {}", project.tracks.all().len() + 1);
+    Edit::Project(project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(TrackId(id), name) }))
+}
+
+/// A track's name being typed in the track panel (view state, this
+/// window's only): which track, and what's typed so far. A double-click on
+/// the name starts it empty, so what's typed replaces the name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Renaming {
+    pub track: TrackId,
+    pub typed: String,
+}
+
+/// What a key does to a name being typed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Typed {
+    /// Still typing: the name so far.
+    Still(Renaming),
+    /// Finished: the rename, if there is one (Enter on a new name), or none
+    /// (Escape, or Enter on nothing or the same name).
+    Done(Option<Edit>),
+}
+
+/// `key` (its name: "a", "Enter", "Backspace", "Escape") pressed while
+/// `renaming` a track now called `current`.
+pub fn rename_key(renaming: &Renaming, key: &str, current: &str) -> Typed {
+    let mut next = renaming.clone();
+    match key {
+        "Enter" => {
+            let name = renaming.typed.trim();
+            let edit = (!name.is_empty() && name != current)
+                .then(|| Edit::Project(project::ProjectAction::Track(track::TrackAction::RenameTrack { id: renaming.track, name: name.to_owned() })));
+            Typed::Done(edit)
+        }
+        "Escape" => Typed::Done(None),
+        "Backspace" => {
+            next.typed.pop();
+            Typed::Still(next)
+        }
+        typed if typed.chars().count() == 1 => {
+            next.typed.push_str(typed);
+            Typed::Still(next)
+        }
+        // Arrows, Tab and the rest: the name as it is.
+        _ => Typed::Still(next),
+    }
+}
+
+/// A knob on the track panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Knob {
+    Volume,
+    Pan,
+}
+
+/// A track panel knob grabbed at `grab_y` with the strip at `grab_value`
+/// (its gain, or its pan) and let go at `y`: the one edit the drag asks
+/// for, by the mixer's own drag rule (up raises; `fine` for small steps).
+pub fn knob_release(knob: Knob, strip: mixer::StripId, grab_value: f64, grab_y: f32, y: f32, fine: bool) -> Edit {
+    use mixer_view_model::gesture::{Feel, drag_pan, drag_volume};
+    let edit = match knob {
+        Knob::Volume => drag_volume(strip, grab_value, grab_y, y, fine, Feel::DEFAULT),
+        Knob::Pan => drag_pan(strip, grab_value, grab_y, y, fine, Feel::DEFAULT),
+    };
+    edit.into()
+}

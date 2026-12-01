@@ -1,0 +1,62 @@
+// Every arrangement feature, in the owner's order, by one person on the
+// Studio theme. Each step is tried through the UI first; where the UI can't
+// do it yet the step fails loudly and, when the script gives one, its
+// `or_action` runs instead (badged "via action" on screen and counted).
+name everything
+seconds 15
+opens empty
+clients ({name Cody, theme studio, screenset Edit})
+steps (
+    // Three tracks, named; the golden template's rules colour them by name.
+    {at 0.2, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 1, \"name\": \"Track 1\"}}"}
+    {at 0.5, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 2, \"name\": \"Track 2\"}}"}
+    {at 0.8, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 3, \"name\": \"Track 3\"}}"}
+    {at 1.1, group tracks, does double_click, on "the name of track Track 1", says "rename to Drums", quiet true}
+    {at 1.15, group tracks, does type, text "Drums", lasts 0.15, says "type Drums", quiet true}
+    {at 1.35, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 1, \"name\": \"Drums\"}"}
+    {at 1.4, group tracks, does double_click, on "the name of track Track 2", says "rename to Bass", quiet true}
+    {at 1.45, group tracks, does type, text "Bass", lasts 0.15, says "type Bass", quiet true}
+    {at 1.65, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 2, \"name\": \"Bass\"}"}
+    {at 1.7, group tracks, does double_click, on "the name of track Track 3", says "rename to Keys", quiet true}
+    {at 1.75, group tracks, does type, text "Keys", lasts 0.15, says "type Keys", quiet true}
+    {at 1.95, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 3, \"name\": \"Keys\"}"}
+
+    // Mute and solo, on and off; volume and pan dragged on the track panel.
+    {at 2.1, group mute-solo, does click, on "the mute button of track Drums", or_action mixer.set_mute, or_args "{\"id\": 1, \"muted\": true}"}
+    {at 2.4, group mute-solo, does click, on "the mute button of track Drums", or_action mixer.set_mute, or_args "{\"id\": 1, \"muted\": false}"}
+    {at 2.7, group mute-solo, does click, on "the solo button of track Bass", or_action mixer.set_solo, or_args "{\"id\": 2, \"soloed\": true}"}
+    {at 3.0, group mute-solo, does click, on "the solo button of track Bass", or_action mixer.set_solo, or_args "{\"id\": 2, \"soloed\": false}"}
+    {at 3.3, group volume-pan, does drag, on "the volume knob of track Drums", by "0 -30", says "volume up on the track panel", or_action mixer.set_volume, or_args "{\"id\": 1, \"gain\": 1.4}"}
+    {at 3.8, group volume-pan, does drag, on "the pan knob of track Keys", by "0 -20", says "pan right on the track panel", or_action mixer.set_pan, or_args "{\"id\": 3, \"pan\": 0.4}"}
+
+    // Tempo, time signatures, key and chords, before recording.
+    {at 4.3, group tempo, does double_click, on "the tempo lane at bar 3", says "a tempo point at bar 3", or_action tempo.add_tempo_point, or_args "{\"point\": {\"at\": 4.0, \"bpm\": 132}}"}
+    {at 4.6, group tempo, does double_click, on "the tempo lane at bar 5", says "a tempo point at bar 5", or_action tempo.add_tempo_point, or_args "{\"point\": {\"at\": 8.0, \"bpm\": 140}}"}
+    {at 4.9, group tempo, does double_click, on "the tempo lane at bar 7", says "a tempo point at bar 7", or_action tempo.add_tempo_point, or_args "{\"point\": {\"at\": 12.0, \"bpm\": 120}}"}
+    {at 5.2, group tempo, does double_click, on "the signature of the tempo point at bar 5", says "7/8 at bar 5", or_action tempo.set_point_signature, or_args "{\"index\": 1, \"signature\": {\"numerator\": 7, \"denominator\": 8}}"}
+    {at 5.5, group tempo, does double_click, on "the signature of the tempo point at bar 7", says "4/4 at bar 7", or_action tempo.set_point_signature, or_args "{\"index\": 2, \"signature\": {\"numerator\": 4, \"denominator\": 4}}"}
+    {at 5.8, group key-chords, does click, on "the key of the song", says "the key: D major", or_action song_key.change_song_key, or_args "{\"root\": 2, \"sharps\": true}"}
+    {at 6.1, group key-chords, does click, on "the chord lane at bar 1", says "a chord progression"}
+
+    // Audio: a file dragged in, then a recording.
+    {at 6.4, group audio, does drag, on "the file bass-loop.wav in the media browser", to "the lane of track Bass at bar 2", says "drag a file onto Bass"}
+    {at 6.9, group audio, does click, on "the record arm of track Bass", says "arm Bass", or_action mixer.set_record_arm, or_args "{\"id\": 2, \"armed\": true}"}
+    {at 7.1, group audio, does key, key "ctrl+r", says "record", or_action recorder.start_recording}
+    {at 8.0, group audio, does key, key "space", says "stop", or_action recorder.stop_recording}
+
+    // Drums: the template, four takes looped onto lanes, hits, comp, edits.
+    {at 8.4, group drums, does drag, on "the drums template in the template browser", to "the empty track panel", says "import the drums template"}
+    {at 8.8, group drums, does drag, on "the ruler at bar 1", to "the ruler at bar 3", says "loop bars 1 to 3"}
+    {at 9.2, group drums, does key, key "ctrl+r", says "record four takes in a loop"}
+    {at 10.4, group drums, does key, key "space", says "stop"}
+    {at 10.6, group drums, does click, on "the hit analysis button of track Drums", says "analyse the hits"}
+    {at 11.0, group comp, does drag, on "lane 2 of track Drums at bar 1", to "lane 2 of track Drums at bar 2", says "swipe a comp area on take 2"}
+    {at 11.5, group comp, does click, on "the best comp button of track Drums", says "apply the proposed best comp"}
+    {at 11.9, group edit, does key, key "q", says "quantise to the grid"}
+    {at 12.2, group edit, does drag, on "the item Drums take 3", by "6 0", hold "alt", says "slip take 3"}
+
+    // Automation: volume and pan drawn.
+    {at 12.8, group automation, does click, on "the envelope button of track Keys", says "show Keys' envelopes"}
+    {at 13.2, group automation, does drag, on "the volume lane of track Keys at bar 2", to "the volume lane of track Keys at bar 4", hold "ctrl", says "draw volume automation"}
+    {at 14.0, group automation, does drag, on "the pan lane of track Keys at bar 2", to "the pan lane of track Keys at bar 4", hold "ctrl", says "draw pan automation"}
+)

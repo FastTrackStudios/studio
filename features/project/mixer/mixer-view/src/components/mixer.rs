@@ -74,7 +74,7 @@ pub fn MixerPanel(
     let strip_h = measured_h.read().unwrap_or(height);
 
     rsx! {
-        div { class: "h-full w-full flex flex-col bg-zinc-900 overflow-hidden",
+        div { "data-mixer": "", class: "h-full w-full flex flex-col bg-zinc-900 overflow-hidden",
             // The single place a drag becomes an engine write.
             ControlSync {}
             // One meter feed for the whole mixer. Mounted here rather than
@@ -361,6 +361,8 @@ fn ChannelStrip(props: ChannelStripProps) -> Element {
 
     rsx! {
         div {
+            "data-strip": "{track.guid}",
+            "data-track-name": "{track.name}",
             class: "flex flex-col shrink-0 border-r {selected_border}",
             // The section stack is stated inline as well as in Tailwind.
             // Blitz windows embed the sheet as a static string and a panel
@@ -559,7 +561,7 @@ fn ChannelStrip(props: ChannelStripProps) -> Element {
                         well: BODY_GREY.to_string(),
                     }
                 }
-                div { style: "position:absolute; left:28px; top:4px; height:{meter_h}px;",
+                div { "data-control": "fader", style: "position:absolute; left:28px; top:4px; height:{meter_h}px;",
                     match shape.volume {
                         // Below the swap threshold a fader has no travel
                         // worth having, so it stops being a fader.
@@ -586,6 +588,7 @@ fn ChannelStrip(props: ChannelStripProps) -> Element {
                 for (top, control) in column {
                     div {
                         key: "{control:?}",
+                        "data-control": format!("{control:?}").to_lowercase(),
                         style: "position:absolute; left:{control.left(COLUMN)}px; \
                                 top:{top}px;",
                         match control {

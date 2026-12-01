@@ -294,6 +294,7 @@ show = { path = "features/lighting/shows/show" }
 show-cook = { path = "features/lighting/shows/show-cook" }
 show-engine = { path = "features/lighting/shows/show-engine" }
 show-player = { path = "features/lighting/shows/show-player" }
+showcase-kit = { path = "features/ui/bench/showcase-kit" }
 signal = { path = "features/signal/chain/signal" }
 signal-conformance = { path = "features/signal/chain/signal-conformance" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }

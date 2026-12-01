@@ -124,3 +124,40 @@ fn undo_after_a_move_puts_the_item_back() {
     view.run(Edit::Project(project::ProjectAction::History(project::HistoryAction::Undo))).expect("there's a step to undo");
     assert_eq!(position(&view, song::BASS_INTRO), Some(0.0));
 }
+
+#[test]
+fn a_double_click_under_the_last_track_adds_a_track() {
+    let mut view = opened();
+    let before = view.project().tracks.all().len();
+    let at = view.middle("data-tcp-empty", "").expect("the track panel's empty space");
+    view.click(at).click(at);
+    let tracks = view.project().tracks.all().to_vec();
+    assert_eq!(tracks.len(), before + 1, "one track added");
+    assert_eq!(tracks.last().map(|track| track.name.as_str()), Some(format!("Track {}", before + 1).as_str()));
+}
+
+#[test]
+fn a_double_click_on_a_name_then_typing_renames_the_track() {
+    let mut view = opened();
+    let name = view.find("data-control", "name").map(|(x, y, w, h)| (x + w / 2.0, y + h / 2.0)).expect("a track's name");
+    view.click(name).click(name);
+    for key in ["L", "e", "a", "d"] {
+        view.key(key);
+    }
+    assert!(view.tree().contains("data-renaming=true"), "the name shows it's being typed");
+    view.key("Enter");
+    assert_eq!(view.project().tracks.all().first().map(|track| track.name.as_str()), Some("Lead"));
+    assert!(!view.tree().contains("data-renaming=true"), "and typing is over");
+}
+
+#[test]
+fn a_track_panel_volume_knob_dragged_up_raises_that_track() {
+    let mut view = opened();
+    let track = view.project().tracks.all()[0].id;
+    let before = view.project().mixer.strip(track).gain;
+    let (x, y, w, h) = view.find("data-control", "volume").expect("the first track's volume knob");
+    let grab = (x + w / 2.0, y + h / 2.0);
+    view.drag(grab, (grab.0, grab.1 - 30.0));
+    let after = view.project().mixer.strip(track).gain;
+    assert!(after > before, "dragged up, the gain went up: {before} → {after}");
+}

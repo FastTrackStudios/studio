@@ -292,3 +292,60 @@ mod pointer {
         assert_eq!(pointer_at(-30.0, 10.0, 40.0, &ROWS).seconds, 0.0);
     }
 }
+
+#[test]
+fn a_double_click_on_empty_track_panel_space_adds_the_next_track() {
+    use project::{ProjectAction, ProjectState};
+    use track::{Track, TrackAction, TrackId};
+    let empty = ProjectState::default();
+    assert_eq!(
+        crate::gesture::add_track(&empty),
+        crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Track 1") }))
+    );
+    let two = ProjectState::from_parts([Track::new(TrackId(1), "Drums"), Track::new(TrackId(7), "Bass")], []);
+    assert_eq!(
+        crate::gesture::add_track(&two),
+        crate::Edit::Project(ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(8), "Track 3") })),
+        "after the highest id, named by its place"
+    );
+}
+
+#[test]
+fn a_name_typed_and_entered_renames_the_track() {
+    use crate::gesture::{Renaming, Typed, rename_key};
+    use project::ProjectAction;
+    use track::{TrackAction, TrackId};
+    let mut renaming = Renaming { track: TrackId(3), typed: String::new() };
+    for key in ["D", "r", "x", "Backspace", "u", "m", "s", "ArrowLeft"] {
+        renaming = match rename_key(&renaming, key, "Track 3") {
+            Typed::Still(next) => next,
+            Typed::Done(_) => panic!("{key} doesn't finish"),
+        };
+    }
+    assert_eq!(renaming.typed, "Drums");
+    assert_eq!(
+        rename_key(&renaming, "Enter", "Track 3"),
+        Typed::Done(Some(crate::Edit::Project(ProjectAction::Track(TrackAction::RenameTrack { id: TrackId(3), name: "Drums".into() }))))
+    );
+}
+
+#[test]
+fn escape_or_nothing_new_leaves_the_name() {
+    use crate::gesture::{Renaming, Typed, rename_key};
+    use track::TrackId;
+    let typed = |typed: &str| Renaming { track: TrackId(1), typed: typed.into() };
+    assert_eq!(rename_key(&typed("Bass"), "Escape", "Track 1"), Typed::Done(None));
+    assert_eq!(rename_key(&typed("  "), "Enter", "Track 1"), Typed::Done(None), "nothing typed");
+    assert_eq!(rename_key(&typed("Track 1"), "Enter", "Track 1"), Typed::Done(None), "the same name");
+}
+
+#[test]
+fn a_track_panel_knob_dragged_up_is_the_mixers_drag() {
+    use crate::gesture::{Knob, knob_release};
+    use mixer::StripId;
+    use mixer_view_model::gesture::{Feel, drag_pan, drag_volume};
+    use track::TrackId;
+    let strip = StripId::Track(TrackId(2));
+    assert_eq!(knob_release(Knob::Volume, strip, 1.0, 100.0, 70.0, false), drag_volume(strip, 1.0, 100.0, 70.0, false, Feel::DEFAULT).into());
+    assert_eq!(knob_release(Knob::Pan, strip, 0.0, 100.0, 80.0, true), drag_pan(strip, 0.0, 100.0, 80.0, true, Feel::DEFAULT).into());
+}

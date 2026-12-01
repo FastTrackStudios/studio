@@ -34,3 +34,13 @@ pub use components::mixer::{ChannelStripPreview, MixerPanel};
 /// never loads under Blitz. (The strip states its structure inline too, so
 /// it draws without it.)
 pub const TAILWIND_CSS: &str = include_str!("../assets/tailwind.css");
+
+/// What can be pointed at in the mixer, by name: `(phrase, find)`, for a
+/// script (`showcase`'s vocabulary); see `timeline_view::POINTING`.
+pub const POINTING: &[(&str, &str)] = &[
+    ("the mixer", "[data-mixer]"),
+    ("the strip of track {track}", "[data-strip][data-track-name={track}]"),
+    ("the fader of track {track}", "[data-strip][data-track-name={track}] [data-control=fader]"),
+    ("the mixer mute of track {track}", "[data-strip][data-track-name={track}] [data-control=mute]"),
+    ("the mixer solo of track {track}", "[data-strip][data-track-name={track}] [data-control=solo]"),
+];

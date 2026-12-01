@@ -1,0 +1,276 @@
+//! The interactions: one short clip per pointer gesture, on the fast path
+//! (one arrangement on a fixture, the desk applying its edits by the
+//! contracts' rules). Each is a little script run by the same runner as
+//! the big ones: real pointer and modifier events through the view, the
+//! pointer drawn, the held keys shown.
+//!
+//! The page lists every gesture the arrangement should have: the clips in
+//! `interactions.styx`, the view's own table (`timeline_view_model::GESTURES`)
+//! and the mouse map's contexts for the arrangement, so a gesture with no
+//! clip, or a clip that fails, is a visible gap.
+
+use std::{cell::RefCell, rc::Rc};
+
+use dioxus::prelude::*;
+use facet::Facet;
+use showcase_kit::{
+    chrome::{self, Caption, Framed, Look},
+    headless::Headless,
+    point::Vocabulary,
+    runner::{self, Filming, Outcome, Room, Run, Window},
+    script::{Client, Script, Step},
+};
+use view_fixtures::Desk;
+use view_shell::{Bench, Host, Shell, View};
+
+/// The clips, as written.
+pub const INTERACTIONS: &str = include_str!("../interactions.styx");
+
+/// One gesture's clip.
+#[derive(Debug, Clone, PartialEq, Facet)]
+pub struct Interaction {
+    pub name: String,
+    /// The binding in words, as the page shows it.
+    pub binding: String,
+    pub seconds: f64,
+    /// The fixture it starts from (`song` when left out).
+    pub fixture: Option<String>,
+    pub steps: Vec<Step>,
+    /// What must be on screen after, by name; "2 of the item Bass Intro" counts.
+    pub expect: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Facet)]
+pub struct Interactions {
+    pub interactions: Vec<Interaction>,
+}
+
+pub fn interactions() -> Interactions {
+    facet_styx::from_str(INTERACTIONS).expect("apps/showcase/interactions.styx reads")
+}
+
+impl Interaction {
+    /// As a one-client script in `theme`.
+    pub fn script(&self, theme: &str) -> Script {
+        Script {
+            name: self.name.clone(),
+            seconds: self.seconds,
+            opens: Some(self.fixture.clone().unwrap_or_else(|| "song".into())),
+            clients: vec![Client { name: "You".into(), theme: theme.into(), screenset: "Arrangement".into() }],
+            steps: self.steps.clone(),
+        }
+    }
+}
+
+thread_local! {
+    // layout:allow(static) the clip's clock: the runner's frame, read by the view through `Host::now_ms`
+    static NOW_MS: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+
+fn now_ms() -> f64 {
+    NOW_MS.with(std::cell::Cell::get)
+}
+
+#[derive(Clone, Default)]
+struct Slot(Rc<RefCell<Option<Signal<Caption>>>>);
+
+#[component]
+fn Clip() -> Element {
+    let look: Look = use_context();
+    let slot: Slot = use_context();
+    let caption = use_context_provider(|| Signal::new(Caption::default()));
+    slot.0.borrow_mut().replace(caption);
+    rsx! {
+        style { "html, body {{ margin: 0; padding: 0; width: 100%; height: 100%; }}" }
+        div { style: "position:relative; width:100%; height:100%;", Framed { look, Shell {} } }
+    }
+}
+
+/// One arrangement on a desk, in a showcase frame: a room of one.
+pub struct Fast {
+    screen: Headless,
+    bench: Bench,
+    pub desk: Rc<RefCell<Desk>>,
+    caption: Signal<Caption>,
+    look: Look,
+    words: Vocabulary,
+    refused: Option<String>,
+}
+
+impl Fast {
+    pub fn open(fixture: &str, theme: &str, size: (u32, u32)) -> Result<Fast, String> {
+        NOW_MS.with(|now| now.set(0.0));
+        let fixture = view_fixtures::named(fixture).ok_or_else(|| format!("no fixture named {fixture}"))?;
+        let look = chrome::look(theme).ok_or_else(|| format!("no theme named {theme}"))?;
+        let desk = Rc::new(RefCell::new(Desk::new(fixture)));
+        let host = Host::new(desk.clone(), View::Arrangement, now_ms, view_shell::never);
+        let bench_slot = host.bench.clone();
+        let slot = Slot::default();
+        let vdom = VirtualDom::new(Clip).with_root_context(host).with_root_context(look).with_root_context(slot.clone());
+        let screen = Headless::new(vdom, size, 0.0);
+        let bench = bench_slot.borrow().clone().ok_or("the shell didn't make its bench")?;
+        let caption = (*slot.0.borrow()).ok_or("the clip didn't make its caption")?;
+        Ok(Fast { screen, bench, desk, caption, look, words: crate::vocabulary(), refused: None })
+    }
+
+    /// What the gesture left: the selection, the time selection, and every
+    /// item's place, as text (the snapshot a clip is tested against).
+    pub fn outcome(&self) -> String {
+        let desk = self.desk.borrow();
+        let timeline = desk.timeline();
+        let mut out = format!("presence: {:?}\nplayhead: {:.3}\n", timeline.presence, desk.playhead(view_shell::desk_clock(now_ms())));
+        let mut items: Vec<_> = desk.project().items.all().iter().map(|item| format!("item {} on track {}: {:.3} s, {:.3} s long\n", item.id.0, item.track.0, item.position, item.length)).collect();
+        items.sort();
+        out.extend(items);
+        out
+    }
+}
+
+impl Room for Fast {
+    fn windows(&mut self) -> Vec<&mut dyn Window> {
+        vec![self as &mut dyn Window]
+    }
+
+    fn advance(&mut self, now: f64) {
+        NOW_MS.with(|clock| clock.set(now));
+        let bench = self.bench.clone();
+        self.screen.in_runtime(|| bench.tick());
+        self.screen.settle(now);
+    }
+}
+
+impl Window for Fast {
+    fn screen(&mut self) -> &mut Headless {
+        &mut self.screen
+    }
+
+    fn vocabulary(&self) -> &Vocabulary {
+        &self.words
+    }
+
+    fn action(&mut self, name: &str, _args: &str, _now: f64) -> Result<(), String> {
+        Err(format!("an interaction clip runs no named actions ({name}): gestures only"))
+    }
+
+    fn screensets(&self) -> Vec<(String, Option<u8>)> {
+        Vec::new()
+    }
+
+    fn screenset(&self) -> String {
+        "Arrangement".into()
+    }
+
+    fn caption(&mut self, caption: Caption) {
+        let mut signal = self.caption;
+        if *signal.peek() != caption {
+            self.screen.in_runtime(|| signal.set(caption));
+        }
+    }
+
+    fn accent(&self) -> [u8; 3] {
+        let (r, g, b) = self.look.accent;
+        [r, g, b]
+    }
+
+    fn state(&self) -> [String; 3] {
+        let desk = self.desk.borrow();
+        let playhead = desk.playhead(view_shell::desk_clock(now_ms()));
+        [format!("{:?}", desk.project()), format!("{:?}", desk.timeline().presence), format!("{:?} {playhead:.3}", desk.timeline().view)]
+    }
+
+    fn take_refusal(&mut self) -> Option<String> {
+        let sent = self.desk.borrow_mut().take_sent();
+        let refused = sent.into_iter().rev().find_map(|sent| sent.refused.map(|why| format!("{why:?}")));
+        refused.or_else(|| self.refused.take())
+    }
+}
+
+/// What a clip made: the run, what it left (the snapshot), and whatever it
+/// expected on screen after that isn't there.
+pub struct Filmed {
+    pub run: Run,
+    pub outcome: String,
+    pub unmet: Vec<String>,
+}
+
+/// `interaction` in `theme`, filmed.
+pub fn film(interaction: &Interaction, theme: &str, filming: &Filming) -> Result<Filmed, String> {
+    let script = interaction.script(theme);
+    let mut room = Fast::open(script.opens.as_deref().unwrap_or("song"), theme, (1280, 800))?;
+    let run = runner::run(&script, &mut room, filming).map_err(|why| why.to_string())?;
+    let tree = room.screen.tree();
+    let size = room.screen.size();
+    let mut unmet = Vec::new();
+    for want in interaction.expect.iter().flatten() {
+        let (count, phrase) = match want.split_once(" of ") {
+            Some((n, rest)) if n.trim().parse::<usize>().is_ok() => (n.trim().parse::<usize>().ok(), rest),
+            _ => (None, want.as_str()),
+        };
+        let met = match count {
+            Some(n) => room.words.count(phrase, &tree, size).map(|have| (have == n, format!("{have} on screen"))),
+            None => room.words.element(phrase, &tree, size).map(|_| (true, String::new())),
+        };
+        match met {
+            Ok((true, _)) => {}
+            Ok((false, have)) => unmet.push(format!("expected {want}, {have}")),
+            Err(why) => unmet.push(format!("expected {want}: {why}")),
+        }
+    }
+    Ok(Filmed { run, outcome: room.outcome(), unmet })
+}
+
+/// Whether every step was done through the UI and everything expected is there.
+pub fn done(filmed: &Filmed) -> Result<(), String> {
+    let run = &filmed.run;
+    if let Some(unmet) = filmed.unmet.first() {
+        if !run.reports.iter().any(|r| r.outcome.is_gap()) {
+            return Err(unmet.clone());
+        }
+    }
+    match run.reports.iter().find(|r| r.outcome.is_gap()) {
+        None => Ok(()),
+        Some(report) => Err(match &report.outcome {
+            Outcome::Failed(why) | Outcome::FellBack(why) => format!("step {} ({}): {why}", report.step.index, report.step.says),
+            _ => unreachable!("a gap is a failure or a fallback"),
+        }),
+    }
+}
+
+/// One row of the page: a gesture, its binding, where it comes from, and its clip's state.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub name: String,
+    pub binding: String,
+    pub from: &'static str,
+    /// None: no clip yet. Some(Ok): done. Some(Err(why)): the clip fails.
+    pub clip: Option<Result<(), String>>,
+}
+
+/// The mouse map's arrangement contexts, each a gesture the arrangement
+/// should have: (context, modifiers, what it does), "No action" left out.
+pub fn mouse_map() -> Vec<(String, String, String)> {
+    #[derive(Facet)]
+    struct Setting {
+        ctx: String,
+        mods: String,
+        #[allow(dead_code)]
+        behavior: String,
+        desc: String,
+    }
+    #[derive(Facet)]
+    struct Map {
+        #[allow(dead_code)]
+        name: String,
+        #[allow(dead_code)]
+        description: String,
+        settings: Vec<Setting>,
+    }
+    let text = key_profiles::embedded::FASTTRACKSTUDIO.iter().find(|(name, _)| *name == "mouse-profile.styx").map(|(_, text)| *text).unwrap_or("");
+    let Ok(map) = facet_styx::from_str::<Map>(text) else { return Vec::new() };
+    let arrangement = ["MM_CTX_ITEM", "MM_CTX_AREASEL", "MM_CTX_TRACK", "MM_CTX_RULER", "MM_CTX_ENV", "MM_CTX_CROSSFADE", "MM_CTX_ARRANGE", "MM_CTX_CURSORHANDLE", "MM_CTX_MARKER", "MM_CTX_REGION", "MM_CTX_TCP"];
+    map.settings
+        .into_iter()
+        .filter(|s| arrangement.iter().any(|a| s.ctx.starts_with(a)) && s.desc != "No action")
+        .map(|s| (s.ctx, s.mods, s.desc))
+        .collect()
+}

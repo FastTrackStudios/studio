@@ -1,0 +1,493 @@
+//! Runs a script on a room of windows, on a clock it steps itself: frame
+//! `k` is at `k / fps` seconds, never wall time. Each step is a person's
+//! gesture on their own window, found by name through the window's
+//! [`Vocabulary`]; a name that isn't on screen fails the step with what was
+//! looked for, and the run goes on. A gesture that lasts (a drag) is spread
+//! over the frames it lasts, so the clip shows it moving.
+//!
+//! The runner knows no view and no app: a window is a [`Window`], the
+//! session they share is a [`Room`].
+
+use crate::chrome::Caption;
+use crate::film::{self, Arrange};
+use crate::headless::{At, Headless, Picture};
+use crate::point::{Missing, Vocabulary};
+use crate::script::{Does, Planned, Script, ScriptError, Target};
+
+/// One person's window, as the runner drives it.
+pub trait Window {
+    fn screen(&mut self) -> &mut Headless;
+    /// The names the views in this window give what they draw.
+    fn vocabulary(&self) -> &Vocabulary;
+    /// The named action, through the window's one `execute`.
+    fn action(&mut self, name: &str, args: &str, now_ms: f64) -> Result<(), String>;
+    /// The screensets this window shows: each name and its number key.
+    fn screensets(&self) -> Vec<(String, Option<u8>)>;
+    fn screenset(&self) -> String;
+    /// Show `caption` in the window's frame.
+    fn caption(&mut self, caption: Caption);
+    /// The look's accent, for the pointer drawn over the window.
+    fn accent(&self) -> [u8; 3];
+    /// The document, this person's presence and the window's view, each
+    /// as text: a gesture that leaves all three as they were did nothing.
+    fn state(&self) -> [String; 3];
+    /// What the window last refused (its refusal line), taken.
+    fn take_refusal(&mut self) -> Option<String>;
+}
+
+/// The session the windows share: the network and every frame loop.
+pub trait Room {
+    fn windows(&mut self) -> Vec<&mut dyn Window>;
+    /// `now_ms` has come: hand on what was sent, and run every window's frame.
+    fn advance(&mut self, now_ms: f64);
+}
+
+/// What became of one step.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// Done through the UI, changing what it says ("document", "presence", "view").
+    Done(Vec<&'static str>),
+    /// Done by naming the action behind the UI's back.
+    ViaAction,
+    /// The UI couldn't (why), and the script's fallback action did it.
+    FellBack(Failure),
+    Failed(Failure),
+}
+
+impl Outcome {
+    /// The UI didn't do it.
+    pub fn is_gap(&self) -> bool {
+        matches!(self, Outcome::FellBack(_) | Outcome::Failed(_))
+    }
+}
+
+/// A failed UI step's fallback, if the script gave one.
+fn fall_back(window: &mut dyn Window, step: &Planned, outcome: Outcome, now_ms: f64) -> Outcome {
+    match (outcome, &step.fallback) {
+        (Outcome::Failed(why), Some((name, args))) => match window.action(name, args, now_ms) {
+            Ok(()) => Outcome::FellBack(why),
+            Err(refused) => Outcome::Failed(Failure::Refused(format!("{why}; and the fallback {name}: {refused}"))),
+        },
+        (outcome, _) => outcome,
+    }
+}
+
+/// The caption after a step's outcome.
+fn caption_outcome(caption: &mut Caption, step: &Planned, outcome: &Outcome) {
+    match outcome {
+        Outcome::Failed(why) => caption.failed = Some(format!("step {}: {why}", step.index)),
+        Outcome::FellBack(why) => {
+            caption.failed = Some(format!("step {}: {why}", step.index));
+            caption.via_action = true;
+            caption.via_count += 1;
+        }
+        Outcome::ViaAction => caption.via_count += 1,
+        Outcome::Done(_) => {}
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Failure {
+    /// What it names isn't on screen, or no view names it.
+    Missing(Missing),
+    /// The window's execute refused it.
+    Refused(String),
+    /// No gesture in this window does it.
+    NoWay(String),
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Failure::Missing(missing) => missing.fmt(f),
+            Failure::Refused(why) => write!(f, "refused: {why}"),
+            Failure::NoWay(why) => f.write_str(why),
+        }
+    }
+}
+
+/// One step and what became of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    pub step: Planned,
+    pub outcome: Outcome,
+}
+
+/// How to film a run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Filming {
+    pub fps: u32,
+    /// Each window shrunk by this whole factor in the clip.
+    pub shrink: u32,
+    pub arrange: Arrange,
+    /// Keep the clip's frames (off: only the reports and the stills).
+    pub frames: bool,
+    /// Full-size pictures to keep: (name, client, seconds, element phrase or the whole window).
+    pub stills: Vec<Still>,
+}
+
+impl Default for Filming {
+    fn default() -> Filming {
+        Filming { fps: 10, shrink: 2, arrange: Arrange::SideBySide, frames: true, stills: Vec::new() }
+    }
+}
+
+/// A picture of one element (or the whole window) of one client at one moment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Still {
+    pub name: String,
+    pub client: usize,
+    pub seconds: f64,
+    pub element: Option<String>,
+}
+
+/// What a run made.
+#[derive(Debug, Default)]
+pub struct Run {
+    pub reports: Vec<Report>,
+    /// The clip, frame by frame.
+    pub frames: Vec<Picture>,
+    /// Which step group each frame belongs to (the last step started).
+    pub groups: Vec<String>,
+    pub stills: Vec<(String, Result<Picture, Missing>)>,
+    pub fps: u32,
+}
+
+impl Run {
+    pub fn failed(&self) -> Vec<&Report> {
+        self.reports.iter().filter(|r| matches!(r.outcome, Outcome::Failed(_))).collect()
+    }
+
+    pub fn via_action(&self) -> usize {
+        self.reports.iter().filter(|r| matches!(r.outcome, Outcome::ViaAction | Outcome::FellBack(_))).count()
+    }
+}
+
+/// A gesture under way.
+struct Active {
+    /// Its report, decided when it ends.
+    report: usize,
+    client: usize,
+    from: At,
+    to: At,
+    started: f64,
+    lasts: f64,
+    pressed: bool,
+    hold: String,
+    then_hold: Option<String>,
+    switched: bool,
+    before: [String; 3],
+    must_change: bool,
+}
+
+/// Whether `window` did what a gesture asked: refused, or changed nothing, fails.
+fn judged(window: &mut dyn Window, before: &[String; 3], must_change: bool) -> Outcome {
+    if let Some(why) = window.take_refusal() {
+        return Outcome::Failed(Failure::Refused(why));
+    }
+    let after = window.state();
+    let changed: Vec<&'static str> = ["document", "presence", "view"].into_iter().zip(before.iter().zip(&after)).filter(|(_, (a, b))| a != b).map(|(name, _)| name).collect();
+    if must_change && changed.is_empty() {
+        return Outcome::Failed(Failure::NoWay("the gesture changed nothing (no document, presence or view change)".into()));
+    }
+    Outcome::Done(changed)
+}
+
+/// "ctrl+shift" as a key badge: "Ctrl+Shift". Empty: none.
+pub fn badge(chord: &str) -> Option<String> {
+    let words: Vec<String> = chord
+        .split('+')
+        .filter(|w| !w.trim().is_empty())
+        .map(|w| {
+            let w = w.trim().to_ascii_lowercase();
+            match w.as_str() {
+                "ctrl" | "control" => "Ctrl".to_owned(),
+                "alt" | "option" => "Alt".to_owned(),
+                "meta" | "cmd" | "super" => "Cmd".to_owned(),
+                other => {
+                    let mut c = other.chars();
+                    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+                }
+            }
+        })
+        .collect();
+    (!words.is_empty()).then(|| words.join("+"))
+}
+
+/// The modifiers a chord's leading words name ("ctrl+shift" or "ctrl+shift+z").
+pub fn modifiers(chord: &str) -> blitz_traits::events::Modifiers {
+    use blitz_traits::events::Modifiers;
+    chord.split('+').fold(Modifiers::empty(), |held, m| {
+        held | match m.trim().to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => Modifiers::CONTROL,
+            "shift" => Modifiers::SHIFT,
+            "alt" | "option" => Modifiers::ALT,
+            "meta" | "cmd" | "super" => Modifiers::META,
+            _ => Modifiers::empty(),
+        }
+    })
+}
+
+/// Run `script` on `room` (its windows in the script's client order).
+pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Run, ScriptError> {
+    let plan = script.plan()?;
+    let fps = f64::from(filming.fps.max(1));
+    let frames = (script.seconds * fps).ceil() as usize;
+    let mut out = Run { fps: filming.fps, ..Run::default() };
+    let mut next = 0;
+    let mut active: Vec<Active> = Vec::new();
+    let mut captions: Vec<Caption> = Vec::new();
+    let mut stills_due: Vec<&Still> = filming.stills.iter().collect();
+    let mut group = String::from("start");
+    {
+        let mut windows = room.windows();
+        for (n, window) in windows.iter_mut().enumerate() {
+            let client = script.clients.get(n);
+            captions.push(Caption {
+                who: client.map(|c| c.name.clone()).unwrap_or_default(),
+                theme: client.map(|c| c.theme.clone()).unwrap_or_default(),
+                screenset: window.screenset(),
+                ..Caption::default()
+            });
+        }
+    }
+    for k in 0..frames {
+        let seconds = k as f64 / fps;
+        let now_ms = seconds * 1_000.0;
+        // Steps due start now.
+        while next < plan.len() && plan[next].at <= seconds + 1e-9 {
+            let step = plan[next].clone();
+            next += 1;
+            group = step.group.clone();
+            let mut windows = room.windows();
+            let Some(window) = windows.get_mut(step.client) else {
+                out.reports.push(Report { outcome: Outcome::Failed(Failure::NoWay(format!("no window {}", step.client + 1))), step });
+                continue;
+            };
+            let caption = &mut captions[step.client];
+            caption.doing = Some(step.says.clone());
+            caption.via_action = step.via_action();
+            // A failure is shown until this person's next step.
+            caption.failed = None;
+            caption.held = badge(&step.hold);
+            let outcome = begin(&mut **window, &step, out.reports.len(), seconds, now_ms, &mut active);
+            let outcome = fall_back(&mut **window, &step, outcome, now_ms);
+            caption_outcome(caption, &step, &outcome);
+            out.reports.push(Report { step, outcome });
+        }
+        // Gestures under way move on; one ending is judged.
+        {
+            let mut windows = room.windows();
+            let mut ended = Vec::new();
+            active.retain_mut(|gesture| {
+                let screen = windows[gesture.client].screen();
+                screen.hold(modifiers(&gesture.hold));
+                let p = if gesture.lasts <= 0.0 { 1.0 } else { ((seconds - gesture.started) / gesture.lasts).clamp(0.0, 1.0) };
+                let at = (gesture.from.0 + (gesture.to.0 - gesture.from.0) * p as f32, gesture.from.1 + (gesture.to.1 - gesture.from.1) * p as f32);
+                if !gesture.pressed {
+                    screen.move_to(gesture.from, false, now_ms);
+                    screen.down(gesture.from, now_ms);
+                    gesture.pressed = true;
+                    return true;
+                }
+                if p >= 0.5 && !gesture.switched && let Some(then) = &gesture.then_hold {
+                    gesture.hold = then.clone();
+                    gesture.switched = true;
+                    captions[gesture.client].held = badge(then);
+                    screen.hold(modifiers(then));
+                }
+                screen.move_to(at, true, now_ms);
+                if p >= 1.0 {
+                    screen.up(at, now_ms);
+                    screen.hold(blitz_traits::events::Modifiers::empty());
+                    ended.push((gesture.report, gesture.client, gesture.before.clone(), gesture.must_change));
+                    return false;
+                }
+                true
+            });
+            for (report, client, before, must_change) in ended {
+                let step = out.reports[report].step.clone();
+                let outcome = judged(&mut *windows[client], &before, must_change);
+                let outcome = fall_back(&mut *windows[client], &step, outcome, now_ms);
+                caption_outcome(&mut captions[client], &step, &outcome);
+                captions[client].held = None;
+                out.reports[report].outcome = outcome;
+            }
+        }
+        room.advance(now_ms);
+        // Draw.
+        let want_frame = filming.frames;
+        let mut pictures = Vec::new();
+        let mut windows = room.windows();
+        for (n, window) in windows.iter_mut().enumerate() {
+            captions[n].screenset = window.screenset();
+            if !active.iter().any(|g| g.client == n) {
+                captions[n].held = None;
+            }
+            if !active.iter().any(|g| g.client == n) && captions[n].doing.is_some() && !plan[..next].iter().any(|s| s.client == n && s.at + s.lasts + 0.6 > seconds) {
+                captions[n].doing = None;
+                captions[n].via_action = false;
+            }
+            window.caption(captions[n].clone());
+            let due: Vec<&Still> = stills_due.iter().copied().filter(|s| s.client == n && s.seconds <= seconds + 1e-9).collect();
+            if !want_frame && due.is_empty() {
+                continue;
+            }
+            let accent = window.accent();
+            let size = window.screen().size();
+            let pressed = active.iter().any(|g| g.client == n && g.pressed);
+            let pointer = window.screen().pointer;
+            let mut picture = window.screen().pixels();
+            for still in due {
+                let cropped = match &still.element {
+                    None => Ok(picture.clone()),
+                    Some(phrase) => {
+                        let tree = window.screen().tree();
+                        window.vocabulary().element(phrase, &tree, size).map(|e| film::crop(&picture, e.rect))
+                    }
+                };
+                out.stills.push((still.name.clone(), cropped));
+            }
+            if let Some(at) = pointer {
+                film::draw_pointer(&mut picture, at, accent, pressed);
+            }
+            if want_frame {
+                pictures.push(film::shrink(&picture, filming.shrink));
+            }
+        }
+        stills_due.retain(|s| s.seconds > seconds + 1e-9);
+        if want_frame {
+            out.frames.push(film::compose(&pictures, filming.arrange));
+            out.groups.push(group.clone());
+        }
+    }
+    // Steps after the end never ran.
+    for step in &plan[next..] {
+        out.reports.push(Report { step: step.clone(), outcome: Outcome::Failed(Failure::NoWay(format!("starts at {} s, after the clip ends", step.at))) });
+    }
+    Ok(out)
+}
+
+/// Start `step` on `window`: an instant gesture is done now, one that lasts goes on `active`.
+fn begin(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, now_ms: f64, active: &mut Vec<Active>) -> Outcome {
+    let before = window.state();
+    let _ = window.take_refusal(); // a refusal from before this step isn't this step's
+    let outcome = start(window, step, report, seconds, now_ms, active, &before);
+    window.screen().hold(blitz_traits::events::Modifiers::empty());
+    match outcome {
+        // Done now: judged now. A drag is judged when it ends.
+        Outcome::Done(_) if !matches!(step.does, Does::Drag { .. } | Does::Wait) => judged(window, &before, step.must_change),
+        other => other,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, now_ms: f64, active: &mut Vec<Active>, before: &[String; 3]) -> Outcome {
+    window.screen().hold(modifiers(&step.hold));
+    let size = window.screen().size();
+    let find = |window: &mut dyn Window, phrase: &str| -> Result<At, Failure> {
+        let tree = window.screen().tree();
+        window.vocabulary().point(phrase, &tree, size).map_err(Failure::Missing)
+    };
+    let done = |result: Result<(), Failure>| match result {
+        Ok(()) => Outcome::Done(Vec::new()),
+        Err(why) => Outcome::Failed(why),
+    };
+    match &step.does {
+        Does::Click { on, double } => done(find(window, on).map(|at| {
+            let screen = window.screen();
+            for _ in 0..if *double { 2 } else { 1 } {
+                screen.move_to(at, false, now_ms);
+                screen.down(at, now_ms);
+                screen.up(at, now_ms);
+            }
+        })),
+        Does::Drag { on, to } => done(find(window, on).and_then(|from| {
+            let to = match to {
+                Target::Named(name) => find(window, name)?,
+                Target::By(dx, dy) => (from.0 + dx, from.1 + dy),
+            };
+            active.push(Active {
+                report,
+                client: step.client,
+                from,
+                to,
+                started: seconds,
+                lasts: step.lasts,
+                pressed: false,
+                hold: step.hold.clone(),
+                then_hold: step.then_hold.clone(),
+                switched: false,
+                before: before.clone(),
+                must_change: step.must_change,
+            });
+            Ok(())
+        })),
+        Does::Wheel { on, lines } => done(find(window, on).map(|at| window.screen().wheel(at, *lines, now_ms))),
+        Does::Key { chord } => {
+            key(window.screen(), chord, now_ms);
+            Outcome::Done(Vec::new())
+        }
+        Does::Type { text } => {
+            for c in text.chars() {
+                window.screen().key(&c.to_string(), now_ms);
+            }
+            Outcome::Done(Vec::new())
+        }
+        Does::Screenset { name } => match window.screensets().into_iter().find(|(set, _)| set.eq_ignore_ascii_case(name)) {
+            Some((_, Some(slot))) => {
+                // Judged like any key: the workspace's shown set is the view's.
+                key(window.screen(), &format!("ctrl+{slot}"), now_ms);
+                Outcome::Done(Vec::new())
+            }
+            Some((_, None)) => Outcome::Failed(Failure::NoWay(format!("the {name} screenset has no number key, and nothing on screen switches to it"))),
+            None => Outcome::Failed(Failure::NoWay(format!("this window has no {name} screenset"))),
+        },
+        Does::Panel { name, open } => {
+            Outcome::Failed(Failure::NoWay(format!("nothing on screen {} a {name} panel: switch screenset instead", if *open { "opens" } else { "closes" })))
+        }
+        Does::Action { name, args } => match window.action(name, args, now_ms) {
+            Ok(()) => Outcome::ViaAction,
+            Err(why) => Outcome::Failed(Failure::Refused(why)),
+        },
+        Does::Wait => Outcome::Done(Vec::new()),
+    }
+}
+
+/// A chord ("ctrl+shift+z", "Enter", "t") pressed on `screen`.
+pub fn key(screen: &mut Headless, chord: &str, now_ms: f64) {
+    let parts: Vec<&str> = chord.split('+').collect();
+    let (name, mods) = parts.split_last().expect("split gives one at least");
+    screen.hold(modifiers(&mods.join("+")));
+    screen.key(name, now_ms);
+    screen.hold(blitz_traits::events::Modifiers::empty());
+}
+
+/// The frames of each group, in order of first appearance: one small clip each (`--steps`).
+pub fn by_group(run: &Run) -> Vec<(String, Vec<Picture>)> {
+    let mut out: Vec<(String, Vec<Picture>)> = Vec::new();
+    for (frame, group) in run.frames.iter().zip(&run.groups) {
+        match out.iter_mut().find(|(name, _)| name == group) {
+            Some((_, frames)) => frames.push(frame.clone()),
+            None => out.push((group.clone(), vec![frame.clone()])),
+        }
+    }
+    out
+}
+
+/// A table of every step and what became of it, as Markdown.
+pub fn table(run: &Run, script: &Script) -> String {
+    let mut out = String::from("| # | at | who | step | outcome |\n|---|---|---|---|---|\n");
+    for report in &run.reports {
+        let who = script.clients.get(report.step.client).map_or("?", |c| c.name.as_str());
+        let outcome = match &report.outcome {
+            Outcome::Done(changed) if changed.is_empty() => "done through the UI".to_owned(),
+            Outcome::Done(changed) => format!("done through the UI (changed the {})", changed.join(" and the ")),
+            Outcome::ViaAction => "**via action**".to_owned(),
+            Outcome::FellBack(why) => format!("not yet through the UI ({}); **via action**", why.to_string().replace('|', "\\|")),
+            Outcome::Failed(why) => format!("FAILED: {}", why.to_string().replace('|', "\\|")),
+        };
+        out.push_str(&format!("| {} | {:.1} | {who} | {} | {outcome} |\n", report.step.index, report.step.at, report.step.says.replace('|', "\\|")));
+    }
+    out
+}

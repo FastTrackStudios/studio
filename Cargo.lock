@@ -15151,6 +15151,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "showcase"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "facet",
+ "facet-styx",
+ "key-profiles",
+ "mixer-view",
+ "showcase-kit",
+ "telemetry",
+ "timeline-view",
+ "timeline-view-model",
+ "view-fixtures",
+ "view-shell",
+ "view-test",
+]
+
+[[package]]
+name = "showcase-kit"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "anyrender_vello_cpu",
+ "blitz-dom",
+ "blitz-paint",
+ "blitz-traits",
+ "color_quant",
+ "dioxus",
+ "dioxus-native-dom",
+ "facet",
+ "facet-styx",
+ "fontique 0.12.0",
+ "gif 0.14.2",
+ "png 0.17.16",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "shuttle"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16031,6 +16069,7 @@ dependencies = [
  "session",
  "session-link",
  "setlist",
+ "showcase-kit",
  "signal-view",
  "signal-view-model",
  "strip-art",
@@ -16049,6 +16088,7 @@ dependencies = [
  "transport",
  "transport-bar",
  "video-view",
+ "view-fixtures",
  "workspace",
 ]
 

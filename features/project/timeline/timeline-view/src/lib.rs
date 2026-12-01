@@ -36,3 +36,28 @@ mod prelude {
 
 pub use arrangement_view::{ArrangePreview, ArrangementView, Renders, Waves};
 pub use tcp::{EnvcpRow, TrackPanel, TrackRow};
+
+/// What can be pointed at in the arrangement and its track panel, by name:
+/// `(phrase, find)`, for a script (`showcase`'s vocabulary). `find` is
+/// attribute selectors over the `data-` attributes this crate draws; a
+/// `{hole}` in the phrase fills the same hole in `find`. A phrase starting
+/// `… ` is a place along the timeline that ends another phrase.
+pub const POINTING: &[(&str, &str)] = &[
+    ("the arrangement", "[data-lanes]"),
+    ("the track panel", "[data-tcp]"),
+    ("the track panel of track {track}", "[data-tcp-track][data-track-name={track}]"),
+    ("the name of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=name]"),
+    ("the volume knob of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=volume]"),
+    ("the pan knob of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=pan]"),
+    ("the mute button of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=mute]"),
+    ("the solo button of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=solo]"),
+    ("the record arm of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=arm]"),
+    ("the fx button of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=fx]"),
+    ("the empty track panel", "[data-tcp-empty]"),
+    ("the ruler", "[data-ruler]"),
+    ("the lane of track {track}", "[data-track][data-track-name={track}]"),
+    ("the item {item}", "[data-item][data-item-name={item}]"),
+    ("the selected item {item}", "[data-item][data-item-name={item}][data-selected=true]"),
+    ("the time selection", "[data-time-selection]"),
+    ("… at bar {bar}", "[data-ruler] [data-bar={bar}]"),
+];

@@ -583,6 +583,7 @@ fn ArrangeCanvas(
                         div {
                             key: "{track.guid}",
                             "data-track": "{track.guid}",
+                            "data-track-name": "{track.name}",
                             style: "position:absolute; left:0; top:{top}px; \
                                     width:{content_w}px; height:{row_h}px; \
                                     background:{tint}; \
@@ -820,6 +821,8 @@ fn ArrangeItem(
     rsx! {
         div {
             "data-item": "{item.guid}",
+            "data-item-name": "{label}",
+            "data-selected": "{item.selected}",
             style: "position:absolute; left:{left}px; top:{top + 1.0}px; \
                     width:{w}px; height:{box_h}px; \
                     background:{body.css()}; border:1px solid {edge}; \
@@ -1338,6 +1341,10 @@ pub fn ArrangementView(
     track_panel_width: Option<f32>,
 ) -> Element {
     let row_w = track_panel_width.map_or(ROW_W, |width| width.clamp(40.0, ROW_W));
+    // A track's name being typed: this window's only, never sent.
+    let mut renaming = use_signal(|| None::<gesture::Renaming>);
+    // A track panel knob held: which, whose, its value and where it was grabbed.
+    let mut knob_held = use_signal(|| None::<(gesture::Knob, mixer::StripId, f64, f32)>);
     // Every edit goes one way: to `execute`, a refusal reported.
     let run = move |edit: Option<Edit>| {
         if let Some(edit) = edit
@@ -1558,9 +1565,23 @@ pub fn ArrangementView(
             style: "height:100%; width:100%; outline:none; overflow:hidden; display:flex; flex-direction:column;",
             tabindex: "0",
             // `s` splits the selected items at the edit cursor (REAPER's).
+            // While a track's name is being typed, every key is the name's.
             onkeydown: {
                 let (project, timeline) = (project.clone(), timeline.clone());
                 move |evt: KeyboardEvent| {
+                    if let Some(typing) = renaming() {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                        let current = project.tracks.get(typing.track).map(|track| track.name.clone()).unwrap_or_default();
+                        match gesture::rename_key(&typing, &evt.key().to_string(), &current) {
+                            gesture::Typed::Still(next) => renaming.set(Some(next)),
+                            gesture::Typed::Done(edit) => {
+                                renaming.set(None);
+                                run(edit);
+                            }
+                        }
+                        return;
+                    }
                     let held = evt.modifiers();
                     if evt.key().to_string().eq_ignore_ascii_case("s") && !(held.ctrl() || held.alt() || held.meta()) {
                         evt.prevent_default();
@@ -1577,6 +1598,14 @@ pub fn ArrangementView(
             // without it the arrange area stayed pinned to whatever size
             // it happened to be when this component first mounted, never
             // following the window/dock afterwards.
+            // A track panel knob let go: one edit, the mixer's drag rule.
+            onmouseup: move |evt: MouseEvent| {
+                if let Some((knob, strip, value, grab_y)) = knob_held() {
+                    knob_held.set(None);
+                    let fine = evt.modifiers().shift();
+                    run(Some(gesture::knob_release(knob, strip, value, grab_y, evt.client_coordinates().y as f32, fine)));
+                }
+            },
             onresize: move |evt| {
                 if let Ok(size_box) = evt.get_content_box_size() {
                     if size_box.width > 0.0 && size_box.height > 0.0 {
@@ -1798,6 +1827,7 @@ pub fn ArrangementView(
                                 for bar in 0..bars {
                                     div {
                                         key: "r{bar}",
+                                        "data-bar": "{bar + 1}",
                                         style: "position:absolute; left:{bar as f32 * bar_px}px; top:0; \
                                                 height:{RULER_H}px; border-left:1px solid {bar_line}; \
                                                 padding-left:4px; font-size:9px; \
@@ -1923,6 +1953,7 @@ pub fn ArrangementView(
                         // content directly below the ruler, not absolute
                         // — that's what lets `position:sticky` work).
                         div {
+                            "data-tcp": "",
                             style: "position:sticky; left:0; z-index:10; width:{row_w}px; overflow:hidden; \
                                     background:{crate::theme::Theme::default().chrome.surface.css()};",
                             for (kind , _ , row_height) in plan.iter().copied() {
@@ -1940,6 +1971,32 @@ pub fn ArrangementView(
                                                 move |_| run(mixer_view_model::fold(&track, &timeline).map(Edit::from))
                                             },
                                             selected: tracks[i].selected,
+                                            renaming: match (renaming(), tracks[i].id) {
+                                                (Some(typing), mixer::StripId::Track(track)) if typing.track == track => Some(typing.typed),
+                                                _ => None,
+                                            },
+                                            onknob: {
+                                                let (id, project) = (tracks[i].id, project.clone());
+                                                move |(knob, y): (gesture::Knob, f32)| {
+                                                    // The track panel shows tracks' knobs (the master has none here).
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        let strip = project.mixer.strip(track);
+                                                        let value = match knob {
+                                                            gesture::Knob::Volume => strip.gain,
+                                                            gesture::Knob::Pan => strip.pan,
+                                                        };
+                                                        knob_held.set(Some((knob, id, value, y)));
+                                                    }
+                                                }
+                                            },
+                                            onrename: {
+                                                let id = tracks[i].id;
+                                                move |()| {
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        renaming.set(Some(gesture::Renaming { track, typed: String::new() }));
+                                                    }
+                                                }
+                                            },
                                         }
                                     },
                                     ArrangeRowKind::EnvelopeLane { track, lane } => {
@@ -1957,6 +2014,17 @@ pub fn ArrangementView(
                                     }
                                 }
                             }
+                            // The empty space under the last track: a
+                            // double-click adds a track (REAPER's).
+                            div {
+                                "data-tcp-empty": "",
+                                style: "width:{row_w}px; height:{(h - RULER_H - 2.0 * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H)}px; \
+                                        background:{crate::theme::Theme::default().chrome.surface_deep().css()};",
+                                ondoubleclick: {
+                                    let project = project.clone();
+                                    move |_| run(Some(gesture::add_track(&project)))
+                                },
+                            }
                         }
 
                         // Arrange content — absolute, laid out to the
@@ -1965,6 +2033,17 @@ pub fn ArrangementView(
                         div {
                             "data-lanes": "origin",
                             style: "position:absolute; left:{row_w}px; top:{RULER_H + 2.0 * MARKER_BAND_H}px;",
+                            // This person's time selection, over every lane: a
+                            // light band the pointer passes through.
+                            if let Some(range) = timeline.presence.time_selection {
+                                div {
+                                    "data-time-selection": "{range.start:.3}-{range.end:.3}",
+                                    style: "position:absolute; left:{range.start as f32 * pixels_per_second}px; top:0; \
+                                            width:{((range.end - range.start) as f32 * pixels_per_second).max(1.0)}px; height:{content_h}px; \
+                                            background:rgba(255,255,255,0.13); border-left:1px solid rgba(255,255,255,0.45); \
+                                            border-right:1px solid rgba(255,255,255,0.45); pointer-events:none; z-index:5;",
+                                }
+                            }
                             ArrangeCanvas {
                                 lane_bands,
                                 tracks,
