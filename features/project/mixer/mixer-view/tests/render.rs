@@ -76,9 +76,9 @@ fn every_track_gets_a_strip_with_its_values() {
     // (The dB readout is the pack's to show: FTS's strip shows it while the
     // fader is held. What the strip hands it is held in `components::strip`'s
     // own test.)
-    // The bass's input field names its input.
-    assert!(html.contains("Input 3"));
-    assert!(html.contains("No input"));
+    // (What the strip says, its input named or dropped on a short strip, is
+    // painted by Frame into the window's scene, which SSR doesn't render:
+    // held in `components::strip`'s own tests.)
 }
 
 #[test]
@@ -94,17 +94,6 @@ fn a_folder_shut_in_the_timeline_hides_its_tracks() {
     assert!(html.contains("data-testid=\"mcp-4\""));
     assert!(!html.contains("data-testid=\"mcp-2\""), "the kick is inside the shut folder");
     assert!(!html.contains("data-testid=\"mcp-3\""), "and the snare");
-}
-
-#[test]
-fn a_short_mixer_drops_the_input_section_as_reaper_does() {
-    fn app() -> Element {
-        rsx! { MixerPanel { project: project(), execute: execute(), height: 300.0 } }
-    }
-    let html = render(app);
-    assert!(html.contains("data-testid=\"mcp-4\""));
-    // FTS's strip (the base pack, REAPER's shape) drops it below 340 px.
-    assert!(!html.contains("Input 3"), "no room for the input field");
 }
 
 #[test]

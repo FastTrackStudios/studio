@@ -6,7 +6,7 @@ use view_test::Mounted;
 fn drawn(name: &'static str) {
     let mut view = Mounted::sized(View::Signal, view_fixtures::named(name).unwrap(), (1600, 1000));
     view.tick(16.0);
-    view_test::assert_pixels(&format!("signal-{name}"), view.pixels(), 0.01);
+    headless_window::assert_pixels(&format!("signal-{name}"), view.pixels(), 0.01);
 }
 
 #[test]

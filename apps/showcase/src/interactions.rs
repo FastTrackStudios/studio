@@ -13,10 +13,10 @@ use std::{cell::RefCell, rc::Rc};
 
 use dioxus::prelude::*;
 use facet::Facet;
+use headless_window::Headless;
 use showcase_kit::{
     chrome::{self, Caption, Framed, Look},
     gallery::file_name,
-    headless::Headless,
     point::Vocabulary,
     runner::{self, Filming, Outcome, Room, Run, Window},
     script::{Client, Script, Step},

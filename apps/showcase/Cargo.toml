@@ -14,6 +14,8 @@ kind = "app"
 telemetry = { workspace = true, features = ["setup"] }
 # Scripts, the vocabulary, the headless window, the encoders.
 showcase-kit.workspace = true
+# The windows: headless, drawn by Blitz on the CPU.
+headless-window.workspace = true
 # One view in the thinnest shell, on a fixture: what the view bench mounts.
 view-shell.workspace = true
 view-fixtures.workspace = true

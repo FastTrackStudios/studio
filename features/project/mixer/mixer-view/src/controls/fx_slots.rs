@@ -108,7 +108,7 @@ pub fn FxSlotStack(
 
     rsx! {
         div {
-            style: "width:{width}px; display:flex; flex-direction:column; \
+            style: "width:{width}px; flex:0 0 auto; display:flex; flex-direction:column; \
                     background:{bg}; border-bottom:1px solid {rule}; \
                     overflow:hidden;",
             for f in fx.iter() {

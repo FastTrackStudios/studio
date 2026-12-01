@@ -55,7 +55,7 @@ fn a_pack_redraws_items_and_moves_mute_with_no_code_change() {
         let i = ((py as u32 * width + px as u32) * 4) as usize;
         (pixels[i], pixels[i + 1], pixels[i + 2])
     };
-    view_test::assert_pixels("absurd-pack", (width, 540, pixels.clone()), 0.01);
+    headless_window::assert_pixels("absurd-pack", (width, 540, pixels.clone()), 0.01);
     // Off the middle, where the edit cursor's line crosses it.
     let (r, g, b) = at(x + w * 0.37, y + h * 0.2);
     assert!(r > 230 && g < 40 && b > 230, "the item is a magenta disc: {r},{g},{b}");

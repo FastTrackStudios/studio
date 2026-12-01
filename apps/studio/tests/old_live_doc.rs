@@ -39,7 +39,8 @@ use std::{net::SocketAddr, time::Duration};
 use carrier::{Connection, Invite};
 use marker::{MarkId, Marker, MarkerAction};
 use project::{Project as _, ProjectAction, ProjectState};
-use session::{Author, DeviceId, DeviceKind, PersonId, Pointer, Presence, Role, SessionAction, SessionHost as _, Tool};
+use session::{Author, DeviceId, DeviceKind, PersonId, Pointer, Presence, Role, SessionAction, SessionHost as _};
+use timeline::Tool;
 use session_link::link::Link;
 use studio_assembly::{ProjectCopy, Relay, Traffic};
 use studio_engine::{Me, SessionHost};
@@ -409,6 +410,7 @@ fn arrangement_pointer(seconds: f64, track: TrackId) -> Pointer {
         seconds,
         track: Some(track),
         tool: Tool::Pointer,
+        down: 0.5,
     }
 }
 

@@ -10,6 +10,8 @@ description = "The arrangement: ruler, marker and region lanes, track lanes with
 kind = "ui"
 
 [dependencies]
+# What it publishes of what it draws, for tools (#1138).
+tool.workspace = true
 # A chord on the chord band (its name and times).
 chart-reader.workspace = true
 # An envelope point held while it's dragged (its envelope's id).
@@ -25,6 +27,8 @@ timeline.workspace = true
 level-scale.workspace = true
 # A slot's box (the pages' geometry).
 kurbo.workspace = true
+# A slot's ink and fills (the pages' paint).
+peniko.workspace = true
 # The window's look, every colour the views draw.
 theme.workspace = true
 dioxus.workspace = true
@@ -38,6 +42,7 @@ comping.workspace = true
 media.workspace = true
 
 [dev-dependencies]
+tool.workspace = true
 curve.workspace = true
 # A peak store the waveform tests hand the view (tests/waveforms.rs).
 media = { workspace = true, features = ["fake"] }
@@ -49,6 +54,8 @@ track.workspace = true
 comping.workspace = true
 # The gesture tests: the view mounted headless on a fixture (tests/gestures.rs).
 view-test.workspace = true
+# The headless window's snapshot asserts.
+headless-window.workspace = true
 view-fixtures.workspace = true
 view-shell.workspace = true
 transport.workspace = true

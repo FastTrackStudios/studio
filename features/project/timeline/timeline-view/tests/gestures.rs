@@ -105,19 +105,25 @@ fn a_drag_re_renders_the_view_once_and_never_the_root() {
     let rendered = view.rendered(|view| {
         view.drag(from, to);
     });
-    assert_eq!(rendered, [("view", 1)], "one edit, one draw of the panel that shows it");
+    // The view once, for the edit; the presence leaf once a step while the
+    // item is on its way (drawn as it goes) and once for where it landed;
+    // nothing else, the pointers included.
+    let (selections, rest): (Vec<_>, Vec<_>) = rendered.into_iter().partition(|(part, _)| *part == "selections");
+    assert_eq!(rest, [("view", 1)], "one edit, one draw of the panel that shows it");
+    let selections = selections.first().map_or(0, |(_, n)| *n);
+    assert!((1..=5).contains(&selections), "the item on its way, a draw a step (four) and one where it landed: {selections}");
 }
 
 #[test]
 fn the_song_draws_as_its_snapshot() {
     let view = opened();
-    view_test::assert_snapshot("song-arrangement", &view.tree());
+    headless_window::assert_snapshot("song-arrangement", &view.tree());
 }
 
 #[test]
 fn the_song_looks_as_its_picture() {
     let mut view = Mounted::sized(View::Arrangement, view_fixtures::song(), (960, 540));
-    view_test::assert_pixels("song-arrangement", view.pixels(), 0.01);
+    headless_window::assert_pixels("song-arrangement", view.pixels(), 0.01);
 }
 
 #[test]

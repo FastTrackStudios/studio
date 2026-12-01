@@ -387,6 +387,8 @@
                         div [data-tcp-empty=] @0,1064 343x1097
                           div [data-control=add] @0,1064 343x1097
                       div [data-lanes=origin] @343,156 11497x2034
+                        div [data-presence=track data-person=You data-track-name=Drums] @343,156 11497x70
+                        div [data-presence=item data-person=You data-item-name=Bass Intro] @343,441 800x67
                           div [data-track=1 data-track-name=Drums] @343,156 11497x71
                           div [data-track=2 data-track-name=Kick] @343,227 11497x71
                           div [data-track=3 data-track-name=Snare] @343,298 11497x71
@@ -575,6 +577,6 @@
                             div [data-envelope-point=2] @740,824 7x7
                             div [data-envelope-point=3] @1140,833 7x7
                             div [data-lane-foot=Pan data-track-name=Keys] @343,848 11497x5
-                          div [data-cursor=cursor.edit] @743,156 1x2034
+                          div [data-cursor=cursor.edit] @743,156 24x2034
                           div [data-cursor=cursor.play] @343,156 1x2034
           div [] @0,779 1280x21 "arrangement · measuring…"

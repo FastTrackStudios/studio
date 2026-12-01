@@ -5,8 +5,8 @@
 //! - [`point`]: what can be pointed at, by name. Each view crate gives its
 //!   own [`point::Word`]s beside its markup; a window gathers them in a
 //!   [`point::Vocabulary`]. Nothing here names a view.
-//! - [`headless`]: any Dioxus root laid out and drawn by Blitz on the CPU,
-//!   sent real pointer and key events.
+//! - The windows themselves are `headless-window`'s (any Dioxus root laid
+//!   out and drawn by Blitz on the CPU, sent real pointer and key events).
 //! - [`runner`]: a script on a room of windows, on a clock it steps.
 //! - [`film`]: shrink, crop, compose, the pointer; PNG, GIF and APNG out.
 //! - [`chrome`]: the frame around each window (who, theme, what they're
@@ -18,7 +18,6 @@ pub mod chrome;
 pub mod diff;
 pub mod film;
 pub mod gallery;
-pub mod headless;
 pub mod point;
 pub mod runner;
 pub mod script;

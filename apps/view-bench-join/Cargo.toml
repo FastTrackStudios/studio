@@ -14,6 +14,7 @@ name = "view-bench-join"
 path = "src/main.rs"
 
 [dependencies]
+session-people.workspace = true
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
 view-shell = { workspace = true, features = ["window"] }

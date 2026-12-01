@@ -14,11 +14,11 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use dioxus::prelude::*;
 use facet::Facet;
+use headless_window::Headless;
 use showcase_kit::{
     chrome::{self, Caption, Framed, Look},
     film,
     gallery::file_name,
-    headless::Headless,
     point::Vocabulary,
     runner::{self, Filming, Outcome, Room, Run, Window},
     script::{Client, Script, Step},
@@ -249,7 +249,7 @@ fn every_clip_leaves_what_its_snapshot_says() {
     let mut not_yet = Vec::new();
     for interaction in &clips.interactions {
         let (run, outcome, unmet) = film_one(&clips, interaction, "studio", &filming);
-        view_test::assert_snapshot(&format!("interactions/{}", file_name(&interaction.name)), &outcome);
+        headless_window::assert_snapshot(&format!("interactions/{}", file_name(&interaction.name)), &outcome);
         if let Err(why) = done(&run, &unmet) {
             eprintln!("not yet: {}: {why}", interaction.name);
             not_yet.push(interaction.name.as_str());

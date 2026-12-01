@@ -7,9 +7,9 @@
 //! playhead yet (see the report: the hub would have to send it).
 
 use carrier::{CarrierRef, To};
-use item::ItemId;
 use project::{Project as _, ProjectRef, ProjectState};
-use session::{Author, DeviceKind, PersonKind, Pointer, Presence, Role, Session, SessionAction, Tool};
+use session::{Author, DeviceKind, PersonKind, Pointer, Presence, Role, Session, SessionAction};
+use timeline::Tool;
 use session_link::{
     frame::{Frame, Said},
     link::Link,
@@ -35,6 +35,11 @@ pub struct Joined {
     session: Session,
     timeline: Timeline,
     pointer: Option<Pointer>,
+    /// The tool the pointer would take up, and what we're in the middle of.
+    tool: Tool,
+    gesture: Option<timeline::Gesture>,
+    /// When each of the others last changed what they're doing.
+    seen: session_people::Seen,
     transport: TransportState,
     presence_changed: bool,
     sent_presence_ms: f64,
@@ -52,6 +57,9 @@ impl Joined {
             session: Session::default(),
             timeline: Timeline::default(),
             pointer: None,
+            tool: Tool::Pointer,
+            gesture: None,
+            seen: session_people::Seen::default(),
             transport: TransportState { metronome: false, ..TransportState::new(view_fixtures_rate(), 120.0) },
             presence_changed: false,
             sent_presence_ms: now_ms,
@@ -68,7 +76,7 @@ impl Joined {
     }
 
     fn presence(&self) -> Presence {
-        Presence { timeline: self.timeline.presence.clone(), pointer: self.pointer, playhead: None }
+        Presence { timeline: self.timeline.presence.clone(), pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }), playhead: None, gesture: self.gesture.clone() }
     }
 
     fn hello(&self, now_ms: f64) -> Frame {
@@ -177,23 +185,27 @@ impl Source for Joined {
     }
 
     fn pointer(&mut self, at: Option<PointerAt>) {
-        let pointer = at.map(|at| Pointer { seconds: at.seconds, track: at.track, tool: Tool::Pointer });
+        let pointer = at.map(|at| Pointer { seconds: at.seconds, track: at.track, tool: Tool::Pointer, down: at.across });
         if self.pointer != pointer {
             self.pointer = pointer;
             self.presence_changed = true;
         }
     }
 
-    fn others_selected(&self) -> Vec<(ItemId, u16)> {
-        self.session
-            .devices()
-            .iter()
-            .filter(|device| device.author != self.author)
-            .flat_map(|device| {
-                let hue = self.session.hue_of(device.author.person);
-                device.presence.timeline.items.iter().map(move |item| (*item, hue))
-            })
-            .collect()
+    fn gesture(&mut self, tool: Tool, gesture: Option<timeline::Gesture>) {
+        if (self.tool, &self.gesture) != (tool, &gesture) {
+            self.tool = tool;
+            self.gesture = gesture;
+            self.presence_changed = true;
+        }
+    }
+
+    fn people(&mut self, now_ms: f64) -> Vec<timeline_view_model::people::Someone> {
+        session_people::others(&self.session, self.author, now_ms, &mut self.seen)
+    }
+
+    fn me(&self) -> timeline_view_model::people::Someone {
+        session_people::me(&self.session, self.author)
     }
 }
 
@@ -202,6 +214,7 @@ mod tests {
     use std::sync::Arc;
 
     use item::{Item, ItemAction};
+    use item::ItemId;
     use session::{DeviceId, PersonId};
     use timeline::{Pick, TimelineAction};
     use track::{Track, TrackAction, TrackId};
@@ -235,7 +248,11 @@ mod tests {
         assert_eq!(bench.project().tracks.len(), 1, "the bench has the track Cody added");
         cody.execute(TimelineAction::SelectItems { items: vec![ItemId(10)], how: Pick::Only }.into(), 50.0).expect("selects");
         pump(&mut [&mut cody, &mut bench], 100.0);
-        assert_eq!(bench.others_selected(), [(ItemId(10), 1)], "Cody's selection, in Cody's hue");
+        let people = view_shell::Source::people(&mut bench, 100.0);
+        let cody_there = people.iter().find(|someone| someone.name == "Person 1").expect("Cody is among the bench's people");
+        assert_eq!(cody_there.presence.items, [ItemId(10)], "Cody's selection");
+        assert_eq!(cody_there.hue, bench.session.hue_of(PersonId(1)), "in Cody's hue");
+        assert!(!cody_there.is_me);
         assert!(bench.people().contains(&"Person 1".to_owned()));
     }
 }

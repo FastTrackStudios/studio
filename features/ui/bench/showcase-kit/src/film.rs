@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 
-use crate::headless::Picture;
+use headless_window::Picture;
 
 /// `picture` shrunk by a whole `factor`, each pixel the mean of its box.
 pub fn shrink(picture: &Picture, factor: u32) -> Picture {

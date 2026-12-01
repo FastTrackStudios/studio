@@ -77,7 +77,7 @@ pub fn lantern() -> Fixture {
     };
     let applied = chart_apply::apply(LANTERN, "Morning Lantern", &ProjectState::default(), &mut fresh).expect("the made-up song's chart lays out");
     let project = ProjectState::default().apply_all(&applied.actions).expect("the project takes the chart's song");
-    Fixture { name: "lantern", project, timeline: Timeline::default() }
+    Fixture { name: "lantern", project, timeline: Timeline::default(), people: Vec::new() }
 }
 
 #[cfg(test)]

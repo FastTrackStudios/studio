@@ -31,6 +31,8 @@ pub struct Desk {
     undo: Vec<ProjectState>,
     redo: Vec<ProjectState>,
     sent: Vec<Sent>,
+    /// Everyone else, as the fixture has them.
+    people: Vec<timeline_view_model::people::Someone>,
 }
 
 /// The rate the desk's transport counts frames at.
@@ -50,7 +52,13 @@ impl Desk {
             undo: Vec::new(),
             redo: Vec::new(),
             sent: Vec::new(),
+            people: fixture.people,
         }
+    }
+
+    /// Everyone else here, and what each is doing.
+    pub fn people(&self) -> &[timeline_view_model::people::Someone] {
+        &self.people
     }
 
     pub fn project(&self) -> &ProjectState {

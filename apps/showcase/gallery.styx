@@ -27,4 +27,5 @@ shots (
     {name "A rack", area signal, view signal, fixture vocal, element "the lane Vocal", width 1600}
     {name "Transport and progress", area transport, view progress, fixture golden, height 360}
     {name "Three people on one project", area collaboration, script three-clients, at 7.2}
+    {name "Three people, their selections", area collaboration, view arrangement, fixture people}
 )
