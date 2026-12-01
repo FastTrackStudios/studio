@@ -145,10 +145,10 @@ impl Vocabulary {
         find_in(tree, selector, size).ok_or_else(|| Missing::NotShown { phrase: phrase.trim().to_owned(), looked_for: selector.to_owned() })
     }
 
-    /// Where `phrase`'s element is, shown or not, and the nearest element
-    /// around it that is shown (what to scroll it into view over): none
-    /// when nothing in the window is it.
-    pub fn hidden<'t>(&self, phrase: &str, tree: &'t Tree, size: (u32, u32)) -> Option<(&'t Element, &'t Element)> {
+    /// Where `phrase`'s element is, shown or not, and the elements around it
+    /// that are shown, nearest first (what to scroll it into view over):
+    /// none when nothing in the window is it.
+    pub fn hidden<'t>(&self, phrase: &str, tree: &'t Tree, size: (u32, u32)) -> Option<(&'t Element, Vec<&'t Element>)> {
         let (find, _) = self.meaning(phrase).ok()?;
         let (selector, _) = split_at_fraction(&find);
         let at = find_matching(tree, selector, None)?;
@@ -156,13 +156,18 @@ impl Vocabulary {
         let shown = |e: &Element| e.shown.2 > 1.0 && e.shown.3 > 1.0 && e.shown.0 < size.0 as f32 && e.shown.1 < size.1 as f32;
         // Its ancestors: before it, each shallower than the last found.
         let mut depth = target.depth;
-        let around = tree.elements[..at].iter().rev().filter(|e| {
-            let ancestor = e.depth < depth;
-            if ancestor {
-                depth = e.depth;
-            }
-            ancestor
-        }).find(|e| shown(e))?;
+        let around = tree.elements[..at]
+            .iter()
+            .rev()
+            .filter(|e| {
+                let ancestor = e.depth < depth;
+                if ancestor {
+                    depth = e.depth;
+                }
+                ancestor
+            })
+            .filter(|e| shown(e))
+            .collect();
         Some((target, around))
     }
 
@@ -189,8 +194,9 @@ impl Vocabulary {
         let seen = element.shown;
         let mut at = (x + w * fx, y + h * fy);
         // A point named on a part of the element that's cut off: the
-        // nearest point that can be seen.
-        at = (at.0.clamp(seen.0, seen.0 + seen.2), at.1.clamp(seen.1, seen.1 + seen.3));
+        // nearest point that can be seen, a pixel inside its edge.
+        let inside = |at: f32, from: f32, length: f32| at.clamp(from + length.min(2.0) / 2.0, from + length - length.min(2.0) / 2.0);
+        at = (inside(at.0, seen.0, seen.2), inside(at.1, seen.1, seen.3));
         if let Some(along) = along {
             let (selector, _) = split_at_fraction(&along);
             let mark = find_in(tree, selector, size).ok_or_else(|| not_shown(selector))?;
@@ -216,7 +222,11 @@ fn split_at_fraction(find: &str) -> (&str, (f32, f32)) {
     }
 }
 
-/// The first element matching `selector` that is drawn inside the window.
+/// The pixels of an element that must be on screen to point at it (or half
+/// of it, if it's smaller).
+const ENOUGH_SHOWN: f32 = 8.0;
+
+/// The first element matching `selector` drawn inside a window `size` big.
 pub fn find_in<'t>(tree: &'t Tree, selector: &str, size: (u32, u32)) -> Option<&'t Element> {
     find_matching(tree, selector, Some(size)).map(|at| &tree.elements[at])
 }
@@ -231,7 +241,11 @@ fn find_matching(tree: &Tree, selector: &str, size: Option<(u32, u32)>) -> Optio
     let shown = |e: &Element| {
         let Some(size) = size else { return true };
         let (x, y, w, h) = e.shown;
-        w > 0.0 && h > 0.0 && x < size.0 as f32 && y < size.1 as f32 && x + w > 0.0 && y + h > 0.0
+        // Enough of it to point at: a sliver at the edge of a scrolled
+        // panel is cut off (a click there lands on the edge, or on what
+        // covers it), so it's scrolled to first.
+        let enough = |seen: f32, whole: f32| seen >= (whole * 0.5).min(ENOUGH_SHOWN);
+        enough(w, e.rect.2) && enough(h, e.rect.3) && w > 0.0 && h > 0.0 && x < size.0 as f32 && y < size.1 as f32 && x + w > 0.0 && y + h > 0.0
     };
     // Descend: each step's matches inside the previous step's.
     let mut scopes: Vec<(usize, usize)> = vec![(0, tree.elements.len())];
@@ -428,9 +442,13 @@ mod tests {
         // Drums' fader, inside a box that shows nothing past x 55.
         cut.elements[3].shown = (60.0, 100.0, 0.0, 80.0);
         assert!(matches!(words.point("the fader of track Drums", &cut, (1000, 1000)), Err(Missing::NotShown { .. })));
-        // Half of it shown: the point named is moved into the half that is.
+        // A sliver (5 of its 20 pixels): too little to point at.
         cut.elements[3].shown = (60.0, 100.0, 5.0, 80.0);
-        assert_eq!(words.point("the fader of track Drums", &cut, (1000, 1000)), Ok((65.0, 120.0)));
+        assert!(matches!(words.point("the fader of track Drums", &cut, (1000, 1000)), Err(Missing::NotShown { .. })));
+        // Half of it shown: the point named is moved into the half that is,
+        // a pixel inside its edge.
+        cut.elements[3].shown = (60.0, 100.0, 10.0, 80.0);
+        assert_eq!(words.point("the fader of track Drums", &cut, (1000, 1000)), Ok((69.0, 120.0)));
     }
 
     #[test]

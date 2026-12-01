@@ -163,11 +163,12 @@ impl Run {
     }
 }
 
-/// How many times the runner scrolls towards something cut off before it gives up.
-const SCROLLS_TO_FIND: usize = 8;
+/// How many times at most the runner scrolls towards something cut off (it
+/// gives up sooner when a scroll stops moving it).
+const SCROLLS_TO_FIND: usize = 80;
 
 /// Notches of the wheel a scroll towards it turns.
-const NOTCHES_A_SCROLL: f64 = 3.0;
+const NOTCHES_A_SCROLL: f64 = 1.0;
 
 /// How many frames an instant step has to show what it did: this one and the next.
 const JUDGED_AFTER_FRAMES: u8 = 2;
@@ -252,6 +253,7 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
     let mut captions: Vec<Caption> = Vec::new();
     let mut stills_due: Vec<&Still> = filming.stills.iter().collect();
     let mut group = String::from("start");
+    let mut revealing: Option<Reveal> = None;
     {
         let mut windows = room.windows();
         for (n, window) in windows.iter_mut().enumerate() {
@@ -267,8 +269,15 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
     for k in 0..frames {
         let seconds = k as f64 / fps;
         let now_ms = seconds * 1_000.0;
-        // Steps due start now.
+        // Steps due start now (one whose target is scrolled out of sight
+        // waits while it's scrolled to).
         while next < plan.len() && plan[next].at <= seconds + 1e-9 {
+            if let Some(window) = room.windows().into_iter().nth(plan[next].client)
+                && scrolled_towards(window, &plan[next], &mut revealing, now_ms)
+            {
+                break;
+            }
+            revealing = None;
             let step = plan[next].clone();
             next += 1;
             group = step.group.clone();
@@ -405,6 +414,55 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
     Ok(out)
 }
 
+/// A step's target being scrolled into sight, frame by frame.
+struct Reveal {
+    /// Where the target's middle was (down the window) before the last turn.
+    was: f32,
+    /// The notches of that turn.
+    turned: f64,
+    /// Turns so far.
+    turns: usize,
+}
+
+/// The most turns of the wheel the runner gives a step's target to come
+/// into sight (it measures the first and aims the rest).
+const TURNS_TO_REVEAL: usize = 6;
+
+/// Whether `step` waits this frame for its target to be scrolled to: when
+/// it's in the window but cut off, the wheel over what it's in turns
+/// towards it, as a person would. A view scrolls on the frame after the
+/// wheel (its scroll is its state), so the first turn is a notch, and how
+/// far that moved the target sets how many notches the next turn needs.
+fn scrolled_towards(window: &mut dyn Window, step: &Planned, revealing: &mut Option<Reveal>, now_ms: f64) -> bool {
+    let (Does::Click { on, .. } | Does::Drag { on, .. } | Does::Wheel { on, .. }) = &step.does else { return false };
+    let size = window.screen().size();
+    let tree = window.screen().tree();
+    if !matches!(window.vocabulary().point(on, &tree, size), Err(Missing::NotShown { .. })) {
+        return false;
+    }
+    let Some((target, around)) = window.vocabulary().hidden(on, &tree, size) else { return false };
+    let Some(around) = around.first() else { return false };
+    let (x, y, w, h) = around.shown;
+    let middle = (x + w / 2.0, y + h / 2.0);
+    let now = target.rect.1 + target.rect.3 / 2.0;
+    let away = f64::from(now - middle.1);
+    let notches = match revealing {
+        None => away.signum() * NOTCHES_A_SCROLL,
+        Some(reveal) => {
+            let per_notch = f64::from(reveal.was - now) / reveal.turned;
+            if reveal.turns >= TURNS_TO_REVEAL || per_notch.abs() < 1.0 {
+                return false; // it doesn't scroll (any further): the step says so
+            }
+            let notches = away / per_notch;
+            if notches.abs() < 1.0 { notches.signum() } else { notches.round() }
+        }
+    };
+    window.screen().wheel(middle, notches, now_ms);
+    let turns = revealing.as_ref().map_or(0, |reveal| reveal.turns) + 1;
+    *revealing = Some(Reveal { was: now, turned: notches, turns });
+    true
+}
+
 /// Start `step` on `window`: an instant gesture is done now, one that lasts goes on `active`.
 /// Start `step`: what became of it so far, and the window's state before
 /// it (what it's judged against when it's done).
@@ -424,12 +482,22 @@ fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, n
     // but cut off, as a person would: the wheel over what it's in, towards
     // it, a few notches at a time.
     let find = |window: &mut dyn Window, phrase: &str| -> Result<At, Failure> {
+        let mut was: Option<(f32, f32)> = None;
+        let mut stuck = 0;
         for _ in 0..SCROLLS_TO_FIND {
             let tree = window.screen().tree();
             let found = window.vocabulary().point(phrase, &tree, size);
             match found {
                 Err(Missing::NotShown { .. }) => {
                     let Some((target, around)) = window.vocabulary().hidden(phrase, &tree, size) else { return found.map_err(Failure::Missing) };
+                    let now = (target.rect.0, target.rect.1);
+                    stuck = if was == Some(now) { stuck + 1 } else { 0 };
+                    if stuck > 2 {
+                        return found.map_err(Failure::Missing);
+                    }
+                    was = Some(now);
+                    // The wheel over the nearest thing around it, towards it.
+                    let Some(around) = around.first() else { return found.map_err(Failure::Missing) };
                     let (x, y, w, h) = around.shown;
                     let middle = (x + w / 2.0, y + h / 2.0);
                     let below = target.rect.1 + target.rect.3 / 2.0 > middle.1;

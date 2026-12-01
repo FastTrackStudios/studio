@@ -185,7 +185,7 @@ impl Headless {
         let doc = self.document.inner();
         let mut elements = Vec::new();
         let window = (0.0, 0.0, self.size.0 as f32, self.size.1 as f32);
-        walk(&doc, doc.root_node(), 0, window, &mut |node, depth, clip| {
+        walk(&doc, doc.root_node(), 0, window, None, &mut |node, depth, clip| {
             let Some(element) = node.element_data() else { return };
             if matches!(&*element.name.local, "style" | "script" | "head" | "title") {
                 return;
@@ -244,25 +244,64 @@ type Rect = (f32, f32, f32, f32);
 
 /// Every node under `node`, depth first, with its depth among elements and
 /// the box it's clipped to: the window, narrowed by every ancestor that
-/// doesn't show what overflows it.
-fn walk(doc: &BaseDocument, node: &Node, depth: usize, clip: Rect, visit: &mut dyn FnMut(&Node, usize, Rect)) {
+/// doesn't show what overflows it, and, inside one that scrolls, by the
+/// headers stuck to its top (`position: sticky; top: …`, the ruler and the
+/// song's bands): what scrolls under them can't be seen or pressed there.
+/// `headers` is the clip a header itself is drawn in, inside a scroller.
+fn walk(doc: &BaseDocument, node: &Node, depth: usize, clip: Rect, headers: Option<Rect>, visit: &mut dyn FnMut(&Node, usize, Rect)) {
+    let clip = match headers {
+        Some(uncovered) if stuck_to_top(node) => uncovered,
+        _ => clip,
+    };
     visit(node, depth, clip);
     let below = depth + usize::from(node.is_element());
-    let inner = if clips(node) {
+    let (inner, headers) = if clips(node) {
         // Its own box: a scrolled node's position counts its own scroll,
         // which moves what's inside it, not the box that clips them.
         let at = node.absolute_position(0.0, 0.0);
         let scrolled = node.scroll_offset();
         let size = node.final_layout().size;
-        intersect((at.x + scrolled.x as f32, at.y + scrolled.y as f32, size.width, size.height), clip)
+        let own = intersect((at.x + scrolled.x as f32, at.y + scrolled.y as f32, size.width, size.height), clip);
+        let under = match headers_bottom(doc, node) {
+            Some(bottom) if bottom > own.1 => intersect(own, (own.0, bottom, own.2, (own.1 + own.3 - bottom).max(0.0))),
+            _ => own,
+        };
+        (under, Some(own))
     } else {
-        clip
+        (clip, headers)
     };
     for child in &node.children {
         if let Some(child) = doc.get_node(*child) {
-            walk(doc, child, below, inner, visit);
+            walk(doc, child, below, inner, headers, visit);
         }
     }
+}
+
+/// Whether `node` sticks to the top of what scrolls it.
+fn stuck_to_top(node: &Node) -> bool {
+    let Some(styles) = node.primary_styles() else { return false };
+    format!("{:?}", styles.get_box().position) == "Sticky" && !format!("{:?}", styles.get_position().top).contains("Auto")
+}
+
+/// Where the headers stuck to the top of scroller `node` end, down the
+/// window: the lowest bottom among them (none when it has none). Not
+/// looked for inside another scroller or a header.
+fn headers_bottom(doc: &BaseDocument, node: &Node) -> Option<f32> {
+    let mut bottom: Option<f32> = None;
+    let look = |found: &Node, bottom: &mut Option<f32>| {
+        let at = found.absolute_position(0.0, 0.0);
+        let end = at.y + found.final_layout().size.height;
+        *bottom = Some(bottom.map_or(end, |b: f32| b.max(end)));
+    };
+    let mut stack: Vec<&Node> = node.children.iter().filter_map(|child| doc.get_node(*child)).collect();
+    while let Some(next) = stack.pop() {
+        if stuck_to_top(next) {
+            look(next, &mut bottom);
+        } else if !clips(next) {
+            stack.extend(next.children.iter().filter_map(|child| doc.get_node(*child)));
+        }
+    }
+    bottom
 }
 
 /// Whether `node` cuts off what overflows it (any overflow but `visible`).
@@ -278,4 +317,35 @@ fn intersect(a: Rect, b: Rect) -> Rect {
     let (x0, y0) = (a.0.max(b.0), a.1.max(b.1));
     let (x1, y1) = ((a.0 + a.2).min(b.0 + b.2), (a.1 + a.3).min(b.1 + b.3));
     (x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use dioxus::prelude::*;
+
+    use super::*;
+
+    /// A scroller with a header stuck to its top, and a row pulled up 20
+    /// pixels under it (what scrolling does to the first row).
+    #[allow(non_snake_case)]
+    fn Page() -> dioxus::prelude::Element {
+        rsx! {
+            div { style: "height:200px; overflow:scroll;",
+                div { "data-header": "", style: "position:sticky; top:0; height:40px; background:#000;" }
+                div { "data-row": "", style: "margin-top:-20px; height:30px;" }
+            }
+        }
+    }
+
+    #[test]
+    fn what_scrolls_under_a_header_stuck_to_the_top_is_covered() {
+        let screen = Headless::new(VirtualDom::new(Page), (300, 300), 0.0);
+        let tree = screen.tree();
+        let find = |name: &str| tree.elements.iter().find(|e| e.attr(name).is_some()).expect(name).clone();
+        let (header, row) = (find("data-header"), find("data-row"));
+        assert_eq!(header.shown, header.rect, "the header itself is seen");
+        let below = header.rect.1 + header.rect.3;
+        assert_eq!(below - row.rect.1, 20.0, "the row starts under the header");
+        assert_eq!((row.shown.1, row.shown.3), (below, 10.0), "only the row's part below the header is seen");
+    }
 }
