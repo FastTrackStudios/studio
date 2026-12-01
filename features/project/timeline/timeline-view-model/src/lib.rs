@@ -277,8 +277,8 @@ pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
         Target::ItemMute(_) => "Item Mute".to_owned(),
         Target::ItemPitch(_) => "Item Pitch".to_owned(),
         Target::TakeVolume { .. } => "Take Volume".to_owned(),
-        Target::Parameter { slot, index } => match project.fx.slot(*slot) {
-            Some((_, slot)) => format!("{} / {}", slot.name, index + 1),
+        Target::Parameter { slot, index } => match project.effects.block(slot.0) {
+            Some((_, _, block)) => format!("{} / {}", block.name, index + 1),
             None => format!("Parameter {}", index + 1),
         },
         Target::Other { name, .. } => name.clone(),
@@ -325,8 +325,8 @@ pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLan
     let mut lanes: HashMap<String, Vec<EnvelopeLaneView>> = HashMap::new();
     for envelope in project.automation.envelopes().iter().filter(|envelope| envelope.visible) {
         let track = match Target::from_address(&envelope.target) {
-            Some(Target::Parameter { slot, .. }) => match project.fx.slot(slot) {
-                Some((fx_chain::Chain::Track(track) | fx_chain::Chain::Input(track), _)) => Some(track),
+            Some(Target::Parameter { slot, .. }) => match project.effects.block(slot.0) {
+                Some((fx_chain::Chain::Track(track) | fx_chain::Chain::Input(track), ..)) => Some(track),
                 _ => None,
             },
             _ => automation::track_of(&envelope.target),

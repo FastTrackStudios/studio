@@ -9412,10 +9412,13 @@ dependencies = [
 name = "mixer-view-model"
 version = "0.1.0"
 dependencies = [
+ "effect-chains",
  "fx-chain",
  "mixer",
+ "plugin-host",
  "project",
  "routing",
+ "signal",
  "thiserror 2.0.21",
  "timeline",
  "track",

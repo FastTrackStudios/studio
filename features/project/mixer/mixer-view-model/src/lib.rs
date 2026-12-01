@@ -167,7 +167,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
         .map(|(index, track)| {
             let strip = project.mixer.strip(track.id);
             let next_depth = depths.get(index + 1).copied().unwrap_or(0);
-            let input_chain = project.fx.slots(fx_chain::Chain::Input(track.id)).len();
+            let input_chain = block_count(project, fx_chain::Chain::Input(track.id));
             Strip {
                 id: track.id.into(),
                 guid: guid_of(track.id.into()),
@@ -191,7 +191,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 depth: depths[index],
                 send_count: project.routing.sends_from(track.id).count() as u32,
                 receive_count: project.routing.receives(track.id).count() as u32,
-                fx_count: project.fx.slots(fx_chain::Chain::Track(track.id)).len() as u32,
+                fx_count: block_count(project, fx_chain::Chain::Track(track.id)) as u32,
                 input_fx_count: input_chain as u32,
                 silenced_by_solo: passes.as_ref().is_some_and(|passes| passes[index] == mixer::Pass::Off),
             }
@@ -225,7 +225,7 @@ pub fn master(project: &ProjectState) -> Strip {
         depth: 0,
         send_count: 0,
         receive_count: 0,
-        fx_count: project.fx.slots(fx_chain::Chain::Master).len() as u32,
+        fx_count: block_count(project, fx_chain::Chain::Master) as u32,
         input_fx_count: 0,
         silenced_by_solo: false,
     }
@@ -326,20 +326,31 @@ pub struct FxRow {
     pub enabled: bool,
 }
 
-/// The effects on `chain`, in order.
+/// The effects on `chain`: every block of its signal chain, layer by
+/// layer, in order.
 pub fn fx_rows(project: &ProjectState, chain: fx_chain::Chain) -> Vec<FxRow> {
-    project
-        .fx
-        .slots(chain)
+    let Some(chain) = project.effects.chain(chain) else { return Vec::new() };
+    chain
+        .lanes
         .iter()
-        .map(|slot| FxRow {
-            guid: slot.id.0.to_string(),
-            slot: slot.id,
-            plugin_name: slot.effect.0.clone(),
-            name: if slot.name.is_empty() { slot.effect.0.clone() } else { slot.name.clone() },
-            enabled: slot.enabled,
+        .flat_map(|layer| &layer.blocks)
+        .map(|block| {
+            let plugin_name = block.kind.processor().to_string();
+            FxRow {
+                guid: block.id.clone(),
+                // A project's block ids are numbers (effect-chains' rule).
+                slot: fx_chain::SlotId(block.id.parse().unwrap_or_default()),
+                name: if block.name.is_empty() { plugin_name.clone() } else { block.name.clone() },
+                plugin_name,
+                enabled: !block.bypass,
+            }
         })
         .collect()
+}
+
+/// How many effects `chain` holds, in every layer.
+fn block_count(project: &ProjectState, chain: fx_chain::Chain) -> usize {
+    project.effects.chain(chain).map_or(0, |chain| chain.lanes.iter().map(|layer| layer.blocks.len()).sum())
 }
 
 impl From<mixer::MixerAction> for Edit {
