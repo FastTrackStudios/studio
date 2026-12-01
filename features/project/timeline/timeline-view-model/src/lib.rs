@@ -93,6 +93,10 @@ pub struct ItemRow {
     pub media: Option<media::MediaId>,
     pub offset: Seconds,
     pub rate: f64,
+    /// Its fades' lengths, seconds: drawn as shaded corners with a handle
+    /// where each ends (an overlap's crossfade is the two drawn together).
+    pub fade_in: f64,
+    pub fade_out: f64,
 }
 
 /// What an item shows of its content: REAPER's waveform or note preview.
@@ -228,6 +232,8 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
                 offset: Seconds(item.offset),
                 rate: item.rate,
+                fade_in: item.fade_in.seconds,
+                fade_out: item.fade_out.seconds,
             }
         })
         .collect()

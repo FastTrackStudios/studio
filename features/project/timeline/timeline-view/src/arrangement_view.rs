@@ -801,6 +801,10 @@ fn ArrangeItem(
         (false, None) => body.shade(-0.45).css(),
     };
     let ink = body.shade(0.6).css();
+    // A fade handle shows when its item has that fade or is selected; else
+    // it's an unpainted place to grab (REAPER shows it on hover).
+    let shown = |fade: f64| if fade > 0.0 || item.selected { 0.7 } else { 0.0 };
+    let (handle_in, handle_out) = (shown(item.fade_in), shown(item.fade_out));
     let alpha = if item.muted { 0.45 } else { 1.0 };
     let label = item.label.clone().unwrap_or_default();
     let box_h = height - 3.0;
@@ -836,6 +840,34 @@ fn ArrangeItem(
                     cb.call((guid.clone(), held == timeline_view_model::bindings::Bindings::default().add_to_selection));
                 }
             },
+            // Its edges (a drag within 6 px trims) and its fades: the shaded
+            // corner a fade covers and the handle where it ends, in the top
+            // quarter (a drag there sets the fade). None of these take the
+            // pointer: the lanes decide what a press took hold of.
+            div { "data-edge": "start", style: "position:absolute; left:0; top:0; width:6px; height:100%; pointer-events:none;" }
+            div { "data-edge": "end", style: "position:absolute; right:0; top:0; width:6px; height:100%; pointer-events:none;" }
+            if item.fade_in > 0.0 {
+                div {
+                    style: "position:absolute; left:0; top:0; width:{item.fade_in as f32 * pixels_per_second}px; height:100%; \
+                            background:linear-gradient(to top left, transparent 49%, rgba(0,0,0,0.38) 51%); pointer-events:none;",
+                }
+            }
+            if item.fade_out > 0.0 {
+                div {
+                    style: "position:absolute; right:0; top:0; width:{item.fade_out as f32 * pixels_per_second}px; height:100%; \
+                            background:linear-gradient(to top right, transparent 49%, rgba(0,0,0,0.38) 51%); pointer-events:none;",
+                }
+            }
+            div {
+                "data-fade": "in",
+                style: "position:absolute; left:{(item.fade_in as f32 * pixels_per_second - 4.0).max(0.0)}px; top:0; width:8px; height:6px; \
+                        background:{ink}; opacity:{handle_in}; border-radius:0 0 2px 2px; pointer-events:none;",
+            }
+            div {
+                "data-fade": "out",
+                style: "position:absolute; right:{(item.fade_out as f32 * pixels_per_second - 4.0).max(0.0)}px; top:0; width:8px; height:6px; \
+                        background:{ink}; opacity:{handle_out}; border-radius:0 0 2px 2px; pointer-events:none;",
+            }
             match &preview {
                 Some(ItemPreview::Waveform(amps)) if !amps.is_empty() && band_h > 3.0 => rsx! {
                     Waveform {

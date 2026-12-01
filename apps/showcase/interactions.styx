@@ -50,6 +50,12 @@ interactions (
     {name "fade in", binding "drag an item's top-left corner", seconds 2.5, steps (
         {at 0.3, does drag, on "the fade-in handle of the item Bass Intro", by "40 0", lasts 1.0, says "drag the fade-in handle"}
     )}
+    {name "fade out", binding "drag an item's top-right corner", seconds 2.5, steps (
+        {at 0.3, does drag, on "the fade-out handle of the item Bass Intro", by "-60 0", lasts 1.0, says "drag the fade-out handle"}
+    )}
+    {name "crossfade", binding "drag an item over its neighbour", seconds 2.5, steps (
+        {at 0.3, does drag, on "the item Bass Intro", by "100 0", lasts 1.0, says "drag it over the next: a crossfade"}
+    )}
     {name "item select", binding "click an item", seconds 2, expect ("the selected item Kick Intro"), steps (
         {at 0.3, does click, on "the item Kick Intro", says "click the item"}
     )}

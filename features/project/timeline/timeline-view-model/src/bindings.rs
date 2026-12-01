@@ -40,6 +40,8 @@ pub enum Place {
     RazorArea,
     /// A take lane of a track whose lanes are shown.
     TakeLane,
+    /// An item's fade handle: its top corner, where the fade ends.
+    FadeHandle,
 }
 
 /// What a drag does.
@@ -65,6 +67,8 @@ pub enum Does {
     Trim,
     /// Swipe a comp area on the lane.
     Swipe,
+    /// Drag the fade's length.
+    Fade,
 }
 
 /// One binding: a drag from `place` with exactly `held` does `does`.
@@ -108,6 +112,7 @@ impl Default for Bindings {
                 bind(RazorArea, Held::CTRL, Razor),
                 bind(RazorArea, Held::CTRL_SHIFT, RazorAdd),
                 bind(TakeLane, Held::NONE, Swipe),
+                bind(FadeHandle, Held::NONE, Fade),
                 bind(TakeLane, Held::CTRL, Razor),
                 bind(TakeLane, Held::CTRL_SHIFT, RazorAdd),
             ],
@@ -152,6 +157,7 @@ mod tests {
         assert_eq!(bindings.does(Place::RazorArea, Held::NONE), Some(Does::MoveRazor));
         assert_eq!(bindings.does(Place::Item, Held::ALT), Some(Does::CopyItem));
         assert_eq!(bindings.does(Place::ItemEdge, Held::ALT), None, "nothing bound");
+        assert_eq!(bindings.does(Place::FadeHandle, Held::NONE), Some(Does::Fade));
         for place in [Place::EmptyLane, Place::Item, Place::ItemEdge, Place::RazorArea, Place::TakeLane] {
             assert_eq!(bindings.does(place, Held::CTRL), Some(Does::Razor), "a razor starts anywhere: {place:?}");
         }

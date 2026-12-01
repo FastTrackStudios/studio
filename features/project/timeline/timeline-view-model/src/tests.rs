@@ -276,8 +276,8 @@ mod pointer {
 
     #[test]
     fn the_pointer_is_a_time_and_the_track_under_it() {
-        assert_eq!(pointer_at(80.0, 10.0, 40.0, &ROWS), PointerAt { seconds: 2.0, track: Some(TrackId(1)) });
-        assert_eq!(pointer_at(20.0, 100.0, 40.0, &ROWS), PointerAt { seconds: 0.5, track: Some(TrackId(2)) });
+        assert_eq!(pointer_at(80.0, 10.0, 40.0, &ROWS), PointerAt { seconds: 2.0, track: Some(TrackId(1)), across: 0.25 });
+        assert_eq!(pointer_at(20.0, 100.0, 40.0, &ROWS), PointerAt { seconds: 0.5, track: Some(TrackId(2)), across: 0.775 });
     }
 
     #[test]

@@ -26,8 +26,12 @@ fn an_item_dragged_along_the_timeline_moves_by_as_much() {
     let mut view = opened();
     let (from, to) = (view.at(2.0, song::BASS), view.at(5.0, song::BASS));
     view.drag(from, to);
-    assert_eq!(view.applied(), [Edit::Project(ItemAction::MoveItem { id: song::BASS_INTRO, track: song::BASS, position: 3.0 }.into())]);
+    // It now overlaps the next bass item by 3 s: one step, the move and the crossfade.
+    let moved = ItemAction::MoveItem { id: song::BASS_INTRO, track: song::BASS, position: 3.0 }.into();
+    assert!(matches!(view.applied().as_slice(), [Edit::Together(actions)] if actions.first() == Some(&moved)), "the move, with its crossfade, as one step");
     assert_eq!(position(&view, song::BASS_INTRO), Some(3.0));
+    let intro = view.project().items.get(song::BASS_INTRO).expect("still there").fade_out.seconds;
+    assert_eq!(intro, 3.0, "it fades out across the overlap");
 }
 
 #[test]

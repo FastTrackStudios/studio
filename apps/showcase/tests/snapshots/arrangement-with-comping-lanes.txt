@@ -2,6 +2,14 @@
                             div [data-comp-area=0:8-16] @1143,742 800x35
                             div [data-comp-area=1:16-24] @1943,777 800x35
                           div [data-item=1001 data-item-name=Vocal Verse take 1 data-selected=false] @1143,743 1600x67
+                            div [data-edge=start] @1144,744 6x65
+                            div [data-edge=end] @2736,744 6x65
+                            div [data-fade=in] @1144,744 8x6
+                            div [data-fade=out] @2734,744 8x6
                             div [] @1144,744 1600x13 "Vocal Verse take 1"
                           div [data-item=1002 data-item-name=Vocal Verse take 2 data-selected=false] @1143,743 1600x67
+                            div [data-edge=start] @1144,744 6x65
+                            div [data-edge=end] @2736,744 6x65
+                            div [data-fade=in] @1144,744 8x6
+                            div [data-fade=out] @2734,744 8x6
                             div [] @1144,744 1600x13 "Vocal Verse take 2"

@@ -47,7 +47,7 @@ steps (
     {at 9.0, who Ana, group together, does screenset, name Edit, says "back to the arrangement"}
     {at 9.5, who Sam, group together, does drag, on "the pan knob of track Keys", by "0 -20", says "pan the keys"}
     {at 10.0, who Cody, group together, does key, key "ctrl+z", says "undo"}
-    {at 11.0, who Ana, group together, does drag, on "the item Bass Intro", by "-40 0", says "move it back"}
+    {at 11.0, who Ana, group together, does drag, on "the item Bass Intro", by "40 0", says "nudge it later"}
     {at 12.0, who Sam, group together, does wait, says "watching"}
     {at 13.0, who Cody, group together, does screenset, name Edit, says "back to editing"}
 )

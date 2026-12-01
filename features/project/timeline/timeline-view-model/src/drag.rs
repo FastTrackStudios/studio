@@ -53,7 +53,12 @@ pub enum Grab {
     Razor { from: PointerAt, add: bool },
     /// This person's razor areas, grabbed at `from` seconds: what's in them moves.
     MoveRazor { from: f64 },
+    /// An item's fade handle at `edge`: the fade's length follows the pointer.
+    Fade { item: ItemId, edge: ItemEdge },
 }
+
+/// How far down a row an item's fade handles reach: its top quarter.
+pub const FADE_HANDLE_ACROSS: f64 = 0.25;
 
 /// What a press at `at` takes hold of, at `pixels_per_second`, with
 /// `held` keys, by `bindings`. `lane` is the lane under the pointer when
@@ -86,8 +91,20 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
             None
         }
     });
+    // A fade handle: the top of the item, where a fade ends (at the item's
+    // edge when there's no fade yet), before the edge's trim.
+    let fade = hit.filter(|_| at.across <= FADE_HANDLE_ACROSS).and_then(|item| {
+        if (at.seconds - (item.position + item.fade_in.seconds)).abs() <= near {
+            Some(ItemEdge::Start)
+        } else if (at.seconds - (item.end() - item.fade_out.seconds)).abs() <= near {
+            Some(ItemEdge::End)
+        } else {
+            None
+        }
+    });
     let place = match (in_razor, swipe, hit, edge) {
         (true, _, _, _) => Place::RazorArea,
+        (false, None, Some(_), _) if fade.is_some() => Place::FadeHandle,
         (false, Some(_), _, _) => Place::TakeLane,
         (false, None, Some(_), Some(_)) => Place::ItemEdge,
         (false, None, Some(_), None) => Place::Item,
@@ -111,6 +128,7 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
             let item = hit?;
             Grab::Trim { item: item.id, edge: edge?, start: item.position, end: item.end() }
         }
+        Does::Fade => Grab::Fade { item: hit?.id, edge: fade? },
     })
 }
 
@@ -126,12 +144,20 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             if to == position && onto == track {
                 return Vec::new();
             }
-            if copy || bindings.copies(held) {
-                let Some(original) = project.items.get(item) else { return Vec::new() };
+            let Some(original) = project.items.get(item) else { return Vec::new() };
+            let (id, placed) = if copy || bindings.copies(held) {
                 let id = ItemId(next_item_id(project));
-                return one(ItemAction::AddItem { item: Item { id, track: onto, position: to, ..original.clone() } }.into_edit());
+                (id, ItemAction::AddItem { item: Item { id, track: onto, position: to, ..original.clone() } })
+            } else {
+                (item, ItemAction::MoveItem { id: item, track: onto, position: to })
+            };
+            let landed = Item { id, track: onto, position: to, ..original.clone() };
+            let mut actions = vec![placed.into()];
+            actions.extend(crossfades(project, &landed));
+            if actions.len() == 1 {
+                return one(Edit::Project(actions.remove(0)));
             }
-            one(ItemAction::MoveItem { id: item, track: onto, position: to }.into_edit())
+            one(Edit::Together(actions))
         }
         Grab::Trim { item, edge, start, end } => {
             let (start, end) = match edge {
@@ -164,6 +190,18 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             one(TimelineAction::SetRazor { areas, how: if add { Pick::Add } else { Pick::Only } }.into())
         }
         Grab::MoveRazor { from } => move_razor(project, timeline, at.seconds - from, bindings.copies(held)),
+        Grab::Fade { item, edge } => {
+            let Some(item) = project.items.get(item) else { return Vec::new() };
+            // The fade stops at the other fade, and never goes below nothing.
+            let (fade_in, fade_out) = match edge {
+                ItemEdge::Start => ((at.seconds - item.position).clamp(0.0, item.length - item.fade_out.seconds), item.fade_out.seconds),
+                ItemEdge::End => (item.fade_in.seconds, (item.end() - at.seconds).clamp(0.0, item.length - item.fade_in.seconds)),
+            };
+            if (fade_in, fade_out) == (item.fade_in.seconds, item.fade_out.seconds) {
+                return Vec::new();
+            }
+            one(ItemAction::SetFades { id: item.id, fade_in, fade_out }.into_edit())
+        }
     }
 }
 
@@ -222,6 +260,28 @@ pub fn move_razor(project: &ProjectState, timeline: &Timeline, by: f64, copy: bo
     }
     edits.push(TimelineAction::SetRazor { areas: moved, how: Pick::Only }.into());
     edits
+}
+
+/// Where `landed` (an item moved or copied there) overlaps another item on
+/// its track, a crossfade: the earlier one fades out and the later one in
+/// across the overlap (REAPER's auto-crossfade), each fade kept no longer
+/// than its item allows.
+pub fn crossfades(project: &ProjectState, landed: &Item) -> Vec<project::ProjectAction> {
+    let mut actions = Vec::new();
+    for other in project.items.all().iter().filter(|other| other.id != landed.id && other.track == landed.track) {
+        let (start, end) = (landed.position.max(other.position), landed.end().min(other.end()));
+        if end <= start {
+            continue;
+        }
+        let overlap = end - start;
+        let (earlier, later) = if other.position <= landed.position { (other, landed) } else { (landed, other) };
+        let fit = |item: &Item, fade_in: f64, fade_out: f64| -> Option<project::ProjectAction> {
+            (fade_in + fade_out <= item.length).then(|| ItemAction::SetFades { id: item.id, fade_in, fade_out }.into())
+        };
+        actions.extend(fit(earlier, earlier.fade_in.seconds, overlap));
+        actions.extend(fit(later, overlap, later.fade_out.seconds));
+    }
+    actions
 }
 
 /// The tracks from `a` to `b` in the project's order, both included.
@@ -323,7 +383,7 @@ mod tests {
     }
 
     fn at(seconds: f64, track: TrackId) -> PointerAt {
-        PointerAt { seconds, track: Some(track) }
+        PointerAt { seconds, track: Some(track), across: 0.5 }
     }
 
     #[test]
@@ -384,7 +444,7 @@ mod tests {
 
     #[test]
     fn nothing_is_grabbed_over_no_track() {
-        assert_eq!(press(&project(), &Timeline::default(), PointerAt { seconds: 1.0, track: None }, None, PPS, Held::NONE, &Bindings::default()), None);
+        assert_eq!(press(&project(), &Timeline::default(), PointerAt { seconds: 1.0, track: None, across: 0.5 }, None, PPS, Held::NONE, &Bindings::default()), None);
     }
 
     #[test]
@@ -480,6 +540,40 @@ mod tests {
         let Some(Edit::Project(ProjectAction::Item(ItemAction::AddItem { item }))) = edits.first() else { panic!("a copy: {edits:?}") };
         assert_eq!((item.track, item.position, item.length), (GUITAR, 9.0, 4.0));
         assert_ne!(item.id, RIFF);
+    }
+
+
+    fn top(seconds: f64, track: TrackId) -> PointerAt {
+        PointerAt { seconds, track: Some(track), across: 0.1 }
+    }
+
+    #[test]
+    fn the_top_corner_of_an_item_is_its_fade_handle() {
+        // The riff, 2 s to 6 s, no fades: its fade-in handle is at its start, in the top quarter.
+        let grab = press(&project(), &Timeline::default(), top(2.03, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
+        assert_eq!(grab, Grab::Fade { item: RIFF, edge: ItemEdge::Start });
+        let edits = release(&project(), &Timeline::default(), grab, top(3.0, GUITAR), Held::NONE, &Bindings::default());
+        assert_eq!(edits, [ItemAction::SetFades { id: RIFF, fade_in: 1.0, fade_out: 0.0 }.into_edit()]);
+        let out = press(&project(), &Timeline::default(), top(5.98, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
+        let edits = release(&project(), &Timeline::default(), out, top(10.0, GUITAR), Held::NONE, &Bindings::default());
+        assert_eq!(edits, [ItemAction::SetFades { id: RIFF, fade_in: 0.0, fade_out: 0.0 }.into_edit()].iter().take(0).cloned().collect::<Vec<_>>(), "past the end: no fade, as it was");
+        // Lower down, the same place is the edge: a trim.
+        let low = press(&project(), &Timeline::default(), at(2.03, GUITAR), None, PPS, Held::NONE, &Bindings::default());
+        assert!(matches!(low, Some(Grab::Trim { .. })), "{low:?}");
+    }
+
+    #[test]
+    fn an_item_moved_over_another_crossfades_with_it() {
+        // A second item on Guitar, 7 s to 9 s; the riff (2 s to 6 s) dragged 2 s later overlaps it by 1 s.
+        let mut song = project();
+        song = song.apply(&ItemAction::AddItem { item: Item::new(ItemId(77), GUITAR, "audio", 7.0, 2.0) }.into()).unwrap();
+        let grab = press(&song, &Timeline::default(), at(3.0, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
+        let edits = release(&song, &Timeline::default(), grab, at(5.0, GUITAR), Held::NONE, &Bindings::default());
+        let Some(Edit::Together(actions)) = edits.first() else { panic!("one step: {edits:?}") };
+        let after = song.apply_all(actions).expect("the contracts take it");
+        let (riff, other) = (after.items.get(RIFF).unwrap(), after.items.get(ItemId(77)).unwrap());
+        assert_eq!((riff.position, riff.fade_out.seconds), (4.0, 1.0), "the earlier fades out across the overlap");
+        assert_eq!(other.fade_in.seconds, 1.0, "the later fades in");
     }
 
 }

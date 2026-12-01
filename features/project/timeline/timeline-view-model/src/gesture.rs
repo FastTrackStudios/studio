@@ -125,6 +125,10 @@ pub fn bar_seconds(bpm: f64, beats_per_bar: u32) -> f64 {
 pub struct PointerAt {
     pub seconds: f64,
     pub track: Option<TrackId>,
+    /// How far down its row, 0 at the top to 1 at the foot (what tells an
+    /// item's fade handle, in its top corner, from its body). Not presence:
+    /// a row's height is this window's.
+    pub across: f64,
 }
 
 /// The pointer at `x`, `y` pixels into the lanes (the canvas: time 0 at
@@ -134,11 +138,10 @@ pub struct PointerAt {
 /// Never before the start.
 pub fn pointer_at(x: f64, y: f64, pixels_per_second: f64, rows: &[(Option<TrackId>, f32, f32)]) -> PointerAt {
     let seconds = (x / pixels_per_second.max(f64::EPSILON)).max(0.0);
-    let track = rows
-        .iter()
-        .find(|(_, top, height)| (f64::from(*top)..f64::from(*top + *height)).contains(&y))
-        .and_then(|(track, _, _)| *track);
-    PointerAt { seconds, track }
+    let row = rows.iter().find(|(_, top, height)| (f64::from(*top)..f64::from(*top + *height)).contains(&y));
+    let track = row.and_then(|(track, _, _)| *track);
+    let across = row.map_or(0.5, |(_, top, height)| ((y - f64::from(*top)) / f64::from(height.max(1.0))).clamp(0.0, 1.0));
+    PointerAt { seconds, track, across }
 }
 
 /// A double-click on the track panel's empty space, below the last track:
