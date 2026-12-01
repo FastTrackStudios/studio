@@ -1,0 +1,19 @@
+[package]
+name = "progress-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The song progress bar a performer watches: the sections along the song, the playhead's progress through it and through the current section, and a tap to seek; only what moved redraws"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+progress-view-model.workspace = true
+project.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true
+marker.workspace = true
