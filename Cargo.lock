@@ -4933,7 +4933,6 @@ dependencies = [
 name = "effect-chains"
 version = "0.1.0"
 dependencies = [
- "fx-chain",
  "item",
  "plugin-host",
  "proptest",

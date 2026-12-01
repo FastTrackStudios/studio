@@ -154,7 +154,7 @@ pub fn slots_of(chain: &Chain) -> Result<Vec<Slot>, MappingError> {
     layer.blocks.iter().map(slot_of).collect()
 }
 
-/// The `signal` action an `fx-chain` action is, on the chain of the slot
+/// The `signal` action a slot action is, on the chain of the slot
 /// it names (its one layer, [`MAIN`]).
 ///
 /// # Errors

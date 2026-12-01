@@ -1,8 +1,8 @@
-//! The project's effects as signal chains: each owner `fx-chain` knows (a
-//! track, a track's input, an item, the master, the monitoring chain) has
+//! The project's effects as signal chains: each owner (a track, a track's
+//! input, an item, the master, the monitoring chain) has
 //! one [`signal::Chain`], and the project keeps the rule a chain can't
 //! see: **every block's id is a decimal number, unique across every chain
-//! in the project** (an `fx-chain` slot's id, so automation, snapshots and
+//! in the project** (what an old slot's id was, so automation, snapshots and
 //! surfaces still name an effect's parameter `Holder::Slot(id)`).
 //!
 //! - [`EffectChains`]: the chains by owner, in order; [`EffectChains::from_parts`]
@@ -26,8 +26,23 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use signal::{Block, Chain, ChainAction, SignalError};
 
-/// Who a chain belongs to: `fx-chain`'s owners.
-pub type Owner = fx_chain::Chain;
+/// Who a chain belongs to. As JSON `{"track": 1}`, `{"input": 1}`,
+/// `{"item": 10}`, `"master"`, `"monitoring"` (what an old slot list's `Chain`
+/// wrote, so every saved owner reads); in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Owner {
+    /// A track's effects, after its items and input.
+    Track(track::TrackId),
+    /// What a track records through (its input effects).
+    Input(track::TrackId),
+    /// An item's own effects.
+    Item(item::ItemId),
+    /// The master's.
+    Master,
+    /// The monitoring chain: heard, never rendered.
+    Monitoring,
+}
 
 /// A block's project-wide number (its id, `"7"`, as a number): what
 /// automation, snapshots and surfaces name an effect by
@@ -60,7 +75,7 @@ pub struct OwnedChain {
 }
 
 /// Every owner's chain, in owner order (tracks, inputs, items, master,
-/// monitoring), as `fx-chain` keeps them.
+/// monitoring).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct EffectChains {
     chains: Vec<OwnedChain>,
@@ -313,8 +328,8 @@ impl EffectChains {
         self.chains.iter().find(|owned| owned.owner == owner).map(|owned| &owned.chain)
     }
 
-    /// The block numbered `id`, with its owner and layer: what `fx-chain`'s
-    /// `slot(id)` was.
+    /// The block numbered `id`, with its owner and layer: what an old slot
+    /// list's `slot(id)` was.
     #[must_use]
     pub fn block(&self, id: u64) -> Option<(Owner, &str, &Block)> {
         let id = alloc::string::ToString::to_string(&id);

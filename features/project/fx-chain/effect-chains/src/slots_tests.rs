@@ -149,3 +149,18 @@ fn an_old_action_on_a_block_no_chain_holds_is_refused_by_name() {
     let action = FxAction::SetEffectWet { id: BlockId(99), wet: 0.5 };
     assert_eq!(effects_change(&on_vocal(), &action), Err(MappingError::NoSuchBlock { block: "99".into() }));
 }
+
+#[test]
+fn an_owner_is_written_as_fx_chains_chain_was() {
+    use item::ItemId;
+    let written: Vec<std::string::String> = [Owner::Track(TrackId(1)), Owner::Input(TrackId(2)), Owner::Item(ItemId(10)), Owner::Master, Owner::Monitoring]
+        .iter()
+        .map(|owner| serde_json::to_string(owner).unwrap())
+        .collect();
+    assert_eq!(written, [r#"{"track":1}"#, r#"{"input":2}"#, r#"{"item":10}"#, r#""master""#, r#""monitoring""#]);
+    for text in &written {
+        let back: Owner = serde_json::from_str(text).unwrap();
+        assert_eq!(&serde_json::to_string(&back).unwrap(), text);
+    }
+    assert!(Owner::Track(TrackId(9)) < Owner::Input(TrackId(1)) && Owner::Master < Owner::Monitoring, "tracks, inputs, items, master, monitoring");
+}
