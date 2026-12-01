@@ -325,11 +325,15 @@ fn every_processor_shows_in_the_meters_and_none_is_over_budget() {
             "metronome",
             "audio items",
             "track fader",
+            "strip meter",
             "audio items",
             "track fader",
             // The master's.
             "track fader",
             "outlet",
+            // The master's meter, and the second track's.
+            "strip meter",
+            "strip meter",
             "wake-up lateness"
         ],
         "in the order they run"
