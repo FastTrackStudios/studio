@@ -207,6 +207,7 @@ midi-sync = { path = "features/session/transport-link/midi-sync" }
 mix-snapshot = { path = "features/project/mix-snapshots/mix-snapshot" }
 mix-variants = { path = "features/project/mix-snapshots/mix-variants" }
 mixer = { path = "features/project/mixer/mixer" }
+mixer-store = { path = "features/project/mixer/mixer-store" }
 mixer-view = { path = "features/project/mixer/mixer-view" }
 mixer-view-model = { path = "features/project/mixer/mixer-view-model" }
 modulation = { path = "features/dsp/modulation/modulation" }

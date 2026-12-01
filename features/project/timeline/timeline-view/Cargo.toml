@@ -16,7 +16,8 @@ chart-reader.workspace = true
 automation.workspace = true
 timeline-view-model.workspace = true
 mixer-view-model.workspace = true
-mixer-view.workspace = true
+# The mixer's state on screen: the track store, where a row's edits go, meter levels, folds.
+mixer-store.workspace = true
 project.workspace = true
 mixer.workspace = true
 timeline.workspace = true

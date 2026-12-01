@@ -13,7 +13,7 @@
 
 use mixer_view_model::{Edit, Refusal};
 
-use crate::prelude::*;
+use dioxus::prelude::*;
 
 /// The one function every edit goes to: whoever holds the document and
 /// the timeline runs it, and says why it was refused.

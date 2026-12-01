@@ -8,7 +8,7 @@
 use crate::art::dress::{self, Panel};
 use crate::art::vector_controls as art;
 
-use crate::controls::track_store::use_track;
+use crate::controls::use_track;
 use crate::controls::{run, use_execute};
 use mixer_view_model::gesture;
 use crate::prelude::*;

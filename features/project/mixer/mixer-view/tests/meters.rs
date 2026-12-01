@@ -8,7 +8,8 @@ use std::cell::RefCell;
 
 use dioxus::prelude::*;
 use mixer::Levels;
-use mixer_view::controls::{Meters, TrackMeter, use_meters};
+use mixer_store::{Meters, use_meters};
+use mixer_view::controls::TrackMeter;
 
 thread_local! {
     static MADE: RefCell<Option<Meters>> = const { RefCell::new(None) };

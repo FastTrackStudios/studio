@@ -20,9 +20,6 @@
 //! (Blitz widget) arrangement's canvas, and `views/arrangement`; see the
 //! port's report.
 
-// The mixer's controls (its track store, meters and edits), under the path
-// this code was written against.
-use mixer_view::controls;
 
 pub mod arrangement_view;
 mod painted;

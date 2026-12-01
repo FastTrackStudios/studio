@@ -3,7 +3,7 @@
 
 use mixer_view_model::{gesture, id_of};
 
-use crate::controls::{Drafts, Execute, Held};
+use crate::{Drafts, Execute, Held};
 
 /// The drag on `guid`'s `what` let go: its value (if it moved) written as
 /// one edit. A refusal drops the draft, so the control shows the engine's

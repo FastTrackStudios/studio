@@ -9,7 +9,7 @@
 //!
 //! **Press and release.** A drag is one gesture, so it is one edit (one undo
 //! step), written on release with the value the user let go at
-//! ([`commit`][crate::controls::commit]). Nothing runs on a timer: what the
+//! ([`commit`][crate::commit]). Nothing runs on a timer: what the
 //! engine is told, and when, follows the pointer's events alone, so a
 //! scripted drag lands the same way every run.
 //!
@@ -23,7 +23,7 @@
 
 use std::collections::HashMap;
 
-use crate::prelude::*;
+use dioxus::prelude::*;
 
 /// One value the UI is holding, and whether its gesture is over.
 #[derive(Clone, Copy, PartialEq, Debug)]

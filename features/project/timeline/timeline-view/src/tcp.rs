@@ -20,7 +20,7 @@ use mixer_view_model::Strip as Track;
 use mixer_view_model::gesture as strip_gesture;
 use mixer_view_model::input::record_input_name;
 
-use mixer_view::controls::{run, use_execute, use_live_track, use_meters, use_strips, use_track_store};
+use mixer_store::{run, use_execute, use_live_track, use_meters, use_strips, use_track_store};
 
 use crate::painted::{self, picture, place};
 use crate::prelude::*;
@@ -366,10 +366,10 @@ pub fn TrackPanel(
     execute: Callback<mixer_view_model::Edit, Result<(), mixer_view_model::Refusal>>,
 ) -> Element {
     let store = use_track_store();
-    let execute = use_context_provider(|| mixer_view::controls::Execute(execute));
+    let execute = use_context_provider(|| mixer_store::Execute(execute));
     let strips = mixer_view_model::strips(&project, timeline.as_ref());
     use_strips(store, strips.clone());
-    let mut folders = mixer_view::components::folders::use_folder_state();
+    let mut folders = mixer_store::use_folder_state();
     let look = use_look();
     let width = panel_width(&look);
     let height = row_height(&look);

@@ -31,7 +31,6 @@
 
 mod collapse;
 mod combo;
-mod drafts;
 mod fader;
 mod fx;
 #[allow(dead_code)] // the plug-in GUIs' registry: nothing registers one yet
@@ -39,28 +38,24 @@ mod fx_slots;
 mod meters;
 mod mute;
 mod pan;
-pub(crate) mod reach;
-mod sync;
 mod toggles;
-mod track_store;
 
 // Which of REAPER's two control families to draw is the art layer's
 // (`crate::art::dress::Panel`), as are the collapse thresholds
 // (`crate::art::collapse`): named there, not re-exported here.
 pub use collapse::{Collapse, PanAnchor, VolumeWidget};
 pub use combo::Caret;
-pub use drafts::{Drafts, Held};
 pub use fader::VolumeFader;
 pub use fx::FxButton;
 pub use fx_slots::{
     EMBED_H, EmbeddedFx, EmbeddedFxGuis, EmbeddedFxRenderer, FxSlotStack, use_embedded_fx_guis,
 };
-pub use meters::{MeterFeed, Meters, TrackMeter, use_meters};
+pub use meters::TrackMeter;
 pub use mute::MuteButton;
 pub use pan::{PanKnob, RecordInputLabel, TrackName};
-pub use reach::{Execute, run, use_execute};
-pub use sync::commit;
 pub use toggles::{
     EnvelopeButton, IoButton, MonitorButton, PhaseButton, RecordArmButton, SoloButton,
 };
-pub use track_store::{TrackStore, use_live_track, use_strips, use_track, use_track_store};
+// The mixer's state, shared with the arrangement's track panel: its own
+// crate (`mixer-store`), named here under the paths the controls use.
+pub(crate) use mixer_store::{Execute, Held, MeterFeed, commit, run, use_execute, use_live_track, use_strips, use_track, use_track_store};

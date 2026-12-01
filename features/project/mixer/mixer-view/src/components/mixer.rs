@@ -57,7 +57,7 @@ pub fn MixerPanel(
     #[props(default = 371.0)]
     height: f32,
 ) -> Element {
-    let mut folders = super::folders::use_folder_state();
+    let mut folders = mixer_store::use_folder_state();
     let mut measured_h = use_signal(|| Option::<f32>::None);
     let execute = use_context_provider(|| Execute(execute));
 

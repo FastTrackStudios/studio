@@ -19,8 +19,8 @@ use std::collections::HashMap;
 
 use mixer_view_model::Strip as Track;
 
-use crate::controls::Drafts;
-use crate::prelude::*;
+use crate::Drafts;
+use dioxus::prelude::*;
 
 /// Every track the UI knows about, by GUID.
 ///
@@ -31,7 +31,7 @@ pub struct TrackStore {
     tracks: Signal<HashMap<String, Track>>,
     /// The values the UI is holding mid-gesture. Consulted on the way in:
     /// an inbound change for a held track is the echo of our own write, and
-    /// applying it would fight the finger — see [`crate::controls::Drafts`].
+    /// applying it would fight the finger — see [`crate::Drafts`].
     drafts: Drafts,
     /// Track guids in project order.
     ///

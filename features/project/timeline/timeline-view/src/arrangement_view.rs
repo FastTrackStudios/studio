@@ -22,7 +22,7 @@ use ::theme::pages::Values;
 use crate::toolbars::{ModeDropdown, ModeOption, RightToolbar, ToolbarAction, TopToolbar};
 use crate::prelude::*;
 use ::theme::{current::use_look, look::Look};
-use mixer_view::controls::{use_strips, use_track_store};
+use mixer_store::{use_strips, use_track_store};
 use mixer_view_model::Strip as Track;
 use project::ProjectState;
 use timeline::Timeline;
@@ -1297,7 +1297,7 @@ pub fn ArrangementView(
     // mixer's store and hand their edits to the mixer's `Execute`, which
     // passes them on to this view's.
     use_context_provider(|| {
-        mixer_view::controls::Execute(Callback::new(move |edit: mixer_view_model::Edit| {
+        mixer_store::Execute(Callback::new(move |edit: mixer_view_model::Edit| {
             execute.call(edit.into()).map_err(timeline_view_model::mixer_refusal)
         }))
     });
