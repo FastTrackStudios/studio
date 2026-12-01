@@ -45,6 +45,7 @@ video-item.workspace = true
 video-item-document.workspace = true
 video-item-player.workspace = true
 system-video-decoder.workspace = true
+video-outlet.workspace = true
 video-decoder.workspace = true
 # Its actions, dispatched (the kinds registry is not touched here).
 lighting-item.workspace = true

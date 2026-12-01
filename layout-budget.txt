@@ -206,8 +206,8 @@
    4 preset-browser
    3 preset-library
    1 pro-tools
- 148 processor
-  39 processor-conformance
+ 149 processor
+  40 processor-conformance
    6 progress-view
    7 progress-view-model
   31 project
@@ -308,7 +308,7 @@
   99 tempo-map
    3 test-plugins
   14 theme
- 161 time
+ 162 time
    2 time-conformance
   94 timebase
    5 timecode
@@ -334,7 +334,7 @@
    5 unison
    3 unison-engine
    0 valverig-nam
-  18 video
+  19 video
    7 video-decoder
    2 video-decoder-conformance
    2 video-decoder-fake
@@ -344,6 +344,7 @@
   13 video-item
    3 video-item-document
    3 video-item-player
+   3 video-outlet
    0 view-bench
    0 view-bench-join
    5 view-fixtures

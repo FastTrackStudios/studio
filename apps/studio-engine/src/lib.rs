@@ -198,6 +198,9 @@ pub fn kinds(media: &MediaStoreRef, rate: SampleRate, video: &VideoItems) -> Ite
     kinds_with(media, rate, &LightingSource::default(), video)
 }
 
+/// Each track's video outlet, as a display reads it.
+type Pictures = Arc<Mutex<BTreeMap<TrackId, video_outlet::Showing>>>;
+
 /// Frames the engine's pool holds, and their size: what a picture is
 /// decoded to (a quarter of HD; the display scales it).
 pub const VIDEO_FRAMES: u32 = 96;
@@ -316,6 +319,8 @@ pub struct Engine {
     dmx: dmx_outlet::Target,
     lights: dmx_outlet::Source,
     _forwarding: dmx_outlet::Forwarding,
+    /// Each track's video outlet, as a display reads it.
+    pictures: Pictures,
     /// Old Studio's golden template, read at start: what [`Engine::prepare`]
     /// prepares a project with.
     golden: golden_template::Golden,
@@ -427,6 +432,8 @@ struct Mix {
     lighting: LightingSource,
     /// The lighting outlet whose universes are sent, once the graph has one.
     lights: dmx_outlet::Source,
+    /// Each track's video outlet, as a display reads it.
+    pictures: Pictures,
     /// The rate the click instrument is made for.
     rate: SampleRate,
     /// Every effect slot in the graph, by slot.
@@ -682,6 +689,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
     let video = video_items().map_err(|why| DeviceError::Driver(format!("the video reader couldn't start: {why}")))?;
     let lights = dmx_outlet::Source::default();
+    let pictures = Pictures::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         live: Live {
@@ -695,6 +703,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         kinds: kinds_with(&media, config.rate, &lighting, &video),
         lighting,
         lights: lights.clone(),
+        pictures: pictures.clone(),
         applied: project_graph::fixed(),
         nodes,
         master,
@@ -795,6 +804,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         dmx,
         lights,
         _forwarding: forwarding,
+        pictures,
         golden: golden_template::golden(),
         recorder,
         midi_clock: midi_ports::Clock::monotonic(),
@@ -1259,8 +1269,10 @@ impl Mix {
                 | Role::Outlet
                 | Role::MasterMeter
                 | Role::MidiOutlet(_)
-                | Role::Click(_)
-                | Role::VideoOutlet(_) => {}
+                | Role::Click(_) => {}
+                Role::VideoOutlet(track) => {
+                    self.pictures.lock().unwrap_or_else(PoisonError::into_inner).remove(&track);
+                }
             }
         }
         for role in &changes.add {
@@ -1341,7 +1353,12 @@ impl Mix {
                 self.lights.set(Some(outlet));
                 self.graph.add(processor)
             }
-            Role::VideoOutlet(_) => self.graph.add_outlet::<Video>(),
+            // Its frames, kept stamped for a display (`Engine::picture_at`).
+            Role::VideoOutlet(track) => {
+                let (showing, outlet) = video_outlet::VideoOutlet::pair();
+                self.pictures.lock().unwrap_or_else(PoisonError::into_inner).insert(track, showing);
+                self.graph.add(outlet)
+            }
             Role::Click(_) => self.graph.add(ClickInstrument::new(self.rate)),
             Role::Transport | Role::Metronome | Role::Master | Role::Outlet | Role::MasterMeter => {
                 unreachable!("the engine's own processors are made once, by `wire`")
@@ -2894,6 +2911,28 @@ impl Engine {
 
     pub fn device_status(&self) -> Status {
         self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().status()
+    }
+
+    /// The clock frame being heard now: what the device has played, less
+    /// its output latency (offline, what has been rendered). What a
+    /// display shows the picture of (`video_outlet`'s rule).
+    pub fn heard_frame(&self) -> u64 {
+        let status = self.device_status();
+        status.frames.saturating_sub(u64::from(status.latency.output_frames))
+    }
+
+    /// The picture showing at clock frame `heard`: the top track (in the
+    /// project's order) whose video outlet has a frame in effect then that
+    /// isn't black. Read its pixels from [`Engine::video_pool`].
+    pub fn picture_at(&self, heard: u64) -> Option<video::FrameHandle> {
+        let pictures = self.pictures.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let black = self.video.black;
+        self.project.state().tracks.all().iter().find_map(|track| pictures.get(&track.id)?.at(heard).filter(|frame| Some(*frame) != black))
+    }
+
+    /// The frames pictures are decoded into.
+    pub fn video_pool(&self) -> &Arc<video::FramePool> {
+        self.video.reader.pool()
     }
 
     /// Hand the real-time side any graph change still waiting.

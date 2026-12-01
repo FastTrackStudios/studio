@@ -16109,6 +16109,7 @@ dependencies = [
  "video-item",
  "video-item-document",
  "video-item-player",
+ "video-outlet",
 ]
 
 [[package]]
@@ -18953,6 +18954,16 @@ dependencies = [
  "video-decoder",
  "video-decoder-fake",
  "video-item",
+]
+
+[[package]]
+name = "video-outlet"
+version = "0.1.0"
+dependencies = [
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+ "video",
 ]
 
 [[package]]
