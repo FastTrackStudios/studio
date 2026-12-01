@@ -1,0 +1,10 @@
+Two Roads (Duet) - Studio Fixtures
+bEb 84bpm 3/4 treble
+
+Count 1
+
+[Duet] 4
+<< Eb ; m{ G:42 Bb:44 } ; m{ Eb:42. } >>
+<< Ab ; m{ C:54 Bb:44 Ab:44 } ; m{ Ab:34 C:44 Eb:44 } >>
+<< Bb7 ; m{ D:54 C:48 Bb:48 Ab:44 } ; m{ F:32. } >>
+<< Eb ; m{ G:42. } ; m{ Eb:32. } >>

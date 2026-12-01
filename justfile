@@ -44,7 +44,7 @@ reference:
 # The owner's two setlists' charts through the MIDI and back, engraved, with their lyrics; prints the table and checks
 # features/music/CHARTS.md (needs the setlists on this machine). `UPDATE_CHARTS=1 just charts` rewrites the table.
 charts:
-    cargo test -p chart-apply --test charts -- --ignored --nocapture
+    cargo test -p chart-apply --test it charts:: -- --ignored --nocapture
 
 # Write old-session's fixtures again with old Studio's own writers, from `old`, a checkout of old Studio at
 # 6985ad98f (only read: the writer builds in its own folder). Remove the fixture folders first; it won't overwrite.
@@ -72,11 +72,28 @@ studio path="" *args="": helpers
 # timeline-view is back on screen in about 3 s instead of 5 (features/ui/README.md).
 bench_fast := "--config profile.dev.package.timeline-view.opt-level=0 --config profile.dev.package.timeline-view-model.opt-level=0 --config profile.dev.package.view-shell.opt-level=0 --config profile.dev.package.view-bench.opt-level=0"
 
+# The chart view alone builds in its own small app (`chart-bench`, no other view in it): `just bench chart`,
+# the engraved page and its input modes, on a made-up chart (`--fixture <name>` of
+# keyflow-lang/fixtures/charts) or `--file song.kf`. `just bench chart-stand` is the bars-and-chords view
+# (the performer's Music Stand view) in the view bench.
+chart_fast := "--config profile.dev.package.notation-view.opt-level=0 --config profile.dev.package.chart-bench.opt-level=0"
+
 bench view *args="":
-    cargo build -p view-bench {{bench_fast}}
-    LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-    VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)" \
-    target/debug/view-bench {{view}} {{args}}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export LD_LIBRARY_PATH="${STUDIO_WINDOW_LIBRARY_PATH:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export VK_ADD_DRIVER_FILES="$(ls "${STUDIO_VK_ICD_DIR:-/nonexistent}"/*.json 2>/dev/null | paste -sd:)"
+    case "{{view}}" in
+      chart)
+        cargo build -p chart-bench {{chart_fast}}
+        exec target/debug/chart-bench {{args}} ;;
+      chart-stand)
+        cargo build -p view-bench {{bench_fast}}
+        exec target/debug/view-bench chart {{args}} ;;
+      *)
+        cargo build -p view-bench {{bench_fast}}
+        exec target/debug/view-bench {{view}} {{args}} ;;
+    esac
 
 # The same view joined to a running studio's session: `just bench-join arrangement 127.0.0.1:<port>`
 bench-join view at *args="":

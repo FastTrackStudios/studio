@@ -497,9 +497,13 @@ impl<'a> ChartParser<'a> {
                             .unwrap_or_else(|_| MusicalPosition::start()),
                         self.sections.len(),
                     );
-                    let tempo_change = TempoChange::new(position, self.tempo, new_tempo, self.sections.len());
+                    // From the tempo in force: the last change's, else the
+                    // header's. The chart's own tempo stays the header's (it
+                    // was set to each change, so it ended as the last one,
+                    // and a chart written back opened at that tempo).
+                    let from = self.tempo_changes.last().map(|change| change.to_tempo.clone()).or_else(|| self.tempo.clone());
+                    let tempo_change = TempoChange::new(position, from, new_tempo, self.sections.len());
                     self.tempo_changes.push(tempo_change);
-                    self.tempo = Some(new_tempo);
                 }
                 continue;
             }

@@ -37,12 +37,24 @@ pub enum View {
     Video,
     Signal,
     MidiEditor,
+    /// The chart view: the engraved master rhythm chart, edited in its
+    /// input modes (`notation-view`), and the performer's Music Stand.
     Chart,
     CueEditor,
 }
 
 impl View {
-    pub const ALL: [View; 9] = [View::Arrangement, View::Mixer, View::Progress, View::Transport, View::Video, View::Signal, View::MidiEditor, View::Chart, View::CueEditor];
+    pub const ALL: [View; 9] = [
+        View::Arrangement,
+        View::Mixer,
+        View::Progress,
+        View::Transport,
+        View::Video,
+        View::Signal,
+        View::MidiEditor,
+        View::Chart,
+        View::CueEditor,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -647,31 +659,35 @@ fn MidiEditorPanel() -> Element {
     }
 }
 
-/// The chart, at the panel's size: what the song's chart item holds,
-/// following the playhead; a press on a bar goes there.
+/// The chart view on the song's chart item: the engraved master rhythm
+/// chart, at the panel's width, edited in its input modes; every edit is a
+/// chart action (`chart_editing`).
 #[component]
 fn ChartPanel() -> Element {
     let bench: Bench = use_context();
     Renders::count(&bench.renders.view);
     let reading = bench.clone();
     // Read again only when the song changes, not each frame it plays.
-    let page = use_memo(move || chart_editing::page(&reading.project.read(), chart_editing::UNTITLED));
-    let playhead = f64::from((bench.playhead)());
+    let read = use_memo(move || {
+        let project = reading.project.read();
+        (chart_editing::page(&project, chart_editing::UNTITLED), chart_editing::chart_source(&project, chart_editing::UNTITLED).unwrap_or_default())
+    });
     let window: Option<(u32, u32)> = try_use_context();
-    let (width, height) = window.map_or((1280.0, 760.0), |(w, h)| (w as f32, h as f32 - 22.0));
-    let look = chart_look(&::theme::current::use_look());
+    let width = window.map_or(1280.0, |(w, _)| w as f32);
     let running = bench.clone();
     let execute = use_callback(move |action: chart::ChartAction| running.run_chart(action));
+    let (page, text) = read();
+    let playhead = f64::from((bench.playhead)());
     let seeking = bench.clone();
     rsx! {
-        chart_view::ChartView {
-            page: page(),
-            playhead,
-            width,
-            height,
-            look,
+        notation_view::EngravedPage {
+            text,
+            page,
             execute,
+            width,
+            playhead,
             onseek: move |seconds: f64| {
+                // A seek the desk refuses changes nothing to show.
                 let _ = seeking.run(TransportAction::Seek { seconds }.into());
             },
         }
@@ -701,19 +717,6 @@ fn CueEditorPanel() -> Element {
     let running = bench.clone();
     let execute = use_callback(move |change: lighting_item_view::model::Change| running.run_lighting(change));
     rsx! { lighting_item_view::CueEditor { editor, look, execute } }
-}
-
-/// The chart's colours from the window's look.
-pub fn chart_look(look: &::theme::look::Look) -> chart_view::ChartLook {
-    chart_view::ChartLook {
-        ground: look.chrome.surface_sunken.css(),
-        ink: look.chrome.text_bright.css(),
-        faint: look.chrome.text_faint.css(),
-        rule: look.chrome.border.css(),
-        accent: look.chrome.accent.css(),
-        playing: look.arrange.selection.css(),
-        change: look.states.rec.css(),
-    }
 }
 
 /// The effects owner a preset names.

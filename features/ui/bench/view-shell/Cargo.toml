@@ -10,10 +10,11 @@ description = "The view bench's window: one view (the arrangement, the mixer, th
 kind = "ui"
 
 [dependencies]
-# The chart panel: the song's chart drawn, and its edits done to the chart item.
+# The chart panel: the song's chart engraved, and its edits done to the chart item.
 chart.workspace = true
-chart-view.workspace = true
 chart-editing.workspace = true
+# The chart view: the engraved page, edited in its input modes.
+notation-view.workspace = true
 # The cue editor panel.
 lighting-item-view.workspace = true
 lighting-item.workspace = true

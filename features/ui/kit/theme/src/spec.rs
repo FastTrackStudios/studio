@@ -576,6 +576,15 @@ pub const PARTS: &[Part] = &[
     drawn("toolbar.button", "a tool bar button", &["button.label", "button.on", "button.hover", "button.enabled", "button.tint", "button.has_tint"], &[], &[]),
     drawn("browser.head", "a browser's name in the tool bar (Media, Templates)", &["band.label"], &[], &[]),
     drawn("browser.chip", "a file or template in a browser, to drag onto the lanes", &["chip.label"], &[], &[]),
+    // ── the engraved page (Keyflow's notation editor) ─────────────────
+    // The engraver fills the paper's slot; the boxes the rest are placed on
+    // are the engraver's published geometry (a bar, a beat).
+    drawn("notation.paper", "one engraved page: the paper around the music, which the engraver draws in its slot", &[], &[], &["engraving"]),
+    drawn("notation.selection", "a bar selected on the engraved page, this person's or someone else's", PERSON, &[], &[]),
+    drawn("notation.caret", "where the next chord or note goes on the engraved page, the staff's height", &["typing"], &[], &[]),
+    drawn("notation.typing", "a chord symbol being typed, over its beat", &["typed"], &[], &[]),
+    drawn("notation.playing", "the bar playing on the engraved page (a Music Stand following the song)", &[], &[], &[]),
+    drawn("notation.status", "the engraved page's status line: where the selection is, what is typed, why an edit was refused", &["status.text"], &[], &[]),
     // ── the MIDI editor ───────────────────────────────────────────────
     page("editor.bar", "the tool bar"),
     drawn("editor.pointer", "someone else's pointer in the MIDI editor: a line down the notes at its time, its chip at the row it's over (pointer.row, -1 over none)", EDITOR_POINTER, &[], &[]),
@@ -753,6 +762,9 @@ pub const FIELDS: &[Field] = &[
     field("pointer.row"),
     field("gesture.drawing"),
     field("gesture.how"),
+    field("typing"),
+    field("typed"),
+    field("status.text"),
     field("chip.label"),
     field("button.tint"),
     field("button.has_tint"),

@@ -1,0 +1,32 @@
+[package]
+name = "notation-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The engraved page as an editor: the chart engraved, its bars, beats and chords published as geometry, pressing and typing on it editing the chart"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What an edit is, and the chart as the chart view reads it.
+chart.workspace = true
+# The engraver lays the music out; the language reads the text.
+engraver = { workspace = true, default-features = false, features = ["svg"] }
+keyflow-lang.workspace = true
+# Where a chord symbol is written: the engraver marks it with its place.
+chord-chart.workspace = true
+# What it publishes and how it's edited: the shared tool interface (#1138).
+tool.workspace = true
+tool-host.workspace = true
+# The look's pages: the paper, the selection, the caret, the status line.
+theme.workspace = true
+dioxus.workspace = true
+
+[dev-dependencies]
+# Every tool runs the tool contract's promises.
+tool-conformance.workspace = true
+# The fixtures' pages, read as the chart view reads them.
+chart-editing.workspace = true
+tempo-map.workspace = true

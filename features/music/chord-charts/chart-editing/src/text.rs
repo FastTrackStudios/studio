@@ -23,7 +23,7 @@ use crate::page::{drawn, drawn_bars};
 /// [`ChartRefusal`]: what the action names isn't in the chart, a bar's
 /// line can't be written alone, or the text it makes doesn't read.
 pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusal> {
-    let chart = parse_chart(text).map_err(|why| ChartRefusal::DoesNotRead { why })?;
+    let chart = parse_chart(text).map_err(|why| ChartRefusal::does_not_read(why))?;
     let edited = match action {
         ChartAction::SetChord { bar, beat, chord } => chord_line(text, &chart, *bar, *beat, |line, at| {
             let end = next_written(line, at);
@@ -50,8 +50,12 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         ChartAction::MoveSection { section, to } => move_section(text, &chart, *section, *to)?,
         ChartAction::SetKey { bar, key } => set_key(text, &chart, *bar, key)?,
         ChartAction::SetLyric { bar, words } => set_lyric(text, &chart, *bar, words)?,
+        ChartAction::SetChartText { text } => {
+            reads(text)?;
+            text.clone()
+        }
     };
-    parse_chart(&edited).map_err(|why| ChartRefusal::DoesNotRead { why })?;
+    parse_chart(&edited).map_err(|why| ChartRefusal::does_not_read(why))?;
     Ok(edited)
 }
 
@@ -130,7 +134,7 @@ fn line_of(text: &str, at: usize) -> (usize, usize) {
 
 /// Section `s`'s header line (byte range), from its span.
 fn header(text: &str, chart: &Chart, s: usize) -> Result<(usize, usize), ChartRefusal> {
-    let span = chart.sections[s].source_span.as_ref().ok_or_else(|| ChartRefusal::DoesNotRead { why: "a section has no header".to_owned() })?;
+    let span = chart.sections[s].source_span.as_ref().ok_or_else(|| ChartRefusal::does_not_read("a section has no header"))?;
     Ok(line_of(text, span.start))
 }
 
@@ -452,4 +456,44 @@ fn set_lyric(text: &str, chart: &Chart, bar: u32, words: &str) -> Result<String,
             Ok(splice(text, vec![((last, last), format!("[lyrics lrc]\n@{stamp} {words}\n"))]))
         }
     }
+}
+
+/// Whether `text` reads as a chart, or where it stops reading: the first
+/// error the language's analysis finds (its line and column), else the
+/// parser's own reason.
+///
+/// # Errors
+///
+/// [`ChartRefusal::DoesNotRead`], placed when the language can place it.
+pub fn reads(text: &str) -> Result<(), ChartRefusal> {
+    let Err(why) = parse_chart(text) else { return Ok(()) };
+    let analysis = keyflow_lang::text::ide::analyze(text);
+    let first = analysis.diagnostics.iter().find(|d| matches!(d.severity, keyflow_lang::text::ide::Severity::Error));
+    Err(match first {
+        // Placed by the language (some of its errors have no line: 0).
+        Some(error) if error.range.line > 0 => ChartRefusal::DoesNotRead { line: error.range.line, column: error.range.column, why: error.message.clone() },
+        Some(error) => ChartRefusal::DoesNotRead { line: failing_paragraph(text), column: 1, why: error.message.clone() },
+        None => ChartRefusal::DoesNotRead { line: failing_paragraph(text), column: 1, why },
+    })
+}
+
+/// The first line of the paragraph (lines up to a blank one: a section, as
+/// charts are written) whose addition stops `text` reading: where an error
+/// the analysis doesn't place (a section's bar count) is. 0 when no prefix
+/// reads at all but the whole of it is to blame.
+fn failing_paragraph(text: &str) -> u32 {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut start = 0;
+    for (n, line) in lines.iter().enumerate() {
+        let end = n + 1 == lines.len();
+        if !line.trim().is_empty() && !end {
+            continue;
+        }
+        let prefix = lines[..=n].join("\n") + "\n";
+        if parse_chart(&prefix).is_err() {
+            return u32::try_from(start + 1).unwrap_or(0);
+        }
+        start = n + 1;
+    }
+    0
 }

@@ -6,11 +6,11 @@
 
 use std::fmt::Write;
 
-use kurbo::Affine;
+use kurbo::{Affine, BezPath};
 
 use crate::engraver::scene::id::SemanticId;
 use crate::engraver::scene::node::SceneNode;
-use crate::engraver::scene::paint::PaintCommand;
+use crate::engraver::scene::paint::{FontStyle, PaintCommand, TextAnchor};
 use crate::engraver::scene::transform::{get_translation, is_identity};
 
 /// Configuration for SVG export.
@@ -124,7 +124,21 @@ pub struct SvgSerializer {
     indent_level: usize,
     /// Glyphs used in this document (for `<defs>`)
     used_glyphs: std::collections::HashSet<char>,
+    /// Draws a glyph as its outline (`<path>`) instead of a character of
+    /// a font the reader must have: codepoint and font size in, the
+    /// outline (y up) out.
+    outline: Option<Box<GlyphOutline>>,
+    /// Draws text as its outline: the text, its font family, size and
+    /// whether it's italic in; the outline (y up, from its start on the
+    /// baseline) and its advance out.
+    text_outline: Option<Box<TextOutline>>,
 }
+
+/// Text's outline and advance (`ChartFontBundle::text_outline`).
+pub type TextOutline = dyn Fn(&str, &str, f64, bool) -> (BezPath, f64);
+
+/// A glyph's outline at a font size, y up (`ChartFontBundle::glyph_outline`).
+pub type GlyphOutline = dyn Fn(char, f64) -> Option<BezPath>;
 
 impl SvgSerializer {
     /// Create a new SVG serializer with the given configuration.
@@ -135,7 +149,25 @@ impl SvgSerializer {
             output: String::with_capacity(4096),
             indent_level: 0,
             used_glyphs: std::collections::HashSet::new(),
+            outline: None,
+            text_outline: None,
         }
+    }
+
+    /// Each text written as its outline, so the page draws in its own
+    /// fonts wherever it is shown.
+    #[must_use]
+    pub fn with_text_outlines(mut self, outline: impl Fn(&str, &str, f64, bool) -> (BezPath, f64) + 'static) -> Self {
+        self.text_outline = Some(Box::new(outline));
+        self
+    }
+
+    /// Each music glyph written as its outline, so the SVG draws the same
+    /// wherever it is shown, music fonts installed or not.
+    #[must_use]
+    pub fn with_glyph_outlines(mut self, outline: impl Fn(char, f64) -> Option<BezPath> + 'static) -> Self {
+        self.outline = Some(Box::new(outline));
+        self
     }
 
     /// Serialize a scene graph to SVG.
@@ -345,8 +377,12 @@ impl SvgSerializer {
             self.write_semantic_attrs(id);
         }
 
-        // Add metadata attributes (escape values for XML safety)
-        for (key, value) in &node.metadata {
+        // Add metadata attributes (escape values for XML safety), in key
+        // order: the metadata is a hash map, and the same scene must write
+        // the same SVG (a snapshot of it changed from run to run).
+        let mut metadata: Vec<(&String, &String)> = node.metadata.iter().collect();
+        metadata.sort_unstable();
+        for (key, value) in metadata {
             let escaped_value = escape_xml(value);
             write!(self.output, r#" data-{key}="{escaped_value}""#).unwrap();
         }
@@ -402,6 +438,13 @@ impl SvgSerializer {
                 size,
                 color,
             } => {
+                // As its outline when asked: font outlines are y up.
+                if let Some(path) = self.outline.as_ref().and_then(|outline| outline(*codepoint, *size * 4.0)) {
+                    let placed = Affine::translate(position.to_vec2()) * Affine::scale_non_uniform(1.0, -1.0);
+                    let d = path_to_svg_d(&(placed * path), self.config.precision);
+                    writeln!(self.output, r#"<path d="{d}" fill="{}"/>"#, color_to_svg(*color)).unwrap();
+                    return;
+                }
                 let x = self.format_coord(position.x);
                 let y = self.format_coord(position.y);
                 // SMuFL: 1 em = 4 staff spaces, so font_size = spatium * 4
@@ -425,6 +468,19 @@ impl SvgSerializer {
                 weight,
                 style,
             } => {
+                // As its outline when asked, placed by its anchor.
+                if let Some(outline) = &self.text_outline {
+                    let (path, width) = outline(text, font_family, *font_size, matches!(style, FontStyle::Italic));
+                    let shift = match anchor {
+                        TextAnchor::Start => 0.0,
+                        TextAnchor::Middle => -width / 2.0,
+                        TextAnchor::End => -width,
+                    };
+                    let placed = Affine::translate((position.x + shift, position.y)) * Affine::scale_non_uniform(1.0, -1.0);
+                    let d = path_to_svg_d(&(placed * path), self.config.precision);
+                    writeln!(self.output, r#"<path d="{d}" fill="{}"/>"#, color_to_svg(*color)).unwrap();
+                    return;
+                }
                 let x = self.format_coord(position.x);
                 let y = self.format_coord(position.y);
                 let size = self.format_coord(*font_size);
@@ -886,6 +942,14 @@ mod tests {
         assert_eq!(color_to_svg(Color::BLACK), "#000000");
         assert_eq!(color_to_svg(Color::WHITE), "#ffffff");
         assert_eq!(color_to_svg(Color::from_rgba8(255, 0, 0, 128)), "rgba(255,0,0,0.50)");
+    }
+
+    #[test]
+    fn the_same_scene_writes_the_same_svg_its_metadata_in_key_order() {
+        let scene = SceneNode::leaf(SemanticId::new(ElementType::Clef, 1), vec![]).with_metadata("page", "1").with_metadata("clef-type", "Bass").with_metadata("measure", "3");
+        let svg = SvgSerializer::new(SvgExportConfig::default()).serialize(&scene);
+        let (clef, measure, page) = (svg.find("data-clef-type").unwrap(), svg.find("data-measure").unwrap(), svg.find("data-page").unwrap());
+        assert!(clef < measure && measure < page, "{svg}");
     }
 
     #[test]

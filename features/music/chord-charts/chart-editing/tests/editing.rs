@@ -210,3 +210,65 @@ fn an_edited_chart_survives_the_session_text_and_the_stored_document() {
     stored.execute_all(&actions).expect("the edit stored");
     assert_eq!(page(&stored.state(), "Morning Lantern"), edited, "the stored document carries it");
 }
+
+#[test]
+fn a_whole_text_is_the_chart_items_midi_written_in_place_one_step() {
+    let project = song();
+    let item = chart_editing::chart_item(&project).expect("a chart item").id;
+    let typed = text().replace("Em7_1\n", "Bm7_1\n");
+    let mut fresh = || 5000;
+    let actions = edit(&project, "Morning Lantern", &ChartAction::SetChartText { text: typed }, &mut fresh).expect("it reads");
+    assert!(actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::SetItemData { id, .. }) if *id == item)), "{actions:?}");
+    assert!(!actions.iter().any(|a| matches!(a, ProjectAction::Item(item::ItemAction::AddItem { .. } | item::ItemAction::RemoveItem { .. }))), "in place");
+    let after = project.apply_all(&actions).expect("the project takes it");
+    assert_eq!(after.chart.text, None, "the MIDI is the chart");
+    assert_eq!(line(&page(&after, "Morning Lantern"), 6), "Bm7@1", "what was typed is what the page shows");
+    assert_eq!(line(&page(&after, "Morning Lantern"), 3), "Bm7@1");
+}
+
+#[test]
+fn a_song_with_no_chart_gets_one_from_a_whole_text() {
+    let mut fresh = {
+        let mut next = 0;
+        move || {
+            next += 1;
+            next
+        }
+    };
+    let typed = "Fresh Start\n100bpm 3/4 #D\n\nVS 2\nD // G /\nA\n".to_owned();
+    let actions = edit(&ProjectState::default(), "x", &ChartAction::SetChartText { text: typed }, &mut fresh).expect("it reads");
+    let after = ProjectState::default().apply_all(&actions).expect("the project takes it");
+    assert!(chart_editing::chart_item(&after).is_some(), "a chart item");
+    let page = page(&after, "x");
+    assert_eq!(page.meter, (3, 4));
+    assert_eq!(line(&page, 1), "D@1 G@3");
+    assert_eq!(line(&page, 2), "A@1");
+}
+
+#[test]
+fn a_whole_text_that_does_not_read_is_refused_where_it_stops_reading() {
+    let mut fresh = || 5000;
+    let project = song();
+    let typed = "Broken\n120bpm 4/4\n\nVS 1\nG\nC\n".to_owned();
+    let refused = edit(&project, "x", &ChartAction::SetChartText { text: typed.clone() }, &mut fresh).expect_err("one bar said, two written");
+    let ChartRefusal::DoesNotRead { line, why, .. } = &refused else { panic!("{refused:?}") };
+    assert_eq!(*line, 4, "at the verse, where it stops reading: {refused}");
+    assert!(!why.is_empty());
+    assert_eq!(edit_text(&text(), &ChartAction::SetChartText { text: typed }), Err(refused), "the same refusal from the text alone");
+    assert_eq!(chart_editing::reads(&text()), Ok(()));
+}
+
+#[test]
+fn the_text_mode_gets_back_what_was_typed_until_the_chart_is_changed_another_way() {
+    let mut fresh = || 5000;
+    let project = song();
+    let typed = "Morning Lantern - Studio\n120bpm 4/4 #G\n\nCount 1\n\nIN 4\nG | D/F# | Em7 | Cmaj7 ; four bars a line\n\nVS 4\nG // D/F# // | Bm7 | C // 'D // | G\n\nCH 4 #A\nA | E | F#m | D_2 r2\n".to_owned();
+    let actions = edit(&project, "x", &ChartAction::SetChartText { text: typed.clone() }, &mut fresh).expect("it reads");
+    let after = project.apply_all(&actions).expect("taken");
+    assert_eq!(chart_editing::chart_source(&after, "x").as_deref(), Some(typed.as_str()), "its lines and comment kept");
+    let chord = edit(&after, "x", &ChartAction::SetChord { bar: 6, beat: 1, chord: "Am7".into() }, &mut fresh).expect("done");
+    let edited = after.apply_all(&chord).expect("taken");
+    let source = chart_editing::chart_source(&edited, "x").expect("a chart");
+    assert!(source.contains("Am7"), "the edit is in the text:\n{source}");
+    assert_eq!(source, chart_editing::chart_text(&edited, "x").expect("a chart"), "the MIDI's text, until #946 patches the source in place");
+}
