@@ -9,17 +9,9 @@ use showcase_kit::{gallery::file_name, runner::Filming};
 
 /// The clips that don't do what they show yet: each a gap in the view.
 const NOT_YET: &[&str] = &[
-    "marquee selection",
-    "time selection",
-    "razor area",
-    "razor areas added",
-    "razor move",
-    "razor copy",
-    "item copy-drag",
     "item trim start",
     "item trim end",
     "fade in",
-    "item add to selection",
     "scroll",
     "track reorder",
     "envelope point add",

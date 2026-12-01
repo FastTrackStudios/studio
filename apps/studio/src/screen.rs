@@ -492,6 +492,18 @@ impl Screen {
                     return;
                 }
             },
+            Edit::Together(actions) => {
+                // One step: every action named, run together.
+                let named: Option<Vec<Action>> = actions.into_iter().map(named).collect();
+                match named {
+                    Some(actions) => self.run_actions(actions),
+                    None => {
+                        let mut refused = self.refused;
+                        refused.set(Some("a grouped mixer edit has no action of its own yet".into()));
+                    }
+                }
+                return;
+            }
             Edit::Timeline(action) => action.into(),
             Edit::Transport(action) => action.into(),
         };

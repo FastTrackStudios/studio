@@ -213,3 +213,19 @@ pub fn knob_release(knob: Knob, strip: mixer::StripId, grab_value: f64, grab_y: 
     };
     edit.into()
 }
+
+/// How far, in pixels, a press on the ruler must move before it selects
+/// time instead of being a click (which seeks).
+pub const RULER_DRAG_PX: f32 = 3.0;
+
+/// A drag across the ruler from `from_x` to `to_x` pixels into the canvas:
+/// the time between selected (REAPER's `MM_CTX_RULER` default). None when
+/// it moved less than [`RULER_DRAG_PX`]: a click.
+pub fn ruler_drag(from_x: f32, to_x: f32, pixels_per_second: f32) -> Option<Edit> {
+    if (to_x - from_x).abs() < RULER_DRAG_PX || pixels_per_second <= 0.0 {
+        return None;
+    }
+    let (a, b) = (from_x.min(to_x).max(0.0), from_x.max(to_x).max(0.0));
+    let range = timeline::Range { start: f64::from(a / pixels_per_second), end: f64::from(b / pixels_per_second) };
+    Some(TimelineAction::SetTimeSelection { range: Some(range) }.into())
+}

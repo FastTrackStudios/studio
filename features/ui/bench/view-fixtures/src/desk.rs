@@ -124,6 +124,10 @@ impl Desk {
                 let next = self.project.apply(action)?;
                 self.step(next);
             }
+            Edit::Together(actions) => {
+                let next = self.project.apply_all(actions)?;
+                self.step(next);
+            }
             Edit::Timeline(action) => self.timeline = self.timeline.apply(action)?,
             Edit::Transport(action) => self.transport = self.transport.apply(action.clone(), clock)?,
         }

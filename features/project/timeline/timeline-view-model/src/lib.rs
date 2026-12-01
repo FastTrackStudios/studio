@@ -36,6 +36,7 @@ use timeline::{Timeline, TimelineAction, TimelineError};
 use track::TrackId;
 use transport::{TransportAction, TransportError};
 
+pub mod bindings;
 pub mod drag;
 pub mod gesture;
 pub mod waveform;
@@ -377,6 +378,10 @@ pub fn ruler(project: &ProjectState) -> Ruler {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Edit {
     Project(ProjectAction),
+    /// Several project actions as one step, all or none, one undo: what a
+    /// gesture that touches several items asks for (a razor move splits and
+    /// moves them).
+    Together(Vec<ProjectAction>),
     Timeline(TimelineAction),
     Transport(TransportAction),
 }

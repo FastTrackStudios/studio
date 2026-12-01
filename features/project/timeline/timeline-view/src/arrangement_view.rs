@@ -459,7 +459,7 @@ fn ArrangeCanvas(
     /// on a click that hit empty lane space (deselect all) — REAPER's
     /// `MM_CTX_ITEMLOWER_CLK` / `MM_CTX_TRACK_CLK` defaults.
     #[props(default)]
-    on_item_click: Option<EventHandler<Option<String>>>,
+    on_item_click: Option<EventHandler<(Option<String>, bool)>>,
     /// Items someone else has selected, by guid, with their colour.
     #[props(default)]
     outlined: Vec<(String, u16)>,
@@ -594,7 +594,7 @@ fn ArrangeCanvas(
                             // their own clicks from reaching it.
                             onclick: move |_| {
                                 if let Some(cb) = on_item_click {
-                                    cb.call(None);
+                                    cb.call((None, false));
                                 }
                             },
                             // Its lanes, when shown: a rule between each, and
@@ -642,9 +642,9 @@ fn ArrangeCanvas(
                                 pixels_per_second,
                                 preview: previews.get(&item.guid).cloned(),
                                 outline: outlined.iter().find(|(guid, _)| *guid == item.guid).map(|(_, hue)| *hue),
-                                on_click: move |guid: String| {
+                                on_click: move |(guid, add): (String, bool)| {
                                     if let Some(cb) = on_item_click {
-                                        cb.call(Some(guid));
+                                        cb.call((Some(guid), add));
                                     }
                                 },
                             }
@@ -773,7 +773,9 @@ fn ArrangeItem(
     /// `MM_CTX_ITEMLOWER_CLK` behavior ("select item"). `None` draws a
     /// non-interactive item (`MainWindowPreview`'s screenshot use).
     #[props(default)]
-    on_click: Option<EventHandler<String>>,
+    /// A click: the item's guid, and whether it adds to the selection
+    /// (the add-to-selection keys held: Ctrl, Cmd on macOS).
+    on_click: Option<EventHandler<(String, bool)>>,
     /// Someone else has it selected: their colour (a hue, 0 to 359).
     #[props(default)]
     outline: Option<u16>,
@@ -828,9 +830,10 @@ fn ArrangeItem(
                     background:{body.css()}; border:1px solid {edge}; \
                     border-radius:3px; opacity:{alpha}; overflow:hidden; \
                     cursor:{cursor};",
-            onclick: move |_| {
+            onclick: move |evt: MouseEvent| {
                 if let Some(cb) = on_click {
-                    cb.call(guid.clone());
+                    let held = held_of(&evt);
+                    cb.call((guid.clone(), held == timeline_view_model::bindings::Bindings::default().add_to_selection));
                 }
             },
             match &preview {
@@ -1415,6 +1418,18 @@ pub fn ArrangementView(
             (track, *top, *height)
         })
         .collect();
+    // Each razor area's box: on its track's row, across its time.
+    let razor_boxes: Vec<(String, f32, f32, f32, f32)> = timeline
+        .presence
+        .razor
+        .iter()
+        .filter_map(|area| {
+            let (_, top, height) = pointer_rows.iter().find(|(track, _, _)| *track == Some(area.track))?;
+            let name = project.tracks.get(area.track).map(|track| track.name.clone()).unwrap_or_default();
+            let left = area.range.start as f32 * pixels_per_second;
+            Some((name, left, *top, (area.range.length() as f32 * pixels_per_second).max(1.0), *height))
+        })
+        .collect();
     let outlined: Vec<(String, u16)> = others_selected.iter().map(|(item, hue)| (timeline_view_model::item_guid(*item), *hue)).collect();
     // The lanes of each track whose lanes are shown, top first, and its
     // comp's areas (lane index, start, end): drawn in its row, swiped on.
@@ -1465,6 +1480,12 @@ pub fn ArrangementView(
     // What a press took hold of, until it's let go: a plain cell, so a
     // drag re-renders nothing until the edit it ends in.
     let grabbed = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<timeline_view_model::drag::Grab>)));
+    // A drag just ended in an edit: the click the window sends after it is not a click.
+    let just_dragged = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    // Where a press on the ruler began (pixels into it), until it's let go.
+    let ruler_from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<f32>)));
+    // What a drag does, by where it starts and the keys held: data (the owner's defaults).
+    let bindings = std::rc::Rc::new(timeline_view_model::bindings::Bindings::default());
     // The view's scroll (a zoom about the pointer moves it) onto the surface.
     let scroll_px = view.scroll * view.zoom;
     let (following, following_scroll) = (surface.clone(), scrolled.clone());
@@ -1710,21 +1731,28 @@ pub fn ArrangementView(
                     // to swipe, or empty space to select time; letting go
                     // is the one edit that gesture asks for.
                     onmousedown: {
-                        let (locate, grabbed, project) = (locate.clone(), grabbed.clone(), project.clone());
+                        let (locate, grabbed, project, timeline, bindings) = (locate.clone(), grabbed.clone(), project.clone(), timeline.clone(), bindings.clone());
                         move |evt: MouseEvent| {
+                            let held = held_of(&evt);
                             let at = evt.client_coordinates();
                             grabbed.set(locate(at.x, at.y).and_then(|(at, lane)| {
-                                timeline_view_model::drag::press(&project, at, lane, f64::from(pixels_per_second))
+                                timeline_view_model::drag::press(&project, &timeline, at, lane, f64::from(pixels_per_second), held, &bindings)
                             }));
                         }
                     },
                     onmouseup: {
-                        let (locate, grabbed) = (locate.clone(), grabbed.clone());
+                        let (locate, grabbed, project, timeline, just_dragged) = (locate.clone(), grabbed.clone(), project.clone(), timeline.clone(), just_dragged.clone());
+                        let bindings = bindings.clone();
                         move |evt: MouseEvent| {
                             let Some(grab) = grabbed.take() else { return };
+                            let held = held_of(&evt);
                             let at = evt.client_coordinates();
                             if let Some((at, _)) = locate(at.x, at.y) {
-                                run(timeline_view_model::drag::release(grab, at));
+                                let edits = timeline_view_model::drag::release(&project, &timeline, grab, at, held, &bindings);
+                                just_dragged.set(!edits.is_empty());
+                                for edit in edits {
+                                    run(Some(edit));
+                                }
                             }
                         }
                     },
@@ -1823,6 +1851,19 @@ pub fn ArrangementView(
                                 onclick: move |evt: MouseEvent| {
                                     let x = evt.element_coordinates().x as f32;
                                     run(Some(gesture::seek(x, pixels_per_second)));
+                                },
+                                // A drag across it selects that time.
+                                onmousedown: {
+                                    let ruler_from = ruler_from.clone();
+                                    move |evt: MouseEvent| ruler_from.set(Some(evt.element_coordinates().x as f32))
+                                },
+                                onmouseup: {
+                                    let ruler_from = ruler_from.clone();
+                                    move |evt: MouseEvent| {
+                                        if let Some(from) = ruler_from.take() {
+                                            run(gesture::ruler_drag(from, evt.element_coordinates().x as f32, pixels_per_second));
+                                        }
+                                    }
                                 },
                                 for bar in 0..bars {
                                     div {
@@ -2033,6 +2074,18 @@ pub fn ArrangementView(
                         div {
                             "data-lanes": "origin",
                             style: "position:absolute; left:{row_w}px; top:{RULER_H + 2.0 * MARKER_BAND_H}px;",
+                            // This person's razor areas: a tinted box on each
+                            // track's row, the pointer passing through to the lanes.
+                            for (n, (name, left, top, width, height)) in razor_boxes.iter().cloned().enumerate() {
+                                div {
+                                    key: "razor{n}",
+                                    "data-razor": "{n}",
+                                    "data-track-name": "{name}",
+                                    style: "position:absolute; left:{left}px; top:{top}px; width:{width}px; height:{height}px; \
+                                            background:rgba(255,92,92,0.22); border:1px solid rgba(255,110,110,0.85); \
+                                            box-sizing:border-box; pointer-events:none; z-index:6;",
+                                }
+                            }
                             // This person's time selection, over every lane: a
                             // light band the pointer passes through.
                             if let Some(range) = timeline.presence.time_selection {
@@ -2068,8 +2121,15 @@ pub fn ArrangementView(
                                 // nothing on empty lane space. The selection is
                                 // the timeline's, so it shows when the new
                                 // presence comes back.
-                                on_item_click: move |guid: Option<String>| {
-                                    run(Some(gesture::select_item(guid.as_deref().and_then(timeline_view_model::item_of), false)));
+                                on_item_click: {
+                                    let just_dragged = just_dragged.clone();
+                                    move |(guid, add): (Option<String>, bool)| {
+                                    // The click that ends a drag isn't a click.
+                                    if just_dragged.replace(false) {
+                                        return;
+                                    }
+                                    run(Some(gesture::select_item(guid.as_deref().and_then(timeline_view_model::item_of), add)));
+                                }
                                 },
                                 // A drag sets the lane's height in the document.
                                 // (Old Studio wrote each move through too; each is
@@ -2098,3 +2158,10 @@ pub fn ArrangementView(
 // `execute_transport_action`, `seek_to_seconds`, `select_only_item` and
 // `move_edit_cursor_by_measure` called the engine; `fetch_preview` read
 // peaks and MIDI notes no contract offers yet.
+
+/// The modifier keys an event was sent with, as the bindings read them:
+/// Cmd counts as Ctrl (macOS), Option is Alt.
+fn held_of(evt: &MouseEvent) -> timeline_view_model::bindings::Held {
+    let held = evt.modifiers();
+    timeline_view_model::bindings::Held { ctrl: held.ctrl() || held.meta(), shift: held.shift(), alt: held.alt() }
+}

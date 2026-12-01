@@ -124,6 +124,12 @@ impl Source for Joined {
                 self.link.send_since(before);
                 self.state = self.project.state();
             }
+            Edit::Together(actions) => {
+                let before = self.link.shared.version();
+                self.project.execute_all(actions)?;
+                self.link.send_since(before);
+                self.state = self.project.state();
+            }
             Edit::Timeline(action) => {
                 self.timeline = self.timeline.apply(&action)?;
                 self.presence_changed = true;

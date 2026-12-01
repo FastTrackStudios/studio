@@ -51,10 +51,10 @@ fn s_splits_the_selected_item_at_the_edit_cursor() {
 }
 
 #[test]
-fn empty_lane_dragged_selects_that_time() {
+fn empty_lane_alt_dragged_selects_that_time() {
     let mut view = opened();
     let (from, to) = (view.at(6.0, song::HARMONY), view.at(2.0, song::HARMONY));
-    view.drag(from, to);
+    view.hold(Modifiers::ALT).drag(from, to);
     assert_eq!(view.timeline().presence.time_selection, Some(Range { start: 2.0, end: 6.0 }));
 }
 
@@ -160,4 +160,56 @@ fn a_track_panel_volume_knob_dragged_up_raises_that_track() {
     view.drag(grab, (grab.0, grab.1 - 30.0));
     let after = view.project().mixer.strip(track).gain;
     assert!(after > before, "dragged up, the gain went up: {before} → {after}");
+}
+
+#[test]
+fn a_plain_drag_from_empty_space_selects_the_items_inside() {
+    let mut view = opened();
+    // Guitars (a folder, no items) at 6 s up to Kick at 1 s: the intros of Kick, Snare,
+    // Overheads and Bass start inside it.
+    let (from, to) = (view.at(6.0, song::GUITARS), view.at(1.0, song::KICK));
+    view.drag(from, to);
+    let selected = view.timeline().presence.items;
+    // The song's intros: Kick 110, Snare 210, Bass 501 (view-fixtures).
+    for (name, id) in [("Kick Intro", 110), ("Snare Intro", 210), ("Bass Intro", 501)] {
+        assert!(selected.contains(&item::ItemId(id)), "{name} is selected: {selected:?}");
+    }
+    assert!(view.tree().contains("data-item-name=Kick Intro data-selected=true"), "and drawn selected");
+}
+
+#[test]
+fn ctrl_click_adds_an_item_to_the_selection() {
+    let mut view = opened();
+    let kick = view.at(1.0, song::KICK);
+    let snare = view.at(1.0, song::SNARE);
+    view.click(kick);
+    view.hold(Modifiers::CONTROL).click(snare);
+    assert_eq!(view.timeline().presence.items.len(), 2, "both selected: {:?}", view.timeline().presence.items);
+}
+
+#[test]
+fn a_drag_across_the_ruler_selects_that_time() {
+    let mut view = opened();
+    let (x, y, _, h) = view.find("data-ruler", "time").expect("the ruler");
+    let zoom = view.timeline().view.zoom as f32;
+    view.drag((x + 2.0 * zoom, y + h / 2.0), (x + 6.0 * zoom, y + h / 2.0));
+    let range = view.timeline().presence.time_selection.expect("a time selection");
+    assert!((range.start - 2.0).abs() < 0.05 && (range.end - 6.0).abs() < 0.05, "{range:?}");
+    assert!(view.tree().contains("data-time-selection"), "drawn");
+}
+
+#[test]
+fn ctrl_drag_makes_a_razor_area_and_dragging_it_moves_whats_inside() {
+    let mut view = opened();
+    let (from, to) = (view.at(1.0, song::BASS), view.at(3.0, song::BASS));
+    view.hold(Modifiers::CONTROL).drag(from, to);
+    let areas = view.timeline().presence.razor;
+    assert_eq!(areas.len(), 1, "one razor area: {areas:?}");
+    assert!(view.tree().contains("data-razor=0 data-track-name=Bass"), "drawn on Bass");
+    let items_before = view.project().items.all().len();
+    let (grab, drop) = (view.at(2.0, song::BASS), view.at(6.0, song::BASS));
+    view.hold(Modifiers::empty()).drag(grab, drop);
+    assert!(view.project().items.all().len() > items_before, "the bass intro was split at the area's edges");
+    let moved = view.timeline().presence.razor[0].range;
+    assert!((moved.start - 5.0).abs() < 0.1, "the area followed: {moved:?}");
 }

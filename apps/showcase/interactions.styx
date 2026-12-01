@@ -8,14 +8,14 @@
 // on screen after ("2 of the item X" counts): a gesture with no clip here is
 // listed there as a gap.
 interactions (
-    {name "marquee selection", binding "drag on empty arrange space", seconds 2.5, expect ("the selected item Kick Intro" "the selected item Snare Intro"), steps (
+    {name "marquee selection", binding "drag from empty lane space", seconds 2.5, expect ("the selected item Kick Intro" "the selected item Snare Intro"), steps (
         {at 0.3, does drag, on "the lane of track Guitars at bar 2", to "the lane of track Kick at bar 1", lasts 1.2, says "drag a rectangle from empty space over items"}
     )}
     {name "time selection", binding "drag in the ruler", seconds 2.5, expect ("the time selection"), steps (
         {at 0.3, does drag, on "the ruler at bar 2", to "the ruler at bar 4", lasts 1.2, says "drag in the ruler"}
     )}
-    {name "time selection in the lanes", binding "drag on empty lane space", seconds 2.5, expect ("the time selection"), steps (
-        {at 0.3, does drag, on "the lane of track Guitars at bar 2", to "the lane of track Guitars at bar 4", lasts 1.2, says "drag on empty lane space"}
+    {name "time selection in the lanes", binding "alt+drag on empty lane space", seconds 2.5, expect ("the time selection"), steps (
+        {at 0.3, does drag, on "the lane of track Guitars at bar 2", to "the lane of track Guitars at bar 4", hold alt, lasts 1.2, says "alt+drag on empty lane space"}
     )}
     {name "razor area", binding "ctrl+drag", seconds 2.5, expect ("the razor area on track Snare" "the razor area on track Bass"), steps (
         {at 0.3, does drag, on "the lane of track Snare at bar 1", to "the lane of track Bass at bar 3", hold ctrl, lasts 1.2, says "ctrl+drag a razor area"}
@@ -38,8 +38,8 @@ interactions (
     {name "item move to another track", binding "drag an item onto another track", seconds 2.5, steps (
         {at 0.3, does drag, on "the item Bass Intro", to "the lane of track Keys at bar 2", lasts 1.0, says "drag it to Keys"}
     )}
-    {name "item copy-drag", binding "ctrl+drag an item", seconds 2.5, expect ("2 of the item Bass Intro"), steps (
-        {at 0.3, does drag, on "the item Bass Intro", by "120 0", hold ctrl, lasts 1.0, says "ctrl+drag: a copy"}
+    {name "item copy-drag", binding "alt+drag an item", seconds 2.5, expect ("2 of the item Bass Intro"), steps (
+        {at 0.3, does drag, on "the item Bass Intro", by "120 0", hold alt, lasts 1.0, says "alt+drag: a copy"}
     )}
     {name "item trim start", binding "drag an item's left edge", seconds 2.5, steps (
         {at 0.3, does drag, on "the left edge of the item Bass Intro", by "40 0", lasts 1.0, says "trim the start"}

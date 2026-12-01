@@ -349,3 +349,11 @@ fn a_track_panel_knob_dragged_up_is_the_mixers_drag() {
     assert_eq!(knob_release(Knob::Volume, strip, 1.0, 100.0, 70.0, false), drag_volume(strip, 1.0, 100.0, 70.0, false, Feel::DEFAULT).into());
     assert_eq!(knob_release(Knob::Pan, strip, 0.0, 100.0, 80.0, true), drag_pan(strip, 0.0, 100.0, 80.0, true, Feel::DEFAULT).into());
 }
+
+#[test]
+fn a_drag_across_the_ruler_selects_that_time_and_a_click_does_not() {
+    use crate::gesture::ruler_drag;
+    use timeline::{Range, TimelineAction};
+    assert_eq!(ruler_drag(240.0, 80.0, 40.0), Some(crate::Edit::Timeline(TimelineAction::SetTimeSelection { range: Some(Range { start: 2.0, end: 6.0 }) })));
+    assert_eq!(ruler_drag(80.0, 81.0, 40.0), None, "a click seeks instead");
+}
