@@ -20,19 +20,23 @@ pub fn names(state: &ProjectState) -> Vec<(TrackId, String)> {
     state.tracks.all().iter().map(|track| (track.id, track.name.clone())).collect()
 }
 
-/// The colours tracks renamed since `before` take from `template`: one
-/// `set_color` each that changes something.
+/// The colours tracks renamed since `before`, or new since then with no
+/// colour, take from `template`: one `set_color` each that changes something.
 pub fn recolour(before: &[(TrackId, String)], state: &ProjectState, template: &TrackTemplate) -> Vec<ProjectAction> {
     state
         .tracks
         .all()
         .iter()
         .filter_map(|track| {
-            let (_, old) = before.iter().find(|(id, _)| *id == track.id)?;
+            let now = state.mixer.look(track.id).color;
+            let Some((_, old)) = before.iter().find(|(id, _)| *id == track.id) else {
+                // New since: coloured by its name, unless it came with a colour.
+                let color = colour_of(template, &track.name);
+                return (now.is_none() && color.is_some()).then(|| ProjectAction::Mixer(MixerAction::SetColor { id: track.id, color }));
+            };
             if *old == track.name {
                 return None;
             }
-            let now = state.mixer.look(track.id).color;
             // Chosen by hand: neither none nor what the old name gave.
             if now.is_some() && now != colour_of(template, old) {
                 return None;
@@ -65,6 +69,14 @@ mod tests {
     }
 
     #[test]
+    fn a_new_track_named_after_an_instrument_is_coloured_and_one_named_nothing_isnt() {
+        let template = template();
+        let state = ProjectState::from_parts([Track::new(TrackId(1), "Snare"), Track::new(TrackId(2), "Track 2")], []);
+        let snare = colour_of(&template, "Snare");
+        assert_eq!(recolour(&[], &state, &template), [ProjectAction::Mixer(MixerAction::SetColor { id: TrackId(1), color: snare })]);
+    }
+
+    #[test]
     fn a_colour_chosen_by_hand_is_kept() {
         let template = template();
         let state = ProjectState::from_parts([Track::new(TrackId(1), "Track 1")], [])
@@ -76,3 +88,4 @@ mod tests {
         let _ = renamed.building_actions();
     }
 }
+
