@@ -19,7 +19,7 @@ use crate::model::{
     camera::Camera,
     gesture::{self, At, Done, Editing, Grab, Mods},
     grid, lanes,
-    layout::{BAR_H, KEYS_W, LANE_H, Layout, RULER_H, Spot, UNMEASURED, VELOCITY_H},
+    layout::{BAR_H, KEYS_W, LANE_H, Layout, RULER_H, UNMEASURED, VELOCITY_H},
     measure::Measure,
     roll,
 };
@@ -177,10 +177,12 @@ pub fn MidiEditor(
     let mut grid_ticks = use_signal(|| grid::DEFAULT);
     let mut snap = use_signal(|| true);
     let mut lane_choice = use_signal(|| 0usize);
-    let mut grabbed: Signal<Option<(Grab, Mods)>> = use_signal(|| None);
+    // The gesture under way, its modifiers, and where its part is in the window.
+    let mut grabbed: Signal<Option<(Grab, Mods, (f64, f64))>> = use_signal(|| None);
     let mut dragged: Signal<Option<(At, i32, Mods)>> = use_signal(|| None);
     let mut refused: Signal<Option<String>> = use_signal(|| None);
-    let origin = use_hook(|| Rc::new(Cell::new((0.0f64, 0.0f64))));
+    // Where the roll is in the window, as the pointer last found it.
+    let roll_origin: Rc<Cell<Option<(f64, f64)>>> = use_hook(|| Rc::new(Cell::new(None)));
     let surface: Rc<std::cell::RefCell<Option<Rc<MountedData>>>> = use_hook(|| Rc::new(std::cell::RefCell::new(None)));
 
     let Some(content) = MidiItem::of(&item) else {
@@ -217,13 +219,13 @@ pub fn MidiEditor(
     let grab_now = grabbed();
     let drag_now = dragged();
     let previewed = match (&grab_now, &drag_now) {
-        (Some((grab, _)), Some((at, value, mods))) => gesture::preview(&ed, grab, *at, *value, *mods),
+        (Some((grab, _, _)), Some((at, value, mods))) => gesture::preview(&ed, grab, *at, *value, *mods),
         _ => None,
     };
     let drawn = previewed.as_ref().unwrap_or(&content);
     let spelt = roll::spellings(drawn);
     let shown_selection: BTreeSet<NoteId> = match (&grab_now, &drag_now) {
-        (Some((grab, _)), Some((at, value, mods))) => gesture::release(&ed, grab, *at, *value, *mods).selection.unwrap_or_else(|| chosen.clone()),
+        (Some((grab, _, _)), Some((at, value, mods))) => gesture::release(&ed, grab, *at, *value, *mods).selection.unwrap_or_else(|| chosen.clone()),
         _ => chosen.clone(),
     };
     // Drawn a little past the size it's thought to be, so a guess a little
@@ -233,7 +235,7 @@ pub fn MidiEditor(
     let key = roll::key_at(drawn, cam.ticks_at(0.0).round() as i64);
     let marks = measure.marks(cam.ticks_at(0.0), cam.ticks_at(seen.0));
     let marquee = match (&grab_now, &drag_now) {
-        (Some((Grab::Marquee { from, .. }, _)), Some((at, _, _))) if from != at => Some((*from, *at)),
+        (Some((Grab::Marquee { from, .. }, _, _)), Some((at, _, _))) if from != at => Some((*from, *at)),
         _ => None,
     };
 
@@ -276,109 +278,140 @@ pub fn MidiEditor(
             }
         }
     };
-    // A point in the body (under the tool bar), from the window's.
-    let body_point = {
-        let origin = origin.clone();
-        move |(x, y): (f64, f64)| {
-            let (left, top) = origin.get();
-            (x - left, y - top - BAR_H)
-        }
+    // Each part takes its own presses, in its own pixels (what's drawn in
+    // it takes no pointer, so it's always the element hit: Blitz's
+    // element coordinates are the part's). A drag remembers where its part
+    // is in the window (the pointer's place less its place in the part),
+    // so it follows the pointer anywhere over the editor. Nothing needs the
+    // editor's own position, which Blitz can only say after a frame.
+    let local = |evt: &MouseEvent| {
+        let at = evt.element_coordinates();
+        (at.x, at.y)
     };
-    let body_at = {
-        let body_point = body_point.clone();
-        move |evt: &MouseEvent| {
-            let at = evt.client_coordinates();
-            body_point((at.x, at.y))
-        }
+    let origin_of = |evt: &MouseEvent| {
+        let (client, element) = (evt.client_coordinates(), evt.element_coordinates());
+        (client.x - element.x, client.y - element.y)
     };
-    // That point as a tick and a pitch in the roll (a pitch past the
-    // keyboard is its end), and as a value in the lane a grab is in.
-    let roll_at = move |x: f64, y: f64| -> At {
-        let (rx, ry) = (x - KEYS_W, y - RULER_H);
-        let pitch = cam.pitch_at(ry).unwrap_or(if ry < 0.0 { 127 } else { 0 });
-        At { ticks: cam.ticks_at(rx).round() as i64, pitch }
+    // A point in the roll as a tick and a pitch (a pitch past the keyboard
+    // is its end), and as a value in the lane a grab is in.
+    let roll_at = move |(x, y): (f64, f64)| -> At {
+        let pitch = cam.pitch_at(y).unwrap_or(if y < 0.0 { 127 } else { 0 });
+        At { ticks: cam.ticks_at(x).round() as i64, pitch }
     };
     let value_in = move |grab: &Grab, y: f64| -> i32 {
         match grab {
-            Grab::Velocity { .. } => lanes::value_at(None, y - body.velocity().1, VELOCITY_H),
-            Grab::Point { .. } | Grab::NewPoint { .. } => body.lane_area().map_or(0, |(_, top, _, _)| lanes::value_at(lane.map(|(_, lane)| lane), y - top, LANE_H)),
+            Grab::Velocity { .. } => lanes::value_at(None, y, VELOCITY_H),
+            Grab::Point { .. } | Grab::NewPoint { .. } => lanes::value_at(lane.map(|(_, lane)| lane), y, LANE_H),
             _ => 0,
         }
     };
+    // Begin a gesture pressed in a part at `origin` (in the window), the
+    // pointer at `at` (in the part).
+    let begin = move |grab: Option<Grab>, mods: Mods, origin: (f64, f64), at: (f64, f64)| {
+        let (mut grabbed, mut dragged) = (grabbed, dragged);
+        if let Some(grab) = grab {
+            dragged.set(Some((roll_at(at), value_in(&grab, at.1), mods)));
+            grabbed.set(Some((grab, mods, origin)));
+        }
+    };
 
-    let press = {
-        let (content, chosen, body_at) = (content.clone(), chosen.clone(), body_at.clone());
+    let press_roll = {
+        let (content, chosen) = (content.clone(), chosen.clone());
+        let roll_origin = roll_origin.clone();
         move |evt: MouseEvent| {
-            let (x, y) = body_at(&evt);
-            let mods = mods_of(evt.modifiers());
+            let (at, origin, mods) = (local(&evt), origin_of(&evt), mods_of(evt.modifiers()));
+            roll_origin.set(Some(origin));
             let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids };
-            let grab = match body.locate(x, y) {
-                Some(Spot::Roll { x, y }) => gesture::press(&ed, gesture::hit(&content, &cam, x, y), roll_at(x + KEYS_W, y + RULER_H), mods),
-                Some(Spot::Velocity { x, .. }) => lanes::stem_at(&content, &cam, x, &chosen).and_then(|note| lanes::press_stem(&content, note, &chosen)),
-                Some(Spot::Lane { x, y }) => lane.map(|(channel, lane)| lanes::press_lane(&content, channel, lane, &cam, x, y, LANE_H)),
-                Some(Spot::Keys { y }) => {
-                    if let Some(pitch) = cam.pitch_at(y) {
-                        run(gesture::select_row(&ed, pitch, mods));
-                    }
-                    None
-                }
-                Some(Spot::Ruler { .. } | Spot::Gutter) | None => None,
-            };
-            if let Some(grab) = grab {
-                let value = value_in(&grab, y);
-                dragged.set(Some((roll_at(x, y), value, mods)));
-                grabbed.set(Some((grab, mods)));
+            begin(gesture::press(&ed, gesture::hit(&content, &cam, at.0, at.1), roll_at(at), mods), mods, origin, at);
+        }
+    };
+    let press_stem = {
+        let (content, chosen) = (content.clone(), chosen.clone());
+        move |evt: MouseEvent| {
+            let (at, origin, mods) = (local(&evt), origin_of(&evt), mods_of(evt.modifiers()));
+            let grab = lanes::stem_at(&content, &cam, at.0, &chosen).and_then(|note| lanes::press_stem(&content, note, &chosen));
+            begin(grab, mods, origin, at);
+        }
+    };
+    let press_lane = {
+        let content = content.clone();
+        move |evt: MouseEvent| {
+            let (at, origin, mods) = (local(&evt), origin_of(&evt), mods_of(evt.modifiers()));
+            let grab = lane.map(|(channel, lane)| lanes::press_lane(&content, channel, lane, &cam, at.0, at.1, LANE_H));
+            begin(grab, mods, origin, at);
+        }
+    };
+    let press_key = {
+        let (content, chosen) = (content.clone(), chosen.clone());
+        move |evt: MouseEvent| {
+            let ((_, y), mods) = (local(&evt), mods_of(evt.modifiers()));
+            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids };
+            if let Some(pitch) = cam.pitch_at(y) {
+                run(gesture::select_row(&ed, pitch, mods));
             }
         }
     };
-    let moved = {
-        let body_at = body_at.clone();
+    // Over the roll with nothing held: where the pointer is, for presence.
+    let over_roll = {
+        let roll_origin = roll_origin.clone();
         move |evt: MouseEvent| {
-            let (x, y) = body_at(&evt);
-            if let Some((grab, _)) = grabbed.peek().clone() {
-                let next = Some((roll_at(x, y), value_in(&grab, y), mods_of(evt.modifiers())));
-                if *dragged.peek() != next {
-                    dragged.set(next);
-                }
+            roll_origin.set(Some(origin_of(&evt)));
+            if grabbed.peek().is_some() {
                 return;
             }
             if let Some(handler) = on_pointer {
-                let pointing = match body.locate(x, y) {
-                    Some(Spot::Roll { x, y }) => Some(Pointing { ticks: cam.ticks_at(x), pitch: cam.pitch_at(y) }),
-                    Some(Spot::Velocity { x, .. } | Spot::Lane { x, .. } | Spot::Ruler { x }) => Some(Pointing { ticks: cam.ticks_at(x), pitch: None }),
-                    _ => None,
-                };
-                handler.call(pointing);
+                let (x, y) = local(&evt);
+                handler.call(Some(Pointing { ticks: cam.ticks_at(x), pitch: cam.pitch_at(y) }));
             }
         }
     };
-    let let_go = {
-        let (content, chosen, body_at) = (content.clone(), chosen.clone(), body_at.clone());
-        move |evt: MouseEvent| {
-            let Some((grab, _)) = grabbed.take() else { return };
-            dragged.set(None);
-            let (x, y) = body_at(&evt);
-            let mods = mods_of(evt.modifiers());
-            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids };
-            run(gesture::release(&ed, &grab, roll_at(x, y), value_in(&grab, y), mods));
+    let over_lane = move |evt: MouseEvent| {
+        if grabbed.peek().is_some() {
+            return;
+        }
+        if let Some(handler) = on_pointer {
+            handler.call(Some(Pointing { ticks: cam.ticks_at(local(&evt).0), pitch: None }));
         }
     };
-    let double = {
-        let (content, chosen, body_at) = (content.clone(), chosen.clone(), body_at.clone());
+    // Anywhere over the editor while a gesture is under way: the pointer
+    // in the part it began in.
+    let moved = move |evt: MouseEvent| {
+        let Some((grab, _, (left, top))) = grabbed.peek().clone() else { return };
+        let client = evt.client_coordinates();
+        let at = (client.x - left, client.y - top);
+        let next = Some((roll_at(at), value_in(&grab, at.1), mods_of(evt.modifiers())));
+        if *dragged.peek() != next {
+            dragged.set(next);
+        }
+    };
+    let let_go = {
+        let (content, chosen) = (content.clone(), chosen.clone());
         move |evt: MouseEvent| {
-            let (x, y) = body_at(&evt);
+            let Some((grab, _, (left, top))) = grabbed.take() else { return };
+            dragged.set(None);
+            let client = evt.client_coordinates();
+            let at = (client.x - left, client.y - top);
             let mods = mods_of(evt.modifiers());
             let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids };
-            match body.locate(x, y) {
-                Some(Spot::Roll { x: rx, y: ry }) => run(gesture::double_click(&ed, gesture::hit(&content, &cam, rx, ry), roll_at(x, y), mods)),
-                Some(Spot::Lane { x, y }) => {
-                    if let Some((channel, lane)) = lane
-                        && let Some(event) = lanes::point_at(&content, channel, lane, &cam, x, y, LANE_H)
-                    {
-                        run(Done { action: Some(gesture::remove_point(item.id, event)), selection: None });
-                    }
-                }
-                _ => {}
+            run(gesture::release(&ed, &grab, roll_at(at), value_in(&grab, at.1), mods));
+        }
+    };
+    let double_roll = {
+        let (content, chosen) = (content.clone(), chosen.clone());
+        move |evt: MouseEvent| {
+            let (at, mods) = (local(&evt), mods_of(evt.modifiers()));
+            let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids };
+            run(gesture::double_click(&ed, gesture::hit(&content, &cam, at.0, at.1), roll_at(at), mods));
+        }
+    };
+    let double_lane = {
+        let content = content.clone();
+        move |evt: MouseEvent| {
+            let (x, y) = local(&evt);
+            if let Some((channel, lane)) = lane
+                && let Some(event) = lanes::point_at(&content, channel, lane, &cam, x, y, LANE_H)
+            {
+                run(Done { action: Some(gesture::remove_point(item.id, event)), selection: None });
             }
         }
     };
@@ -394,19 +427,22 @@ pub fn MidiEditor(
             }
         }
     };
+    // The wheel over the roll: zoom or scroll about the pointer, in the
+    // roll's pixels from where the roll last saw it (a wheel's event says
+    // only the window's).
     let wheel = {
-        let body_point = body_point.clone();
+        let roll_origin = roll_origin.clone();
         move |evt: WheelEvent| {
             let held = evt.modifiers();
             let dy = evt.delta().strip_units().y;
             let client = evt.client_coordinates();
-            let (x, y) = body_point((client.x, client.y));
-            let (rx, ry) = (x - KEYS_W, y - RULER_H);
+            let (left, top) = roll_origin.get().unwrap_or((client.x, client.y));
+            let (x, y) = (client.x - left, client.y - top);
             let step = if dy < 0.0 { 1.25 } else { 0.8 };
             let next = if held.ctrl() || held.meta() {
-                cam.zoom_around(step, rx)
+                cam.zoom_around(step, x)
             } else if held.alt() {
-                cam.rows_around(step, ry, roll_h)
+                cam.rows_around(step, y, roll_h)
             } else if held.shift() {
                 cam.scrolled(dy.signum() * roll_w / 8.0, 0.0, roll_h)
             } else {
@@ -417,10 +453,9 @@ pub fn MidiEditor(
         }
     };
     let measure_at = {
-        let (origin, surface) = (origin.clone(), surface.clone());
+        let surface = surface.clone();
         move || {
             let Some(data) = surface.borrow().clone() else { return };
-            let origin = origin.clone();
             // Blitz reads the layout when asked: ask a frame after, and
             // again each frame until it has a size (a few at most).
             spawn(async move {
@@ -430,7 +465,6 @@ pub fn MidiEditor(
                         && rect.size.width > 0.0
                         && rect.size.height > 0.0
                     {
-                        origin.set((rect.origin.x, rect.origin.y));
                         let next = Some((rect.size.width, rect.size.height));
                         if *size.peek() != next {
                             size.set(next);
@@ -464,7 +498,9 @@ pub fn MidiEditor(
         div {
             "data-midi-editor": "{item.id.0}",
             tabindex: "0",
-            style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; overflow:hidden; outline:none; \
+            // Sized as a flex item that stretches (its host is a flex box):
+            // all it holds is placed absolutely, so it has no height of its own.
+            style: "position:relative; flex:1 1 0; align-self:stretch; min-width:0; min-height:0; overflow:hidden; outline:none; \
                     background:{ink.gutter_bg}; color:{ink.text}; font-family:system-ui, sans-serif; font-size:11px; user-select:none;",
             onkeydown: keyed,
             onmounted: {
@@ -475,11 +511,8 @@ pub fn MidiEditor(
                 }
             },
             onmouseenter: { let measure_at = measure_at.clone(); move |_| measure_at() },
-            onmousedown: press,
             onmousemove: moved,
             onmouseup: let_go,
-            ondoubleclick: double,
-            onwheel: wheel,
             onmouseleave: move |_| {
                 if let Some(handler) = on_pointer {
                     handler.call(None);
@@ -530,7 +563,7 @@ pub fn MidiEditor(
                             key: "{mark.bar}.{mark.beat}",
                             "data-roll-beat": "{mark.bar}.{mark.beat}",
                             "data-roll-bar": if mark.beat == 1 { "{mark.bar}" },
-                            style: "position:absolute; left:{cam.x_of(mark.ticks)}px; bottom:0; width:1px; \
+                            style: "pointer-events:none; position:absolute; left:{cam.x_of(mark.ticks)}px; bottom:0; width:1px; \
                                     height:{pick(mark.beat == 1, RULER_H, RULER_H / 3.0)}px; \
                                     background:{pick(mark.beat == 1, &ink.text_dim, &ink.grid_beat)};",
                             if mark.beat == 1 {
@@ -542,6 +575,8 @@ pub fn MidiEditor(
                 // The keys.
                 div {
                     "data-keys": "true",
+                    onmousedown: press_key,
+                    onwheel: wheel.clone(),
                     style: "position:absolute; left:0; top:{RULER_H}px; width:{KEYS_W}px; bottom:{lanes_h}px; overflow:hidden; background:{ink.gutter_bg};",
                     for pitch in rows.iter().copied() {
                         {
@@ -553,7 +588,7 @@ pub fn MidiEditor(
                                     key: "{pitch}",
                                     "data-key": "{pitch}",
                                     "data-key-name": "{name}",
-                                    style: "position:absolute; left:0; top:{cam.y_of(pitch)}px; height:{cam.row - 0.5}px; \
+                                    style: "pointer-events:none; position:absolute; left:0; top:{cam.y_of(pitch)}px; height:{cam.row - 0.5}px; \
                                             width:{pick(black, KEYS_W * 0.62, KEYS_W - 1.0)}px; \
                                             background:{pick(black, &ink.key_black, &ink.key_white)}; \
                                             border-bottom:0.5px solid {ink.panel_border}; font-size:9px; line-height:{cam.row}px; \
@@ -568,13 +603,17 @@ pub fn MidiEditor(
                 // The roll.
                 div {
                     "data-roll": "{item.id.0}",
+                    onmousedown: press_roll,
+                    onmousemove: over_roll,
+                    ondoubleclick: double_roll,
+                    onwheel: wheel,
                     style: "position:absolute; left:{KEYS_W}px; top:{RULER_H}px; right:0; bottom:{lanes_h}px; overflow:hidden; background:{ink.bg};",
                     for pitch in rows.iter().copied() {
                         div {
                             key: "row-{pitch}",
                             "data-roll-row": "{pitch}",
                             "data-key-name": "{roll::key_name(pitch, key)}",
-                            style: "position:absolute; left:0; right:0; top:{cam.y_of(pitch)}px; height:{cam.row}px; \
+                            style: "pointer-events:none; position:absolute; left:0; right:0; top:{cam.y_of(pitch)}px; height:{cam.row}px; \
                                     background:{pick(roll::is_black(pitch), &ink.row_b, &ink.row_a)}; \
                                     border-bottom:1px solid {pick(pitch % 12 == 0, &ink.octave_line, &ink.grid_sub)};",
                         }
@@ -582,19 +621,19 @@ pub fn MidiEditor(
                     for at in fine.iter() {
                         div {
                             key: "g{at}",
-                            style: "position:absolute; top:0; bottom:0; left:{cam.x_of(*at)}px; width:1px; background:{ink.grid_sub};",
+                            style: "pointer-events:none; position:absolute; top:0; bottom:0; left:{cam.x_of(*at)}px; width:1px; background:{ink.grid_sub};",
                         }
                     }
                     for mark in marks.iter() {
                         div {
                             key: "m{mark.bar}.{mark.beat}",
-                            style: "position:absolute; top:0; bottom:0; left:{cam.x_of(mark.ticks)}px; width:1px; \
+                            style: "pointer-events:none; position:absolute; top:0; bottom:0; left:{cam.x_of(mark.ticks)}px; width:1px; \
                                     background:{pick(mark.beat == 1, &ink.octave_line, &ink.grid_beat)};",
                         }
                     }
                     // Past the content's end: dimmed.
                     if content_end < roll_w {
-                        div { style: "position:absolute; top:0; left:{content_end.max(0.0)}px; right:0; bottom:0; background:rgba(0,0,0,0.25);" }
+                        div { style: "pointer-events:none; position:absolute; top:0; left:{content_end.max(0.0)}px; right:0; bottom:0; background:rgba(0,0,0,0.25);" }
                     }
                     for note in notes.iter() {
                         div {
@@ -605,7 +644,7 @@ pub fn MidiEditor(
                             "data-selected": "{note.selected}",
                             "data-velocity": "{note.velocity}",
                             "data-spelt": "{note.spelt}",
-                            style: "position:absolute; left:{note.x}px; top:{note.y}px; width:{note.w}px; height:{note.h}px; box-sizing:border-box; \
+                            style: "pointer-events:none; position:absolute; left:{note.x}px; top:{note.y}px; width:{note.w}px; height:{note.h}px; box-sizing:border-box; \
                                     background:{ink.note(note.pitch, note.velocity)}; border-radius:2px; overflow:hidden; \
                                     border:{pick(note.selected, 2.0, 1.0)}px solid {pick(note.selected, &ink.selected, &ink.grid_beat)}; \
                                     opacity:{pick(note.muted, 0.35, 1.0)}; font-size:9px; line-height:{note.h - 2.0}px; \
@@ -650,6 +689,8 @@ pub fn MidiEditor(
                 // The velocity lane: a stem a note, as tall as it's loud.
                 div {
                     "data-velocity-lane": "true",
+                    onmousedown: press_stem,
+                    onmousemove: over_lane,
                     style: "position:absolute; left:{KEYS_W}px; right:0; bottom:{lane_h}px; height:{VELOCITY_H}px; overflow:hidden; \
                             background:{ink.gutter_bg}; border-top:1px solid {ink.panel_border};",
                     for note in notes.iter() {
@@ -661,7 +702,7 @@ pub fn MidiEditor(
                                     "data-stem": "{note.id.0}",
                                     "data-note-name": "{note.name}",
                                     "data-note-bar": "{note.bar}",
-                                    style: "position:absolute; left:{note.x - 3.0}px; top:{top}px; width:7px; height:{VELOCITY_H - top}px;",
+                                    style: "pointer-events:none; position:absolute; left:{note.x - 3.0}px; top:{top}px; width:7px; height:{VELOCITY_H - top}px;",
                                     div { style: "position:absolute; left:3px; top:0; width:1px; height:100%; background:{ink.note(note.pitch, note.velocity)};" }
                                     div {
                                         style: "position:absolute; left:0; top:0; width:7px; height:3px; \
@@ -681,6 +722,9 @@ pub fn MidiEditor(
                 if let Some((_, _, lw, lh)) = lane_box {
                     div {
                         "data-cc-lane": "{lane_label}",
+                        onmousedown: press_lane,
+                        onmousemove: over_lane,
+                        ondoubleclick: double_lane,
                         style: "position:absolute; left:{KEYS_W}px; right:0; bottom:0; height:{lh}px; overflow:hidden; \
                                 background:{ink.gutter_bg}; border-top:1px solid {ink.panel_border};",
                         for (n, (id, at, value)) in lane_points.iter().enumerate() {
@@ -692,13 +736,13 @@ pub fn MidiEditor(
                                 rsx! {
                                     div {
                                         key: "h{id.0}",
-                                        style: "position:absolute; left:{x}px; top:{y}px; width:{(until - x).max(0.0)}px; height:1px; background:{ink.accent};",
+                                        style: "pointer-events:none; position:absolute; left:{x}px; top:{y}px; width:{(until - x).max(0.0)}px; height:1px; background:{ink.accent};",
                                     }
                                     div {
                                         "data-point": "{id.0}",
                                         "data-point-index": "{n + 1}",
                                         "data-value": "{value}",
-                                        style: "position:absolute; left:{x - 3.0}px; top:{y - 3.0}px; width:7px; height:7px; background:{ink.accent}; border-radius:1px;",
+                                        style: "pointer-events:none; position:absolute; left:{x - 3.0}px; top:{y - 3.0}px; width:7px; height:7px; background:{ink.accent}; border-radius:1px;",
                                     }
                                 }
                             }

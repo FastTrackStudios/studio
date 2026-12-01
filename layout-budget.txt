@@ -270,7 +270,7 @@
    0 show-engine
    6 show-player
    0 showcase
-   2 showcase-kit
+   3 showcase-kit
   50 signal
    2 signal-conformance
    4 signal-dsp

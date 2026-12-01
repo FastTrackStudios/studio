@@ -32,3 +32,9 @@ view-fixtures.workspace = true
 view-shell.workspace = true
 timeline-view-model.workspace = true
 project.workspace = true
+# The interaction clips (tests/interactions.rs): apps/showcase/midi-editor.styx
+# run through the showcase kit's runner, as the showcase runs the arrangement's.
+showcase-kit.workspace = true
+midi-item.workspace = true
+facet.workspace = true
+facet-styx.workspace = true

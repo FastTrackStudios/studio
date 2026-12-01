@@ -9752,10 +9752,13 @@ name = "midi-editor-view"
 version = "0.1.0"
 dependencies = [
  "dioxus",
+ "facet",
+ "facet-styx",
  "item",
  "midi-item",
  "project",
  "proptest",
+ "showcase-kit",
  "spelling",
  "strip-art",
  "tempo-map",
@@ -15179,6 +15182,7 @@ dependencies = [
  "facet",
  "facet-styx",
  "key-profiles",
+ "midi-editor-view",
  "mixer-view",
  "showcase-kit",
  "telemetry",
