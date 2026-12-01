@@ -407,7 +407,9 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     }
 
     let media: MediaStoreRef = Arc::new(Traced(media_store::FileStore::new(config.rate)));
-    let lighting = LightingSource::default();
+    // Rendering offline, lighting is evaluated inside its processors (the
+    // same frames every render); playing, on the lighting tick's thread.
+    let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
     let lights = dmx_outlet::Source::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
@@ -1014,15 +1016,6 @@ impl Engine {
     /// patched to one (`dmx_out::OutputAction`).
     pub fn dmx_out(&self) -> Option<DmxOutRef> {
         self.dmx.get()
-    }
-
-    /// Block until every lighting player has cooked the project's newest
-    /// change and handed it to the real-time side, for at most `within`
-    /// (lighting is cooked on threads of its own, the playhead's part
-    /// first). For an offline render that must have the whole show.
-    pub fn wait_lights(&self, within: std::time::Duration) -> bool {
-        let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
-        lighting.wait_cooked(within)
     }
 
     /// Offer the lighting outlet's universes to the DMX output now, stamped
