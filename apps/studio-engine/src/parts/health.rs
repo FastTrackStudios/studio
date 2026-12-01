@@ -1,0 +1,214 @@
+//! The engine's readings: the performance meter, the audio health, the workers, the meters and the report.
+//!
+//! Part of [`Engine`]: moved out of `lib.rs` as it was (see the crate's
+//! README for what goes where).
+
+#[allow(unused_imports)]
+use crate::*;
+#[allow(unused_imports)]
+use room::RoomStore as _;
+#[allow(unused_imports)]
+use session::SessionHost as _;
+#[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
+use set_playback::SetPlayback as _;
+
+impl Engine {
+    /// [`run`](Self::run)'s health actions (its arms, as they were).
+    pub(crate) fn run_health(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        use actions::{Action, read::ReadAction};
+        let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
+        match action {
+            // The engine's own readings, from its meters.
+            Action::Read(ReadAction::GetPerformance { sort, limit }) => {
+                let mut meter = self.performance();
+                let order: Vec<performance_meter::TrackLoad> =
+                    meter.tracks_by(*sort, limit.map(|limit| limit as usize)).into_iter().cloned().collect();
+                meter.tracks = order;
+                Ok(answer(serde_json::to_value(meter)))
+            }
+            Action::Read(ReadAction::GetAudioHealth) => Ok(answer(serde_json::to_value(self.audio_health()))),
+            _ => unreachable!("routed here by `run`"),
+        }
+    }
+
+    /// What each meter measures, and its numbers: the graph's, the wake-up
+    /// lateness, each track's effects and players.
+    pub(crate) fn readings(&self) -> Vec<engine_readings::Reading> {
+        use engine_readings::Part;
+        let state = self.project.state();
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let roles: BTreeMap<NodeId, &Role> = mix.nodes.iter().map(|(role, node)| (*node, role)).collect();
+        let of_track = |track: TrackId| track.0;
+        mix.graph
+            .meters()
+            .into_iter()
+            .map(|meter| {
+                let part = match meter.node.and_then(|node| roles.get(&node)) {
+                    None if meter.meter.name() == "wake-up lateness" => Part::Lateness,
+                    None if meter.node.is_none() => Part::Graph,
+                    Some(Role::Effect(effect)) => match match effect {
+                        Effect::Block(id) => state.effects.block(*id).map(|(owner, ..)| owner),
+                        Effect::Chain(owner) => Some(*owner),
+                    } {
+                        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => Part::Effect { track: of_track(track) },
+                        Some(effect_chains::Owner::Item(item)) => {
+                            state.items.get(item).map_or(Part::Other, |item| Part::Effect { track: of_track(item.track) })
+                        }
+                        _ => Part::Other,
+                    },
+                    Some(
+                        Role::Player { track, .. }
+                        | Role::MidiInput(track)
+                        | Role::MidiOutput(track)
+                        | Role::Fader(track)
+                        | Role::Click(track)
+                        | Role::MidiOutlet(track)
+                        | Role::VideoOutlet(track),
+                    ) => {
+                        Part::Media { track: of_track(*track) }
+                    }
+                    _ => Part::Other,
+                };
+                engine_readings::Reading {
+                    part,
+                    stats: meter.meter.stats(),
+                    latency_frames: meter.meter.latency_frames(),
+                }
+            })
+            .collect()
+    }
+
+    pub(crate) fn reading_device(&self) -> engine_readings::Device {
+        engine_readings::Device {
+            block_frames: self.config.block_frames,
+            rate_hz: self.config.rate.hz(),
+            xruns: self.device_status().xruns,
+        }
+    }
+
+    /// The performance meter now (`read.get_performance`): the graph's
+    /// load, each track's effects and items, of one core.
+    pub fn performance(&self) -> performance_meter::PerformanceMeter {
+        let readings = self.readings();
+        let version = {
+            let mut counts = self.readings.lock().unwrap_or_else(PoisonError::into_inner);
+            counts.0 += 1;
+            counts.0
+        };
+        let state = self.project.state();
+        let tracks: Vec<engine_readings::Track> = state
+            .tracks
+            .all()
+            .iter()
+            .map(|track| engine_readings::Track {
+                id: track.id.0,
+                name: track.name.clone(),
+            })
+            .collect();
+        let song = self.song_title();
+        let cores = std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX));
+        engine_readings::meter(version, &song, &tracks, &readings, self.reading_device(), cores)
+    }
+
+    /// The workers as the health reads them: how many, the priority they
+    /// were given (each the same said once, with how many), the audio
+    /// thread's, and their waits.
+    pub(crate) fn worker_reading(&self) -> engine_readings::Workers {
+        let reading = self.mix.lock().unwrap_or_else(PoisonError::into_inner).graph.workers().reading();
+        let mut groups: Vec<(String, usize)> = Vec::new();
+        for granted in &reading.granted {
+            let said = granted.as_ref().map_or_else(|| "normal (not asked)".to_string(), ToString::to_string);
+            match groups.iter_mut().find(|(group, _)| *group == said) {
+                Some((_, count)) => *count += 1,
+                None => groups.push((said, 1)),
+            }
+        }
+        engine_readings::Workers {
+            count: u32::try_from(reading.workers).unwrap_or(u32::MAX),
+            priority: groups.iter().map(|(said, count)| format!("{said} ×{count}")).collect::<Vec<_>>().join(", "),
+            audio_priority: self.audio_priority.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            waits: reading.waits,
+            longest_wait_ns: reading.longest_wait_ns,
+        }
+    }
+
+    /// How the real-time thread kept up since the last time this was
+    /// asked (`read.get_audio_health`); `None` when no block ran since.
+    pub fn audio_health(&self) -> Option<performance_meter::AudioHealth> {
+        let readings = self.readings();
+        let device = self.reading_device();
+        let mut counts = self.readings.lock().unwrap_or_else(PoisonError::into_inner);
+        let workers = self.worker_reading();
+        let (health, next) = counts.1.read_with(&readings, device, &workers);
+        counts.1 = next;
+        health
+    }
+
+    /// What every effect slot in the graph is: playing (its processor's
+    /// name and latency) or unavailable (and why), in slot order.
+    /// How many workers the graph runs its independent processors on
+    /// beside the real-time thread (`Config::workers`, or the machine's).
+    #[must_use]
+    pub const fn workers(&self) -> usize {
+        self.workers
+    }
+
+    /// Every meter, in the order things run: the whole graph, each
+    /// processor, how late the device woke.
+    pub fn meters(&self) -> Vec<ProcessorMeter> {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.graph
+            .meters()
+            .into_iter()
+            .map(|meter| ProcessorMeter {
+                name: meter.meter.name(),
+                node: meter.node.map(|node| node.to_string()),
+                latency_frames: meter.meter.latency_frames(),
+                stats: meter.meter.stats(),
+            })
+            .collect()
+    }
+
+    /// Report every meter and the device's xruns as metrics, free what the
+    /// real-time side has finished with, and compensate a hosted plug-in's
+    /// new latency. Call it every few seconds.
+    pub fn report(&self) {
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.follow_hosted_latencies();
+        mix.graph.collect();
+        for effect in mix.effects.values() {
+            (effect.collect)();
+        }
+        mix.graph.report();
+        drop(mix);
+        let status = self.device_status();
+        tracing::info!(
+            { telemetry::metric::DEVICE_XRUNS } = status.xruns,
+            frames = status.frames,
+            "device report"
+        );
+    }
+
+    /// Every strip's levels after its fader (peak, hold, RMS, clips), read
+    /// at the caller's pace: keep the handle and call
+    /// [`Meters::levels`] (or [`Meters::track`], [`Meters::master`]) as often
+    /// as it draws. Never waits on the audio thread.
+    #[must_use]
+    pub fn levels(&self) -> Meters {
+        self.meters.clone()
+    }
+}
+
+/// One processor's meter, as reported: which processor, and its numbers.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProcessorMeter {
+    /// "transport", "audio items", "track fader"; "graph" for the whole
+    /// block and "wake-up lateness" for how late the device woke.
+    pub name: &'static str,
+    /// Which node in the graph, for names that repeat.
+    pub node: Option<String>,
+    pub latency_frames: u32,
+    pub stats: BlockStats,
+}
