@@ -48,7 +48,7 @@
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)">Item</Text>
       <Rectangle name="Handle in" w=8 h=6 radius=2 bind:x="max(item.fade_in - 4, 0)" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
       <Rectangle name="Handle out" w=8 h=6 radius=2 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
-      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : (item.other ? item.other_color : mix(mix(item.color, #000000, 0.3), #000000, 0.45))" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : mix(mix(item.color, #000000, 0.3), #000000, 0.45)" />
       <Frame name="@start" w=6 h=67 bind:h="h" />
       <Frame name="@end" w=6 h=67 bind:x="w - 6" bind:h="h" />
       <Frame name="@fade-in" w=8 h=6 bind:x="max(item.fade_in - 4, 0)" />
@@ -64,7 +64,7 @@
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)">Item</Text>
       <Rectangle name="Handle in" w=8 h=6 radius=2 bind:x="max(item.fade_in - 4, 0)" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
       <Rectangle name="Handle out" w=8 h=6 radius=2 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
-      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : (item.other ? item.other_color : mix(mix(item.color, #000000, 0.3), #000000, 0.45))" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : mix(mix(item.color, #000000, 0.3), #000000, 0.45)" />
       <Frame name="@start" w=6 h=67 bind:h="h" />
       <Frame name="@end" w=6 h=67 bind:x="w - 6" bind:h="h" />
       <Frame name="@fade-in" w=8 h=6 bind:x="max(item.fade_in - 4, 0)" />
@@ -76,7 +76,7 @@
       <Rectangle name="Body" w=160 h=67 radius=3 bind:w="w" bind:h="h" bind:fill="mix(item.color, #000000, 0.3)" />
       <Rectangle name="%swatches" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" arg:ink="#000000" bind:visible="h > 16" />
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)">Item</Text>
-      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : (item.other ? item.other_color : mix(mix(item.color, #000000, 0.3), #000000, 0.45))" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : mix(mix(item.color, #000000, 0.3), #000000, 0.45)" />
       <Frame name="@start" w=6 h=67 bind:h="h" />
       <Frame name="@end" w=6 h=67 bind:x="w - 6" bind:h="h" />
       <Frame name="@fade-in" w=8 h=6 bind:x="max(item.fade_in - 4, 0)" />
@@ -88,7 +88,7 @@
       <Rectangle name="Body" w=160 h=67 radius=3 bind:w="w" bind:h="h" bind:fill="mix(item.color, #000000, 0.45)" />
       <Rectangle name="%frames" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" arg:ink="#ffffff" bind:visible="h > 16" />
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" fill="#fafafa">Item</Text>
-      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : (item.other ? item.other_color : #000000)" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : #000000" />
       <Frame name="@start" w=6 h=67 bind:h="h" />
       <Frame name="@end" w=6 h=67 bind:x="w - 6" bind:h="h" />
       <Frame name="@fade-in" w=8 h=6 bind:x="max(item.fade_in - 4, 0)" />
@@ -103,7 +103,7 @@
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)">Item</Text>
       <Rectangle name="Handle in" w=8 h=6 radius=2 bind:x="max(item.fade_in - 4, 0)" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
       <Rectangle name="Handle out" w=8 h=6 radius=2 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
-      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : (item.other ? item.other_color : mix(mix(item.color, #000000, 0.3), #000000, 0.45))" />
+      <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : mix(mix(item.color, #000000, 0.3), #000000, 0.45)" />
       <Frame name="@start" w=6 h=67 bind:h="h" />
       <Frame name="@end" w=6 h=67 bind:x="w - 6" bind:h="h" />
       <Frame name="@fade-in" w=8 h=6 bind:x="max(item.fade_in - 4, 0)" />

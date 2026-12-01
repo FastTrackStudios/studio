@@ -99,6 +99,7 @@ fn session(path: &Path, read: &dyn Fn(&Path) -> std::io::Result<String>, list: &
         name: "session",
         project,
         timeline: timeline::Timeline::default(),
+        people: Vec::new(),
     })
 }
 

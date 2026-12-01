@@ -139,6 +139,10 @@ impl Source for Desk {
     fn execute(&mut self, edit: Edit, now_ms: f64) -> Result<(), Refusal> {
         Desk::execute(self, edit, desk_clock(now_ms))
     }
+    fn people(&mut self, now_ms: f64) -> Vec<Someone> {
+        let _ = now_ms;
+        Desk::people(self).to_vec()
+    }
 }
 
 /// A source shared by the window and whoever made it (the test, the app).

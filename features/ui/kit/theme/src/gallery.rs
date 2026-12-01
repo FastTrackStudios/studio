@@ -123,6 +123,17 @@ pub struct Frame {
     pub zoom_y: f64,
     pub overlay: Overlay,
     pub strips: Strips,
+    /// Who else is here.
+    pub people: People,
+}
+
+/// Who else is in a shot's session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum People {
+    /// Only the person looking.
+    Alone,
+    /// The `people` fixture: Sam and Ana at work, Carter idle.
+    Three,
 }
 
 impl Frame {
@@ -133,6 +144,7 @@ impl Frame {
         zoom_y: 1.0,
         overlay: Overlay::None,
         strips: Strips::Full,
+        people: People::Alone,
     };
 }
 
@@ -898,13 +910,23 @@ pub const SHOTS: &[Shot] = &[
         tokens: &[INK, TRANSPORT],
         parts: &[],
     },
+    Shot {
+        name: "arrangement.people",
+        title: "Three people, their selections",
+        about: "The golden session with others in it: Sam's time selection, razor area, selected track, edit cursor and pointer holding the razor; Ana copying the bass intro onto the keys, the copy on its way; Carter's selected take, idle. Each in their colour, drawn by the pack's presence pages.",
+        view: View::Arrangement,
+        size: DESKTOP,
+        frame: Frame {
+            people: People::Three,
+            ..Frame::OPENING
+        },
+        tokens: &[INK, LANES],
+        parts: &[&["selection.time", "razor", "cursor.edit", "cursor.other", "selection.item", "selection.track", "drag.ghost"]],
+    },
 ];
 
 /// The spec's names no shot can show, each with the reason.
 pub const UNSHOWN: &[(&str, &str)] = &[
-    ("selection.item", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
-    ("selection.track", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
-    ("drag.ghost", "a drag in progress: the gallery's shots are still, until its people shot (#1137)"),
     ("editor.pointer", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
     (
     "strip.touch",

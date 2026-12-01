@@ -45,10 +45,12 @@ pub struct Fixture {
     pub name: &'static str,
     pub project: ProjectState,
     pub timeline: Timeline,
+    /// Everyone else here, and what each is doing (none but for `people`).
+    pub people: Vec<timeline_view_model::people::Someone>,
 }
 
 /// Every fixture's name, in the order `view-bench --fixture` lists them.
-pub const NAMES: [&str; 14] = ["empty", "one-track", "song", "automation", "band", "golden", "tempo-changes", "stress", "guitar", "vocal", "synth", "live", "midi", "lantern"];
+pub const NAMES: [&str; 15] = ["empty", "one-track", "song", "automation", "band", "golden", "tempo-changes", "stress", "guitar", "vocal", "synth", "live", "midi", "lantern", "people"];
 
 /// The fixture called `name`, or none.
 pub fn named(name: &str) -> Option<Fixture> {
@@ -59,6 +61,7 @@ pub fn named(name: &str) -> Option<Fixture> {
         "automation" => automation(),
         "band" => band(),
         "golden" => golden::golden(),
+        "people" => golden::people(),
         "tempo-changes" => golden::tempo_changes(),
         "stress" => stress(STRESS_TRACKS, STRESS_ITEMS_PER_TRACK),
         "guitar" => chains::guitar(),
@@ -78,7 +81,7 @@ pub fn named(name: &str) -> Option<Fixture> {
 /// is a bug in it.
 pub fn built(name: &'static str, actions: &[ProjectAction], timeline: Timeline) -> Fixture {
     let project = ProjectState::default().apply_all(actions).unwrap_or_else(|why| panic!("fixture {name} builds: {why}"));
-    Fixture { name, project, timeline }
+    Fixture { name, project, timeline, people: Vec::new() }
 }
 
 /// Nothing at all.
@@ -231,7 +234,7 @@ pub fn automation() -> Fixture {
         lane(2, Target::Pan(song::KEYS), &[(0.0, -0.8), (4.0, 0.8), (8.0, 0.0)]),
     ];
     let project = project.apply_all(&actions).expect("the automation fixture's envelopes are plain values the project takes");
-    Fixture { name: "automation", project, timeline }
+    Fixture { name: "automation", project, timeline, people: Vec::new() }
 }
 
 /// The song played by a band: its keys intro a MIDI item (four bars of
@@ -251,7 +254,7 @@ pub fn band() -> Fixture {
         ItemAction::AddItem { item: midi::content().item(song::KEYS_MIDI, song::KEYS, 0.0, 8.0) }.into(),
     ];
     let project = project.apply_all(&actions).expect("the band fixture's items are plain values the project takes");
-    Fixture { name: "band", project, timeline }
+    Fixture { name: "band", project, timeline, people: Vec::new() }
 }
 
 fn vocal_lanes(action: CompingAction) -> ProjectAction {
