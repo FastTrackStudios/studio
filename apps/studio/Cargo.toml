@@ -27,7 +27,7 @@ default = ["window"]
 # is its screen and its session, drawn headless (`--headless`).
 window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
 # The showcase: windows headless on the CPU, run from scripts, filmed.
-showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:audio-item"]
+showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:audio-item", "dep:audio-device"]
 
 [dependencies]
 showcase-kit = { workspace = true, optional = true }
@@ -35,6 +35,8 @@ showcase-kit = { workspace = true, optional = true }
 view-fixtures = { workspace = true, optional = true }
 audio-files = { workspace = true, optional = true }
 audio-item = { workspace = true, optional = true }
+# The offline engine's loopback: a recording hears what plays.
+audio-device = { workspace = true, optional = true }
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
 # The implementations, named: the engine, the copies of the project, the carrier.

@@ -163,6 +163,9 @@ impl Run {
     }
 }
 
+/// How many frames an instant step has to show what it did: this one and the next.
+const JUDGED_AFTER_FRAMES: u8 = 2;
+
 /// A gesture under way.
 struct Active {
     /// Its report, decided when it ends.
@@ -236,6 +239,10 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
     let mut out = Run { fps: filming.fps, ..Run::default() };
     let mut next = 0;
     let mut active: Vec<Active> = Vec::new();
+    // Instant steps under way, judged at the end of the frame after the one
+    // they started in (a window may take a frame to act on one: a transport
+    // command after another): (report, client, state before, frames to go).
+    let mut to_judge: Vec<(usize, usize, [String; 3], u8)> = Vec::new();
     let mut captions: Vec<Caption> = Vec::new();
     let mut stills_due: Vec<&Still> = filming.stills.iter().collect();
     let mut group = String::from("start");
@@ -270,7 +277,14 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             // A failure is shown until this person's next step.
             caption.failed = None;
             caption.held = badge(&step.hold);
-            let outcome = begin(&mut **window, &step, out.reports.len(), seconds, now_ms, &mut active);
+            let (outcome, before) = begin(&mut **window, &step, out.reports.len(), seconds, now_ms, &mut active);
+            // An instant gesture is judged at the end of its frame, once the
+            // window has taken in what it did (the transport's state, say).
+            if matches!(outcome, Outcome::Done(_)) && !matches!(step.does, Does::Drag { .. } | Does::Wait) {
+                to_judge.push((out.reports.len(), step.client, before, JUDGED_AFTER_FRAMES));
+                out.reports.push(Report { step, outcome });
+                continue;
+            }
             let outcome = fall_back(&mut **window, &step, outcome, now_ms);
             caption_outcome(caption, &step, &outcome);
             out.reports.push(Report { step, outcome });
@@ -282,7 +296,9 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             active.retain_mut(|gesture| {
                 let screen = windows[gesture.client].screen();
                 screen.hold(modifiers(&gesture.hold));
-                let p = if gesture.lasts <= 0.0 { 1.0 } else { ((seconds - gesture.started) / gesture.lasts).clamp(0.0, 1.0) };
+                // Within a millionth of its end is its end (0.3 s from 8.4 is 8.7,
+                // whatever the floating point says).
+                let p = if gesture.lasts <= 0.0 { 1.0 } else { ((seconds - gesture.started) / gesture.lasts + 1e-6).clamp(0.0, 1.0) };
                 let at = (gesture.from.0 + (gesture.to.0 - gesture.from.0) * p as f32, gesture.from.1 + (gesture.to.1 - gesture.from.1) * p as f32);
                 if !gesture.pressed {
                     screen.move_to(gesture.from, false, now_ms);
@@ -315,6 +331,21 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             }
         }
         room.advance(now_ms);
+        {
+            let mut windows = room.windows();
+            for entry in &mut to_judge {
+                entry.3 = entry.3.saturating_sub(1);
+            }
+            let due: Vec<_> = to_judge.iter().filter(|entry| entry.3 == 0).cloned().collect();
+            to_judge.retain(|entry| entry.3 > 0);
+            for (report, client, before, _) in due {
+                let step = out.reports[report].step.clone();
+                let outcome = judged(&mut *windows[client], &before, step.must_change);
+                let outcome = fall_back(&mut *windows[client], &step, outcome, now_ms);
+                caption_outcome(&mut captions[client], &step, &outcome);
+                out.reports[report].outcome = outcome;
+            }
+        }
         // Draw.
         let want_frame = filming.frames;
         let mut pictures = Vec::new();
@@ -369,16 +400,14 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
 }
 
 /// Start `step` on `window`: an instant gesture is done now, one that lasts goes on `active`.
-fn begin(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, now_ms: f64, active: &mut Vec<Active>) -> Outcome {
+/// Start `step`: what became of it so far, and the window's state before
+/// it (what it's judged against when it's done).
+fn begin(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, now_ms: f64, active: &mut Vec<Active>) -> (Outcome, [String; 3]) {
     let before = window.state();
     let _ = window.take_refusal(); // a refusal from before this step isn't this step's
     let outcome = start(window, step, report, seconds, now_ms, active, &before);
     window.screen().hold(blitz_traits::events::Modifiers::empty());
-    match outcome {
-        // Done now: judged now. A drag is judged when it ends.
-        Outcome::Done(_) if !matches!(step.does, Does::Drag { .. } | Does::Wait) => judged(window, &before, step.must_change),
-        other => other,
-    }
+    (outcome, before)
 }
 
 #[allow(clippy::too_many_arguments)]

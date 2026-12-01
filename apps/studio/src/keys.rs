@@ -87,6 +87,10 @@ pub fn chord(key: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Optio
 #[derive(Debug, Clone, PartialEq)]
 pub struct Now {
     pub playing: bool,
+    /// The transport repeats (loops).
+    pub looping: bool,
+    /// This person's time selection: where repeat loops when turned on.
+    pub time_selection: Option<timeline::Range>,
     pub edit_cursor: f64,
     /// A bar's length in seconds.
     pub bar: f64,
@@ -109,6 +113,18 @@ pub fn reaper(id: &str, now: &Now) -> Option<Vec<Action>> {
         "40044" | "40042" | "40161" | "40838" | "40837" => {
             vec![edit(gesture::transport_command(id, now.playing, now.edit_cursor, now.bar)?)?]
         }
+        // Record (the default profile's `r`): start, or stop with the takes in.
+        "1013" => vec![recording::RecorderAction::ToggleRecording.into()],
+        // Repeat on or off (the default profile's `c`).
+        // Turned on over a time selection, the loop is the selection (REAPER's
+        // loop points linked to the time selection).
+        "1068" => match (now.looping, now.time_selection) {
+            (false, Some(range)) => vec![
+                transport::TransportAction::SetLoopRange { start: range.start, end: range.end }.into(),
+                transport::TransportAction::SetLooping { on: true }.into(),
+            ],
+            (looping, _) => vec![transport::TransportAction::SetLooping { on: !looping }.into()],
+        },
         "40029" => vec![HistoryAction::Undo.into()],
         "40030" => vec![HistoryAction::Redo.into()],
         // Remove the selected items (REAPER's "Delete" and "Remove items"), as one step.
@@ -154,12 +170,20 @@ mod tests {
     }
 
     fn now(playing: bool) -> Now {
-        Now { playing, edit_cursor: 4.0, bar: 2.0, selected_items: vec![item::ItemId(10), item::ItemId(11)], view: View::default() }
+        Now { playing, looping: false, time_selection: None, edit_cursor: 4.0, bar: 2.0, selected_items: vec![item::ItemId(10), item::ItemId(11)], view: View::default() }
     }
 
     #[test]
     fn play_stop_depends_on_whether_it_plays() {
         assert_eq!(reaper("40044", &now(false)), Some(vec![transport::TransportAction::Play.into()]));
+        assert_eq!(reaper("1013", &now(false)), Some(vec![recording::RecorderAction::ToggleRecording.into()]), "r records");
+        assert_eq!(reaper("1068", &now(false)), Some(vec![transport::TransportAction::SetLooping { on: true }.into()]), "c repeats");
+        let selected = Now { time_selection: Some(timeline::Range { start: 2.0, end: 4.0 }), ..now(false) };
+        assert_eq!(
+            reaper("1068", &selected),
+            Some(vec![transport::TransportAction::SetLoopRange { start: 2.0, end: 4.0 }.into(), transport::TransportAction::SetLooping { on: true }.into()]),
+            "over the time selection"
+        );
         assert_eq!(reaper("40044", &now(true)), Some(vec![transport::TransportAction::Stop.into()]));
     }
 

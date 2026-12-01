@@ -44,6 +44,9 @@ fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
     Box::pin(std::future::pending())
 }
 
+/// How much faster than the clip's clock the engine runs while it records.
+pub const RECORDING_SPEED: f64 = 4.0;
+
 /// Each window's size, pixels, its showcase frame included.
 pub const SIZE: (u32, u32) = (1280, 800);
 
@@ -80,7 +83,9 @@ pub struct ShowRoom {
 
 /// An offline engine with the metronome off, holding `opens`'s project.
 pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
-    let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).map_err(|why| format!("the engine didn't start: {why}"))?;
+    // Offline, its input hearing what it plays (a take records the mix).
+    let engine = studio_engine::start(Config { output: Output::Offline, loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300 }), ..Config::default() })
+        .map_err(|why| format!("the engine didn't start: {why}"))?;
     engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
     // The golden media the project reads, in a session folder of its own, so
     // the engine has them and their peaks: no item reads "Offline".
@@ -229,6 +234,10 @@ impl Room for ShowRoom {
 
     fn advance(&mut self, now: f64) {
         NOW_MS.with(|clock| clock.set(now));
+        // The fast recording service: while the engine records, it renders
+        // RECORDING_SPEED seconds a second of the clip.
+        let speed = if self.engine.recorder_state().recording() { RECORDING_SPEED } else { 1.0 };
+        self.hub.borrow_mut().set_speed(speed);
         // Everything said since the last frame arrives before anyone's frame.
         self.pump();
         for window in &mut self.windows {
@@ -292,7 +301,9 @@ impl Window for ShowWindow {
         [
             format!("{:?}", studio.project()),
             format!("{:?}", timeline.presence),
-            format!("{:?}{:?}", timeline.view, studio.workspace().active().map(|set| &set.name)),
+            // The view, and the room's state the window shows: the transport's
+            // buttons (playing, looping, recording, armed).
+            format!("{:?}{:?}{:?}", timeline.view, studio.workspace().active().map(|set| &set.name), self.handles.transport.peek()),
         ]
     }
 

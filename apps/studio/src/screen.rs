@@ -172,6 +172,8 @@ pub struct Screen {
     /// (`workspace.set_theme`), provided to the views as
     /// `theme::current::CurrentLook`.
     pub look: Signal<std::sync::Arc<theme::Look>>,
+    /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
+    deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
 }
 
 /// The look a window opens in: its workspace's theme, else (none named,
@@ -220,6 +222,7 @@ impl Screen {
             peaks: Signal::new(0),
             picture: Signal::new(None),
             look: Signal::new(opening_look(&platform)),
+            deferred: Rc::default(),
             platform,
         }
     }
@@ -452,6 +455,18 @@ impl Screen {
         if actions.len() == 1 {
             return self.run_action(actions.into_iter().next().expect("one"));
         }
+        // Only project actions are one step together. Anything else runs one
+        // a frame: a transport command is applied by the next audio block,
+        // and the one after it is checked against what blocks have applied
+        // (the loop range, then looping on over it).
+        if actions.iter().any(|action| action.project().is_none()) {
+            let mut actions = actions.into_iter();
+            if let Some(first) = actions.next() {
+                self.run_action(first);
+            }
+            self.deferred.borrow_mut().extend(actions);
+            return;
+        }
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
         let done = self.platform.studio.borrow_mut().execute_all(by, actions, now);
@@ -518,6 +533,8 @@ impl Screen {
             let ruler = timeline_view_model::ruler(&project);
             crate::keys::Now {
                 playing: self.transport.peek().playing,
+                looping: self.transport.peek().looping,
+                time_selection: studio.timeline().presence.time_selection,
                 edit_cursor: studio.timeline().presence.edit_cursor,
                 bar: timeline_view_model::gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar),
                 selected_items: studio.timeline().presence.items.clone(),
@@ -643,6 +660,11 @@ impl Screen {
             if picture.peek().as_ref().map(|shown| shown.frame) != frame {
                 picture.set(frame.and_then(|frame| video_view::picture_of(engine.video_pool(), frame)));
             }
+        }
+        // One deferred action a frame, after the engine has had this frame's block.
+        let next = self.deferred.borrow_mut().pop_front();
+        if let Some(action) = next {
+            self.run_action(action);
         }
         let arrived = self.platform.studio.borrow_mut().receive(now);
         self.meter.borrow_mut().took_in(arrived.frames);

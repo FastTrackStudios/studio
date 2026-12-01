@@ -56,22 +56,26 @@ steps (
     // Audio: a file dragged in, then a recording.
     {at 6.4, group audio, does drag, on "the file bass-loop.wav in the media browser", to "the lane of track Bass at bar 2", says "drag a file onto Bass"}
     {at 6.9, group audio, does click, on "the record arm of track Bass", says "arm Bass", or_action mixer.set_record_arm, or_args "{\"id\": 2, \"armed\": true}"}
-    {at 7.1, group audio, does key, key "ctrl+r", says "record", or_action recorder.start_recording}
-    {at 8.0, group audio, does key, key "space", says "stop", or_action recorder.stop_recording}
+    {at 7.1, group audio, does key, key "r", says "record (r)"}
+    {at 7.9, group audio, does key, key "r", says "stop (r)"}
 
     // Drums: the template, four takes looped onto lanes, hits, comp, edits.
-    {at 8.4, group drums, does drag, on "the drums template in the template browser", to "the empty track panel", says "import the drums template"}
-    {at 8.8, group drums, does drag, on "the ruler at bar 1", to "the ruler at bar 3", says "loop bars 1 to 3"}
-    {at 9.2, group drums, does key, key "ctrl+r", says "record four takes in a loop"}
-    {at 10.4, group drums, does key, key "space", says "stop"}
-    {at 10.6, group drums, does click, on "the hit analysis button of track Drums", says "analyse the hits"}
-    {at 11.0, group comp, does drag, on "lane 2 of track Drums at bar 1", to "lane 2 of track Drums at bar 2", says "swipe a comp area on take 2"}
-    {at 11.5, group comp, does click, on "the best comp button of track Drums", says "apply the proposed best comp"}
-    {at 11.9, group edit, does key, key "q", says "quantise to the grid"}
-    {at 12.2, group edit, does drag, on "the item Drums take 3", by "6 0", hold "alt", says "slip take 3"}
+    {at 8.1, group drums, does drag, on "the drums template in the template browser", to "the empty track panel", says "import the drums template"}
+    {at 8.4, group drums, does drag, on "the ruler at bar 1", to "the ruler at bar 2", lasts 0.3, says "select bar 1"}
+    {at 8.8, group drums, does key, key "c", says "repeat on (c)"}
+    {at 8.95, group drums, does click, on "the record arm of track Drums", says "arm the drums"}
+    {at 9.0, group drums, does click, on "the record arm of track Bass", says "disarm the bass"}
+    {at 9.15, group drums, does key, key "r", says "record four passes, a take each (fast)"}
+    {at 11.4, group drums, does key, key "r", says "stop"}
+    {at 11.5, group drums, does key, key "c", says "repeat off"}
+    {at 11.7, group drums, does click, on "the hit analysis button of track Drums", says "analyse the hits"}
+    {at 12.0, group comp, does drag, on "lane 2 of track Drums at bar 1", to "lane 2 of track Drums at bar 2", says "swipe a comp area on take 2"}
+    {at 12.5, group comp, does click, on "the best comp button of track Drums", says "apply the proposed best comp"}
+    {at 12.8, group edit, does key, key "q", says "quantise to the grid"}
+    {at 13.0, group edit, does drag, on "the item Drums take 3", by "6 0", hold "alt", says "slip take 3"}
 
     // Automation: volume and pan drawn.
-    {at 12.8, group automation, does click, on "the envelope button of track Keys", says "show Keys' envelopes"}
-    {at 13.2, group automation, does drag, on "the volume lane of track Keys at bar 2", to "the volume lane of track Keys at bar 4", hold "ctrl", says "draw volume automation"}
-    {at 14.0, group automation, does drag, on "the pan lane of track Keys at bar 2", to "the pan lane of track Keys at bar 4", hold "ctrl", says "draw pan automation"}
+    {at 13.5, group automation, does click, on "the envelope button of track Keys", says "show Keys' envelopes"}
+    {at 13.8, group automation, does drag, on "the volume lane of track Keys at bar 2", to "the volume lane of track Keys at bar 4", hold "ctrl", says "draw volume automation"}
+    {at 14.4, group automation, does drag, on "the pan lane of track Keys at bar 2", to "the pan lane of track Keys at bar 4", hold "ctrl", says "draw pan automation"}
 )

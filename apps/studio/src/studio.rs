@@ -74,6 +74,10 @@ pub trait Recording {
     fn run(&self, action: recording::RecorderAction, by: Author) -> Result<Option<Value>, recording::RecordingError>;
     /// Whether a recording is under way.
     fn recording(&self) -> bool;
+    /// How the next recording goes (normal, punch, loop): set on the
+    /// recorder's own copy of the project, so the recording that starts
+    /// next reads it.
+    fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal>;
 }
 
 impl Recording for studio_engine::Engine {
@@ -83,6 +87,11 @@ impl Recording for studio_engine::Engine {
 
     fn recording(&self) -> bool {
         self.recorder_state().recording()
+    }
+
+    fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal> {
+        self.project.execute(project::ProjectAction::Recording(recording::RecordingAction::SetRecordMode { mode }))?;
+        Ok(())
     }
 }
 
@@ -286,7 +295,21 @@ impl Studio {
 
     fn record(&self, step: recording::RecorderAction, by: Author) -> Result<Option<Value>, Refusal> {
         match &self.recorder {
-            Some(recorder) => recorder.run(step, by).map_err(Refusal::Recording),
+            Some(recorder) => {
+                // Starting with the transport repeating over a time selection
+                // records round it, a take a pass (REAPER's loop recording);
+                // otherwise from where it starts.
+                let starts = matches!(step, recording::RecorderAction::StartRecording)
+                    || (matches!(step, recording::RecorderAction::ToggleRecording) && !recorder.recording());
+                if starts {
+                    let mode = match (self.transport.state().looping, self.timeline.presence.time_selection) {
+                        (true, Some(range)) => recording::RecordMode::Loop { start: range.start, end: range.end },
+                        _ => recording::RecordMode::Normal,
+                    };
+                    recorder.set_mode(mode)?;
+                }
+                recorder.run(step, by).map_err(Refusal::Recording)
+            }
             None => Err(ActionError::NotServed {
                 name: Action::Recorder(step).name().to_string(),
             }
