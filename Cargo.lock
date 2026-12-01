@@ -10020,7 +10020,6 @@ dependencies = [
  "audio-controls",
  "dioxus",
  "dioxus-ssr",
- "futures-timer",
  "fx-chain",
  "lucide-dioxus",
  "mixer",
