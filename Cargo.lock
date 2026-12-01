@@ -19338,6 +19338,8 @@ dependencies = [
  "mixer",
  "project",
  "signal",
+ "song-chart",
+ "song-key",
  "spelling",
  "tempo-map",
  "time 0.1.0",

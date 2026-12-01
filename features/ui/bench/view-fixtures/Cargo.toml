@@ -10,7 +10,9 @@ description = "Projects built in memory from plain values, by name (empty, one-t
 kind = "library"
 
 [dependencies]
-# The golden fixture's tracks' colours by the template's rules.
+# The golden fixture's tracks' colours by the template's rules; the tempo fixture's key and chart.
+song-key.workspace = true
+song-chart.workspace = true
 golden-template.workspace = true
 mixer.workspace = true
 # The automation fixture's envelopes and their points.

@@ -226,3 +226,25 @@ mod tests {
         assert_eq!(audio("media/Kick Chorus.wav"), Some(kick), "every kick file is the kick");
     }
 }
+
+/// The golden multitrack with its song marked out: three tempo changes, a
+/// bar of 7/8 and back, the key, and its chords (what the tempo, key and
+/// chord bands show).
+pub fn tempo_changes() -> Fixture {
+    use song_chart::SongChartAction;
+    use song_key::{Key, KeyChange, SongKeyAction};
+    use tempo_map::{TempoAction, TempoPoint, TimeSignature};
+    let Fixture { project, timeline, .. } = golden();
+    let meter = |numerator, denominator| Some(TimeSignature { numerator, denominator });
+    let actions: Vec<ProjectAction> = vec![
+        TempoAction::AddTempoPoint { point: TempoPoint::new(4.0, 132.0) }.into(),
+        TempoAction::AddTempoPoint { point: TempoPoint::new(8.0, 140.0) }.into(),
+        TempoAction::AddTempoPoint { point: TempoPoint::new(12.0, 110.0) }.into(),
+        TempoAction::SetPointSignature { index: 1, signature: meter(7, 8) }.into(),
+        TempoAction::SetPointSignature { index: 2, signature: meter(4, 4) }.into(),
+        ProjectAction::SongKey(SongKeyAction::SetKeyChange { change: KeyChange { at: 0.0, key: Key::major(3) } }),
+        ProjectAction::SongChart(SongChartAction::SetChart { text: "Song - Studio\n120bpm 4/4 #Eb\n\nVS 4\nEb | Cm | Ab | Bb\n".into() }),
+    ];
+    let project = project.apply_all(&actions).expect("the tempo fixture's song is plain values the project takes");
+    Fixture { name: "tempo-changes", project, timeline }
+}
