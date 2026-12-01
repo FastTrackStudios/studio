@@ -535,6 +535,7 @@ pub const PARTS: &[Part] = &[
     drawn("notation.selection", "a bar selected on the engraved page, this person's or someone else's", &["person.is_me", "person.name", "person.color"], &[], &[]),
     drawn("notation.caret", "where the next chord or note goes on the engraved page, the staff's height", &["typing"], &[], &[]),
     drawn("notation.typing", "a chord symbol being typed, over its beat", &["typed"], &[], &[]),
+    drawn("notation.playing", "the bar playing on the engraved page (a Music Stand following the song)", &[], &[], &[]),
     drawn("notation.status", "the engraved page's status line: where the selection is, what is typed, why an edit was refused", &["status.text"], &[], &[]),
     // ── the MIDI editor ───────────────────────────────────────────────
     page("editor.bar", "the tool bar"),

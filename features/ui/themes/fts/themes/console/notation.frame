@@ -29,6 +29,12 @@
       <Text name="Typed" x=8 y=6 w=104 h=14 size=13 bind:w="w - 16" bind:text="typed" bind:fill="$text.bright">Am7</Text>
     </Frame>
   </Page>
+  <Page name="notation.playing">
+    <Frame name="Playing" w=120 h=40 bind:w="w" bind:h="h">
+      <Rectangle name="Light" x=-2 y=-6 w=124 h=52 bind:w="w + 4" bind:h="h + 12" bind:fill="alpha($playhead, 0.14)" />
+      <Rectangle name="Edge" x=-2 y=-6 w=3 h=52 bind:h="h + 12" bind:fill="$playhead" />
+    </Frame>
+  </Page>
   <Page name="notation.status">
     <Frame name="Status" w=1600 h=24 bind:w="w" bind:h="h">
       <Rectangle name="Ground" w=1600 h=24 bind:w="w" bind:h="h" bind:fill="$surface.bar" />

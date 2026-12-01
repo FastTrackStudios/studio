@@ -910,11 +910,12 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("notation.selection", ENGRAVED),
     ("notation.caret", ENGRAVED),
     ("notation.typing", ENGRAVED),
+    ("notation.playing", ENGRAVED),
     ("notation.status", ENGRAVED),
 ];
 
 /// Why the engraved page's parts are not in this gallery.
-const ENGRAVED: &str = "drawn by the engraved page (notation-view), which this gallery's views don't host: the showcase's chart shots show them (`just shot \"Chart, engraved\"`)";
+const ENGRAVED: &str = "drawn by the engraved page (notation-view), which this gallery's views don't host: the showcase's chart shots show them (`just shot Chart`)";
 
 /// Every spec name (token or part) that no shot shows and [`UNSHOWN`] does
 /// not explain.
