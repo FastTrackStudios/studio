@@ -9,7 +9,7 @@ use render::Listening as _;
 use audio_item::AudioItem;
 use item::{ItemAction, ItemId};
 use mixer::{MixerAction, StripId};
-use project::ProjectAction;
+use project::{Project as _, ProjectAction};
 use studio_engine::{Config, Engine, EngineAction, Output};
 use track::{Track, TrackAction, TrackId};
 
@@ -320,3 +320,60 @@ impl render::Listening for Listens {
 
 // The listening service's promises, kept by the engine's own copies.
 render_conformance::suite!(listens);
+
+/// A REAPER project of four items on four tracks, a second apart, all
+/// reading `Media/ramp.wav`: rate 2 without kept pitch (`PLAYRATE 2 0 0`);
+/// +5 semitones with kept pitch (`PLAYRATE 1 1 5`); looped past its
+/// media's end (`LOOP 1`); and stretch markers (`SM`) playing its first
+/// quarter second over half a second.
+fn warped_rpp() -> String {
+    let item = |position: f64, lines: &str| {
+        format!("    <ITEM\n      POSITION {position}\n      LENGTH 1\n{lines}\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/ramp.wav\"\n      >\n    >\n")
+    };
+    let track = |n: u32, item: String| format!("  <TRACK\n    NAME \"T{n}\"\n{item}  >\n");
+    let body = [
+        track(1, item(0.0, "      PLAYRATE 2 0 0 -1 0 0.0025")),
+        track(2, item(2.0, "      PLAYRATE 1 1 5 -1 0 0.0025")),
+        track(3, item(4.0, "      LOOP 1")),
+        track(4, item(6.0, "      SM 0 0\n      SM 0.5 0.25")),
+    ]
+    .concat();
+    format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n{body}>\n")
+}
+
+#[test]
+fn a_reaper_file_s_rate_pitch_loop_and_stretch_markers_open_and_play() {
+    // The media: a ramp, frame n = n / 48,000 × 0.5, half a second long.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("Media")).unwrap();
+    let ramp: Vec<f32> = (0..24_000).map(|n| n as f32 / 48_000.0).collect();
+    write(&dir.path().join("Media/ramp.wav"), &ramp);
+    let file = dir.path().join("warped.RPP");
+    std::fs::write(&file, warped_rpp()).unwrap();
+    let engine = offline();
+    let opened = engine.open(&file).unwrap();
+    let state = engine.project.state();
+    let items = state.items.all();
+    assert_eq!(items.len(), 4, "{:?}", opened.not_carried());
+    assert_eq!((items[0].rate, items[0].preserve_pitch), (2.0, false));
+    assert_eq!((items[1].pitch, items[1].preserve_pitch), (5.0, true));
+    assert!(items[2].loop_source);
+    assert_eq!(items[3].stretch_markers.len(), 2);
+    let (wav, _) = engine.render_song_wav().unwrap();
+    let left: Vec<f32> = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap().into_samples::<f32>().step_by(2).map(Result::unwrap).collect();
+    let second = |n: usize| &left[n * RATE as usize..(n + 1) * RATE as usize];
+    // Rate 2, tape: item frame k plays media frame 2k, to the media's end
+    // (half a second of item), then silence.
+    let tape = second(0);
+    let off = (0..12_000).map(|k| (tape[k] - ramp[2 * k]).abs()).fold(0.0f32, f32::max);
+    println!("rate 2 tape: worst {off:e} from media frame 2k");
+    assert!(off < 1e-6 && tape[12_000..].iter().all(|s| s.abs() < 1e-6));
+    // +5 with pitch kept: it sounds over the media's half second.
+    assert!(second(2)[2_000..22_000].iter().any(|s| s.abs() > 0.05), "the shifted item sounds");
+    // Looped: its media again from 0.5 s, frame for frame.
+    let looped = second(4);
+    assert!((0..24_000).all(|k| (looped[k] - ramp[k]).abs() < 1e-6 && (looped[24_000 + k] - ramp[k]).abs() < 1e-6), "looped twice");
+    // Markers: media 0 to 0.25 s over item 0 to 0.5 s (half speed; with
+    // no PLAYRATE the pitch is kept, REAPER's default, so the vocoder).
+    assert!(second(6)[4_000..20_000].iter().any(|s| s.abs() > 0.01), "the stretched item sounds");
+}

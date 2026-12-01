@@ -77,7 +77,6 @@ Over the 19 different `.rpp` files in the tree (`rpp`'s resources and fixtures, 
 |---|---|---|
 | `no_audio` | 3 | no audio to play (none): left out |
 | `fade_shape` | 1 | a FastStart fade in: kept, but faded in a straight line until shapes are built |
-| `loop_source` | 1 | loop source: kept, but silent past its source's end until looping is built |
 | `pooled_midi` | 1 | pooled MIDI: each item keeps its own copy, so editing one no longer edits the others |
 | `take_color` | 1 | a take's own colour: left out (the item's colour is kept) |
 

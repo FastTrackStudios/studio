@@ -126,10 +126,7 @@ fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
             format!("{place}: take pan 0.5: played centred"),
             format!("{place}: gain 8: held at 4"),
             format!("{place}: channel mode ReverseStereo: played as normal"),
-            format!("{place}: play rate 2: kept, but silent until stretching is built"),
-            format!("{place}: pitch 3 semitones: kept, but not shifted until pitch shifting is built"),
             format!("{place}: a FastStart fade in: kept, but faded in a straight line until shapes are built"),
-            format!("{place}: loop source: kept, but silent past its source's end until looping is built"),
         ]
     );
     assert_eq!((item.pitch, item.preserve_pitch, item.loop_source), (3.0, true, true));
@@ -477,7 +474,7 @@ fn timebases_snap_offset_and_colour_are_carried() {
 fn stretch_markers_are_carried() {
     let (state, notes) = opened(&one_item("      SM 0 0\n      SM 1 1.5 0.25"));
     let markers = &state.items.all()[0].stretch_markers;
-    assert_eq!(whats(&notes), [&What::StretchMarkers { count: 2 }]);
+    assert!(whats(&notes).is_empty(), "stretch markers are played now: {notes:?}");
     assert_eq!(markers, &[item::StretchMarker::new(0.0, 0.0), item::StretchMarker { slope: 0.25, ..item::StretchMarker::new(1.0, 1.5) }]);
 }
 
