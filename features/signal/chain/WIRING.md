@@ -44,23 +44,133 @@ slots: a Signal instance's own chain, a rig.
 
 ### The steps, in order
 
-**Where it stands (`rw/wire-remaining`).** Done: step 1 as the contract
-`effect-chains` (`features/project/fx-chain/effect-chains`: `Owner`,
-`OwnedChain`, `EffectChains` in owner order, `EffectsAction { owner, action }`,
-`EffectsError`), with `signal-fx-chain`'s `chains_of`, `fx_chains_of` and
-`effects_action` (a property test: every `FxAction` on a project and its
-mapped action leave the same effects, both ways, refused together); step 3's
-storage (`loro_project::{write_effect_chains, read_effect_chains}`: a
-record per block, one per chain, an order; old slot records read as flat
-chains; tested, merges included); step 4's text
-(`session_text::{chains_to_text, chains_from_text}`: a flat chain is the
-`effects` lines as today, a chain with more is a `signal-chains` line).
-Not done: the project holding `EffectChains` (2), `loro-project`'s
-`write`/`view` and `session-text`'s `to_text`/import using them (3, 4),
-the conformance examples (5), the table's `Effects` group replacing `Fx`
-(6; the `ChainAction` and `PresetAction` names are in the table, not served),
-`project-graph` and the engine (7), the readers (8), and
-`MoveBlockToChain`.
+**Where it stands, and the rest in order (written on `rw/contracts-close`).**
+Done (`rw/wire-remaining`, `rw/contracts-close`):
+- the contract `effect-chains` (`features/project/fx-chain/effect-chains`):
+  `Owner`, `OwnedChain`, `EffectChains` in owner order,
+  `EffectsAction { owner, #[serde(flatten)] action }`, `EffectsError`,
+  `EffectsQuery`, `AnalysisRequest`;
+- the mapping in `signal-fx-chain` (`chains_of`, `fx_chains_of`,
+  `effects_action`), property-tested both ways;
+- storage, beside the slots: `loro_project::{write_effect_chains, read_effect_chains}`,
+  where an old document's slot records read as flat chains;
+- text, beside the slots: `session_text::{chains_to_text, chains_from_text}`;
+- the table's `effects.*`, `effects_read.*` (served, through `chains_of`),
+  `analysis.*` and `presets.*`.
+
+**Start only once `rw/effects-all` has landed** (it adds a registry line and
+an `-engine` per effect in `apps/studio-engine/src/effects.rs` and the graph).
+Re-run `grep -rnE 'fx_chain::|FxChains|FxAction|ChainSlots|\.fx\b' --include=*.rs`
+first: the line numbers below are `rewrite` at `9e3f22197`, plus this branch.
+One branch, one step per numbered item, each gated.
+
+1. **`effect-chains`: the move across owners.** Add
+   `MoveBlockToChain { id: u64, to: Owner, layer: String, at: Option<u32> }`.
+   Put it in an enum beside `EffectsAction` or as a second struct; it is the
+   one `FxAction` that spans two chains. Its rule: remove from the one chain,
+   add to the other, ids still unique. Test it against
+   `FxAction::MoveEffect { chain: Some(_) }` in `signal-fx-chain`'s property
+   test, which today skips it (`MappingError::AcrossChains`).
+2. **`mix-snapshot`** (`src/lib.rs` 43, 154–317, 403–462):
+   - `Mix::fx: &FxChains` becomes `effects: &EffectChains`.
+   - `Snapshot::fx: BTreeMap<SlotId, FxMix>` becomes a map by block id. Each
+     entry holds `{ bypass, wet, params: BTreeMap<String, f64>, state }`.
+   - Recall emits `EffectsAction`s: `BypassBlock`, `SetBlockWet`,
+     `SetBlockParameter`, `ResetBlockParameter`, `SetBlockState`.
+   - `Change::Fx(FxAction)` becomes `Change::Effects(EffectsAction)`.
+   - Old snapshots: read `fx` keyed by slot id as block ids. The numbers are
+     the same, and a slot's `ParamValue { index }` is the parameter key
+     `index.to_string()`.
+
+   Then **`mix-variants`** (`src/lib.rs` 51, 409, 531, 840, 885, 1056): only
+   its `Mix` and `Change` uses follow.
+3. **`project`** (`src/lib.rs`):
+   - **State:** `ProjectState::fx` (88) becomes `effects: EffectChains`.
+   - **Parts (173):** gains `effects: Vec<OwnedChain>`. It keeps
+     `#[serde(default)] fx: Vec<ChainSlots>` for descriptions written before.
+     `From<Parts>` uses `effects` when there are any; otherwise it uses `fx`
+     through `chains_of`. `project` is a contract and can't call that, so the
+     reader does the mapping instead: `loro-project` and `session-text` hand
+     `project` chains.
+   - **Rules:** `settle` (355) takes
+     `effects.with_owners(|owner| self.has_chain_owner(owner))`.
+     `has_target`'s `Target::Parameter { slot }` (405) checks
+     `self.effects.block(slot.0)`. The `Mix` built for snapshots and variants
+     (485, 610) passes `&self.effects`.
+   - **Actions:** `ProjectAction::Fx(FxAction)` (934, 1149) becomes
+     `Effects(EffectsAction)` plus the move from step 1. `ProjectError::Fx`
+     becomes `Effects(EffectsError)`, with the undo names.
+   - **Build and clear:** `building_actions` gives one `ReplaceChain` per
+     owner. `clearing_actions` gives `ReplaceChain { chain: new_chain(owner) }`,
+     which drops the chain.
+   - The `apps/studio` app's exhaustive `named()` match gets the new variant.
+     That file belongs to the studio app worker: send them the one line.
+4. **`project-conformance`** (`src/lib.rs` 8, 86–120, 277, 746): write each
+   `FxAction` example as the `EffectsAction` that `effects_action` gives it,
+   literally, one to one.
+5. **`loro-project`**:
+   - `view()` (454–470) reads `read_effect_chains(doc, …)`, which already
+     falls back to slot records.
+   - `write()` (910–927) calls `write_effect_chains` and stops writing
+     `EffectRecord`s.
+   - Decide, and test, what a document holds while an old copy still edits
+     it. Recommended: signal records win once any exist, and the reader
+     merges a slot record whose block id the chains lack. Two people's edits
+     to two blocks already merge (tested).
+6. **`session-text`**:
+   - **Write:** `write.rs` (1034) writes `effects` from the chains: a flat
+     chain as today's lines, the rest as `signal-chains` lines. Fold
+     `chains_to_text` into `to_text`.
+   - **Read:** `read.rs` (870, 1142, 1220, 1869–1872, 1944) reads both
+     sections into `parts.effects`. Add `signal-chains` to `SECTIONS`. Fold
+     in `read_chains`.
+   - **Keep:** `lib.rs` `kept` (125–141, 229–231) works by block ids.
+   - **Diff:** `diff.rs`'s effect plan (980–1011) and `slot_edits`
+     (1445–1481) become a block diff. Each slot edit becomes the
+     `EffectsAction` that `chain_action` maps it to, one text edit one action.
+     A non-flat chain changed is a `ReplaceChain`.
+   - **Tests:** the random generator and the README example follow. Old
+     `.session` files read unchanged; that's a test.
+7. **`rpp-to-project`** (`carry.rs` 9, 341–421): build slots as now, then
+   `chain_of` (REAPER's chain is flat). **`track-template`** (`lib.rs` 53–385):
+   `TrackTemplate::fx: Vec<Slot>` becomes a `signal::Chain`, with old
+   templates read through `chain_of`.
+8. **The views**: `mixer-view-model` (170–332) lists and counts a chain's
+   blocks. `timeline-view-model` (280, 328–329) changes `project.fx.slot(id)`
+   to `project.effects.block(id)`.
+9. **The table** (`features/control/actions/actions/src/lib.rs` 934): remove
+   the `Fx("fx", …)` group. `effects.*` maps through `Action::project()` to
+   `ProjectAction::Effects`. In `coverage.tsv`, re-point the `FX_*` rows and
+   `fx_set` to `effects.*`, as section 1 above says.
+10. **`project-graph`** (`src/lib.rs` 47, 71, 174): `in_graph` walks each
+    chain's `Main` layer.
+    - "Sounding" changes from `!slot.offline` to
+      `!chain.is_block_off(layer, block)`.
+    - `Makes::effect` takes a `&signal::Block`.
+    - A chain that isn't flat (more layers, modules, macros, routing) is
+      one `fts:signal` node with the chain as its state, as
+      `tests/signal.rs` already does. It is never split into per-block
+      nodes.
+11. **`apps/studio-engine`**:
+    - **Registry:** `effects.rs` (24) builds from a block. Until the registry
+      takes blocks natively, `slot_of(block)` adapts.
+    - **Graph:** `lib.rs` (46, 211, 237, 441–488, 535) keys effect nodes by
+      block id (`u64` parsed). `follow(enabled, wet)` becomes
+      `follow(!bypass, wet)`, and parameters come from `block.params`.
+    - **Tests:** the effect, instrument and signal tests build chains through
+      `EffectsAction`.
+    - **Served table:** in `tests/served.rs`, drop `WAITS_ON`'s `effects` line
+      and add `HEARD`'s `("effects", "effects.rs: effects_run_in_chain_order_and_moving_one_moves_it")`.
+12. **Last**: delete `fx-chain`'s action and its slot-list state once nothing
+    names them, keeping `SlotId`, `EffectId` and `ParamValue` where old data
+    is read. Delete `signal-fx-chain`'s `fx_chains_of` once no exporter needs
+    slot lists. An exporter to REAPER (`project_export`) keeps `slots_of`.
+
+Gate for each: as WORKER.md, plus `cargo test -p studio-engine -p engine`
+(the effect, instrument and signal-as-a-slot tests) and `just reference`
+(plain set 7 of 7).
+
+What follows is the original plan, kept as the record.
 
 1. **A project-level contract for the chains.** Rename `fx-chain` to
    `effect-chains` (or keep its name). It keeps `Chain` (the owner enum,
