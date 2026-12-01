@@ -14,7 +14,10 @@ graph.workspace = true
 project.workspace = true
 track.workspace = true
 mixer.workspace = true
-fx-chain.workspace = true
+# A project's effects: a signal chain per owner, read as nodes (src/effects.rs).
+effect-chains.workspace = true
+signal.workspace = true
+serde_json.workspace = true
 # Routing a player's outputs by their media.
 processor.workspace = true
 audio.workspace = true

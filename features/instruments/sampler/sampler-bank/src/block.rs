@@ -805,11 +805,21 @@ mod tests {
         assert_eq!(db_to_lin(0.0), 1.0);
     }
 
+    /// The balance law old Studio played (`6985ad98f`,
+    /// `signal/sampler/src/block.rs`, since 6019839d0's Kontakt null test):
+    /// unity on both sides at centre, only the far side going down as the
+    /// pan moves, linearly, to silence at the end. (This test held the
+    /// equal-power law from before, 0.7071 at centre: cut with the tests in
+    /// b79cf3475, it came back with the port against the law that had
+    /// replaced it.)
     #[test]
-    fn pan_is_equal_power() {
-        let (l, r) = pan_gains(0.0);
-        assert!((l - r).abs() < 1e-6);
-        assert!((l - 0.707_106_77).abs() < 1e-6);
+    fn pan_is_a_balance_unity_at_centre() {
+        assert_eq!(pan_gains(0.0), (1.0, 1.0));
+        assert_eq!(pan_gains(0.5), (0.5, 1.0));
+        assert_eq!(pan_gains(-0.25), (1.0, 0.75));
+        assert_eq!(pan_gains(1.0), (0.0, 1.0));
+        assert_eq!(pan_gains(-1.0), (1.0, 0.0));
+        assert_eq!(pan_gains(3.0), pan_gains(1.0), "beyond the end is the end");
     }
 
     #[test]

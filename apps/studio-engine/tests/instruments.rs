@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 
 
 use audio::Audio;
-use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
 use item::{ItemAction, ItemId};
 use midi::{Midi, MidiEvent};
 use midi_item::{MidiItem, MidiItemAction, Note, NoteId, TICKS_PER_QUARTER as Q};
@@ -69,14 +68,7 @@ fn engine_with(effect: &str, state: Option<String>) -> Engine {
                 item: notes().item(ItemId(1), TrackId(1), 0.0, 2.0),
             }
             .into(),
-            ProjectAction::Fx(FxAction::AddEffect {
-                chain: Chain::Track(TrackId(1)),
-                slot: Slot {
-                    state,
-                    ..Slot::new(SlotId(10), EffectId::new(effect), effect)
-                },
-                at: None,
-            }),
+            add_block(effect_chains::Owner::Track(TrackId(1)), signal::Block { state, ..effect_block(10, effect, effect) }),
         ])
         .unwrap();
     engine
@@ -127,6 +119,26 @@ fn synth() -> Box<dyn Processor> {
     Box::new(processor)
 }
 
+/// Block `id` running `effect` (`fts:synth`, `clap:…`), called `name`.
+fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
+    let processor = plugin_host::PluginId::parse(effect).expect("format:id");
+    let mut block = signal::Block::new(id.to_string(), signal::BlockKind::from_processor(&processor, String::new()));
+    block.name = name.into();
+    block
+}
+
+/// `block` added at the end of `owner`'s chain.
+fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
+    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
+}
+
+/// Block `id`'s value number `index` set (normalized), on `owner`'s chain.
+fn set_value(owner: effect_chains::Owner, id: u64, index: u32, value: f64) -> ProjectAction {
+    let action = signal::ChainAction::SetBlockParameter { layer: signal::MAIN.into(), block: id.to_string(), parameter: index.to_string(), value };
+    ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
+}
+
 #[test]
 fn a_midi_item_into_the_synth_renders_what_the_synth_plays_on_the_frames_worked_out_by_hand() {
     let engine = engine_with("fts:synth", None);
@@ -148,7 +160,7 @@ fn the_synths_parameters_follow_its_slots_values_by_number_in_the_synth_contract
     for (index, value) in set {
         engine
             .project
-            .execute(ProjectAction::Fx(FxAction::SetParameter { id: SlotId(10), index, value }))
+            .execute(set_value(effect_chains::Owner::Track(TrackId(1)), 10, index, value))
             .unwrap();
     }
     play(&engine);
@@ -249,7 +261,7 @@ fn the_samplers_parameters_follow_its_slots_values_by_number_in_the_sampler_cont
     for (index, value) in set {
         engine
             .project
-            .execute(ProjectAction::Fx(FxAction::SetParameter { id: SlotId(10), index, value }))
+            .execute(set_value(effect_chains::Owner::Track(TrackId(1)), 10, index, value))
             .unwrap();
     }
     play(&engine);
@@ -279,11 +291,7 @@ fn an_effect_after_the_instrument_takes_its_sound() {
     let engine = engine_with("fts:synth", None);
     engine
         .project
-        .execute(ProjectAction::Fx(FxAction::AddEffect {
-            chain: Chain::Track(TrackId(1)),
-            slot: Slot::new(SlotId(11), EffectId::new("fts:reverb"), "Reverb"),
-            at: None,
-        }))
+        .execute(add_block(effect_chains::Owner::Track(TrackId(1)), effect_block(11, "fts:reverb", "Reverb")))
         .unwrap();
     play(&engine);
     let heard = left(engine.render_wav(96_000).unwrap());
@@ -329,11 +337,7 @@ fn muting_a_track_mutes_its_midi_so_a_held_note_doesnt_come_back_when_unmuted() 
                 item: content.item(ItemId(1), TrackId(1), 0.0, 2.0),
             }
             .into(),
-            ProjectAction::Fx(FxAction::AddEffect {
-                chain: Chain::Track(TrackId(1)),
-                slot: Slot::new(SlotId(10), EffectId::new("fts:test-tone"), "Tone"),
-                at: None,
-            }),
+            add_block(effect_chains::Owner::Track(TrackId(1)), effect_block(10, "fts:test-tone", "Tone")),
         ])
         .unwrap();
     let mute = |muted| {

@@ -55,7 +55,7 @@ use midi_item::{MidiItemAction, MidiItemError};
 use audio_item_document::AudioItemDocument;
 use audio_item_player::AudioItems;
 use effect_slot::{EffectSlot, EffectSlotController};
-use fx_chain::{Slot, SlotId};
+use project_graph::Effect;
 use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::GraphController;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
@@ -344,13 +344,14 @@ pub struct Engine {
 }
 
 /// The project's owner of a chain that a preset action names by number.
-fn chain_owner(owner: signal::Owner) -> fx_chain::Chain {
+fn chain_owner(owner: signal::Owner) -> effect_chains::Owner {
+    use effect_chains::Owner;
     match owner {
-        signal::Owner::Track(id) => fx_chain::Chain::Track(TrackId(id)),
-        signal::Owner::Input(id) => fx_chain::Chain::Input(TrackId(id)),
-        signal::Owner::Item(id) => fx_chain::Chain::Item(item::ItemId(id)),
-        signal::Owner::Master => fx_chain::Chain::Master,
-        signal::Owner::Monitoring => fx_chain::Chain::Monitoring,
+        signal::Owner::Track(id) => Owner::Track(TrackId(id)),
+        signal::Owner::Input(id) => Owner::Input(TrackId(id)),
+        signal::Owner::Item(id) => Owner::Item(item::ItemId(id)),
+        signal::Owner::Master => Owner::Master,
+        signal::Owner::Monitoring => Owner::Monitoring,
     }
 }
 
@@ -449,8 +450,9 @@ struct Mix {
     pictures: Pictures,
     /// The rate the click instrument is made for.
     rate: SampleRate,
-    /// Every effect slot in the graph, by slot.
-    effects: BTreeMap<SlotId, EffectNode>,
+    /// Every effect node in the graph: a block of a plain chain, or a
+    /// whole chain (`project_graph::effects`).
+    effects: BTreeMap<Effect, EffectNode>,
     /// What makes hosted plug-ins' sound, when a host runs.
     hosting: Option<Hosting>,
     /// What effects are made for: the longest block, and its channels.
@@ -467,11 +469,11 @@ struct Mix {
     taps: BTreeMap<project_graph::TapPlace, taps::Tapped>,
 }
 
-/// One effect slot in the graph.
+/// One effect node in the graph.
 struct EffectNode {
-    /// The slot as its effect was made from (its effect and state) and as
-    /// its parameters were last followed.
-    made: Slot,
+    /// The block its effect was made from (its processor and state), its
+    /// values as last followed.
+    made: signal::Block,
     /// Bypass and wet; none for an effect that couldn't be made.
     controller: Option<EffectSlotController>,
     parameters: effects::Parameters,
@@ -490,10 +492,15 @@ struct EffectNode {
     status: EffectStatus,
 }
 
-/// What one slot's effect is, as reported.
+/// What one effect node is, as reported.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EffectReport {
-    pub slot: SlotId,
+    /// Which: a block (its id), or a whole chain (its owner).
+    #[serde(skip)]
+    pub node: Effect,
+    /// The block's id when it's one block (an `fx-chain` slot's number).
+    pub slot: Option<u64>,
+    /// Its processor (`fts:reverb`, `clap:…`; `fts:signal` for a chain).
     pub effect: String,
     #[serde(flatten)]
     pub status: EffectStatus,
@@ -1123,7 +1130,7 @@ impl Mix {
             })
             .collect();
         let hosting = self.hosting.as_ref();
-        let takes = |slot: &Slot| Some(effects::takes(slot, hosting));
+        let takes = |block: &signal::Block| Some(effects::takes(block, hosting));
         let makes = Makes {
             players: &plays,
             effect: &takes,
@@ -1137,15 +1144,19 @@ impl Mix {
         if self.lead.leading.clock.is_some() || self.lead.leading.mtc.is_some() {
             next.connect(Role::Transport, "timeline", Role::ClockOut, "timeline");
         }
-        // A slot given another effect (or state) is made again.
+        // An effect given another processor (or state) is made again; so
+        // is one run in a chain of its block whenever the block changes
+        // (its values are in the chain it was made from).
         let remade: Vec<Role> = self
             .effects
             .iter()
             .filter(|(id, node)| {
-                project
-                    .fx
-                    .slot(**id)
-                    .is_some_and(|(_, slot)| slot.effect != node.made.effect || slot.state != node.made.state)
+                project_graph::effects::find(&project.effects, **id).is_some_and(|run| {
+                    let alone = |block: &signal::Block| (!effects::by_its_processor(block)).then(|| effects::chain_of_one(block));
+                    run.block.kind.processor() != node.made.kind.processor()
+                        || run.block.state != node.made.state
+                        || alone(&run.block) != alone(&node.made)
+                })
             })
             .map(|(id, _)| Role::Effect(*id))
             .collect();
@@ -1182,21 +1193,24 @@ impl Mix {
             send.follow(automate::send_settings(project, *id), automate::send_lanes(project, *id));
         }
         for (id, node) in &mut self.effects {
-            let Some((_, slot)) = project.fx.slot(*id) else { continue };
+            let Some(run) = project_graph::effects::find(&project.effects, *id) else { continue };
             if let Some(controller) = &node.controller {
-                controller.follow(slot.enabled, slot.wet);
+                controller.follow(run.on, run.wet);
                 // Its automation, sent when it changed (a busy queue: the next follow).
-                let lanes = automate::effect_lanes(project, *id);
+                let lanes = match id {
+                    Effect::Block(block) => automate::effect_lanes(project, *block),
+                    Effect::Chain(_) => Vec::new(),
+                };
                 controller.collect();
                 if lanes != node.lanes && controller.play(effect_slot::Lanes::new(lanes.clone())).is_ok() {
                     node.lanes = lanes;
                 }
             }
-            if slot.params != node.made.params {
-                if let Some(latency) = (node.parameters)(&slot.params) {
+            if run.block.params != node.made.params {
+                if let Some(latency) = (node.parameters)(&run.block.params) {
                     node.latency = latency;
                 }
-                node.made.params.clone_from(&slot.params);
+                node.made.params.clone_from(&run.block.params);
             }
             // A hosted plug-in's latency is its own: one that restarted
             // for a new latency reports it here (and on the report timer).
@@ -1205,7 +1219,7 @@ impl Mix {
             {
                 node.latency = now.latency.0;
             }
-            node.on = slot.enabled;
+            node.on = run.on;
             // The latency compensated for the slot: its effect's while it's
             // on, none while it's bypassed (the old engine's rule). A change
             // is compensated from the commit below, the slot and the paths
@@ -1396,27 +1410,32 @@ impl Mix {
                 unreachable!("the engine's own processors are made once, by `wire`")
             }
             Role::Effect(id) => {
-                let (_, slot) = project.fx.slot(id).expect("an effect is described only for a slot the project has");
+                let run = project_graph::effects::find(&project.effects, id).expect("an effect is described only for a node the project's chains have");
+                let block = run.block.into_owned();
                 let hosting = self.hosting.as_ref();
                 let making = effects::Making {
                     rate: self.rate,
                     max_frames: self.max_frames,
                 };
-                let (processor, node) = match effects::make(slot, hosting, making) {
+                let (processor, node) = match effects::make(&block, hosting, making) {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
                         let (controller, processor) =
-                            EffectSlot::with_most_latency(made.processor, self.rate, self.channels, slot.enabled, slot.wet, made.most_latency);
+                            EffectSlot::with_most_latency(made.processor, self.rate, self.channels, run.on, run.wet, made.most_latency);
                         let status = EffectStatus::Ready {
                             name: processor::Processor::name(&processor),
                             latency,
                         };
                         (Box::new(processor) as Box<dyn processor::Processor>, EffectNode {
-                            made: Slot { params: Vec::new(), ..slot.clone() },
+                            // Its values follow (a chain of it alone holds its own).
+                            made: match effects::by_its_processor(&block) {
+                                true => signal::Block { params: BTreeMap::new(), ..block },
+                                false => block,
+                            },
                             controller: Some(controller),
                             parameters: made.parameters,
                             latency,
-                            on: slot.enabled,
+                            on: run.on,
                             collect: made.collect,
                             lanes: Vec::new(),
                             instance: made.instance,
@@ -1424,13 +1443,13 @@ impl Mix {
                         })
                     }
                     Err(why) => {
-                        tracing::warn!(slot = id.0, effect = %slot.effect.0, %why, "effect unavailable: its sound passes through");
-                        (effects::unavailable(effects::takes(slot, hosting)), EffectNode {
-                            made: slot.clone(),
+                        tracing::warn!(node = ?id, effect = %block.kind.processor(), %why, "effect unavailable: its sound passes through");
+                        (effects::unavailable(effects::takes(&block, hosting)), EffectNode {
+                            made: block,
                             controller: None,
                             parameters: Box::new(|_| None),
                             latency: 0,
-                            on: slot.enabled,
+                            on: run.on,
                             collect: Box::new(|| {}),
                             lanes: Vec::new(),
                             instance: None,
@@ -1690,10 +1709,9 @@ impl Engine {
                 let differences = query.answer(&state.mix_variants, &state.snapshots, mix).map_err(Refusal::MixRead)?;
                 Ok(answer(serde_json::to_value(differences)))
             }
-            // The project's effects read as signal chains (its slots, mapped).
+            // The project's effects, its signal chains as they are.
             Action::EffectsRead(query) => {
-                let chains = effect_chains::slots::chains_of(&self.project.state().fx).unwrap_or_default();
-                let answered = query.answer(&chains).map_err(|why| Refusal::Effects(why))?;
+                let answered = query.answer(&self.project.state().effects).map_err(|why| Refusal::Effects(why))?;
                 Ok(answer(serde_json::to_value(answered)))
             }
             // Recording: started from where the transport is, stopped as one
@@ -1934,7 +1952,7 @@ impl Engine {
         mix.hosting = Some(effects::clap(&host));
         for node in mix.effects.values_mut() {
             if matches!(node.status, EffectStatus::Unavailable { .. }) {
-                node.made.effect = fx_chain::EffectId(String::new());
+                node.made.kind = signal::BlockKind::Signal(String::new());
             }
         }
         mix.follow(&self.project.state());
@@ -2103,46 +2121,62 @@ impl Engine {
         let (host, reloading, instances) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
             let hosting = mix.hosting.as_ref()?;
-            let instances: BTreeMap<SlotId, InstanceId> = mix.effects.iter().filter_map(|(slot, node)| Some((*slot, node.instance?))).collect();
+            let instances: BTreeMap<u64, InstanceId> = mix
+                .effects
+                .iter()
+                .filter_map(|(id, node)| match id {
+                    Effect::Block(block) => Some((*block, node.instance?)),
+                    Effect::Chain(_) => None,
+                })
+                .collect();
             (Arc::clone(&hosting.host), hosting.reloading.clone(), instances)
         };
         let json = |value: Result<serde_json::Value, serde_json::Error>| value.expect("our own values serialize");
         let state = self.project.state();
         let refused = actions::Refusal::PluginHost;
         Some(match query {
+            // A plain chain's blocks, each by its number; a chain run whole
+            // has no slots to list.
             PluginQuery::ListEffects { track } => {
-                let listed: Vec<EffectListing> = state
-                    .fx
-                    .slots(fx_chain::Chain::Track(TrackId(*track)))
-                    .iter()
+                let chain = state.effects.chain(effect_chains::Owner::Track(TrackId(*track)));
+                let plain = chain.and_then(|chain| Some((chain, project_graph::effects::plain(chain)?)));
+                let blocks = plain.iter().flat_map(|(chain, layer)| layer.blocks.iter().map(move |block| (chain, layer, block)));
+                let listed: Vec<EffectListing> = blocks
                     .enumerate()
-                    .map(|(place, slot)| {
-                        let instance = instances.get(&slot.id).copied();
-                        let described = plugin_host::PluginId::parse(&slot.effect.0).ok().and_then(|id| host.describe(id).ok());
-                        let name = match (slot.name.is_empty(), described) {
-                            (false, _) => slot.name.clone(),
+                    .filter_map(|(place, (chain, layer, block))| {
+                        let id = block.id.parse::<u64>().ok()?;
+                        let instance = instances.get(&id).copied();
+                        let described = host.describe(block.kind.processor()).ok();
+                        let name = match (block.name.is_empty(), described) {
+                            (false, _) => block.name.clone(),
                             (true, Some(described)) => described.name,
-                            (true, None) => slot.effect.0.clone(),
+                            (true, None) => block.kind.processor().to_string(),
                         };
                         let parameters = match instance {
-                            Some(instance) => host.parameters(instance).map_or(slot.params.len(), |listed| listed.len()),
-                            None => effects::parameters_of(slot).map_or(slot.params.len(), |listed| listed.len()),
+                            Some(instance) => host.parameters(instance).map_or(block.params.len(), |listed| listed.len()),
+                            None => effects::parameters_of(block).map_or(block.params.len(), |listed| listed.len()),
                         };
-                        EffectListing {
-                            slot: slot.id.0,
+                        Some(EffectListing {
+                            slot: id,
                             place: place as u32 + 1,
                             name,
-                            on: slot.enabled,
+                            on: !chain.is_block_off(layer, block),
                             parameters: parameters as u32,
                             instance,
-                        }
+                        })
                     })
                     .collect();
                 Ok(json(serde_json::to_value(listed)))
             }
             PluginQuery::ListEffectParameters { slot, filter, choices } => {
-                let id = SlotId(*slot);
-                match (state.fx.slot(id), instances.get(&id)) {
+                let numbered = |block: &signal::Block| -> Vec<(u32, f64)> {
+                    block
+                        .params
+                        .iter()
+                        .filter_map(|(key, value)| Some((project_graph::effects::numbered(key)?, *value)))
+                        .collect()
+                };
+                match (state.effects.block(*slot), instances.get(slot)) {
                     (None, _) => Err(refused(PluginError::NoSuchPlugin { id: format!("slot {slot}") })),
                     // A hosted plug-in: its own parameters, values and text.
                     (Some(_), Some(instance)) => host.parameters(*instance).map_err(refused).and_then(|parameters| {
@@ -2155,15 +2189,20 @@ impl Engine {
                     }),
                     // A built-in effect: its contract's parameters, by name, each
                     // holding the slot's value (or the contract's default).
-                    (Some((_, slot)), None) if effects::parameters_of(slot).is_some() => {
-                        let contract = effects::parameters_of(slot).unwrap_or_default();
+                    (Some((_, _, block)), None) if effects::parameters_of(block).is_some() => {
+                        let contract = effects::parameters_of(block).unwrap_or_default();
                         let listed: Vec<ParameterListing> = contract
                             .iter()
                             .enumerate()
                             .filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name))
                             .map(|(index, parameter)| {
-                                let value = slot
-                                    .param(index as u32)
+                                // By its number (normalized), or by its id (plain).
+                                let by_name = || block.params.get(&signal::parameter_key(&parameter.id)).map(|plain| parameter.normalize(*plain).get());
+                                let value = block
+                                    .params
+                                    .get(&index.to_string())
+                                    .copied()
+                                    .or_else(by_name)
                                     .map_or_else(|| parameter.normalize(parameter.default), parameters::Normalized::new);
                                 let text = parameter.text(parameter.plain(value));
                                 ParameterListing::of(index as u32, parameter, value, text, *choices)
@@ -2172,16 +2211,15 @@ impl Engine {
                         Ok(json(serde_json::to_value(listed)))
                     }
                     // A signal chain: the values its slot holds, by number.
-                    (Some((_, slot)), None) => {
-                        let listed: Vec<ParameterListing> = slot
-                            .params
-                            .iter()
-                            .map(|value| ParameterListing {
-                                index: value.index,
-                                id: parameters::ParameterId::Number(value.index),
-                                name: format!("Parameter {}", value.index),
-                                value: format!("{:.3}", value.value),
-                                normalized: parameters::Normalized::new(value.value),
+                    (Some((_, _, block)), None) => {
+                        let listed: Vec<ParameterListing> = numbered(block)
+                            .into_iter()
+                            .map(|(index, value)| ParameterListing {
+                                index,
+                                id: parameters::ParameterId::Number(index),
+                                name: format!("Parameter {index}"),
+                                value: format!("{value:.3}"),
+                                normalized: parameters::Normalized::new(value),
                                 choices: Vec::new(),
                             })
                             .filter(|listed| keeps(filter.as_deref(), &listed.name))
@@ -2215,9 +2253,12 @@ impl Engine {
                 let part = match meter.node.and_then(|node| roles.get(&node)) {
                     None if meter.meter.name() == "wake-up lateness" => Part::Lateness,
                     None if meter.node.is_none() => Part::Graph,
-                    Some(Role::Effect(slot)) => match state.fx.slot(*slot).map(|(chain, _)| chain) {
-                        Some(fx_chain::Chain::Track(track) | fx_chain::Chain::Input(track)) => Part::Effect { track: of_track(track) },
-                        Some(fx_chain::Chain::Item(item)) => {
+                    Some(Role::Effect(effect)) => match match effect {
+                        Effect::Block(id) => state.effects.block(*id).map(|(owner, ..)| owner),
+                        Effect::Chain(owner) => Some(*owner),
+                    } {
+                        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => Part::Effect { track: of_track(track) },
+                        Some(effect_chains::Owner::Item(item)) => {
                             state.items.get(item).map_or(Part::Other, |item| Part::Effect { track: of_track(item.track) })
                         }
                         _ => Part::Other,
@@ -2892,9 +2933,13 @@ impl Engine {
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.effects
             .iter()
-            .map(|(slot, node)| EffectReport {
-                slot: *slot,
-                effect: node.made.effect.0.clone(),
+            .map(|(id, node)| EffectReport {
+                node: *id,
+                slot: match id {
+                    Effect::Block(block) => Some(*block),
+                    Effect::Chain(_) => None,
+                },
+                effect: node.made.kind.processor().to_string(),
                 status: node.status.clone(),
             })
             .collect()

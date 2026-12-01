@@ -11,7 +11,6 @@
 use std::sync::Arc;
 
 use audio::Audio;
-use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
 use midi::{Midi, MidiEvent};
 use midi_device::{Direction, MidiDevice, MidiDeviceAction};
 use midi_ports::{Clock, MidiPorts};
@@ -55,11 +54,7 @@ fn keys(monitoring: Monitoring, clock: &Clock) -> (Engine, Arc<MidiPorts>, midir
         .project
         .execute_all(vec![
             TrackAction::AddTrack { track: Track::new(TrackId(1), "Keys") }.into(),
-            ProjectAction::Fx(FxAction::AddEffect {
-                chain: Chain::Track(TrackId(1)),
-                slot: Slot::new(SlotId(10), EffectId::new("fts:synth"), "fts:synth"),
-                at: None,
-            }),
+            add_block(effect_chains::Owner::Track(TrackId(1)), effect_block(10, "fts:synth", "fts:synth")),
             ProjectAction::Mixer(MixerAction::SetInput {
                 id: TrackId(1),
                 input: Some(Input::Midi {
@@ -116,6 +111,20 @@ fn play_c(engine: &Engine, ports: &MidiPorts, keyboard: &mut midir::MidiOutputCo
     }
     clock.set(11_000);
     (0..blocks).flat_map(|_| block(engine)).collect()
+}
+
+/// Block `id` running `effect` (`fts:synth`, `clap:…`), called `name`.
+fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
+    let processor = plugin_host::PluginId::parse(effect).expect("format:id");
+    let mut block = signal::Block::new(id.to_string(), signal::BlockKind::from_processor(&processor, String::new()));
+    block.name = name.into();
+    block
+}
+
+/// `block` added at the end of `owner`'s chain.
+fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
+    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 
 #[test]

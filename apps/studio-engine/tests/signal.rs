@@ -1,7 +1,9 @@
-//! A signal chain as one slot (`fts:signal`, its state the chain as a
-//! signal preset in JSON): a chain of two blocks in one slot plays what the
-//! same two blocks play as two slots, frame for frame. The track's sound
-//! comes from the synth at the head of its chain.
+//! A signal chain as one effect (`fts:signal`, its state the chain as a
+//! signal preset in JSON): a chain of two blocks in one effect plays what
+//! the same two blocks play as two, frame for frame. The track's sound
+//! comes from the synth at the head of its chain. And the project's own
+//! chains (`effects`) are heard as they are: a block with values by name,
+//! a chain of layers.
 //!
 //! Why equal, not within a tolerance: each block runs the same arithmetic
 //! on the same samples in both, in blocks cut at the same frames (no MIDI
@@ -10,16 +12,24 @@
 //! anything. A block that did would be delayed by its chain in one layout
 //! and by the graph in the other, by the same frames: still equal.
 
-use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
+use effect_chains::{EffectsAction, Owner};
 use item::{ItemAction, ItemId};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use project::{Project, ProjectAction};
-use signal::{Block as BlockSpec, Chain as Preset, Layer as LaneSpec};
+use signal::{Block as BlockSpec, BlockKind, Chain as Preset, ChainAction, Layer as LaneSpec, MAIN};
 use studio_engine::{Config, EffectStatus, Engine, Output};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
-fn engine(slots: Vec<Slot>) -> Engine {
+fn add(owner: Owner, block: BlockSpec) -> ProjectAction {
+    ProjectAction::Effects(EffectsAction {
+        owner,
+        action: ChainAction::AddBlock { layer: MAIN.into(), block, at: None },
+    })
+}
+
+/// Track 1 playing two notes into the synth (block 1), then `blocks`.
+fn engine(blocks: Vec<BlockSpec>) -> Engine {
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: 512,
@@ -39,12 +49,8 @@ fn engine(slots: Vec<Slot>) -> Engine {
         }
         .into(),
     ];
-    for slot in std::iter::once(Slot::new(SlotId(1), EffectId::new("fts:synth"), "Synth")).chain(slots) {
-        actions.push(ProjectAction::Fx(FxAction::AddEffect {
-            chain: Chain::Track(TrackId(1)),
-            slot,
-            at: None,
-        }));
+    for block in std::iter::once(BlockSpec::new("1", BlockKind::Signal("synth".into()))).chain(blocks) {
+        actions.push(add(Owner::Track(TrackId(1)), block));
     }
     engine.project.execute_all(actions).unwrap();
     engine
@@ -85,10 +91,11 @@ fn chain_of(blocks: Vec<BlockSpec>) -> String {
     .unwrap()
 }
 
-fn signal_slot(id: u64, blocks: Vec<BlockSpec>) -> Slot {
-    Slot {
+/// Block `id`: `blocks` as one chain, run by `fts:signal`.
+fn signal_slot(id: u64, blocks: Vec<BlockSpec>) -> BlockSpec {
+    BlockSpec {
         state: Some(chain_of(blocks)),
-        ..Slot::new(SlotId(id), EffectId::new("fts:signal"), "Chain")
+        ..BlockSpec::signal(id.to_string(), "signal")
     }
 }
 
@@ -116,11 +123,94 @@ fn a_two_block_chain_in_one_slot_plays_what_the_two_blocks_play_as_two_slots() {
 
 #[test]
 fn a_chain_that_isnt_one_is_unavailable_and_passes_the_sound_through() {
-    let broken = engine(vec![Slot {
+    let broken = engine(vec![BlockSpec {
         state: Some("not a preset".into()),
-        ..Slot::new(SlotId(2), EffectId::new("fts:signal"), "Chain")
+        ..BlockSpec::signal("2", "signal")
     }]);
     assert!(matches!(broken.effects()[1].status, EffectStatus::Unavailable { .. }));
     assert_eq!(render(&broken), render(&engine(Vec::new())));
 }
 
+
+/// The project's own chains (`effects`), set whole: what the engine hears
+/// is the chain, not a slot view of it.
+mod project_chains {
+    use super::*;
+
+    fn with_chain(owner: Owner, chain: Preset) -> Engine {
+        let engine = engine(Vec::new());
+        engine
+            .project
+            .execute(ProjectAction::Effects(EffectsAction {
+                owner,
+                action: ChainAction::ReplaceChain { chain },
+            }))
+            .unwrap();
+        engine
+    }
+
+    fn layers(lanes: Vec<(&str, Vec<BlockSpec>)>) -> Preset {
+        Preset {
+            name: "chain".into(),
+            inputs: 2,
+            outputs: 2,
+            lanes: lanes
+                .into_iter()
+                .map(|(name, blocks)| LaneSpec {
+                    name: name.into(),
+                    input: vec![0, 1],
+                    output: 0,
+                    blocks,
+                    ..LaneSpec::default()
+                })
+                .collect(),
+            macros: Vec::new(),
+            bypass: false,
+        }
+    }
+
+    fn numbered(mut block: BlockSpec, id: u64) -> BlockSpec {
+        block.id = id.to_string();
+        block
+    }
+
+    /// The synth, an eq with an algorithm (Signal's own: run in a chain of
+    /// it alone) and a comp with values by its contract's names (run by
+    /// `comp-engine`, each put at its number): heard as the same eq in a
+    /// signal chain and the comp's values by number.
+    #[test]
+    fn a_plain_chain_with_values_by_name_is_heard_block_by_block() {
+        let synth = BlockSpec::new("1", BlockKind::Signal("synth".into()));
+        let chain = Preset { name: "Track 1".into(), ..layers(vec![("Main", vec![synth, numbered(eq(), 2), numbered(comp(), 3)])]) };
+        let heard = render(&with_chain(Owner::Track(TrackId(1)), chain));
+        let parameters = comp::parameters();
+        let at = |id: &str| comp::position(id).unwrap();
+        let mut by_number = BlockSpec::signal("3", "comp");
+        for (id, plain) in [(comp::id::THRESHOLD, -60.0), (comp::id::RATIO, 20.0)] {
+            by_number.params.insert(at(id).to_string(), parameters[at(id)].normalize(plain).get());
+        }
+        let expected = render(&engine(vec![signal_slot(2, vec![eq()]), by_number]));
+        assert!(heard.iter().any(|sample| sample.abs() > 1e-3), "it sounds");
+        if let Some(k) = heard.iter().zip(&expected).position(|(a, b)| a.to_bits() != b.to_bits()) {
+            panic!("first difference at sample {k}: {} against {}", heard[k], expected[k]);
+        }
+        assert_ne!(heard, render(&engine(vec![signal_slot(2, vec![eq()])])), "the comp is heard");
+    }
+
+    #[test]
+    fn a_chain_of_two_layers_on_the_master_is_heard_as_that_chain_in_one_effect() {
+        let chain = layers(vec![("Main", vec![numbered(eq(), 2)]), ("Squeezed", vec![numbered(comp(), 3)])]);
+        let heard = render(&with_chain(Owner::Master, chain.clone()));
+        let in_one = engine(Vec::new());
+        let whole = BlockSpec {
+            state: Some(serde_json::to_string(&chain).unwrap()),
+            ..BlockSpec::signal("9", "signal")
+        };
+        in_one.project.execute(add(Owner::Master, whole)).unwrap();
+        let in_one = render(&in_one);
+        assert_ne!(heard, render(&engine(Vec::new())), "the chain is heard");
+        if let Some(k) = heard.iter().zip(&in_one).position(|(a, b)| a.to_bits() != b.to_bits()) {
+            panic!("first difference at sample {k}: {} against {}", heard[k], in_one[k]);
+        }
+    }
+}

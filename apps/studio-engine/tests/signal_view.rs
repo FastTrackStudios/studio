@@ -1,20 +1,18 @@
 //! What the chain editor sends, run by the engine by name: a reverb added
 //! from the browser, then a face's control moved.
 //!
-//! **A seam this screen found, not fixed here.** The editor sends a
-//! parameter by its `parameters` id with a plain value, as the `signal`
-//! contract says a block keeps it (`mix`, 0.42). The engine builds its
-//! effects from the project's flat slot view (`effect_chains::slots::
-//! flat_view`), which keeps a slot's values by index, normalized, and
-//! refuses a block with a named value (`MappingError::NamedValue`): the
-//! whole chain drops out of the view and the engine plays no effect on the
-//! track at all. Turning names into indices needs each processor's
-//! parameter list, which the slot view's crate doesn't have.
+//! The editor sends a parameter by its `parameters` id with a plain value,
+//! as the `signal` contract says a block keeps it (`mix`, 0.42). The
+//! engine plays the project's chains (`project_graph::effects`) and puts a
+//! named value at its number in the built-in's contract, normalized
+//! (`effects::make`): the reverb plays the value moved. (Until this, the
+//! engine read a slot view of the chains that a named value took the
+//! whole chain out of: no effect played on the track at all.)
 
 use action_call::Value as Body;
 use actions::{Action, Refusal, Request};
 use effect_chains::EffectChains;
-use fx_chain::Chain as Owner;
+use effect_chains::Owner;
 use project::Project as _;
 use serde_json::{Value, json};
 use signal_view_model::{Processor, SignalEdit, edit};
@@ -59,15 +57,46 @@ fn a_face_control_moved_is_the_blocks_value_in_the_document() {
     assert_eq!(held, Some(0.42));
 }
 
+/// Track 1 clicking: four clicks on beats 0 to 3, rendered from the start
+/// for a second, the metronome off; the left channel.
+fn clicked(engine: &Engine) -> Vec<f32> {
+    use transport::{Transport as _, TransportAction};
+    let mut content = midi_item::MidiItem::new();
+    for beat in 0..4 {
+        let note = midi_item::Note::new(beat * midi_item::TICKS_PER_QUARTER, midi_conventions::TRIGGER_LENGTH, midi_conventions::click::BEAT, 127);
+        content.notes.insert(midi_item::NoteId(beat as u64), note);
+    }
+    let mut item = content.item(item::ItemId(1), TrackId(1), 0.0, 2.0);
+    midi_conventions::Role::Click.write_into(&mut item.data);
+    engine.project.execute(item::ItemAction::AddItem { item }.into()).unwrap();
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.transport.execute(TransportAction::Play).unwrap();
+    let wav = engine.render_wav(48_000).unwrap();
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap();
+    reader.samples::<f32>().step_by(2).map(Result::unwrap).collect()
+}
+
 #[test]
-#[ignore = "the seam in the module docs: a named value takes the chain out of the slot view the engine builds from"]
 fn a_face_control_moved_is_what_the_engine_plays() {
     let (engine, owner, layer, block, reverb) = with_a_reverb();
     let mix = reverb.parameters.iter().position(|parameter| parameter.name == "Mix").expect("a mix");
     send(&engine, edit::set_parameter(owner, &layer, &block, &reverb.parameters[mix].id, 0.42)).expect("set");
-    assert_eq!(engine.effects().len(), 1, "the reverb still plays");
-    let state = engine.project.state();
-    let (_, slot) = state.fx.slot(fx_chain::SlotId(block.parse().unwrap())).expect("its slot");
-    let value = slot.param(mix as u32).expect("the value set");
-    assert!((value - reverb.parameters[mix].normalize(0.42).get()).abs() < 1e-9, "{value}");
+    assert!(
+        matches!(engine.effects().as_slice(), [report] if report.effect == "fts:reverb" && matches!(report.status, studio_engine::EffectStatus::Ready { name: "reverb", .. })),
+        "the reverb engine plays it: {:?}",
+        engine.effects()
+    );
+    let heard = clicked(&engine);
+    // The same mix by its number, normalized: as a slot held it.
+    let (by_number, ..) = with_a_reverb();
+    let value = reverb.parameters[mix].normalize(0.42).get();
+    let action = signal::ChainAction::SetBlockParameter { layer, block, parameter: mix.to_string(), value };
+    by_number.project.execute(project::ProjectAction::Effects(effect_chains::EffectsAction { owner, action })).unwrap();
+    let expected = clicked(&by_number);
+    assert!(heard.iter().any(|sample| sample.abs() > 1e-3), "it sounds");
+    if let Some(k) = heard.iter().zip(&expected).position(|(a, b)| a.to_bits() != b.to_bits()) {
+        panic!("first difference at sample {k}: {} against {}", heard[k], expected[k]);
+    }
+    let (untouched, ..) = with_a_reverb();
+    assert_ne!(heard, clicked(&untouched), "the mix moved is heard");
 }

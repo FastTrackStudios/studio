@@ -76,16 +76,16 @@ fn lanes(
     }
 }
 
-/// The envelopes on slot `slot`'s parameters that play, by number (the
-/// slot's numbering), in number order.
-pub(crate) fn effect_lanes(project: &ProjectState, slot: fx_chain::SlotId) -> Vec<(u32, Vec<curve::Point>)> {
+/// The envelopes on block `block`'s numbered parameters that play
+/// (`Holder::Slot(block)`), by number, in number order.
+pub(crate) fn effect_lanes(project: &ProjectState, block: u64) -> Vec<(u32, Vec<curve::Point>)> {
     let mut lanes: Vec<(u32, Vec<curve::Point>)> = project
         .automation
         .envelopes()
         .iter()
         .filter(|envelope| envelope.mode != Mode::Off && !envelope.points.is_empty())
         .filter_map(|envelope| match Target::from_address(&envelope.target) {
-            Some(Target::Parameter { slot: on, index }) if on == slot => Some((index, envelope.points.clone())),
+            Some(Target::Parameter { slot: on, index }) if on.0 == block => Some((index, envelope.points.clone())),
             _ => None,
         })
         .collect();

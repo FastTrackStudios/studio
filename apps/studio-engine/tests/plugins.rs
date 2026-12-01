@@ -6,7 +6,6 @@
 
 use action_call::Value as Body;
 use actions::{Action, Refusal, Request};
-use fx_chain::{Chain, EffectId, FxAction, ParamValue, Slot, SlotId};
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
@@ -60,27 +59,16 @@ fn click_track(engine: &Engine, track: u64) {
         .unwrap();
 }
 
-fn add(engine: &Engine, track: u64, slot: Slot) {
-    engine
-        .project
-        .execute(ProjectAction::Fx(FxAction::AddEffect {
-            chain: Chain::Track(TrackId(track)),
-            slot,
-            at: None,
-        }))
-        .unwrap();
+fn add(engine: &Engine, track: u64, block: signal::Block) {
+    engine.project.execute(add_block(effect_chains::Owner::Track(TrackId(track)), block)).unwrap();
 }
 
 /// The gain-and-delay effect in slot `id`, its Gain at `db`.
-fn gain_slot(id: u64, db: f64) -> Slot {
-    Slot {
-        // Gain's range is -60 to 12 dB, linear.
-        params: vec![ParamValue {
-            index: 0,
-            value: (db + 60.0) / 72.0,
-        }],
-        ..Slot::new(SlotId(id), EffectId::new(&gain_delay()), "")
-    }
+fn gain_slot(id: u64, db: f64) -> signal::Block {
+    let mut block = effect_block(id, &gain_delay(), "");
+    // Gain's range is -60 to 12 dB, linear.
+    block.params.insert("0".into(), (db + 60.0) / 72.0);
+    block
 }
 
 fn left(wav: Vec<u8>) -> Vec<f32> {
@@ -122,6 +110,20 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
     })
 }
 
+/// Block `id` running `effect` (`fts:synth`, `clap:…`), called `name`.
+fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
+    let processor = plugin_host::PluginId::parse(effect).expect("format:id");
+    let mut block = signal::Block::new(id.to_string(), signal::BlockKind::from_processor(&processor, String::new()));
+    block.name = name.into();
+    block
+}
+
+/// `block` added at the end of `owner`'s chain.
+fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
+    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
+}
+
 #[test]
 fn a_hosted_clap_effect_renders_to_what_it_computes_by_hand() {
     let engine = engine();
@@ -159,11 +161,7 @@ fn a_hosted_clap_instrument_plays_a_midi_item_on_its_frames() {
                 item: content.item(ItemId(1), TrackId(1), 0.0, 2.0),
             }
             .into(),
-            ProjectAction::Fx(FxAction::AddEffect {
-                chain: Chain::Track(TrackId(1)),
-                slot: Slot::new(SlotId(10), EffectId::new(&format!("clap:{}", test_plugins::SYNTH)), "Synth"),
-                at: None,
-            }),
+            add_block(effect_chains::Owner::Track(TrackId(1)), effect_block(10, &format!("clap:{}", test_plugins::SYNTH), "Synth")),
         ])
         .unwrap();
     assert_eq!(statuses(&engine), [EffectStatus::Ready {
@@ -240,7 +238,7 @@ fn the_plugin_hosts_actions_are_served_by_name() {
 fn a_plugin_the_host_doesnt_have_stays_unavailable_with_why_and_passes_through() {
     let engine = engine();
     click_track(&engine, 1);
-    add(&engine, 1, Slot::new(SlotId(10), EffectId::new("clap:com.example.not-installed"), ""));
+    add(&engine, 1, effect_block(10, "clap:com.example.not-installed", ""));
     let why = format!("{:?}", statuses(&engine));
     assert!(why.contains("Unavailable") && why.contains("NoSuchPlugin"), "{why}");
     assert_eq!(from_the_start(&engine, 48_000), dry(48_000));
@@ -253,7 +251,7 @@ fn a_plugin_the_host_doesnt_have_stays_unavailable_with_why_and_passes_through()
 /// CLAP event on its own frame), once its 64 frames of delay are through.
 #[test]
 fn automating_a_hosted_plug_ins_gain_is_sample_accurate() {
-    use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
+    use automation::{AutomationAction, Envelope, EnvelopeId, Mode};
 use curve::Point;
     const LEVEL: f32 = 0.5;
     let dir = tempfile::tempdir().expect("a folder");
@@ -283,7 +281,7 @@ use curve::Point;
     let envelope = Envelope {
         points: vec![Point::new(0.0, from), Point::new(1.0, to)],
         mode: Mode::Read,
-        ..Envelope::new(EnvelopeId(1), Target::Parameter { slot: SlotId(10), index: 0 })
+        ..Envelope::new(EnvelopeId(1), parameters::Address::new(parameters::Holder::Slot(10), parameters::ParameterId::Number(0)))
     };
     engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })).unwrap();
     let heard = from_the_start(&engine, 48_000);
@@ -303,10 +301,9 @@ fn a_built_in_effect_lists_its_parameters_by_its_contracts_names() {
     let engine = engine();
     click_track(&engine, 1);
     let mix = reverb::position(reverb::id::MIX).unwrap() as u32;
-    add(&engine, 1, Slot {
-        params: vec![ParamValue { index: mix, value: 1.0 }],
-        ..Slot::new(SlotId(10), EffectId::new("fts:reverb"), "")
-    });
+    let mut reverb = effect_block(10, "fts:reverb", "");
+    reverb.params.insert(mix.to_string(), 1.0);
+    add(&engine, 1, reverb);
     let listed = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10})).unwrap().unwrap();
     let listed = listed.as_array().expect("a list");
     assert_eq!(listed.len(), reverb::PARAMETER_COUNT, "every parameter of the contract");
