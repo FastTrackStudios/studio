@@ -132,3 +132,12 @@ fn every_action_is_in_the_schema() {
         assert!(schema.contains(name), "{name}");
     }
 }
+
+#[test]
+fn reads_are_named_as_the_action_table_names_them() {
+    let text = |read: OutputRead| serde_json::to_string(&read).unwrap();
+    assert_eq!(text(OutputRead::ListOutputs), r#"{"action":"list_outputs"}"#);
+    assert_eq!(text(OutputRead::OutputStatus), r#"{"action":"output_status"}"#);
+    let schema = serde_json::to_string(&read_schema()).unwrap();
+    assert!(schema.contains("list_outputs") && schema.contains("output_status"));
+}

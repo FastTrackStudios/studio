@@ -121,3 +121,66 @@ fixture, `AddFixtureGroup` per group, then `SetBindings` and `SetLibrary`.
 Not carried: a fixture patched lamp by lamp (`cell` in the venue's records;
 Room 138's towers), which the `patch` contract can't say yet
 (`VenueProject::not_carried` lists them).
+
+## 2. Output patching as actions (`dmx-out`)
+
+Why: the engine sends the lighting outlet's universes to a DMX output
+(`Engine::dmx_out`, `Engine::set_dmx_out`), but a front end can't reach it
+by name: `Engine::run` takes an `actions::Request`, which parses into
+`actions::Action`, and that has no DMX output variant. `Engine::run` can't
+route them until the table has them, so nothing is routed yet.
+
+### The table lines (`features/control/actions/actions/src/lib.rs`)
+
+In the table macro, beside `AudioOutput`:
+
+```rust
+DmxOutput("dmx_output", dmx_out::OutputAction, dmx_out::OutputAction) {
+    AddOutput "add_output" Changes,
+    ReplaceOutput "replace_output" Changes,
+    RemoveOutput "remove_output" Changes,
+    SetUniverseEnabled "set_universe_enabled" Changes,
+    SetEnabled "set_enabled" Changes,
+}
+DmxOutputRead("dmx_output_read", dmx_out::OutputRead, dmx_out::OutputRead) {
+    ListOutputs "list_outputs" Reads,
+    OutputStatus "output_status" Reads,
+}
+```
+
+| Name | What it does |
+|---|---|
+| `dmx_output.add_output` | patch a universe to an output (sACN, Art-Net or both, with its rate) |
+| `dmx_output.replace_output` | change how a universe goes out |
+| `dmx_output.remove_output` | unpatch a universe |
+| `dmx_output.set_universe_enabled` | one universe on or off |
+| `dmx_output.set_enabled` | all output on or off (blackout at the wire) |
+| `dmx_output_read.list_outputs` | every universe that goes out, how, and whether output is on |
+| `dmx_output_read.output_status` | what each universe last did on the wire |
+
+Refusals are `dmx_out::OutputError` (its own contract's, as the others name
+theirs): a bad universe, a rate DMX can't carry, a universe taken or not
+there, two of one protocol, a bad sACN priority or Art-Net port address.
+`dmx_out::OutputRead`'s names are pinned by a test in `dmx-out`
+(`reads_are_named_as_the_action_table_names_them`). Coverage: the old
+engine's 290 actions have none for this (the old sender was configured from
+the venue's files); new, not a coverage row.
+
+### `Engine::run` (`apps/studio-engine`), once the table has them
+
+```rust
+Action::DmxOutput(action) => match self.dmx_out() {
+    Some(out) => out.execute(action.clone()).map(|()| None).map_err(Refusal::from),
+    None => Err(Refusal::Action(ActionError::NotServed { name: action.name().to_string() })),
+},
+Action::DmxOutputRead(read) => match (self.dmx_out(), read) {
+    (Some(out), dmx_out::OutputRead::ListOutputs) => Ok(answer(serde_json::to_value(out.outputs()))),
+    (Some(out), dmx_out::OutputRead::OutputStatus) => Ok(answer(serde_json::to_value(out.status()))),
+    (None, _) => Err(Refusal::Action(ActionError::NotServed { name: action.name().to_string() })),
+},
+```
+
+(`From<dmx_out::OutputError> for actions::Refusal` goes with the table, as
+the other contracts' errors do; `OutputStatus` needs `Serialize`, which it
+has.) With no output configured (`Config::dmx` is `Off` and nothing was
+set), the actions are refused as not served, by name.
