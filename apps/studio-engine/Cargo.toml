@@ -111,6 +111,9 @@ media-store.workspace = true
 # Computed edits: the editing contract's service, and the engine that does it.
 editing.workspace = true
 editing-engine.workspace = true
+# Renders and listens: the render contract's service, and the engine that does it.
+render.workspace = true
+render-engine.workspace = true
 session-history.workspace = true
 # Setlists: the contract, the files they're kept in, and playing one.
 setlist.workspace = true
@@ -155,6 +158,9 @@ plugin-host-fake.workspace = true
 saturation.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
+# The listening service's promises, and a marker past the items (tests/render.rs).
+render-conformance.workspace = true
+marker.workspace = true
 # The instruments' parameter numbers (tests/instruments.rs).
 synth.workspace = true
 sampler.workspace = true

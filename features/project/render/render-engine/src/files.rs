@@ -1,0 +1,204 @@
+//! A render request made into files: [`render::plan`]'s files, each
+//! rendered through a fresh mix of its own ([`Mixdown::start`]), its tail
+//! to its end or until silence, converted to the format's rate (rubato's
+//! FFT resampler, as media is), to mono if asked, measured, brought to the
+//! normalising target, and written in its sample type. A file is written
+//! beside its final name and renamed only once whole: a render stopped or
+//! failed part way leaves no partial file.
+//!
+//! Integer samples are rounded, not dithered: old Studio wrote 32-bit
+//! float only and never dithered (`daw/audio/sample/src/write.rs` at
+//! `6985ad98f`: "nothing to dither"); its one dither was an Airwindows
+//! float dither (`dsp-core/src/audio/dither.rs`), for float output.
+
+use std::path::{Path, PathBuf};
+
+use render::{Channels, FileType, Format, Hears, ListenError, Mixdown, PlannedFile, RenderRequest, RenderedFile, Sample, TAIL_QUIET_MS};
+
+use crate::{Work, measure};
+
+/// Frames rendered at a time between looks at whether to stop.
+const BLOCK: u64 = 8_192;
+
+/// Interleaved stereo at `from`'s rate as `to`'s, `frames` long there.
+fn resample(samples: &[f32], from: u32, to: u32, frames: usize) -> Result<Vec<f32>, ListenError> {
+    use rubato::{FftFixedIn, Resampler};
+    if from == to {
+        let mut same = samples.to_vec();
+        same.resize(frames * 2, 0.0);
+        return Ok(same);
+    }
+    let failed = |why: String| ListenError::Failed { why };
+    let chunk = 1024;
+    let mut resampler = FftFixedIn::<f64>::new(from as usize, to as usize, chunk, 2, 2).map_err(|why| failed(why.to_string()))?;
+    let delay = resampler.output_delay();
+    let (left, right): (Vec<f64>, Vec<f64>) = samples.chunks_exact(2).map(|f| (f64::from(f[0]), f64::from(f[1]))).unzip();
+    let mut out: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+    let mut at = 0;
+    // Fed past the end with silence, until the delay and the length are out.
+    while out[0].len() < frames + delay {
+        let take = |side: &[f64]| -> Vec<f64> { (at..at + chunk).map(|i| side.get(i).copied().unwrap_or(0.0)).collect() };
+        let made = resampler.process(&[take(&left), take(&right)], None).map_err(|why| failed(why.to_string()))?;
+        out[0].extend(&made[0]);
+        out[1].extend(&made[1]);
+        at += chunk;
+    }
+    Ok((delay..delay + frames).flat_map(|i| [out[0][i] as f32, out[1][i] as f32]).collect())
+}
+
+/// Render `frames` of `mix` into `into`, a block at a time, `work` told.
+fn pull(mixing: &mut dyn render::Mixing, frames: u64, into: &mut Vec<f32>, work: &mut Work<'_>) -> Result<(), ListenError> {
+    let mut left = frames;
+    while left > 0 {
+        let now = left.min(BLOCK);
+        mixing.render(now, into).map_err(|why| ListenError::Failed { why })?;
+        work.advance(now)?;
+        left -= now;
+    }
+    Ok(())
+}
+
+/// One planned file rendered at the mix's rate, interleaved stereo: its
+/// range, then its tail (to its end, or until `until_db` holds for
+/// [`TAIL_QUIET_MS`]).
+pub fn rendered(mix: &dyn Mixdown, hears: &Hears, file: &PlannedFile, tail_s: f64, until_db: Option<f64>, work: &mut Work<'_>) -> Result<Vec<f32>, ListenError> {
+    let rate = mix.rate();
+    let total = file.frames(rate);
+    let tail = ((tail_s * f64::from(rate)) + 0.5) as u64;
+    let range = total.saturating_sub(tail.min(total));
+    let mut mixing = mix.start(hears, file.from).map_err(|why| ListenError::Failed { why })?;
+    let mut samples = Vec::with_capacity(total as usize * 2);
+    pull(&mut *mixing, range, &mut samples, work)?;
+    match until_db {
+        None => pull(&mut *mixing, total - range, &mut samples, work)?,
+        Some(db) => {
+            let quiet = 10_f32.powf(db as f32 / 20.0);
+            let step = (u64::from(rate) * u64::from(TAIL_QUIET_MS) / 1000).max(1);
+            let mut left = total - range;
+            while left > 0 {
+                let now = left.min(step);
+                let start = samples.len();
+                pull(&mut *mixing, now, &mut samples, work)?;
+                left -= now;
+                if samples[start..].iter().all(|s| s.abs() < quiet) {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(samples)
+}
+
+/// Stereo as the format's channels.
+fn channels(samples: Vec<f32>, format: Format) -> Vec<f32> {
+    match format.channels {
+        Channels::Stereo => samples,
+        Channels::Mono => samples.chunks_exact(2).map(|f| (f[0] + f[1]) / 2.0).collect(),
+    }
+}
+
+/// Where a planned path is on disk: beside the song.
+#[must_use]
+pub fn on_disk(folder: &str, path: &str) -> PathBuf {
+    Path::new(folder).join(path)
+}
+
+/// Write `samples` (interleaved, the format's channels) as `path`, whole
+/// or not at all.
+///
+/// # Errors
+///
+/// The folder or file couldn't be made, or a file type not written yet.
+pub fn write(path: &Path, samples: &[f32], format: Format) -> Result<(), ListenError> {
+    let failed = |why: String| ListenError::Failed {
+        why: format!("{}: {why}", path.display()),
+    };
+    if format.file_type != FileType::Wav {
+        return Err(ListenError::NotYet {
+            why: "only WAV files are written yet: AIFF and FLAC wait on an encoder".into(),
+        });
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|why| failed(why.to_string()))?;
+    }
+    let part = path.with_extension("wav.part");
+    let (bits, float) = match format.sample {
+        Sample::Int16 => (16, false),
+        Sample::Int24 => (24, false),
+        Sample::Int32 => (32, false),
+        Sample::Float32 => (32, true),
+    };
+    let spec = hound::WavSpec {
+        channels: match format.channels {
+            Channels::Mono => 1,
+            Channels::Stereo => 2,
+        },
+        sample_rate: format.sample_rate,
+        bits_per_sample: bits,
+        sample_format: if float { hound::SampleFormat::Float } else { hound::SampleFormat::Int },
+    };
+    let written = (|| -> Result<(), hound::Error> {
+        let mut writer = hound::WavWriter::create(&part, spec)?;
+        let full = |bits: u16| f64::from((1_u32 << (bits - 1)) - 1);
+        for &s in samples {
+            if float {
+                writer.write_sample(s)?;
+            } else {
+                // Rounded to the nearest step, held to full scale.
+                writer.write_sample((f64::from(s).clamp(-1.0, 1.0) * full(bits)).round() as i32)?;
+            }
+        }
+        writer.finalize()
+    })();
+    match written.map_err(|why| why.to_string()).and_then(|()| std::fs::rename(&part, path).map_err(|why| why.to_string())) {
+        Ok(()) => Ok(()),
+        Err(why) => {
+            let _ = std::fs::remove_file(&part);
+            Err(failed(why))
+        }
+    }
+}
+
+/// Every file `request` makes of the song as it is, in order.
+///
+/// # Errors
+///
+/// The plan's refusals; a file type not written yet; the mix or the disk
+/// failing; [`ListenError::Cancelled`] when the job was asked to stop (the
+/// file being written is left unwritten).
+pub fn render(mix: &dyn Mixdown, request: &RenderRequest, work: &mut Work<'_>) -> Result<Vec<RenderedFile>, ListenError> {
+    let song = mix.song();
+    let files = render::plan(request, song.song()).map_err(ListenError::Render)?;
+    if request.format.file_type != FileType::Wav {
+        return write(Path::new(""), &[], request.format).map(|()| Vec::new());
+    }
+    work.total(files.iter().map(|file| file.frames(mix.rate())).sum());
+    let tail_s = f64::from(request.tail_ms) / 1000.0;
+    let mut done = Vec::new();
+    for file in &files {
+        let at_mix = rendered(mix, &file.hears, file, tail_s, request.tail_until_db, work)?;
+        let frames_at_mix = at_mix.len() / 2;
+        let frames = if frames_at_mix as u64 == file.frames(mix.rate()) {
+            file.frames(request.format.sample_rate) as usize
+        } else {
+            ((frames_at_mix as f64 * f64::from(request.format.sample_rate) / f64::from(mix.rate())) + 0.5) as usize
+        };
+        let mut stereo = resample(&at_mix, mix.rate(), request.format.sample_rate, frames)?;
+        let mut loudness = measure::loudness(&stereo, request.format.sample_rate);
+        let gain_db = render::normalize_db(request.normalize, &loudness);
+        if gain_db != 0.0 {
+            let gain = 10_f32.powf(gain_db as f32 / 20.0);
+            stereo.iter_mut().for_each(|s| *s *= gain);
+            loudness = measure::loudness(&stereo, request.format.sample_rate);
+        }
+        let path = on_disk(&song.folder, &file.path);
+        write(&path, &channels(stereo, request.format), request.format)?;
+        done.push(RenderedFile {
+            path: file.path.clone(),
+            frames: frames as u64,
+            loudness,
+            gain_db,
+        });
+    }
+    Ok(done)
+}

@@ -60,7 +60,7 @@
    7 drum-trigger-dsp
    3 drum-trigger-engine
    0 drum-trigger-view
-  57 dsp-core
+  58 dsp-core
   10 dynamics-dsp
    0 dynamics-view
    6 edit-classes-dsp
@@ -96,9 +96,9 @@
    4 hits-dsp
    1 interchange
   69 item
-   7 jobs
+   8 jobs
    1 jobs-conformance
-   1 jobs-fake
+   2 jobs-fake
    5 key-bindings
    1 key-profiles
    2 keyboard-focus
@@ -129,7 +129,7 @@
    0 lyrics-view
    0 mackie-control
    8 macro-modulation
-  34 marker
+  35 marker
   16 media
    1 media-conformance
    3 media-store
@@ -198,9 +198,10 @@
    3 project-graph
    4 quantize-dsp
   21 recording
-  23 render
+  24 render
   21 render-ahead
-   1 render-conformance
+   3 render-conformance
+   3 render-engine
    0 render-fake
   19 reverb
   18 reverb-dsp
@@ -278,7 +279,7 @@
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  81 track
+  82 track
    2 track-conformance
    3 track-fader
    0 track-template
