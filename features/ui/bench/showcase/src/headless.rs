@@ -1,0 +1,249 @@
+//! A window with no screen: any Dioxus root laid out and drawn by Blitz on
+//! the CPU, sent real pointer, key and wheel events through Blitz's own
+//! event driver (hit-testing, bubbling, the view's handlers), and read back
+//! as a structural tree and as pixels.
+//!
+//! Lifted from `view-test` (which mounts one view on a fixture) so that any
+//! root can be mounted: the whole Studio window, one view, a gallery shot.
+//! The clock is the caller's: nothing here reads wall time.
+
+use std::sync::Arc;
+
+use blitz_dom::{BaseDocument, Document as _, DocumentConfig, Node};
+use blitz_traits::events::{
+    BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, Code, Key, KeyState, Location, Modifiers, MouseEventButton,
+    MouseEventButtons, PointerCoords, PointerDetails, UiEvent,
+};
+use blitz_traits::shell::{ColorScheme, Viewport};
+use dioxus::prelude::VirtualDom;
+use dioxus_native_dom::DioxusDocument;
+
+use crate::point::{Element, Tree};
+
+/// The one font every headless window draws with, whatever the machine
+/// has: FreeSans (GPL with the font exception), the engraver's copy, so
+/// text has the same size and shape on every machine.
+const FONT: &[u8] = include_bytes!("../../../../music/engraving/engraver/fonts/FreeSans.ttf");
+
+/// A point in the window, in pixels.
+pub type At = (f32, f32);
+
+/// RGBA pixels, `width × height`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({}x{})", self.width, self.height)
+    }
+}
+
+/// One window, headless.
+pub struct Headless {
+    document: DioxusDocument,
+    size: (u32, u32),
+    held: Modifiers,
+    /// Where the pointer is now, so a key or a release goes where it was.
+    pub pointer: Option<At>,
+}
+
+impl Headless {
+    /// `vdom` (its root and contexts already given) in a window `size` pixels, built once.
+    pub fn new(vdom: VirtualDom, size: (u32, u32), now_ms: f64) -> Headless {
+        let mut document = DioxusDocument::new(
+            vdom,
+            DocumentConfig {
+                viewport: Some(Viewport::new(size.0, size.1, 1.0, ColorScheme::Dark)),
+                font_ctx: Some(blitz_dom::build_single_font_ctx(FONT)),
+                ..Default::default()
+            },
+        );
+        document.initial_build();
+        let mut headless = Headless {
+            document,
+            size,
+            held: Modifiers::empty(),
+            pointer: None,
+        };
+        headless.settle(now_ms);
+        headless
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    /// Run what's due (handlers, spawned tasks, re-renders) and lay out
+    /// again, until nothing changes.
+    pub fn settle(&mut self, now_ms: f64) {
+        for _ in 0..8 {
+            let worked = self.document.poll(None);
+            self.document.inner_mut().resolve(now_ms);
+            if !worked {
+                break;
+            }
+        }
+    }
+
+    /// `f` inside the window's runtime, where its signals may be read and set.
+    pub fn in_runtime<R>(&mut self, f: impl FnOnce() -> R) -> R {
+        self.document.vdom.in_runtime(f)
+    }
+
+    // ── what a person does ───────────────────────────────────────────────
+
+    /// Hold `held` (Ctrl, Alt, Shift, Meta) for the events after.
+    pub fn hold(&mut self, held: Modifiers) {
+        self.held = held;
+    }
+
+    fn pointer_event(&self, at: At, buttons: MouseEventButtons) -> BlitzPointerEvent {
+        BlitzPointerEvent {
+            id: BlitzPointerId::Mouse,
+            is_primary: true,
+            coords: PointerCoords {
+                page_x: at.0,
+                page_y: at.1,
+                screen_x: at.0,
+                screen_y: at.1,
+                client_x: at.0,
+                client_y: at.1,
+            },
+            button: MouseEventButton::Main,
+            buttons,
+            mods: self.held,
+            details: PointerDetails::default(),
+            element: Default::default(),
+            active_pointers: Arc::default(),
+        }
+    }
+
+    fn send(&mut self, event: UiEvent, now_ms: f64) {
+        self.document.handle_ui_event(event);
+        self.settle(now_ms);
+    }
+
+    pub fn down(&mut self, at: At, now_ms: f64) {
+        self.pointer = Some(at);
+        self.send(UiEvent::PointerDown(self.pointer_event(at, MouseEventButtons::Primary)), now_ms);
+    }
+
+    pub fn move_to(&mut self, at: At, pressed: bool, now_ms: f64) {
+        self.pointer = Some(at);
+        let buttons = if pressed { MouseEventButtons::Primary } else { MouseEventButtons::None };
+        self.send(UiEvent::PointerMove(self.pointer_event(at, buttons)), now_ms);
+    }
+
+    pub fn up(&mut self, at: At, now_ms: f64) {
+        self.pointer = Some(at);
+        self.send(UiEvent::PointerUp(self.pointer_event(at, MouseEventButtons::None)), now_ms);
+    }
+
+    /// The wheel turned at `at`: `lines` down (negative: up).
+    pub fn wheel(&mut self, at: At, lines: f64, now_ms: f64) {
+        self.move_to(at, false, now_ms);
+        let event = BlitzWheelEvent {
+            delta: BlitzWheelDelta::Lines(0.0, lines),
+            coords: self.pointer_event(at, MouseEventButtons::None).coords,
+            buttons: MouseEventButtons::None,
+            mods: self.held,
+            element: Default::default(),
+        };
+        self.send(UiEvent::Wheel(event), now_ms);
+    }
+
+    /// A key pressed and let go, by its name (`"s"`, `"Enter"`, `"ArrowLeft"`),
+    /// to whatever has the focus.
+    pub fn key(&mut self, name: &str, now_ms: f64) {
+        let single = name.chars().count() == 1;
+        let key = if single { Key::Character(name.into()) } else { name.parse().unwrap_or_else(|_| Key::Character(name.into())) };
+        for state in [KeyState::Pressed, KeyState::Released] {
+            let event = BlitzKeyEvent {
+                key: key.clone(),
+                code: Code::Unidentified,
+                modifiers: self.held,
+                location: Location::Standard,
+                is_auto_repeating: false,
+                is_composing: false,
+                state,
+                text: single.then(|| name.into()),
+            };
+            self.send(if state == KeyState::Pressed { UiEvent::KeyDown(event) } else { UiEvent::KeyUp(event) }, now_ms);
+        }
+    }
+
+    // ── what's there ─────────────────────────────────────────────────────
+
+    /// Every element that carries a `data-` attribute or text of its own,
+    /// with its box: what a script points at, and what a structural
+    /// snapshot is written from.
+    pub fn tree(&self) -> Tree {
+        let doc = self.document.inner();
+        let mut elements = Vec::new();
+        walk(&doc, doc.root_node(), 0, &mut |node, depth| {
+            let Some(element) = node.element_data() else { return };
+            if matches!(&*element.name.local, "style" | "script" | "head" | "title") {
+                return;
+            }
+            let attrs: Vec<(String, String)> = element
+                .attrs()
+                .iter()
+                .filter(|attr| attr.name.local.starts_with("data-") && &*attr.name.local != "data-dioxus-id")
+                .map(|attr| (attr.name.local.to_string(), attr.value.to_string()))
+                .collect();
+            let text: String = node
+                .children
+                .iter()
+                .filter_map(|child| doc.get_node(*child))
+                .filter_map(|child| child.text_data().map(|text| text.content.trim().to_owned()))
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if attrs.is_empty() && text.is_empty() {
+                return;
+            }
+            let at = node.absolute_position(0.0, 0.0);
+            let size = node.final_layout().size;
+            elements.push(Element {
+                tag: element.name.local.to_string(),
+                attrs,
+                text,
+                depth,
+                rect: (at.x, at.y, size.width, size.height),
+            });
+        });
+        Tree { elements }
+    }
+
+    /// The window drawn on the CPU.
+    pub fn pixels(&mut self) -> Picture {
+        use anyrender::ImageRenderer as _;
+        let (w, h) = self.size;
+        let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
+        let mut buffer = Vec::new();
+        let document = &mut self.document;
+        renderer.render_to_vec(
+            |painter| {
+                let mut inner = document.inner_mut();
+                blitz_paint::paint_scene(painter, &mut inner, 1.0, w, h, 0, 0);
+            },
+            &mut buffer,
+        );
+        Picture { width: w, height: h, rgba: buffer }
+    }
+}
+
+/// Every node under `node`, depth first, with its depth among elements.
+fn walk(doc: &BaseDocument, node: &Node, depth: usize, visit: &mut dyn FnMut(&Node, usize)) {
+    visit(node, depth);
+    let below = depth + usize::from(node.is_element());
+    for child in &node.children {
+        if let Some(child) = doc.get_node(*child) {
+            walk(doc, child, below, visit);
+        }
+    }
+}

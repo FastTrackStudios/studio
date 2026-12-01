@@ -1,0 +1,34 @@
+[package]
+name = "showcase"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Scripted people using Studio's windows, filmed: a script as data, what can be pointed at by name, windows drawn headless on the CPU, and the clips and stills written out"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# Windows laid out and drawn headless: Blitz's document, its events and its
+# painter on the CPU (no GPU on CI), as in `view-test`.
+dioxus-native-dom.workspace = true
+blitz-dom.workspace = true
+blitz-traits.workspace = true
+blitz-paint.workspace = true
+anyrender.workspace = true
+anyrender_vello_cpu.workspace = true
+# Scripts and the gallery are Styx, like the project's other text formats.
+facet.workspace = true
+facet-styx.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+# Stills and APNG (MIT or Apache-2.0); GIF (MIT or Apache-2.0); a GIF's
+# palette by NeuQuant (MIT).
+png = "0.17"
+gif = "0.14"
+color_quant = "1.1"
+
+# Blitz's fonts load fontconfig at run time (see the root manifest).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique.workspace = true
