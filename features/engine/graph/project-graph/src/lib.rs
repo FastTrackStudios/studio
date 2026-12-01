@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! transport ──timeline──▶ metronome ─────────────────────────────────────────▶ outlet
-//!           ──timeline──▶ player (per track, per kind it holds), and its MIDI input (when monitored)
+//!           ──timeline──▶ player (per track, per kind it holds), and its MIDI or audio input (when monitored)
 //!                           ├─audio──▶ effects ──▶ fader ──▶ its folder's entry, or the master
 //!                           ├─midi───▶ the track's MIDI outlet (──▶ its MIDI output, when it has one)
 //!                           │          and its first instrument, else its click (when it holds the click),
@@ -30,6 +30,11 @@
 //!   input is MIDI and it's monitored: the transport's timeline in, its
 //!   MIDI out routed as a player's MIDI is. What it hears (which device,
 //!   which channel, armed or not) is the engine's to decide.
+//! - **A track's audio input** ([`Role::Input`]), while the track is
+//!   armed, its input is audio and it's monitored: the transport's
+//!   timeline in, its sound into the track's chain as a player's is, so
+//!   it's heard through the track's effects and fader. When it's heard
+//!   (on, or on auto while recording or stopped) is the engine's to decide.
 //! - **A track's MIDI output** ([`Role::MidiOutput`]), when its strip
 //!   names one (`mixer::Strip::midi_output`) and it has MIDI: its MIDI
 //!   outlet into it. Which port that is, the engine decides.
@@ -103,6 +108,9 @@ pub enum Role {
     /// A track's MIDI input, while it's monitored: MIDI from a device,
     /// placed on the timeline; routed as a player's MIDI is.
     MidiInput(TrackId),
+    /// A track's audio input from the sound card, while it's armed and
+    /// monitored: into its chain as a player's sound is.
+    Input(TrackId),
     /// A track's MIDI to the port its strip names: fed by its MIDI outlet.
     MidiOutput(TrackId),
     /// What leads MIDI clock and timecode to the MIDI outputs, from the
@@ -294,6 +302,13 @@ pub fn hears_midi_live(project: &ProjectState, track: TrackId) -> bool {
     matches!(strip.input, Some(mixer::Input::Midi { .. })) && strip.monitoring != mixer::Monitoring::Off
 }
 
+/// Whether `track` has an audio input node: armed, its input audio, and
+/// monitored (on, or auto).
+pub fn hears_audio_live(project: &ProjectState, track: TrackId) -> bool {
+    let strip = project.mixer.strip(track);
+    strip.armed && matches!(strip.input, Some(mixer::Input::Audio { .. })) && strip.monitoring != mixer::Monitoring::Off
+}
+
 /// The graph `project` plays through, on an engine that `makes` these.
 /// Nodes are in the order they're best made (each track's fader, then its
 /// players, then its effects), connections in the order they merge.
@@ -366,6 +381,13 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             let live = Role::MidiInput(track.id);
             description.node(live).connect(Role::Transport, "timeline", live, "timeline");
             route_midi(&mut description, live, "out");
+        }
+        if hears_audio_live(project, track.id) {
+            let input = Role::Input(track.id);
+            description
+                .node(input)
+                .connect(Role::Transport, "timeline", input, "timeline")
+                .connect(input, "out", into, "in");
         }
         chain(&mut description, &effects, fader);
         for (slot, _) in effects.iter().filter(|(slot, _)| (makes.midi_out)(slot)) {

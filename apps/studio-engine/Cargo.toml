@@ -23,6 +23,8 @@ track.workspace = true
 mixer.workspace = true
 # Each strip's meter, after its fader.
 strip-meter.workspace = true
+# A monitored track's input from the sound card, through its chain.
+device-input.workspace = true
 # Each strip's fader, playing its automation.
 strip-fader.workspace = true
 automation.workspace = true

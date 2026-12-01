@@ -401,9 +401,10 @@ struct Mix {
     channels: u16,
     /// Changes made but not yet handed to the real-time side.
     uncommitted: bool,
-    /// The recorder, told how each armed track's input is heard.
-    recorder: Arc<recorder::Recorder>,
-    monitored: Vec<(u32, mixer::Monitoring)>,
+    /// The device's input, as each track's input node reads it.
+    input: device_input::InputReader,
+    /// Each monitored track's input node, told which channel and when it's heard.
+    inputs: BTreeMap<TrackId, device_input::TrackInputController>,
 }
 
 /// One effect slot in the graph.
@@ -569,9 +570,10 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let nodes = wire(&mut graph, transport_processor, Metronome::new(config.rate), master_processor, &meters)
         .expect("the engine's own graph is a valid graph");
     let outlet = nodes[&Role::Outlet];
-    // The recorder: its capture follows the transport's timeline and plays
-    // what's monitored into the outlet; the device's input reaches it on
-    // its tap (no input node in the graph yet).
+    // The recorder: its capture follows the transport's timeline; the
+    // device's input reaches it on its tap. What's monitored is heard
+    // through each track's input node (`Role::Input`), not the capture's
+    // monitor, which is given nothing to play.
     let (recorder, capture, mut tap, mut record_midi) = recorder::recorder(
         recorder::Setup {
             rate: config.rate.hz(),
@@ -590,8 +592,11 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         .expect("the recorder follows the transport into the outlet");
 
     let (mut midi_in, midi_in_control) = midi_ports::live::midi_in();
+    // The device's input for the tracks' input nodes, written before the graph runs.
+    let (mut device_input, input) = device_input::device_input(usize::from(config.inputs), config.block_frames as usize);
     let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
         tap.push(block.frames, input);
+        device_input.write(block.frames, input);
         player.woke_late(late_nanos, block.budget_nanos());
         // MIDI that came in since the last block, handed to the tracks
         // whose input takes it, before the graph runs them; and every
@@ -654,8 +659,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         max_frames: config.block_frames,
         channels: config.channels,
         uncommitted: false,
-        recorder: Arc::clone(&recorder),
-        monitored: Vec::new(),
+        input,
+        inputs: BTreeMap::new(),
     }));
     // A peer no other engine has: two engines can share one session.
     let session = SessionHistory::new(session_history::fresh_peer());
@@ -940,7 +945,32 @@ fn wire(
     Ok(nodes)
 }
 
+/// Which input a track's input node takes and when it's heard, as its
+/// strip says: always when monitoring is on; on auto (armed), while
+/// recording, else while stopped (tape style, as a MIDI input's).
+fn input_hearing(strip: &mixer::Strip, recording: bool) -> device_input::Hearing {
+    use device_input::Heard;
+    let channel = match strip.input {
+        Some(mixer::Input::Audio { channel }) => channel,
+        _ => 0,
+    };
+    let heard = match strip.monitoring {
+        mixer::Monitoring::On => Heard::Always,
+        mixer::Monitoring::Auto if strip.armed && recording => Heard::Always,
+        mixer::Monitoring::Auto if strip.armed => Heard::WhileStopped,
+        mixer::Monitoring::Auto | mixer::Monitoring::Off => Heard::Never,
+    };
+    device_input::Hearing { channel, heard }
+}
+
 impl Mix {
+    /// Each track input node's channel and hearing, as its strip says now.
+    fn follow_inputs(&mut self, project: &ProjectState) {
+        for (track, controller) in &self.inputs {
+            controller.follow(input_hearing(&project.mixer.strip(*track), self.live.recording));
+        }
+    }
+
     /// Hosted plug-ins' latencies as their host reports them now: one that
     /// restarted for a new latency while it played (nothing in the project
     /// changed) is compensated from the commit here, its new instance
@@ -1028,20 +1058,7 @@ impl Mix {
         self.live.follow(project);
         self.master
             .follow(automate::master_settings(project), automate::master_lanes(project));
-        // Each armed track's input, heard as its strip says.
-        let monitored: Vec<(u32, mixer::Monitoring)> = project
-            .mixer
-            .strips()
-            .filter(|(_, strip)| strip.armed)
-            .filter_map(|(_, strip)| match strip.input {
-                Some(mixer::Input::Audio { channel }) => Some((channel, strip.monitoring)),
-                _ => None,
-            })
-            .collect();
-        if monitored != self.monitored {
-            self.recorder.monitor(&monitored);
-            self.monitored = monitored;
-        }
+        self.follow_inputs(project);
         for (id, fader) in &mut self.faders {
             fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
         }
@@ -1134,6 +1151,9 @@ impl Mix {
                     self.faders.remove(&track);
                 }
                 Role::MidiInput(track) => self.live.untap(track),
+                Role::Input(track) => {
+                    self.inputs.remove(&track);
+                }
                 Role::MidiOutput(track) => self.live.unout(track),
                 Role::ClockOut => {
                     if let Some((out, _)) = self.lead.node.take() {
@@ -1212,6 +1232,12 @@ impl Mix {
                 let node = self.live.tap(track, project).ok_or(GraphError::Full {
                     capacity: midi_ports::live::TAPS,
                 })?;
+                self.graph.add(node)
+            }
+            Role::Input(track) => {
+                let hearing = input_hearing(&project.mixer.strip(track), self.live.recording);
+                let (controller, node) = device_input::TrackInput::new(self.input.clone(), hearing);
+                self.inputs.insert(track, controller);
                 self.graph.add(node)
             }
             Role::Player { track, kind } => {
@@ -1815,9 +1841,13 @@ impl Engine {
             }
             A::StopRecording => {
                 let latency = self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().status().latency;
+                // What was heard while recording came out late by the
+                // device's output latency and by the graph's (the plug-in
+                // latency it compensates): the take moves earlier by both.
+                let graph = self.latency().unwrap_or(0);
                 let compensation = recording::Compensation {
                     input_frames: latency.input_frames,
-                    output_frames: latency.output_frames,
+                    output_frames: latency.output_frames.saturating_add(graph),
                     manual_frames: state.recording.offset_frames,
                 };
                 let mut next_item = state.items.all().iter().map(|item| item.id.0).max().unwrap_or(0);
@@ -1891,6 +1921,7 @@ impl Engine {
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.live.recording = recording;
         mix.live.follow(state);
+        mix.follow_inputs(state);
     }
 
     /// Whether a recording is under way, and where.

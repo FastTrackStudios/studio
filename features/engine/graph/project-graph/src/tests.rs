@@ -441,6 +441,43 @@ fn a_monitored_midi_input_is_the_tracks_midi_and_an_unmonitored_one_isn_t_in_the
 }
 
 #[test]
+fn an_armed_monitored_audio_input_goes_through_its_tracks_chain_and_fader() {
+    let input = |armed, monitoring| Strip {
+        armed,
+        input: Some(mixer::Input::Audio { channel: 0 }),
+        monitoring,
+        ..Strip::default()
+    };
+    let with = |id, strip| TrackEntry { strip, ..track(id, None) };
+    let project = ProjectState::from(Parts {
+        tracks: vec![
+            with(1, input(true, mixer::Monitoring::On)),
+            with(2, input(true, mixer::Monitoring::Off)),
+            with(3, input(false, mixer::Monitoring::Auto)),
+            with(4, input(true, mixer::Monitoring::Auto)),
+        ],
+        items: vec![audio_item(1, 1)],
+        fx: vec![ChainSlots {
+            chain: Chain::Track(TrackId(1)),
+            slots: vec![slot(10, "clap:eq")],
+        }],
+        ..Parts::default()
+    });
+    let described = describe(&project, &Makes { players: EVERY, ..makes() });
+    let input = |track| Role::Input(TrackId(track));
+    assert!(described.connections().contains(&Connection::new(Role::Transport, "timeline", input(1), "timeline")));
+    assert_eq!(
+        into(&described, Role::Effect(SlotId(10))),
+        [Role::Player { track: TrackId(1), kind: "audio" }, input(1)],
+        "into its chain beside its player"
+    );
+    assert_eq!(into(&described, fader(4)), [input(4)], "no effects: into its fader");
+    assert!(!described.has_node(&input(2)), "monitoring off: not in the graph");
+    assert!(!described.has_node(&input(3)), "not armed: not in the graph");
+    assert_eq!(described.check(|role| ports(role, MIDI_OUT_PLAYER)), Ok(()));
+}
+
+#[test]
 fn a_tracks_midi_reaches_the_output_its_strip_names_and_a_track_without_midi_has_none() {
     let out = |id| TrackEntry {
         strip: Strip {
@@ -491,6 +528,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
         Role::Click(_) => CLICK,
         Role::Meter(_) | Role::MasterMeter => METER,
         Role::MidiInput(_) => LIVE,
+        Role::Input(_) => PLAYER_AUDIO,
         Role::ClockOut => CLOCK_OUT,
         Role::MidiOutput(_) => MIDI_IN,
         Role::LightingOutlet | Role::VideoOutlet(_) => return None,

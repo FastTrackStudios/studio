@@ -3648,6 +3648,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-input"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
+ "transport",
+]
+
+[[package]]
 name = "device-settings"
 version = "0.1.0"
 dependencies = [
@@ -15793,6 +15805,7 @@ dependencies = [
  "control-surface",
  "delay",
  "delay-engine",
+ "device-input",
  "device-settings",
  "device-settings-file",
  "divan",
