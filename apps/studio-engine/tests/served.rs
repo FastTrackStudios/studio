@@ -35,6 +35,7 @@ fn offline() -> (Engine, tempfile::TempDir) {
         setlists: library.path().join("Setlists"),
     });
     engine.open_accounts(std::sync::Arc::new(account_local::LocalAccount::new(None)));
+    engine.open_rooms(&library.path().join("Rooms"));
     // A CLAP host with no folders: the plug-in host's actions are served,
     // and refused by its own rules.
     engine.host_plugins(Vec::new());
@@ -93,8 +94,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("listen.read_live_taps", "tap points in the graph (render engine: live taps while playing)"),
     ("video_capture", "a video capture device"),
     ("streaming", "a media streaming store"),
-    ("room", "a rooms store"),
-    ("read.get_rooms", "a rooms store"),
     // The performer is a set player too; until it's served as one,
     // perform.* is the way in.
     ("set_playback", "a set player (the setlist's)"),

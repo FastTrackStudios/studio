@@ -13711,10 +13711,37 @@ dependencies = [
 name = "room"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "room-conformance"
+version = "0.1.0"
+dependencies = [
+ "room",
+]
+
+[[package]]
+name = "room-fake"
+version = "0.1.0"
+dependencies = [
+ "room",
+ "room-conformance",
+]
+
+[[package]]
+name = "room-files"
+version = "0.1.0"
+dependencies = [
+ "room",
+ "room-conformance",
+ "session-text",
+ "styx-tree",
+ "tempfile",
 ]
 
 [[package]]
@@ -15850,6 +15877,8 @@ dependencies = [
  "reverb",
  "reverb-dsp",
  "reverb-engine",
+ "room",
+ "room-files",
  "routing",
  "rpp",
  "rpp-to-project",

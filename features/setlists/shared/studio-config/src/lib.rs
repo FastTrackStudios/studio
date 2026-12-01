@@ -5,7 +5,8 @@
 //! In order, each overriding the one before:
 //!
 //! 1. The defaults: `<data dir>/studio/Songs`, `<data dir>/studio/Setlists`,
-//!    `<data dir>/studio/Presets` (the user's presets) and
+//!    `<data dir>/studio/Presets` (the user's presets),
+//!    `<data dir>/studio/Rooms` (the rooms, one file each) and
 //!    `<data dir>/studio/Factory Presets` (the presets shipped, read only);
 //!    the device's settings in `<config dir>/studio/device.styx`
 //!    (the platform's data directory: `~/.local/share` on Linux,
@@ -18,6 +19,7 @@
 //!    songs "~/Drive/Studio/Songs"
 //!    setlists "~/Drive/Studio/Setlists"
 //!    presets "~/Drive/Studio/Presets"
+//!    rooms "~/Drive/Studio/Rooms"
 //!    factory_presets "/Applications/Studio.app/Contents/Resources/Presets"
 //!    device_settings "device.styx"
 //!    person "Cody Wright"
@@ -27,6 +29,7 @@
 //!    folder. Point them anywhere: a synced folder, a USB stick, a bare
 //!    directory. Studio only reads and writes files there.
 //! 3. The environment: `STUDIO_SONGS`, `STUDIO_SETLISTS`, `STUDIO_PRESETS`,
+//!    `STUDIO_ROOMS`,
 //!    `STUDIO_PERSON`.
 //!
 //! Where CLAP plug-ins are looked for ([`Config::plugin_folders`]) is
@@ -49,6 +52,7 @@ pub const ENV_SONGS: &str = "STUDIO_SONGS";
 pub const ENV_SETLISTS: &str = "STUDIO_SETLISTS";
 pub const ENV_PERSON: &str = "STUDIO_PERSON";
 pub const ENV_PRESETS: &str = "STUDIO_PRESETS";
+pub const ENV_ROOMS: &str = "STUDIO_ROOMS";
 pub const ENV_PLUGIN_FOLDERS: &str = "STUDIO_PLUGIN_FOLDERS";
 
 /// Where the songs and setlists are, and the local person's name.
@@ -60,6 +64,8 @@ pub struct Config {
     pub presets: PathBuf,
     /// The presets shipped with the app: read, never written.
     pub factory_presets: Option<PathBuf>,
+    /// The rooms: one plain file a room (`room-files`).
+    pub rooms: PathBuf,
     /// This machine's own settings (key bindings, stop behaviour,
     /// render-ahead, the output): one file.
     pub device_settings: Option<PathBuf>,
@@ -111,6 +117,7 @@ pub fn load(
         songs: data.as_ref().map(|dir| dir.join("Songs")).unwrap_or_default(),
         setlists: data.as_ref().map(|dir| dir.join("Setlists")).unwrap_or_default(),
         presets: data.as_ref().map(|dir| dir.join("Presets")).unwrap_or_default(),
+        rooms: data.as_ref().map(|dir| dir.join("Rooms")).unwrap_or_default(),
         factory_presets: data.as_ref().map(|dir| dir.join("Factory Presets")),
         device_settings: platform.config_dir.as_ref().map(|dir| dir.join("studio").join("device.styx")),
         person: None,
@@ -151,6 +158,9 @@ pub fn load(
     }
     if let Some(presets) = env(ENV_PRESETS) {
         config.presets = expand(&presets, &base, platform);
+    }
+    if let Some(rooms) = env(ENV_ROOMS) {
+        config.rooms = expand(&rooms, &base, platform);
     }
     if let Some(person) = env(ENV_PERSON).filter(|name| !name.trim().is_empty()) {
         config.person = Some(person);
@@ -255,6 +265,7 @@ fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) 
             "songs" => config.songs = expand(&value, &base, platform),
             "setlists" => config.setlists = expand(&value, &base, platform),
             "presets" => config.presets = expand(&value, &base, platform),
+            "rooms" => config.rooms = expand(&value, &base, platform),
             "factory_presets" => config.factory_presets = Some(expand(&value, &base, platform)),
             "device_settings" => config.device_settings = Some(expand(&value, &base, platform)),
             "person" => config.person = Some(value).filter(|name| !name.trim().is_empty()),
@@ -262,7 +273,7 @@ fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) 
             other => {
                 return Err(refused(
                     entry.key.span,
-                    format!("there's no setting called `{other}` (songs, setlists, presets, factory_presets, device_settings, person, plugin_folders)"),
+                    format!("there's no setting called `{other}` (songs, setlists, presets, rooms, factory_presets, device_settings, person, plugin_folders)"),
                 ));
             }
         }

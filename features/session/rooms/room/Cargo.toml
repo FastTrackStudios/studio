@@ -10,6 +10,7 @@ description = "Rooms: an organization's lasting place to play together, its one 
 kind = "contract"
 
 [dependencies]
+architect.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

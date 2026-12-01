@@ -253,6 +253,9 @@ reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
 reverb-engine = { path = "features/dsp/reverb/reverb-engine" }
 reverb-view = { path = "features/dsp/reverb/reverb-view" }
 room = { path = "features/session/rooms/room" }
+room-conformance = { path = "features/session/rooms/room-conformance" }
+room-fake = { path = "features/session/rooms/room-fake" }
+room-files = { path = "features/session/rooms/room-files" }
 routing = { path = "features/project/routing/routing" }
 rpp = { path = "features/project/import/rpp" }
 rpp-to-project = { path = "features/project/import/rpp-to-project" }

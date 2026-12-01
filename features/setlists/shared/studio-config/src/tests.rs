@@ -111,3 +111,19 @@ fn plugins_are_looked_for_where_configured_then_clap_path_then_the_platforms_fol
         assert_eq!(standard[0], PathBuf::from("/home/me/Library/Audio/Plug-Ins/CLAP"), "~ is the home folder");
     }
 }
+
+#[test]
+fn the_rooms_are_kept_under_the_data_folder_or_where_the_file_or_environment_says() {
+    let platform = Platform {
+        config_dir: Some("/home/sam/.config".into()),
+        data_dir: Some("/home/sam/.local/share".into()),
+        home_dir: Some("/home/sam".into()),
+    };
+    let none = |_: &std::path::Path| Ok(None);
+    let config = load(&|_| None, &platform, &none).expect("the defaults");
+    assert_eq!(config.rooms, std::path::PathBuf::from("/home/sam/.local/share/studio/Rooms"));
+    let file = |_: &std::path::Path| Ok(Some("version 1\nrooms \"~/Band/Rooms\"\n".to_owned()));
+    assert_eq!(load(&|_| None, &platform, &file).expect("the file").rooms, std::path::PathBuf::from("/home/sam/Band/Rooms"));
+    let env = |name: &str| (name == ENV_ROOMS).then(|| "/mnt/usb/Rooms".to_owned());
+    assert_eq!(load(&env, &platform, &file).expect("the environment").rooms, std::path::PathBuf::from("/mnt/usb/Rooms"));
+}

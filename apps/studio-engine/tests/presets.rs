@@ -34,6 +34,7 @@ fn engine(dir: &std::path::Path) -> Engine {
         songs: dir.join("Songs"),
         setlists: dir.join("Setlists"),
         presets: dir.join("Presets"),
+        rooms: dir.join("Rooms"),
         factory_presets: Some(dir.join("Factory")),
         device_settings: None,
         person: None,

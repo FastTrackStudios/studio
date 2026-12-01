@@ -72,6 +72,7 @@ use plugin_host::{InstanceId, PluginHost, Reloading as _};
 use project_graph::{Makes, Plays, Role};
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
+use room::RoomStore as _;
 use session::SessionHost as _;
 use session_history::{Opened, SessionError, SessionHistory};
 use set_performance::Performer;
@@ -240,6 +241,8 @@ pub struct Engine {
     /// Who one is (signed in or not), as the app hands it over
     /// ([`Engine::open_accounts`]): the app's, not made here.
     accounts: Mutex<Option<account::AccountsRef>>,
+    /// The rooms, once the app says where they're kept ([`Engine::open_rooms`]).
+    rooms: Mutex<Option<room::RoomStoreRef>>,
     /// The engine's part in its session (`session-host`): its document on
     /// a carrier, who is here, the sync lock and the connection. The frame
     /// loop (`apps/studio`'s hub) drives this handle; the dispatch serves
@@ -641,6 +644,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         device: Mutex::new(device),
         setlists: Mutex::new(None),
         accounts: Mutex::new(None),
+        rooms: Mutex::new(None),
         session_service: Arc::new(Traced(session_host.clone())),
         session_host,
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
@@ -1385,6 +1389,10 @@ impl Engine {
             // A track's effects and an effect's parameters listed, and a
             // rebuilt bundle reloaded under its instances.
             Action::PluginQuery(query) => self.plugin_query(query).map(|listed| listed.map(Some)).unwrap_or_else(|| Err(not_served())),
+            // The rooms: plain files in the configured folder, once the app
+            // said where (`open_library`).
+            Action::Room(act) => self.rooms().ok_or_else(not_served).and_then(|rooms| rooms.execute(act.clone()).map(|()| None).map_err(Refusal::Room)),
+            Action::Read(ReadAction::GetRooms) => self.rooms().ok_or_else(not_served).map(|rooms| answer(serde_json::to_value(rooms.rooms()))),
             // Who is here, the lock and the connection: the session host's.
             Action::Session(act) => self.session_service.act(request.by, act.clone()).map(|()| None).map_err(Refusal::Session),
             Action::Sync(act) => self.session_service.sync(*act).map(|()| None).map_err(Refusal::Sync),
@@ -1405,19 +1413,15 @@ impl Engine {
             // A block's offline analysis waits on signal-dsp's offline renderer.
             | Action::Analysis(_)
             | Action::ProjectExport(_)
-            // Services the engine doesn't hold yet (rooms, streaming,
-            // plug-in reloading, jobs), a window's (workspace, docks,
-            // windows, the arrangement's page), and reads that need them.
-            | Action::Room(_)
+            // Services the engine doesn't hold yet (streaming), a window's
+            // (workspace, docks, windows, the arrangement's page), and reads
+            // that need them.
             | Action::Streaming(_)
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
-            | Action::Read(
-                ReadAction::GetRooms
-                | ReadAction::ResolveSpan { .. },
-            ) => Err(Refusal::Action(ActionError::NotServed {
+            | Action::Read(ReadAction::ResolveSpan { .. }) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
             // What the render engine doesn't do yet (each with its reason there).
@@ -1580,8 +1584,18 @@ impl Engine {
         }
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());
+        self.open_rooms(&config.rooms);
         self.host_plugins(config.plugin_folders.clone());
         accounts
+    }
+
+    /// Keep the rooms as files in `folder` (`room-files`). Replaces any before.
+    pub fn open_rooms(&self, folder: &std::path::Path) {
+        *self.rooms.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Traced(room_files::RoomFiles::new(folder))));
+    }
+
+    fn rooms(&self) -> Option<room::RoomStoreRef> {
+        self.rooms.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Host CLAP plug-ins (`clap-host`) found in `folders` (the app's

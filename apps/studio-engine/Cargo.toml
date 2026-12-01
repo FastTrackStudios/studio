@@ -149,6 +149,9 @@ transport-link.workspace = true
 midi-sync.workspace = true
 # The engine's part in its session (and a window's): the one assembly that names it.
 session-host.workspace = true
+# The rooms, as plain files in the configured folder.
+room.workspace = true
+room-files.workspace = true
 carrier.workspace = true
 rtrb.workspace = true
 session-text.workspace = true
