@@ -122,8 +122,8 @@ const AS_OPENED: Set = Set {
         ),
         (
             "drum-kit",
-            "as prepared (-37.1 dBFS on the first kick only: the old render's start, before its gates had heard anything); and \
-             the guide's clicks and counts old Studio played a frame early (120 bpm in 4/4, as arrangements')",
+            "as prepared (-37.1 dBFS on the first kick only: at the old render's start its kick Room reverb was still ramping from its saved state's Mix 50% to the template's 100%, so the dry kick leaked through it for about 20 ms'); and the guide's clicks and counts old Studio played a frame early (120 bpm \
+             in 4/4, as arrangements')",
         ),
         (
             "markers-only",
@@ -144,8 +144,8 @@ const AS_OPENED: Set = Set {
             "Waltz",
             "as prepared: the old render's delay compensation primed at 0 learned the pitch returns' 2048 frames a block late, so \
              from 0.085 s everything it played, its guide's clicks included, is 2048 frames late against ours (a fault not \
-             reproduced); the clicks now make that the loudest difference (-5.06 dBFS); and its clicks and count old Studio \
-             played a frame early",
+             reproduced), and its Verb Long return is 1.2 dB louder with a longer tail; the clicks now make the lateness the \
+             loudest difference (-5.06 dBFS); and its clicks and count old Studio played a frame early",
         ),
     ],
 };
@@ -172,11 +172,14 @@ const AS_OPENED_OLD_PLACEMENT: Set = Set {
     old_placement: true,
     pass: "matches with the old placement reproduced",
     expected_to_fail: &[
-        ("drum-kit", "as prepared (-37.1 dBFS on the first kick only: the old render's start, before its gates had heard anything)"),
+        (
+            "drum-kit",
+            "as prepared (-37.1 dBFS on the first kick only: at the old render's start its kick Room reverb was still ramping from its saved state's Mix 50% to the template's 100%, so the dry kick leaked through it for about 20 ms)",
+        ),
         (
             "Waltz",
             "as prepared: the old render's late delay compensation (everything from 0.085 s 2048 frames late, its clicks included), \
-             a fault not reproduced",
+             a fault not reproduced; and its Verb Long return 1.2 dB louder with a longer tail, in the old plug-in's layer",
         ),
     ],
 };
@@ -218,11 +221,17 @@ const PREPARED: Set = Set {
         ),
         (
             "drum-kit",
-            "-37.1 dBFS, on the first kick only (its first 7 ms, the old 0.2 dB louder: the old render's start, before its gates had heard anything); every later hit, the snare's Plate tails included, agrees to about -48 dBFS now that a synced reverb follows the tempo",
+            "-37.1 dBFS, on the first kick only, and not its gates: the kick's Room return (FTS Reverb, Room, Mix 100%, its fader \
+             -23 dB). Muted on both sides, the first 2,000 frames agree to -77.5 dBFS. At the old render's start its Room still \
+             held its saved state's Mix 50% and was ramping to 100% (the reverb chain's 5 ms mix smoother): the dry kick leaked \
+             through it at -12.5 dB before the fader (0.24), halving about every 190 frames, gone by about 1,000 (20 ms); so the \
+             old Room reads +10.7 dB in its first 2 ms and 3.5 to 4.6 dB under ours at 8 to 12 ms, about 0.15 dB of the whole \
+             kick. Ours is the template's 100% from its first frame. Every later hit, the snare's Plate tails included, agrees \
+             to about -48 dBFS now that a synced reverb follows the tempo",
         ),
         (
             "Waltz",
-            "-12.0 dBFS: the old render's start: it primed its delay compensation at 0 (its answer's latency: 0), learned the pitch returns' 2048 frames a block late, and moved its lines then: a hole from frame 2176 to 4096 (0.045 to 0.085 s), the song 2048 frames late after it, never lined up. Ours is lined up from the start. Moved 2048 frames to meet it, from 0.1 s: -29.1 dBFS, the dry sound and the Slap, Verb Short and Oct- returns each within 0.5 dB of the old in a least-squares fit; the Verb Long return isn't (it fits at -1.39: inverted and 2.8 dB louder; refitting it alone takes the residual from -18.3 to -29.5 dB of the old's energy)",
+            "-12.0 dBFS: the old render's start: it primed its delay compensation at 0 (its answer's latency: 0), learned the pitch returns' 2048 frames a block late, and moved its lines then: a hole from frame 2176 to 4096 (0.045 to 0.085 s), the song 2048 frames late after it, never lined up. Ours is lined up from the start. Moved 2048 frames to meet it, from 0.1 s: -29.1 dBFS, the dry sound and the Slap, Verb Short and Oct- returns each within 0.5 dB of the old in a least-squares fit. The Verb Long return differs: isolated exactly (the old engine rendered again with it muted, its full render byte-identical to the reference), the old one is 1.2 dB louder from 1 s on (-42.0 against -43.2 dB), correlates 0.91 with ours (Verb Short 0.995), its sides at -0.09 where ours are at +0.12: as if its Concert Hall rang about 5.5 s where the template sets 3.5 s (ours measures 3.46 s). Its settings, its send and the reverb's code are the same (old Studio's hall and FDN code renders here byte for byte as ours), so the longer tail is in the old plug-in's layer, not found. (An earlier fit read it as inverted and 2.8 dB louder: on a sung tone the fit took up other returns' differences.)",
         ),
     ],
 };
