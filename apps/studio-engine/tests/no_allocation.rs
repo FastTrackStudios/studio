@@ -34,7 +34,9 @@ use std::{
 };
 
 use audio::Audio;
-use fx_chain::{EffectId, ParamValue, Slot, SlotId};
+use std::collections::BTreeMap;
+
+use signal::Block as Effect;
 use midi::{Midi, MidiEvent};
 use parameters::{Parameter, Steps, Unit};
 use processor::{Format, Rig};
@@ -160,6 +162,18 @@ fn values_of(parameter: &Parameter) -> Vec<f64> {
 /// model) alone, then every parameter at each of its values, under the
 /// modes in turn, eight sets each (a new mode's rebuild meets parameter
 /// changes; a mic model's load takes a second, so not every set).
+/// One numbered value: a parameter's place, and its position.
+#[derive(Debug, Clone, Copy)]
+struct ParamValue {
+    index: u32,
+    value: f64,
+}
+
+/// A list of values as a block holds them: by number, as text.
+fn values(list: &[ParamValue]) -> BTreeMap<String, f64> {
+    list.iter().map(|value| (value.index.to_string(), value.value)).collect()
+}
+
 fn sweep(parameters: Option<&[Parameter]>) -> Vec<Vec<ParamValue>> {
     let value = |index: usize, value: f64| ParamValue { index: index as u32, value };
     let Some(parameters) = parameters else {
@@ -278,11 +292,9 @@ fn feed(rig: &mut Rig, start: u64) {
 /// Sweep `name`: `None` when nothing allocated on this thread, else the call site.
 fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
     let parameters = parameters_of(name)?;
-    let lists = sweep(parameters.as_deref());
-    let slot = Slot {
-        state: files.state(name),
-        ..Slot::new(SlotId(1), EffectId::new(format!("fts:{name}")), name)
-    };
+    let lists: Vec<BTreeMap<String, f64>> = sweep(parameters.as_deref()).iter().map(|list| values(list)).collect();
+    let mut slot = Effect::signal("1", name);
+    slot.state = files.state(name);
     let making = Making {
         rate: RATE,
         max_frames: FRAMES,
@@ -308,7 +320,7 @@ fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
             for list in lists.iter().rev() {
                 set(list);
             }
-            set(&[]);
+            set(&BTreeMap::new());
             done.store(true, Ordering::Release);
         })
     };

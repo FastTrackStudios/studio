@@ -81,7 +81,12 @@
 
 use audio::Audio;
 use dmx::Dmx;
-use fx_chain::{Chain, Slot, SlotId};
+pub mod effects;
+
+use effect_chains::Owner as Chain;
+use signal::Block;
+
+pub use effects::Effect;
 use graph::Description;
 use midi::Midi;
 use mixer::Pass;
@@ -116,8 +121,8 @@ pub enum Role {
     /// What leads MIDI clock and timecode to the MIDI outputs, from the
     /// transport's timeline. Never described here: the engine adds it.
     ClockOut,
-    /// An effect in a chain.
-    Effect(SlotId),
+    /// An effect: a block of a plain chain, or a whole chain ([`effects`]).
+    Effect(Effect),
     /// A track's MIDI as it leaves the track: what its players make,
     /// merged. What a MIDI output (or a test) reads.
     MidiOutlet(TrackId),
@@ -243,21 +248,22 @@ impl Takes {
 pub struct Makes<'a> {
     /// The kinds of item that have a player, in the order they're made.
     pub players: &'a [Plays],
-    /// What a slot's effect takes in, or `None` to leave the slot out of
-    /// the graph (it's passed by). An engine that can't find an effect
-    /// still puts a node there (one that passes its sound through, shown
-    /// as unavailable), so it says [`Takes::Audio`] rather than `None`.
-    pub effect: &'a dyn Fn(&Slot) -> Option<Takes>,
-    /// Whether a slot's effect puts out MIDI on a `midi` output (a drum
+    /// What an effect node's block takes in ([`effects::Run::block`]), or
+    /// `None` to leave it out of the graph (it's passed by). An engine that
+    /// can't find an effect still puts a node there (one that passes its
+    /// sound through, shown as unavailable), so it says [`Takes::Audio`]
+    /// rather than `None`.
+    pub effect: &'a dyn Fn(&Block) -> Option<Takes>,
+    /// Whether an effect puts out MIDI on a `midi` output (a drum
     /// trigger): it's part of its track's MIDI.
-    pub midi_out: &'a dyn Fn(&Slot) -> bool,
-    /// Whether a slot's effect has a `key` input (a gate's sidechain): a
-    /// send into its track's channels 3 and up goes there.
-    pub key_in: &'a dyn Fn(&Slot) -> bool,
+    pub midi_out: &'a dyn Fn(&Block) -> bool,
+    /// Whether an effect has a `key` input (a gate's sidechain): a send
+    /// into its track's channels 3 and up goes there.
+    pub key_in: &'a dyn Fn(&Block) -> bool,
 }
 
 impl<'a> Makes<'a> {
-    /// No effects: every slot passed by.
+    /// No effects: every one passed by.
     pub const fn players(players: &'a [Plays]) -> Makes<'a> {
         Makes {
             players,
@@ -268,18 +274,23 @@ impl<'a> Makes<'a> {
     }
 }
 
-/// A chain's effects as the graph holds them: the ones that are loaded and
+/// An effect node in the graph: which, what it runs, and what it takes in.
+struct Placed<'s> {
+    id: Effect,
+    block: std::borrow::Cow<'s, Block>,
+    takes: Takes,
+}
+
+/// A chain's effects as the graph holds them ([`effects::of`]): the nodes
 /// the engine puts in the graph, in chain order, with what each takes in.
 /// A bypassed effect stays in the graph (its node fades to its dry sound,
 /// so bypassing never clicks and never changes the chain's latency); an
-/// offline one is left out.
-fn in_graph<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> Vec<(&'s Slot, Takes)> {
-    project
-        .fx
-        .slots(chain)
-        .iter()
-        .filter(|slot| !slot.offline)
-        .filter_map(|slot| (makes.effect)(slot).map(|takes| (slot, takes)))
+/// unloaded one is left out.
+fn in_graph<'s>(project: &'s ProjectState, makes: &Makes<'_>, chain: Chain) -> Vec<Placed<'s>> {
+    let Some(of) = project.effects.chain(chain) else { return Vec::new() };
+    effects::of(of, chain)
+        .into_iter()
+        .filter_map(|(id, run)| (makes.effect)(&run.block).map(|takes| Placed { id, block: run.block, takes }))
         .collect()
 }
 
@@ -308,7 +319,7 @@ pub fn place_taps(
             place
                 .checked_sub(1)
                 .and_then(|n| effects.get(n as usize))
-                .map(|(slot, _)| Role::Effect(slot.id))
+                .map(|placed| Role::Effect(placed.id))
         };
         // What goes into `to`'s sound, as described.
         let into = |description: &Description<Role>, to: Role| -> Vec<(Role, &'static str)> {
@@ -340,11 +351,11 @@ pub fn place_taps(
     }
 }
 
-fn entry(effects: &[(&Slot, Takes)], then: Role) -> Role {
+fn entry(effects: &[Placed<'_>], then: Role) -> Role {
     effects
         .iter()
-        .find(|(_, takes)| takes.audio())
-        .map_or(then, |(slot, _)| Role::Effect(slot.id))
+        .find(|placed| placed.takes.audio())
+        .map_or(then, |placed| Role::Effect(placed.id))
 }
 
 /// Whether a track's player of a kind that `plays` is told to play nothing,
@@ -434,8 +445,8 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         let into = entry(&effects, fader);
         let instrument = effects
             .iter()
-            .find(|(_, takes)| takes.midi())
-            .map(|(slot, _)| Role::Effect(slot.id));
+            .find(|placed| placed.takes.midi())
+            .map(|placed| Role::Effect(placed.id));
         let click = (instrument.is_none() && holds_the_click(project, track.id)).then_some(Role::Click(track.id));
         let mut sources = Vec::new();
         // A track's MIDI from wherever it comes: its outlet, its first
@@ -482,8 +493,8 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
                 .connect(input, "out", into, "in");
         }
         chain(&mut description, &effects, fader);
-        for (slot, _) in effects.iter().filter(|(slot, _)| (makes.midi_out)(slot)) {
-            let effect = Role::Effect(slot.id);
+        for placed in effects.iter().filter(|placed| (makes.midi_out)(&placed.block)) {
+            let effect = Role::Effect(placed.id);
             sources.push((effect, "midi"));
             description.connect(effect, "midi", Role::MidiOutlet(track.id), "in");
         }
@@ -544,7 +555,7 @@ fn destination(project: &ProjectState, makes: &Makes<'_>, send: &Send) -> Option
         routing::Destination::Track { track, channels } => {
             let effects = in_graph(project, makes, Chain::Track(track));
             if channels.start >= 2 {
-                effects.iter().find(|(slot, _)| (makes.key_in)(slot)).map(|(slot, _)| (Role::Effect(slot.id), "key"))
+                effects.iter().find(|placed| (makes.key_in)(&placed.block)).map(|placed| (Role::Effect(placed.id), "key"))
             } else {
                 Some((entry(&effects, Role::Fader(track)), "in"))
             }
@@ -583,7 +594,7 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
             let fader = Role::Fader(track);
             let effects = in_graph(project, makes, Chain::Track(track));
             let into = |node: Role| -> Vec<(Role, &'static str)> {
-                let chain: Vec<Role> = effects.iter().map(|(slot, _)| Role::Effect(slot.id)).collect();
+                let chain: Vec<Role> = effects.iter().map(|placed| Role::Effect(placed.id)).collect();
                 description
                     .connections()
                     .iter()
@@ -611,10 +622,10 @@ fn sends(description: &mut Description<Role>, project: &ProjectState, makes: &Ma
 /// an instrument takes no sound, so it adds its own to what goes on. One
 /// hears the transport's timeline: its automation plays at the
 /// transport's place, and an effect that follows the tempo reads it.
-fn chain(description: &mut Description<Role>, effects: &[(&Slot, Takes)], then: Role) {
+fn chain(description: &mut Description<Role>, effects: &[Placed<'_>], then: Role) {
     let mut pending: Vec<Role> = Vec::new();
-    for (slot, takes) in effects {
-        let node = Role::Effect(slot.id);
+    for Placed { id, takes, .. } in effects {
+        let node = Role::Effect(*id);
         description.node(node);
         description.connect(Role::Transport, "timeline", node, "timeline");
         if takes.audio() {

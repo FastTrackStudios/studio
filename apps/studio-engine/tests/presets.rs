@@ -56,7 +56,7 @@ fn gain(engine: &Engine, value: f64) {
 
 fn gain_now(engine: &Engine) -> f64 {
     let state = engine.project.state();
-    state.effects.chain(fx_chain::Chain::Track(TrackId(1))).and_then(|c| c.layer("Main")).and_then(|l| l.block("7")).map(|b| b.params["gain"]).unwrap()
+    state.effects.chain(effect_chains::Owner::Track(TrackId(1))).and_then(|c| c.layer("Main")).and_then(|l| l.block("7")).map(|b| b.params["gain"]).unwrap()
 }
 
 #[test]

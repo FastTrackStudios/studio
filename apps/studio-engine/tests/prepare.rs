@@ -116,7 +116,6 @@ fn preparing_is_one_step_and_one_undo_takes_it_back() {
     assert_eq!(undone.mixer, before.mixer);
     assert_eq!(undone.routing, before.routing);
     assert_eq!(undone.effects, before.effects);
-    assert_eq!(undone.fx, before.fx);
     assert_eq!(undone.items, before.items);
 }
 

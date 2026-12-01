@@ -104,10 +104,9 @@ dmx-outlet.workspace = true
 dmx-out.workspace = true
 dmx-artnet.workspace = true
 click-instrument.workspace = true
-# Effects: each slot in its node (bypass, wet, latency-aligned dry), the
+# Effects: each one in its node (bypass, wet, latency-aligned dry), the
 # chains it names, the built-in effects and instruments, and plug-in hosting.
 effect-slot.workspace = true
-fx-chain.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
 # Recording: armed inputs to disk, takes on lanes.
