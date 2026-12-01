@@ -191,8 +191,8 @@ pub struct Screen {
 
 /// How often the Signal panel's taps are read: fifteen times a second.
 const LIVE_EVERY_FRAMES: u64 = 4;
-/// How often the window looks at the engine's presets: twice a second.
-const PRESETS_EVERY_FRAMES: u64 = 30;
+/// How often the window looks at the engine's presets: ten times a second.
+const PRESETS_EVERY_FRAMES: u64 = 6;
 
 /// How often the window looks at the session's media folder: half a second.
 const MEDIA_EVERY_FRAMES: u64 = 30;
@@ -248,7 +248,7 @@ impl Screen {
             media: Signal::new(Vec::new()),
             live: Signal::new(None),
             taps: Rc::default(),
-            presets: Signal::new(signal::Presets::default()),
+            presets: Signal::new(platform.hub.as_ref().map(|hub| hub.borrow().engine().presets()).unwrap_or_default()),
             platform,
         }
     }

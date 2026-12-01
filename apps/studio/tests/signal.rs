@@ -103,3 +103,32 @@ fn a_chain_saved_in_one_window_is_listed_in_anothers() {
     play(&mut room, &mut ana_window, 40);
     assert!(ana_window.html().contains(r#"data-preset-named="My tone""#), "listed in Ana's window");
 }
+
+/// Two windows on the same chain as it's built block by block (each
+/// opening and closing the engine's taps as their copy changes): both keep
+/// their meters, every block heard once it's in.
+#[test]
+fn two_windows_on_one_chain_keep_their_meters_as_it_grows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut room, cody, ana, _chain) = live_room(dir.path());
+    let mut window = Window::open_on(cody.clone(), Some(room.hub.clone()), "Signal");
+    let mut other = Window::open_on(ana, Some(room.hub.clone()), "Signal");
+    let frames = |room: &mut Room, window: &mut Window, other: &mut Window, n: usize| {
+        for _ in 0..n {
+            let mut rendered = Vec::new();
+            room.engine.render_into(4_800, &mut rendered).unwrap();
+            room.pump();
+            window.tick();
+            other.tick();
+        }
+    };
+    for (n, processor) in ["saturation", "delay", "reverb"].into_iter().enumerate() {
+        let block = Block::new((n + 1).to_string(), BlockKind::Signal(processor.into()));
+        run(&cody, Action::Effects(EffectsAction { owner: Owner::Track(GUITAR), action: ChainAction::AddBlock { layer: "Main".into(), block, at: None } })).expect("added");
+        frames(&mut room, &mut window, &mut other, 8);
+        for shown in [&window, &other] {
+            let levels: Vec<Option<f32>> = (0..=n as u32 + 1).map(|place| meter(shown, place)).collect();
+            assert!(levels.iter().all(|db| db.is_some_and(|db| db > -50.0)), "{processor} in: every meter reads the riff in both windows: {levels:?}");
+        }
+    }
+}

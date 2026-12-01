@@ -114,7 +114,7 @@ pub fn room(form: FormFactor) -> Room {
         display,
     };
     match form {
-        FormFactor::Pedal => room(Some(160.0), 350.0, 36.0, 6, true, true),
+        FormFactor::Pedal => room(Some(160.0), 330.0, 34.0, 6, true, false),
         FormFactor::AmpHead => room(Some(380.0), 150.0, 38.0, 8, true, true),
         FormFactor::Rack { units } => {
             let units = f64::from(units.clamp(1, 3));

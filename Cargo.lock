@@ -15312,6 +15312,7 @@ dependencies = [
  "midi-editor-view",
  "mixer-view",
  "showcase-kit",
+ "signal-view",
  "stage-view",
  "telemetry",
  "timeline-view",

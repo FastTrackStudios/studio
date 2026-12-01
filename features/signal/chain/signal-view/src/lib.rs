@@ -128,13 +128,20 @@ pub fn ChainEditor(
     let own_face = move |processor: &str, name: &str, form: FormFactor| matches!(registry_for_view.face_for(processor, name, form), face::Resolved::Own(_));
     let Some(chain) = chains.chain(whose) else {
         return rsx! {
-            div { "data-chain": "none", class: "chain chain-empty", style: "padding:12px; color:#aaa;",
-                "No effects yet."
-                Browser { catalog: catalog.clone(), on_pick: move |id: String| {
-                    if let Some(processor) = catalog.get(&id) && let Some(edit) = edit::add_block(&chains, whose, "Main", processor, None) {
-                        let _ = execute.call(edit);
-                    }
-                } }
+            div { "data-chain": "none", class: "chain chain-empty", style: "display:flex; gap:12px; align-items:flex-start; padding:12px; color:#aaa; font-family:Fira Sans, DejaVu Sans, sans-serif; font-size:11px;",
+                div { style: "flex:1 1 auto; display:flex; flex-direction:column; gap:8px;",
+                    span { style: "font-size:13px;", "No effects yet: add one from the browser, or load a chain preset." }
+                    LiveLine { tapped: true }
+                }
+                div { style: "display:flex; flex-direction:column; gap:8px; width:220px; flex:0 0 220px;",
+                    // A chain preset loads into an empty chain too.
+                    PresetList { presets: presets.iter().filter(|preset| preset.level == "chain").cloned().collect::<Vec<_>>(), whose, focus, execute }
+                    Browser { catalog: catalog.clone(), on_pick: move |id: String| {
+                        if let Some(processor) = catalog.get(&id) && let Some(edit) = edit::add_block(&chains, whose, "Main", processor, None) {
+                            let _ = execute.call(edit);
+                        }
+                    } }
+                }
             }
         };
     };
@@ -169,16 +176,16 @@ pub fn ChainEditor(
                 }
             }
             div { style: "display:flex; flex-direction:column; gap:8px; width:220px; flex:0 0 220px;",
-                Browser { catalog: catalog.clone(), on_pick: pick }
+                PresetList { presets: presets.clone(), whose, focus, execute }
                 button {
                     "data-replace": if focus.read().replace { "on" } else { "off" },
                     onclick: move |_| focus.with_mut(|focus| focus.replace = !focus.replace),
                     if focus.read().replace { "Replacing the selected block" } else { "Adding to the selected lane" }
                 }
-                PresetList { presets: presets.clone(), whose, focus, execute }
+                Browser { catalog: catalog.clone(), on_pick: pick }
             }
             if panel && let Some((layer, block)) = selected {
-                div { "data-selected": "{block.id}", style: "flex:0 0 auto; border-left:1px solid #333; padding-left:12px;",
+                div { "data-selected": "{block.id}", "data-signal-selected": "{block.name}", style: "flex:0 0 auto; border-left:1px solid #333; padding-left:12px;",
                     // Keyed by processor: another processor's face is mounted
                     // afresh, not diffed into the last one's.
                     BlockFace { key: "{block.processor}", whose, layer, block: block.clone(), registry: registry.clone(), form: FormFactor::Panel, focus, execute }
@@ -450,15 +457,20 @@ fn BlockFace(whose: ChainOwner, layer: String, block: BlockView, registry: Regis
 
 #[component]
 fn Browser(catalog: Catalog, on_pick: EventHandler<String>) -> Element {
+    let chip = "padding:1px 6px; border:1px solid #3a3a42; border-radius:9px; font-size:11px;";
     rsx! {
-        div { "data-browser": "", style: "display:flex; flex-direction:column; gap:2px; border:1px solid #333; border-radius:6px; padding:6px; max-height:420px; overflow:auto;",
+        div { "data-browser": "", style: "display:flex; flex-direction:column; gap:4px; border:1px solid #333; border-radius:6px; padding:6px;",
             div { style: "color:#888;", "Built in" }
-            for processor in catalog.built_in().cloned().collect::<Vec<_>>() {
-                button { key: "{processor.id}", "data-pick": "{processor.id}", onclick: move |_| on_pick.call(processor.id.clone()), "+ {processor.name}" }
+            div { style: "display:flex; flex-wrap:wrap; gap:3px;",
+                for processor in catalog.built_in().cloned().collect::<Vec<_>>() {
+                    button { key: "{processor.id}", "data-pick": "{processor.id}", style: "{chip}", onclick: move |_| on_pick.call(processor.id.clone()), "+ {processor.name}" }
+                }
             }
             div { style: "color:#888; margin-top:4px;", "Hosted" }
-            for processor in catalog.hosted().cloned().collect::<Vec<_>>() {
-                button { "data-pick": "{processor.id}", onclick: move |_| on_pick.call(processor.id.clone()), "+ {processor.name}" }
+            div { style: "display:flex; flex-wrap:wrap; gap:3px;",
+                for processor in catalog.hosted().cloned().collect::<Vec<_>>() {
+                    button { "data-pick": "{processor.id}", style: "{chip}", onclick: move |_| on_pick.call(processor.id.clone()), "+ {processor.name}" }
+                }
             }
         }
     }
@@ -469,6 +481,7 @@ fn PresetList(presets: Vec<PresetEntry>, whose: ChainOwner, focus: Signal<Focus>
     rsx! {
         div { "data-presets": "", style: "display:flex; flex-direction:column; gap:2px; border:1px solid #333; border-radius:6px; padding:6px;",
             div { style: "color:#888;", "Presets" }
+            if presets.is_empty() { div { style: "color:#666;", "None saved yet" } }
             for preset in presets {
                 button { key: "{preset.id}", "data-load-preset": "{preset.id}", "data-preset-named": "{preset.name}",
                     onclick: move |_| {

@@ -41,21 +41,32 @@ impl Taps {
     }
 
     /// Open and close taps so they're on what's wanted, then read them.
+    /// Only the points no longer wanted are closed and only new ones
+    /// opened (another window may be reading the same points); one that
+    /// reads as not open (closed by another window) is opened again.
     pub fn follow(&mut self, engine: &Engine, project: &ProjectState) -> Option<signal_view::Live> {
         if self.open != self.wanted {
-            for point in self.open.map(points).unwrap_or_default() {
-                engine.listening.close_live_tap(point);
+            let (before, after) = (self.open.map(points).unwrap_or_default(), self.wanted.map(points).unwrap_or_default());
+            for point in before.iter().filter(|point| !after.contains(point)) {
+                engine.listening.close_live_tap(point.clone());
             }
-            for point in self.wanted.map(points).unwrap_or_default() {
+            for point in after.iter().filter(|point| !before.contains(point)) {
                 // A track that's gone between frames: nothing to tap, said by the empty meter.
-                let _ = engine.listening.open_live_tap(point, Some(1.0));
+                let _ = engine.listening.open_live_tap(point.clone(), Some(1.0));
             }
             self.open = self.wanted;
         }
         let shown = self.open?;
         let readings: Vec<Option<render::Figures>> = points(shown)
             .into_iter()
-            .map(|point| engine.listening.read_live_taps(ReadTaps { point: Some(point), seconds: Some(READ_SECONDS) }).into_iter().next().and_then(|read| read.figures))
+            .map(|point| match engine.listening.read_live_taps(ReadTaps { point: Some(point.clone()), seconds: Some(READ_SECONDS) }).into_iter().next() {
+                Some(read) => read.figures,
+                None => {
+                    // Not open: closed by another window. Open again, read next time.
+                    let _ = engine.listening.open_live_tap(point, Some(1.0));
+                    None
+                }
+            })
             .collect();
         let levels = readings.iter().map(|figures| figures.as_ref().map_or(-120.0, |figures| figures.rms_dbfs.max(-120.0) as f32)).collect();
         let spectrum = readings.last().cloned().flatten().map(|figures| figures.bands_db.iter().map(|db| (*db).max(-120.0) as f32).collect()).unwrap_or_default();

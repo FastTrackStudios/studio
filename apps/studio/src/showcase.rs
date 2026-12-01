@@ -63,6 +63,7 @@ pub fn vocabulary() -> Vocabulary {
         .with_pairs("cue editor", lighting_item_view::POINTING)
         .with_pairs("mixer", mixer_view::POINTING)
         .with_pairs("midi editor", midi_editor_view::POINTING)
+        .with_pairs("signal", signal_view::POINTING)
 }
 
 /// One client's window.
@@ -113,6 +114,7 @@ pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
     }
     use project::Project as _;
     engine.project.execute_all(opens.building_actions()).map_err(|why| format!("the project didn't open: {why}"))?;
+    live(&engine, opens, &folder)?;
     // Its tracks coloured by their names, as the engine colours a rename.
     engine.colour_by_names().map_err(|why| format!("the tracks weren't coloured: {why}"))?;
     // Every file's peaks built before the first frame (a build reads the file
@@ -121,6 +123,37 @@ pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
         media::PeakStore::build(&*engine.peaks, media::MediaId(file.clone())).map_err(|why| format!("{file}'s peaks: {why}"))?;
     }
     Ok(Arc::new(engine))
+}
+
+/// A project with a track hearing its input always (the `live` fixture's
+/// guitar): the engine's inputs hear the made-up riff in place of the
+/// loopback, the made-up capture and cabinet are put in the session's
+/// `media/live/`, and the preset library starts with them as the chain
+/// preset "Clean rig" (saved from that track's chain, then the chain
+/// cleared again), so a chain is built from empty and the rig loaded.
+fn live(engine: &Engine, opens: &project::ProjectState, folder: &std::path::Path) -> Result<(), String> {
+    use project::Project as _;
+    let Some(track) = opens.tracks.all().iter().map(|track| track.id).find(|id| {
+        let strip = opens.mixer.strip(*id);
+        strip.armed && strip.monitoring == mixer::Monitoring::On && matches!(strip.input, Some(mixer::Input::Audio { .. }))
+    }) else {
+        return Ok(());
+    };
+    let rate = engine.config.rate.hz();
+    engine.play_at_inputs(view_fixtures::live::guitar(rate)).map_err(|why| why.to_string())?;
+    let files = folder.join("media/live");
+    std::fs::create_dir_all(&files).map_err(|why| why.to_string())?;
+    let (capture, cabinet) = (files.join("clean.nam"), files.join("2x12.wav"));
+    std::fs::write(&capture, view_fixtures::live::capture(rate)).map_err(|why| why.to_string())?;
+    std::fs::write(&cabinet, view_fixtures::live::cabinet(rate)).map_err(|why| why.to_string())?;
+    let owner = effect_chains::Owner::Track(track);
+    let replace = |chain| project::ProjectAction::Effects(effect_chains::EffectsAction { owner, action: signal::ChainAction::ReplaceChain { chain } });
+    let rig = view_fixtures::live::clean_rig(&capture.display().to_string(), &cabinet.display().to_string());
+    engine.project.execute(replace(rig)).map_err(|why| why.to_string())?;
+    let save = signal::PresetAction::SaveChainPreset { id: signal::PresetId::new("clean-rig"), name: "Clean rig".into(), owner: signal::Owner::Track(track.0) };
+    engine.run(Request { by: session::Author::LOCAL, action: Action::Presets(save) }).map_err(|why| format!("the rig wasn't kept: {why}"))?;
+    engine.project.execute(replace(effect_chains::new_chain(owner))).map_err(|why| why.to_string())?;
+    Ok(())
 }
 
 /// A new, empty folder for one showcase run's session: under
@@ -343,14 +376,20 @@ impl Window for ShowWindow {
                     .collect::<Vec<_>>()
             ),
             // The view, and the room's state the window shows: the transport's
-            // buttons (playing, looping, recording, armed).
-            // and the cue taken by hand, as the cue editor shows it.
+            // buttons (playing, looping, recording, armed), the cue taken by
+            // hand as the cue editor shows it, the block the chain editor
+            // has open and the presets it lists (the engine's library).
             format!(
                 "{:?}{:?}{:?}{:?}",
                 timeline.view,
                 studio.workspace().active().map(|set| &set.name),
                 self.handles.transport.peek(),
-                self.screen.tree().elements.iter().filter_map(|e| e.attr("data-hand-cue").map(str::to_owned)).collect::<Vec<_>>()
+                self.screen
+                    .tree()
+                    .elements
+                    .iter()
+                    .filter_map(|e| e.attr("data-hand-cue").or_else(|| e.attr("data-signal-selected")).or_else(|| e.attr("data-preset-named")).map(str::to_owned))
+                    .collect::<Vec<_>>()
             ),
         ]
     }
