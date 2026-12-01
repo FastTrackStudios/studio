@@ -1,0 +1,19 @@
+[package]
+name = "video-outlet"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A track's video outlet: the frames it was sent, each stamped with its clock frame, for a display to show the one in effect at what is heard now"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+video.workspace = true
+processor.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true
