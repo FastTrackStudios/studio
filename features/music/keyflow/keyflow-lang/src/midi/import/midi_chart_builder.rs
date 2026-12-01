@@ -766,12 +766,24 @@ fn detect_chords_from_notes(midi: &MidiFile, config: &MidiChartConfig, swing: Op
         })
         .collect();
 
+    chords_of(&keyflow_notes, ppq, config.key_root.as_deref())
+}
+
+/// The chords `notes` sound (their times in ticks at `ppq` to a quarter),
+/// as a chart is built from MIDI: two or more notes sounding together make
+/// a chord, one shorter than half a sixteenth is passed over (an arpeggio's
+/// fragment), the same chord again continues it
+/// (`detect_chords_from_midi_notes`, old Studio's port of Lil Chordbox);
+/// respelled for the major key `key_root` names, when one does, and to the
+/// readable spellings (`Ebm`, not `D#m`). Each chord's symbol is its
+/// `chord.normalized`.
+pub fn chords_of(notes: &[KeyflowMidiNote], ppq: u32, key_root: Option<&str>) -> Vec<DetectedChord> {
     let sixteenth = (ppq / 4) as i64;
     let min_duration = sixteenth / 2; // ~120 ticks - catches staccato hits
-    let mut detected = detect_chords_from_midi_notes(&keyflow_notes, min_duration);
+    let mut detected = detect_chords_from_midi_notes(notes, min_duration);
 
     // Respell chords to target key if provided
-    if let Some(ref key_root) = config.key_root
+    if let Some(key_root) = key_root
         && let Some(note) = MusicalNote::from_string(key_root)
     {
         let key_spelling = KeySpelling::major(&note);

@@ -16,6 +16,18 @@
 //!   bar slashes, a meter change written where the tempo map has one.
 //!   Its bars are the tempo map's, so they keep step with the song.
 //!
+//! - **Derived from the song's MIDI**: the generated chart's bars hold
+//!   the chords the song's notes sound ([`Heard`]: its parts, or a chord
+//!   track), detected as old Studio's MIDI importer detected them
+//!   (`keyflow_lang::midi::import::chords_of`: two or more notes sounding
+//!   together, old Studio's port of Lil Chordbox; at `6985ad98f` it served
+//!   the MIDI editor's harmony view and charting a MIDI file, not a
+//!   session), spelt in the song's key, which its header names. A bar
+//!   writes the chords starting in it, in order; one where none starts
+//!   writes the chord still sounding; one with none, slashes. It's chords
+//!   per bar: where in the bar each starts isn't written (Keyflow shares
+//!   a bar evenly).
+//!
 //! A written chart that doesn't parse, or has no sections, shows the
 //! generated one ([`shown`]), as old Studio showed the generated chart for
 //! a `.kf` that didn't fit (and refused one with no sections).
@@ -25,6 +37,9 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+
+use chord_chart::chord::{DetectedChord, MidiNote};
+use song_key::Key;
 
 use chord_chart::sections::SectionType;
 use keyflow_lang::text::bar_times::{BarClock, DEFAULT_BPM, bar_times};
@@ -52,15 +67,66 @@ impl Read {
     }
 }
 
+/// A note the song sounds, on the project's beats (quarter notes).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Heard {
+    pub start: f64,
+    pub end: f64,
+    pub pitch: u8,
+    pub velocity: u8,
+}
+
+/// What a chart is made from when nobody has written one: the song's
+/// sections, its tempo map, its key and the notes it sounds.
+#[derive(Debug, Clone, Copy)]
+pub struct Song<'a> {
+    pub title: &'a str,
+    pub regions: &'a [Region],
+    pub tempo: &'a TempoMap,
+    pub key: Option<Key>,
+    pub notes: &'a [Heard],
+}
+
 /// The chart the song shows: its own when it has one that reads, else the
-/// one generated from its sections and tempo map. `title` is the song's.
-pub fn shown(title: &str, chart: &SongChart, regions: &[Region], tempo: &TempoMap) -> Read {
+/// one generated from its sections, tempo map, key and notes.
+pub fn shown(chart: &SongChart, song: &Song<'_>) -> Read {
     chart
         .text
         .as_deref()
-        .and_then(|text| written(title, text).ok())
+        .and_then(|text| written(song.title, text).ok())
         .filter(|read| !read.summary.sections.is_empty())
-        .unwrap_or_else(|| generated(title, regions, tempo))
+        .unwrap_or_else(|| generated(song))
+}
+
+/// Ticks to a quarter the chords are detected at.
+const PPQ: u32 = 960;
+
+/// A key's name as a chart's header writes it: `C`, `Em`, `Bb`.
+fn key_name(key: Key) -> String {
+    format!("{}{}", key.root_name(), if key.minor { "m" } else { "" })
+}
+
+/// The chords `song`'s notes sound, spelt in its key.
+fn chords(song: &Song<'_>) -> Vec<DetectedChord> {
+    let ticks = |beats: f64| (beats * f64::from(PPQ)).round() as i64;
+    let notes: Vec<MidiNote> = song.notes.iter().map(|n| MidiNote::new(n.pitch, ticks(n.start), ticks(n.end), 0, n.velocity)).collect();
+    // A minor key is spelt as its relative major.
+    let spelling = song.key.map(|key| Key { root: if key.minor { (key.root + 3) % 12 } else { key.root }, minor: false, ..key });
+    let mut found = keyflow_lang::midi::import::chords_of(&notes, PPQ, spelling.map(|key| key.root_name()));
+    found.sort_by_key(|c| c.start_ppq);
+    found
+}
+
+/// What a bar from `start` to `end` (quarters) writes: the chords starting
+/// in it, else the one still sounding, else nothing.
+fn bar_chords(chords: &[DetectedChord], start: f64, end: f64) -> Vec<String> {
+    let tick = |beats: f64| (beats * f64::from(PPQ)).round() as i64;
+    let (from, to) = (tick(start), tick(end));
+    let starting: Vec<String> = chords.iter().filter(|c| c.start_ppq >= from && c.start_ppq < to).map(|c| c.chord.normalized.clone()).collect();
+    if !starting.is_empty() {
+        return starting;
+    }
+    chords.iter().rev().find(|c| c.start_ppq < from && c.end_ppq > from).map(|c| c.chord.normalized.clone()).into_iter().collect()
 }
 
 /// A 0-based index as a 1-based number.
@@ -183,7 +249,9 @@ fn empty_bar(meter: TimeSignature) -> String {
 }
 
 /// The chart generated from the song's sections and its tempo map.
-pub fn generated(title: &str, regions: &[Region], tempo: &TempoMap) -> Read {
+pub fn generated(song: &Song<'_>) -> Read {
+    let (title, regions, tempo) = (song.title, song.regions, song.tempo);
+    let chords = chords(song);
     let lane = sections_lane(regions);
     let mut ordered: Vec<&Region> = regions.iter().filter(|r| r.lane == lane && !r.name.trim().is_empty()).collect();
     ordered.sort_by(|a, b| a.start.total_cmp(&b.start));
@@ -210,7 +278,8 @@ pub fn generated(title: &str, regions: &[Region], tempo: &TempoMap) -> Read {
     let mut text = String::new();
     let title_shown = if title.trim().is_empty() { "Chart" } else { title.trim() };
     let _ = writeln!(text, "\\title \"{}\"", title_shown.replace('"', "'").replace(';', ","));
-    let _ = writeln!(text, "{}bpm {}/{}\n", tempo.tempo_at(Seconds(opening_at + NEAR)).round() as i64, meter.numerator, meter.denominator);
+    let key = song.key.map(|key| format!(" #{}", key_name(key))).unwrap_or_default();
+    let _ = writeln!(text, "{}bpm {}/{}{key}\n", tempo.tempo_at(Seconds(opening_at + NEAR)).round() as i64, meter.numerator, meter.denominator);
     if count_in > 0 {
         let _ = writeln!(text, "Count {count_in}");
     }
@@ -232,7 +301,17 @@ pub fn generated(title: &str, regions: &[Region], tempo: &TempoMap) -> Read {
                 let _ = write!(line, "T{}/{} ", here.numerator, here.denominator);
                 meter = here;
             }
-            line.push_str(&empty_bar(meter));
+            let beats = |at: f64| tempo.beats_at(Seconds(at)).0;
+            let sounding = bar_chords(&chords, beats(start), beats(bar_start(tempo, bar + 1)));
+            if sounding.is_empty() {
+                line.push_str(&empty_bar(meter));
+            } else if sounding.len() == 1 {
+                line.push_str(&sounding[0]);
+            } else {
+                // Alone on a line, chords are a bar each: a barline keeps
+                // them in one.
+                let _ = write!(line, "{} |", sounding.join(" "));
+            }
             let _ = writeln!(text, "{line}");
             bars.push(ChartBar {
                 bar: u32::try_from(bar - first + 1).unwrap_or(0),

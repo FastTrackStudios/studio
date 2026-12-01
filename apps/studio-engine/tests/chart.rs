@@ -338,3 +338,48 @@ fn the_chart_s_midi_is_on_a_track_of_its_own_and_sounds_nothing() {
     assert!(with_chart.iter().any(|s| *s != 0.0), "the song sounds");
     assert!(with_chart == without, "the chart's MIDI changes nothing heard: sample for sample");
 }
+
+/// A MIDI item on `track` from 0 for `seconds`, each `(quarters, length,
+/// pitches)` a chord.
+fn midi(id: u64, track: u64, seconds: f64, chords: &[(f64, f64, &[u8])]) -> ProjectAction {
+    let mut content = midi_item::MidiItem::new();
+    for (start, length, pitches) in chords {
+        for pitch in *pitches {
+            let note = midi_item::Note::new((start * 960.0) as i64, (length * 960.0) as i64, *pitch, 90);
+            content.notes.insert(midi_item::NoteId(content.notes.len() as u64), note);
+        }
+    }
+    ProjectAction::Item(item::ItemAction::AddItem { item: content.item(ItemId(id), TrackId(track), 0.0, seconds) })
+}
+
+#[test]
+fn a_song_nobody_charted_shows_the_chords_its_midi_sounds() {
+    // 120 in 4/4, a verse of two bars: the pad plays C then F, its bass
+    // under it; a kit's MIDI (a stack of kick, snare and hats) and a muted
+    // track's are no part of the harmony.
+    let engine = offline();
+    let track = |id: u64, name: &str, parent: Option<u64>| ProjectAction::Track(track::TrackAction::AddTrack {
+        track: Track { parent: parent.map(TrackId), ..Track::new(TrackId(id), name) },
+    });
+    let mut actions = vec![
+        track(1, "Pad", None),
+        track(2, "Bass", None),
+        track(3, "Drums", None),
+        track(4, "Kit", Some(3)),
+        track(5, "Sketch", None),
+        midi(11, 1, 4.0, &[(0.0, 4.0, &[64, 67]), (4.0, 4.0, &[65, 69])]),
+        midi(12, 2, 4.0, &[(0.0, 4.0, &[48]), (4.0, 4.0, &[53])]),
+        midi(13, 4, 4.0, &[(0.0, 8.0, &[36, 38, 42])]),
+        midi(14, 5, 4.0, &[(0.0, 8.0, &[61, 66, 70])]),
+        ProjectAction::Mixer(mixer::MixerAction::SetMute { id: mixer::StripId::Track(TrackId(5)), muted: true }),
+        ProjectAction::SongKey(song_key::SongKeyAction::SetKeyChange { change: song_key::KeyChange { at: 0.0, key: song_key::Key::major(0) } }),
+    ];
+    actions.push(ProjectAction::Marker(marker::MarkerAction::AddRegion { region: marker::Region::new(marker::MarkId(1), 0.0, 4.0, "Verse") }));
+    engine.project.execute_all(actions).unwrap();
+    let chart = run(&engine, "read.get_chart", json!({})).unwrap().unwrap();
+    assert_eq!(chart["source"], json!("generated"));
+    let text = chart["text"].as_str().unwrap();
+    assert!(text.contains("#C"), "{text}");
+    let bars: Vec<&str> = text.lines().skip_while(|l| !l.starts_with("VERSE")).skip(1).filter(|l| !l.is_empty()).collect();
+    assert_eq!(bars, ["C", "F"], "{text}");
+}

@@ -4,7 +4,7 @@ mod midi_chart_builder;
 mod midi_import;
 mod pitch;
 
-pub use midi_chart_builder::{MelodyGrid, MidiChartConfig, generate_chart_text};
+pub use midi_chart_builder::{MelodyGrid, MidiChartConfig, chords_of, generate_chart_text};
 pub use midi_import::{
     ChordMarker, MarkerEvent, MarkerType, MidiFile, MidiImportConfig, MidiNote, MidiTrack, MusicalPosition, PushPull, PushPullAmount,
     RhythmElement, SectionMarker, SectionType, TempoEvent, TimeSignatureEvent, format_duration_suffix, format_measure_rhythm, format_rest,

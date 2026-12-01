@@ -276,7 +276,7 @@
    4 slip-dsp
    9 song
   33 song-chart
-  37 song-key
+  38 song-key
   10 song-map
    3 sound-card
    1 sound-space

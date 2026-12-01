@@ -2325,6 +2325,7 @@ dependencies = [
  "keyflow-lang",
  "marker",
  "song-chart",
+ "song-key",
  "tempo-map",
  "time 0.1.0",
 ]
@@ -15960,6 +15961,7 @@ dependencies = [
  "signal-dsp",
  "signal-engine",
  "song",
+ "song-key",
  "sound-card",
  "studio-config",
  "surface-host",

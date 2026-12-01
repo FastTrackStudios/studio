@@ -19,3 +19,5 @@ chord-chart.workspace = true
 marker.workspace = true
 tempo-map.workspace = true
 time.workspace = true
+# The key a generated chart is spelt in and names.
+song-key.workspace = true
