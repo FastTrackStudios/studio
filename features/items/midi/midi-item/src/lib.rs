@@ -34,12 +34,23 @@
 //! **Not here yet:** pooled MIDI (several items sharing one content,
 //! REAPER's `POOLEDEVTS`), CC lane interpolation settings (`CCINTERP`),
 //! bank/program name files, the editor's per-item view settings
-//! (`CFGEDIT`), articulations and string/fret (old editor's note fields).
+//! (`CFGEDIT`), string/fret (old editor's note fields).
+//!
+//! **Notation** (REAPER's notation editor's idea, kept natively): a note
+//! can say how it is spelt ([`Note::spelling`]: C# and Db are one pitch,
+//! two spellings) and carry notation events ([`Notation`]: articulations,
+//! ornaments, dynamics, text, fingering, and a tool's own custom events),
+//! stored in `notation:<note id>`; notation at a place but on no note is
+//! an event ([`Body::Notation`]). Both follow the note through every edit
+//! that keeps it; a transposition moves the spelling by the interval
+//! (the `spelling` crate's rule). Items stored before notation load as
+//! they were: no spelling, no notation.
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
 
+mod notation;
 mod rule;
 
 use alloc::{
@@ -54,6 +65,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
+pub use notation::{Notation, NotationKind, decode_list as decode_notation, encode_list as encode_notation};
 pub use rule::{LanePoint, MidiItemAction, MidiItemError, NewEvent, NewNote, action_schema};
 
 /// What the MIDI kind's items say they are.
@@ -66,6 +78,8 @@ pub const DEFAULT_RELEASE: u8 = 64;
 const LENGTH: &str = "length";
 const NOTE: &str = "note:";
 const EVENT: &str = "event:";
+const NOTATION: &str = "notation:";
+pub(crate) use spelling::Spelling;
 
 /// A note in one MIDI item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
@@ -97,6 +111,10 @@ pub struct Note {
     /// 0 to 127.
     #[serde(default = "default_release")]
     pub release: u8,
+    /// How it is written, if a person (or the file it came from) said:
+    /// it must name `pitch`. With none, the `spelling` rule decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spelling: Option<Spelling>,
 }
 
 fn default_release() -> u8 {
@@ -114,6 +132,7 @@ impl Note {
             channel: 0,
             muted: false,
             release: DEFAULT_RELEASE,
+            spelling: None,
         }
     }
 
@@ -122,10 +141,12 @@ impl Note {
         self.start + self.length
     }
 
-    /// As its field holds it: `start length pitch velocity channel muted release`.
+    /// As its field holds it: `start length pitch velocity channel muted
+    /// release`, then its spelling if it has one (`0 960 61 85 0 0 64 Db`).
     pub fn encode(&self) -> String {
+        let spelt = self.spelling.map(|s| format!(" {s}")).unwrap_or_default();
         format!(
-            "{} {} {} {} {} {} {}",
+            "{} {} {} {} {} {} {}{spelt}",
             self.start,
             self.length,
             self.pitch,
@@ -148,8 +169,13 @@ impl Note {
             channel: next()?.parse().ok()?,
             muted: next()? == "1",
             release: next()?.parse().ok()?,
+            spelling: None,
         };
-        next().is_none().then_some(note)
+        let spelling = match next() {
+            None => None,
+            Some(word) => Some(Spelling::parse(word)?),
+        };
+        next().is_none().then_some(Note { spelling, ..note })
     }
 }
 
@@ -378,6 +404,8 @@ pub enum Body {
     Text { kind: TextKind, text: String },
     /// A key signature meta event (`FF 59`): −7 (7 flats) to 7 sharps.
     Key { sharps: i8, minor: bool },
+    /// Notation at this place, on no note: a dynamic, a text, a tool's own.
+    Notation { notation: Notation },
 }
 
 /// One event other than a note.
@@ -411,6 +439,7 @@ impl Event {
             }
             Body::Text { kind, text } => format!("{at} text {} {text}", kind.meta_type()),
             Body::Key { sharps, minor } => format!("{at} key {sharps} {}", u8::from(*minor)),
+            Body::Notation { notation } => format!("{at} notation {}", notation.encode()),
         }
     }
 
@@ -425,6 +454,14 @@ impl Event {
             return Some(Event {
                 at,
                 body: Body::Text { kind, text: text.to_string() },
+            });
+        }
+        if kind == "notation" {
+            return Some(Event {
+                at,
+                body: Body::Notation {
+                    notation: Notation::decode(rest)?,
+                },
             });
         }
         let words: Vec<&str> = rest.split(' ').collect();
@@ -480,6 +517,9 @@ pub struct MidiItem {
     pub length: i64,
     pub notes: BTreeMap<NoteId, Note>,
     pub events: BTreeMap<EventId, Event>,
+    /// Each note's notation events, in the order they were given; a note
+    /// with none isn't here.
+    pub notation: BTreeMap<NoteId, Vec<Notation>>,
 }
 
 impl MidiItem {
@@ -517,6 +557,12 @@ impl MidiItem {
                 let event = Event::decode(text)?;
                 rule::check_event(&event).ok()?;
                 content.events.insert(EventId(id.parse().ok()?), event);
+            } else if let Some(id) = name.strip_prefix(NOTATION) {
+                let KindValue::Text(text) = value else { return None };
+                let list = notation::decode_list(text)?;
+                if !list.is_empty() {
+                    content.notation.insert(NoteId(id.parse().ok()?), list);
+                }
             }
         }
         Some(content)
@@ -527,7 +573,7 @@ impl MidiItem {
     pub fn write_into(&self, data: &KindData) -> KindData {
         let mut data: KindData = data
             .iter()
-            .filter(|(name, _)| *name != LENGTH && !name.starts_with(NOTE) && !name.starts_with(EVENT))
+            .filter(|(name, _)| *name != LENGTH && !name.starts_with(NOTE) && !name.starts_with(EVENT) && !name.starts_with(NOTATION))
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
         data.insert(LENGTH.to_string(), KindValue::Number(self.length as f64));
@@ -536,6 +582,9 @@ impl MidiItem {
         }
         for (id, event) in &self.events {
             data.insert(format!("{EVENT}{}", id.0), KindValue::Text(event.encode()));
+        }
+        for (id, list) in self.notation.iter().filter(|(_, list)| !list.is_empty()) {
+            data.insert(format!("{NOTATION}{}", id.0), KindValue::Text(notation::encode_list(list)));
         }
         data
     }
@@ -558,3 +607,5 @@ impl MidiItem {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod notation_tests;

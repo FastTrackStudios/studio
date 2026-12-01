@@ -69,6 +69,8 @@ regex = "1.11.3"
 derive_more = { version = "1.0", features = ["debug", "display", "from", "error"] }
 
 chord-chart = { workspace = true, features = ["serde"] }
+# The one spelling rule.
+spelling.workspace = true
 keyflow-lang.workspace = true
 facet = { version = "0.50.0-rc.7", features = ["reflect", "chrono", "uuid"] }
 helgoboss-midi = "0.4.0"

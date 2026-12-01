@@ -1,0 +1,167 @@
+//! A clip played through the phase vocoder (`stretch_dsp::pv::Stretcher`):
+//! a rate that keeps its pitch, a pitch shift that keeps its time, or both.
+//!
+//! The vocoder pulls its input from the clip's media at any position, so
+//! it needs no input buffering and adds no latency: output frame 0 after a
+//! seek *is* the input frame sought (its own notes). The clip's warp says
+//! which content frame each item frame plays; the vocoder runs in a
+//! coordinate that rises as the item plays (the content frame, or for a
+//! reversed item the distance back from its first played frame), at the
+//! warp's speed. With no stretch markers the speed is the item's rate
+//! throughout, given as is; with markers it changes, and each chunk is run
+//! at the speed that lands it where the warp says the chunk ends.
+//!
+//! Built on the control side (the vocoder allocates there, once); played on
+//! the real-time side through a lock taken without waiting, that nothing
+//! else takes. A jump (a seek, the item moved, the first block) seeks it
+//! again from where the warp says; consecutive blocks carry on.
+
+use std::sync::{Mutex, PoisonError};
+
+use stretch_dsp::pv::{Config, Source, Stretcher};
+
+use crate::warp::Warp;
+
+/// Frames rendered at a time: the stack buffers' size.
+const CHUNK: usize = 256;
+
+/// The slowest and fastest the vocoder is run, input frames per output.
+const SPEEDS: (f64, f64) = (1e-3, 64.0);
+
+/// Where a voice's vocoder reads: a frame of its coordinate as `(left,
+/// right)`, zero where there's nothing.
+pub trait Frames {
+    /// The frames `from..until` are about to be read (a window fetches
+    /// them here).
+    fn prepare(&mut self, _from: i64, _until: i64) {}
+    fn frame(&mut self, at: i64) -> (f32, f32);
+}
+
+struct Pull<'a, F: Frames> {
+    frames: &'a mut F,
+    base: f64,
+    direction: f64,
+}
+
+impl<F: Frames> Source for Pull<'_, F> {
+    fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]) {
+        let end = start + left.len() as i64;
+        let (a, b) = (self.base + self.direction * start as f64, self.base + self.direction * (end - 1) as f64);
+        self.frames.prepare(a.min(b).round() as i64, a.max(b).round() as i64 + 1);
+        for (j, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let x = start + j as i64;
+            let content = (self.base + self.direction * x as f64).round() as i64;
+            (*l, *r) = self.frames.frame(content);
+        }
+    }
+}
+
+struct State {
+    stretcher: Stretcher,
+    /// The item frame the next block should start on, to carry on.
+    next: Option<i64>,
+    /// The vocoder coordinate of its next output frame.
+    position: f64,
+}
+
+/// One clip's vocoder and how it plays.
+pub struct Voice {
+    pub warp: Warp,
+    /// The pitch shift, semitones.
+    pub semitones: f64,
+    /// Whether the pitch follows the speed too (a rate without preserved
+    /// pitch, under a pitch shift).
+    pub with_rate: bool,
+    /// The coordinate's content frame 0, and which way it runs.
+    base: f64,
+    direction: f64,
+    state: Mutex<State>,
+}
+
+impl std::fmt::Debug for Voice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Voice").field("warp", &self.warp).field("semitones", &self.semitones).field("with_rate", &self.with_rate).finish_non_exhaustive()
+    }
+}
+
+impl Voice {
+    /// A voice for `warp`, at `frames_per_second`. On the control side:
+    /// the vocoder allocates here.
+    pub fn new(warp: Warp, semitones: f64, with_rate: bool, frames_per_second: f64) -> Voice {
+        let (base, direction) = match warp.reversed {
+            Some(_) => (warp.at(0.0).round(), -1.0),
+            None => (0.0, 1.0),
+        };
+        let voice = Voice {
+            warp,
+            semitones,
+            with_rate,
+            base,
+            direction,
+            state: Mutex::new(State {
+                stretcher: Stretcher::new(Config::for_sample_rate(frames_per_second)),
+                next: None,
+                position: 0.0,
+            }),
+        };
+        // Locked once here: on macOS the first lock of a std mutex
+        // allocates (as `plugin_instance::PluginCell::new` notes).
+        drop(voice.state.lock().unwrap_or_else(PoisonError::into_inner));
+        voice
+    }
+
+    /// Whether it plays what a voice for these would.
+    pub fn plays(&self, warp: &Warp, semitones: f64, with_rate: bool) -> bool {
+        self.warp == *warp && self.semitones == semitones && self.with_rate == with_rate
+    }
+
+    /// The coordinate item frame `k` plays.
+    fn coordinate(&self, k: i64) -> f64 {
+        self.direction * (self.warp.at(k as f64) - self.base)
+    }
+
+    /// Input frames per output frame from item frame `k` over `n` frames,
+    /// from `position`.
+    fn speed(&self, position: f64, k: i64, n: usize) -> f64 {
+        let speed = if self.warp.pins.is_empty() {
+            self.warp.rate
+        } else {
+            (self.coordinate(k + n as i64) - position) / n as f64
+        };
+        speed.clamp(SPEEDS.0, SPEEDS.1)
+    }
+
+    fn transpose(&self, speed: f64) -> f32 {
+        let shift = (self.semitones / 12.0).exp2();
+        (if self.with_rate { shift * speed } else { shift }) as f32
+    }
+
+    /// Item frames `from..until` of the clip, through `level` (its gain and
+    /// fade at an item frame), added into `add` at each item frame. Real-
+    /// time safe; plays nothing if the voice is busy (never: only the
+    /// player takes it).
+    pub fn play(&self, (from, until): (i64, i64), frames: &mut impl Frames, mut add: impl FnMut(i64, f32, f32)) {
+        let Ok(mut state) = self.state.try_lock() else { return };
+        let state = &mut *state;
+        let mut pull = Pull { frames, base: self.base, direction: self.direction };
+        if state.next != Some(from) {
+            let position = self.coordinate(from);
+            let speed = self.speed(position, from, CHUNK);
+            state.stretcher.seek(position, speed, self.transpose(speed), &mut pull);
+            state.position = position;
+        }
+        let (mut left, mut right) = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
+        let mut k = from;
+        while k < until {
+            let n = ((until - k) as usize).min(CHUNK);
+            let speed = self.speed(state.position, k, n);
+            state.stretcher.render(&mut left[..n], &mut right[..n], speed, self.transpose(speed), &mut pull);
+            state.position += speed * n as f64;
+            for j in 0..n {
+                add(k + j as i64, left[j], right[j]);
+            }
+            k += n as i64;
+        }
+        state.next = Some(until);
+    }
+}

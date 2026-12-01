@@ -56,21 +56,18 @@ impl Pitch {
         let octave = Octave((midi / 12) as i8 - 1);
         let pitch_in_octave = midi % 12;
 
-        let (class, alteration) = match pitch_in_octave {
-            0 => (PitchClass::C, 0),
-            1 => (PitchClass::C, 1),
-            2 => (PitchClass::D, 0),
-            3 => (PitchClass::D, 1),
-            4 => (PitchClass::E, 0),
-            5 => (PitchClass::F, 0),
-            6 => (PitchClass::F, 1),
-            7 => (PitchClass::G, 0),
-            8 => (PitchClass::G, 1),
-            9 => (PitchClass::A, 0),
-            10 => (PitchClass::A, 1),
-            11 => (PitchClass::B, 0),
-            _ => unreachable!(),
+        // Black keys sharp: the `spelling` crate's plain name.
+        let spelt = spelling::Spelling::plain(pitch_in_octave, true);
+        let class = match spelt.letter {
+            spelling::Letter::C => PitchClass::C,
+            spelling::Letter::D => PitchClass::D,
+            spelling::Letter::E => PitchClass::E,
+            spelling::Letter::F => PitchClass::F,
+            spelling::Letter::G => PitchClass::G,
+            spelling::Letter::A => PitchClass::A,
+            spelling::Letter::B => PitchClass::B,
         };
+        let alteration = spelt.accidental;
 
         Self::with_alteration(class, octave, alteration)
     }

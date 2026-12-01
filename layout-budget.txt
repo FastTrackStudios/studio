@@ -31,16 +31,17 @@
    2 changes-conformance
    0 changes-fake
    3 chart-apply
+   5 chart-midi
    4 chart-reader
-  17 chord-chart
+  18 chord-chart
    0 chord-chart-view
    0 clap-extensions
    3 clap-host
    3 click-instrument
-  19 color-palette
+  20 color-palette
   33 comp
    3 comp-engine
- 100 comping
+ 102 comping
    4 comping-dsp
   12 components
    5 control-surface
@@ -82,7 +83,7 @@
   20 effect-stack
    0 engine
    3 engine-readings
-   3 engraver
+   4 engraver
   37 eq
   27 eq-dsp
    3 eq-engine
@@ -111,7 +112,7 @@
    0 history-fake
    4 hits-dsp
    1 interchange
-  98 item
+ 100 item
    3 job-board
   10 jobs
    2 jobs-conformance
@@ -120,7 +121,7 @@
    1 key-profiles
    2 keyboard-focus
    5 keyflow-annotate
-  10 keyflow-lang
+  11 keyflow-lang
    0 keyflow-lsp
    0 kf
   10 level-scale
@@ -161,12 +162,12 @@
    3 mic-modeling-engine
    8 mic-modeling-view
   20 midi
-  10 midi-conventions
+  12 midi-conventions
    7 midi-device
    2 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-  17 midi-item
+  19 midi-item
    3 midi-item-document
    3 midi-item-player
    3 midi-ports
@@ -182,7 +183,7 @@
    8 modulation-view
   10 multiband
    0 multiband-dsp
-  18 music-catalog
+  19 music-catalog
   15 nam
    3 nam-engine
    0 nam-library
@@ -208,7 +209,7 @@
   12 preset-browser
    3 preset-library
    1 pro-tools
- 154 processor
+ 156 processor
   40 processor-conformance
    8 progress-view
    9 progress-view-model
@@ -288,8 +289,9 @@
    3 sound-card
    1 sound-space
   13 sound-tags
+  62 spelling
    3 streaming-store
-   0 stretch-dsp
+   4 stretch-dsp
    9 strip-art
    3 strip-fader
    3 strip-meter
@@ -310,19 +312,19 @@
    3 system-video-writer
    8 telemetry
    0 tempo-detect
- 104 tempo-map
+ 105 tempo-map
    3 test-plugins
   26 theme
- 167 time
+ 168 time
    2 time-conformance
-  99 timebase
+ 101 timebase
    5 timecode
   28 timeline
    1 timeline-editing
    0 timeline-state
    7 timeline-view
    9 timeline-view-model
- 117 track
+ 118 track
    2 track-conformance
    3 track-fader
    4 track-template

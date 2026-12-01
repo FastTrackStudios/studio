@@ -60,6 +60,7 @@ changes = { path = "features/control/changes/changes" }
 changes-conformance = { path = "features/control/changes/changes-conformance" }
 changes-fake = { path = "features/control/changes/changes-fake" }
 chart-apply = { path = "features/music/chord-charts/chart-apply" }
+chart-midi = { path = "features/music/chord-charts/chart-midi" }
 chart-reader = { path = "features/music/chord-charts/chart-reader" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
@@ -313,6 +314,7 @@ song-map = { path = "features/lighting/shared/song-map" }
 sound-card = { path = "features/engine/devices/sound-card" }
 sound-space = { path = "features/instruments/rig-browser/sound-space" }
 sound-tags = { path = "features/signal/tags/sound-tags" }
+spelling = { path = "features/music/key/spelling" }
 streaming-store = { path = "features/project/media/streaming-store" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }

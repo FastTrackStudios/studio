@@ -1,5 +1,12 @@
 //! Key-aware note spelling
 //!
+//! The rule is the `spelling` crate's, the one every note name in Studio
+//! comes from: a scale tone as the key signature writes it, any other
+//! pitch with the fewer accidentals, then raised for a raised degree (#4
+//! in major; 3, 6, 7 in minor), else as the signature goes (C and A minor
+//! as flat keys). This module adapts it to `NoteSpelling` and adds the
+//! relaxed mode (no double accidentals).
+//!
 //! Provides proper enharmonic spelling of notes based on musical key context.
 //!
 //! # Spelling Modes
@@ -53,6 +60,32 @@ pub struct NoteSpelling {
 impl NoteSpelling {
     pub fn new(letter: char, accidental: Option<Accidental>) -> Self {
         Self { letter, accidental }
+    }
+
+    /// From the `spelling` crate's value (past a double accidental, on the
+    /// next letter).
+    pub fn from_spelling(spelling: spelling::Spelling) -> Self {
+        let spelling = spelling.simplified();
+        let accidental = match spelling.accidental {
+            1 => Some(Accidental::Sharp),
+            2 => Some(Accidental::DoubleSharp),
+            -1 => Some(Accidental::Flat),
+            -2 => Some(Accidental::DoubleFlat),
+            _ => None,
+        };
+        Self::new(spelling.letter.name(), accidental)
+    }
+
+    /// As the `spelling` crate's value.
+    pub fn to_spelling(self) -> Option<spelling::Spelling> {
+        let accidental = match self.accidental {
+            None | Some(Accidental::Natural) => 0,
+            Some(Accidental::Sharp) => 1,
+            Some(Accidental::DoubleSharp) => 2,
+            Some(Accidental::Flat) => -1,
+            Some(Accidental::DoubleFlat) => -2,
+        };
+        Some(spelling::Spelling::new(spelling::Letter::from_char(self.letter)?, accidental))
     }
 
     /// Get the semitone value for this spelling
@@ -194,6 +227,11 @@ impl KeySpelling {
     }
 
     /// Compute the spellings for all 12 semitones
+    /// This key as the `spelling` crate's key signature.
+    pub fn signature(&self) -> Option<spelling::KeySignature> {
+        Some(spelling::KeySignature::new(spelling::Spelling::parse(&self.root.name())?, !self.is_major))
+    }
+
     fn compute_spellings(&mut self) {
         // First, compute the scale degrees for strict spelling
         let scale_spellings = self.compute_scale_spellings();
@@ -225,6 +263,9 @@ impl KeySpelling {
 
     /// Compute the spellings for the 7 scale degrees
     fn compute_scale_spellings(&self) -> Vec<NoteSpelling> {
+        if let Some(signature) = self.signature() {
+            return signature.scale().iter().map(|s| NoteSpelling::from_spelling(*s)).collect();
+        }
         let letters = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 
         // Find the index of the root letter
@@ -372,13 +413,13 @@ impl KeySpelling {
             let is_scale_tone = self.is_scale_tone(semitone);
 
             if !is_scale_tone {
-                let spelling = if self.prefers_sharps {
-                    Self::default_sharp_spelling(semitone)
-                } else {
-                    Self::default_flat_spelling(semitone)
+                let spelling = match self.signature() {
+                    Some(signature) => NoteSpelling::from_spelling(signature.spell(semitone)),
+                    None if self.prefers_sharps => Self::default_sharp_spelling(semitone),
+                    None => Self::default_flat_spelling(semitone),
                 };
                 self.strict_spellings[semitone as usize] = spelling;
-                self.relaxed_spellings[semitone as usize] = spelling;
+                self.relaxed_spellings[semitone as usize] = Self::relax_spelling(spelling, self.prefers_sharps);
             }
         }
     }

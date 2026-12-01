@@ -8,7 +8,7 @@ the same item.
 
 | Crate | Kind | What it is |
 |---|---|---|
-| `midi-item` | contract | a MIDI item's content (notes, channel messages, note expression, sysex, text and key events, in ticks) and the MIDI editor's 28 edits, each with its refusals |
+| `midi-item` | contract | a MIDI item's content (notes with their spelling and notation, channel messages, note expression, sysex, text, key and notation events, in ticks) and the MIDI editor's 34 edits, each with its refusals |
 | `midi-item-document` | impl | the kind's document part: which stored items are MIDI items the engine can play |
 | `midi-conventions` | library | the note numbers, velocities, text events and data keys below, as typed values |
 | `midi-item-player` | impl | the kind's player part: a track's MIDI items as `foundation/midi` events on the exact frame |
@@ -40,8 +40,47 @@ both keep their change:
 | Field | Holds |
 |---|---|
 | `length` | the content's length in ticks (0: up to its last event) |
-| `note:<id>` | `start length pitch velocity channel muted release` |
-| `event:<id>` | `<at> cc|bend|program|pressure|poly <channel> <shape> <values…>`, `<at> expression <note> <dimension> <value>`, `<at> sysex <hex>`, `<at> text <meta type> <text>`, `<at> key <sharps> <minor>` |
+| `note:<id>` | `start length pitch velocity channel muted release`, then its spelling if it has one (`0 960 61 85 0 0 64 Db`) |
+| `notation:<id>` | the note's notation events, `kind name values…` with ` | ` between them, each word percent-escaped (`articulation staccato | custom keyflow.push '`) |
+| `event:<id>` | `<at> cc|bend|program|pressure|poly <channel> <shape> <values…>`, `<at> expression <note> <dimension> <value>`, `<at> sysex <hex>`, `<at> text <meta type> <text>`, `<at> key <sharps> <minor>`, `<at> notation <kind> <name> <values…>` |
+
+## Notation
+
+REAPER's notation editor keeps notation on MIDI notes; so does a MIDI item
+here, natively.
+
+- **A note's spelling** (`Note::spelling`): which letter and accidental the
+  pitch is written as. C# and Db are one key and two spellings. A note
+  with none is spelt by the `spelling` crate's rule (`features/music/key/
+  spelling`); one set is a person's choice and is never rewritten. It must
+  name the note's pitch (`WrongSpelling` otherwise). A transposition moves
+  it by the interval: up a major third, Db becomes F and C# becomes E#.
+  A semitone count alone is read as `Interval::for_semitones` says (the
+  tritone as an augmented fourth; so G# down one is F##), and
+  `transpose_notes_by_interval` names the interval exactly. Past a double
+  sharp or flat, the next letter is used.
+- **A note's notation events** (`MidiItem::notation`): articulations,
+  ornaments, dynamics, text, fingering, and **custom events** (a name and
+  values: a tool hangs its own data on a note without changing the
+  contract; the chart's are `keyflow.*`). They follow their note through
+  every edit that keeps it (move, resize, velocity, quantize, mute,
+  channel); the attack keeps them when a note is split; a join keeps
+  both notes' notation; a removed note takes its notation with it.
+- **Notation at a place**, on no note: `Body::Notation` events.
+- Actions: `set_note_spelling`, `clear_note_spelling`,
+  `transpose_notes_by_interval`, `set_note_notation`, `add_note_notation`,
+  `clear_note_notation`; notation at a place through `add_events`,
+  `set_event`, `remove_events`. A notation event needs a name
+  (`EmptyNotation`).
+- An item stored before notation existed loads as it was: no spelling, no
+  notation (`notation_tests.rs`).
+- **From REAPER** (`rpp-to-project`): its type-15 notation texts, `TRAC …`
+  at a place and `NOTE <channel> <pitch> …` on a note, become this
+  notation; a word REAPER has that this doesn't is kept as a custom
+  `reaper.<word>` event, and a text that wouldn't write back exactly is
+  kept whole. How REAPER stores a note's displayed spelling isn't known
+  for certain from any file in the tree, so it isn't guessed: it comes
+  through as a custom event, unchanged.
 
 Any other field belongs to whoever wrote it and is left alone by every MIDI
 edit. That is the session data a chart or a guide keeps: below.
@@ -142,6 +181,18 @@ follows from it. A chart's MIDI item holds the following, following
   `SONGEND`, `COUNT-IN`, `=START`, `=END`), which are `marker`'s, as old
   Studio had them (`from_chart.rs:134-140`).
 - **Lyrics.** `Lyric` events (FF05) at each syllable's tick.
+
+**The chart's notation** (`features/music/chord-charts/chart-midi`): every
+chord tone is spelt (the root as the chart wrote it, the rest by the
+chord's quality); on the chord's root note, its written rhythm, push or
+pull and marks; at places, the bar lines and meters, section headers,
+rests and spaces, cues, dynamics, hairpins, tempo changes, the title lines
+and settings; the lyric lanes as lyric events; a melody as spelt notes on
+channel 1 up. Reading it back writes the chart's `.kf` text: the same
+chart, for every chart of the owner's two setlists (`just charts`,
+`features/music/CHARTS.md`). The notes are the truth: a chord whose notes
+moved is renamed on its new root, one whose notes got shorter is written
+with the length they have.
 
 To port a generator (guide, click, chart → MIDI), write an implementation
 that builds `midi_item::MidiItem`s with `midi_conventions` and adds them

@@ -347,12 +347,18 @@ fn actions_read_as_json_and_the_schema_lists_them() {
     assert_eq!(action, MidiItemAction::AddNotes { id: ID, notes: vec![NewNote { id: n(7), note: Note::new(0, 960, 60, 100) }] });
     let event: Event = serde_json::from_str(r#"{"at": 0, "type": "text", "kind": "lyric", "text": "la"}"#).unwrap();
     assert_eq!(event.body, Body::Text { kind: TextKind::Lyric, text: "la".to_string() });
-    assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 28);
+    assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 34);
 }
 
 fn note() -> impl Strategy<Value = Note> {
-    (0..100_000i64, 1..10_000i64, 0..128u8, 1..128u8, 0..16u8, any::<bool>(), 0..128u8)
-        .prop_map(|(start, length, pitch, velocity, channel, muted, release)| Note { start, length, pitch, velocity, channel, muted, release })
+    (0..100_000i64, 1..10_000i64, 0..128u8, 1..128u8, 0..16u8, any::<bool>(), 0..128u8, proptest::option::of(0..7i32))
+        .prop_map(|(start, length, pitch, velocity, channel, muted, release, letter)| {
+            // Any spelling that names the pitch: on a letter, if it takes two accidentals or fewer.
+            let spelling = letter
+                .map(|l| Spelling::on_letter(spelling::Letter::at(l), pitch))
+                .filter(|s| s.is_valid());
+            Note { start, length, pitch, velocity, channel, muted, release, spelling }
+        })
 }
 
 proptest! {

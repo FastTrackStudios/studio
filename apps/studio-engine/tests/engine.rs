@@ -134,6 +134,7 @@ fn a_midi_edit_runs_as_its_item_actions_in_one_step() {
         channel: 0,
         muted: false,
         release: 64,
+        spelling: None,
     };
     engine
         .execute(EngineAction::MidiItem(MidiItemAction::AddNotes {

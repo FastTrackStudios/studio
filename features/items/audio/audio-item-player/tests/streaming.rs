@@ -99,6 +99,10 @@ struct Player {
 
 impl Player {
     fn new(media: Source) -> Player {
+        Player::with(&item(), media)
+    }
+
+    fn with(item: &Item, media: Source) -> Player {
         let (controller, processor) = AudioItemPlayer::pair();
         let format = Format {
             max_frames: BLOCK,
@@ -106,7 +110,7 @@ impl Player {
             events: 8,
         };
         let rig = Rig::new(&processor, &format);
-        controller.play(clip(&item(), RATE, |_| Some(media.clone())));
+        controller.play(clip(item, RATE, |_| Some(media.clone())));
         Player {
             _controller: controller,
             processor,
@@ -287,4 +291,110 @@ fn streamed_playback_allocates_nothing_while_the_reader_and_every_core_are_busy(
     stop.store(true, Ordering::Relaxed);
     reading.join().unwrap();
     spinning.into_iter().for_each(|spinning| spinning.join().unwrap());
+}
+
+
+/// The item at another rate (its pitch kept or not) or shifted.
+fn warped(rate: f64, keep: bool, semitones: f64) -> Item {
+    let mut item = item();
+    (item.rate, item.preserve_pitch, item.pitch) = (rate, keep, semitones);
+    item
+}
+
+#[test]
+fn a_warped_clip_streamed_plays_sample_for_sample_what_decoding_whole_plays() {
+    // Twice as fast (tape), 1.5 with its pitch kept, and +5 semitones: the
+    // window wanted where the warp reads, ahead of it as it goes.
+    for item in [warped(2.0, false, 0.0), warped(1.5, true, 0.0), warped(1.0, true, 5.0)] {
+        let whole = Player::with(&item, Source::Resident(decoded())).play(0, 3 * i64::from(HZ), || {});
+        let mut source = Ramp { pause: Duration::ZERO };
+        let window = window(&mut source);
+        let stop = Arc::new(AtomicBool::new(false));
+        let reading = reader(window.clone(), source, stop.clone());
+        let mut blocks = 0;
+        let streamed = Player::with(&item, Source::Streamed(window.clone())).play(0, 3 * i64::from(HZ), paced(Instant::now(), &mut blocks));
+        stop.store(true, Ordering::Relaxed);
+        reading.join().unwrap();
+        assert_eq!(window.underruns(), 0, "rate {}, pitch {}", item.rate, item.pitch);
+        assert!(whole.iter().any(|(l, _)| *l != 0.0), "it played something");
+        for (k, (a, b)) in whole.iter().zip(&streamed).enumerate() {
+            assert_eq!((a.0.to_bits(), a.1.to_bits()), (b.0.to_bits(), b.1.to_bits()), "rate {}, pitch {}: frame {k}", item.rate, item.pitch);
+        }
+    }
+}
+
+#[test]
+fn a_seek_into_a_warped_streamed_clip_misses_once_then_plays_where_the_warp_says() {
+    // Rate 2, tape: after a seek to 3 s (2.5 s into the item, 5 s of media
+    // from its 0.25 s offset), the first block misses; once the reader has
+    // been, item frame k plays media frame 12,000 + 2k exactly.
+    let mut source = Ramp { pause: Duration::ZERO };
+    let window = window(&mut source);
+    let mut scratch = Vec::new();
+    let mut fill = || while window.fill(&mut source.clone(), &mut scratch, 4_800) > 0 {};
+    let mut player = Player::with(&warped(2.0, false, 0.0), Source::Streamed(window.clone()));
+    let mut at = 0;
+    while at < i64::from(HZ) {
+        player.block(at, &mut Vec::new());
+        fill();
+        at += i64::from(BLOCK);
+    }
+    assert_eq!(window.underruns(), 0, "the reader kept up, twice as fast");
+    let to = 3 * i64::from(HZ);
+    player.block(to, &mut Vec::new());
+    assert_eq!(window.underruns(), 1);
+    fill();
+    let mut there = Vec::new();
+    player.block(to + i64::from(BLOCK), &mut there);
+    let k0 = (to + i64::from(BLOCK) - 24_000) as u64;
+    assert!(there.iter().enumerate().all(|(j, (l, _))| *l == ramp(12_000 + 2 * (k0 + j as u64), 0)), "after the seek");
+}
+
+/// A store that hands out windows, counting them, and loads whole.
+struct Store {
+    streams: std::sync::atomic::AtomicUsize,
+}
+
+impl media::MediaStore for Store {
+    fn load(&self, _id: media::MediaId) -> Result<MediaInfo, media::MediaError> {
+        Ok(info())
+    }
+    fn audio(&self, _id: media::MediaId) -> Option<Arc<Decoded>> {
+        Some(decoded())
+    }
+    fn set_folder(&self, _folder: String) {}
+    fn stream(&self, _id: media::MediaId, from: u64) -> Option<Arc<Window>> {
+        self.streams.fetch_add(1, Ordering::Relaxed);
+        Some(Arc::new(Window::open(info(), &mut Ramp { pause: Duration::ZERO }, from, SHAPE)))
+    }
+    fn underruns(&self) -> u64 {
+        0
+    }
+    fn availability(&self, _id: media::MediaId) -> media::Availability {
+        media::Availability::Here
+    }
+    fn read(&self, _id: media::MediaId) -> Result<Box<dyn media::Frames>, media::MediaError> {
+        Ok(Box::new(Ramp { pause: Duration::ZERO }))
+    }
+}
+
+#[test]
+fn a_reversed_or_looping_item_reads_its_media_whole_not_streamed() {
+    // A window reads ahead forward only: an item that reads backwards or
+    // goes back to the start is given its media whole.
+    use item::KindPlayer as _;
+    let store = Arc::new(Store { streams: std::sync::atomic::AtomicUsize::new(0) });
+    let kind = audio_item_player::AudioItems { media: store.clone(), rate: RATE };
+    let (_processor, follower) = kind.player();
+    let tempo = tempo_map::TempoMap::default();
+    let timebases = timebase::Timebases::default();
+    let song = item::Song { tempo: &tempo, timebases: &timebases };
+    let mut reversed = warped(1.5, true, 0.0);
+    reversed.reversed = true;
+    let mut looped = item();
+    looped.loop_source = true;
+    follower.follow(&[&reversed, &looped], &song);
+    assert_eq!(store.streams.load(Ordering::Relaxed), 0);
+    follower.follow(&[&warped(2.0, false, 0.0)], &song);
+    assert_eq!(store.streams.load(Ordering::Relaxed), 1, "a forward warp streams");
 }
