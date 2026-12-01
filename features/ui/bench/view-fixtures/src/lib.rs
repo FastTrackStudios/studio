@@ -42,7 +42,7 @@ pub struct Fixture {
 }
 
 /// Every fixture's name, in the order `view-bench --fixture` lists them.
-pub const NAMES: [&str; 9] = ["empty", "one-track", "song", "automation", "stress", "guitar", "vocal", "synth", "midi"];
+pub const NAMES: [&str; 10] = ["empty", "one-track", "song", "automation", "band", "stress", "guitar", "vocal", "synth", "midi"];
 
 /// The fixture called `name`, or none.
 pub fn named(name: &str) -> Option<Fixture> {
@@ -51,6 +51,7 @@ pub fn named(name: &str) -> Option<Fixture> {
         "one-track" => one_track(),
         "song" => song(),
         "automation" => automation(),
+        "band" => band(),
         "stress" => stress(STRESS_TRACKS, STRESS_ITEMS_PER_TRACK),
         "guitar" => chains::guitar(),
         "vocal" => chains::vocal(),
@@ -117,6 +118,8 @@ pub mod song {
     pub const CLICK: TrackId = TrackId(12);
     /// The bass's first item: 0 s to 8 s.
     pub const BASS_INTRO: ItemId = ItemId(501);
+    /// The band's keys intro, a MIDI item (`band`).
+    pub const KEYS_MIDI: ItemId = ItemId(901);
     /// The vocal's two takes, each on a lane of its own, 8 s to 24 s.
     pub const VOCAL_TAKE_1: ItemId = ItemId(1001);
     pub const VOCAL_TAKE_2: ItemId = ItemId(1002);
@@ -219,6 +222,26 @@ pub fn automation() -> Fixture {
     ];
     let project = project.apply_all(&actions).expect("the automation fixture's envelopes are plain values the project takes");
     Fixture { name: "automation", project, timeline }
+}
+
+/// The song played by a band: its keys intro a MIDI item (four bars of
+/// chords, the MIDI fixture's), so the MIDI editor has something to open
+/// while the drums and the mix are worked on.
+pub fn band() -> Fixture {
+    let Fixture { project, timeline, .. } = song();
+    let keys_intro = project
+        .items
+        .all()
+        .iter()
+        .find(|item| item.track == song::KEYS && item.position == 0.0)
+        .map(|item| item.id)
+        .expect("the song has a keys intro");
+    let actions: [ProjectAction; 2] = [
+        ItemAction::RemoveItem { id: keys_intro }.into(),
+        ItemAction::AddItem { item: midi::content().item(song::KEYS_MIDI, song::KEYS, 0.0, 8.0) }.into(),
+    ];
+    let project = project.apply_all(&actions).expect("the band fixture's items are plain values the project takes");
+    Fixture { name: "band", project, timeline }
 }
 
 fn vocal_lanes(action: CompingAction) -> ProjectAction {
