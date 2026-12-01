@@ -91,6 +91,21 @@ impl LocalNetwork {
     pub fn host_gone(&self) -> HostGone {
         HostGone(self.0.host_gone())
     }
+
+    /// Start the relay the next share uses, before anything is shared: its
+    /// socket answers from now on, so a session folder's lock can name it
+    /// before the folder is opened.
+    ///
+    /// # Errors
+    /// The relay couldn't start.
+    pub fn ready_to_share(&self) -> Result<PathBuf, carrier::CarrierError> {
+        self.0.ready_to_share()
+    }
+
+    /// The readied relay won't be shared: it stops.
+    pub fn not_sharing(&self) {
+        self.0.not_sharing();
+    }
 }
 
 /// The app's network, in the user's runtime folder.

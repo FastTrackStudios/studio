@@ -331,6 +331,11 @@ pub struct Engine {
     /// through `session_service`, the same host.
     session_host: session_host::Host,
     session_service: session::SessionHostRef,
+    /// Each person's timeline presence (edit cursor, time selection, loop
+    /// range, selection, razor areas) asked of the engine by a front end
+    /// with no window of its own (an agent, the command line), by author:
+    /// sent to everyone as that person's presence.
+    timelines: Mutex<BTreeMap<session::Author, timeline::Timeline>>,
     /// The preset library: in memory until the app opens its folders.
     presets: Mutex<signal::PresetLibraryRef>,
     /// This device's settings (key bindings, stop behaviour, render-ahead,
@@ -864,6 +869,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         rooms: Mutex::new(None),
         session_service: Arc::new(Traced(session_host.clone())),
         session_host,
+        timelines: Mutex::default(),
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
         play_started: Mutex::new(None),
@@ -1803,19 +1809,28 @@ impl Engine {
                 .map(|()| answer(serde_json::to_value(self.session_service.status())))
                 .map_err(Refusal::Connection),
             Action::Read(ReadAction::GetSession) => Ok(answer(serde_json::to_value(self.session_service.session()))),
-            // Held by a window or a device, not by the engine yet.
+            // A person's presence in the arrangement (edit cursor, time
+            // selection, loop range, selection, razor areas), asked by a
+            // front end with no window: kept for them and sent to everyone.
+            Action::Timeline(act) if act.is_presence() => self.timeline_presence(request.by, act),
+            // One window's own: its view (zoom, scroll, folds, heights,
+            // snap, follow), the arrangement's style and page, its
+            // workspace, docks and windows, and reads that need them.
             Action::Timeline(_)
-            // A block's offline analysis waits on the audio arriving at a
-            // block inside Signal, which nothing taps yet (mixdown.rs).
-            | Action::Analysis(_)
-            | Action::ProjectExport(_)
-            // A window's (workspace, docks, windows, the arrangement's page),
-            // and reads that need them.
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
-            | Action::Read(ReadAction::ResolveSpan { .. }) => Err(Refusal::Action(ActionError::NotServed {
+            | Action::Read(ReadAction::ResolveSpan { .. }) => Err(Refusal::Action(ActionError::WindowsOwn {
+                name: action.name().to_string(),
+            })),
+            // The song as a REAPER project, beside its own file.
+            Action::ProjectExport(project_export::ExportAction::ExportProject { request }) => {
+                self.export_project(request).map(|exported| answer(serde_json::to_value(exported))).map_err(Refusal::ProjectExport)
+            }
+            // A block's offline analysis waits on the audio arriving at a
+            // block inside Signal, which nothing taps yet (mixdown.rs).
+            Action::Analysis(_) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
             // What the render engine doesn't do yet (each with its reason there).
@@ -2405,6 +2420,26 @@ impl Engine {
     }
 
     /// The song's title: its session folder's name, or none yet.
+    /// Write the song as `request` asks (a REAPER project) beside its
+    /// session's text file, so its media paths still find the audio; what
+    /// the file can't hold is said in the answer (`project-to-rpp`).
+    fn export_project(&self, request: &project_export::ExportRequest) -> Result<project_export::Exported, project_export::ExportError> {
+        let opened_from = self.session.text_file();
+        let name = opened_from.as_ref().and_then(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned());
+        let file = project_export::file_name(request, &self.song_title(), name.as_deref())?;
+        let folder = self.session_folder().ok_or(project_export::ExportError::NoFile)?;
+        let state = self.project.state();
+        let written = project_to_rpp::write(&state);
+        let path = folder.join(&file);
+        std::fs::write(&path, &written.text).map_err(|why| project_export::ExportError::Unwritable { why: why.to_string() })?;
+        Ok(project_export::Exported {
+            file: path.display().to_string(),
+            tracks: u32::try_from(state.tracks.len()).unwrap_or(u32::MAX),
+            chained: Vec::new(),
+            not_written: written.not_written.iter().map(ToString::to_string).collect(),
+        })
+    }
+
     fn song_title(&self) -> String {
         self.session_folder()
             .and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))
@@ -3089,6 +3124,35 @@ impl Engine {
                 let _ = hosting.host.load_state(instance, state);
             }
         }
+    }
+
+    /// `act` on `by`'s timeline presence, and sent to everyone as theirs
+    /// (their pointer and playhead kept). Refused for someone not in the
+    /// session: a presence is a person's (join first).
+    fn timeline_presence(&self, by: session::Author, act: &timeline::TimelineAction) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        let mut timelines = self.timelines.lock().unwrap_or_else(PoisonError::into_inner);
+        let next = timelines.get(&by).cloned().unwrap_or_default().apply(act).map_err(actions::Refusal::Timeline)?;
+        let session = self.session_service.session();
+        let device = session.device(by).ok_or(actions::Refusal::Session(session::SessionError::NotHere { author: by }))?;
+        let presence = session::Presence {
+            timeline: next.presence.clone(),
+            ..device.presence.clone()
+        };
+        let at_ms = device.heard_ms;
+        self.session_service
+            .act(by, session::SessionAction::SetPresence { presence, at_ms })
+            .map_err(actions::Refusal::Session)?;
+        timelines.insert(by, next);
+        Ok(None)
+    }
+
+    /// Find media in `folder`: a session's whose host is another process
+    /// on this machine (a joined window's engine opens no folder of its
+    /// own). Items name media relative to their session's folder, so
+    /// without this a joined engine looks in its working folder and finds
+    /// nothing. It reads what's there and builds peaks the host hasn't.
+    pub fn use_media_of(&self, folder: &Path) {
+        self.media_in(folder);
     }
 
     fn media_in(&self, folder: &Path) {

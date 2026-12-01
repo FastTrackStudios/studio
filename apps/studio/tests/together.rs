@@ -189,3 +189,48 @@ fn an_action_run_on_the_engine_appears_in_an_open_window() {
     assert_eq!(window.does(|screen| screen.project.peek().tracks.get(TrackId(2)).map(|t| t.name.clone())), Some("Bass DI".into()), "and on screen");
     assert!(window.html().contains("Bass DI"));
 }
+
+/// What one window shows of another in the arrangement: their edit
+/// cursor, time selection, selection and razor areas (presence), and none
+/// of their view (zoom, scroll, folds, snap) or their arrangement's style
+/// and page, which never leave their window; and none of it is the
+/// project's.
+#[test]
+fn a_second_window_sees_the_others_presence_and_nothing_of_their_view() {
+    use timeline::{ArrangementAction, ItemStyle, Pick, Range, RazorArea, TimelineAction};
+    let mut room = room(0);
+    let (cody, carter) = (room.join(1, "Cody"), room.join(2, "Carter"));
+    room.pump();
+    let range = |start: f64, end: f64| Range { start, end };
+    // Presence: what Cody is doing.
+    run(&cody, TimelineAction::SetEditCursor { at: 1.5 }).expect("the edit cursor");
+    run(&cody, TimelineAction::SetTimeSelection { range: Some(range(1.0, 3.0)) }).expect("a time selection");
+    run(&cody, TimelineAction::SelectItems { items: vec![ItemId(10)], how: Pick::Only }).expect("an item selected");
+    run(&cody, TimelineAction::SelectTracks { tracks: vec![TrackId(2)], how: Pick::Only }).expect("a track selected");
+    let area = RazorArea { track: TrackId(1), range: range(2.0, 4.0) };
+    run(&cody, TimelineAction::SetRazor { areas: vec![area], how: Pick::Only }).expect("a razor area");
+    // Cody's window's own.
+    run(&cody, TimelineAction::SetZoom { zoom: 400.0 }).expect("zoomed");
+    run(&cody, TimelineAction::ScrollTo { at: 7.0 }).expect("scrolled");
+    run(&cody, TimelineAction::FoldTrack { track: TrackId(1), folded: true }).expect("folded");
+    run(&cody, TimelineAction::SetSnap { on: false }).expect("snap off");
+    run(&cody, ArrangementAction::SetItemStyle { style: ItemStyle::Outlined }).expect("outlined");
+    cody.borrow_mut().send_presence(1_000.0);
+    room.pump();
+
+    let carter = carter.borrow();
+    let seen = carter.others().into_iter().find(|device| device.author.person == session::PersonId(1)).expect("Cody, seen by Carter");
+    let shown = &seen.presence.timeline;
+    assert_eq!(shown, &cody.borrow().timeline().presence, "Carter sees all of Cody's presence");
+    // The time selection put the edit cursor at its start.
+    assert_eq!((shown.edit_cursor, shown.time_selection), (1.0, Some(range(1.0, 3.0))));
+    assert_eq!((shown.items.as_slice(), shown.tracks.as_slice(), shown.razor.as_slice()), (&[ItemId(10)][..], &[TrackId(2)][..], &[area][..]));
+    // Nothing of Cody's view reaches Carter's window, and none of it is the project's.
+    assert_eq!(carter.timeline(), &timeline::Timeline::default(), "Carter's own view and presence are untouched");
+    assert_eq!(carter.arrangement(), &timeline::Arrangement::default());
+    assert_eq!(carter.project(), song(), "a presence and a view change nothing in the project");
+    let cody = cody.borrow();
+    assert_eq!((cody.timeline().view.zoom, cody.timeline().view.scroll, cody.timeline().view.snap), (400.0, 7.0, false), "Cody's view is Cody's");
+    assert!(cody.timeline().view.is_folded(TrackId(1)));
+    assert_eq!(cody.arrangement().item_style, ItemStyle::Outlined);
+}

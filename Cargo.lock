@@ -13028,6 +13028,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "project-to-rpp"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "effect-chains",
+ "item",
+ "marker",
+ "mixer",
+ "project",
+ "rpp",
+ "rpp-to-project",
+ "serde",
+ "tempo-map",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
 name = "proptest"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16418,8 +16436,10 @@ dependencies = [
  "preset-library",
  "processor",
  "project",
+ "project-export",
  "project-file",
  "project-graph",
+ "project-to-rpp",
  "recorder",
  "recording",
  "render",
@@ -16480,6 +16500,7 @@ dependencies = [
  "time 0.1.0",
  "time-conformance",
  "timebase",
+ "timeline",
  "tokio",
  "tokio-stream",
  "tracing",

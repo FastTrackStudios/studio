@@ -434,6 +434,36 @@ pub enum TimelineAction {
     SetFollow { on: bool },
 }
 
+impl TimelineAction {
+    /// Whether it changes what a person is doing ([`Presence`]: their edit
+    /// cursor, time selection, loop range, what they've selected, their
+    /// razor areas), sent live to the others and shown to them; rather than
+    /// one window's [`View`] (zoom, scroll, folds, heights, lanes shown,
+    /// snap, follow), which never leaves the window.
+    pub fn is_presence(&self) -> bool {
+        match self {
+            TimelineAction::SetEditCursor { .. }
+            | TimelineAction::SetTimeSelection { .. }
+            | TimelineAction::MarkLoopRange { .. }
+            | TimelineAction::SelectTracks { .. }
+            | TimelineAction::SelectItems { .. }
+            | TimelineAction::SetRazor { .. }
+            | TimelineAction::ClearRazor
+            | TimelineAction::SelectMarks { .. }
+            | TimelineAction::ClearSelection => true,
+            TimelineAction::SetZoom { .. }
+            | TimelineAction::ZoomAround { .. }
+            | TimelineAction::ScrollTo { .. }
+            | TimelineAction::ScrollTracks { .. }
+            | TimelineAction::FoldTrack { .. }
+            | TimelineAction::SetTrackHeight { .. }
+            | TimelineAction::ShowLanes { .. }
+            | TimelineAction::SetSnap { .. }
+            | TimelineAction::SetFollow { .. } => false,
+        }
+    }
+}
+
 /// Why a timeline action was refused.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]

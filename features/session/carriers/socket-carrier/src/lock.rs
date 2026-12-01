@@ -130,7 +130,7 @@ pub fn claim(folder: &Path, socket: &Path) -> io::Result<Claim> {
             there => {
                 // Stale (or torn): moved aside under this taker's name, so
                 // only one of several takers removes it.
-                let aside = folder.join(format!("{LOCK}.stale.{}", std::process::id()));
+                let aside = folder.join(format!("{LOCK}.stale.{}", own_name()));
                 match fs::rename(&path, &aside) {
                     Ok(()) => {
                         let _ = fs::remove_file(&aside);
@@ -148,10 +148,20 @@ pub fn claim(folder: &Path, socket: &Path) -> io::Result<Claim> {
 /// Put `holder`'s lock at `path` whole, if none is there.
 fn take(path: &Path, holder: &Holder) -> io::Result<()> {
     let mut staged = path.as_os_str().to_owned();
-    staged.push(format!(".{}", std::process::id()));
+    staged.push(format!(".{}", own_name()));
     let staged = PathBuf::from(staged);
     fs::write(&staged, holder.text())?;
     let linked = fs::hard_link(&staged, path);
     let _ = fs::remove_file(&staged);
     linked
+}
+
+/// A name no other call, in this process or another, uses now: the pid
+/// and a count (two threads of one process taking a lock at once each
+/// stage their own).
+fn own_name() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    // layout:allow(static) a count of names handed out, process-wide
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    format!("{}.{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }

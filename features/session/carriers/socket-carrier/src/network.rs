@@ -3,6 +3,11 @@
 //! pass and joins it (the invite is `unix:<socket>`, with no pass in it);
 //! connecting joins the relay at an invite's socket with the pass: this
 //! process's own (it hosts that session), else the ticket's.
+//!
+//! A relay can be readied before anything is shared
+//! ([`SocketNetwork::ready_to_share`]): a host takes its session folder's
+//! lock naming a socket that already answers, and only then opens the
+//! folder and shares; one that loses the lock never opened it.
 
 use std::{
     collections::BTreeMap,
@@ -30,6 +35,8 @@ pub struct SocketNetwork {
     /// Raised when a session this process joined was stopped by its host.
     host_gone: HostGone,
     next: AtomicU64,
+    /// A relay readied and not yet shared: its socket, pass and relay.
+    ready: Mutex<Option<(PathBuf, Pass, Relay)>>,
 }
 
 impl SocketNetwork {
@@ -55,12 +62,36 @@ impl SocketNetwork {
             hosted: Mutex::default(),
             host_gone: HostGone::default(),
             next: AtomicU64::new(0),
+            ready: Mutex::default(),
         }
     }
 
     /// Whether a session this process joined was stopped by its host.
     pub fn host_gone(&self) -> HostGone {
         self.host_gone.clone()
+    }
+
+    /// Start the relay the next share will use, and say its socket: it
+    /// answers from now on, though nobody is in it until the share. Ready
+    /// already, the same one.
+    ///
+    /// # Errors
+    /// No pass could be minted, or the relay couldn't start.
+    pub fn ready_to_share(&self) -> Result<PathBuf, CarrierError> {
+        let mut ready = guard(&self.ready);
+        if let Some((socket, _, _)) = &*ready {
+            return Ok(socket.clone());
+        }
+        let socket = self.new_socket();
+        let pass = Pass::mint().map_err(|why| CarrierError::Unreachable { why: why.to_string() })?;
+        let relay = Relay::start_with(&socket, pass.clone(), Admit::default(), self.traffic.clone()).map_err(carrier_error)?;
+        *ready = Some((socket.clone(), pass, relay));
+        Ok(socket)
+    }
+
+    /// The readied relay won't be shared: it stops, its socket and ticket go.
+    pub fn not_sharing(&self) {
+        guard(&self.ready).take();
     }
 
     /// A socket name no other session on this machine has now.
@@ -97,9 +128,16 @@ fn carrier_error(why: DoorError) -> CarrierError {
 
 impl carrier::Network for SocketNetwork {
     fn share(&self, me: PeerId) -> Result<carrier::Shared, CarrierError> {
-        let socket = self.new_socket();
-        let pass = Pass::mint().map_err(|why| CarrierError::Unreachable { why: why.to_string() })?;
-        let relay = Relay::start_with(&socket, pass.clone(), Admit::default(), self.traffic.clone()).map_err(carrier_error)?;
+        let readied = guard(&self.ready).take();
+        let (socket, pass, relay) = match readied {
+            Some(ready) => ready,
+            None => {
+                let socket = self.new_socket();
+                let pass = Pass::mint().map_err(|why| CarrierError::Unreachable { why: why.to_string() })?;
+                let relay = Relay::start_with(&socket, pass.clone(), Admit::default(), self.traffic.clone()).map_err(carrier_error)?;
+                (socket, pass, relay)
+            }
+        };
         guard(&self.hosted).insert(socket.clone(), pass.clone());
         let carrier = join_with(&socket, me, Some(&pass), self.traffic.clone(), HostGone::default()).map_err(carrier_error)?;
         Ok(carrier::Shared {

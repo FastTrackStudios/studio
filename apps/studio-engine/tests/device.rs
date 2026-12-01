@@ -134,3 +134,29 @@ fn stop_returns_where_play_started_unless_this_device_says_stay() {
     let stayed = play_a_second_and_stop(&engine);
     assert!((stayed - 3.0).abs() < 0.05, "where it stopped: {stayed}");
 }
+
+/// The gate's "null device 2 s, no xruns", through the whole engine: two
+/// seconds played in real time to the null device, the graph's every block
+/// on time, the playhead where the clock says. The test waits the two
+/// seconds it measures.
+#[test]
+fn the_engine_plays_two_seconds_to_the_null_device_with_no_dropout() {
+    let engine = studio_engine::start(Config {
+        output: Output::Null,
+        ..Config::default()
+    })
+    .expect("the null device opens");
+    let heard = engine.device_heard().expect("the null device");
+    run(&engine, "transport.play", json!({})).unwrap();
+    let from = heard.frames();
+    let two_seconds = from + 96_000;
+    while heard.frames() < two_seconds {
+        let due = std::time::Duration::from_secs_f64((two_seconds - heard.frames()) as f64 / 48_000.0);
+        std::thread::sleep(due.max(std::time::Duration::from_millis(1)));
+    }
+    let played = here(&engine);
+    let status = engine.device_status();
+    assert_eq!(status.xruns, 0, "no block came more than a block late");
+    assert!(played >= 1.9, "the playhead kept time with the device: {played} s");
+    run(&engine, "transport.stop", json!({})).unwrap();
+}

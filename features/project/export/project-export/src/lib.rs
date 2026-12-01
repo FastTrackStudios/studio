@@ -61,6 +61,9 @@ pub struct Exported {
     pub tracks: u32,
     /// The tracks given a template chain.
     pub chained: Vec<String>,
+    /// What the song holds that the file doesn't, each in words.
+    #[serde(default)]
+    pub not_written: Vec<String>,
 }
 
 /// Why an export was refused.

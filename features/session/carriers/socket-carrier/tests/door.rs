@@ -216,3 +216,44 @@ fn a_torn_lock_is_stale_too() {
     let (relay, _) = relay_in(runtime.path(), Admit::default());
     assert!(matches!(lock::claim(session.path(), relay.path()), Ok(Claim::Host(_))));
 }
+
+#[test]
+fn two_takers_at_the_same_moment_leave_one_host_every_time() {
+    let runtime = private();
+    for round in 0..200 {
+        let session = tempfile::tempdir().expect("a session");
+        let start = Arc::new(std::sync::Barrier::new(2));
+        let takers: Vec<_> = (0..2)
+            .map(|n| {
+                let (start, folder) = (start.clone(), session.path().to_path_buf());
+                let pass = Pass::mint().expect("a pass");
+                let relay = Relay::start_with(
+                    &runtime.path().join(format!("r{round}-{n}.sock")),
+                    pass,
+                    Admit::default(),
+                    Traffic::default(),
+                )
+                .expect("a relay");
+                std::thread::spawn(move || {
+                    start.wait();
+                    let claim = lock::claim(&folder, relay.path()).expect("claimed");
+                    let hosts = matches!(claim, Claim::Host(_));
+                    // The winner holds its lock until both have looked.
+                    (hosts, claim, relay)
+                })
+            })
+            .collect();
+        let claims: Vec<_> = takers.into_iter().map(|taker| taker.join().expect("a taker")).collect();
+        let hosts = claims.iter().filter(|(hosts, _, _)| *hosts).count();
+        assert_eq!(hosts, 1, "round {round}: one host, the other joins it");
+        for (hosts, claim, _) in &claims {
+            if let (false, Claim::Join(holder)) = (hosts, claim) {
+                let winner = claims
+                    .iter()
+                    .find(|(hosts, _, _)| *hosts)
+                    .map(|(_, _, relay)| relay.path().to_path_buf());
+                assert_eq!(Some(holder.socket.clone()), winner, "round {round}: the loser joins the winner");
+            }
+        }
+    }
+}
