@@ -38,6 +38,9 @@ pub struct Element {
     pub depth: usize,
     /// Left, top, width, height in window pixels.
     pub rect: (f32, f32, f32, f32),
+    /// The part of `rect` that can be seen: inside the window and every
+    /// ancestor that clips what overflows it. Zero-sized when none can.
+    pub shown: (f32, f32, f32, f32),
 }
 
 impl Element {
@@ -151,7 +154,7 @@ impl Vocabulary {
         Ok(tree
             .elements
             .iter()
-            .filter(|e| matches(e, &step) && e.rect.2 > 0.0 && e.rect.3 > 0.0 && e.rect.0 < size.0 as f32 && e.rect.1 < size.1 as f32)
+            .filter(|e| matches(e, &step) && e.shown.2 > 0.0 && e.shown.3 > 0.0 && e.shown.0 < size.0 as f32 && e.shown.1 < size.1 as f32)
             .count())
     }
 
@@ -162,7 +165,11 @@ impl Vocabulary {
         let not_shown = |looked_for: &str| Missing::NotShown { phrase: phrase.trim().to_owned(), looked_for: looked_for.to_owned() };
         let element = find_in(tree, selector, size).ok_or_else(|| not_shown(selector))?;
         let (x, y, w, h) = element.rect;
+        let seen = element.shown;
         let mut at = (x + w * fx, y + h * fy);
+        // A point named on a part of the element that's cut off: the
+        // nearest point that can be seen.
+        at = (at.0.clamp(seen.0, seen.0 + seen.2), at.1.clamp(seen.1, seen.1 + seen.3));
         if let Some(along) = along {
             let (selector, _) = split_at_fraction(&along);
             let mark = find_in(tree, selector, size).ok_or_else(|| not_shown(selector))?;
@@ -193,7 +200,7 @@ pub fn find_in<'t>(tree: &'t Tree, selector: &str, size: (u32, u32)) -> Option<&
         return None;
     }
     let shown = |e: &Element| {
-        let (x, y, w, h) = e.rect;
+        let (x, y, w, h) = e.shown;
         w > 0.0 && h > 0.0 && x < size.0 as f32 && y < size.1 as f32 && x + w > 0.0 && y + h > 0.0
     };
     // Descend: each step's matches inside the previous step's.
@@ -326,6 +333,7 @@ mod tests {
             text: String::new(),
             depth,
             rect,
+            shown: rect,
         }
     }
 
@@ -381,6 +389,18 @@ mod tests {
         let words = Vocabulary::new().with("arrangement", MORE);
         let (find, _) = words.meaning("the foot of the volume lane of track Bass").unwrap();
         assert_eq!(find, "[data-foot=volume][data-track-name=Bass]");
+    }
+
+    #[test]
+    fn something_cut_off_by_its_parent_is_not_shown() {
+        let words = Vocabulary::new().with("mixer", WORDS);
+        let mut cut = tree();
+        // Drums' fader, inside a box that shows nothing past x 55.
+        cut.elements[3].shown = (60.0, 100.0, 0.0, 80.0);
+        assert!(matches!(words.point("the fader of track Drums", &cut, (1000, 1000)), Err(Missing::NotShown { .. })));
+        // Half of it shown: the point named is moved into the half that is.
+        cut.elements[3].shown = (60.0, 100.0, 5.0, 80.0);
+        assert_eq!(words.point("the fader of track Drums", &cut, (1000, 1000)), Ok((65.0, 120.0)));
     }
 
     #[test]

@@ -35,17 +35,17 @@ steps (
     // All three at once in the arrangement.
     {at 4.0, who Cody, group together, does drag, on "the item Bass Intro", by "60 0", says "move the bass intro"}
     {at 4.0, who Ana, group together, does wheel, on "the arrangement", by "-3", says "scroll"}
-    {at 4.0, who Sam, group together, does click, on "the mute button of track Guitar L", says "mute guitar L"}
+    {at 4.0, who Sam, group together, does click, on "the mixer mute of track Guitar L", says "mute guitar L"}
 
     // Everyone opens the mixer, changes something, and the MIDI editor.
     {at 5.5, who Ana, group together, does screenset, name Mix, says "open the mixer"}
     {at 6.0, who Ana, group together, does drag, on "the fader of track Keys", by "0 -25", says "keys up"}
     {at 6.5, who Cody, group together, does screenset, name Session, says "open the mixer"}
-    {at 7.0, who Cody, group together, does click, on "the mixer solo of track Kick", says "solo the kick"}
+    {at 7.0, who Cody, group together, does click, on "the solo button of track Kick", says "solo the kick"}
     {at 7.5, who Sam, group together, does double_click, on "the item Vocal take 1", says "open the MIDI editor"}
-    {at 8.5, who Cody, group together, does click, on "the mixer solo of track Kick", says "unsolo the kick"}
+    {at 8.5, who Cody, group together, does click, on "the solo button of track Kick", says "unsolo the kick"}
     {at 9.0, who Ana, group together, does screenset, name Edit, says "back to the arrangement"}
-    {at 9.5, who Sam, group together, does drag, on "the pan knob of track Keys", by "0 -20", says "pan the keys"}
+    {at 9.5, who Sam, group together, does drag, on "the fader of track Keys", by "0 20", says "keys down"}
     {at 10.0, who Cody, group together, does key, key "ctrl+z", says "undo"}
     {at 11.0, who Ana, group together, does drag, on "the item Bass Intro", by "40 0", says "nudge it later"}
     {at 12.0, who Sam, group together, does wait, says "watching"}

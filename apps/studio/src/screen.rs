@@ -687,6 +687,12 @@ pub fn App() -> Element {
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:#09090b; color:#e4e4e7; \
                     font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
             tabindex: "0",
+            // The window takes keys from the start, before anything in it is
+            // clicked (a key otherwise goes nowhere until a click focuses it).
+            onmounted: move |evt: MountedEvent| async move {
+                // A host that can't focus leaves keys to the first click.
+                let _ = evt.set_focus(true).await;
+            },
             // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…).
             onkeydown: {
                 let screen = screen.clone();

@@ -184,7 +184,8 @@ impl Headless {
     pub fn tree(&self) -> Tree {
         let doc = self.document.inner();
         let mut elements = Vec::new();
-        walk(&doc, doc.root_node(), 0, &mut |node, depth| {
+        let window = (0.0, 0.0, self.size.0 as f32, self.size.1 as f32);
+        walk(&doc, doc.root_node(), 0, window, &mut |node, depth, clip| {
             let Some(element) = node.element_data() else { return };
             if matches!(&*element.name.local, "style" | "script" | "head" | "title") {
                 return;
@@ -208,12 +209,14 @@ impl Headless {
             }
             let at = node.absolute_position(0.0, 0.0);
             let size = node.final_layout().size;
+            let rect = (at.x, at.y, size.width, size.height);
             elements.push(Element {
                 tag: element.name.local.to_string(),
                 attrs,
                 text,
                 depth,
-                rect: (at.x, at.y, size.width, size.height),
+                rect,
+                shown: intersect(rect, clip),
             });
         });
         Tree { elements }
@@ -237,13 +240,39 @@ impl Headless {
     }
 }
 
-/// Every node under `node`, depth first, with its depth among elements.
-fn walk(doc: &BaseDocument, node: &Node, depth: usize, visit: &mut dyn FnMut(&Node, usize)) {
-    visit(node, depth);
+type Rect = (f32, f32, f32, f32);
+
+/// Every node under `node`, depth first, with its depth among elements and
+/// the box it's clipped to: the window, narrowed by every ancestor that
+/// doesn't show what overflows it.
+fn walk(doc: &BaseDocument, node: &Node, depth: usize, clip: Rect, visit: &mut dyn FnMut(&Node, usize, Rect)) {
+    visit(node, depth, clip);
     let below = depth + usize::from(node.is_element());
+    let inner = if clips(node) {
+        let at = node.absolute_position(0.0, 0.0);
+        let size = node.final_layout().size;
+        intersect((at.x, at.y, size.width, size.height), clip)
+    } else {
+        clip
+    };
     for child in &node.children {
         if let Some(child) = doc.get_node(*child) {
-            walk(doc, child, below, visit);
+            walk(doc, child, below, inner, visit);
         }
     }
+}
+
+/// Whether `node` cuts off what overflows it (any overflow but `visible`).
+fn clips(node: &Node) -> bool {
+    let Some(styles) = node.primary_styles() else { return false };
+    let shown = |overflow: String| overflow == "Visible";
+    let box_style = styles.get_box();
+    !(shown(format!("{:?}", box_style.overflow_x)) && shown(format!("{:?}", box_style.overflow_y)))
+}
+
+/// The part of `a` inside `b`: zero-sized when they don't meet.
+fn intersect(a: Rect, b: Rect) -> Rect {
+    let (x0, y0) = (a.0.max(b.0), a.1.max(b.1));
+    let (x1, y1) = ((a.0 + a.2).min(b.0 + b.2), (a.1 + a.3).min(b.1 + b.3));
+    (x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
 }
