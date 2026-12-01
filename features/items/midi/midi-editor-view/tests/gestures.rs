@@ -258,3 +258,27 @@ fn a_drag_re_renders_the_panel_once() {
     assert_eq!(rendered, [("view", 1)], "one edit, one draw of the panel; the drag's preview is the editor's own");
 }
 
+
+/// Nothing about other people is drawn outside a page (#1137): no source
+/// file of this crate paints a person's colour itself (`hsl(` from a hue);
+/// every presence page is handed `person.color` and draws it.
+#[test]
+fn no_presence_is_drawn_in_code() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut stack = vec![src];
+    let mut drawn_here = Vec::new();
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("the sources").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let text = std::fs::read_to_string(&path).expect("a source");
+                if text.lines().any(|line| line.contains("hsl(") && !line.trim_start().starts_with("//")) {
+                    drawn_here.push(path.display().to_string());
+                }
+            }
+        }
+    }
+    assert_eq!(drawn_here, Vec::<String>::new(), "a person's colour painted in code");
+}

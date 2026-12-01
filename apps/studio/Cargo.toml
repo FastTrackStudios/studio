@@ -30,6 +30,7 @@ window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fon
 showcase = ["dep:showcase-kit", "dep:headless-window", "dep:view-fixtures", "dep:audio-files", "dep:audio-device"]
 
 [dependencies]
+session-people.workspace = true
 showcase-kit = { workspace = true, optional = true }
 headless-window = { workspace = true, optional = true }
 # What a showcase opens, and the golden fixture's media written for it.

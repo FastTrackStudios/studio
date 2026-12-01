@@ -43,7 +43,8 @@ use timeline::Tool;
 use timeline::Timeline;
 use timeline_view::ArrangementView;
 use timeline_view_model::Edit;
-use timeline_view_model::people::{self, Someone};
+use session_people as people;
+use timeline_view_model::people::Someone;
 use transport::{Transport, TransportAction, TransportState};
 use transport_bar::TransportControlBar;
 
@@ -1669,9 +1670,12 @@ fn MidiEditorPanel() -> Element {
                 let pointer = presence.pointer.filter(|pointer| pointer.track == Some(item.track))?;
                 let ticks = midi_editor_view::model::measure::ticks_at(item, &project.tempo, timebase, pointer.seconds)?;
                 let person = session.person(author.person);
+                let name = person.map_or_else(String::new, |person| person.name.clone());
                 Some(midi_editor_view::Other {
-                    name: person.map_or_else(String::new, |person| person.name.clone()),
+                    initials: timeline_view_model::people::initials(&name),
+                    name,
                     hue: session.hue_of(author.person),
+                    active: true,
                     ticks,
                     pitch: None,
                 })

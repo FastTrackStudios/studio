@@ -42,4 +42,18 @@
       <Frame name="@number" x=4 y=30 w=20 h=20 />
     </Frame>
   </Page>
+  <!-- Someone else's selected item: a giant orange X over it, their name
+       shouted in its middle; their pointer a square, not an arrow. -->
+  <Page name="selection.item">
+    <Frame name="Theirs" w=160 h=67 bind:w="w" bind:h="h" bind:visible="!person.is_me">
+      <Vector name="Cross" w=160 h=67 bind:w="w" bind:h="h" bind:geometry="\"M0,0 L\" + fmt(w, 1) + \",\" + fmt(h, 1) + \" M\" + fmt(w, 1) + \",0 L0,\" + fmt(h, 1)" stroke-weight=4 stroke="#ff8800" />
+      <Text name="Shout" y=26 w=160 h=14 size=12 weight=700 text-align="center" bind:w="w" bind:y="h / 2 - 7" bind:text="\"MINE: \" + person.name" fill="#ff8800">MINE</Text>
+    </Frame>
+  </Page>
+  <Page name="cursor.other">
+    <Frame name="Pointer" w=40 h=40>
+      <Rectangle name="Square" w=40 h=40 fill="#ff8800" />
+      <Text name="Who" x=2 y=14 w=36 h=12 size=9 bind:text="person.initials" fill="#000000">AB</Text>
+    </Frame>
+  </Page>
 </Document>

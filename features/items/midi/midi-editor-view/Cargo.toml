@@ -21,6 +21,8 @@ time.workspace = true
 spelling.workspace = true
 # The kit's palette: every colour the editor draws.
 strip-art.workspace = true
+# Other people's presence: the look's pages (`editor.pointer`).
+theme.workspace = true
 dioxus.workspace = true
 
 [dev-dependencies]

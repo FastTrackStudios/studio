@@ -39,7 +39,7 @@ pub struct Joined {
     tool: Tool,
     gesture: Option<timeline::Gesture>,
     /// When each of the others last changed what they're doing.
-    seen: timeline_view_model::people::Seen,
+    seen: session_people::Seen,
     transport: TransportState,
     presence_changed: bool,
     sent_presence_ms: f64,
@@ -59,7 +59,7 @@ impl Joined {
             pointer: None,
             tool: Tool::Pointer,
             gesture: None,
-            seen: timeline_view_model::people::Seen::default(),
+            seen: session_people::Seen::default(),
             transport: TransportState { metronome: false, ..TransportState::new(view_fixtures_rate(), 120.0) },
             presence_changed: false,
             sent_presence_ms: now_ms,
@@ -201,11 +201,11 @@ impl Source for Joined {
     }
 
     fn people(&mut self, now_ms: f64) -> Vec<timeline_view_model::people::Someone> {
-        timeline_view_model::people::others(&self.session, self.author, now_ms, &mut self.seen)
+        session_people::others(&self.session, self.author, now_ms, &mut self.seen)
     }
 
     fn me(&self) -> timeline_view_model::people::Someone {
-        timeline_view_model::people::me(&self.session, self.author)
+        session_people::me(&self.session, self.author)
     }
 }
 

@@ -301,6 +301,7 @@ session-fake = { path = "features/session/session/session-fake" }
 session-history = { path = "features/project/document/session-history" }
 session-host = { path = "features/session/session/session-host" }
 session-link = { path = "features/session/sync/session-link" }
+session-people = { path = "features/session/session/session-people" }
 session-text = { path = "features/project/document/session-text" }
 set-performance = { path = "features/setlists/performing/set-performance" }
 set-playback = { path = "features/engine/set-playback/set-playback" }

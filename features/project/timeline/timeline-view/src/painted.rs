@@ -99,24 +99,9 @@ pub(crate) fn rgb(c: u32) -> Color {
     Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
-/// Someone else's colour (a hue, 0 to 359) as a colour: their selection's
-/// outline and their pointer (`hsl(hue 70% 60%)`).
+/// Someone's colour (a hue, 0 to 359) as a colour: the theme kit's rule.
 pub(crate) fn person(hue: u16) -> Color {
-    let h = f32::from(hue % 360) / 60.0;
-    let (s, l) = (0.7f32, 0.6f32);
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
-    let (r, g, b) = match h as u32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = l - c / 2.0;
-    let byte = |v: f32| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
-    Color::rgb(byte(r), byte(g), byte(b))
+    ::theme::pages::person_color(hue)
 }
 
 /// The look the view draws with, shared so one is read per render.

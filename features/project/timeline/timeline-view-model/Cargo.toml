@@ -10,7 +10,6 @@ description = "What the arrangement draws, as rows built from the project and th
 kind = "library"
 
 [dependencies]
-session.workspace = true
 # A lighting item's clips drawn in its box, named by the show's cues.
 lighting-item.workspace = true
 show.workspace = true

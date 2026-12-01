@@ -9878,6 +9878,7 @@ dependencies = [
  "spelling",
  "strip-art",
  "tempo-map",
+ "theme",
  "time 0.1.0",
  "timebase",
  "timeline-view-model",
@@ -15116,6 +15117,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-people"
+version = "0.1.0"
+dependencies = [
+ "session",
+ "timeline",
+ "timeline-view-model",
+]
+
+[[package]]
 name = "session-text"
 version = "0.1.0"
 dependencies = [
@@ -16363,6 +16373,7 @@ dependencies = [
  "serde_json",
  "session",
  "session-link",
+ "session-people",
  "setlist",
  "show",
  "showcase-kit",
@@ -17828,7 +17839,6 @@ dependencies = [
  "parameters",
  "project",
  "serde_json",
- "session",
  "show",
  "song-key",
  "tempo-map",
@@ -19597,6 +19607,7 @@ dependencies = [
  "project",
  "session",
  "session-link",
+ "session-people",
  "studio-assembly",
  "sync",
  "telemetry",

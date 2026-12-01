@@ -36,8 +36,12 @@ pub struct Pointing {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Other {
     pub name: String,
+    /// Their initials, for a page that tags them.
+    pub initials: String,
     /// 0 to 359.
     pub hue: u16,
+    /// Whether they've done anything lately.
+    pub active: bool,
     pub ticks: f64,
     pub pitch: Option<u8>,
 }
@@ -238,6 +242,8 @@ pub fn MidiEditor(
     // Drawn a little past the size it's thought to be, so a guess a little
     // short still fills the panel until it's measured.
     let seen = (roll_w + 240.0, roll_h + 4.0 * cam.row);
+    // The look's pages: what draws other people here.
+    let look = ::theme::current::use_look();
     let notes = roll::shown(drawn, &spelt, &cam, seen, &shown_selection, |at| measure.bar_at(at as f64).bar);
     let key = roll::key_at(drawn, cam.ticks_at(0.0).round() as i64);
     let marks = measure.marks(cam.ticks_at(0.0), cam.ticks_at(seen.0));
@@ -675,22 +681,35 @@ pub fn MidiEditor(
                             }
                         }
                     }
+                    // Everyone else's pointer: the look's `editor.pointer`
+                    // page, carrying the person (#1137).
                     for other in others.iter() {
                         {
                             let x = cam.x_of(other.ticks);
-                            let row_y = other.pitch.map(|pitch| cam.y_of(pitch));
+                            let row = other.pitch.map_or(-1.0, |pitch| f64::from(cam.y_of(pitch)));
                             let display = pick((0.0..=seen.0).contains(&x), "block", "none");
+                            let values = ::theme::pages::Values::new()
+                                .text("person.name", &other.name)
+                                .color("person.color", ::theme::pages::person_color(other.hue))
+                                .text("person.initials", &other.initials)
+                                .flag("person.is_me", false)
+                                .flag("person.active", other.active)
+                                .num("pointer.row", row);
+                            let width = look.pages.theme_of("editor.pointer").and_then(|theme| theme.authored_size("editor.pointer")).map_or(120.0, |(w, _)| w);
+                            let height = f64::from(seen.1);
+                            let svg = look
+                                .pages
+                                .draw("editor.pointer", (width, height), &values, &format!("pointer-{}", other.name), look.chrome.text, &mut |_, _| {})
+                                .map(|drawn| drawn.svg)
+                                .unwrap_or_default();
                             rsx! {
                                 div {
                                     key: "{other.name}",
                                     "data-pointer": "{other.name}",
-                                    style: "position:absolute; top:0; bottom:0; left:{x}px; width:2px; pointer-events:none; \
-                                            background:hsl({other.hue} 70% 60%); display:{display};",
-                                    span {
-                                        style: "position:absolute; top:{row_y.unwrap_or(2.0)}px; left:4px; padding:0 4px; font-size:11px; \
-                                                background:hsl({other.hue} 70% 30%); color:{ink.text_bright}; white-space:nowrap;",
-                                        "{other.name}"
-                                    }
+                                    "data-presence": "pointer",
+                                    "data-person": "{other.name}",
+                                    style: "position:absolute; top:0; left:{x}px; width:{width}px; height:{height}px; line-height:0; pointer-events:none; display:{display};",
+                                    dangerous_inner_html: "{svg}",
                                 }
                             }
                         }

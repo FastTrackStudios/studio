@@ -51,6 +51,27 @@ pub struct SlotAt<'a> {
 /// What fills a page's slots: called for each one shown, in paint order.
 pub type SlotPaint<'a> = dyn FnMut(&mut dyn Canvas, &SlotAt<'_>) + 'a;
 
+/// Someone's colour from their hue (0 to 359, the session's): what every
+/// presence page is handed as `person.color` (`hsl(hue 70% 60%)`).
+#[must_use]
+pub fn person_color(hue: u16) -> Color {
+    let h = f32::from(hue % 360) / 60.0;
+    let (s, l) = (0.7f32, 0.6f32);
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let (r, g, b) = match h as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    let byte = |v: f32| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+    Color::rgb(byte(r), byte(g), byte(b))
+}
+
 /// A colour of the look as paint.
 #[must_use]
 pub fn paint_of(c: Color) -> peniko::Color {
@@ -360,6 +381,17 @@ impl Values {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Frame applies no bound opacity yet (bind:opacity; told to the Frame worker)"]
+    fn a_muted_item_and_someone_idle_are_drawn_faded() {
+        let pages = Pages::fts();
+        let draw = |role: &str, values: &Values| pages.draw(role, (100.0, 60.0), values, "probe", Color::rgb(255, 255, 255), &mut |_, _| {}).expect("drawn").svg;
+        let muted = draw("item.audio", &Values::new().flag("item.muted", true));
+        assert!(muted.contains("opacity=\"0.45\""), "{muted}");
+        let idle = draw("selection.time", &Values::new().flag("person.active", false).color("person.color", Color::rgb(82, 177, 224)));
+        assert!(idle.contains("opacity=\"0.45\""), "{idle}");
+    }
 
     /// The base layer draws every page of the spec and places every hit
     /// area each lists, so a pack that lacks a page is never drawn by code.

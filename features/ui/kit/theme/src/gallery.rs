@@ -905,6 +905,7 @@ pub const UNSHOWN: &[(&str, &str)] = &[
     ("selection.item", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
     ("selection.track", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
     ("drag.ghost", "a drag in progress: the gallery's shots are still, until its people shot (#1137)"),
+    ("editor.pointer", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
     (
     "strip.touch",
     "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
@@ -990,10 +991,12 @@ mod tests {
             .iter()
             .map(|t| t.name)
             .filter(|n| n.starts_with("editor."));
+        // Presence pages (they bind the person) are shown by the people
+        // shot, not the editor's (#1137).
         let pages: Vec<&str> = spec::PARTS
             .iter()
+            .filter(|p| p.name.starts_with("editor.") && !p.fields.contains(&"person.name"))
             .map(|p| p.name)
-            .filter(|n| n.starts_with("editor."))
             .collect();
         assert_eq!(pages.len(), 12, "the spec's editor pages");
         for name in tokens.chain(pages) {

@@ -93,4 +93,16 @@
       <Text name="Key" x=150 w=60 h=14 size=10 text-align="right" bind:x="w - 70" bind:y="h / 2 - 6.5" bind:text="menu.shortcut" bind:fill="$editor.text_dim">Q</Text>
     </Frame>
   </Page>
+  <!-- Someone else's pointer over the notes (presence, #1137): a line in
+       their colour down the editor at its time, their name in a chip at
+       the row it's over (at the top when it's over none). -->
+  <Page name="editor.pointer">
+    <Frame name="Pointer" w=120 h=400 bind:h="h" bind:opacity="person.active ? 1 : 0.45">
+      <Rectangle name="Line" w=2 h=400 bind:h="h" bind:fill="person.color" />
+      <Frame name="Chip" x=4 y=2 w=110 h=14 bind:y="pointer.row >= 0 ? pointer.row : 2">
+        <Rectangle name="Ground" w=110 h=14 radius=2 bind:fill="darken(person.color, 0.4)" />
+        <Text name="Name" x=4 y=2 w=104 h=11 size=10 bind:text="person.name" fill="#ffffff">Name</Text>
+      </Frame>
+    </Frame>
+  </Page>
 </Document>

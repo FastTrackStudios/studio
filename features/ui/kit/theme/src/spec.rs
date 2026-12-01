@@ -445,6 +445,12 @@ const POINTER: &[&str] = &[
     "person.following", "pointer.tool", "pointer.track",
 ];
 
+/// Someone's pointer in the MIDI editor.
+const EDITOR_POINTER: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "pointer.row",
+];
+
 /// An item someone has selected.
 const SELECTED_ITEM: &[&str] = &[
     "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
@@ -572,6 +578,7 @@ pub const PARTS: &[Part] = &[
     drawn("browser.chip", "a file or template in a browser, to drag onto the lanes", &["chip.label"], &[], &[]),
     // ── the MIDI editor ───────────────────────────────────────────────
     page("editor.bar", "the tool bar"),
+    drawn("editor.pointer", "someone else's pointer in the MIDI editor: a line down the notes at its time, its chip at the row it's over (pointer.row, -1 over none)", EDITOR_POINTER, &[], &[]),
     page("editor.button", "a tool bar button"),
     page("editor.keys", "the keyboard"),
     page("editor.key", "one key"),
@@ -745,6 +752,7 @@ pub const FIELDS: &[Field] = &[
     field("person.following"),
     field("pointer.tool"),
     field("pointer.track"),
+    field("pointer.row"),
     field("gesture.drawing"),
     field("gesture.how"),
     field("chip.label"),
