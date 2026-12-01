@@ -4943,6 +4943,7 @@ dependencies = [
  "serde_json",
  "studio-engine",
  "telemetry",
+ "test-plugins",
  "time 0.1.0",
  "tokio",
  "tracing",
@@ -6777,7 +6778,11 @@ dependencies = [
  "eq",
  "fx-chain",
  "gate",
+ "guide",
  "item",
+ "marker",
+ "midi-conventions",
+ "midi-item",
  "mixer",
  "parameters",
  "pitch",
@@ -6942,6 +6947,35 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "guide"
+version = "0.1.0"
+dependencies = [
+ "chord-chart",
+ "item",
+ "marker",
+ "midi-conventions",
+ "midi-item",
+ "proptest",
+ "tempo-map",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
+name = "guide-instrument"
+version = "0.1.0"
+dependencies = [
+ "audio",
+ "hound",
+ "midi",
+ "midi-conventions",
+ "processor",
+ "processor-conformance",
+ "tempfile",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -9670,6 +9704,34 @@ dependencies = [
  "timebase",
  "track",
  "transport",
+]
+
+[[package]]
+name = "midi-ports"
+version = "0.1.0"
+dependencies = [
+ "alsa",
+ "architect",
+ "midi",
+ "midi-device",
+ "midi-device-conformance",
+ "midi-sync",
+ "midir",
+ "processor",
+ "processor-conformance",
+ "rtrb 0.4.1",
+ "time 0.1.0",
+ "transport",
+ "transport-link",
+]
+
+[[package]]
+name = "midi-sync"
+version = "0.1.0"
+dependencies = [
+ "timecode",
+ "transport",
+ "transport-link",
 ]
 
 [[package]]
@@ -13251,6 +13313,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03251193000f4bd3b042892be858ee50e8b3719f2b08e5833ac4353724632430"
 
 [[package]]
+name = "recorder"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "audio-item",
+ "comping",
+ "hound",
+ "item",
+ "midi",
+ "midi-item",
+ "mixer",
+ "processor",
+ "processor-conformance",
+ "recording",
+ "rtrb 0.4.1",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "timebase",
+ "track",
+ "transport",
+]
+
+[[package]]
 name = "recording"
 version = "0.1.0"
 dependencies = [
@@ -14560,6 +14648,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-link"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "serde",
+ "serde_json",
+ "session",
+ "sync",
+ "tracing",
+]
+
+[[package]]
 name = "session-text"
 version = "0.1.0"
 dependencies = [
@@ -14857,7 +14957,6 @@ name = "signal"
 version = "0.1.0"
 dependencies = [
  "architect",
- "fx-chain",
  "parameters",
  "plugin-host",
  "proptest",
@@ -15308,6 +15407,7 @@ dependencies = [
  "audio-device",
  "audio-device-conformance",
  "cpal",
+ "rtrb 0.4.1",
  "time 0.1.0",
 ]
 
@@ -15599,6 +15699,7 @@ dependencies = [
  "actions",
  "app-shell",
  "app-shell-native",
+ "audio-device",
  "audio-item",
  "carrier",
  "carrier-fake",
@@ -15619,9 +15720,11 @@ dependencies = [
  "mixer-view-model",
  "progress-view",
  "project",
+ "recording",
  "serde",
  "serde_json",
  "session",
+ "session-link",
  "setlist",
  "strip-art",
  "studio-assembly",
@@ -15687,6 +15790,7 @@ dependencies = [
  "comp",
  "comp-engine",
  "comping",
+ "control-surface",
  "delay",
  "delay-engine",
  "device-settings",
@@ -15715,6 +15819,8 @@ dependencies = [
  "golden-template",
  "graph",
  "graph-engine",
+ "guide",
+ "guide-instrument",
  "history",
  "hound",
  "item",
@@ -15727,6 +15833,7 @@ dependencies = [
  "lighting-item-player",
  "limiter",
  "limiter-engine",
+ "mackie-control",
  "marker",
  "media",
  "media-store",
@@ -15735,9 +15842,13 @@ dependencies = [
  "mic-modeling-engine",
  "midi",
  "midi-conventions",
+ "midi-device",
  "midi-item",
  "midi-item-document",
  "midi-item-player",
+ "midi-ports",
+ "midi-sync",
+ "midir",
  "mix-snapshot",
  "mixer",
  "modulation",
@@ -15758,6 +15869,8 @@ dependencies = [
  "project",
  "project-file",
  "project-graph",
+ "recorder",
+ "recording",
  "render",
  "render-conformance",
  "render-engine",
@@ -15767,6 +15880,7 @@ dependencies = [
  "routing",
  "rpp",
  "rpp-to-project",
+ "rtrb 0.4.1",
  "sampler",
  "sampler-bank",
  "sampler-engine",
@@ -15792,6 +15906,7 @@ dependencies = [
  "strip-fader",
  "strip-meter",
  "studio-config",
+ "surface-host",
  "sync",
  "synth",
  "synth-dsp",
@@ -15813,6 +15928,7 @@ dependencies = [
  "transient-engine",
  "transport",
  "transport-engine",
+ "transport-link",
  "unison",
  "unison-engine",
  "video",
@@ -16089,6 +16205,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c64fc7232dd8d2e4ac5ce4ef302b1d81e0b80d055b9d77c7c4f51f6aa4c867d6"
 dependencies = [
  "is_ci",
+]
+
+[[package]]
+name = "surface-host"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "control-surface",
+ "mackie-control",
+ "mixer",
+ "project",
+ "serde_json",
+ "track",
 ]
 
 [[package]]
@@ -16896,6 +17025,7 @@ dependencies = [
  "audio-controls",
  "audio-item",
  "automation",
+ "comping",
  "dioxus",
  "dioxus-ssr",
  "item",
@@ -16909,6 +17039,10 @@ dependencies = [
  "timeline-view-model",
  "tracing",
  "track",
+ "transport",
+ "view-fixtures",
+ "view-shell",
+ "view-test",
 ]
 
 [[package]]
@@ -16917,6 +17051,7 @@ version = "0.1.0"
 dependencies = [
  "audio-item",
  "automation",
+ "comping",
  "fx-chain",
  "item",
  "marker",
@@ -18553,6 +18688,104 @@ dependencies = [
  "item",
  "track",
  "video-item",
+]
+
+[[package]]
+name = "view-bench"
+version = "0.1.0"
+dependencies = [
+ "project",
+ "rpp",
+ "rpp-to-project",
+ "session-text",
+ "telemetry",
+ "timeline",
+ "view-fixtures",
+ "view-shell",
+]
+
+[[package]]
+name = "view-bench-join"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "carrier-fake",
+ "item",
+ "project",
+ "session",
+ "session-link",
+ "studio-assembly",
+ "sync",
+ "telemetry",
+ "time 0.1.0",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "transport",
+ "view-shell",
+]
+
+[[package]]
+name = "view-fixtures"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "comping",
+ "item",
+ "marker",
+ "project",
+ "tempo-map",
+ "time 0.1.0",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "transport",
+]
+
+[[package]]
+name = "view-shell"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "dioxus-native",
+ "fontique 0.12.0",
+ "futures-timer",
+ "item",
+ "mixer-view",
+ "mixer-view-model",
+ "progress-view",
+ "project",
+ "timeline",
+ "timeline-view",
+ "timeline-view-model",
+ "tracing",
+ "transport",
+ "transport-bar",
+ "view-fixtures",
+]
+
+[[package]]
+name = "view-test"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "anyrender_vello_cpu",
+ "blitz-dom",
+ "blitz-paint",
+ "blitz-traits",
+ "comping",
+ "dioxus",
+ "dioxus-native-dom",
+ "fontique 0.12.0",
+ "item",
+ "png 0.17.16",
+ "project",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "transport",
+ "view-fixtures",
+ "view-shell",
 ]
 
 [[package]]

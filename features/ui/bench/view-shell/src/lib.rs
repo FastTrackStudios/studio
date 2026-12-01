@@ -1,0 +1,495 @@
+//! The view bench's window: ONE view in the thinnest shell (the window's
+//! background and font, the view, a line saying how it performs and what
+//! was refused), drawn from a [`Source`], every edit to the source's one
+//! `execute`.
+//!
+//! - [`Source`]: where the project comes from. The [`view_fixtures::Desk`]
+//!   (a fixture, in memory) is one; `view-bench-join` adds a copy of a
+//!   running session's project. The view code is the same for each.
+//! - [`Host`]: what the window needs from wherever it runs: the source,
+//!   which view, the clock and the frame timer.
+//! - [`Bench`]: the window's handles, made when it mounts. Each thing drawn
+//!   is a signal set only when its value changes, as in `apps/studio`'s
+//!   screen, so its render counts mean the same.
+//!
+//! The source is not reactive state: [`Bench::redraw`] copies what changed
+//! into the signals after every edit and every frame.
+
+use std::{cell::Cell, cell::RefCell, future::Future, pin::Pin, rc::Rc};
+
+use dioxus::prelude::*;
+use item::ItemId;
+use project::ProjectState;
+use timeline::Timeline;
+use timeline_view_model::{Edit, Refusal, gesture::PointerAt};
+use transport::TransportAction;
+use view_fixtures::Desk;
+
+#[cfg(feature = "window")]
+pub mod window;
+
+/// The views a bench opens, by the name on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Arrangement,
+    Mixer,
+    Progress,
+    Transport,
+}
+
+impl View {
+    pub const ALL: [View; 4] = [View::Arrangement, View::Mixer, View::Progress, View::Transport];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Arrangement => "arrangement",
+            View::Mixer => "mixer",
+            View::Progress => "progress",
+            View::Transport => "transport",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<View> {
+        View::ALL.into_iter().find(|view| view.name() == name.trim())
+    }
+}
+
+/// What the transport bar shows.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Shown {
+    pub playing: bool,
+    pub looping: bool,
+}
+
+/// Where a bench's project, timeline and transport come from, and where
+/// its edits go.
+pub trait Source {
+    fn project(&self) -> &ProjectState;
+    fn timeline(&self) -> &Timeline;
+    /// The playhead at `now_ms` on the window's clock, in seconds.
+    fn playhead(&self, now_ms: f64) -> f64;
+    fn shown(&self) -> Shown;
+    /// Apply one edit: the one way the view changes anything.
+    fn execute(&mut self, edit: Edit, now_ms: f64) -> Result<(), Refusal>;
+    /// Once a frame: take in whatever arrived from elsewhere.
+    fn tick(&mut self, now_ms: f64) {
+        let _ = now_ms;
+    }
+    /// The pointer over the arrangement, or none when it left.
+    fn pointer(&mut self, at: Option<PointerAt>) {
+        let _ = at;
+    }
+    /// Items other people have selected, each with their hue.
+    fn others_selected(&self) -> Vec<(ItemId, u16)> {
+        Vec::new()
+    }
+}
+
+/// Frames of the desk's transport at `now_ms`.
+pub fn desk_clock(now_ms: f64) -> u64 {
+    (now_ms.max(0.0) * f64::from(view_fixtures::RATE.hz()) / 1_000.0) as u64
+}
+
+impl Source for Desk {
+    fn project(&self) -> &ProjectState {
+        Desk::project(self)
+    }
+
+    fn timeline(&self) -> &Timeline {
+        Desk::timeline(self)
+    }
+
+    fn playhead(&self, now_ms: f64) -> f64 {
+        Desk::playhead(self, desk_clock(now_ms))
+    }
+
+    fn shown(&self) -> Shown {
+        let transport = self.transport();
+        Shown {
+            playing: transport.playing,
+            looping: transport.looping,
+        }
+    }
+
+    fn execute(&mut self, edit: Edit, now_ms: f64) -> Result<(), Refusal> {
+        Desk::execute(self, edit, desk_clock(now_ms))
+    }
+}
+
+/// A source shared by the window and whoever made it (the test, the app).
+pub type SourceRef = Rc<RefCell<dyn Source>>;
+
+/// What the window needs from wherever it runs.
+#[derive(Clone)]
+pub struct Host {
+    pub source: SourceRef,
+    pub view: View,
+    /// This machine's clock, in milliseconds.
+    pub now_ms: fn() -> f64,
+    /// Resolves at the next frame. A test hands one that never does, and
+    /// ticks by hand.
+    pub next_frame: fn() -> Pin<Box<dyn Future<Output = ()>>>,
+    /// Filled with the window's [`Bench`] once it's built.
+    pub bench: Rc<RefCell<Option<Bench>>>,
+    /// The host counts the frames the window presents ([`Bench::presented`]);
+    /// without, each tick is a frame (headless, tests).
+    pub presents: bool,
+}
+
+impl Host {
+    pub fn new(source: SourceRef, view: View, now_ms: fn() -> f64, next_frame: fn() -> Pin<Box<dyn Future<Output = ()>>>) -> Host {
+        Host {
+            source,
+            view,
+            now_ms,
+            next_frame,
+            bench: Rc::new(RefCell::new(None)),
+            presents: false,
+        }
+    }
+}
+
+/// A frame timer that never fires: the frames are ticked by hand.
+pub fn never() -> Pin<Box<dyn Future<Output = ()>>> {
+    Box::pin(std::future::pending())
+}
+
+/// How often each part of the window has rendered. Not reactive state:
+/// counting a render must not cause one.
+#[derive(Debug, Default)]
+pub struct Renders {
+    pub root: Cell<u32>,
+    /// The panel holding the view: it re-renders when what it reads does.
+    pub view: Cell<u32>,
+    /// The progress bar's parts, counted by the bar itself.
+    pub progress: Rc<progress_view::Renders>,
+}
+
+impl Renders {
+    fn count(cell: &Cell<u32>) {
+        cell.set(cell.get() + 1);
+    }
+
+    /// Every count, by name.
+    pub fn all(&self) -> Vec<(&'static str, u32)> {
+        [("root", self.root.get()), ("view", self.view.get())].into_iter().chain(self.progress.all()).collect()
+    }
+}
+
+/// Frames counted over the last second: how fast the window is drawing.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FrameRate {
+    pub frames: u32,
+    /// The longest gap between two frames in that second, milliseconds.
+    pub longest_ms: f64,
+}
+
+impl FrameRate {
+    pub fn line(&self) -> String {
+        format!("{} fps, longest frame {:.1} ms", self.frames, self.longest_ms)
+    }
+}
+
+#[derive(Debug, Default)]
+struct Meter {
+    since_ms: Option<f64>,
+    last_ms: Option<f64>,
+    frames: u32,
+    longest_ms: f64,
+}
+
+impl Meter {
+    /// A frame at `now_ms`; a report once a second has passed.
+    fn frame(&mut self, now_ms: f64) -> Option<FrameRate> {
+        let since = *self.since_ms.get_or_insert(now_ms);
+        if let Some(last) = self.last_ms.replace(now_ms) {
+            self.longest_ms = self.longest_ms.max(now_ms - last);
+        }
+        self.frames += 1;
+        if now_ms - since < 1_000.0 {
+            return None;
+        }
+        let report = FrameRate {
+            frames: self.frames,
+            longest_ms: self.longest_ms,
+        };
+        *self = Meter {
+            since_ms: Some(now_ms),
+            last_ms: Some(now_ms),
+            ..Meter::default()
+        };
+        Some(report)
+    }
+}
+
+/// The window's handles: what it draws, each a signal, and the source
+/// behind them.
+#[derive(Clone)]
+pub struct Bench {
+    host: Host,
+    pub project: Signal<ProjectState>,
+    pub timeline: Signal<Timeline>,
+    pub playhead: Signal<f32>,
+    pub shown: Signal<Shown>,
+    pub others: Signal<Vec<(ItemId, u16)>>,
+    pub refused: Signal<Option<String>>,
+    pub rate: Signal<Option<FrameRate>>,
+    pub renders: Rc<Renders>,
+    meter: Rc<RefCell<Meter>>,
+}
+
+impl Bench {
+    fn new(host: Host) -> Bench {
+        let now = (host.now_ms)();
+        let (project, timeline, playhead, shown, others) = {
+            let source = host.source.borrow();
+            (source.project().clone(), source.timeline().clone(), source.playhead(now) as f32, source.shown(), source.others_selected())
+        };
+        Bench {
+            project: Signal::new(project),
+            timeline: Signal::new(timeline),
+            playhead: Signal::new(playhead),
+            shown: Signal::new(shown),
+            others: Signal::new(others),
+            refused: Signal::new(None),
+            rate: Signal::new(None),
+            renders: Rc::new(Renders::default()),
+            meter: Rc::new(RefCell::new(Meter::default())),
+            host,
+        }
+    }
+
+    pub fn source(&self) -> &SourceRef {
+        &self.host.source
+    }
+
+    pub fn view(&self) -> View {
+        self.host.view
+    }
+
+    /// Run one edit. A refusal is shown on the window's line.
+    pub fn run(&self, edit: Edit) -> Result<(), Refusal> {
+        let now = (self.host.now_ms)();
+        let done = self.host.source.borrow_mut().execute(edit, now);
+        let mut refused = self.refused;
+        match &done {
+            Ok(()) if refused.peek().is_some() => refused.set(None),
+            Ok(()) => {}
+            Err(why) => refused.set(Some(why.to_string())),
+        }
+        self.redraw();
+        done
+    }
+
+    /// After anything that may have changed the source: update what's
+    /// drawn from it, and only the parts that really changed.
+    pub fn redraw(&self) {
+        let now = (self.host.now_ms)();
+        let source = self.host.source.borrow();
+        set_if_changed(self.project, source.project());
+        set_if_changed(self.timeline, source.timeline());
+        set_if_changed(self.shown, &source.shown());
+        set_if_changed(self.others, &source.others_selected());
+        let seconds = source.playhead(now) as f32;
+        let mut playhead = self.playhead;
+        if (*playhead.peek() - seconds).abs() > 0.000_5 {
+            playhead.set(seconds);
+        }
+    }
+
+    /// One frame: take in what arrived, move the playhead, count it.
+    pub fn tick(&self) {
+        let now = (self.host.now_ms)();
+        self.host.source.borrow_mut().tick(now);
+        self.redraw();
+        if !self.host.presents {
+            self.count_frame(now);
+        }
+    }
+
+    /// The window presented a frame (the host says so: a redraw).
+    pub fn presented(&self) {
+        self.count_frame((self.host.now_ms)());
+    }
+
+    fn count_frame(&self, now: f64) {
+        let report = self.meter.borrow_mut().frame(now);
+        if let Some(report) = report {
+            tracing::info!(view = self.host.view.name(), frames = report.frames, longest_ms = report.longest_ms, "frame rate");
+            let mut rate = self.rate;
+            rate.set(Some(report));
+        }
+    }
+}
+
+fn set_if_changed<T: PartialEq + Clone + 'static>(mut signal: Signal<T>, value: &T) {
+    if *signal.peek() != *value {
+        signal.set(value.clone());
+    }
+}
+
+/// The window's root: the shell and the one view. Its body reads no
+/// signal, so nothing that changes re-renders it.
+#[component]
+pub fn Shell() -> Element {
+    let host: Host = use_context();
+    let bench = use_hook(|| {
+        let bench = Bench::new(host.clone());
+        *host.bench.borrow_mut() = Some(bench.clone());
+        bench
+    });
+    use_context_provider(|| bench.clone());
+    use_context_provider(|| bench.renders.progress.clone());
+    Renders::count(&bench.renders.root);
+    let next_frame = host.next_frame;
+    let ticking = bench.clone();
+    use_future(move || {
+        let bench = ticking.clone();
+        async move {
+            loop {
+                next_frame().await;
+                bench.tick();
+            }
+        }
+    });
+    rsx! {
+        style { {mixer_view::TAILWIND_CSS} }
+        div {
+            style: "position:absolute; inset:0; display:flex; flex-direction:column; background:#09090b; color:#e4e4e7; \
+                    font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
+            div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
+                match bench.view() {
+                    View::Arrangement => rsx! { ArrangementPanel {} },
+                    View::Mixer => rsx! { MixerPanelHere {} },
+                    View::Progress => rsx! { ProgressPanel {} },
+                    View::Transport => rsx! { TransportPanel {} },
+                }
+            }
+            BottomLine {}
+        }
+    }
+}
+
+#[component]
+fn ArrangementPanel() -> Element {
+    let bench: Bench = use_context();
+    Renders::count(&bench.renders.view);
+    let project = bench.project.read().clone();
+    let timeline = bench.timeline.read().clone();
+    let others_selected = bench.others.read().clone();
+    let (running, pointing) = (bench.clone(), bench.clone());
+    let execute = use_callback(move |edit: Edit| running.run(edit));
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            timeline_view::ArrangementView {
+                project,
+                timeline,
+                play_position: bench.playhead,
+                execute,
+                others_selected,
+                on_pointer: move |at| pointing.host.source.borrow_mut().pointer(at),
+            }
+        }
+    }
+}
+
+#[component]
+fn MixerPanelHere() -> Element {
+    let bench: Bench = use_context();
+    Renders::count(&bench.renders.view);
+    let project = bench.project.read().clone();
+    let timeline = bench.timeline.read().clone();
+    let running = bench.clone();
+    let execute = use_callback(move |edit: mixer_view_model::Edit| running.run(edit.into()).map_err(timeline_view_model::mixer_refusal));
+    rsx! { mixer_view::MixerPanel { project, timeline: Some(timeline), execute } }
+}
+
+#[component]
+fn ProgressPanel() -> Element {
+    let bench: Bench = use_context();
+    Renders::count(&bench.renders.view);
+    let running = bench.clone();
+    let seek = use_callback(move |seconds: f64| {
+        // A refusal is on the bottom line already.
+        let _ = running.run(TransportAction::Seek { seconds }.into());
+    });
+    rsx! {
+        div { style: "width:100%; height:100%; padding:4px 16px 8px; box-sizing:border-box;",
+            progress_view::ProgressBar { project: bench.project, playhead: bench.playhead, on_seek: seek }
+        }
+    }
+}
+
+#[component]
+fn TransportPanel() -> Element {
+    let bench: Bench = use_context();
+    Renders::count(&bench.renders.view);
+    let Shown { playing, looping } = (bench.shown)();
+    let run = move |action: TransportAction| {
+        let bench = bench.clone();
+        move |()| {
+            // A refusal is on the bottom line already.
+            let _ = bench.run(action.clone().into());
+        }
+    };
+    rsx! {
+        div { style: "width:100%; padding:8px 16px; box-sizing:border-box;",
+            transport_bar::TransportControlBar {
+                is_playing: playing,
+                is_looping: looping,
+                is_recording: false,
+                is_armed: false,
+                on_play_pause: run(if playing { TransportAction::Stop } else { TransportAction::Play }),
+                on_loop_toggle: run(TransportAction::SetLooping { on: !looping }),
+                on_record_toggle: |()| {},
+                on_arm_toggle: |()| {},
+                on_back: run(TransportAction::Seek { seconds: 0.0 }),
+                on_forward: |()| {},
+                show_recording: false,
+            }
+        }
+    }
+}
+
+/// The frame rate, and the last refusal: its own component, so a new
+/// report re-renders this line only.
+#[component]
+fn BottomLine() -> Element {
+    let bench: Bench = use_context();
+    let rate = (bench.rate)().map_or_else(|| "measuring…".to_owned(), |rate| rate.line());
+    let refused = (bench.refused)().map(|why| format!(" · refused: {why}")).unwrap_or_default();
+    rsx! {
+        div {
+            style: "flex:0 0 auto; padding:2px 8px; border-top:1px solid #2b2b31; color:#80808a; font-size:11px; \
+                    font-family:ui-monospace, monospace;",
+            "{bench.view().name()} · {rate}{refused}"
+        }
+    }
+}
+
+/// Draw `host`'s view off screen and tick `frames` frames (each after
+/// `between`, the caller's wait: nothing here sleeps), then say what it
+/// showed and how often each part rendered.
+pub fn headless(host: Host, frames: u32, between: &dyn Fn()) -> String {
+    let slot = host.bench.clone();
+    let mut dom = VirtualDom::new(Shell).with_root_context(host);
+    dom.rebuild_in_place();
+    let bench = slot.borrow().clone().expect("the shell made its bench");
+    for _ in 0..frames {
+        between();
+        dom.in_runtime(|| bench.tick());
+        dom.render_immediate(&mut dioxus::dioxus_vdom::NoOpMutations);
+    }
+    let source = bench.source().borrow();
+    let project = source.project();
+    let rate = dom.in_runtime(|| *bench.rate.peek());
+    format!(
+        "{}: {} tracks, {} items, {} regions; {}; renders {:?}",
+        bench.view().name(),
+        project.tracks.len(),
+        project.items.all().len(),
+        project.marks.regions().len(),
+        rate.map_or_else(|| "under a second of frames".to_owned(), |rate| rate.line()),
+        bench.renders.all()
+    )
+}

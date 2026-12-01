@@ -384,7 +384,7 @@ fn make_test_signals() -> Vec<TestSignal> {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore]
+#[ignore = "a listening aid, not a check: writes every algorithm's WAVs to target/pitch-comparison; run `cargo test -p pitch-dsp --test comparison render_all -- --ignored --nocapture`"]
 fn render_all_algorithms() {
     let out_dir = OUTPUT_DIR;
     fs::create_dir_all(out_dir).expect("failed to create output directory");
@@ -501,7 +501,7 @@ fn render_all_algorithms() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore]
+#[ignore = "needs reference WAVs in target/pitch-comparison/reference (made by hand, not in the repo); without them it skips: run `cargo test -p pitch-dsp --test comparison compare_with -- --ignored --nocapture`"]
 fn compare_with_reference() {
     let ref_dir = format!("{}/reference", OUTPUT_DIR);
 

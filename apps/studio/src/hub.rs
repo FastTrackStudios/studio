@@ -10,7 +10,7 @@ use carrier::CarrierRef;
 use studio_engine::{Engine, Output};
 use sync::{SharedDocument, Version};
 
-use crate::link::{Arrived, Link};
+use session_link::link::{Arrived, Link};
 
 /// The most an offline engine renders at once to catch up: a second.
 const MOST_SECONDS: f64 = 1.0;

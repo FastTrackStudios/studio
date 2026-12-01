@@ -175,7 +175,10 @@ fn a_render_while_playing_changes_nothing_that_is_heard() {
     assert!(after.0 == after.1, "the engine that rendered plays on exactly as the one that didn't");
 }
 
+/// How fast a render runs, against real time: a speed, which is the
+/// machine's (its load, the build profile), so it's run on purpose.
 #[test]
+#[ignore = "a speed, not a behaviour: run in release on an idle machine, `cargo test --release -p studio-engine --test render how_fast -- --ignored --nocapture`, and record it in PERF.md"]
 fn how_fast_a_render_is() {
     let dir = tempfile::tempdir().unwrap();
     let small = session(dir.path());

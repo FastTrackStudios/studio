@@ -133,7 +133,7 @@ fn an_emphasis_curve_stays_loudness_neutral() {
 /// Diagnostic: per-profile, per-drive deviation table (run with
 /// `-- --ignored --nocapture`).
 #[test]
-#[ignore]
+#[ignore = "a diagnostic table, it asserts nothing: run `cargo test -p saturation-dsp --test gain_comp deviation_table -- --ignored --nocapture`"]
 fn deviation_table() {
     for id in ["triode", "pentode", "tape", "tape_hot", "transformer", "transistor", "fuzz"] {
         let devs: Vec<String> = (0..9)

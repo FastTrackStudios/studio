@@ -95,9 +95,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("sync", "a session host (people, roles, presence, sync, connection)"),
     ("connection", "a session host (people, roles, presence, sync, connection)"),
     ("read.get_session", "a session host (people, roles, presence, sync, connection)"),
-    ("transport_link", "a transport link (clock in and out)"),
-    ("midi_device", "device hosts (MIDI devices, control surfaces)"),
-    ("control_surface", "device hosts (MIDI devices, control surfaces)"),
     ("video_capture", "a video capture device"),
     ("streaming", "a media streaming store"),
     ("room", "a rooms store"),
@@ -105,7 +102,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     // The performer is a set player too; until it's served as one,
     // perform.* is the way in.
     ("set_playback", "a set player (the setlist's)"),
-    ("recorder", "the recorder"),
     ("project_export", "an .RPP writer"),
 ];
 

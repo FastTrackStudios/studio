@@ -137,7 +137,7 @@ impl Room {
         for _ in 0..64 {
             self.network.settle();
             // Someone joining is work too: it's answered with who we are.
-            let work = |arrived: studio::link::Arrived| arrived.frames + arrived.joined.len();
+            let work = |arrived: session_link::link::Arrived| arrived.frames + arrived.joined.len();
             let mut round = work(self.hub.borrow_mut().receive());
             for studio in &self.studios {
                 round += work(studio.borrow_mut().receive(self.now_ms));

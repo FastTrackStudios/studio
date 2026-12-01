@@ -71,6 +71,14 @@ struct Set {
     folder: &'static str,
     /// Whether the new engine prepares each song after opening it.
     prepare: bool,
+    /// With `prepare`: whether the guide it adds is muted (the prepared set's
+    /// old renders had the Guide folder muted; the as-opened ones heard it).
+    guide_muted: bool,
+    /// With `prepare`: whether its guide reproduces old Studio's early MIDI
+    /// placement (a fault; see [`AS_OPENED_OLD_PLACEMENT`]). Only that set's.
+    old_placement: bool,
+    /// What a session that nulls is called in this set's table.
+    pass: &'static str,
     expected_to_fail: &'static [(&'static str, &'static str)],
 }
 
@@ -79,9 +87,12 @@ struct Set {
 /// groups … buses=[MIX BUS, INST BUS, …, CLICK + GUIDE BUS]"), with a
 /// `Guide` folder at −6 dB holding its guide click, count-in and spoken
 /// section cues (`FTS Guide`, synthesized samples), and mutes a track it
-/// recognises as the click. The new engine has no guide, template or buses,
-/// so "the guide" below means: needs the guide (step 3's click and chart)
-/// and the template.
+/// recognises as the click. The new engine prepares each song with its
+/// golden template and its guide heard, every guide sound on its own frame:
+/// nothing of the old engine's faults reproduced, so this table is the true
+/// distance between the two, and only a session that nulls here passes.
+/// [`AS_OPENED_OLD_PLACEMENT`] is the same with old Studio's early MIDI
+/// placement reproduced, to show what remains besides it.
 ///
 /// The stems' part was checked by fitting each old render onto the
 /// session's own media files by least squares (per channel; 10 ms windows):
@@ -91,43 +102,86 @@ struct Set {
 const AS_OPENED: Set = Set {
     name: "as opened (the old engine's guide and template added)",
     folder: "",
-    prepare: false,
+    prepare: true,
+    guide_muted: false,
+    old_placement: false,
+    pass: "pass",
     expected_to_fail: &[
         (
             "arrangements",
-            "the guide (as in multitrack-click: the same audio, and the same render; the \"Big Chorus\" arrangement only relabels \
-             sections, so its render, arrangements-big-chorus.wav, is the same bytes too); and the old engine muted the file's own \
-             Click track, which plays here",
+            "old Studio played 16 of its clicks and 7 of its counts a frame early (see AS_OPENED_OLD_PLACEMENT), the worst at \
+             14.0 s (bar 8's accent and a count's 1); and with that reproduced, something small left at 14.0 s (-40.9 dBFS after \
+             a one-sample shift), not yet known",
         ),
         (
             "chart-repeats",
-            "the guide only: the bass fits the old render at gain 1.00000, residual -143.5 dBFS away from guide hits; and the old \
-             song is 20 s, not 16: its song end counted the items it added for the chart's guide, not only the file's",
+            "its chart isn't laid over the song (old Studio rebuilt the song from the .kf beside it on opening: tempo, the \
+             sections and their repeat, and the guide over them; old song 20 s, its end counting the guide's items): the new \
+             engine prepares it with no sections, so with no guide, and renders the file's 16 s; needs the chart applied on \
+             prepare",
         ),
         (
             "drum-kit",
-            "the guide, and the template's drum buses with their effects; and the two Trig tracks (MAINSEND 0) play here; \
-             needs routing (step 4), the effects (steps 4-5) and the guide",
+            "as prepared (-37.1 dBFS on the first kick only: the old render's start, before its gates had heard anything); and \
+             the guide's clicks and counts old Studio played a frame early (120 bpm in 4/4, as arrangements')",
         ),
         (
             "markers-only",
-            "the guide only: the old render is its guide alone to \"Bridge end\" (MIX_RENDER was given `to`); the length agrees \
-             now that the song ends at its last region (render::song_end); needs the guide",
+            "nulls only with old Studio's early MIDI placement reproduced: its six clicks at 0.667, 1.333, 4.667, 8.667, 9.333 \
+             and 11.333 s old Studio played a frame early (-29.7 dBFS); nothing else differs",
         ),
         (
             "multitrack-click",
-            "the guide, and the file's own Click track, which the old engine muted and plays here; bass and keys fit the old \
-             render at gain 1.0000 and 0.9999",
+            "as arrangements (the same song, sections and render): the guide's sounds old Studio played a frame early, and the \
+             residual at 14.0 s with that reproduced",
         ),
         (
             "same-name",
-            "the guide; and the old engine played \"Bass DI\" (Media/bass.wav) 4.00 dB down (fit 0.63097), \"Bass Amp\" at unity: \
-             its template's level, not the file's (no VOLPAN); residual -126 dBFS away from guide hits",
+            "old Studio played 7 of its clicks and the counts' 3 and 4 (7.0, 7.5 s) a frame early; and with that reproduced, \
+             something small left at 7.0 s (-52.0 dBFS after a one-sample shift), not yet known",
         ),
         (
             "Waltz",
-            "the guide; and the old render isn't a mix of the two files at any gains (residual -12.5 dBFS throughout; vox \
-             weighted -8.9 dB left, +2.2 dB right): its template processes and pans Piano and Vox; needs that template",
+            "as prepared: the old render's delay compensation primed at 0 learned the pitch returns' 2048 frames a block late, so \
+             from 0.085 s everything it played, its guide's clicks included, is 2048 frames late against ours (a fault not \
+             reproduced); the clicks now make that the loudest difference (-5.06 dBFS); and its clicks and count old Studio \
+             played a frame early",
+        ),
+    ],
+};
+
+/// The as-opened set again, with one known fault of the old engine
+/// reproduced so the table shows what remains besides it: old Studio's
+/// renderer placed a MIDI event at the floor of `(time − block start) × rate`
+/// (`daw-standalone/src/audio_engine/render/midi.rs:50` at `6985ad98f`),
+/// rendering 48 kHz in 1,024-frame blocks, its times worked out through its
+/// generator's arithmetic, the project's one tempo and its renderer's tempo
+/// map (`snapshot.rs:681`, `:510`). Float error in the time and in the
+/// block's start (`n × 1024 / 48000`) left some a hair under their frame, so
+/// floor played them a frame early: a fault, not a rule (a sound belongs on
+/// its own frame, where the new engine puts it). Here the guide is prepared
+/// with `guide::Options::old_placement` (those notes on the early channel,
+/// their sound begun a frame before); every project's guide places every
+/// sound on its own frame. A session that nulls here "matches with the old
+/// placement reproduced"; it passes only in [`AS_OPENED`].
+const AS_OPENED_OLD_PLACEMENT: Set = Set {
+    name: "as opened, old Studio's early MIDI placement reproduced",
+    folder: "",
+    prepare: true,
+    guide_muted: false,
+    old_placement: true,
+    pass: "matches with the old placement reproduced",
+    expected_to_fail: &[
+        (
+            "chart-repeats",
+            "its chart isn't laid over the song: no sections, so no guide, and the file's 16 s against old Studio's 20; needs the \
+             chart applied on prepare",
+        ),
+        ("drum-kit", "as prepared (-37.1 dBFS on the first kick only: the old render's start, before its gates had heard anything)"),
+        (
+            "Waltz",
+            "as prepared: the old render's late delay compensation (everything from 0.085 s 2048 frames late, its clicks included), \
+             a fault not reproduced",
         ),
     ],
 };
@@ -139,6 +193,9 @@ const PLAIN: Set = Set {
     name: "plain (FTS_SESSION_PREPARE=0: the file alone)",
     folder: "plain/",
     prepare: false,
+    guide_muted: false,
+    old_placement: false,
+    pass: "pass",
     // markers-only passes since the song ends at its last region
     // (`render::song_end`): 12 s of silence, as the old render to "Bridge
     // end" was.
@@ -153,6 +210,9 @@ const PREPARED: Set = Set {
     name: "prepared (the old engine's template, its guide muted, no chart; the new engine with --prepare)",
     folder: "prepared/",
     prepare: true,
+    guide_muted: true,
+    old_placement: false,
+    pass: "pass",
     expected_to_fail: &[
         ("chart-repeats", "the old render is 60 s, not 16: MIX_RENDER renders to the last item's end, and the muted guide's items run on (-198.7 dBFS over the 16 s both have)"),
         (
@@ -205,7 +265,7 @@ fn difference(new: &[f32], old: &[f32]) -> f64 {
 
 /// Open the staged session in a fresh offline engine and render the song;
 /// the render is also kept in `keep`, to listen to or compare.
-fn render(rpp: &Path, prepare: bool, keep: &Path) -> (Vec<f32>, Vec<String>) {
+fn render(rpp: &Path, set: &Set, keep: &Path) -> (Vec<f32>, Vec<String>) {
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         rate: SampleRate::constant(RATE),
@@ -219,9 +279,14 @@ fn render(rpp: &Path, prepare: bool, keep: &Path) -> (Vec<f32>, Vec<String>) {
         .iter()
         .map(ToString::to_string)
         .collect();
-    if prepare {
-        let prepared = engine.prepare().unwrap_or_else(|why| panic!("{}: preparing: {why}", rpp.display()));
+    if set.prepare {
+        let guide = guide::Options {
+            old_placement: set.old_placement.then_some(guide::OldPlacement::REFERENCES),
+            ..guide::Options::default()
+        };
+        let prepared = engine.prepare_with(guide).unwrap_or_else(|why| panic!("{}: preparing: {why}", rpp.display()));
         not_carried.extend(prepared.notes.into_iter().filter(|note| note.contains("not carried") || note.contains("unavailable")));
+        engine.mute_guide(set.guide_muted).unwrap_or_else(|why| panic!("{}: muting the guide: {why}", rpp.display()));
     }
     let (wav, _) = engine.render_song_wav().expect("the song renders");
     std::fs::write(keep, &wav).expect("our own folder");
@@ -233,9 +298,9 @@ fn render(rpp: &Path, prepare: bool, keep: &Path) -> (Vec<f32>, Vec<String>) {
 
 /// What a row's result is, from whether it passes and whether it is
 /// listed; `Err` for the two that make the test fail.
-fn verdict(passes: bool, listed: bool) -> Result<&'static str, &'static str> {
+fn verdict(passes: bool, listed: bool, pass: &'static str) -> Result<&'static str, &'static str> {
     match (passes, listed) {
-        (true, false) => Ok("pass"),
+        (true, false) => Ok(pass),
         (false, true) => Ok("fail (expected)"),
         (false, false) => Err("FAIL (not listed)"),
         (true, true) => Err("PASS (listed: take it off the list)"),
@@ -255,7 +320,7 @@ fn compare(set: &Set, kept: &Path) -> Vec<String> {
         let old_wav = std::fs::File::open(format!("{base}renders/{session}.wav")).expect("the reference render");
         let old = samples(std::io::BufReader::new(old_wav));
         let keep = folder.join(format!("{session}.wav"));
-        let (new, not_carried) = render(&rpp, set.prepare, &keep);
+        let (new, not_carried) = render(&rpp, set, &keep);
         rows.push(Row {
             session,
             new_frames: new.len() / 2,
@@ -277,7 +342,7 @@ fn compare(set: &Set, kept: &Path) -> Vec<String> {
             .iter()
             .find(|(session, _)| *session == row.session)
             .map(|(_, why)| *why);
-        let result = verdict(row.passes(), listed.is_some());
+        let result = verdict(row.passes(), listed.is_some(), set.pass);
         if let Err(what) = result {
             wrong.push(format!("{}: {}: {what}", set.name, row.session));
         }
@@ -317,15 +382,16 @@ fn compare(set: &Set, kept: &Path) -> Vec<String> {
 
 #[test]
 fn a_rows_result_fails_the_test_only_when_it_contradicts_its_list() {
-    assert_eq!(verdict(true, false), Ok("pass"));
-    assert_eq!(verdict(false, true), Ok("fail (expected)"));
-    assert!(verdict(false, false).is_err(), "a failure nobody listed");
-    assert!(verdict(true, true).is_err(), "a listed session that passes now");
+    assert_eq!(verdict(true, false, "pass"), Ok("pass"));
+    assert_eq!(verdict(true, false, AS_OPENED_OLD_PLACEMENT.pass), Ok("matches with the old placement reproduced"));
+    assert_eq!(verdict(false, true, "pass"), Ok("fail (expected)"));
+    assert!(verdict(false, false, "pass").is_err(), "a failure nobody listed");
+    assert!(verdict(true, true, "pass").is_err(), "a listed session that passes now");
 }
 
 #[test]
 fn every_expected_failure_names_a_session_once() {
-    for set in [&AS_OPENED, &PLAIN, &PREPARED] {
+    for set in [&AS_OPENED, &AS_OPENED_OLD_PLACEMENT, &PLAIN, &PREPARED] {
         for (n, (session, why)) in set.expected_to_fail.iter().enumerate() {
             assert!(SESSIONS.contains(session), "{}: {session} is not a session", set.name);
             assert!(!why.is_empty(), "{}: {session} needs its reason", set.name);
@@ -343,6 +409,7 @@ fn every_expected_failure_names_a_session_once() {
 fn every_reference_session_nulls_against_the_old_engine() {
     let kept = Path::new(env!("CARGO_TARGET_TMPDIR")).join("reference");
     let mut wrong = compare(&AS_OPENED, &kept);
+    wrong.extend(compare(&AS_OPENED_OLD_PLACEMENT, &kept));
     wrong.extend(compare(&PLAIN, &kept));
     wrong.extend(compare(&PREPARED, &kept));
     assert!(wrong.is_empty(), "{wrong:#?}");

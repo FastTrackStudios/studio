@@ -29,7 +29,7 @@ fn desk() -> Surface {
     }
     controls.push(control("play", ControlKind::Button, None));
     controls.push(control("shift", ControlKind::Button, None));
-    Surface { id: "x-touch".into(), name: "X-Touch".into(), controls, bank_size: 2, bank: 0, zone: HOME.into(), mappings: Vec::new() }
+    Surface { id: "x-touch".into(), name: "X-Touch".into(), controls, bank_size: 2, bank: 0, zone: HOME.into(), mappings: Vec::new(), input: None, output: None }
 }
 
 fn added() -> Surfaces {
@@ -76,7 +76,7 @@ fn adding_is_refused_twice_with_no_strips_or_two_controls_of_one_name() {
 fn a_strip_control_acts_on_its_track_through_the_bank() {
     let surfaces = after(
         &added(),
-        MapControl { surface: "x-touch".into(), mapping: map("fader1", Target::Move { call: Call::new("mixer.set_volume"), argument: "gain".into() }) },
+        MapControl { surface: "x-touch".into(), mapping: map("fader1", Target::Move { call: Call::new("mixer.set_volume"), argument: "gain".into(), shows: Some(Shows::Volume) }) },
     );
     let surface = surfaces.surface("x-touch").expect("there");
     let target = surface.target("fader1", &[]).expect("mapped");
@@ -180,4 +180,14 @@ fn as_json() {
     let MapControl { mapping, .. } = action else { panic!("map_control") };
     assert_eq!(mapping.zone, HOME);
     assert!(matches!(mapping.target, Target::Move { .. }));
+}
+
+#[test]
+fn a_toggle_is_a_button_s_and_shows_what_it_sets() {
+    let toggle = Target::Toggle { call: Call::new("mixer.set_mute"), argument: "muted".into(), shows: Shows::Muted };
+    assert!(toggle.fits(ControlKind::Button) && !toggle.fits(ControlKind::Fader));
+    assert_eq!(toggle.shows(), Some(&Shows::Muted));
+    assert_eq!(toggle.call().map(|call| call.name.as_str()), Some("mixer.set_mute"));
+    let moved = Target::Move { call: Call::new("mixer.set_pan"), argument: "pan".into(), shows: None };
+    assert_eq!(moved.shows(), None, "a fader shows what it moves only when it says");
 }

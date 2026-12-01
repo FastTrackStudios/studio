@@ -13,7 +13,7 @@ use marker::{Marker, Region};
 use recording::{LanePolicy, PreRoll, RecordMode, RecordingSettings};
 use group::{Family, Group, GroupId, Member};
 use mix_snapshot::{Category, FxMix, Snapshot, SnapshotId, StripMix};
-use mixer::{DualPan, Input, Look, MasterOutput, Monitoring, Settings, Strip};
+use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, Monitoring, Settings, Strip};
 use project::{
     Parts, ProjectState, TrackEntry,
     lanes::{OwnedComping, Owner},
@@ -172,8 +172,8 @@ pub fn target(address: &parameters::Address) -> String {
     }
 }
 
-/// A strip's fields, at their defaults left out. A track's arm, monitoring
-/// and input only on a track's.
+/// A strip's fields, at their defaults left out. A track's arm, monitoring,
+/// input and MIDI output only on a track's.
 fn strip(line: &mut Line, strip: &Strip) {
     let Strip {
         gain: level,
@@ -190,6 +190,7 @@ fn strip(line: &mut Line, strip: &Strip) {
         dual,
         solo_safe,
         parent_offset,
+        midi_output,
     } = *strip;
     line.unless("gain", level, 1.0, gain)
         .unless("pan", pan, 0.0, number)
@@ -213,7 +214,14 @@ fn strip(line: &mut Line, strip: &Strip) {
         .unless("pan-law", pan_law, None, |law| law.map_or_else(String::new, number))
         .unless("dual-pan", dual, DualPan::default(), |DualPan { left, right }| format!("({} {})", number(left), number(right)))
         .unless("solo-safe", solo_safe, false, flag)
-        .unless("parent-offset", parent_offset, 0, |offset| offset.to_string());
+        .unless("parent-offset", parent_offset, 0, |offset| offset.to_string())
+        .unless("midi-out", midi_output, None, |output| {
+            let MidiOutput { device, channel } = output.expect("only written when it isn't the default");
+            let mut out = Line::new();
+            out.field("device", device.to_string());
+            out.unless("channel", channel, None, |channel| channel.map_or_else(String::new, |c| c.to_string()));
+            out.done()
+        });
 }
 
 // Every value below is taken apart field by field, with no `..`: a field

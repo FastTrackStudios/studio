@@ -1,0 +1,23 @@
+[package]
+name = "guide-instrument"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What makes the guide heard: a one-shot sound per click, count and cue note, from a kit (old Studio's synthesized sounds, or the FTS-GUIDE sample folder)"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+midi-conventions.workspace = true
+processor.workspace = true
+midi.workspace = true
+audio.workspace = true
+time.workspace = true
+# The FTS-GUIDE folder's WAV files.
+hound.workspace = true
+
+[dev-dependencies]
+processor-conformance.workspace = true
+tempfile = "3.8"

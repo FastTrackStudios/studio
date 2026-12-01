@@ -944,18 +944,11 @@ fn write_master_track(w: &mut AbletonXmlWriter<&mut Vec<u8>>, set: &AbletonLiveS
     w.start("Tempo")?;
     w.value_float("Manual", set.tempo)?;
     let tempo_target_id = w.automation_target("AutomationTarget")?;
-
-    // Inline ArrangerAutomation: only the sentinel event.
-    // Actual tempo automation goes in AutomationEnvelopes (v10+ style)
-    // to avoid duplication on round-trip.
-    w.start("ArrangerAutomation")?;
-    w.start("Events")?;
-    w.empty_with_attrs(
-        "FloatEvent",
-        &[("Id", "0"), ("Time", "-63072000"), ("Value", &format_float(set.tempo))],
-    )?;
-    w.end("Events")?;
-    w.end("ArrangerAutomation")?;
+    // No inline ArrangerAutomation (Live 8-9's place for it): Live 12 writes
+    // none (Farmhouse, LucidDreaming), and the tempo's automation, with the
+    // event Live parks at -63072000 that the reader keeps, goes in
+    // AutomationEnvelopes below. Writing that event here as well gave every
+    // round trip one more tempo point.
     w.end("Tempo")?;
 
     // Time signature

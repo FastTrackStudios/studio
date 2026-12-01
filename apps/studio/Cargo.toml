@@ -27,11 +27,15 @@ telemetry = { workspace = true, features = ["setup"] }
 # The implementations, named: the engine, the copies of the project, the carrier.
 studio-assembly.workspace = true
 studio-engine.workspace = true
+# The recorder's actions, from the transport bar's record button.
+recording.workspace = true
 # The contracts the app reads and acts through.
 project.workspace = true
 session.workspace = true
 sync.workspace = true
 carrier.workspace = true
+# What copies send each other (moved out of here: the view bench joins with it).
+session-link.workspace = true
 timeline.workspace = true
 transport.workspace = true
 track.workspace = true
@@ -86,3 +90,6 @@ carrier-fake.workspace = true
 mixer.workspace = true
 # The regions the progress test plays through.
 marker.workspace = true
+# A take recorded in one studio, seen in the other (tests/recording_together.rs,
+# tests/gestures.rs: an offline loopback).
+audio-device.workspace = true

@@ -400,6 +400,69 @@ fn a_tracks_midi_goes_into_its_first_instrument_and_the_click_only_where_there_i
     assert_eq!(into(&described, Role::MidiOutlet(TrackId(3))), [midi(3)]);
 }
 
+#[test]
+fn a_monitored_midi_input_is_the_tracks_midi_and_an_unmonitored_one_isn_t_in_the_graph() {
+    let input = |monitoring| Strip {
+        input: Some(mixer::Input::Midi { device: None, channel: None }),
+        monitoring,
+        ..Strip::default()
+    };
+    let with = |id, strip| TrackEntry { strip, ..track(id, None) };
+    let live = ProjectState::from(Parts {
+        tracks: vec![
+            with(1, input(mixer::Monitoring::On)),
+            with(2, input(mixer::Monitoring::Off)),
+            with(3, input(mixer::Monitoring::Auto)),
+            track(4, None),
+        ],
+        items: vec![midi_item(1, 3, Some(midi_conventions::Role::Click))],
+        fx: vec![ChainSlots {
+            chain: Chain::Track(TrackId(1)),
+            slots: vec![slot(10, "clap:eq"), slot(11, "clap:synth")],
+        }],
+        sends: vec![Send {
+            audio: None,
+            midi: Some(routing::MidiRoute::default()),
+            ..Send::to_track(SendId(20), TrackId(1), TrackId(4))
+        }],
+        ..Parts::default()
+    });
+    let makes = Makes { players: EVERY, ..makes() };
+    let described = describe(&live, &makes);
+    let input = |track| Role::MidiInput(TrackId(track));
+    assert!(described.connections().contains(&Connection::new(Role::Transport, "timeline", input(1), "timeline")));
+    assert!(described.connections().contains(&Connection::new(input(1), "out", Role::Effect(SlotId(11)), "midi")), "into its instrument");
+    assert_eq!(into(&described, Role::MidiOutlet(TrackId(1))), [input(1)]);
+    assert_eq!(into(&described, Role::MidiOutlet(TrackId(4))), [input(1)], "and through its MIDI send");
+    assert!(!described.has_node(&input(2)), "not monitored: not in the graph");
+    assert!(!described.has_node(&input(4)), "its input isn't MIDI");
+    assert_eq!(into(&described, Role::Click(TrackId(3))), [Role::Player { track: TrackId(3), kind: "midi" }, input(3)], "the click hears it too");
+    assert!(!described.has_node(&Role::ClockOut), "the engine adds the clock out");
+}
+
+#[test]
+fn a_tracks_midi_reaches_the_output_its_strip_names_and_a_track_without_midi_has_none() {
+    let out = |id| TrackEntry {
+        strip: Strip {
+            midi_output: Some(mixer::MidiOutput { device: 0, channel: None }),
+            ..Strip::default()
+        },
+        ..track(id, None)
+    };
+    let project = ProjectState::from(Parts {
+        tracks: vec![out(1), track(2, None), out(3)],
+        items: vec![midi_item(1, 1, None), midi_item(2, 2, None), audio_item(3, 3)],
+        ..Parts::default()
+    });
+    let described = describe(&project, &Makes { players: EVERY, ..makes() });
+    assert_eq!(into(&described, Role::MidiOutput(TrackId(1))), [Role::MidiOutlet(TrackId(1))]);
+    assert!(!described.has_node(&Role::MidiOutput(TrackId(2))), "none named");
+    assert!(!described.has_node(&Role::MidiOutput(TrackId(3))), "no MIDI to send");
+    assert_eq!(described.check(|role| ports(role, MIDI_OUT_PLAYER)), Ok(()));
+}
+
+const MIDI_OUT_PLAYER: &[Port] = &[Port::input::<transport::Timeline>("timeline"), Port::output::<Midi>("out")];
+
 /// The player kinds' ports, and the engine's own, as a graph builder sees
 /// them: what `Description::check` is handed.
 fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
@@ -413,6 +476,9 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
     const METRONOME: &[Port] = &[TIMELINE_IN, Port::output::<Audio>("out")];
     const METER: &[Port] = &[Port::input::<Audio>("in")];
     const FADER: &[Port] = &[Port::input::<Audio>("in"), TIMELINE_IN, Port::output::<Audio>("out")];
+    const LIVE: &[Port] = &[TIMELINE_IN, Port::output::<Midi>("out")];
+    const CLOCK_OUT: &[Port] = &[TIMELINE_IN];
+    const MIDI_IN: &[Port] = &[Port::input::<Midi>("in")];
     Some(match role {
         Role::Transport => TRANSPORT,
         Role::Metronome => METRONOME,
@@ -424,6 +490,9 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
         Role::MidiOutlet(_) => MIDI_THROUGH,
         Role::Click(_) => CLICK,
         Role::Meter(_) | Role::MasterMeter => METER,
+        Role::MidiInput(_) => LIVE,
+        Role::ClockOut => CLOCK_OUT,
+        Role::MidiOutput(_) => MIDI_IN,
         Role::LightingOutlet | Role::VideoOutlet(_) => return None,
     })
 }

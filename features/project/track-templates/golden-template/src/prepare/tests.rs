@@ -377,3 +377,75 @@ fn items_without_audio_are_not_listened_to() {
     let prepared = session.prepare();
     assert!(prepared.notes.iter().any(|n| n.contains("silent, not staged")), "{:?}", prepared.notes);
 }
+
+/// multitrack-click's sections: Intro 0-4 s, Verse 1 4-12, Chorus 1 12-16.
+fn with_sections(mut session: Session) -> Session {
+    for (id, start, end, name) in [(1, 0.0, 4.0, "Intro"), (2, 4.0, 12.0, "Verse 1"), (3, 12.0, 16.0, "Chorus 1")] {
+        let region = marker::Region::new(marker::MarkId(id), start, end, name);
+        session.state = session.state.apply(&ProjectAction::Marker(marker::MarkerAction::AddRegion { region })).expect("a region");
+    }
+    session
+}
+
+fn roles(session: &Session, path: &str) -> Vec<midi_conventions::Role> {
+    session.state.items.on(session.named(path)).filter_map(|item| midi_conventions::Role::of(&item.data)).collect()
+}
+
+#[test]
+fn a_song_with_sections_gets_its_guide_heard_beside_its_own_click() {
+    let mut session = with_sections(Session::of(&[("Click", None, Some(0.6)), ("Bass", None, Some(0.5)), ("Keys", None, Some(0.4))]));
+    session.prepare();
+    let outline = session.outline();
+    assert_eq!(outline[..6], ["Guide", "Guide/Click", "Guide/Shaker", "Guide/Count", "Guide/Guide", "Guide/Click Audio"], "{outline:#?}");
+    assert!(session.muted("Guide/Click Audio"), "the file's own click, kept beside it");
+    for path in ["Guide/Click", "Guide/Count", "Guide/Guide"] {
+        assert!(!session.muted(path), "{path} heard");
+        assert_eq!(session.blocks(path).iter().map(|b| b.name.clone()).collect::<Vec<_>>(), ["FTS Guide"], "{path}'s instrument");
+    }
+    assert!(session.blocks("Guide/Shaker").is_empty(), "a place for a shaker loop, empty");
+    use midi_conventions::Role;
+    assert_eq!((roles(&session, "Guide/Click"), roles(&session, "Guide/Count"), roles(&session, "Guide/Guide")), (vec![Role::Click], vec![Role::Count], vec![Role::Guide]));
+    assert!((session.db("Guide") - crate::guide::FOLDER_DB).abs() < 1e-9, "the folder at -6 dB");
+    let click = session.state.items.on(session.named("Guide/Click")).next().unwrap();
+    assert_eq!((click.position, click.length), (0.0, 16.0), "the song's span");
+    assert_eq!(midi_item::MidiItem::of(click).unwrap().notes.len(), 32, "a beat every half second for 16 s");
+}
+
+#[test]
+fn a_guide_prepared_again_is_left_as_it_is_and_regenerated_when_the_song_changes() {
+    let mut session = with_sections(Session::of(&[("Click", None, Some(0.6)), ("Bass", None, Some(0.5))]));
+    session.prepare();
+    let once = session.state.clone();
+    assert_eq!(session.prepare().actions, Vec::<ProjectAction>::new(), "prepared again: nothing");
+    assert_eq!(session.state, once);
+    // The chorus made a bar longer: the guide's items written again, only them.
+    let chorus = session.state.marks.regions().iter().find(|r| r.name == "Chorus 1").unwrap().id;
+    let longer = ProjectAction::Marker(marker::MarkerAction::SetRegionBounds { id: chorus, start: 12.0, end: 18.0 });
+    session.state = session.state.apply(&longer).expect("a longer chorus");
+    let mut next = 9000;
+    let actions = crate::guide::regenerate(&session.state, &mut || { next += 1; next }, &golden(), &session.ears).expect("regenerated");
+    assert!(actions.iter().all(|a| matches!(a, ProjectAction::Item(_))), "items only: {actions:#?}");
+    assert_eq!(actions.len(), 6, "three items out, three in");
+    session.state = session.state.apply_all(&actions).unwrap();
+    let click = session.state.items.on(session.named("Guide/Click")).next().unwrap();
+    assert_eq!(click.length, 18.0);
+}
+
+#[test]
+fn muting_the_guide_mutes_its_generated_tracks_only() {
+    let mut session = with_sections(Session::of(&[("Click", None, Some(0.6)), ("Bass", None, Some(0.5))]));
+    session.prepare();
+    let mute = mute_guide(&session.state, true);
+    assert_eq!(mute.len(), 4, "Click, Shaker, Count and Guide");
+    session.state = session.state.apply_all(&mute).unwrap();
+    assert!(mute_guide(&session.state, true).is_empty(), "muted already");
+    assert!(!session.muted("Guide"), "the folder itself as it was");
+}
+
+#[test]
+fn a_project_without_sections_gets_no_guide() {
+    let mut session = Session::of(&[("Bass", None, Some(0.5))]);
+    let prepared = session.prepare();
+    assert!(prepared.notes.iter().any(|n| n == "no sections: no guide"));
+    assert!(!session.outline().iter().any(|p| p.starts_with("Guide")));
+}

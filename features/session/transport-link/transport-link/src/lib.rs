@@ -19,8 +19,8 @@
 //! The Link modes are old Studio's `daw-sync` link engine's: Off, Puppet
 //! (follow), Master (lead). Leading is offered only where old Studio could
 //! send: Link, another Studio's lead port (`lead/play`, port 4142), Art-Net
-//! timecode (`artnet_timecode_packet`) and LTC (`encode_ltc_audio`); it
-//! never sent MIDI clock or MTC.
+//! timecode (`artnet_timecode_packet`) and LTC (`encode_ltc_audio`); old
+//! Studio never sent MIDI clock or MTC, this one does (`midi-sync`).
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -128,6 +128,10 @@ pub enum Output {
     ArtNet,
     /// Linear timecode on an audio output channel, from 0.
     Ltc { channel: u32 },
+    /// MIDI beat clock, start, stop and Song Position Pointer to a MIDI output.
+    MidiClock { port: String },
+    /// MIDI Time Code quarter frames (and a full frame on a locate) to a MIDI output.
+    Mtc { port: String },
 }
 
 /// Who is master.
@@ -218,6 +222,9 @@ impl Link {
                 if outputs.is_empty() {
                     return Err(LinkError::NothingToLead);
                 }
+                if outputs.iter().any(|output| matches!(output, Output::MidiClock { port } | Output::Mtc { port } if port.trim().is_empty())) {
+                    return Err(LinkError::NoPort);
+                }
                 for (n, output) in outputs.iter().enumerate() {
                     if outputs[..n].contains(output) {
                         return Err(LinkError::OutputTwice { output: output.clone() });
@@ -263,7 +270,7 @@ pub enum LinkAction {
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum LinkError {
-    #[error("a MIDI source needs a port")]
+    #[error("a MIDI source or output needs a port")]
     NoPort,
     #[error("leading needs somewhere to send the clock")]
     NothingToLead,
@@ -369,5 +376,14 @@ mod tests {
         let action: LinkAction = serde_json::from_str(r#"{"action": "follow_clock", "source": {"kind": "mtc", "port": "IAC Bus 1"}}"#).unwrap();
         assert_eq!(action, LinkAction::FollowClock { source: mtc() });
         assert_eq!(serde_json::to_value(LinkError::NoPort).unwrap(), serde_json::json!({"error": "no_port"}));
+        assert_eq!(
+            Link::default().apply(&LinkAction::LeadClock {
+                outputs: vec![Output::MidiClock { port: " ".into() }]
+            }),
+            Err(LinkError::NoPort),
+            "a MIDI output needs its port"
+        );
+        let midi = vec![Output::MidiClock { port: "out:IAC".into() }, Output::Mtc { port: "out:IAC".into() }];
+        assert!(Link::default().apply(&LinkAction::LeadClock { outputs: midi }).is_ok());
     }
 }

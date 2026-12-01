@@ -117,6 +117,13 @@ pub struct Config {
     /// The longest block: the device's buffer, and what the graph is sized for.
     pub block_frames: u32,
     pub channels: u16,
+    /// Input channels opened beside the output, for recording (none there:
+    /// silent).
+    pub inputs: u16,
+    /// Offline only: the inputs hear the output this late (split as the
+    /// device reports it), a cable from outputs to inputs, so recording is
+    /// tested with no sound card. `None`: silent inputs.
+    pub loopback: Option<audio_device::Latency>,
     pub bpm: f64,
     /// The most processors the graph holds: a fader per track, a player per
     /// kind of item a track holds, a MIDI outlet per track holding MIDI, and a few.
@@ -132,6 +139,8 @@ impl Default for Config {
             rate: SampleRate::constant(48_000),
             block_frames: 256,
             channels: 2,
+            inputs: 2,
+            loopback: None,
             bpm: 120.0,
             capacity: 512,
             dmx: DmxOutput::Off,
@@ -252,6 +261,15 @@ pub struct Engine {
     settings: Mutex<device_settings::DeviceSettingsStoreRef>,
     /// Where play started, for a stop that returns there.
     play_started: Mutex<Option<f64>>,
+    /// The computer's MIDI ports once opened, and the settings asked for
+    /// before they were.
+    midi: Mutex<MidiHost>,
+    /// Control surfaces: their mappings, what each was sent, and what
+    /// each has said and isn't handled yet.
+    surfaces: Mutex<Hosted>,
+    /// How the transport keeps time with the outside, and the clock it
+    /// follows.
+    link: Mutex<LinkHost>,
     /// Every document step applied through `run` and `run_batch`, numbered,
     /// for whoever follows it (`changes`).
     changes: Mutex<changes::ChangeLog>,
@@ -264,6 +282,21 @@ pub struct Engine {
     /// Old Studio's golden template, read at start: what [`Engine::prepare`]
     /// prepares a project with.
     golden: golden_template::Golden,
+    /// The recorder's control side, and the MIDI arriving for it.
+    recorder: Arc<recorder::Recorder>,
+    /// The clock `midi_now_us` reads before any MIDI ports are open.
+    midi_clock: midi_ports::Clock,
+}
+
+/// The project's owner of a chain that a preset action names by number.
+fn chain_owner(owner: signal::Owner) -> fx_chain::Chain {
+    match owner {
+        signal::Owner::Track(id) => fx_chain::Chain::Track(TrackId(id)),
+        signal::Owner::Input(id) => fx_chain::Chain::Input(TrackId(id)),
+        signal::Owner::Item(id) => fx_chain::Chain::Item(item::ItemId(id)),
+        signal::Owner::Master => fx_chain::Chain::Master,
+        signal::Owner::Monitoring => fx_chain::Chain::Monitoring,
+    }
 }
 
 /// The setlist store and the performer, as made by [`Engine::open_setlists`].
@@ -335,6 +368,10 @@ impl Device {
 /// The graph, and the processors in it by what each is for.
 struct Mix {
     graph: GraphController,
+    /// Tracks' MIDI inputs: the taps made, and the ports they read.
+    live: Live,
+    /// Leading over MIDI: where to, and the clock node's ends once made.
+    lead: Lead,
     kinds: ItemKinds,
     /// The graph as last applied (`project-graph`'s description), and the
     /// node each role is.
@@ -364,6 +401,9 @@ struct Mix {
     channels: u16,
     /// Changes made but not yet handed to the real-time side.
     uncommitted: bool,
+    /// The recorder, told how each armed track's input is heard.
+    recorder: Arc<recorder::Recorder>,
+    monitored: Vec<(u32, mixer::Monitoring)>,
 }
 
 /// One effect slot in the graph.
@@ -529,20 +569,54 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let nodes = wire(&mut graph, transport_processor, Metronome::new(config.rate), master_processor, &meters)
         .expect("the engine's own graph is a valid graph");
     let outlet = nodes[&Role::Outlet];
+    // The recorder: its capture follows the transport's timeline and plays
+    // what's monitored into the outlet; the device's input reaches it on
+    // its tap (no input node in the graph yet).
+    let (recorder, capture, mut tap, mut record_midi) = recorder::recorder(
+        recorder::Setup {
+            rate: config.rate.hz(),
+            inputs: config.inputs,
+            block_frames: config.block_frames,
+            headroom: RECORD_HEADROOM,
+        },
+        Arc::new(recorder::Disk),
+    );
+    let recorder = Arc::new(recorder);
+    let capture = graph.add(capture).expect("the graph has room for the recorder");
+    graph
+        .connect(nodes[&Role::Transport], "timeline", capture, "timeline")
+        .and_then(|()| graph.connect(capture, "monitor", outlet, "in"))
+        .and_then(|()| graph.commit())
+        .expect("the recorder follows the transport into the outlet");
 
-    let callback = move |block: &Block, late_nanos: u64, out: &mut AudioBuffer| {
+    let (mut midi_in, midi_in_control) = midi_ports::live::midi_in();
+    let callback = move |block: &Block, late_nanos: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
+        tap.push(block.frames, input);
         player.woke_late(late_nanos, block.budget_nanos());
+        // MIDI that came in since the last block, handed to the tracks
+        // whose input takes it, before the graph runs them; and every
+        // message to the recorder, on its device frame, from its slot.
+        midi_in.block_with(block.frames, block.rate.hz(), |slot, event| {
+            let _ = record_midi.push(block.start + u64::from(event.offset), u16::try_from(slot).unwrap_or(u16::MAX), event.bytes);
+        });
         // Never too long: the device's blocks are at most the graph's longest.
         let _ = player.process_into::<Audio>(block, outlet, out);
+        // What nodes sent to the MIDI ports this block, stamped to it.
+        midi_in.after(block.frames, block.rate.hz());
     };
     let device_config = audio_device::Config {
         rate: config.rate,
         block_frames: config.block_frames,
         channels: config.channels,
+        inputs: config.inputs,
     };
-    let mut device = match config.output {
-        Output::SoundCard => Device::SoundCard(SoundCard::new()),
-        Output::Offline => Device::Offline(OfflineDevice::new()),
+    let mut device = match (config.output, config.loopback) {
+        (Output::SoundCard, _) => Device::SoundCard(SoundCard::new()),
+        (Output::Offline, None) => Device::Offline(OfflineDevice::new()),
+        (Output::Offline, Some(latency)) => Device::Offline(OfflineDevice::with_input(
+            audio_device::fake::Microphone::loopback(latency.input_frames + latency.output_frames),
+            latency,
+        )),
     };
     match &mut device {
         Device::SoundCard(card) => card.open(device_config, Box::new(callback))?,
@@ -556,6 +630,14 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let lights = dmx_outlet::Source::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
+        live: Live {
+            control: midi_in_control,
+            ports: None,
+            taps: BTreeMap::new(),
+            recording: false,
+            outs: BTreeMap::new(),
+        },
+        lead: Lead::default(),
         kinds: kinds_with(&media, config.rate, &lighting),
         lighting,
         lights: lights.clone(),
@@ -572,6 +654,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         max_frames: config.block_frames,
         channels: config.channels,
         uncommitted: false,
+        recorder: Arc::clone(&recorder),
+        monitored: Vec::new(),
     }));
     // A peer no other engine has: two engines can share one session.
     let session = SessionHistory::new(session_history::fresh_peer());
@@ -619,14 +703,26 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
         play_started: Mutex::new(None),
+        midi: Mutex::new(MidiHost::default()),
+        surfaces: Mutex::new(Hosted {
+            host: surface_host::SurfaceHost::new(actions::is_action),
+            heard: BTreeMap::new(),
+        }),
+        link: Mutex::new(LinkHost::default()),
         changes: Mutex::new(changes::ChangeLog::default()),
         applied: tokio::sync::broadcast::Sender::new(1024),
         dmx,
         lights,
         _forwarding: forwarding,
         golden: golden_template::golden(),
+        recorder,
+        midi_clock: midi_ports::Clock::monotonic(),
     })
 }
+
+/// How long the recorder's writer may fall behind, in seconds of every
+/// input recording at once.
+const RECORD_HEADROOM: f64 = 10.0;
 
 /// The scan's helper (`clap-scan`): beside this program, or one folder up
 /// (cargo puts tests in `deps/`).
@@ -637,6 +733,184 @@ fn scan_helper() -> PathBuf {
     match (beside.exists(), here.parent()) {
         (false, Some(up)) if up.join(&name).exists() => up.join(&name),
         _ => beside,
+    }
+}
+
+/// Leading over MIDI from the graph.
+#[derive(Default)]
+struct Lead {
+    leading: midi_ports::lead::Leading,
+    node: Option<(midi_ports::live::OutId, rtrb::Producer<midi_ports::lead::Leading>)>,
+}
+
+impl Lead {
+    fn set(&mut self, leading: midi_ports::lead::Leading) {
+        self.leading = leading;
+        if let Some((_, tell)) = &mut self.node {
+            let _ = tell.push(leading);
+        }
+    }
+}
+
+/// The MIDI ports, once open, and the settings asked for before.
+#[derive(Default)]
+struct MidiHost {
+    ports: Option<Arc<midi_ports::MidiPorts>>,
+    pending: midi_device::MidiState,
+}
+
+impl MidiHost {
+    fn state(&self) -> midi_device::MidiState {
+        use midi_device::MidiDevice as _;
+        self.ports.as_ref().map_or_else(|| self.pending.clone(), |ports| ports.state())
+    }
+}
+
+/// Every setting in `state` as the actions that make it.
+fn settings_of(state: &midi_device::MidiState) -> Vec<midi_device::MidiDeviceAction> {
+    use midi_device::MidiDeviceAction as A;
+    let mut actions = Vec::new();
+    for (port, input) in &state.inputs {
+        actions.push(A::SetInputChannels { port: port.clone(), channels: input.channels });
+        actions.push(A::MapInputChannel { port: port.clone(), to: input.map_to });
+        actions.push(A::SetInputSync { port: port.clone(), clock: input.clock, transport: input.transport });
+        actions.push(A::EnableInput { port: port.clone(), enabled: input.enabled });
+    }
+    for (port, output) in &state.outputs {
+        actions.push(A::SetOutputSync { port: port.clone(), clock: output.clock, transport: output.transport });
+        actions.push(A::EnableOutput { port: port.clone(), enabled: output.enabled });
+    }
+    actions
+}
+
+/// Control surfaces, and what each has said (stamped) not yet handled.
+struct Hosted {
+    host: surface_host::SurfaceHost,
+    heard: BTreeMap<String, std::sync::mpsc::Receiver<(u64, Vec<u8>)>>,
+}
+
+/// The transport link and what follows a clock over MIDI.
+#[derive(Default)]
+struct LinkHost {
+    link: transport_link::Link,
+    clock: midi_sync::ClockFollower,
+    mtc: midi_sync::MtcFollower,
+    heard: Option<std::sync::mpsc::Receiver<(u64, Vec<u8>)>>,
+    listening: Option<midi_device::PortId>,
+}
+
+/// Tracks' MIDI inputs: the control side of the audio thread's MIDI in.
+struct Live {
+    control: midi_ports::live::MidiInControl,
+    ports: Option<Arc<midi_ports::MidiPorts>>,
+    taps: BTreeMap<TrackId, (midi_ports::live::TapId, midi_ports::live::Route, Arc<std::sync::atomic::AtomicU8>)>,
+    /// Tracks' MIDI outputs: each one's ring, where it sends, and where to
+    /// tell it another.
+    outs: BTreeMap<TrackId, (midi_ports::live::OutId, midi_ports::track_out::Sending, rtrb::Producer<midi_ports::track_out::Sending>)>,
+    /// A recording is under way: an armed track on auto hears its input
+    /// (the recording contract's `hears_input`), stopped or playing.
+    recording: bool,
+}
+
+impl Live {
+    /// What a track's input takes: `device` is the n-th MIDI input the
+    /// computer lists (REAPER's device number), none every input; one that
+    /// isn't open takes nothing.
+    fn route(&self, strip: &mixer::Strip) -> midi_ports::live::Route {
+        let (device, channel) = match strip.input {
+            Some(mixer::Input::Midi { device, channel }) => (device, channel),
+            _ => (None, None),
+        };
+        let slot = device.map(|n| {
+            self.ports
+                .as_ref()
+                .and_then(|ports| {
+                    let listed = ports.listed();
+                    let port = listed.ports.iter().filter(|port| port.direction == midi_device::Direction::Input).nth(usize::from(n))?.id.clone();
+                    ports.input_slot(&port)
+                })
+                .unwrap_or(usize::MAX)
+        });
+        midi_ports::live::Route { slot, channel }
+    }
+
+    /// When a track's input is heard: always when monitoring is on, while
+    /// stopped when it's auto and the track is armed (tape style).
+    fn heard(strip: &mixer::Strip, recording: bool) -> midi_ports::live::Heard {
+        use midi_ports::live::Heard;
+        match strip.monitoring {
+            mixer::Monitoring::On => Heard::Always,
+            mixer::Monitoring::Auto if strip.armed && recording => Heard::Always,
+            mixer::Monitoring::Auto if strip.armed => Heard::WhileStopped,
+            mixer::Monitoring::Auto | mixer::Monitoring::Off => Heard::Never,
+        }
+    }
+
+    fn tap(&mut self, track: TrackId, project: &ProjectState) -> Option<midi_ports::live::LiveInput> {
+        let strip = project.mixer.strip(track);
+        let route = self.route(&strip);
+        let (tap, node, hearing) = self.control.tap(route, Live::heard(&strip, self.recording))?;
+        self.taps.insert(track, (tap, route, hearing));
+        Some(node)
+    }
+
+    fn untap(&mut self, track: TrackId) {
+        if let Some((tap, _, _)) = self.taps.remove(&track) {
+            self.control.untap(tap);
+        }
+    }
+
+    /// Where a track's MIDI goes out: `device` is the n-th MIDI output the
+    /// computer lists (REAPER's device number); one that isn't open,
+    /// nowhere.
+    fn sending(&self, strip: &mixer::Strip) -> midi_ports::track_out::Sending {
+        use midi_ports::track_out::Sending;
+        let Some(mixer::MidiOutput { device, channel }) = strip.midi_output else {
+            return Sending::default();
+        };
+        let slot = self.ports.as_ref().and_then(|ports| {
+            let listed = ports.listed();
+            let port = listed.ports.iter().filter(|port| port.direction == midi_device::Direction::Output).nth(usize::from(device))?.id.clone();
+            ports.output_slot(&port).and_then(|slot| u16::try_from(slot).ok())
+        });
+        Sending { slot, channel }
+    }
+
+    fn out(&mut self, track: TrackId, project: &ProjectState) -> Option<midi_ports::track_out::TrackOut> {
+        let sending = self.sending(&project.mixer.strip(track));
+        let (out, to) = self.control.out()?;
+        let (node, tell) = midi_ports::track_out::track_out(to, sending);
+        self.outs.insert(track, (out, sending, tell));
+        Some(node)
+    }
+
+    fn unout(&mut self, track: TrackId) {
+        if let Some((out, _, _)) = self.outs.remove(&track) {
+            self.control.unout(out);
+        }
+    }
+
+    /// Each tap's route and hearing, and each output's port, as its strip
+    /// says now.
+    fn follow(&mut self, project: &ProjectState) {
+        let outs: Vec<TrackId> = self.outs.keys().copied().collect();
+        for track in outs {
+            let sending = self.sending(&project.mixer.strip(track));
+            let Some((_, held, tell)) = self.outs.get_mut(&track) else { continue };
+            if *held != sending && tell.push(sending).is_ok() {
+                *held = sending;
+            }
+        }
+        let tracks: Vec<TrackId> = self.taps.keys().copied().collect();
+        for track in tracks {
+            let strip = project.mixer.strip(track);
+            let route = self.route(&strip);
+            let Some((tap, held, hearing)) = self.taps.get_mut(&track) else { continue };
+            midi_ports::live::set_heard(hearing, Live::heard(&strip, self.recording));
+            if *held != route && self.control.route(*tap, route) {
+                *held = route;
+            }
+        }
     }
 }
 
@@ -704,7 +978,7 @@ impl Mix {
             .collect();
         let hosting = self.hosting.as_ref();
         let takes = |slot: &Slot| Some(effects::takes(slot, hosting));
-        let next = project_graph::describe(
+        let mut next = project_graph::describe(
             project,
             &Makes {
                 players: &plays,
@@ -713,6 +987,10 @@ impl Mix {
                 key_in: &effects::key_in,
             },
         );
+        // Leading a clock is the computer's setting, not the project's.
+        if self.lead.leading.clock.is_some() || self.lead.leading.mtc.is_some() {
+            next.connect(Role::Transport, "timeline", Role::ClockOut, "timeline");
+        }
         // A slot given another effect (or state) is made again.
         let remade: Vec<Role> = self
             .effects
@@ -747,8 +1025,23 @@ impl Mix {
         if self.uncommitted && self.graph.commit().is_ok() {
             self.uncommitted = false;
         }
+        self.live.follow(project);
         self.master
             .follow(automate::master_settings(project), automate::master_lanes(project));
+        // Each armed track's input, heard as its strip says.
+        let monitored: Vec<(u32, mixer::Monitoring)> = project
+            .mixer
+            .strips()
+            .filter(|(_, strip)| strip.armed)
+            .filter_map(|(_, strip)| match strip.input {
+                Some(mixer::Input::Audio { channel }) => Some((channel, strip.monitoring)),
+                _ => None,
+            })
+            .collect();
+        if monitored != self.monitored {
+            self.recorder.monitor(&monitored);
+            self.monitored = monitored;
+        }
         for (id, fader) in &mut self.faders {
             fader.follow(automate::track_settings(project, *id), automate::track_lanes(project, *id));
         }
@@ -840,6 +1133,13 @@ impl Mix {
                 Role::Fader(track) => {
                     self.faders.remove(&track);
                 }
+                Role::MidiInput(track) => self.live.untap(track),
+                Role::MidiOutput(track) => self.live.unout(track),
+                Role::ClockOut => {
+                    if let Some((out, _)) = self.lead.node.take() {
+                        self.live.control.unout(out);
+                    }
+                }
                 Role::Player { track, kind } => {
                     self.players.remove(&(track, kind));
                 }
@@ -893,6 +1193,26 @@ impl Mix {
                 let (fader, processor) = StripFader::new(automate::send_settings(project, send), self.rate);
                 self.sends.insert(send, Fader::new(fader));
                 self.graph.add(processor)
+            }
+            Role::ClockOut => {
+                let (out, to) = self.live.control.out().ok_or(GraphError::Full {
+                    capacity: midi_ports::live::OUTS,
+                })?;
+                let (node, tell) = midi_ports::lead::clock_out(to, self.lead.leading);
+                self.lead.node = Some((out, tell));
+                self.graph.add(node)
+            }
+            Role::MidiOutput(track) => {
+                let node = self.live.out(track, project).ok_or(GraphError::Full {
+                    capacity: midi_ports::live::OUTS,
+                })?;
+                self.graph.add(node)
+            }
+            Role::MidiInput(track) => {
+                let node = self.live.tap(track, project).ok_or(GraphError::Full {
+                    capacity: midi_ports::live::TAPS,
+                })?;
+                self.graph.add(node)
             }
             Role::Player { track, kind } => {
                 let part = self
@@ -1099,6 +1419,11 @@ impl Engine {
                 // Through `execute`, so an item linked to another takes it along.
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
             }
+            // Stopping while recording ends the recording too (its takes in,
+            // one step): a stop never leaves one running.
+            Action::Transport(TransportAction::Stop) if self.recorder.state().recording() => self
+                .run_recorder(recording::RecorderAction::StopRecording, request.by)
+                .map_err(Refusal::Recording),
             Action::Transport(action) => self.move_transport(action.clone()).map(|()| None).map_err(Refusal::from),
             // The work going on: listed, and stopped where it can stop.
             Action::Jobs(asked) => {
@@ -1125,6 +1450,13 @@ impl Engine {
                 Ok(answer(serde_json::to_value(meter)))
             }
             Action::Read(ReadAction::GetAudioHealth) => Ok(answer(serde_json::to_value(self.audio_health()))),
+            // The computer's MIDI ports: their settings, kept until the
+            // ports open when they aren't yet.
+            Action::MidiDevice(change) => self.midi_device(change).map(|state| answer(serde_json::to_value(state))),
+            // Control surfaces: hosted, heard and shown in `surface_tick`.
+            Action::ControlSurface(change) => self.control_surface(change).map(|surfaces| answer(serde_json::to_value(surfaces))),
+            // Keeping time with the outside over MIDI.
+            Action::TransportLink(change) => self.transport_link(change).map(|link| answer(serde_json::to_value(link))),
             // This device's settings: kept in its file, answered by group.
             Action::KeyBindings(keys) => self
                 .change_settings(device_settings::DeviceAction::KeyBindings(keys.clone()))
@@ -1188,6 +1520,9 @@ impl Engine {
                 let answered = query.answer(&chains).map_err(|why| Refusal::Effects(why))?;
                 Ok(answer(serde_json::to_value(answered)))
             }
+            // Recording: started from where the transport is, stopped as one
+            // step of takes.
+            Action::Recorder(step) => self.run_recorder(*step, request.by).map_err(Refusal::Recording),
             // A hosted plug-in's lifecycle, through the host (refused as not
             // served when none runs).
             Action::PluginHost(step) => {
@@ -1203,14 +1538,9 @@ impl Engine {
             | Action::Session(_)
             | Action::Sync(_)
             | Action::Connection(_)
-            | Action::TransportLink(_)
-            | Action::ControlSurface(_)
-            | Action::MidiDevice(_)
             | Action::SetPlayback(_)
             // A capture device's (video in), not the engine's yet.
             | Action::VideoCapture(_)
-            // A recorder's: the engine records nothing yet.
-            | Action::Recorder(_)
             // A block's offline analysis waits on signal-dsp's offline renderer.
             | Action::Analysis(_)
             | Action::ProjectExport(_)
@@ -1239,7 +1569,7 @@ impl Engine {
                 use signal::PresetLibrary as _;
                 let library = self.presets.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 let state = self.project.state();
-                let owner = preset.owner();
+                let owner = preset.owner().map(chain_owner);
                 let chain = owner.map_or_else(
                     || signal::Chain::serial("", Vec::new()),
                     |owner| state.effects.chain(owner).cloned().unwrap_or_else(|| effect_chains::new_chain(owner)),
@@ -1422,6 +1752,152 @@ impl Engine {
         mix.follow(&self.project.state());
     }
 
+    /// Start, stop or toggle recording (`recording::RecorderAction`).
+    /// Start records the armed tracks from the playhead (the punch's start,
+    /// the loop's; playing from the pre-roll before it, the loop going
+    /// round); stop stops the transport and puts the takes in the project
+    /// as one step, moved earlier by the device's round trip and the
+    /// project's own offset, on the lanes the take-lane policy gives. What
+    /// it answers: the start (where playback went) or the takes.
+    pub fn run_recorder(&self, action: recording::RecorderAction, by: session::Author) -> Result<Option<serde_json::Value>, recording::RecordingError> {
+        use recording::RecorderAction as A;
+        let action = match (action, self.recorder.state().recording()) {
+            (A::ToggleRecording, false) => A::StartRecording,
+            (A::ToggleRecording, true) => A::StopRecording,
+            (action, _) => action,
+        };
+        let state = self.project.state();
+        let json = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
+        match action {
+            A::StartRecording | A::ToggleRecording => {
+                let at = self.playhead();
+                let armed: Vec<recorder::Armed> = state
+                    .mixer
+                    .strips()
+                    .filter(|(_, strip)| strip.armed)
+                    .filter_map(|(track, strip)| {
+                        Some(recorder::Armed {
+                            track,
+                            name: state.tracks.get(track).map(|track| track.name.clone()).unwrap_or_default(),
+                            input: strip.input?,
+                        })
+                    })
+                    .collect();
+                let signature = state.tempo.signature_at(time::Seconds(at));
+                let bar_beats = f64::from(signature.numerator) * 4.0 / f64::from(signature.denominator.max(1));
+                let beats = state.tempo.beats_at(time::Seconds(at));
+                let measure_seconds = state.tempo.seconds_at(time::Beats(beats.0 + bar_beats)).0 - at;
+                let folder = PathBuf::from(self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone());
+                let start = self
+                    .recorder
+                    .start(recorder::StartContext {
+                        settings: &state.recording,
+                        armed,
+                        at,
+                        measure_seconds,
+                        folder: &folder,
+                    })
+                    .map_err(recording::RecordingError::from)?;
+                self.hear_while_recording(true, &state);
+                if let recording::RecordMode::Loop { start: from, end } = state.recording.mode {
+                    let _ = self.move_transport(TransportAction::SetLoopRange { start: from, end });
+                    let _ = self.move_transport(TransportAction::SetLooping { on: true });
+                }
+                use transport::Transport as _;
+                let playing = self.transport.sent().playing;
+                if !playing || start.play_from < at {
+                    let _ = self.move_transport(TransportAction::Seek { seconds: start.play_from });
+                }
+                if !playing {
+                    let _ = self.move_transport(TransportAction::Play);
+                }
+                Ok(json(serde_json::to_value(start.play_from)))
+            }
+            A::StopRecording => {
+                let latency = self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().status().latency;
+                let compensation = recording::Compensation {
+                    input_frames: latency.input_frames,
+                    output_frames: latency.output_frames,
+                    manual_frames: state.recording.offset_frames,
+                };
+                let mut next_item = state.items.all().iter().map(|item| item.id.0).max().unwrap_or(0);
+                let mut next_lane = state
+                    .compings
+                    .all()
+                    .iter()
+                    .flat_map(|owned| owned.comping.lanes().iter().map(|lane| lane.id.0))
+                    .max()
+                    .unwrap_or(0);
+                let lanes = |track: TrackId| state.compings.get(Owner::Track(track)).cloned().unwrap_or_default();
+                let items = |track: TrackId| state.items.on(track).cloned().collect::<Vec<_>>();
+                // A MIDI input's device number, as the MIDI ports have it open.
+                let ports = self.midi_ports();
+                let midi_slot = |device: u8| -> Option<u16> {
+                    let ports = ports.as_ref()?;
+                    let listed = ports.listed();
+                    let port = listed.ports.iter().filter(|port| port.direction == midi_device::Direction::Input).nth(usize::from(device))?.id.clone();
+                    ports.input_slot(&port).and_then(|slot| u16::try_from(slot).ok())
+                };
+                let ticks = |seconds: f64| (state.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
+                let stopped = self.recorder.stop(recorder::StopContext {
+                    compensation,
+                    policy: state.recording.lanes,
+                    lanes: &lanes,
+                    items: &items,
+                    next_item: &mut || {
+                        next_item += 1;
+                        item::ItemId(next_item)
+                    },
+                    next_lane: &mut || {
+                        next_lane += 1;
+                        comping::LaneId(next_lane)
+                    },
+                    ticks: &ticks,
+                    midi_slot: &midi_slot,
+                });
+                let _ = self.move_transport(TransportAction::Stop);
+                self.hear_while_recording(false, &state);
+                let done = stopped.map_err(recording::RecordingError::from)?;
+                let actions: Vec<ProjectAction> = done
+                    .actions
+                    .iter()
+                    .map(|action| match action {
+                        recorder::TakeAction::Lanes { track, action } => ProjectAction::Lanes(project::lanes::LaneAction {
+                            owner: Owner::Track(*track),
+                            action: action.clone(),
+                        }),
+                        recorder::TakeAction::Item(action) => ProjectAction::Item(action.clone()),
+                    })
+                    .collect();
+                if !actions.is_empty() {
+                    self.project.execute_all(actions).map_err(|why| recording::RecordingError::Write {
+                        path: done.media.join(", "),
+                        why: why.to_string(),
+                    })?;
+                    self.record(by, vec!["recorder.stop_recording".into()], Some("Record".into()));
+                }
+                Ok(json(serde_json::to_value(serde_json::json!({
+                    "takes": done.takes,
+                    "media": done.media,
+                    "dropped_frames": done.dropped,
+                    "lost": done.lost,
+                }))))
+            }
+        }
+    }
+
+    /// Armed MIDI tracks on auto hear their input while recording.
+    fn hear_while_recording(&self, recording: bool, state: &ProjectState) {
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.live.recording = recording;
+        mix.live.follow(state);
+    }
+
+    /// Whether a recording is under way, and where.
+    pub fn recorder_state(&self) -> recording::Recorder {
+        self.recorder.state()
+    }
+
     fn plugin_host(&self) -> Option<plugin_host::PluginHostRef> {
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host))
@@ -1553,7 +2029,15 @@ impl Engine {
                         }
                         _ => Part::Other,
                     },
-                    Some(Role::Player { track, .. } | Role::Fader(track) | Role::Click(track) | Role::MidiOutlet(track) | Role::VideoOutlet(track)) => {
+                    Some(
+                        Role::Player { track, .. }
+                        | Role::MidiInput(track)
+                        | Role::MidiOutput(track)
+                        | Role::Fader(track)
+                        | Role::Click(track)
+                        | Role::MidiOutlet(track)
+                        | Role::VideoOutlet(track),
+                    ) => {
                         Part::Media { track: of_track(*track) }
                     }
                     _ => Part::Other,
@@ -1629,6 +2113,277 @@ impl Engine {
         let (health, next) = counts.1.read(&readings, device);
         counts.1 = next;
         health
+    }
+
+    /// MIDI coming in from `ports` from now on: the audio thread reads
+    /// them, and each track whose input names one of them hears it.
+    pub fn open_midi(&self, ports: Arc<midi_ports::MidiPorts>) {
+        use midi_device::MidiDevice as _;
+        {
+            let mut midi = self.midi.lock().unwrap_or_else(PoisonError::into_inner);
+            for action in settings_of(&midi.pending) {
+                // A port that won't open keeps its settings and says why;
+                // the rest go on.
+                let _ = ports.execute(action);
+            }
+            midi.ports = Some(ports.clone());
+        }
+        {
+            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(reader) = ports.take_reader() {
+                mix.live.control.give_reader(reader, ports.clock().clone());
+            }
+            if let Some(writer) = ports.take_writer() {
+                mix.live.control.give_writer(writer);
+            }
+            mix.live.ports = Some(ports);
+            mix.live.follow(&self.project.state());
+        }
+        self.listen_surfaces();
+        self.relink();
+    }
+
+    /// The computer's own MIDI ports (CoreMIDI, ALSA, WinMM), stamped by a
+    /// monotonic clock, opened and taken up ([`open_midi`](Self::open_midi)):
+    /// what the app does at start. Refused, with why, where they won't open.
+    pub fn open_system_midi(&self) -> Result<(), String> {
+        let ports = midi_ports::MidiPorts::new("Studio", midi_ports::Clock::monotonic()).map_err(|why| why.to_string())?;
+        self.open_midi(Arc::new(ports));
+        Ok(())
+    }
+
+    /// The MIDI ports' clock now, in microseconds: what [`link_tick`](Self::link_tick)
+    /// is handed. Before any ports open, a monotonic clock of the engine's.
+    pub fn midi_now_us(&self) -> u64 {
+        match self.midi_ports() {
+            Some(ports) => ports.clock().now_us(),
+            None => self.midi_clock.now_us(),
+        }
+    }
+
+    fn midi_ports(&self) -> Option<Arc<midi_ports::MidiPorts>> {
+        self.midi.lock().unwrap_or_else(PoisonError::into_inner).ports.clone()
+    }
+
+    /// A MIDI port's settings changed: on the ports once open (tracks'
+    /// inputs routed again), else kept for when they are.
+    fn midi_device(&self, change: &midi_device::MidiDeviceAction) -> Result<midi_device::MidiState, actions::Refusal> {
+        use midi_device::MidiDevice as _;
+        let state = {
+            let mut midi = self.midi.lock().unwrap_or_else(PoisonError::into_inner);
+            match &midi.ports {
+                Some(ports) => ports.execute(change.clone()).map_err(actions::Refusal::MidiDevice)?,
+                None => midi.pending = midi.pending.apply(change).map_err(actions::Refusal::MidiDevice)?,
+            }
+            midi.state()
+        };
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).live.follow(&self.project.state());
+        Ok(state)
+    }
+
+    /// The surfaces changed by the contract's rule; a surface on MIDI
+    /// ports is heard on its input and its output turned on.
+    fn control_surface(&self, change: &control_surface::SurfaceAction) -> Result<control_surface::Surfaces, actions::Refusal> {
+        let surfaces = {
+            let mut hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
+            hosted.host.apply(change).map_err(actions::Refusal::ControlSurface)?;
+            if let control_surface::SurfaceAction::RemoveSurface { id } = change {
+                hosted.heard.remove(id);
+            }
+            hosted.host.surfaces().clone()
+        };
+        if matches!(change, control_surface::SurfaceAction::AddSurface { .. }) {
+            self.listen_surfaces();
+        }
+        Ok(surfaces)
+    }
+
+    /// Hear every surface on MIDI that isn't heard yet, and turn its
+    /// output on.
+    fn listen_surfaces(&self) {
+        use midi_device::MidiDevice as _;
+        let Some(ports) = self.midi_ports() else { return };
+        let mut hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
+        let surfaces: Vec<control_surface::Surface> = hosted.host.surfaces().all().to_vec();
+        for surface in surfaces {
+            if let Some(output) = &surface.output {
+                let _ = ports.execute(midi_device::MidiDeviceAction::EnableOutput {
+                    port: midi_device::PortId(output.clone()),
+                    enabled: true,
+                });
+            }
+            let Some(input) = &surface.input else { continue };
+            if hosted.heard.contains_key(&surface.id) {
+                continue;
+            }
+            let (to, heard) = std::sync::mpsc::channel();
+            if ports.listen(&midi_device::PortId(input.clone()), to).is_ok() {
+                hosted.heard.insert(surface.id.clone(), heard);
+            }
+        }
+    }
+
+    /// What `bytes` from surface `surface` do: each call it makes run
+    /// through the dispatch every front end uses. The refusals, if any.
+    pub fn surface_bytes(&self, surface: &str, bytes: &[u8]) -> Vec<actions::Refusal> {
+        let state = self.project.state();
+        let calls = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner).host.input(surface, bytes, &state);
+        calls
+            .into_iter()
+            .filter_map(|call| {
+                let action = match actions::Action::from_value(call.to_value()) {
+                    Ok(action) => action,
+                    Err(why) => return Some(actions::Refusal::Action(why)),
+                };
+                self.run(actions::Request { by: session::Author::LOCAL, action }).err()
+            })
+            .collect()
+    }
+
+    /// What surface `surface` must be sent to show the project now: only
+    /// what changed since it was last sent.
+    pub fn surface_feedback(&self, surface: &str) -> Vec<Vec<u8>> {
+        let state = self.project.state();
+        self.surfaces.lock().unwrap_or_else(PoisonError::into_inner).host.feedback(surface, &state)
+    }
+
+    /// Once every few milliseconds, from the app's control loop: what
+    /// every surface said, run; what each must show, sent.
+    pub fn surface_tick(&self) {
+        use midi_device::MidiDevice as _;
+        let heard: Vec<(String, Vec<Vec<u8>>)> = {
+            let hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
+            hosted.heard.iter().map(|(id, from)| (id.clone(), from.try_iter().map(|(_, bytes)| bytes).collect())).collect()
+        };
+        for (id, messages) in &heard {
+            for bytes in messages {
+                for refused in self.surface_bytes(id, bytes) {
+                    tracing::debug!(surface = %id, %refused, "a surface's call was refused");
+                }
+            }
+        }
+        let Some(ports) = self.midi_ports() else { return };
+        let outputs: Vec<(String, String)> = {
+            let hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
+            hosted.host.surfaces().all().iter().filter_map(|s| s.output.clone().map(|out| (s.id.clone(), out))).collect()
+        };
+        for (id, output) in outputs {
+            for message in self.surface_feedback(&id) {
+                let _ = ports.send(midi_device::PortId(output.clone()), message);
+            }
+        }
+    }
+
+    /// The link changed by the contract's rule, then followed or led.
+    fn transport_link(&self, change: &transport_link::LinkAction) -> Result<transport_link::Link, actions::Refusal> {
+        let link = {
+            let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            host.link = host.link.apply(change).map_err(actions::Refusal::TransportLink)?;
+            host.link.clone()
+        };
+        self.relink();
+        Ok(link)
+    }
+
+    /// Follow or lead as the link says: hear the port a MIDI clock is
+    /// followed from; lead MIDI clock and timecode to their ports from
+    /// the graph.
+    fn relink(&self) {
+        use midi_device::MidiDevice as _;
+        use transport_link::{Mode, Output, Source};
+        let ports = self.midi_ports();
+        let link = self.link.lock().unwrap_or_else(PoisonError::into_inner).link.clone();
+        let follow = match &link.mode {
+            Mode::Follow { source: Source::MidiClock { port } | Source::Mtc { port } } => Some(midi_device::PortId(port.clone())),
+            _ => None,
+        };
+        {
+            let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            if host.listening != follow {
+                if let (Some(ports), Some(old)) = (&ports, host.listening.take()) {
+                    ports.unlisten(&old);
+                }
+                host.heard = None;
+                host.clock = midi_sync::ClockFollower::new();
+                host.mtc = midi_sync::MtcFollower::new();
+                if let (Some(ports), Some(port)) = (&ports, &follow) {
+                    let (to, heard) = std::sync::mpsc::channel();
+                    if ports.listen(port, to).is_ok() {
+                        host.heard = Some(heard);
+                        host.listening = Some(port.clone());
+                    }
+                }
+            }
+        }
+        let mut leading = midi_ports::lead::Leading {
+            frame_rate: link.frame_rate,
+            offset: link.offset,
+            ..midi_ports::lead::Leading::NOWHERE
+        };
+        if let (Mode::Lead { outputs }, Some(ports)) = (&link.mode, &ports) {
+            let slot_of = |port: &str| {
+                let port = midi_device::PortId(port.to_string());
+                let _ = ports.execute(midi_device::MidiDeviceAction::EnableOutput { port: port.clone(), enabled: true });
+                ports.output_slot(&port).and_then(|slot| u16::try_from(slot).ok())
+            };
+            for output in outputs {
+                match output {
+                    Output::MidiClock { port } => leading.clock = slot_of(port),
+                    Output::Mtc { port } => leading.mtc = slot_of(port),
+                    Output::Link { .. } | Output::Studio | Output::ArtNet | Output::Ltc { .. } => {}
+                }
+            }
+        }
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.lead.set(leading);
+        mix.follow(&self.project.state());
+    }
+
+    /// Once every few milliseconds, from the app's control loop: what the
+    /// followed clock said, and the transport moved to keep with it (a
+    /// start or stop, a locate past a tick or a frame, the tempo).
+    /// `now_us` is the MIDI ports' clock.
+    pub fn link_tick(&self, now_us: u64) {
+        use transport::Transport as _;
+        use transport_link::{Mode, Source};
+        let (heard, mtc) = {
+            let mut host = self.link.lock().unwrap_or_else(PoisonError::into_inner);
+            let messages: Vec<(u64, Vec<u8>)> = host.heard.as_ref().map(|from| from.try_iter().collect()).unwrap_or_default();
+            let mtc = matches!(host.link.mode, Mode::Follow { source: Source::Mtc { .. } });
+            if !matches!(host.link.mode, Mode::Follow { source: Source::MidiClock { .. } | Source::Mtc { .. } }) {
+                return;
+            }
+            for (at, bytes) in &messages {
+                if mtc {
+                    host.mtc.message(*at, bytes);
+                } else {
+                    host.clock.message(*at, bytes);
+                }
+            }
+            let heard = if mtc { host.mtc.heard(now_us) } else { host.clock.heard(now_us) };
+            (heard, mtc.then_some(host.link.offset))
+        };
+        let state = self.transport.sent();
+        let seconds = self.playhead();
+        let ours = midi_sync::Ours {
+            playing: state.playing,
+            position: match mtc {
+                // Timecode is the outside clock's seconds: ours less the offset.
+                Some(offset) => seconds - offset,
+                None => seconds * state.bpm / 60.0,
+            },
+            bpm: state.bpm,
+        };
+        let actions = match mtc {
+            Some(offset) => midi_sync::correction(&heard, ours, 1.0 / 30.0, |outside| outside + offset, false),
+            None => {
+                let bpm = heard.rate.unwrap_or(state.bpm);
+                midi_sync::correction(&heard, ours, midi_sync::LOCATE_BEYOND_BEATS, |beats| beats * 60.0 / bpm, true)
+            }
+        };
+        for action in actions {
+            let _ = self.move_transport(action);
+        }
     }
 
     /// This device's settings now.
@@ -1790,13 +2545,45 @@ impl Engine {
     /// one step, so one undo takes it back. A project prepared already
     /// takes no step. The guide and the chart aren't part of it.
     pub fn prepare(&self) -> Result<PrepareReport, PrepareFailed> {
+        self.prepare_with(guide::Options::default())
+    }
+
+    /// [`prepare`](Self::prepare), its guide generated with `guide`. Only the
+    /// reference comparison asks for anything but the default (old Studio's
+    /// early MIDI placement, `guide::Options::old_placement`, to match its
+    /// renders).
+    pub fn prepare_with(&self, guide: guide::Options) -> Result<PrepareReport, PrepareFailed> {
         let state = self.project.state();
-        let prepared = prepare::actions(&state, &self.golden, &self.media)?;
+        let prepared = prepare::actions(&state, &self.golden, &self.media, guide)?;
         let actions = prepared.actions.len();
         if actions > 0 {
             self.project.execute_all(prepared.actions)?;
         }
         Ok(PrepareReport { actions, notes: prepared.notes })
+    }
+
+    /// The guide's generated tracks muted, or heard again, as one step:
+    /// how many changed. Old Studio's prepare with its guide muted is what
+    /// the references' prepared set rendered.
+    pub fn mute_guide(&self, muted: bool) -> Result<usize, PrepareFailed> {
+        let actions = golden_template::mute_guide(&self.project.state(), muted);
+        let changed = actions.len();
+        if changed > 0 {
+            self.project.execute_all(actions)?;
+        }
+        Ok(changed)
+    }
+
+    /// The guide written again for the song as it is now (after its
+    /// sections or tempo changed), as one step: never by itself. How many
+    /// actions it took.
+    pub fn regenerate_guide(&self) -> Result<usize, PrepareFailed> {
+        let actions = prepare::regenerate_guide(&self.project.state(), &self.golden, &self.media)?;
+        let count = actions.len();
+        if count > 0 {
+            self.project.execute_all(actions)?;
+        }
+        Ok(count)
     }
 
     /// Make a new, empty session in `folder` and open it. Refused if the
@@ -1992,6 +2779,7 @@ impl Engine {
                 rate: self.config.rate,
                 block_frames: self.config.block_frames,
                 channels: self.config.channels,
+                inputs: 0,
             },
             start: 0,
             samples,

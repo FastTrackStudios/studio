@@ -14,9 +14,9 @@ use crate::LayoutDiff;
 /// # Example
 ///
 /// ```
-/// use crate::history::LayoutHistory;
-/// use crate::layout::DockLayout;
-/// use crate::panel::PanelId;
+/// use dock::history::LayoutHistory;
+/// use dock::layout::DockLayout;
+/// use dock::panel::PanelId;
 ///
 /// let mut layout = DockLayout::single(PanelId::Performance);
 /// let mut history = LayoutHistory::new();

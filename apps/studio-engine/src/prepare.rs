@@ -67,8 +67,15 @@ fn fresh(state: &ProjectState) -> impl FnMut() -> u64 {
 }
 
 /// The actions preparing `state` takes, and what it noted.
-pub(crate) fn actions(state: &ProjectState, golden: &Golden, media: &MediaStoreRef) -> Result<golden_template::Prepared, golden_template::PrepareError> {
+pub(crate) fn actions(state: &ProjectState, golden: &Golden, media: &MediaStoreRef, guide: guide::Options) -> Result<golden_template::Prepared, golden_template::PrepareError> {
     let heard = Media { media, items: &state.items };
     let mut fresh = fresh(state);
-    golden_template::prepare(state, golden, &heard, &mut fresh)
+    golden_template::prepare_with(state, golden, &heard, &mut fresh, guide)
+}
+
+/// The guide's actions alone, for the song as it is now.
+pub(crate) fn regenerate_guide(state: &ProjectState, golden: &Golden, media: &MediaStoreRef) -> Result<Vec<project::ProjectAction>, golden_template::PrepareError> {
+    let heard = Media { media, items: &state.items };
+    let mut fresh = fresh(state);
+    golden_template::guide::regenerate(state, &mut fresh, golden, &heard)
 }

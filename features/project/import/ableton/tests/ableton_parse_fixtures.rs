@@ -36,7 +36,7 @@ fn farmhouse_tempo() {
 }
 
 #[test]
-#[ignore = "stale: deleted in b79cf3475 and not kept in step with the parser since; today it reads one more tempo point than this expects (31 against 30). Which count is right is the owner's call; neither the parser nor this assertion was changed"]
+#[ignore = "asserts a design dropped before the cut: the parser keeps the event Live parks at -63072000 (the tempo the set starts at; TempoMap reads beat 0 off it, parse/tempo.rs), as old Studio's did at 6985ad98f, so Farmhouse reads 31 points, 30 of them in the arrangement. Kept as it was; rewrite it against the kept event or remove it (the import's call)"]
 fn farmhouse_tempo_automation() {
     let set = farmhouse();
     assert_eq!(set.tempo_automation.len(), 30);
@@ -48,7 +48,7 @@ fn farmhouse_tempo_automation() {
 }
 
 #[test]
-#[ignore = "stale: deleted in b79cf3475 and not kept in step with the parser since; today it reads one more tempo point than this expects (5 against 4). Which count is right is the owner's call; neither the parser nor this assertion was changed"]
+#[ignore = "asserts a design dropped before the cut: the parser keeps the event Live parks at -63072000 (parse/tempo.rs), as old Studio's did at 6985ad98f, so LucidDreaming reads 5 points, 4 in the arrangement. Kept as it was; rewrite it against the kept event or remove it (the import's call)"]
 fn lucid_dreaming_tempo_automation() {
     let set = lucid_dreaming();
     assert_eq!(set.tempo_automation.len(), 4);
@@ -327,7 +327,6 @@ fn round_trip_lucid_dreaming() {
 }
 
 #[test]
-#[ignore = "writing Farmhouse and reading it back gives 32 tempo points where the first read gave 31: a round-trip difference in the Ableton writer that nothing caught after this suite was deleted in b79cf3475. Kept as it was for the owner to fix"]
 fn round_trip_farmhouse() {
     let original = farmhouse();
 

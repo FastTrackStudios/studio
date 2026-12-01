@@ -1,0 +1,26 @@
+[package]
+name = "guide"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The guide generated: a song's sections and tempo map in, its click, spoken count and spoken section cues out as MIDI items (old Studio's rules)"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# What the guide is written as.
+midi-item.workspace = true
+midi-conventions.workspace = true
+item.workspace = true
+track.workspace = true
+# What it's made from: the song's sections and markers, its tempo map.
+marker.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+# Section names read as charts and markers spell them.
+chord-chart.workspace = true
+
+[dev-dependencies]
+proptest = "1"

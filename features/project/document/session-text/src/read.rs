@@ -11,7 +11,7 @@ use timebase::{BeatPlace, Ruler};
 use marker::{MarkId, Marker, Region};
 use group::{Family, Group, GroupId, Groups, Member};
 use mix_snapshot::{Category, FxMix, MixSnapshots, Snapshot, SnapshotId, StripMix};
-use mixer::{DualPan, Input, Look, MasterOutput, Monitoring, Settings, Strip};
+use mixer::{DualPan, Input, Look, MasterOutput, MidiOutput, Monitoring, Settings, Strip};
 use recording::{RecordMode, RecordingSettings};
 use project::{
     Parts, ProjectState, TrackEntry,
@@ -352,6 +352,13 @@ impl<'t> Reader<'t> {
         }
         if let Some(v) = fields.take("solo-safe") {
             strip.solo_safe = self.flag(v)?;
+        }
+        if let Some(v) = fields.take("midi-out") {
+            let mut out = self.fields(v, "a MIDI output ({device 0, channel 1})")?;
+            let device = self.whole(self.required(&mut out, "device")?, "a MIDI device")?;
+            let channel = out.take("channel").map(|c| self.whole(c, "a MIDI channel")).transpose()?;
+            self.finish(out)?;
+            strip.midi_output = Some(MidiOutput { device, channel });
         }
         if let Some(v) = fields.take("parent-offset") {
             strip.parent_offset = self.whole(v, "a channel offset")?;

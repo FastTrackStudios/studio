@@ -20,3 +20,8 @@ architect.workspace = true
 serde = { workspace = true, optional = true }
 thiserror.workspace = true
 
+
+[dev-dependencies]
+# Its own tests use the FakeClock the service makes (`fake`), so they name
+# the feature themselves: `cargo test -p time` builds alone.
+architect = { workspace = true, features = ["fake"] }

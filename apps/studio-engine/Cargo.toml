@@ -10,6 +10,9 @@ description = "Builds the engine: names every implementation, wires each to what
 kind = "assembly"
 
 [dependencies]
+guide-instrument.workspace = true
+# How prepare generates the guide (Engine::prepare_with).
+guide.workspace = true
 # Contracts: what the apps are handed.
 time.workspace = true
 processor.workspace = true
@@ -88,6 +91,10 @@ effect-slot.workspace = true
 fx-chain.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
+# Recording: armed inputs to disk, takes on lanes.
+recorder.workspace = true
+recording.workspace = true
+comping.workspace = true
 # CLAP plug-ins, hosted; the instruments' plug-in loading handed the same host.
 clap-host.workspace = true
 plugin-instance.workspace = true
@@ -145,6 +152,13 @@ job-board.workspace = true
 performance-meter.workspace = true
 engine-readings.workspace = true
 chart-reader.workspace = true
+midi-ports.workspace = true
+midi-device.workspace = true
+surface-host.workspace = true
+control-surface.workspace = true
+transport-link.workspace = true
+midi-sync.workspace = true
+rtrb.workspace = true
 session-text.workspace = true
 setlist-files.workspace = true
 set-performance.workspace = true
@@ -176,6 +190,10 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# Mackie Control's wire, for a simulated surface (tests/device_hosts.rs).
+mackie-control.workspace = true
+# A virtual keyboard: MIDI in from the computer's own port (tests/midi_in.rs).
+midir = "0.11.1"
 # The engine follows its own document as `changes` promises.
 changes-conformance.workspace = true
 # Lighting by name: the refusals its contracts give.

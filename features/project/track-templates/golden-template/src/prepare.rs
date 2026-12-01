@@ -13,7 +13,12 @@
 //!    with audio): the guide played it in old Studio (`adopt_stems`).
 //! 3. **Triggers** muted, their post-fader sends made pre-FX
 //!    (`mute_triggers`), but those a gate already keys from.
-//! 4. Unless the project is **a separated record** (a mix and its stems):
+//! 4. **The guide** (`crate::guide`): the Guide folder's Click, Shaker,
+//!    Count and Guide tracks, their instrument and the items generated for
+//!    the song, heard; the file's own click kept beside them as Click Audio.
+//!    (Old Studio made it after the mixing steps; here before them, so a
+//!    Guide folder it makes is filed with its bus before the chains step.)
+//! 5. Unless the project is **a separated record** (a mix and its stems):
 //!    the kit's **Process** folder (`add_drum_process`), **gain staging**
 //!    (each recorded drum and bass DI's items set to the reference kit's
 //!    level, by listening) and the **kit's level** (the Drums folder to
@@ -22,7 +27,7 @@
 //!    **vocal returns**, the **gates** keyed by the triggers, and **the
 //!    chains** (each track with none gets its own: tone, bus, return,
 //!    gate, one-note; the drum returns' set every time).
-//! 5. **The top level's order**: the Guide first, the instruments, the
+//! 6. **The top level's order**: the Guide first, the instruments, the
 //!    buses last.
 //!
 //! Prepared again, a project gives no actions: each step finds its work
@@ -30,7 +35,7 @@
 //! value). Not ported (no project state for them yet, or nothing an old
 //! session plays): hiding tracks from the track panel, the kit's kinds
 //! written on tracks, the REFERENCES and REHEARSAL folders, unwrapping
-//! a wrapper folder, the guide and the chart.
+//! a wrapper folder, and the chart.
 
 use audio_item::AudioItemAction;
 use effect_chains::{EffectsAction, Owner};
@@ -144,35 +149,37 @@ fn db_to_gain(db: f64) -> f64 {
 }
 
 /// The project as preparing goes, and what it has done.
-struct Work<'a> {
-    state: ProjectState,
-    actions: Vec<ProjectAction>,
-    notes: Vec<String>,
-    fresh: &'a mut dyn FnMut() -> u64,
-    golden: &'a Golden,
-    heard: &'a dyn Heard,
+pub(crate) struct Work<'a> {
+    pub(crate) state: ProjectState,
+    pub(crate) actions: Vec<ProjectAction>,
+    pub(crate) notes: Vec<String>,
+    pub(crate) fresh: &'a mut dyn FnMut() -> u64,
+    pub(crate) golden: &'a Golden,
+    pub(crate) heard: &'a dyn Heard,
+    /// How the guide is generated.
+    pub(crate) guide: guide::Options,
 }
 
 impl Work<'_> {
-    fn run(&mut self, action: ProjectAction) -> Result<(), PrepareError> {
+    pub(crate) fn run(&mut self, action: ProjectAction) -> Result<(), PrepareError> {
         self.state = self.state.apply(&action)?;
         self.actions.push(action);
         Ok(())
     }
 
-    fn tracks(&self) -> Vec<Track> {
+    pub(crate) fn tracks(&self) -> Vec<Track> {
         self.state.tracks.all().to_vec()
     }
 
-    fn track(&self, id: TrackId) -> &Track {
+    pub(crate) fn track(&self, id: TrackId) -> &Track {
         self.state.tracks.get(id).expect("a track preparing found")
     }
 
-    fn children(&self, id: Option<TrackId>) -> Vec<TrackId> {
+    pub(crate) fn children(&self, id: Option<TrackId>) -> Vec<TrackId> {
         self.state.tracks.all().iter().filter(|t| t.parent == id).map(|t| t.id).collect()
     }
 
-    fn is_folder(&self, id: TrackId) -> bool {
+    pub(crate) fn is_folder(&self, id: TrackId) -> bool {
         self.state.tracks.all().iter().any(|t| t.parent == Some(id))
     }
 
@@ -199,7 +206,7 @@ impl Work<'_> {
         out
     }
 
-    fn top_named(&self, names: &[&str]) -> Option<TrackId> {
+    pub(crate) fn top_named(&self, names: &[&str]) -> Option<TrackId> {
         self.state.tracks.all().iter().find(|t| t.parent.is_none() && names.iter().any(|n| t.name.trim().eq_ignore_ascii_case(n))).map(|t| t.id)
     }
 
@@ -212,7 +219,7 @@ impl Work<'_> {
     }
 
     /// A new track called `name`, last in `parent`.
-    fn add(&mut self, name: &str, parent: TrackId) -> Result<TrackId, PrepareError> {
+    pub(crate) fn add(&mut self, name: &str, parent: TrackId) -> Result<TrackId, PrepareError> {
         let id = TrackId((self.fresh)());
         // Where it goes: after everything in `parent`, as the list is now.
         let all = self.state.tracks.all();
@@ -247,7 +254,7 @@ impl Work<'_> {
     }
 
     /// Moves that make the list `order` (each track and its folder).
-    fn reorder(&mut self, order: &[(TrackId, Option<TrackId>)]) -> Result<(), PrepareError> {
+    pub(crate) fn reorder(&mut self, order: &[(TrackId, Option<TrackId>)]) -> Result<(), PrepareError> {
         for (to, (id, parent)) in order.iter().enumerate() {
             let list = self.state.tracks.all();
             if list.get(to).map(|t| (t.id, t.parent)) == Some((*id, *parent)) {
@@ -262,14 +269,14 @@ impl Work<'_> {
         Ok(())
     }
 
-    fn set_muted(&mut self, id: TrackId, muted: bool) -> Result<(), PrepareError> {
+    pub(crate) fn set_muted(&mut self, id: TrackId, muted: bool) -> Result<(), PrepareError> {
         if self.muted(id) != muted {
             self.run(ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(id), muted }))?;
         }
         Ok(())
     }
 
-    fn set_gain(&mut self, id: TrackId, gain: f64) -> Result<(), PrepareError> {
+    pub(crate) fn set_gain(&mut self, id: TrackId, gain: f64) -> Result<(), PrepareError> {
         if self.state.mixer.strip(id).gain != gain {
             self.run(ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(id), gain }))?;
         }
@@ -396,6 +403,17 @@ impl Work<'_> {
     }
 }
 
+/// The project's generated guide tracks muted, or heard again: the actions
+/// (none when they're as asked). What the references' prepared set renders
+/// with: old Studio's prepare, its guide muted.
+pub fn mute_guide(state: &ProjectState, muted: bool) -> Vec<ProjectAction> {
+    crate::guide::generated(state)
+        .into_iter()
+        .filter(|id| state.mixer.strip(*id).muted != muted)
+        .map(|id| ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(id), muted }))
+        .collect()
+}
+
 /// An audio item's own gain.
 fn audio_gain(item: &Item) -> f64 {
     audio_item::AudioItem::from_data(&item.data).map_or(1.0, |audio| audio.gain)
@@ -404,6 +422,12 @@ fn audio_gain(item: &Item) -> f64 {
 /// Prepare `state` with `golden`: the actions, to run as one step.
 /// `fresh` gives new ids for what's added; `heard` the audio listened to.
 pub fn prepare(state: &ProjectState, golden: &Golden, heard: &dyn Heard, fresh: &mut dyn FnMut() -> u64) -> Result<Prepared, PrepareError> {
+    prepare_with(state, golden, heard, fresh, guide::Options::default())
+}
+
+/// [`prepare`], its guide generated with `guide` (the reference comparison
+/// asks for old Studio's placement: `guide::Options::old_placement`).
+pub fn prepare_with(state: &ProjectState, golden: &Golden, heard: &dyn Heard, fresh: &mut dyn FnMut() -> u64, guide: guide::Options) -> Result<Prepared, PrepareError> {
     let mut work = Work {
         state: state.clone(),
         actions: Vec::new(),
@@ -411,11 +435,15 @@ pub fn prepare(state: &ProjectState, golden: &Golden, heard: &dyn Heard, fresh: 
         fresh,
         golden,
         heard,
+        guide,
     };
     let separated = is_separated_record(&work);
     file(&mut work)?;
     mute_own_stems(&mut work)?;
     mute_triggers(&mut work)?;
+    // Before the mixing steps, so the bus a new Guide folder brings is
+    // there for the chains step (old Studio's buses all came with filing).
+    crate::guide::add(&mut work)?;
     if separated {
         work.notes.push("a record and its separation: filed, left unmixed".into());
     } else {
@@ -441,6 +469,7 @@ pub fn prepare(state: &ProjectState, golden: &Golden, heard: &dyn Heard, fresh: 
         fresh: work.fresh,
         golden,
         heard,
+        guide,
     };
     for action in work.actions {
         if !matches!(action, ProjectAction::Track(TrackAction::MoveTrack { .. })) {
@@ -473,7 +502,7 @@ fn is_separated_record(work: &Work) -> bool {
 }
 
 /// 1. Every top-level track filed into the golden template.
-fn file(work: &mut Work) -> Result<(), PrepareError> {
+pub(crate) fn file(work: &mut Work) -> Result<(), PrepareError> {
     let template = work.golden.template()?;
     let incoming = work.children(None);
     let state = work.state.clone();
@@ -498,7 +527,9 @@ fn file(work: &mut Work) -> Result<(), PrepareError> {
 fn mute_own_stems(work: &mut Work) -> Result<(), PrepareError> {
     for track in work.tracks() {
         let own = work.golden.mix.muted_stems.iter().any(|name| track.name.trim().eq_ignore_ascii_case(name));
-        if own && !work.is_folder(track.id) && work.has_items(track.id) {
+        // Its audio, not the generated track of the same name (`has_audio`).
+        let audio = work.state.items.on(track.id).any(|item| item.kind == audio_item::KIND);
+        if own && !work.is_folder(track.id) && audio {
             work.set_muted(track.id, true)?;
         }
     }
