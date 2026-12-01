@@ -209,5 +209,10 @@
     <Var name="progress.played" value="#38bdf8" />
     <Var name="progress.marker" value="#fafafa" />
     <Var name="progress.ink" value="$text" />
+    <Var name="automation.read" value="#41ce7c" />
+    <Var name="automation.write" value="#db3550" />
+    <Var name="automation.touch" value="#ffcb40" />
+    <Var name="automation.latch" value="#bd62db" />
+    <Var name="automation.preview" value="#16a9fe" />
   </Variables>
 </Document>

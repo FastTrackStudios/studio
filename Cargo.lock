@@ -15192,6 +15192,7 @@ dependencies = [
  "fontique 0.12.0",
  "gif 0.14.2",
  "png 0.17.16",
+ "theme",
  "thiserror 2.0.21",
 ]
 
@@ -19316,7 +19317,6 @@ version = "0.1.0"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
- "automation",
  "blitz-dom",
  "blitz-paint",
  "blitz-traits",

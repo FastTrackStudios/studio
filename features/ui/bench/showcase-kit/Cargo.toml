@@ -10,6 +10,8 @@ description = "Scripted people using Studio's windows, filmed: a script as data,
 kind = "ui"
 
 [dependencies]
+# A theme by name is a pack's theme, loaded as the views' look.
+theme.workspace = true
 dioxus.workspace = true
 # Windows laid out and drawn headless: Blitz's document, its events and its
 # painter on the CPU (no GPU on CI), as in `view-test`.

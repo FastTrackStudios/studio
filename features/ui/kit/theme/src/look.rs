@@ -489,6 +489,17 @@ colors! {
 }
 
 colors! {
+    /// An envelope's automation mode, lit.
+    Automation {
+        read = "automation.read",
+        write = "automation.write",
+        touch = "automation.touch",
+        latch = "automation.latch",
+        preview = "automation.preview",
+    }
+}
+
+colors! {
     /// The transport bar.
     Transport {
         ground = "transport.ground",
@@ -691,6 +702,7 @@ pub struct Look {
     pub hues: Hues,
     pub transport: Transport,
     pub progress: Progress,
+    pub automation: Automation,
     /// The pack's `vectors/` folder, when it has one: drawn art a view may
     /// use in place of its own (a knob, a fader cap).
     pub vectors: Option<PathBuf>,
@@ -769,6 +781,7 @@ impl Look {
             hues,
             transport: Transport::read(&mut r, base.map(|b| &b.transport)),
             progress: Progress::read(&mut r, base.map(|b| &b.progress)),
+            automation: Automation::read(&mut r, base.map(|b| &b.automation)),
             vectors: None,
             by_token: BTreeMap::new(),
         };
@@ -871,6 +884,7 @@ impl Look {
         self.midi.list(&mut out);
         self.transport.list(&mut out);
         self.progress.list(&mut out);
+        self.automation.list(&mut out);
         out.push(("track.none", self.tracks.none));
         for (names, colors) in [
             (&PALETTE[..], &self.tracks.palette[..]),
@@ -908,6 +922,7 @@ impl Look {
             Midi::TOKENS,
             Transport::TOKENS,
             Progress::TOKENS,
+            Automation::TOKENS,
             &PALETTE,
             &PITCH,
             &DRUMS,

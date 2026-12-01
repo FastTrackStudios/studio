@@ -41,14 +41,17 @@ fn now_ms() -> f64 {
     0.0
 }
 
+/// The ground behind the view: the loaded look's surface.
+#[derive(Clone, PartialEq)]
+struct Ground(String);
+
 #[component]
 fn Root() -> Element {
-    let look: Look = use_context();
+    let Ground(ground) = use_context();
     let (w, h): (u32, u32) = use_context();
     rsx! {
         style { "html, body {{ margin: 0; padding: 0; width: 100%; height: 100%; }}" }
-        style { ".showcase-body > div {{ background: {look.backdrop} !important; }}" }
-        div { class: "showcase-body", style: "position:relative; width:{w}px; height:{h}px; overflow:hidden; background:{look.backdrop};", Shell {} }
+        div { style: "position:relative; width:{w}px; height:{h}px; overflow:hidden; background:{ground};", Shell {} }
     }
 }
 
@@ -59,6 +62,9 @@ pub enum NotTaken {
     NeedsTheApp,
     /// What the shot asks for doesn't exist yet: say what.
     NotYet(String),
+    /// The theme's pack isn't here (an outside pack not fetched): skipped,
+    /// never drawn in another look under its name.
+    Skipped(String),
 }
 
 impl std::fmt::Display for NotTaken {
@@ -66,16 +72,19 @@ impl std::fmt::Display for NotTaken {
         match self {
             NotTaken::NeedsTheApp => f.write_str("taken from a script: `just showcase-shot <name>` (the app)"),
             NotTaken::NotYet(what) => write!(f, "not yet: {what}"),
+            NotTaken::Skipped(why) => f.write_str(why),
         }
     }
 }
 
-/// One view on one fixture in one look, headless.
+/// One view on one fixture in one look (its pack's theme, loaded), headless.
 pub fn mount(view: View, fixture: &str, look: Look, size: (u32, u32)) -> Result<Headless, NotTaken> {
     let fixture = view_fixtures::named(fixture).ok_or_else(|| NotTaken::NotYet(format!("no fixture named {fixture}")))?;
+    let views = chrome::load(&look, chrome::themes_folder().as_deref()).map_err(NotTaken::Skipped)?;
     let desk = Rc::new(RefCell::new(Desk::new(fixture)));
-    let host = Host::new(desk, view, now_ms, view_shell::never);
-    let vdom = VirtualDom::new(Root).with_root_context(host).with_root_context(size).with_root_context(look);
+    let ground = Ground(views.chrome.surface.css());
+    let host = Host::new(desk, view, now_ms, view_shell::never).with_look(views);
+    let vdom = VirtualDom::new(Root).with_root_context(host).with_root_context(size).with_root_context(ground);
     Ok(Headless::new(vdom, size, 0.0))
 }
 

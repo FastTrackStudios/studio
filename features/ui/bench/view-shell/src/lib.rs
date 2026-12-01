@@ -144,6 +144,8 @@ pub struct Host {
     pub media: Option<media::MediaStoreRef>,
     /// The picture showing at a playhead (seconds), for the video panel.
     pub pictures: Option<Pictures>,
+    /// The look the views start in (else the default, FTS's).
+    pub look: Option<std::sync::Arc<theme::Look>>,
 }
 
 /// What the video panel shows at a playhead, in seconds.
@@ -161,7 +163,13 @@ impl Host {
             peaks: None,
             media: None,
             pictures: None,
+            look: None,
         }
+    }
+
+    /// The same host, the views drawn in `look` from the start.
+    pub fn with_look(self, look: std::sync::Arc<theme::Look>) -> Host {
+        Host { look: Some(look), ..self }
     }
 
     /// The same host, the video panel showing what `pictures` says.
@@ -312,7 +320,7 @@ impl Bench {
             refused: Signal::new(None),
             rate: Signal::new(None),
             renders: Rc::new(Renders::default()),
-            look: Signal::new(theme::Look::fts()),
+            look: Signal::new(host.look.clone().unwrap_or_else(theme::Look::fts)),
             peaks: Signal::new(host.peaks.as_ref().map_or(0, |peaks| media::PeakStore::version(&**peaks))),
             picture: Signal::new(None),
             levels: Signal::new(Vec::new()),

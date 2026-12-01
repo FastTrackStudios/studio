@@ -130,6 +130,23 @@ showcase-publish:
 themes into="":
     scripts/themes.sh "{{into}}"
 
-# A theme pack's gallery, drawn by the views on the bench's song: the FTS pack's, or the pack in each folder given
-theme-gallery *packs="features/ui/themes/fts":
-    for pack in {{packs}}; do cargo run -p view-test --example gallery -- "$pack"; done
+# A theme pack's gallery, drawn by the showcase in each of its themes, and the README's gallery: `just theme-gallery fts`, or a folder with the outside packs' (`just themes`)
+theme-gallery pack="fts":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{pack}}" in
+      fts) folder=features/ui/themes/fts; looks="studio=Console" ;;
+      *) folder="{{pack}}"; name=$(basename "$folder"); name=${name#studio-}; name=${name%-theme}
+         case "$name" in
+           ableton) looks="ableton=Dark ableton-light=Light" ;;
+           protools) looks="pro-tools=Dark pro-tools-classic=Classic" ;;
+           *) echo "no showcase themes for pack $name" >&2; exit 2 ;;
+         esac
+         export STUDIO_THEMES="${STUDIO_THEMES:-$(dirname "$folder")}" ;;
+    esac
+    for look in $looks; do
+      theme=${look%%=*}
+      OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p showcase -- stills --theme "$theme" --out "$folder/gallery"
+      # The gesture clips join (`showcase interactions --theme "$theme" --out "$folder/gallery/clips"`) once they draw the window's body.
+    done
+    cargo run -q -p theme --bin daw-theme -- readme "$folder" $looks

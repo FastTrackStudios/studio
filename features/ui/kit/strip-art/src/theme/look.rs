@@ -63,6 +63,40 @@ impl From<&Look> for Theme {
     }
 }
 
+/// The window's look, read where the art is drawn (not a hook: from a
+/// helper as well as a component); the default without a window.
+fn current() -> std::sync::Arc<Look> {
+    use dioxus::prelude::{ReadableExt as _, try_consume_context};
+    try_consume_context::<::theme::current::CurrentLook>().map_or_else(Look::fts, |current| current.0.read().clone())
+}
+
+/// The window's look as this crate's palette, outside a hook (a helper
+/// the art calls while it draws).
+#[must_use]
+pub fn palette() -> Theme {
+    Theme::from(&*current())
+}
+
+/// The look's colour by its token (the accent for a token it hasn't).
+#[must_use]
+pub fn token(name: &str) -> Color {
+    let look = current();
+    color(look.color(name).unwrap_or(look.chrome.accent))
+}
+
+/// The colour a control's shadows are drawn in (`plate`), opaque: the
+/// art gives each its own opacity.
+#[must_use]
+pub fn shadow() -> String {
+    color(current().chrome.plate).with_alpha(255).css()
+}
+
+/// The colour a control's highlights are drawn in (`sheen`), opaque.
+#[must_use]
+pub fn sheen() -> String {
+    color(current().chrome.sheen).with_alpha(255).css()
+}
+
 /// The palette this component draws with: the window's look. Reading it
 /// subscribes the component to a switch of look.
 #[must_use]

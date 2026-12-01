@@ -77,15 +77,15 @@ pub fn McpVolBg(props: ArtProps) -> Element {
             xmlns: "http://www.w3.org/2000/svg",
             rect {
                 x: "{(cx - 1.0).max(0.0)}", y: "0", width: "1", height: "{h}",
-                fill: "#000000", fill_opacity: "0.235",
+                fill: "{crate::theme::look::shadow()}", fill_opacity: "0.235",
             }
             rect {
                 x: "{cx + 1.0}", y: "0", width: "1", height: "{h}",
-                fill: "#000000", fill_opacity: "0.235",
+                fill: "{crate::theme::look::shadow()}", fill_opacity: "0.235",
             }
             rect {
                 x: "{cx}", y: "0", width: "1", height: "{h}",
-                fill: "#000000", fill_opacity: "0.843",
+                fill: "{crate::theme::look::shadow()}", fill_opacity: "0.843",
             }
         }
     }

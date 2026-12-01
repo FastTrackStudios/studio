@@ -371,6 +371,13 @@ pub const TOKENS: &[Token] = &[
     color("progress.played", To("accent"), "what has played"),
     color("progress.marker", To("text.bright"), "the playhead and markers on the progress bar"),
     color("progress.ink", To("text"), "a section's name on the progress bar"),
+    // An envelope's automation mode, lit (the track panel's and an
+    // envelope lane's mode button).
+    color("automation.read", To("meter.safe"), "automation mode: read"),
+    color("automation.write", To("rec"), "automation mode: write"),
+    color("automation.touch", To("meter.warn"), "automation mode: touch"),
+    color("automation.latch", Is("#bd62db"), "automation mode: latch"),
+    color("automation.preview", To("accent"), "automation mode: latch preview"),
 ];
 
 const fn page(name: &'static str, doc: &'static str) -> Part {
