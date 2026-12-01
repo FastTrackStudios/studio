@@ -86,7 +86,14 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             .route("/action", post(action))
             .route("/batch", post(batch))
             .route("/new", post(|state, body| session(state, body, made)))
-            .route("/open", post(|state, body| session(state, body, opened)))
+            .route(
+                "/open",
+                post(|state, Json(body): Json<Value>| {
+                    // `"prepare": true`: prepared with the golden template once open.
+                    let command = if body["prepare"] == json!(true) { opened_prepared } else { opened };
+                    session(state, Json(body), command)
+                }),
+            )
             .route("/save", post(|state, body| session(state, body, saved)))
             .route("/import", post(|state, body| session(state, body, imported)))
             .route("/status", get(status))
@@ -187,6 +194,17 @@ fn opened(engine: &Engine, path: &std::path::Path) -> Result<Value, EngineError>
             Ok(json!({ "not_carried": entries }))
         }
     }
+}
+
+/// Open `path`, then prepare it with the golden template (one more undo
+/// step): what opening said, and `prepared`: how many actions preparing
+/// ran, and what it found and couldn't carry.
+fn opened_prepared(engine: &Engine, path: &std::path::Path) -> Result<Value, EngineError> {
+    let mut answer = opened(engine, path)?;
+    let prepared = engine.prepare()?;
+    tracing::info!(path = %path.display(), actions = prepared.actions, notes = prepared.notes.len(), "prepared");
+    answer["prepared"] = json!(prepared);
+    Ok(answer)
 }
 
 /// Save: the path isn't needed, the session knows its folder.
@@ -334,8 +352,8 @@ fn tools() -> Vec<Value> {
     }));
     tools.push(json!({
         "name": "open",
-        "description": "Open a session folder (its history, with its .session text imported on top if it was edited since the last save), or import a REAPER project (.rpp) or a project description (.json) as one step, answering what the file holds that the project can't yet.",
-        "inputSchema": path,
+        "description": "Open a session folder (its history, with its .session text imported on top if it was edited since the last save), or import a REAPER project (.rpp) or a project description (.json) as one step, answering what the file holds that the project can't yet. With `prepare`, then prepare it with the golden template (old Studio's prepare on open: tracks filed into the template's folders and buses, chains, returns, levels found by listening) as one more undo step.",
+        "inputSchema": { "type": "object", "properties": { "path": { "type": "string" }, "prepare": { "type": "boolean" } }, "required": ["path"] },
     }));
     tools.push(json!({
         "name": "save",
@@ -402,6 +420,7 @@ fn call(engine: &Engine, params: &Value) -> Value {
     }
     let command: Option<fn(&Engine, &std::path::Path) -> Result<Value, EngineError>> = match name {
         "new" => Some(made),
+        "open" if params["arguments"]["prepare"] == json!(true) => Some(opened_prepared),
         "open" => Some(opened),
         "save" => Some(saved),
         "import" => Some(imported),
