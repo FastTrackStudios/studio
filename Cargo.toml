@@ -373,6 +373,10 @@ uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 # 0.8.0-alpha.3; the [patch.crates-io] line at the end hands it the git
 # rev the views are built on, as old Studio did.
 app-shell = { git = "https://github.com/FastTrackStudios/app-shell", rev = "46a0d04a9bde95deac00745fa996313c874e9be8" }
+# The auth repository's client kit (session store, the account server's
+# requests and answers; it sends nothing itself), at the rev old Studio
+# pins. Only account-auth uses it.
+auth-client = { git = "https://github.com/FastTrackStudios/auth", rev = "39f4bf2d8eb438fe4773a753314d643603885374" }
 app-shell-native = { git = "https://github.com/FastTrackStudios/app-shell", rev = "46a0d04a9bde95deac00745fa996313c874e9be8" }
 # ── Blitz, dioxus-native and the plug-in editors: old Studio's pins ──
 # Copied from old Studio's root manifest (FastTrackStudios/studio main at
