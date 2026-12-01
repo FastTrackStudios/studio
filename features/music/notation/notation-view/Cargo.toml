@@ -17,11 +17,16 @@ engraver = { workspace = true, default-features = false, features = ["svg"] }
 keyflow-lang.workspace = true
 # Where a chord symbol is written: the engraver marks it with its place.
 chord-chart.workspace = true
+# What it publishes and how it's edited: the shared tool interface (#1138).
+tool.workspace = true
+tool-host.workspace = true
 # The look's pages: the paper, the selection, the caret, the status line.
 theme.workspace = true
 dioxus.workspace = true
 
 [dev-dependencies]
+# Every tool runs the tool contract's promises.
+tool-conformance.workspace = true
 # The fixtures' pages, read as the chart view reads them.
 chart-editing.workspace = true
 tempo-map.workspace = true

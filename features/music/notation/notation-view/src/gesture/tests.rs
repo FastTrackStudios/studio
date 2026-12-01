@@ -1,7 +1,7 @@
 use chart::{PageBar, PageSection, Slot};
 
 use super::*;
-use crate::geometry::{Anchor, Rect, Value};
+use tool::{Anchor, Rect, Value};
 
 fn bar(number: u32, slots: Vec<Slot>) -> PageBar {
     PageBar { number, meter: (4, 4), slots, ..PageBar::default() }

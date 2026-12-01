@@ -10734,6 +10734,9 @@ dependencies = [
  "keyflow-lang",
  "tempo-map",
  "theme",
+ "tool",
+ "tool-conformance",
+ "tool-host",
 ]
 
 [[package]]

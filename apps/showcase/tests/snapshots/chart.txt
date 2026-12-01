@@ -16,10 +16,10 @@
                                 g [data-type=chord data-id=10003] @0,0 0x0
                                   g [data-type=chord data-id=10003] @0,0 0x0
                                     g [data-type=note data-id=10003000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=rehearsal-mark data-id=100 data-system=0 data-page=1] @0,0 0x0
+                            g [data-type=rehearsal-mark data-id=100 data-page=1 data-system=0] @0,0 0x0
                             g [data-type=clef data-id=101 data-clef-type=Bass data-page=1] @0,0 0x0
-                            g [data-type=key-signature data-id=102 data-page=1 data-key=G] @0,0 0x0
-                            g [data-type=time-signature data-id=103 data-timesig=4/4 data-page=1] @0,0 0x0
+                            g [data-type=key-signature data-id=102 data-key=G data-page=1] @0,0 0x0
+                            g [data-type=time-signature data-id=103 data-page=1 data-timesig=4/4] @0,0 0x0
                             g [data-type=measure data-id=114 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=104] @0,0 0x0
                                 g [data-type=chord data-id=104] @0,0 0x0
@@ -35,7 +35,7 @@
                                   g [data-type=chord data-id=107] @0,0 0x0
                                     g [data-type=note data-id=107000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=115 data-measure_number=1] @0,0 0x0
-                            g [data-type=chord-symbol data-id=116 data-measure=0 data-source_link={"span":{"start":54,"len":1,"line":7,"column":1},"position":{"system":0,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Intro data-chart_position={"system":0,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-page=1 data-beat=0 data-system=0 data-source_span={"start":54,"len":1,"line":7,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=116 data-beat=0 data-chart_position={"system":0,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Intro data-source_link={"span":{"start":54,"len":1,"line":7,"column":1},"position":{"system":0,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":54,"len":1,"line":7,"column":1} data-system=0] @0,0 0x0
                             g [data-type=measure data-id=127 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=117] @0,0 0x0
                                 g [data-type=chord data-id=117] @0,0 0x0
@@ -50,7 +50,7 @@
                                 g [data-type=chord data-id=120] @0,0 0x0
                                   g [data-type=chord data-id=120] @0,0 0x0
                                     g [data-type=note data-id=120000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=128 data-page=1 data-element_type=chord data-system=0 data-beat=0 data-source_link={"span":{"start":56,"len":4,"line":8,"column":1},"position":{"system":0,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=1 data-chart_position={"system":0,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":56,"len":4,"line":8,"column":1} data-section_type=Intro] @0,0 0x0
+                            g [data-type=chord-symbol data-id=128 data-beat=0 data-chart_position={"system":0,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Intro data-source_link={"span":{"start":56,"len":4,"line":8,"column":1},"position":{"system":0,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":56,"len":4,"line":8,"column":1} data-system=0] @0,0 0x0
                             g [data-type=measure data-id=139 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=129] @0,0 0x0
                                 g [data-type=chord data-id=129] @0,0 0x0
@@ -65,7 +65,7 @@
                                 g [data-type=chord data-id=132] @0,0 0x0
                                   g [data-type=chord data-id=132] @0,0 0x0
                                     g [data-type=note data-id=132000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=140 data-element_type=chord data-system=0 data-chart_position={"system":0,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-beat=0 data-page=1 data-measure=2 data-source_span={"start":61,"len":3,"line":9,"column":1} data-source_link={"span":{"start":61,"len":3,"line":9,"column":1},"position":{"system":0,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Intro] @0,0 0x0
+                            g [data-type=chord-symbol data-id=140 data-beat=0 data-chart_position={"system":0,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Intro data-source_link={"span":{"start":61,"len":3,"line":9,"column":1},"position":{"system":0,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":61,"len":3,"line":9,"column":1} data-system=0] @0,0 0x0
                             g [data-type=measure data-id=151 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=141] @0,0 0x0
                                 g [data-type=chord data-id=141] @0,0 0x0
@@ -80,9 +80,9 @@
                                 g [data-type=chord data-id=144] @0,0 0x0
                                   g [data-type=chord data-id=144] @0,0 0x0
                                     g [data-type=note data-id=144000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=152 data-beat=0 data-page=1 data-element_type=chord data-source_span={"start":65,"len":5,"line":10,"column":1} data-source_link={"span":{"start":65,"len":5,"line":10,"column":1},"position":{"system":0,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-system=0 data-measure=3 data-chart_position={"system":0,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-section_type=Intro] @0,0 0x0
+                            g [data-type=chord-symbol data-id=152 data-beat=0 data-chart_position={"system":0,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=1 data-section_type=Intro data-source_link={"span":{"start":65,"len":5,"line":10,"column":1},"position":{"system":0,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":65,"len":5,"line":10,"column":1} data-system=0] @0,0 0x0
                             g [data-type=rehearsal-mark data-id=153 data-page=1 data-system=1] @0,0 0x0
-                            g [data-type=clef data-id=154 data-page=1 data-clef-type=Bass] @0,0 0x0
+                            g [data-type=clef data-id=154 data-clef-type=Bass data-page=1] @0,0 0x0
                             g [data-type=key-signature data-id=155 data-key=G data-page=1] @0,0 0x0
                             g [data-type=measure data-id=166 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=156] @0,0 0x0
@@ -99,8 +99,8 @@
                                   g [data-type=chord data-id=159] @0,0 0x0
                                     g [data-type=note data-id=159000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=167 data-measure_number=5] @0,0 0x0
-                            g [data-type=chord-symbol data-id=168 data-page=1 data-source_span={"start":77,"len":1,"line":13,"column":1} data-section_type=Verse data-chart_position={"system":1,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-system=1 data-source_link={"span":{"start":77,"len":1,"line":13,"column":1},"position":{"system":1,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord data-measure=0 data-beat=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=169 data-beat=2 data-source_link={"span":{"start":82,"len":4,"line":13,"column":6},"position":{"system":1,"line":0,"measure":0,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=0 data-element_type=chord data-page=1 data-system=1 data-chart_position={"system":1,"line":0,"measure":0,"beat":1,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":82,"len":4,"line":13,"column":6} data-section_type=Verse] @0,0 0x0
+                            g [data-type=chord-symbol data-id=168 data-beat=0 data-chart_position={"system":1,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Verse data-source_link={"span":{"start":77,"len":1,"line":13,"column":1},"position":{"system":1,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":77,"len":1,"line":13,"column":1} data-system=1] @0,0 0x0
+                            g [data-type=chord-symbol data-id=169 data-beat=2 data-chart_position={"system":1,"line":0,"measure":0,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Verse data-source_link={"span":{"start":82,"len":4,"line":13,"column":6},"position":{"system":1,"line":0,"measure":0,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":82,"len":4,"line":13,"column":6} data-system=1] @0,0 0x0
                             g [data-type=measure data-id=180 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=170] @0,0 0x0
                                 g [data-type=chord data-id=170] @0,0 0x0
@@ -115,7 +115,7 @@
                                 g [data-type=chord data-id=173] @0,0 0x0
                                   g [data-type=chord data-id=173] @0,0 0x0
                                     g [data-type=note data-id=173000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=181 data-beat=0 data-chart_position={"system":1,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1 data-system=1 data-element_type=chord data-source_link={"span":{"start":90,"len":3,"line":14,"column":1},"position":{"system":1,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=1 data-section_type=Verse data-source_span={"start":90,"len":3,"line":14,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=181 data-beat=0 data-chart_position={"system":1,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Verse data-source_link={"span":{"start":90,"len":3,"line":14,"column":1},"position":{"system":1,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":90,"len":3,"line":14,"column":1} data-system=1] @0,0 0x0
                             g [data-type=measure data-id=192 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=182] @0,0 0x0
                                 g [data-type=chord data-id=182] @0,0 0x0
@@ -132,8 +132,8 @@
                                   g [data-type=chord data-id=186] @0,0 0x0
                                     g [data-type=note data-id=186000 data-pitch-line=0] @0,0 0x0
                                 g [data-element_type=push_tie] @0,0 0x0
-                            g [data-type=chord-symbol data-id=193 data-page=1 data-system=1 data-beat=0 data-source_link={"span":{"start":94,"len":1,"line":15,"column":1},"position":{"system":1,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Verse data-source_span={"start":94,"len":1,"line":15,"column":1} data-measure=2 data-element_type=chord data-chart_position={"system":1,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0}] @0,0 0x0
-                            g [data-type=chord-symbol data-id=194 data-beat=2 data-page=1 data-element_type=chord data-system=1 data-source_span={"start":99,"len":2,"line":15,"column":6} data-chart_position={"system":1,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0} data-measure=2 data-source_link={"span":{"start":99,"len":2,"line":15,"column":6},"position":{"system":1,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Verse] @0,0 0x0
+                            g [data-type=chord-symbol data-id=193 data-beat=0 data-chart_position={"system":1,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Verse data-source_link={"span":{"start":94,"len":1,"line":15,"column":1},"position":{"system":1,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":94,"len":1,"line":15,"column":1} data-system=1] @0,0 0x0
+                            g [data-type=chord-symbol data-id=194 data-beat=2 data-chart_position={"system":1,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Verse data-source_link={"span":{"start":99,"len":2,"line":15,"column":6},"position":{"system":1,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":99,"len":2,"line":15,"column":6} data-system=1] @0,0 0x0
                             g [data-type=measure data-id=205 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=195] @0,0 0x0
                                 g [data-type=chord data-id=195] @0,0 0x0
@@ -148,7 +148,7 @@
                                 g [data-type=chord data-id=198] @0,0 0x0
                                   g [data-type=chord data-id=198] @0,0 0x0
                                     g [data-type=note data-id=198000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=206 data-source_link={"span":{"start":105,"len":1,"line":16,"column":1},"position":{"system":1,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":105,"len":1,"line":16,"column":1} data-section_type=Verse data-system=1 data-beat=0 data-measure=3 data-element_type=chord data-chart_position={"system":1,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1] @0,0 0x0
+                            g [data-type=chord-symbol data-id=206 data-beat=0 data-chart_position={"system":1,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=1 data-section_type=Verse data-source_link={"span":{"start":105,"len":1,"line":16,"column":1},"position":{"system":1,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":105,"len":1,"line":16,"column":1} data-system=1] @0,0 0x0
                             g [data-type=lyrics data-id=207 data-element_type=lyric_lane] @0,0 0x0
                             g [data-type=clef data-id=208 data-clef-type=Bass data-page=1] @0,0 0x0
                             g [data-type=key-signature data-id=209 data-key=G data-page=1] @0,0 0x0
@@ -167,8 +167,8 @@
                                   g [data-type=chord data-id=213] @0,0 0x0
                                     g [data-type=note data-id=213000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=221 data-measure_number=9] @0,0 0x0
-                            g [data-type=chord-symbol data-id=222 data-section_type=Verse data-chart_position={"system":2,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0} data-system=2 data-measure=4 data-source_span={"start":107,"len":1,"line":17,"column":1} data-page=1 data-beat=0 data-source_link={"span":{"start":107,"len":1,"line":17,"column":1},"position":{"system":2,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord] @0,0 0x0
-                            g [data-type=chord-symbol data-id=223 data-beat=2 data-element_type=chord data-system=2 data-page=1 data-measure=4 data-source_span={"start":112,"len":4,"line":17,"column":6} data-chart_position={"system":2,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0} data-source_link={"span":{"start":112,"len":4,"line":17,"column":6},"position":{"system":2,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Verse] @0,0 0x0
+                            g [data-type=chord-symbol data-id=222 data-beat=0 data-chart_position={"system":2,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=4 data-page=1 data-section_type=Verse data-source_link={"span":{"start":107,"len":1,"line":17,"column":1},"position":{"system":2,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":107,"len":1,"line":17,"column":1} data-system=2] @0,0 0x0
+                            g [data-type=chord-symbol data-id=223 data-beat=2 data-chart_position={"system":2,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=4 data-page=1 data-section_type=Verse data-source_link={"span":{"start":112,"len":4,"line":17,"column":6},"position":{"system":2,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":112,"len":4,"line":17,"column":6} data-system=2] @0,0 0x0
                             g [data-type=measure data-id=234 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=224] @0,0 0x0
                                 g [data-type=chord data-id=224] @0,0 0x0
@@ -183,7 +183,7 @@
                                 g [data-type=chord data-id=227] @0,0 0x0
                                   g [data-type=chord data-id=227] @0,0 0x0
                                     g [data-type=note data-id=227000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=235 data-measure=5 data-source_span={"start":120,"len":3,"line":18,"column":1} data-source_link={"span":{"start":120,"len":3,"line":18,"column":1},"position":{"system":2,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-page=1 data-element_type=chord data-section_type=Verse data-chart_position={"system":2,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0} data-beat=0 data-system=2] @0,0 0x0
+                            g [data-type=chord-symbol data-id=235 data-beat=0 data-chart_position={"system":2,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=5 data-page=1 data-section_type=Verse data-source_link={"span":{"start":120,"len":3,"line":18,"column":1},"position":{"system":2,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":120,"len":3,"line":18,"column":1} data-system=2] @0,0 0x0
                             g [data-type=measure data-id=246 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=236] @0,0 0x0
                                 g [data-type=chord data-id=236] @0,0 0x0
@@ -198,8 +198,8 @@
                                 g [data-type=chord data-id=239] @0,0 0x0
                                   g [data-type=chord data-id=239] @0,0 0x0
                                     g [data-type=note data-id=239000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=247 data-beat=0 data-chart_position={"system":2,"line":0,"measure":6,"beat":0,"subdivision":0,"tick":0,"staff":0} data-measure=6 data-element_type=chord data-source_span={"start":124,"len":3,"line":19,"column":1} data-page=1 data-source_link={"span":{"start":124,"len":3,"line":19,"column":1},"position":{"system":2,"line":0,"measure":6,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Verse data-system=2] @0,0 0x0
-                            g [data-type=chord-symbol data-id=248 data-chart_position={"system":2,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0} data-beat=2 data-system=2 data-page=1 data-measure=6 data-section_type=Verse data-source_span={"start":131,"len":1,"line":19,"column":8} data-source_link={"span":{"start":131,"len":1,"line":19,"column":8},"position":{"system":2,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord] @0,0 0x0
+                            g [data-type=chord-symbol data-id=247 data-beat=0 data-chart_position={"system":2,"line":0,"measure":6,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=6 data-page=1 data-section_type=Verse data-source_link={"span":{"start":124,"len":3,"line":19,"column":1},"position":{"system":2,"line":0,"measure":6,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":124,"len":3,"line":19,"column":1} data-system=2] @0,0 0x0
+                            g [data-type=chord-symbol data-id=248 data-beat=2 data-chart_position={"system":2,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=6 data-page=1 data-section_type=Verse data-source_link={"span":{"start":131,"len":1,"line":19,"column":8},"position":{"system":2,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":131,"len":1,"line":19,"column":8} data-system=2] @0,0 0x0
                             g [data-type=measure data-id=259 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=249] @0,0 0x0
                                 g [data-type=chord data-id=249] @0,0 0x0
@@ -214,11 +214,11 @@
                                 g [data-type=chord data-id=252] @0,0 0x0
                                   g [data-type=chord data-id=252] @0,0 0x0
                                     g [data-type=note data-id=252000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=260 data-chart_position={"system":2,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0} data-system=2 data-measure=7 data-element_type=chord data-beat=0 data-source_link={"span":{"start":136,"len":1,"line":20,"column":1},"position":{"system":2,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-page=1 data-source_span={"start":136,"len":1,"line":20,"column":1} data-section_type=Verse] @0,0 0x0
+                            g [data-type=chord-symbol data-id=260 data-beat=0 data-chart_position={"system":2,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=7 data-page=1 data-section_type=Verse data-source_link={"span":{"start":136,"len":1,"line":20,"column":1},"position":{"system":2,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":136,"len":1,"line":20,"column":1} data-system=2] @0,0 0x0
                             g [data-type=lyrics data-id=261 data-element_type=lyric_lane] @0,0 0x0
                             g [data-type=rehearsal-mark data-id=262 data-page=1 data-system=3] @0,0 0x0
-                            g [data-type=clef data-id=263 data-page=1 data-clef-type=Bass] @0,0 0x0
-                            g [data-type=key-signature data-id=264 data-page=1 data-key=G] @0,0 0x0
+                            g [data-type=clef data-id=263 data-clef-type=Bass data-page=1] @0,0 0x0
+                            g [data-type=key-signature data-id=264 data-key=G data-page=1] @0,0 0x0
                             g [data-type=measure data-id=275 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=265] @0,0 0x0
                                 g [data-type=chord data-id=265] @0,0 0x0
@@ -234,7 +234,7 @@
                                   g [data-type=chord data-id=268] @0,0 0x0
                                     g [data-type=note data-id=268000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=276 data-measure_number=13] @0,0 0x0
-                            g [data-type=chord-symbol data-id=277 data-beat=0 data-element_type=chord data-section_type=Pre-Chorus data-source_link={"span":{"start":251,"len":1,"line":26,"column":1},"position":{"system":3,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":251,"len":1,"line":26,"column":1} data-measure=0 data-system=3 data-chart_position={"system":3,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1] @0,0 0x0
+                            g [data-type=chord-symbol data-id=277 data-beat=0 data-chart_position={"system":3,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Pre-Chorus data-source_link={"span":{"start":251,"len":1,"line":26,"column":1},"position":{"system":3,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":251,"len":1,"line":26,"column":1} data-system=3] @0,0 0x0
                             g [data-type=measure data-id=288 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=278] @0,0 0x0
                                 g [data-type=chord data-id=278] @0,0 0x0
@@ -249,7 +249,7 @@
                                 g [data-type=chord data-id=281] @0,0 0x0
                                   g [data-type=chord data-id=281] @0,0 0x0
                                     g [data-type=note data-id=281000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=289 data-system=3 data-measure=1 data-beat=0 data-element_type=chord data-section_type=Pre-Chorus data-chart_position={"system":3,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1 data-source_span={"start":253,"len":1,"line":27,"column":1} data-source_link={"span":{"start":253,"len":1,"line":27,"column":1},"position":{"system":3,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=289 data-beat=0 data-chart_position={"system":3,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Pre-Chorus data-source_link={"span":{"start":253,"len":1,"line":27,"column":1},"position":{"system":3,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":253,"len":1,"line":27,"column":1} data-system=3] @0,0 0x0
                             g [data-type=measure data-id=300 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=290] @0,0 0x0
                                 g [data-type=chord data-id=290] @0,0 0x0
@@ -264,8 +264,8 @@
                                 g [data-type=chord data-id=293] @0,0 0x0
                                   g [data-type=chord data-id=293] @0,0 0x0
                                     g [data-type=note data-id=293000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=301 data-measure=2 data-page=1 data-source_span={"start":255,"len":3,"line":28,"column":1} data-chart_position={"system":3,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-source_link={"span":{"start":255,"len":3,"line":28,"column":1},"position":{"system":3,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-system=3 data-beat=0 data-section_type=Pre-Chorus] @0,0 0x0
-                            g [data-type=chord-symbol data-id=302 data-source_span={"start":262,"len":1,"line":28,"column":8} data-beat=2 data-source_link={"span":{"start":262,"len":1,"line":28,"column":8},"position":{"system":3,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-page=1 data-measure=2 data-system=3 data-element_type=chord data-section_type=Pre-Chorus data-chart_position={"system":3,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=301 data-beat=0 data-chart_position={"system":3,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Pre-Chorus data-source_link={"span":{"start":255,"len":3,"line":28,"column":1},"position":{"system":3,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":255,"len":3,"line":28,"column":1} data-system=3] @0,0 0x0
+                            g [data-type=chord-symbol data-id=302 data-beat=2 data-chart_position={"system":3,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Pre-Chorus data-source_link={"span":{"start":262,"len":1,"line":28,"column":8},"position":{"system":3,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":262,"len":1,"line":28,"column":8} data-system=3] @0,0 0x0
                             g [data-type=measure data-id=313 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=303] @0,0 0x0
                                 g [data-type=chord data-id=303] @0,0 0x0
@@ -273,9 +273,9 @@
                                     g [data-type=note data-id=303000 data-pitch-line=0] @0,0 0x0
                                 g [data-type=rest data-id=304] @0,0 0x0
                                   g [data-type=rest data-id=304 data-duration=Half] @0,0 0x0
-                            g [data-type=chord-symbol data-id=314 data-beat=0 data-chart_position={"system":3,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1 data-element_type=chord data-section_type=Pre-Chorus data-source_span={"start":267,"len":3,"line":29,"column":1} data-system=3 data-source_link={"span":{"start":267,"len":3,"line":29,"column":1},"position":{"system":3,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=3] @0,0 0x0
-                            g [data-type=rehearsal-mark data-id=315 data-system=4 data-page=1] @0,0 0x0
-                            g [data-type=clef data-id=316 data-page=1 data-clef-type=Bass] @0,0 0x0
+                            g [data-type=chord-symbol data-id=314 data-beat=0 data-chart_position={"system":3,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=1 data-section_type=Pre-Chorus data-source_link={"span":{"start":267,"len":3,"line":29,"column":1},"position":{"system":3,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":267,"len":3,"line":29,"column":1} data-system=3] @0,0 0x0
+                            g [data-type=rehearsal-mark data-id=315 data-page=1 data-system=4] @0,0 0x0
+                            g [data-type=clef data-id=316 data-clef-type=Bass data-page=1] @0,0 0x0
                             g [data-type=key-signature data-id=317 data-key=A data-page=1] @0,0 0x0
                             g [data-type=measure data-id=328 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=318] @0,0 0x0
@@ -292,7 +292,7 @@
                                   g [data-type=chord data-id=321] @0,0 0x0
                                     g [data-type=note data-id=321000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=329 data-measure_number=17] @0,0 0x0
-                            g [data-type=chord-symbol data-id=330 data-measure=0 data-page=1 data-chart_position={"system":4,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":283,"len":1,"line":32,"column":1} data-beat=0 data-source_link={"span":{"start":283,"len":1,"line":32,"column":1},"position":{"system":4,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Chorus data-system=4 data-element_type=chord] @0,0 0x0
+                            g [data-type=chord-symbol data-id=330 data-beat=0 data-chart_position={"system":4,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":283,"len":1,"line":32,"column":1},"position":{"system":4,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":283,"len":1,"line":32,"column":1} data-system=4] @0,0 0x0
                             g [data-type=measure data-id=341 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=331] @0,0 0x0
                                 g [data-type=chord data-id=331] @0,0 0x0
@@ -307,7 +307,7 @@
                                 g [data-type=chord data-id=334] @0,0 0x0
                                   g [data-type=chord data-id=334] @0,0 0x0
                                     g [data-type=note data-id=334000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=342 data-section_type=Chorus data-beat=0 data-page=1 data-source_span={"start":285,"len":1,"line":33,"column":1} data-system=4 data-measure=1 data-element_type=chord data-chart_position={"system":4,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_link={"span":{"start":285,"len":1,"line":33,"column":1},"position":{"system":4,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=342 data-beat=0 data-chart_position={"system":4,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":285,"len":1,"line":33,"column":1},"position":{"system":4,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":285,"len":1,"line":33,"column":1} data-system=4] @0,0 0x0
                             g [data-type=measure data-id=353 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=343] @0,0 0x0
                                 g [data-type=chord data-id=343] @0,0 0x0
@@ -322,7 +322,7 @@
                                 g [data-type=chord data-id=346] @0,0 0x0
                                   g [data-type=chord data-id=346] @0,0 0x0
                                     g [data-type=note data-id=346000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=354 data-chart_position={"system":4,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1 data-system=4 data-section_type=Chorus data-beat=0 data-measure=2 data-element_type=chord data-source_span={"start":287,"len":4,"line":34,"column":1} data-source_link={"span":{"start":287,"len":4,"line":34,"column":1},"position":{"system":4,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=354 data-beat=0 data-chart_position={"system":4,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":287,"len":4,"line":34,"column":1},"position":{"system":4,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":287,"len":4,"line":34,"column":1} data-system=4] @0,0 0x0
                             g [data-type=measure data-id=365 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=355] @0,0 0x0
                                 g [data-type=chord data-id=355] @0,0 0x0
@@ -337,10 +337,10 @@
                                 g [data-type=chord data-id=358] @0,0 0x0
                                   g [data-type=chord data-id=358] @0,0 0x0
                                     g [data-type=note data-id=358000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=366 data-source_span={"start":292,"len":1,"line":35,"column":1} data-measure=3 data-chart_position={"system":4,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-section_type=Chorus data-beat=0 data-page=1 data-system=4 data-element_type=chord data-source_link={"span":{"start":292,"len":1,"line":35,"column":1},"position":{"system":4,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=366 data-beat=0 data-chart_position={"system":4,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":292,"len":1,"line":35,"column":1},"position":{"system":4,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":292,"len":1,"line":35,"column":1} data-system=4] @0,0 0x0
                             g [data-type=lyrics data-id=367 data-element_type=lyric_lane] @0,0 0x0
                             g [data-type=clef data-id=368 data-clef-type=Bass data-page=1] @0,0 0x0
-                            g [data-type=key-signature data-id=369 data-page=1 data-key=A] @0,0 0x0
+                            g [data-type=key-signature data-id=369 data-key=A data-page=1] @0,0 0x0
                             g [data-type=measure data-id=380 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=370] @0,0 0x0
                                 g [data-type=chord data-id=370] @0,0 0x0
@@ -356,8 +356,8 @@
                                   g [data-type=chord data-id=373] @0,0 0x0
                                     g [data-type=note data-id=373000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=381 data-measure_number=21] @0,0 0x0
-                            g [data-type=chord-symbol data-id=382 data-page=1 data-system=5 data-chart_position={"system":5,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-section_type=Chorus data-beat=0 data-measure=4 data-source_span={"start":294,"len":1,"line":36,"column":1} data-source_link={"span":{"start":294,"len":1,"line":36,"column":1},"position":{"system":5,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null}] @0,0 0x0
-                            g [data-type=chord-symbol data-id=383 data-source_span={"start":299,"len":4,"line":36,"column":6} data-chart_position={"system":5,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0} data-source_link={"span":{"start":299,"len":4,"line":36,"column":6},"position":{"system":5,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord data-page=1 data-system=5 data-beat=2 data-section_type=Chorus data-measure=4] @0,0 0x0
+                            g [data-type=chord-symbol data-id=382 data-beat=0 data-chart_position={"system":5,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=4 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":294,"len":1,"line":36,"column":1},"position":{"system":5,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":294,"len":1,"line":36,"column":1} data-system=5] @0,0 0x0
+                            g [data-type=chord-symbol data-id=383 data-beat=2 data-chart_position={"system":5,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=4 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":299,"len":4,"line":36,"column":6},"position":{"system":5,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":299,"len":4,"line":36,"column":6} data-system=5] @0,0 0x0
                             g [data-type=measure data-id=394 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=384] @0,0 0x0
                                 g [data-type=chord data-id=384] @0,0 0x0
@@ -374,8 +374,8 @@
                                 g [data-type=note data-id=388] @0,0 0x0
                                   g [data-type=note data-id=388 data-pitch-line=0] @0,0 0x0
                                 g [data-element_type=push_tie] @0,0 0x0
-                            g [data-type=chord-symbol data-id=395 data-source_link={"span":{"start":307,"len":4,"line":37,"column":1},"position":{"system":5,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord data-measure=5 data-source_span={"start":307,"len":4,"line":37,"column":1} data-system=5 data-beat=0 data-page=1 data-chart_position={"system":5,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0} data-section_type=Chorus] @0,0 0x0
-                            g [data-type=chord-symbol data-id=396 data-page=1 data-element_type=chord data-system=5 data-spillback=true data-section_type=Chorus data-measure=5] @0,0 0x0
+                            g [data-type=chord-symbol data-id=395 data-beat=0 data-chart_position={"system":5,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=5 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":307,"len":4,"line":37,"column":1},"position":{"system":5,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":307,"len":4,"line":37,"column":1} data-system=5] @0,0 0x0
+                            g [data-type=chord-symbol data-id=396 data-element_type=chord data-measure=5 data-page=1 data-section_type=Chorus data-spillback=true data-system=5] @0,0 0x0
                             g [data-type=measure data-id=407 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=397] @0,0 0x0
                                 g [data-type=chord data-id=397] @0,0 0x0
@@ -390,7 +390,7 @@
                                 g [data-type=chord data-id=400] @0,0 0x0
                                   g [data-type=chord data-id=400] @0,0 0x0
                                     g [data-type=note data-id=400000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=408 data-chart_position={"system":5,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0} data-system=5 data-page=1 data-source_span={"start":318,"len":1,"line":38,"column":7} data-section_type=Chorus data-measure=6 data-source_link={"span":{"start":318,"len":1,"line":38,"column":7},"position":{"system":5,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord data-beat=2] @0,0 0x0
+                            g [data-type=chord-symbol data-id=408 data-beat=2 data-chart_position={"system":5,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=6 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":318,"len":1,"line":38,"column":7},"position":{"system":5,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":318,"len":1,"line":38,"column":7} data-system=5] @0,0 0x0
                             g [data-type=measure data-id=419 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=409] @0,0 0x0
                                 g [data-type=chord data-id=409] @0,0 0x0
@@ -405,7 +405,7 @@
                                 g [data-type=chord data-id=412] @0,0 0x0
                                   g [data-type=chord data-id=412] @0,0 0x0
                                     g [data-type=note data-id=412000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=420 data-system=5 data-section_type=Chorus data-beat=0 data-element_type=chord data-chart_position={"system":5,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_link={"span":{"start":323,"len":1,"line":39,"column":1},"position":{"system":5,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-page=1 data-measure=7 data-source_span={"start":323,"len":1,"line":39,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=420 data-beat=0 data-chart_position={"system":5,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=7 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":323,"len":1,"line":39,"column":1},"position":{"system":5,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":323,"len":1,"line":39,"column":1} data-system=5] @0,0 0x0
                             g [data-type=lyrics data-id=421 data-element_type=lyric_lane] @0,0 0x0
                             g [data-type=rehearsal-mark data-id=422 data-page=1 data-system=6] @0,0 0x0
                             g [data-type=clef data-id=423 data-clef-type=Bass data-page=1] @0,0 0x0
@@ -425,7 +425,7 @@
                                   g [data-type=chord data-id=428] @0,0 0x0
                                     g [data-type=note data-id=428000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=436 data-measure_number=25] @0,0 0x0
-                            g [data-type=chord-symbol data-id=437 data-page=1 data-measure=0 data-chart_position={"system":6,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-system=6 data-beat=0 data-source_span={"start":419,"len":3,"line":45,"column":1} data-source_link={"span":{"start":419,"len":3,"line":45,"column":1},"position":{"system":6,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Bridge data-element_type=chord] @0,0 0x0
+                            g [data-type=chord-symbol data-id=437 data-beat=0 data-chart_position={"system":6,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Bridge data-source_link={"span":{"start":419,"len":3,"line":45,"column":1},"position":{"system":6,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":419,"len":3,"line":45,"column":1} data-system=6] @0,0 0x0
                             g [data-type=measure data-id=448 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=438] @0,0 0x0
                                 g [data-type=time-signature data-id=438] @0,0 0x0
@@ -439,8 +439,8 @@
                                 g [data-type=chord data-id=441] @0,0 0x0
                                   g [data-type=chord data-id=441] @0,0 0x0
                                     g [data-type=note data-id=441000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=449 data-page=1 data-element_type=chord data-system=6 data-beat=0 data-source_link={"span":{"start":429,"len":4,"line":46,"column":7},"position":{"system":6,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Bridge data-measure=1 data-chart_position={"system":6,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":429,"len":4,"line":46,"column":7}] @0,0 0x0
-                            g [data-type=chord-symbol data-id=450 data-source_link={"span":{"start":434,"len":3,"line":46,"column":12},"position":{"system":6,"line":0,"measure":1,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-system=6 data-beat=1 data-page=1 data-measure=1 data-element_type=chord data-chart_position={"system":6,"line":0,"measure":1,"beat":1,"subdivision":0,"tick":0,"staff":0} data-section_type=Bridge data-source_span={"start":434,"len":3,"line":46,"column":12}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=449 data-beat=0 data-chart_position={"system":6,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Bridge data-source_link={"span":{"start":429,"len":4,"line":46,"column":7},"position":{"system":6,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":429,"len":4,"line":46,"column":7} data-system=6] @0,0 0x0
+                            g [data-type=chord-symbol data-id=450 data-beat=1 data-chart_position={"system":6,"line":0,"measure":1,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Bridge data-source_link={"span":{"start":434,"len":3,"line":46,"column":12},"position":{"system":6,"line":0,"measure":1,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":434,"len":3,"line":46,"column":12} data-system=6] @0,0 0x0
                             g [data-type=measure data-id=461 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=451] @0,0 0x0
                                 g [data-type=time-signature data-id=451] @0,0 0x0
@@ -457,7 +457,7 @@
                                 g [data-type=chord data-id=455] @0,0 0x0
                                   g [data-type=chord data-id=455] @0,0 0x0
                                     g [data-type=note data-id=455000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=462 data-source_link={"span":{"start":438,"len":1,"line":47,"column":1},"position":{"system":6,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-chart_position={"system":6,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-measure=2 data-beat=0 data-system=6 data-element_type=chord data-section_type=Bridge data-page=1 data-source_span={"start":438,"len":1,"line":47,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=462 data-beat=0 data-chart_position={"system":6,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Bridge data-source_link={"span":{"start":438,"len":1,"line":47,"column":1},"position":{"system":6,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":438,"len":1,"line":47,"column":1} data-system=6] @0,0 0x0
                             g [data-type=measure data-id=473 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=463] @0,0 0x0
                                 g [data-type=chord data-id=463] @0,0 0x0
@@ -472,9 +472,9 @@
                                 g [data-type=chord data-id=466] @0,0 0x0
                                   g [data-type=chord data-id=466] @0,0 0x0
                                     g [data-type=note data-id=466000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=474 data-source_link={"span":{"start":440,"len":1,"line":48,"column":1},"position":{"system":6,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Bridge data-measure=3 data-beat=0 data-element_type=chord data-chart_position={"system":6,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":440,"len":1,"line":48,"column":1} data-system=6 data-page=1] @0,0 0x0
+                            g [data-type=chord-symbol data-id=474 data-beat=0 data-chart_position={"system":6,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=1 data-section_type=Bridge data-source_link={"span":{"start":440,"len":1,"line":48,"column":1},"position":{"system":6,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":440,"len":1,"line":48,"column":1} data-system=6] @0,0 0x0
                             g [data-type=rehearsal-mark data-id=475 data-page=2 data-system=7] @0,0 0x0
-                            g [data-type=clef data-id=476 data-page=2 data-clef-type=Bass] @0,0 0x0
+                            g [data-type=clef data-id=476 data-clef-type=Bass data-page=2] @0,0 0x0
                             g [data-type=key-signature data-id=477 data-key=G data-page=2] @0,0 0x0
                             g [data-type=measure data-id=488 data-page=2] @0,0 0x0
                               g [data-type=measure data-id=478] @0,0 0x0
@@ -491,7 +491,7 @@
                                   g [data-type=chord data-id=481] @0,0 0x0
                                     g [data-type=note data-id=481000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=489 data-measure_number=29] @0,0 0x0
-                            g [data-type=chord-symbol data-id=490 data-chart_position={"system":7,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-measure=0 data-beat=0 data-source_link={"span":{"start":452,"len":1,"line":51,"column":1},"position":{"system":7,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-system=7 data-element_type=chord data-page=2 data-section_type=Outro data-source_span={"start":452,"len":1,"line":51,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=490 data-beat=0 data-chart_position={"system":7,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=2 data-section_type=Outro data-source_link={"span":{"start":452,"len":1,"line":51,"column":1},"position":{"system":7,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":452,"len":1,"line":51,"column":1} data-system=7] @0,0 0x0
                             g [data-type=measure data-id=501 data-page=2] @0,0 0x0
                               g [data-type=measure data-id=491] @0,0 0x0
                                 g [data-type=chord data-id=491] @0,0 0x0
@@ -506,7 +506,7 @@
                                 g [data-type=chord data-id=494] @0,0 0x0
                                   g [data-type=chord data-id=494] @0,0 0x0
                                     g [data-type=note data-id=494000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=502 data-page=2 data-beat=0 data-element_type=chord data-system=7 data-measure=1 data-section_type=Outro data-chart_position={"system":7,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_link={"span":{"start":454,"len":4,"line":52,"column":1},"position":{"system":7,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":454,"len":4,"line":52,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=502 data-beat=0 data-chart_position={"system":7,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=2 data-section_type=Outro data-source_link={"span":{"start":454,"len":4,"line":52,"column":1},"position":{"system":7,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":454,"len":4,"line":52,"column":1} data-system=7] @0,0 0x0
                             g [data-type=measure data-id=513 data-page=2] @0,0 0x0
                               g [data-type=measure data-id=503] @0,0 0x0
                                 g [data-type=chord data-id=503] @0,0 0x0
@@ -521,7 +521,7 @@
                                 g [data-type=chord data-id=506] @0,0 0x0
                                   g [data-type=chord data-id=506] @0,0 0x0
                                     g [data-type=note data-id=506000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=514 data-source_link={"span":{"start":459,"len":1,"line":53,"column":1},"position":{"system":7,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=2 data-section_type=Outro data-chart_position={"system":7,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":459,"len":1,"line":53,"column":1} data-page=2 data-beat=0 data-system=7 data-element_type=chord] @0,0 0x0
+                            g [data-type=chord-symbol data-id=514 data-beat=0 data-chart_position={"system":7,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=2 data-section_type=Outro data-source_link={"span":{"start":459,"len":1,"line":53,"column":1},"position":{"system":7,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":459,"len":1,"line":53,"column":1} data-system=7] @0,0 0x0
                             g [data-type=measure data-id=525 data-page=2] @0,0 0x0
                               g [data-type=measure data-id=515] @0,0 0x0
                                 g [data-type=chord data-id=515] @0,0 0x0
@@ -536,7 +536,7 @@
                                 g [data-type=chord data-id=518] @0,0 0x0
                                   g [data-type=chord data-id=518] @0,0 0x0
                                     g [data-type=note data-id=518000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=526 data-page=2 data-beat=0 data-source_link={"span":{"start":461,"len":1,"line":54,"column":1},"position":{"system":7,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=3 data-section_type=Outro data-chart_position={"system":7,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-system=7 data-source_span={"start":461,"len":1,"line":54,"column":1} data-element_type=chord] @0,0 0x0
+                            g [data-type=chord-symbol data-id=526 data-beat=0 data-chart_position={"system":7,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=2 data-section_type=Outro data-source_link={"span":{"start":461,"len":1,"line":54,"column":1},"position":{"system":7,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":461,"len":1,"line":54,"column":1} data-system=7] @0,0 0x0
                           g [data-type=page data-id=0] @0,0 0x0
                               g [data-type=time-signature data-id=9900 data-timesig=4/4] @0,0 0x0
                               g [data-type=measure data-id=10000] @0,0 0x0
@@ -552,10 +552,10 @@
                                 g [data-type=chord data-id=10003] @0,0 0x0
                                   g [data-type=chord data-id=10003] @0,0 0x0
                                     g [data-type=note data-id=10003000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=rehearsal-mark data-id=100 data-system=0 data-page=1] @0,0 0x0
+                            g [data-type=rehearsal-mark data-id=100 data-page=1 data-system=0] @0,0 0x0
                             g [data-type=clef data-id=101 data-clef-type=Bass data-page=1] @0,0 0x0
-                            g [data-type=key-signature data-id=102 data-page=1 data-key=G] @0,0 0x0
-                            g [data-type=time-signature data-id=103 data-timesig=4/4 data-page=1] @0,0 0x0
+                            g [data-type=key-signature data-id=102 data-key=G data-page=1] @0,0 0x0
+                            g [data-type=time-signature data-id=103 data-page=1 data-timesig=4/4] @0,0 0x0
                             g [data-type=measure data-id=114 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=104] @0,0 0x0
                                 g [data-type=chord data-id=104] @0,0 0x0
@@ -571,7 +571,7 @@
                                   g [data-type=chord data-id=107] @0,0 0x0
                                     g [data-type=note data-id=107000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=115 data-measure_number=1] @0,0 0x0
-                            g [data-type=chord-symbol data-id=116 data-measure=0 data-source_link={"span":{"start":54,"len":1,"line":7,"column":1},"position":{"system":0,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Intro data-chart_position={"system":0,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-page=1 data-beat=0 data-system=0 data-source_span={"start":54,"len":1,"line":7,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=116 data-beat=0 data-chart_position={"system":0,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Intro data-source_link={"span":{"start":54,"len":1,"line":7,"column":1},"position":{"system":0,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":54,"len":1,"line":7,"column":1} data-system=0] @0,0 0x0
                             g [data-type=measure data-id=127 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=117] @0,0 0x0
                                 g [data-type=chord data-id=117] @0,0 0x0
@@ -586,7 +586,7 @@
                                 g [data-type=chord data-id=120] @0,0 0x0
                                   g [data-type=chord data-id=120] @0,0 0x0
                                     g [data-type=note data-id=120000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=128 data-page=1 data-element_type=chord data-system=0 data-beat=0 data-source_link={"span":{"start":56,"len":4,"line":8,"column":1},"position":{"system":0,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=1 data-chart_position={"system":0,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":56,"len":4,"line":8,"column":1} data-section_type=Intro] @0,0 0x0
+                            g [data-type=chord-symbol data-id=128 data-beat=0 data-chart_position={"system":0,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Intro data-source_link={"span":{"start":56,"len":4,"line":8,"column":1},"position":{"system":0,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":56,"len":4,"line":8,"column":1} data-system=0] @0,0 0x0
                             g [data-type=measure data-id=139 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=129] @0,0 0x0
                                 g [data-type=chord data-id=129] @0,0 0x0
@@ -601,7 +601,7 @@
                                 g [data-type=chord data-id=132] @0,0 0x0
                                   g [data-type=chord data-id=132] @0,0 0x0
                                     g [data-type=note data-id=132000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=140 data-element_type=chord data-system=0 data-chart_position={"system":0,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-beat=0 data-page=1 data-measure=2 data-source_span={"start":61,"len":3,"line":9,"column":1} data-source_link={"span":{"start":61,"len":3,"line":9,"column":1},"position":{"system":0,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Intro] @0,0 0x0
+                            g [data-type=chord-symbol data-id=140 data-beat=0 data-chart_position={"system":0,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Intro data-source_link={"span":{"start":61,"len":3,"line":9,"column":1},"position":{"system":0,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":61,"len":3,"line":9,"column":1} data-system=0] @0,0 0x0
                             g [data-type=measure data-id=151 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=141] @0,0 0x0
                                 g [data-type=chord data-id=141] @0,0 0x0
@@ -616,9 +616,9 @@
                                 g [data-type=chord data-id=144] @0,0 0x0
                                   g [data-type=chord data-id=144] @0,0 0x0
                                     g [data-type=note data-id=144000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=152 data-beat=0 data-page=1 data-element_type=chord data-source_span={"start":65,"len":5,"line":10,"column":1} data-source_link={"span":{"start":65,"len":5,"line":10,"column":1},"position":{"system":0,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-system=0 data-measure=3 data-chart_position={"system":0,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-section_type=Intro] @0,0 0x0
+                            g [data-type=chord-symbol data-id=152 data-beat=0 data-chart_position={"system":0,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=1 data-section_type=Intro data-source_link={"span":{"start":65,"len":5,"line":10,"column":1},"position":{"system":0,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":65,"len":5,"line":10,"column":1} data-system=0] @0,0 0x0
                             g [data-type=rehearsal-mark data-id=153 data-page=1 data-system=1] @0,0 0x0
-                            g [data-type=clef data-id=154 data-page=1 data-clef-type=Bass] @0,0 0x0
+                            g [data-type=clef data-id=154 data-clef-type=Bass data-page=1] @0,0 0x0
                             g [data-type=key-signature data-id=155 data-key=G data-page=1] @0,0 0x0
                             g [data-type=measure data-id=166 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=156] @0,0 0x0
@@ -635,8 +635,8 @@
                                   g [data-type=chord data-id=159] @0,0 0x0
                                     g [data-type=note data-id=159000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=167 data-measure_number=5] @0,0 0x0
-                            g [data-type=chord-symbol data-id=168 data-page=1 data-source_span={"start":77,"len":1,"line":13,"column":1} data-section_type=Verse data-chart_position={"system":1,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-system=1 data-source_link={"span":{"start":77,"len":1,"line":13,"column":1},"position":{"system":1,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord data-measure=0 data-beat=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=169 data-beat=2 data-source_link={"span":{"start":82,"len":4,"line":13,"column":6},"position":{"system":1,"line":0,"measure":0,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=0 data-element_type=chord data-page=1 data-system=1 data-chart_position={"system":1,"line":0,"measure":0,"beat":1,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":82,"len":4,"line":13,"column":6} data-section_type=Verse] @0,0 0x0
+                            g [data-type=chord-symbol data-id=168 data-beat=0 data-chart_position={"system":1,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Verse data-source_link={"span":{"start":77,"len":1,"line":13,"column":1},"position":{"system":1,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":77,"len":1,"line":13,"column":1} data-system=1] @0,0 0x0
+                            g [data-type=chord-symbol data-id=169 data-beat=2 data-chart_position={"system":1,"line":0,"measure":0,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Verse data-source_link={"span":{"start":82,"len":4,"line":13,"column":6},"position":{"system":1,"line":0,"measure":0,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":82,"len":4,"line":13,"column":6} data-system=1] @0,0 0x0
                             g [data-type=measure data-id=180 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=170] @0,0 0x0
                                 g [data-type=chord data-id=170] @0,0 0x0
@@ -651,7 +651,7 @@
                                 g [data-type=chord data-id=173] @0,0 0x0
                                   g [data-type=chord data-id=173] @0,0 0x0
                                     g [data-type=note data-id=173000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=181 data-beat=0 data-chart_position={"system":1,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1 data-system=1 data-element_type=chord data-source_link={"span":{"start":90,"len":3,"line":14,"column":1},"position":{"system":1,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=1 data-section_type=Verse data-source_span={"start":90,"len":3,"line":14,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=181 data-beat=0 data-chart_position={"system":1,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Verse data-source_link={"span":{"start":90,"len":3,"line":14,"column":1},"position":{"system":1,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":90,"len":3,"line":14,"column":1} data-system=1] @0,0 0x0
                             g [data-type=measure data-id=192 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=182] @0,0 0x0
                                 g [data-type=chord data-id=182] @0,0 0x0
@@ -668,8 +668,8 @@
                                   g [data-type=chord data-id=186] @0,0 0x0
                                     g [data-type=note data-id=186000 data-pitch-line=0] @0,0 0x0
                                 g [data-element_type=push_tie] @0,0 0x0
-                            g [data-type=chord-symbol data-id=193 data-page=1 data-system=1 data-beat=0 data-source_link={"span":{"start":94,"len":1,"line":15,"column":1},"position":{"system":1,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Verse data-source_span={"start":94,"len":1,"line":15,"column":1} data-measure=2 data-element_type=chord data-chart_position={"system":1,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0}] @0,0 0x0
-                            g [data-type=chord-symbol data-id=194 data-beat=2 data-page=1 data-element_type=chord data-system=1 data-source_span={"start":99,"len":2,"line":15,"column":6} data-chart_position={"system":1,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0} data-measure=2 data-source_link={"span":{"start":99,"len":2,"line":15,"column":6},"position":{"system":1,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Verse] @0,0 0x0
+                            g [data-type=chord-symbol data-id=193 data-beat=0 data-chart_position={"system":1,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Verse data-source_link={"span":{"start":94,"len":1,"line":15,"column":1},"position":{"system":1,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":94,"len":1,"line":15,"column":1} data-system=1] @0,0 0x0
+                            g [data-type=chord-symbol data-id=194 data-beat=2 data-chart_position={"system":1,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Verse data-source_link={"span":{"start":99,"len":2,"line":15,"column":6},"position":{"system":1,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":99,"len":2,"line":15,"column":6} data-system=1] @0,0 0x0
                             g [data-type=measure data-id=205 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=195] @0,0 0x0
                                 g [data-type=chord data-id=195] @0,0 0x0
@@ -684,7 +684,7 @@
                                 g [data-type=chord data-id=198] @0,0 0x0
                                   g [data-type=chord data-id=198] @0,0 0x0
                                     g [data-type=note data-id=198000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=206 data-source_link={"span":{"start":105,"len":1,"line":16,"column":1},"position":{"system":1,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":105,"len":1,"line":16,"column":1} data-section_type=Verse data-system=1 data-beat=0 data-measure=3 data-element_type=chord data-chart_position={"system":1,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1] @0,0 0x0
+                            g [data-type=chord-symbol data-id=206 data-beat=0 data-chart_position={"system":1,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=1 data-section_type=Verse data-source_link={"span":{"start":105,"len":1,"line":16,"column":1},"position":{"system":1,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":105,"len":1,"line":16,"column":1} data-system=1] @0,0 0x0
                             g [data-type=lyrics data-id=207 data-element_type=lyric_lane] @0,0 0x0
                             g [data-type=clef data-id=208 data-clef-type=Bass data-page=1] @0,0 0x0
                             g [data-type=key-signature data-id=209 data-key=G data-page=1] @0,0 0x0
@@ -703,8 +703,8 @@
                                   g [data-type=chord data-id=213] @0,0 0x0
                                     g [data-type=note data-id=213000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=221 data-measure_number=9] @0,0 0x0
-                            g [data-type=chord-symbol data-id=222 data-section_type=Verse data-chart_position={"system":2,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0} data-system=2 data-measure=4 data-source_span={"start":107,"len":1,"line":17,"column":1} data-page=1 data-beat=0 data-source_link={"span":{"start":107,"len":1,"line":17,"column":1},"position":{"system":2,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord] @0,0 0x0
-                            g [data-type=chord-symbol data-id=223 data-beat=2 data-element_type=chord data-system=2 data-page=1 data-measure=4 data-source_span={"start":112,"len":4,"line":17,"column":6} data-chart_position={"system":2,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0} data-source_link={"span":{"start":112,"len":4,"line":17,"column":6},"position":{"system":2,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Verse] @0,0 0x0
+                            g [data-type=chord-symbol data-id=222 data-beat=0 data-chart_position={"system":2,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=4 data-page=1 data-section_type=Verse data-source_link={"span":{"start":107,"len":1,"line":17,"column":1},"position":{"system":2,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":107,"len":1,"line":17,"column":1} data-system=2] @0,0 0x0
+                            g [data-type=chord-symbol data-id=223 data-beat=2 data-chart_position={"system":2,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=4 data-page=1 data-section_type=Verse data-source_link={"span":{"start":112,"len":4,"line":17,"column":6},"position":{"system":2,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":112,"len":4,"line":17,"column":6} data-system=2] @0,0 0x0
                             g [data-type=measure data-id=234 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=224] @0,0 0x0
                                 g [data-type=chord data-id=224] @0,0 0x0
@@ -719,7 +719,7 @@
                                 g [data-type=chord data-id=227] @0,0 0x0
                                   g [data-type=chord data-id=227] @0,0 0x0
                                     g [data-type=note data-id=227000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=235 data-measure=5 data-source_span={"start":120,"len":3,"line":18,"column":1} data-source_link={"span":{"start":120,"len":3,"line":18,"column":1},"position":{"system":2,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-page=1 data-element_type=chord data-section_type=Verse data-chart_position={"system":2,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0} data-beat=0 data-system=2] @0,0 0x0
+                            g [data-type=chord-symbol data-id=235 data-beat=0 data-chart_position={"system":2,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=5 data-page=1 data-section_type=Verse data-source_link={"span":{"start":120,"len":3,"line":18,"column":1},"position":{"system":2,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":120,"len":3,"line":18,"column":1} data-system=2] @0,0 0x0
                             g [data-type=measure data-id=246 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=236] @0,0 0x0
                                 g [data-type=chord data-id=236] @0,0 0x0
@@ -734,8 +734,8 @@
                                 g [data-type=chord data-id=239] @0,0 0x0
                                   g [data-type=chord data-id=239] @0,0 0x0
                                     g [data-type=note data-id=239000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=247 data-beat=0 data-chart_position={"system":2,"line":0,"measure":6,"beat":0,"subdivision":0,"tick":0,"staff":0} data-measure=6 data-element_type=chord data-source_span={"start":124,"len":3,"line":19,"column":1} data-page=1 data-source_link={"span":{"start":124,"len":3,"line":19,"column":1},"position":{"system":2,"line":0,"measure":6,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Verse data-system=2] @0,0 0x0
-                            g [data-type=chord-symbol data-id=248 data-chart_position={"system":2,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0} data-beat=2 data-system=2 data-page=1 data-measure=6 data-section_type=Verse data-source_span={"start":131,"len":1,"line":19,"column":8} data-source_link={"span":{"start":131,"len":1,"line":19,"column":8},"position":{"system":2,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord] @0,0 0x0
+                            g [data-type=chord-symbol data-id=247 data-beat=0 data-chart_position={"system":2,"line":0,"measure":6,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=6 data-page=1 data-section_type=Verse data-source_link={"span":{"start":124,"len":3,"line":19,"column":1},"position":{"system":2,"line":0,"measure":6,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":124,"len":3,"line":19,"column":1} data-system=2] @0,0 0x0
+                            g [data-type=chord-symbol data-id=248 data-beat=2 data-chart_position={"system":2,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=6 data-page=1 data-section_type=Verse data-source_link={"span":{"start":131,"len":1,"line":19,"column":8},"position":{"system":2,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":131,"len":1,"line":19,"column":8} data-system=2] @0,0 0x0
                             g [data-type=measure data-id=259 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=249] @0,0 0x0
                                 g [data-type=chord data-id=249] @0,0 0x0
@@ -750,11 +750,11 @@
                                 g [data-type=chord data-id=252] @0,0 0x0
                                   g [data-type=chord data-id=252] @0,0 0x0
                                     g [data-type=note data-id=252000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=260 data-chart_position={"system":2,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0} data-system=2 data-measure=7 data-element_type=chord data-beat=0 data-source_link={"span":{"start":136,"len":1,"line":20,"column":1},"position":{"system":2,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-page=1 data-source_span={"start":136,"len":1,"line":20,"column":1} data-section_type=Verse] @0,0 0x0
+                            g [data-type=chord-symbol data-id=260 data-beat=0 data-chart_position={"system":2,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=7 data-page=1 data-section_type=Verse data-source_link={"span":{"start":136,"len":1,"line":20,"column":1},"position":{"system":2,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":136,"len":1,"line":20,"column":1} data-system=2] @0,0 0x0
                             g [data-type=lyrics data-id=261 data-element_type=lyric_lane] @0,0 0x0
                             g [data-type=rehearsal-mark data-id=262 data-page=1 data-system=3] @0,0 0x0
-                            g [data-type=clef data-id=263 data-page=1 data-clef-type=Bass] @0,0 0x0
-                            g [data-type=key-signature data-id=264 data-page=1 data-key=G] @0,0 0x0
+                            g [data-type=clef data-id=263 data-clef-type=Bass data-page=1] @0,0 0x0
+                            g [data-type=key-signature data-id=264 data-key=G data-page=1] @0,0 0x0
                             g [data-type=measure data-id=275 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=265] @0,0 0x0
                                 g [data-type=chord data-id=265] @0,0 0x0
@@ -770,7 +770,7 @@
                                   g [data-type=chord data-id=268] @0,0 0x0
                                     g [data-type=note data-id=268000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=276 data-measure_number=13] @0,0 0x0
-                            g [data-type=chord-symbol data-id=277 data-beat=0 data-element_type=chord data-section_type=Pre-Chorus data-source_link={"span":{"start":251,"len":1,"line":26,"column":1},"position":{"system":3,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":251,"len":1,"line":26,"column":1} data-measure=0 data-system=3 data-chart_position={"system":3,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1] @0,0 0x0
+                            g [data-type=chord-symbol data-id=277 data-beat=0 data-chart_position={"system":3,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Pre-Chorus data-source_link={"span":{"start":251,"len":1,"line":26,"column":1},"position":{"system":3,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":251,"len":1,"line":26,"column":1} data-system=3] @0,0 0x0
                             g [data-type=measure data-id=288 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=278] @0,0 0x0
                                 g [data-type=chord data-id=278] @0,0 0x0
@@ -785,7 +785,7 @@
                                 g [data-type=chord data-id=281] @0,0 0x0
                                   g [data-type=chord data-id=281] @0,0 0x0
                                     g [data-type=note data-id=281000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=289 data-system=3 data-measure=1 data-beat=0 data-element_type=chord data-section_type=Pre-Chorus data-chart_position={"system":3,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1 data-source_span={"start":253,"len":1,"line":27,"column":1} data-source_link={"span":{"start":253,"len":1,"line":27,"column":1},"position":{"system":3,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=289 data-beat=0 data-chart_position={"system":3,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Pre-Chorus data-source_link={"span":{"start":253,"len":1,"line":27,"column":1},"position":{"system":3,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":253,"len":1,"line":27,"column":1} data-system=3] @0,0 0x0
                             g [data-type=measure data-id=300 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=290] @0,0 0x0
                                 g [data-type=chord data-id=290] @0,0 0x0
@@ -800,8 +800,8 @@
                                 g [data-type=chord data-id=293] @0,0 0x0
                                   g [data-type=chord data-id=293] @0,0 0x0
                                     g [data-type=note data-id=293000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=301 data-measure=2 data-page=1 data-source_span={"start":255,"len":3,"line":28,"column":1} data-chart_position={"system":3,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-source_link={"span":{"start":255,"len":3,"line":28,"column":1},"position":{"system":3,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-system=3 data-beat=0 data-section_type=Pre-Chorus] @0,0 0x0
-                            g [data-type=chord-symbol data-id=302 data-source_span={"start":262,"len":1,"line":28,"column":8} data-beat=2 data-source_link={"span":{"start":262,"len":1,"line":28,"column":8},"position":{"system":3,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-page=1 data-measure=2 data-system=3 data-element_type=chord data-section_type=Pre-Chorus data-chart_position={"system":3,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=301 data-beat=0 data-chart_position={"system":3,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Pre-Chorus data-source_link={"span":{"start":255,"len":3,"line":28,"column":1},"position":{"system":3,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":255,"len":3,"line":28,"column":1} data-system=3] @0,0 0x0
+                            g [data-type=chord-symbol data-id=302 data-beat=2 data-chart_position={"system":3,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Pre-Chorus data-source_link={"span":{"start":262,"len":1,"line":28,"column":8},"position":{"system":3,"line":0,"measure":2,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":262,"len":1,"line":28,"column":8} data-system=3] @0,0 0x0
                             g [data-type=measure data-id=313 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=303] @0,0 0x0
                                 g [data-type=chord data-id=303] @0,0 0x0
@@ -809,9 +809,9 @@
                                     g [data-type=note data-id=303000 data-pitch-line=0] @0,0 0x0
                                 g [data-type=rest data-id=304] @0,0 0x0
                                   g [data-type=rest data-id=304 data-duration=Half] @0,0 0x0
-                            g [data-type=chord-symbol data-id=314 data-beat=0 data-chart_position={"system":3,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1 data-element_type=chord data-section_type=Pre-Chorus data-source_span={"start":267,"len":3,"line":29,"column":1} data-system=3 data-source_link={"span":{"start":267,"len":3,"line":29,"column":1},"position":{"system":3,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=3] @0,0 0x0
-                            g [data-type=rehearsal-mark data-id=315 data-system=4 data-page=1] @0,0 0x0
-                            g [data-type=clef data-id=316 data-page=1 data-clef-type=Bass] @0,0 0x0
+                            g [data-type=chord-symbol data-id=314 data-beat=0 data-chart_position={"system":3,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=1 data-section_type=Pre-Chorus data-source_link={"span":{"start":267,"len":3,"line":29,"column":1},"position":{"system":3,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":267,"len":3,"line":29,"column":1} data-system=3] @0,0 0x0
+                            g [data-type=rehearsal-mark data-id=315 data-page=1 data-system=4] @0,0 0x0
+                            g [data-type=clef data-id=316 data-clef-type=Bass data-page=1] @0,0 0x0
                             g [data-type=key-signature data-id=317 data-key=A data-page=1] @0,0 0x0
                             g [data-type=measure data-id=328 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=318] @0,0 0x0
@@ -828,7 +828,7 @@
                                   g [data-type=chord data-id=321] @0,0 0x0
                                     g [data-type=note data-id=321000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=329 data-measure_number=17] @0,0 0x0
-                            g [data-type=chord-symbol data-id=330 data-measure=0 data-page=1 data-chart_position={"system":4,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":283,"len":1,"line":32,"column":1} data-beat=0 data-source_link={"span":{"start":283,"len":1,"line":32,"column":1},"position":{"system":4,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Chorus data-system=4 data-element_type=chord] @0,0 0x0
+                            g [data-type=chord-symbol data-id=330 data-beat=0 data-chart_position={"system":4,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":283,"len":1,"line":32,"column":1},"position":{"system":4,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":283,"len":1,"line":32,"column":1} data-system=4] @0,0 0x0
                             g [data-type=measure data-id=341 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=331] @0,0 0x0
                                 g [data-type=chord data-id=331] @0,0 0x0
@@ -843,7 +843,7 @@
                                 g [data-type=chord data-id=334] @0,0 0x0
                                   g [data-type=chord data-id=334] @0,0 0x0
                                     g [data-type=note data-id=334000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=342 data-section_type=Chorus data-beat=0 data-page=1 data-source_span={"start":285,"len":1,"line":33,"column":1} data-system=4 data-measure=1 data-element_type=chord data-chart_position={"system":4,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_link={"span":{"start":285,"len":1,"line":33,"column":1},"position":{"system":4,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=342 data-beat=0 data-chart_position={"system":4,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":285,"len":1,"line":33,"column":1},"position":{"system":4,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":285,"len":1,"line":33,"column":1} data-system=4] @0,0 0x0
                             g [data-type=measure data-id=353 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=343] @0,0 0x0
                                 g [data-type=chord data-id=343] @0,0 0x0
@@ -858,7 +858,7 @@
                                 g [data-type=chord data-id=346] @0,0 0x0
                                   g [data-type=chord data-id=346] @0,0 0x0
                                     g [data-type=note data-id=346000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=354 data-chart_position={"system":4,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-page=1 data-system=4 data-section_type=Chorus data-beat=0 data-measure=2 data-element_type=chord data-source_span={"start":287,"len":4,"line":34,"column":1} data-source_link={"span":{"start":287,"len":4,"line":34,"column":1},"position":{"system":4,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=354 data-beat=0 data-chart_position={"system":4,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":287,"len":4,"line":34,"column":1},"position":{"system":4,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":287,"len":4,"line":34,"column":1} data-system=4] @0,0 0x0
                             g [data-type=measure data-id=365 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=355] @0,0 0x0
                                 g [data-type=chord data-id=355] @0,0 0x0
@@ -873,10 +873,10 @@
                                 g [data-type=chord data-id=358] @0,0 0x0
                                   g [data-type=chord data-id=358] @0,0 0x0
                                     g [data-type=note data-id=358000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=366 data-source_span={"start":292,"len":1,"line":35,"column":1} data-measure=3 data-chart_position={"system":4,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-section_type=Chorus data-beat=0 data-page=1 data-system=4 data-element_type=chord data-source_link={"span":{"start":292,"len":1,"line":35,"column":1},"position":{"system":4,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=366 data-beat=0 data-chart_position={"system":4,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":292,"len":1,"line":35,"column":1},"position":{"system":4,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":292,"len":1,"line":35,"column":1} data-system=4] @0,0 0x0
                             g [data-type=lyrics data-id=367 data-element_type=lyric_lane] @0,0 0x0
                             g [data-type=clef data-id=368 data-clef-type=Bass data-page=1] @0,0 0x0
-                            g [data-type=key-signature data-id=369 data-page=1 data-key=A] @0,0 0x0
+                            g [data-type=key-signature data-id=369 data-key=A data-page=1] @0,0 0x0
                             g [data-type=measure data-id=380 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=370] @0,0 0x0
                                 g [data-type=chord data-id=370] @0,0 0x0
@@ -892,8 +892,8 @@
                                   g [data-type=chord data-id=373] @0,0 0x0
                                     g [data-type=note data-id=373000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=381 data-measure_number=21] @0,0 0x0
-                            g [data-type=chord-symbol data-id=382 data-page=1 data-system=5 data-chart_position={"system":5,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-section_type=Chorus data-beat=0 data-measure=4 data-source_span={"start":294,"len":1,"line":36,"column":1} data-source_link={"span":{"start":294,"len":1,"line":36,"column":1},"position":{"system":5,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null}] @0,0 0x0
-                            g [data-type=chord-symbol data-id=383 data-source_span={"start":299,"len":4,"line":36,"column":6} data-chart_position={"system":5,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0} data-source_link={"span":{"start":299,"len":4,"line":36,"column":6},"position":{"system":5,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord data-page=1 data-system=5 data-beat=2 data-section_type=Chorus data-measure=4] @0,0 0x0
+                            g [data-type=chord-symbol data-id=382 data-beat=0 data-chart_position={"system":5,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=4 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":294,"len":1,"line":36,"column":1},"position":{"system":5,"line":0,"measure":4,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":294,"len":1,"line":36,"column":1} data-system=5] @0,0 0x0
+                            g [data-type=chord-symbol data-id=383 data-beat=2 data-chart_position={"system":5,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=4 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":299,"len":4,"line":36,"column":6},"position":{"system":5,"line":0,"measure":4,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":299,"len":4,"line":36,"column":6} data-system=5] @0,0 0x0
                             g [data-type=measure data-id=394 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=384] @0,0 0x0
                                 g [data-type=chord data-id=384] @0,0 0x0
@@ -910,8 +910,8 @@
                                 g [data-type=note data-id=388] @0,0 0x0
                                   g [data-type=note data-id=388 data-pitch-line=0] @0,0 0x0
                                 g [data-element_type=push_tie] @0,0 0x0
-                            g [data-type=chord-symbol data-id=395 data-source_link={"span":{"start":307,"len":4,"line":37,"column":1},"position":{"system":5,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord data-measure=5 data-source_span={"start":307,"len":4,"line":37,"column":1} data-system=5 data-beat=0 data-page=1 data-chart_position={"system":5,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0} data-section_type=Chorus] @0,0 0x0
-                            g [data-type=chord-symbol data-id=396 data-page=1 data-element_type=chord data-system=5 data-spillback=true data-section_type=Chorus data-measure=5] @0,0 0x0
+                            g [data-type=chord-symbol data-id=395 data-beat=0 data-chart_position={"system":5,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=5 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":307,"len":4,"line":37,"column":1},"position":{"system":5,"line":0,"measure":5,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":307,"len":4,"line":37,"column":1} data-system=5] @0,0 0x0
+                            g [data-type=chord-symbol data-id=396 data-element_type=chord data-measure=5 data-page=1 data-section_type=Chorus data-spillback=true data-system=5] @0,0 0x0
                             g [data-type=measure data-id=407 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=397] @0,0 0x0
                                 g [data-type=chord data-id=397] @0,0 0x0
@@ -926,7 +926,7 @@
                                 g [data-type=chord data-id=400] @0,0 0x0
                                   g [data-type=chord data-id=400] @0,0 0x0
                                     g [data-type=note data-id=400000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=408 data-chart_position={"system":5,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0} data-system=5 data-page=1 data-source_span={"start":318,"len":1,"line":38,"column":7} data-section_type=Chorus data-measure=6 data-source_link={"span":{"start":318,"len":1,"line":38,"column":7},"position":{"system":5,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-element_type=chord data-beat=2] @0,0 0x0
+                            g [data-type=chord-symbol data-id=408 data-beat=2 data-chart_position={"system":5,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=6 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":318,"len":1,"line":38,"column":7},"position":{"system":5,"line":0,"measure":6,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":318,"len":1,"line":38,"column":7} data-system=5] @0,0 0x0
                             g [data-type=measure data-id=419 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=409] @0,0 0x0
                                 g [data-type=chord data-id=409] @0,0 0x0
@@ -941,7 +941,7 @@
                                 g [data-type=chord data-id=412] @0,0 0x0
                                   g [data-type=chord data-id=412] @0,0 0x0
                                     g [data-type=note data-id=412000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=420 data-system=5 data-section_type=Chorus data-beat=0 data-element_type=chord data-chart_position={"system":5,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_link={"span":{"start":323,"len":1,"line":39,"column":1},"position":{"system":5,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-page=1 data-measure=7 data-source_span={"start":323,"len":1,"line":39,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=420 data-beat=0 data-chart_position={"system":5,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=7 data-page=1 data-section_type=Chorus data-source_link={"span":{"start":323,"len":1,"line":39,"column":1},"position":{"system":5,"line":0,"measure":7,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":323,"len":1,"line":39,"column":1} data-system=5] @0,0 0x0
                             g [data-type=lyrics data-id=421 data-element_type=lyric_lane] @0,0 0x0
                             g [data-type=rehearsal-mark data-id=422 data-page=1 data-system=6] @0,0 0x0
                             g [data-type=clef data-id=423 data-clef-type=Bass data-page=1] @0,0 0x0
@@ -961,7 +961,7 @@
                                   g [data-type=chord data-id=428] @0,0 0x0
                                     g [data-type=note data-id=428000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=436 data-measure_number=25] @0,0 0x0
-                            g [data-type=chord-symbol data-id=437 data-page=1 data-measure=0 data-chart_position={"system":6,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-system=6 data-beat=0 data-source_span={"start":419,"len":3,"line":45,"column":1} data-source_link={"span":{"start":419,"len":3,"line":45,"column":1},"position":{"system":6,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Bridge data-element_type=chord] @0,0 0x0
+                            g [data-type=chord-symbol data-id=437 data-beat=0 data-chart_position={"system":6,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=1 data-section_type=Bridge data-source_link={"span":{"start":419,"len":3,"line":45,"column":1},"position":{"system":6,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":419,"len":3,"line":45,"column":1} data-system=6] @0,0 0x0
                             g [data-type=measure data-id=448 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=438] @0,0 0x0
                                 g [data-type=time-signature data-id=438] @0,0 0x0
@@ -975,8 +975,8 @@
                                 g [data-type=chord data-id=441] @0,0 0x0
                                   g [data-type=chord data-id=441] @0,0 0x0
                                     g [data-type=note data-id=441000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=449 data-page=1 data-element_type=chord data-system=6 data-beat=0 data-source_link={"span":{"start":429,"len":4,"line":46,"column":7},"position":{"system":6,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Bridge data-measure=1 data-chart_position={"system":6,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":429,"len":4,"line":46,"column":7}] @0,0 0x0
-                            g [data-type=chord-symbol data-id=450 data-source_link={"span":{"start":434,"len":3,"line":46,"column":12},"position":{"system":6,"line":0,"measure":1,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-system=6 data-beat=1 data-page=1 data-measure=1 data-element_type=chord data-chart_position={"system":6,"line":0,"measure":1,"beat":1,"subdivision":0,"tick":0,"staff":0} data-section_type=Bridge data-source_span={"start":434,"len":3,"line":46,"column":12}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=449 data-beat=0 data-chart_position={"system":6,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Bridge data-source_link={"span":{"start":429,"len":4,"line":46,"column":7},"position":{"system":6,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":429,"len":4,"line":46,"column":7} data-system=6] @0,0 0x0
+                            g [data-type=chord-symbol data-id=450 data-beat=1 data-chart_position={"system":6,"line":0,"measure":1,"beat":1,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=1 data-section_type=Bridge data-source_link={"span":{"start":434,"len":3,"line":46,"column":12},"position":{"system":6,"line":0,"measure":1,"beat":1,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":434,"len":3,"line":46,"column":12} data-system=6] @0,0 0x0
                             g [data-type=measure data-id=461 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=451] @0,0 0x0
                                 g [data-type=time-signature data-id=451] @0,0 0x0
@@ -993,7 +993,7 @@
                                 g [data-type=chord data-id=455] @0,0 0x0
                                   g [data-type=chord data-id=455] @0,0 0x0
                                     g [data-type=note data-id=455000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=462 data-source_link={"span":{"start":438,"len":1,"line":47,"column":1},"position":{"system":6,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-chart_position={"system":6,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-measure=2 data-beat=0 data-system=6 data-element_type=chord data-section_type=Bridge data-page=1 data-source_span={"start":438,"len":1,"line":47,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=462 data-beat=0 data-chart_position={"system":6,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=1 data-section_type=Bridge data-source_link={"span":{"start":438,"len":1,"line":47,"column":1},"position":{"system":6,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":438,"len":1,"line":47,"column":1} data-system=6] @0,0 0x0
                             g [data-type=measure data-id=473 data-page=1] @0,0 0x0
                               g [data-type=measure data-id=463] @0,0 0x0
                                 g [data-type=chord data-id=463] @0,0 0x0
@@ -1008,9 +1008,9 @@
                                 g [data-type=chord data-id=466] @0,0 0x0
                                   g [data-type=chord data-id=466] @0,0 0x0
                                     g [data-type=note data-id=466000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=474 data-source_link={"span":{"start":440,"len":1,"line":48,"column":1},"position":{"system":6,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-section_type=Bridge data-measure=3 data-beat=0 data-element_type=chord data-chart_position={"system":6,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":440,"len":1,"line":48,"column":1} data-system=6 data-page=1] @0,0 0x0
+                            g [data-type=chord-symbol data-id=474 data-beat=0 data-chart_position={"system":6,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=1 data-section_type=Bridge data-source_link={"span":{"start":440,"len":1,"line":48,"column":1},"position":{"system":6,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":440,"len":1,"line":48,"column":1} data-system=6] @0,0 0x0
                             g [data-type=rehearsal-mark data-id=475 data-page=2 data-system=7] @0,0 0x0
-                            g [data-type=clef data-id=476 data-page=2 data-clef-type=Bass] @0,0 0x0
+                            g [data-type=clef data-id=476 data-clef-type=Bass data-page=2] @0,0 0x0
                             g [data-type=key-signature data-id=477 data-key=G data-page=2] @0,0 0x0
                             g [data-type=measure data-id=488 data-page=2] @0,0 0x0
                               g [data-type=measure data-id=478] @0,0 0x0
@@ -1027,7 +1027,7 @@
                                   g [data-type=chord data-id=481] @0,0 0x0
                                     g [data-type=note data-id=481000 data-pitch-line=0] @0,0 0x0
                             g [data-type=measure-number data-id=489 data-measure_number=29] @0,0 0x0
-                            g [data-type=chord-symbol data-id=490 data-chart_position={"system":7,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-measure=0 data-beat=0 data-source_link={"span":{"start":452,"len":1,"line":51,"column":1},"position":{"system":7,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-system=7 data-element_type=chord data-page=2 data-section_type=Outro data-source_span={"start":452,"len":1,"line":51,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=490 data-beat=0 data-chart_position={"system":7,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=0 data-page=2 data-section_type=Outro data-source_link={"span":{"start":452,"len":1,"line":51,"column":1},"position":{"system":7,"line":0,"measure":0,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":452,"len":1,"line":51,"column":1} data-system=7] @0,0 0x0
                             g [data-type=measure data-id=501 data-page=2] @0,0 0x0
                               g [data-type=measure data-id=491] @0,0 0x0
                                 g [data-type=chord data-id=491] @0,0 0x0
@@ -1042,7 +1042,7 @@
                                 g [data-type=chord data-id=494] @0,0 0x0
                                   g [data-type=chord data-id=494] @0,0 0x0
                                     g [data-type=note data-id=494000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=502 data-page=2 data-beat=0 data-element_type=chord data-system=7 data-measure=1 data-section_type=Outro data-chart_position={"system":7,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_link={"span":{"start":454,"len":4,"line":52,"column":1},"position":{"system":7,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":454,"len":4,"line":52,"column":1}] @0,0 0x0
+                            g [data-type=chord-symbol data-id=502 data-beat=0 data-chart_position={"system":7,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=1 data-page=2 data-section_type=Outro data-source_link={"span":{"start":454,"len":4,"line":52,"column":1},"position":{"system":7,"line":0,"measure":1,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":454,"len":4,"line":52,"column":1} data-system=7] @0,0 0x0
                             g [data-type=measure data-id=513 data-page=2] @0,0 0x0
                               g [data-type=measure data-id=503] @0,0 0x0
                                 g [data-type=chord data-id=503] @0,0 0x0
@@ -1057,7 +1057,7 @@
                                 g [data-type=chord data-id=506] @0,0 0x0
                                   g [data-type=chord data-id=506] @0,0 0x0
                                     g [data-type=note data-id=506000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=514 data-source_link={"span":{"start":459,"len":1,"line":53,"column":1},"position":{"system":7,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=2 data-section_type=Outro data-chart_position={"system":7,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-source_span={"start":459,"len":1,"line":53,"column":1} data-page=2 data-beat=0 data-system=7 data-element_type=chord] @0,0 0x0
+                            g [data-type=chord-symbol data-id=514 data-beat=0 data-chart_position={"system":7,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=2 data-page=2 data-section_type=Outro data-source_link={"span":{"start":459,"len":1,"line":53,"column":1},"position":{"system":7,"line":0,"measure":2,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":459,"len":1,"line":53,"column":1} data-system=7] @0,0 0x0
                             g [data-type=measure data-id=525 data-page=2] @0,0 0x0
                               g [data-type=measure data-id=515] @0,0 0x0
                                 g [data-type=chord data-id=515] @0,0 0x0
@@ -1072,7 +1072,7 @@
                                 g [data-type=chord data-id=518] @0,0 0x0
                                   g [data-type=chord data-id=518] @0,0 0x0
                                     g [data-type=note data-id=518000 data-pitch-line=0] @0,0 0x0
-                            g [data-type=chord-symbol data-id=526 data-page=2 data-beat=0 data-source_link={"span":{"start":461,"len":1,"line":54,"column":1},"position":{"system":7,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-measure=3 data-section_type=Outro data-chart_position={"system":7,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-system=7 data-source_span={"start":461,"len":1,"line":54,"column":1} data-element_type=chord] @0,0 0x0
+                            g [data-type=chord-symbol data-id=526 data-beat=0 data-chart_position={"system":7,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0} data-element_type=chord data-measure=3 data-page=2 data-section_type=Outro data-source_link={"span":{"start":461,"len":1,"line":54,"column":1},"position":{"system":7,"line":0,"measure":3,"beat":0,"subdivision":0,"tick":0,"staff":0},"voice":0,"roles":[],"from_template":false,"template_span":null} data-source_span={"start":461,"len":1,"line":54,"column":1} data-system=7] @0,0 0x0
                   div [data-anchor=bar:1 data-kind=bar data-bar=1 data-beat= data-section=1 data-name=] @170,256 139x25
                   div [data-anchor=bar:2 data-kind=bar data-bar=2 data-beat= data-section=1 data-name=] @309,256 138x25
                   div [data-anchor=bar:3 data-kind=bar data-bar=3 data-beat= data-section=1 data-name=] @447,256 139x25

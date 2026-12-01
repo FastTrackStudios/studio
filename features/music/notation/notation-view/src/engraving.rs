@@ -20,7 +20,7 @@ use keyflow_lang::edit::{ChordBar, Slot};
 use engraver::layout::chart::{ChartLayoutConfig, ChartLayoutEngine, ChartLayoutResult, LayoutMode};
 use engraver::style::MStyle;
 
-use crate::geometry::{Anchor, Geometry, Rect, Value};
+use tool::{Anchor, Geometry, Rect, Value};
 
 /// CSS pixels per point at 100%: pages are laid out in points.
 pub const SCALE: f64 = 96.0 / 72.0;

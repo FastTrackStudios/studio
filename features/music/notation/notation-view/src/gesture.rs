@@ -14,7 +14,7 @@
 
 use chart::{ChartAction, ChartPage, SlotKind};
 
-use crate::geometry::Geometry;
+use tool::Geometry;
 pub use crate::keys::Held;
 
 /// What is selected.

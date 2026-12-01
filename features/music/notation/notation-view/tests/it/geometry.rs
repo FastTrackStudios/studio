@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use chart::{ChartPage, SlotKind};
 use notation_view::engraving::{Room, engrave};
-use notation_view::geometry::Point;
+use tool::Point;
 use tempo_map::{TempoMap, TimeSignature};
 
 fn fixtures() -> Vec<(String, String)> {
