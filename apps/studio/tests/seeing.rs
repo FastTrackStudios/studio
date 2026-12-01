@@ -30,13 +30,16 @@ fn another_persons_selection_is_outlined_in_their_colour() {
     // place among the people here, so no two share one).
     let hue = carter.borrow().session().hue_of(common::author(1).person);
     let mut carters = Window::open(carter, None);
-    assert!(!carters.html().contains(&format!("hsl({hue} 70% 60%)")), "nothing of Cody's yet");
+    // Their colour as the arrangement's pages are handed it (an item's edge).
+    let colour = timeline_view::person_colour(hue);
+    let outlined = format!("stroke=\"rgb({},{},{})\"", colour.r, colour.g, colour.b);
+    assert!(!carters.html().contains(&outlined), "nothing of Cody's yet");
 
     run(&cody, TimelineAction::SelectItems { items: vec![ItemId(10)], how: Pick::Only }).expect("a selection");
     cody.borrow_mut().send_presence(room.now_ms);
     room.pump();
     carters.tick();
-    assert!(carters.html().contains(&format!("hsl({hue} 70% 60%)")), "Cody's item, outlined in Cody's colour");
+    assert!(carters.html().contains(&outlined), "Cody's item, outlined in Cody's colour");
 }
 
 #[test]

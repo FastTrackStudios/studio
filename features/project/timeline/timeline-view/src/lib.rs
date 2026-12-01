@@ -81,3 +81,11 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the razor area on track {track}", "[data-razor][data-track-name={track}]"),
     ("… at bar {bar}", "[data-ruler] [data-bar={bar}]"),
 ];
+
+/// Someone else's colour, from their hue (0 to 359): what their selection is
+/// outlined in and their pointer drawn in (`hsl(hue 70% 60%)`), as the
+/// pages are handed it.
+#[must_use]
+pub fn person_colour(hue: u16) -> ::theme::Color {
+    painted::person(hue)
+}

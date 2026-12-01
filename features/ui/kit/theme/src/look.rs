@@ -877,6 +877,31 @@ impl Look {
         Some(Look::open(folder, Some(&self.name), Some(&Look::fts())))
     }
 
+    /// FTS read from its folder rather than from the app, once: in a
+    /// development build when the source tree is there (`fts_theme::FOLDER`),
+    /// or wherever `STUDIO_FTS` says (`built-in`: never). A look read from
+    /// files is one a window watches, so editing FTS's files redraws it with
+    /// no rebuild. `None`: the built-in pack ([`Look::fts`]).
+    #[must_use]
+    pub fn fts_here() -> Option<Arc<Look>> {
+        // layout:allow(static) FTS read from its folder once: a window that opens on it watches its files from then on
+        static HERE: OnceLock<Option<Arc<Look>>> = OnceLock::new();
+        HERE.get_or_init(|| {
+            let folder = match std::env::var_os("STUDIO_FTS") {
+                Some(said) if said == "built-in" => return None,
+                Some(said) => PathBuf::from(said),
+                None if cfg!(debug_assertions) => PathBuf::from(fts_theme::FOLDER),
+                None => return None,
+            };
+            if !folder.join(pack::MANIFEST).is_file() {
+                return None;
+            }
+            // A folder that doesn't read: the built-in pack, as if it weren't there.
+            Look::open(&folder, Some(fts_theme::THEME), None).ok().map(Arc::new)
+        })
+        .clone()
+    }
+
     /// The look a window asks for by pack and theme: the built-in pack
     /// (`fts`), else the pack in `themes` (the folder people add packs to)
     /// named `pack` or `studio-<pack>-theme`, read over the default.
@@ -886,6 +911,7 @@ impl Look {
     pub fn find(themes: Option<&Path>, pack: &str, theme: Option<&str>) -> Result<Arc<Look>, LookError> {
         let fts = Look::fts();
         if pack == fts_theme::NAME {
+            let fts = Look::fts_here().unwrap_or(fts);
             return match theme {
                 None => Ok(fts),
                 Some(name) if name == fts_theme::THEME => Ok(fts),

@@ -32,6 +32,16 @@ The themes directory is `<data dir>/studio/Themes`, or what the config
 file's `themes` or `STUDIO_THEMES` says (`features/setlists/shared/studio-config`).
 A pack that can't be read leaves the window as it was and says why.
 
+## Editing a pack while Studio runs
+
+A window watches the files of the pack it's drawn in (four times a second):
+save one and the window is drawn in it as it is now, no rebuild; a file
+that doesn't compile leaves the last good look on screen and the window's
+line says why. That holds for a pack in the themes folder, and for FTS's
+own pack here in a development build, which reads it from this folder
+rather than from the app (`STUDIO_FTS=<folder>` reads it from elsewhere,
+`STUDIO_FTS=built-in` never).
+
 ## Checking a pack
 
 ```sh

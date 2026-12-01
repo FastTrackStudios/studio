@@ -88,7 +88,9 @@ fn colours_parse_mix_and_measure() {
 
 #[test]
 fn a_window_finds_the_built_in_pack_or_one_added_to_its_themes_folder() {
-    assert!(Arc::ptr_eq(&Look::find(None, "fts", None).unwrap(), &Look::fts()));
+    // The built-in pack, or (a development build) the same pack read from its folder.
+    let found = Look::find(None, "fts", None).unwrap();
+    assert!(Arc::ptr_eq(&found, &Look::fts()) || Look::fts_here().is_some_and(|here| Arc::ptr_eq(&found, &here)));
     assert!(matches!(Look::find(None, "fts", Some("neon")), Err(LookError::Pack(pack::Error::NoTheme(..)))));
     assert!(matches!(Look::find(None, "ableton", None), Err(LookError::NoPack { .. })));
     // A pack a person added: a folder in the themes folder.
@@ -106,4 +108,21 @@ fn a_window_finds_the_built_in_pack_or_one_added_to_its_themes_folder() {
     let mine = mine.expect("found and read");
     assert_eq!((mine.pack.as_str(), mine.name.as_str(), mine.chrome.accent), ("mine", "night", Color::rgb(255, 0, 255)));
     assert_eq!(mine.states.mute, Look::fts().states.mute, "the rest from the default");
+}
+
+/// In a development build FTS is read from its folder in the source tree:
+/// the same look as the one built in, and one a window can watch (its
+/// files are the look's source), so editing them redraws it, no rebuild.
+#[test]
+fn fts_in_development_is_read_from_its_folder_as_the_built_in_one() {
+    let here = Look::find(None, fts_theme::NAME, None).expect("FTS");
+    if std::env::var_os("STUDIO_FTS").is_some() || !cfg!(debug_assertions) {
+        return;
+    }
+    let (folder, layers) = here.source.clone().expect("read from its folder: a look a window watches");
+    assert_eq!(folder, std::path::PathBuf::from(fts_theme::FOLDER));
+    assert!(!layers.is_empty());
+    let built_in = Look::fts();
+    assert_eq!(here.colors(), built_in.colors(), "the same look as the one built in");
+    assert_eq!((here.pack.as_str(), here.name.as_str()), (built_in.pack.as_str(), built_in.name.as_str()));
 }
