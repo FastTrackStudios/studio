@@ -2919,6 +2919,13 @@ impl Engine {
         // after play is a stop while playing.
         let before = self.transport.sent();
         let here = self.playhead();
+        // The transport takes a play rate; the item players read a sample
+        // a frame and don't follow one yet: refused rather than heard wrong.
+        if let transport::TransportAction::SetPlayRate { rate } = action
+            && rate != 1.0
+        {
+            return Err(transport::TransportError::PlayRateNotPlayed { rate });
+        }
         let stopping = matches!(action, transport::TransportAction::Stop) && before.playing;
         let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
         let next = transport::play_started(*started, &action, here, before.playing);

@@ -21,23 +21,26 @@ fn without_a_loop_the_course_runs_straight() {
     assert_eq!((frames, next.into_block), (100, 100));
 }
 
-/// The block that reaches the loop's end plays to its own end, past the
-/// loop; the course then starts where the transport wraps to.
+/// Old: the block that reached the loop's end played to its own end, past
+/// the loop (old Studio's transport wrapped there). The new transport wraps
+/// on the loop's end exactly, mid-block, so the course does too: from 1000,
+/// a loop of 1000 to 2000 asked for 4096 takes the 1000 to its end and goes
+/// on from its start, 1000 frames on in the device's blocks.
 #[test]
 fn a_loop_wraps_at_the_end_of_the_block_that_reaches_it() {
     let wrap = Some(Wrap { start: 1000.0, end: 2000.0 });
-    // Blocks from 1000: 1000, 1128, …, 1896 (ends 2024 ≥ 2000).
     let (frames, next) = course(1000.0, 128).next(4096, wrap);
-    assert_eq!(frames, 1024);
-    assert_eq!(next.at, 1024.0, "2024 wraps to 1000 + 24");
-    assert_eq!(next.into_block, 0);
+    assert_eq!(frames, 1000);
+    assert_eq!(next.at, 1000.0, "on the loop's end exactly, back to its start");
+    assert_eq!(next.into_block, 1000 % 128);
     // A chunk that stops short of that block is not wrapped.
     let (frames, next) = course(1000.0, 128).next(512, wrap);
     assert_eq!((frames, next.at), (512, 1512.0));
 }
 
-/// A course already past the loop's end wraps at its very next block end,
-/// as the transport does.
+/// Old: a course already past the loop's end wrapped at its very next
+/// block end. The new transport never comes back from past the loop's end
+/// (it plays on), so neither does the course.
 #[test]
 fn past_the_loop_the_next_block_end_wraps() {
     let wrap = Some(Wrap { start: 0.0, end: 500.0 });
@@ -47,8 +50,8 @@ fn past_the_loop_the_next_block_end_wraps() {
         into_block: 28,
     };
     let (frames, next) = start.next(1024, wrap);
-    assert_eq!(frames, 100);
-    assert_eq!(next.at, 200.0, "700 wraps to 200");
+    assert_eq!(frames, 1024);
+    assert_eq!(next.at, 1624.0, "past the end: on, as the transport plays");
 }
 
 /// Taken back to a frame it rendered, the render ahead is where the course
@@ -61,12 +64,13 @@ fn a_place_rewinds_to_any_frame_still_ahead() {
         let (frames, next) = place.course.next(256, wrap);
         place.advance(frames, next);
     }
-    assert_eq!(place.produced, 1024);
+    // From 512: 256, then 232 to the loop's end (wrapped to 0), 256, 256.
+    assert_eq!(place.produced, 1000);
     let ahead = place.course;
     place.rewind(600, wrap);
     assert_eq!(place.produced, 600);
-    assert_eq!(place.course.at, 112.0, "the block ending 1024 wraps to 24; 88 on");
-    assert_eq!(place.course.skip(424, wrap), ahead, "and on to where it was");
+    assert_eq!(place.course.at, 112.0, "the chunk from 0 (produced 488), 112 on");
+    assert_eq!(place.course.skip(400, wrap), ahead, "and on to where it was");
 }
 
 /// The aim goes deep the moment the fill dips, and back down a step at a
@@ -131,7 +135,7 @@ fn chunk(generation: u64, edition: u64, first: u64, frames: usize, value: f32) -
 fn heard(p: &mut Player, from_block: usize, blocks: usize) -> Vec<f32> {
     (from_block..from_block + blocks)
         .flat_map(|b| {
-            p.window((b * 128) as f64, 128);
+            p.window((b * 128) as f64, 128, None);
             p.heard().master.iter().step_by(2).copied().collect::<Vec<_>>()
         })
         .collect()
@@ -147,15 +151,15 @@ fn count(of: &AtomicU64) -> u64 {
 #[test]
 fn a_block_plays_the_chunks_for_where_it_is() {
     let (mut p, mut rings, _, counters) = player(4);
-    assert_eq!(p.window(0.0, 4), Heard::Took(None), "nothing ready yet");
+    assert_eq!(p.window(0.0, 4, None), Heard::Took(None), "nothing ready yet");
     assert_eq!(count(&counters.underruns), 0);
     assert_eq!(p.heard().master, vec![0.0; 8]);
     let generation = p.generation();
     let _ = rings.filled.push(chunk(generation, 0, 4, 6, 1.0));
     let _ = rings.filled.push(chunk(generation, 0, 10, 6, 2.0));
-    assert_eq!(p.window(4.0, 4), Heard::Took(Some(5)));
+    assert_eq!(p.window(4.0, 4, None), Heard::Took(Some(5)));
     assert_eq!(p.heard().master, vec![1.0; 8]);
-    assert_eq!(p.window(8.0, 4), Heard::Took(Some(5)));
+    assert_eq!(p.window(8.0, 4, None), Heard::Took(Some(5)));
     assert_eq!(p.heard().master, vec![1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0]);
     assert_eq!(p.pending.len(), 1, "the first chunk is passed and given back");
     assert_eq!(rings.spent.slots(), 1, "given back to the render ahead");
@@ -167,23 +171,23 @@ fn a_block_plays_the_chunks_for_where_it_is() {
 #[test]
 fn a_chunk_for_elsewhere_starts_a_new_run() {
     let (mut p, mut rings, _, _) = player(4);
-    let _ = p.window(0.0, 4);
+    let _ = p.window(0.0, 4, None);
     let generation = p.generation();
     let _ = rings.filled.push(chunk(generation.wrapping_sub(1), 0, 4, 4, 9.0));
     let mut far = chunk(generation, 0, 4, 4, 7.0);
     far.start = 50_000.0;
     let _ = rings.filled.push(far);
-    assert_eq!(p.window(4.0, 4), Heard::Elsewhere);
+    assert_eq!(p.window(4.0, 4, None), Heard::Elsewhere);
     assert_eq!(p.generation(), generation, "the caller starts it");
 
     let (mut p, mut rings, _, _) = player(4);
-    let _ = p.window(0.0, 4);
+    let _ = p.window(0.0, 4, None);
     let generation = p.generation();
     let _ = rings.filled.push(chunk(generation, 0, 4, 2, 1.0));
     let mut far = chunk(generation, 0, 6, 2, 7.0);
     far.start = 50_000.0;
     let _ = rings.filled.push(far);
-    assert_eq!(p.window(4.0, 4), Heard::Took(Some(5)));
+    assert_eq!(p.window(4.0, 4, None), Heard::Took(Some(5)));
     assert_eq!(p.heard().master, vec![1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
     assert_ne!(p.generation(), generation, "a new run from frame 6");
     let prime = p.prime.expect("its start waits to be handed over");
@@ -258,7 +262,7 @@ fn a_block_allocates_nothing() {
     let _ = rings.filled.push(chunk(g, 1, 512, 512, 3.0));
     architect::rt::assert_no_alloc(|| {
         for b in 0..8 {
-            p.window((b * 128) as f64, 128);
+            p.window((b * 128) as f64, 128, None);
         }
     });
 }
@@ -286,7 +290,7 @@ fn a_block_with_lanes_allocates_nothing() {
     let _ = rings.filled.push(with_lanes(1, 512, 256, 3.0));
     architect::rt::assert_no_alloc(|| {
         for b in 0..8 {
-            p.window((b * 128) as f64, 128);
+            p.window((b * 128) as f64, 128, None);
         }
     });
     assert_eq!(p.heard().lane(2, false).map(<[f32]>::len), Some(256), "the bus lane, the block long");
@@ -326,7 +330,7 @@ fn played_ahead(offset: &Arc<AtomicU64>) -> (Player, AheadThread, Arc<Counters>)
     let (control, counters) = (Arc::new(Control::default()), Arc::new(Counters::default()));
     let (mut p, rings) = Player::new(control.clone(), counters.clone(), 128, 16);
     let thread = AheadThread::start(Box::new(Ramp(offset.clone())), rings, control, counters.clone(), Prefs::at(48_000), 48_000, Box::new(|| {}));
-    assert_eq!(p.window(0.0, 128), Heard::Took(None), "a run's first block: nothing yet");
+    assert_eq!(p.window(0.0, 128, None), Heard::Took(None), "a run's first block: nothing yet");
     (p, thread, counters)
 }
 
@@ -338,7 +342,7 @@ fn the_thread_renders_ahead_and_every_block_hears_its_own_frames() {
     let (mut p, _thread, counters) = played_ahead(&offset);
     for b in 1..200usize {
         wait_until(|| p.ready(128));
-        assert_eq!(p.window((b * 128) as f64, 128), Heard::Took(Some(1)));
+        assert_eq!(p.window((b * 128) as f64, 128, None), Heard::Took(Some(1)));
         let left: Vec<f32> = p.heard().master.iter().step_by(2).copied().collect();
         assert!(left.iter().enumerate().all(|(k, s)| *s == (b * 128 + k) as f32), "block {b}: {:?}", &left[..4]);
     }
@@ -364,7 +368,7 @@ fn an_edit_ahead_is_heard_from_its_cut_without_a_gap() {
             wait_until(|| count(&counters.rewinds) == 1);
         }
         wait_until(|| p.ready(128));
-        p.window((b * 128) as f64, 128);
+        p.window((b * 128) as f64, 128, None);
         heard.extend(p.heard().master.iter().step_by(2).enumerate().map(|(k, s)| s - (b * 128 + k) as f32));
     }
     assert!(heard.iter().all(|d| (0.0..=1_000.0).contains(d)), "only the song, old or new: no gap");
@@ -377,4 +381,27 @@ fn an_edit_ahead_is_heard_from_its_cut_without_a_gap() {
     assert!(first_new > edit && first_new <= edit + 128 + guard + fade + 1, "heard a guard past the edit ({} frames)", first_new - edit);
     assert_eq!(count(&counters.rewinds), 1);
     assert_eq!((count(&counters.underruns), count(&counters.stale_frames)), (0, 0), "waited for, never stale");
+}
+
+/// The transport wraps a loop on its end exactly, mid-block: a block that
+/// takes the loop's end and then its start, from two chunks, is one run,
+/// heard in order.
+#[test]
+fn a_block_across_the_loops_end_plays_on_round_it() {
+    let (mut p, mut rings, _, counters) = player(4);
+    let wrap = Some(Wrap { start: 100.0, end: 200.0 });
+    p.restart(160.0, 128, 0);
+    let g = p.generation();
+    // 40 frames to the loop's end, then its start on.
+    let mut end = chunk(g, 0, 0, 40, 1.0);
+    end.start = 160.0;
+    let mut round = chunk(g, 0, 40, 200, 2.0);
+    round.start = 100.0;
+    let _ = rings.filled.push(end);
+    let _ = rings.filled.push(round);
+    assert_eq!(p.window(160.0, 128, wrap), Heard::Took(Some(5)));
+    let left: Vec<f32> = p.heard().master.iter().step_by(2).copied().collect();
+    assert!(left[..40].iter().all(|s| *s == 1.0) && left[40..].iter().all(|s| *s == 2.0));
+    assert_eq!(count(&counters.restarts), 1, "the restart that began it, no other");
+    assert_eq!(p.window(Wrap::advanced(wrap, 160.0, 128), 128, wrap), Heard::Took(Some(5)), "and on from round the loop");
 }
