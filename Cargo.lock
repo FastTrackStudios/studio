@@ -8241,6 +8241,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting-item-player"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "dmx",
+ "dmx-encode",
+ "fixture",
+ "item",
+ "light-fixture",
+ "light-show",
+ "lighting-data",
+ "lighting-item",
+ "patch",
+ "processor",
+ "processor-conformance",
+ "show",
+ "show-cook",
+ "show-player",
+ "tempo-map",
+ "time 0.1.0",
+ "timebase",
+ "track",
+ "transport",
+]
+
+[[package]]
 name = "limiter"
 version = "0.1.0"
 dependencies = [
@@ -14928,10 +14954,12 @@ dependencies = [
  "delay-engine",
  "divan",
  "dmx",
+ "dmx-encode",
  "drum-trigger-engine",
  "effect-slot",
  "eq",
  "eq-engine",
+ "fixture",
  "fx-chain",
  "gate",
  "gate-engine",
@@ -14939,7 +14967,10 @@ dependencies = [
  "graph-engine",
  "hound",
  "item",
+ "light-show",
  "lighting-item",
+ "lighting-item-document",
+ "lighting-item-player",
  "limiter",
  "limiter-engine",
  "media",
@@ -14980,6 +15011,8 @@ dependencies = [
  "serde_json",
  "session-history",
  "show",
+ "show-cook",
+ "show-player",
  "signal",
  "signal-dsp",
  "signal-engine",

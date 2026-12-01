@@ -55,6 +55,8 @@ use metronome::Metronome;
 use midi::Midi;
 use midi_item_document::MidiItemDocument;
 use midi_item_player::MidiItems;
+use lighting_item_document::LightingItemDocument;
+use lighting_item_player::{LightingItems, LightingSource};
 use video::Video;
 use offline_device::OfflineDevice;
 use processor::Format;
@@ -147,11 +149,16 @@ pub fn action_schema() -> schemars::Schema {
 /// Every kind of item the engine plays, each with its parts. A kind with a
 /// document part and no player fails the assembly's test.
 ///
-/// Not registered yet, each for want of what plays it: video (a decoder
-/// service: what its player must be is in `video-item`'s crate docs) and
-/// lighting cues (the show engine: `lighting-item`'s). The graph already
-/// routes what each would produce.
+/// Not registered yet, for want of what plays it: video (a decoder
+/// service: what its player must be is in `video-item`'s crate docs). The
+/// graph already routes what it would produce.
 pub fn kinds(media: &MediaStoreRef, rate: SampleRate) -> ItemKinds {
+    kinds_with(media, rate, &LightingSource::default())
+}
+
+/// [`kinds`], the lighting players finding what they play against in
+/// `lighting` (the engine sets it from the project before they follow).
+pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource) -> ItemKinds {
     ItemKinds::default()
         .with_document(AudioItemDocument)
         .with_player(AudioItems {
@@ -160,6 +167,12 @@ pub fn kinds(media: &MediaStoreRef, rate: SampleRate) -> ItemKinds {
         })
         .with_document(MidiItemDocument)
         .with_player(MidiItems { rate })
+        .with_document(LightingItemDocument)
+        .with_player(LightingItems {
+            rate,
+            hz: show_player::DEFAULT_RATE_HZ,
+            source: lighting.clone(),
+        })
 }
 
 /// Everything the engine is made of, as the contracts' handles.
@@ -202,6 +215,9 @@ struct Mix {
     master: TrackFaderController,
     faders: BTreeMap<TrackId, TrackFaderController>,
     players: BTreeMap<(TrackId, &'static str), Box<dyn ItemPlayer>>,
+    /// What lighting items play against (the patch, fixture types, the
+    /// show's cue lists), set from the project before players follow.
+    lighting: LightingSource,
     /// The rate the click instrument is made for.
     rate: SampleRate,
     /// Every effect slot in the graph, by slot.
@@ -366,9 +382,11 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     }
 
     let media: MediaStoreRef = Arc::new(Traced(media_store::FileStore::new(config.rate)));
+    let lighting = LightingSource::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
-        kinds: kinds(&media, config.rate),
+        kinds: kinds_with(&media, config.rate, &lighting),
+        lighting,
         applied: project_graph::fixed(),
         nodes,
         master,
@@ -488,6 +506,10 @@ impl Mix {
             tempo: &project.tempo,
             timebases: &project.timebases,
         };
+        if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
+            let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, light_show::profile::Profile::default());
+            self.lighting.set(stage, &project.show.lists);
+        }
         for ((id, kind), player) in &self.players {
             let muted = plays
                 .iter()

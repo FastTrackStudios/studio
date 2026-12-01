@@ -1,0 +1,252 @@
+//! Lighting items through the engine: a project's lighting item (two lanes,
+//! a few clips of the show's cues) reaches the lighting outlet through the
+//! real graph as the DMX frames `lighting-item`'s pure function predicts,
+//! and an edit to a clip shows from the next frame.
+
+use std::collections::{BTreeMap, HashMap};
+
+use dmx::{Dmx, Universe};
+use dmx_encode::{PatchTable, encode_values};
+use fixture::{Attribute, ChanId, ChannelMap, ColorChannel, Fixture, FixtureLibrary, FixtureType};
+use item::{ItemId, KindPlayer};
+use lighting_item::{Clip, ClipContent, ClipId, Contribution, Edit, Lane, LaneId, LightingItem, Target};
+use lighting_item_player::{LightingItems, LightingSource};
+use patch::{DmxAddress, Group, Patched};
+use processor::Format;
+use project::{Parts, ProjectState};
+use project_graph::{Makes, Plays, Role};
+use show::{CueId, CueListId, ShowDocument};
+use show_cook::Stage;
+use time::{Block, SampleRate, Samples};
+use track::{Track, TrackId};
+use transport::{TransportAction, TransportState};
+
+const RATE: SampleRate = SampleRate::constant(48_000);
+const HZ: u32 = show_player::DEFAULT_RATE_HZ;
+
+/// A four-channel par: level, red, green, blue.
+fn par() -> FixtureType {
+    let colour = |offset, channel| (offset, Attribute::ColorAdd { channel });
+    FixtureType::new(
+        "Par",
+        "4ch",
+        ChannelMap::new(
+            4,
+            vec![(0, Attribute::Dimmer), colour(1, ColorChannel::Red), colour(2, ColorChannel::Green), colour(3, ColorChannel::Blue)],
+        ),
+    )
+}
+
+fn cue_values(cue: CueId) -> Vec<(Attribute, f32)> {
+    let colour = if cue == CueId(1) { ColorChannel::Red } else { ColorChannel::Blue };
+    vec![(Attribute::Dimmer, 1.0), (Attribute::ColorAdd { channel: colour }, 1.0)]
+}
+
+/// The show: cue 1 red, cue 2 blue, on all four pars.
+fn show() -> ShowDocument {
+    let cue = |id: u64| light_show::Cue {
+        name: format!("cue {id}"),
+        values: (1..=4)
+            .flat_map(|chan| cue_values(CueId(id)).into_iter().map(move |(attr, value)| light_show::CueValue { chan, attr, value }))
+            .collect(),
+        ..light_show::Cue::default()
+    };
+    let list = light_show::CueList {
+        name: "song".into(),
+        cues: vec![cue(1), cue(2)],
+        ..light_show::CueList::default()
+    };
+    ShowDocument {
+        lists: vec![light_show::contract::list_to_contract(&list, CueListId(1), 1)],
+        ..ShowDocument::default()
+    }
+}
+
+/// Two lanes, Left and Right: red on Left fading in over two beats, blue on
+/// Right at half from beat 4, fading out over its last four.
+fn lights() -> LightingItem {
+    let (left, right) = (LaneId(1), LaneId(2));
+    let mut item = LightingItem {
+        lanes: vec![
+            Lane {
+                target: Some(Target::Group("Left".into())),
+                ..Lane::new(left, "Left")
+            },
+            Lane {
+                target: Some(Target::Group("Right".into())),
+                ..Lane::new(right, "Right")
+            },
+        ],
+        clips: BTreeMap::new(),
+    };
+    let cue = |id| ClipContent::Cue {
+        list: CueListId(1),
+        cue: CueId(id),
+    };
+    for clip in [
+        Clip {
+            fade_in: 2.0,
+            ..Clip::new(ClipId(1), left, 0.0, 8.0, cue(1))
+        },
+        Clip {
+            intensity: 0.5,
+            fade_out: 4.0,
+            ..Clip::new(ClipId(2), right, 4.0, 8.0, cue(2))
+        },
+    ] {
+        item = item.apply(&Edit::AddClip { clip }).unwrap();
+    }
+    item
+}
+
+fn project_of(item: &LightingItem) -> ProjectState {
+    let (fixtures, refused) = FixtureLibrary::from_types([par()]);
+    assert!(refused.is_empty());
+    let pars = (1..=4_u16).map(|chan| Patched {
+        addresses: vec![DmxAddress {
+            universe: 1,
+            start_channel: 1 + 4 * (chan - 1),
+        }],
+        ..Patched::new(Fixture {
+            chan: u32::from(chan),
+            fixture_type: "Par".into(),
+            mode: "4ch".into(),
+            name: String::new(),
+        })
+    });
+    let groups = [
+        Group {
+            name: "Left".into(),
+            chans: vec![1, 2],
+        },
+        Group {
+            name: "Right".into(),
+            chans: vec![3, 4],
+        },
+    ];
+    ProjectState::from(Parts {
+        tracks: vec![Track::new(TrackId(1), "Lights").into()],
+        items: vec![item.item(ItemId(1), TrackId(1), 1.0, 8.0)],
+        fixtures,
+        patch: patch::Patch::from_parts("", pars, groups, []),
+        show: show(),
+        ..Parts::default()
+    })
+}
+
+/// What the pure function predicts for frame `k`: the item's contributions
+/// at the frame's last sample, each cue's values on its lane's group (the
+/// dimmer at the clip's level), over the rest values, encoded.
+fn predicted(project: &ProjectState, k: u64) -> [u8; 512] {
+    let item = project.items.get(ItemId(1)).unwrap();
+    let read = LightingItem::from_data(&item.data).unwrap();
+    let shows = show_player::frame_start(k + 1, RATE.hz(), HZ) - 1;
+    let at = RATE.seconds(Samples(shows as i64));
+    let contributions: Vec<Contribution> = read.contributions(item, at, &project.tempo, &|_| None);
+    let table = PatchTable::from_patch(&project.patch, &project.fixtures);
+    let mut values: HashMap<(ChanId, Attribute), f32> = table.defaults();
+    for c in &contributions {
+        let ClipContent::Cue { cue, .. } = c.content else { panic!("cues only") };
+        let Some(Target::Group(name)) = &c.target else { panic!("every lane has a group") };
+        let on = &project.patch.groups().iter().find(|g| &g.name == name).unwrap().chans;
+        for chan in on {
+            for (attr, value) in cue_values(cue) {
+                let value = if attr == Attribute::Dimmer { value * c.level as f32 } else { value };
+                values.insert((*chan, attr), value);
+            }
+        }
+    }
+    let mut universe = Universe::new(1);
+    for (u, channel, level) in encode_values(&table, &values) {
+        if u == 1 {
+            universe.levels[usize::from(channel)] = level;
+        }
+    }
+    universe.levels
+}
+
+fn start(k: u64) -> u64 {
+    show_player::frame_start(k, RATE.hz(), HZ)
+}
+
+#[test]
+fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
+    let project = project_of(&lights());
+    let source = LightingSource::default();
+    let part = LightingItems { rate: RATE, hz: HZ, source: source.clone() };
+    let plays = [Plays {
+        kind: part.kind(),
+        outputs: part.outputs(),
+    }];
+    let described = project_graph::describe(&project, &Makes::players(&plays));
+    assert!(described.has_node(&Role::LightingOutlet), "a track holding lighting items has the lighting outlet");
+
+    // The transport, the player and the outlet, and what joins them.
+    let format = Format {
+        max_frames: 256,
+        channels: 2,
+        events: 64,
+    };
+    let (mut graph, mut real_time) = graph_engine::graph(format, 8);
+    let (transport, transport_processor) = transport_engine::transport(TransportState::new(RATE, 120.0));
+    let (processor, player) = part.player();
+    let mut nodes = BTreeMap::new();
+    nodes.insert(Role::Transport, graph.add(transport_processor).unwrap());
+    nodes.insert(Role::Player { track: TrackId(1), kind: lighting_item::KIND }, graph.add_boxed(processor).unwrap());
+    nodes.insert(Role::LightingOutlet, graph.add_outlet::<Dmx>().unwrap());
+    for connection in described.connections() {
+        if let (Some(from), Some(to)) = (nodes.get(&connection.from), nodes.get(&connection.to)) {
+            graph.connect(*from, connection.output, *to, connection.input).unwrap();
+        }
+    }
+    graph.commit().unwrap();
+    // As the engine does on every change: what items play against, then the items.
+    let follow = |project: &ProjectState| {
+        source.set(Stage::from_project(&project.patch, &project.fixtures, light_show::profile::Profile::default()), &project.show.lists);
+        let items: Vec<&item::Item> = project.items.on(TrackId(1)).collect();
+        player.follow(
+            &items,
+            &item::Song {
+                tempo: &project.tempo,
+                timebases: &project.timebases,
+            },
+        );
+    };
+    follow(&project);
+    transport.execute(TransportAction::Play).unwrap();
+
+    let outlet = nodes[&Role::LightingOutlet];
+    let mut universe = Universe::new(1);
+    let mut block = Block::new(0, 256, RATE);
+    let mut k = 0;
+    let mut edited: Option<(ProjectState, u64)> = None;
+    while k < 400 {
+        real_time.process(&block).unwrap();
+        let out = real_time.output::<Dmx>(outlet, 0).expect("the outlet's output");
+        let events: Vec<_> = out.iter().copied().collect();
+        // Every frame that starts in this block, checked once its events are in.
+        while start(k) < block.end() {
+            for event in events.iter().filter(|e| block.start + u64::from(e.offset) <= start(k)) {
+                universe.levels[usize::from(event.channel)] = event.level;
+            }
+            let want = match &edited {
+                Some((after, from)) if k >= *from => predicted(after, k),
+                _ => predicted(&project, k),
+            };
+            assert_eq!(universe.levels, want, "frame {k}");
+            k += 1;
+        }
+        for event in &events {
+            universe.levels[usize::from(event.channel)] = event.level;
+        }
+        block = block.next();
+        // At 4.5 s, the blue at full instead of half: from the next frame.
+        if edited.is_none() && block.start >= 216_000 {
+            let after = project_of(&lights().apply(&Edit::SetClipIntensity { clip: ClipId(2), intensity: 1.0 }).unwrap());
+            follow(&after);
+            // The next block sends the frame under the playhead at once; the
+            // frame after it is the first wholly edited one.
+            edited = Some((after, k));
+        }
+    }
+}
