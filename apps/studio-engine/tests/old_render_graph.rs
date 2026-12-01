@@ -1,4 +1,4 @@
-//! Old Studio's render graph tests (16), ported: `6985ad98f`
+//! Old Studio's render graph tests (16; `schedule.rs`' one moved to graph-engine), ported: `6985ad98f`
 //! `crates/studio-engine/daw/standalone/src/audio_engine/render/`
 //! `graph.rs` (7: `key_tests` 1, `tests` 6), `part.rs` (5),
 //! `snapshot.rs` (2), `schedule.rs` (1) and `print.rs` (1). The routing
@@ -26,11 +26,11 @@
 //!   render service's song key (`render::SongNow::key`): a listen of
 //!   nothing changed is replayed, one after a change is rendered. The old
 //!   test's five checks are made on that key through the engine.
-//! - **Depths, the feed, the parallel scheduler's cells** belong to
-//!   rendering on several threads and rendering ahead, neither built: the
-//!   graph renders one node at a time in `graph_engine`'s order, and
-//!   `features/engine/render-ahead` holds only the setting. Those tests are
-//!   ignored, their scenarios in their doc comments.
+//! - **Depths and the cells** are rendering on several threads': a
+//!   track's depth is `graph_engine::depths_of`'s rule (the graph's nodes
+//!   are run side by side on it), and the cells' promise is tested in
+//!   graph-engine (`tests/workers.rs`).
+//! - **The feed** belongs to rendering ahead.
 
 use std::collections::BTreeSet;
 
@@ -129,11 +129,24 @@ fn a_key_feeds_what_it_keys() {
 /// track's depth (0 for one nothing feeds, else one past the deepest
 /// track feeding it: a child into its folder, a send's source) is
 /// `[1, 0, 0, 1, 0, 1, 1, 2]`. The tracks of one depth were rendered side
-/// by side.
+/// by side; the new engine's nodes are, on `graph_engine::depths_of`'s
+/// depths, the rule run here on the old tracks.
 #[test]
-#[ignore = "not built: rendering on several threads (no depths: graph_engine runs one node at a time in its order, and works out no depth)"]
 fn a_track_is_one_deeper_than_the_deepest_track_feeding_it() {
-    unimplemented!("each track's depth in the routing graph: [1, 0, 0, 1, 0, 1, 1, 2] over the live-bus shape");
+    let (parents, sends) = live_bus();
+    // What feeds a track: its children, and the tracks sending to it.
+    let fed = |track: usize| -> Vec<usize> {
+        let children = (0..parents.len()).filter(|child| parents[*child] == Some(track));
+        let senders = (0..sends.len()).filter(|from| sends[*from].contains(&track));
+        children.chain(senders).collect()
+    };
+    let order = [1, 2, 4, 0, 3, 5, 6, 7];
+    let depths = graph_engine::depths_of(order.iter().map(|track| (*track, fed(*track))));
+    let mut by_track = vec![0; parents.len()];
+    for (track, depth) in order.into_iter().zip(depths) {
+        by_track[track] = depth;
+    }
+    assert_eq!(by_track, [1, 0, 0, 1, 0, 1, 1, 2]);
 }
 
 /// The live-bus shape: stems inside instrument folders with their parent
@@ -311,16 +324,14 @@ fn a_step_takes_the_tempo_of_the_last_point_at_its_moment() {
 
 // ── schedule.rs ─────────────────────────────────────────────────────────
 
-/// Old `cells_hand_out_one_index_each`: the parallel scheduler's `Cells`
-/// (per-index access to one buffer from several threads, each index
-/// reached by one thread at a time): over [1, 2, 3], index 1 plus 10 reads
-/// 12, and it holds 3. An internal of the scheduler that rendered a
-/// block's tracks on several threads; what it protected is that render.
-#[test]
-#[ignore = "not built: rendering on several threads (graph_engine runs one node at a time; there is no scheduler handing tracks' buffers to threads)"]
-fn cells_hand_out_one_index_each() {
-    unimplemented!("a render of one block's tracks on several threads, each track's buffers reached by one thread at a time");
-}
+// Old `cells_hand_out_one_index_each`: the parallel scheduler's `Cells`
+// (per-index access to one buffer from several threads, each index reached
+// by one thread at a time): over [1, 2, 3], index 1 plus 10 reads 12, and
+// it holds 3. An internal of the scheduler; what it protected, each
+// processor's buffers reached by one thread at a time, is graph-engine's
+// now, and tested there: `graph-engine/tests/workers.rs`,
+// `each_processor_runs_once_a_block_on_one_thread_at_a_time` (and the
+// pool's `every_step_of_every_job_runs_once`).
 
 // ── print.rs ────────────────────────────────────────────────────────────
 

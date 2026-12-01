@@ -428,6 +428,12 @@ impl Song {
     /// An offline engine, `block` frames a block, hosting `host`'s plug-ins,
     /// its media in a fresh temp folder named for `name`.
     pub fn new(name: &str, block: u32, host: Option<&Arc<InProcess>>) -> Song {
+        Song::on_workers(name, block, host, None)
+    }
+
+    /// [`new`](Self::new), the graph on `workers` threads beside the
+    /// real-time one (`None`: as many as suit the machine).
+    pub fn on_workers(name: &str, block: u32, host: Option<&Arc<InProcess>>, workers: Option<usize>) -> Song {
         let folder = std::env::temp_dir().join(format!("studio-engine-old-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
@@ -435,6 +441,7 @@ impl Song {
             Config {
                 output: Output::Offline,
                 block_frames: block,
+                workers,
                 ..Config::default()
             },
             host.map(InProcess::hosting),

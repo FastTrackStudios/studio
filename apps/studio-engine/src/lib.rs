@@ -138,6 +138,12 @@ pub struct Config {
     pub capacity: usize,
     /// Where the lighting goes.
     pub dmx: DmxOutput,
+    /// Threads the graph's independent processors run on beside the
+    /// real-time one (`graph_engine::graph_with_workers`): `None` as many
+    /// as suit the machine (`graph_engine::workers_for_this_machine`),
+    /// `Some(0)` everything on the real-time thread. The sound is the same
+    /// either way, bit for bit.
+    pub workers: Option<usize>,
 }
 
 impl Default for Config {
@@ -152,6 +158,7 @@ impl Default for Config {
             bpm: 120.0,
             capacity: 512,
             dmx: DmxOutput::Off,
+            workers: None,
         }
     }
 }
@@ -293,6 +300,8 @@ pub struct Engine {
     /// Where relative media is found now, for the copies.
     media_folder: Arc<Mutex<String>>,
     pub config: Config,
+    /// How many workers the graph runs on beside the real-time thread.
+    workers: usize,
     mix: Arc<Mutex<Mix>>,
     /// Every strip's levels, as readers read them.
     meters: Meters,
@@ -644,7 +653,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         channels: config.channels,
         events: 64,
     };
-    let (mut graph, mut player) = graph_engine::graph(format, config.capacity);
+    let workers = config.workers.unwrap_or_else(graph_engine::workers_for_this_machine);
+    let (mut graph, mut player) = graph_engine::graph_with_workers(format, config.capacity, workers);
     let (transport, transport_processor) = transport_engine::transport(TransportState::new(config.rate, config.bpm));
     let (master, master_processor) = StripFader::new(
         strip_fader::Settings {
@@ -831,6 +841,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         peak_builder,
         streaming,
         config,
+        workers,
         mix,
         meters,
         device: warmed(device),
@@ -3073,6 +3084,13 @@ impl Engine {
 
     /// What every effect slot in the graph is: playing (its processor's
     /// name and latency) or unavailable (and why), in slot order.
+    /// How many workers the graph runs its independent processors on
+    /// beside the real-time thread (`Config::workers`, or the machine's).
+    #[must_use]
+    pub const fn workers(&self) -> usize {
+        self.workers
+    }
+
     /// How many blocks this engine's effects have slept through, all told
     /// (`effect_slot`'s sleep).
     pub fn effects_slept(&self) -> u64 {
