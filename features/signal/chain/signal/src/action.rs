@@ -267,6 +267,12 @@ pub enum SignalError {
     SendExists { layer: String, to: String },
     #[error("there's already a preset {id}")]
     PresetExists { id: String },
+    /// A factory preset: shipped with the app, kept as it is.
+    #[error("{id} is a factory preset: save a copy to change it")]
+    FactoryPreset { id: String },
+    /// The library's files couldn't be read or written.
+    #[error("the preset library: {why}")]
+    PresetFiles { why: String },
     #[error("place {to} is past the end ({count})")]
     OutOfRange { to: u32, count: u32 },
     #[error("{name:?} can't be a name: empty, or holding '|'")]

@@ -1,0 +1,112 @@
+//! The preset library, served: every `presets.*` name runs; a block saved
+//! from a track's chain is a file in the library's folder, and loading it
+//! back is one step of the project, undone by one undo.
+
+use actions::{Action, ActionError, CATALOG, Refusal, Request};
+use project::{HistoryAction, Project as _, ProjectAction};
+use serde_json::{Value, json};
+use studio_engine::{Config, Engine, EngineAction, Output};
+use track::{Track, TrackId};
+
+fn offline() -> Engine {
+    studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output always opens")
+}
+
+fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, Refusal> {
+    value["action"] = json!(name);
+    let body: action_call::Value = serde_json::from_value(value.clone()).expect("an object");
+    let action = Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}: {value}"));
+    engine.run(Request {
+        by: session::Author::LOCAL,
+        action,
+    })
+}
+
+/// A track with an EQ (block 7, gain 3) on its chain, the library in `dir`.
+fn engine(dir: &std::path::Path) -> Engine {
+    let engine = offline();
+    engine.open_library(&studio_config::Config {
+        songs: dir.join("Songs"),
+        setlists: dir.join("Setlists"),
+        presets: dir.join("Presets"),
+        factory_presets: Some(dir.join("Factory")),
+        device_settings: None,
+        person: None,
+        file: None,
+    });
+    run(&engine, "track.add_track", json!({"track": Track::new(TrackId(1), "Kick")})).unwrap();
+    let eq = signal::Block::signal("7", "eq");
+    run(&engine, "effects.add_block", json!({"owner": {"track": 1}, "layer": "Main", "block": eq})).unwrap();
+    gain(&engine, 3.0);
+    engine
+}
+
+fn gain(engine: &Engine, value: f64) {
+    run(&engine, "effects.set_block_parameter", json!({"owner": {"track": 1}, "layer": "Main", "block": "7", "parameter": "gain", "value": value}))
+        .unwrap();
+}
+
+fn gain_now(engine: &Engine) -> f64 {
+    let state = engine.project.state();
+    state.effects.chain(fx_chain::Chain::Track(TrackId(1))).and_then(|c| c.layer("Main")).and_then(|l| l.block("7")).map(|b| b.params["gain"]).unwrap()
+}
+
+#[test]
+fn a_block_saved_is_a_file_and_loading_it_is_one_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    run(&engine, "presets.save_block_preset", json!({"id": "mine.eq", "name": "Bright", "owner": {"track": 1}, "layer": "Main", "block": "7"})).unwrap();
+    assert!(dir.path().join("Presets/Blocks/Bright.styx").is_file(), "the preset is a file in the library's folder");
+    gain(&engine, -6.0);
+    run(&engine, "presets.load_block_preset", json!({"id": "mine.eq", "owner": {"track": 1}, "layer": "Main", "block": "7"})).unwrap();
+    assert_eq!(gain_now(&engine), 3.0, "loaded");
+    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).unwrap();
+    assert_eq!(gain_now(&engine), -6.0, "one undo takes the load back");
+}
+
+#[test]
+fn every_presets_name_is_served() {
+    let names: Vec<String> = CATALOG.iter().filter(|e| e.name.contract == "presets").map(|e| e.name.to_string()).collect();
+    assert_eq!(names.len(), 10);
+    let mut problems = Vec::new();
+    for name in &names {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = engine(dir.path());
+        let owner = json!({"track": 1});
+        for (id, level) in [("b", "save_block_preset"), ("m", "save_layer_preset"), ("c", "save_chain_preset")] {
+            run(&engine, &format!("presets.{level}"), json!({"id": id, "name": id, "owner": owner, "layer": "Main", "block": "7"})).unwrap();
+        }
+        let value = match name.as_str() {
+            "presets.save_block_preset" => json!({"id": "x", "name": "X", "owner": owner, "layer": "Main", "block": "7"}),
+            "presets.save_module_preset" => {
+                run(&engine, "effects.create_module", json!({"owner": owner, "layer": "Main", "module": "tone", "name": "Tone", "blocks": ["7"]})).expect("a module");
+                json!({"id": "x", "name": "X", "owner": owner, "layer": "Main", "module": "tone"})
+            }
+            "presets.save_layer_preset" => json!({"id": "x", "name": "X", "owner": owner, "layer": "Main"}),
+            "presets.save_chain_preset" => json!({"id": "x", "name": "X", "owner": owner}),
+            "presets.load_block_preset" => json!({"id": "b", "owner": owner, "layer": "Main", "block": "7"}),
+            "presets.load_module_preset" => json!({"id": "nope", "owner": owner, "layer": "Main", "module": "again"}),
+            "presets.load_layer_preset" => json!({"id": "m", "owner": owner, "layer": "Main"}),
+            "presets.load_chain_preset" => json!({"id": "c", "owner": owner}),
+            "presets.rename_preset" => json!({"id": "b", "name": "Renamed"}),
+            "presets.delete_preset" => json!({"id": "b"}),
+            other => {
+                problems.push(format!("{other}: no sample: serve it and give it one"));
+                continue;
+            }
+        };
+        match run(&engine, name, value) {
+            Err(Refusal::Action(ActionError::NotServed { .. })) => problems.push(format!("{name}: not served")),
+            // A module that isn't there is the contract's refusal: served.
+            Err(Refusal::Presets(_)) if name.contains("module") => {}
+            Err(why) => problems.push(format!("{name}: {why:?}")),
+            Ok(_) => {}
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}

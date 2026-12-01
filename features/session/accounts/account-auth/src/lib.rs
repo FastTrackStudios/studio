@@ -19,6 +19,10 @@
 //!
 //! Tested against a fake account server in the tests only: nothing about
 //! anyone goes to the real one from a test.
+//!
+//! Empty on Apple Silicon Macs until `auth-client`'s tree builds there
+//! (the crate's manifest says why).
+#![cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 

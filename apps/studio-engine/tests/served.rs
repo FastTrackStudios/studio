@@ -63,9 +63,8 @@ fn proved(by: &str) -> bool {
 /// its full name where its contract's others are served), and the engine
 /// each waits on.
 const WAITS_ON: &[(&str, &str)] = &[
-    ("presets", "a preset library (signal presets, the user's)"),
     // An offline render exists; a block's analysis needs the block in the project.
-    ("analysis", "signal chains in the project (the fx-chain → signal swap)"),
+    ("analysis", "a block's offline analysis (signal-dsp's offline renderer)"),
     // The editing engine serves the rest of edit and edit_read; these wait
     // (editing_engine::WAITING says each one's reason).
     ("edit.plan", "the written part in an edit group (the editing engine's planner, fills, grid zones, reviews)"),
@@ -96,10 +95,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("transport_link", "a transport link (clock in and out)"),
     ("midi_device", "device hosts (MIDI devices, control surfaces)"),
     ("control_surface", "device hosts (MIDI devices, control surfaces)"),
-    ("key_bindings", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
-    ("transport_preferences", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
-    ("render_ahead", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
-    ("audio_output", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
     ("plugin_host", "the plug-in host (scan, list, reload)"),
     ("plugin_query", "the plug-in host (scan, list, reload)"),
     ("video_capture", "a video capture device"),
@@ -110,12 +105,7 @@ const WAITS_ON: &[(&str, &str)] = &[
     // perform.* is the way in.
     ("set_playback", "a set player (the setlist's)"),
     ("recorder", "the recorder"),
-    ("jobs", "a jobs board"),
     ("project_export", "an .RPP writer"),
-    ("read.get_chart", "a chart reader (chord-chart parsing)"),
-    ("read.get_chart_at", "a chart reader (chord-chart parsing)"),
-    ("read.get_performance", "a performance meter (the engine's load and audio health)"),
-    ("read.get_audio_health", "a performance meter (the engine's load and audio health)"),
 ];
 
 /// The engine an action waits on: its own name's entry, else its contract's.

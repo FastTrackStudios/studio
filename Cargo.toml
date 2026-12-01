@@ -59,6 +59,7 @@ carrier-fake = { path = "features/session/carriers/carrier-fake" }
 changes = { path = "features/control/changes/changes" }
 changes-conformance = { path = "features/control/changes/changes-conformance" }
 changes-fake = { path = "features/control/changes/changes-fake" }
+chart-reader = { path = "features/music/chord-charts/chart-reader" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
@@ -76,6 +77,10 @@ delay = { path = "features/dsp/delay/delay" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
+device-settings = { path = "features/engine/device-settings/device-settings" }
+device-settings-conformance = { path = "features/engine/device-settings/device-settings-conformance" }
+device-settings-fake = { path = "features/engine/device-settings/device-settings-fake" }
+device-settings-file = { path = "features/engine/device-settings/device-settings-file" }
 dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
 dmx-encode = { path = "features/lighting/dmx-out/dmx-encode" }
@@ -101,6 +106,7 @@ editing-fake = { path = "features/project/editing-tools/editing-fake" }
 effect-chains = { path = "features/project/fx-chain/effect-chains" }
 effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
+engine-readings = { path = "features/session/telemetry/engine-readings" }
 engraver = { path = "features/music/engraving/engraver" }
 eq = { path = "features/dsp/eq/eq" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
@@ -127,6 +133,7 @@ history-fake = { path = "features/project/history/history-fake" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
+job-board = { path = "features/engine/jobs/job-board" }
 jobs = { path = "features/engine/jobs/jobs" }
 jobs-conformance = { path = "features/engine/jobs/jobs-conformance" }
 jobs-fake = { path = "features/engine/jobs/jobs-fake" }
@@ -213,6 +220,7 @@ plugin-host-fake = { path = "features/engine/plugin-hosting/plugin-host-fake" }
 plugin-instance = { path = "features/instruments/shared/plugin-instance" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
 preset-browser = { path = "features/engine/plugin-hosting/preset-browser" }
+preset-library = { path = "features/signal/chain/preset-library" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 processor-conformance = { path = "foundation/processor-conformance" }
@@ -267,8 +275,10 @@ show-cook = { path = "features/lighting/shows/show-cook" }
 show-engine = { path = "features/lighting/shows/show-engine" }
 show-player = { path = "features/lighting/shows/show-player" }
 signal = { path = "features/signal/chain/signal" }
+signal-conformance = { path = "features/signal/chain/signal-conformance" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-engine = { path = "features/signal/chain/signal-engine" }
+signal-fake = { path = "features/signal/chain/signal-fake" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
 signal-support = { path = "features/signal/chain/signal-support" }

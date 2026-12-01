@@ -23,6 +23,10 @@ use crate::action::{Level, SignalError, check_block, check_name};
 use crate::block::Block;
 use crate::chain::{Chain, Layer, Module};
 
+/// Whose chain a preset is saved from or loaded into: the project's owner
+/// of a chain (a track's, its input's, an item's, the master's).
+pub type Owner = fx_chain::Chain;
+
 /// A preset's id: unique across every level. Chosen by whoever saves it
 /// (a UUID's text in old presets).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
@@ -89,37 +93,136 @@ pub enum PresetAction {
     SaveBlockPreset {
         id: PresetId,
         name: String,
+        owner: Owner,
         layer: String,
         block: String,
     },
     SaveModulePreset {
         id: PresetId,
         name: String,
+        owner: Owner,
         layer: String,
         module: String,
     },
-    SaveLayerPreset { id: PresetId, name: String, layer: String },
-    SaveChainPreset { id: PresetId, name: String },
+    SaveLayerPreset {
+        id: PresetId,
+        name: String,
+        owner: Owner,
+        layer: String,
+    },
+    SaveChainPreset { id: PresetId, name: String, owner: Owner },
     /// A block preset into an existing block.
-    LoadBlockPreset { id: PresetId, layer: String, block: String },
+    LoadBlockPreset {
+        id: PresetId,
+        owner: Owner,
+        layer: String,
+        block: String,
+    },
     /// A module preset as a new module `module` of `layer`, at place `at`
     /// among its blocks (the end when not given).
     LoadModulePreset {
         id: PresetId,
+        owner: Owner,
         layer: String,
         module: String,
         #[serde(default)]
         at: Option<u32>,
     },
     /// A layer preset into an existing layer.
-    LoadLayerPreset { id: PresetId, layer: String },
+    LoadLayerPreset { id: PresetId, owner: Owner, layer: String },
     /// A chain preset in place of the chain.
-    LoadChainPreset { id: PresetId },
+    LoadChainPreset { id: PresetId, owner: Owner },
     RenamePreset { id: PresetId, name: String },
     DeletePreset { id: PresetId },
 }
 
+impl PresetAction {
+    /// Whose chain it saves from or loads into; none for a rename or a delete.
+    #[must_use]
+    pub fn owner(&self) -> Option<Owner> {
+        match self {
+            PresetAction::SaveBlockPreset { owner, .. }
+            | PresetAction::SaveModulePreset { owner, .. }
+            | PresetAction::SaveLayerPreset { owner, .. }
+            | PresetAction::SaveChainPreset { owner, .. }
+            | PresetAction::LoadBlockPreset { owner, .. }
+            | PresetAction::LoadModulePreset { owner, .. }
+            | PresetAction::LoadLayerPreset { owner, .. }
+            | PresetAction::LoadChainPreset { owner, .. } => Some(*owner),
+            PresetAction::RenamePreset { .. } | PresetAction::DeletePreset { .. } => None,
+        }
+    }
+
+    /// Whether it changes the chain (a load) rather than the library.
+    #[must_use]
+    pub fn loads(&self) -> bool {
+        matches!(
+            self,
+            PresetAction::LoadBlockPreset { .. } | PresetAction::LoadModulePreset { .. } | PresetAction::LoadLayerPreset { .. } | PresetAction::LoadChainPreset { .. }
+        )
+    }
+}
+
+/// The preset library as a store keeps it: the factory's presets (shipped,
+/// read only) and the user's, and each action done to a chain and the
+/// library. `signal-fake` keeps it in memory; `preset-library` in folders.
+#[architect::service(fake)]
+pub trait PresetLibrary {
+    /// Every preset, the factory's and the user's.
+    fn presets(&self) -> Presets;
+
+    /// Do `action` against `chain` (the chain of the action's owner, or an
+    /// empty one for a rename or a delete): a save keeps a preset of it, a
+    /// load gives it back changed, a rename or a delete changes a user's
+    /// preset (a factory preset is refused). The chain after.
+    fn apply(&self, chain: Chain, action: PresetAction) -> Result<Chain, SignalError>;
+
+    /// Whether `id` is one of the factory's.
+    fn is_factory(&self, id: PresetId) -> bool;
+}
+
+impl PresetAction {
+    /// Refused when it would rename or delete one of `factory`'s presets:
+    /// a factory preset is kept as it was shipped.
+    ///
+    /// # Errors
+    ///
+    /// [`SignalError::FactoryPreset`].
+    pub fn check_factory(&self, factory: &Presets) -> Result<(), SignalError> {
+        match self {
+            PresetAction::RenamePreset { id, .. } | PresetAction::DeletePreset { id } if factory.level(id).is_some() => {
+                Err(SignalError::FactoryPreset { id: id.0.clone() })
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 impl Presets {
+    /// These (the factory's) and `user`'s together, these first: the
+    /// library a reader sees and an action is decided against.
+    #[must_use]
+    pub fn with(&self, user: &Presets) -> Presets {
+        let mut all = self.clone();
+        all.blocks.extend(user.blocks.iter().cloned());
+        all.modules.extend(user.modules.iter().cloned());
+        all.layers.extend(user.layers.iter().cloned());
+        all.chains.extend(user.chains.iter().cloned());
+        all
+    }
+
+    /// These without `factory`'s presets: the user's.
+    #[must_use]
+    pub fn without(&self, factory: &Presets) -> Presets {
+        let theirs = |id: &PresetId| factory.level(id).is_some();
+        Presets {
+            blocks: self.blocks.iter().filter(|p| !theirs(&p.id)).cloned().collect(),
+            modules: self.modules.iter().filter(|p| !theirs(&p.id)).cloned().collect(),
+            layers: self.layers.iter().filter(|p| !theirs(&p.id)).cloned().collect(),
+            chains: self.chains.iter().filter(|p| !theirs(&p.id)).cloned().collect(),
+        }
+    }
+
     /// Which level preset `id` is at, if it's here.
     #[must_use]
     pub fn level(&self, id: &PresetId) -> Option<Level> {
@@ -167,7 +270,7 @@ impl Presets {
         let mut presets = self.clone();
         let mut chain = chain.clone();
         match action {
-            PresetAction::SaveBlockPreset { id, name, layer, block } => {
+            PresetAction::SaveBlockPreset { id, name, layer, block, .. } => {
                 presets.fresh(id, name)?;
                 let saved = chain
                     .layer(layer)
@@ -183,7 +286,7 @@ impl Presets {
                     block: saved.clone(),
                 });
             }
-            PresetAction::SaveModulePreset { id, name, layer, module } => {
+            PresetAction::SaveModulePreset { id, name, layer, module, .. } => {
                 presets.fresh(id, name)?;
                 let from = chain.layer(layer).ok_or_else(|| SignalError::NoSuchLayer { layer: layer.clone() })?;
                 let saved = from.module(module).ok_or_else(|| SignalError::NoSuchModule {
@@ -197,7 +300,7 @@ impl Presets {
                     blocks: from.module_blocks(module).cloned().collect(),
                 });
             }
-            PresetAction::SaveLayerPreset { id, name, layer } => {
+            PresetAction::SaveLayerPreset { id, name, layer, .. } => {
                 presets.fresh(id, name)?;
                 let saved = chain.layer(layer).ok_or_else(|| SignalError::NoSuchLayer { layer: layer.clone() })?;
                 presets.layers.push(LayerPreset {
@@ -206,7 +309,7 @@ impl Presets {
                     layer: saved.clone(),
                 });
             }
-            PresetAction::SaveChainPreset { id, name } => {
+            PresetAction::SaveChainPreset { id, name, .. } => {
                 presets.fresh(id, name)?;
                 presets.chains.push(ChainPreset {
                     id: id.clone(),
@@ -214,7 +317,7 @@ impl Presets {
                     chain: chain.clone(),
                 });
             }
-            PresetAction::LoadBlockPreset { id, layer, block } => {
+            PresetAction::LoadBlockPreset { id, layer, block, .. } => {
                 presets.wanted(id, Level::Block)?;
                 let saved = &presets.blocks.iter().find(|p| p.id == *id).expect("its level was found").block;
                 let target = chain.block_mut(layer, block)?;
@@ -229,7 +332,7 @@ impl Presets {
                 };
                 chain.drop_targets(layer, Some(block));
             }
-            PresetAction::LoadModulePreset { id, layer, module, at } => {
+            PresetAction::LoadModulePreset { id, layer, module, at, .. } => {
                 presets.wanted(id, Level::Module)?;
                 check_name(module)?;
                 let saved = presets.modules.iter().find(|p| p.id == *id).expect("its level was found");
@@ -268,7 +371,7 @@ impl Presets {
                     ..saved.module.clone()
                 });
             }
-            PresetAction::LoadLayerPreset { id, layer } => {
+            PresetAction::LoadLayerPreset { id, layer, .. } => {
                 presets.wanted(id, Level::Layer)?;
                 let saved = &presets.layers.iter().find(|p| p.id == *id).expect("its level was found").layer;
                 let target = chain.layer_mut(layer)?;
@@ -282,7 +385,7 @@ impl Presets {
                 }
                 chain.check()?;
             }
-            PresetAction::LoadChainPreset { id } => {
+            PresetAction::LoadChainPreset { id, .. } => {
                 presets.wanted(id, Level::Chain)?;
                 let saved = &presets.chains.iter().find(|p| p.id == *id).expect("its level was found").chain;
                 saved.check()?;

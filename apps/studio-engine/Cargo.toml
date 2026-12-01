@@ -125,6 +125,16 @@ account.workspace = true
 # Who one is with no account server, and where the app says the songs are.
 account-local.workspace = true
 studio-config.workspace = true
+# The preset library in its folders (a load's changes found by session-text).
+preset-library.workspace = true
+device-settings.workspace = true
+device-settings-file.workspace = true
+jobs.workspace = true
+job-board.workspace = true
+performance-meter.workspace = true
+engine-readings.workspace = true
+chart-reader.workspace = true
+session-text.workspace = true
 setlist-files.workspace = true
 set-performance.workspace = true
 # The session's document, handed to the other copies of it.
@@ -166,6 +176,7 @@ plugin-host-fake.workspace = true
 saturation.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
+key-bindings.workspace = true
 # The listening service's promises, and a marker past the items (tests/render.rs).
 render-conformance.workspace = true
 marker.workspace = true

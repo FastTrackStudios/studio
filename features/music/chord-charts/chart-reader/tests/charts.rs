@@ -1,0 +1,89 @@
+//! The chart a song shows: written (its sections, count-in, and a repeat's
+//! passes as the next bars along) or generated from its sections and tempo
+//! map, which Keyflow reads back as the same sections and bars.
+
+use chart_reader::{generated, shown, written};
+use marker::{MarkId, Region};
+use song_chart::{ChartSource, SongChart};
+use tempo_map::{TempoMap, TempoPoint, TimeSignature};
+
+/// 120 bpm, 2 s bars: a verse whose two bars repeat, then a chorus.
+const REPEAT: &str = "Song - Artist\n120bpm 4/4 #C\n\nVS 4\n|: C | G :| F C\n\nCH 2\nF G\n";
+
+fn at(text: &str, t: f64) -> Option<(u32, u32, u32, String)> {
+    let bar = written("", text).unwrap().at(t).bar?;
+    Some((bar.bar, bar.written.unwrap(), bar.pass.unwrap(), bar.section))
+}
+
+#[test]
+fn a_written_chart_says_its_sections_as_it_writes_them() {
+    let read = written("From the song", REPEAT).unwrap();
+    let sections: Vec<(&str, i32, u32)> = read.summary.sections.iter().map(|s| (s.name.as_str(), s.first_bar, s.bars)).collect();
+    assert_eq!(sections, [("Verse", 1, 4), ("Chorus", 5, 2)]);
+    assert_eq!((read.summary.source, read.summary.count_in), (ChartSource::Chart, 0));
+    assert_eq!(read.summary.title, "Song", "the chart's own title");
+    assert_eq!(read.summary.text, REPEAT);
+}
+
+#[test]
+fn a_repeat_s_second_pass_is_the_next_bars_along() {
+    assert_eq!(at(REPEAT, 0.5), Some((1, 1, 1, "Verse".into())));
+    assert_eq!(at(REPEAT, 4.5), Some((3, 1, 2, "Verse".into())), "the written bar again, second pass");
+    assert_eq!(at(REPEAT, 8.5), Some((5, 3, 1, "Verse".into())));
+    assert_eq!(at(REPEAT, 13.0), Some((7, 5, 1, "Chorus".into())), "past the written end, still the chart");
+    assert_eq!(at(REPEAT, 16.0), None, "past the last bar");
+}
+
+#[test]
+fn a_count_in_comes_before_bar_one() {
+    let chart = "Song - Artist\n120bpm 4/4 #C\n\ncount 1\n\nVS 2\nC G\n";
+    assert_eq!(written("", chart).unwrap().summary.count_in, 1);
+    assert_eq!(at(chart, 1.0), None);
+    assert_eq!(at(chart, 2.5), Some((1, 1, 1, "Verse".into())));
+}
+
+fn region(id: u64, start: f64, end: f64, name: &str) -> Region {
+    Region::new(MarkId(id), start, end, name)
+}
+
+#[test]
+fn a_song_nobody_charted_shows_its_sections_bars_and_reads_back() {
+    // 120 in 4/4: 2 s bars. Two bars before the intro, a gap after it.
+    let regions = [region(1, 4.0, 12.0, "Intro"), region(2, 16.0, 32.0, "Verse 1"), region(3, 32.0, 36.0, "Tag (big)")];
+    let read = shown("Song", &SongChart::default(), &regions, &TempoMap::default());
+    assert_eq!((read.summary.source, read.summary.count_in), (ChartSource::Generated, 2));
+    let sections: Vec<(&str, i32, u32)> = read.summary.sections.iter().map(|s| (s.name.as_str(), s.first_bar, s.bars)).collect();
+    assert_eq!(sections, [("Intro", 1, 4), ("", 5, 2), ("Verse 1", 7, 8), ("Tag (big)", 15, 2)]);
+    // Keyflow reads the text as the same sections and bars.
+    let again = written("Song", &read.summary.text).unwrap_or_else(|why| panic!("{why}\n{}", read.summary.text));
+    assert_eq!(again.summary.count_in, 2);
+    let bars: Vec<u32> = again.summary.sections.iter().map(|s| s.bars).collect();
+    assert_eq!(bars, [4, 2, 8, 2], "{}", read.summary.text);
+    // Its bars are the song's: bar 1 is at 4 s.
+    let place = read.at(17.0).bar.unwrap();
+    assert_eq!((place.bar, place.section.as_str(), place.start, place.end), (7, "Verse 1", 16.0, 18.0));
+    assert_eq!(read.at(3.0).bar, None, "in the count-in");
+}
+
+#[test]
+fn a_meter_change_is_written_where_the_tempo_map_has_one() {
+    let mut three = TempoPoint::new(8.0, 120.0);
+    three.signature = Some(TimeSignature::new(3, 4));
+    let tempo = TempoMap::from_points(120.0, TimeSignature::COMMON, [three]);
+    let regions = [region(1, 0.0, 8.0, "Verse"), region(2, 8.0, 14.0, "Chorus")];
+    let read = generated("Song", &regions, &tempo);
+    assert!(read.summary.text.contains("T3/4 s4 s4 s4"), "{}", read.summary.text);
+    let bars: Vec<u32> = read.summary.sections.iter().map(|s| s.bars).collect();
+    assert_eq!(bars, [4, 4]);
+    let chorus = read.at(9.0).bar.unwrap();
+    assert_eq!((chorus.start, chorus.end), (8.0, 9.5), "a bar of 3/4 at 120");
+    let again = written("Song", &read.summary.text).unwrap_or_else(|why| panic!("{why}\n{}", read.summary.text));
+    assert_eq!(again.bars.len(), 8);
+}
+
+#[test]
+fn a_chart_with_no_sections_shows_the_generated_one() {
+    let chart = SongChart { text: Some("Just a title\n".into()) };
+    let read = shown("Song", &chart, &[region(1, 0.0, 4.0, "Intro")], &TempoMap::default());
+    assert_eq!(read.summary.source, ChartSource::Generated);
+}

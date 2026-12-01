@@ -1,0 +1,133 @@
+//! This device's settings, served: every `key_bindings.*`,
+//! `transport_preferences.*`, `render_ahead.*` and `audio_output.*` name
+//! runs; a change is kept in the config folder's file and read again by the
+//! next engine; Stop returns where play started unless told to stay.
+
+use std::path::Path;
+
+use actions::{Action, ActionError, CATALOG, Refusal, Request};
+use serde_json::{Value, json};
+use studio_engine::{Config, Engine, Output};
+use transport::{StopBehaviour, Transport as _};
+
+fn offline() -> Engine {
+    studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output always opens")
+}
+
+fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, Refusal> {
+    value["action"] = json!(name);
+    let body: action_call::Value = serde_json::from_value(value.clone()).expect("an object");
+    let action = Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}: {value}"));
+    engine.run(Request {
+        by: session::Author::LOCAL,
+        action,
+    })
+}
+
+/// An engine whose config folder is `dir`.
+fn engine(dir: &Path) -> Engine {
+    let engine = offline();
+    engine.open_library(&studio_config::Config {
+        songs: dir.join("Songs"),
+        setlists: dir.join("Setlists"),
+        presets: dir.join("Presets"),
+        factory_presets: None,
+        device_settings: Some(dir.join("config/device.styx")),
+        person: None,
+        file: None,
+    });
+    engine
+}
+
+fn sample(name: &str) -> Option<Value> {
+    let keys = json!([{"key": "s", "ctrl": true}]);
+    Some(match name {
+        "key_bindings.add_profile" | "key_bindings.remove_profile" => json!({"name": "Mine"}),
+        "key_bindings.use_profile" => json!({"name": "Mine"}),
+        "key_bindings.bind_keys" => json!({"profile": "Mine", "binding": {"keys": keys, "run": {"action": "transport.play"}}}),
+        "key_bindings.unbind_keys" => json!({"profile": "Mine", "keys": keys}),
+        "transport_preferences.set_stop_behaviour" => json!({"behaviour": "stay"}),
+        "render_ahead.set_render_ahead" => json!({"depth_ms": 400}),
+        "audio_output.choose_output" => json!({"output_device": "Scarlett", "sample_rate": 48000}),
+        _ => return None,
+    })
+}
+
+#[test]
+fn every_device_setting_name_is_served() {
+    let names: Vec<String> = CATALOG
+        .iter()
+        .filter(|e| matches!(e.name.contract, "key_bindings" | "transport_preferences" | "render_ahead" | "audio_output"))
+        .map(|e| e.name.to_string())
+        .collect();
+    assert_eq!(names.len(), 8, "{names:?}");
+    let mut problems = Vec::new();
+    for name in &names {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = engine(dir.path());
+        if name != "key_bindings.add_profile" {
+            run(&engine, "key_bindings.add_profile", json!({"name": "Mine"})).unwrap();
+        }
+        if name == "key_bindings.unbind_keys" {
+            run(&engine, "key_bindings.bind_keys", sample("key_bindings.bind_keys").unwrap()).unwrap();
+        }
+        let Some(value) = sample(name) else {
+            problems.push(format!("{name}: no sample: serve it and give it one"));
+            continue;
+        };
+        match run(&engine, name, value) {
+            Ok(Some(_)) => {}
+            Err(Refusal::Action(ActionError::NotServed { .. })) => problems.push(format!("{name}: not served")),
+            other => problems.push(format!("{name}: {other:?}")),
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn a_setting_is_kept_in_the_config_folder_and_read_by_the_next_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = engine(dir.path());
+    let answered = run(&first, "render_ahead.set_render_ahead", json!({"on": false, "depth_ms": 400})).unwrap().unwrap();
+    assert_eq!(answered, json!({"on": false, "depth_ms": 400}), "the group after the change");
+    run(&first, "key_bindings.add_profile", json!({"name": "Mine"})).unwrap();
+    let refused = run(&first, "key_bindings.bind_keys", json!({"profile": "Mine", "binding": {"keys": [{"key": "s"}], "run": {"action": "no.such"}}}));
+    assert!(matches!(refused, Err(Refusal::KeyBindings(key_bindings::KeyError::UnknownAction { .. }))), "{refused:?}");
+    assert!(dir.path().join("config/device.styx").is_file());
+    let next = engine(dir.path());
+    assert_eq!(next.device_settings(), first.device_settings());
+    assert_eq!(next.device_settings().render_ahead.depth_ms, 400);
+    assert_eq!(next.device_settings().key_bindings.profiles().len(), 1);
+}
+
+/// Seconds where the playhead is, once what was sent is applied.
+fn here(engine: &Engine) -> f64 {
+    let state = engine.transport.sent();
+    state.rate.seconds(state.position_at(engine.transport.now())).0
+}
+
+/// Play from 2 s for a second of audio, then stop: where the playhead ends.
+fn play_a_second_and_stop(engine: &Engine) -> f64 {
+    run(engine, "transport.seek", json!({"seconds": 2.0})).unwrap();
+    run(engine, "transport.play", json!({})).unwrap();
+    let mut samples = Vec::new();
+    engine.render_into(48_000, &mut samples).unwrap();
+    run(engine, "transport.stop", json!({})).unwrap();
+    here(engine)
+}
+
+#[test]
+fn stop_returns_where_play_started_unless_this_device_says_stay() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    assert_eq!(engine.device_settings().transport.stop, StopBehaviour::Return);
+    assert_eq!(play_a_second_and_stop(&engine), 2.0, "back where play started");
+    run(&engine, "transport_preferences.set_stop_behaviour", json!({"behaviour": "stay"})).unwrap();
+    let stayed = play_a_second_and_stop(&engine);
+    assert!((stayed - 3.0).abs() < 0.05, "where it stopped: {stayed}");
+}

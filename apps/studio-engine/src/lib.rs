@@ -216,6 +216,12 @@ pub struct Engine {
     pub history: history::HistoryStoreRef,
     /// The song's versions, checkpoints and backups (`session-history`).
     pub files: project_file::ProjectFilesRef,
+    /// The long work going on (renders, listens, edits worked out), and
+    /// stopping it (`job-board`).
+    pub jobs: jobs::JobsRef,
+    /// How many performance readings were given, and where the last audio
+    /// health reading left off.
+    readings: Mutex<(u64, engine_readings::Health)>,
     /// What renders and listens play the song through.
     mixdown: Arc<mixdown::EngineMixdown>,
     /// Where relative media is found now, for the copies.
@@ -229,6 +235,13 @@ pub struct Engine {
     /// Who one is (signed in or not), as the app hands it over
     /// ([`Engine::open_accounts`]): the app's, not made here.
     accounts: Mutex<Option<account::AccountsRef>>,
+    /// The preset library: in memory until the app opens its folders.
+    presets: Mutex<signal::PresetLibraryRef>,
+    /// This device's settings (key bindings, stop behaviour, render-ahead,
+    /// the output): in memory until the app says where its config is.
+    settings: Mutex<device_settings::DeviceSettingsStoreRef>,
+    /// Where play started, for a stop that returns there.
+    play_started: Mutex<Option<f64>>,
     /// Every document step applied through `run` and `run_batch`, numbered,
     /// for whoever follows it (`changes`).
     changes: Mutex<changes::ChangeLog>,
@@ -546,15 +559,18 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     });
     let history: history::HistoryStoreRef = Arc::new(Traced(session.clone()));
     let files: project_file::ProjectFilesRef = Arc::new(Traced(session.clone()));
+    let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
     Ok(Engine {
         clock,
         transport: Arc::new(Traced(transport)),
         project: Arc::new(Traced(session.clone())),
         session,
-        editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()))),
-        listening: Arc::new(Traced(render_engine::RenderEngine::new(mixdown.clone()))),
+        editor: Arc::new(Traced(editing_engine::EditingEngine::new(media.clone()).with_jobs(jobs.clone()))),
+        listening: Arc::new(Traced(render_engine::RenderEngine::new(mixdown.clone()).with_jobs(jobs.clone()))),
         history,
         files,
+        jobs,
+        readings: Mutex::new((0, engine_readings::Health::default())),
         mixdown,
         media_folder,
         media,
@@ -563,6 +579,9 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         device: Mutex::new(device),
         setlists: Mutex::new(None),
         accounts: Mutex::new(None),
+        presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
+        settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
+        play_started: Mutex::new(None),
         changes: Mutex::new(changes::ChangeLog::default()),
         applied: tokio::sync::broadcast::Sender::new(1024),
         dmx,
@@ -804,7 +823,7 @@ impl Engine {
     /// becomes the item action its contract says it is.
     pub fn execute(&self, action: EngineAction) -> Result<(), EngineError> {
         if let EngineAction::Transport(action) = action {
-            return Ok(self.transport.execute(action)?);
+            return Ok(self.move_transport(action)?);
         }
         let mut actions = document_actions(&self.project.state(), &action)?;
         match actions.len() {
@@ -931,7 +950,45 @@ impl Engine {
                 // Through `execute`, so an item linked to another takes it along.
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
             }
-            Action::Transport(action) => self.transport.execute(action.clone()).map(|()| None).map_err(Refusal::from),
+            Action::Transport(action) => self.move_transport(action.clone()).map(|()| None).map_err(Refusal::from),
+            // The work going on: listed, and stopped where it can stop.
+            Action::Jobs(asked) => {
+                use jobs::Jobs as _;
+                let answered = match asked {
+                    jobs::JobsAction::ListJobs => Ok(jobs::JobsAnswer::Jobs(self.jobs.list())),
+                    jobs::JobsAction::CancelJob { id } => self.jobs.cancel(*id).map(|()| jobs::JobsAnswer::Cancelled { id: *id }),
+                };
+                answered.map(|answered| answer(serde_json::to_value(answered))).map_err(Refusal::Jobs)
+            }
+            // The chart the song shows (its own, or generated from its
+            // sections and tempo map), and where it is now or at `at`.
+            Action::Read(ReadAction::GetChart) => Ok(answer(serde_json::to_value(self.chart().summary))),
+            Action::Read(ReadAction::GetChartAt { at }) => {
+                let at = at.unwrap_or_else(|| self.playhead());
+                Ok(answer(serde_json::to_value(self.chart().at(at))))
+            }
+            // The engine's own readings, from its meters.
+            Action::Read(ReadAction::GetPerformance { sort, limit }) => {
+                let mut meter = self.performance();
+                let order: Vec<performance_meter::TrackLoad> =
+                    meter.tracks_by(*sort, limit.map(|limit| limit as usize)).into_iter().cloned().collect();
+                meter.tracks = order;
+                Ok(answer(serde_json::to_value(meter)))
+            }
+            Action::Read(ReadAction::GetAudioHealth) => Ok(answer(serde_json::to_value(self.audio_health()))),
+            // This device's settings: kept in its file, answered by group.
+            Action::KeyBindings(keys) => self
+                .change_settings(device_settings::DeviceAction::KeyBindings(keys.clone()))
+                .map(|settings| answer(serde_json::to_value(settings.key_bindings))),
+            Action::TransportPreferences(preference) => self
+                .change_settings(device_settings::DeviceAction::Transport(*preference))
+                .map(|settings| answer(serde_json::to_value(settings.transport))),
+            Action::RenderAhead(ahead) => self
+                .change_settings(device_settings::DeviceAction::RenderAhead(ahead.clone()))
+                .map(|settings| answer(serde_json::to_value(settings.render_ahead))),
+            Action::AudioOutput(output) => self
+                .change_settings(device_settings::DeviceAction::Output(output.clone()))
+                .map(|settings| answer(serde_json::to_value(settings.output))),
             Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::VideoItem(action) => self.execute(EngineAction::VideoItem(action.clone())).map(|()| None).map_err(Refusal::from),
@@ -989,7 +1046,6 @@ impl Engine {
             | Action::Sync(_)
             | Action::Connection(_)
             | Action::TransportLink(_)
-            | Action::KeyBindings(_)
             | Action::ControlSurface(_)
             | Action::MidiDevice(_)
             | Action::PluginHost(_)
@@ -998,17 +1054,12 @@ impl Engine {
             | Action::VideoCapture(_)
             // A recorder's: the engine records nothing yet.
             | Action::Recorder(_)
-            // The project's effects are fx-chain slots still: its signal
-            // chains, and the user's preset library, aren't held here yet.
+            // A block's offline analysis waits on signal-dsp's offline renderer.
             | Action::Analysis(_)
             | Action::ProjectExport(_)
-            | Action::Presets(_)
-            // Services the engine doesn't hold yet (rooms, listening,
-            // streaming, plug-in reloading, history, the song's files,
-            // jobs), a window's or a device's (workspace, docks, windows,
-            // the arrangement's page, stop behaviour, render-ahead, the
-            // output), and reads that need them.
-            | Action::TransportPreferences(_)
+            // Services the engine doesn't hold yet (rooms, streaming,
+            // plug-in reloading, jobs), a window's (workspace, docks,
+            // windows, the arrangement's page), and reads that need them.
             | Action::Room(_)
             | Action::Streaming(_)
             | Action::PluginQuery(_)
@@ -1016,15 +1067,8 @@ impl Engine {
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
-            | Action::Jobs(_)
-            | Action::RenderAhead(_)
-            | Action::AudioOutput(_)
             | Action::Read(
                 ReadAction::GetRooms
-                | ReadAction::GetChart
-                | ReadAction::GetChartAt { .. }
-                | ReadAction::GetPerformance { .. }
-                | ReadAction::GetAudioHealth
                 | ReadAction::ResolveSpan { .. },
             ) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
@@ -1033,6 +1077,36 @@ impl Engine {
             Action::Listen(_) if render_engine::waiting(&action.name().to_string()).is_some() => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
+            // Presets: a save keeps the owner's chain in the library; a load
+            // changes that chain as one step of the project.
+            Action::Presets(preset) => {
+                use signal::PresetLibrary as _;
+                let library = self.presets.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                let state = self.project.state();
+                let owner = preset.owner();
+                let chain = owner.map_or_else(
+                    || signal::Chain::serial("", Vec::new()),
+                    |owner| state.effects.chain(owner).cloned().unwrap_or_else(|| effect_chains::new_chain(owner)),
+                );
+                let changed = library.apply(chain, preset.clone()).map_err(Refusal::Presets)?;
+                match owner.filter(|_| preset.loads()) {
+                    Some(owner) => {
+                        let mut after = state.clone();
+                        let others = state.effects.chains().iter().filter(|owned| owned.owner != owner).cloned();
+                        after.effects = effect_chains::EffectChains::from_parts(
+                            others.chain([effect_chains::OwnedChain { owner, chain: changed.clone() }]),
+                            |_| true,
+                        );
+                        let actions = session_text::changes(&state, &after);
+                        if !actions.is_empty() {
+                            self.project.execute_all(actions).map_err(Refusal::from)?;
+                            self.record(request.by, vec![action.name().to_string()], None);
+                        }
+                        Ok(answer(serde_json::to_value(changed)))
+                    }
+                    None => Ok(answer(serde_json::to_value(library.presets()))),
+                }
+            }
             // The history's own actions: a restore moves the document as one step.
             Action::ProjectHistory(step) => {
                 use history::HistoryStore as _;
@@ -1070,6 +1144,7 @@ impl Engine {
                 analysis.action.check().map_err(Refusal::CompAnalysis)?;
                 let state = self.project.state();
                 let analysed = editing_engine::EditingEngine::new(self.media.clone())
+                    .with_jobs(self.jobs.clone())
                     .analyse_comps(&self.song(), Some(analysis.group), state.comp_holds.get(&analysis.group), &analysis.action)
                     .map_err(Refusal::Edit)?;
                 let actions: Vec<serde_json::Value> = analysed
@@ -1148,9 +1223,157 @@ impl Engine {
             songs: config.songs.clone(),
             setlists: config.setlists.clone(),
         });
+        *self.presets.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(Traced(preset_library::PresetFiles::open(
+            Some(&config.presets),
+            config.factory_presets.as_deref(),
+        )));
+        if let Some(path) = &config.device_settings {
+            *self.settings.lock().unwrap_or_else(PoisonError::into_inner) =
+                Arc::new(Traced(device_settings_file::SettingsFile::open(Some(path), actions::is_action)));
+        }
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());
         accounts
+    }
+
+    /// What each meter measures, and its numbers: the graph's, the wake-up
+    /// lateness, each track's effects and players.
+    fn readings(&self) -> Vec<engine_readings::Reading> {
+        use engine_readings::Part;
+        let state = self.project.state();
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let roles: BTreeMap<NodeId, &Role> = mix.nodes.iter().map(|(role, node)| (*node, role)).collect();
+        let of_track = |track: TrackId| track.0;
+        mix.graph
+            .meters()
+            .into_iter()
+            .map(|meter| {
+                let part = match meter.node.and_then(|node| roles.get(&node)) {
+                    None if meter.meter.name() == "wake-up lateness" => Part::Lateness,
+                    None if meter.node.is_none() => Part::Graph,
+                    Some(Role::Effect(slot)) => match state.fx.slot(*slot).map(|(chain, _)| chain) {
+                        Some(fx_chain::Chain::Track(track) | fx_chain::Chain::Input(track)) => Part::Effect { track: of_track(track) },
+                        Some(fx_chain::Chain::Item(item)) => {
+                            state.items.get(item).map_or(Part::Other, |item| Part::Effect { track: of_track(item.track) })
+                        }
+                        _ => Part::Other,
+                    },
+                    Some(Role::Player { track, .. } | Role::Fader(track) | Role::Click(track) | Role::MidiOutlet(track) | Role::VideoOutlet(track)) => {
+                        Part::Media { track: of_track(*track) }
+                    }
+                    _ => Part::Other,
+                };
+                engine_readings::Reading {
+                    part,
+                    stats: meter.meter.stats(),
+                    latency_frames: meter.meter.latency_frames(),
+                }
+            })
+            .collect()
+    }
+
+    fn reading_device(&self) -> engine_readings::Device {
+        engine_readings::Device {
+            block_frames: self.config.block_frames,
+            rate_hz: self.config.rate.hz(),
+            xruns: self.device_status().xruns,
+        }
+    }
+
+    /// The performance meter now (`read.get_performance`): the graph's
+    /// load, each track's effects and items, of one core.
+    pub fn performance(&self) -> performance_meter::PerformanceMeter {
+        let readings = self.readings();
+        let version = {
+            let mut counts = self.readings.lock().unwrap_or_else(PoisonError::into_inner);
+            counts.0 += 1;
+            counts.0
+        };
+        let state = self.project.state();
+        let tracks: Vec<engine_readings::Track> = state
+            .tracks
+            .all()
+            .iter()
+            .map(|track| engine_readings::Track {
+                id: track.id.0,
+                name: track.name.clone(),
+            })
+            .collect();
+        let song = self.song_title();
+        let cores = std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX));
+        engine_readings::meter(version, &song, &tracks, &readings, self.reading_device(), cores)
+    }
+
+    /// The song's title: its session folder's name, or none yet.
+    fn song_title(&self) -> String {
+        self.session_folder()
+            .and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))
+            .unwrap_or_default()
+    }
+
+    /// The chart the song shows: its own, or the one generated from its
+    /// sections and tempo map when it has none that reads.
+    pub fn chart(&self) -> chart_reader::Read {
+        let state = self.project.state();
+        chart_reader::shown(&self.song_title(), &state.chart, state.marks.regions(), &state.tempo)
+    }
+
+    /// Where the transport is, seconds, once what was sent is applied.
+    fn playhead(&self) -> f64 {
+        use transport::Transport as _;
+        let state = self.transport.sent();
+        state.rate.seconds(state.position_at(self.transport.now())).0
+    }
+
+    /// How the real-time thread kept up since the last time this was
+    /// asked (`read.get_audio_health`); `None` when no block ran since.
+    pub fn audio_health(&self) -> Option<performance_meter::AudioHealth> {
+        let readings = self.readings();
+        let device = self.reading_device();
+        let mut counts = self.readings.lock().unwrap_or_else(PoisonError::into_inner);
+        let (health, next) = counts.1.read(&readings, device);
+        counts.1 = next;
+        health
+    }
+
+    /// This device's settings now.
+    pub fn device_settings(&self) -> device_settings::DeviceSettings {
+        use device_settings::DeviceSettingsStore as _;
+        self.settings.lock().unwrap_or_else(PoisonError::into_inner).settings()
+    }
+
+    /// Change one group of this device's settings and keep it. A file that
+    /// couldn't be read or written is said on the span; the change holds
+    /// while the engine runs either way. Taking a new output or
+    /// render-ahead up (opening the device again) waits on the engine
+    /// reopening its device.
+    fn change_settings(&self, action: device_settings::DeviceAction) -> Result<device_settings::DeviceSettings, actions::Refusal> {
+        use device_settings::DeviceSettingsStore as _;
+        let store = self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let settings = store.change(action).map_err(actions::Refusal::KeyBindings)?;
+        if let Some(trouble) = store.trouble() {
+            tracing::warn!(%trouble, "device settings not kept in their file");
+        }
+        Ok(settings)
+    }
+
+    /// Move the transport, and keep where play started: a stop goes back
+    /// there when this device's stop behaviour says so.
+    fn move_transport(&self, action: transport::TransportAction) -> Result<(), transport::TransportError> {
+        use transport::Transport as _;
+        // As it will be once what's already sent is applied: a stop right
+        // after play is a stop while playing.
+        let before = self.transport.sent();
+        let here = self.playhead();
+        let stopping = matches!(action, transport::TransportAction::Stop) && before.playing;
+        let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
+        let next = transport::play_started(*started, &action, here, before.playing);
+        self.transport.execute(action)?;
+        *started = next;
+        if stopping && let Some(back) = transport::after_stop(self.device_settings().transport.stop, *started) {
+            self.transport.execute(back)?;
+        }
+        Ok(())
     }
 
     /// Answer account actions and `get_account` from `accounts`: who one
@@ -1440,7 +1663,7 @@ impl Engine {
     pub fn render_song_wav(&self) -> Result<(Vec<u8>, u64), RenderError> {
         // The render service's whole-song master, through a copy of the
         // song: playback isn't touched.
-        let renders = render_engine::RenderEngine::new(self.mixdown.clone());
+        let renders = render_engine::RenderEngine::new(self.mixdown.clone()).with_jobs(self.jobs.clone());
         let mut files = renders.render_samples(&render::RenderRequest::default()).map_err(RenderError::Render)?;
         let (_, samples) = files.pop().ok_or(RenderError::Render(render::ListenError::Render(render::RenderError::NothingToRender)))?;
         let rendered = offline_device::Rendered {

@@ -43,6 +43,28 @@ pub use diff::changes;
 pub use read::{Kind, Place};
 pub use write::to_text;
 
+/// A contract value written as the session writes one too deep to lay out
+/// by hand (a signal chain, a preset's block or layer): its exact serde
+/// form, one Styx value, keys in the session's order. [`value_of`] reads it
+/// back; a preset file and a session read a chain the same way.
+pub fn value_text<T: serde::Serialize + serde::de::DeserializeOwned + PartialEq>(value: &T) -> String {
+    mirror::json(&mirror::exact_form(value))
+}
+
+/// A value [`value_text`] wrote, read through its type's own rules.
+///
+/// # Errors
+///
+/// What isn't a value it writes, or what the type refuses, said.
+pub fn value_of<T: serde::de::DeserializeOwned>(value: &styx_tree::Value) -> Result<T, String> {
+    let why = |unread: mirror::Unread<'_>| match unread {
+        mirror::Unread::Here(_, what) => format!("it isn't {what}"),
+        mirror::Unread::Refused(why) => why,
+    };
+    let form = mirror::to_json(value).map_err(why)?;
+    mirror::read(form).map_err(why)
+}
+
 /// The format's version: the number on the text's `version` line.
 pub const VERSION: u32 = 1;
 

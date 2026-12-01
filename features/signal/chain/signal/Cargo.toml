@@ -9,7 +9,15 @@ description = "Signal's chain: blocks, modules, layers and the whole chain, pres
 [package.metadata.style]
 kind = "contract"
 
+[features]
+# `FakePresetLibrary`, for other crates' tests.
+fake = ["architect/fake"]
+
 [dependencies]
+# The preset library's service.
+architect.workspace = true
+# Whose chain a preset is saved from or loaded into.
+fx-chain.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
 serde.workspace = true
@@ -17,5 +25,6 @@ schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+architect = { workspace = true, features = ["fake"] }
 serde_json.workspace = true
 proptest = "1"

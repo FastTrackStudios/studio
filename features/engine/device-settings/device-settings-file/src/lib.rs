@@ -1,0 +1,199 @@
+//! This device's settings ([`device_settings::DeviceSettingsStore`]) kept
+//! in one file, `studio-config`'s `device_settings` (`device.styx` in the
+//! config folder). Only an assembly depends on it.
+//!
+//! The file is Styx, a field per group, each written as a session writes
+//! a value (`session_text::value_text`):
+//!
+//! ```text
+//! version 1
+//! key_bindings {active "Mine", profiles ({bindings (...), name "Mine"})}
+//! transport {stop "return"}
+//! render_ahead {depth_ms 200, on true}
+//! output {buffer_size 0, output_device "Scarlett", sample_rate 48000}
+//! ```
+//!
+//! A group left out is its default. A group that doesn't read is its
+//! default too, and said ([`DeviceSettingsStore::trouble`]); so a person's
+//! hand edit isn't lost, the file is copied aside (`device.styx.unread`)
+//! before it's first written again. Every change is written whole or not
+//! at all (a `.part` file, renamed).
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
+};
+
+use device_settings::{DeviceAction, DeviceSettings, DeviceSettingsStore};
+use key_bindings::KeyError;
+use styx_tree::{Payload, Value};
+
+/// The file format this build writes and reads.
+const VERSION: &str = "1";
+
+/// This device's settings in one file (or only in memory).
+pub struct SettingsFile {
+    path: Option<PathBuf>,
+    is_action: fn(&str) -> bool,
+    held: Mutex<Held>,
+}
+
+struct Held {
+    settings: DeviceSettings,
+    trouble: Option<String>,
+    /// The file on disk holds something that didn't read: copy it aside
+    /// before writing over it.
+    set_aside: bool,
+}
+
+impl SettingsFile {
+    /// The settings kept at `path` (read now, written at each change), or
+    /// only in memory when `None`. A binding must run a name `is_action`
+    /// knows.
+    pub fn open(path: Option<&Path>, is_action: fn(&str) -> bool) -> SettingsFile {
+        let (settings, trouble) = match path {
+            Some(path) => read(path),
+            None => (DeviceSettings::default(), None),
+        };
+        SettingsFile {
+            path: path.map(Path::to_path_buf),
+            is_action,
+            held: Mutex::new(Held {
+                set_aside: trouble.is_some(),
+                settings,
+                trouble,
+            }),
+        }
+    }
+
+    /// Defaults, kept only while it runs.
+    pub fn in_memory(is_action: fn(&str) -> bool) -> SettingsFile {
+        SettingsFile::open(None, is_action)
+    }
+
+    /// Where the settings are kept, if anywhere.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+}
+
+/// Where a file that didn't read is copied before it's written over.
+pub fn aside(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".unread");
+    PathBuf::from(name)
+}
+
+/// The settings as a file holds them.
+pub fn text(settings: &DeviceSettings) -> String {
+    format!(
+        "version {VERSION}\nkey_bindings {}\ntransport {}\nrender_ahead {}\noutput {}\n",
+        session_text::value_text(&settings.key_bindings),
+        session_text::value_text(&settings.transport),
+        session_text::value_text(&settings.render_ahead),
+        session_text::value_text(&settings.output),
+    )
+}
+
+/// The settings at `path`, and what didn't read. No file is the defaults.
+fn read(path: &Path) -> (DeviceSettings, Option<String>) {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => return (DeviceSettings::default(), None),
+        Err(why) => return (DeviceSettings::default(), Some(format!("{}: {why}", path.display()))),
+    };
+    let (settings, unread) = read_text(&text);
+    let trouble = (!unread.is_empty()).then(|| {
+        format!(
+            "{}: {}; those are their defaults now, and the file is kept as {} when next written",
+            path.display(),
+            unread.join("; "),
+            aside(path).display()
+        )
+    });
+    (settings, trouble)
+}
+
+/// The settings a file's text holds, and each part that didn't read.
+fn read_text(text: &str) -> (DeviceSettings, Vec<String>) {
+    let mut settings = DeviceSettings::default();
+    let root = match styx_tree::parse(text) {
+        Ok(root) => root,
+        Err(why) => return (settings, vec![format!("it isn't Styx: {why}")]),
+    };
+    let Some(Payload::Object(object)) = &root.payload else {
+        return (settings, vec!["expected fields".into()]);
+    };
+    let mut unread = Vec::new();
+    let mut seen_version = false;
+    for entry in &object.entries {
+        let Some(Payload::Scalar(key)) = &entry.key.payload else {
+            unread.push("a field without a name".into());
+            continue;
+        };
+        let value = &entry.value;
+        let read = match key.text.as_str() {
+            "version" => {
+                seen_version = true;
+                match &value.payload {
+                    Some(Payload::Scalar(scalar)) if scalar.text == VERSION => Ok(()),
+                    _ => return (DeviceSettings::default(), vec![format!("this build reads version {VERSION}")]),
+                }
+            }
+            "key_bindings" => group(value).map(|v| settings.key_bindings = v),
+            "transport" => group(value).map(|v| settings.transport = v),
+            "render_ahead" => group(value).map(|v| settings.render_ahead = v),
+            "output" => group(value).map(|v| settings.output = v),
+            other => Err(format!("no group is called `{other}`")),
+        };
+        if let Err(why) = read {
+            unread.push(format!("`{}`: {why}", key.text));
+        }
+    }
+    if !seen_version {
+        unread.push("`version` is missing".into());
+    }
+    (settings, unread)
+}
+
+fn group<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, String> {
+    session_text::value_of(value)
+}
+
+impl SettingsFile {
+    /// Write `settings` to the file, whole, copying aside first what
+    /// didn't read.
+    fn keep(&self, held: &mut Held) -> Result<(), String> {
+        let Some(path) = &self.path else { return Ok(()) };
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|why| format!("{}: {why}", dir.display()))?;
+        }
+        if held.set_aside && path.exists() {
+            fs::copy(path, aside(path)).map_err(|why| format!("{}: {why}", aside(path).display()))?;
+        }
+        held.set_aside = false;
+        let mut part = path.as_os_str().to_owned();
+        part.push(".part");
+        let part = PathBuf::from(part);
+        fs::write(&part, text(&held.settings)).map_err(|why| format!("{}: {why}", part.display()))?;
+        fs::rename(&part, path).map_err(|why| format!("{}: {why}", path.display()))
+    }
+}
+
+impl DeviceSettingsStore for SettingsFile {
+    fn settings(&self) -> DeviceSettings {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner).settings.clone()
+    }
+
+    fn change(&self, action: DeviceAction) -> Result<DeviceSettings, KeyError> {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        held.settings = held.settings.apply(&action, &self.is_action)?;
+        held.trouble = self.keep(&mut held).err();
+        Ok(held.settings.clone())
+    }
+
+    fn trouble(&self) -> Option<String> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner).trouble.clone()
+    }
+}

@@ -1,5 +1,6 @@
 //! Account-auth against a fake account server, in memory: the requests
 //! `auth-client` describes, answered here. Nothing reaches a real server.
+#![cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
 
 use std::sync::{Arc, Mutex};
 

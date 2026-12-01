@@ -57,3 +57,28 @@ Not done here: creating an organisation (`auth-client` has the request:
 `account.create_organisation` is a small step), members and invitations
 (above), and the app's `AccountServer`/`SignInFlow` (an HTTP client and the
 system browser are the app's; `apps/studio` isn't this branch's).
+
+## account-auth on Apple Silicon Macs
+
+`account-auth` is an empty crate on `macos`/`aarch64` (its manifest and
+`lib.rs` say so); the app uses `account-local` either way. The cause is in
+the auth repository's tree at the pinned rev (`39f4bf2`), not here:
+
+- `auth-client` depends on `vox` unconditionally, with its default features;
+  they reach `vox-phon` → `phon` → `phon-engine`/`phon-ir`, whose defaults
+  turn on `weavy`'s `jit` feature.
+- With the JIT on, `phon-jit 0.2.0-rc.7`'s build script compiles its
+  macOS-aarch64 stencils. It asks `copypatch::extract::nightly_available()`,
+  which runs `rustc +nightly --version`: a non-rustup `rustc` (our Nix one)
+  ignores `+nightly` and succeeds, so the nightly compile is tried and
+  fails silently; the stable fallback then fails too, because the stencils'
+  `#[cfg(tailcall)] become phon_cont(cx);` is feature-gated when it is
+  parsed, before `cfg` removes it (`E0658: become expression is
+  experimental`). Any stable compiler on an Apple Silicon Mac fails there.
+
+What would make it build, in order of reach: `auth-client` depending on
+`vox` with `default-features = false` (or behind a feature: it only needs
+the call metadata types to decorate calls with a bearer token); or
+`phon-jit` keeping `become` out of the stable stencils (a separate file, or
+a macro the tail-call build alone expands) and `copypatch` checking that
+`rustc +nightly -vV` says `nightly`. Then remove the `cfg` gate here.

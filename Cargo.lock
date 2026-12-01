@@ -2295,6 +2295,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-reader"
+version = "0.1.0"
+dependencies = [
+ "chord-chart",
+ "keyflow-lang",
+ "marker",
+ "song-chart",
+ "tempo-map",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "chord-chart"
 version = "0.1.0"
 dependencies = [
@@ -3568,6 +3580,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-settings"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "architect",
+ "audio-device",
+ "key-bindings",
+ "render-ahead",
+ "schemars",
+ "serde",
+ "transport",
+]
+
+[[package]]
+name = "device-settings-conformance"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "audio-device",
+ "device-settings",
+ "key-bindings",
+ "render-ahead",
+ "transport",
+]
+
+[[package]]
+name = "device-settings-fake"
+version = "0.1.0"
+dependencies = [
+ "device-settings",
+ "device-settings-conformance",
+ "key-bindings",
+]
+
+[[package]]
+name = "device-settings-file"
+version = "0.1.0"
+dependencies = [
+ "device-settings",
+ "device-settings-conformance",
+ "key-bindings",
+ "render-ahead",
+ "serde",
+ "session-text",
+ "styx-tree",
+ "tempfile",
+ "transport",
+]
+
+[[package]]
 name = "diff"
 version = "0.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4813,6 +4875,14 @@ dependencies = [
  "tokio",
  "tracing",
  "transport",
+]
+
+[[package]]
+name = "engine-readings"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "performance-meter",
 ]
 
 [[package]]
@@ -7913,6 +7983,14 @@ checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
 dependencies = [
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "job-board"
+version = "0.1.0"
+dependencies = [
+ "jobs",
+ "jobs-conformance",
 ]
 
 [[package]]
@@ -12138,6 +12216,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "preset-library"
+version = "0.1.0"
+dependencies = [
+ "macro-modulation",
+ "serde_json",
+ "session-text",
+ "signal",
+ "signal-conformance",
+ "signal-model",
+ "styx-tree",
+ "tempfile",
+]
+
+[[package]]
 name = "presser"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14668,6 +14760,8 @@ dependencies = [
 name = "signal"
 version = "0.1.0"
 dependencies = [
+ "architect",
+ "fx-chain",
  "parameters",
  "plugin-host",
  "proptest",
@@ -14675,6 +14769,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "signal-conformance"
+version = "0.1.0"
+dependencies = [
+ "signal",
 ]
 
 [[package]]
@@ -14707,6 +14808,14 @@ dependencies = [
  "processor-conformance",
  "signal-dsp",
  "time 0.1.0",
+]
+
+[[package]]
+name = "signal-fake"
+version = "0.1.0"
+dependencies = [
+ "signal",
+ "signal-conformance",
 ]
 
 [[package]]
@@ -15447,12 +15556,15 @@ dependencies = [
  "audio-item-player",
  "changes",
  "changes-conformance",
+ "chart-reader",
  "click-instrument",
  "comp",
  "comp-engine",
  "comping",
  "delay",
  "delay-engine",
+ "device-settings",
+ "device-settings-file",
  "divan",
  "dmx",
  "dmx-artnet",
@@ -15466,6 +15578,7 @@ dependencies = [
  "editing-engine",
  "effect-chains",
  "effect-slot",
+ "engine-readings",
  "eq",
  "eq-engine",
  "fixture",
@@ -15478,6 +15591,9 @@ dependencies = [
  "history",
  "hound",
  "item",
+ "job-board",
+ "jobs",
+ "key-bindings",
  "light-show",
  "lighting-item",
  "lighting-item-document",
@@ -15502,9 +15618,11 @@ dependencies = [
  "offline-device",
  "parameters",
  "patch",
+ "performance-meter",
  "pitch-engine",
  "plugin-host",
  "plugin-host-fake",
+ "preset-library",
  "processor",
  "project",
  "project-file",
@@ -15528,6 +15646,7 @@ dependencies = [
  "serde_json",
  "session",
  "session-history",
+ "session-text",
  "set-performance",
  "setlist",
  "setlist-files",
