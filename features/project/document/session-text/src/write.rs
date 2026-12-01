@@ -873,10 +873,9 @@ pub fn to_text(project: &ProjectState) -> String {
         sends,
         parent_send_off,
         master,
-        // Written from the flat chains' slots until the text writes chains
-        // (the next step of the swap).
-        effects: _,
-        fx,
+        effects,
+        // The same flat chains as slots: `effects` is what's written.
+        fx: _,
         envelopes,
         compings,
         recording,
@@ -925,7 +924,12 @@ pub fn to_text(project: &ProjectState) -> String {
         marks.lanes().iter().map(|lane| quoted(lane)).collect::<Vec<_>>().join(" ")
     );
     list(&mut out, "sends", sends.iter().map(send));
-    list(&mut out, "effects", fx.iter().flat_map(|chains| chains.slots.iter().map(|slot| effect(chains.chain, slot))));
+    let (flat, layered) = effect_lines(&effects);
+    list(&mut out, "effects", flat);
+    // Only when there's one: a session of flat chains reads as before chains.
+    if !layered.is_empty() {
+        list(&mut out, "signal-chains", layered);
+    }
     list(&mut out, "envelopes", envelopes.iter().map(envelope));
     list(&mut out, "groups", groups.all().map(|(id, slot)| group(id, slot)));
     list(&mut out, "editing", editing.groups().iter().map(edit_group));
@@ -1033,18 +1037,18 @@ fn chart_text(text: &str) -> String {
     }
 }
 
-/// The project's effects as signal chains, as text: a flat chain (one
-/// plain layer) as the `effects` lines a session writes today, block by
-/// block; a chain with more (layers, modules, macros, routing, phases) as
-/// one `signal-chains` line, its serde form with its `owner`.
-pub fn chains_to_text(chains: &effect_chains::EffectChains) -> String {
-    let mut out = String::new();
+/// The project's effects as text: a chain its slots hold whole (one plain
+/// layer, [`effect_chains::slots::exact_slots`]) as `effects` lines, block
+/// by block, as a session wrote them before chains; any other chain
+/// (layers, modules, macros, routing, phases, a plug-in's own name) as one
+/// `signal-chains` line, its serde form with its `owner`.
+fn effect_lines(chains: &[effect_chains::OwnedChain]) -> (Vec<String>, Vec<String>) {
     let mut flat = Vec::new();
     let mut layered = Vec::new();
-    for owned in chains.chains() {
-        match effect_chains::slots::slots_of(&owned.chain) {
-            Ok(slots) => flat.extend(slots.into_iter().map(|slot| effect(owned.owner, &slot))),
-            Err(_) => {
+    for owned in chains {
+        match effect_chains::slots::exact_slots(owned.owner, &owned.chain) {
+            Some(slots) => flat.extend(slots.iter().map(|slot| effect(owned.owner, slot))),
+            None => {
                 let mut form = mirror::exact_form(&owned.chain);
                 form.as_object_mut()
                     .expect("a chain is an object")
@@ -1053,7 +1057,5 @@ pub fn chains_to_text(chains: &effect_chains::EffectChains) -> String {
             }
         }
     }
-    list(&mut out, "effects", flat);
-    list(&mut out, "signal-chains", layered);
-    out
+    (flat, layered)
 }

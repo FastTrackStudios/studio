@@ -265,8 +265,17 @@ impl From<Parts> for ProjectState {
         );
         let there = |owner| owner_is_there(owner, &tracks, &items);
         let effects = if parts.effects.is_empty() {
+            // A slot whose effect id isn't `format:id` is left out (an
+            // effect added today is refused for it), the rest kept.
             let slots = FxChains::from_parts(parts.fx, &tracks, &items);
-            effect_chains::slots::chains_of(&slots).unwrap_or_default().with_owners(there)
+            let owned = slots.chains().iter().map(|chains| OwnedChain {
+                owner: chains.chain,
+                chain: signal::Chain::serial(
+                    effect_chains::owner_name(chains.chain),
+                    chains.slots.iter().filter_map(|slot| effect_chains::slots::block_of(slot).ok()).collect(),
+                ),
+            });
+            EffectChains::from_parts(owned.collect::<Vec<_>>(), there)
         } else {
             EffectChains::from_parts(parts.effects, there)
         };

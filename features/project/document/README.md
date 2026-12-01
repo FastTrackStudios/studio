@@ -183,6 +183,16 @@ live-tracks (3)
   `icon`); `mixing` is the mixer's settings (default `pan-mode` and
   `pan-law`, `solo-mode`, `exclusive-solo`, the master's `outputs`) and
   whether groups gang (`ganging`).
+- **Effects** are each owner's signal chain. A chain that is one plain
+  layer of effects (what every chain was before signal chains) is written
+  as `effects` lines, one per block, exactly as before: an old file reads
+  as it always did. Any other chain (more layers, modules, macros,
+  routing, a plug-in's own name) is one `signal-chains` line, the chain's
+  serde form with its `owner` (`{owner {track 1}, name "track 1", lanes
+  (…), …}`); the section is written only when there is one. Block ids are
+  numbers, unique across the project, as effect ids are. An import edits a
+  plain chain block by block (one line changed, one `effects.*` action)
+  and replaces any other chain changed whole (`effects.replace_chain`).
 - **Groups** are one line per slot (1 to 128): name, `on`, what it links
   (`linked`, every family but the VCA when left out), its members with
   their role, the families where theirs differs (`except ((pan follow))`)

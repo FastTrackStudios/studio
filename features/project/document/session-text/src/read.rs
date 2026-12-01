@@ -105,7 +105,9 @@ fn taken(project: &ProjectState) -> BTreeMap<Kind, u64> {
         (Kind::Send, most(&mut project.routing.sends().iter().map(|s| s.id.0))),
         (
             Kind::Effect,
-            most(&mut project.fx.chains().iter().flat_map(|c| c.slots.iter().map(|s| s.id.0))),
+            most(&mut project.effects.chains().iter().flat_map(|owned| {
+                owned.chain.lanes.iter().flat_map(|layer| layer.blocks.iter().filter_map(|block| block.id.parse::<u64>().ok()))
+            })),
         ),
         (Kind::Envelope, most(&mut project.automation.envelopes().iter().map(|e| e.id.0))),
     ])
@@ -1156,6 +1158,30 @@ impl<'t> Reader<'t> {
         })
     }
 
+    /// A chain written whole (`{owner {track 1}, name …, lanes (…)}`), its
+    /// blocks' ids taken as effects' ids are.
+    fn signal_chain(&mut self, line: &Value) -> Result<effect_chains::OwnedChain> {
+        let owner_form = crate::mirror::to_json(line)
+            .map_err(|why| self.unread(line, "signal chain", why))?
+            .get("owner")
+            .cloned()
+            .ok_or_else(|| self.error(line.span, Problem::Missing { field: "owner" }))?;
+        let owner: Chain = crate::mirror::read(owner_form).map_err(|why| self.unread(line, "signal chain's owner", why))?;
+        let (chain, place) = self.mirrored::<signal::Chain>(line, "signal chain", &["owner"])?;
+        for block in chain.lanes.iter().flat_map(|layer| layer.blocks.iter()) {
+            let id = block.id.parse::<u64>().ok().filter(|id| id.to_string() == block.id).ok_or_else(|| {
+                self.error(line.span, Problem::NotKept {
+                    what: "signal chain",
+                    why: "a block's id isn't a number",
+                })
+            })?;
+            if self.places.insert((Kind::Effect, id), place).is_some() {
+                return Err(self.error(line.span, Problem::Repeated { what: Kind::Effect.what(), id }));
+            }
+        }
+        Ok(effect_chains::OwnedChain { owner, chain })
+    }
+
     fn effect(&mut self, value: &Value) -> Result<(Chain, Slot)> {
         let mut fields = self.fields(value, "an effect ({id 1, chain @track(1), effect clap:fts.eq})")?;
         let id = SlotId(self.id(&mut fields, Kind::Effect)?);
@@ -1327,7 +1353,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 41] = [
+const SECTIONS: [&str; 42] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1344,6 +1370,7 @@ const SECTIONS: [&str; 41] = [
     "ruler-lanes",
     "sends",
     "effects",
+    "signal-chains",
     "envelopes",
     "groups",
     "mix-snapshots",
@@ -1836,6 +1863,10 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
         .iter()
         .map(|e| reader.effect(e))
         .collect::<Result<Vec<_>>>()?;
+    let layered = list(&reader, &mut root, "signal-chains")?
+        .iter()
+        .map(|line| reader.signal_chain(line))
+        .collect::<Result<Vec<_>>>()?;
     for envelope in list(&reader, &mut root, "envelopes")? {
         out.parts.envelopes.push(reader.envelope(&envelope)?);
     }
@@ -1922,73 +1953,28 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     let tracks = track::Tracks::from_tracks(out.parts.tracks.iter().map(|entry| entry.track.clone()));
     out.parts.groups = Groups::from_parts(out.groups.iter().map(|(id, group, _)| (*id, group.clone())), ganging, &tracks);
     out.parts.snapshots = MixSnapshots::from_parts(out.snapshots.iter().map(|(id, snapshot, _)| (*id, snapshot.clone())), head);
+    // The effects as chains: each owner's `effects` lines its one layer,
+    // then the chains written whole.
+    for ChainSlots { chain: owner, slots } in core::mem::take(&mut out.parts.fx) {
+        let mut blocks = Vec::with_capacity(slots.len());
+        for slot in &slots {
+            let block = effect_chains::slots::block_of(slot).map_err(|_| {
+                let place = places.get(&(Kind::Effect, slot.id.0)).copied().unwrap_or_default();
+                TextError {
+                    line: place.line,
+                    column: place.column,
+                    problem: Problem::NotKept {
+                        what: "effect",
+                        why: "its effect id isn't `format:id`",
+                    },
+                }
+            })?;
+            blocks.push(block);
+        }
+        let chain = signal::Chain::serial(effect_chains::owner_name(owner), blocks);
+        out.parts.effects.push(effect_chains::OwnedChain { owner, chain });
+    }
+    out.parts.effects.extend(layered);
     out.places = places;
     Ok(out)
-}
-
-/// The project's effects as signal chains, from the text `chains_to_text`
-/// writes: `effects` lines (flat chains, as a session writes them) and
-/// `signal-chains` lines (each a whole chain, with its `owner`).
-pub fn read_chains(text: &str) -> Result<effect_chains::EffectChains> {
-    let mut reader = Reader {
-        text,
-        places: BTreeMap::new(),
-        counts: BTreeMap::new(),
-        unnamed: BTreeMap::new(),
-    };
-    let root = styx_tree::parse(text).map_err(|why| reader.error(None, Problem::Syntax { why: why.to_string() }))?;
-    let mut root = reader.fields(&root, "effects and signal chains")?;
-    for (name, at, ..) in &root.entries {
-        if !["effects", "signal-chains"].contains(name) {
-            return Err(reader.error(*at, Problem::UnknownField { name: name.to_string() }));
-        }
-    }
-    let mut flat: Vec<(Chain, Vec<Slot>)> = Vec::new();
-    let effects = match root.take("effects") {
-        Some(value) => reader.sequence(value, "a list ( … )")?.to_vec(),
-        None => Vec::new(),
-    };
-    for line in &effects {
-        let (owner, slot) = reader.effect(line)?;
-        if let Some(place) = reader.unnamed.values().next() {
-            return Err(reader.at(*place, Problem::Missing { field: "id" }));
-        }
-        match flat.iter_mut().find(|(o, _)| *o == owner) {
-            Some((_, slots)) => slots.push(slot),
-            None => flat.push((owner, vec![slot])),
-        }
-    }
-    let mut chains = Vec::new();
-    for (owner, slots) in flat {
-        let chain = effect_chains::slots::chain_of(&effect_chains::owner_name(owner), &slots).map_err(|_| {
-            reader.error(None, Problem::NotKept {
-                what: "effect",
-                why: "its effect id isn't `format:id`",
-            })
-        })?;
-        chains.push(effect_chains::OwnedChain { owner, chain });
-    }
-    let layered = match root.take("signal-chains") {
-        Some(value) => reader.sequence(value, "a list ( … )")?.to_vec(),
-        None => Vec::new(),
-    };
-    for line in &layered {
-        let owner_form = crate::mirror::to_json(line)
-            .map_err(|why| reader.unread(line, "signal chain", why))?
-            .get("owner")
-            .cloned()
-            .ok_or_else(|| reader.error(line.span, Problem::Missing { field: "owner" }))?;
-        let owner: Chain = crate::mirror::read(owner_form).map_err(|why| reader.unread(line, "signal chain's owner", why))?;
-        let (chain, _) = reader.mirrored::<signal::Chain>(line, "signal chain", &["owner"])?;
-        chains.push(effect_chains::OwnedChain { owner, chain });
-    }
-    let count = chains.len();
-    let kept = effect_chains::EffectChains::from_parts(chains, |_| true);
-    if kept.chains().len() != count {
-        return Err(reader.error(None, Problem::NotKept {
-            what: "signal chain",
-            why: "an owner has two, a block id isn't a number or is another's, or a chain breaks its own rules",
-        }));
-    }
-    Ok(kept)
 }

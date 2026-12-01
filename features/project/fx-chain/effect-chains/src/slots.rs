@@ -293,6 +293,16 @@ pub fn effects_action(fx: &FxChains, action: &FxAction) -> Result<EffectsAction,
     })
 }
 
+/// An owner's chain as slots when the slots hold all of it: reading them
+/// back with [`chain_of`] gives the same chain (its name the owner's, a
+/// plug-in's own name left blank, nothing a slot can't hold). What a text
+/// writes as `effects` lines; any other chain is written whole.
+#[must_use]
+pub fn exact_slots(owner: crate::Owner, chain: &Chain) -> Option<Vec<Slot>> {
+    let slots = slots_of(chain).ok()?;
+    (chain_of(&crate::owner_name(owner), &slots).ok()? == *chain).then_some(slots)
+}
+
 /// The flat chains as slot lists (a chain with more than one plain layer
 /// holds is left out), against the tracks and items there are: what reads
 /// slots while the rest of the engine moves to chains.
@@ -310,6 +320,7 @@ pub fn flat_view(chains: &EffectChains, tracks: &track::Tracks, items: &item::It
 /// What an `fx-chain` action is on the chains: an edit of one owner's
 /// chain, or a move into another owner's.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant, reason = "made one at a time and taken apart at once; a box would only add an allocation")]
 pub enum Mapped {
     Edit(EffectsAction),
     Move(EffectsMove),
