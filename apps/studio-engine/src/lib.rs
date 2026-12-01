@@ -2278,6 +2278,17 @@ impl Engine {
         self.surfaces.lock().unwrap_or_else(PoisonError::into_inner).host.feedback(surface, &state)
     }
 
+    /// What surface `surface`'s meters must show at `now_us`: each strip's
+    /// track's peak now (the louder side), from the engine's strip meters;
+    /// nothing between the host's meter frames (10 a second) or while no
+    /// level rose.
+    pub fn surface_meters(&self, surface: &str, now_us: u64) -> Vec<Vec<u8>> {
+        let state = self.project.state();
+        let levels = self.levels();
+        let peak = |track: TrackId| levels.track(track).map(|l| f64::from(l.peak_left.max(l.peak_right)));
+        self.surfaces.lock().unwrap_or_else(PoisonError::into_inner).host.meters(surface, &state, now_us, peak)
+    }
+
     /// Once every few milliseconds, from the app's control loop: what
     /// every surface said, run; what each must show, sent.
     pub fn surface_tick(&self) {
@@ -2298,8 +2309,9 @@ impl Engine {
             let hosted = self.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
             hosted.host.surfaces().all().iter().filter_map(|s| s.output.clone().map(|out| (s.id.clone(), out))).collect()
         };
+        let now_us = ports.clock().now_us();
         for (id, output) in outputs {
-            for message in self.surface_feedback(&id) {
+            for message in self.surface_feedback(&id).into_iter().chain(self.surface_meters(&id, now_us)) {
                 let _ = ports.send(midi_device::PortId(output.clone()), message);
             }
         }

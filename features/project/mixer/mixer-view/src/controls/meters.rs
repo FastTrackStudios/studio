@@ -27,33 +27,65 @@
 //! which is the thing that already hears about adds, removes and moves, and
 //! a frame whose length disagrees with it is dropped rather than guessed at.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 use crate::art::vector_controls as art;
 use mixer::{Levels as TrackLevels, StripId};
 
 use crate::prelude::*;
 
-/// Every track's current levels, by guid.
-#[derive(Clone, Copy, PartialEq)]
+/// Every strip's current levels, one signal per strip: a strip's meter
+/// reads its own, so a reading that moved re-renders that meter alone, and
+/// a frame where nothing moved re-renders none.
+#[derive(Clone)]
 pub struct Meters {
-    levels: Signal<HashMap<String, TrackLevels>>,
+    /// Each strip's signal, by guid. Not itself a signal: finding a
+    /// strip's subscribes to nothing.
+    strips: Rc<RefCell<HashMap<String, Signal<TrackLevels>>>>,
+    /// What owns every strip's signal: the scope the meters were made in,
+    /// so a meter mounted before any frame mentions its strip has one too.
+    owner: ScopeId,
+}
+
+impl PartialEq for Meters {
+    fn eq(&self, other: &Meters) -> bool {
+        Rc::ptr_eq(&self.strips, &other.strips)
+    }
 }
 
 impl Meters {
-    /// Must be called inside a component scope — it owns a Signal.
+    /// Must be called inside a component scope: it owns the strips' signals.
     pub fn new() -> Self {
         Self {
-            levels: Signal::new(HashMap::new()),
+            strips: Rc::default(),
+            owner: dioxus::dioxus_vdom::current_scope_id(),
         }
     }
 
-    /// This track's levels, or silence if no frame has mentioned it.
-    pub fn levels(&self, guid: &str) -> TrackLevels {
-        self.levels.read().get(guid).copied().unwrap_or_default()
+    /// This strip's signal, made (at silence) if no frame has mentioned it.
+    pub fn signal(&self, guid: &str) -> Signal<TrackLevels> {
+        *self
+            .strips
+            .borrow_mut()
+            .entry(guid.to_string())
+            .or_insert_with(|| Signal::new_in_scope(TrackLevels::default(), self.owner))
     }
 
-    /// Index one frame onto `order`.
+    /// This strip's levels, or silence if no frame has mentioned it; read
+    /// in a component, it re-renders when that strip's reading moves.
+    pub fn levels(&self, guid: &str) -> TrackLevels {
+        self.signal(guid).cloned()
+    }
+
+    /// Index one frame onto `order`: each strip whose reading moved is set,
+    /// the others aren't touched (a silent project still pumps thirty
+    /// identical frames a second, and setting them would re-render every
+    /// meter in the window each time). A strip the frame no longer has
+    /// reads silence.
     ///
     /// A frame that does not have exactly one entry per known track is
     /// **dropped**. That happens for a beat after a track is added or
@@ -65,32 +97,27 @@ impl Meters {
         if order.len() != frame.len() {
             return;
         }
-        // The idle guard, and it is not an optimisation nicety: a
-        // silent project still pumps thirty identical frames a second,
-        // and every write here re-renders every meter in the window.
-        // A 123-strip mixer at rest was re-laying the whole UI out at
-        // 30 Hz — that is the difference between "responsive" and
-        // "frozen", not between fast and faster.
-        {
-            let levels = self.levels.peek();
-            if levels.len() == order.len()
-                && order
-                    .iter()
-                    .zip(frame)
-                    .all(|(g, l)| levels.get(g) == Some(l))
-            {
-                return;
+        let set = |mut signal: Signal<TrackLevels>, levels: TrackLevels| {
+            if *signal.peek() != levels {
+                signal.set(levels);
             }
+        };
+        for (guid, levels) in order.iter().zip(frame) {
+            set(self.signal(guid), *levels);
         }
-        let mut levels = self.levels.write();
-        for (guid, l) in order.iter().zip(frame) {
-            levels.insert(guid.clone(), *l);
-        }
-        // A set, not `order.contains`: this runs inside a Signal write at
-        // thirty frames a second, and a linear scan per track is quadratic
-        // in the size of the mixer.
+        // A set, not `order.contains`: a scan per strip is quadratic in
+        // the size of the mixer, thirty times a second.
         let live: HashSet<&str> = order.iter().map(String::as_str).collect();
-        levels.retain(|g, _| live.contains(g.as_str()));
+        let gone: Vec<Signal<TrackLevels>> = self
+            .strips
+            .borrow()
+            .iter()
+            .filter(|(guid, _)| !live.contains(guid.as_str()))
+            .map(|(_, signal)| *signal)
+            .collect();
+        for signal in gone {
+            set(signal, TrackLevels::default());
+        }
     }
 }
 
@@ -117,9 +144,10 @@ pub fn use_meters() -> Meters {
 /// Mount **once**, high up: one feed serves every strip.
 #[component]
 pub fn MeterFeed(levels: ReadSignal<Vec<(StripId, TrackLevels)>>) -> Element {
-    let mut meters = use_meters();
+    let meters = use_meters();
 
     use_effect(move || {
+        let mut meters = meters.clone();
         let (order, frame): (Vec<String>, Vec<TrackLevels>) =
             mixer_view_model::levels_by_guid(&levels.read()).into_iter().unzip();
         meters.apply(&order, &frame);
@@ -159,9 +187,10 @@ pub fn TrackMeter(
     well: Option<String>,
 ) -> Element {
     let meters = use_meters();
-    let guid = track.clone();
-    let levels = use_memo(use_reactive!(|guid| meters.levels(&guid)));
-    let l = levels();
+    // Its strip's own signal (found again only when the strip changes):
+    // reading it subscribes this meter to that strip alone.
+    let signal = use_memo(use_reactive!(|track| meters.signal(&track)));
+    let l = signal()();
 
     rsx! {
         art::Meter {

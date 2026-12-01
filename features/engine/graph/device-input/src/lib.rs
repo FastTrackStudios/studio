@@ -123,7 +123,10 @@ const PORTS: &[Port] = &[Port::input::<Timeline>("timeline"), Port::output::<Aud
 
 impl TrackInput {
     /// A track's input from `reader`, as `hearing` says.
-    #[expect(clippy::new_ret_no_self, reason = "an architect processor is made as its controller and its processor")]
+    #[expect(
+        clippy::new_ret_no_self,
+        reason = "an architect processor is made as its controller and its processor"
+    )]
     #[must_use]
     pub fn new(reader: InputReader, hearing: Hearing) -> (TrackInputController, TrackInputProcessor) {
         TrackInput::pair(hearing, reader, Follow::default())

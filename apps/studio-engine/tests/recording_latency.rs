@@ -39,13 +39,18 @@ fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     let mut content = MidiItem::new();
     for beat in 0..4 {
-        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+        content
+            .notes
+            .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
     let mut item = content.item(ItemId(1), TrackId(1), 0.0, 2.0);
     MidiRole::Click.write_into(&mut item.data);
     let gain_delay = Slot {
         // Gain's range is -60 to 12 dB, linear: 0 dB.
-        params: vec![ParamValue { index: 0, value: 60.0 / 72.0 }],
+        params: vec![ParamValue {
+            index: 0,
+            value: 60.0 / 72.0,
+        }],
         ..Slot::new(SlotId(10), EffectId::new(&format!("clap:{}", test_plugins::GAIN_DELAY)), "")
     };
     engine
@@ -69,14 +74,21 @@ fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_
                 id: TrackId(2),
                 input: Some(Input::Audio { channel: 0 }),
             }),
-            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed: true }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(2),
+                armed: true,
+            }),
         ])
         .unwrap();
     assert_eq!(engine.latency().unwrap(), sound::DELAY);
 
-    engine.run_recorder(recording::RecorderAction::StartRecording, session::Author::LOCAL).unwrap();
+    engine
+        .run_recorder(recording::RecorderAction::StartRecording, session::Author::LOCAL)
+        .unwrap();
     engine.render_wav(48_000).unwrap();
-    engine.run_recorder(recording::RecorderAction::StopRecording, session::Author::LOCAL).unwrap();
+    engine
+        .run_recorder(recording::RecorderAction::StopRecording, session::Author::LOCAL)
+        .unwrap();
 
     let state = engine.project.state();
     let take: Vec<&item::Item> = state.items.on(TrackId(2)).collect();

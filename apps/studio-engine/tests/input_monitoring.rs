@@ -38,7 +38,9 @@ fn played(monitoring: Option<Monitoring>) -> Vec<f32> {
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     let mut content = MidiItem::new();
     for beat in 0..4 {
-        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+        content
+            .notes
+            .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
     let mut item = content.item(ItemId(1), TrackId(1), 0.0, 2.0);
     MidiRole::Click.write_into(&mut item.data);
@@ -59,8 +61,14 @@ fn played(monitoring: Option<Monitoring>) -> Vec<f32> {
                 id: TrackId(2),
                 input: Some(Input::Audio { channel: 0 }),
             }),
-            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(2), armed: true }),
-            ProjectAction::Mixer(MixerAction::SetMonitoring { id: TrackId(2), monitoring }),
+            ProjectAction::Mixer(MixerAction::SetRecordArm {
+                id: TrackId(2),
+                armed: true,
+            }),
+            ProjectAction::Mixer(MixerAction::SetMonitoring {
+                id: TrackId(2),
+                monitoring,
+            }),
             ProjectAction::Mixer(MixerAction::SetVolume {
                 id: StripId::Track(TrackId(2)),
                 gain: 0.5,
@@ -81,7 +89,11 @@ fn a_monitored_input_is_heard_through_its_tracks_fader() {
     let heard = played(Some(Monitoring::On));
     for n in 0..heard.len() {
         let back = if n >= DELAY { 0.5 * heard[n - DELAY] } else { 0.0 };
-        assert_eq!(heard[n], dry[n] + back, "frame {n}: the dry mix and half of what played {DELAY} frames before");
+        assert_eq!(
+            heard[n],
+            dry[n] + back,
+            "frame {n}: the dry mix and half of what played {DELAY} frames before"
+        );
     }
     assert_ne!(heard, dry, "the input was heard");
 }
