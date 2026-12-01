@@ -51,6 +51,19 @@ impl OfflineDevice {
         }
     }
 
+    /// From now on its inputs hear `microphone` (prepared for its config
+    /// when it's open), in place of what they heard.
+    ///
+    /// # Errors
+    /// What [`Microphone::prepare`] refuses (a loopback shorter than a block).
+    pub fn hear(&mut self, mut microphone: Microphone) -> Result<(), DeviceError> {
+        if let Some(config) = &self.status.config {
+            microphone.prepare(config)?;
+        }
+        self.microphone = microphone;
+        Ok(())
+    }
+
     /// Run the callback for the next `frames` frames, in blocks as long as
     /// the config allows, and return what it played. Refused if it isn't
     /// open.

@@ -21,6 +21,10 @@ pub enum Microphone {
     /// These samples, one list per input channel, from the device's first
     /// frame on; silence after them.
     Plays { channels: Vec<Vec<f32>>, at: usize },
+    /// These samples, one list per input channel, round and round: a player
+    /// at the inputs that never stops (a generated instrument to play
+    /// through a chain live).
+    Loops { channels: Vec<Vec<f32>>, at: usize },
     /// The device's own output, `delay` frames late, channel for channel: a
     /// cable from the outputs back to the inputs. `delay` must be at least
     /// a block (what a real round trip is): what's heard was played before.
@@ -30,6 +34,10 @@ pub enum Microphone {
 impl Microphone {
     pub fn plays(channels: Vec<Vec<f32>>) -> Microphone {
         Microphone::Plays { channels, at: 0 }
+    }
+
+    pub fn looping(channels: Vec<Vec<f32>>) -> Microphone {
+        Microphone::Loops { channels, at: 0 }
     }
 
     pub fn loopback(delay: u32) -> Microphone {
@@ -68,6 +76,18 @@ impl Microphone {
                     to[..have].copy_from_slice(&from[*at..*at + have]);
                 }
                 *at += frames;
+            }
+            Microphone::Loops { channels, at } => {
+                let length = channels.iter().map(Vec::len).max().unwrap_or(0);
+                if length == 0 {
+                    return;
+                }
+                for (from, to) in channels.iter().zip(into.channels_mut()) {
+                    for (k, sample) in to[..frames].iter_mut().enumerate() {
+                        *sample = from.get((*at + k) % length).copied().unwrap_or(0.0);
+                    }
+                }
+                *at = (*at + frames) % length;
             }
             Microphone::Loopback { delay, line, at } => {
                 for (from, to) in line.iter().zip(into.channels_mut()) {
@@ -212,6 +232,12 @@ mod tests {
     fn a_microphone_plays_its_samples_then_silence() {
         assert_eq!(heard(Microphone::plays(vec![vec![1.0, 2.0, 3.0, 4.0, 5.0]]), 7), [1.0, 2.0, 3.0, 4.0, 5.0, 0.0, 0.0]);
         assert_eq!(heard(Microphone::Silent, 3), [0.0; 3]);
+    }
+
+    #[test]
+    fn a_looping_microphone_plays_its_samples_round_and_round() {
+        assert_eq!(heard(Microphone::looping(vec![vec![1.0, 2.0, 3.0]]), 8), [1.0, 2.0, 3.0, 1.0, 2.0, 3.0, 1.0, 2.0]);
+        assert_eq!(heard(Microphone::looping(Vec::new()), 3), [0.0; 3], "nothing to loop: silence");
     }
 
     #[test]

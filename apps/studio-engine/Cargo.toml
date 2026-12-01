@@ -231,6 +231,8 @@ synth.workspace = true
 sampler.workspace = true
 
 [dev-dependencies]
+# The live fixture: a riff, a capture and a cabinet made up (tests/signal_live.rs).
+view-fixtures.workspace = true
 # The chain editor's edits, run by name (tests/signal_view.rs).
 signal-view-model.workspace = true
 # Video items played with the fake decoder (tests/video_linked.rs).

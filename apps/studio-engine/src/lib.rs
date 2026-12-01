@@ -487,6 +487,10 @@ struct Mix {
     /// The open live taps (`listen.open_live_tap`), each placed by
     /// `project_graph::place_taps` on every follow.
     taps: BTreeMap<project_graph::TapPlace, taps::Tapped>,
+    /// How many effects have been made, ever: one made again (a processor
+    /// changed, a chain run as one changed) counts again; a value moved
+    /// live doesn't.
+    made_effects: u64,
 }
 
 /// One effect node in the graph.
@@ -776,6 +780,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
         input,
         inputs: BTreeMap::new(),
         taps: BTreeMap::new(),
+        made_effects: 0,
     }));
     // A peer no other engine has: two engines can share one session.
     let session = SessionHistory::new(session_history::fresh_peer());
@@ -1463,6 +1468,7 @@ impl Mix {
                     rate: self.rate,
                     max_frames: self.max_frames,
                 };
+                self.made_effects += 1;
                 let (processor, node) = match effects::make_caught(&block, hosting, making) {
                     Ok(made) => {
                         let latency = processor::Processor::latency(&*made.processor);
@@ -3373,6 +3379,32 @@ impl Engine {
             set_performance::RenderError::Render(why) => why,
             set_performance::RenderError::Perform(why) => RenderError::Set(why),
         })
+    }
+
+    /// Offline only: from now on the inputs hear `channels` (one list of
+    /// samples per input, at the engine's rate), round and round, in place
+    /// of the loopback: an instrument at the inputs, so a track monitoring
+    /// its input plays through its chain live with no sound card.
+    pub fn play_at_inputs(&self, channels: Vec<Vec<f32>>) -> Result<(), RenderError> {
+        let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+        let Device::Offline(offline) = &mut *device else {
+            return Err(RenderError::NotOffline);
+        };
+        offline.hear(audio_device::fake::Microphone::looping(channels))?;
+        Ok(())
+    }
+
+    /// How many effects the engine has made, ever: what a change that
+    /// should move a value live (and not make its effect again) is held to.
+    pub fn effects_made(&self) -> u64 {
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).made_effects
+    }
+
+    /// The signal presets the engine keeps (the user's and the factory's),
+    /// for a front end's list: what a save added is there at once.
+    pub fn presets(&self) -> signal::Presets {
+        use signal::PresetLibrary as _;
+        self.presets.lock().unwrap_or_else(PoisonError::into_inner).presets()
     }
 
     fn render_part(&self, frames: u64, samples: &mut Vec<f32>) -> Result<(), RenderError> {
