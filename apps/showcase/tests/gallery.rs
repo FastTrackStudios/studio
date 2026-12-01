@@ -32,6 +32,8 @@ fn every_shot_is_taken_with_the_same_structure_in_every_theme() {
                     }
                 }
                 Err(NotTaken::NeedsTheApp) => {}
+                // An outside pack that isn't here: its shots are skipped, said.
+                Err(NotTaken::Skipped(why)) => println!("{}, {}: {why}", shot.name, look.name),
                 Err(NotTaken::NotYet(_)) => {
                     if !not_yet.contains(&shot.name) {
                         not_yet.push(shot.name.clone());

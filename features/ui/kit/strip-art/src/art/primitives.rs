@@ -74,7 +74,7 @@ pub struct SizeProps {
 /// A raised panel — the body of a strip or a grouped section.
 #[component]
 pub fn Panel(props: SizeProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (w, h) = (props.width as f32, props.height as f32);
     // Radius must stay under half the shorter side or the shape inverts at
     // the tiny sizes REAPER's nine-slice sources use.
@@ -98,7 +98,7 @@ pub fn Panel(props: SizeProps) -> Element {
 /// The trough a fader or scrollbar handle runs in.
 #[component]
 pub fn Groove(props: SizeProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (w, h) = (props.width as f32, props.height as f32);
     // Vertical unless the box is wider than tall — one primitive serves the
     // mixer fader and a horizontal pan slider.
@@ -137,7 +137,7 @@ pub struct ThumbProps {
 
 #[component]
 pub fn Thumb(props: ThumbProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let accent = props.accent.unwrap_or(t.chrome.accent);
     let (w, h) = (props.width as f32, props.height as f32);
     let r = (w.min(h) / 4.0).clamp(1.0, 4.0);
@@ -187,7 +187,7 @@ pub struct ButtonProps {
 
 #[component]
 pub fn Button(props: ButtonProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (w, h) = (props.width as f32, props.height as f32);
     let r = (w.min(h) / 4.0).clamp(0.0, t.metrics.radius);
     let fill = match (props.state, props.on_color) {
@@ -252,7 +252,7 @@ pub struct MeterProps {
 
 #[component]
 pub fn Meter(props: MeterProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let s = &t.signal;
     let (w, h) = (props.width as f32, props.height as f32);
     let level = props.level.clamp(0.0, 1.0);

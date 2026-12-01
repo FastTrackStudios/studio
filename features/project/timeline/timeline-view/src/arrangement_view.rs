@@ -21,6 +21,7 @@ use crate::art::geometry::tcp::ROW_W;
 use crate::tcp::{EnvcpRow, TrackRow};
 use crate::toolbars::{ModeDropdown, ModeOption, RightToolbar, ToolbarAction, TopToolbar};
 use crate::prelude::*;
+use ::theme::{current::use_look, look::Look};
 use mixer_view::controls::{use_strips, use_track_store};
 use mixer_view_model::Strip as Track;
 use project::ProjectState;
@@ -64,18 +65,34 @@ impl Renders {
     }
 }
 
-/// An envelope's colour, REAPER's convention in the theme's tokens: volume
-/// is the meter green, pan the meter amber, anything else the accent.
-/// (Old `EnvelopePreview::colour`.)
-fn envelope_colour(envelope: &EnvelopePreview, t: &crate::theme::Theme) -> crate::theme::Color {
+/// An envelope's colour, from the look's lane tokens: `lane.volume`,
+/// `lane.pan` (pan and width), `lane.other`. (Old `EnvelopePreview::colour`.)
+fn envelope_colour(envelope: &EnvelopePreview, look: &Look) -> crate::theme::Color {
     let name = envelope.name.to_ascii_lowercase();
-    if name.contains("volume") {
-        t.signal.meter_safe
+    art(if name.contains("volume") {
+        look.lanes.volume
     } else if name.contains("pan") || name.contains("width") {
-        t.signal.meter_warn
+        look.lanes.pan
     } else {
-        t.chrome.accent
-    }
+        look.lanes.other
+    })
+}
+
+/// Text on `ground`: the look's brightest ink or its deepest surface,
+/// whichever reads better on it.
+fn ink_on(look: &Look, ground: ::theme::Color) -> String {
+    let (light, dark) = (look.chrome.text_bright, look.chrome.surface_deep);
+    if light.contrast(ground) >= dark.contrast(ground) { light.css() } else { dark.css() }
+}
+
+/// A project colour (`0xRRGGBB`) as a look colour.
+fn rgb(c: u32) -> ::theme::Color {
+    ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+
+/// A look colour as the art's colour type.
+fn art(c: ::theme::Color) -> crate::theme::Color {
+    crate::theme::Color::rgba(c.r, c.g, c.b, c.a)
 }
 
 /// A row in the arrange's vertical layout — a track's lane or one of its
@@ -239,25 +256,18 @@ pub fn ArrangePreview(
     #[props(default)]
     on_scroll: Option<EventHandler<(f32, f32)>>,
 ) -> Element {
-    let t = crate::theme::Theme::default();
-    // The arrange ground is the sunken surface — the one place the theme
-    // reaches *down* the ladder, which is what makes the panels around it
-    // read as raised.
-    let ground = t.chrome.surface_sunken.css();
-    let ruler_bg = t.chrome.surface_sunken.shade(-0.12).css();
-    let ruler_ink = t.chrome.text_dim.css();
-    let rule = t.chrome.surface_sunken.shade(-0.25).css();
-    // Bar lines are cut into the ground, beat lines barely so.
-    let bar_line = t.chrome.surface_sunken.shade(-0.18).css();
-    let beat_line = t.chrome.surface_sunken.shade(-0.07).css();
-    let lane_rule = t.chrome.surface_sunken.shade(-0.15).css();
-    // The richer arrange-specific theme (REAPER's `col_cursor`/
-    // `playcursor_color` vocabulary) carries real cursor colors that
-    // nothing in this file used before — everything else here stays on
-    // the simpler `crate::theme::Theme` it already uses.
-    let arrange_theme = crate::theming::Theme::default();
-    let edit_cursor_colour = arrange_theme.arrange.edit_cursor.css();
-    let play_cursor_colour = arrange_theme.arrange.play_cursor.css();
+    // Every colour from the window's look (`arrange.*`, `ruler.*`,
+    // `grid.*`, the cursors).
+    let look = use_look();
+    let ground = look.arrange.ground.css();
+    let ruler_bg = look.ruler.ground.css();
+    let ruler_ink = look.ruler.ink_dim.css();
+    let rule = look.ruler.rule.css();
+    let bar_line = look.arrange.grid_bar.css();
+    let beat_line = look.arrange.grid_beat.css();
+    let lane_rule = look.arrange.divider.css();
+    let edit_cursor_colour = look.arrange.edit_cursor.css();
+    let play_cursor_colour = look.arrange.playhead.css();
 
     // The lanes area is a REAL scrollable region (native `overflow:scroll`
     // — always-visible scrollbars, per the module doc: Blitz supports
@@ -472,13 +482,12 @@ fn ArrangeCanvas(
     #[props(default)]
     lane_bands: Vec<(String, usize, Vec<(usize, f64, f64)>)>,
 ) -> Element {
-    let t = crate::theme::Theme::default();
-    let bar_line = t.chrome.surface_sunken.shade(-0.18).css();
-    let beat_line = t.chrome.surface_sunken.shade(-0.07).css();
-    let lane_rule = t.chrome.surface_sunken.shade(-0.15).css();
-    let arrange_theme = crate::theming::Theme::default();
-    let edit_cursor_colour = arrange_theme.arrange.edit_cursor.css();
-    let play_cursor_colour = arrange_theme.arrange.play_cursor.css();
+    let look = use_look();
+    let bar_line = look.arrange.grid_bar.css();
+    let beat_line = look.arrange.grid_beat.css();
+    let lane_rule = look.arrange.divider.css();
+    let edit_cursor_colour = look.arrange.edit_cursor.css();
+    let play_cursor_colour = look.arrange.playhead.css();
 
     let content_w = width;
     let content_h = height;
@@ -577,10 +586,7 @@ fn ArrangeCanvas(
                     let top = track_top(i);
                     let tint = track
                         .color
-                        .map(|c| format!(
-                            "rgba({}, {}, {}, 0.05)",
-                            (c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff
-                        ))
+                        .map(|c| look.track(Some(rgb(c))).alpha(0.05).css())
                         .unwrap_or_else(|| "transparent".to_string());
                     let bands = lane_bands.iter().find(|(guid, _, _)| *guid == track.guid).map(|(_, lanes, areas)| (*lanes, areas.clone()));
                     rsx! {
@@ -629,7 +635,7 @@ fn ArrangeCanvas(
                                         style: "position:absolute; left:{start as f32 * pixels_per_second}px; \
                                                 top:{row_h * lane as f32 / lanes as f32}px; \
                                                 width:{(end - start) as f32 * pixels_per_second}px; height:{row_h / lanes as f32}px; \
-                                                background:rgba(250, 204, 21, 0.18); border:1px solid rgba(250, 204, 21, 0.6); \
+                                                background:{look.lanes.comp_active.alpha(0.18).css()}; border:1px solid {look.lanes.comp_active.alpha(0.6).css()}; \
                                                 box-sizing:border-box; pointer-events:none;",
                                     }
                                 }
@@ -717,7 +723,7 @@ fn ArrangeCanvas(
                                 "data-track-name": "{tracks[*track].name}",
                                 style: "position:absolute; left:0; top:{top}px; \
                                         width:{content_w}px; height:{h}px; \
-                                        background:rgba(0,0,0,0.18); \
+                                        background:{look.lanes.ground.css()}; \
                                         border-bottom:1px solid {lane_rule};",
                                 // A press: a point taken hold of, or (Shift) one added.
                                 onmousedown: move |evt: MouseEvent| {
@@ -743,7 +749,7 @@ fn ArrangeCanvas(
                                         key: "pt{n}",
                                         "data-envelope-point": "{n + 1}",
                                         style: "position:absolute; left:{x - 3.0}px; top:{y - 3.0}px; width:6px; height:6px; \
-                                                border-radius:3px; background:{envelope_colour(&view.envelope, &crate::theme::Theme::default()).css()}; pointer-events:none;",
+                                                border-radius:3px; background:{look.lanes.point.css()}; pointer-events:none;",
                                     }
                                 }
                             }
@@ -761,7 +767,7 @@ fn ArrangeCanvas(
                                     top: *top,
                                     height: *h,
                                     pixels_per_second,
-                                    colour: envelope_colour(&view.envelope, &crate::theme::Theme::default()),
+                                    colour: envelope_colour(&view.envelope, &look),
                                 }
                             }
                             if let Some(resize) = on_lane_resize {
@@ -836,31 +842,29 @@ fn ArrangeItem(
     #[props(default)]
     outline: Option<u16>,
 ) -> Element {
-    let t = crate::theme::Theme::default();
+    let look = use_look();
     let left = item.position.as_seconds() as f32 * pixels_per_second;
     let w = (item.length.as_seconds() as f32 * pixels_per_second).max(2.0);
 
     // The item's own colour beats the track's, as in REAPER.
     let colour = item.color.or(track_colour);
     let body = colour
-        .map(|c| {
-            crate::art::dress::panel_tint(crate::theme::Color::rgb(
-                (c >> 16) as u8,
-                (c >> 8) as u8,
-                c as u8,
-            ))
-        })
-        .unwrap_or(t.signal.neutral_track);
+        .map(|c| crate::art::dress::panel_tint(art(look.track(Some(rgb(c))))))
+        .unwrap_or(art(look.tracks.none));
     let edge = match (item.selected, outline) {
-        (true, _) => t.chrome.selected.css(),
+        (true, _) => look.items.selected.css(),
         (false, Some(hue)) => format!("hsl({hue} 70% 60%)"),
         (false, None) => body.shade(-0.45).css(),
     };
-    let ink = body.shade(0.6).css();
+    // The label: the look's brightest ink or deepest surface, whichever
+    // reads on the item's body.
+    let ink = ink_on(&look, ::theme::Color::rgba(body.r, body.g, body.b, 255));
     // A fade handle shows when its item has that fade or is selected; else
     // it's an unpainted place to grab (REAPER shows it on hover).
     let shown = |fade: f64| if fade > 0.0 || item.selected { 0.7 } else { 0.0 };
     let (handle_in, handle_out) = (shown(item.fade_in), shown(item.fade_out));
+    // What a fade covers, shaded in the look's fade colour.
+    let fade_shade = look.items.fade.alpha(0.38).css();
     let alpha = if item.muted { 0.45 } else { 1.0 };
     let label = item.label.clone().unwrap_or_default();
     let box_h = height - 3.0;
@@ -905,13 +909,13 @@ fn ArrangeItem(
             if item.fade_in > 0.0 {
                 div {
                     style: "position:absolute; left:0; top:0; width:{item.fade_in as f32 * pixels_per_second}px; height:100%; \
-                            background:linear-gradient(to top left, transparent 49%, rgba(0,0,0,0.38) 51%); pointer-events:none;",
+                            background:linear-gradient(to top left, transparent 49%, {fade_shade} 51%); pointer-events:none;",
                 }
             }
             if item.fade_out > 0.0 {
                 div {
                     style: "position:absolute; right:0; top:0; width:{item.fade_out as f32 * pixels_per_second}px; height:100%; \
-                            background:linear-gradient(to top right, transparent 49%, rgba(0,0,0,0.38) 51%); pointer-events:none;",
+                            background:linear-gradient(to top right, transparent 49%, {fade_shade} 51%); pointer-events:none;",
                 }
             }
             div {
@@ -1185,8 +1189,8 @@ fn EnvelopeLane(
     width: f32,
     pixels_per_second: f32,
 ) -> Element {
-    let t = crate::theme::Theme::default();
-    let ink = envelope_colour(&envelope, &t).css();
+    let look = use_look();
+    let ink = envelope_colour(&envelope, &look).css();
     // Two rows of margin so a full-scale envelope does not sit on the
     // lane divider.
     let (pad, h) = (2.0, height - 4.0);
@@ -1257,6 +1261,7 @@ fn AutomationItemBlock(
     pixels_per_second: f32,
     colour: crate::theme::Color,
 ) -> Element {
+    let lane_ground = use_look().lanes.ground.css();
     let left = item.start * pixels_per_second;
     let w = (item.length * pixels_per_second).max(8.0);
     let header_h = 10.0f32;
@@ -1283,7 +1288,7 @@ fn AutomationItemBlock(
             style: "position:absolute; left:{left}px; top:{top + 1.0}px; \
                     width:{w}px; height:{height - 3.0}px; \
                     border:1px solid {ink}; border-radius:2px; \
-                    background:rgba(0,0,0,0.25); overflow:hidden;",
+                    background:{lane_ground}; overflow:hidden;",
             div {
                 style: "height:{header_h}px; background:{header_bg}; \
                         font-size:7px; line-height:{header_h}px; padding:0 3px; \
@@ -1369,6 +1374,7 @@ pub fn ArrangementView(
     #[props(default)]
     track_panel_width: Option<f32>,
 ) -> Element {
+    let look = use_look();
     let row_w = track_panel_width.map_or(ROW_W, |width| width.clamp(40.0, ROW_W));
     // A track's name being typed: this window's only, never sent.
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
@@ -1454,6 +1460,9 @@ pub fn ArrangementView(
             (track, *top, *height)
         })
         .collect();
+    // The fills as the look gives them (a pack sets them see-through); the edges solid.
+    let (selection_fill, selection_edge) = (look.arrange.selection.css(), look.arrange.selection.alpha(0.6).css());
+    let (razor_fill, razor_edge) = (look.arrange.razor.css(), look.arrange.razor.alpha(0.85).css());
     // Each razor area's box: on its track's row, across its time.
     let razor_boxes: Vec<(String, f32, f32, f32, f32)> = timeline
         .presence
@@ -1570,11 +1579,15 @@ pub fn ArrangementView(
         .max(h - RULER_H - BANDS * MARKER_BAND_H);
     let bars = (content_w / bar_px).ceil() as usize + 1;
 
-    let theme = crate::theme::Theme::default();
-    let ruler_bg = theme.chrome.surface_sunken.shade(-0.12).css();
-    let ruler_ink = theme.chrome.text_dim.css();
-    let rule = theme.chrome.surface_sunken.shade(-0.25).css();
-    let bar_line = theme.chrome.surface_sunken.shade(-0.18).css();
+    let ruler_bg = look.ruler.ground.css();
+    let ruler_ink = look.ruler.ink_dim.css();
+    let rule = look.ruler.rule.css();
+    let bar_line = look.arrange.grid_bar.css();
+    let header_ground = look.chrome.surface_bar.css();
+    let header_rule = look.chrome.border.css();
+    let band_ground = look.ruler.region.css();
+    let panel_ground = look.tcp.column.css();
+    let lanes_ground = look.arrange.ground.css();
 
     let zoom_view = view.clone();
     let zoom_in_view = view.clone();
@@ -1734,8 +1747,8 @@ pub fn ArrangementView(
             div {
                 style: "display:flex; flex-direction:row; align-items:center; \
                         justify-content:space-between; gap:8px; \
-                        background:{crate::theme::Theme::default().chrome.surface.css()}; \
-                        border-bottom:1px solid {crate::theme::Theme::default().chrome.surface_sunken.shade(-0.1).css()};",
+                        background:{header_ground}; \
+                        border-bottom:1px solid {header_rule};",
                 div { style: "display:flex; align-items:center; gap:8px; padding:4px 0 4px 6px;",
                     if !modes.is_empty() {
                         ModeDropdown {
@@ -1775,7 +1788,7 @@ pub fn ArrangementView(
                 // apart.
                 div {
                     style: "position:relative; flex:1 1 0; min-width:0; \
-                            overflow:scroll; cursor:default;",
+                            overflow:scroll; cursor:default; background:{lanes_ground};",
                     onmounted: {
                         let (origin, surface) = (origin.clone(), surface.clone());
                         move |evt: MountedEvent| {
@@ -2011,12 +2024,12 @@ pub fn ArrangementView(
                                     style: "display:flex; flex-direction:row; position:sticky; \
                                             top:{lane_top}px; z-index:14; height:{MARKER_BAND_H}px; \
                                             width:{row_w + content_w}px; \
-                                            background:{crate::theme::Theme::default().chrome.surface_sunken.css()}; \
+                                            background:{band_ground}; \
                                             border-bottom:1px solid {rule};",
                                     div {
                                         style: "position:sticky; left:0; z-index:2; flex:0 0 auto; \
                                                 width:{row_w}px; height:{MARKER_BAND_H}px; \
-                                                background:{crate::theme::Theme::default().chrome.surface_sunken.css()}; \
+                                                background:{band_ground}; \
                                                 font-size:9px; color:{ruler_ink}; display:flex; \
                                                 align-items:center; padding-left:4px; \
                                                 font-family:Fira Sans, DejaVu Sans, sans-serif;",
@@ -2035,10 +2048,8 @@ pub fn ArrangementView(
                                                     let end = region.time_range.end.seconds().unwrap_or(0.0) as f32;
                                                     let left = start * pixels_per_second;
                                                     let w = ((end - start) * pixels_per_second).max(2.0);
-                                                    let bg = region
-                                                        .color
-                                                        .map(|c| format!("#{:06X}", c & 0xFF_FFFF))
-                                                        .unwrap_or_else(|| "#6b7280".to_string());
+                                                    let ground = region.color.map_or(look.ruler.region, rgb);
+                                                    let (bg, region_ink) = (ground.css(), ink_on(&look, ground));
                                                     rsx! {
                                                         div {
                                                             key: "region-{region.id:?}",
@@ -2047,7 +2058,7 @@ pub fn ArrangementView(
                                                                     width:{w}px; height:{MARKER_BAND_H - 4.0}px; \
                                                                     background:{bg}; border-radius:2px; \
                                                                     overflow:hidden; white-space:nowrap; \
-                                                                    font-size:9px; font-weight:600; color:#0a0a0a; \
+                                                                    font-size:9px; font-weight:600; color:{region_ink}; \
                                                                     padding:0 4px; line-height:{MARKER_BAND_H - 4.0}px; \
                                                                     font-family:Fira Sans, DejaVu Sans, sans-serif; \
                                                                     pointer-events:none;",
@@ -2061,10 +2072,8 @@ pub fn ArrangementView(
                                                 {
                                                     let pos = marker.position.seconds().unwrap_or(0.0) as f32;
                                                     let left = pos * pixels_per_second;
-                                                    let bg = marker
-                                                        .color
-                                                        .map(|c| format!("#{:06X}", c & 0xFF_FFFF))
-                                                        .unwrap_or_else(|| "#737373".to_string());
+                                                    let ground = marker.color.map_or(look.ruler.marker, rgb);
+                                                    let (bg, marker_ink) = (ground.css(), ink_on(&look, ground));
                                                     rsx! {
                                                         div {
                                                             key: "marker-{marker.id:?}",
@@ -2073,7 +2082,7 @@ pub fn ArrangementView(
                                                                     max-width:120px; height:{MARKER_BAND_H - 4.0}px; \
                                                                     background:{bg}; border-radius:2px; \
                                                                     overflow:hidden; white-space:nowrap; \
-                                                                    font-size:9px; font-weight:600; color:#ffffff; \
+                                                                    font-size:9px; font-weight:600; color:{marker_ink}; \
                                                                     padding:0 4px; line-height:{MARKER_BAND_H - 4.0}px; \
                                                                     font-family:Fira Sans, DejaVu Sans, sans-serif; \
                                                                     pointer-events:none;",
@@ -2113,7 +2122,7 @@ pub fn ArrangementView(
                         div {
                             "data-tcp": "",
                             style: "position:sticky; left:0; z-index:10; width:{row_w}px; overflow:hidden; \
-                                    background:{crate::theme::Theme::default().chrome.surface.css()};",
+                                    background:{panel_ground};",
                             for (kind , _ , row_height) in plan.iter().copied() {
                                 match kind {
                                     ArrangeRowKind::Track(i) => rsx! {
@@ -2185,7 +2194,7 @@ pub fn ArrangementView(
                             div {
                                 "data-tcp-empty": "",
                                 style: "width:{row_w}px; height:{(h - RULER_H - BANDS * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H)}px; \
-                                        background:{crate::theme::Theme::default().chrome.surface_deep().css()};",
+                                        background:{look.chrome.surface_deep.css()};",
                                 ondoubleclick: {
                                     let project = project.clone();
                                     move |_| run(Some(gesture::add_track(&project)))
@@ -2207,7 +2216,7 @@ pub fn ArrangementView(
                                     "data-razor": "{n}",
                                     "data-track-name": "{name}",
                                     style: "position:absolute; left:{left}px; top:{top}px; width:{width}px; height:{height}px; \
-                                            background:rgba(255,92,92,0.22); border:1px solid rgba(255,110,110,0.85); \
+                                            background:{razor_fill}; border:1px solid {razor_edge}; \
                                             box-sizing:border-box; pointer-events:none; z-index:6;",
                                 }
                             }
@@ -2218,8 +2227,8 @@ pub fn ArrangementView(
                                     "data-time-selection": "{range.start:.3}-{range.end:.3}",
                                     style: "position:absolute; left:{range.start as f32 * pixels_per_second}px; top:0; \
                                             width:{((range.end - range.start) as f32 * pixels_per_second).max(1.0)}px; height:{content_h}px; \
-                                            background:rgba(255,255,255,0.13); border-left:1px solid rgba(255,255,255,0.45); \
-                                            border-right:1px solid rgba(255,255,255,0.45); pointer-events:none; z-index:5;",
+                                            background:{selection_fill}; border-left:1px solid {selection_edge}; \
+                                            border-right:1px solid {selection_edge}; pointer-events:none; z-index:5;",
                                 }
                             }
                             ArrangeCanvas {
@@ -2339,8 +2348,10 @@ fn SongBands(
     on_add_tempo: EventHandler<f64>,
     on_retype: EventHandler<song_lanes::Retype>,
 ) -> Element {
-    let t = crate::theme::Theme::default();
-    let (ground, ink, rule) = (t.chrome.surface_sunken.css(), t.chrome.text.css(), t.chrome.border.css());
+    let look = use_look();
+    let (ground, ink, rule) = (look.ruler.ground.css(), look.ruler.ink_dim.css(), look.ruler.rule.css());
+    // A tempo, a meter and a key: each its own chip colour from the look.
+    let (tempo_chip, meter_chip, key_chip) = (look.ruler.region.css(), look.chrome.control_active.css(), look.chrome.accent.shade(-0.35).css());
     let typed = |what: &song_lanes::Retype| retyping.as_ref().filter(|r| &r.what == what).map(|r| format!("{}|", r.typed));
     let band = |n: f32| format!(
         "display:flex; flex-direction:row; position:sticky; top:{}px; z-index:14; height:{MARKER_BAND_H}px; width:{}px; background:{ground}; border-bottom:1px solid {rule};",
@@ -2373,7 +2384,7 @@ fn SongBands(
                                 key: "t{mark.at}",
                                 "data-tempo-point": "{mark.index.map_or(0, |i| i + 1)}",
                                 "data-at": "{mark.at:.3}",
-                                style: "{chip(left, \"#4b5563\")}",
+                                style: "{chip(left, &tempo_chip)}",
                                 ondoubleclick: {
                                     let what = song_lanes::Retype::Tempo { index: mark.index };
                                     move |evt: MouseEvent| {
@@ -2386,7 +2397,7 @@ fn SongBands(
                             div {
                                 key: "s{mark.at}",
                                 "data-signature": "{mark.index.map_or(0, |i| i + 1)}",
-                                style: "{chip(left + 30.0, \"#6b21a8\")}",
+                                style: "{chip(left + 30.0, &meter_chip)}",
                                 ondoubleclick: move |evt: MouseEvent| {
                                     evt.stop_propagation();
                                     on_retype.call(what.clone());
@@ -2411,14 +2422,14 @@ fn SongBands(
                     div {
                         key: "k{mark.at}",
                         "data-key": "{mark.name}",
-                        style: "{chip(mark.at as f32 * pixels_per_second, \"#0f766e\")} pointer-events:none;",
+                        style: "{chip(mark.at as f32 * pixels_per_second, &key_chip)} pointer-events:none;",
                         "{mark.name}"
                     }
                 }
                 if let Some(typing) = retyping.as_ref().and_then(|r| match r.what { song_lanes::Retype::Key { at } => Some((at, r.typed.clone())), _ => None }) {
                     div {
                         "data-key-typing": "",
-                        style: "{chip(typing.0 as f32 * pixels_per_second, \"#14b8a6\")} pointer-events:none;",
+                        style: "{chip(typing.0 as f32 * pixels_per_second, &key_chip)} pointer-events:none;",
                         "{typing.1}|"
                     }
                 }

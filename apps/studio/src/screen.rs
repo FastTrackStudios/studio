@@ -78,6 +78,9 @@ pub struct Platform {
     /// The host counts the frames the window presents ([`Screen::presented`],
     /// a redraw on the desktop); without, each tick is a frame (headless).
     pub presents: bool,
+    /// The folder theme packs a person adds are kept in (the config's
+    /// `themes`), if there is one.
+    pub themes: Option<std::path::PathBuf>,
 }
 
 /// How often each part of the window has rendered. Not reactive state:
@@ -163,6 +166,22 @@ pub struct Screen {
     /// The picture the video panel shows: the engine's frame in effect at
     /// the clock frame being heard, worked out each refresh.
     pub picture: Signal<Option<video_view::Picture>>,
+    /// The look every view draws in: the theme the workspace names
+    /// (`workspace.set_theme`), provided to the views as
+    /// `theme::current::CurrentLook`.
+    pub look: Signal<std::sync::Arc<theme::Look>>,
+}
+
+/// The look a window opens in: its workspace's theme, else (none named,
+/// or a pack that won't read, which the log says) the default.
+fn opening_look(platform: &Platform) -> std::sync::Arc<theme::Look> {
+    let Some(choice) = platform.studio.borrow().workspace().theme.clone() else {
+        return theme::Look::fts();
+    };
+    theme::Look::find(platform.themes.as_deref(), &choice.pack, choice.theme.as_deref()).unwrap_or_else(|why| {
+        tracing::info!(pack = %choice.pack, refusal = %why, "a theme that can't be shown");
+        theme::Look::fts()
+    })
 }
 
 impl Screen {
@@ -198,6 +217,7 @@ impl Screen {
             dock: Rc::new(Cell::new(None)),
             peaks: Signal::new(0),
             picture: Signal::new(None),
+            look: Signal::new(opening_look(&platform)),
             platform,
         }
     }
@@ -286,6 +306,35 @@ impl Screen {
         sets.recall(target);
     }
 
+    /// Draw the window in the theme the workspace names, when it isn't
+    /// already. A pack that can't be read leaves the look as it was, and
+    /// the window's line says why.
+    fn follow_theme(&self) {
+        let wanted = self.platform.studio.borrow().workspace().theme.clone();
+        let mut look = self.look;
+        let (pack, name) = match &wanted {
+            Some(choice) => (choice.pack.as_str(), choice.theme.as_deref()),
+            None => ("fts", None),
+        };
+        {
+            let shown = look.peek();
+            if shown.pack == pack && name.is_none_or(|name| shown.name == name) {
+                return;
+            }
+        }
+        match theme::Look::find(self.platform.themes.as_deref(), pack, name) {
+            Ok(next) => {
+                tracing::info!(pack, theme = %next.name, "the window's theme");
+                look.set(next);
+            }
+            Err(why) => {
+                tracing::info!(pack, refusal = %why, "a theme that can't be shown");
+                let mut refused = self.refused;
+                refused.set(Some(format!("the theme: {why}")));
+            }
+        }
+    }
+
     /// The window's dock, once it's built.
     pub fn dock(&self) -> Option<Dock> {
         self.dock.get()
@@ -351,6 +400,7 @@ impl Screen {
         }
         if workspace {
             self.follow_workspace();
+            self.follow_theme();
         }
         self.redraw();
     }
@@ -654,6 +704,8 @@ pub fn App() -> Element {
         screen
     });
     use_context_provider(|| screen.clone());
+    // Every view draws in the window's look.
+    use_context_provider(|| theme::current::CurrentLook(screen.look));
     // The progress bar counts its own parts into the window's counts.
     use_context_provider(|| screen.renders.progress.clone());
     Renders::count(&screen.renders.root);

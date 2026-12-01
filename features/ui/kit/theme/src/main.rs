@@ -4,6 +4,8 @@
 //! ```sh
 //! daw-theme check <pack folder or link> [theme]   # exit 1 when a theme fails
 //! daw-theme list  <pack folder or link>
+//! daw-theme audit <pack folder or link> [theme]   # complete, readable, told apart; exit 1 when not
+//! daw-theme readme <pack folder> <dir=Label>...   # the README's gallery, from the showcase's pictures in gallery/
 //! daw-theme spec                                  # every token, part and field
 //! ```
 //!
@@ -26,8 +28,10 @@ fn main() -> ExitCode {
     {
         ["check", link, rest @ ..] => run_check(&mut out, link, rest.first().copied()),
         ["list", link] => run_list(&mut out, link),
+        ["audit", link, rest @ ..] => run_audit(&mut out, link, rest.first().copied()),
+        ["readme", folder, columns @ ..] if !columns.is_empty() => run_readme(&mut out, folder, columns),
         ["spec"] => run_spec(&mut out),
-        _ => Err("usage: daw-theme check <pack> [theme] | list <pack> | spec".to_owned()),
+        _ => Err("usage: daw-theme check <pack> [theme] | audit <pack> [theme] | readme <pack folder> <dir=Label>... | list <pack> | spec".to_owned()),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
@@ -50,6 +54,32 @@ fn cache() -> PathBuf {
 fn open(link: &str) -> Result<theme::Installed, String> {
     let source = Source::parse(link).map_err(|e| e.to_string())?;
     install(&source, &cache()).map_err(|e| e.to_string())
+}
+
+fn run_readme(out: &mut impl std::io::Write, folder: &str, columns: &[&str]) -> Result<bool, String> {
+    let pack = std::path::Path::new(folder);
+    let columns: Vec<theme::readme::Column> = columns.iter().map(|c| theme::readme::Column::parse(c)).collect();
+    let path = pack.join("README.md");
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    std::fs::write(&path, theme::readme::place(&text, &theme::readme::section(pack, &columns))).map_err(|e| format!("{}: {e}", path.display()))?;
+    writeln!(out, "{}", path.display()).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+fn run_audit(out: &mut impl std::io::Write, link: &str, only: Option<&str>) -> Result<bool, String> {
+    let got = open(link)?;
+    let w = |e: std::io::Error| e.to_string();
+    let mut clean = true;
+    for def in got.pack.themes.iter().filter(|t| only.is_none_or(|name| t.name == name)) {
+        let compiled = def.compile().map_err(|e| e.to_string())?;
+        let found = theme::audit::audit(&compiled);
+        writeln!(out, "{}: {}", def.name, if found.is_empty() { "passes".to_owned() } else { format!("{} finding(s)", found.len()) }).map_err(w)?;
+        for finding in &found {
+            writeln!(out, "  {finding}").map_err(w)?;
+        }
+        clean &= found.is_empty();
+    }
+    Ok(clean)
 }
 
 fn run_list(out: &mut impl std::io::Write, link: &str) -> Result<bool, String> {

@@ -17,7 +17,7 @@
 //! And because the result is SVG in a `viewBox`, the same data renders
 //! crisply at any size on the web — which the PNGs never could.
 
-use crate::theme::{Ramp, Theme};
+use crate::theme::Ramp;
 use dioxus::prelude::*;
 
 /// One traced run of identical pixels.
@@ -125,7 +125,7 @@ pub struct ArtImageProps {
 #[component]
 pub fn ArtImage(props: ArtImageProps) -> Element {
     let art = props.art;
-    let ramp = Ramp::for_chrome(&Theme::default());
+    let ramp = Ramp::for_chrome(&crate::theme::use_palette());
 
     // A sprite strip shows one cell: shift the viewBox rather than filter
     // rects, so a shape straddling a cell edge still clips correctly.

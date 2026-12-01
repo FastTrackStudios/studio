@@ -143,6 +143,11 @@ pub struct DrumLane {
 pub use crate::drum_families::{DrumFamily, drum_family};
 
 /// A family's row band, as the editor paints it.
+///
+/// **Every colour this crate gives is a theme token's name**, not a
+/// colour (`editor.family_kick`, `editor.drum_snare`, `editor.cc_2`…):
+/// the view paints it with the window's look (`theme::look::Look::color`),
+/// so a pack decides every hue the editor shows.
 pub trait FamilyBand {
     /// Background tint for the row band.
     ///
@@ -156,13 +161,13 @@ pub trait FamilyBand {
 impl FamilyBand for DrumFamily {
     fn band(self) -> &'static str {
         match self {
-            DrumFamily::Kick => "#1e1416",
-            DrumFamily::Snare => "#1e1a13",
-            DrumFamily::Tom => "#161c14",
-            DrumFamily::HiHat => "#131b1e",
-            DrumFamily::Cymbal => "#1c1520",
-            DrumFamily::Ride => "#14181f",
-            DrumFamily::Other => "#16161a",
+            DrumFamily::Kick => "editor.family_kick",
+            DrumFamily::Snare => "editor.family_snare",
+            DrumFamily::Tom => "editor.family_tom",
+            DrumFamily::HiHat => "editor.family_hat",
+            DrumFamily::Cymbal => "editor.family_cymbal",
+            DrumFamily::Ride => "editor.family_ride",
+            DrumFamily::Other => "editor.family_other",
         }
     }
 }
@@ -716,8 +721,8 @@ impl RowSpace {
     }
 }
 
-/// Band colours, dark to bright as the centroid rises.
-const BAND_COLORS: [&str; 4] = ["#7a5cff", "#3fa9f5", "#4fd1a5", "#ffd166"];
+/// Band colours (theme tokens), dark to bright as the centroid rises.
+const BAND_COLORS: [&str; 4] = ["editor.band_0", "editor.band_1", "editor.band_2", "editor.band_3"];
 
 /// How a note body is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -756,22 +761,31 @@ pub fn fret_of(note: &Note, tuning: &StringTuning) -> Option<i32> {
 
 /// String colours, low to high. Warm at the bottom, cool at the top,
 /// so the register reads without counting rows.
+///
+/// Theme tokens: the look holds the hues (FTS's run orange, low, to blue).
 pub const STRING_COLORS: [&str; 8] = [
-    "#f97316", // low — orange
-    "#f59e0b", "#eab308", "#84cc16", "#22d3ee", "#60a5fa", // high — blue
-    "#a78bfa", "#f472b6",
+    "editor.string_0",
+    "editor.string_1",
+    "editor.string_2",
+    "editor.string_3",
+    "editor.string_4",
+    "editor.string_5",
+    "editor.string_6",
+    "editor.string_7",
 ];
 
 /// The kit-section palette. One set of hues for a drum wherever it
 /// appears — a MIDI map row, an audio role lane, a legend — so "the
 /// kick is red" is a fact about the editor, not about one view.
-pub const DRUM_KICK_COLOR: &str = "#ef4444";
-pub const DRUM_SNARE_COLOR: &str = "#f59e0b";
-pub const DRUM_TOM_COLOR: &str = "#a3e635";
-pub const DRUM_HAT_COLOR: &str = "#22d3ee";
-pub const DRUM_RIDE_COLOR: &str = "#60a5fa";
-pub const DRUM_CYMBAL_COLOR: &str = "#f472b6";
-pub const DRUM_OTHER_COLOR: &str = "#c084fc";
+///
+/// Theme tokens, each painted by the look.
+pub const DRUM_KICK_COLOR: &str = "editor.drum_kick";
+pub const DRUM_SNARE_COLOR: &str = "editor.drum_snare";
+pub const DRUM_TOM_COLOR: &str = "editor.drum_tom";
+pub const DRUM_HAT_COLOR: &str = "editor.drum_hat";
+pub const DRUM_RIDE_COLOR: &str = "editor.drum_ride";
+pub const DRUM_CYMBAL_COLOR: &str = "editor.drum_cymbal";
+pub const DRUM_OTHER_COLOR: &str = "editor.drum_other";
 
 /// Kit-section colour, so a groove reads at a glance.
 fn drum_color(name: &str) -> &'static str {
@@ -912,6 +926,28 @@ impl Articulation {
         match self {
             Articulation::NaturalHarmonic => Some(&[5, 7, 9, 12, 17, 19, 24]),
             _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod hues {
+    use super::*;
+    use crate::cc::CC_COLORS;
+
+    /// Whether the default pack (FTS's) sets `token`.
+    fn set_by_the_default_pack(token: &str) -> bool {
+        let var = format!("<Var name=\"{token}\"");
+        fts_theme::FILES.iter().any(|(_, text)| text.contains(&var))
+    }
+
+    #[test]
+    fn every_hue_named_here_is_a_token_the_default_pack_sets() {
+        let families = [DrumFamily::Kick, DrumFamily::Snare, DrumFamily::Tom, DrumFamily::HiHat, DrumFamily::Cymbal, DrumFamily::Ride, DrumFamily::Other];
+        let drums = [DRUM_KICK_COLOR, DRUM_SNARE_COLOR, DRUM_TOM_COLOR, DRUM_HAT_COLOR, DRUM_RIDE_COLOR, DRUM_CYMBAL_COLOR, DRUM_OTHER_COLOR];
+        let named = CC_COLORS.iter().chain(&STRING_COLORS).chain(&BAND_COLORS).chain(&drums).copied().chain(families.map(FamilyBand::band));
+        for token in named {
+            assert!(set_by_the_default_pack(token), "{token} is named here, and the default pack doesn't set it");
         }
     }
 }

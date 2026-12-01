@@ -112,13 +112,14 @@ pub fn RecordInputLabel(
     /// The track's GUID.
     track: String,
 ) -> Element {
+    let look = ::theme::current::use_look();
     let info = use_track(track.clone());
     let text = mixer_view_model::input::record_input_label(info.read().as_ref().and_then(|t| t.record_input));
 
     rsx! {
         div {
             style: "font-family:Fira Sans, DejaVu Sans, sans-serif; font-size:8px; \
-                    color:#8a8a8a; text-align:center; white-space:nowrap; overflow:hidden;",
+                    color:{look.chrome.text_dim.css()}; text-align:center; white-space:nowrap; overflow:hidden;",
             "{text}"
         }
     }
@@ -158,14 +159,14 @@ pub fn TrackName(
     // `mcp_namebg` — a shade darker than the raised surface the plate
     // used, which read as a light bar across the bottom of every strip
     // next to REAPER's. The measured value lives in the token.
-    let plate =
-        crate::theme::Color::hex(crate::theme::defaults::STRIP_BODY).expect("token is valid hex");
+    let look = ::theme::current::use_look();
+    let plate = look.mixer.strip;
     let _ = colour;
-    // Black text on a light colour, white on a dark one — a track painted
-    // yellow is unreadable otherwise. Rec. 601 luma, which is what a
-    // contrast decision this coarse needs.
-    let luma = 0.299 * plate.r as f32 + 0.587 * plate.g as f32 + 0.114 * plate.b as f32;
-    let ink = if luma > 140.0 { "#111111" } else { "#e8e8e8" };
+    // The look's brightest ink or its deepest surface, whichever reads
+    // better on the plate: a pack can point the plate at a light surface.
+    let (light, dark) = (look.chrome.text_bright, look.chrome.surface_deep);
+    let ink = if light.contrast(plate) >= dark.contrast(plate) { light.css() } else { dark.css() };
+    let plate = crate::theme::Color::rgba(plate.r, plate.g, plate.b, plate.a);
 
     rsx! {
         div {

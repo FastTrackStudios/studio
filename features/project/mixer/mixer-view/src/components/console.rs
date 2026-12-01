@@ -43,34 +43,42 @@ use std::collections::HashMap;
 const DB_TICKS: &[&str] = &["0", "-5", "-10", "-20", "-40", "-∞"];
 
 /// Custom fader styling: a chunky, rounded console fader CAP tinted with the
-/// track's own color (`--fader`), with horizontal grip ridges and a top
-/// highlight, sliding in a visibly inset dark groove. Injected once. `--fader`
-/// is a per-strip CSS custom property (the track color) — the only raw color;
-/// everything else is theme tokens / neutral shading.
-const FADER_CSS: &str = r"
-.fts-fader{-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer;}
-.fts-fader::-webkit-slider-runnable-track{width:8px;border-radius:5px;
-  background:linear-gradient(to right,#000,color-mix(in oklab,var(--muted) 55%,#000),#000);
-  box-shadow:inset 0 0 4px rgba(0,0,0,.9);}
-.fts-fader::-moz-range-track{width:8px;border-radius:5px;
-  background:color-mix(in oklab,var(--muted) 55%,#000);box-shadow:inset 0 0 4px rgba(0,0,0,.9);}
-.fts-fader::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;
-  width:22px;height:34px;border-radius:5px;border:1px solid rgba(0,0,0,.65);
-  /* center the wide cap over the 8px rail: -(22-8)/2 on each inline edge */
+/// track's own colour (`--fader`), with horizontal grip ridges and a top
+/// highlight, sliding in an inset groove. Injected once. Every colour is the
+/// look's: the groove `mixer.fader_track` toward `surface.raised`, the cap
+/// `mixer.fader_cap` where a strip has no colour, its shadows `plate` and
+/// its highlights `sheen`, each at the strength it's drawn with.
+fn fader_css(look: &::theme::Look) -> String {
+    let groove = look.mixer.fader_track;
+    let (ends, middle) = (groove.css(), groove.mix(look.chrome.surface_raised, 0.45).css());
+    let shade = |alpha: f32| look.chrome.plate.alpha(alpha).css();
+    let light = |alpha: f32| look.chrome.sheen.alpha(alpha).css();
+    let (inset, edge, drop, ridge) = (shade(0.9), shade(0.65), shade(0.7), shade(0.3));
+    let (rim, gloss, clear) = (light(0.45), light(0.42), light(0.0));
+    let cap = look.mixer.fader_cap.css();
+    let thumb = format!(
+        "width:22px;height:34px;border-radius:5px;border:1px solid {edge};
   margin-inline:-7px;
-  box-shadow:0 2px 4px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.45);
+  box-shadow:0 2px 4px {drop},inset 0 1px 0 {rim};
   background:
-    repeating-linear-gradient(to bottom,rgba(0,0,0,.30) 0 1.5px,transparent 1.5px 6px),
-    linear-gradient(to bottom,rgba(255,255,255,.42),rgba(255,255,255,0) 45%),
-    var(--fader,var(--primary));}
-.fts-fader::-moz-range-thumb{width:22px;height:34px;border-radius:5px;border:1px solid rgba(0,0,0,.65);
-  margin-inline:-7px;
-  box-shadow:0 2px 4px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.45);
-  background:
-    repeating-linear-gradient(to bottom,rgba(0,0,0,.30) 0 1.5px,transparent 1.5px 6px),
-    linear-gradient(to bottom,rgba(255,255,255,.42),rgba(255,255,255,0) 45%),
-    var(--fader,var(--primary));}
-";
+    repeating-linear-gradient(to bottom,{ridge} 0 1.5px,transparent 1.5px 6px),
+    linear-gradient(to bottom,{gloss},{clear} 45%),
+    var(--fader,{cap});"
+    );
+    format!(
+        "
+.fts-fader{{-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer;}}
+.fts-fader::-webkit-slider-runnable-track{{width:8px;border-radius:5px;
+  background:linear-gradient(to right,{ends},{middle},{ends});
+  box-shadow:inset 0 0 4px {inset};}}
+.fts-fader::-moz-range-track{{width:8px;border-radius:5px;background:{middle};box-shadow:inset 0 0 4px {inset};}}
+.fts-fader::-webkit-slider-thumb{{-webkit-appearance:none;appearance:none;
+  /* the wide cap centred over the 8px rail: -(22-8)/2 on each inline edge */
+  {thumb}}}
+.fts-fader::-moz-range-thumb{{{thumb}}}
+"
+    )
+}
 
 /// Instrument category derived from a track / group name.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -193,12 +201,18 @@ fn pct_from_ratio(ratio: f64) -> i32 {
     }
 }
 
-/// `#RRGGBB` for a track color, or a neutral grey fallback.
-fn color_hex(color: Option<u32>) -> String {
-    color.map_or_else(
-        || "#52525b".to_string(),
-        |c| format!("#{:06x}", c & 0xFF_FF_FF),
-    )
+/// A track's colour as the look draws it, or the look's colour for a
+/// track with none (`track.none`).
+fn color_hex(look: &::theme::Look, color: Option<u32>) -> String {
+    look.track(color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8))).css()
+}
+
+/// A name on a track's colour: the look's brightest ink or its deepest
+/// surface, whichever reads better on it.
+fn ink_on(look: &::theme::Look, color: Option<u32>) -> String {
+    let ground = look.track(color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)));
+    let (light, dark) = (look.chrome.text_bright, look.chrome.surface_deep);
+    if light.contrast(ground) >= dark.contrast(ground) { light.css() } else { dark.css() }
 }
 
 // ── Submix tree ─────────────────────────────────────────────────────────────
@@ -311,6 +325,7 @@ pub fn MixerView(
     #[props(default)]
     levels: Option<Vec<(StripId, Levels)>>,
 ) -> Element {
+    let look = ::theme::current::use_look();
     let tracks = mixer_view_model::strips(&project, None);
     // The old per-control callbacks, kept so the strips below are as they
     // were: each now works out its action with the view model's gestures
@@ -368,7 +383,7 @@ pub fn MixerView(
     rsx! {
         div { class: "flex h-full w-full bg-background text-foreground select-none",
             // Inject the fader-cap styling once for the whole console.
-            style { dangerous_inner_html: FADER_CSS }
+            style { dangerous_inner_html: fader_css(&look) }
 
             // ── Left rail: instrument-group jump buttons ───────────────────
             if !rail.is_empty() {
@@ -480,7 +495,9 @@ fn MixGroup(
         let count = u32::try_from(leaves.len()).unwrap_or(1);
         leaves.iter().map(|t| t.volume).sum::<f64>() / f64::from(count)
     };
-    let accent = color_hex(leaves.iter().find_map(|t| t.color));
+    let look = ::theme::current::use_look();
+    let accent = color_hex(&look, leaves.iter().find_map(|t| t.color));
+    let name_ink = ink_on(&look, leaves.iter().find_map(|t| t.color));
     let db_label = fader_db_label(avg_vol);
 
     // Snapshots captured by the group-control closures.
@@ -601,8 +618,8 @@ fn MixGroup(
                         class: "mt-auto flex h-6 items-center justify-center px-1 text-center",
                         style: "background: {accent};",
                         span {
-                            class: "w-full truncate text-[8px] font-semibold text-white \
-                                    drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]",
+                            class: "w-full truncate text-[8px] font-semibold",
+                            style: "color: {name_ink};",
                             "{folder.name}"
                         }
                     }
@@ -667,7 +684,9 @@ fn ChannelStrip(
 
     // The track's own REAPER color (0xRRGGBB) — the ONLY raw color allowed for
     // chrome; everything else is theme tokens.
-    let accent = color_hex(track.color);
+    let look = ::theme::current::use_look();
+    let accent = color_hex(&look, track.color);
+    let name_ink = ink_on(&look, track.color);
 
     let db_label = fader_db_label(track.volume);
     let is_hovered = hovered.read().as_deref() == Some(guid.as_str());
@@ -700,7 +719,12 @@ fn ChannelStrip(
         let pct = pct_from_ratio(f64::from(l.clamp(0.0, 1.0)));
         (
             pct,
-            "background:linear-gradient(to top,#22c55e,#eab308 70%,#ef4444);".to_string(),
+            format!(
+                "background:linear-gradient(to top,{},{} 70%,{});",
+                look.meters.safe.css(),
+                look.meters.warn.css(),
+                look.meters.danger.css()
+            ),
         )
     } else {
         let pct = pct_from_ratio(track.volume.clamp(0.0, 1.0));
@@ -847,8 +871,8 @@ fn ChannelStrip(
                 style: "background: {accent};",
                 title: "{track.name}",
                 span {
-                    class: "w-full truncate text-[9px] font-semibold leading-tight text-white \
-                            drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]",
+                    class: "w-full truncate text-[9px] font-semibold leading-tight",
+                    style: "color: {name_ink};",
                     "{track.name}"
                 }
             }

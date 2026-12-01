@@ -16,8 +16,13 @@
 use frame::theme::runtime::Schema;
 
 /// The spec's version. Bumped when a name is added; names are never taken
-/// away or renamed within a major version.
-pub const VERSION: u32 = 1;
+/// away or renamed within a major version. Version 2 added the app's
+/// areas the views draw natively (type, spacing and radii, the track
+/// panel's ink, items, automation and comping lanes, the mixer strip,
+/// the transport and progress bar, the MIDI editor's controller, string
+/// and band colours): a version 1 pack still loads, each name it lacks
+/// falling back as below.
+pub const VERSION: u32 = 2;
 
 /// A pack's private tokens start with this, and are never reported as
 /// unknown: `local.cap.shadow`, `local.groove`.
@@ -278,6 +283,102 @@ pub const TOKENS: &[Token] = &[
     color("editor.drum_ride", Host, "a ride"),
     color("editor.drum_cymbal", Host, "a cymbal"),
     color("editor.drum_other", Host, "any other piece of a kit"),
+    // ── spec 2: the app's areas ───────────────────────────────────────
+    // Each falls back to a version 1 token where one means the same, so a
+    // version 1 pack keeps its own colours there.
+    color("surface.deep", To("surface.sunken"), "the bottom of the surface ladder"),
+    color("surface.bar", To("surface.raised"), "a tool bar or status bar"),
+    color("border.strong", To("border"), "a divider that must read above `border`"),
+    color("control", To("hardware"), "a button's or field's resting face"),
+    color("control.active", To("accent"), "a button that is on"),
+    font("font.mono", Is("Inter"), "the family numbers and times are set in"),
+    number("size.body", Is("12"), "body text, px"),
+    number("size.title", Is("14"), "a panel's title, px"),
+    number("space.unit", Is("4"), "the spacing step every gap is a multiple of, px"),
+    number("space.gap", Is("6"), "the gap between controls, px"),
+    number("space.pad", Is("8"), "a panel's padding, px"),
+    number("radius.panel", Is("6"), "a panel's corner radius, px"),
+    number("radius.item", Is("3"), "an item's corner radius, px"),
+    color("track.none", To("text.faint"), "a track with no colour"),
+    flag("track.snap", Is("false"), "a track's own colour snaps to the nearest of `clip.0`…`clip.15`"),
+    number("track.dim", Is("0.25"), "how much an unselected track's surfaces dim, 0 to 1"),
+    color("tcp.ink", To("text"), "a track's name in the track panel"),
+    color("tcp.index", To("text.dim"), "a track's number in the track panel"),
+    color("tcp.rule", To("rail.rule"), "the line between track panel rows"),
+    color("tcp.selected", To("selected"), "a selected track's ring"),
+    color("arrange.selection", To("accent"), "the time selection"),
+    color("arrange.razor", To("rec"), "a razor area: a stretch of one track a move or copy takes"),
+    color("ruler.rule", To("border"), "the ruler's lower edge and ticks"),
+    color("ruler.marker", To("accent"), "a marker on the ruler"),
+    color("ruler.region", To("surface.raised"), "a section (region) band on the ruler"),
+    color("item.peaks", To("text"), "an audio item's waveform"),
+    color("item.label", To("text"), "an item's name"),
+    color("item.selected", To("selected"), "a selected item's outline"),
+    color("item.muted", To("text.faint"), "a muted item's body"),
+    color("item.fade", To("text.dim"), "a fade's curve"),
+    color("lane.ground", To("surface.sunken"), "an automation lane"),
+    color("lane.volume", To("meter.safe"), "a volume envelope"),
+    color("lane.pan", To("pan"), "a pan envelope"),
+    color("lane.other", To("accent"), "any other envelope"),
+    color("lane.point", To("text.bright"), "an envelope's point"),
+    color("comp.ground", To("surface.sunken"), "a comping lane"),
+    color("comp.take", To("surface.raised"), "a take in a comping lane"),
+    color("comp.active", To("accent"), "the take a comp plays"),
+    color("comp.swipe", To("selected"), "a comp swipe being drawn"),
+    color("mixer.strip", To("surface.raised"), "a mixer strip's body"),
+    color("mixer.strip_selected", To("surface.raised"), "a selected strip's body"),
+    color("mixer.ink", To("text"), "a strip's labels"),
+    color("mixer.fader_track", To("surface.sunken"), "the slot a fader runs in"),
+    color("mixer.fader_cap", To("hardware"), "a fader's cap"),
+    color("mixer.master", To("surface.raised"), "the master strip's body"),
+    color("meter.peak", To("text.bright"), "a meter's peak hold"),
+    color("editor.microtonal", To("editor.zone"), "a microtonal centre or off-ET target"),
+    color("editor.cc_0", Host, "the first pinned controller lane"),
+    color("editor.cc_1", Host, "a pinned controller lane"),
+    color("editor.cc_2", Host, "a pinned controller lane"),
+    color("editor.cc_3", Host, "a pinned controller lane"),
+    color("editor.cc_4", Host, "a pinned controller lane"),
+    color("editor.cc_5", Host, "a pinned controller lane"),
+    color("editor.cc_6", Host, "a pinned controller lane"),
+    color("editor.cc_7", Host, "a controller lane past the first seven"),
+    color("editor.string_0", Host, "a note on the lowest string"),
+    color("editor.string_1", Host, "a note on string 2"),
+    color("editor.string_2", Host, "a note on string 3"),
+    color("editor.string_3", Host, "a note on string 4"),
+    color("editor.string_4", Host, "a note on string 5"),
+    color("editor.string_5", Host, "a note on string 6"),
+    color("editor.string_6", Host, "a note on string 7"),
+    color("editor.string_7", Host, "a note on string 8"),
+    color("editor.band_0", Host, "the lowest spectral band"),
+    color("editor.band_1", Host, "a spectral band"),
+    color("editor.band_2", Host, "a spectral band"),
+    color("editor.band_3", Host, "the highest spectral band"),
+    color("editor.family_kick", Host, "behind a kick's rows"),
+    color("editor.family_snare", Host, "behind a snare's rows"),
+    color("editor.family_tom", Host, "behind a tom's rows"),
+    color("editor.family_hat", Host, "behind a hi-hat's rows"),
+    color("editor.family_cymbal", Host, "behind a cymbal's rows"),
+    color("editor.family_ride", Host, "behind a ride's rows"),
+    color("editor.family_other", Host, "behind any other piece's rows"),
+    color("transport.ground", To("surface.bar"), "the transport bar"),
+    color("transport.button", To("control"), "a transport button"),
+    color("transport.button_on", To("control.active"), "a transport button that is on"),
+    color("transport.ink", To("text"), "the transport's labels"),
+    color("transport.time", To("text.bright"), "the transport's time readout"),
+    color("transport.play", To("meter.safe"), "play, lit"),
+    color("transport.record", To("rec"), "record, lit"),
+    color("progress.ground", To("surface.sunken"), "the progress bar"),
+    color("progress.section", To("surface.raised"), "a section on the progress bar"),
+    color("progress.played", To("accent"), "what has played"),
+    color("progress.marker", To("text.bright"), "the playhead and markers on the progress bar"),
+    color("progress.ink", To("text"), "a section's name on the progress bar"),
+    // An envelope's automation mode, lit (the track panel's and an
+    // envelope lane's mode button).
+    color("automation.read", To("meter.safe"), "automation mode: read"),
+    color("automation.write", To("rec"), "automation mode: write"),
+    color("automation.touch", To("meter.warn"), "automation mode: touch"),
+    color("automation.latch", Is("#bd62db"), "automation mode: latch"),
+    color("automation.preview", To("accent"), "automation mode: latch preview"),
 ];
 
 const fn page(name: &'static str, doc: &'static str) -> Part {

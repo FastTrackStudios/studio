@@ -37,6 +37,7 @@ fn engine(dir: &Path) -> Engine {
         setlists: dir.join("Setlists"),
         presets: dir.join("Presets"),
         rooms: dir.join("Rooms"),
+        themes: dir.join("Themes"),
         factory_presets: None,
         device_settings: Some(dir.join("config/device.styx")),
         person: None,

@@ -164,3 +164,20 @@ fn panels_cant_be_arranged_or_given_tabs() {
     });
     assert_eq!(window.dom.in_runtime(|| dock.space()), before, "no tab strip comes back");
 }
+
+#[test]
+fn the_window_is_drawn_in_the_theme_the_workspace_names_and_one_it_cant_find_is_refused() {
+    let (_room, cody) = person();
+    let mut window = Window::open(cody, None);
+    let look = |window: &mut Window| window.does(|screen| (screen.look.peek().pack.clone(), screen.look.peek().name.clone()));
+    assert_eq!(look(&mut window), ("fts".to_owned(), "console".to_owned()), "the default");
+    let set = |pack: &str| -> actions::Action { WorkspaceAction::SetTheme { theme: Some(workspace::ThemeChoice { pack: pack.into(), theme: None }) }.into() };
+    // No pack by that name (this window has no themes folder): refused,
+    // drawn as it was.
+    window.does(|screen| screen.run_action(set("nowhere")));
+    assert!(refused(&mut window).is_some_and(|why| why.contains("nowhere")), "{:?}", refused(&mut window));
+    assert_eq!(look(&mut window).0, "fts");
+    window.does(|screen| screen.run_action(set("fts")));
+    assert_eq!(look(&mut window), ("fts".to_owned(), "console".to_owned()));
+    assert_eq!(refused(&mut window), None);
+}

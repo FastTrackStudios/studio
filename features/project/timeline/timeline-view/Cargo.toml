@@ -19,6 +19,8 @@ project.workspace = true
 mixer.workspace = true
 timeline.workspace = true
 strip-art.workspace = true
+# The window's look, every colour the views draw.
+theme.workspace = true
 audio-controls.workspace = true
 dioxus.workspace = true
 tracing.workspace = true

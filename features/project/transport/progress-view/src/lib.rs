@@ -43,10 +43,64 @@ use project::ProjectState;
 pub const BAR_HEIGHT: &str = "5rem";
 /// The section bar's: old Studio's `1rem`.
 pub const STRIP_HEIGHT: &str = "1rem";
-/// The bar's ground where no section covers it (`--color-secondary`).
-const GROUND: &str = "var(--color-secondary, #26282e)";
-const CARD_COLOURS: &str = "background-color: var(--color-accent, #27272a); color: var(--color-accent-foreground, #fafafa); \
-                            border: 1px solid var(--color-border, #3f3f46);";
+/// The colours the bar draws with, from the window's look
+/// (`progress.*`, and the chrome for the cards).
+#[derive(Clone, PartialEq)]
+struct Ink {
+    /// Where no section covers the bar.
+    ground: String,
+    /// A tempo or meter card.
+    card: String,
+    /// The lines between sections, bars and phrases, and the cards' lines,
+    /// at `alpha`.
+    marker: ::theme::Color,
+    /// A section's name on it.
+    name: String,
+    /// What's still to play, laid over it.
+    unplayed: String,
+    /// The section after this one, named.
+    next: String,
+    /// A section with no colour of its own.
+    section: String,
+    /// Where the playhead is in no section.
+    none: String,
+}
+
+fn use_ink() -> Ink {
+    let look = ::theme::current::use_look();
+    let (chrome, bar) = (&look.chrome, &look.progress);
+    Ink {
+        ground: bar.ground.css(),
+        card: format!(
+            "background-color: {}; color: {}; border: 1px solid {};",
+            chrome.surface_raised.css(),
+            chrome.text_bright.css(),
+            chrome.border_strong.css()
+        ),
+        marker: bar.marker,
+        name: bar.ink.css(),
+        unplayed: chrome.surface_deep.alpha(0.6).css(),
+        next: chrome.text_dim.css(),
+        section: bar.section.css(),
+        none: bar.ground.css(),
+    }
+}
+
+impl Ink {
+    /// A section's colour as the model gives it, the look's where the model
+    /// says it has none.
+    fn of(&self, colour: &str) -> String {
+        match colour {
+            progress_view_model::NO_COLOUR => self.section.clone(),
+            progress_view_model::NO_SECTION_COLOUR => self.none.clone(),
+            own => own.to_owned(),
+        }
+    }
+
+    fn line(&self, alpha: f32) -> String {
+        self.marker.alpha(alpha).css()
+    }
+}
 
 /// How often each part of the bar has rendered. Not reactive state:
 /// counting a render mustn't cause one. A host that wants the counts
@@ -121,6 +175,7 @@ pub fn ProgressBar(
 #[component]
 fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>, height: String) -> Element {
     count(|renders| &renders.bar);
+    let ink = use_ink();
     let song = song.read();
     let percent = |fraction: f64| fraction * 100.0;
     // Where the meter cards' lines reach up to: 0.75rem over the bar, the
@@ -131,11 +186,11 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
             style: "position: relative; display: flex; flex-direction: column; align-items: center; \
                     justify-content: center; width: 100%; height: {height};",
             for (index, card) in song.cards.iter().enumerate() {
-                CardMark { key: "card-{index}", card: card.clone(), height: height.clone(), meter_line: meter_line.clone() }
+                CardMark { key: "card-{index}", card: card.clone(), height: height.clone(), meter_line: meter_line.clone(), ink: ink.clone() }
             }
             div {
                 style: "position: relative; width: 100%; height: {height}; overflow: hidden; \
-                        border-radius: 0.5rem; background-color: {GROUND};",
+                        border-radius: 0.5rem; background-color: {ink.ground};",
                 // The sections, as background layers.
                 for (index, section) in song.sections.iter().enumerate() {
                     div {
@@ -153,7 +208,7 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
                             }
                         },
                         div {
-                            style: "position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: {section.colour};",
+                            style: "position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: {ink.of(&section.colour)};",
                         }
                     }
                 }
@@ -162,10 +217,10 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
                     div {
                         key: "boundary-{index}",
                         style: "position: absolute; pointer-events: none; z-index: 20; left: {percent(section.from)}%; \
-                                width: 1px; top: 0; bottom: 0; background-color: rgba(255, 255, 255, 0.15);",
+                                width: 1px; top: 0; bottom: 0; background-color: {ink.line(0.15)};",
                     }
                 }
-                Unplayed { fill }
+                Unplayed { fill, colour: ink.unplayed.clone() }
                 // The names, over everything.
                 for (index, section) in song.sections.iter().enumerate() {
                     if let Some(name) = label(&section.name, section.width()) {
@@ -178,7 +233,7 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
                                         flex-direction: column; align-items: center; justify-content: center; \
                                         overflow: hidden; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);",
                                 span {
-                                    style: "font-size: 12px; font-weight: 500; color: #ffffff; white-space: nowrap; max-width: 100%;",
+                                    style: "font-size: 12px; font-weight: 500; color: {ink.name}; white-space: nowrap; max-width: 100%;",
                                     "{name}"
                                 }
                             }
@@ -193,14 +248,14 @@ fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>
 /// The dark overlay over what's still to play: the one part of the song
 /// bar that moves.
 #[component]
-fn Unplayed(fill: ReadSignal<f64>) -> Element {
+fn Unplayed(fill: ReadSignal<f64>, colour: String) -> Element {
     count(|renders| &renders.song_fill);
     let played = (fill() * 100.0).clamp(0.0, 100.0);
     let left = 100.0 - played;
     rsx! {
         div {
             style: "position: absolute; top: 0; height: 100%; z-index: 10; pointer-events: none; left: {played}%; width: {left}%; \
-                    background-color: rgba(0, 0, 0, 0.6); border-top-right-radius: 0.5rem; border-bottom-right-radius: 0.5rem;",
+                    background-color: {colour}; border-top-right-radius: 0.5rem; border-bottom-right-radius: 0.5rem;",
         }
     }
 }
@@ -208,7 +263,8 @@ fn Unplayed(fill: ReadSignal<f64>) -> Element {
 /// A tempo card under the bar, or a meter card over it as a fraction, with
 /// its line (old Studio's `TempoCard` and `TimeSignatureCard`).
 #[component]
-fn CardMark(card: Card, height: String, meter_line: String) -> Element {
+fn CardMark(card: Card, height: String, meter_line: String, ink: Ink) -> Element {
+    let (colours, line) = (ink.card.clone(), ink.line(0.7));
     let at = card.at * 100.0;
     // The first card, at the very start, hangs right of its place.
     let (transform, align) = if card.at < 0.005 { ("", "left") } else { ("transform: translateX(-50%);", "center") };
@@ -218,14 +274,14 @@ fn CardMark(card: Card, height: String, meter_line: String) -> Element {
                 style: "position: absolute; pointer-events: none; left: {at}%; {transform} top: calc(100% + 0.5rem);",
                 div {
                     style: "font-size: 12px; line-height: 16px; font-weight: 500; text-align: {align}; white-space: nowrap; \
-                            padding: 4px 4px; border-radius: 4px; {CARD_COLOURS}",
+                            padding: 4px 4px; border-radius: 4px; {colours}",
                     "{card.label}"
                 }
             }
             if card.at >= 0.005 {
                 div {
                     style: "position: absolute; pointer-events: none; z-index: 50; left: {at}%; width: 1px; top: {height}; \
-                            height: 2rem; background-color: rgba(255, 255, 255, 0.7); transform: translateX(-50%);",
+                            height: 2rem; background-color: {line}; transform: translateX(-50%);",
                 }
             }
         },
@@ -236,7 +292,7 @@ fn CardMark(card: Card, height: String, meter_line: String) -> Element {
                     style: "position: absolute; pointer-events: none; left: {at}%; transform: translateX(-50%); top: -4.25rem;",
                     div {
                         style: "font-size: 12px; line-height: 16px; font-weight: 500; text-align: center; white-space: nowrap; \
-                                padding: 2px 4px; border-radius: 4px; {CARD_COLOURS}",
+                                padding: 2px 4px; border-radius: 4px; {colours}",
                         div {
                             style: "display: flex; flex-direction: column; align-items: center; line-height: 1.25;",
                             span { "{top}" }
@@ -248,7 +304,7 @@ fn CardMark(card: Card, height: String, meter_line: String) -> Element {
                 if card.at >= 0.005 {
                     div {
                         style: "position: absolute; pointer-events: none; z-index: 50; left: {at}%; width: 1px; bottom: 0; \
-                                height: {meter_line}; background-color: rgba(255, 255, 255, 0.7); transform: translateX(-50%);",
+                                height: {meter_line}; background-color: {line}; transform: translateX(-50%);",
                     }
                 }
             }
@@ -260,7 +316,9 @@ fn CardMark(card: Card, height: String, meter_line: String) -> Element {
 #[component]
 fn SectionHeading(heading: ReadSignal<Heading>) -> Element {
     count(|renders| &renders.heading);
+    let ink = use_ink();
     let Heading { current, colour, next } = heading();
+    let colour = ink.of(&colour);
     let (current, current_shown) = match current {
         Some(name) => (name, "inline"),
         None => (String::new(), "none"),
@@ -279,7 +337,7 @@ fn SectionHeading(heading: ReadSignal<Heading>) -> Element {
                 "{current}"
             }
             span {
-                style: "display: {next_shown}; margin-left: auto; color: rgba(255, 255, 255, 0.55);",
+                style: "display: {next_shown}; margin-left: auto; color: {ink.next};",
                 "next: {next}"
             }
         }
@@ -292,14 +350,16 @@ fn SectionHeading(heading: ReadSignal<Heading>) -> Element {
 #[component]
 fn SectionBar(song: ReadSignal<Song>, section: ReadSignal<Option<usize>>, strip: ReadSignal<Strip>, fill: ReadSignal<f64>, on_seek: Callback<f64>) -> Element {
     count(|renders| &renders.strip);
+    let ink = use_ink();
     let Strip { colour, bars, phrases } = strip();
+    let colour = ink.of(&colour);
     let percent = |fraction: f64| fraction * 100.0;
     let cells: Vec<(usize, f64, f64)> =
         bars.iter().enumerate().map(|(index, from)| (index, *from, bars.get(index + 1).copied().unwrap_or(1.0) - from)).collect();
     rsx! {
         div {
             style: "position: relative; width: 100%; height: {STRIP_HEIGHT}; border-radius: 0.5rem; overflow: hidden; \
-                    background-color: {GROUND};",
+                    background-color: {ink.ground};",
             div {
                 style: "position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: {colour}; opacity: 0.3;",
             }
@@ -320,14 +380,14 @@ fn SectionBar(song: ReadSignal<Song>, section: ReadSignal<Option<usize>>, strip:
                 div {
                     key: "bar-line-{index}",
                     style: "position: absolute; pointer-events: none; z-index: 30; left: {percent(*from)}%; width: 1px; top: 0; bottom: 0; \
-                            background-color: rgba(255, 255, 255, 0.3); transform: translateX(-50%);",
+                            background-color: {ink.line(0.3)}; transform: translateX(-50%);",
                 }
             }
             for (index, at) in phrases.iter().enumerate() {
                 div {
                     key: "phrase-{index}",
                     style: "position: absolute; pointer-events: none; z-index: 40; left: {percent(*at)}%; width: 2px; top: -0.25rem; \
-                            bottom: -0.25rem; background-color: rgba(255, 255, 255, 0.6); transform: translateX(-50%);",
+                            bottom: -0.25rem; background-color: {ink.line(0.6)}; transform: translateX(-50%);",
                 }
             }
         }

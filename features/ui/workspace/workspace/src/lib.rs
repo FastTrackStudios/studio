@@ -6,7 +6,8 @@
 //! - [`Workspace`]: the window's [`WindowMode`] and each mode's phase,
 //!   whether panels are being arranged, the four edge docks (thickness and
 //!   open, collapsed or hidden, and all of them hidden at once), the
-//!   screensets and which is shown, and the window's [`FormClass`].
+//!   screensets and which is shown, the window's [`FormClass`], and the
+//!   theme it's drawn in ([`ThemeChoice`]).
 //!   [`WorkspaceAction`] and [`Workspace::apply`].
 //! - [`DockAction`] ([`dock`]): a change a dock control asks for in the
 //!   window's tree of panels, stacks, splits and floating windows. The
@@ -18,7 +19,7 @@
 //! - [`WindowTarget`] ([`windows`]): with several windows on one engine,
 //!   which one the window actions go to.
 //!
-//! Where each lives: mode, phase and arranging are View state (the
+//! Where each lives: mode, phase, arranging and the theme are View state (the
 //! window's own, gone with it; a screenset recalled sets them again); the
 //! edge docks, the screensets and the dock tree are Device state (this
 //! machine's settings file, beside the screensets' layouts); the window
@@ -183,6 +184,15 @@ impl ScreensetRef {
     }
 }
 
+/// A theme: a pack by its name (`fts`, `ableton`, a folder in the themes
+/// directory), and one of its themes (else its first).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct ThemeChoice {
+    pub pack: String,
+    #[serde(default)]
+    pub theme: Option<String>,
+}
+
 /// The window's workspace.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Workspace {
@@ -204,6 +214,9 @@ pub struct Workspace {
     active: Option<ScreensetId>,
     #[serde(default)]
     pub form: FormClass,
+    /// The theme the window is drawn in; none is the default (FTS's).
+    #[serde(default)]
+    pub theme: Option<ThemeChoice>,
 }
 
 impl Default for Workspace {
@@ -231,6 +244,7 @@ impl Default for Workspace {
             screensets,
             active: Some(ScreensetId(1)),
             form: FormClass::default(),
+            theme: None,
         }
     }
 }
@@ -321,6 +335,19 @@ impl Workspace {
                 }
             }
             WorkspaceAction::SetFormClass { form } => next.form = *form,
+            WorkspaceAction::SetTheme { theme } => {
+                next.theme = match theme {
+                    Some(choice) if choice.pack.trim().is_empty() => return Err(WorkspaceError::NoThemeNamed),
+                    Some(choice) if choice.theme.as_deref().is_some_and(|name| name.trim().is_empty()) => {
+                        return Err(WorkspaceError::NoThemeNamed);
+                    }
+                    Some(choice) => Some(ThemeChoice {
+                        pack: String::from(choice.pack.trim()),
+                        theme: choice.theme.as_deref().map(|name| String::from(name.trim())),
+                    }),
+                    None => None,
+                };
+            }
             WorkspaceAction::RecallScreenset { screenset } => {
                 let set = self.screenset(screenset).ok_or_else(|| WorkspaceError::NoSuchScreenset {
                     screenset: describe(screenset),
@@ -398,6 +425,13 @@ pub enum WorkspaceAction {
     SetEdgeShown { side: Side, shown: Shown },
     /// The window is now this shape (a device turned round, a window resized).
     SetFormClass { form: FormClass },
+    /// Draw the window in a theme, or (none) the default. Whether the pack
+    /// is there is the window's to find: one it can't read leaves the look
+    /// as it was and says why.
+    SetTheme {
+        #[serde(default)]
+        theme: Option<ThemeChoice>,
+    },
     /// Show a screenset.
     RecallScreenset { screenset: ScreensetRef },
     /// Keep the window's layout in the screenset on show, for this form class.
@@ -426,6 +460,8 @@ pub enum WorkspaceError {
     ScreensetExists { id: ScreensetId },
     #[error("a screenset is already named {name}")]
     ScreensetNameTaken { name: String },
+    #[error("a theme needs a pack's name, and a theme's name if one is given")]
+    NoThemeNamed,
 }
 
 /// The JSON Schema of [`WorkspaceAction`], for the command line's and MCP's lists.

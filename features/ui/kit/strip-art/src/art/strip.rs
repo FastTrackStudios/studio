@@ -10,7 +10,7 @@
 //! resizable, interactive mixer, and the primitives are already
 //! self-contained SVGs that drop into a flex box.
 
-use crate::theme::{Color, Theme};
+use crate::theme::Color;
 use dioxus::prelude::*;
 
 use crate::art::primitives::{Button, ControlState, Groove, Meter, Thumb};
@@ -39,7 +39,7 @@ pub struct StripProps {
 
 #[component]
 pub fn MixerStrip(props: StripProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let c = &t.chrome;
     let accent = props.color.unwrap_or(t.signal.neutral_track);
 
@@ -115,7 +115,7 @@ pub struct MixerProps {
 
 #[component]
 pub fn Mixer(props: MixerProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     rsx! {
         div {
             style: "display: flex; gap: 6px; padding: 8px; \

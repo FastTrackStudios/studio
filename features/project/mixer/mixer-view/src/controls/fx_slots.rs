@@ -94,7 +94,7 @@ pub fn FxSlotStack(
     #[props(default)]
     expanded: Option<String>,
 ) -> Element {
-    let t = crate::theme::Theme::default();
+    let t = crate::theme::use_palette();
     let registry = use_embedded_fx_guis();
     let mut expanded = use_signal(move || expanded);
 

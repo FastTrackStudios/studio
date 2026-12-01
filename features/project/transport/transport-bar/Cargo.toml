@@ -12,3 +12,5 @@ kind = "ui"
 [dependencies]
 dioxus.workspace = true
 lucide-dioxus.workspace = true
+# The window's look: every colour the bar draws.
+theme.workspace = true

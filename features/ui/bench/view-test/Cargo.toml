@@ -12,6 +12,8 @@ kind = "ui"
 [dependencies]
 view-shell.workspace = true
 view-fixtures.workspace = true
+# The looks a test switches between.
+theme.workspace = true
 project.workspace = true
 timeline.workspace = true
 timeline-view-model.workspace = true

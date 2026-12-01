@@ -225,6 +225,7 @@ impl Window {
             screen: Rc::new(RefCell::new(None)),
             screenset: screenset.to_owned(),
             presents: false,
+            themes: None,
         };
         let slot = platform.screen.clone();
         let mut dom = VirtualDom::new(App).with_root_context(platform);

@@ -90,6 +90,16 @@ pub fn TransportControlBar(
     #[props(default)]
     joined: bool,
 ) -> Element {
+    let palette = ::theme::current::use_look();
+    let tokens = &palette.transport;
+    // Text on a lit cell: the look's brightest ink or its deepest surface,
+    // whichever reads better.
+    let ink_on = |ground: ::theme::Color| {
+        let (light, dark) = (palette.chrome.text_bright, palette.chrome.surface_deep);
+        if light.contrast(ground) >= dark.contrast(ground) { light.css() } else { dark.css() }
+    };
+    let edge_colour = palette.chrome.border.css();
+    let ring = tokens.button_on.css();
     let playing = is_playing;
     let looping = is_looping;
     let recording = is_recording;
@@ -125,27 +135,25 @@ pub fn TransportControlBar(
     // Each cell is a real button (a role and a label for assistive
     // tech), reset to draw exactly as the old cells did.
     let cls = |state: Look| {
+        // `transport.*`: the bar's ground, a button, a lit one, play and
+        // record; an inverted cell's ink chosen against its ground.
         let (fg, bg) = match (state, wide_play) {
-            (Look::Idle, false) => ("#e5e7eb", "#0b0c0e"),
-            (Look::Idle | Look::On, true) => ("#e4e4e7", "#141418"),
-            (Look::On | Look::Playing, false) => ("#0b0c0e", "#e5e7eb"),
-            (Look::Playing, true) => ("#04210f", "#22c55e"),
-            (Look::Red, _) => ("#ffffff", "#dc2626"),
-            (Look::RedWord, _) => ("#ef4444", "#0b0c0e"),
+            (Look::Idle, false) => (tokens.ink.css(), tokens.ground.css()),
+            (Look::Idle | Look::On, true) => (tokens.ink.css(), tokens.button.css()),
+            (Look::On | Look::Playing, false) => (ink_on(tokens.button_on), tokens.button_on.css()),
+            (Look::Playing, true) => (ink_on(tokens.play), tokens.play.css()),
+            (Look::Red, _) => (ink_on(tokens.record), tokens.record.css()),
+            (Look::RedWord, _) => (tokens.record.css(), tokens.ground.css()),
         };
         let edge = match (state, wide_play) {
-            (_, false) => {
-                "border:none; border-left:1px solid #2a2c31; border-radius:0;".to_string()
-            }
+            (_, false) => format!("border:none; border-left:1px solid {edge_colour}; border-radius:0;"),
             // Joined: the hairlines are the gaps between the cells; Loop on
             // rings inside its cell.
-            (Look::On, true) if joined => {
-                "border:none; border-radius:0; box-shadow:inset 0 0 0 2px #f59e0b;".to_string()
-            }
+            (Look::On, true) if joined => format!("border:none; border-radius:0; box-shadow:inset 0 0 0 2px {ring};"),
             (_, true) if joined => "border:none; border-radius:0;".to_string(),
-            // Loop on: an amber ring, and the words say it.
-            (Look::On, true) => "border:2px solid #f59e0b; border-radius:8px;".to_string(),
-            (_, true) => "border:1px solid #2b2b31; border-radius:8px;".to_string(),
+            // Loop on: a ring in the lit colour, and the words say it.
+            (Look::On, true) => format!("border:2px solid {ring}; border-radius:8px;"),
+            (_, true) => format!("border:1px solid {edge_colour}; border-radius:8px;"),
         };
         let weight = if wide_play { 650 } else { 500 };
         format!(
@@ -161,11 +169,11 @@ pub fn TransportControlBar(
     };
     let gap = if wide_play && joined {
         // One control: 1 px of the outline's colour between the cells.
-        "gap:1px; background:#2b2b31; border:1px solid #2b2b31; border-radius:12px; box-sizing:border-box;"
+        format!("gap:1px; background:{edge_colour}; border:1px solid {edge_colour}; border-radius:12px; box-sizing:border-box;")
     } else if wide_play {
-        "gap:8px; background:transparent;"
+        "gap:8px; background:transparent;".to_string()
     } else {
-        "background:#0b0c0e;"
+        format!("background:{};", tokens.ground.css())
     };
     let (back_word, forward_word, back_aria, forward_aria) =
         skip_words(wide_play, skip_song, forward_armed);
@@ -255,7 +263,7 @@ pub fn TransportControlBar(
                         style: format!(
                             "width:{dot}px; height:{dot}px; border-radius:50%; background:{fill}; flex:none;",
                             dot = icon * 7 / 10,
-                            fill = if recording { "#ffffff" } else { "#ef4444" },
+                            fill = if recording { ink_on(tokens.record) } else { tokens.record.css() },
                         ),
                     }
                     if !icons_only {
@@ -280,7 +288,12 @@ pub fn TransportControlBar(
             button {
                 "aria-label": forward_aria,
                 style: if wide_play && forward_armed {
-                    format!("{} background:#2563eb; color:#ffffff; border-color:#2563eb;", cls(Look::Idle))
+                    format!(
+                        "{} background:{lit}; color:{ink}; border-color:{lit};",
+                        cls(Look::Idle),
+                        lit = palette.chrome.accent.css(),
+                        ink = ink_on(palette.chrome.accent)
+                    )
                 } else {
                     cls(Look::Idle)
                 },
