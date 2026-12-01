@@ -807,9 +807,15 @@ impl Look {
     pub fn open(folder: &Path, theme: Option<&str>, base: Option<&Look>) -> Result<Look, LookError> {
         let pack = Pack::open(folder)?;
         let def = pack.theme(theme)?;
-        let compiled = def.compile()?;
-        let mut look = Look::read(&compiled, base)?;
-        look.pages = pages_of(&pack::files(&def.layers), def.mode.as_deref())?;
+        // A pack is only what it changes: its pages may place FTS's
+        // components, so it may not compile alone. Its tokens are then read
+        // from it layered over FTS (a token it leaves out is still `base`'s).
+        let pages = pages_of(&pack::files(&def.layers), def.mode.as_deref())?;
+        let mut look = match def.compile() {
+            Ok(compiled) => Look::read(&compiled, base)?,
+            Err(alone) => Look::read(pages.theme_of("tcp.row").ok_or(LookError::Pack(alone))?, base)?,
+        };
+        look.pages = pages;
         look.name.clone_from(&def.name);
         look.title.clone_from(&def.title);
         look.pack.clone_from(&pack.name);
