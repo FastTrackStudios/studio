@@ -70,26 +70,17 @@ fn a_click_on_the_ruler_is_a_seek_the_engine_accepts() {
     assert_eq!(window.does(|screen| screen.refused.peek().clone()), None, "the engine accepted the seek");
 }
 
-/// And the playhead goes there.
+/// And the playhead goes there, on the next block.
 #[test]
-#[ignore = "engine: about 1 run in 8 a seek the offline engine accepted never applies, even after 16 blocks \
-            (not refused; offline renders on the caller's thread; with a block before it, still 1 in 8 under \
-            the whole suite). studio-engine / graph-engine, reported"]
 fn a_click_on_the_ruler_moves_the_engines_playhead() {
     let (room, mut window) = opened();
     room.engine.render_wav(256).expect("a first block");
     window.does(|screen| screen.run(seek(80.0, 40.0)));
-    // The transport's state is read back from the real-time side, a block
-    // or so behind: wait on it, a block at a time, for at most 16.
-    let mut at = f64::NAN;
-    for _ in 0..16 {
-        room.engine.render_wav(256).expect("a block");
-        let state = room.engine.transport.state();
-        at = state.rate.seconds(state.position_at(room.engine.transport.now())).0;
-        if (at - 2.0).abs() < 1e-6 {
-            break;
-        }
-    }
+    // The seek is applied on the next block's first frame, and the
+    // transport's state is read back as that block left it.
+    room.engine.render_wav(256).expect("a block");
+    let state = room.engine.transport.state();
+    let at = state.rate.seconds(state.position_at(room.engine.transport.now())).0;
     assert!((at - 2.0).abs() < 1e-6, "the playhead is at 2 s: {at}");
 }
 

@@ -80,6 +80,10 @@ pub enum Target {
     ItemMute(ItemId),
     /// An item's pitch, in semitones.
     ItemPitch(ItemId),
+    /// One take's own volume (REAPER's take volume envelope): the take is
+    /// the item's lane. What leveling writes, so it rides with the audio
+    /// through every edit.
+    TakeVolume { item: ItemId, lane: comping::LaneId },
     MasterVolume,
     MasterPan,
     /// One of an effect's parameters, by its index.
@@ -96,7 +100,12 @@ impl Target {
     /// The lowest and highest value it takes.
     pub fn range(&self) -> (f64, f64) {
         match self {
-            Target::Volume(_) | Target::VolumePreFx(_) | Target::SendVolume(_) | Target::ItemVolume(_) | Target::MasterVolume => {
+            Target::Volume(_)
+            | Target::VolumePreFx(_)
+            | Target::SendVolume(_)
+            | Target::ItemVolume(_)
+            | Target::TakeVolume { .. }
+            | Target::MasterVolume => {
                 (0.0, MAX_GAIN)
             }
             Target::Pan(_)
@@ -115,7 +124,12 @@ impl Target {
     /// The value it rests at with no automation.
     pub fn neutral(&self) -> f64 {
         match self {
-            Target::Volume(_) | Target::VolumePreFx(_) | Target::SendVolume(_) | Target::ItemVolume(_) | Target::MasterVolume => 1.0,
+            Target::Volume(_)
+            | Target::VolumePreFx(_)
+            | Target::SendVolume(_)
+            | Target::ItemVolume(_)
+            | Target::TakeVolume { .. }
+            | Target::MasterVolume => 1.0,
             Target::Width(_) | Target::WidthPreFx(_) => 1.0,
             _ => 0.0,
         }
@@ -139,6 +153,7 @@ impl Target {
             | Target::ItemPan(_)
             | Target::ItemMute(_)
             | Target::ItemPitch(_)
+            | Target::TakeVolume { .. }
             | Target::MasterVolume
             | Target::MasterPan
             | Target::Parameter { .. } => None,
@@ -274,7 +289,7 @@ pub fn neutral(address: &Address) -> f64 {
 pub fn track_of(address: &Address) -> Option<TrackId> {
     match address.holder {
         Holder::Track(track) => Some(TrackId(track)),
-        Holder::Send(_) | Holder::Item(_) | Holder::Master | Holder::Slot(_) => None,
+        Holder::Send(_) | Holder::Item(_) | Holder::Master | Holder::Slot(_) | Holder::Take { .. } => None,
     }
 }
 

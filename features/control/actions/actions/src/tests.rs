@@ -256,3 +256,34 @@ fn video_capture_is_named_apart_from_the_transport() {
     assert_eq!(action(r#"{"action": "stop"}"#).unwrap().name().to_string(), "transport.stop");
     assert_eq!(stop.project(), None, "a capture device's, not the document's");
 }
+
+#[test]
+fn a_batch_is_document_edits_one_to_sixty_four_and_reads_as_sent() {
+    let batch = Batch::from_value(value(
+        r#"{"actions": [{"action": "add_track", "track": {"id": 1, "name": "Kick"}}, {"action": "set_volume", "id": 1, "gain": 0.5}], "label": "Drum setup", "if_revision": 4}"#,
+    ))
+    .expect("reads");
+    assert_eq!((batch.actions.len(), batch.label.as_deref(), batch.if_revision), (2, Some("Drum setup"), Some(4)));
+    assert_eq!(batch.check(), Ok(()));
+    let with = |json: &str| Batch::from_value(value(json));
+    assert_eq!(with(r#"{"actions": []}"#).unwrap().check(), Err(BatchError::Empty));
+    assert_eq!(
+        with(r#"{"actions": [{"action": "add_track", "track": {"id": 1, "name": "Kick"}}, {"action": "play"}]}"#).unwrap().check(),
+        Err(BatchError::NotADocumentEdit { step: 1, name: "transport.play".into() })
+    );
+    assert!(matches!(with(r#"{"actions": [{"action": "undo"}]}"#).unwrap().check(), Err(BatchError::NotADocumentEdit { step: 0, .. })));
+    assert!(matches!(with(r#"{"actions": [{"action": "nonsense"}]}"#), Err(BatchError::NotAnAction { step: 0, .. })));
+    let many = Batch {
+        actions: vec![batch.actions[0].clone(); MAX_BATCH + 1],
+        ..batch
+    };
+    assert_eq!(many.check(), Err(BatchError::TooMany { count: MAX_BATCH + 1 }));
+}
+
+#[test]
+fn a_wrapped_action_is_called_by_its_name_with_what_it_is_on() {
+    let held = action(r#"{"action": "keep_comp_stretch", "group": 3, "start": 1.0, "end": 2.0, "take": "2"}"#).expect("comp holds by name");
+    assert_eq!(held.name().to_string(), "comp_holds.keep_comp_stretch");
+    let bypass = action(r#"{"action": "bypass_block", "owner": {"track": 1}, "layer": "Main", "block": "7", "bypass": true}"#).expect("effects by name");
+    assert_eq!(bypass.name().to_string(), "effects.bypass_block");
+}

@@ -189,3 +189,94 @@ fn lighting_runs_by_name_the_show_in_the_project_and_a_lighting_item_as_its_data
     let data = engine.project.state().items.get(ItemId(1)).expect("the item").data.clone();
     assert!(LightingItem::from_data(&data).expect("still lighting").lanes[0].muted);
 }
+
+#[test]
+fn a_tracks_effects_read_as_its_signal_chain() {
+    use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
+    use project::ProjectAction;
+    use studio_engine::EngineAction;
+    use track::{Track, TrackAction, TrackId};
+    let engine = offline();
+    let run = |json: serde_json::Value| {
+        let body: action_call::Value = serde_json::from_value(json).expect("a body");
+        engine.run(actions::Request::from_value(body).expect("a request"))
+    };
+    engine
+        .execute(EngineAction::Project(ProjectAction::from(TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") })))
+        .expect("a track");
+    let slot = Slot::new(SlotId(7), EffectId::new("clap:fts.eq"), "EQ");
+    engine
+        .execute(EngineAction::Project(FxAction::AddEffect { chain: Chain::Track(TrackId(1)), slot, at: None }.into()))
+        .expect("an effect");
+    let chain = run(serde_json::json!({"action": "get_chain", "owner": {"track": 1}})).expect("served").expect("an answer");
+    assert_eq!(chain["answer"], "chain");
+    assert_eq!(chain["chain"]["lanes"][0]["blocks"][0]["id"], "7");
+    assert!(matches!(
+        run(serde_json::json!({"action": "get_chain", "owner": "master"})),
+        Err(actions::Refusal::Effects(effect_chains::EffectsError::NoSuchChain { .. }))
+    ));
+}
+
+fn request(json: serde_json::Value) -> actions::Request {
+    let body: action_call::Value = serde_json::from_value(json).expect("a body");
+    actions::Request::from_value(body).expect("a request")
+}
+
+fn batch(json: serde_json::Value) -> actions::Batch {
+    let body: action_call::Value = serde_json::from_value(json).expect("a body");
+    actions::Batch::from_value(body).expect("a batch")
+}
+
+#[test]
+fn a_batch_is_all_or_nothing_one_undo_step_and_guarded_by_its_revision() {
+    use project::Project;
+    let engine = offline();
+    let tracks = |engine: &studio_engine::Engine| engine.project.state().tracks.all().len();
+    let two = serde_json::json!([
+        {"action": "add_track", "track": {"id": 1, "name": "Kick"}},
+        {"action": "add_track", "track": {"id": 2, "name": "Snare"}},
+        {"action": "set_volume", "id": 2, "gain": 0.5}
+    ]);
+    let revision = engine.run_batch(batch(serde_json::json!({"actions": two, "label": "Kit"}))).expect("all three");
+    assert_eq!(tracks(&engine), 2);
+    let refused = engine.run_batch(batch(serde_json::json!({"actions": [
+        {"action": "add_track", "track": {"id": 3, "name": "Tom"}},
+        {"action": "set_volume", "id": 9, "gain": 0.5}
+    ]})));
+    assert!(matches!(refused, Err(actions::BatchError::Refused { step: 1, .. })), "{refused:?}");
+    assert_eq!(tracks(&engine), 2, "none of a refused batch is applied");
+    let stale = engine.run_batch(batch(serde_json::json!({"actions": [{"action": "add_track", "track": {"id": 3, "name": "Tom"}}], "if_revision": revision})));
+    assert!(matches!(stale, Err(actions::BatchError::Stale { .. })), "the document moved on since");
+    engine.run(request(serde_json::json!({"action": "undo"}))).expect("undo");
+    assert_eq!(tracks(&engine), 0, "one undo takes the whole batch back");
+    let since = engine.run(request(serde_json::json!({"action": "changes_since", "since": revision}))).expect("served").expect("an answer");
+    let names: Vec<&str> = since["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["track.add_track", "track.add_track", "mixer.set_volume", "history.undo"]);
+}
+
+struct Following {
+    engine: studio_engine::Engine,
+    tracks: u64,
+}
+
+impl changes_conformance::Rig for Following {
+    type Changes = studio_engine::Engine;
+
+    fn changes(&self) -> &studio_engine::Engine {
+        &self.engine
+    }
+
+    fn step(&mut self, by: session::Author) -> Vec<String> {
+        self.tracks += 1;
+        let mut asked = request(serde_json::json!({"action": "add_track", "track": {"id": self.tracks, "name": "Track"}}));
+        asked.by = by;
+        self.engine.run(asked).expect("a track");
+        vec!["track.add_track".to_string()]
+    }
+}
+
+fn following() -> Following {
+    Following { engine: offline(), tracks: 0 }
+}
+
+changes_conformance::suite!(following);

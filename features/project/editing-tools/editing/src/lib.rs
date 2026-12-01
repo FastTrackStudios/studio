@@ -61,7 +61,7 @@ use track::TrackId;
 pub use events::{ClassLabel, Event, EventId, EventMark, Flag, Heard, Origin, Ride, RideKind, TakeKey};
 pub use placement::{Cut, Fill, Filled, Piece, Stretched, Take, TakeSwitch};
 pub use preset::{ClassSpec, Preset};
-pub use request::{EditOutcome, EditQuery, EditRequest, GeneratedNote, LevelChange, RequestError};
+pub use request::{EditOutcome, EditQuery, EditRequest, GeneratedNote, LevelChange, RequestError, Written};
 pub use scope::{Scope, ScopeError, Span};
 pub use settings::{DetectPatch, DetectSettings, Fills, Patch, PlanStep, Settings, Target, Trust, Where};
 
@@ -149,6 +149,51 @@ pub struct GroupTrack {
     /// Its lanes around an edit, once set up.
     #[serde(default)]
     pub lanes: Option<EditLanes>,
+    /// What it is in the kit, as the template has it (old track kinds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<KitKind>,
+}
+
+/// What a track of a kit is (old `SESSION_MARK_KINDS`'s kinds).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum KitKind {
+    /// A drum's folder: its mics, sum, trigger, sub and sample under it.
+    Piece,
+    /// A drum's mics summed.
+    Sum,
+    Mic,
+    Trigger,
+    Sub,
+    Sample,
+    Reverb,
+}
+
+/// The kind the template's naming gives a kit track: a folder is a piece;
+/// otherwise by a word of its name (`Kick Sum`, `Snare Trig`, `Kick Sub`,
+/// `Tom 1 Sample`/`Smp`, `Room Verb`/`Reverb`); any other track is a mic
+/// (`Kick In`, `Snare Top`).
+#[must_use]
+pub fn kit_kind_of(name: &str, is_folder: bool) -> KitKind {
+    if is_folder {
+        return KitKind::Piece;
+    }
+    let lower = name.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let has = |names: &[&str]| words.iter().any(|w| names.contains(w));
+    if has(&["sum"]) {
+        KitKind::Sum
+    } else if has(&["trig", "trigger"]) {
+        KitKind::Trigger
+    } else if has(&["sub"]) {
+        KitKind::Sub
+    } else if has(&["sample", "smp"]) {
+        KitKind::Sample
+    } else if has(&["verb", "reverb"]) {
+        KitKind::Reverb
+    } else {
+        KitKind::Mic
+    }
 }
 
 fn one() -> f64 {
@@ -165,6 +210,7 @@ impl GroupTrack {
             reference: false,
             weight: 1.0,
             lanes: None,
+            kind: None,
         }
     }
 }
@@ -404,6 +450,13 @@ pub enum EditingAction {
         track: TrackId,
         #[serde(default)]
         lanes: Option<EditLanes>,
+    },
+    /// What a track of the group is in the kit, or nothing.
+    SetTrackKind {
+        id: EditGroupId,
+        track: TrackId,
+        #[serde(default)]
+        kind: Option<KitKind>,
     },
     /// Follow a track group's media-edit family, or none.
     LinkGroup {
@@ -731,6 +784,15 @@ impl Editing {
                     .find(|t| t.track == *track)
                     .ok_or(EditingError::NotInGroup { track: *track })?;
                 at.lanes = *lanes;
+            }
+            EditingAction::SetTrackKind { id, track, kind } => {
+                let group = next.group_mut(*id)?;
+                let at = group
+                    .tracks
+                    .iter_mut()
+                    .find(|t| t.track == *track)
+                    .ok_or(EditingError::NotInGroup { track: *track })?;
+                at.kind = *kind;
             }
             EditingAction::LinkGroup { id, slot } => next.group_mut(*id)?.linked = *slot,
             EditingAction::SetPreset { id, preset } => next.group_mut(*id)?.preset = preset.clone(),

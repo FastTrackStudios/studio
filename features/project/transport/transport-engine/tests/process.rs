@@ -112,3 +112,28 @@ fn a_full_queue_says_busy_and_loses_nothing_accepted() {
     );
     assert!(processor.state().metronome, "the refused one wasn't");
 }
+
+/// An action sent before a block is what the controller reads once that
+/// block returns: no wait, no more blocks. A caller that drives the blocks
+/// itself (the offline engine, the app's tests) relies on it. Before
+/// architect's state-read fix, the read came from the state pump thread's
+/// copy: stale after one block in 1,995 runs of 2,000, and after 16 blocks
+/// of the whole offline engine in about 1 in 18. 2,000 runs here, each
+/// reading straight after the block, would all but never pass by luck.
+#[test]
+fn the_controller_reads_what_the_block_just_applied() {
+    for _ in 0..2_000 {
+        let (controller, mut processor) = transport(START);
+        let mut rig = Rig::new(&processor, &FORMAT);
+        let block = Block::new(0, 256, RATE);
+        rig.run(&mut processor, &block);
+        controller.execute(Seek { seconds: 2.0 }).unwrap();
+        controller.execute(Play).unwrap();
+        let block = block.next();
+        rig.run(&mut processor, &block);
+        assert_eq!(processor.state().position_at(block.start).0, 96_000, "applied on the block's first frame");
+        let state = controller.state();
+        assert!(state.playing, "and read by the controller once the block returns");
+        assert_eq!(state.position_at(controller.now()).0, 96_256, "the playhead a block on from 2 s");
+    }
+}

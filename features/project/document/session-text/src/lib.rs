@@ -132,7 +132,9 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         Target::SendVolume(send) | Target::SendPan(send) | Target::SendMute(send) => {
             !sends.contains(send) || parts.sends.iter().any(|s| s.id == *send && send_gone(s))
         }
-        Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) => item_gone(*item),
+        Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) | Target::TakeVolume { item, .. } => {
+            item_gone(*item)
+        }
         Target::Parameter { slot, .. } => {
             !slots.contains(slot)
                 || parts

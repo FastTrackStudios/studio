@@ -12,6 +12,7 @@ kind = "contract"
 [dependencies]
 track.workspace = true
 item.workspace = true
+comping.workspace = true
 routing.workspace = true
 fx-chain.workspace = true
 parameters.workspace = true

@@ -180,6 +180,10 @@ pub struct Engine {
     /// The songs and setlists, and the setlist being played, once
     /// [`Engine::open_setlists`] is told where they are.
     setlists: Mutex<Option<Setlists>>,
+    /// Every document step applied through `run` and `run_batch`, numbered,
+    /// for whoever follows it (`changes`).
+    changes: Mutex<changes::ChangeLog>,
+    applied: tokio::sync::broadcast::Sender<changes::Applied>,
 }
 
 /// The setlist store and the performer, as made by [`Engine::open_setlists`].
@@ -456,6 +460,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         mix,
         device: Mutex::new(device),
         setlists: Mutex::new(None),
+        changes: Mutex::new(changes::ChangeLog::default()),
+        applied: tokio::sync::broadcast::Sender::new(1024),
     })
 }
 
@@ -687,38 +693,63 @@ impl Engine {
     /// route, MCP, the command line, a test. An audio item's own action
     /// becomes the item action its contract says it is.
     pub fn execute(&self, action: EngineAction) -> Result<(), EngineError> {
-        match action {
-            EngineAction::Transport(action) => Ok(self.transport.execute(action)?),
-            // An item linked to another (a picture and its sound) takes it along.
-            EngineAction::Project(ProjectAction::Item(action)) => {
-                let actions = keep_linked(&self.project.state().items, &action);
-                match actions.len() {
-                    1 => Ok(self.project.execute(action.into())?),
-                    _ => Ok(self.project.execute_all(actions.into_iter().map(Into::into).collect())?),
-                }
-            }
-            EngineAction::Project(action) => Ok(self.project.execute(action)?),
-            EngineAction::AudioItem(action) => {
-                let action = action.to_item_action(&self.project.state().items)?;
-                Ok(self.project.execute(action.into())?)
-            }
-            // A MIDI edit is the item actions its contract says, against
-            // the items and the tempo map as they are, run as one step.
-            EngineAction::MidiItem(action) => {
-                let state = self.project.state();
-                let actions = action.to_item_actions(&state.items, &state.tempo)?;
-                Ok(self.project.execute_all(actions.into_iter().map(ProjectAction::from).collect())?)
-            }
-            EngineAction::VideoItem(action) => {
-                let actions = action.to_item_actions(&self.project.state().items)?;
-                Ok(self.project.execute_all(actions.into_iter().map(Into::into).collect())?)
-            }
-            // A lighting item's edit is its item's data, as its contract says.
-            EngineAction::LightingItem(action) => {
-                let actions = action.to_item_actions(&self.project.state().items)?;
-                Ok(self.project.execute_all(actions.into_iter().map(Into::into).collect())?)
-            }
+        if let EngineAction::Transport(action) = action {
+            return Ok(self.transport.execute(action)?);
         }
+        let mut actions = document_actions(&self.project.state(), &action)?;
+        match actions.len() {
+            1 => Ok(self.project.execute(actions.remove(0))?),
+            _ => Ok(self.project.execute_all(actions)?),
+        }
+    }
+
+    /// Run a batch: every step checked against the document the ones
+    /// before it leave, then all of them as one step (one undo), or none
+    /// and the step that was refused. `if_revision` guards it against a
+    /// document that moved on.
+    pub fn run_batch(&self, batch: actions::Batch) -> Result<u64, actions::BatchError> {
+        use actions::{BatchError, Refusal};
+        batch.check()?;
+        let now = self.changes().revision();
+        if let Some(expected) = batch.if_revision
+            && expected != now
+        {
+            return Err(BatchError::Stale { expected, now });
+        }
+        let mut state = self.project.state();
+        let mut all: Vec<ProjectAction> = Vec::new();
+        let refused = |step: usize, why: Refusal| BatchError::Refused { step, why: Box::new(why) };
+        for (step, action) in batch.actions.iter().enumerate() {
+            let engine_action = engine_action_of(action).ok_or(BatchError::NotADocumentEdit {
+                step,
+                name: action.name().to_string(),
+            })?;
+            let mine = document_actions(&state, &engine_action).map_err(|why| refused(step, why.into()))?;
+            state = state.apply_all(&mine).map_err(|why| refused(step, why.into()))?;
+            all.extend(mine);
+        }
+        let last = batch.actions.len() - 1;
+        self.project.execute_all(all).map_err(|why| refused(last, why.into()))?;
+        let names = batch.actions.iter().map(|action| action.name().to_string());
+        Ok(self.record(batch.by, names.collect(), batch.label))
+    }
+
+    fn changes(&self) -> std::sync::MutexGuard<'_, changes::ChangeLog> {
+        self.changes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// One document step by `by` that ran `names`: numbered, kept, told to
+    /// every subscriber. Its revision.
+    fn record(&self, by: session::Author, names: Vec<String>, label: Option<String>) -> u64 {
+        let mut log = self.changes();
+        let revision = log.revision();
+        let (next, applied) = log.record(by, names, label);
+        *log = next;
+        for one in applied {
+            // Nobody subscribed is not a failure.
+            let _ = self.applied.send(one);
+        }
+        revision
     }
 
     /// Run any request, from any front end: an action of any contract,
@@ -730,7 +761,9 @@ impl Engine {
         use actions::{Action, ActionError, Refusal, read::ReadAction};
         let action = request.action;
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
-        match &action {
+        // A document step is numbered for whoever follows the document.
+        let steps = action.is_document_edit() || matches!(action, Action::History(_));
+        let ran = match &action {
             Action::Track(_)
             | Action::Item(_)
             | Action::Tempo(_)
@@ -772,6 +805,24 @@ impl Engine {
             Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
+            // Two mixes compared: a variant's, a snapshot's, or the mix as it stands.
+            Action::MixRead(query) => {
+                let state = self.project.state();
+                let mix = mix_snapshot::Mix {
+                    tracks: &state.tracks,
+                    mixer: &state.mixer,
+                    routing: &state.routing,
+                    fx: &state.fx,
+                };
+                let differences = query.answer(&state.mix_variants, &state.snapshots, mix).map_err(Refusal::MixRead)?;
+                Ok(answer(serde_json::to_value(differences)))
+            }
+            // The project's effects read as signal chains (its slots, mapped).
+            Action::EffectsRead(query) => {
+                let chains = signal_fx_chain::chains_of(&self.project.state().fx).unwrap_or_default();
+                let answered = query.answer(&chains).map_err(|why| Refusal::Effects(why))?;
+                Ok(answer(serde_json::to_value(answered)))
+            }
             // Held by a session, a window or a device, not by the engine yet.
             Action::Read(ReadAction::GetSession)
             | Action::Timeline(_)
@@ -791,6 +842,8 @@ impl Engine {
             // The project's effects are fx-chain slots still: its signal
             // chains, and the user's preset library, aren't held here yet.
             | Action::Effects(_)
+            | Action::Analysis(_)
+            | Action::ProjectExport(_)
             | Action::Presets(_)
             // Services the engine doesn't hold yet (rooms, listening,
             // streaming, plug-in reloading, history, the song's files,
@@ -814,7 +867,6 @@ impl Engine {
             | Action::Jobs(_)
             | Action::RenderAhead(_)
             | Action::AudioOutput(_)
-            | Action::MixRead(_)
             | Action::Read(
                 ReadAction::GetRooms
                 | ReadAction::GetChart
@@ -828,7 +880,13 @@ impl Engine {
             | Action::EditRead(_) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
+            // What happened since a revision: this engine's change log.
+            Action::Watch(changes::WatchQuery::ChangesSince { since }) => Ok(answer(serde_json::to_value(self.changes().since(*since)))),
+        };
+        if steps && ran.is_ok() {
+            self.record(request.by, vec![action.name().to_string()], None);
         }
+        ran
     }
 
     /// Keep songs and setlists in `folders` (the app's configuration,
@@ -1105,3 +1163,47 @@ impl From<OpenError> for EngineError {
         }
     }
 }
+
+/// The document actions an engine action is, against `state`: an item
+/// linked to another takes it along; an item kind's edit is the item
+/// actions its contract says. (A transport action isn't one.)
+fn document_actions(state: &ProjectState, action: &EngineAction) -> Result<Vec<ProjectAction>, EngineError> {
+    Ok(match action {
+        EngineAction::Transport(_) => Vec::new(),
+        // An item linked to another (a picture and its sound) takes it along.
+        EngineAction::Project(ProjectAction::Item(action)) => keep_linked(&state.items, action).into_iter().map(Into::into).collect(),
+        EngineAction::Project(action) => vec![action.clone()],
+        EngineAction::AudioItem(action) => vec![action.to_item_action(&state.items)?.into()],
+        // A MIDI edit is the item actions its contract says, against the
+        // items and the tempo map as they are.
+        EngineAction::MidiItem(action) => action.to_item_actions(&state.items, &state.tempo)?.into_iter().map(ProjectAction::from).collect(),
+        EngineAction::VideoItem(action) => action.to_item_actions(&state.items)?.into_iter().map(Into::into).collect(),
+        // A lighting item's edit is its item's data, as its contract says.
+        EngineAction::LightingItem(action) => action.to_item_actions(&state.items)?.into_iter().map(Into::into).collect(),
+    })
+}
+
+/// The engine action a batch's step is, when it edits the document.
+fn engine_action_of(action: &actions::Action) -> Option<EngineAction> {
+    use actions::Action;
+    Some(match action {
+        Action::AudioItem(action) => EngineAction::AudioItem(action.clone()),
+        Action::MidiItem(action) => EngineAction::MidiItem(action.clone()),
+        Action::VideoItem(action) => EngineAction::VideoItem(action.clone()),
+        Action::LightingItem(action) => EngineAction::LightingItem(action.clone()),
+        other => EngineAction::Project(other.project()?),
+    })
+}
+
+/// The engine is a follower of its own document.
+impl changes::Changes for Engine {
+    fn since(&self, since: Option<u64>) -> changes::Happened {
+        self.changes().since(since)
+    }
+
+    fn applied(&self) -> architect::Subscription<changes::Applied> {
+        use tokio_stream::StreamExt;
+        Box::pin(tokio_stream::wrappers::BroadcastStream::new(self.applied.subscribe()).filter_map(Result::ok))
+    }
+}
+

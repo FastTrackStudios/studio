@@ -29,6 +29,15 @@ video.workspace = true
 video-item.workspace = true
 # Its actions, dispatched (the kinds registry is not touched here).
 lighting-item.workspace = true
+# The project's effects read as signal chains.
+effect-chains.workspace = true
+signal-fx-chain.workspace = true
+# Whoever follows the document: the engine's change log, and batches.
+changes.workspace = true
+mix-snapshot.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tokio-stream.workspace = true
+session.workspace = true
 media.workspace = true
 project.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.
@@ -107,6 +116,8 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# The engine follows its own document as `changes` promises.
+changes-conformance.workspace = true
 # Lighting by name: the refusals its contracts give.
 show.workspace = true
 patch.workspace = true

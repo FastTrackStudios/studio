@@ -518,9 +518,31 @@ fn reads_check_their_group_events_and_bands() {
         EditQuery::Settings { group: G },
         EditQuery::DetectSettings { group: G },
         EditQuery::ChangeList { group: G },
+        EditQuery::WrittenNotes { group: G, written: crate::Written::Note(36), span: None, page: 0 },
     ] {
         assert_eq!(read.check(&e), Ok(()), "{read:?}");
     }
+}
+
+#[test]
+fn the_written_part_is_read_through_the_note_map() {
+    let e = editing();
+    let read = |written| EditQuery::WrittenNotes { group: G, written, span: None, page: 0 };
+    let unmapped = ClassLabel::new("Cowbell");
+    assert_eq!(read(crate::Written::Class(unmapped.clone())).check(&e), Err(RequestError::NotMapped { class: unmapped }));
+    assert_eq!(read(crate::Written::Note(200)).check(&e), Err(RequestError::NotANote { note: 200 }));
+    let mapped = e
+        .apply(&EditingAction::SetNoteMap {
+            id: G,
+            set: [(ClassLabel::new("Kick"), 36)].into(),
+            clear: false,
+        })
+        .unwrap();
+    assert_eq!(read(crate::Written::Class(ClassLabel::new("Kick"))).check(&mapped), Ok(()));
+    let backwards = EditQuery::WrittenNotes { group: G, written: crate::Written::Note(36), span: Some(Span { from: 4.0, to: 1.0 }), page: 0 };
+    assert!(backwards.check(&mapped).is_err());
+    let json = serde_json::to_value(read(crate::Written::Class(ClassLabel::new("Kick")))).unwrap();
+    assert_eq!(json["action"], "written_notes");
 }
 
 #[test]
@@ -850,4 +872,21 @@ fn a_removed_track_leaves_its_group_and_a_removed_lane_its_track() {
     let kept = laned.retain_lanes(|_, lanes| lanes.edit != LaneId(2));
     assert_eq!(g(&kept).tracks[1].lanes, None);
     assert_eq!(laned.retain_lanes(|_, _| true), laned);
+}
+
+#[test]
+fn a_kit_tracks_kind_is_set_and_named_by_the_template() {
+    use crate::{KitKind, kit_kind_of};
+    let e = editing();
+    let track = e.group(G).unwrap().tracks[0].track;
+    let marked = e.apply(&EditingAction::SetTrackKind { id: G, track, kind: Some(KitKind::Mic) }).unwrap();
+    assert_eq!(marked.group(G).unwrap().tracks[0].kind, Some(KitKind::Mic));
+    assert_eq!(
+        e.apply(&EditingAction::SetTrackKind { id: G, track: TrackId(99), kind: None }),
+        Err(EditingError::NotInGroup { track: TrackId(99) })
+    );
+    let named = [("Kick", true), ("Kick Sum", false), ("Kick In", false), ("Snare Trig", false), ("Kick Sub", false), ("Tom 1 Smp", false), ("Room Verb", false)]
+        .map(|(name, folder)| kit_kind_of(name, folder));
+    assert_eq!(named, [KitKind::Piece, KitKind::Sum, KitKind::Mic, KitKind::Trigger, KitKind::Sub, KitKind::Sample, KitKind::Reverb]);
+    assert_eq!(serde_json::to_value(KitKind::Trigger).unwrap(), "trigger");
 }

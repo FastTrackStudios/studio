@@ -2616,3 +2616,32 @@ fn an_envelopes_target_reads_from_its_tag_or_its_address() {
     let nowhere = text.replacen("target @volume(1)", "target @address{holder {track 1}, parameter \"sparkle\"}", 1);
     assert!(matches!(from_text(&nowhere), Err(TextError { problem: Problem::NotKept { what: "envelope", .. }, .. })));
 }
+
+#[test]
+fn a_takes_volume_envelope_is_written_by_its_take() {
+    let mut envelope = Envelope::new(EnvelopeId(9), Target::TakeVolume { item: ItemId(10), lane: comping::LaneId(6) });
+    envelope.points = vec![Point::new(0.0, 0.5), Point::new(0.5, 1.0)];
+    let song = song().apply(&AutomationAction::AddEnvelope { envelope }.into()).expect("the take is there");
+    let text = to_text(&song);
+    assert!(text.contains("{id 9, target @take-volume(10 6), points ((0 0.5) (0.5 1))}"), "{text}");
+    assert_eq!(from_text(&text), Ok(song));
+}
+
+#[test]
+fn a_kit_tracks_kind_is_one_line_edit_and_one_action() {
+    let song = song();
+    let text = to_text(&song);
+    assert!(text.contains("tracks ({track 2, classes (\"Kick\")"), "{text}");
+    let marked = text.replacen("tracks ({track 2, classes (\"Kick\")", "tracks ({track 2, classes (\"Kick\"), kind \"mic\"", 1);
+    assert_eq!(
+        import(&marked, &song),
+        Ok(vec![
+            editing::EditingAction::SetTrackKind {
+                id: editing::EditGroupId(1),
+                track: TrackId(2),
+                kind: Some(editing::KitKind::Mic)
+            }
+            .into()
+        ])
+    );
+}

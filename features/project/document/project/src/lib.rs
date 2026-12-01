@@ -400,6 +400,8 @@ impl ProjectState {
             Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) => {
                 self.items.get(*item).is_some()
             }
+            // A take's envelope is there while the item has that take.
+            Target::TakeVolume { item, lane } => self.items.get(*item).is_some_and(|item| item.takes.iter().any(|take| take.lane == *lane)),
             Target::Parameter { slot, .. } => self.fx.slot(*slot).is_some(),
             Target::MasterVolume | Target::MasterPan => true,
             Target::Volume(_)
@@ -1439,11 +1441,13 @@ from_actions!(
     LiveTracks(LiveTrackAction)
 );
 
-/// What a group comped as one holds, changed: `{"group": 3, "action":
-/// {"action": "keep_comp_stretch", …}}`, the group named by its folder track.
+/// What a group comped as one holds, changed: the action's own fields
+/// and its group, named by its folder track: `{"action": "keep_comp_stretch",
+/// "group": 3, "start": 1, "end": 2, "take": "2"}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CompHoldsAction {
     pub group: TrackId,
+    #[serde(flatten)]
     pub action: CompHoldAction,
 }
 
@@ -1692,6 +1696,7 @@ impl ProjectAction {
                 EditingAction::RenameEditGroup { .. }
                 | EditingAction::SetGroupTracks { .. }
                 | EditingAction::SetTrackLanes { .. }
+                | EditingAction::SetTrackKind { .. }
                 | EditingAction::LinkGroup { .. } => "Edit group",
                 EditingAction::SetPreset { .. }
                 | EditingAction::SetSettings { .. }

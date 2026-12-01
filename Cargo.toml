@@ -56,6 +56,9 @@ automation = { path = "features/project/automation/automation" }
 carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
 carrier-fake = { path = "features/session/carriers/carrier-fake" }
+changes = { path = "features/control/changes/changes" }
+changes-conformance = { path = "features/control/changes/changes-conformance" }
+changes-fake = { path = "features/control/changes/changes-fake" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
@@ -316,10 +319,10 @@ vocal-leveling-dsp = { path = "features/dsp/vocal-leveling/vocal-leveling-dsp" }
 workspace = { path = "features/ui/workspace/workspace" }
 
 # ── outside crates ──
-# The service and processor macros, and the layout check, pinned by tag like
+# The service and processor macros, and the layout check, pinned (by tag, or a reviewed rev) like
 # a foundation contract: a change here recompiles every crate that uses them.
-architect = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.1" }
-layout = { git = "https://github.com/FastTrackStudios/architect", tag = "lean-0.1.1" }
+architect = { git = "https://github.com/FastTrackStudios/architect", rev = "d885d405c77511d34c676b2de7cfa36b5ab3c5b6" } # lean-0.1.1 + the state-read fix (branch lean-transport-fix); back to a tag once the owner cuts one
+layout = { git = "https://github.com/FastTrackStudios/architect", rev = "d885d405c77511d34c676b2de7cfa36b5ab3c5b6" } # lean-0.1.1 + the state-read fix (branch lean-transport-fix); back to a tag once the owner cuts one
 # Contracts are no_std: these build without std.
 thiserror = { version = "2", default-features = false }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
