@@ -41,10 +41,7 @@ fn name(path: &Path) -> String {
 /// Fixtures that don't come through yet, and why: each is a bug to fix
 /// (#956), not a chart to change. One that passes and is listed fails the
 /// run (take it off), as does one that fails and isn't.
-const EXPECTED: &[(&str, &str)] = &[(
-    "harbor-lights",
-    "a bar ending `G_4 A_4 r2` before a bar starting with a pushed chord (`'D`) comes back from the MIDI as `A_4.`: the bar overflows and the chart doesn't read",
-)];
+const EXPECTED: &[(&str, &str)] = &[];
 
 #[test]
 fn every_fixture_reads_comes_back_from_its_midi_and_engraves() {
