@@ -43,14 +43,17 @@ impl Reflections {
     }
 
     /// Generate reflection taps based on room size and source position.
+    /// Allocation-free: the taps are made on the stack and set in place.
     fn generate_reflections(&mut self, size: f64, position: f64) {
         let scale = self.sample_rate / 48000.0;
         let room_scale = size.mul_add(1.6, 0.2); // Room size multiplier
 
         // Generate geometrically-inspired reflection pattern
         // Simulates first and second order reflections in a rectangular room
-        let mut taps_l = Vec::with_capacity(MAX_REFLECTIONS);
-        let mut taps_r = Vec::with_capacity(MAX_REFLECTIONS);
+        let none = Tap { delay_samples: 0, gain: 0.0 };
+        let mut taps_l = [none; MAX_REFLECTIONS];
+        let mut taps_r = [none; MAX_REFLECTIONS];
+        let mut count = 0;
 
         // Source offset from center (affects L/R timing)
         let offset = (position - 0.5) * 2.0; // -1.0 to 1.0
@@ -91,14 +94,15 @@ impl Reflections {
             // before this + the second-order fix below).
             let polarity = if i % 2 == 0 { -1.0 } else { 1.0 };
 
-            taps_l.push(Tap {
+            taps_l[count] = Tap {
                 delay_samples: d_l,
                 gain: gain * polarity,
-            });
-            taps_r.push(Tap {
+            };
+            taps_r[count] = Tap {
                 delay_samples: d_r,
                 gain: gain * polarity,
-            });
+            };
+            count += 1;
         }
 
         // Second-order reflections (wall-to-wall bounces)
@@ -124,10 +128,10 @@ impl Reflections {
                 reason = "isize conversions not in dsp_core::num"
             )]
             let delay_l = (d as isize).saturating_add(lr_offset).max(1) as usize;
-            taps_l.push(Tap {
+            taps_l[count] = Tap {
                 delay_samples: delay_l,
                 gain,
-            });
+            };
 
             #[expect(
                 clippy::as_conversions,
@@ -136,14 +140,15 @@ impl Reflections {
                 reason = "isize conversions not in dsp_core::num"
             )]
             let delay_r = (d as isize).saturating_sub(lr_offset).max(1) as usize;
-            taps_r.push(Tap {
+            taps_r[count] = Tap {
                 delay_samples: delay_r,
                 gain,
-            });
+            };
+            count += 1;
         }
 
-        self.taps_l.set_taps(&taps_l);
-        self.taps_r.set_taps(&taps_r);
+        self.taps_l.set_taps(&taps_l[..count]);
+        self.taps_r.set_taps(&taps_r[..count]);
     }
 }
 

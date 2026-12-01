@@ -132,6 +132,41 @@ fn it_plays_what_reverb_dsp_plays_called_directly_through_parameter_and_profile_
     }
 }
 
+/// The changes that used to build a new chain, now made in place on the
+/// audio thread (size on the halls, rooms and Random; everything on
+/// Reflections), and the convolution's size and decay, which still do.
+#[test]
+fn it_plays_what_reverb_dsp_plays_through_size_decay_and_reflections_changes() {
+    let changes = [
+        (5, id::SIZE, 0.9),
+        (10, id::DECAY, 0.2),
+        (15, id::PROFILE, profile("ir")),
+        (20, id::SIZE, 0.1),
+        (25, id::DECAY, 1.0),
+        (30, id::SIZE, 1.0),
+        (35, id::PROFILE, profile("reflections")),
+        (40, id::SIZE, 0.8),
+        (42, id::DAMPING, 0.2),
+        (44, id::CHARACTER_A, 0.9),
+        (50, id::PROFILE, profile("random")),
+        (55, id::SIZE, 0.0),
+        (60, id::PROFILE, profile("hall_arena")),
+        (62, id::SIZE, 1.0),
+        (65, id::PROFILE, profile("room_chamber")),
+        (67, id::SIZE, 0.3),
+        (70, id::PROFILE, profile("hall_cathedral")),
+        (72, id::SIZE, 0.6),
+    ];
+    let engine = through_the_engine(80, &changes);
+    let direct = by_hand(80, &changes);
+    assert!(engine[0].iter().any(|s| s.abs() > 1e-4), "it played");
+    for channel in 0..2 {
+        if let Some(k) = engine[channel].iter().zip(&direct[channel]).position(|(a, b)| a.to_bits() != b.to_bits()) {
+            panic!("channel {channel}: first difference at frame {k}: {} against {}", engine[channel][k], direct[channel][k]);
+        }
+    }
+}
+
 #[test]
 fn its_declared_latency_is_what_an_impulse_measures() {
     // All dry: the impulse comes out where the reverb puts the dry sound.
@@ -217,8 +252,8 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
 }
 
 /// Every profile, every parameter, each set to three values: the audio
-/// thread allocates nothing in the blocks after (where the algorithm would
-/// rebuild itself, the controller has built the chain instead).
+/// thread allocates nothing in the blocks after (a size, a decay, a
+/// Reflections setting change the chain in place).
 #[test]
 fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
     let mut allocated = Vec::new();
@@ -248,4 +283,40 @@ fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
         }
     }
     assert!(allocated.is_empty(), "{}", allocated.join("\n"));
+}
+
+/// Every profile, every parameter but the profile changing every block
+/// while it plays: the audio thread allocates and frees nothing. A size,
+/// a Reflections setting are made in place there; the convolution's size
+/// and decay arrive as a chain the controller built.
+#[test]
+fn sweeping_every_parameter_of_every_profile_while_it_plays_allocates_nothing() {
+    let blocks = 24;
+    for profile in 0..reverb::profiles::PROFILES.len() {
+        let mut values = Values::default();
+        values.0[0] = profile as f64;
+        let (controller, mut reverb) = Reverb::with_values(values, RATE, FRAMES);
+        let mut rig = Rig::new(&reverb, &FORMAT);
+        let mut block = Block::new(0, FRAMES, RATE);
+        let mut calls = 0;
+        for n in 0..blocks {
+            // Every parameter to a new value each block, from the control
+            // side, the profile kept.
+            let profile = Normalized::new(profile as f64 / (reverb::profiles::PROFILES.len() - 1) as f64);
+            let sweep = (1..reverb::PARAMETER_COUNT as u32).map(|index| (index, Normalized::new(((n * 37 + index as usize * 11) % 101) as f64 / 100.0)));
+            controller.set_all(std::iter::once((0, profile)).chain(sweep)).expect("room for a new chain");
+            rig.clear_inputs(FRAMES);
+            if let Some(sound) = rig.input::<Audio>(0) {
+                for channel in 0..2 {
+                    for (k, sample) in sound.channel_mut(channel).iter_mut().enumerate() {
+                        *sample = input(n * FRAMES as usize + k, channel);
+                    }
+                }
+            }
+            calls += architect::rt::allocator_calls(|| rig.run(&mut reverb, &block)).1;
+            block = block.next();
+            controller.collect();
+        }
+        assert_eq!(calls, 0, "{}: the audio thread called the allocator {calls} time(s)", reverb::profiles::PROFILES[profile].id);
+    }
 }
