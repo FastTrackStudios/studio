@@ -191,7 +191,9 @@ fn seen(window: &Window, platform: &Platform, engine: &Engine, shows: &Value) ->
             .is_some_and(|names| names == shown);
     }
     if let Some(count) = shows["waveforms"].as_u64() {
-        return waveforms(engine, &project).as_object().is_some_and(|held| held.len() as u64 >= count);
+        return waveforms(engine, &project)
+            .as_object()
+            .is_some_and(|held| held.len() as u64 >= count);
     }
     if let Some(others) = shows["others"].as_u64() {
         return platform.studio.borrow().others().len() as u64 >= others;
@@ -233,8 +235,12 @@ fn status(window: &Window, platform: &Platform, engine: &Engine) -> Value {
 fn waveforms(engine: &Engine, project: &project::ProjectState) -> Value {
     let mut shown = serde_json::Map::new();
     for item in project.items.all() {
-        let Some(audio) = audio_item::AudioItem::from_data(&item.data) else { continue };
-        let Some(peaks) = media::PeakStore::peaks(&*engine.peaks, audio.source.clone()) else { continue };
+        let Some(audio) = audio_item::AudioItem::from_data(&item.data) else {
+            continue;
+        };
+        let Some(peaks) = media::PeakStore::peaks(&*engine.peaks, audio.source.clone()) else {
+            continue;
+        };
         let mut print = 0xcbf2_9ce4_8422_2325u64;
         let mut mix = |word: u64| print = (print ^ word).wrapping_mul(0x0100_0000_01b3);
         mix(u64::from(peaks.rate));
