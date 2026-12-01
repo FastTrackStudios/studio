@@ -53,6 +53,8 @@ carrier.workspace = true
 session-link.workspace = true
 timeline.workspace = true
 transport.workspace = true
+# The sections the transport bar's Back and Forward move between (src/presses.rs).
+marker.workspace = true
 track.workspace = true
 mixer.workspace = true
 actions.workspace = true
@@ -112,6 +114,8 @@ dioxus-native = { workspace = true, optional = true }
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
+# A transport state to check each press against (src/presses.rs).
+time.workspace = true
 # What the library test reads back (tests/library.rs).
 setlist.workspace = true
 audio-item.workspace = true

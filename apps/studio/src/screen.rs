@@ -48,6 +48,7 @@ use transport_bar::TransportControlBar;
 
 use crate::hub::Hub;
 use crate::meter::{FrameMeter, Perf};
+use crate::presses::{self, Press};
 use crate::studio::{Studio, named};
 
 /// Presence goes out at most once every this many frames: 30 times a
@@ -1152,10 +1153,24 @@ fn TransportButtons() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.transport);
     let Shown { playing, looping, recording, armed } = (screen.transport)();
-    let (recorder, arming) = (screen.clone(), screen.clone());
-    let run = move |action: TransportAction| {
+    // What a press does is `presses::press`'s to say, read when pressed.
+    let run = move |pressed: Press| {
         let screen = screen.clone();
-        move |()| screen.run_action(action.into())
+        move |()| {
+            let project = screen.project.peek();
+            let song = presses::Song {
+                playing,
+                looping,
+                at: f64::from(*screen.playhead.peek()),
+                sections: project.marks.regions(),
+                end: project.end(),
+            };
+            match presses::press(pressed, &song) {
+                presses::Does::Transport(action) => screen.run_action(action.into()),
+                presses::Does::ToggleRecording => screen.toggle_recording(),
+                presses::Does::ToggleArm => screen.toggle_arm_selected(),
+            }
+        }
     };
     rsx! {
         TransportControlBar {
@@ -1164,12 +1179,12 @@ fn TransportButtons() -> Element {
             is_recording: recording,
             is_armed: armed > 0,
             armed_track_count: armed,
-            on_play_pause: run(if playing { TransportAction::Stop } else { TransportAction::Play }),
-            on_loop_toggle: run(TransportAction::SetLooping { on: !looping }),
-            on_record_toggle: move |()| recorder.toggle_recording(),
-            on_arm_toggle: move |()| arming.toggle_arm_selected(),
-            on_back: run(TransportAction::Seek { seconds: 0.0 }),
-            on_forward: |()| {},
+            on_play_pause: run(Press::PlayPause),
+            on_loop_toggle: run(Press::Loop),
+            on_record_toggle: run(Press::Record),
+            on_arm_toggle: run(Press::Arm),
+            on_back: run(Press::Back),
+            on_forward: run(Press::Forward),
             show_recording: true,
         }
     }
