@@ -14305,6 +14305,8 @@ dependencies = [
 name = "session-history"
 version = "0.1.0"
 dependencies = [
+ "history",
+ "history-conformance",
  "item",
  "loro-project",
  "marker",
@@ -14312,11 +14314,15 @@ dependencies = [
  "pollster",
  "project",
  "project-conformance",
+ "project-file",
+ "project-file-conformance",
+ "serde_json",
  "session-text",
  "sha2",
  "sync",
  "sync-conformance",
  "tempfile",
+ "tempo-map",
  "thiserror 2.0.21",
  "tracing",
  "track",
