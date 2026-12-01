@@ -377,8 +377,12 @@ impl SvgSerializer {
             self.write_semantic_attrs(id);
         }
 
-        // Add metadata attributes (escape values for XML safety)
-        for (key, value) in &node.metadata {
+        // Add metadata attributes (escape values for XML safety), in key
+        // order: the metadata is a hash map, and the same scene must write
+        // the same SVG (a snapshot of it changed from run to run).
+        let mut metadata: Vec<(&String, &String)> = node.metadata.iter().collect();
+        metadata.sort_unstable();
+        for (key, value) in metadata {
             let escaped_value = escape_xml(value);
             write!(self.output, r#" data-{key}="{escaped_value}""#).unwrap();
         }
@@ -938,6 +942,14 @@ mod tests {
         assert_eq!(color_to_svg(Color::BLACK), "#000000");
         assert_eq!(color_to_svg(Color::WHITE), "#ffffff");
         assert_eq!(color_to_svg(Color::from_rgba8(255, 0, 0, 128)), "rgba(255,0,0,0.50)");
+    }
+
+    #[test]
+    fn the_same_scene_writes_the_same_svg_its_metadata_in_key_order() {
+        let scene = SceneNode::leaf(SemanticId::new(ElementType::Clef, 1), vec![]).with_metadata("page", "1").with_metadata("clef-type", "Bass").with_metadata("measure", "3");
+        let svg = SvgSerializer::new(SvgExportConfig::default()).serialize(&scene);
+        let (clef, measure, page) = (svg.find("data-clef-type").unwrap(), svg.find("data-measure").unwrap(), svg.find("data-page").unwrap());
+        assert!(clef < measure && measure < page, "{svg}");
     }
 
     #[test]
