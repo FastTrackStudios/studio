@@ -73,9 +73,11 @@ delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
 dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
+dmx-encode = { path = "features/lighting/dmx-out/dmx-encode" }
 dmx-out = { path = "features/lighting/dmx-out/dmx-out" }
 dmx-out-conformance = { path = "features/lighting/dmx-out/dmx-out-conformance" }
 dmx-out-fake = { path = "features/lighting/dmx-out/dmx-out-fake" }
+dmx-outlet = { path = "features/lighting/dmx-out/dmx-outlet" }
 dock = { path = "features/ui/kit/dock" }
 dock-model = { path = "features/ui/kit/dock-model" }
 drum-trigger = { path = "features/dsp/drum-trigger/drum-trigger" }
@@ -134,6 +136,7 @@ light-show-authoring = { path = "features/lighting/shows/light-show-authoring" }
 lighting-data = { path = "features/lighting/shared/lighting-data" }
 lighting-item = { path = "features/items/lighting-cues/lighting-item" }
 lighting-item-document = { path = "features/items/lighting-cues/lighting-item-document" }
+lighting-item-player = { path = "features/items/lighting-cues/lighting-item-player" }
 limiter = { path = "features/dsp/dynamics/limiter" }
 limiter-engine = { path = "features/dsp/dynamics/limiter-engine" }
 logic = { path = "features/project/import/logic" }
@@ -239,6 +242,8 @@ set-playback = { path = "features/engine/set-playback/set-playback" }
 set-playback-conformance = { path = "features/engine/set-playback/set-playback-conformance" }
 set-playback-fake = { path = "features/engine/set-playback/set-playback-fake" }
 show = { path = "features/lighting/shows/show" }
+show-cook = { path = "features/lighting/shows/show-cook" }
+show-engine = { path = "features/lighting/shows/show-engine" }
 show-player = { path = "features/lighting/shows/show-player" }
 signal = { path = "features/signal/chain/signal" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }

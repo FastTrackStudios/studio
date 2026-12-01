@@ -95,6 +95,14 @@ const NOT_A_SLOT: &[&str] = &[
     "ccw",
 ];
 
+/// The textbook CIE xy of the colour a wheel slot's name names (`"Red"`,
+/// `"pale blue / cyan"`), if it names one: what a resolved type's
+/// `fixture::WheelSlot`, which keeps only the name and byte, is snapped by.
+#[must_use]
+pub fn named_colour(name: &str) -> Option<(f32, f32)> {
+    named(name).map(|(_, xy)| xy)
+}
+
 /// The colour named in a range's prose, if any. The longest known name
 /// found wins, so `pale blue / cyan` is pale blue rather than blue.
 fn named(meaning: &str) -> Option<(&'static str, (f32, f32))> {

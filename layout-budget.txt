@@ -10,7 +10,7 @@
    3 amp-sim-engine
    1 analysis
    0 analysis-dsp
-  34 audio
+  37 audio
    3 audio-controls
    7 audio-device
    2 audio-device-conformance
@@ -32,7 +32,7 @@
   12 color-palette
   21 comp
    3 comp-engine
-  57 comping
+  60 comping
    0 comping-dsp
    4 components
    4 control-surface
@@ -42,11 +42,13 @@
   18 delay-dsp
    3 delay-engine
    0 delay-view
-   6 dmx
-   0 dmx-artnet
-   3 dmx-out
+  10 dmx
+   3 dmx-artnet
+   6 dmx-encode
+   7 dmx-out
    2 dmx-out-conformance
-   0 dmx-out-fake
+   2 dmx-out-fake
+   3 dmx-outlet
    1 dock
    2 dock-model
    9 drum-trigger
@@ -71,7 +73,7 @@
    0 event-dsp
    1 face
    1 finale-import
-  32 fixture
+  36 fixture
   12 fts-audio-ui
   24 fx-chain
   11 gate
@@ -85,7 +87,7 @@
    4 history
    0 hits-dsp
    1 interchange
-  55 item
+  58 item
    6 jobs
    1 jobs-conformance
    0 jobs-fake
@@ -98,16 +100,17 @@
    0 kf
    4 level-scale
    0 light-beams
-   4 light-colour
-   2 light-effects
-   0 light-fixture
-   4 light-patch
-   1 light-playback
-   3 light-show
+  11 light-colour
+   8 light-effects
+   7 light-fixture
+  10 light-patch
+   7 light-playback
+   9 light-show
    0 light-show-authoring
-   6 lighting-data
-  10 lighting-item
-   0 lighting-item-document
+  10 lighting-data
+  13 lighting-item
+   3 lighting-item-document
+   3 lighting-item-player
    5 limiter
    3 limiter-engine
    0 logic
@@ -157,7 +160,7 @@
    0 nam-plugin-chunk
    3 offline-device
   91 parameters
-  30 patch
+  34 patch
    4 performance-meter
   23 pitch
    0 pitch-detection-dsp
@@ -174,8 +177,8 @@
    5 plugin-processors
    4 preset-browser
    1 pro-tools
-  98 processor
-  26 processor-conformance
+ 102 processor
+  29 processor-conformance
   17 project
    3 project-conformance
    0 project-conversion
@@ -212,8 +215,10 @@
    6 set-playback
    1 set-playback-conformance
    0 set-playback-fake
-  27 show
-   0 show-player
+  30 show
+   5 show-cook
+   0 show-engine
+   6 show-player
   18 signal
    4 signal-dsp
    3 signal-engine
@@ -226,7 +231,7 @@
    0 slip-dsp
   18 song-chart
   18 song-key
-   4 song-map
+  10 song-map
    3 sound-card
    1 sound-space
   12 sound-tags
@@ -245,25 +250,25 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  59 tempo-map
+  62 tempo-map
   14 theme
- 109 time
+ 113 time
    2 time-conformance
-  56 timebase
+  59 timebase
    0 timecode
   12 timeline
    1 timeline-editing
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  67 track
+  70 track
    2 track-conformance
    3 track-fader
    0 track-template
    8 transient
    7 transient-dsp
    3 transient-engine
-  13 transport
+  17 transport
    1 transport-bar
    2 transport-conformance
    3 transport-engine

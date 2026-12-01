@@ -4198,6 +4198,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dmx-encode"
+version = "0.1.0"
+dependencies = [
+ "fixture",
+ "light-colour",
+ "light-fixture",
+ "lighting-data",
+ "patch",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dmx-out"
 version = "0.1.0"
 dependencies = [
@@ -4221,6 +4234,19 @@ version = "0.1.0"
 dependencies = [
  "dmx-out",
  "dmx-out-conformance",
+]
+
+[[package]]
+name = "dmx-outlet"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "dmx",
+ "dmx-out",
+ "dmx-out-fake",
+ "processor",
+ "processor-conformance",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -8260,6 +8286,32 @@ dependencies = [
  "item",
  "lighting-item",
  "track",
+]
+
+[[package]]
+name = "lighting-item-player"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "dmx",
+ "dmx-encode",
+ "fixture",
+ "item",
+ "light-fixture",
+ "light-show",
+ "lighting-data",
+ "lighting-item",
+ "patch",
+ "processor",
+ "processor-conformance",
+ "show",
+ "show-cook",
+ "show-player",
+ "tempo-map",
+ "time 0.1.0",
+ "timebase",
+ "track",
+ "transport",
 ]
 
 [[package]]
@@ -14100,6 +14152,58 @@ dependencies = [
 ]
 
 [[package]]
+name = "show-cook"
+version = "0.1.0"
+dependencies = [
+ "dmx",
+ "dmx-encode",
+ "fixture",
+ "item",
+ "light-colour",
+ "light-fixture",
+ "light-patch",
+ "light-playback",
+ "light-show",
+ "lighting-data",
+ "lighting-item",
+ "patch",
+ "processor",
+ "serde",
+ "serde_json",
+ "show",
+ "show-player",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "transport",
+]
+
+[[package]]
+name = "show-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "dmx",
+ "dmx-encode",
+ "fixture",
+ "light-fixture",
+ "light-playback",
+ "light-show",
+ "lighting-data",
+ "processor",
+ "processor-conformance",
+ "serde_json",
+ "show",
+ "show-cook",
+ "show-player",
+ "song-map",
+ "tempo-map",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "transport",
+]
+
+[[package]]
 name = "show-player"
 version = "0.1.0"
 dependencies = [
@@ -14112,6 +14216,7 @@ dependencies = [
  "show",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -14899,11 +15004,17 @@ dependencies = [
  "delay-engine",
  "divan",
  "dmx",
+ "dmx-artnet",
+ "dmx-encode",
+ "dmx-out",
+ "dmx-out-fake",
+ "dmx-outlet",
  "drum-trigger-engine",
  "effect-chains",
  "effect-slot",
  "eq",
  "eq-engine",
+ "fixture",
  "fx-chain",
  "gate",
  "gate-engine",
@@ -14911,7 +15022,10 @@ dependencies = [
  "graph-engine",
  "hound",
  "item",
+ "light-show",
  "lighting-item",
+ "lighting-item-document",
+ "lighting-item-player",
  "limiter",
  "limiter-engine",
  "media",
@@ -14954,6 +15068,8 @@ dependencies = [
  "session",
  "session-history",
  "show",
+ "show-cook",
+ "show-player",
  "signal",
  "signal-dsp",
  "signal-engine",
