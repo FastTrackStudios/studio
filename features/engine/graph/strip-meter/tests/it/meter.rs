@@ -8,7 +8,6 @@ use processor::{Format, Rig};
 use strip_meter::StripMeter;
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 480;

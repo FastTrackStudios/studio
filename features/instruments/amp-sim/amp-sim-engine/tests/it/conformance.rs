@@ -1,7 +1,7 @@
 //! The processor contract's promises, kept by the amp simulator with no rig
 //! and with one.
 
-mod support;
+use crate::support;
 
 processor_conformance::suite!(|| amp_sim_engine::AmpSim::new(time::SampleRate::constant(48_000), 512).1);
 

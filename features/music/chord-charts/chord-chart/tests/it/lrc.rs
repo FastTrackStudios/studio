@@ -3,7 +3,7 @@
 
 use chord_chart::lrc;
 
-const FIXTURE: &str = include_str!("fixtures/sample.lrc");
+const FIXTURE: &str = include_str!("../fixtures/sample.lrc");
 
 fn approx(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3

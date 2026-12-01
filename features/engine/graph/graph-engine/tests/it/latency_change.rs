@@ -16,7 +16,6 @@ use graph_engine::graph;
 use processor::{Format, Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const FRAMES: u32 = 64;
 const FORMAT: Format = Format {

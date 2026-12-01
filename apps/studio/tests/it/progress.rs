@@ -4,7 +4,7 @@
 //! song played offline a frame at a time, every part of the window
 //! counting its renders.
 
-mod common;
+use crate::common;
 
 use common::{Room, Window, engine};
 use marker::{MarkId, MarkerAction, Region};

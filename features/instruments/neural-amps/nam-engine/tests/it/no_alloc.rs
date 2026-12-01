@@ -3,7 +3,7 @@
 //! sets the trims; and no parameter, set to any value, allocates on the
 //! audio thread in the blocks after.
 
-mod support;
+use crate::support;
 
 use std::{
     sync::{
@@ -20,7 +20,6 @@ use processor::{Format, Rig};
 use support::{RATE, capture, input};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const FRAMES: u32 = 256;
 const FORMAT: Format = Format {

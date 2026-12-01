@@ -5,7 +5,7 @@
 //! the live instances play on untouched.
 
 #[allow(dead_code)] // the support shared by the old suites' ports; this uses part
-mod old_support;
+use crate::old_support;
 
 use std::sync::Arc;
 

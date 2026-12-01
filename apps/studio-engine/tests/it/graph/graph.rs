@@ -1,8 +1,8 @@
 //! One graph, every media kind, one clock: fan-out, fan-in, a send, a
 //! sidechain, delay compensation, and sample-accurate events.
 
-use crate::common::{FIRST, FRAMES, Recording, demo, run};
-use crate::toys::gain::gain;
+use crate::graph::common::{FIRST, FRAMES, Recording, demo, run};
+use crate::graph::toys::gain::gain;
 use dmx::DmxEvent;
 use video::FrameHandle;
 

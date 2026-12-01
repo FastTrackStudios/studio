@@ -61,7 +61,7 @@ impl Project for Recorder {
 /// The recorder keeps the contract's promises, so what it records is what
 /// any holder of the project goes through.
 mod recorder_promises {
-    project_conformance::suite!(crate::Recorder::default);
+    project_conformance::suite!(crate::conformance::Recorder::default);
 }
 
 /// Every project the suite's actions pass through (comping and takes

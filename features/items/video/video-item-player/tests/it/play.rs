@@ -23,7 +23,6 @@ use video_decoder_fake::FakeDecoder;
 use video_item::{VideoInfo, VideoItem};
 use video_item_player::{Follower, VideoItemPlayer, VideoItemPlayerProcessor, VideoItems};
 
-architect::rt::count_allocations!();
 
 const HZ: u32 = 48_000;
 const RATE: SampleRate = SampleRate::constant(HZ);

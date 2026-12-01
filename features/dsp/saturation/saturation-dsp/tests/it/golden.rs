@@ -15,7 +15,6 @@ use dsp_core::golden;
 use saturation::SaturationCurve;
 use saturation_dsp::Saturator;
 
-dsp_core::install_counting_allocator!();
 
 const SAMPLE_RATE: f32 = 48_000.0;
 const LEN: usize = 4096;

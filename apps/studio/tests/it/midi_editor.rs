@@ -2,7 +2,7 @@
 //! MIDI item a person has selected. Two people editing one item see each
 //! other's notes arrive and each other's pointer.
 
-mod common;
+use crate::common;
 
 use common::{Room, Window, engine, run};
 use dioxus::prelude::*;

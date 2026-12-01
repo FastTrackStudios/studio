@@ -6,7 +6,7 @@
 //! and stepped after each block as its thread would. No device, thread or
 //! sleep.
 
-mod common;
+use crate::common;
 
 use common::{Desk, RATE, Ticking, bye_bye_bye, full, norco, reference, resolved, state_at};
 use show::CueListId;

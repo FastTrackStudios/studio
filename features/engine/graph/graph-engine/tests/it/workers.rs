@@ -13,7 +13,6 @@ use graph_engine::{GraphProcessor, graph_with_workers};
 use processor::{Format, Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const FRAMES: u32 = 128;
 const FORMAT: Format = Format {

@@ -8,7 +8,6 @@ use time::{Block, SampleRate};
 use transport::{TransportAction::*, TransportState};
 use transport_engine::transport;
 
-architect::rt::count_allocations!();
 
 /// Tells the driving thread to stop when dropped, so a failing check ends
 /// the test instead of leaving the scope waiting for that thread forever.

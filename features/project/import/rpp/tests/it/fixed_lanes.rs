@@ -12,7 +12,7 @@ use rpp::types::RppSerialize;
 use rpp::types::track::{CompAreaSettings, Track};
 use rpp::{ReaperProject, parse_project_text};
 
-const FIXTURE: &str = include_str!("../resources/Template-with-takes-lanes.RPP");
+const FIXTURE: &str = include_str!("../../resources/Template-with-takes-lanes.RPP");
 
 fn in_track() -> Track {
     let project: ReaperProject = parse_project_text(FIXTURE).expect("fixture parses");

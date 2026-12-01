@@ -4,7 +4,7 @@
 //! parameter; and what it plays is, to the bit, what it played before the
 //! voice engine stopped allocating.
 
-mod support;
+use crate::support;
 
 use std::{
     sync::{
@@ -23,7 +23,6 @@ use sampler_engine::{Sampler, SamplerController, SamplerProcessor};
 use support::{Fixture, SR};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const FRAMES: u32 = 256;
 const FORMAT: Format = Format {

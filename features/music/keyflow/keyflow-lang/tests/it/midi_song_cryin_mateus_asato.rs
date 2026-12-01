@@ -1,5 +1,5 @@
 #![cfg(feature = "midi")]
-mod support;
+use crate::support;
 
 #[test]
 fn marker_chords_match_detected_chords() {

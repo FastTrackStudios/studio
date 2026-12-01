@@ -2,7 +2,7 @@
 //! processor: load, peak, block times, blocks over budget, declared latency,
 //! and how late the thread was woken.
 
-use crate::common::{FIRST, Recording, demo, run};
+use crate::graph::common::{FIRST, Recording, demo, run};
 use telemetry::metric;
 
 #[test]

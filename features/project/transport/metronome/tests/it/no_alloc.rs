@@ -6,7 +6,6 @@ use processor::{Format, Rig};
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 
-architect::rt::count_allocations!();
 
 #[test]
 fn processing_allocates_nothing() {

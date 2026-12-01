@@ -25,7 +25,6 @@ use dsp_core::golden::{Golden, signal};
 
 use dsp_core::audio::{AudioConfig, Processor};
 
-dsp_core::install_counting_allocator!();
 
 const SAMPLE_RATE: f64 = 48_000.0;
 const GENERATOR_RATE: f32 = 48_000.0;

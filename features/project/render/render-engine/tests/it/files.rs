@@ -1,7 +1,7 @@
 //! Renders made into files, and listens kept: on a song of two generated
 //! tones and two regions.
 
-mod support;
+use crate::support;
 
 use std::{path::Path, sync::Arc};
 

@@ -3,7 +3,7 @@
 //! the workspace's action through the one `execute` (or its number key),
 //! and a divider dragged stays dragged in its screenset.
 
-mod common;
+use crate::common;
 
 use std::{cell::RefCell, rc::Rc};
 

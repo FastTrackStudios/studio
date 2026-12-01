@@ -6,7 +6,7 @@
 //! (`tests/real_time.rs` storms it with chords and proves the sound is
 //! unchanged.)
 
-mod support;
+use crate::support;
 
 use std::{
     sync::{
@@ -24,7 +24,6 @@ use sampler_engine::{Sampler, SamplerController, SamplerProcessor};
 use support::{Fixture, SR};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const FRAMES: u32 = 256;
 const BLOCKS: u32 = 4_000;

@@ -16,7 +16,7 @@ use engraver::engraver::scene::node::SceneNode;
 use engraver::engraver::scene::paint::PaintCommand;
 use kurbo::Affine;
 
-const FIXTURE: &str = include_str!("fixtures/rhythm-chart-layout.kf");
+const FIXTURE: &str = include_str!("../fixtures/rhythm-chart-layout.kf");
 
 /// U+E103 `noteheadSlashWhiteHalf`.
 const WHITE_HALF_SLASH: char = '\u{E103}';

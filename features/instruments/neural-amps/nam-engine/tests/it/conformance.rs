@@ -1,7 +1,7 @@
 //! The processor contract's promises, kept by the NAM with no capture and
 //! with one.
 
-mod support;
+use crate::support;
 
 processor_conformance::suite!(|| nam_engine::NeuralAmp::new(time::SampleRate::constant(48_000), 512).1);
 

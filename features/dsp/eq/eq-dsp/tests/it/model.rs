@@ -1,7 +1,6 @@
 use eq_dsp::hardware::hardware_eq::PultecEqp1aSettings;
 use eq_dsp::model::{Coloration, ColorationPlacement, PreparedModel};
 use eq_dsp::{Error, ProcessSpec};
-dsp_core::install_counting_allocator!();
 
 #[test]
 fn pultec_prepares_interacting_controls_and_rejects_invalid_settings() {

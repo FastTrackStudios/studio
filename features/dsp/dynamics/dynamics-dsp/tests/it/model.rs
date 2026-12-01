@@ -2,7 +2,6 @@ use dsp_core::Channel;
 use dynamics_dsp::comp::components::{Compressor, Envelope, HardKnee, PeakDetector, Transparent};
 use dynamics_dsp::comp::{CompressorConfig, Error, GenericControls, La2aControls, Model, ProcessSpec};
 use dynamics_dsp::comp::{HermiteCubicSmoother, StateFuncHypothesis};
-dsp_core::install_counting_allocator!();
 
 #[test]
 fn smoother_settles_to_requested_amplitude_gain() {

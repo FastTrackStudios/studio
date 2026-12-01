@@ -4,7 +4,7 @@
 //! test process, so the test can wait on what's in flight (bounded,
 //! never a fixed sleep) and look inside both.
 
-mod common;
+use crate::common;
 
 use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
 

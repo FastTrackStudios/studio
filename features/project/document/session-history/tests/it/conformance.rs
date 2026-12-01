@@ -54,10 +54,10 @@ mod in_memory {
 
 mod in_a_folder {
     mod project_promises {
-        project_conformance::suite!(crate::in_a_folder);
+        project_conformance::suite!(crate::conformance::in_a_folder);
     }
 
     mod track_promises {
-        track_conformance::suite!(crate::in_a_folder);
+        track_conformance::suite!(crate::conformance::in_a_folder);
     }
 }

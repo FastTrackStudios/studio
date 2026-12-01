@@ -67,17 +67,23 @@ fn called() {
     });
 }
 
+// The one allocator of this crate's test binary: it keeps the call site
+// here (`watched`), and counts for `architect::rt::assert_no_alloc` (the
+// other files'), each on the thread that asks only.
 unsafe impl GlobalAlloc for Watching {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         called();
+        architect::rt::__count_allocator_call();
         unsafe { System.alloc(layout) }
     }
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
         called();
+        architect::rt::__count_allocator_call();
         unsafe { System.dealloc(pointer, layout) }
     }
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         called();
+        architect::rt::__count_allocator_call();
         unsafe { System.realloc(pointer, layout, size) }
     }
 }

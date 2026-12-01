@@ -4,7 +4,6 @@
 
 use signal::{Block, Chain, Module};
 
-architect::rt::count_allocations!();
 use signal_dsp::graph::{self, BuildOptions};
 use signal_dsp::host::NoHost;
 use signal_dsp::{BlockFactory, BuiltinFactory};

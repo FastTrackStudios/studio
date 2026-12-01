@@ -5,7 +5,7 @@
 //! doesn't have is refused; a slot's list of values is the whole truth; and
 //! a rig is loaded from its files.
 
-mod support;
+use crate::support;
 
 use amp_sim::id;
 use amp_sim_engine::{AmpSim, AmpSimError, Values};

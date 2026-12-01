@@ -3,7 +3,7 @@
 //! counts its renders while one person's pointer sweeps across the
 //! arrangement, frames ticking as they would at 60 Hz.
 
-mod common;
+use crate::common;
 
 use common::{Room, Window, engine};
 use item::{Item, ItemId};

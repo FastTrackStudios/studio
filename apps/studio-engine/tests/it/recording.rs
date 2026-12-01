@@ -4,7 +4,6 @@
 //! the take lands says whether the compensation is right, to the sample.
 //! The recorder's actions by name, as any front end sends them.
 
-architect::rt::count_allocations!();
 
 use std::{
     path::Path,

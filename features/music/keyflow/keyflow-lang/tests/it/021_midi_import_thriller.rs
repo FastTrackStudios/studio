@@ -1662,7 +1662,7 @@ fn generate_keyflow_chart_from_notes(midi: &MidiFile) -> String {
 
 #[test]
 fn test_parse_thriller_midi() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
 
     // Basic structure checks
@@ -1685,7 +1685,7 @@ fn test_parse_thriller_midi() {
 
 #[test]
 fn test_section_markers_extraction() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
 
     let sections = midi.section_markers_absolute();
@@ -1760,7 +1760,7 @@ fn test_chord_normalization() {
 
 #[test]
 fn test_push_pull_detection_hits_section() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
     let ppq = midi.ppq();
 
@@ -1823,7 +1823,7 @@ fn test_push_pull_detection_hits_section() {
 fn test_hits_section_rhythm_with_rests() {
     use keyflow_lang::midi::import::{RhythmElement, format_measure_rhythm, generate_measure_rhythm};
 
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
     let ppq = midi.ppq();
 
@@ -1926,7 +1926,7 @@ fn test_hits_section_rhythm_with_rests() {
 
 #[test]
 fn test_verse_chord_pattern() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
     let ppq = midi.ppq();
 
@@ -1988,7 +1988,7 @@ fn test_verse_chord_pattern() {
 
 #[test]
 fn test_chorus_chord_structure() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
     let ppq = midi.ppq();
 
@@ -2033,7 +2033,7 @@ fn test_chorus_chord_structure() {
 
 #[test]
 fn test_generate_keyflow_chart() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
 
     let chart_text = generate_keyflow_chart(&midi);
@@ -2057,7 +2057,7 @@ fn test_generate_keyflow_chart() {
 
 #[test]
 fn test_generated_chart_parseable() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
 
     let chart_text = generate_keyflow_chart(&midi);
@@ -2121,7 +2121,7 @@ fn test_keyflow_push_pull_amount_matching() {
 
 #[test]
 fn test_all_unique_chords_normalized() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
 
     let chords = midi.chord_markers_absolute();
@@ -2146,7 +2146,7 @@ fn test_all_unique_chords_normalized() {
 
 #[test]
 fn test_debug_all_chords_with_positions() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
     let ppq = midi.ppq();
 
@@ -2184,7 +2184,7 @@ Total chords: {}",
 
 #[test]
 fn test_detect_chords_from_midi_notes() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
     let ppq = midi.ppq();
     let songstart = midi.songstart_tick();
@@ -2233,7 +2233,7 @@ fn test_detect_chords_from_midi_notes() {
 
 #[test]
 fn test_generate_chart_from_detected_notes() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
 
     println!("\n=== Generated Chart from Detected MIDI Notes ===\n");
@@ -2257,7 +2257,7 @@ fn test_generate_chart_from_detected_notes() {
 
 #[test]
 fn test_compare_marker_vs_detected_chords() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
     let ppq = midi.ppq();
     let songstart = midi.songstart_tick();
@@ -2303,7 +2303,7 @@ fn test_compare_marker_vs_detected_chords() {
 
 #[test]
 fn test_raw_midi_notes_in_hits_section() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
     let ppq = midi.ppq();
     let songstart = midi.songstart_tick();
@@ -2377,7 +2377,7 @@ fn test_raw_midi_notes_in_hits_section() {
 
 #[test]
 fn test_rhythm_elements_for_hits_section() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
     let ppq = midi.ppq();
     let songstart = midi.songstart_tick();
@@ -2459,7 +2459,7 @@ fn test_rhythm_elements_for_hits_section() {
 /// ```
 #[test]
 fn test_chorus_output_format() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
 
     let ppq = midi.ppq();
@@ -2610,7 +2610,7 @@ fn format_rhythm_no_bars(
 #[test]
 #[ignore = "lineage divergence: MIDI-import/chart-Display canonicality undecided"]
 fn test_interlude_outro_hits_sections() {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops.mid");
     let midi = MidiFile::parse(bytes).expect("Failed to parse MIDI file");
 
     let ppq = midi.ppq();

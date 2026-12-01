@@ -6,7 +6,7 @@
 //! the edited show's frame as played. Counted in frames and blocks, never
 //! in wall time: it holds on a loaded machine.
 
-mod common;
+use crate::common;
 
 use common::{Desk, RATE, Ticking, bye_bye_bye, full, norco, reference, resolved, state_at};
 use fixture::Attribute;

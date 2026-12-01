@@ -4,9 +4,9 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::common::{Demo, FIRST, demo};
-use crate::toys::cue_player::{Cue, Trigger};
-use crate::toys::gain::gain;
+use crate::graph::common::{Demo, FIRST, demo};
+use crate::graph::toys::cue_player::{Cue, Trigger};
+use crate::graph::toys::gain::gain;
 use graph::GraphError;
 use graph_engine::GraphController;
 

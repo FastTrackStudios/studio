@@ -21,7 +21,6 @@ use transient::id;
 use transient_dsp::TransientDesigner;
 use transient_engine::{Transient, TransientError, Values};
 
-architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;

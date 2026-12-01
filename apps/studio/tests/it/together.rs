@@ -3,7 +3,7 @@
 //! their own steps; and over a network that loses a fifth of everything,
 //! a few version exchanges bring every copy to the same project.
 
-mod common;
+use crate::common;
 
 use common::{Room, engine, run};
 use item::{Item, ItemAction, ItemId};

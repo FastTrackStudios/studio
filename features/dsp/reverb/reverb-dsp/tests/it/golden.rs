@@ -30,7 +30,6 @@ use dsp_core::golden::{Golden, signal};
 use reverb::AlgorithmType;
 use reverb_dsp::chain::ReverbChain;
 
-dsp_core::install_counting_allocator!();
 
 const SR: f64 = 48_000.0;
 const GENERATOR_RATE: f32 = 48_000.0;

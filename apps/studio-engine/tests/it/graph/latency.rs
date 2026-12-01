@@ -1,14 +1,14 @@
 //! Declared latency, measured, and delay compensation for every media kind.
 
-use crate::common::FORMAT;
-use crate::common::{Camera, FIRST, Impulses, Notes, Recording};
-use crate::toys::click_voice::ClickVoice;
-use crate::toys::cue_player::{Cue, Trigger, cue_player};
-use crate::toys::ducker::Ducker;
-use crate::toys::fixed_delay::FixedDelay;
-use crate::toys::frame_pass::FramePass;
-use crate::toys::gain::gain;
-use crate::toys::legato_voice::{ATTACK, LegatoVoice, PREFIRE};
+use crate::graph::common::FORMAT;
+use crate::graph::common::{Camera, FIRST, Impulses, Notes, Recording};
+use crate::graph::toys::click_voice::ClickVoice;
+use crate::graph::toys::cue_player::{Cue, Trigger, cue_player};
+use crate::graph::toys::ducker::Ducker;
+use crate::graph::toys::fixed_delay::FixedDelay;
+use crate::graph::toys::frame_pass::FramePass;
+use crate::graph::toys::gain::gain;
+use crate::graph::toys::legato_voice::{ATTACK, LegatoVoice, PREFIRE};
 use audio::Audio;
 use dmx::Dmx;
 use graph::NodeId;
@@ -198,7 +198,7 @@ fn a_block_is_any_length_up_to_the_longest() {
     let mut recorded = Recording::default();
     let mut start = 0;
     for frames in [512, 1, 300, 7, 512, 64].into_iter().cycle().take(12) {
-        let block = Block::new(start, frames, crate::common::RATE);
+        let block = Block::new(start, frames, crate::graph::common::RATE);
         processor.process(&block).unwrap();
         recorded.take(&processor, &block, Some(out), None, None, None);
         start = block.end();

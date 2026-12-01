@@ -11,7 +11,7 @@
 use keyflow_lang::midi::import::{MidiChartConfig, MidiFile, generate_chart_text};
 
 fn load_midi() -> MidiFile {
-    let bytes = include_bytes!("fixtures/movin_out_sammy_rae.mid");
+    let bytes = include_bytes!("../fixtures/movin_out_sammy_rae.mid");
     MidiFile::parse(bytes).expect("Failed to parse MIDI file")
 }
 

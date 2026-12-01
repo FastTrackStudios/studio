@@ -8,7 +8,6 @@ use midi_conventions::click;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FORMAT: Format = Format {

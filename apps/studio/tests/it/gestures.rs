@@ -3,7 +3,7 @@
 //! window's one `execute`, as a named action, and the document, the
 //! person's presence or the engine's transport changes.
 
-mod common;
+use crate::common;
 
 use dioxus::prelude::*;
 use common::{Room, Window, engine};

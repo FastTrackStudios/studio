@@ -18,7 +18,6 @@ use time::{Block, SampleRate, Samples};
 use track::TrackId;
 use transport::{Timeline, TimelineEvent};
 
-architect::rt::count_allocations!();
 
 #[test]
 fn processing_allocates_nothing_while_the_document_changes() {

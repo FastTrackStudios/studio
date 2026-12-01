@@ -24,7 +24,7 @@
 //!   through the engine: a path delayed to meet a latent one.
 
 #[allow(dead_code)] // each old suite's port uses part of it
-mod old_support;
+use crate::old_support;
 
 use std::sync::{
     Arc,

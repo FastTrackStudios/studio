@@ -21,7 +21,7 @@
 //!   the render service, whose sleep has no figure yet.
 
 #[allow(dead_code)] // each old suite's port uses part of it
-mod old_support;
+use crate::old_support;
 
 use std::sync::atomic::Ordering;
 

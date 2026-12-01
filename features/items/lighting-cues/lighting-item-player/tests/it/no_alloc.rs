@@ -28,7 +28,6 @@ use timebase::Timebases;
 use track::TrackId;
 use transport::{Timeline, TimelineEvent};
 
-architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 

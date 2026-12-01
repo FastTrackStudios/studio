@@ -4,7 +4,7 @@
 //! declared latency is what an impulse measures; a parameter it doesn't
 //! have is refused; and a slot's list of values is the whole truth.
 
-mod support;
+use crate::support;
 
 use amp_sim_dsp::NamProcessor;
 use audio::Audio;

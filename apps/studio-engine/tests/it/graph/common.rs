@@ -2,12 +2,12 @@
 //! frames, the one graph with every media kind in it, and a recorder that
 //! says on which frame everything came out.
 
-use crate::toys::click_voice::ClickVoice;
-use crate::toys::cue_player::{Cue, CuePlayerController, Trigger, cue_player};
-use crate::toys::ducker::Ducker;
-use crate::toys::fixed_delay::FixedDelay;
-use crate::toys::frame_pass::FramePass;
-use crate::toys::gain::{GainController, gain};
+use crate::graph::toys::click_voice::ClickVoice;
+use crate::graph::toys::cue_player::{Cue, CuePlayerController, Trigger, cue_player};
+use crate::graph::toys::ducker::Ducker;
+use crate::graph::toys::fixed_delay::FixedDelay;
+use crate::graph::toys::frame_pass::FramePass;
+use crate::graph::toys::gain::{GainController, gain};
 use audio::Audio;
 use dmx::{Dmx, DmxEvent};
 use graph::NodeId;

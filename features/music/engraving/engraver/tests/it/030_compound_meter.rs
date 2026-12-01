@@ -24,7 +24,7 @@ use engraver::notation::Duration;
 
 /// The chart that found all four. Kept verbatim; also shipped as
 /// `keyflow_ui::examples::EXAMPLE_IN_MY_ROOM`.
-const IN_MY_ROOM: &str = include_str!("data/in_my_room.kf");
+const IN_MY_ROOM: &str = include_str!("../data/in_my_room.kf");
 
 #[test]
 fn six_eight_is_compound_but_three_eight_is_not() {

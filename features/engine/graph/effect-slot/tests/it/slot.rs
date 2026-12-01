@@ -16,7 +16,6 @@ use midi::Midi;
 use processor::{Format, Inputs, Outputs, Port, Processor, Rig};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FORMAT: Format = Format {

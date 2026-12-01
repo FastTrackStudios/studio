@@ -29,7 +29,6 @@ use reverb::AlgorithmType;
 use reverb_dsp::algorithm::ReverbVoice;
 use reverb_dsp::chain::ReverbChain;
 
-dsp_core::install_counting_allocator!();
 
 const SR: f64 = 48_000.0;
 const BLOCK: usize = 256;

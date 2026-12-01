@@ -29,7 +29,6 @@
 //! were recorded on macOS; on Linux the hash pins the old engine and the
 //! references are checked within tolerance of it too.
 
-architect::rt::count_allocations!();
 
 use signal::Block as BlockSpec;
 use signal::Chain as Preset;

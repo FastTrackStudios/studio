@@ -8,7 +8,7 @@
 use keyflow_lang::midi::import::{MidiChartConfig, MidiFile, generate_chart_text};
 
 fn load_midi() -> MidiFile {
-    let bytes = include_bytes!("fixtures/thriller_dirty_loops_v3.mid");
+    let bytes = include_bytes!("../fixtures/thriller_dirty_loops_v3.mid");
     MidiFile::parse(bytes).expect("Failed to parse MIDI file")
 }
 

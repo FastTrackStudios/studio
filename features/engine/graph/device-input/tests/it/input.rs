@@ -8,7 +8,6 @@ use processor::{Format, Rig};
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 
-architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;

@@ -2,26 +2,44 @@
 //! `set`, `process` and `reset` run on the audio thread.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
 
 use saturation::SatFreq;
 use saturation_dsp::bluebox::{Bluebox, BlueboxParams, Cal};
 
 struct Counting;
 
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+// Each thread counts its own: other tests in the binary allocate on their
+// own threads, and aren't counted here.
+thread_local! {
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
 
-// SAFETY: forwards to the system allocator unchanged; only counts calls.
+fn allocations() -> usize {
+    ALLOCATIONS.with(Cell::get)
+}
+
+// The one allocator of this test binary: it counts here, and through
+// dsp-core's (which it forwards to) for `dsp_core::golden::assert_no_alloc`
+// (`golden.rs`), each on the thread that asks only.
+static INNER: dsp_core::golden::CountingAlloc<System> = dsp_core::golden::CountingAlloc::new(System);
+
+// SAFETY: forwards to dsp-core's counting allocator unchanged; only counts calls.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::SeqCst);
+        let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
         // SAFETY: the caller's contract is passed straight through.
-        unsafe { System.alloc(layout) }
+        unsafe { INNER.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         // SAFETY: as above.
-        unsafe { System.dealloc(ptr, layout) }
+        unsafe { INNER.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        // SAFETY: as above.
+        unsafe { INNER.realloc(ptr, layout, size) }
     }
 }
 
@@ -46,7 +64,7 @@ fn set_process_and_reset_never_allocate() {
         mix: 70.0,
         ..BlueboxParams::default()
     };
-    let before = ALLOCATIONS.load(Ordering::SeqCst);
+    let before = allocations();
     let mut acc = 0.0;
     for i in 0..48_000_u32 {
         if i == 12_000 {
@@ -59,7 +77,7 @@ fn set_process_and_reset_never_allocate() {
         let (l, r) = fx.process(x, -x);
         acc += l + r;
     }
-    let after = ALLOCATIONS.load(Ordering::SeqCst);
+    let after = allocations();
     assert!(acc.is_finite());
     assert_eq!(after, before, "the audio path allocated {} times", after - before);
 }

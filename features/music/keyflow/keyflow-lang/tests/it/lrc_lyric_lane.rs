@@ -9,8 +9,8 @@ use keyflow_lang::text::lyric_lane::{
     BarWord, PlaceOptions, Timeline, count_in_bars, place_bar_words, place_lrc, read_chord_sheet, read_word_map, write_lanes,
 };
 
-const CHART: &str = include_str!("fixtures/lrc/lanterns.kf");
-const LRC: &str = include_str!("fixtures/lrc/lanterns.lrc");
+const CHART: &str = include_str!("../fixtures/lrc/lanterns.kf");
+const LRC: &str = include_str!("../fixtures/lrc/lanterns.lrc");
 
 /// Bar 1 of the fixture starts one second into the "recording".
 fn convert(source: &str) -> (String, Vec<String>) {

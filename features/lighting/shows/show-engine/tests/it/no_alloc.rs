@@ -17,7 +17,7 @@ use std::{
     thread,
 };
 
-mod common;
+use crate::common;
 
 use common::{RATE, bye_bye_bye, norco};
 use dmx::Dmx;
@@ -31,7 +31,6 @@ use tempo_map::{TempoMap, TimeSignature};
 use time::{Block, Samples};
 use transport::{Timeline, TimelineEvent};
 
-architect::rt::count_allocations!();
 
 /// How many edits (each a whole build) and hand commands the other thread
 /// does before the loop stops.

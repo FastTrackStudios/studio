@@ -21,7 +21,7 @@ use engraver::renderer::ChartView;
 
 /// A real chart from the repo's own examples: repeats, sections, text
 /// cues, rhythm slashes — about a page and a half.
-pub const SONG: &str = include_str!("fixtures/ED SHEERAN - THINKING OUT LOUD.kf");
+pub const SONG: &str = include_str!("../fixtures/ED SHEERAN - THINKING OUT LOUD.kf");
 
 pub fn chart() -> chord_chart::Chart {
     keyflow_lang::text::chart::parse_chart(SONG).expect("the example chart parses")

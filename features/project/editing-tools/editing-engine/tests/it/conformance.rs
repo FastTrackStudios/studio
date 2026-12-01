@@ -1,6 +1,6 @@
 //! The editing contract's promises, kept by the engine.
 
-mod support;
+use crate::support;
 
 use editing_engine::EditingEngine;
 

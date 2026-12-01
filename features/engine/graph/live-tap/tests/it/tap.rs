@@ -8,7 +8,6 @@ use live_tap::live_tap;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 100;

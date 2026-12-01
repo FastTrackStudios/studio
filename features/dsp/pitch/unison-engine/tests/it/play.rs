@@ -20,7 +20,6 @@ use time::{Block, SampleRate};
 use unison::id;
 use unison_engine::{Unison, UnisonError, Values};
 
-architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;

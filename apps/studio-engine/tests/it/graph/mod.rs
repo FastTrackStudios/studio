@@ -3,7 +3,6 @@
 //! graph, latency and compensation, meters, no allocation while it's
 //! reconfigured, and the overhead bound). One test binary, so one link.
 
-architect::rt::count_allocations!();
 
 #[allow(dead_code)] // each test module uses part of it
 mod common;

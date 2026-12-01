@@ -10,7 +10,7 @@
 //! colour onto its four emitters), 64 to a universe, playing a cue a beat
 //! with a quarter-second fade, so every frame changes every par.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::time::Instant;

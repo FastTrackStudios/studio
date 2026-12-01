@@ -19,7 +19,6 @@ use synth_dsp::NativeOscillator;
 use synth_engine::Synth;
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const SR: u32 = 48_000;
 const FRAMES: u32 = 256;

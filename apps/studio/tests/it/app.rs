@@ -2,7 +2,7 @@
 //! folder made by actions, and a REAPER project), shows it, plays it
 //! offline, and its meters show nothing over budget.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 

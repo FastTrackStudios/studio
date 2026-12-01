@@ -5,7 +5,7 @@
 //! thread while another thread changes its parameters; and a slot's list
 //! of values is the whole truth.
 
-mod common;
+use crate::common;
 
 use std::{
     sync::{
@@ -22,7 +22,6 @@ use parameters::{Normalized, ParameterId};
 use processor::{Format, Processor, Rig};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;

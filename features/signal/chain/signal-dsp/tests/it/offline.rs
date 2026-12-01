@@ -34,16 +34,22 @@ thread_local! {
 }
 
 // SAFETY: System's, with a count beside it.
+// The one allocator of this test binary: it counts here (`allocations`),
+// and for `architect::rt::assert_no_alloc` (the other files'), each on the
+// thread that asks only.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let _ = COUNT.try_with(|c| c.set(c.get().map(|n| n + 1)));
+        architect::rt::__count_allocator_call();
         unsafe { System.alloc(layout) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        architect::rt::__count_allocator_call();
         unsafe { System.dealloc(ptr, layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new: usize) -> *mut u8 {
         let _ = COUNT.try_with(|c| c.set(c.get().map(|n| n + 1)));
+        architect::rt::__count_allocator_call();
         unsafe { System.realloc(ptr, layout, new) }
     }
 }

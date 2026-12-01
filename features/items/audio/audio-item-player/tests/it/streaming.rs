@@ -23,7 +23,6 @@ use time::{Block, SampleRate, Samples};
 use track::TrackId;
 use transport::{Timeline, TimelineEvent};
 
-architect::rt::count_allocations!();
 
 const HZ: u32 = 48_000;
 const RATE: SampleRate = SampleRate::constant(HZ);

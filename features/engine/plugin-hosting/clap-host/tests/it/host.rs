@@ -4,7 +4,6 @@
 //! plug-in's own changes, no allocation in a block, and a scan that
 //! survives a plug-in that aborts.
 
-architect::rt::count_allocations!();
 
 use std::{
     path::PathBuf,

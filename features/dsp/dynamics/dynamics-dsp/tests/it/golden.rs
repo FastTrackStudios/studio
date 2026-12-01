@@ -22,7 +22,6 @@ use dynamics_dsp::comp::multiband::MultiBandCompressor;
 use comp::CompressionStyle;
 use dynamics_dsp::comp::{ProC3Compressor, gain_curve::GainCurve};
 
-dsp_core::install_counting_allocator!();
 
 const SAMPLE_RATE: f64 = 48_000.0;
 /// The same rate for the generators, which work in `f32`. Spelled out rather

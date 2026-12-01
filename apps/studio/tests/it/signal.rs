@@ -6,7 +6,7 @@
 //! another's.
 #![cfg(feature = "showcase")]
 
-mod common;
+use crate::common;
 
 use std::{cell::RefCell, rc::Rc};
 

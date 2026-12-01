@@ -2,7 +2,7 @@
 //! known by construction: one take in time and loud, one sloppy, one weak
 //! (half its strokes missing, quiet).
 
-mod support;
+use crate::support;
 
 use comping::{Choice, CompAnalysisAction, CompAnalysisAnswer, Comping, CompingAction, Lane, LaneId, Stretch};
 use editing::{Section, Song, Span};

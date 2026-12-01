@@ -13,7 +13,6 @@ use strip_fader::{Lane, Lanes, Settings, StripFader};
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 
-architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const BLOCKS: [u32; 8] = [32, 64, 100, 256, 333, 480, 512, 1024];

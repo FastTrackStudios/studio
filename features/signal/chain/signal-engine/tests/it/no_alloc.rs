@@ -20,7 +20,6 @@ use signal_dsp::host::NoHost;
 use signal_dsp::{BlockFactory, BuiltinFactory, Graph, rigs};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const SR: u32 = 48_000;
 const FRAMES: u32 = 256;

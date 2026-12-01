@@ -23,7 +23,6 @@ use time::SampleRate;
 use track::{TrackAction, TrackId};
 use transport::TransportAction;
 
-architect::rt::count_allocations!();
 
 const RATE: u32 = 48_000;
 const BLOCK: u32 = 256;

@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::common::{FORMAT, RATE};
+use crate::graph::common::{FORMAT, RATE};
 use audio::Audio;
 use graph_engine::graph;
 use processor::{Inputs, Outputs, Port, Processor};

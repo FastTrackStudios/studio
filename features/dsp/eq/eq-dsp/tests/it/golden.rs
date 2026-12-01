@@ -29,7 +29,6 @@ use dsp_core::golden;
 use eq_dsp::engine::{BandConfig, BandDynamics, FtsEq};
 use eq_dsp::runtime::band::Placement;
 
-dsp_core::install_counting_allocator!();
 
 const SR: f64 = 48_000.0;
 const GENERATOR_RATE: f32 = 48_000.0;

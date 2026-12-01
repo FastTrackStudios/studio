@@ -3,7 +3,7 @@
 //! `Screen::key` (what the window's key handler calls), the profile says
 //! what its binding names, and that runs as a named action.
 
-mod common;
+use crate::common;
 
 use common::{Room, Window, engine};
 use dioxus::prelude::*;

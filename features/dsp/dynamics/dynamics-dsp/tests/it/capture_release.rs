@@ -4,7 +4,7 @@ use dynamics_dsp::comp::la2a::La2a;
 
 #[test]
 fn captured_release_including_makeup_and_residual_compression() {
-    let rows: Vec<(f64, usize, f64)> = include_str!("fixtures/la2a_release.csv")
+    let rows: Vec<(f64, usize, f64)> = include_str!("../fixtures/la2a_release.csv")
         .lines()
         .filter(|line| !line.starts_with('#'))
         .map(|line| {

@@ -2,7 +2,7 @@
 //! selection outlined in their colour, their pointer at its time with the
 //! track it's over; and the Collaborate screenset's thin track panel.
 
-mod common;
+use crate::common;
 
 use common::{Room, Window, engine, run};
 use item::{Item, ItemId};

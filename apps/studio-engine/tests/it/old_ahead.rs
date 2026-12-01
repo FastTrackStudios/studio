@@ -31,7 +31,7 @@
 //! - Old `meters().cell(kick).peak(0)` is the engine's `levels().track(Kick).peak_left`.
 
 #[allow(dead_code)] // each old suite's port uses part of it
-mod old_support;
+use crate::old_support;
 
 use action_call::Value as Body;
 use actions::{Action, Request};

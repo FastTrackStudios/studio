@@ -4,7 +4,7 @@
 //! parameter it doesn't have is refused; a slot's list of values is the
 //! whole truth; and no parameter allocates on the audio thread.
 
-mod support;
+use crate::support;
 
 use audio::Audio;
 use midi::{Midi, MidiEvent};
@@ -16,7 +16,6 @@ use sampler_engine::{Sampler, SamplerError, Values};
 use support::{Fixture, SR};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const FRAMES: u32 = 256;
 const BLOCKS: usize = 60;

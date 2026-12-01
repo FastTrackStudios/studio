@@ -7,7 +7,6 @@ use time::{Block, SampleRate};
 use mixer::Mix;
 use track_fader::TrackFader;
 
-architect::rt::count_allocations!();
 
 const FORMAT: Format = Format {
     max_frames: 64,

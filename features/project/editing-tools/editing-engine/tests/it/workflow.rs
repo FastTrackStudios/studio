@@ -13,7 +13,7 @@
 //! offsets and fades, exactly), and the delay between the mics is what it
 //! was, to the sample.
 
-mod support;
+use crate::support;
 
 use std::time::Instant;
 

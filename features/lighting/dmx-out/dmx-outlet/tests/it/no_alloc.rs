@@ -7,7 +7,6 @@ use dmx_outlet::DmxOutlet;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 #[test]
 fn processing_allocates_nothing() {

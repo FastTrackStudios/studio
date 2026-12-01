@@ -6,7 +6,6 @@
 //! where the song is rendered; a tap no one reads keeps only its last
 //! seconds and counts what it wrote over.
 
-architect::rt::count_allocations!();
 
 use std::path::Path;
 

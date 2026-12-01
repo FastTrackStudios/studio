@@ -5,7 +5,7 @@
 //! 1,024, with the transport started at the top and part-way in, with a
 //! constant tempo and through a tempo change.
 
-mod common;
+use crate::common;
 
 use common::{Desk, RATE, Ticking, fixtures, state_at};
 use dmx_encode::{PatchTable, VenueFixture};

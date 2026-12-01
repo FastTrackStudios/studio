@@ -21,7 +21,6 @@ use pitch_engine::{Pitch, PitchError, Values};
 use processor::{Format, Processor, Rig};
 use time::{Block, SampleRate};
 
-architect::rt::count_allocations!();
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;

@@ -4,7 +4,7 @@
 //! first's engine records with no sound card (its inputs hear its own
 //! output, a known latency late).
 
-mod common;
+use crate::common;
 
 use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
 

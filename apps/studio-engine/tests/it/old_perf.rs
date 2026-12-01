@@ -19,7 +19,7 @@
 //!   span's `play.first_audio_ms`). Ignored, its scenario in its doc.
 
 #[allow(dead_code)] // each old suite's port uses part of it
-mod old_support;
+use crate::old_support;
 
 use effect_chains::Owner;
 use old_support::{RATE, Song};

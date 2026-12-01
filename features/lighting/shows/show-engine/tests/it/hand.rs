@@ -3,7 +3,7 @@
 //! timeline, the old player's stack deciding who wins (the hand takes over
 //! what it sets; the higher dimmer wins).
 
-mod common;
+use crate::common;
 
 use common::{Desk, RATE, Ticking, fixtures, state_at};
 use dmx_encode::{PatchTable, VenueFixture};

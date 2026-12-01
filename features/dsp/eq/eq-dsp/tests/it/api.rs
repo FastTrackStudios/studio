@@ -1,6 +1,6 @@
 //! Public API contracts, including the first callback and parameter installation.
 use eq_dsp::*;
-#[path = "support/allocator.rs"]
+#[path = "../support/allocator.rs"]
 mod allocator;
 #[global_allocator]
 static ALLOCATOR: allocator::Allocator = allocator::Allocator;

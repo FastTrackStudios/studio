@@ -23,19 +23,24 @@
 )]
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use stretch_dsp::pv::{Config, Source, Stretcher};
 
 struct Counting;
 
-static WATCHING: AtomicBool = AtomicBool::new(false);
+// Watching is this thread's alone: other tests in the binary allocate on
+// their own threads, and aren't counted.
+thread_local! {
+    static WATCHING: Cell<bool> = const { Cell::new(false) };
+}
 static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
 
 // SAFETY: forwards to the system allocator, counting while watched.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if WATCHING.load(Ordering::Relaxed) {
+        if WATCHING.try_with(Cell::get).unwrap_or(false) {
             ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
         }
         // SAFETY: the caller's contract, passed on.
@@ -66,12 +71,12 @@ fn seeking_and_rendering_allocate_nothing() {
     let mut s = Stretcher::new(Config::for_sample_rate(48_000.0));
     let mut src = Noise(1);
     let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
-    WATCHING.store(true, Ordering::Relaxed);
+    WATCHING.with(|watching| watching.set(true));
     s.seek(1_000.0, 0.8, 1.2, &mut src);
     for block in 0..400 {
         let ratio = 0.8 + f64::from(block % 7) * 0.05;
         s.render(&mut l, &mut r, ratio, 1.2, &mut src);
     }
-    WATCHING.store(false, Ordering::Relaxed);
+    WATCHING.with(|watching| watching.set(false));
     assert_eq!(ALLOCATIONS.load(Ordering::Relaxed), 0);
 }

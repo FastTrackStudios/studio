@@ -1,7 +1,7 @@
 //! `process`, called by hand: the sampler plays each MIDI message on its own
 //! frame, and what it plays is the bank's, and so the voice engine's.
 
-mod support;
+use crate::support;
 
 use audio::Audio;
 use midi::{Midi, MidiEvent};
