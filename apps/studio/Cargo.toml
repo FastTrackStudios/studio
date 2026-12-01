@@ -83,9 +83,10 @@ video-view.workspace = true
 # The MIDI editor, and the actions it sends.
 midi-editor-view.workspace = true
 midi-item.workspace = true
-# The chart panel: the song's chart drawn, its edits the named `chart` actions.
+# The chart panel: the song's chart engraved (the chart view), its edits the
+# named `chart` actions.
 chart.workspace = true
-chart-view.workspace = true
+notation-view.workspace = true
 chart-editing.workspace = true
 # The stage (the engine's lights read through the patch) and the cue editor.
 stage-picture.workspace = true

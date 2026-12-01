@@ -9,9 +9,10 @@
 //! What draws what (#945, the decision): the engraver owns the music's
 //! geometry; the look's pages draw everything else. The paper is the
 //! page `notation.paper`, whose slot `engraving` the engraver's page fills;
-//! the selection, the caret, what is being typed and the status line are
-//! the pages `notation.selection`, `notation.caret`, `notation.typing` and
-//! `notation.status`, placed on the published geometry. A theme restyles
+//! the selection, the caret, what is being typed, the bar playing and the
+//! status line are the pages `notation.selection`, `notation.caret`,
+//! `notation.typing`, `notation.playing` and `notation.status`, placed on
+//! the published geometry. A theme restyles
 //! all of it except where a notehead sits; a page a pack lacks is FTS's.
 //!
 //! - [`engraving`]: the chart engraved, and its geometry.
@@ -40,12 +41,20 @@ use crate::geometry::{Anchor, Point, Rect};
 use crate::gesture::{Editing, Held, Selected};
 use crate::modes::{Input, Model};
 
-/// The names scripts and the showcase find things by.
+/// The names scripts and the showcase find things by (the same names the
+/// retired bars-and-chords view had, where the thing is still there).
 pub const POINTING: &[(&str, &str)] = &[
+    ("the chart", "[data-engraved-page]"),
     ("the engraved page", "[data-engraved-page]"),
     ("the status line", "[data-notation-status]"),
     ("the page's press layer", "[data-engraved-press]"),
-    ("{id} on the page", "[data-anchor={id}]"),
+    ("bar {bar} of the chart", "[data-kind=bar][data-bar={bar}]"),
+    ("beat {beat} of bar {bar}", "[data-kind=beat][data-bar={bar}][data-beat={beat}]"),
+    ("the chord on beat {beat} of bar {bar}", "[data-kind=chord][data-bar={bar}][data-beat={beat}]"),
+    ("the heading of section {section}", "[data-kind=section][data-section={section}]"),
+    ("the {name} heading", "[data-kind=section][data-name={name}]"),
+    ("the bar playing", "[data-overlay=notation-playing]"),
+    ("the bar selected", "[data-overlay=notation-selection]"),
 ];
 
 /// The kinds of anchor a press can land on.
@@ -74,11 +83,22 @@ pub fn EngravedPage(
     /// that width (`engraving::Room`). None draws the page at 100%.
     #[props(default)]
     width: Option<f32>,
+    /// Where the song is, seconds (negative: nowhere): the bar playing is
+    /// lit and the page follows it, as a Music Stand does.
+    #[props(default = -1.0)]
+    playhead: f64,
+    /// Told the time a pressed bar plays at: the song goes there.
+    #[props(default)]
+    onseek: Option<EventHandler<f64>>,
 ) -> Element {
     let look = ::theme::current::use_look();
     let mut editing = use_signal(Editing::default);
     let mut input = use_signal(Input::default);
     let mut said = use_signal(|| None::<String>);
+    // A section's label pressed, until the release: dropped on another's,
+    // the section moves there.
+    let mut held_label = use_signal(|| None::<String>);
+    let mut scroller: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
     // The page, to take the keys: focused when it mounts and on every press.
     let mut root: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
     let focus = move || {
@@ -127,7 +147,18 @@ pub fn EngravedPage(
         said.set(refused.or(step.said));
     };
     let keyed = (page.clone(), read.clone());
-    let pressing = (geometry.clone(), read.clone());
+    let pressing = (geometry.clone(), read.clone(), page.clone());
+    let releasing = geometry.clone();
+    // The bar playing, lit, and where the page scrolls to keep it in view.
+    let playing = page.playing(playhead).and_then(|bar| geometry.get(&format!("bar:{}", bar.number))).map(|a| a.rect);
+    let follow = playing.map(|rect| (rect.y - 120.0).max(0.0) as i64);
+    use_effect(use_reactive!(|follow| {
+        let (Some(y), Some(data)) = (follow, scroller.peek().clone()) else { return };
+        spawn(async move {
+            // A view that can't scroll stays where it is.
+            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, y as f64), ScrollBehavior::Instant).await;
+        });
+    }));
     rsx! {
         div {
             "data-engraved-page": "{entering.mode().name()}",
@@ -148,7 +179,9 @@ pub fn EngravedPage(
                 {
                     entering.state.cursor = keyflow_lang::edit::Pos { bar: bar as usize - 1, tick: beat };
                 }
-                if let Some(step) = keyed.1.as_deref().and_then(|model| modes::key(model, &entering, &key, held)) {
+                // Something typed takes every key until it's put or dropped.
+                let typing = editing.peek().typing.is_some();
+                if let Some(step) = keyed.1.as_deref().filter(|_| !typing).and_then(|model| modes::key(model, &entering, &key, held)) {
                     run(step);
                     return;
                 }
@@ -159,7 +192,9 @@ pub fn EngravedPage(
                 said.set(out.action.and_then(|action| execute.call(action).err()));
             },
             {status_line(&look, &status)}
-            div { style: "flex:1 1 0; min-height:0; overflow:auto; position:relative;",
+            div {
+                style: "flex:1 1 0; min-height:0; overflow:auto; position:relative;",
+                onmounted: move |event: MountedEvent| scroller.set(Some(event.data())),
                 div {
                     style: "position:relative; margin:{MARGIN}px auto; width:{shown.geometry.size.0}px; height:{shown.geometry.size.1}px;",
                     for (n, sheet) in shown.pages.iter().enumerate() {
@@ -168,6 +203,9 @@ pub fn EngravedPage(
                             style: "position:absolute; left:0; top:{sheet.top}px; width:{sheet.width}px; height:{sheet.height}px; line-height:0; pointer-events:none;",
                             dangerous_inner_html: paper(&look, sheet),
                         }
+                    }
+                    if let Some(rect) = playing {
+                        {overlay(&look, "notation.playing", rect, &Values::new(), "playing")}
                     }
                     if !entering.mode().is_input() {
                         for bar in now.selected.bars() {
@@ -188,6 +226,10 @@ pub fn EngravedPage(
                             key: "{anchor.id}",
                             "data-anchor": "{anchor.id}",
                             "data-kind": "{anchor.kind}",
+                            "data-bar": named_number(&anchor, if anchor.kind == "bar" { "number" } else { "bar" }),
+                            "data-beat": named_number(&anchor, "beat"),
+                            "data-section": named_number(&anchor, "section"),
+                            "data-name": if anchor.kind == "section" { page.sections.get((anchor.num("section") as usize).wrapping_sub(1)).map_or(String::new(), |s| s.name.clone()) } else { String::new() },
                             style: "position:absolute; left:{anchor.rect.x}px; top:{anchor.rect.y}px; width:{anchor.rect.w}px; height:{anchor.rect.h}px; pointer-events:none;",
                         }
                     }
@@ -215,12 +257,40 @@ pub fn EngravedPage(
                             let ids: Vec<&str> = under.iter().map(String::as_str).collect();
                             let next = gesture::press(&pressing.0, &editing.peek(), &ids, held);
                             said.set(None);
+                            // A pressed bar: the song goes there.
+                            if let (Some(onseek), Some(bar)) = (onseek, next.selected.bar().filter(|_| !held.shift))
+                                && let Some((start, _)) = pressing.2.bar(bar).and_then(|b| b.plays.first())
+                            {
+                                onseek.call(*start);
+                            }
+                            held_label.set(ids.iter().find(|id| id.starts_with("section:")).map(|id| (*id).to_owned()));
                             editing.set(next);
+                        },
+                        onmouseup: move |event: MouseEvent| {
+                            let Some(from) = held_label.peek().clone() else { return };
+                            held_label.set(None);
+                            let at = event.element_coordinates();
+                            let under: Vec<String> = releasing.at(Point { x: at.x, y: at.y }).into_iter().map(|a| a.id.clone()).collect();
+                            let ids: Vec<&str> = under.iter().map(String::as_str).collect();
+                            if let Some(action) = gesture::drop(&releasing, &from, &ids) {
+                                editing.set(Editing::default());
+                                said.set(execute.call(action).err());
+                            }
                         },
                     }
                 }
             }
         }
+    }
+}
+
+/// An anchor's number field as a data attribute: `3`, `2.5`, or nothing.
+fn named_number(anchor: &Anchor, name: &str) -> String {
+    let n = anchor.num(name);
+    match n {
+        n if n <= 0.0 => String::new(),
+        n if n.fract().abs() < 1e-6 => format!("{}", n as i64),
+        n => format!("{n:.2}").trim_end_matches('0').to_owned(),
     }
 }
 
@@ -233,7 +303,7 @@ fn held_of(modifiers: &Modifiers) -> Held {
 /// and the tick of its beat (keyflow's 384 a whole).
 fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32)> {
     let (bar, beat) = match selected {
-        Selected::Nothing => return None,
+        Selected::Nothing | Selected::Section(_) => return None,
         Selected::Beat { bar, beat } => (bar, beat),
         Selected::Bar(bar) | Selected::Bars { from: bar, .. } => (bar, 1),
     };
@@ -242,14 +312,18 @@ fn start_of(selected: Selected, page: &ChartPage) -> Option<(u32, u32)> {
 }
 
 /// Where the caret is: the input's cursor in an input mode, else the
-/// selected beat.
+/// selected beat, or where something is typed (a bar, a section's label).
 fn caret_of(geometry: &geometry::Geometry, editing: &Editing, input: &Input) -> Option<Rect> {
     if input.mode().is_input() {
         let (bar, tick) = modes::place(input.state.cursor);
         return slot_at(geometry, bar, |slot| slot.num("tick") >= f64::from(tick) - 1e-6);
     }
-    let Selected::Beat { bar, beat } = editing.selected else { return None };
-    slot_at(geometry, bar, |slot| slot.num("beat") >= f64::from(beat) - 1e-6)
+    match (editing.selected, editing.typing.is_some()) {
+        (Selected::Beat { bar, beat }, _) => slot_at(geometry, bar, |slot| slot.num("beat") >= f64::from(beat) - 1e-6),
+        (Selected::Bar(bar), true) => slot_at(geometry, bar, |_| true),
+        (Selected::Section(n), true) => geometry.get(&format!("section:{n}")).map(|a| a.rect),
+        _ => None,
+    }
 }
 
 /// What is being typed: a chord symbol in Normal mode, the syntax in the
@@ -258,7 +332,7 @@ fn typing_of(editing: &Editing, input: &Input) -> Option<String> {
     match input.mode() {
         Mode::Syntax => Some(input.typed.clone()),
         mode if mode.is_input() => None,
-        _ => editing.typing.clone(),
+        _ => editing.typing.as_ref().map(|typed| typed.text.clone()),
     }
 }
 
@@ -315,7 +389,7 @@ fn overlay(look: &Look, role: &str, rect: Rect, values: &Values, key: &str) -> E
     rsx! {
         div {
             key: "{role}-{key}",
-            "data-overlay": "{role}",
+            "data-overlay": role.replace('.', "-"),
             style: "position:absolute; left:{rect.x}px; top:{rect.y}px; width:{rect.w}px; height:{rect.h}px; line-height:0; pointer-events:none;",
             dangerous_inner_html: "{drawn.svg}",
         }

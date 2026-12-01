@@ -11,6 +11,7 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
+use engraver::api::pipeline::{ChartPipeline, Preset, PresetOptions};
 use engraver::export::svg::{SvgExportConfig, SvgSerializer};
 use engraver::fonts::ChartFontBundle;
 use engraver::layout::chart::select::{Kind, node_at, selectables};
@@ -45,9 +46,10 @@ pub const SMALLEST_PAGE: f64 = 0.75;
 pub enum Room {
     /// The printed page (A4), shown at `zoom`: print equals screen.
     Page { zoom: f64 },
-    /// Pages as wide as the room, `width` points, at 100%: the engraver
-    /// lays the music out again for that width (the performer's reading
-    /// on a phone).
+    /// The room's width, `width` points, at 100%: the engraver lays the
+    /// music out again as one column that width (its responsive preset:
+    /// screen sizes by breakpoint, no page breaks): the performer's reading
+    /// on a phone.
     Reflow { width: f64 },
 }
 
@@ -112,20 +114,32 @@ fn engine() -> Result<&'static ChartLayoutEngine, String> {
 ///
 /// The text doesn't read as a chart, or the fonts didn't load.
 pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String> {
-    let (mode, scale) = match room {
-        Room::Page { zoom } => (LayoutMode::paginated_a4(), SCALE * zoom),
-        // Portrait sheets as wide as the room.
-        Room::Reflow { width } => (LayoutMode::paginated_custom(width, width * 1.414).unwrap_or_else(LayoutMode::paginated_a4), SCALE),
+    let (mode, config, scale) = match room {
+        Room::Page { zoom } => (LayoutMode::paginated_a4(), ChartLayoutConfig::master_rhythm().with_page_offsets(true), SCALE * zoom),
+        Room::Reflow { width } => {
+            let options = PresetOptions { viewport_pt: width, zoom: 1.0, page_offsets: true, ..PresetOptions::for_screen(width, 1.0) };
+            let (mode, config) = ChartPipeline::resolve_preset(Preset::Responsive, options);
+            // Placed below, fitted to the room's width.
+            (mode, config, 0.0)
+        }
     };
     let started = Instant::now();
     let (chart, _) = keyflow_lang::text::chart::parse_document(text).map_err(|why| why.to_string())?;
-    let config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
     let layout = engine()?.layout_chart_with_config(&chart, &mode, &config);
     let mut pages = Vec::new();
     let mut top = 0.0;
-    for page in &layout.pages {
+    let fonts = ChartFontBundle::shared()?;
+    let sheets = sheets(&layout);
+    // A column fitted to the room (as the keyflow site shows it: its sizes
+    // are for a screen, and a bar too dense for the width shrinks the
+    // column rather than running off it).
+    let scale = match room {
+        Room::Reflow { width } => sheets.first().map_or(SCALE, |sheet| SCALE * width / sheet.width.max(width)),
+        Room::Page { .. } => scale,
+    };
+    for sheet in sheets {
         // Music glyphs as outlines: the window has no music fonts.
-        let fonts = ChartFontBundle::shared()?;
+        let page = &sheet;
         let svg = SvgSerializer::new(SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height))
             .with_glyph_outlines(move |codepoint, size| fonts.glyph_outline(codepoint, size))
             .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic))
@@ -140,10 +154,34 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         revision,
         size,
         visible: Rect { x: 0.0, y: 0.0, w: size.0, h: size.1 },
-        anchors: anchors(&layout, &pages, text, &chord_lines(&chart), scale),
+        anchors: anchors(&layout, &pages, text, &chord_lines(&chart), &sections_of(&chart), scale),
         axes: Vec::new(),
     };
     Ok(Engraved { pages, geometry, millis: started.elapsed().as_secs_f64() * 1_000.0 })
+}
+
+/// A sheet of the layout: where it sits in the scene and its size, points.
+#[derive(Debug, Clone, Copy)]
+struct Sheet {
+    x_offset: f64,
+    y_offset: f64,
+    width: f64,
+    height: f64,
+}
+
+/// The layout's pages, or for a continuous layout (no pages) one sheet as
+/// tall as the music.
+fn sheets(layout: &ChartLayoutResult) -> Vec<Sheet> {
+    if layout.pages.is_empty() {
+        // As wide as the music really is: a dense bar the engraver can't
+        // squeeze to a phone's width (#956) is wider than the column, and
+        // is scrolled to, never cut off.
+        let bounds = layout.content_bounds();
+        let width = bounds.map_or(layout.total_width, |b| b.x1.max(layout.total_width));
+        let height = bounds.map_or(layout.total_height, |b| b.y1.max(layout.total_height));
+        return vec![Sheet { x_offset: 0.0, y_offset: 0.0, width, height: height.max(LayoutMode::MIN_DIMENSION_PT) }];
+    }
+    layout.pages.iter().map(|p| Sheet { x_offset: p.x_offset, y_offset: p.y_offset, width: p.width, height: p.height }).collect()
 }
 
 /// The SVG's own size set to `width` × `height` pixels (it is written in
@@ -165,7 +203,7 @@ fn sized(svg: &str, width: f64, height: f64) -> String {
 
 /// Scene coordinates (points, pages offset) to the view's pixels.
 struct Placing<'a> {
-    layout: &'a ChartLayoutResult,
+    sheets: Vec<Sheet>,
     pages: &'a [Page],
     /// Pixels a point.
     scale: f64,
@@ -174,8 +212,7 @@ struct Placing<'a> {
 impl Placing<'_> {
     /// The page (from 0) a scene point is on.
     fn page_of(&self, x: f64, y: f64) -> usize {
-        self.layout
-            .pages
+        self.sheets
             .iter()
             .position(|p| x >= p.x_offset && x < p.x_offset + p.width && y >= p.y_offset && y < p.y_offset + p.height)
             .unwrap_or(0)
@@ -183,7 +220,7 @@ impl Placing<'_> {
 
     fn rect(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
         let n = self.page_of((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-        let (page, placed) = (&self.layout.pages[n], &self.pages[n]);
+        let (page, placed) = (&self.sheets[n], &self.pages[n]);
         let scale = self.scale;
         Rect { x: (x0 - page.x_offset) * scale, y: placed.top + (y0 - page.y_offset) * scale, w: (x1 - x0) * scale, h: (y1 - y0) * scale }
     }
@@ -197,8 +234,8 @@ impl Placing<'_> {
 /// it (`chord:5.240`), so re-engraving after an edit elsewhere keeps them.
 /// Other marks are numbered in reading order (`cue:3`), which an edit that
 /// adds one before them renumbers (#945 gives them notation ids).
-fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[ChordBar], scale: f64) -> Vec<Anchor> {
-    let placing = Placing { layout, pages, scale };
+fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[ChordBar], sections: &[u32], scale: f64) -> Vec<Anchor> {
+    let placing = Placing { sheets: sheets(layout), pages, scale };
     let mut out: Vec<Anchor> = pages
         .iter()
         .enumerate()
@@ -225,6 +262,7 @@ fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[Chor
                 parent: Some(format!("page:{}", placing.page_of(beat.measure_x0, beat.staff_y) + 1)),
                 fields: vec![
                     ("number".into(), Value::Num(bar as f64)),
+                    ("section".into(), Value::Num(f64::from(sections.get(bar - 1).copied().unwrap_or(0)))),
                     ("beats".into(), Value::Num(f64::from(beat.time_signature.0))),
                     ("unit".into(), Value::Num(f64::from(beat.time_signature.1))),
                 ],
@@ -283,6 +321,20 @@ fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[Chor
                     ],
                 )
             }
+            // A section's label (its badge, its note) sits left of the
+            // section's first bar: that bar's section is the label's.
+            (Kind::Section, _) => {
+                let first = first_bar_right_of(&out, &rect);
+                let section = first.and_then(|bar| sections.get(bar - 1)).copied().unwrap_or(0);
+                let n = counts.entry(kind).or_default();
+                *n += 1;
+                let id = if out.iter().any(|a| a.id == format!("section:{section}")) { format!("section:{section}.{n}") } else { format!("section:{section}") };
+                let mut fields = vec![("section".into(), Value::Num(f64::from(section)))];
+                if let Some(bar) = first {
+                    fields.push(("bar".into(), Value::Num(bar as f64)));
+                }
+                (id, fields)
+            }
             _ => {
                 let n = counts.entry(kind).or_default();
                 *n += 1;
@@ -303,6 +355,26 @@ fn anchors(layout: &ChartLayoutResult, pages: &[Page], text: &str, lines: &[Chor
         out.push(Anchor { id, kind: kind.into(), rect, parent: parent.map(|bar| format!("bar:{bar}")), fields });
     }
     out
+}
+
+/// Each drawn bar's section, from 1 (the chart page's sections: the
+/// count-in and the end aren't drawn), from the first bar.
+fn sections_of(chart: &chord_chart::Chart) -> Vec<u32> {
+    keyflow_lang::edit::sections(chart).enumerate().flat_map(|(n, section)| std::iter::repeat_n(n as u32 + 1, section.measures().len())).collect()
+}
+
+/// The bar the box `rect` is left of on its line: the first bar whose box
+/// is level with it and starts right of its middle.
+fn first_bar_right_of(anchors: &[Anchor], rect: &Rect) -> Option<usize> {
+    let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    anchors
+        .iter()
+        .filter(|a| a.kind == "bar" && a.rect.x + 1.0 >= cx - rect.w && (a.rect.y - 40.0..a.rect.y + a.rect.h + 40.0).contains(&cy))
+        .min_by(|a, b| {
+            let away = |r: &Rect| (r.y + r.h / 2.0 - cy).abs() * 4.0 + (r.x - cx).abs();
+            away(&a.rect).total_cmp(&away(&b.rect))
+        })
+        .map(|a| a.num("number") as usize)
 }
 
 /// Each drawn bar's chord line, as written (keyflow's drawn bars: no

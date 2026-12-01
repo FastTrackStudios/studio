@@ -117,15 +117,35 @@ fn a_page_fitted_to_a_width_scales_its_geometry_with_it() {
 }
 
 #[test]
-fn a_phone_s_width_lays_the_chart_out_again_at_that_width() {
+fn a_phone_s_width_lays_the_chart_out_again_as_one_column_that_fits() {
     let room = Room::for_width(390.0);
     let Room::Reflow { width } = room else { panic!("a phone reflows: {room:?}") };
+    let column = width * notation_view::engraving::SCALE;
     for (name, text) in fixtures() {
         let engraved = engrave(&text, 1, room).unwrap_or_else(|why| panic!("{name}: {why}"));
-        assert!(engraved.pages.iter().all(|p| p.width <= 390.0), "{name}: pages fit the phone");
-        assert!((engraved.pages[0].width - width * notation_view::engraving::SCALE).abs() < 0.5);
-        let bars = engraved.geometry.of_kind("bar").count();
-        assert_eq!(bars, page(&text).bars().count(), "{name}: every bar still there");
-        assert!(engraved.geometry.of_kind("bar").all(|bar| bar.rect.x + bar.rect.w <= engraved.pages[0].width + 0.5), "{name}: no bar off the page");
+        assert_eq!(engraved.pages.len(), 1, "{name}: one column, no page breaks");
+        assert!((engraved.pages[0].width - column).abs() < 0.5, "{name}: the column is the room's width");
+        assert_eq!(engraved.geometry.of_kind("bar").count(), page(&text).bars().count(), "{name}: every bar still there");
+        let off: Vec<&str> = engraved.geometry.of_kind("bar").filter(|bar| bar.rect.x + bar.rect.w > column + 0.5).map(|bar| bar.id.as_str()).collect();
+        assert!(off.is_empty(), "{name}: bars off the column: {off:?}");
+    }
+}
+
+#[test]
+fn every_section_label_names_its_section_and_its_first_bar() {
+    for (name, text) in fixtures() {
+        let geometry = engrave(&text, 1, Room::FULL).unwrap().geometry;
+        let page = page(&text);
+        let labels: Vec<_> = geometry.of_kind("section").collect();
+        assert!(!labels.is_empty(), "{name} has section labels");
+        for label in labels {
+            let n = label.num("section") as usize;
+            let section = page.sections.get(n.wrapping_sub(1)).unwrap_or_else(|| panic!("{name}: {} names section {n}", label.id));
+            assert_eq!(label.num("bar") as u32, section.bars[0].number, "{name}: {} is left of {}'s first bar", label.id, section.name);
+        }
+        for bar in page.bars() {
+            let anchored = geometry.get(&format!("bar:{}", bar.number)).map(|a| a.num("section") as u32);
+            assert_eq!(anchored, page.section_of(bar.number), "{name}: bar {}'s section", bar.number);
+        }
     }
 }

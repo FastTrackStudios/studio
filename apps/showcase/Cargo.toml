@@ -23,11 +23,9 @@ timeline-view-model.workspace = true
 timeline-view.workspace = true
 mixer-view.workspace = true
 midi-editor-view.workspace = true
-chart-view.workspace = true
+notation-view.workspace = true
 chart.workspace = true
 chart-editing.workspace = true
-# The chart's text mode draws in Blitz through the editor's native side.
-chord-chart-view = { workspace = true, features = ["native"] }
 lighting-item-view.workspace = true
 lighting-item.workspace = true
 stage-view.workspace = true
