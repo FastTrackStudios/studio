@@ -3321,6 +3321,7 @@ dependencies = [
  "processor-conformance",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -9423,6 +9424,7 @@ dependencies = [
  "processor-conformance",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]

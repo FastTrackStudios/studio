@@ -81,8 +81,17 @@ fn takes(slot: &Slot) -> Option<Takes> {
     }
 }
 
+/// A delay follows the transport; nothing else here does.
+fn timeline(slot: &Slot) -> bool {
+    slot.effect.0.starts_with("clap:delay")
+}
+
 fn makes() -> Makes<'static> {
-    Makes { players: AUDIO, effect: &takes }
+    Makes {
+        players: AUDIO,
+        effect: &takes,
+        timeline: &timeline,
+    }
 }
 
 #[test]
@@ -448,7 +457,7 @@ fn chained(slots: Vec<Slot>, items: Vec<item::Item>) -> Description<Role> {
         }],
         ..Parts::default()
     });
-    describe(&project, &Makes { players: EVERY, effect: &takes })
+    describe(&project, &Makes { players: EVERY, ..makes() })
 }
 
 #[test]
@@ -501,7 +510,7 @@ fn a_folder_headed_by_an_instrument_hears_its_children_after_it() {
         }],
         ..Parts::default()
     });
-    let described = describe(&project, &Makes { players: EVERY, effect: &takes });
+    let described = describe(&project, &Makes { players: EVERY, ..makes() });
     assert_eq!(into(&described, fader(1)), [effect(10), fader(2)], "the child can't go into an instrument");
 }
 
@@ -573,4 +582,14 @@ fn a_muted_or_unsoloed_tracks_midi_is_muted_with_it_and_its_sound_is_left_to_the
     assert!(!muted_with_its_fader(&unsoloed, TrackId(4), midi), "at volume 0, not muted");
     assert!(!muted_with_its_fader(&project, TrackId(1), audio), "sound is the fader's to mute");
     assert!(muted_with_its_fader(&project, TrackId(1), &EVERY[2]) && muted_with_its_fader(&project, TrackId(1), &EVERY[3]), "DMX and video too");
+}
+
+#[test]
+fn an_effect_that_follows_the_transport_hears_its_timeline_and_no_other_does() {
+    let described = chained(vec![slot(10, "clap:eq"), slot(11, "clap:delay"), slot(12, "clap:comp")], vec![audio_item(1, 1)]);
+    let timeline = |role| Connection::new(Role::Transport, "timeline", role, "timeline");
+    assert!(described.connections().contains(&timeline(effect(11))));
+    assert!(!described.connections().contains(&timeline(effect(10))));
+    assert!(!described.connections().contains(&timeline(effect(12))));
+    assert_eq!(into(&described, effect(11)), [Role::Transport, effect(10)], "the timeline, and its sound as before");
 }

@@ -631,3 +631,33 @@ fn two_tracks_stay_aligned_when_an_eq_band_turns_spectral_while_playing() {
     let after = [before[0], before[1], value_of(&parameters, spectral, 1.0)];
     stays_aligned("fts:eq", &before, &after, (0, latency));
 }
+
+/// When a synced quarter-note delay, all wet, first sounds the click on
+/// frame 0, the transport at `bpm`.
+fn first_repeat_at(bpm: f64) -> usize {
+    let engine = engine(None);
+    engine.transport.execute(TransportAction::SetTempo { bpm }).unwrap();
+    click_track(&engine, 1, 0.0);
+    let parameters = delay::parameters();
+    let at = |name: &str| delay::position(name).expect("a delay parameter");
+    // A straight quarter's place among the note values (`dsp_core::time::MusicalTime::ALL`:
+    // whole, half, quarter, each straight, dotted, triplet; delay-engine's tests use the type).
+    let quarter = 6;
+    let params = vec![
+        value_of(&parameters, at(delay::id::TIME_SYNC), 1.0),
+        value_of(&parameters, at(delay::id::LINK), 1.0),
+        value_of(&parameters, at(delay::id::NOTE_LEFT), quarter as f64),
+        value_of(&parameters, at(delay::id::MIX), 1.0),
+    ];
+    add(&engine, 1, Slot { params, ..slot(10, "fts:delay") });
+    let heard = from_the_start(&engine, 60_000);
+    heard.iter().position(|sample| sample.abs() > 1e-4).expect("a repeat")
+}
+
+#[test]
+fn a_synced_delay_follows_the_transports_tempo() {
+    // A quarter note at 48 kHz: 24,000 frames at 120 bpm, 48,000 at 60
+    // (where the click itself comes on the beat after, at 48,000, too).
+    assert!((24_000..24_010).contains(&first_repeat_at(120.0)), "{}", first_repeat_at(120.0));
+    assert!((48_000..48_010).contains(&first_repeat_at(60.0)), "{}", first_repeat_at(60.0));
+}

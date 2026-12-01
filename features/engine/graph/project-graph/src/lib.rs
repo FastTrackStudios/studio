@@ -155,12 +155,20 @@ pub struct Makes<'a> {
     /// still puts a node there (one that passes its sound through, shown
     /// as unavailable), so it says [`Takes::Audio`] rather than `None`.
     pub effect: &'a dyn Fn(&Slot) -> Option<Takes>,
+    /// Whether a slot's effect follows the transport: it has a `timeline`
+    /// input (a synced delay or tremolo), which the transport's timeline
+    /// goes into, as it goes into the players and the metronome.
+    pub timeline: &'a dyn Fn(&Slot) -> bool,
 }
 
 impl<'a> Makes<'a> {
     /// No effects: every slot passed by.
     pub const fn players(players: &'a [Plays]) -> Makes<'a> {
-        Makes { players, effect: &|_| None }
+        Makes {
+            players,
+            effect: &|_| None,
+            timeline: &|_| false,
+        }
     }
 }
 
@@ -231,7 +239,7 @@ fn holds_the_click(project: &ProjectState, track: TrackId) -> bool {
 pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> {
     let mut description = fixed();
     let master_effects = in_graph(project, makes, Chain::Master);
-    chain(&mut description, &master_effects, Role::Master);
+    chain(&mut description, &master_effects, makes, Role::Master);
     let master_entry = entry(&master_effects, Role::Master);
 
     for track in project.tracks.all() {
@@ -279,7 +287,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
                 }
             }
         }
-        chain(&mut description, &effects, fader);
+        chain(&mut description, &effects, makes, fader);
     }
 
     let passes = project.mixer.passes(&project.tracks, &project.routing);
@@ -304,12 +312,16 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
 
 /// `effects` in order, the last into `then`. Each effect that takes sound
 /// hears what came before it (the previous effect, and any instrument since);
-/// an instrument takes no sound, so it adds its own to what goes on.
-fn chain(description: &mut Description<Role>, effects: &[(&Slot, Takes)], then: Role) {
+/// an instrument takes no sound, so it adds its own to what goes on. One
+/// that follows the transport hears its timeline too.
+fn chain(description: &mut Description<Role>, effects: &[(&Slot, Takes)], makes: &Makes<'_>, then: Role) {
     let mut pending: Vec<Role> = Vec::new();
     for (slot, takes) in effects {
         let node = Role::Effect(slot.id);
         description.node(node);
+        if (makes.timeline)(slot) {
+            description.connect(Role::Transport, "timeline", node, "timeline");
+        }
         if takes.audio() {
             for from in pending.drain(..) {
                 description.connect(from, "out", node, "in");

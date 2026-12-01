@@ -433,7 +433,14 @@ impl Mix {
             .collect();
         let hosting = self.hosting.as_ref();
         let takes = |slot: &Slot| Some(effects::takes(slot, hosting));
-        let next = project_graph::describe(project, &Makes { players: &plays, effect: &takes });
+        let next = project_graph::describe(
+            project,
+            &Makes {
+                players: &plays,
+                effect: &takes,
+                timeline: &effects::timeline,
+            },
+        );
         // A slot given another effect (or state) is made again.
         let remade: Vec<Role> = self
             .effects

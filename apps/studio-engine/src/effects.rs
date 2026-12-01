@@ -51,7 +51,7 @@ const BLOCKS: &[&str] = &["gain", "drive"];
 
 /// The effects with an engine of their own that take sound (each an arm of
 /// [`built_in`]).
-const ENGINES: &[&str] = &[
+pub const ENGINES: &[&str] = &[
     "reverb",
     "delay",
     "eq",
@@ -123,6 +123,16 @@ pub struct Made {
 pub struct Making {
     pub rate: SampleRate,
     pub max_frames: u32,
+}
+
+/// The built-ins that follow the transport: each has a `timeline` input,
+/// which the graph connects to the transport's timeline (a synced delay
+/// time, a synced tremolo or wah).
+pub const FOLLOW_THE_TRANSPORT: &[&str] = &["delay", "modulation"];
+
+/// Whether `slot`'s effect follows the transport, without making it.
+pub fn timeline(slot: &Slot) -> bool {
+    PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && FOLLOW_THE_TRANSPORT.contains(&id.id.as_str()))
 }
 
 /// What `slot`'s effect takes in, without making it: `Takes::Audio` for one
@@ -382,4 +392,28 @@ fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmad
         most_latency,
         instance: Some(instance),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A built-in has a `timeline` input exactly when it's said to follow
+    /// the transport: one that has it and isn't listed would never hear
+    /// the tempo; one listed without it would be refused by the graph.
+    #[test]
+    fn the_built_ins_that_follow_the_transport_are_the_ones_with_a_timeline() {
+        let making = Making {
+            rate: SampleRate::constant(48_000),
+            max_frames: 512,
+        };
+        for name in ENGINES {
+            let slot = Slot::new(fx_chain::SlotId(1), fx_chain::EffectId::new(format!("fts:{name}")), *name);
+            // One that needs files it hasn't (a capture, a model) says so: nothing to look at.
+            let Ok(made) = make(&slot, None, making) else { continue };
+            let timeline = made.processor.ports().iter().any(|port| port.name == "timeline" && port.kind.is::<transport::Timeline>());
+            assert_eq!(timeline, FOLLOW_THE_TRANSPORT.contains(name), "{name}");
+            assert_eq!(timeline, super::timeline(&slot), "{name}");
+        }
+    }
 }
