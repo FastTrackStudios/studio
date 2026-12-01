@@ -164,6 +164,8 @@ fn run(args: &[String]) -> Result<(), String> {
                 // Headless, the frames are ticked by hand (`headless`), not by a timer.
                 next_frame: if options.headless { never } else { next_frame },
                 screen: Rc::new(RefCell::new(None)),
+                // The main window's host counts what it presents (`native.rs`).
+                presents: false,
                 // Several people: the set with the thin track panel, more timeline.
                 screenset: options.screenset.clone().unwrap_or_else(|| {
                     (if options.people > 1 || options.join.is_some() { studio::studio::COLLABORATE } else { "Session" }).to_owned()

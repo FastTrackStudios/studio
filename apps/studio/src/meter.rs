@@ -1,10 +1,18 @@
 //! Measurement: how the window is performing (the guide's
 //! `observability/screens.md`, daw-lite's `perf.rs`).
 //!
-//! The window counts its frames, its root's re-renders and the frames it
-//! took in from the session, and about once a second turns them into a
-//! [`Perf`]. That goes two places: the line at the bottom of the window,
-//! and the metrics ([`Perf::report`]).
+//! The window counts the frames it presents, its root's re-renders and the
+//! frames it took in from the session, and about once a second turns them
+//! into a [`Perf`]. That goes two places: the line at the bottom of the
+//! window, and the metrics ([`Perf::report`]).
+//!
+//! A frame is one the window drew: on the desktop, each redraw the window
+//! system asks for (`native.rs`); headless, each tick. The rate is the
+//! frames counted over the time they were counted in, so a window drawing
+//! three frames a second says 3 fps. (It used to count the gaps between
+//! frames, leaving out any longer than a quarter second as a pause, and
+//! report only once it had a gap: a window drawing slower than 4 fps then
+//! reported almost never, and what it did report said 0 fps.)
 
 use telemetry::metric;
 
@@ -20,6 +28,7 @@ pub struct Perf {
     pub platform: &'static str,
     /// How long this covers, in seconds.
     pub seconds: f64,
+    /// Frames drawn in that time.
     pub frames: u32,
     /// The usual time between frames, in milliseconds (the median).
     pub frame_ms: f64,
@@ -55,6 +64,12 @@ impl Perf {
 
     /// The bottom line of the window.
     pub fn line(&self) -> String {
+        if self.frames == 0 {
+            return format!(
+                "nothing to draw · {} renders/s · {} messages/s",
+                self.renders, self.messages_in
+            );
+        }
         format!(
             "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s",
             self.fps(),
@@ -73,7 +88,9 @@ impl Perf {
 /// render must not cause one).
 pub struct FrameMeter {
     platform: &'static str,
-    since_micros: f64,
+    /// When this report's counting began: the first frame drawn, then each report.
+    since_micros: Option<f64>,
+    frames: u32,
     last_frame_micros: Option<f64>,
     intervals_ms: Vec<f64>,
     renders: u32,
@@ -81,10 +98,11 @@ pub struct FrameMeter {
 }
 
 impl FrameMeter {
-    pub fn new(platform: &'static str, now_micros: f64) -> Self {
+    pub fn new(platform: &'static str, _now_micros: f64) -> Self {
         Self {
             platform,
-            since_micros: now_micros,
+            since_micros: None,
+            frames: 0,
             last_frame_micros: None,
             intervals_ms: Vec::with_capacity(256),
             renders: 0,
@@ -102,21 +120,38 @@ impl FrameMeter {
         self.messages_in += messages as u32;
     }
 
-    /// Once per screen refresh. A report when one is due, and counting starts again.
+    /// A frame was drawn. A report when one is due, and counting starts again.
     pub fn frame(&mut self, now_micros: f64) -> Option<Perf> {
         if let Some(last) = self.last_frame_micros.replace(now_micros) {
             let interval_ms = (now_micros - last) / 1_000.0;
-            // A gap this long isn't a slow frame: nothing was drawn at all.
+            // A gap this long isn't a slow frame's time: nothing changed, so
+            // nothing was drawn. (The frame after it still counts.)
             if interval_ms < PAUSE_MS {
                 self.intervals_ms.push(interval_ms);
             }
         }
-        let seconds = (now_micros - self.since_micros) / 1_000_000.0;
-        if seconds < REPORT_EVERY || self.intervals_ms.is_empty() {
+        if self.since_micros.is_none() {
+            // The first frame starts the count: the time before it was
+            // the window opening, not drawing.
+            self.since_micros = Some(now_micros);
             return None;
         }
-        let report = summarise(self.platform, seconds, &mut self.intervals_ms, self.renders, self.messages_in);
-        (self.since_micros, self.renders, self.messages_in) = (now_micros, 0, 0);
+        self.frames += 1;
+        self.due(now_micros)
+    }
+
+    /// The window's clock moved (a tick, drawn or not): a report when one
+    /// is due, frames or none, so a window with nothing to draw says so
+    /// instead of showing its last busy second.
+    pub fn due(&mut self, now_micros: f64) -> Option<Perf> {
+        let since = self.since_micros?;
+        let seconds = (now_micros - since) / 1_000_000.0;
+        if seconds < REPORT_EVERY {
+            return None;
+        }
+        let mut report = summarise(self.platform, seconds, &mut self.intervals_ms, self.renders, self.messages_in);
+        report.frames = self.frames;
+        (self.since_micros, self.frames, self.renders, self.messages_in) = (Some(now_micros), 0, 0, 0);
         self.intervals_ms.clear();
         Some(report)
     }
@@ -171,7 +206,8 @@ mod tests {
         meter.took_in(3);
         let reports: Vec<Perf> = (1..=125).filter_map(|frame| meter.frame(f64::from(frame) * 16_667.0)).collect();
         assert_eq!(reports.len(), 2);
-        assert_eq!((reports[0].frames, reports[0].renders, reports[0].messages_in), (59, 1, 3));
+        assert_eq!((reports[0].frames, reports[0].renders, reports[0].messages_in), (60, 1, 3));
+        assert!((reports[0].fps() - 60.0).abs() < 0.1, "60 frames in a second: {}", reports[0].fps());
         assert_eq!((reports[1].renders, reports[1].messages_in), (0, 0), "counts start again");
     }
 
@@ -182,6 +218,31 @@ mod tests {
             meter.frame(f64::from(frame) * 16_667.0);
         }
         let report = meter.frame(5_500_000.0).expect("a report is due");
-        assert_eq!((report.frames, report.long_frames), (29, 0));
+        assert_eq!((report.frames, report.long_frames), (30, 0));
+        assert!(report.frame_max_ms < 20.0, "the gap isn't a frame's time");
+    }
+
+    /// What the window showed while playing in a slow session: frames 300 ms
+    /// apart. It said 0 fps (and almost never said anything).
+    #[test]
+    fn a_window_drawing_three_frames_a_second_says_3_fps() {
+        let mut meter = FrameMeter::new("desktop", 0.0);
+        let reports: Vec<Perf> = (0..=20).filter_map(|frame| meter.frame(f64::from(frame) * 333_334.0)).collect();
+        assert!(!reports.is_empty(), "it reports");
+        for report in &reports {
+            assert!((report.fps() - 3.0).abs() < 0.2, "3 fps: {}", report.line());
+        }
+    }
+
+    #[test]
+    fn a_window_with_nothing_to_draw_says_so() {
+        let mut meter = FrameMeter::new("desktop", 0.0);
+        meter.frame(0.0);
+        meter.frame(16_667.0);
+        let report = (1..=90).find_map(|tick| meter.due(f64::from(tick) * 16_667.0)).expect("a report a second, drawn or not");
+        assert_eq!(report.frames, 1);
+        let quiet = (91..=200).find_map(|tick| meter.due(f64::from(tick) * 16_667.0)).expect("and the next second");
+        assert_eq!(quiet.frames, 0);
+        assert!(quiet.line().starts_with("nothing to draw"), "{}", quiet.line());
     }
 }

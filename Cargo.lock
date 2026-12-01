@@ -15284,6 +15284,7 @@ dependencies = [
  "carrier",
  "carrier-fake",
  "dioxus",
+ "dioxus-native",
  "dioxus-ssr",
  "dock",
  "dock-model",

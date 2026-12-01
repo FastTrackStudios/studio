@@ -75,6 +75,9 @@ pub struct Platform {
     /// The screenset the window opens on: its number key or its name
     /// (`3`, `Session`, `Collaborate`).
     pub screenset: String,
+    /// The host counts the frames the window presents ([`Screen::presented`],
+    /// a redraw on the desktop); without, each tick is a frame (headless).
+    pub presents: bool,
 }
 
 /// How often each part of the window has rendered. Not reactive state:
@@ -485,7 +488,23 @@ impl Screen {
         }
         self.redraw();
         self.follow_transport();
+        let report = if self.platform.presents {
+            self.meter.borrow_mut().due(now * 1_000.0)
+        } else {
+            self.meter.borrow_mut().frame(now * 1_000.0)
+        };
+        self.show(report);
+    }
+
+    /// The window presented a frame (the host says so: a redraw).
+    pub fn presented(&self) {
+        let now = self.now();
         let report = self.meter.borrow_mut().frame(now * 1_000.0);
+        self.show(report);
+    }
+
+    /// A report made: to the metrics and the bottom line.
+    fn show(&self, report: Option<Perf>) {
         if let Some(report) = report {
             report.report();
             let mut perf = self.perf;

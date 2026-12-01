@@ -19,7 +19,7 @@ default = ["window"]
 # Blitz's loader (blitz-net) builds reqwest with native-tls; the dev shell
 # gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
 # is its screen and its session, drawn headless (`--headless`).
-window = ["dep:app-shell", "dep:app-shell-native", "dep:fontique"]
+window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
 
 [dependencies]
 # Where spans and metrics go: one setup function, called first in `main`.
@@ -63,6 +63,8 @@ thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 app-shell = { workspace = true, optional = true }
 app-shell-native = { workspace = true, optional = true }
+# The window's redraws, counted as the frames it presents (`native.rs`).
+dioxus-native = { workspace = true, optional = true }
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]
