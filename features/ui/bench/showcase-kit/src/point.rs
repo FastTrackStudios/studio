@@ -89,6 +89,13 @@ impl Vocabulary {
         self
     }
 
+    /// The same, from a view's plain list of `(phrase, find)`: how a view
+    /// crate gives its words without depending on this one.
+    pub fn with_pairs(mut self, area: &'static str, pairs: &[(&'static str, &'static str)]) -> Vocabulary {
+        self.words.extend(pairs.iter().map(|(phrase, find)| (area, Word { phrase, find })));
+        self
+    }
+
     pub fn areas(&self) -> Vec<&'static str> {
         let mut areas: Vec<_> = self.words.iter().map(|(area, _)| *area).collect();
         areas.dedup();

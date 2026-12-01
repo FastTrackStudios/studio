@@ -21,4 +21,6 @@ pub mod keys;
 pub mod library;
 pub mod meter;
 pub mod screen;
+#[cfg(feature = "showcase")]
+pub mod showcase;
 pub mod studio;

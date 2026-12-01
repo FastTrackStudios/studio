@@ -1,0 +1,245 @@
+//! Studio's windows in a showcase: an offline engine in the session (the
+//! hub), and one real window per client ([`crate::screen::App`], every
+//! panel, the dock and the keys) joined through the real session host on
+//! the app's loopback carrier, each mounted headless in Blitz in its
+//! showcase frame. Time is the runner's: the windows' clock, the engine's
+//! offline rendering and the session's heartbeats all read the frame the
+//! runner is at, never the wall.
+//!
+//! The words a script points with come from the views' own lists
+//! ([`vocabulary`]); nothing here names what a view draws.
+
+use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+use actions::{Action, Request};
+use dioxus::prelude::*;
+use session::{Author, DeviceId, DeviceKind, PersonId, Role};
+use showcase_kit::{
+    chrome::{self, Caption, Framed, Look},
+    headless::Headless,
+    point::Vocabulary,
+    runner::{Room, Window},
+    script::Client,
+};
+use studio_engine::{Config, Engine, Output};
+use transport::{Transport, TransportAction};
+
+use crate::{
+    hub::Hub,
+    screen::{App, Platform, Screen},
+    studio::{Parts, Studio, Who},
+};
+
+thread_local! {
+    // layout:allow(static) the showcase's clock: the runner's frame, read by the windows through `Platform::now_ms`
+    static NOW_MS: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+
+fn now_ms() -> f64 {
+    NOW_MS.with(std::cell::Cell::get)
+}
+
+/// The frame loop never runs on its own: the runner ticks each window.
+fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
+    Box::pin(std::future::pending())
+}
+
+/// Each window's size, pixels, its showcase frame included.
+pub const SIZE: (u32, u32) = (1280, 800);
+
+/// Whoever the engine is in the session.
+const ENGINE: Author = Author { person: PersonId(0), device: DeviceId(1) };
+
+/// Every name a script can point at in Studio's window, gathered from the
+/// views it shows. A view added to the window adds its list here.
+pub fn vocabulary() -> Vocabulary {
+    Vocabulary::new()
+        .with_pairs("arrangement", timeline_view::POINTING)
+        .with_pairs("mixer", mixer_view::POINTING)
+}
+
+/// One client's window.
+pub struct ShowWindow {
+    screen: Headless,
+    handles: Screen,
+    studio: Rc<RefCell<Studio>>,
+    caption: Signal<Caption>,
+    look: Look,
+    words: Vocabulary,
+}
+
+/// The engine and every client's window in one session.
+pub struct ShowRoom {
+    pub engine: Arc<Engine>,
+    hub: Rc<RefCell<Hub>>,
+    _relay: studio_assembly::Relay,
+    traffic: studio_assembly::Traffic,
+    pub windows: Vec<ShowWindow>,
+}
+
+/// An offline engine with the metronome off, holding `opens`'s project.
+pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
+    let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).map_err(|why| format!("the engine didn't start: {why}"))?;
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
+    use project::Project as _;
+    engine.project.execute_all(opens.building_actions()).map_err(|why| format!("the project didn't open: {why}"))?;
+    Ok(Arc::new(engine))
+}
+
+/// Where a window's caption signal is put once its root has made it.
+#[derive(Clone, Default)]
+struct CaptionSlot(Rc<RefCell<Option<Signal<Caption>>>>);
+
+#[component]
+fn Shown() -> Element {
+    let look: Look = use_context();
+    let slot: CaptionSlot = use_context();
+    let caption = use_context_provider(|| Signal::new(Caption::default()));
+    slot.0.borrow_mut().replace(caption);
+    rsx! {
+        Framed { look, App {} }
+    }
+}
+
+impl ShowRoom {
+    /// `engine` in a session on the loopback carrier, and a window for each of `clients`.
+    pub fn open(engine: Arc<Engine>, clients: &[Client]) -> Result<ShowRoom, String> {
+        NOW_MS.with(|now| now.set(0.0));
+        let traffic = studio_assembly::Traffic::default();
+        let relay = studio_assembly::host_counted(traffic.clone()).map_err(|why| format!("no relay on 127.0.0.1: {why}"))?;
+        let invite = carrier::Invite(relay.addr().to_string());
+        let hub_carrier = studio_assembly::join_counted(relay.addr(), ENGINE.peer(), traffic.clone()).map_err(|why| format!("the relay refused the engine: {why}"))?;
+        let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), hub_carrier, invite.clone())));
+        let mut room = ShowRoom { engine: engine.clone(), hub: hub.clone(), _relay: relay, traffic, windows: Vec::new() };
+        let mut studios = Vec::new();
+        for (n, client) in clients.iter().enumerate() {
+            let author = Author { person: PersonId(n as u64 + 1), device: DeviceId(101 + n as u64) };
+            let copy = studio_assembly::copy(author.peer());
+            let parts = Parts { project: copy.project, shared: copy.shared, carrier: room_carrier(&room, author.peer())?, invite: invite.clone(), transport: engine.transport.clone() };
+            let who = Who { author, name: client.name.clone(), role: Role::Member, device: DeviceKind::Desktop };
+            let studio = Rc::new(RefCell::new(Studio::new(who, parts, 0.0)));
+            studio.borrow_mut().set_recorder(engine.clone());
+            studios.push(studio);
+        }
+        room.pump();
+        for (n, (client, studio)) in clients.iter().zip(studios).enumerate() {
+            let look = chrome::look(&client.theme).ok_or_else(|| format!("no theme named {} (the looks: studio, ableton, pro-tools)", client.theme))?;
+            let platform = Platform {
+                kind: "headless",
+                studio: studio.clone(),
+                // The engine's frame loop runs in the first window, as in the app.
+                hub: (n == 0).then(|| hub.clone()),
+                now_ms,
+                next_frame: never,
+                screen: Rc::new(RefCell::new(None)),
+                screenset: client.screenset.clone(),
+                presents: false,
+            };
+            let slot = platform.screen.clone();
+            let captions = CaptionSlot::default();
+            let vdom = VirtualDom::new(Shown).with_root_context(platform).with_root_context(look).with_root_context(captions.clone());
+            let screen = Headless::new(vdom, SIZE, 0.0);
+            let caption = (*captions.0.borrow()).ok_or("the window didn't make its caption")?;
+            let handles = slot.borrow().clone().ok_or("the window didn't build its screen")?;
+            room.windows.push(ShowWindow { screen, handles, studio, caption, look, words: vocabulary() });
+        }
+        room.pump();
+        Ok(room)
+    }
+
+    /// Hand every frame on until nobody has anything left to take in.
+    pub fn pump(&mut self) {
+        let now = now_ms();
+        for _ in 0..64 {
+            assert!(self.traffic.settle(std::time::Duration::from_secs(10)), "everything in flight arrived");
+            let work = |arrived: session_link::link::Arrived| arrived.frames + arrived.joined.len();
+            let mut round = work(self.hub.borrow_mut().receive(now));
+            for window in &self.windows {
+                round += work(window.studio.borrow_mut().receive(now));
+            }
+            assert!(self.traffic.settle(std::time::Duration::from_secs(10)), "everything in flight arrived");
+            if round == 0 {
+                return;
+            }
+        }
+    }
+
+    /// Every client's copy of the project, as text: equal when they've converged.
+    pub fn projects(&self) -> Vec<project::ProjectState> {
+        self.windows.iter().map(|w| w.studio.borrow().project()).collect()
+    }
+}
+
+fn room_carrier(room: &ShowRoom, peer: u64) -> Result<carrier::CarrierRef, String> {
+    studio_assembly::join_counted(room._relay.addr(), peer, room.traffic.clone()).map_err(|why| format!("the relay refused a peer: {why}"))
+}
+
+impl Room for ShowRoom {
+    fn windows(&mut self) -> Vec<&mut dyn Window> {
+        self.windows.iter_mut().map(|w| w as &mut dyn Window).collect()
+    }
+
+    fn advance(&mut self, now: f64) {
+        NOW_MS.with(|clock| clock.set(now));
+        // Everything said since the last frame arrives before anyone's frame.
+        self.pump();
+        for window in &mut self.windows {
+            let handles = window.handles.clone();
+            window.screen.in_runtime(|| handles.tick());
+            window.screen.settle(now);
+        }
+        self.pump();
+        for window in &mut self.windows {
+            let handles = window.handles.clone();
+            window.screen.in_runtime(|| handles.redraw());
+            window.screen.settle(now);
+        }
+    }
+}
+
+impl Window for ShowWindow {
+    fn screen(&mut self) -> &mut Headless {
+        &mut self.screen
+    }
+
+    fn vocabulary(&self) -> &Vocabulary {
+        &self.words
+    }
+
+    fn action(&mut self, name: &str, args: &str, now: f64) -> Result<(), String> {
+        let args: serde_json::Value = serde_json::from_str(args).map_err(|why| format!("the arguments aren't JSON: {why}"))?;
+        let mut call = match args {
+            serde_json::Value::Object(map) => map,
+            _ => return Err("the arguments are a JSON object".into()),
+        };
+        call.insert("action".into(), serde_json::Value::String(name.into()));
+        let body: action_call::Value = serde_json::from_value(serde_json::Value::Object(call)).map_err(|why| why.to_string())?;
+        let action = Action::from_value(body).map_err(|why| why.to_string())?;
+        let by = self.studio.borrow().who().author;
+        let done = self.studio.borrow_mut().execute(Request { by, action }, now).map(drop).map_err(|why| why.to_string());
+        let handles = self.handles.clone();
+        self.screen.in_runtime(|| handles.redraw());
+        self.screen.settle(now);
+        done
+    }
+
+    fn screensets(&self) -> Vec<(String, Option<u8>)> {
+        self.studio.borrow().workspace().screensets().iter().filter(|set| crate::screen::holds(&set.name).is_some()).map(|set| (set.name.clone(), set.slot)).collect()
+    }
+
+    fn screenset(&self) -> String {
+        self.handles.screenset().unwrap_or_default()
+    }
+
+    fn caption(&mut self, caption: Caption) {
+        let mut signal = self.caption;
+        if *signal.peek() != caption {
+            self.screen.in_runtime(|| signal.set(caption));
+        }
+    }
+
+    fn accent(&self) -> [u8; 3] {
+        let (r, g, b) = self.look.accent;
+        [r, g, b]
+    }
+}

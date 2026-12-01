@@ -15128,6 +15128,13 @@ dependencies = [
 name = "showcase"
 version = "0.1.0"
 dependencies = [
+ "telemetry",
+]
+
+[[package]]
+name = "showcase-kit"
+version = "0.1.0"
+dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
  "blitz-dom",
@@ -16014,6 +16021,7 @@ dependencies = [
  "session",
  "session-link",
  "setlist",
+ "showcase-kit",
  "signal-view",
  "signal-view-model",
  "strip-art",
@@ -16032,6 +16040,7 @@ dependencies = [
  "transport",
  "transport-bar",
  "video-view",
+ "view-fixtures",
  "workspace",
 ]
 
