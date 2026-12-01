@@ -336,6 +336,11 @@ pub struct Item {
 
     // Takes
     pub takes: Vec<Take>,
+    /// The first take opened with its own `TAKE` line instead of sitting on
+    /// the item (a comped item, or one REAPER writes `TAKE SEL` for first):
+    /// written back the same way.
+    #[serde(default)]
+    pub first_take_marked: bool,
 
     // Stretch markers
     pub stretch_markers: Vec<StretchMarker>,
@@ -371,6 +376,7 @@ impl Default for Item {
             lane: None,
             y_pos: None,
             takes: vec![],
+            first_take_marked: false,
             stretch_markers: vec![],
             raw_content: String::new(),
         }
@@ -963,6 +969,9 @@ impl Item {
                         item.takes.push(take);
                     }
                 }
+                if item.takes.is_empty() {
+                    item.first_take_marked = true;
+                }
                 *current_take = Some(Take {
                     is_selected,
                     ..Self::default_take()
@@ -1042,6 +1051,7 @@ impl Item {
             lane: None,
             y_pos: None,
             takes: Vec::new(),
+            first_take_marked: false,
             stretch_markers: Vec::new(),
             raw_content: String::new(),
         };
@@ -1162,6 +1172,7 @@ impl Item {
             lane: None,
             y_pos: None,
             takes: Vec::new(),
+            first_take_marked: false,
             stretch_markers: Vec::new(),
             raw_content: block_content.to_string(),
         };

@@ -454,8 +454,9 @@ impl ProjectProperties {
                 "TEMPOENVEX" => {
                     properties.tempo_env = Self::parse_envelope_block(block);
                 }
-                _ => {
-                    // Look for content lines in blocks that represent project properties
+                // The project's own lines only: a track's or an item's
+                // (their blocks come in this list too) aren't the project's.
+                "REAPER_PROJECT" => {
                     for content in &block.children {
                         if let RppBlockContent::Content(tokens) = content
                             && let Some(property_name) = tokens.first()
@@ -465,6 +466,7 @@ impl ProjectProperties {
                         }
                     }
                 }
+                _ => {}
             }
         }
 
@@ -1117,6 +1119,8 @@ impl ProjectProperties {
                     self.ruler_height = Some((a as i32, b as i32));
                 }
             }
+            // Markers and regions are `MarkerRegions`' (`markers_regions`).
+            "MARKER" => {}
             _ => {
                 // Store unknown properties in custom_properties
                 self.custom_properties.insert(name.to_string(), tokens.to_vec());

@@ -45,3 +45,19 @@ fn every_fixture_reads_the_same_twice() {
         assert_eq!(form(&first), form(&second), "{}: the same order", file.display());
     }
 }
+
+/// The typed writer writes what the reader read: parse → write → parse
+/// gives the same project, by == and in serde's form.
+#[test]
+fn every_fixture_reads_back_the_same_after_the_typed_writer() {
+    use rpp::RppSerialize as _;
+    for file in corpus() {
+        let text = std::fs::read_to_string(&file).expect("readable");
+        let read = rpp::parse_project_text(&text).unwrap_or_else(|why| panic!("{}: {why}", file.display()));
+        let written = read.to_rpp_string();
+        let back = rpp::parse_project_text(&written).unwrap_or_else(|why| panic!("{}: what was written doesn't read: {why}", file.display()));
+        assert_eq!(read, back, "{}", file.display());
+        let form = |project: &rpp::ReaperProject| serde_json::to_string(project).expect("serializes");
+        assert_eq!(form(&read), form(&back), "{}: the same order", file.display());
+    }
+}

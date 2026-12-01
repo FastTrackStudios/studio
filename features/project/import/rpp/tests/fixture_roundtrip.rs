@@ -58,43 +58,6 @@ fn every_fixture_chunk_tree_is_stable_after_one_write() {
     }
 }
 
-/// What the typed writer (`ReaperProject::to_rpp_string`) loses, by
-/// fixture and field: it writes a subset of each block, so a typed read of
-/// its text differs. The lossless write is the chunk tree's (above). Exact:
-/// the reader is deterministic (tests/corpus.rs), so this is the same on
-/// every run, and a loss fixed comes off it.
-const TYPED_WRITER_LOSES: &[&str] = &[
-    "arrangements.RPP: tracks",
-    "Basic Template (Tracks Only) .RPP: properties",
-    "Basic Template (Tracks Only) .RPP: tracks",
-    "BeatPos Calculator Test.RPP: properties",
-    "BeatPos Calculator Test.RPP: tempo_envelope",
-    "chart-repeats.RPP: tracks",
-    "drum-kit.RPP: tracks",
-    "key-signatures.RPP: properties",
-    "key-signatures.RPP: tracks",
-    "multitrack-click.RPP: tracks",
-    "Project Information Only.RPP: properties",
-    "Region Test.RPP: properties",
-    "Region Test.RPP: tracks",
-    "same-name.RPP: tracks",
-    "song_a.RPP: properties",
-    "song_a.RPP: tracks",
-    "song_b.RPP: properties",
-    "song_b.RPP: tracks",
-    "song_c.RPP: properties",
-    "song_c.RPP: tracks",
-    "Template-with-takes-lanes.RPP: properties",
-    "Template-with-takes-lanes.RPP: tracks",
-    "tempo-calibration-edge.RPP: properties",
-    "tempo-calibration-edge.RPP: tempo_envelope",
-    "tempo-calibration.RPP: properties",
-    "tempo-calibration.RPP: tempo_envelope",
-    "tempo-map-advanced.RPP: properties",
-    "tempo-map-advanced.RPP: tempo_envelope",
-    "tempo-map-advanced.RPP: tracks",
-];
-
 #[test]
 fn every_fixture_keeps_its_tracks_and_items_through_the_typed_writer() {
     for path in fixtures() {
@@ -108,8 +71,8 @@ fn every_fixture_keeps_its_tracks_and_items_through_the_typed_writer() {
 }
 
 #[test]
-fn the_typed_writer_loses_only_what_it_is_known_to_lose() {
-    let mut differ = Vec::new();
+fn the_typed_writer_loses_nothing() {
+    let mut differ: Vec<String> = Vec::new();
     for path in fixtures() {
         let before = typed(&read(&path), &path);
         let after = typed(&before.to_rpp_string(), &path);
@@ -137,6 +100,5 @@ fn the_typed_writer_loses_only_what_it_is_known_to_lose() {
             }
         }
     }
-    differ.sort_by_key(|d| d.to_lowercase());
-    assert_eq!(differ, TYPED_WRITER_LOSES, "what the typed writer loses changed");
+    assert!(differ.is_empty(), "the typed writer lost: {differ:#?}");
 }

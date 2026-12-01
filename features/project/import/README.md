@@ -44,6 +44,26 @@ at further.
 | `LANESOLO` with several lanes playing | the first lane chosen | every file writes `LANESOLO 1 0 0 0 0 0 0 0` | unverified |
 | A take at another rate than its item's | plays at the item's, noted | no contract holds a take's own rate | not carried |
 
+## Read, written, read again
+
+`rpp` reads a file the same every time and writes back what it read:
+for every fixture (and every file under `RPP_CORPUS`: run so over old
+Studio's 40 too, 25 different files in all), parse → `to_rpp_string` → parse gives the same project, by
+`==` and in serde's form (`rpp/tests/corpus.rs`). The reader keeps some
+fields coarser than REAPER wrote them (`PLAYRATE 1 0 0.25 4`'s third
+field as a whole number; `MASTERTRACKVIEW` and others likewise), and the
+writer writes what was kept; the chunk tree (`read_rpp_chunk`,
+`stringify_rpp_node`) is the byte-faithful copy.
+
+Not yet: writing Studio's own project out as an `.rpp` (`project_export`,
+served "not served: an .RPP writer"). That's the other half of
+`rpp-to-project`: tracks with their strips, folders, sends and colours;
+items with their sources, fades, rates, takes and comp lanes; MIDI
+content as events; markers, regions and the tempo map; envelopes by
+address; each signal chain as REAPER plugins (`rpp`'s `stock_fx`
+mapping for the blocks it has, the rest noted). The writer underneath is
+done; the mapping isn't small.
+
 ## What still isn't carried
 
 The measure of a faithful open: everything `rpp-to-project` says it
