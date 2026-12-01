@@ -13,7 +13,7 @@
    4 amp-sim
    7 amp-sim-dsp
    3 amp-sim-engine
-   1 analysis
+   5 analysis
    0 analysis-dsp
   37 audio
    3 audio-controls
@@ -37,7 +37,7 @@
   12 color-palette
   21 comp
    3 comp-engine
-  66 comping
+  69 comping
    0 comping-dsp
    4 components
    4 control-surface
@@ -60,12 +60,15 @@
    7 drum-trigger-dsp
    3 drum-trigger-engine
    0 drum-trigger-view
-  56 dsp-core
+  57 dsp-core
   10 dynamics-dsp
    0 dynamics-view
-   2 edit-classes-dsp
+   6 edit-classes-dsp
    0 edit-plan-dsp
-  26 editing
+  29 editing
+   2 editing-conformance
+   3 editing-engine
+   0 editing-fake
   10 effect-chains
    3 effect-slot
   12 effect-stack
@@ -75,7 +78,7 @@
   20 eq-dsp
    3 eq-engine
    3 eq-view
-   0 event-dsp
+   4 event-dsp
    1 face
    1 finale-import
   37 fixture
@@ -90,12 +93,12 @@
    0 graph-fake
   19 group
    4 history
-   0 hits-dsp
+   4 hits-dsp
    1 interchange
-  64 item
-   6 jobs
+  67 item
+   7 jobs
    1 jobs-conformance
-   0 jobs-fake
+   1 jobs-fake
    5 key-bindings
    1 key-profiles
    2 keyboard-focus
@@ -127,7 +130,7 @@
    0 mackie-control
    8 macro-modulation
   32 marker
-  15 media
+  16 media
    1 media-conformance
    3 media-store
    6 media-streaming
@@ -144,7 +147,7 @@
    1 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-  10 midi-item
+  11 midi-item
    3 midi-item-document
    3 midi-item-player
   20 mix-snapshot
@@ -164,14 +167,14 @@
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
-  92 parameters
+  93 parameters
   35 patch
    4 performance-meter
   23 pitch
    0 pitch-detection-dsp
   22 pitch-dsp
    3 pitch-engine
-   0 placement-dsp
+   4 placement-dsp
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
@@ -182,7 +185,7 @@
    5 plugin-processors
    4 preset-browser
    1 pro-tools
- 108 processor
+ 111 processor
   29 processor-conformance
   18 project
    3 project-conformance
@@ -191,7 +194,7 @@
    4 project-export
    4 project-file
    3 project-graph
-   0 quantize-dsp
+   4 quantize-dsp
   19 recording
   21 render
   19 render-ahead
@@ -237,8 +240,8 @@
    7 signal-model
    8 signal-support
    0 signal-widgets
-   0 slicing-dsp
-   0 slip-dsp
+   4 slicing-dsp
+   4 slip-dsp
    8 song
   19 song-chart
   24 song-key
@@ -262,18 +265,18 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  68 tempo-map
+  71 tempo-map
   14 theme
- 119 time
+ 122 time
    2 time-conformance
-  65 timebase
+  68 timebase
    0 timecode
   17 timeline
    1 timeline-editing
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  76 track
+  79 track
    2 track-conformance
    3 track-fader
    0 track-template
@@ -295,6 +298,6 @@
    7 video-item
    0 video-item-document
   19 vocal-leveling
-   7 vocal-leveling-dsp
+   8 vocal-leveling-dsp
    4 workspace
    0 xtask

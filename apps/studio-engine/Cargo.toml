@@ -108,6 +108,9 @@ signal-engine.workspace = true
 signal.workspace = true
 signal-dsp.workspace = true
 media-store.workspace = true
+# Computed edits: the editing contract's service, and the engine that does it.
+editing.workspace = true
+editing-engine.workspace = true
 session-history.workspace = true
 # Setlists: the contract, the files they're kept in, and playing one.
 setlist.workspace = true
@@ -163,6 +166,8 @@ tempo-map.workspace = true
 divan.workspace = true
 # A setlist's songs named by id (tests/setlist.rs).
 song.workspace = true
+# The drums preset (tests/editing.rs).
+edit-classes-dsp.workspace = true
 
 [[bench]]
 name = "overhead"

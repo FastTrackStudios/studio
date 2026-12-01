@@ -4600,13 +4600,59 @@ dependencies = [
 name = "editing"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "comping",
  "item",
  "schemars",
  "serde",
  "serde_json",
+ "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
  "track",
+]
+
+[[package]]
+name = "editing-conformance"
+version = "0.1.0"
+dependencies = [
+ "editing",
+ "item",
+ "track",
+]
+
+[[package]]
+name = "editing-engine"
+version = "0.1.0"
+dependencies = [
+ "analysis",
+ "comping",
+ "edit-classes-dsp",
+ "editing",
+ "editing-conformance",
+ "event-dsp",
+ "hits-dsp",
+ "item",
+ "jobs",
+ "jobs-fake",
+ "media",
+ "midi-item",
+ "placement-dsp",
+ "quantize-dsp",
+ "serde_json",
+ "slicing-dsp",
+ "slip-dsp",
+ "tempo-map",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
+name = "editing-fake"
+version = "0.1.0"
+dependencies = [
+ "editing",
+ "editing-conformance",
 ]
 
 [[package]]
@@ -15297,6 +15343,9 @@ dependencies = [
  "dmx-out-fake",
  "dmx-outlet",
  "drum-trigger-engine",
+ "edit-classes-dsp",
+ "editing",
+ "editing-engine",
  "effect-chains",
  "effect-slot",
  "eq",
