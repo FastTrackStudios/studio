@@ -169,7 +169,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
         .map(|(index, track)| {
             let strip = project.mixer.strip(track.id);
             let next_depth = depths.get(index + 1).copied().unwrap_or(0);
-            let input_chain = block_count(project, fx_chain::Chain::Input(track.id));
+            let input_chain = block_count(project, effect_chains::Owner::Input(track.id));
             Strip {
                 id: track.id.into(),
                 guid: guid_of(track.id.into()),
@@ -193,7 +193,7 @@ pub fn strips(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Strip>
                 depth: depths[index],
                 send_count: project.routing.sends_from(track.id).count() as u32,
                 receive_count: project.routing.receives(track.id).count() as u32,
-                fx_count: block_count(project, fx_chain::Chain::Track(track.id)) as u32,
+                fx_count: block_count(project, effect_chains::Owner::Track(track.id)) as u32,
                 input_fx_count: input_chain as u32,
                 silenced_by_solo: passes.as_ref().is_some_and(|passes| passes[index] == mixer::Pass::Off),
             }
@@ -227,7 +227,7 @@ pub fn master(project: &ProjectState) -> Strip {
         depth: 0,
         send_count: 0,
         receive_count: 0,
-        fx_count: block_count(project, fx_chain::Chain::Master) as u32,
+        fx_count: block_count(project, effect_chains::Owner::Master) as u32,
         input_fx_count: 0,
         silenced_by_solo: false,
     }
@@ -319,7 +319,7 @@ pub enum Refusal {
 pub struct FxRow {
     /// The slot, as text: its id in decimal.
     pub guid: String,
-    pub slot: fx_chain::SlotId,
+    pub slot: effect_chains::BlockId,
     /// Which effect: its format and id (`clap:com.fasttrackstudio.eq`),
     /// what a registry of embedded GUIs looks it up by.
     pub plugin_name: String,
@@ -330,7 +330,7 @@ pub struct FxRow {
 
 /// The effects on `chain`: every block of its signal chain, layer by
 /// layer, in order.
-pub fn fx_rows(project: &ProjectState, chain: fx_chain::Chain) -> Vec<FxRow> {
+pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow> {
     let Some(chain) = project.effects.chain(chain) else { return Vec::new() };
     chain
         .lanes
@@ -341,7 +341,7 @@ pub fn fx_rows(project: &ProjectState, chain: fx_chain::Chain) -> Vec<FxRow> {
             FxRow {
                 guid: block.id.clone(),
                 // A project's block ids are numbers (effect-chains' rule).
-                slot: fx_chain::SlotId(block.id.parse().unwrap_or_default()),
+                slot: effect_chains::BlockId(block.id.parse().unwrap_or_default()),
                 name: if block.name.is_empty() { plugin_name.clone() } else { block.name.clone() },
                 plugin_name,
                 enabled: !block.bypass,
@@ -351,7 +351,7 @@ pub fn fx_rows(project: &ProjectState, chain: fx_chain::Chain) -> Vec<FxRow> {
 }
 
 /// How many effects `chain` holds, in every layer.
-fn block_count(project: &ProjectState, chain: fx_chain::Chain) -> usize {
+fn block_count(project: &ProjectState, chain: effect_chains::Owner) -> usize {
     project.effects.chain(chain).map_or(0, |chain| chain.lanes.iter().map(|layer| layer.blocks.len()).sum())
 }
 

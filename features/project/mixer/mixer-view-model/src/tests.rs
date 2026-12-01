@@ -1,6 +1,6 @@
 //! The rows, with plain values; and every gesture, as the action it asks for.
 
-use fx_chain::Chain;
+use effect_chains::Owner as Chain;
 use mixer::{Input, MixerAction, Monitoring, StripId};
 use project::{ProjectAction, ProjectState};
 use routing::{RoutingAction, Send, SendId};

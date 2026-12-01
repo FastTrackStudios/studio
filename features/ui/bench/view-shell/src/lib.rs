@@ -586,13 +586,13 @@ fn MidiEditorPanel() -> Element {
 }
 
 /// The effects owner a preset names.
-fn chain_owner(owner: signal::Owner) -> fx_chain::Chain {
+fn chain_owner(owner: signal::Owner) -> effect_chains::Owner {
     match owner {
-        signal::Owner::Track(id) => fx_chain::Chain::Track(track::TrackId(id)),
-        signal::Owner::Input(id) => fx_chain::Chain::Input(track::TrackId(id)),
-        signal::Owner::Item(id) => fx_chain::Chain::Item(item::ItemId(id)),
-        signal::Owner::Master => fx_chain::Chain::Master,
-        signal::Owner::Monitoring => fx_chain::Chain::Monitoring,
+        signal::Owner::Track(id) => effect_chains::Owner::Track(track::TrackId(id)),
+        signal::Owner::Input(id) => effect_chains::Owner::Input(track::TrackId(id)),
+        signal::Owner::Item(id) => effect_chains::Owner::Item(item::ItemId(id)),
+        signal::Owner::Master => effect_chains::Owner::Master,
+        signal::Owner::Monitoring => effect_chains::Owner::Monitoring,
     }
 }
 
@@ -609,7 +609,7 @@ fn SignalPanelHere() -> Element {
     let running = bench.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| running.run_signal(edit));
     let panel = theme::current::use_look().chrome.surface_raised.css();
-    let whose = project.effects.chains().first().map_or(fx_chain::Chain::Master, |owned| owned.owner);
+    let whose = project.effects.chains().first().map_or(effect_chains::Owner::Master, |owned| owned.owner);
     let presets: Vec<signal_view::PresetEntry> = {
         let held = bench.presets.read();
         let level = |name: &'static str| move |(id, preset_name): (&signal::PresetId, &String)| signal_view::PresetEntry { id: id.0.clone(), name: preset_name.clone(), level: name };
