@@ -10,6 +10,9 @@ description = "Builds the engine: names every implementation, wires each to what
 kind = "assembly"
 
 [dependencies]
+# Each track coloured by its name, by the template's rules (moved out of the engine).
+track-colours.workspace = true
+track-template.workspace = true
 curve.workspace = true
 guide-instrument.workspace = true
 # How prepare generates the guide (Engine::prepare_with).
@@ -23,7 +26,6 @@ audio-device.workspace = true
 track.workspace = true
 mixer.workspace = true
 # A track's colour by its name: the template's rules.
-track-template.workspace = true
 # Each strip's meter, after its fader.
 strip-meter.workspace = true
 # A monitored track's input from the sound card, through its chain.

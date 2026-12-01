@@ -1,0 +1,19 @@
+[package]
+name = "track-colours"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Each track coloured by its name, by the template's rules: what a rename or a new song gets"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+track.workspace = true
+mixer.workspace = true
+track-template.workspace = true
+project.workspace = true
+
+[dev-dependencies]
+golden-template.workspace = true

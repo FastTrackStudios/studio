@@ -16533,6 +16533,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "track",
+ "track-colours",
  "track-fader",
  "track-template",
  "transient",
@@ -18311,6 +18312,17 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "track-colours"
+version = "0.1.0"
+dependencies = [
+ "golden-template",
+ "mixer",
+ "project",
+ "track",
+ "track-template",
 ]
 
 [[package]]
