@@ -2298,6 +2298,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-apply"
+version = "0.1.0"
+dependencies = [
+ "chart-reader",
+ "chord-chart",
+ "keyflow-lang",
+ "marker",
+ "project",
+ "song-chart",
+ "song-key",
+ "tempo-map",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "chart-reader"
 version = "0.1.0"
 dependencies = [
