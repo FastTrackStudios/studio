@@ -113,6 +113,32 @@ pub enum ItemPreview {
     Waveform(Vec<f32>),
     /// MIDI notes, in seconds from the item start.
     Notes(Vec<NotePreview>),
+    /// A lighting item's clips, each on its lane.
+    Lights(LightPreview),
+}
+
+/// A lighting item's inner timeline as its box draws it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct LightPreview {
+    /// Its lanes' names, top to bottom.
+    pub lanes: Vec<String>,
+    pub clips: Vec<LightClip>,
+}
+
+/// One clip of a lighting item: what it plays, by name, in its cue's
+/// colour, on its lane, with its fades; in seconds from the item's start.
+#[derive(Clone, PartialEq, Debug)]
+pub struct LightClip {
+    pub lane: usize,
+    pub start: f32,
+    pub length: f32,
+    pub fade_in: f32,
+    pub fade_out: f32,
+    pub name: String,
+    /// The cue's colour in its list (CSS), when it has one.
+    pub colour: Option<String>,
+    pub intensity: f32,
+    pub muted: bool,
 }
 
 /// One note in a MIDI preview.
@@ -209,8 +235,60 @@ fn item_name(item: &item::Item) -> String {
             let file = audio.source.0.rsplit(['/', '\\']).next().unwrap_or(&audio.source.0);
             file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_owned()
         }
+        _ if item.kind == lighting_item::KIND => "Lighting".to_owned(),
         _ => item.kind.clone(),
     }
+}
+
+/// Each lighting item's clips, by the item's key: what its box draws, its
+/// clips' beats turned into seconds on the song's tempo map (so they move
+/// with the music), each named by what it plays (a cue by its name and in
+/// its colour).
+pub fn light_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
+    use lighting_item::{ClipContent, LightingItem};
+    project
+        .items
+        .all()
+        .iter()
+        .filter(|item| item.kind == lighting_item::KIND)
+        .filter_map(|item| {
+            let lights = LightingItem::from_data(&item.data)?;
+            let from = project.tempo.beats_at(time::Seconds(item.position)).0;
+            let seconds = |beats: f64| (project.tempo.seconds_at(time::Beats(from + beats)).0 - item.position) as f32;
+            let lanes: Vec<String> = lights.lanes.iter().map(|lane| lane.name.clone()).collect();
+            let clips = lights
+                .clips
+                .values()
+                .filter_map(|clip| {
+                    let lane = lights.lanes.iter().position(|lane| lane.id == clip.lane)?;
+                    let (name, colour) = match &clip.content {
+                        ClipContent::Cue { list, cue } => match project.show.cue(*list, *cue) {
+                            Some(found) => (found.name.clone(), found.appearance.as_ref().map(|a| a.color.clone()).filter(|c| !c.is_empty())),
+                            None => (format!("cue {} (gone)", cue.0), None),
+                        },
+                        ClipContent::Look { look } => (look.clone(), None),
+                        ClipContent::Effect { effect, .. } => (effect.clone(), None),
+                        ClipContent::Preset { name, .. } => (name.clone(), None),
+                        ClipContent::Item { item } => (format!("item {}", item.0), None),
+                    };
+                    let start = seconds(clip.start);
+                    Some(LightClip {
+                        lane,
+                        start,
+                        length: seconds(clip.start + clip.length) - start,
+                        fade_in: seconds(clip.start + clip.fade_in) - start,
+                        fade_out: seconds(clip.start + clip.length) - seconds(clip.start + clip.length - clip.fade_out),
+                        name,
+                        colour,
+                        intensity: clip.intensity as f32,
+                        muted: clip.muted,
+                    })
+                })
+                .filter(|clip| f64::from(clip.start) < item.length)
+                .collect();
+            Some((item_guid(item.id), ItemPreview::Lights(LightPreview { lanes, clips })))
+        })
+        .collect()
 }
 
 /// Every item's box, in the project's order, selection from the timeline.

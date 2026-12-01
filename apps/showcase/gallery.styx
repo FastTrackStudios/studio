@@ -3,7 +3,7 @@
 // the whole window at that moment of that script (`just showcase-shot <name>`).
 // `view`: arrangement, mixer, progress, transport, video, signal, midi editor, chart. `element`
 // crops to what a view names (`timeline_view::POINTING`, `mixer_view::POINTING`).
-// Areas to come: lighting, signal.
+// Areas to come: signal.
 shots (
     {name "TCP", area arrangement, view arrangement, fixture golden, element "the track panel"}
     {name "Arrangement", area arrangement, view arrangement, fixture golden}
@@ -17,6 +17,7 @@ shots (
     {name "Chart on a phone", area chart, view chart, fixture lantern, width 390, height 844}
     {name "Chart following playback", area chart, script chart, at 12.6, who Cody}
     {name "Chart on a phone following playback", area chart, script chart, at 3.2, who Ana}
+    {name "Lighting on the timeline", area lighting, view arrangement, fixture golden, height 1300}
     {name "Transport and progress", area transport, view progress, fixture golden, height 360}
     {name "Three people on one project", area collaboration, script three-clients, at 7.2}
 )
