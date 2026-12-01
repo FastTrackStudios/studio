@@ -127,6 +127,8 @@ account-local.workspace = true
 studio-config.workspace = true
 # The preset library in its folders (a load's changes found by session-text).
 preset-library.workspace = true
+device-settings.workspace = true
+device-settings-file.workspace = true
 session-text.workspace = true
 setlist-files.workspace = true
 set-performance.workspace = true
@@ -169,6 +171,7 @@ plugin-host-fake.workspace = true
 saturation.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
+key-bindings.workspace = true
 # The listening service's promises, and a marker past the items (tests/render.rs).
 render-conformance.workspace = true
 marker.workspace = true

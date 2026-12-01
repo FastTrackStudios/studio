@@ -47,10 +47,10 @@
   18 delay-dsp
    3 delay-engine
    0 delay-view
-   3 device-settings
+   6 device-settings
    2 device-settings-conformance
    0 device-settings-fake
-   0 device-settings-file
+   3 device-settings-file
   10 dmx
    3 dmx-artnet
    6 dmx-encode

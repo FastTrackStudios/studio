@@ -64,7 +64,7 @@ fn proved(by: &str) -> bool {
 /// each waits on.
 const WAITS_ON: &[(&str, &str)] = &[
     // An offline render exists; a block's analysis needs the block in the project.
-    ("analysis", "signal chains in the project (the fx-chain → signal swap)"),
+    ("analysis", "a block's offline analysis (signal-dsp's offline renderer)"),
     // The editing engine serves the rest of edit and edit_read; these wait
     // (editing_engine::WAITING says each one's reason).
     ("edit.plan", "the written part in an edit group (the editing engine's planner, fills, grid zones, reviews)"),
@@ -95,10 +95,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("transport_link", "a transport link (clock in and out)"),
     ("midi_device", "device hosts (MIDI devices, control surfaces)"),
     ("control_surface", "device hosts (MIDI devices, control surfaces)"),
-    ("key_bindings", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
-    ("transport_preferences", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
-    ("render_ahead", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
-    ("audio_output", "a device's settings (key bindings, stop behaviour, render-ahead, output)"),
     ("plugin_host", "the plug-in host (scan, list, reload)"),
     ("plugin_query", "the plug-in host (scan, list, reload)"),
     ("video_capture", "a video capture device"),

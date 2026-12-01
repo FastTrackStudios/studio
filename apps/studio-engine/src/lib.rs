@@ -231,6 +231,11 @@ pub struct Engine {
     accounts: Mutex<Option<account::AccountsRef>>,
     /// The preset library: in memory until the app opens its folders.
     presets: Mutex<signal::PresetLibraryRef>,
+    /// This device's settings (key bindings, stop behaviour, render-ahead,
+    /// the output): in memory until the app says where its config is.
+    settings: Mutex<device_settings::DeviceSettingsStoreRef>,
+    /// Where play started, for a stop that returns there.
+    play_started: Mutex<Option<f64>>,
     /// Every document step applied through `run` and `run_batch`, numbered,
     /// for whoever follows it (`changes`).
     changes: Mutex<changes::ChangeLog>,
@@ -566,6 +571,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         setlists: Mutex::new(None),
         accounts: Mutex::new(None),
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
+        settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
+        play_started: Mutex::new(None),
         changes: Mutex::new(changes::ChangeLog::default()),
         applied: tokio::sync::broadcast::Sender::new(1024),
         dmx,
@@ -807,7 +814,7 @@ impl Engine {
     /// becomes the item action its contract says it is.
     pub fn execute(&self, action: EngineAction) -> Result<(), EngineError> {
         if let EngineAction::Transport(action) = action {
-            return Ok(self.transport.execute(action)?);
+            return Ok(self.move_transport(action)?);
         }
         let mut actions = document_actions(&self.project.state(), &action)?;
         match actions.len() {
@@ -934,7 +941,20 @@ impl Engine {
                 // Through `execute`, so an item linked to another takes it along.
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
             }
-            Action::Transport(action) => self.transport.execute(action.clone()).map(|()| None).map_err(Refusal::from),
+            Action::Transport(action) => self.move_transport(action.clone()).map(|()| None).map_err(Refusal::from),
+            // This device's settings: kept in its file, answered by group.
+            Action::KeyBindings(keys) => self
+                .change_settings(device_settings::DeviceAction::KeyBindings(keys.clone()))
+                .map(|settings| answer(serde_json::to_value(settings.key_bindings))),
+            Action::TransportPreferences(preference) => self
+                .change_settings(device_settings::DeviceAction::Transport(*preference))
+                .map(|settings| answer(serde_json::to_value(settings.transport))),
+            Action::RenderAhead(ahead) => self
+                .change_settings(device_settings::DeviceAction::RenderAhead(ahead.clone()))
+                .map(|settings| answer(serde_json::to_value(settings.render_ahead))),
+            Action::AudioOutput(output) => self
+                .change_settings(device_settings::DeviceAction::Output(output.clone()))
+                .map(|settings| answer(serde_json::to_value(settings.output))),
             Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::VideoItem(action) => self.execute(EngineAction::VideoItem(action.clone())).map(|()| None).map_err(Refusal::from),
@@ -992,7 +1012,6 @@ impl Engine {
             | Action::Sync(_)
             | Action::Connection(_)
             | Action::TransportLink(_)
-            | Action::KeyBindings(_)
             | Action::ControlSurface(_)
             | Action::MidiDevice(_)
             | Action::PluginHost(_)
@@ -1004,12 +1023,9 @@ impl Engine {
             // A block's offline analysis waits on signal-dsp's offline renderer.
             | Action::Analysis(_)
             | Action::ProjectExport(_)
-            // Services the engine doesn't hold yet (rooms, listening,
-            // streaming, plug-in reloading, history, the song's files,
-            // jobs), a window's or a device's (workspace, docks, windows,
-            // the arrangement's page, stop behaviour, render-ahead, the
-            // output), and reads that need them.
-            | Action::TransportPreferences(_)
+            // Services the engine doesn't hold yet (rooms, streaming,
+            // plug-in reloading, jobs), a window's (workspace, docks,
+            // windows, the arrangement's page), and reads that need them.
             | Action::Room(_)
             | Action::Streaming(_)
             | Action::PluginQuery(_)
@@ -1018,8 +1034,6 @@ impl Engine {
             | Action::Windows(_)
             | Action::Arrangement(_)
             | Action::Jobs(_)
-            | Action::RenderAhead(_)
-            | Action::AudioOutput(_)
             | Action::Read(
                 ReadAction::GetRooms
                 | ReadAction::GetChart
@@ -1183,9 +1197,53 @@ impl Engine {
             Some(&config.presets),
             config.factory_presets.as_deref(),
         )));
+        if let Some(path) = &config.device_settings {
+            *self.settings.lock().unwrap_or_else(PoisonError::into_inner) =
+                Arc::new(Traced(device_settings_file::SettingsFile::open(Some(path), actions::is_action)));
+        }
         let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
         self.open_accounts(accounts.clone());
         accounts
+    }
+
+    /// This device's settings now.
+    pub fn device_settings(&self) -> device_settings::DeviceSettings {
+        use device_settings::DeviceSettingsStore as _;
+        self.settings.lock().unwrap_or_else(PoisonError::into_inner).settings()
+    }
+
+    /// Change one group of this device's settings and keep it. A file that
+    /// couldn't be read or written is said on the span; the change holds
+    /// while the engine runs either way. Taking a new output or
+    /// render-ahead up (opening the device again) waits on the engine
+    /// reopening its device.
+    fn change_settings(&self, action: device_settings::DeviceAction) -> Result<device_settings::DeviceSettings, actions::Refusal> {
+        use device_settings::DeviceSettingsStore as _;
+        let store = self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let settings = store.change(action).map_err(actions::Refusal::KeyBindings)?;
+        if let Some(trouble) = store.trouble() {
+            tracing::warn!(%trouble, "device settings not kept in their file");
+        }
+        Ok(settings)
+    }
+
+    /// Move the transport, and keep where play started: a stop goes back
+    /// there when this device's stop behaviour says so.
+    fn move_transport(&self, action: transport::TransportAction) -> Result<(), transport::TransportError> {
+        use transport::Transport as _;
+        // As it will be once what's already sent is applied: a stop right
+        // after play is a stop while playing.
+        let before = self.transport.sent();
+        let here = before.rate.seconds(before.position_at(self.transport.now())).0;
+        let stopping = matches!(action, transport::TransportAction::Stop) && before.playing;
+        let mut started = self.play_started.lock().unwrap_or_else(PoisonError::into_inner);
+        let next = transport::play_started(*started, &action, here, before.playing);
+        self.transport.execute(action)?;
+        *started = next;
+        if stopping && let Some(back) = transport::after_stop(self.device_settings().transport.stop, *started) {
+            self.transport.execute(back)?;
+        }
+        Ok(())
     }
 
     /// Answer account actions and `get_account` from `accounts`: who one
