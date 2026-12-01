@@ -18,6 +18,8 @@ sound-tags = { workspace = true }
 studio-utils = { workspace = true }
 sample-stream = { workspace = true, features = ["load", "engine-core"] }
 serde = { version = "1.0", features = ["derive"] }
+# A voice's envelope segments, inline: a note-on doesn't allocate for them.
+smallvec = "1.15.2"
 tracing = { workspace = true, features = ["std"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

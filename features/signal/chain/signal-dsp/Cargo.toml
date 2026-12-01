@@ -20,7 +20,7 @@ fx = ["std", "plugin-processors/files", "plugin-processors/gate", "plugin-proces
 # the control thread. Their apply stages are always there.
 offline = ["std", "dep:vocal-leveling-dsp"]
 # The NAM amp block (neural-amp-modeler, pure Rust).
-nam = ["std", "dep:neural-amp-modeler"]
+nam = ["std", "dep:neural-amp-modeler", "dep:nam"]
 
 [dependencies]
 signal.workspace = true
@@ -30,6 +30,8 @@ libm = "0.2"
 # vendored copy only adds x86 wide registers, bit for bit the same output.
 neural-amp-modeler = { git = "https://github.com/FastTrackStudios/neural-amp-modeler-rs", rev = "bd6a156e5280d9ba30a8f50f5d39b0310feb8780", optional = true }
 plugin-processors = { workspace = true, default-features = false }
+# The NAM block's parameters' ids and range.
+nam = { workspace = true, optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tracing = { workspace = true, features = ["std"] }

@@ -72,8 +72,10 @@ pub enum Attribute {
     Iris,
     Strobe,
     /// A fixture-specific attribute not modelled yet: GDTF profiles are
-    /// large and this vocabulary doesn't aim to name all of them.
-    Custom(String),
+    /// large and this vocabulary doesn't aim to name all of them. Shared,
+    /// not owned, so a copy of an attribute (a key the evaluator makes for
+    /// every frame) never allocates; the JSON is the same string.
+    Custom(alloc::sync::Arc<str>),
 }
 
 /// An emitter colour a fixture mixes with.
@@ -179,6 +181,11 @@ pub struct Mode {
 pub struct WheelSlot {
     pub name: String,
     pub value: u8,
+    /// The colour it is, by a colour's name, where the slot's own name
+    /// isn't the one its colour is read by ("pink" charted as "pink /
+    /// magenta" is magenta). Empty: the slot's name says it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub colour: String,
 }
 
 /// How a type makes colour: the emitters it mixes, and its wheel, if any.

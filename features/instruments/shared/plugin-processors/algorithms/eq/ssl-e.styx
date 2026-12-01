@@ -5,6 +5,10 @@
 ///
 /// Signal's reading of the console, not a model of its circuit: the
 /// curves are the canonical engine's.
+///
+/// Written against the EQ's old table (`eq.canonical@1`: `band.<n>.q`
+/// is the engine's own Q), and read through `eq::legacy` onto the `eq`
+/// contract's: kept so, it sounds as it was voiced, bit for bit.
 id ssl-e
 family eq
 name "E-Series"

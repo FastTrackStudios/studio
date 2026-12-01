@@ -20,6 +20,22 @@ pub struct Dmx;
 /// Channels in a universe.
 pub const CHANNELS: usize = 512;
 
+/// The most universes one DMX port carries a whole frame of: what a show
+/// engine drives and the lighting outlet holds.
+pub const UNIVERSES: usize = 8;
+
+/// The fewest events a DMX port holds in one block, whatever the graph's
+/// [`Format::events`]: every channel of every universe twice (a jump's whole
+/// frame and the frame after it can start in one block), so a cue that
+/// changes the whole rig lands in the frame of its downbeat. Allocated with
+/// the graph, before the real-time thread starts.
+pub const EVENTS_PER_BLOCK: usize = 2 * UNIVERSES * CHANNELS;
+
+/// How many events a DMX buffer of `format` holds.
+fn capacity(format: &Format) -> usize {
+    (format.events as usize).max(EVENTS_PER_BLOCK)
+}
+
 /// One channel set to one level, on a frame of the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DmxEvent {
@@ -71,7 +87,7 @@ impl Media for Dmx {
     type Delay = EventDelay<DmxEvent>;
 
     fn buffer(format: &Format) -> Events<DmxEvent> {
-        Events::with_capacity(format.events as usize)
+        Events::with_capacity(capacity(format))
     }
     fn clear(buffer: &mut Events<DmxEvent>, _: u32) {
         buffer.clear();
@@ -80,7 +96,7 @@ impl Media for Dmx {
         into.merge(from);
     }
     fn delay_line(frames: u32, format: &Format) -> EventDelay<DmxEvent> {
-        EventDelay::new(frames, format.events as usize)
+        EventDelay::new(frames, capacity(format))
     }
     fn delay(line: &mut EventDelay<DmxEvent>, buffer: &mut Events<DmxEvent>, frames: u32) {
         line.apply(buffer, frames);
@@ -97,6 +113,12 @@ mod tests {
         events: 8,
     };
 
+    impl DmxEvent {
+        fn with_universe(self, universe: u16) -> DmxEvent {
+            DmxEvent { universe, ..self }
+        }
+    }
+
     fn set(offset: u32, channel: u16, level: u8) -> DmxEvent {
         DmxEvent {
             offset,
@@ -104,6 +126,19 @@ mod tests {
             channel,
             level,
         }
+    }
+
+    #[test]
+    fn a_buffer_holds_two_whole_frames_of_every_universe_whatever_the_format_says() {
+        let mut events = Dmx::buffer(&FORMAT);
+        for universe in 1..=UNIVERSES as u16 {
+            for channel in 0..CHANNELS as u16 {
+                assert!(events.push(set(0, channel, 1).with_universe(universe)));
+                assert!(events.push(set(1, channel, 2).with_universe(universe)));
+            }
+        }
+        assert_eq!((events.len(), events.dropped()), (EVENTS_PER_BLOCK, 0));
+        assert!(!events.push(set(2, 0, 3)), "one more is past it");
     }
 
     #[test]

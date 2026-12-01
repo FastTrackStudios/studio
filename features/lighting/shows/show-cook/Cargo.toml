@@ -4,13 +4,14 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "A show cooked into DMX frames on the timeline (a cue list following the transport, lighting items' clips), and the allocation-free player of what's cooked"
+description = "A show worked out live: each DMX frame of a cue list (with hand takes) or of lighting items evaluated when due, allocating nothing, and the lighting tick that times it from the audio clock"
 
 [package.metadata.style]
 kind = "library"
 
 [dependencies]
 show.workspace = true
+song-map.workspace = true
 show-player.workspace = true
 lighting-item.workspace = true
 item.workspace = true
@@ -22,9 +23,11 @@ light-patch.workspace = true
 light-show.workspace = true
 light-playback.workspace = true
 dmx-encode.workspace = true
+light-arena.workspace = true
 dmx.workspace = true
 processor.workspace = true
 transport.workspace = true
+rtrb.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 serde = { version = "1.0", features = ["derive"] }
@@ -33,3 +36,4 @@ thiserror = "2"
 
 [dev-dependencies]
 lighting-data.workspace = true
+track.workspace = true

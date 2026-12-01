@@ -8,9 +8,17 @@
 //! built from the [`Knob`]s here); debleed, ghost and output, which the
 //! block leaves at their defaults, follow, with old Studio's FTS Gate
 //! plug-in's ids (`crates/studio-engine/dsp/effects/models/gate/src/lib.rs`
-//! at `6985ad98f`, `DrumParams`) and `DrumGate`'s ranges. The plug-in's
-//! Classic style (the vocal leveler's gate) and its sidechain key are not
-//! here: the gate in this family is the drum gate, keyed from its input.
+//! at `6985ad98f`, `DrumParams`) and `DrumGate`'s ranges.
+//!
+//! Then the plug-in's own controls, with its ids, ranges, tapers and
+//! defaults (`GateParams`): its [`Style`] (Classic, the default as it was
+//! the plug-in's, or Drum: the controls above), and the Classic style's
+//! key (the input, or the sidechain: the gate's `key` input), attack,
+//! hold, release, range (attenuation, 0 to 90 dB: the Drum style's floor
+//! is Reduction) and hysteresis; and the Drum style's sidechain switch.
+//! The Classic style is `dynamics-dsp`'s classic gate (the vocal leveler's
+//! gate stage, as the plug-in reused it). Its threshold is the one above,
+//! over this contract's −70 to 0 dB (the plug-in's went to −80).
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -18,7 +26,7 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
-use parameters::{Parameter, ParameterId, Unit};
+use parameters::{Parameter, ParameterId, Taper, Unit};
 
 /// The parameters' ids (persisted: never change).
 pub mod id {
@@ -29,7 +37,42 @@ pub mod id {
     pub const DEBLEED: &str = "debleed";
     pub const GHOST: &str = "ghost";
     pub const OUTPUT: &str = "output";
+    pub const STYLE: &str = "style";
+    pub const KEY: &str = "key";
+    pub const ATTACK: &str = "attack";
+    pub const HOLD: &str = "hold";
+    pub const RELEASE: &str = "release";
+    pub const RANGE: &str = "range";
+    pub const HYSTERESIS: &str = "hysteresis";
+    pub const SIDECHAIN: &str = "sidechain";
 }
+
+/// The plug-in's two styles.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    /// Threshold, attack, hold, release, range and hysteresis, keyed by the
+    /// input or the sidechain: the plug-in's default.
+    #[default]
+    Classic,
+    /// The drum gate: a source mode with look-ahead, Length, Ghost, de-bleed.
+    Drum,
+}
+
+impl Style {
+    /// The style a choice's index picks: out of range is Classic.
+    #[must_use]
+    pub fn from_index(index: usize) -> Style {
+        if index == 1 { Style::Drum } else { Style::Classic }
+    }
+}
+
+/// The styles' names, in the `style` parameter's order (the plug-in's).
+pub const STYLE_NAMES: [&str; 2] = ["Classic", "Drum"];
+/// What keys the Classic style: the input, or the sidechain (the plug-in's `Key`).
+pub const KEY_NAMES: [&str; 2] = ["Input", "Sidechain"];
+
+/// nice-plug's `skew_factor(-2.0)`: 2⁻².
+const SKEW_MINUS_2: f64 = 0.25;
 
 /// A continuous control's numbers: one place for them, which both this
 /// contract's [`parameters`] and the gate block's table are built from.
@@ -143,7 +186,7 @@ fn knob(knob: &Knob, unit: Unit) -> Parameter {
 }
 
 /// How many parameters the gate has ([`parameters`]' length).
-pub const PARAMETER_COUNT: usize = 7;
+pub const PARAMETER_COUNT: usize = 15;
 
 /// Where parameter `id` is in [`parameters`]: a slot's number for it.
 #[must_use]
@@ -151,8 +194,9 @@ pub fn position(id: &str) -> Option<usize> {
     parameters().iter().position(|p| p.id == ParameterId::name(id))
 }
 
-/// The gate's parameters, the block's four first: a parameter's place here
-/// is its number on an effect slot.
+/// The gate's parameters, the block's four first, then the drum gate's
+/// other three, then the plug-in's style and Classic controls: a
+/// parameter's place here is its number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
     alloc::vec![
@@ -163,6 +207,14 @@ pub fn parameters() -> Vec<Parameter> {
         knob(&DEBLEED, Unit::Number { decimals: 0 }),
         Parameter::toggle(id::GHOST, "Ghost", false),
         knob(&OUTPUT, Unit::Decibels),
+        Parameter::choice(id::STYLE, "Style", &STYLE_NAMES),
+        Parameter::choice(id::KEY, "Key", &KEY_NAMES),
+        Parameter::new(id::ATTACK, "Attack", Unit::Milliseconds, 0.01, 50.0, 0.5).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::HOLD, "Hold", Unit::Milliseconds, 0.0, 500.0, 10.0),
+        Parameter::new(id::RELEASE, "Release", Unit::Milliseconds, 5.0, 2000.0, 100.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::RANGE, "Range", Unit::Decibels, 0.0, 90.0, 90.0),
+        Parameter::new(id::HYSTERESIS, "Hysteresis", Unit::Decibels, 0.0, 12.0, 4.0),
+        Parameter::toggle(id::SIDECHAIN, "Sidechain", false),
     ]
 }
 

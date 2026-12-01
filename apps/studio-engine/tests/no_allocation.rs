@@ -1,0 +1,381 @@
+//! No allocation or free on the audio thread, for every built-in the
+//! registry makes (`registry::built_ins`), while another thread sets its
+//! parameters, on a loaded machine.
+//!
+//! Each built-in is made alone, as the engine makes it. A control thread
+//! sets every parameter of its contract to every step (a choice, a toggle)
+//! or to five values across its range, under every value of its first
+//! choice (the profile, algorithm or model), each as a slot's whole list
+//! of values: first paced (it waits for a block between sets, so each value
+//! is heard), then as fast as it can (so a value lands between any two
+//! moments of a block). Meanwhile this thread plays blocks into it: sound
+//! on every sound input, a storm of notes and note-offs on every MIDI
+//! input, the transport's timeline with its tempo moving. Threads spinning
+//! on every core load the machine throughout, so the two threads are
+//! preempted at any point. Any allocation or free on this thread while a
+//! block is processed is a failure, reported with the call site (its
+//! backtrace, our frames).
+//!
+//! `NO_ALLOCATION_ROUNDS` repeats the whole sweep (1 by default; the
+//! report gives the count run clean). The mic modeller is swept only with
+//! `NO_ALLOCATION_SLOW=1`, and only where its models are installed: each
+//! set that changes a mic loads a model on the control side (about a
+//! second under load), so its sweep takes minutes. Its own tests
+//! (`mic-modeling-engine`) sweep its parameters on the audio thread.
+
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    cell::Cell,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread,
+};
+
+use audio::Audio;
+use fx_chain::{EffectId, ParamValue, Slot, SlotId};
+use midi::{Midi, MidiEvent};
+use parameters::{Parameter, Steps, Unit};
+use processor::{Format, Rig};
+use studio_engine::{Making, registry};
+use time::{Block, SampleRate, Samples};
+use transport::{Timeline, TimelineEvent};
+
+// ── an allocator that keeps the first call site on a watched thread ─────
+
+thread_local! {
+    static WATCHED: Cell<bool> = const { Cell::new(false) };
+    static TRACING: Cell<bool> = const { Cell::new(false) };
+    static FOUND: Cell<Option<&'static str>> = const { Cell::new(None) };
+}
+
+struct Watching;
+
+fn called() {
+    let _ = WATCHED.try_with(|watched| {
+        if watched.get() && !TRACING.with(Cell::get) {
+            // Capturing allocates: not watched while it does.
+            watched.set(false);
+            TRACING.with(|tracing| tracing.set(true));
+            let trace = std::backtrace::Backtrace::force_capture().to_string();
+            FOUND.with(|found| found.set(Some(Box::leak(trace.into_boxed_str()))));
+            TRACING.with(|tracing| tracing.set(false));
+        }
+    });
+}
+
+unsafe impl GlobalAlloc for Watching {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        called();
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        called();
+        unsafe { System.dealloc(pointer, layout) }
+    }
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        called();
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static WATCHING: Watching = Watching;
+
+/// Run `work` watched: the call site of its first allocation or free, if any.
+fn watched(work: impl FnOnce()) -> Option<&'static str> {
+    FOUND.with(|found| found.set(None));
+    WATCHED.with(|watched| watched.set(true));
+    work();
+    WATCHED.with(|watched| watched.set(false));
+    FOUND.with(Cell::get)
+}
+
+/// A backtrace's frames that are ours (the engines, the DSP, the processor
+/// contract, architect), as a call site.
+fn ours(trace: &str) -> String {
+    let frames: Vec<&str> = trace
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains("::") && !line.starts_with("at "))
+        .filter(|line| ["_engine", "_dsp", "dsp_core", "signal", "processor::", "architect::", "sampler", "synth", "nam"].iter().any(|ours| line.contains(ours)))
+        .filter(|line| !line.contains("no_allocation::"))
+        .take(10)
+        .collect();
+    frames.join("\n      ")
+}
+
+// ── what is swept ───────────────────────────────────────────────────────
+
+const RATE: SampleRate = SampleRate::constant(48_000);
+const FRAMES: u32 = 256;
+const FORMAT: Format = Format {
+    max_frames: FRAMES,
+    channels: 2,
+    events: 256,
+};
+
+/// A built-in's parameters, its contract's list; `None` for a signal
+/// chain's (numbered as the Signal plug-in: swept by number instead).
+/// Every built-in is here, or the test says which isn't.
+fn parameters_of(name: &str) -> Result<Option<Vec<Parameter>>, String> {
+    Ok(Some(match name {
+        "reverb" => reverb::parameters(),
+        "delay" => delay::parameters(),
+        "eq" => eq::parameters(),
+        "comp" => comp::parameters(),
+        "gate" => gate::parameters(),
+        "limiter" => limiter::parameters(),
+        "saturation" => saturation::parameters(),
+        "modulation" => modulation::parameters(),
+        "pitch" => pitch::parameters(),
+        "unison" => unison::parameters(),
+        "transient" => transient::parameters(),
+        "mic-modeling" => mic_modeling::parameters(),
+        "drum-trigger" => drum_trigger::parameters(),
+        "nam" => nam::parameters(),
+        "amp-sim" => amp_sim::parameters(),
+        "synth" => synth::parameters(),
+        "sampler" => sampler::parameters(),
+        name if name == "signal" || registry::BLOCKS.contains(&name) => return Ok(None),
+        other => return Err(format!("{other}: no parameter list in this test's table")),
+    }))
+}
+
+/// The plain-to-normalized values a parameter is set to: every step of a
+/// choice or toggle (or anything stepped finely enough), else five across.
+fn values_of(parameter: &Parameter) -> Vec<f64> {
+    let steps = match (&parameter.unit, parameter.steps) {
+        (Unit::Choice(names), _) => names.len(),
+        (Unit::Toggle, _) => 2,
+        (_, Steps::Count(n)) if (n as usize) <= 24 => n as usize,
+        _ => 5,
+    };
+    (0..steps).map(|k| k as f64 / (steps.max(2) - 1) as f64).collect()
+}
+
+/// The lists of values the control thread sets, each a slot's whole list:
+/// every mode (each value of the first choice: the profile, algorithm or
+/// model) alone, then every parameter at each of its values, under the
+/// modes in turn, eight sets each (a new mode's rebuild meets parameter
+/// changes; a mic model's load takes a second, so not every set).
+fn sweep(parameters: Option<&[Parameter]>) -> Vec<Vec<ParamValue>> {
+    let value = |index: usize, value: f64| ParamValue { index: index as u32, value };
+    let Some(parameters) = parameters else {
+        // By number: the first 64, five values each.
+        return (0..64).flat_map(|n| (0..5).map(move |k| vec![value(n, f64::from(k) / 4.0)])).collect();
+    };
+    let mode = parameters.iter().position(|p| matches!(p.unit, Unit::Choice(_)));
+    let modes: Vec<Option<ParamValue>> = match mode {
+        Some(at) => values_of(&parameters[at]).into_iter().map(|v| Some(value(at, v))).collect(),
+        None => vec![None],
+    };
+    let mut lists: Vec<Vec<ParamValue>> = modes.iter().map(|mode| mode.iter().copied().collect()).collect();
+    let others = parameters.iter().enumerate().filter(|(at, _)| Some(*at) != mode);
+    for (n, (at, v)) in others.flat_map(|(at, parameter)| values_of(parameter).into_iter().map(move |v| (at, v))).enumerate() {
+        lists.push(modes[(n / 8) % modes.len()].iter().copied().chain([value(at, v)]).collect());
+    }
+    lists
+}
+
+/// What a built-in needs beside its id: a capture, a rig, an instrument, a chain.
+struct Files {
+    folder: tempfile::TempDir,
+}
+
+impl Files {
+    fn new() -> Files {
+        let folder = tempfile::tempdir().expect("a folder");
+        // A small LSTM capture (as tests/effects.rs makes).
+        const HIDDEN: usize = 3;
+        let count = 4 * HIDDEN * (1 + HIDDEN) + 4 * HIDDEN + 2 * HIDDEN + HIDDEN + 1;
+        let weights: Vec<String> = (0..count).map(|k| format!("{:.6}", (k as f64 * 0.37).sin() * 0.6)).collect();
+        std::fs::write(
+            folder.path().join("amp.nam"),
+            format!(
+                r#"{{"version": "0.5.4", "architecture": "LSTM", "sample_rate": 48000, "config": {{"num_layers": 1, "input_size": 1, "hidden_size": {HIDDEN}}}, "weights": [{}]}}"#,
+                weights.join(", ")
+            ),
+        )
+        .expect("write the capture");
+        // A sine the sampler plays on every key (as tests/instruments.rs makes).
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: RATE.hz(),
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut writer = hound::WavWriter::create(folder.path().join("sine.wav"), spec).expect("create the wav");
+        for i in 0..RATE.hz() {
+            let t = f64::from(i) / f64::from(RATE.hz());
+            writer.write_sample((t * 220.0 * std::f64::consts::TAU).sin() as f32 * 0.5).expect("write");
+        }
+        writer.finalize().expect("finish the wav");
+        std::fs::write(
+            folder.path().join("library.styx"),
+            "name Sine\narticulations (\n    { id Sus, label Sustain, kind @Sustain, rr 1 }\n)\nzones (\n    { file sine.wav, key_min 0, key_max 127, root_key 60, articulation Sus }\n)\n",
+        )
+        .expect("write the spec");
+        Files { folder }
+    }
+
+    fn state(&self, name: &str) -> Option<String> {
+        let path = |file: &str| self.folder.path().join(file).display().to_string();
+        match name {
+            "nam" => Some(path("amp.nam")),
+            "amp-sim" => Some(serde_json::to_string(&amp_sim::Rig { amp: path("amp.nam"), cab: None }).expect("a rig")),
+            "sampler" => Some(path("library.styx")),
+            "signal" => Some(serde_json::to_string(&registry::one_block("drive")).expect("a chain")),
+            _ => None,
+        }
+    }
+}
+
+// ── the run ─────────────────────────────────────────────────────────────
+
+/// Fill every input of the block that starts at `start`: sound, notes, the timeline.
+fn feed(rig: &mut Rig, start: u64) {
+    rig.clear_inputs(FRAMES);
+    for input in 0..4 {
+        if let Some(sound) = rig.input::<Audio>(input) {
+            for channel in 0..sound.channels() {
+                for (k, sample) in sound.channel_mut(channel).iter_mut().enumerate() {
+                    let n = start as usize + k;
+                    // Bursts (a drum for the trigger and the gate) over a ramp.
+                    let burst = if n % 6_000 < 400 { (-((n % 6_000) as f32) / 60.0).exp() } else { 0.0 };
+                    *sample = burst * if n % 2 == 0 { 0.9 } else { -0.9 } + (((n * 13 + channel * 7) % 97) as f32 / 97.0 - 0.5) * 0.2;
+                }
+            }
+        }
+        if let Some(notes) = rig.input::<Midi>(input) {
+            // A storm: eight notes on, then all of them off, in turn.
+            let on = (start / u64::from(FRAMES)) % 2 == 0;
+            for (k, note) in (36..44_u8).enumerate() {
+                let at = (k as u32 * 29) % FRAMES;
+                let _ = notes.push(if on { MidiEvent::note_on(at, 0, note, 100) } else { MidiEvent::note_off(at, 0, note) });
+            }
+        }
+        if let Some(timeline) = rig.input::<Timeline>(input) {
+            // The tempo moves every 40 blocks, and once in the middle of one.
+            let bpm = |block: u64| if (block / 40) % 2 == 0 { 120.0 } else { 93.0 };
+            let block = start / u64::from(FRAMES);
+            let event = |offset: u32, bpm: f64| TimelineEvent {
+                offset,
+                position: Samples(start as i64 + i64::from(offset)),
+                playing: true,
+                bpm,
+                metronome: false,
+            };
+            timeline.push(event(0, bpm(block)));
+            if block % 40 == 39 {
+                timeline.push(event(FRAMES / 2, bpm(block + 1)));
+            }
+        }
+    }
+}
+
+/// Sweep `name`: `None` when nothing allocated on this thread, else the call site.
+fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
+    let parameters = parameters_of(name)?;
+    let lists = sweep(parameters.as_deref());
+    let slot = Slot {
+        state: files.state(name),
+        ..Slot::new(SlotId(1), EffectId::new(format!("fts:{name}")), name)
+    };
+    let making = Making {
+        rate: RATE,
+        max_frames: FRAMES,
+    };
+    let made = registry::make(&slot, None, making).map_err(|why| format!("{name}: not made: {why:?}"))?;
+    let (count, started) = (lists.len(), std::time::Instant::now());
+    let mut processor = made.processor;
+    let set = made.parameters;
+    let blocks = Arc::new(AtomicU64::new(0));
+    let done = Arc::new(AtomicBool::new(false));
+    let control = {
+        let (blocks, done) = (blocks.clone(), done.clone());
+        thread::spawn(move || {
+            // Paced: each list is heard for a block at least.
+            for list in &lists {
+                set(list);
+                let seen = blocks.load(Ordering::Acquire);
+                while blocks.load(Ordering::Acquire) < seen + 2 && !done.load(Ordering::Relaxed) {
+                    thread::yield_now();
+                }
+            }
+            // As fast as it can.
+            for list in lists.iter().rev() {
+                set(list);
+            }
+            set(&[]);
+            done.store(true, Ordering::Release);
+        })
+    };
+    let mut rig = Rig::new(&*processor, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    let mut found = None;
+    while !done.load(Ordering::Acquire) {
+        feed(&mut rig, block.start);
+        if let Some(trace) = watched(|| rig.run(&mut *processor, &block)) {
+            found = Some(ours(trace));
+            done.store(true, Ordering::Release);
+        }
+        block = block.next();
+        blocks.fetch_add(1, Ordering::Release);
+    }
+    control.join().map_err(|_| format!("{name}: the control thread panicked"))?;
+    eprintln!("{name}: {count} lists, {} blocks, {:.1} s", block.start / u64::from(FRAMES), started.elapsed().as_secs_f64());
+    Ok(found)
+}
+
+#[test]
+fn no_built_in_allocates_or_frees_on_the_audio_thread_while_every_parameter_moves_under_load() {
+    let rounds: usize = std::env::var("NO_ALLOCATION_ROUNDS").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
+    let stop = Arc::new(AtomicBool::new(false));
+    let cores = thread::available_parallelism().map_or(4, usize::from);
+    let load: Vec<_> = (0..cores)
+        .map(|_| {
+            let stop = stop.clone();
+            thread::spawn(move || {
+                let mut x = 1_u64;
+                while !stop.load(Ordering::Relaxed) {
+                    x = std::hint::black_box(x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1));
+                }
+            })
+        })
+        .collect();
+    let files = Files::new();
+    let mut failures = Vec::new();
+    let mut not_swept = Vec::new();
+    for round in 0..rounds {
+        for name in registry::built_ins() {
+            if name == "mic-modeling" && std::env::var_os("NO_ALLOCATION_SLOW").is_none() {
+                if round == 0 {
+                    not_swept.push("mic-modeling: its models load on every change (NO_ALLOCATION_SLOW=1 sweeps it)".into());
+                }
+                continue;
+            }
+            if failures.iter().any(|(failed, _): &(String, String)| failed == name) {
+                continue;
+            }
+            match sweep_one(name, &files) {
+                Ok(None) => {}
+                Ok(Some(site)) => failures.push((name.to_string(), format!("round {round}:\n      {site}"))),
+                Err(why) if round == 0 && why.contains("not made") && name == "mic-modeling" => not_swept.push(why),
+                Err(why) if why.contains("not made") && name == "mic-modeling" => {}
+                Err(why) => failures.push((name.to_string(), why)),
+            }
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    for spinner in load {
+        spinner.join().unwrap();
+    }
+    for why in &not_swept {
+        eprintln!("not swept: {why}");
+    }
+    let report: Vec<String> = failures.iter().map(|(name, site)| format!("{name}: {site}")).collect();
+    assert!(failures.is_empty(), "allocated or freed on the audio thread:\n{}", report.join("\n"));
+    eprintln!("clean: {rounds} round(s) of every built-in under load");
+}

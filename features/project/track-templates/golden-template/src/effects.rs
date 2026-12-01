@@ -68,6 +68,11 @@ pub const TABLE: &[Mapping] = &[
         id: "fts:pitch",
         parameters: pitch::parameters,
     },
+    Mapping {
+        old: "FTS Unison",
+        id: "fts:unison",
+        parameters: unison::parameters,
+    },
     // Old Studio's dual-capsule mic, set up with nothing set: the rewrite's
     // mic modeling, which plays once its models are installed.
     Mapping {
@@ -78,23 +83,14 @@ pub const TABLE: &[Mapping] = &[
 ];
 
 /// Settings whose name differs: (plug-in, old name, the rewrite's name).
-pub const RENAMED: &[(&str, &str, &str)] = &[
-    // The rewrite's gate calls its range Reduction (`gate::REDUCTION`).
-    ("FTS Gate", "Range", "Reduction"),
-];
+pub const RENAMED: &[(&str, &str, &str)] = &[];
 
 /// Settings the rewrite's effect has no parameter for, and why:
 /// (plug-in, old name, why).
-pub const NOT_IN_THE_REWRITE: &[(&str, &str, &str)] = &[
-    (
-        "FTS Gate",
-        "Key",
-        "the rewrite's gate (gate::parameters: Threshold, Reduction, Length, Mode, Debleed, Ghost, Output) has no key input: it can't be keyed by the trigger",
-    ),
-    ("FTS Gate", "Attack", "the rewrite's gate has no attack (its envelope is Length and Mode)"),
-    ("FTS Gate", "Hold", "the rewrite's gate has no hold"),
-    ("FTS Gate", "Release", "the rewrite's gate has no release (its envelope is Length and Mode)"),
-];
+// The gate's Key, Attack, Hold and Release were here until the gate took
+// its Classic style and a key input (`gate::id`): every setting the
+// template makes now has its parameter.
+pub const NOT_IN_THE_REWRITE: &[(&str, &str, &str)] = &[];
 
 /// What mapping one effect gives: the slot, and the settings it couldn't
 /// carry, each with why.

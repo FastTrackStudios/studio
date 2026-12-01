@@ -24,6 +24,7 @@
 
 #![deny(clippy::disallowed_methods)]
 
+pub mod classic;
 pub mod engine;
 pub mod filter;
 

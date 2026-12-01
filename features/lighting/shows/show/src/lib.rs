@@ -26,6 +26,29 @@
 //! (HTP) and everything else the latest (LTP); over the playbacks, the
 //! programmer's layers in [`Layer`] order. Values are merged in attribute
 //! space before DMX is made; DMX itself is LTP (`foundation/dmx`).
+//!
+//! **Hand and timeline** (the old player's rule, kept): a cue list plays two
+//! ways at once. The transport's way runs on the **timeline**: each cue
+//! with a place is taken when the playhead reaches it, a seek lands as if
+//! played there, and stopped, it holds. The hand's way (GO, back, go to,
+//! pause, resume) runs on **wall time**: its fades and effects go on while
+//! the transport stands still. The hand take is a second `Song` playback
+//! stacked above the transport's, so the stack above decides: it takes over
+//! what it sets (LTP), the dimmer is the higher of the two (HTP), and what it
+//! doesn't set is the timeline's. The first GO takes the cue after the one
+//! the timeline is on; letting go of the take shows the timeline again.
+//!
+//! **A place on the timeline** has one state: the show as played from the
+//! start to there. A positioned cue lands when the playhead reaches it (its
+//! fade arrived: the old player's `seek` landed every fade, playing or
+//! jumping, and that is kept); a seek shows that same state; a hit fires at
+//! its own place and has decayed by any later one (the old player fired the
+//! landed cue's one-shots again at the moment of a seek, which made a hit's
+//! timing depend on how the playhead got there: not kept). Stopped, the
+//! timeline holds: the old player's clock was set from the song every
+//! frame, its fades were landed and its follows undone by the next seek, so
+//! nothing on the timeline moved while stopped; what does move then is a
+//! hand take, on wall time.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -45,7 +68,7 @@ use fixture::Attribute;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use document::{Cue, CueId, CueList, CueListId, EffectPart, Finding, Json, ListRestart, Part, Severity, ShowDocument};
+pub use document::{Cue, CueId, CueList, CueListId, EffectPart, Finding, Json, Library, ListRestart, Part, Severity, ShowDocument};
 pub use store::StoreMode;
 pub use time::{Bars, Position};
 pub use timing::{
@@ -194,6 +217,8 @@ pub enum ShowAction {
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum ShowError {
+    #[error("every effect, bundle, look and trick in a library has a name")]
+    UnnamedInLibrary,
     #[error("there's no cue list {}", list.0)]
     NoSuchList { list: CueListId },
     #[error("there's already a cue list {}", list.0)]
@@ -247,6 +272,7 @@ impl ShowDocument {
             profile,
             venue,
             lists: Vec::new(),
+            library: Library::default(),
         };
         for mut list in lists {
             if show.list(list.id).is_some() {
@@ -265,6 +291,19 @@ impl ShowDocument {
     }
 
     /// The show after `action`, or why it's refused.
+    /// The show carrying `library` (the profile's playable part) from now
+    /// on, or why it's refused: an entry with no name. The rule of the
+    /// `SetLibrary` action `features/lighting/WIRING.md` asks for.
+    pub fn set_library(&self, library: &Library) -> Result<ShowDocument, ShowError> {
+        let names = library.effects.keys().chain(library.bundles.keys()).chain(library.looks.keys()).chain(library.tricks.keys());
+        if names.into_iter().any(|name| name.trim().is_empty()) {
+            return Err(ShowError::UnnamedInLibrary);
+        }
+        let mut next = self.clone();
+        next.library.clone_from(library);
+        Ok(next)
+    }
+
     pub fn apply(&self, action: &ShowAction) -> Result<ShowDocument, ShowError> {
         let mut next = self.clone();
         match action {

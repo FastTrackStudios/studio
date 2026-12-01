@@ -117,7 +117,13 @@ impl RoomChamber {
         chamber
     }
 
-    fn make_fdn(sample_rate: f64, size: f64, offset: bool) -> Fdn {
+    /// The engine's size for the `size` parameter.
+    fn size_for(size: f64) -> f64 {
+        size.mul_add(0.5, 0.05)
+    }
+
+    /// The networks' line lengths at `size`.
+    fn delays(sample_rate: f64, size: f64, offset: bool) -> [usize; 8] {
         // Prime-ish delays, roughly half a hall's. The originals (251..811,
         // then scaled down again by a 0.25 default size) gave so few, so
         // widely-spaced modes that any long tail rang on individual ones —
@@ -130,11 +136,22 @@ impl RoomChamber {
             [787, 967, 1153, 1373, 1607, 1861, 2129, 2411]
         };
         let scale = sample_rate / 48000.0 * size.max(0.05);
-        let delays: Vec<usize> = base.iter().map(|&d| num::f64_to_index(f64::from(d) * scale).max(4)).collect();
-        let mut fdn = Fdn::new(&delays, MixMatrix::Householder);
+        base.map(|d| num::f64_to_index(f64::from(d) * scale).max(4))
+    }
+
+    /// A network at `size`, its lines long enough for the largest size
+    /// (`size` 1), so a size is set in place ([`Self::resize_fdns`]).
+    fn make_fdn(sample_rate: f64, size: f64, offset: bool) -> Fdn {
+        let capacity = Self::delays(sample_rate, Self::size_for(1.0), offset);
+        let mut fdn = Fdn::with_capacity(&Self::delays(sample_rate, size, offset), &capacity, MixMatrix::Householder);
+        Self::tune(&mut fdn, sample_rate);
+        fdn
+    }
+
+    /// What a network starts with.
+    fn tune(fdn: &mut Fdn, sample_rate: f64) {
         fdn.set_decay(0.65);
         fdn.set_damping(10000.0, sample_rate); // Hard surfaces — less damping
-        fdn
     }
 
     fn setup_er_taps(&mut self, size: f64) {
@@ -184,9 +201,18 @@ impl RoomChamber {
         }
     }
 
-    fn rebuild_fdns(&mut self) {
-        self.fdn_l = Self::make_fdn(self.sample_rate, self.size, false);
-        self.fdn_r = Self::make_fdn(self.sample_rate, self.size, true);
+    /// Both networks at `self.size`, in place: they keep ringing, each
+    /// line reading back its new length. Allocation-free for every size
+    /// the parameter reaches; past it (a `size` above 1), made anew.
+    fn resize_fdns(&mut self) {
+        let sample_rate = self.sample_rate;
+        for (fdn, offset) in [(&mut self.fdn_l, false), (&mut self.fdn_r, true)] {
+            if fdn.resize(&Self::delays(sample_rate, self.size, offset)) {
+                Self::tune(fdn, sample_rate);
+            } else {
+                *fdn = Self::make_fdn(sample_rate, self.size, offset);
+            }
+        }
     }
 }
 
@@ -251,10 +277,10 @@ impl ReverbAlgorithm for RoomChamber {
 
     fn set_params(&mut self, params: &AlgorithmParams) {
         // Size — chamber is small: closet to small room
-        let new_size = params.size.mul_add(0.5, 0.05); // 0.05x to 0.55x
+        let new_size = Self::size_for(params.size); // 0.05x to 0.55x
         if (new_size - self.size).abs() > 0.005 {
             self.size = new_size;
-            self.rebuild_fdns();
+            self.resize_fdns();
             self.setup_er_taps(new_size);
             self.setup_mod_allpass(params.modulation);
         }

@@ -24,9 +24,10 @@ video.workspace = true
 # Which track holds the click as MIDI: a MIDI item whose role is the click.
 midi-item.workspace = true
 midi-conventions.workspace = true
+# Sends: what each taps and where it goes.
+routing.workspace = true
 
 [dev-dependencies]
-routing.workspace = true
 item.workspace = true
 # The timeline port, for checking a described graph's ports.
 transport.workspace = true

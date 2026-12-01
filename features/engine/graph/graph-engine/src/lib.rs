@@ -25,12 +25,14 @@
 //! The graph knows no media kind. A port's buffer is made, cleared, merged
 //! and delayed through the [`processor::Kind`] the processor declared.
 
+mod audio_line;
 mod compile;
 mod outlet;
 
 use std::collections::{BTreeMap, HashMap};
 
 use architect::rt::{self, BlockRecorder, BlockStats, Meter};
+use audio::Audio;
 use graph::{Description, GraphError, NodeId, TooLong};
 use processor::{DelayLine, Direction, Format, Inputs, Kind, Media, Outputs, Port, PortBuffer, Processor};
 use telemetry::metric;
@@ -68,6 +70,8 @@ pub fn graph(format: Format, capacity: usize) -> (GraphController, GraphProcesso
         free: (0..capacity as u32).rev().collect(),
         generations: vec![0; capacity],
         running: HashMap::new(),
+        placed: HashMap::new(),
+        regranted: Vec::new(),
         order: Vec::new(),
         latency: 0,
         updates,
@@ -122,6 +126,16 @@ struct Link {
     /// Where the same delayed connection was in the schedule this one
     /// replaces, so what's in flight in its delay carries over.
     carry: Option<(usize, usize)>,
+    /// The same connection at another delay: what its line still holds is
+    /// moved into this one, so the path jumps by the difference and no more.
+    transfer: Option<(usize, usize)>,
+    /// A sound connection's delay, in place of `delay`: one that changes
+    /// fades as the old engine's did ([`audio_line`]), never a cut.
+    audio: Option<audio_line::AudioLine>,
+    /// Whether it has run a block: a change fades only on a connection
+    /// that has played (one the graph hasn't run since starts at its delay,
+    /// as the old engine's primed render did).
+    ran: bool,
 }
 
 struct Delayed {
@@ -137,6 +151,10 @@ struct Update {
     removals: Vec<(usize, Option<Node>)>,
     inserts: Vec<(usize, Option<Node>)>,
     schedule: Schedule,
+    /// The latency compensated for each processor from this update's first
+    /// block, by slot: every processor added, and every one whose latency
+    /// changed ([`GraphController::set_latency`]).
+    grants: Vec<(usize, u32)>,
 }
 
 // ── the control side ────────────────────────────────────────────────────
@@ -171,6 +189,10 @@ pub struct GraphController {
     generations: Vec<u32>,
     /// The delayed connections in the schedule last sent, and where.
     running: HashMap<(Edge, u32), (usize, usize)>,
+    /// Each connection's place and delay in the running schedule.
+    placed: HashMap<Edge, (usize, usize, u32)>,
+    /// Processors whose latency changed since the last commit.
+    regranted: Vec<NodeId>,
     order: Vec<NodeId>,
     latency: u32,
     updates: rtrb::Producer<Box<Update>>,
@@ -239,6 +261,26 @@ impl GraphController {
     }
 
     /// Remove a processor and its connections. It stops at the next commit.
+    /// Processor `id`'s latency is now `frames` (its controller said so).
+    /// The next [`commit`](Self::commit) compensates it: from the block that
+    /// commit takes effect, the processor is told ([`Processor::compensate`])
+    /// and every path around it is delayed to match, on the same frame.
+    pub fn set_latency(&mut self, id: NodeId, frames: u32) -> Result<(), GraphError> {
+        let info = self.nodes.get_mut(&id).ok_or(GraphError::UnknownNode(id))?;
+        if info.latency != frames {
+            info.latency = frames;
+            if !self.regranted.contains(&id) {
+                self.regranted.push(id);
+            }
+        }
+        Ok(())
+    }
+
+    /// The latency the graph compensates for processor `id`.
+    pub fn latency_of(&self, id: NodeId) -> Option<u32> {
+        self.nodes.get(&id).map(|info| info.latency)
+    }
+
     pub fn remove(&mut self, id: NodeId) -> Result<(), GraphError> {
         self.nodes.remove(&id).ok_or(GraphError::UnknownNode(id))?;
         self.edges.retain(|edge| edge.from != id && edge.to != id);
@@ -322,12 +364,41 @@ impl GraphController {
         let plan = compile::plan(&nodes, &pairs);
 
         let mut running = HashMap::new();
+        let mut placed = HashMap::new();
         let mut steps = Vec::with_capacity(plan.order.len());
         for (s, id) in plan.order.iter().enumerate() {
             let mut links = Vec::new();
             for (n, edge) in self.edges.iter().enumerate().filter(|(_, edge)| edge.to == *id) {
                 let delay = plan.delays.get(n).copied().unwrap_or(0);
                 let kind = self.kind(edge);
+                placed.insert(*edge, (s, links.len(), delay));
+                let before = self.placed.get(edge).copied();
+                // Sound: a line that changes its delay without a click.
+                let was = before.map(|(_, _, was)| was);
+                if kind == Some(processor::Kind::of::<Audio>()) && (delay > 0 || was.is_some_and(|was| was != delay)) {
+                    if delay > 0 {
+                        running.insert((*edge, delay), (s, links.len()));
+                    }
+                    let carry = self.running.get(&(*edge, delay)).copied().filter(|_| was == Some(delay));
+                    let (line, transfer) = match was {
+                        Some(was) if was != delay => (
+                            audio_line::AudioLine::changing(was, delay, &self.format),
+                            before.map(|(at, link, _)| (at, link)),
+                        ),
+                        _ => (audio_line::AudioLine::new(delay, &self.format), None),
+                    };
+                    links.push(Link {
+                        from: edge.from.slot() as usize,
+                        output: edge.output,
+                        input: edge.input,
+                        delay: None,
+                        carry,
+                        transfer,
+                        audio: Some(line),
+                        ran: false,
+                    });
+                    continue;
+                }
                 let (delayed, carry) = match (delay, kind) {
                     (1.., Some(kind)) => {
                         running.insert((*edge, delay), (s, links.len()));
@@ -339,12 +410,21 @@ impl GraphController {
                     }
                     _ => (None, None),
                 };
+                // The same connection, delayed differently before: carry
+                // what its old line holds into this one.
+                let transfer = match (carry, before) {
+                    (None, Some((at, link, was))) if was > 0 && was != delay && delayed.is_some() => Some((at, link)),
+                    _ => None,
+                };
                 links.push(Link {
                     from: edge.from.slot() as usize,
                     output: edge.output,
                     input: edge.input,
                     delay: delayed,
                     carry,
+                    transfer,
+                    audio: None,
+                    ran: false,
                 });
             }
             steps.push(Step {
@@ -353,19 +433,26 @@ impl GraphController {
             });
         }
 
+        let inserts: Vec<(usize, Option<Node>)> = self.staged.drain(..).map(|node| (node.id.slot() as usize, Some(node))).collect();
+        let granted = inserts.iter().filter_map(|(_, node)| node.as_ref().map(|node| node.id)).chain(self.regranted.drain(..));
+        let grants = granted
+            .filter_map(|id| self.nodes.get(&id).map(|info| (id.slot() as usize, info.latency)))
+            .collect();
         let update = Box::new(Update {
             removals: self.removed.iter().map(|id| (id.slot() as usize, None)).collect(),
-            inserts: self.staged.drain(..).map(|node| (node.id.slot() as usize, Some(node))).collect(),
+            inserts,
             schedule: Schedule {
                 steps,
                 latency: plan.latency,
             },
+            grants,
         });
         if self.updates.push(update).is_err() {
             unreachable!("fewer than CHANGES_IN_FLIGHT are in flight (reserved above), so the queue has room");
         }
         self.free.extend(self.removed.drain(..).map(|id| id.slot()));
         self.running = running;
+        self.placed = placed;
         self.order = plan.order;
         self.latency = plan.latency;
         Ok(())
@@ -520,9 +607,10 @@ impl GraphProcessor {
         let slots = &mut self.slots;
         let schedule = &mut self.schedule;
         let (updates, returns, applied) = (&mut self.updates, &mut self.returns, &mut self.applied);
+        let max_frames = self.max_frames;
         self.thread.time(budget, || {
             while let Ok(update) = updates.pop() {
-                apply(slots, schedule, update, returns);
+                apply(slots, schedule, update, returns, max_frames);
                 *applied += 1;
             }
             for step in &mut schedule.steps {
@@ -573,7 +661,7 @@ impl GraphProcessor {
 /// Take one change in: swap the removed processors out and the new ones in,
 /// swap the schedule, carry over what's in flight in unchanged delays, and
 /// send the box back holding everything replaced.
-fn apply(slots: &mut [Option<Node>], schedule: &mut Schedule, mut update: Box<Update>, returns: &mut rt::GiveBack<Box<Update>>) {
+fn apply(slots: &mut [Option<Node>], schedule: &mut Schedule, mut update: Box<Update>, returns: &mut rt::GiveBack<Box<Update>>, max_frames: u32) {
     for (slot, held) in update.removals.iter_mut().chain(update.inserts.iter_mut()) {
         if let Some(place) = slots.get_mut(*slot) {
             std::mem::swap(place, held);
@@ -586,6 +674,35 @@ fn apply(slots: &mut [Option<Node>], schedule: &mut Schedule, mut update: Box<Up
             && let Some(previous) = old.steps.get_mut(s).and_then(|step| step.links.get_mut(l))
         {
             std::mem::swap(&mut link.delay, &mut previous.delay);
+            std::mem::swap(&mut link.audio, &mut previous.audio);
+            link.ran = previous.ran;
+        } else if let Some((s, l)) = link.transfer
+            && let Some(next) = link.audio.as_mut()
+        {
+            match old.steps.get(s).and_then(|step| step.links.get(l)) {
+                // It played: its sound changes over, faded.
+                Some(previous) if previous.ran => {
+                    if let Some(line) = &previous.audio {
+                        next.take_over(line);
+                    }
+                    link.ran = true;
+                }
+                // Never played: nothing to fade from.
+                _ => next.settle(),
+            }
+        } else if let Some((s, l)) = link.transfer
+            && let Some(Some(previous)) = old.steps.get_mut(s).and_then(|step| step.links.get_mut(l)).map(|link| link.delay.as_mut())
+            && let Some(next) = link.delay.as_mut()
+        {
+            transfer(previous, next, max_frames);
+        }
+    }
+    // Every processor whose compensation changed hears it before this
+    // block, so it moves on the same frame as the paths around it.
+    for (slot, frames) in &update.grants {
+        if let Some(Some(node)) = slots.get_mut(*slot) {
+            node.processor.compensate(*frames);
+            node.recorder.set_latency(*frames);
         }
     }
     // The queue back has room for every change in flight.
@@ -594,6 +711,23 @@ fn apply(slots: &mut [Option<Node>], schedule: &mut Schedule, mut update: Box<Up
 
 /// One processor's turn: fill its inputs from what feeds them, empty its
 /// outputs, and time one `process` call.
+/// Move what `from`'s line still holds into `into`'s, in blocks of up to
+/// `max_frames`: `from` is played out with nothing behind it and `into` is
+/// fed what comes out, its own output dropped. A line that got longer by Δ
+/// then plays Δ frames of silence before the held sound; one that got
+/// shorter drops the first Δ frames of it. Real-time safe: two lines and
+/// their scratch buffers, made on the control side.
+fn transfer(from: &mut Delayed, into: &mut Delayed, max_frames: u32) {
+    let mut left = from.line.frames();
+    while left > 0 {
+        let frames = left.min(max_frames.max(1));
+        from.scratch.clear(frames);
+        from.line.apply(&mut from.scratch, frames);
+        into.line.apply(&mut from.scratch, frames);
+        left -= frames;
+    }
+}
+
 fn run(slots: &mut [Option<Node>], step: &mut Step, block: &Block, budget: u64) {
     let frames = block.frames;
     if let Some(Some(node)) = slots.get_mut(step.slot) {
@@ -607,6 +741,11 @@ fn run(slots: &mut [Option<Node>], step: &mut Step, block: &Block, budget: u64) 
         let (Some(source), Some(input)) = (from.outputs.get(link.output), to.inputs.get_mut(link.input)) else {
             continue;
         };
+        link.ran = true;
+        if let Some(line) = &mut link.audio {
+            input.merge_from(line.run(source, frames), frames);
+            continue;
+        }
         match &mut link.delay {
             None => input.merge_from(source, frames),
             Some(Delayed { line, scratch }) => {

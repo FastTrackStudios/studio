@@ -60,13 +60,23 @@ pub struct FixtureInfo {
 pub struct Rig {
     fixtures: Vec<FixtureInfo>,
     by_chan: HashMap<ChanId, usize>,
+    /// Each fixture's `manufacturer model`, trimmed, made once.
+    labels: Vec<String>,
 }
 
 impl Rig {
     #[must_use]
     pub fn new(fixtures: Vec<FixtureInfo>) -> Self {
         let by_chan = fixtures.iter().enumerate().map(|(i, f)| (f.chan, i)).collect();
-        Self { fixtures, by_chan }
+        let labels = fixtures.iter().map(|f| format!("{} {}", f.manufacturer, f.model).trim().to_string()).collect();
+        Self { fixtures, by_chan, labels }
+    }
+
+    /// `manufacturer model` of a fixture (trimmed): what a colour preset's
+    /// scope and a per-model focus are keyed by. Made once, borrowed.
+    #[must_use]
+    pub fn label(&self, chan: ChanId) -> Option<&str> {
+        self.by_chan.get(&chan).and_then(|&i| self.labels.get(i)).map(String::as_str)
     }
 
     #[must_use]

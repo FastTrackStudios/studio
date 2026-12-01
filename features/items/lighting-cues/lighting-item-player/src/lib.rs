@@ -1,15 +1,18 @@
-//! Plays one track's lighting items, to the DMX frame.
+//! Plays one track's lighting items, to the DMX frame, **evaluated live**.
 //!
-//! A controller/processor pair, as `midi-item-player` is. The **controller**
+//! Three parts, as the cue player's (`show_cook::tick`): the **controller**
 //! follows the project: given a track's lighting items and the song (its
-//! tempo map, as a value), it cooks them on the control side
-//! (`show_cook::items`): at every DMX frame of the timeline, what each clip
-//! contributes (`lighting_item::LightingItem::contributions`, the function
-//! the view draws from too) is played through the show's cue engine and
-//! encoded to bytes. The **processor** follows the transport's `timeline`
-//! and writes each frame's changes on the frame it starts on
-//! (`show_cook::Player`). It never reads the document and never
-//! allocates, frees, locks or waits.
+//! tempo map, as a value), it builds them on the control side
+//! ([`ItemLights`]: every clip's content taken and prepared, an arena for a
+//! frame's working memory). The **lighting tick** evaluates each DMX frame
+//! just before it's due by the audio clock: what each clip contributes at
+//! that time (`lighting_item::LightingItem::visit`, the walk the view's
+//! `contributions` is made of), through the show's cue engine, encoded,
+//! allocating nothing. It runs on a thread of its own, or inside the
+//! processor for an offline render ([`LightingSource::offline`]). The
+//! **processor** follows the transport's `timeline` and writes each frame's
+//! changes on the sample it starts on. It never reads the document and
+//! never allocates, frees, locks or waits.
 //!
 //! What items play against besides themselves (the patch, fixture types,
 //! groups, the profile's effects, the show's cue lists) isn't in
@@ -17,38 +20,104 @@
 //! [`LightingSource`] and sets it before players follow.
 //!
 //! A track's player sends every patched universe: at rest where none of its
-//! items play. Two tracks of lighting items both send, and the outlet's
-//! rule (latest takes precedence) decides; one lighting track is the case
-//! this is built for.
+//! items play.
 
-use std::sync::{Arc, PoisonError, RwLock};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, PoisonError, RwLock, Weak},
+};
 
 use dmx::Dmx;
 use item::{Item, ItemPlayer, KindPlayer, Song};
 use processor::{Inputs, Outputs, Port, Processor};
-use show_cook::items::{ItemsCook, Lists, cook_items, lists};
-use show_cook::{Player, Schedule, Stage};
+use show_cook::Stage;
+use show_cook::items::{Lists, lists};
+use show_cook::live_items::{ItemLights, PlayingItems};
+use show_cook::tick::{self, Control, Running, Stamp, Tick};
+use std::sync::atomic::Ordering;
+use tempo_map::TempoMap;
 use time::{Block, SampleRate};
+use track::TrackId;
 use transport::Timeline;
 
 /// The lighting items of one track, played.
-#[architect::processor(name = "lighting items")]
-pub struct LightingItemPlayer {
-    /// What to play: cooked and published by the controller.
-    #[value]
-    #[init(Schedule::default())]
-    schedule: Schedule,
-    #[init(Player::new())]
-    player: Player,
-    /// The DMX frame last shown, counted on the timeline.
-    #[measure]
-    pub frame: u64,
-    /// DMX events that found no room in a block, ever (sent a block late).
-    #[measure]
-    pub late: u64,
+pub struct LightingItemPlayer;
+
+/// The control side's handle: hands builds to the tick.
+pub struct LightingItemPlayerController {
+    control: Control<ItemLights>,
+    _running: Option<Running>,
+}
+
+/// The real-time side.
+pub struct LightingItemPlayerProcessor {
+    stamp: Stamp,
+    inline: Option<Tick<ItemLights>>,
 }
 
 const PORTS: &[Port] = &[Port::input::<Timeline>(show_player::TIMELINE), Port::output::<Dmx>(show_player::DMX)];
+
+/// The engine rate and DMX rate a player assumes until it's handed items.
+const START: (u32, u32) = (48_000, show_player::DEFAULT_RATE_HZ);
+
+impl LightingItemPlayer {
+    /// A player playing nothing until it's handed items, its lighting tick
+    /// on a thread of its own.
+    #[must_use]
+    pub fn new() -> (LightingItemPlayerController, LightingItemPlayerProcessor) {
+        let (control, tick, stamp) = tick::link(START.0, START.1);
+        let controller = LightingItemPlayerController {
+            control,
+            _running: Some(tick::spawn(tick)),
+        };
+        (controller, LightingItemPlayerProcessor { stamp, inline: None })
+    }
+
+    /// A player whose tick runs inside the processor before each block
+    /// reads: an offline render, the same frames every time.
+    #[must_use]
+    pub fn offline() -> (LightingItemPlayerController, LightingItemPlayerProcessor) {
+        let (control, tick, stamp) = tick::link(START.0, START.1);
+        let controller = LightingItemPlayerController { control, _running: None };
+        (controller, LightingItemPlayerProcessor { stamp, inline: Some(tick) })
+    }
+
+    /// A player whose tick the caller steps (a test).
+    #[must_use]
+    pub fn by_hand() -> (LightingItemPlayerController, LightingItemPlayerProcessor, Tick<ItemLights>) {
+        let (control, tick, stamp) = tick::link(START.0, START.1);
+        let controller = LightingItemPlayerController { control, _running: None };
+        (controller, LightingItemPlayerProcessor { stamp, inline: None }, tick)
+    }
+}
+
+impl LightingItemPlayerController {
+    /// Hand `lights` to the tick: in from the next frame it evaluates.
+    ///
+    /// # Errors
+    /// `lights` itself, when the tick hasn't taken the builds before it.
+    pub fn publish(&mut self, lights: ItemLights) -> Result<(), ItemLights> {
+        self.control.publish(lights)
+    }
+
+    /// The timeline frame last shown.
+    #[must_use]
+    pub fn frame(&self) -> u64 {
+        self.control.shown()
+    }
+
+    /// DMX events that found no room in a block, ever (sent a block late).
+    #[must_use]
+    pub fn late(&self) -> u64 {
+        self.control.shared().dropped.load(Ordering::Relaxed)
+    }
+
+    /// Frames not evaluated by the time they were due, ever.
+    #[must_use]
+    pub fn missed(&self) -> u64 {
+        self.control.shared().missed.load(Ordering::Relaxed)
+    }
+}
 
 impl Processor for LightingItemPlayerProcessor {
     fn name(&self) -> &'static str {
@@ -64,39 +133,126 @@ impl Processor for LightingItemPlayerProcessor {
         let (Some(timeline), Some(out)) = (inputs.get::<Timeline>(0), outputs.get_mut::<Dmx>(0)) else {
             return;
         };
-        let changed = self.schedule.updated();
-        let schedule: &Schedule = self.schedule.read();
-        self.player.block(schedule, changed, timeline, block.frames, out);
-        if let Some(frame) = self.player.shown() {
-            self.frame.set(frame);
-        }
-        self.late.set(self.player.dropped);
+        let inline = self.inline.as_mut().map(|tick| tick as &mut dyn tick::Step);
+        self.stamp.block(block, timeline, out, inline);
     }
 }
 
 /// What lighting items play against: the stage and the show's cue lists.
 #[derive(Debug, Default)]
 pub struct Lighting {
-    pub stage: Stage,
-    pub lists: Lists,
+    pub stage: Arc<Stage>,
+    pub lists: Arc<Lists>,
 }
 
-/// Where every lighting player finds what items play against; the
-/// assembly sets it from the project. Cheap to clone.
+/// Where every lighting player finds what items play against, and where
+/// the players of all tracks meet: the assembly sets it from the project.
+/// Cheap to clone.
+///
+/// **Several lighting tracks** play as one show: the player of the
+/// lowest-numbered track holding lighting items (the leader) plays every
+/// track's items together, so their clips stack by the item rule (by
+/// priority, then tracks top to bottom as lanes are: a later one on top, a
+/// dimmer the higher within one priority), and the other players send
+/// nothing (they don't bring down what the leader sends).
 #[derive(Clone, Default)]
-pub struct LightingSource(Arc<RwLock<Arc<Lighting>>>);
+pub struct LightingSource {
+    lighting: Arc<RwLock<Arc<Lighting>>>,
+    shared: Arc<Mutex<Shared>>,
+    /// Players made from here evaluate inside their processor (an offline
+    /// render) instead of on a thread.
+    offline: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    /// Every track's lighting items, as each player last followed them.
+    items: BTreeMap<TrackId, Vec<Item>>,
+    tempo: Option<TempoMap>,
+    players: Vec<Weak<Core>>,
+}
 
 impl LightingSource {
+    /// A source whose players evaluate inside their processors, before each
+    /// block reads: for an engine that renders offline.
+    #[must_use]
+    pub fn offline() -> LightingSource {
+        LightingSource {
+            offline: true,
+            ..LightingSource::default()
+        }
+    }
+
     /// From now on items play against `stage` and `show`'s cue lists.
     pub fn set(&self, stage: Stage, show: &[show::CueList]) {
-        let lighting = Arc::new(Lighting { stage, lists: lists(show) });
-        *self.0.write().unwrap_or_else(PoisonError::into_inner) = lighting;
+        let lighting = Arc::new(Lighting {
+            stage: Arc::new(stage),
+            lists: Arc::new(lists(show)),
+        });
+        *self.lighting.write().unwrap_or_else(PoisonError::into_inner) = lighting;
     }
 
     #[must_use]
     pub fn get(&self) -> Arc<Lighting> {
-        self.0.read().unwrap_or_else(PoisonError::into_inner).clone()
+        self.lighting.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `core` follows `items` (its track's): the leader builds every
+    /// track's items; the rest are silent.
+    fn follow(&self, core: &Arc<Core>, items: &[&Item], tempo: &TempoMap) {
+        let mut shared = self.lock();
+        let mut own = core.track.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(track) = items.first().map(|item| item.track) {
+            *own = Some(track);
+        }
+        if let Some(track) = *own {
+            if items.is_empty() {
+                shared.items.remove(&track);
+            } else {
+                shared.items.insert(track, items.iter().map(|item| (*item).clone()).collect());
+            }
+        }
+        drop(own);
+        shared.tempo = Some(tempo.clone());
+        shared.players.retain(|player| player.strong_count() > 0);
+        let leader = shared.items.keys().next().copied();
+        let all: Vec<Item> = shared.items.values().flatten().cloned().collect();
+        let players: Vec<Arc<Core>> = shared.players.iter().filter_map(Weak::upgrade).collect();
+        let tempo = shared.tempo.clone().unwrap_or_else(|| tempo.clone());
+        drop(shared);
+        let lighting = self.get();
+        for player in players {
+            let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
+            let lights = if track.is_some() && track == leader {
+                ItemLights::build(&PlayingItems {
+                    stage: lighting.stage.clone(),
+                    lists: &lighting.lists,
+                    items: &all,
+                    tempo: &tempo,
+                    rate: player.rate,
+                    hz: player.hz,
+                })
+            } else {
+                ItemLights::silent(lighting.stage.clone(), player.rate, player.hz)
+            };
+            // Refused only when the tick took none of the builds before:
+            // then it isn't running, and there's nothing to play to.
+            let _ = player.controller.lock().unwrap_or_else(PoisonError::into_inner).publish(lights);
+        }
+    }
+}
+
+/// One player's shared part.
+struct Core {
+    controller: Mutex<LightingItemPlayerController>,
+    rate: SampleRate,
+    hz: u32,
+    /// The track it plays, once it has followed an item.
+    track: Mutex<Option<TrackId>>,
 }
 
 /// The lighting kind's player part, registered in the engine's
@@ -119,35 +275,43 @@ impl KindPlayer for LightingItems {
     }
 
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
-        let (controller, processor) = LightingItemPlayer::pair();
-        let follower = Follower {
-            controller,
-            rate: self.rate,
-            hz: self.hz,
-            source: self.source.clone(),
-        };
+        let (controller, processor) = if self.source.offline { LightingItemPlayer::offline() } else { LightingItemPlayer::new() };
+        let follower = Follower::new(controller, self.rate, self.hz, self.source.clone());
         (Box::new(processor), Box::new(follower))
     }
 }
 
-/// Follows one track's lighting items.
+/// Follows one track's lighting items: every change built on the control
+/// side and handed to the tick (by the leader of the tracks; see
+/// [`LightingSource`]).
 pub struct Follower {
-    pub controller: LightingItemPlayerController,
-    pub rate: SampleRate,
-    pub hz: u32,
-    pub source: LightingSource,
+    core: Arc<Core>,
+    source: LightingSource,
+}
+
+impl Follower {
+    #[must_use]
+    pub fn new(controller: LightingItemPlayerController, rate: SampleRate, hz: u32, source: LightingSource) -> Follower {
+        let core = Arc::new(Core {
+            controller: Mutex::new(controller),
+            rate,
+            hz,
+            track: Mutex::new(None),
+        });
+        source.lock().players.push(Arc::downgrade(&core));
+        Follower { core, source }
+    }
+
+    /// The timeline frame last shown, and DMX events sent late, ever.
+    #[must_use]
+    pub fn measures(&self) -> (u64, u64) {
+        let controller = self.core.controller.lock().unwrap_or_else(PoisonError::into_inner);
+        (controller.frame(), controller.late())
+    }
 }
 
 impl ItemPlayer for Follower {
     fn follow(&self, items: &[&Item], song: &Song<'_>) {
-        let lighting = self.source.get();
-        let cook = ItemsCook {
-            stage: &lighting.stage,
-            lists: &lighting.lists,
-            tempo: song.tempo,
-            rate: self.rate,
-            hz: self.hz,
-        };
-        self.controller.set_schedule(cook_items(cook, items));
+        self.source.follow(&self.core, items, song.tempo);
     }
 }

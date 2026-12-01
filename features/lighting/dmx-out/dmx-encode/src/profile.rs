@@ -28,6 +28,8 @@ use light_colour::color::{ColorPreference, ColorSpace, Emitter, Intent, Xyz, emi
 // r[impl color.emitter-solve] - the fixture type's emitter data
 pub struct FixtureEmitters {
     pub channels: Vec<(ColorChannel, Emitter)>,
+    /// The emitters alone, in `channels` order, made once: what the solve reads.
+    emitters: Vec<Emitter>,
 }
 
 /// A typical LED of this colour:
@@ -63,7 +65,8 @@ impl FixtureEmitters {
                 _ => None,
             })
             .collect();
-        (!channels.is_empty()).then_some(Self { channels })
+        let emitters = channels.iter().map(|(_, e)| e.clone()).collect();
+        (!channels.is_empty()).then_some(Self { channels, emitters })
     }
 
     /// Whether solving is worth it: any emitter that is not one of the
@@ -85,6 +88,15 @@ impl FixtureEmitters {
     pub fn solve(&self, intent: &Intent, quality: f32) -> Vec<(ColorChannel, f32)> {
         let levels = solve(intent, &self.emitters(), quality);
         self.channels.iter().zip(levels).map(|((c, _), v)| (*c, v)).collect()
+    }
+
+    /// [`solve`](Self::solve), in a frame's working memory: the same
+    /// levels, nothing else allocated.
+    #[must_use]
+    pub fn solve_in<'a>(&self, intent: &Intent, quality: f32, alloc: light_arena::Alloc<'a>) -> light_arena::List<'a, (ColorChannel, f32)> {
+        let mut levels = [0.0; light_colour::color::MAX_EMITTERS];
+        let n = light_colour::color::solve_into(intent, &self.emitters, quality, &mut levels);
+        alloc.collect(self.channels.iter().zip(&levels[..n]).map(|((c, _), v)| (*c, *v)))
     }
 }
 

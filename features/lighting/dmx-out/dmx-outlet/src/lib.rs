@@ -30,7 +30,7 @@ use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, Clock, ClockRef};
 
 /// The most universes the outlet holds.
-pub const MAX_UNIVERSES: usize = 8;
+pub const MAX_UNIVERSES: usize = dmx::UNIVERSES;
 
 /// Every universe the outlet holds, as the control side reads them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

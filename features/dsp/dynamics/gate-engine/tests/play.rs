@@ -1,7 +1,8 @@
 //! `process`, called by hand: the gate on the engine plays exactly what
-//! dynamics-dsp's drum gate plays called directly, parameter and mode
-//! changes included; its declared latency is what an impulse measures, in
-//! every mode; nothing is allocated on the audio thread while another
+//! dynamics-dsp's drum gate plays called directly in its Drum style, and
+//! its classic gate in its Classic style (the default), parameter and mode
+//! changes included, keyed by its input or by its `key` input; its declared
+//! latency is what an impulse measures, in every mode; nothing is allocated on the audio thread while another
 //! thread changes its parameters; and a slot's list of values is the whole
 //! truth.
 
@@ -15,6 +16,7 @@ use std::{
 
 use audio::Audio;
 use dynamics_dsp::gate::DrumGate;
+use dynamics_dsp::gate::classic::Gate as ClassicGate;
 use gate::{Mode, id};
 use gate_engine::{Gate, GateError, Values};
 use parameters::{Normalized, ParameterId};
@@ -38,8 +40,15 @@ fn input(n: usize, channel: usize) -> f32 {
     if since < 600 { (since as f32 * 0.2).sin() * 0.8 * (1.0 - since as f32 / 600.0) + bleed } else { bleed }
 }
 
+/// The defaults in the Drum style.
+fn drum() -> Values {
+    let mut values = Values::default();
+    values.0[gate::position(id::STYLE).unwrap()] = 1.0;
+    values
+}
+
 fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
-    let (controller, mut gate) = Gate::new(RATE);
+    let (controller, mut gate) = Gate::with_values(drum(), RATE);
     let mut rig = Rig::new(&gate, &FORMAT);
     let mut out = [Vec::new(), Vec::new()];
     let mut block = Block::new(0, FRAMES, RATE);
@@ -66,7 +75,7 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32
 
 /// The same, through dynamics-dsp's gate called directly.
 fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
-    let mut values = Values::default();
+    let mut values = drum();
     let mut gate = DrumGate::new(f64::from(RATE.hz()), 2, gate_engine::settings(&values));
     let parameters = gate::parameters();
     let mut out = [Vec::new(), Vec::new()];
@@ -125,7 +134,7 @@ fn its_declared_latency_is_what_an_impulse_measures_in_every_mode() {
     for mode in Mode::ALL {
         // Wide open: no reduction, so the impulse comes out where the
         // look-ahead puts it.
-        let mut values = Values::default();
+        let mut values = drum();
         values.0[gate::position(id::MODE).unwrap()] = Mode::ALL.iter().position(|m| *m == mode).unwrap() as f64;
         values.0[gate::position(id::REDUCTION).unwrap()] = 0.0;
         let (_, mut gate) = Gate::with_values(values, RATE);
@@ -152,7 +161,7 @@ fn its_declared_latency_is_what_an_impulse_measures_in_every_mode() {
 #[test]
 fn a_parameter_it_doesnt_have_is_refused_by_name_and_number() {
     let (controller, _) = Gate::new(RATE);
-    assert!(matches!(controller.set(&ParameterId::name("hysteresis"), Normalized::new(0.5)), Err(GateError::NoSuchParameter { .. })));
+    assert!(matches!(controller.set(&ParameterId::name("lookahead"), Normalized::new(0.5)), Err(GateError::NoSuchParameter { .. })));
     assert!(controller.set_index(gate::PARAMETER_COUNT as u32, Normalized::new(0.5)).is_err());
     controller.set_index(gate::position(id::LENGTH).unwrap() as u32, Normalized::new(1.0)).unwrap();
     assert_eq!(controller.values().get(id::LENGTH), 2000.0);
@@ -237,4 +246,134 @@ fn no_parameter_of_any_mode_allocates_on_the_audio_thread() {
         }
     }
     assert!(allocated.is_empty(), "{}", allocated.join("\n"));
+}
+
+/// A key: a hit every 6,000 frames, nothing between.
+fn key(n: usize) -> f32 {
+    let since = n % 6_000;
+    if since < 300 { 0.9 } else { 0.0 }
+}
+
+/// The Classic style through the engine: `values`, then `changes`, its key
+/// input fed [`key`] when `keyed`.
+fn classic_through_the_engine(values: Values, blocks: usize, changes: &[(usize, &str, f64)], keyed: bool) -> Vec<f32> {
+    let (controller, mut gate) = Gate::with_values(values, RATE);
+    let mut rig = Rig::new(&gate, &FORMAT);
+    let mut out = Vec::new();
+    let mut block = Block::new(0, FRAMES, RATE);
+    for n in 0..blocks {
+        for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
+            controller.set(&ParameterId::name(*name), Normalized::new(*value)).expect("a gate parameter");
+        }
+        rig.clear_inputs(FRAMES);
+        for channel in 0..2 {
+            for (k, sample) in rig.input::<Audio>(0).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                *sample = input(n * FRAMES as usize + k, channel);
+            }
+            if keyed {
+                for (k, sample) in rig.input::<Audio>(1).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                    *sample = key(n * FRAMES as usize + k);
+                }
+            }
+        }
+        rig.run(&mut gate, &block);
+        out.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
+        block = block.next();
+    }
+    out
+}
+
+/// The same through the classic gate called directly, as the plug-in drove
+/// it: keyed by the frame's loudest channel (the key's, or the input's).
+fn classic_by_hand(mut values: Values, blocks: usize, changes: &[(usize, &str, f64)], keyed: bool) -> Vec<f32> {
+    let mut gate = ClassicGate::new(f64::from(RATE.hz()), gate_engine::config(&values));
+    let parameters = gate::parameters();
+    let mut out = Vec::new();
+    for n in 0..blocks {
+        for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
+            let at = gate::position(name).unwrap();
+            values.0[at] = parameters[at].plain(Normalized::new(*value));
+            gate.set_config(gate_engine::config(&values));
+        }
+        for k in n * FRAMES as usize..(n + 1) * FRAMES as usize {
+            let level = if gate_engine::keyed(&values) {
+                if keyed { key(k).abs() } else { 0.0 }
+            } else {
+                input(k, 0).abs().max(input(k, 1).abs())
+            };
+            let _ = gate.process_sample_keyed(0.0, f64::from(level));
+            out.push(input(k, 0) * gate.gain() as f32);
+        }
+    }
+    out
+}
+
+fn same(engine: &[f32], direct: &[f32]) {
+    if let Some(k) = engine.iter().zip(direct).position(|(a, b)| a.to_bits() != b.to_bits()) {
+        panic!("first difference at frame {k}: {} against {}", engine[k], direct[k]);
+    }
+}
+
+#[test]
+fn the_classic_style_is_the_default_and_plays_the_classic_gate_called_directly() {
+    assert_eq!(gate_engine::style(&Values::default()), gate::Style::Classic);
+    let changes = [
+        (10, id::THRESHOLD, 0.5),
+        (20, id::ATTACK, 0.6),
+        (30, id::HOLD, 0.2),
+        (40, id::RELEASE, 0.3),
+        (50, id::RANGE, 0.25),
+        (60, id::HYSTERESIS, 0.9),
+    ];
+    let engine = classic_through_the_engine(Values::default(), 100, &changes, false);
+    assert!(engine.iter().any(|s| s.abs() > 0.1), "it opened on the hits");
+    same(&engine, &classic_by_hand(Values::default(), 100, &changes, false));
+    // No latency.
+    let (_, gate) = Gate::new(RATE);
+    assert_eq!(gate.latency(), 0);
+}
+
+#[test]
+fn keyed_by_the_sidechain_it_opens_on_the_key_and_stays_shut_without_one() {
+    let mut values = Values::default();
+    values.0[gate::position(id::KEY).unwrap()] = 1.0;
+    let changes = [(40, id::RELEASE, 0.2)];
+    let engine = classic_through_the_engine(values, 100, &changes, true);
+    same(&engine, &classic_by_hand(values, 100, &changes, true));
+    // The key's hits open it: loud while they last.
+    assert!(engine[..300].iter().any(|s| s.abs() > 0.1));
+    // Nothing on the key: shut, the input 90 dB down at most.
+    let shut = classic_through_the_engine(values, 20, &[], false);
+    assert!(shut.iter().all(|s| s.abs() < 1e-4), "{}", shut.iter().fold(0.0_f32, |p, s| p.max(s.abs())));
+}
+
+#[test]
+fn the_drum_style_keyed_by_the_sidechain_plays_the_drum_gate_keyed() {
+    let mut values = drum();
+    values.0[gate::position(id::SIDECHAIN).unwrap()] = 1.0;
+    let (_, mut gate) = Gate::with_values(values, RATE);
+    let mut direct = DrumGate::new(f64::from(RATE.hz()), 2, gate_engine::settings(&values));
+    let mut rig = Rig::new(&gate, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    for n in 0..60 {
+        rig.clear_inputs(FRAMES);
+        for channel in 0..2 {
+            for (k, sample) in rig.input::<Audio>(0).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                *sample = input(n * FRAMES as usize + k, channel);
+            }
+            for (k, sample) in rig.input::<Audio>(1).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                *sample = key(n * FRAMES as usize + k);
+            }
+        }
+        rig.run(&mut gate, &block);
+        let out = rig.output::<Audio>(0).unwrap();
+        for k in 0..FRAMES as usize {
+            let at = n * FRAMES as usize + k;
+            let mut frame = [f64::from(input(at, 0)), f64::from(input(at, 1))];
+            let sidechain = [f64::from(key(at)), f64::from(key(at))];
+            direct.process_frame(&mut frame, Some(&sidechain));
+            assert_eq!(out.channel(0)[k].to_bits(), (frame[0] as f32).to_bits(), "frame {at}");
+        }
+        block = block.next();
+    }
 }

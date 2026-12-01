@@ -272,7 +272,7 @@ impl SampleEngine {
             // Fresh sustain attack on its own line — the first-note branch of
             // `note_on_line`, line for line.
             None => {
-                self.play_direction = "up".to_string();
+                self.play_direction = "up";
                 self.trigger_zoned_sustain(note);
                 self.spawn_attack_layer(note);
                 self.spawn_marcato_overlay(note, velocity);
@@ -432,7 +432,7 @@ impl SampleEngine {
             // must take the polyphonic sustain path even while legato is toggled
             // on globally (otherwise a repeated/held note fires a *Nonvib*
             // transition under a muted CSS_W sustain → silence / wrong tone).
-            let legato_capable = self.is_legato_capable_artic(&self.articulation.clone());
+            let legato_capable = self.is_legato_capable_artic(&self.articulation);
 
             if legato_capable && self.legato_enabled {
                 // Monophonic legato line (CSS default). CSS plays its *sustain*
@@ -446,7 +446,7 @@ impl SampleEngine {
                 match self.line().note {
                     // First note of the phrase: sounds immediately, no transition.
                     None => {
-                        self.play_direction = "up".to_string();
+                        self.play_direction = "up";
                         self.trigger_zoned_sustain(note);
                         // Pacific atk+sus: layer the one-shot attack on a
                         // fresh phrase start (no-op without `attack_artic`).
@@ -471,7 +471,7 @@ impl SampleEngine {
             } else if is_legato || is_sustain {
                 // Held: polyphonic sustain / trill (legato OFF for legato artics),
                 // full CC1 dynamic + CC2 vibrato blend, loops to hold.
-                self.play_direction = "up".to_string();
+                self.play_direction = "up";
                 self.trigger_zoned_sustain(note);
             } else if is_short {
                 // One-shot short: velocity picks the dynamic layer, nearest-key
@@ -1113,11 +1113,16 @@ impl SampleEngine {
     }
 
     fn trigger_zoned_sustain_inner(&mut self, note: u8) {
-        let direction = self.play_direction.clone();
+        let direction = self.play_direction;
+        // The ids, copied into the engine's own strings (kept at their
+        // capacity) rather than new ones: a note-on allocates nothing. Put
+        // back at the end; a nested trigger finds them empty and allocates.
+        let [mut nv_artic, mut nv_id, mut vib_side] = std::mem::take(&mut self.id_scratch);
         // Honour the forced-RR pin like every other RR-bearing trigger —
         // document mode pins a stable per-note slot here so playback never
         // consults the mutable counter (position-independent determinism).
-        let nv_artic = self.articulation.clone();
+        nv_artic.clear();
+        nv_artic.push_str(&self.articulation);
         let per_note = self.patch.spec.articulation(&nv_artic).is_some_and(|a| a.rr_per_note);
         let rr = if let (true, None) = (per_note, self.forced_rr) {
             let class = self.rr_note_class(&nv_artic, note);
@@ -1147,14 +1152,20 @@ impl SampleEngine {
             .spec
             .articulation(&nv_artic)
             .is_some_and(super::super::spec::ArticulationSpec::is_vibrato);
-        let (nv_id, vib_id) = if base_is_vib {
-            (
-                self.find_vibrato_pair_id(&nv_artic).unwrap_or_else(|| nv_artic.clone()),
-                Some(nv_artic.clone()),
-            )
+        let patch = std::sync::Arc::clone(&self.patch);
+        let pair = patch.spec.vibrato_counterpart_id(&nv_artic);
+        nv_id.clear();
+        vib_side.clear();
+        let has_vib = if base_is_vib {
+            nv_id.push_str(pair.unwrap_or(&nv_artic));
+            vib_side.push_str(&nv_artic);
+            true
         } else {
-            (nv_artic.clone(), self.find_vibrato_pair_id(&nv_artic))
+            nv_id.push_str(&nv_artic);
+            vib_side.push_str(pair.unwrap_or_default());
+            pair.is_some()
         };
+        let vib_id = has_vib.then_some(vib_side.as_str());
         // CSS FIRST-NOTE attack SWAP (decoded round 2, §11): zones 2/3 do NOT
         // stack an ornament on the body — the body is MUTED 40 ms while the
         // attack sample plays, then FADES IN over `first_note_fade_ms`
@@ -1176,7 +1187,7 @@ impl SampleEngine {
         // The loud-first-note body swap is the SUSTAIN path's (KSP `$ocjln=0`):
         // marcato and the other unpaired articulations start their body at
         // full level from sample 0 (null test, CSS marcato at velocity 120).
-        let sustain_family = vib_id.as_ref().is_some_and(|v| *v != nv_id);
+        let sustain_family = vib_id.is_some_and(|v| v != nv_id);
         let fresh_vz = if !self.legato_sustain && !self.in_transition && sustain_family && self.cs_family() {
             self.patch.spec.legato_cfg().velocity_range(self.last_velocity)
         } else {
@@ -1211,7 +1222,7 @@ impl SampleEngine {
         }
         if nv_scale > 0.0 || self.cc_driven_layers() {
             let saved = self.with_script_start(&nv_id);
-            self.spawn_sustain_layers(&nv_id, false, nv_scale, &direction, note, rr);
+            self.spawn_sustain_layers(&nv_id, false, nv_scale, direction, note, rr);
             self.spawn_extra_start = saved;
         }
         // An articulation with no vibrato pair resolves to ITSELF on both
@@ -1225,8 +1236,8 @@ impl SampleEngine {
             // control — nothing will ever raise this voice — so spawning it is
             // pure waste, and on a piano it is HALF the voices.
             if vb_scale > 0.0 || self.cc_driven_layers() {
-                let saved = self.with_script_start(&vib_id);
-                self.spawn_sustain_layers(&vib_id, true, vb_scale, &direction, note, rr);
+                let saved = self.with_script_start(vib_id);
+                self.spawn_sustain_layers(vib_id, true, vb_scale, direction, note, rr);
                 self.spawn_extra_start = saved;
             }
         }
@@ -1247,7 +1258,7 @@ impl SampleEngine {
                 }
                 let (lo, hi, blend) = self.layers_for_artic(&id);
                 let dynamic = if blend >= 0.5 { hi } else { lo };
-                if let Some(idx) = self.find_layer_zone(&id, &direction, &dynamic, note, rr)
+                if let Some(idx) = self.find_layer_zone(&id, direction, &dynamic, note, rr)
                     && self.spawn_zone_voice(idx, note, VoiceKind::Legato, scale * expr, None, 0.0)
                 {
                     // Bound the attack sample: ring the bow attack, then
@@ -1265,6 +1276,7 @@ impl SampleEngine {
         if fresh_vz >= 2 && !on_off_nonvib {
             self.spawn_first_note_attack(note, fresh_vz);
         }
+        self.id_scratch = [nv_artic, nv_id, vib_side];
     }
 
     /// The loud first note's attack voice (`FirstNoteAttackSpec`): one zone
@@ -1860,7 +1872,7 @@ impl SampleEngine {
         let (delay_ms, portamento) = self.legato_timing(velocity, ioi_frames);
         let frames = ms_to_frames(delay_ms, self.sample_rate);
         if frames == 0 {
-            self.play_direction = if to >= from { "up" } else { "down" }.to_string();
+            self.play_direction = if to >= from { "up" } else { "down" };
             self.fire_legato(from, to, velocity, portamento, ioi_ms);
         } else {
             self.line_mut().state = LegatoState::Pending {
@@ -2711,15 +2723,15 @@ impl SampleEngine {
         } else {
             gain_scale * db_to_gain(player.gain_db)
         };
-        // Copy out the zone fields up front so no borrow of `self.patch`
-        // outlives the `&mut self` cache-miss bookkeeping below.
-        let z = &self.patch.spec.zones[idx];
+        // The zone, borrowed through a handle on the patch of its own, so
+        // its ids and path outlive the `&mut self` bookkeeping below with no
+        // copies (a note-on allocates nothing).
+        let patch = std::sync::Arc::clone(&self.patch);
+        let z = &patch.spec.zones[idx];
         // a zone with Kontakt's Tracking off sounds its root on every key
         let root_key = if z.fixed_pitch { note } else { z.root_key };
-        let (tune_cents, gain_db, mic, pan) = (z.tune_cents, z.gain_db, z.mic.clone(), self.spawn_pan.unwrap_or(z.pan));
-        // Copied out for the same borrow reason: the piano-voice gain below
-        // needs it after `self` has been mutably borrowed.
-        let zone_artic = z.articulation.clone();
+        let (tune_cents, gain_db, mic, pan) = (z.tune_cents, z.gain_db, z.mic.as_str(), self.spawn_pan.unwrap_or(z.pan));
+        let zone_artic = z.articulation.as_str();
         // Per-articulation fixed transpose (CSS Harmonics -12: shipped zones are
         // mapped an octave above CSS's sounded pitch). Applied to the playback
         // rate only; zone selection already keyed off the played note.
@@ -2747,7 +2759,7 @@ impl SampleEngine {
             self.artic_class_for(&z.articulation)
         };
         let line = self.cur_line as u8;
-        let path = self.patch.zone_paths[idx].clone();
+        let path = &patch.zone_paths[idx];
         // Which zone actually sounded, and for which velocity — the question
         // "why did it play THAT sample" needs answering from a running rig,
         // not just a test harness.
@@ -2777,7 +2789,7 @@ impl SampleEngine {
             crate::engine::note_dropped();
             self.trace_push(TraceKind::SampleMiss {
                 note,
-                articulation: zone_artic.clone(),
+                articulation: zone_artic.to_owned(),
                 dynamic: String::new(),
                 rr: 0,
                 reason: MissReason::NotLoaded,
@@ -2979,7 +2991,7 @@ impl SampleEngine {
         // note's Color/Dynamic trim: it is a sympathetic bed, not the struck
         // note, and the KSP levels it on its own bus.
         let piano_db = match self.piano_voice {
-            Some(pv) if crate::piano_voice::PianoVoice::is_resonance_group(&zone_artic) => {
+            Some(pv) if crate::piano_voice::PianoVoice::is_resonance_group(zone_artic) => {
                 pv.resonance_gain_db(self.cc64_held).unwrap_or(0.0)
             }
             _ => self.piano_trim_db,
@@ -3010,13 +3022,13 @@ impl SampleEngine {
             * vel_law
             * db_to_gain(self.patch.spec.performance.instrument_gain_db + self.ensemble_db());
         let gain = level * gain_scale;
-        let mic_index = self.mic_index_for(&mic);
+        let mic_index = self.mic_index_for(mic);
 
         // Decoded ENV_FLEX amp envelope for this voice's articulation family
         // (`CSS_GROUP_MOD.md` §2). Built once, cloned per unison copy. Sustains
         // freeze at their hold level while held (indefinite sustain); shorts and
         // releases play their decoded decay one-shot.
-        let flex_artic = self.patch.spec.zones[idx].articulation.clone();
+        let flex_artic = zone_artic;
         let flex_env = amp_env_for(
             &self.patch.spec,
             &flex_artic,
@@ -3031,22 +3043,21 @@ impl SampleEngine {
             .articulation(&flex_artic)
             .filter(|a| !a.amp_env2.is_empty())
             .and_then(|a| {
-                let t: Vec<(f32, f32, f32)> = a.amp_env2.iter().map(|s| (s.time_ms, s.level, s.curve)).collect();
+                let t: voice::Segments<(f32, f32, f32)> = a.amp_env2.iter().map(|s| (s.time_ms, s.level, s.curve)).collect();
                 FlexEnv::from_segments(&t, 0.0, self.sample_rate, false)
             });
 
-        let pitch_env = match self
-            .patch
+        let pitch_env = match patch
             .spec
-            .articulation(&flex_artic)
+            .articulation(flex_artic)
             .filter(|a| !a.pitch_env.is_empty())
-            .map(|a| (a.pitch_env.clone(), a.pitch_env_cents, a.pitch_env_random.clone()))
+            .map(|a| (&a.pitch_env, a.pitch_env_cents, a.pitch_env_random.as_ref()))
         {
             Some((segs, cents, random)) => {
-                let mut t: Vec<(f32, f32, f32)> = segs.iter().map(|s| (s.time_ms, s.level, s.curve)).collect();
+                let mut t: voice::Segments<(f32, f32, f32)> = segs.iter().map(|s| (s.time_ms, s.level, s.curve)).collect();
                 let cents = match random {
                     Some(r) => {
-                        let (c, decay) = self.random_pitch_env(&r, note);
+                        let (c, decay) = self.random_pitch_env(r, note);
                         if let Some(last) = t.last_mut() {
                             last.0 = decay;
                         }
@@ -3390,7 +3401,7 @@ impl SampleEngine {
                     gain,
                     dynamic,
                     articulation: artic,
-                    mic: mic.clone(),
+                    mic: mic.to_owned(),
                     direction,
                     interval,
                     rr: 0,

@@ -52,11 +52,14 @@ impl Patched {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PatchTable {
     by_chan: BTreeMap<ChanId, Patched>,
+    /// Each fixture's emitters from its own (lamp-narrowed) map, made
+    /// once: what an RGB triple is solved onto.
+    emitters: BTreeMap<ChanId, crate::profile::FixtureEmitters>,
 }
 
 /// A fixture type's mode as an output profile: its map, its emitters
-/// (typical ones for its colour channels) and its colour wheel, each slot's
-/// colour read from its name (`light_fixture::wheel::named_colour`).
+/// (typical ones for its colour channels) and the type's colour wheel, each
+/// slot's colour read from its name (`light_fixture::wheel::named_colour`).
 #[must_use]
 pub fn profile_of(fixture_type: &fixture::FixtureType, mode: &fixture::Mode) -> FixtureProfile {
     let wheel = fixture_type
@@ -64,7 +67,8 @@ pub fn profile_of(fixture_type: &fixture::FixtureType, mode: &fixture::Mode) -> 
         .wheel
         .iter()
         .filter_map(|slot| {
-            let (x, y) = light_fixture::wheel::named_colour(&slot.name)?;
+            let by = if slot.colour.is_empty() { &slot.name } else { &slot.colour };
+            let (x, y) = light_fixture::wheel::named_colour(by)?;
             Some(ColorWheelSlot::xy(&slot.name, slot.value, x, y))
         })
         .collect();
@@ -75,9 +79,18 @@ impl PatchTable {
     /// A table holding these entries.
     #[must_use]
     pub fn from_entries(entries: impl IntoIterator<Item = (ChanId, Patched)>) -> Self {
-        Self {
-            by_chan: entries.into_iter().collect(),
-        }
+        let by_chan: BTreeMap<ChanId, Patched> = entries.into_iter().collect();
+        let emitters = by_chan
+            .iter()
+            .filter_map(|(chan, p)| Some((*chan, crate::profile::FixtureEmitters::from_channel_map(&p.map)?)))
+            .collect();
+        Self { by_chan, emitters }
+    }
+
+    /// The emitters of fixture `chan`'s own map, if it mixes colour.
+    #[must_use]
+    pub fn emitters_of(&self, chan: ChanId) -> Option<&crate::profile::FixtureEmitters> {
+        self.emitters.get(&chan)
     }
 
     /// The project's patch: every fixture with an address, a type in
@@ -242,7 +255,7 @@ pub fn profile_for(library: &light_fixture::Library, manufacturer: &str, model: 
 /// next distinct address above it in the same universe, or `None` for the
 /// last one in its universe. Two fixtures on the *same* address are
 /// multipatch, not a spacing claim, so an equal address is skipped.
-fn address_gaps(records: &[VenueFixture]) -> Vec<Option<u16>> {
+pub fn address_gaps(records: &[VenueFixture]) -> Vec<Option<u16>> {
     let mut by_universe: HashMap<u16, Vec<u16>> = HashMap::new();
     for address in records.iter().filter_map(VenueFixture::address) {
         by_universe.entry(address.universe).or_default().push(address.start_channel);

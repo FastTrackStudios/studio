@@ -29,9 +29,18 @@ pub enum MixMatrix {
 /// counter, a decay EQ — took sixteen edits to keep aligned and gave the
 /// compiler no way to notice when one was missed.
 struct Line {
+    /// Its buffer: as long as the line's longest length (its capacity),
+    /// so a line made shorter or longer within that is changed in place.
     delay: DelayLine,
     /// Read distance in samples, clamped to the line's own length.
     delay_samples: usize,
+    /// The line's own length: what its buffer is for a line made at
+    /// `delay_samples` (one more). The vintage and jitter reads clamp to
+    /// it, so a line inside a larger buffer reads what a line made at its
+    /// length reads.
+    len: usize,
+    /// The longest `delay_samples` the buffer holds.
+    capacity: usize,
     damping: Lp1,
     dc_blocker: DcBlocker,
     band_split: Lp1,
@@ -52,10 +61,14 @@ struct Line {
 }
 
 impl Line {
-    fn new(len: usize) -> Self {
+    /// A line `len` long, in a buffer for one up to `capacity` long.
+    fn new(len: usize, capacity: usize) -> Self {
+        let capacity = capacity.max(len);
         Self {
-            delay: DelayLine::new(len.saturating_add(1)),
+            delay: DelayLine::new(capacity.saturating_add(1)),
             delay_samples: len,
+            len: len.saturating_add(1),
+            capacity,
             damping: Lp1::new(),
             dc_blocker: DcBlocker::new(),
             band_split: Lp1::new(),
@@ -172,12 +185,33 @@ pub struct Fdn {
     jitter_rng: XorShift32,
 }
 
+/// Line `i`'s in-loop allpass length, for a line `delay` long: short,
+/// prime-ish, derived from the line's length.
+const fn loop_allpass_len(delay: usize, i: usize) -> usize {
+    (delay.saturating_div(7)).saturating_add(19).saturating_add(i.saturating_mul(26)) | 1
+}
+
 impl Fdn {
     /// Create an FDN with the given delay lengths (in samples).
     #[must_use]
     pub fn new(delay_lengths: &[usize], matrix: MixMatrix) -> Self {
+        Self::with_capacity(delay_lengths, delay_lengths, matrix)
+    }
+
+    /// An FDN with the given delay lengths whose lines (and in-loop
+    /// allpasses, when fitted) can be made up to `capacity` long, each in
+    /// place ([`resize`](Self::resize)): what a network whose size is a
+    /// parameter is made with. It plays exactly what [`new`](Self::new)
+    /// makes at the same lengths: a read reaches back the same distance in
+    /// a longer buffer.
+    #[must_use]
+    pub fn with_capacity(delay_lengths: &[usize], capacity: &[usize], matrix: MixMatrix) -> Self {
         let n = delay_lengths.len();
-        let lines = delay_lengths.iter().map(|&len| Line::new(len)).collect();
+        let lines = delay_lengths
+            .iter()
+            .enumerate()
+            .map(|(i, &len)| Line::new(len, capacity.get(i).copied().unwrap_or(len)))
+            .collect();
         let feedback = vec![0.0; n];
 
         Self {
@@ -227,8 +261,32 @@ impl Fdn {
     /// Set all delay lengths (in samples). Must match the number of lines.
     pub fn set_delays(&mut self, lengths: &[usize]) {
         for (line, &len) in self.lines.iter_mut().zip(lengths).take(self.num_lines) {
-            line.delay_samples = len.min(line.delay.len().saturating_sub(1));
+            line.delay_samples = len.min(line.len.saturating_sub(1));
         }
+    }
+
+    /// Make every line `lengths` long, in place: the network
+    /// [`new`](Self::new) makes at these lengths, keeping what it holds
+    /// (its lines and filters go on ringing; each line now reads back its
+    /// new length). The in-loop allpasses, when fitted, take the lengths
+    /// [`set_loop_allpass`](Self::set_loop_allpass) gives these lines.
+    /// Allocation-free. `false`, with nothing changed, when a length is
+    /// past the line's capacity: that network has to be made anew.
+    #[must_use]
+    pub fn resize(&mut self, lengths: &[usize]) -> bool {
+        let lines = self.lines.iter().take(self.num_lines);
+        if lengths.len() < self.num_lines || lines.zip(lengths).any(|(line, &len)| len > line.capacity) {
+            return false;
+        }
+        let fitted = !self.loop_ap.is_empty();
+        for (i, (line, &len)) in self.lines.iter_mut().zip(lengths).take(self.num_lines).enumerate() {
+            line.delay_samples = len;
+            line.len = len.saturating_add(1);
+            if fitted {
+                line.loop_ap_len = loop_allpass_len(len, i);
+            }
+        }
+        true
     }
 
     /// Set the damping filter cutoff for all lines.
@@ -417,13 +475,11 @@ impl Fdn {
         if self.loop_ap_coeff.abs() > 1e-4 && self.loop_ap.is_empty() {
             let loop_ap = &mut self.loop_ap;
             for (i, line) in self.lines.iter_mut().take(self.num_lines).enumerate() {
-                // Short prime-ish lengths derived from the line length.
-                let len = (line.delay_samples.saturating_div(7))
-                    .saturating_add(19)
-                    .saturating_add(i.saturating_mul(26))
-                    | 1;
+                let len = loop_allpass_len(line.delay_samples, i);
                 line.loop_ap_len = len;
-                loop_ap.push(DelayLine::new(len.saturating_add(4)));
+                // As long as the line's longest allpass, so a resize keeps it.
+                let longest = loop_allpass_len(line.capacity, i).max(len);
+                loop_ap.push(DelayLine::new(longest.saturating_add(4)));
             }
         }
     }
@@ -719,7 +775,7 @@ impl Fdn {
             }
             let sweep = (self.vintage_phase * core::f64::consts::TAU).sin() * 3.5;
             for (line, fb) in self.lines.iter_mut().zip(&mut self.feedback).take(n) {
-                let pos = (num::count_to_f64(line.delay_samples) + sweep).clamp(1.0, num::count_to_f64(line.delay.len().saturating_sub(2)));
+                let pos = (num::count_to_f64(line.delay_samples) + sweep).clamp(1.0, num::count_to_f64(line.len.saturating_sub(2)));
                 *fb = line.delay.read(num::f64_to_index(pos));
             }
         } else if self.jitter_depth > 1e-9 {
@@ -736,7 +792,7 @@ impl Fdn {
                 line.jitter_count = line.jitter_count.saturating_sub(1);
                 line.jitter_cur += line.jitter_step;
                 let pos = (num::count_to_f64(line.delay_samples) + line.jitter_cur)
-                    .clamp(1.0, num::count_to_f64(line.delay.len().saturating_sub(2)));
+                    .clamp(1.0, num::count_to_f64(line.len.saturating_sub(2)));
                 *fb = line.delay.read_linear(pos);
             }
         } else {

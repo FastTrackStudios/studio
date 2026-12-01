@@ -1356,7 +1356,7 @@ fn indexed_zone_lookup_matches_the_full_scan() {
                     for artic in ["", "body"] {
                         eng.articulation = artic.to_string();
                         for dir in ["", "up"] {
-                            eng.play_direction = dir.to_string();
+                            eng.play_direction = dir;
                             assert_eq!(
                                 eng.zoned_selection(note, vel, trigger, true),
                                 eng.zoned_selection(note, vel, trigger, false),

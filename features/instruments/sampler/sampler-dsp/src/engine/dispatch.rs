@@ -561,7 +561,7 @@ impl SampleEngine {
         // The previous sustain + transition at `from_note` were already
         // crossfaded out above (`retire_note_line`).
         if self.patch.is_zoned() {
-            self.play_direction = direction.to_string();
+            self.play_direction = direction;
             // Portamento micro-glide (CSS `$upjkh`+`$ma0b1`, shipped ON) over
             // `$1mwwo` (~60 ms). Depth `$jyttf` = the interval/IOI-dependent bend
             // (0 for a slow whole-tone line — the glide only appears on fast or

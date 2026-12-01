@@ -26,7 +26,7 @@
 
 use crate::music::{Bars, Position, SongMap};
 use song_map::Resolve;
-use crate::recipe::{Emit, Recipe, Show, expand_recipe};
+use crate::recipe::{Emit, Recipe, Show};
 use crate::{Attribute, ChanId};
 
 use std::collections::HashMap;
@@ -106,6 +106,8 @@ pub struct TriggerBus {
     /// Where the playhead was last seen. `None` before the first update,
     /// and after a seek — see [`TriggerBus::locate`].
     last: Option<Bars>,
+    /// Each trigger's recipe's time-free expansion (`prepare`), by index.
+    plans: Vec<Option<std::sync::Arc<crate::recipe::RecipePlan>>>,
 }
 
 /// How many triggers may ring at once.
@@ -121,10 +123,14 @@ impl TriggerBus {
     pub fn new(triggers: Vec<Trigger>) -> Self {
         let mut triggers = triggers;
         triggers.sort_by(|a, b| a.bars().partial_cmp(&b.bars()).unwrap_or(std::cmp::Ordering::Equal));
+        // Room for every trigger firing in one frame on top of the most
+        // that ring at once: `advance` never grows the list.
+        let live = Vec::with_capacity(MAX_LIVE + triggers.len());
         Self {
             triggers,
-            live: Vec::new(),
+            live,
             last: None,
+            plans: Vec::new(),
         }
     }
 
@@ -203,12 +209,17 @@ impl TriggerBus {
             // Hits landing together in one sweep are one moment and
             // keep each other — a cutout is a cut and a lift at once.
             // r[impl triggers.hold.released-by-next]
-            let mut fired = self.live.split_off(before);
             // A `Live` entry's `trigger` index was valid when it was
             // pushed above; a missing lookup here has no known trigger
-            // to release, so it is kept rather than treated as held.
-            self.live.retain(|l| self.triggers.get(l.trigger).is_none_or(|t| !t.hold));
-            self.live.append(&mut fired);
+            // to release, so it is kept rather than treated as held. In
+            // place and in order (what fired stays last): nothing allocated.
+            let triggers = &self.triggers;
+            let mut index = 0;
+            self.live.retain(|l| {
+                let keep = index >= before || triggers.get(l.trigger).is_none_or(|t| !t.hold);
+                index += 1;
+                keep
+            });
         }
         while self.live.len() > MAX_LIVE {
             self.live.remove(0);
@@ -257,7 +268,25 @@ impl TriggerBus {
     // r[impl triggers.own-clock] - envelope age is clock minus the firing's own start
     #[must_use]
     pub fn output(&self, show: &Show<'_>, clock: f32) -> HashMap<(ChanId, Attribute), f32> {
-        let mut out: HashMap<(ChanId, Attribute), f32> = HashMap::new();
+        self.output_in(show, clock).into_iter().collect()
+    }
+
+    /// Work out, on the control side, what time doesn't change in every
+    /// trigger's recipe on `show`'s stage, so `output_in` only walks it.
+    pub fn prepare(&mut self, show: &Show<'_>) {
+        self.plans = self
+            .triggers
+            .iter()
+            .map(|t| Some(std::sync::Arc::new(crate::recipe::plan_recipe(&t.recipe, show))))
+            .collect();
+    }
+
+    /// [`output`](Self::output), in `show`'s working memory: what the
+    /// real-time evaluator calls. Allocates nothing on an arena once
+    /// prepared.
+    #[must_use]
+    pub fn output_in<'a>(&self, show: &Show<'a>, clock: f32) -> light_arena::Map<'a, (ChanId, Attribute), f32> {
+        let mut out = show.alloc.map();
         for live in &self.live {
             let Some(trigger) = self.triggers.get(live.trigger) else {
                 continue;
@@ -270,7 +299,8 @@ impl TriggerBus {
                 continue;
             }
             let at = Self::envelope_time(trigger, age, show);
-            for Emit { value, relative, .. } in expand_recipe(&trigger.recipe, show, at) {
+            let plan = self.plans.get(live.trigger).and_then(Option::as_deref);
+            for Emit { value, relative, .. } in crate::recipe::expand_recipe_in(&trigger.recipe, plan, show, at).emits {
                 if !relative {
                     continue;
                 }
@@ -300,6 +330,16 @@ impl TriggerBus {
 
     /// How many triggers are ringing — for the overlay.
     // r[impl triggers.visible] - the count; the last-fired name is not yet exposed
+    /// Carry `older`'s ringing hits and place into this bus (the same
+    /// list, edited): what's ringing keeps ringing. Copies within the room
+    /// `new` made; allocates nothing.
+    pub fn carry_from(&mut self, older: &TriggerBus) {
+        self.last = older.last;
+        self.live.clear();
+        let room = self.live.capacity();
+        self.live.extend(older.live.iter().filter(|l| l.trigger < self.triggers.len()).take(room).copied());
+    }
+
     #[must_use]
     pub const fn live_count(&self) -> usize {
         self.live.len()

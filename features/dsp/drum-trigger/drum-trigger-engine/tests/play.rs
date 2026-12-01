@@ -1,10 +1,12 @@
 //! `process`, called by hand: the drum trigger on the engine finds exactly
 //! the hits `drum-trigger-dsp`'s chain finds called directly, through
-//! parameter and algorithm changes, and plays each as a note at its onset;
-//! its sound passes through untouched (latency none, measured with an
-//! impulse); Listen mutes it for a click at each hit; nothing is allocated
-//! on the audio thread while another thread changes its parameters; and a
-//! slot's list of values is the whole truth.
+//! parameter and algorithm changes, and plays each as a note at its onset,
+//! the sound and the notes both late by how late a hit is found (its
+//! declared latency, measured with an impulse; run by hand it follows the
+//! values at once); its sound passes through otherwise untouched; Listen
+//! mutes it for a click at each hit; nothing is allocated on the audio
+//! thread while another thread changes its parameters; and a slot's list
+//! of values is the whole truth.
 
 use std::{
     sync::{
@@ -89,12 +91,15 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> Heard {
 }
 
 /// The hits the DSP's chain finds called directly, a new chain where the
-/// algorithm changes: each as the note-on the plug-in sent for it.
-fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> Vec<(usize, u8, u8)> {
+/// algorithm changes: each as a note-on at its onset, played as late as a
+/// hit is found; and that latency, block by block.
+fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> (Vec<(usize, u8, u8)>, Vec<u32>) {
     let mut values = Values::default();
     let mut chain = drum_trigger_engine::chain(&values, RATE, FRAMES);
     let parameters = drum_trigger::parameters();
+    let latencies = drum_trigger_engine::algorithm_latencies(RATE, FRAMES);
     let mut ons = Vec::new();
+    let mut late = Vec::new();
     for n in 0..blocks {
         let before = values;
         for (_, name, value) in changes.iter().filter(|(at, ..)| *at == n) {
@@ -106,15 +111,18 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> Vec<(usize, u8, u8)
         } else if values != before {
             drum_trigger_engine::sync(&mut chain, &values, RATE, FRAMES);
         }
+        let latency = drum_trigger_engine::latency_of(&values, RATE, &latencies) as usize;
+        late.push(latency as u32);
         for k in 0..FRAMES as usize {
             let at = n * FRAMES as usize + k;
             if let Some(hit) = chain.detect_tick(f64::from(input(at, 0)), f64::from(input(at, 1))) {
-                let onset = (k as u32).saturating_sub(values.confirmation(RATE)) as usize;
-                ons.push((n * FRAMES as usize + onset, values.note(), drum_trigger_engine::velocity(hit)));
+                // Found `latency` frames after its onset, and played as late.
+                let onset = at - latency;
+                ons.push((onset + latency, values.note(), drum_trigger_engine::velocity(hit)));
             }
         }
     }
-    ons
+    (ons, late)
 }
 
 fn choice(at: usize, count: usize) -> f64 {
@@ -130,7 +138,7 @@ fn the_places_it_reads_are_the_contracts() {
 }
 
 #[test]
-fn it_finds_what_the_dsp_finds_called_directly_and_its_sound_passes_through_untouched() {
+fn it_finds_what_the_dsp_finds_called_directly_and_its_sound_passes_through_late_by_its_latency() {
     let changes = [
         (40, id::THRESHOLD, 0.7),
         (80, id::SENSITIVITY, 0.4),
@@ -146,12 +154,18 @@ fn it_finds_what_the_dsp_finds_called_directly_and_its_sound_passes_through_unto
         (520, id::VELOCITY_MAX, 0.5),
     ];
     let engine = through_the_engine(600, &changes);
-    let direct = by_hand(600, &changes);
+    let (direct, late) = by_hand(600, &changes);
     assert!(direct.len() > 20, "it found hits: {}", direct.len());
     assert!(direct.iter().any(|on| on.1 == 38) && direct.iter().any(|on| on.1 == 36), "on both notes");
     assert_eq!(engine.ons, direct);
-    let sound: Vec<f32> = (0..600 * FRAMES as usize).map(|n| input(n, 0)).collect();
-    assert!(engine.sound.iter().zip(&sound).all(|(a, b)| a.to_bits() == b.to_bits()), "the sound passes through");
+    assert!(late.iter().any(|l| *l > late[0]), "the latency moved with Sensitivity and the algorithm: {late:?}");
+    let sound: Vec<f32> = (0..600 * FRAMES as usize)
+        .map(|n| {
+            let late = late[n / FRAMES as usize] as usize;
+            if n >= late { input(n - late, 0) } else { 0.0 }
+        })
+        .collect();
+    assert!(engine.sound.iter().zip(&sound).all(|(a, b)| a.to_bits() == b.to_bits()), "the sound passes through, late by the latency");
     // Each note ends 4 ms (192 frames) after it starts, across blocks too.
     let ends: Vec<(usize, u8)> = engine.ons.iter().map(|(at, note, _)| (at + 192, *note)).filter(|(at, _)| *at < 600 * FRAMES as usize).collect();
     assert_eq!(engine.offs, ends);
@@ -174,7 +188,9 @@ fn its_declared_latency_is_what_an_impulse_measures() {
     }
     let peak = heard.iter().position(|s| *s == 1.0).expect("the impulse");
     assert_eq!(peak as u32 - (FRAMES + 100), trigger.latency());
-    assert_eq!(trigger.latency(), 0);
+    // 1 ms of confirmation at 48 kHz (the default Sensitivity), and the
+    // peak envelope has no FFT.
+    assert_eq!(trigger.latency(), 48);
 }
 
 #[test]

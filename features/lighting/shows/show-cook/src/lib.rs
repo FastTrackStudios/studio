@@ -1,31 +1,25 @@
-//! A show cooked into DMX, and the player of what's cooked.
-//!
-//! The cue engine (`light-show`, `light-playback`) and the colour solve
-//! (`dmx-encode`) allocate as they evaluate: hash maps of attribute
-//! values, the selections, tricks and steps of every recipe, an iterative
-//! solve per fixture. Rather than run them on the real-time thread, the
-//! show is **cooked** on the control side, the way `midi-item-player`
-//! turns items into a schedule there: every DMX frame of the timeline is
-//! played through the cue engine exactly as old Studio's lighting runtime
-//! played it, encoded, and kept as a full state every few frames plus the
-//! channels each frame changes ([`Schedule`]). The real-time side
-//! ([`Player`]) only reads that: it follows the transport's timeline and
-//! writes each frame's changes on the frame it starts on, allocating
-//! nothing.
+//! A show worked out live: each DMX frame evaluated when it's due, from
+//! the show as it is now and the time, allocating nothing.
 //!
 //! - [`stage`]: what a show plays against (patch, groups, rig, palettes,
 //!   profile, role bindings), from a venue folder or from the project.
-//! - [`list`]: a cue list following the transport, cooked.
-//! - [`items`]: lighting items' clips, cooked.
-//! - [`schedule`], [`player`]: the cooked frames and their playback.
+//! - [`live`]: a cue list following the transport, with hand takes over
+//!   it ([`live::Lights`]); [`live_items`]: a track's lighting items
+//!   ([`live_items::ItemLights`]). Each is built on the control side (what
+//!   time doesn't change, worked out once) and evaluated per frame.
+//! - [`tick`]: where frames are evaluated (the lighting tick: a thread of
+//!   its own, inline for an offline render, or by hand) and how each
+//!   reaches the wire on its exact sample (the processor's `Stamp`).
+//! - [`list`], [`items`]: the old runtime's per-frame sequences, frame by
+//!   frame from the start (no longer on any playing path): the oracles the
+//!   live evaluators are tested against, frame for frame.
 
 pub mod items;
 pub mod list;
-pub mod player;
-pub mod schedule;
+pub mod live;
+pub mod live_items;
 pub mod stage;
+pub mod tick;
 
-pub use list::{ListCook, ListPlayer, cook_list};
-pub use player::Player;
-pub use schedule::{Builder, Change, MAX_UNIVERSES, Schedule};
+pub use list::{ListCook, ListPlayer};
 pub use stage::{Stage, StageError};

@@ -66,6 +66,10 @@ pub struct ParamBank {
     specs: &'static [ParamSpec],
     base: Vec<f32>,
     modulation: Vec<f32>,
+    /// A base set as `f64` (a saved value), kept as it was given: what a
+    /// block that keeps `f64` values is handed while nothing modulates it
+    /// (`BlockProcessor::takes_exact`). A base set as `f32` drops it.
+    exact: Vec<Option<f64>>,
 }
 
 impl ParamBank {
@@ -75,6 +79,7 @@ impl ParamBank {
             specs,
             base: specs.iter().map(|s| s.default).collect(),
             modulation: alloc::vec![0.0; specs.len()],
+            exact: alloc::vec![None; specs.len()],
         }
     }
 
@@ -108,10 +113,26 @@ impl ParamBank {
         Some(spec.modulated(self.base(index)?, self.modulation(index)?))
     }
 
+    /// Its base as `f64`, when it was set as one (and clamped as one).
+    #[must_use]
+    pub fn exact(&self, index: usize) -> Option<f64> {
+        self.exact.get(index).copied().flatten()
+    }
+
     fn set_base(&mut self, index: usize, value: f32) -> Option<f32> {
         let spec = self.specs.get(index)?;
         let v = spec.clamp(value);
         *self.base.get_mut(index)? = v;
+        *self.exact.get_mut(index)? = None;
+        Some(v)
+    }
+
+    fn set_exact(&mut self, index: usize, value: f64) -> Option<f64> {
+        let spec = self.specs.get(index)?;
+        let v = spec.clamp_exact(value);
+        // Narrowed, it is what `set_base` keeps for the narrowed value.
+        *self.base.get_mut(index)? = spec.clamp(dsp_core::num::narrow(value));
+        *self.exact.get_mut(index)? = Some(v);
         Some(v)
     }
 
@@ -183,18 +204,23 @@ pub struct HostedPlugin {
     pending: Vec<ClapParamEvent>,
 }
 
-/// Events a CLAP backend queues between two pieces before it drops any
-/// (one per parameter per change point is far below this).
+/// Events a CLAP backend queues between two pieces before it drops any,
+/// beyond a full replay of its parameters (one per parameter per change
+/// point is far below this).
 pub const CLAP_EVENT_CAPACITY: usize = 512;
 
 impl HostedPlugin {
     #[must_use]
     pub fn new(instance: Box<dyn ClapInstance>, param_ids: Vec<u32>, path: impl Into<String>) -> Self {
+        // Room for every parameter's value and modulation at once (a
+        // backend swapped in replays them all: the EQ's are 558), and a
+        // piece's changes beside them.
+        let capacity = param_ids.len() * 2 + CLAP_EVENT_CAPACITY;
         Self {
             instance,
             param_ids,
             path: path.into(),
-            pending: Vec::with_capacity(CLAP_EVENT_CAPACITY),
+            pending: Vec::with_capacity(capacity),
         }
     }
 
@@ -329,6 +355,15 @@ impl ChainBlock {
         }
     }
 
+    /// Set a parameter's base to a saved `f64`: a block that keeps `f64`
+    /// values gets it as it is (an old engine's value converted, playing
+    /// its bits); every other gets the `f32` it always got.
+    pub fn set_exact(&mut self, index: usize, value: f64) {
+        if self.params.set_exact(index, value).is_some() {
+            self.push(index);
+        }
+    }
+
     /// Change a parameter. Lands before the next piece, on either backend.
     /// `Modulate` takes the *delta* of one source's offset; the caller
     /// keeps each source's contribution (see the graph's macros).
@@ -348,8 +383,18 @@ impl ChainBlock {
     fn push(&mut self, index: usize) {
         match &mut self.backend {
             Backend::Linked(p) => {
-                if let Some(v) = self.params.effective(index) {
-                    p.set_param(index, v);
+                // A block that keeps `f64` values hears a saved value as
+                // saved while nothing modulates it (a converted old value
+                // then plays the old bits). A value set since goes through
+                // its knob's taper and back, as the CLAP form's does.
+                let unmodulated = self.params.modulation(index) == Some(0.0);
+                match self.params.exact(index) {
+                    Some(exact) if unmodulated && p.takes_exact() => p.set_param_exact(index, exact),
+                    _ => {
+                        if let Some(v) = self.params.effective(index) {
+                            p.set_param(index, v);
+                        }
+                    }
                 }
             }
             Backend::Clap(h) => {

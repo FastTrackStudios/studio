@@ -81,8 +81,29 @@ fn takes(slot: &Slot) -> Option<Takes> {
     }
 }
 
+/// A delay follows the transport; nothing else here does.
+fn timeline(slot: &Slot) -> bool {
+    slot.effect.0.starts_with("clap:delay")
+}
+
+/// A gate takes a key; nothing else here does.
+fn key_in(slot: &Slot) -> bool {
+    slot.effect.0.starts_with("clap:gate")
+}
+
+/// A trigger puts out MIDI; nothing else here does.
+fn midi_out(slot: &Slot) -> bool {
+    slot.effect.0.starts_with("clap:trigger")
+}
+
 fn makes() -> Makes<'static> {
-    Makes { players: AUDIO, effect: &takes }
+    Makes {
+        players: AUDIO,
+        effect: &takes,
+        timeline: &timeline,
+        midi_out: &midi_out,
+        key_in: &key_in,
+    }
 }
 
 #[test]
@@ -120,7 +141,7 @@ fn a_folder_hears_its_tracks_and_the_master_hears_the_folder() {
 }
 
 #[test]
-fn a_track_whose_parent_send_is_off_goes_nowhere_and_its_send_isnt_played_yet() {
+fn a_track_whose_parent_send_is_off_reaches_only_where_its_send_goes() {
     let project = project(Parts {
         tracks: vec![track(1, None), track(2, Some(1)), track(3, None)],
         sends: vec![Send::to_track(SendId(7), TrackId(2), TrackId(3))],
@@ -128,9 +149,10 @@ fn a_track_whose_parent_send_is_off_goes_nowhere_and_its_send_isnt_played_yet() 
         ..Parts::default()
     });
     let described = describe(&project, &makes());
-    assert_eq!(described.connections().iter().filter(|c| c.from == fader(2)).count(), 0);
+    // Only into its send (post-fader), the send into track 3.
+    assert_eq!(described.connections().iter().filter(|c| c.from == fader(2)).map(|c| c.to).collect::<Vec<_>>(), [Role::Send(SendId(7))]);
     assert_eq!(into(&described, fader(1)), [player(1)]);
-    assert_eq!(into(&described, fader(3)), [player(3)], "sends aren't played yet");
+    assert_eq!(into(&described, fader(3)), [player(3), Role::Send(SendId(7))]);
 }
 
 #[test]
@@ -393,7 +415,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
     Some(match role {
         Role::Transport => TRANSPORT,
         Role::Metronome => METRONOME,
-        Role::Master | Role::Outlet | Role::Fader(_) | Role::Effect(_) => AUDIO_THROUGH,
+        Role::Master | Role::Outlet | Role::Fader(_) | Role::Effect(_) | Role::Send(_) => AUDIO_THROUGH,
         Role::Player { kind: "midi", .. } => midi_player,
         Role::Player { .. } => PLAYER_AUDIO,
         Role::MidiOutlet(_) => MIDI_THROUGH,
@@ -448,7 +470,7 @@ fn chained(slots: Vec<Slot>, items: Vec<item::Item>) -> Description<Role> {
         }],
         ..Parts::default()
     });
-    describe(&project, &Makes { players: EVERY, effect: &takes })
+    describe(&project, &Makes { players: EVERY, ..makes() })
 }
 
 #[test]
@@ -501,7 +523,7 @@ fn a_folder_headed_by_an_instrument_hears_its_children_after_it() {
         }],
         ..Parts::default()
     });
-    let described = describe(&project, &Makes { players: EVERY, effect: &takes });
+    let described = describe(&project, &Makes { players: EVERY, ..makes() });
     assert_eq!(into(&described, fader(1)), [effect(10), fader(2)], "the child can't go into an instrument");
 }
 
@@ -573,4 +595,150 @@ fn a_muted_or_unsoloed_tracks_midi_is_muted_with_it_and_its_sound_is_left_to_the
     assert!(!muted_with_its_fader(&unsoloed, TrackId(4), midi), "at volume 0, not muted");
     assert!(!muted_with_its_fader(&project, TrackId(1), audio), "sound is the fader's to mute");
     assert!(muted_with_its_fader(&project, TrackId(1), &EVERY[2]) && muted_with_its_fader(&project, TrackId(1), &EVERY[3]), "DMX and video too");
+}
+
+#[test]
+fn an_effect_that_follows_the_transport_hears_its_timeline_and_no_other_does() {
+    let described = chained(vec![slot(10, "clap:eq"), slot(11, "clap:delay"), slot(12, "clap:comp")], vec![audio_item(1, 1)]);
+    let timeline = |role| Connection::new(Role::Transport, "timeline", role, "timeline");
+    assert!(described.connections().contains(&timeline(effect(11))));
+    assert!(!described.connections().contains(&timeline(effect(10))));
+    assert!(!described.connections().contains(&timeline(effect(12))));
+    assert_eq!(into(&described, effect(11)), [Role::Transport, effect(10)], "the timeline, and its sound as before");
+}
+
+/// A drum trigger on track 1 (its audio), a synth on track 2, and the sends
+/// `sends` from 1 to 2.
+fn triggered(sends: Vec<Send>) -> Description<Role> {
+    let project = ProjectState::from(Parts {
+        tracks: vec![track(1, None), track(2, None)],
+        items: vec![audio_item(1, 1)],
+        fx: vec![
+            ChainSlots {
+                chain: Chain::Track(TrackId(1)),
+                slots: vec![slot(10, "clap:trigger")],
+            },
+            ChainSlots {
+                chain: Chain::Track(TrackId(2)),
+                slots: vec![slot(20, "clap:synth")],
+            },
+        ],
+        sends,
+        ..Parts::default()
+    });
+    describe(&project, &Makes { players: EVERY, ..makes() })
+}
+
+fn midi_send(id: u64) -> Send {
+    Send {
+        audio: None,
+        midi: Some(routing::MidiRoute::default()),
+        ..Send::to_track(SendId(id), TrackId(1), TrackId(2))
+    }
+}
+
+#[test]
+fn an_effects_midi_is_its_tracks_and_a_midi_send_plays_it_on_the_other_tracks_instrument() {
+    let into_synth = Connection::new(effect(10), "midi", effect(20), "midi");
+    let into_its_outlet = Connection::new(effect(10), "midi", Role::MidiOutlet(TrackId(1)), "in");
+    let into_the_others = Connection::new(effect(10), "midi", Role::MidiOutlet(TrackId(2)), "in");
+
+    let alone = triggered(vec![]);
+    assert!(alone.connections().contains(&into_its_outlet), "its track's MIDI");
+    assert!(!alone.connections().contains(&into_synth), "no send, nowhere else");
+
+    let sent = triggered(vec![midi_send(1)]);
+    assert!(sent.connections().contains(&into_synth));
+    assert!(sent.connections().contains(&into_the_others));
+    assert_eq!(into(&sent, effect(10)), [Role::Player { track: TrackId(1), kind: "audio" }], "its sound as before");
+
+    // A muted send, and one carrying sound only, carry no MIDI.
+    let muted = triggered(vec![Send { muted: true, ..midi_send(1) }]);
+    assert!(!muted.connections().contains(&into_synth));
+    let sound_only = triggered(vec![Send::to_track(SendId(1), TrackId(1), TrackId(2))]);
+    assert!(!sound_only.connections().contains(&into_synth));
+}
+
+/// Track 1 (audio, an eq), with `sends` from it; track 2 a bus (an eq and a
+/// gate) with its own track 3 sending too when `third`.
+fn routed(sends: Vec<Send>) -> Description<Role> {
+    let project = ProjectState::from(Parts {
+        tracks: vec![track(1, None), track(2, None), track(3, None)],
+        items: vec![audio_item(1, 1), audio_item(2, 3)],
+        fx: vec![
+            ChainSlots {
+                chain: Chain::Track(TrackId(1)),
+                slots: vec![slot(10, "clap:eq")],
+            },
+            ChainSlots {
+                chain: Chain::Track(TrackId(2)),
+                slots: vec![slot(20, "clap:eq"), slot(21, "clap:gate")],
+            },
+        ],
+        sends,
+        ..Parts::default()
+    });
+    describe(&project, &makes())
+}
+
+fn send(id: u64, from: u64, to: u64) -> Send {
+    Send::to_track(SendId(id), TrackId(from), TrackId(to))
+}
+
+#[test]
+fn a_send_taps_its_track_where_it_says_and_goes_into_the_destinations_entry() {
+    let audio = Role::Player { track: TrackId(1), kind: "audio" };
+    let at = |tap| routed(vec![Send { tap, ..send(1, 1, 2) }]);
+    // Post-fader: the fader's output.
+    let post = at(routing::Tap::PostFader);
+    assert_eq!(into(&post, Role::Send(SendId(1))), [fader(1)]);
+    assert_eq!(into(&post, effect(20)), [Role::Send(SendId(1))], "into the bus's first effect");
+    // Pre-fader: what comes out of the chain.
+    assert_eq!(into(&at(routing::Tap::PreFader), Role::Send(SendId(1))), [effect(10)]);
+    // Pre-FX: what goes into the chain (the track's media).
+    assert_eq!(into(&at(routing::Tap::PreFx), Role::Send(SendId(1))), [audio]);
+}
+
+#[test]
+fn a_bus_sums_its_sends_and_a_pre_fx_tap_takes_what_the_track_receives() {
+    let pre_fx_out = Send {
+        tap: routing::Tap::PreFx,
+        ..routing::Send::to_hardware(SendId(3), TrackId(2))
+    };
+    let described = routed(vec![send(1, 1, 2), send(2, 3, 2), pre_fx_out]);
+    let mut summed = into(&described, effect(20));
+    summed.sort();
+    // Track 2 has no media: what reaches its chain is what it's sent.
+    assert_eq!(summed, [Role::Send(SendId(1)), Role::Send(SendId(2))]);
+    let mut tapped = into(&described, Role::Send(SendId(3)));
+    tapped.sort();
+    assert_eq!(tapped, [Role::Send(SendId(1)), Role::Send(SendId(2))], "the bus's input, sends included");
+}
+
+#[test]
+fn a_send_into_channels_3_and_4_keys_the_destinations_gate_a_hardware_send_reaches_the_outlet() {
+    let keyed = Send {
+        to: routing::Destination::Track {
+            track: TrackId(2),
+            channels: routing::Channels { start: 2, count: 2 },
+        },
+        tap: routing::Tap::PreFx,
+        ..send(1, 1, 2)
+    };
+    let described = routed(vec![keyed, routing::Send::to_hardware(SendId(2), TrackId(3))]);
+    assert!(described.connections().contains(&Connection::new(Role::Send(SendId(1)), "out", effect(21), "key")));
+    assert!(!described.connections().iter().any(|c| c.from == Role::Send(SendId(1)) && c.input == "in"), "not into the sound");
+    assert!(described.connections().contains(&Connection::new(Role::Send(SendId(2)), "out", Role::Outlet, "in")));
+}
+
+#[test]
+fn a_muted_send_stays_in_the_graph_and_a_midi_only_send_has_no_sound() {
+    let muted = routed(vec![Send { muted: true, ..send(1, 1, 2) }]);
+    assert_eq!(into(&muted, Role::Send(SendId(1))), [fader(1)], "silenced by its level, not unwired");
+    let midi_only = routed(vec![Send {
+        audio: None,
+        midi: Some(routing::MidiRoute::default()),
+        ..send(1, 1, 2)
+    }]);
+    assert!(!midi_only.connections().iter().any(|c| c.to == Role::Send(SendId(1)) || c.from == Role::Send(SendId(1))));
 }

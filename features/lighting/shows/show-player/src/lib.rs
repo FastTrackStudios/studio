@@ -78,7 +78,9 @@ pub enum Follow {
 pub enum PlayerCommand {
     /// Play this list (a song's), from its first cue.
     Load { list: CueListId },
-    /// Take the next cue.
+    /// Take the next cue by hand, on wall time, over the timeline's (the
+    /// `show` contract's "hand and timeline"); the first GO starts a hand
+    /// take from the cue the timeline is on.
     Go,
     /// Go back to the previous cue.
     Back,
@@ -87,7 +89,8 @@ pub enum PlayerCommand {
     /// Hold the fades where they are.
     Pause,
     Resume,
-    /// Let go of everything: the list fades out.
+    /// Let go of the hand take, so the timeline shows again; with no hand
+    /// take, let go of the list.
     Release,
     /// A playback class's master, 0 to 1 (it scales dimmers).
     SetMaster { class: Class, level: f32 },

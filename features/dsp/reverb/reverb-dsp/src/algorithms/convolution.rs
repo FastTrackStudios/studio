@@ -134,6 +134,11 @@ struct PartitionedConv {
     /// consistently during crossfades.
     input_history: Vec<Vec<Complex<f64>>>,
     history_head: usize,
+    /// Partitions and history entries made ahead ([`Self::reserve`]), so
+    /// an IR rebuilt in place ([`Self::load_ir_in_place`]) allocates
+    /// nothing. The history entries are zero.
+    spare_partitions: Vec<Vec<Complex<f64>>>,
+    spare_history: Vec<Vec<Complex<f64>>>,
 
     /// Time-domain working buffers.
     input_block: [f64; FFT_LEN],
@@ -166,6 +171,8 @@ impl PartitionedConv {
             xfade_len: 0,
             input_history: Vec::new(),
             history_head: 0,
+            spare_partitions: Vec::new(),
+            spare_history: Vec::new(),
             input_block: [0.0; FFT_LEN],
             input_block_fill: 0,
             prev_input_tail: [0.0; BLOCK],
@@ -186,6 +193,90 @@ impl PartitionedConv {
         let prepared = PreparedIr::build_with_planner(ir, &mut planner);
         // Control path — dropping the displaced buffers inline is fine.
         let _old = self.swap_prepared(prepared);
+    }
+
+    /// Make room for an IR of `partitions` partitions to be loaded in
+    /// place: the partitions and history entries it would need, made now.
+    /// Allocates; the control side's work.
+    fn reserve(&mut self, partitions: usize) {
+        let zero = Complex::new(0.0, 0.0);
+        let have = self.ir_partitions.len().saturating_add(self.spare_partitions.len());
+        self.ir_partitions.reserve(partitions.saturating_sub(self.ir_partitions.len()));
+        self.spare_partitions.reserve(partitions.saturating_sub(self.spare_partitions.len()));
+        for _ in have..partitions {
+            self.spare_partitions.push(vec![zero; SPECTRUM_LEN]);
+        }
+        let have = self.input_history.len().saturating_add(self.spare_history.len());
+        self.input_history.reserve(partitions.saturating_sub(self.input_history.len()));
+        for _ in have..partitions {
+            self.spare_history.push(vec![zero; SPECTRUM_LEN]);
+        }
+    }
+
+    /// Whether an IR `len` samples long loads in place.
+    fn fits(&self, len: usize) -> bool {
+        let n = len.div_ceil(BLOCK);
+        len > 0
+            && n <= self.ir_partitions.len().saturating_add(self.spare_partitions.len())
+            && n <= self.ir_partitions.capacity()
+            && self.ir_partitions.len().saturating_sub(n).saturating_add(self.spare_partitions.len()) <= self.spare_partitions.capacity()
+            && n <= self.input_history.len().saturating_add(self.spare_history.len())
+            && n <= self.input_history.capacity()
+    }
+
+    /// Replace the IR in place, within what [`Self::reserve`] made:
+    /// the partitions [`PreparedIr::build`] makes of `ir`, written into the
+    /// ones there; no allocation. The input history is kept (it doesn't
+    /// depend on the IR), so the convolution goes on from the input it
+    /// has heard rather than from silence; grown where the IR is longer,
+    /// in order, the new entries silent. `false`, with nothing changed,
+    /// when it doesn't fit.
+    fn load_ir_in_place(&mut self, ir: &[f64]) -> bool {
+        if !self.fits(ir.len()) {
+            return false;
+        }
+        let n = ir.len().div_ceil(BLOCK);
+        while self.ir_partitions.len() > n {
+            if let Some(spare) = self.ir_partitions.pop() {
+                self.spare_partitions.push(spare);
+            }
+        }
+        while self.ir_partitions.len() < n {
+            if let Some(spare) = self.spare_partitions.pop() {
+                self.ir_partitions.push(spare);
+            }
+        }
+        for (p, spec) in self.ir_partitions.iter_mut().enumerate() {
+            let start = p.saturating_mul(BLOCK);
+            let end = start.saturating_add(BLOCK).min(ir.len());
+            // As `PreparedIr::build`: the partition in the second half.
+            let mut padded = [0.0_f64; FFT_LEN];
+            let end_pos = BLOCK.saturating_add(end.saturating_sub(start));
+            if let (Some(dst), Some(src)) = (padded.get_mut(BLOCK..end_pos), ir.get(start..end)) {
+                dst.copy_from_slice(src);
+            }
+            // Lengths fixed at construction: the transform can't fail.
+            let _ = self.fft_fwd.process(&mut padded, spec);
+        }
+        let ir_energy: f64 = ir.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-9);
+        self.gain = 1.0 / (num::count_to_f64(FFT_LEN) * ir_energy * 0.5).max(1.0);
+        let held = self.input_history.len();
+        if held < n {
+            // Oldest first, so the ring grows without moving what it holds:
+            // the entry `p` blocks back stays `p` back.
+            if held > 0 {
+                self.input_history.rotate_left(self.history_head % held);
+            }
+            self.history_head = held;
+            while self.input_history.len() < n {
+                if let Some(entry) = self.spare_history.pop() {
+                    self.input_history.push(entry);
+                }
+            }
+        }
+        // A crossfade in progress has nothing to fade from now.
+        self.xfade_pos = 0;
+        true
     }
 
     /// Audio-thread-safe IR replacement: buffer swaps only. Returns the
@@ -386,10 +477,18 @@ fn cap_ir(ir: &[f64], max: usize) -> &[f64] {
 /// Generate a synthetic stereo IR — exponentially decaying velvet-style
 /// pattern. Used as the default IR until the user loads their own.
 fn synthesize_ir(sample_rate: f64, seconds: f64, seed: u64) -> Vec<f64> {
+    let mut ir = Vec::new();
+    synthesize_ir_into(&mut ir, sample_rate, seconds, seed);
+    ir
+}
+
+/// [`synthesize_ir`] into `ir`: allocation-free when `ir` has the room.
+fn synthesize_ir_into(ir: &mut Vec<f64>, sample_rate: f64, seconds: f64, seed: u64) {
     use crate::primitives::lcg_random::LcgRandom;
     let n = num::f64_to_index(sample_rate * seconds);
     let mut rng = LcgRandom::new(seed);
-    let mut ir = vec![0.0; n];
+    ir.clear();
+    ir.resize(n, 0.0);
 
     // Sparse positive/negative impulses with exponential envelope.
     let density = 2500.0;
@@ -414,8 +513,15 @@ fn synthesize_ir(sample_rate: f64, seconds: f64, seed: u64) -> Vec<f64> {
     for (i, sample) in ir.iter_mut().take(predelay).enumerate() {
         *sample *= num::count_to_f64(i) / window;
     }
-    ir
 }
+
+/// The synthetic IR's length in seconds for `size` and `decay`.
+fn synth_seconds(size: f64, decay: f64) -> f64 {
+    size.mul_add(0.5, decay * 0.5).mul_add(5.0, 0.2)
+}
+
+/// The seeds of slot A's and slot B's synthetic IRs, left and right.
+const SYNTH_SEEDS: [(u64, u64); 2] = [(0x00C0_FFEE, 0x0BAD_BEEF), (0x005E_ED0B, 0x000D_DB17)];
 
 /// Smoothers for the continuous modulation params. Ramp times follow the
 /// chain's round-2 conventions: gain-like depths 10 ms, coefficient-level
@@ -690,7 +796,7 @@ impl Convolution {
 
         let mod_params = ConvolutionModParams::default();
 
-        Self {
+        let mut convolution = Self {
             planner,
             engaged: Stages::default(),
             direct_a,
@@ -727,7 +833,9 @@ impl Convolution {
             fb_r: 0.0,
             fb_dc_l: DcBlocker::new(),
             fb_dc_r: DcBlocker::new(),
-        }
+        };
+        convolution.reserve_synth();
+        convolution
     }
 
     fn build_motion(sample_rate: f64) -> [ModulatedAllpass; 4] {
@@ -1016,24 +1124,64 @@ impl Convolution {
         }
     }
 
+    /// The synthetic IRs at `seconds`, in each slot that has no user IR.
+    /// In place, allocation-free, where the slot's buffers have the room
+    /// ([`Self::reserve_synth`] makes it for every size and decay):
+    /// the convolvers keep the input they've heard, so the tail goes on
+    /// with the new IR. Otherwise made anew, from silence.
     fn rebuild_synth_ir(&mut self, seconds: f64) {
-        if !self.slots[IrSlot::A].user_loaded {
-            let ir_l = synthesize_ir(self.sample_rate, seconds, 0x00C0_FFEE);
-            let ir_r = synthesize_ir(self.sample_rate, seconds, 0x0BAD_BEEF);
-            self.direct_a.l.load_ir(&ir_l);
-            self.direct_a.r.load_ir(&ir_r);
-            self.slots[IrSlot::A].original = Some((Arc::new(ir_l), Arc::new(ir_r)));
-            self.slots[IrSlot::A].applied_shape = ImpulseParams::default();
-        }
-        if !self.slots[IrSlot::B].user_loaded {
-            let ir_l = synthesize_ir(self.sample_rate, seconds, 0x005E_ED0B);
-            let ir_r = synthesize_ir(self.sample_rate, seconds, 0x000D_DB17);
-            self.direct_b.l.load_ir(&ir_l);
-            self.direct_b.r.load_ir(&ir_r);
-            self.slots[IrSlot::B].original = Some((Arc::new(ir_l), Arc::new(ir_r)));
-            self.slots[IrSlot::B].applied_shape = ImpulseParams::default();
+        let sample_rate = self.sample_rate;
+        for (slot, pair, (seed_l, seed_r)) in [(IrSlot::A, &mut self.direct_a, SYNTH_SEEDS[0]), (IrSlot::B, &mut self.direct_b, SYNTH_SEEDS[1])] {
+            let state = &mut self.slots[slot];
+            if state.user_loaded {
+                continue;
+            }
+            let len = num::f64_to_index(sample_rate * seconds);
+            let in_place = pair.l.fits(len)
+                && pair.r.fits(len)
+                && match &mut state.original {
+                    Some((l, r)) => match (Arc::get_mut(l), Arc::get_mut(r)) {
+                        (Some(l), Some(r)) if l.capacity() >= len && r.capacity() >= len => {
+                            synthesize_ir_into(l, sample_rate, seconds, seed_l);
+                            synthesize_ir_into(r, sample_rate, seconds, seed_r);
+                            pair.l.load_ir_in_place(l) && pair.r.load_ir_in_place(r)
+                        }
+                        _ => false,
+                    },
+                    None => false,
+                };
+            if !in_place {
+                let longest = num::f64_to_index(sample_rate * synth_seconds(1.0, 1.0)).max(len);
+                let (mut ir_l, mut ir_r) = (Vec::with_capacity(longest), Vec::with_capacity(longest));
+                synthesize_ir_into(&mut ir_l, sample_rate, seconds, seed_l);
+                synthesize_ir_into(&mut ir_r, sample_rate, seconds, seed_r);
+                pair.load_ir(&ir_l, &ir_r);
+                state.original = Some((Arc::new(ir_l), Arc::new(ir_r)));
+            }
+            state.applied_shape = ImpulseParams::default();
         }
         self.ir_seconds = seconds;
+        self.reserve_synth();
+    }
+
+    /// Room for the synthetic IRs at every size and decay, so
+    /// [`Self::rebuild_synth_ir`] runs in place on the audio thread. Does
+    /// nothing once made.
+    fn reserve_synth(&mut self) {
+        let longest = num::f64_to_index(self.sample_rate * synth_seconds(1.0, 1.0));
+        let partitions = longest.div_ceil(BLOCK);
+        for pair in [&mut self.direct_a, &mut self.direct_b] {
+            pair.l.reserve(partitions);
+            pair.r.reserve(partitions);
+        }
+        for slot in self.slots.iter_mut() {
+            if let Some((l, r)) = &mut slot.original
+                && let (Some(l), Some(r)) = (Arc::get_mut(l), Arc::get_mut(r))
+            {
+                l.reserve_exact(longest.saturating_sub(l.len()));
+                r.reserve_exact(longest.saturating_sub(r.len()));
+            }
+        }
     }
 
     /// Control-rate maintenance: engage/disengage gates and refresh
@@ -1236,7 +1384,7 @@ impl ReverbAlgorithm for Convolution {
             // To re-engage synth IRs, call clear_user_ir().
             return;
         }
-        let target_seconds = params.size.mul_add(0.5, params.decay * 0.5).mul_add(5.0, 0.2);
+        let target_seconds = synth_seconds(params.size, params.decay);
         if (target_seconds - self.ir_seconds).abs() > 0.1 {
             self.rebuild_synth_ir(target_seconds);
         }

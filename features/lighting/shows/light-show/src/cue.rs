@@ -29,7 +29,7 @@ use crate::color::Intent;
 use crate::focus::resolve_focus_delta;
 use crate::music::{Bars, Position, SongMap};
 use crate::num::{f32_of_f64, float_of};
-use crate::recipe::{Expansion, Recipe, RecipeRef, Show, expand_recipe, expand_recipe_full};
+use crate::recipe::{Recipe, RecipeRef, Show, expand_recipe, expand_recipe_full};
 use crate::step::{Ease, EaseCurve};
 use song_map::Resolve;
 use crate::tricks::Fan;
@@ -519,6 +519,10 @@ struct Active {
     /// cue tracking it does not jump its phase.
     // r[impl cues.delay-to-phase]
     unit_delay: HashMap<ChanId, f32>,
+    /// The recipe's time-free expansion on the stage it was prepared for
+    /// ([`CuePlayer::prepare`]); `None` works it out each frame, as it
+    /// always did.
+    plan: Option<std::sync::Arc<crate::recipe::RecipePlan>>,
 }
 
 /// How long each key of one stage takes to arrive, in seconds.
@@ -896,6 +900,7 @@ const MAX_FADES: usize = 8;
 /// elapsed seconds each tick, and a musical position if there is one,
 /// the same way processing crates in the sibling FastTrackStudio tree
 /// are always given time as data rather than reading a clock.
+#[derive(Debug, Clone)]
 pub struct CuePlayer {
     cues: Vec<Cue>,
     /// Index of the cue currently playing/played-into, or `None` before the
@@ -1470,6 +1475,7 @@ impl CuePlayer {
                 recipe: recipe.clone(),
                 since,
                 unit_delay: unit_delay.clone(),
+                plan: None,
             });
             let expansion = expand_recipe_full(&recipe, show, self.recipe_time(id));
             let aimed: HashSet<ChanId> = expansion.focus_points.iter().map(|(c, _)| *c).collect();
@@ -1583,14 +1589,14 @@ impl CuePlayer {
                 base.modulated.clear();
                 base
             };
-            let now = self.resolve(&unmodulated(&layers), show, &HashSet::new());
+            let now = self.resolve(&unmodulated(&layers), show, &show.alloc.set());
             let dark_now = |chan: ChanId| now.get(&(chan, Attribute::Dimmer)).is_none_or(|v| *v <= 0.0);
             // Upon-go moves with the take *after* the fixture went dark:
             // it must have been dark before this cue as well.
             let dark_before: HashSet<ChanId> = if cue.block {
                 HashSet::new()
             } else {
-                let was = self.resolve(&unmodulated(&before), show, &HashSet::new());
+                let was = self.resolve(&unmodulated(&before), show, &show.alloc.set());
                 was.iter()
                     .filter(|((_, attr), v)| *attr == Attribute::Dimmer && **v <= 0.0)
                     .map(|((chan, _), _)| *chan)
@@ -1828,6 +1834,38 @@ impl CuePlayer {
         self.collapse();
     }
 
+    /// [`tick`](Self::tick) that keeps the fades it finishes in the stack
+    /// instead of dropping them (freeing what they hold): once a stage above
+    /// has arrived they contribute nothing, so the output is the same. What
+    /// a real-time evaluator calls; a `tick` (on the control side) drops
+    /// them later. Allocates and frees nothing.
+    // r[impl cues.fade-is-wall-time]
+    pub fn tick_holding(&mut self, dt_secs: f32) {
+        self.clock += dt_secs;
+        if self.paused {
+            return;
+        }
+        self.wall += dt_secs;
+        for stage in &mut self.stack {
+            stage.elapsed += dt_secs;
+        }
+    }
+
+    /// A player taken once from new (one `go`) put at `secs` of wall time
+    /// after its take: what `tick(secs)` from the take leaves it showing,
+    /// at any `secs`, forward or back. The stages it finished stay in the
+    /// stack (`tick` drops them, and they contribute nothing once one above
+    /// has arrived), so the same player can be put anywhere again: what a
+    /// clip that started a while ago plays, evaluated live. Allocates
+    /// nothing.
+    // r[impl cues.fade-is-wall-time]
+    pub fn set_elapsed(&mut self, secs: f32) {
+        self.wall = secs;
+        for stage in &mut self.stack {
+            stage.elapsed = secs;
+        }
+    }
+
     /// Advances the show clock without advancing any fade — for
     /// snapshotting a running phaser at a chosen moment.
     pub fn advance_clock(&mut self, secs: f32) {
@@ -1978,7 +2016,33 @@ impl CuePlayer {
     /// r[impl playback.transient-over-sustained] - across layers
     #[must_use]
     pub fn output_under(&self, show: &Show<'_>, transient: &HashSet<(ChanId, Attribute)>) -> HashMap<(ChanId, Attribute), f32> {
-        self.fold(show, transient, &HashMap::new()).0
+        let transient = show.alloc.collect_set(transient.iter().cloned());
+        self.fold(show, &transient, &show.alloc.map()).0.into_iter().collect()
+    }
+
+    /// The output (over `defaults`, with `transient`'s modulators held
+    /// off) and the colour intents, from one fold, in `show`'s working
+    /// memory: what the real-time evaluator calls. Allocates nothing on an
+    /// arena once the player is [prepared](Self::prepare).
+    // r[impl playback.output-is-pure]
+    #[must_use]
+    pub fn output_in<'a>(
+        &self,
+        show: &Show<'a>,
+        transient: &light_arena::Set<'_, (ChanId, Attribute)>,
+        defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
+    ) -> (light_arena::Map<'a, (ChanId, Attribute), f32>, light_arena::Map<'a, ChanId, Intent>) {
+        self.fold(show, transient, defaults)
+    }
+
+    /// Work out, on the control side, what time doesn't change in every
+    /// recipe the player holds (its units on `show`'s rig, `plan_recipe`),
+    /// so [`output_in`](Self::output_in) only walks them. Again after the
+    /// stage changes; nothing else about playback changes.
+    pub fn prepare(&mut self, show: &Show<'_>) {
+        for active in &mut self.active {
+            active.plan = Some(std::sync::Arc::new(crate::recipe::plan_recipe(&active.recipe, show)));
+        }
     }
 
     /// Output over a floor of defaults — the player's half of
@@ -1990,7 +2054,8 @@ impl CuePlayer {
     // r[impl playback.defaults] - the floor a released attribute falls to, and cue zero
     #[must_use]
     pub fn output_with_defaults(&self, show: &Show<'_>, defaults: &HashMap<(ChanId, Attribute), f32>) -> HashMap<(ChanId, Attribute), f32> {
-        self.fold(show, &HashSet::new(), defaults).0
+        let defaults = show.alloc.collect_map(defaults.iter().map(|(k, v)| (k.clone(), *v)));
+        self.fold(show, &show.alloc.set(), &defaults).0.into_iter().collect()
     }
 
     /// The colour intent each fixture's winning colour source carries,
@@ -2002,26 +2067,28 @@ impl CuePlayer {
     // r[impl color.intent-to-output] - the intent survives to output
     #[must_use]
     pub fn output_intents(&self, show: &Show<'_>) -> HashMap<ChanId, Intent> {
-        self.fold(show, &HashSet::new(), &HashMap::new()).1
+        self.fold(show, &show.alloc.set(), &show.alloc.map()).1.into_iter().collect()
     }
 
     /// The fold every output is: each stage in the stack resolved live
     /// and crossfaded over the one before, with `defaults` as the
     /// ground the first stage rises from and a leaving key falls to.
-    fn fold(
+    fn fold<'a>(
         &self,
-        show: &Show<'_>,
-        transient: &HashSet<(ChanId, Attribute)>,
-        defaults: &HashMap<(ChanId, Attribute), f32>,
-    ) -> (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>) {
-        let mut out: HashMap<(ChanId, Attribute), f32> = defaults.clone();
-        let mut aims: HashMap<ChanId, Vec3> = HashMap::new();
-        let mut intents: HashMap<ChanId, Intent> = HashMap::new();
+        show: &Show<'a>,
+        transient: &light_arena::Set<'_, (ChanId, Attribute)>,
+        defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
+    ) -> (light_arena::Map<'a, (ChanId, Attribute), f32>, light_arena::Map<'a, ChanId, Intent>) {
+        let a = show.alloc;
+        let mut out = a.map_with_capacity(defaults.len());
+        out.extend(defaults.iter().map(|(k, v)| (k.clone(), *v)));
+        let mut aims: light_arena::Map<'a, ChanId, Vec3> = a.map();
+        let mut intents: light_arena::Map<'a, ChanId, Intent> = a.map();
         for stage in &self.stack {
             let resolved = self.resolve_with_aims(&stage.layers, show, transient);
             let (target, target_aims, target_intents) = (resolved.values, resolved.aims, resolved.intents);
-            let mut next = blend(&out, &target, stage, defaults);
-            intents = blend_intents(&intents, &target_intents, stage);
+            let mut next = blend(&out, &target, stage, defaults, a);
+            intents = blend_intents(&intents, &target_intents, stage, a);
             // A beam moving between two *points* travels the straight
             // line between them: the point is interpolated in the room
             // and solved per frame, instead of pan and tilt each
@@ -2030,7 +2097,7 @@ impl CuePlayer {
             // to the angle crossfade `blend` already did.
             // r[impl focus.straight-line]
             // r[impl focus.resolve-at-output] - solved per frame, mid-fade
-            let mut next_aims = HashMap::with_capacity(target_aims.len());
+            let mut next_aims = a.map_with_capacity(target_aims.len());
             for (chan, to) in target_aims {
                 let point = aims.get(&chan).map_or(to, |from| {
                     let t = stage.progress_for(&(chan, Attribute::Pan), false);
@@ -2059,19 +2126,20 @@ impl CuePlayer {
     /// delay, each fixture reading the time since *its own* start, so
     /// the phase spread and the wipe agree about who is first.
     // r[impl cues.delay-to-phase]
-    fn expand_active(&self, id: usize, show: &Show<'_>, frozen: &HashMap<ChanId, f32>) -> ActiveOut {
+    fn expand_active<'a>(&self, id: usize, show: &Show<'a>, frozen: &HashMap<ChanId, f32>) -> ActiveOut<'a> {
+        let a = show.alloc;
         let Some(active) = self.active.get(id) else {
-            return ActiveOut::default();
+            return ActiveOut::none(a);
         };
         let secs = self.recipe_time(id);
-        let collect = |at: f32| ActiveOut::from(expand_recipe_full(&active.recipe, show, at));
+        let collect = |at: f32| ActiveOut::from_in(crate::recipe::expand_recipe_in(&active.recipe, active.plan.as_deref(), show, at), a);
         let mut out = if active.unit_delay.is_empty() || !active.recipe.is_phaser() {
             collect(secs)
         } else {
             let mut out = collect(secs);
             out.retain(|chan| !active.unit_delay.contains_key(&chan));
-            let mut delays: Vec<f32> = active.unit_delay.values().copied().collect();
-            delays.sort_by(f32::total_cmp);
+            let mut delays = a.collect(active.unit_delay.values().copied());
+            delays.sort_unstable_by(f32::total_cmp);
             delays.dedup();
             for delay in delays {
                 let mut late = collect(secs - delay);
@@ -2084,15 +2152,12 @@ impl CuePlayer {
         // at the moment it was frozen, its own delay still honoured.
         // r[impl cues.mib.multistep] - paused holds the phase
         if active.recipe.is_phaser() && frozen.keys().any(|chan| out.covers(*chan)) {
-            let mut times: Vec<(ChanId, f32)> = frozen
-                .iter()
-                .filter(|(chan, _)| out.covers(**chan))
-                .map(|(chan, at)| {
-                    let own = active.unit_delay.get(chan).copied().unwrap_or(0.0);
-                    (*chan, secs - (self.clock - at) - own)
-                })
-                .collect();
-            times.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let mut times = a.collect(frozen.iter().filter(|(chan, _)| out.covers(**chan)).map(|(chan, at)| {
+                let own = active.unit_delay.get(chan).copied().unwrap_or(0.0);
+                (*chan, secs - (self.clock - at) - own)
+            }));
+            // Each fixture is its own: their order changes nothing.
+            times.sort_unstable_by(|x, y| x.1.total_cmp(&y.1).then(x.0.cmp(&y.0)));
             for (chan, at) in times {
                 out.retain(|c| c != chan);
                 let mut held = collect(at);
@@ -2109,7 +2174,7 @@ impl CuePlayer {
     // r[impl playback.relative-classes]
     // r[impl cues.tracking-carries-sources]
     // r[impl playback.output-is-pure]
-    fn resolve(&self, layers: &Layers, show: &Show<'_>, transient: &HashSet<(ChanId, Attribute)>) -> HashMap<(ChanId, Attribute), f32> {
+    fn resolve<'a>(&self, layers: &Layers, show: &Show<'a>, transient: &light_arena::Set<'_, (ChanId, Attribute)>) -> light_arena::Map<'a, (ChanId, Attribute), f32> {
         self.resolve_with_aims(layers, show, transient).values
     }
 
@@ -2129,12 +2194,13 @@ impl CuePlayer {
         clippy::too_many_lines,
         reason = "four passes over one shared cascade state, each depending on the pass before it; see the comment above"
     )]
-    fn resolve_with_aims(&self, layers: &Layers, show: &Show<'_>, transient: &HashSet<(ChanId, Attribute)>) -> Resolved {
-        let mut aims: HashMap<ChanId, Vec3> = HashMap::new();
-        let mut intents: HashMap<ChanId, Intent> = HashMap::new();
+    fn resolve_with_aims<'a>(&self, layers: &Layers, show: &Show<'a>, transient: &light_arena::Set<'_, (ChanId, Attribute)>) -> Resolved<'a> {
+        let a = show.alloc;
+        let mut aims: light_arena::Map<'a, ChanId, Vec3> = a.map();
+        let mut intents: light_arena::Map<'a, ChanId, Intent> = a.map();
         // Resolve only the recipes something still points at, once each,
         // rather than once per attribute they cover.
-        let mut resolved: HashMap<usize, ActiveOut> = HashMap::new();
+        let mut resolved: light_arena::Map<'a, usize, ActiveOut<'a>> = a.map();
         let referenced = layers
             .tracked
             .values()
@@ -2167,8 +2233,9 @@ impl CuePlayer {
         // value on an attribute nothing set absolutely applies to the
         // attribute's rest value rather than being dropped: a cutout
         // that lifts a layer the section left dark has to be able to.
-        let keys: HashSet<&(ChanId, Attribute)> = layers.tracked.keys().chain(layers.modulated.keys()).collect();
-        let mut out = HashMap::with_capacity(keys.len());
+        let mut keys: light_arena::Set<'_, &(ChanId, Attribute)> = a.set();
+        keys.extend(layers.tracked.keys().chain(layers.modulated.keys()));
+        let mut out = a.map_with_capacity(keys.len());
         for key in keys {
             let value = match layers.tracked.get(key) {
                 Some(Source::Direct(v)) => *v,
@@ -2196,17 +2263,18 @@ impl CuePlayer {
             // under it for as long as it runs, which is what a stab
             // should do; the chase comes back when the bump withdraws.
             let ringing = transient.contains(key);
-            let contributing: Vec<usize> = layers
-                .modulated
-                .get(key)
-                .into_iter()
-                .flatten()
-                .copied()
-                .filter(|id| self.contributing(*id, show))
-                // A key a trigger is ringing on: sustained modulators
-                // step aside for the duration.
-                .filter(|id| !ringing || self.active.get(*id).is_some_and(|a| a.recipe.timing.once))
-                .collect();
+            let contributing = a.collect(
+                layers
+                    .modulated
+                    .get(key)
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|id| self.contributing(*id, show))
+                    // A key a trigger is ringing on: sustained modulators
+                    // step aside for the duration.
+                    .filter(|id| !ringing || self.active.get(*id).is_some_and(|act| act.recipe.timing.once)),
+            );
             let value_of = |id: &usize| resolved.get(id).and_then(|r| r.values.get(key)).copied().unwrap_or(0.0);
             let modulation = modulation_of(&contributing, value_of, |id| self.kind_of(*id));
             if !layers.tracked.contains_key(key) && modulation == 0.0 {
@@ -2235,15 +2303,16 @@ impl CuePlayer {
                 continue;
             };
             aims.insert(*chan, point);
-            let contributing: Vec<usize> = layers
-                .focus_modulated
-                .get(chan)
-                .into_iter()
-                .flatten()
-                .copied()
-                .filter(|id| self.contributing(*id, show))
-                .filter(|id| resolved.get(id).is_some_and(|r| r.deltas.contains_key(chan)))
-                .collect();
+            let contributing = a.collect(
+                layers
+                    .focus_modulated
+                    .get(chan)
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|id| self.contributing(*id, show))
+                    .filter(|id| resolved.get(id).is_some_and(|r| r.deltas.contains_key(chan))),
+            );
             if contributing.is_empty() {
                 continue;
             }
@@ -2333,42 +2402,46 @@ impl CuePlayer {
 /// One layer stack resolved: the values, the room point each aimed
 /// channel looks at, and the colour intent each fixture's winning
 /// colour source carries.
-struct Resolved {
-    values: HashMap<(ChanId, Attribute), f32>,
-    aims: HashMap<ChanId, Vec3>,
-    intents: HashMap<ChanId, Intent>,
+struct Resolved<'a> {
+    values: light_arena::Map<'a, (ChanId, Attribute), f32>,
+    aims: light_arena::Map<'a, ChanId, Vec3>,
+    intents: light_arena::Map<'a, ChanId, Intent>,
 }
 
 /// One recipe's current output, keyed for the cascade: its values, the
 /// room point it aimed each channel at, the metre offset it offers
 /// each channel, and the colour intent behind its colour values.
-#[derive(Debug, Default)]
-struct ActiveOut {
-    values: HashMap<(ChanId, Attribute), f32>,
-    points: HashMap<ChanId, Vec3>,
-    deltas: HashMap<ChanId, Vec3>,
+struct ActiveOut<'a> {
+    values: light_arena::Map<'a, (ChanId, Attribute), f32>,
+    points: light_arena::Map<'a, ChanId, Vec3>,
+    deltas: light_arena::Map<'a, ChanId, Vec3>,
     // r[impl color.intent-to-output] - kept beside the triple through the cascade
-    intents: HashMap<ChanId, Intent>,
+    intents: light_arena::Map<'a, ChanId, Intent>,
 }
 
-impl From<Expansion> for ActiveOut {
-    fn from(e: Expansion) -> Self {
-        let mut intents = HashMap::new();
-        for emit in &e.emits {
-            if let Some(intent) = &emit.intent {
-                intents.insert(emit.value.chan, intent.clone());
-            }
-        }
+impl<'a> ActiveOut<'a> {
+    fn none(a: light_arena::Alloc<'a>) -> Self {
         Self {
-            values: e.emits.into_iter().map(|e| ((e.value.chan, e.value.attr), e.value.value)).collect(),
-            points: e.focus_points.into_iter().collect(),
-            deltas: e.focus_deltas.into_iter().map(|d| (d.chan, d.delta)).collect(),
-            intents,
+            values: a.map(),
+            points: a.map(),
+            deltas: a.map(),
+            intents: a.map(),
         }
     }
-}
 
-impl ActiveOut {
+    fn from_in(e: crate::recipe::ExpansionIn<'_>, a: light_arena::Alloc<'a>) -> Self {
+        let mut out = Self::none(a);
+        for emit in &e.emits {
+            if let Some(intent) = &emit.intent {
+                out.intents.insert(emit.value.chan, intent.clone());
+            }
+        }
+        out.values.extend(e.emits.into_iter().map(|e| ((e.value.chan, e.value.attr), e.value.value)));
+        out.points.extend(e.focus_points);
+        out.deltas.extend(e.focus_deltas.into_iter().map(|d| (d.chan, d.delta)));
+        out
+    }
+
     fn retain(&mut self, mut keep: impl FnMut(ChanId) -> bool) {
         self.values.retain(|key, _| keep(key.0));
         self.points.retain(|chan, _| keep(*chan));
@@ -2488,13 +2561,14 @@ impl CuePlayer {
 // r[impl cues.timing.per-attribute] - each key crossfades on its own class timing
 // r[impl cues.delay]
 // r[impl playback.defaults] - a key rises from, and falls to, its default
-fn blend(
-    prev: &HashMap<(ChanId, Attribute), f32>,
-    next: &HashMap<(ChanId, Attribute), f32>,
+fn blend<'a>(
+    prev: &light_arena::Map<'_, (ChanId, Attribute), f32>,
+    next: &light_arena::Map<'_, (ChanId, Attribute), f32>,
     stage: &Stage,
-    defaults: &HashMap<(ChanId, Attribute), f32>,
-) -> HashMap<(ChanId, Attribute), f32> {
-    let mut out = HashMap::with_capacity(next.len().max(prev.len()));
+    defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
+    a: light_arena::Alloc<'a>,
+) -> light_arena::Map<'a, (ChanId, Attribute), f32> {
+    let mut out = a.map_with_capacity(next.len().max(prev.len()));
     let rest = |key: &(ChanId, Attribute)| defaults.get(key).copied();
     for (key, target) in next {
         let from = prev.get(key).copied().or_else(|| rest(key)).unwrap_or(0.0);
@@ -2522,7 +2596,12 @@ fn blend(
 /// `Cct` is still a `Cct`. A gel with no table entry cannot be blended
 /// and switches at half-way.
 // r[impl color.intent-to-output] - faded in xyY, never as three floats
-fn blend_intents(prev: &HashMap<ChanId, Intent>, next: &HashMap<ChanId, Intent>, stage: &Stage) -> HashMap<ChanId, Intent> {
+fn blend_intents<'a>(
+    prev: &light_arena::Map<'_, ChanId, Intent>,
+    next: &light_arena::Map<'_, ChanId, Intent>,
+    stage: &Stage,
+    a: light_arena::Alloc<'a>,
+) -> light_arena::Map<'a, ChanId, Intent> {
     let colour_key = |chan: ChanId| {
         (
             chan,
@@ -2531,7 +2610,7 @@ fn blend_intents(prev: &HashMap<ChanId, Intent>, next: &HashMap<ChanId, Intent>,
             },
         )
     };
-    let mut out = HashMap::with_capacity(next.len().max(prev.len()));
+    let mut out = a.map_with_capacity(next.len().max(prev.len()));
     for (chan, to) in next {
         let t = stage.progress_for(&colour_key(*chan), false);
         let blended = match prev.get(chan) {

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "The cue player as a processor: the show's cue list cooked on the control side, played to the DMX frame on the real-time side, following the transport"
+description = "The cue player as a processor: the show's cue list (and hand takes over it) evaluated live on a lighting tick timed by the audio clock, each DMX frame placed on its sample, following the transport"
 
 [package.metadata.style]
 kind = "impl"
@@ -21,13 +21,15 @@ transport.workspace = true
 tempo-map.workspace = true
 time.workspace = true
 thiserror = "2"
-architect = { workspace = true, features = ["rt"] }
 
 [dev-dependencies]
+# The allocation counter the real-time tests use.
+architect = { workspace = true, features = ["rt"] }
 dmx-encode.workspace = true
 light-playback.workspace = true
 light-fixture.workspace = true
 fixture.workspace = true
+patch.workspace = true
 lighting-data.workspace = true
 serde_json.workspace = true
 # The processor contract's promises (tests/conformance.rs).

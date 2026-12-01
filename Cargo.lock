@@ -276,7 +276,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -1908,6 +1907,9 @@ name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
+dependencies = [
+ "allocator-api2 0.2.22",
+]
 
 [[package]]
 name = "by_address"
@@ -2582,7 +2584,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3442,6 +3444,7 @@ dependencies = [
  "processor-conformance",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -4217,7 +4220,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4280,7 +4283,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading 0.7.4",
+ "libloading 0.8.9",
 ]
 
 [[package]]
@@ -4291,7 +4294,7 @@ checksum = "ad5208a115eaba24916f7456929832e310a81518c641f93fee4f89aa93aa3675"
 dependencies = [
  "cfg-if",
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4349,6 +4352,7 @@ name = "dmx-encode"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "light-arena",
  "light-colour",
  "light-fixture",
  "lighting-data",
@@ -5096,7 +5100,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6720,6 +6724,7 @@ dependencies = [
  "thiserror 2.0.21",
  "track",
  "track-template",
+ "unison",
 ]
 
 [[package]]
@@ -6733,7 +6738,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.58.0",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -6943,6 +6948,8 @@ version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
 dependencies = [
+ "allocator-api2 0.2.22",
+ "equivalent",
  "foldhash 0.1.5",
 ]
 
@@ -7276,7 +7283,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.58.0",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -7688,7 +7695,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
 dependencies = [
  "hermit-abi",
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7904,9 +7911,7 @@ dependencies = [
  "cesu8",
  "cfg-if",
  "combine",
- "java-locator",
  "jni-sys 0.3.1",
- "libloading 0.7.4",
  "log",
  "thiserror 1.0.69",
  "walkdir",
@@ -7921,8 +7926,10 @@ checksum = "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
 dependencies = [
  "cfg-if",
  "combine",
+ "java-locator",
  "jni-macros",
  "jni-sys 0.4.1",
+ "libloading 0.8.9",
  "log",
  "simd_cesu8",
  "thiserror 2.0.21",
@@ -7945,13 +7952,13 @@ dependencies = [
 
 [[package]]
 name = "jni-min-helper"
-version = "0.3.4"
+version = "0.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "913370a00ba1851b0f3369b49d0f3e745da2d20d3f15ecc296a64234ccda45f7"
+checksum = "b183b1cbb7b8e7f0b2a104d6514410d85c53a4a3b5f7224844669f5169bdd8a5"
 dependencies = [
  "android-build",
  "dlopen2 0.9.0",
- "jni 0.21.1",
+ "jni 0.22.4",
  "libc",
  "log",
  "ndk-context",
@@ -8442,6 +8449,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "light-arena"
+version = "0.1.0"
+dependencies = [
+ "allocator-api2 0.2.22",
+ "bumpalo",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "light-beams"
 version = "0.1.0"
 dependencies = [
@@ -8453,6 +8469,7 @@ name = "light-colour"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "light-arena",
  "patch",
  "serde",
  "serde_json",
@@ -8499,6 +8516,7 @@ name = "light-playback"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "light-arena",
  "light-colour",
  "light-effects",
  "light-patch",
@@ -8516,6 +8534,7 @@ name = "light-show"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "light-arena",
  "light-colour",
  "light-patch",
  "lighting-data",
@@ -9614,14 +9633,14 @@ dependencies = [
 
 [[package]]
 name = "midir"
-version = "0.11.1"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fea58b9250a667b032ff61fb1bf77aed74873152563f5cd613016dce4c821832"
+checksum = "f1d7867621fb3e33315798ea01fd3bcffbc880635572b268ab43edca2899ad5e"
 dependencies = [
  "alsa",
  "cc",
  "coremidi",
- "jni 0.21.1",
+ "jni 0.22.4",
  "jni-min-helper",
  "js-sys",
  "libc",
@@ -9826,6 +9845,7 @@ dependencies = [
  "processor-conformance",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -10336,7 +10356,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -12840,7 +12860,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -13497,6 +13517,7 @@ dependencies = [
  "reverb-dsp",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -13833,7 +13854,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -14020,6 +14041,7 @@ dependencies = [
  "realfft",
  "sample-stream",
  "serde",
+ "smallvec 1.16.6",
  "sound-tags",
  "studio-utils",
  "tracing",
@@ -14704,6 +14726,7 @@ dependencies = [
  "dmx-encode",
  "fixture",
  "item",
+ "light-arena",
  "light-colour",
  "light-fixture",
  "light-patch",
@@ -14713,13 +14736,16 @@ dependencies = [
  "lighting-item",
  "patch",
  "processor",
+ "rtrb 0.4.1",
  "serde",
  "serde_json",
  "show",
  "show-player",
+ "song-map",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
+ "track",
  "transport",
 ]
 
@@ -14735,6 +14761,7 @@ dependencies = [
  "light-playback",
  "light-show",
  "lighting-data",
+ "patch",
  "processor",
  "processor-conformance",
  "serde_json",
@@ -14812,6 +14839,7 @@ dependencies = [
  "architect",
  "dsp-core",
  "libm",
+ "nam",
  "neural-amp-modeler",
  "plugin-processors",
  "serde",
@@ -15600,6 +15628,7 @@ dependencies = [
  "dmx-out",
  "dmx-out-fake",
  "dmx-outlet",
+ "drum-trigger",
  "drum-trigger-engine",
  "edit-classes-dsp",
  "editing",
@@ -15633,6 +15662,7 @@ dependencies = [
  "media",
  "media-store",
  "metronome",
+ "mic-modeling",
  "mic-modeling-engine",
  "midi",
  "midi-conventions",
@@ -15645,6 +15675,7 @@ dependencies = [
  "midir",
  "mix-snapshot",
  "mixer",
+ "modulation",
  "modulation-engine",
  "nam",
  "nam-engine",
@@ -15652,6 +15683,7 @@ dependencies = [
  "parameters",
  "patch",
  "performance-meter",
+ "pitch",
  "pitch-engine",
  "plugin-host",
  "plugin-host-fake",
@@ -15715,6 +15747,8 @@ dependencies = [
  "transport",
  "transport-engine",
  "transport-link",
+ "unison",
+ "unison-engine",
  "video",
  "video-item",
 ]
@@ -16518,10 +16552,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -16574,7 +16608,7 @@ version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8c27177b12a6399ffc08b98f76f7c9a1f4fe9fc967c784c5a071fa8d93cf7e1"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -16593,7 +16627,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix 1.1.6",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -18043,6 +18077,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39ec24b3121d976906ece63c9daad25b85969647682eee313cb5779fdd69e14e"
 
 [[package]]
+name = "unison"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "pitch",
+]
+
+[[package]]
+name = "unison-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "parameters",
+ "pitch-dsp",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "unison",
+]
+
+[[package]]
 name = "universal-hash"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -18454,6 +18511,7 @@ name = "vocal-leveling-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "dynamics-dsp",
  "facet",
 ]
 
@@ -19535,7 +19593,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -33,7 +33,8 @@ impl Fixture {
     /// The instrument loaded into a bank, its samples resident.
     pub fn bank(&self) -> SamplerBank {
         let mut bank = SamplerBank::new(SR);
-        bank.load_instrument(ID, &self.spec, Some(&self.root), "", "").expect("load instrument");
+        bank.load_instrument(ID, &self.spec, Some(&self.root), "", "")
+            .expect("load instrument");
         bank.preload_instrument(ID).expect("preload");
         bank
     }
@@ -57,7 +58,9 @@ fn write_sine(path: &Path) {
     let mut writer = hound::WavWriter::create(path, spec).expect("create wav");
     for i in 0..SR {
         let t = f64::from(i) / f64::from(SR);
-        writer.write_sample((t * 220.0 * std::f64::consts::TAU).sin() as f32 * 0.5).expect("write");
+        writer
+            .write_sample((t * 220.0 * std::f64::consts::TAU).sin() as f32 * 0.5)
+            .expect("write");
     }
     writer.finalize().expect("finalize wav");
 }

@@ -155,11 +155,9 @@ fn every_effect_maps_or_says_why_not() {
         }
     }
     std::println!("unavailable:\n{}\nnot carried:\n{}", unavailable.join("\n"), dropped.join("\n"));
-    assert_eq!(unavailable.len(), 1, "FTS Unison, the vocal's Wide");
-    // Only the settings the table says the rewrite lacks are dropped.
-    for line in &dropped {
-        assert!(line.contains("FTS Gate"), "only the gate's key and envelope: {line}");
-    }
+    assert!(unavailable.is_empty(), "every effect the template sets up is the rewrite's: {unavailable:?}");
+    // Every setting has its parameter: nothing is dropped.
+    assert!(dropped.is_empty(), "{dropped:#?}");
 }
 
 #[test]
@@ -215,10 +213,53 @@ fn settings_land_on_the_rewrites_parameters() {
 }
 
 #[test]
-fn the_unison_is_kept_and_marked() {
+fn the_unison_is_the_rewrites_and_its_settings_land() {
     let golden = golden();
     let wide = golden.mix.returns.iter().find(|r| r.name == "wide").expect("the vocal's Wide");
     assert_eq!(wide.fx[0].effect, "FTS Unison");
-    assert!(wide.fx[0].unavailable.as_deref().is_some_and(|why| why.contains("no unison")));
-    assert_eq!(wide.fx[0].set.len(), 4, "its settings kept for when it can be");
+    assert_eq!(wide.fx[0].unavailable, None, "fts:unison plays it");
+    let mapped = effects::map(&wide.fx[0], &|value| value.to_string()).expect("mapped");
+    assert_eq!(mapped.slot.effect.0, "fts:unison");
+    assert!(mapped.dropped.is_empty(), "{:?}", mapped.dropped);
+    // Voices 2, Spread 100%, Dry 0%, Voices Mix 100%.
+    let all = unison::parameters();
+    let plain = |id: &str| {
+        let at = unison::position(id).unwrap();
+        all[at].plain(parameters::Normalized::new(mapped.slot.param(at as u32).expect("set")))
+    };
+    assert_eq!(
+        (plain(unison::id::VOICES), plain(unison::id::SPREAD), plain(unison::id::DRY), plain(unison::id::WET)),
+        (2.0, 1.0, 0.0, 1.0)
+    );
+}
+
+#[test]
+fn a_keyed_gate_carries_its_key_range_and_envelope() {
+    let gate = Fx {
+        effect: "FTS Gate".into(),
+        on: true,
+        set: vec![
+            ("Key".into(), "Sidechain".into()),
+            ("Range".into(), "20.0 dB".into()),
+            ("Attack".into(), "0.50 ms".into()),
+            ("Hold".into(), "10.0 ms".into()),
+            ("Release".into(), "150.0 ms".into()),
+        ],
+        rest_off: None,
+        on_for: Vec::new(),
+        unavailable: None,
+    };
+    let mapped = effects::map(&gate, &|value| value.to_string()).unwrap();
+    assert!(mapped.dropped.is_empty(), "{:?}", mapped.dropped);
+    let parameters = gate::parameters();
+    let plain = |id: &str| {
+        let at = gate::position(id).unwrap();
+        let value = mapped.slot.params.iter().find(|p| p.index as usize == at).expect("set").value;
+        parameters[at].plain(parameters::Normalized::new(value))
+    };
+    assert_eq!(plain(gate::id::KEY), 1.0, "the sidechain");
+    assert!((plain(gate::id::RANGE) - 20.0).abs() < 1e-9);
+    assert!((plain(gate::id::ATTACK) - 0.5).abs() < 1e-9);
+    assert!((plain(gate::id::HOLD) - 10.0).abs() < 1e-9);
+    assert!((plain(gate::id::RELEASE) - 150.0).abs() < 1e-9);
 }

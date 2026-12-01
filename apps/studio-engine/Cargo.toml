@@ -18,6 +18,8 @@ transport.workspace = true
 audio-device.workspace = true
 track.workspace = true
 mixer.workspace = true
+# Each send's level and pan.
+routing.workspace = true
 item.workspace = true
 audio-item.workspace = true
 # MIDI edits, turned into item actions.
@@ -85,6 +87,7 @@ reverb-engine.workspace = true
 eq-engine.workspace = true
 modulation-engine.workspace = true
 pitch-engine.workspace = true
+unison-engine.workspace = true
 reverb.workspace = true
 reverb-dsp.workspace = true
 delay-engine.workspace = true
@@ -185,6 +188,13 @@ limiter.workspace = true
 plugin-host-fake.workspace = true
 # The saturator's parameter numbers (tests/effects.rs).
 saturation.workspace = true
+pitch.workspace = true
+# The drum trigger's parameter numbers (tests/effects.rs).
+drum-trigger.workspace = true
+# Every engine's parameters, swept (tests/no_allocation.rs).
+modulation.workspace = true
+mic-modeling.workspace = true
+unison.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
 key-bindings.workspace = true
@@ -195,7 +205,6 @@ marker.workspace = true
 synth.workspace = true
 sampler.workspace = true
 nam.workspace = true
-routing.workspace = true
 time-conformance.workspace = true
 midi-conventions.workspace = true
 tempo-map.workspace = true

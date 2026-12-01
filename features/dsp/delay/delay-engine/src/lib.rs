@@ -19,8 +19,15 @@
 //!
 //! The two character controls are held but reach nothing, as in the
 //! plug-in: its `sync` never read them. The tone is the one place the
-//! mapping differs from the plug-in's ([`tone_hz`]). There's no tempo on a block yet, so
-//! a synced time plays its free time.
+//! mapping differs from the plug-in's ([`tone_hz`]).
+//!
+//! **Tempo.** A synced time follows the transport: the processor takes the
+//! transport's [`Timeline`] on its `timeline` input and plays each run of a
+//! block at the tempo the run is at, the times re-resolved where the tempo
+//! changes (on the frame it changes). With nothing on that input (run by
+//! hand) there's no tempo, and a synced time plays its free time. The first
+//! tempo heard starts the delay afresh at the synced time (nothing has
+//! played yet in a graph: the timeline is there from the first block).
 
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
@@ -31,6 +38,7 @@ use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
+use transport::{Follow, Run, Timeline};
 
 /// How many chains may be on their way at once (sent, or back and not yet freed).
 const IN_FLIGHT: usize = 4;
@@ -111,15 +119,15 @@ pub fn places() -> Vec<(usize, &'static str)> {
     ]
 }
 
-/// A time in ms: `free_ms`, or (synced) note value `note` at the tempo,
-/// which a block doesn't carry yet: the free time. Within the contract's range.
-fn time_ms(sync: bool, free_ms: f64, note: f64) -> f64 {
+/// A time in ms: `free_ms`, or (synced) note value `note` at `tempo` (bpm;
+/// without one, the free time). Within the contract's range.
+fn time_ms(sync: bool, free_ms: f64, note: f64, tempo: Option<f64>) -> f64 {
     SyncedTime {
         mode: if sync { TimeMode::Synced } else { TimeMode::Free },
         free_ms,
         division: MusicalTime::from_param(note.round() as i32),
     }
-    .resolve_ms_clamped(None, MIN_TIME_MS, MAX_TIME_MS)
+    .resolve_ms_clamped(tempo, MIN_TIME_MS, MAX_TIME_MS)
 }
 
 /// The feedback loop's high cut, Hz, for tone `tone` (0 to 1): 500 Hz to
@@ -139,11 +147,16 @@ pub fn tone_hz(tone: f64) -> f64 {
 /// chain has been updated at `config`'s rate. The plug-in's
 /// `DelayStage::sync`, with no tempo.
 pub fn sync(chain: &mut DelayChain, values: &Values, config: AudioConfig) {
+    sync_at(chain, values, config, None);
+}
+
+/// [`sync`], a synced time at `tempo` (bpm).
+pub fn sync_at(chain: &mut DelayChain, values: &Values, config: AudioConfig, tempo: Option<f64>) {
     let v = &values.0;
     let sync = v[TIME_SYNC] >= 0.5;
-    let left = time_ms(sync, v[TIME_LEFT], v[NOTE_LEFT]);
+    let left = time_ms(sync, v[TIME_LEFT], v[NOTE_LEFT], tempo);
     // Link mirrors the left time onto the right, note value included.
-    let right = if v[LINK] >= 0.5 { left } else { time_ms(sync, v[TIME_RIGHT], v[NOTE_RIGHT]) };
+    let right = if v[LINK] >= 0.5 { left } else { time_ms(sync, v[TIME_RIGHT], v[NOTE_RIGHT], tempo) };
     for (engine, time) in [(&mut chain.delay_l, left), (&mut chain.delay_r, right)] {
         engine.time_ms = time;
         engine.feedback = v[FEEDBACK];
@@ -232,12 +245,24 @@ pub struct Delay {
     collector: Collector<Box<DelayChain>>,
     chain: Box<DelayChain>,
     config: AudioConfig,
+    /// The values playing, and the tempo they're resolved at (`None`
+    /// until the transport is heard).
+    playing: Values,
+    tempo: Option<f64>,
+    /// Where the transport is, carried from block to block, and one
+    /// block's runs of it.
+    follow: Follow,
+    runs: Vec<Run>,
     /// The block in `f64`, left and right.
     left: Vec<f64>,
     right: Vec<f64>,
 }
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+/// The most runs of the timeline one block is played in; more (a loop
+/// going round over and over in one block) play at the last one's tempo.
+const RUNS: usize = 64;
+
+const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Timeline>("timeline"), Port::output::<Audio>("out")];
 
 impl Delay {
     /// A delay at `rate`, for blocks of up to `max_frames`, its parameters
@@ -266,7 +291,20 @@ impl Delay {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let frames = config.max_buffer_size;
         // The chain is made already: nothing is published until a value is set.
-        Delay::pair((values, delay::parameters()), config, returns, collector, chain, config, vec![0.0; frames], vec![0.0; frames])
+        Delay::pair(
+            (values, delay::parameters()),
+            config,
+            returns,
+            collector,
+            chain,
+            config,
+            values,
+            None,
+            Follow::default(),
+            Vec::with_capacity(RUNS),
+            vec![0.0; frames],
+            vec![0.0; frames],
+        )
     }
 }
 
@@ -366,18 +404,26 @@ impl Processor for DelayProcessor {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let mut made_with = None;
+        let mut arrived = false;
         while let Some((chain, values)) = self.chains.pop() {
             let replaced = core::mem::replace(&mut self.chain, chain);
             self.returns.give(replaced);
-            made_with = Some(values);
+            self.playing = values;
+            arrived = true;
         }
-        if self.values.updated() || made_with.is_some() {
+        if self.values.updated() || arrived {
             let values = *self.values.read();
-            // A chain is made with its values: write them in again only if
-            // they've moved since.
-            if made_with != Some(values) {
-                sync(&mut self.chain, &values, self.config);
+            // A chain is made with its values (and no tempo): write them in
+            // again only if they've moved since, or to resolve them at the
+            // tempo. Values for another profile wait for their chain: the
+            // controller sends it before it publishes them, but it can
+            // publish them after this block took its chains, and writing
+            // them into this one would rebuild it here, which allocates.
+            if !rebuilds(&self.playing, &values) {
+                if !(arrived && values == self.playing) || self.tempo.is_some() {
+                    sync_at(&mut self.chain, &values, self.config, self.tempo);
+                }
+                self.playing = values;
             }
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
@@ -388,7 +434,42 @@ impl Processor for DelayProcessor {
                 *into = f64::from(*from);
             }
         }
-        self.chain.process(&mut self.left[..frames], &mut self.right[..frames]);
+        // The block in runs of the timeline, each at its tempo.
+        self.runs.clear();
+        if let Some(timeline) = inputs.get::<Timeline>(1) {
+            let runs = &mut self.runs;
+            self.follow.block(timeline, frames as u32, |run| {
+                if runs.len() < runs.capacity() {
+                    runs.push(run);
+                }
+            });
+        }
+        let mut at = 0;
+        for k in 0..self.runs.len() {
+            let run = self.runs[k];
+            let end = if k + 1 == self.runs.len() { frames } else { (run.offset + run.frames) as usize };
+            if self.tempo != Some(run.bpm) {
+                let first = self.tempo.is_none();
+                self.tempo = Some(run.bpm);
+                if first {
+                    // The first tempo heard is where playing starts: begin at
+                    // the synced time, not gliding to it from the free one
+                    // (the plug-in knew the host's tempo before it played).
+                    self.chain.reset();
+                }
+                sync_at(&mut self.chain, &self.playing, self.config, self.tempo);
+            }
+            let from = (run.offset as usize).max(at).min(frames);
+            let end = end.max(from).min(frames);
+            if from > at {
+                self.chain.process(&mut self.left[at..from], &mut self.right[at..from]);
+            }
+            self.chain.process(&mut self.left[from..end], &mut self.right[from..end]);
+            at = end;
+        }
+        if at < frames {
+            self.chain.process(&mut self.left[at..frames], &mut self.right[at..frames]);
+        }
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {
             if channel < out.channels() {
                 for (into, from) in out.channel_mut(channel)[..frames].iter_mut().zip(&buffer[..frames]) {

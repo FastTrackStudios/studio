@@ -155,6 +155,19 @@ pub struct Stage {
     pub chain: CompChain,
     model: Option<CompressorConfig>,
     rate: f64,
+    /// In a graph: the lookahead the graph compensates, in frames
+    /// ([`Processor::compensate`]). The lookahead moves only to that, so the
+    /// compressor and the paths around it move on the same block. `None`
+    /// run by hand: the lookahead follows its value at once.
+    granted: Option<u32>,
+    /// The lookahead its value asks for, ms.
+    wanted_ms: f64,
+}
+
+/// The frames a lookahead of `ms` is at `rate`: what the chain rounds it to.
+#[must_use]
+pub fn lookahead_frames(ms: f64, rate: f64) -> u32 {
+    u32::try_from(dsp_core::num::f64_to_index((ms.min(comp::MAX_LOOKAHEAD_MS) / 1000.0 * rate).round())).unwrap_or(u32::MAX)
 }
 
 impl Stage {
@@ -180,10 +193,13 @@ impl Stage {
     #[must_use]
     pub fn with_chain(mut chain: CompChain, rate: SampleRate) -> Stage {
         chain.reserve_lookahead(comp::MAX_LOOKAHEAD_MS);
+        let wanted_ms = chain.lookahead_samples as f64 * 1000.0 / f64::from(rate.hz());
         Stage {
             chain,
             model: None,
             rate: f64::from(rate.hz()),
+            granted: None,
+            wanted_ms,
         }
     }
 
@@ -249,7 +265,25 @@ impl Stage {
         }));
         self.chain.set_sidechain_freq(v[SIDECHAIN_HIGH_PASS]);
         self.chain.set_sidechain_lowpass_freq(v[SIDECHAIN_LOW_PASS]);
-        self.chain.set_lookahead(v[LOOKAHEAD].min(comp::MAX_LOOKAHEAD_MS));
+        self.wanted_ms = v[LOOKAHEAD].min(comp::MAX_LOOKAHEAD_MS);
+        self.follow_lookahead();
+    }
+
+    /// The graph compensates `frames` of lookahead from now on.
+    pub fn compensate(&mut self, frames: u32) {
+        self.granted = Some(frames);
+        self.follow_lookahead();
+    }
+
+    /// The lookahead its value asks for, unless a graph has granted another:
+    /// then the granted one (the value's own, once the graph has caught up).
+    fn follow_lookahead(&mut self) {
+        match self.granted {
+            Some(frames) if lookahead_frames(self.wanted_ms, self.rate) != frames => {
+                self.chain.set_lookahead(f64::from(frames) * 1000.0 / self.rate);
+            }
+            Some(_) | None => self.chain.set_lookahead(self.wanted_ms),
+        }
     }
 
     /// The frames its output is late by: its lookahead.
@@ -286,6 +320,9 @@ pub struct Comp {
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Values, Vec<Parameter>),
+    /// The rate, to say the lookahead in frames.
+    #[control]
+    rate: f64,
     stage: Box<Stage>,
 }
 
@@ -303,7 +340,7 @@ impl Comp {
     #[must_use]
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (CompController, CompProcessor) {
         let stage = Stage::new(&values, rate, max_frames);
-        Comp::pair((values, comp::parameters()), Box::new(stage))
+        Comp::pair((values, comp::parameters()), f64::from(rate.hz()), Box::new(stage))
     }
 
     /// A compressor playing `stage` as it's set up: how `dynamics-dsp`'s
@@ -311,7 +348,8 @@ impl Comp {
     /// defaults; the first value set through it writes them all in.
     #[must_use]
     pub fn with_stage(stage: Stage) -> (CompController, CompProcessor) {
-        Comp::pair((Values::default(), comp::parameters()), Box::new(stage))
+        let rate = stage.rate;
+        Comp::pair((Values::default(), comp::parameters()), rate, Box::new(stage))
     }
 }
 
@@ -368,6 +406,19 @@ impl CompController {
     pub fn values(&self) -> Values {
         self.held.lock().0
     }
+
+    /// The latency the values as last set ask for: their lookahead, in
+    /// frames. A graph compensates it (`graph_engine::GraphController::set_latency`).
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        lookahead_frames(self.held.lock().0.0[LOOKAHEAD], *self.rate.lock())
+    }
+
+    /// The most latency it can have: its longest lookahead.
+    #[must_use]
+    pub fn most_latency(&self) -> u32 {
+        lookahead_frames(comp::MAX_LOOKAHEAD_MS, *self.rate.lock())
+    }
 }
 
 impl Processor for CompProcessor {
@@ -381,6 +432,10 @@ impl Processor for CompProcessor {
 
     fn latency(&self) -> u32 {
         self.stage.latency()
+    }
+
+    fn compensate(&mut self, frames: u32) {
+        self.stage.compensate(frames);
     }
 
     /// One block. Real-time safe.

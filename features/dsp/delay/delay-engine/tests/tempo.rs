@@ -1,0 +1,113 @@
+//! A synced delay follows the transport's tempo from its `timeline` input:
+//! a quarter note repeats every 24,000 frames at 120 bpm and 48 kHz, and
+//! every 48,000 at 60 bpm, through a tempo change in the middle of a block,
+//! on the frame it happens. With no timeline (run by hand) a synced time
+//! plays its free time.
+
+use audio::Audio;
+use delay::id;
+use delay_engine::{Delay, Values};
+use dsp_core::time::{Flavour, MusicalTime, NoteValue};
+use processor::{Format, Rig};
+use time::{Block, SampleRate, Samples};
+use transport::{Timeline, TimelineEvent};
+
+const RATE: SampleRate = SampleRate::constant(48_000);
+const FRAMES: u32 = 512;
+const FORMAT: Format = Format {
+    max_frames: FRAMES,
+    channels: 2,
+    events: 8,
+};
+
+/// A synced quarter-note delay, all wet, its repeats at half the level of
+/// the one before, the tone wide open (a darker tone's filter, in the
+/// loop, moves each later repeat's peak a few frames).
+fn quarter_note() -> Values {
+    let mut values = Values::default();
+    let at = |name: &str| delay::position(name).expect("a delay parameter");
+    values.0[at(id::TIME_SYNC)] = 1.0;
+    values.0[at(id::LINK)] = 1.0;
+    values.0[at(id::NOTE_LEFT)] = MusicalTime::new(NoteValue::Quarter, Flavour::Straight).index() as f64;
+    values.0[at(id::FEEDBACK)] = 0.5;
+    values.0[at(id::TONE)] = 1.0;
+    values.0[at(id::MIX)] = 1.0;
+    values
+}
+
+/// Play `frames` with impulses at `clicks`, the transport playing from 0
+/// at `bpm` and turning to `then` at `(frame, bpm)` when given (or no
+/// timeline at all when `bpm` is `None`): the left channel out.
+fn play(frames: usize, clicks: &[usize], bpm: Option<f64>, then: Option<(usize, f64)>) -> Vec<f32> {
+    let (_, mut delay) = Delay::with_values(quarter_note(), RATE, FRAMES);
+    let mut rig = Rig::new(&delay, &FORMAT);
+    let mut out = Vec::with_capacity(frames);
+    let mut block = Block::new(0, FRAMES, RATE);
+    while out.len() < frames {
+        rig.clear_inputs(FRAMES);
+        let start = block.start as usize;
+        for &click in clicks.iter().filter(|k| (start..start + FRAMES as usize).contains(k)) {
+            for channel in 0..2 {
+                rig.input::<Audio>(0).unwrap().channel_mut(channel)[click - start] = 1.0;
+            }
+        }
+        if let Some(bpm) = bpm {
+            let event = |offset: u32, bpm: f64| TimelineEvent {
+                offset,
+                position: Samples(start as i64 + i64::from(offset)),
+                playing: true,
+                bpm,
+                metronome: false,
+            };
+            let at_start = then.filter(|(at, _)| *at <= start).map_or(bpm, |(_, then)| then);
+            let timeline = rig.input::<Timeline>(1).unwrap();
+            timeline.push(event(0, at_start));
+            if let Some((at, then)) = then.filter(|(at, _)| (start + 1..start + FRAMES as usize).contains(at)) {
+                timeline.push(event((at - start) as u32, then));
+            }
+        }
+        rig.run(&mut delay, &block);
+        out.extend_from_slice(&rig.output::<Audio>(0).unwrap().channel(0)[..FRAMES as usize]);
+        block = block.next();
+    }
+    out.truncate(frames);
+    out
+}
+
+/// Where the loudest sample is in `range`.
+fn loudest(heard: &[f32], range: std::ops::Range<usize>) -> usize {
+    range.clone().max_by(|a, b| heard[*a].abs().total_cmp(&heard[*b].abs())).unwrap()
+}
+
+#[test]
+fn a_quarter_note_repeats_every_24000_frames_at_120_bpm() {
+    let heard = play(80_000, &[1_000], Some(120.0), None);
+    assert_eq!(loudest(&heard, 12_000..36_000), 25_000);
+    assert_eq!(loudest(&heard, 36_000..60_000), 49_000);
+    assert!(heard[..24_000].iter().all(|s| s.abs() < 1e-6), "all wet: nothing before the first repeat");
+}
+
+#[test]
+fn a_quarter_note_repeats_every_48000_frames_at_60_bpm() {
+    let heard = play(110_000, &[1_000], Some(60.0), None);
+    assert_eq!(loudest(&heard, 24_000..72_000), 49_000);
+    assert_eq!(loudest(&heard, 72_000..110_000), 97_000);
+}
+
+#[test]
+fn a_tempo_change_mid_block_is_followed_from_its_frame() {
+    // 120 bpm, then 60 from frame 60,100 (inside a block); a click before
+    // and one well after.
+    let heard = play(220_000, &[1_000, 100_000], Some(120.0), Some((60_100, 60.0)));
+    assert_eq!(loudest(&heard, 12_000..36_000), 25_000, "at 120: a quarter is 24,000 frames");
+    assert_eq!(loudest(&heard, 130_000..170_000), 148_000, "at 60: a quarter is 48,000 frames");
+    assert_eq!(loudest(&heard, 170_000..220_000), 196_000);
+}
+
+#[test]
+fn with_no_timeline_a_synced_time_plays_its_free_time() {
+    let free_ms = Values::default().0[delay::position(id::TIME_LEFT).unwrap()];
+    let heard = play(60_000, &[1_000], None, None);
+    let free = (free_ms / 1000.0 * 48_000.0).round() as usize;
+    assert_eq!(loudest(&heard, 2_000..1_000 + free + 2_000), 1_000 + free);
+}

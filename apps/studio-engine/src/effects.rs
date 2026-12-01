@@ -15,13 +15,14 @@
 //! | `fts:reverb` | `reverb-engine` | sound |
 //! | `fts:delay` | `delay-engine` | sound |
 //! | `fts:eq` | `eq-engine` (one stage of the FTS EQ) | sound |
-//! | `fts:comp`, `fts:gate`, `fts:limiter` | `comp-engine`, `gate-engine`, `limiter-engine` | sound |
+//! | `fts:comp`, `fts:gate`, `fts:limiter` | `comp-engine`, `gate-engine` (Classic or Drum, keyed by a send into its track's channels 3/4), `limiter-engine` | sound |
 //! | `fts:saturation` | `saturation-engine` (the profiled saturator) | sound |
 //! | `fts:modulation` | `modulation-engine` (chorus, flanger, vibrato, tremolo, wah) | sound |
 //! | `fts:pitch` | `pitch-engine` (PSOLA, WSOLA, granular, spectral); latency the longest engine's | sound |
+//! | `fts:unison` | `unison-engine`: two to eight detuned, spread, delayed voices around the dry centre (FTS Unison), late by its engine | sound |
 //! | `fts:transient` | `transient-engine` | sound |
 //! | `fts:mic-modeling` | `mic-modeling-engine`; its models from `$FTS_MIC_MODELS` (else `fts/mic-models` under the data folder), unavailable without them | sound |
-//! | `fts:drum-trigger` | `drum-trigger-engine`: its sound through, a note at each hit on its `midi` out (not wired on yet) | sound |
+//! | `fts:drum-trigger` | `drum-trigger-engine`: its sound through, a note at each hit on its `midi` out (its track's MIDI, sent on by MIDI sends), late by how late it finds a hit | sound |
 //! | `fts:nam` | `nam-engine`; the slot's state is the capture's `.nam` path | sound |
 //! | `fts:amp-sim` | `amp-sim-engine`; the slot's state is its rig (`amp_sim::Rig` as JSON: an amp capture and maybe a cabinet IR) | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
@@ -47,11 +48,11 @@ use serde::Serialize;
 use time::SampleRate;
 
 /// The signal blocks a slot can hold on their own, as `fts:<name>`.
-const BLOCKS: &[&str] = &["gain", "drive"];
+pub const BLOCKS: &[&str] = &["gain", "drive"];
 
 /// The effects with an engine of their own that take sound (each an arm of
 /// [`built_in`]).
-const ENGINES: &[&str] = &[
+pub const ENGINES: &[&str] = &[
     "reverb",
     "delay",
     "eq",
@@ -61,6 +62,7 @@ const ENGINES: &[&str] = &[
     "saturation",
     "modulation",
     "pitch",
+    "unison",
     "transient",
     "mic-modeling",
     "drum-trigger",
@@ -104,9 +106,22 @@ pub enum EffectStatus {
 
 /// A slot's effect, made: the processor for the graph, and what follows the
 /// slot's parameter values into it.
+/// What follows a slot's values into its effect: sets them all, and says
+/// the latency the effect wants after them when that can change (a
+/// lookahead): the engine has the graph compensate it.
+pub type Parameters = Box<dyn Fn(&[ParamValue]) -> Option<u32> + Send + Sync>;
+
+/// Frees, on the control side, what the effect's audio side has finished
+/// with (replaced chains, ended voices). The engine calls it on its report
+/// timer, so memory goes back while nothing is being changed.
+pub type Collect = Box<dyn Fn() + Send + Sync>;
+
 pub struct Made {
     pub processor: Box<dyn Processor>,
-    pub parameters: Box<dyn Fn(&[ParamValue]) + Send + Sync>,
+    pub parameters: Parameters,
+    /// The most latency the effect can have, for its slot's dry line.
+    pub most_latency: u32,
+    pub collect: Collect,
     /// The hosted instance, to release when the slot goes.
     pub instance: Option<InstanceId>,
 }
@@ -116,6 +131,40 @@ pub struct Made {
 pub struct Making {
     pub rate: SampleRate,
     pub max_frames: u32,
+}
+
+/// Every built-in the registry makes: the engines, the instruments, a
+/// signal chain and the signal blocks that stand alone in a slot.
+pub fn built_ins() -> impl Iterator<Item = &'static str> {
+    ENGINES.iter().chain(&["synth", "sampler", "signal"]).chain(BLOCKS).copied()
+}
+
+/// The built-ins that follow the transport: each has a `timeline` input,
+/// which the graph connects to the transport's timeline (a synced reverb
+/// decay or pre-delay, a synced delay time, a synced tremolo or wah).
+pub const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation"];
+
+/// The built-ins that put out MIDI: each has a `midi` output, part of its
+/// track's MIDI (and so sent on by the track's MIDI sends).
+pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
+
+/// Whether `slot`'s effect puts out MIDI, without making it.
+pub fn midi_out(slot: &Slot) -> bool {
+    PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && PUT_OUT_MIDI.contains(&id.id.as_str()))
+}
+
+/// The built-ins with a `key` input (a sidechain): a send into their
+/// track's channels 3 and up goes there.
+pub const TAKE_A_KEY: &[&str] = &["gate"];
+
+/// Whether `slot`'s effect has a `key` input, without making it.
+pub fn key_in(slot: &Slot) -> bool {
+    PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && TAKE_A_KEY.contains(&id.id.as_str()))
+}
+
+/// Whether `slot`'s effect follows the transport, without making it.
+pub fn timeline(slot: &Slot) -> bool {
+    PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && FOLLOW_THE_TRANSPORT.contains(&id.id.as_str()))
 }
 
 /// What `slot`'s effect takes in, without making it: `Takes::Audio` for one
@@ -172,24 +221,72 @@ fn slot_values(values: &[ParamValue]) -> impl Iterator<Item = (u32, Normalized)>
 macro_rules! made {
     ($pair:expr) => {{
         let (controller, processor) = $pair;
+        let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
             processor: Box::new(processor),
             parameters: Box::new(move |values: &[ParamValue]| {
                 #[allow(clippy::let_unit_value)]
                 let _ = controller.set_all(slot_values(values));
+                None
             }),
+            most_latency,
+            collect: Box::new(|| {}),
             instance: None,
         });
     }};
     ($pair:expr, collect) => {{
         let (controller, processor) = $pair;
+        let controller = std::sync::Arc::new(controller);
+        let kept = std::sync::Arc::clone(&controller);
+        let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
             processor: Box::new(processor),
             parameters: Box::new(move |values: &[ParamValue]| {
                 #[allow(clippy::let_unit_value)]
                 let _ = controller.set_all(slot_values(values));
                 controller.collect();
+                None
             }),
+            most_latency,
+            collect: Box::new(move || {
+                kept.collect();
+            }),
+            instance: None,
+        });
+    }};
+    // An engine whose latency follows its values: its controller says the
+    // latency they ask for, and the most it can be.
+    ($pair:expr, latency_collect) => {{
+        let (controller, processor) = $pair;
+        let controller = std::sync::Arc::new(controller);
+        let kept = std::sync::Arc::clone(&controller);
+        let most_latency = controller.most_latency();
+        return Ok(Made {
+            processor: Box::new(processor),
+            parameters: Box::new(move |values: &[ParamValue]| {
+                let _ = controller.set_all(slot_values(values));
+                controller.collect();
+                Some(controller.latency())
+            }),
+            most_latency,
+            collect: Box::new(move || {
+                kept.collect();
+            }),
+            instance: None,
+        });
+    }};
+    ($pair:expr, latency) => {{
+        let (controller, processor) = $pair;
+        let most_latency = controller.most_latency();
+        return Ok(Made {
+            processor: Box::new(processor),
+            parameters: Box::new(move |values: &[ParamValue]| {
+                #[allow(clippy::let_unit_value)]
+                let _ = controller.set_all(slot_values(values));
+                Some(controller.latency())
+            }),
+            most_latency,
+            collect: Box::new(|| {}),
             instance: None,
         });
     }};
@@ -203,13 +300,14 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
     match name {
         "reverb" => made!(reverb_engine::Reverb::new(making.rate, making.max_frames), collect),
         "delay" => made!(delay_engine::Delay::new(making.rate, making.max_frames), collect),
-        "eq" => made!(eq_engine::Eq::new(making.rate, making.max_frames)),
-        "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames)),
-        "gate" => made!(gate_engine::Gate::new(making.rate)),
+        "eq" => made!(eq_engine::Eq::new(making.rate, making.max_frames), latency),
+        "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames), latency),
+        "gate" => made!(gate_engine::Gate::new(making.rate), latency),
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
-        "saturation" => made!(saturation_engine::Saturation::new(making.rate, making.max_frames)),
+        "saturation" => made!(saturation_engine::Saturation::new(making.rate, making.max_frames), latency),
         "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
-        "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), collect),
+        "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
+        "unison" => made!(unison_engine::Unison::new(making.rate, making.max_frames), latency),
         "transient" => made!(transient_engine::Transient::new(making.rate)),
         "mic-modeling" => {
             // The models are private files, installed where old Studio put them.
@@ -218,7 +316,7 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
             let pair = mic_modeling_engine::Mic::new(making.rate, mic_modeling_engine::installed(folder)).map_err(|why| failed(why.to_string()))?;
             made!(pair, collect)
         }
-        "drum-trigger" => made!(drum_trigger_engine::Trigger::new(making.rate, making.max_frames), collect),
+        "drum-trigger" => made!(drum_trigger_engine::Trigger::new(making.rate, making.max_frames), latency_collect),
         "nam" => {
             let capture = slot.state.as_deref().ok_or_else(|| failed("its state names no capture".into()))?;
             let (controller, processor) = nam_engine::NeuralAmp::new(making.rate, making.max_frames);
@@ -324,6 +422,7 @@ fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmad
     let parameters = host.parameters(instance).map_err(host_error)?;
     let ids: Vec<ParameterId> = parameters.into_iter().map(|parameter| parameter.id).collect();
     let host = Arc::clone(host);
+    let most_latency = processor.latency();
     Ok(Made {
         processor,
         parameters: Box::new(move |values: &[ParamValue]| {
@@ -333,7 +432,46 @@ fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmad
                     let _ = host.set_value(instance, id.clone(), Normalized::new(value.value));
                 }
             }
+            None
         }),
+        most_latency,
+        collect: Box::new(|| {}),
         instance: Some(instance),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A built-in has a `timeline` input exactly when it's said to follow
+    /// the transport (one that has it and isn't listed would never hear
+    /// the tempo; one listed without it would be refused by the graph), and
+    /// a `midi` output exactly when it's said to put out MIDI, and a `key`
+    /// input exactly when it's said to take one.
+    #[test]
+    fn the_built_ins_that_follow_the_transport_are_the_ones_with_a_timeline() {
+        let making = Making {
+            rate: SampleRate::constant(48_000),
+            max_frames: 512,
+        };
+        for name in ENGINES {
+            let slot = Slot::new(fx_chain::SlotId(1), fx_chain::EffectId::new(format!("fts:{name}")), *name);
+            // One that needs files it hasn't (a capture, a model) says so: nothing to look at.
+            let Ok(made) = make(&slot, None, making) else { continue };
+            let timeline = made.processor.ports().iter().any(|port| port.name == "timeline" && port.kind.is::<transport::Timeline>());
+            assert_eq!(timeline, FOLLOW_THE_TRANSPORT.contains(name), "{name}");
+            assert_eq!(timeline, super::timeline(&slot), "{name}");
+            let midi_out = made.processor.ports().iter().any(|port| {
+                port.name == "midi" && port.direction == processor::Direction::Output && port.kind.is::<midi::Midi>()
+            });
+            assert_eq!(midi_out, PUT_OUT_MIDI.contains(name), "{name}");
+            assert_eq!(midi_out, super::midi_out(&slot), "{name}");
+            let key = made.processor.ports().iter().any(|port| {
+                port.name == "key" && port.direction == processor::Direction::Input && port.kind.is::<audio::Audio>()
+            });
+            assert_eq!(key, TAKE_A_KEY.contains(name), "{name}");
+            assert_eq!(key, super::key_in(&slot), "{name}");
+        }
+    }
 }
