@@ -192,6 +192,20 @@ fn record_arm_monitoring_and_input() {
 }
 
 #[test]
+fn a_tracks_midi_output() {
+    let output = Some(MidiOutput { device: 2, channel: Some(10) });
+    assert_eq!(after(SetMidiOutput { id: t(2), output }).strip(t(2)).midi_output, output);
+    let own = Some(MidiOutput { device: 31, channel: None });
+    assert_eq!(after(SetMidiOutput { id: t(2), output: own }).strip(t(2)).midi_output, own);
+    let mixer = after(SetMidiOutput { id: t(2), output });
+    assert_eq!(apply(&mixer, SetMidiOutput { id: t(2), output: None }).unwrap().strip(t(2)).midi_output, None);
+    assert_eq!(apply(&mixer, SetMidiOutput { id: t(9), output: None }), Err(MixerError::NoSuchTrack { id: t(9) }));
+    for bad in [MidiOutput { device: 0, channel: Some(0) }, MidiOutput { device: 0, channel: Some(17) }, MidiOutput { device: 32, channel: None }] {
+        assert_eq!(apply(&mixer, SetMidiOutput { id: t(2), output: Some(bad) }), Err(MixerError::BadMidiOutput { output: bad }));
+    }
+}
+
+#[test]
 fn from_parts_drops_and_tidies() {
     let wild = Strip {
         gain: 9.0,

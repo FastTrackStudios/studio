@@ -1340,6 +1340,12 @@ pub fn strip_actions(id: StripId, from: &Strip, to: &Strip) -> Vec<ProjectAction
                 input: to.input,
             });
         }
+        if from.midi_output != to.midi_output {
+            actions.push(MixerAction::SetMidiOutput {
+                id: track,
+                output: to.midi_output,
+            });
+        }
     }
     actions.into_iter().map(ProjectAction::from).collect()
 }
@@ -1625,6 +1631,7 @@ impl ProjectAction {
                 X::SetRecordArm { .. } => "Arm track",
                 X::SetMonitoring { .. } => "Monitoring",
                 X::SetInput { .. } => "Track input",
+                X::SetMidiOutput { .. } => "Track MIDI output",
                 X::SetWidth { .. } => "Track width",
                 X::SetPanMode { .. } | X::SetPanLaw { .. } | X::SetDualPan { .. } | X::SetDefaultPanning { .. } => "Pan mode",
                 X::SetSoloSafe { .. } | X::SetSoloMode { .. } | X::SetExclusiveSolo { .. } => "Solo mode",

@@ -9,7 +9,7 @@ use automation::{Envelope, EnvelopeId, Mode, Point, Shape, Target};
 use fx_chain::{Chain, EffectId, Slot, SlotId};
 use marker::{MarkId, Marker, Marks, Region};
 use group::Groups;
-use mixer::{Input, Look, MasterOutput, Monitoring, PanMode, Settings, Strip};
+use mixer::{Input, Look, MasterOutput, MidiOutput, Monitoring, PanMode, Settings, Strip};
 use project::TrackEntry;
 use routing::{Channels, Destination, MidiRoute, Send, SendId, Tap};
 use rpp::{
@@ -175,7 +175,7 @@ pub(crate) fn groups(file: &ReaperProject, tracks: &[TrackEntry]) -> Groups {
 }
 
 /// A track's strip: `VOLPAN`, `MUTESOLO` (`project_loader.rs:371-383`),
-/// `IPHASE`, and `REC`'s arm, input and monitoring.
+/// `IPHASE`, `REC`'s arm, input and monitoring, and `MIDIOUT`.
 pub(crate) fn strip(from: &rpp::Track, place: &Place, notes: &mut Notes) -> Strip {
     let (gain, pan) = from.volpan.as_ref().map_or((1.0, 0.0), |volpan| (volpan.volume, volpan.pan));
     let (muted, soloed) = from.mutesolo.as_ref().map_or((false, false), |mutesolo| {
@@ -211,8 +211,17 @@ pub(crate) fn strip(from: &rpp::Track, place: &Place, notes: &mut Notes) -> Stri
             .as_ref()
             .and_then(|send| u32::try_from(send.unknown_field_2).ok())
             .map_or(0, |offset| offset.min(routing::MAX_CHANNELS - 2)),
+        midi_output: from.midi_output.as_ref().and_then(|out| midi_output(out.device, out.channel)),
         ..Strip::default()
     }
+}
+
+/// `I_MIDIHWOUT`, as `rpp` splits it: a device below 0 is none (or one
+/// REAPER can't encode); channel 0 keeps each message's own.
+fn midi_output(device: i32, channel: i32) -> Option<MidiOutput> {
+    let device = u8::try_from(device).ok().filter(|device| *device <= mixer::MAX_MIDI_OUTPUT_DEVICE)?;
+    let channel = u8::try_from(channel).ok().filter(|channel| (1..=16).contains(channel));
+    Some(MidiOutput { device, channel })
 }
 
 /// `I_RECINPUT`: below 0 nothing; `& 4096` MIDI (device in bits 5–10, 63

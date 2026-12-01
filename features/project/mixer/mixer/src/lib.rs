@@ -95,6 +95,22 @@ pub enum Input {
     },
 }
 
+/// Where a track's MIDI goes out: REAPER's `I_MIDIHWOUT`. A device is
+/// numbered as REAPER numbers it, the n-th MIDI output the computer lists
+/// (as [`Input::Midi`]'s device is the n-th input), 0 to 31.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct MidiOutput {
+    pub device: u8,
+    /// The channel (1 to 16) every message is moved to, or none: each
+    /// keeps its own.
+    #[serde(default)]
+    pub channel: Option<u8>,
+}
+
+/// The highest MIDI output device REAPER encodes (`I_MIDIHWOUT` keeps 5
+/// bits of it).
+pub const MAX_MIDI_OUTPUT_DEVICE: u8 = 31;
+
 /// One channel strip.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Strip {
@@ -142,6 +158,9 @@ pub struct Strip {
     /// A track's only.
     #[serde(default)]
     pub parent_offset: u32,
+    /// Where its MIDI goes out, or nowhere. A track's only.
+    #[serde(default)]
+    pub midi_output: Option<MidiOutput>,
 }
 
 fn unity() -> f64 {
@@ -216,6 +235,7 @@ impl Default for Strip {
             dual: DualPan::default(),
             solo_safe: false,
             parent_offset: 0,
+            midi_output: None,
         }
     }
 }
@@ -226,6 +246,7 @@ impl Strip {
         self.gain = if self.gain.is_nan() { 1.0 } else { self.gain.clamp(0.0, MAX_GAIN) };
         self.pan = if self.pan.is_nan() { 0.0 } else { self.pan.clamp(-1.0, 1.0) };
         self.input = self.input.filter(|input| check_input(*input).is_ok());
+        self.midi_output = self.midi_output.filter(|output| check_midi_output(*output).is_ok());
         self.width = if self.width.is_nan() { 1.0 } else { self.width.clamp(-1.0, 1.0) };
         self.pan_law = self.pan_law.filter(|law| check_pan_law(*law).is_ok());
         let side = |pan: f64| if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) };
@@ -652,6 +673,18 @@ impl Mixer {
                 }
                 put((*id).into(), Strip { input: *input, ..track_strip(*id)? });
             }
+            MixerAction::SetMidiOutput { id, output } => {
+                if let Some(output) = output {
+                    check_midi_output(*output)?;
+                }
+                put(
+                    (*id).into(),
+                    Strip {
+                        midi_output: *output,
+                        ..track_strip(*id)?
+                    },
+                );
+            }
             MixerAction::SetWidth { id, width } => {
                 if !(-1.0..=1.0).contains(width) {
                     return Err(MixerError::WidthOutOfRange { width: *width });
@@ -754,6 +787,12 @@ fn check_input(input: Input) -> Result<(), MixerError> {
     if ok { Ok(()) } else { Err(MixerError::BadInput { input }) }
 }
 
+/// A device REAPER can encode, and a channel 1 to 16.
+fn check_midi_output(output: MidiOutput) -> Result<(), MixerError> {
+    let ok = output.device <= MAX_MIDI_OUTPUT_DEVICE && output.channel.is_none_or(|channel| (1..=16).contains(&channel));
+    if ok { Ok(()) } else { Err(MixerError::BadMidiOutput { output }) }
+}
+
 /// Everything anyone can do to the strips. As JSON an action is
 /// `{"action": "set_volume", "id": 3, "gain": 0.5}`; the master's id is
 /// `"master"`.
@@ -793,6 +832,12 @@ pub enum MixerAction {
         id: TrackId,
         #[serde(default)]
         input: Option<Input>,
+    },
+    /// Where a track's MIDI goes out, or nowhere.
+    SetMidiOutput {
+        id: TrackId,
+        #[serde(default)]
+        output: Option<MidiOutput>,
     },
     /// Set a strip's stereo width: −1 sides swapped, 0 mono, 1 as it is.
     SetWidth { id: StripId, width: f64 },
@@ -850,6 +895,8 @@ pub enum MixerError {
     PanOutOfRange { pan: f64 },
     #[error("that input doesn't exist: an audio input is 0 to 1023, a MIDI channel 1 to 16")]
     BadInput { input: Input },
+    #[error("that MIDI output doesn't exist: a device is 0 to {MAX_MIDI_OUTPUT_DEVICE}, a channel 1 to 16")]
+    BadMidiOutput { output: MidiOutput },
     #[error("a width of {width} is outside −1 to 1")]
     WidthOutOfRange { width: f64 },
     #[error("a pan law of {law} is outside {MIN_PAN_LAW} to {MAX_PAN_LAW} (the gain at the centre)")]

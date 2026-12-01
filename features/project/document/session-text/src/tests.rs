@@ -127,6 +127,11 @@ fn song() -> ProjectState {
             input: Some(Input::Audio { channel: 4 }),
         }
         .into(),
+        MixerAction::SetMidiOutput {
+            id: TrackId(3),
+            output: Some(mixer::MidiOutput { device: 1, channel: Some(10) }),
+        }
+        .into(),
         MixerAction::SetMute {
             id: StripId::MASTER,
             muted: true,
@@ -1494,10 +1499,11 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
             prop_oneof![Just(mixer::DualPan::default()), (-1.0..=1.0f64, -1.0..=1.0f64).prop_map(|(left, right)| mixer::DualPan { left, right })],
             any::<bool>(),
             prop_oneof![Just(0u32), 0u32..8],
+            proptest::option::of((0u8..=31, proptest::option::of(1u8..=16)).prop_map(|(device, channel)| mixer::MidiOutput { device, channel })),
         ),
     )
         .prop_map(
-            move |(gain, pan, [muted, soloed, inverted, armed], monitoring, input, (width, pan_mode, pan_law, dual, solo_safe, parent_offset))| Strip {
+            move |(gain, pan, [muted, soloed, inverted, armed], monitoring, input, (width, pan_mode, pan_law, dual, solo_safe, parent_offset, midi_output))| Strip {
                 gain,
                 pan,
                 muted,
@@ -1512,6 +1518,7 @@ fn strip(track: bool) -> impl Strategy<Value = Strip> {
                 dual,
                 solo_safe: solo_safe && track,
                 parent_offset: if track { parent_offset } else { 0 },
+                midi_output: midi_output.filter(|_| track),
             },
         )
 }

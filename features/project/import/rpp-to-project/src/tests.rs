@@ -164,11 +164,14 @@ fn an_item_starting_before_its_source_is_trimmed_to_it() {
 
 #[test]
 fn a_track_s_mix_and_routing_are_carried() {
-    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MASTER_VOLUME 0.5 0 -1 -1 1\n  MASTERMUTESOLO 1\n  <TRACK\n    NAME Bus\n    VOLPAN 0.5 -0.25 -1 -1 1\n    MUTESOLO 1 1 0\n    IPHASE 1\n    ISBUS 1 1\n    REC 1 2 2 0 0 0 0 0\n  >\n  <TRACK\n    NAME In\n    ISBUS 2 -1\n    MAINSEND 0 0\n    AUXRECV 0 3 0.5 -1 1 0 1 2 0 -1:U 0 -1 ''\n    AUXRECV 7 0 1 0 0 0 0 0 0 -1:U 0 -1 ''\n    HWOUT 2 0 0.25 0 0 0 0 -1:U -1\n  >\n>\n";
+    let file = "<REAPER_PROJECT 0.1 \"7.0\" 0\n  MASTER_VOLUME 0.5 0 -1 -1 1\n  MASTERMUTESOLO 1\n  <TRACK\n    NAME Bus\n    VOLPAN 0.5 -0.25 -1 -1 1\n    MUTESOLO 1 1 0\n    IPHASE 1\n    ISBUS 1 1\n    REC 1 2 2 0 0 0 0 0\n    MIDIOUT 74\n  >\n  <TRACK\n    NAME In\n    ISBUS 2 -1\n    MAINSEND 0 0\n    MIDIOUT -1 -1\n    AUXRECV 0 3 0.5 -1 1 0 1 2 0 -1:U 0 -1 ''\n    AUXRECV 7 0 1 0 0 0 0 0 0 -1:U 0 -1 ''\n    HWOUT 2 0 0.25 0 0 0 0 -1:U -1\n  >\n>\n";
     let (state, notes) = opened(file);
     let bus = state.mixer.strip(TrackId(1));
     assert_eq!((bus.gain, bus.pan, bus.muted, bus.soloed, bus.inverted), (0.5, -0.25, true, true, true));
     assert_eq!((bus.armed, bus.monitoring, bus.input), (true, Monitoring::Auto, Some(Input::Audio { channel: 2 })));
+    // `MIDIOUT 74`: device 2 (74 / 32), channel 10 (74 & 31); `-1`, none.
+    assert_eq!(bus.midi_output, Some(mixer::MidiOutput { device: 2, channel: Some(10) }));
+    assert_eq!(state.mixer.strip(TrackId(2)).midi_output, None);
     assert_eq!((state.mixer.master.gain, state.mixer.master.muted), (0.5, true));
     assert_eq!(state.tracks.all()[1].parent, Some(TrackId(1)));
     assert!(!state.routing.parent_send(TrackId(2)));

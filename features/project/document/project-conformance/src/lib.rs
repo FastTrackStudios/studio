@@ -260,6 +260,11 @@ fn mixing_actions() -> Vec<ProjectAction> {
         .into(),
         SnapshotAction::RecallSnapshot { id: SnapshotId(1), only: None }.into(),
         GroupAction::SetGanging { on: false }.into(),
+        MixerAction::SetMidiOutput {
+            id: TrackId(2),
+            output: Some(mixer::MidiOutput { device: 3, channel: Some(10) }),
+        }
+        .into(),
     ]
 }
 

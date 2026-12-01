@@ -456,6 +456,7 @@ impl Groups {
             | MixerAction::MuteAll { .. }
             | MixerAction::SetMonitoring { .. }
             | MixerAction::SetInput { .. }
+            | MixerAction::SetMidiOutput { .. }
             | MixerAction::SetPanMode { .. }
             | MixerAction::SetPanLaw { .. }
             | MixerAction::SetDualPan { .. }
