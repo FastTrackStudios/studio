@@ -26,6 +26,9 @@ pub struct Cooked {
     pub chunks: Vec<Option<Arc<Schedule>>>,
     /// Which edit this is the cook of, counted by the cooker.
     pub generation: u64,
+    /// Which hand take it is (0 for anything else): a new take starts its
+    /// own clock; a version of an older take than one released is ignored.
+    pub take: u64,
 }
 
 impl Cooked {
@@ -39,6 +42,7 @@ impl Cooked {
             universes,
             chunks: vec![None; count],
             generation,
+            take: 0,
         }
     }
 

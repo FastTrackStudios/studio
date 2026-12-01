@@ -51,6 +51,10 @@ pub trait Source: Send + Sync + 'static {
     fn stateless(&self) -> bool;
     /// A player from the start of the timeline.
     fn play(&self) -> Play<'_>;
+    /// The hand take it cooks, if it's one.
+    fn take(&self) -> u64 {
+        0
+    }
 }
 
 /// Hands a version to the real-time side, or gives it back when busy.
@@ -146,6 +150,16 @@ impl Cooker {
         true
     }
 
+    /// Stop any cook in progress and forget it: nothing more is published
+    /// until the next [`cook`](Self::cook).
+    pub fn cancel(&self) {
+        let mut state = self.shared.lock();
+        state.requested += 1;
+        state.finished = state.requested;
+        state.job = None;
+        self.shared.wake.notify_all();
+    }
+
     /// How long the newest edit took to reach the real-time side, and to be
     /// cooked whole, once each has happened.
     #[must_use]
@@ -229,7 +243,13 @@ fn cook_thread(shared: &Shared, publish: Publish) {
 fn cook(shared: &Shared, job: &Job, base: &Cooked, out: &mut Out, started: Instant) -> bool {
     let source = &*job.source;
     let (rate, hz, universes) = (source.rate().hz(), source.hz(), source.universes());
-    let mut cooked = Cooked::after(base, rate, hz, universes.clone(), source.frames(), job.generation);
+    // A new hand take shares nothing with the last.
+    let mut cooked = Cooked::empty(rate, hz, universes.clone(), source.frames(), job.generation);
+    cooked.take = source.take();
+    if base.take == cooked.take {
+        cooked = Cooked::after(base, rate, hz, universes.clone(), source.frames(), job.generation);
+        cooked.take = source.take();
+    }
     let count = u64::try_from(cooked.chunks.len()).unwrap_or(0);
     if count == 0 {
         publish(shared, out, &cooked, started);

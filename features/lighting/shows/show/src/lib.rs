@@ -26,6 +26,17 @@
 //! (HTP) and everything else the latest (LTP); over the playbacks, the
 //! programmer's layers in [`Layer`] order. Values are merged in attribute
 //! space before DMX is made; DMX itself is LTP (`foundation/dmx`).
+//!
+//! **Hand and timeline** (the old player's rule, kept): a cue list plays two
+//! ways at once. The transport's way runs on the **timeline**: each cue
+//! with a place is taken when the playhead reaches it, a seek lands as if
+//! played there, and stopped, it holds. The hand's way (GO, back, go to,
+//! pause, resume) runs on **wall time**: its fades and effects go on while
+//! the transport stands still. The hand take is a second `Song` playback
+//! stacked above the transport's, so the stack above decides: it takes over
+//! what it sets (LTP), the dimmer is the higher of the two (HTP), and what it
+//! doesn't set is the timeline's. The first GO takes the cue after the one
+//! the timeline is on; letting go of the take shows the timeline again.
 #![no_std]
 #![forbid(unsafe_code)]
 

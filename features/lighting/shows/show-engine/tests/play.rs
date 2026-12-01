@@ -106,9 +106,8 @@ fn a_change_reaches_the_wire_from_the_next_block() {
 }
 
 #[test]
-fn hand_playback_is_refused_by_name_and_the_rest_is_checked() {
+fn commands_are_checked() {
     let (mut control, _desk) = loaded(256);
-    assert_eq!(control.command(PlayerCommand::Go), Err(CommandError::NotServed("GO")));
     assert!(matches!(control.command(PlayerCommand::SetRate { hz: 60 }), Err(CommandError::Refused(_))));
     assert_eq!(control.command(PlayerCommand::Load { list: CueListId(9) }), Err(CommandError::NoSuchList { list: CueListId(9) }));
     assert_eq!(

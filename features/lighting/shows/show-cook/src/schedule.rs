@@ -13,7 +13,7 @@
 use dmx_encode::{CHANNELS, Universes};
 
 /// The most universes one schedule (and one player) drives.
-pub const MAX_UNIVERSES: usize = dmx::UNIVERSES;
+pub const MAX_UNIVERSES: usize = 2 * dmx::UNIVERSES;
 
 /// A full state is stored every this many frames, so a seek rebuilds a
 /// frame from at most this many frames of changes.

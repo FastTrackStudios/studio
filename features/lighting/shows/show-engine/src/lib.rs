@@ -22,15 +22,16 @@
 //! hold the state at the playhead; an edit or a command is sent from the
 //! next block.
 //!
-//! **Commands served** ([`PlayerCommand`]): `Load` (that list, from its
-//! first cue), `Release` (nothing loaded: every fixture at rest),
-//! `SetFollow` (`Manual` leaves the positioned cues where they are and
-//! cooks the list at rest, since hand stepping isn't served), `SetRate`,
-//! `SetMaster` for the `Song` class (the only playback cooked). **Not
-//! served**: `Go`, `Back`, `GoTo`, `Pause`, `Resume`: hand playback runs on
-//! wall time (a fade goes on while the transport stands still), and the
-//! cooked show runs on the timeline. They're refused as
-//! [`CommandError::NotServed`].
+//! **Commands** ([`PlayerCommand`]): `Load` (that list, from its first
+//! cue), `SetFollow` (`Manual` cooks the timeline at rest, so only the hand
+//! plays), `SetRate`, `SetMaster` for the `Song` class. **By hand** (the
+//! `show` contract's "hand and timeline"): `Go`, `Back`, `GoTo`, `Pause`,
+//! `Resume` play a hand take on wall time over the timeline's show, cooked on
+//! a thread of its own from the moment the processor takes it, the stack
+//! deciding per channel (the hand takes over what it sets, the higher dimmer
+//! wins). A command on a take already playing happens [`HAND_LEAD`] frames
+//! ahead of the take's frame now, so it's cooked before it's due. `Release`
+//! lets go of the hand take, or with none, of the list.
 
 use dmx::Dmx;
 use light_show::CueList;
@@ -40,7 +41,8 @@ use std::{sync::Arc, time::Duration};
 
 use architect::rt::{self, Collector, GiveBack};
 use show_cook::list::{ListSource, RestSource};
-use show_cook::{Cooked, Cooker, Player, Source, Stage};
+use show_cook::hand::{Hand, HandEvent, HandSource};
+use show_cook::{Cooked, Cooker, HandTake, Player, Source, Stage};
 use show_player::{Follow, PlayerCommand, PlayerError, PlayerState};
 use tempo_map::TempoMap;
 use time::{Block, SampleRate};
@@ -67,6 +69,20 @@ pub struct ShowEngine {
     /// What plays before anything is cooked: nothing.
     #[init(Cooked::default())]
     nothing: Cooked,
+    /// Versions of the hand take, newest last; an empty one is a release.
+    #[command(capacity = 64)]
+    hands: Box<Cooked>,
+    #[init(None)]
+    hand: Option<Box<Cooked>>,
+    /// The engine-clock sample the hand take's frame 0 starts on, and the
+    /// newest take released (an older take's version is ignored).
+    #[init(0)]
+    origin: u64,
+    #[init(0)]
+    released: u64,
+    /// The hand take's frame now, counted from its start.
+    #[measure]
+    pub hand_frame: u64,
     /// What it last sent, where the playhead was, what it owes.
     #[init(Player::new())]
     player: Player,
@@ -103,6 +119,20 @@ impl ShowEngineController {
         let _ = self.send_shows(cooked);
         Ok(())
     }
+
+    /// Hand a version of the hand take to the real-time side (an empty one
+    /// releases it). As [`publish`](Self::publish).
+    ///
+    /// # Errors
+    /// `cooked` itself, when too many versions haven't come back yet.
+    pub fn publish_hand(&self, cooked: Box<Cooked>) -> Result<(), Box<Cooked>> {
+        let mut collector = self.collector.lock();
+        if collector.reserve().is_err() {
+            return Err(cooked);
+        }
+        let _ = self.send_hands(cooked);
+        Ok(())
+    }
 }
 
 impl Processor for ShowEngineProcessor {
@@ -125,14 +155,44 @@ impl Processor for ShowEngineProcessor {
             self.returns.give(replaced);
             changed = true;
         }
+        let mut hand_changed = false;
+        while let Some(next) = self.hands.pop() {
+            if next.take <= self.released {
+                self.returns.give(Some(next));
+                continue;
+            }
+            hand_changed = true;
+            if next.frames() == 0 {
+                // Released: the timeline shows through again.
+                self.released = next.take;
+                let replaced = self.hand.take();
+                self.returns.give(replaced);
+                self.returns.give(Some(next));
+                continue;
+            }
+            if self.hand.as_ref().is_none_or(|playing| playing.take != next.take) {
+                self.origin = block.start;
+            }
+            let replaced = self.hand.replace(next);
+            self.returns.give(replaced);
+        }
         let cooked = self.playing.as_deref().unwrap_or(&self.nothing);
-        self.player.block(cooked, changed, timeline, block.frames, out);
+        let hand = self.hand.as_deref().map(|cooked| HandTake { cooked, origin: self.origin });
+        if let Some(take) = hand {
+            let since = u128::from(block.start.saturating_sub(take.origin));
+            self.hand_frame.set(u64::try_from(since * u128::from(take.cooked.hz) / u128::from(take.cooked.rate.max(1))).unwrap_or(0));
+        }
+        self.player.block_with_hand(cooked, changed, hand, hand_changed, block, timeline, out);
         if let Some(frame) = self.player.shown() {
             self.frame.set(frame);
         }
         self.late.set(self.player.dropped);
     }
 }
+
+/// How many DMX frames ahead of the hand take's frame now a hand command is
+/// placed, so its cook is done before it's due (100 ms at 40 a second).
+pub const HAND_LEAD: u64 = 4;
 
 /// Why a command wasn't carried out.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -143,10 +203,14 @@ pub enum CommandError {
     NoSuchList { list: CueListId },
     #[error("cue list {}: {why}", list.0)]
     Unreadable { list: CueListId, why: String },
-    #[error("{0} isn't served: hand playback runs on wall time, and the cooked show runs on the timeline")]
-    NotServed(&'static str),
     #[error("only the Song class is cooked; {0:?} has no playback here")]
     NoPlayback(Class),
+    #[error("no cue list is loaded to play by hand")]
+    NothingLoaded,
+    #[error("{0} needs a hand take playing: GO or go to a cue first")]
+    NoHandTake(&'static str),
+    #[error("the loaded list has no cue {}", cue.0)]
+    NoSuchCue { cue: show::CueId },
 }
 
 /// The control side: what plays, cooked into the processor whenever it
@@ -154,6 +218,11 @@ pub enum CommandError {
 pub struct ShowControl {
     controller: Arc<ShowEngineController>,
     cooker: Cooker,
+    /// The hand take's cook, and the take: its number, the cue it started
+    /// from and what was done on it, when.
+    hand_cooker: Cooker,
+    hand: Option<(u64, Option<usize>, Vec<HandEvent>)>,
+    takes: u64,
     rate: SampleRate,
     stage: Arc<Stage>,
     tempo: TempoMap,
@@ -175,8 +244,12 @@ impl ShowControl {
     pub fn new(controller: ShowEngineController, rate: SampleRate, length: f64) -> ShowControl {
         let controller = Arc::new(controller);
         let publishing = controller.clone();
+        let handing = controller.clone();
         ShowControl {
             cooker: Cooker::start(Box::new(move |cooked| publishing.publish(cooked))),
+            hand_cooker: Cooker::start(Box::new(move |cooked| handing.publish_hand(cooked))),
+            hand: None,
+            takes: 0,
             controller,
             rate,
             stage: Arc::new(Stage::default()),
@@ -200,7 +273,8 @@ impl ShowControl {
     /// real-time side, for at most `within`; `false` if it wasn't by then.
     #[must_use]
     pub fn wait_cooked(&self, within: Duration) -> bool {
-        self.cooker.wait(within)
+        let deadline = std::time::Instant::now() + within;
+        self.cooker.wait(within) && self.hand_cooker.wait(deadline.saturating_duration_since(std::time::Instant::now()))
     }
 
     /// How long the newest change took to reach the real-time side (the
@@ -256,6 +330,11 @@ impl ShowControl {
                 self.load(list)?;
                 self.state.list = Some(list);
             }
+            // A hand take is let go of first; with none, the list.
+            PlayerCommand::Release if self.hand.is_some() => {
+                self.release_hand();
+                return Ok(());
+            }
             PlayerCommand::Release => {
                 self.loaded = None;
                 self.state.list = None;
@@ -264,14 +343,88 @@ impl ShowControl {
             PlayerCommand::SetRate { hz } => self.state.rate_hz = hz,
             PlayerCommand::SetMaster { class: Class::Song, level } => self.master = level,
             PlayerCommand::SetMaster { class, .. } => return Err(CommandError::NoPlayback(class)),
-            PlayerCommand::Go => return Err(CommandError::NotServed("GO")),
-            PlayerCommand::Back => return Err(CommandError::NotServed("back")),
-            PlayerCommand::GoTo { .. } => return Err(CommandError::NotServed("go to")),
-            PlayerCommand::Pause => return Err(CommandError::NotServed("pause")),
-            PlayerCommand::Resume => return Err(CommandError::NotServed("resume")),
+            PlayerCommand::Go => return self.by_hand(Hand::Go, "GO"),
+            PlayerCommand::Back => return self.by_hand(Hand::Back, "back"),
+            PlayerCommand::GoTo { cue } => {
+                let index = self.cue_index(cue)?;
+                return self.by_hand(Hand::GoTo(index), "go to");
+            }
+            PlayerCommand::Pause => {
+                self.by_hand(Hand::Pause, "pause")?;
+                self.state.paused = true;
+                return Ok(());
+            }
+            PlayerCommand::Resume => {
+                self.by_hand(Hand::Resume, "resume")?;
+                self.state.paused = false;
+                return Ok(());
+            }
         }
         self.cook();
         Ok(())
+    }
+
+    /// Where cue `cue` is in the loaded list (as it plays: sorted by place).
+    fn cue_index(&self, cue: show::CueId) -> Result<usize, CommandError> {
+        let (id, read) = self.loaded.as_ref().ok_or(CommandError::NothingLoaded)?;
+        let list = self.lists.iter().find(|l| l.id == *id).ok_or(CommandError::NoSuchList { list: *id })?;
+        let (_, wanted) = list.cue(cue).ok_or(CommandError::NoSuchCue { cue })?;
+        read.cues.iter().position(|c| c.name == wanted.name).ok_or(CommandError::NoSuchCue { cue })
+    }
+
+    /// The cue the timeline is on at the playhead, in the loaded list.
+    fn timeline_cue(&self, read: &CueList) -> Option<usize> {
+        if self.state.follow != Follow::Transport {
+            return None;
+        }
+        let k = self.controller.frame();
+        let at = show_player::frame_start(k + 1, self.rate.hz(), self.state.rate_hz).saturating_sub(1);
+        let bars = show_cook::list::bars_at(&self.tempo, self.rate.seconds(time::Samples(i64::try_from(at).unwrap_or(0))));
+        read.cues.iter().rposition(|cue| cue.position().is_some_and(|p| p <= bars))
+    }
+
+    /// A hand command: the first GO (or go to) starts a take from the
+    /// cue the timeline is on; the rest happen a few frames ahead of the
+    /// take's frame now, so they're cooked before they're due.
+    fn by_hand(&mut self, hand: Hand, name: &'static str) -> Result<(), CommandError> {
+        let read = self.loaded.as_ref().map(|(_, read)| read.clone()).ok_or(CommandError::NothingLoaded)?;
+        let at = match &mut self.hand {
+            Some((_, _, events)) => {
+                let at = self.controller.hand_frame() + HAND_LEAD;
+                events.push(HandEvent { at, hand });
+                at
+            }
+            None if matches!(hand, Hand::Go | Hand::GoTo(_)) => {
+                self.takes += 1;
+                let from = self.timeline_cue(&read);
+                self.hand = Some((self.takes, from, vec![HandEvent { at: 0, hand }]));
+                0
+            }
+            None => return Err(CommandError::NoHandTake(name)),
+        };
+        let Some((take, from, events)) = &self.hand else { return Ok(()) };
+        let source: Arc<dyn Source> = Arc::new(HandSource {
+            take: *take,
+            stage: self.stage.clone(),
+            list: read,
+            from: *from,
+            events: events.clone(),
+            rate: self.rate,
+            hz: self.state.rate_hz,
+        });
+        self.hand_cooker.cook(source, at);
+        Ok(())
+    }
+
+    /// Let go of the hand take: the timeline shows through from the next block.
+    fn release_hand(&mut self) {
+        let Some((take, _, _)) = self.hand.take() else { return };
+        self.hand_cooker.cancel();
+        let mut release = Box::new(Cooked::default());
+        release.take = take;
+        // The queue has room for far more versions than are ever out.
+        let _ = self.controller.publish_hand(release);
+        self.state.paused = false;
     }
 
     fn load(&mut self, id: CueListId) -> Result<(), CommandError> {

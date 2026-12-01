@@ -21,6 +21,7 @@
 
 pub mod cooked;
 pub mod cooker;
+pub mod hand;
 pub mod items;
 pub mod list;
 pub mod player;
@@ -30,6 +31,6 @@ pub mod stage;
 pub use list::{ListCook, ListPlayer, cook_list};
 pub use cooked::{CHUNK, Cooked};
 pub use cooker::{Cooker, Publish, Source};
-pub use player::Player;
+pub use player::{HandTake, Player};
 pub use schedule::{Builder, Change, MAX_UNIVERSES, Schedule};
 pub use stage::{Stage, StageError};
