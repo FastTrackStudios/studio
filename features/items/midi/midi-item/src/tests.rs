@@ -347,7 +347,7 @@ fn actions_read_as_json_and_the_schema_lists_them() {
     assert_eq!(action, MidiItemAction::AddNotes { id: ID, notes: vec![NewNote { id: n(7), note: Note::new(0, 960, 60, 100) }] });
     let event: Event = serde_json::from_str(r#"{"at": 0, "type": "text", "kind": "lyric", "text": "la"}"#).unwrap();
     assert_eq!(event.body, Body::Text { kind: TextKind::Lyric, text: "la".to_string() });
-    assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 34);
+    assert_eq!(serde_json::to_value(action_schema()).unwrap()["oneOf"].as_array().unwrap().len(), 36);
 }
 
 fn note() -> impl Strategy<Value = Note> {

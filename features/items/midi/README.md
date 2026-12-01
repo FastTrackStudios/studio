@@ -8,7 +8,7 @@ the same item.
 
 | Crate | Kind | What it is |
 |---|---|---|
-| `midi-item` | contract | a MIDI item's content (notes with their spelling and notation, channel messages, note expression, sysex, text, key and notation events, in ticks) and the MIDI editor's 34 edits, each with its refusals |
+| `midi-item` | contract | a MIDI item's content (notes with their spelling and notation, channel messages, note expression, sysex, text, key and notation events, in ticks) and the MIDI editor's 36 edits, each with its refusals |
 | `midi-item-document` | impl | the kind's document part: which stored items are MIDI items the engine can play |
 | `midi-conventions` | library | the note numbers, velocities, text events and data keys below, as typed values |
 | `midi-item-player` | impl | the kind's player part: a track's MIDI items as `foundation/midi` events on the exact frame |
