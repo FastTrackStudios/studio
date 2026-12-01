@@ -1,0 +1,18 @@
+[package]
+name = "spelling"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "How a pitch is written (C# or Db): letters, accidentals, intervals, key signatures, and the one rule that spells every note and chord root"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+serde.workspace = true
+schemars.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+proptest = "1"
