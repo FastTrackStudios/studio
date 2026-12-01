@@ -155,6 +155,8 @@ plugin-host-fake.workspace = true
 saturation.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
+# A marker past the items (tests/render.rs).
+marker.workspace = true
 # The instruments' parameter numbers (tests/instruments.rs).
 synth.workspace = true
 sampler.workspace = true

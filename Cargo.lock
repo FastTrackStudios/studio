@@ -15364,6 +15364,7 @@ dependencies = [
  "lighting-item-player",
  "limiter",
  "limiter-engine",
+ "marker",
  "media",
  "media-store",
  "metronome",
