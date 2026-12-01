@@ -1262,11 +1262,16 @@ fn ArrangementPanel() -> Element {
     // What others have selected, each in their colour: a memo, so their
     // pointers moving (which changes `others`) doesn't change it.
     let others = screen.others;
+    let hues = screen.clone();
     let others_selected = use_memo(move || {
+        let session = hues.studio().borrow().session().clone();
         others
             .read()
             .iter()
-            .flat_map(|(author, presence)| presence.timeline.items.iter().map(move |item| (*item, (author.person.0 % 360) as u16)))
+            .flat_map(|(author, presence)| {
+                let hue = session.hue_of(author.person);
+                presence.timeline.items.iter().map(move |item| (*item, hue))
+            })
             .collect::<Vec<_>>()
     })();
     let running = screen.clone();
@@ -1350,7 +1355,7 @@ fn MidiEditorPanel() -> Element {
                 let person = session.person(author.person);
                 Some(midi_editor_view::Other {
                     name: person.map_or_else(String::new, |person| person.name.clone()),
-                    hue: person.map_or(0, session::Person::hue),
+                    hue: session.hue_of(author.person),
                     ticks,
                     pitch: None,
                 })
@@ -1431,7 +1436,7 @@ fn OthersPointers(row_w: f32) -> Element {
             {
                 let pointer = presence.pointer.expect("filtered: they have one");
                 let person = session.person(author.person);
-                let hue = person.map_or(0, session::Person::hue);
+                let hue = session.hue_of(author.person);
                 // Their name, and the track they're over.
                 let track = pointer.track.and_then(|track| project_track_name(&screen, track));
                 let name = match (person.map(|person| person.name.clone()), track) {
