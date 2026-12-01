@@ -388,7 +388,7 @@ fn a_reversed_or_looping_item_reads_its_media_whole_not_streamed() {
     let (_processor, follower) = kind.player();
     let tempo = tempo_map::TempoMap::default();
     let timebases = timebase::Timebases::default();
-    let song = item::Song { tempo: &tempo, timebases: &timebases };
+    let song = item::Song::new(&tempo, &timebases);
     let mut reversed = warped(1.5, true, 0.0);
     reversed.reversed = true;
     let mut looped = item();

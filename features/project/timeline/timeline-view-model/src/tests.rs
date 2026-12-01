@@ -1,7 +1,8 @@
 //! The rows, with plain values; and every gesture, as the action it asks for.
 
 use audio_item::AudioItem;
-use automation::{AutomationAction, Envelope, EnvelopeId, Point, Target};
+use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+use curve::Point;
 use item::{Item, ItemAction, ItemId};
 use marker::{MarkId, Marker, MarkerAction, Region};
 use mixer::MixerAction;

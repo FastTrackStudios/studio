@@ -6,6 +6,7 @@ use crate::{
     by_section::{SectionFacts, SectionValue, kind_of, picks, plan, pooled, ramps, traits},
     *,
 };
+use curve::Shape;
 
 const PAN: EnvelopeId = EnvelopeId(1);
 const MUTE: EnvelopeId = EnvelopeId(2);

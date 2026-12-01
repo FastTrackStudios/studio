@@ -29,6 +29,7 @@ comping.workspace = true
 media.workspace = true
 
 [dev-dependencies]
+curve.workspace = true
 # A peak store the waveform tests hand the view (tests/waveforms.rs).
 media = { workspace = true, features = ["fake"] }
 dioxus-ssr.workspace = true

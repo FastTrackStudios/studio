@@ -1,7 +1,7 @@
 //! A strip's fader that plays its automation, sample-accurately: a track's,
 //! a send's or the master's volume, pan and mute, from the strip's settings
 //! and the envelopes that move them (the `automation` contract's points and
-//! shapes, [`automation::value_at`]), worked out on every frame at the
+//! shapes, [`curve::value_at`]), worked out on every frame at the
 //! transport's position, which the fader reads from its `timeline` input.
 //!
 //! The arithmetic is old Studio's fader (`render/node.rs`, `fader`): the
@@ -22,7 +22,7 @@
 
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
-use automation::Point;
+use curve::Point;
 use mixer::{Mix, balance};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
@@ -69,7 +69,7 @@ pub struct Lane {
 
 impl Lane {
     fn value(&self, seconds: f64) -> Option<f64> {
-        automation::value_at(&self.points, seconds)
+        curve::value_at(&self.points, seconds)
     }
 }
 

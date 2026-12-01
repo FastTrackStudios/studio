@@ -2,7 +2,8 @@
 //! exhaustive `match`, so a new variant doesn't compile until it has a
 //! word; reading looks the word up among every variant.
 
-use automation::{Mode, Shape};
+use automation::Mode;
+use curve::Shape;
 use group::{Family, Modifier, Role};
 use mix_snapshot::Category;
 use mixer::{Monitoring, PanMode, SoloMode};

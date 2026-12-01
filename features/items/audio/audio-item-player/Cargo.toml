@@ -20,6 +20,9 @@ time.workspace = true
 architect = { workspace = true, features = ["rt"] }
 # A rate that keeps its pitch, a pitch shift that keeps its time.
 stretch-dsp.workspace = true
+# An item's envelopes: their curves, and the faders' balance law for pan.
+curve.workspace = true
+mixer.workspace = true
 
 [dev-dependencies]
 # The warp's properties over any markers (src/warp.rs).

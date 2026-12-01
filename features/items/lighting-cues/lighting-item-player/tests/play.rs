@@ -207,7 +207,7 @@ impl Desk {
 
     fn follow(&self, item: &Item) {
         let timebases = Timebases::default();
-        self.follower.follow(&[item], &Song { tempo: &tempo(), timebases: &timebases });
+        self.follower.follow(&[item], &Song::new(&tempo(), &timebases));
         // Built here; the tick (inline) takes it before the next frame.
     }
 

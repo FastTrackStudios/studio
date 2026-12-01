@@ -3,7 +3,8 @@ use std::string::ToString;
 
 use std::{collections::BTreeSet, vec, vec::Vec};
 
-use automation::{EnvelopeId, Point};
+use automation::EnvelopeId;
+use curve::Point;
 use fx_chain::{Chain, EffectId, Slot, SlotId};
 use item::{Fade, ItemId};
 use marker::{MarkId, Marker, Region};
@@ -1329,7 +1330,8 @@ mod take_envelopes {
     extern crate std;
     use std::vec;
 
-    use automation::{AutomationAction, Envelope, EnvelopeId, Point, Target};
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+use curve::Point;
     use comping::LaneId;
     use item::{Item, ItemAction, ItemId, Take};
     use track::{Track, TrackId};

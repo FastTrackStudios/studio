@@ -113,7 +113,7 @@ fn processing_allocates_nothing_while_the_item_is_edited() {
     );
     // Something to play before the editor starts.
     let (tempo, timebases) = (TempoMap::constant(120.0, TimeSignature::COMMON), Timebases::default());
-    follower.follow(&[&item(1.0)], &Song { tempo: &tempo, timebases: &timebases });
+    follower.follow(&[&item(1.0)], &Song::new(&tempo, &timebases));
     let done = Arc::new(AtomicBool::new(false));
     let made = Arc::new(AtomicU32::new(0));
     let spinners: Vec<_> = (0..4_u64)
@@ -138,7 +138,7 @@ fn processing_allocates_nothing_while_the_item_is_edited() {
             let mut n = 0_u32;
             while !done.load(Ordering::Relaxed) {
                 let edited = item(f64::from(n % 4));
-                follower.follow(&[&edited], &Song { tempo: &tempo, timebases: &timebases });
+                follower.follow(&[&edited], &Song::new(&tempo, &timebases));
                 made.fetch_add(1, Ordering::Relaxed);
                 n += 1;
             }

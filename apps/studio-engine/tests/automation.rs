@@ -7,7 +7,8 @@
 use std::path::Path;
 
 use audio_item::AudioItem;
-use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Point, Shape, Target};
+use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
+use curve::{Point, Shape};
 use item::{ItemAction, ItemId};
 use project::ProjectAction;
 use studio_engine::{Config, Engine, EngineAction, Output};
@@ -25,6 +26,16 @@ fn run(engine: &Engine, action: ProjectAction) {
 /// `points` (read), in an engine of `block` frames: the first `frames`
 /// played, left.
 fn render(dir: &Path, block: u32, points: &[Point], frames: u64) -> Vec<f32> {
+    let envelope = Envelope {
+        points: points.to_vec(),
+        mode: Mode::Read,
+        ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
+    };
+    render_with(dir, block, envelope, frames)
+}
+
+/// [`render`] with `envelope` (any target) instead of a volume envelope.
+fn render_with(dir: &Path, block: u32, envelope: Envelope, frames: u64) -> Vec<f32> {
     let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: block,
@@ -53,11 +64,6 @@ fn render(dir: &Path, block: u32, points: &[Point], frames: u64) -> Vec<f32> {
     );
     let item = AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0);
     run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
-    let envelope = Envelope {
-        points: points.to_vec(),
-        mode: Mode::Read,
-        ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
-    };
     run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.transport.execute(TransportAction::Play).unwrap();
@@ -97,4 +103,35 @@ fn a_step_lands_on_its_frame() {
         let heard = render(dir.path(), block, &points, 30_000);
         assert_eq!((heard[23_999], heard[24_000]), (LEVEL, LEVEL * 0.25), "blocks of {block}");
     }
+}
+
+
+#[test]
+fn an_item_s_volume_envelope_is_heard_sample_for_sample_at_every_block_size() {
+    // The item's own volume, 1 to 0.25 over its first second (from the
+    // item's start): the curve at each frame times the level, centred.
+    let dir = tempfile::tempdir().expect("a folder");
+    let points = [Point::new(0.0, 1.0), Point::new(1.0, 0.25)];
+    let expected: Vec<f32> = (0..48_000)
+        .map(|n| LEVEL * curve::value_at(&points, f64::from(n) / f64::from(RATE)).unwrap() as f32)
+        .collect();
+    for block in [32, 256, 1_024] {
+        let envelope = Envelope { points: points.to_vec(), ..Envelope::new(EnvelopeId(1), Target::ItemVolume(ItemId(1))) };
+        let heard = render_with(dir.path(), block, envelope, 48_000);
+        assert_eq!(heard, expected, "block {block}");
+    }
+}
+
+#[test]
+fn an_item_s_mute_lands_on_its_frame_and_old_saved_envelopes_still_load() {
+    // Saved before the curve moved to its own contract, in the target's
+    // old form (`{"item_mute": 1}`): it reads, and mutes from frame 12,000
+    // (0.25 s) on.
+    let dir = tempfile::tempdir().expect("a folder");
+    let saved = r#"{"id": 1, "target": {"item_mute": 1}, "points": [{"at": 0.0, "value": 0.0, "shape": "square"}, {"at": 0.25, "value": 1.0, "shape": "square"}], "mode": "read"}"#;
+    let envelope: Envelope = serde_json::from_str(saved).expect("an old saved envelope reads");
+    assert_eq!(envelope.points[1], Point { at: 0.25, value: 1.0, shape: Shape::Square, tension: 0.0 });
+    let heard = render_with(dir.path(), 256, envelope, 24_000);
+    assert!(heard[..12_000].iter().all(|s| *s == LEVEL));
+    assert!(heard[12_000..].iter().all(|s| *s == 0.0));
 }

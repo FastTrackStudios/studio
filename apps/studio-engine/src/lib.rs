@@ -484,7 +484,7 @@ struct EffectNode {
     /// Frees what its audio side has finished with (on the report timer).
     collect: effects::Collect,
     /// The envelopes on its parameters, as last sent to its slot.
-    lanes: Vec<(u32, Vec<automation::Point>)>,
+    lanes: Vec<(u32, Vec<curve::Point>)>,
     /// Its hosted instance, released when the slot goes.
     instance: Option<InstanceId>,
     status: EffectStatus,
@@ -1210,9 +1210,11 @@ impl Mix {
         if self.uncommitted && self.graph.commit().is_ok() {
             self.uncommitted = false;
         }
+        let envelopes = automate::item_envelopes(project);
         let song = Song {
             tempo: &project.tempo,
             timebases: &project.timebases,
+            envelopes: &envelopes,
         };
         if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
             let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);

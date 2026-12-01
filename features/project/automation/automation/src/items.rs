@@ -17,7 +17,8 @@ use alloc::vec::Vec;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Automation, AutomationError, Envelope, EnvelopeId, Point, check_point, value_at};
+use crate::{Automation, AutomationError, Envelope, EnvelopeId, check_point};
+use curve::{Point, value_at};
 
 /// A pool: one curve, shared by every item of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]

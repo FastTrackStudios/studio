@@ -10,6 +10,8 @@ description = "Automation: envelopes over any parameter, their points and shapes
 kind = "contract"
 
 [dependencies]
+# The curve: points, shapes, the value at a time (re-exported).
+curve.workspace = true
 track.workspace = true
 item.workspace = true
 comping.workspace = true

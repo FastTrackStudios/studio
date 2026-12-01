@@ -6,7 +6,8 @@
 //! `timeline-view-model`.
 
 use audio_item::AudioItem;
-use automation::{AutomationAction, Envelope, EnvelopeId, Point, Target};
+use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+use curve::Point;
 use dioxus::prelude::*;
 use item::{ItemAction, ItemId};
 use marker::{MarkId, Marker, MarkerAction, Region};

@@ -17,6 +17,8 @@ processor.workspace = true
 timebase.workspace = true
 # The song's tempo map, handed to players as a value.
 tempo-map.workspace = true
+# An item's envelopes, handed to players as values (`ItemCurves`).
+curve.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

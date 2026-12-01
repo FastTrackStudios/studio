@@ -45,6 +45,7 @@
   12 components
    5 control-surface
    0 cradle-mix
+  99 curve
    0 daslight
   27 delay
   25 delay-dsp
@@ -172,7 +173,7 @@
    4 midi-sync
   35 mix-snapshot
   34 mix-variants
-  44 mixer
+  45 mixer
    8 mixer-view
   11 mixer-view-model
   23 modulation
@@ -236,7 +237,7 @@
    2 room-conformance
    0 room-fake
    3 room-files
-  47 routing
+  48 routing
    7 rpp
    4 rpp-to-project
   13 sample-stream

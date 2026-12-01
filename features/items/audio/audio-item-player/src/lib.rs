@@ -42,9 +42,17 @@
 //! [`media::Window`] reads ahead forward only, and starts again wherever
 //! it's wanted outside what it holds.
 //!
-//! **Not yet:** declicking when the playhead jumps into an item; an item's
-//! envelopes (volume, pan, mute, pitch: `automation`'s, which the player
-//! isn't given).
+//! **An item's envelopes** ([`item::ItemCurves`], given with the song) are
+//! applied after the warp on every frame of it, as old Studio applied its
+//! take envelopes (`render/item_mix.rs:70`–`:170`): its volume times its
+//! playing take's, a mute over 0.5 silencing it, its pan by the balance law
+//! (`mixer::balance`, the faders'); a pitch envelope plays it through the
+//! vocoder, its value read at the start of each 256-frame chunk (the
+//! vocoder takes a new transposition from its next hop in any case). Old
+//! Studio played a pitch envelope as a rate (its timing moved with it): a
+//! fault, not copied.
+//!
+//! **Not yet:** declicking when the playhead jumps into an item.
 
 pub mod voice;
 pub mod warp;
@@ -64,6 +72,50 @@ use time::{Block, SampleRate, Seconds};
 use transport::{Follow, Run, Timeline};
 
 use crate::{voice::Voice, warp::Warp};
+
+/// An item's envelopes as one clip of it plays them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Curves {
+    /// Seconds into the item's envelopes at the clip's first frame.
+    pub shift: f64,
+    /// Seconds a frame.
+    pub per_frame: f64,
+    pub volume: Vec<curve::Point>,
+    /// Its playing take's volume.
+    pub take: Vec<curve::Point>,
+    pub mute: Vec<curve::Point>,
+    pub pan: Vec<curve::Point>,
+}
+
+impl Curves {
+    /// `item`'s envelopes for a clip of it starting at its own position,
+    /// at `per_second` frames a second; none when it has none.
+    pub fn of(item: &Item, curves: &item::ItemCurves, per_second: f64) -> Option<Curves> {
+        let take = curves.take_at(item.position + 1e-9).map(|take| take.volume.clone()).unwrap_or_default();
+        let made = Curves {
+            shift: item.position - curves.origin,
+            per_frame: 1.0 / per_second,
+            volume: curves.volume.clone(),
+            take,
+            mute: curves.mute.clone(),
+            pan: curves.pan.clone(),
+        };
+        (!(made.volume.is_empty() && made.take.is_empty() && made.mute.is_empty() && made.pan.is_empty())).then_some(made)
+    }
+
+    /// The gain on each side at clip frame `k`: volume × take volume,
+    /// nothing while muted, through the pan's balance.
+    pub fn gains(&self, k: i64) -> (f64, f64) {
+        let at = self.shift + k as f64 * self.per_frame;
+        let value = |points: &[curve::Point], rest: f64| curve::value_at(points, at).unwrap_or(rest);
+        if value(&self.mute, 0.0) > 0.5 {
+            return (0.0, 0.0);
+        }
+        let gain = value(&self.volume, 1.0) * value(&self.take, 1.0);
+        let (left, right) = mixer::balance(value(&self.pan, 0.0));
+        (gain * left, gain * right)
+    }
+}
 
 /// How a clip's media is read: see the module's notes.
 #[derive(Debug, Clone)]
@@ -91,6 +143,8 @@ pub struct Clip {
     pub how: How,
     /// Its media starts again where it runs out.
     pub looped: bool,
+    /// Its envelopes, if it has any.
+    pub curves: Option<Curves>,
 }
 
 /// A clip's media, as the reading paths read it.
@@ -324,13 +378,13 @@ impl Clip {
     fn vocode(&self, run: &Run, out: &mut AudioBuffer, (from, until): (i64, i64), voice: &Voice, frames: &mut ClipFrames<'_>) {
         let run_start = run.position.0;
         voice.play((from, until), frames, |k, left, right| {
-            let level = (self.gain * fade_level(k, self.length, self.fade_in, self.fade_out)) as f32;
+            let (l_level, r_level) = self.levels(k);
             let frame = run.offset as usize + (self.start + k - run_start) as usize;
             if let Some(out) = out.channel_mut(0).get_mut(frame) {
-                *out += left * level;
+                *out += left * l_level;
             }
             if let Some(out) = out.channel_mut(1).get_mut(frame) {
-                *out += right * level;
+                *out += right * r_level;
             }
         });
     }
@@ -341,13 +395,26 @@ impl Clip {
         let run_start = run.position.0;
         for k in from..until {
             let Some((left, right)) = frame(k) else { continue };
-            let level = (self.gain * fade_level(k, self.length, self.fade_in, self.fade_out)) as f32;
+            let (l_level, r_level) = self.levels(k);
             let at = run.offset as usize + (self.start + k - run_start) as usize;
             if let Some(out) = out.channel_mut(0).get_mut(at) {
-                *out += left * level;
+                *out += left * l_level;
             }
             if let Some(out) = out.channel_mut(1).get_mut(at) {
-                *out += right * level;
+                *out += right * r_level;
+            }
+        }
+    }
+
+    /// Item frame `k`'s level on each side: its gain and fade, times its
+    /// envelopes', worked out in `f64`, applied as `f32`.
+    fn levels(&self, k: i64) -> (f32, f32) {
+        let level = self.gain * fade_level(k, self.length, self.fade_in, self.fade_out);
+        match &self.curves {
+            None => (level as f32, level as f32),
+            Some(curves) => {
+                let (left, right) = curves.gains(k);
+                ((level * left) as f32, (level * right) as f32)
             }
         }
     }
@@ -419,6 +486,17 @@ pub fn clip<M: Into<Source>>(item: &Item, rate: SampleRate, media: impl Fn(&Audi
 /// [`clip`], keeping `voice` when it plays what this item's would (so an
 /// edit elsewhere doesn't start its vocoder again).
 pub fn clip_reusing<M: Into<Source>>(item: &Item, rate: SampleRate, media: impl Fn(&AudioItem) -> Option<M>, voice: Option<&Arc<Voice>>) -> Option<Clip> {
+    clip_with(item, rate, media, voice, None)
+}
+
+/// [`clip_reusing`], playing `curves`, the item's envelopes.
+pub fn clip_with<M: Into<Source>>(
+    item: &Item,
+    rate: SampleRate,
+    media: impl Fn(&AudioItem) -> Option<M>,
+    voice: Option<&Arc<Voice>>,
+    curves: Option<&item::ItemCurves>,
+) -> Option<Clip> {
     if item.kind != KIND || item.muted || !(item.rate > 0.0) {
         return None;
     }
@@ -426,7 +504,8 @@ pub fn clip_reusing<M: Into<Source>>(item: &Item, rate: SampleRate, media: impl 
     let frames = |seconds: f64| rate.samples(Seconds(seconds)).0;
     let start = frames(item.position);
     let per_second = f64::from(rate.hz());
-    let how = how(item, per_second, voice);
+    let pitch = curves.map(|curves| (curves.pitch.clone(), item.position - curves.origin)).filter(|(points, _)| !points.is_empty());
+    let how = how(item, per_second, voice, pitch);
     Some(Clip {
         start,
         length: frames(item.end()) - start,
@@ -438,23 +517,28 @@ pub fn clip_reusing<M: Into<Source>>(item: &Item, rate: SampleRate, media: impl 
         media: media(&audio)?.into(),
         how,
         looped: item.loop_source,
+        curves: curves.and_then(|curves| Curves::of(item, curves, per_second)),
     })
 }
 
 /// How `item` is read at `per_second` frames a second (see [`How`]).
-fn how(item: &Item, per_second: f64, voice: Option<&Arc<Voice>>) -> How {
+/// (`pitch`: a pitch envelope's points, and where the clip's frame 0 is in
+/// it, seconds.)
+fn how(item: &Item, per_second: f64, voice: Option<&Arc<Voice>>, pitch: Option<(Vec<curve::Point>, f64)>) -> How {
     let warp = Warp::of(item, per_second);
     let speed_only = warp.rate == 1.0 && warp.pins.is_empty();
-    if item.pitch == 0.0 && warp.is_straight() {
+    let unshifted = item.pitch == 0.0 && pitch.is_none();
+    if unshifted && warp.is_straight() {
         return How::Straight;
     }
-    if item.pitch == 0.0 && (!item.preserve_pitch || speed_only) {
+    if unshifted && (!item.preserve_pitch || speed_only) {
         return How::Varispeed(warp);
     }
     let with_rate = !item.preserve_pitch;
+    let (curve, shift) = pitch.unwrap_or_default();
     match voice {
-        Some(voice) if voice.plays(&warp, item.pitch, with_rate) => How::Vocoder(voice.clone()),
-        _ => How::Vocoder(Arc::new(Voice::new(warp, item.pitch, with_rate, per_second))),
+        Some(voice) if voice.plays(&warp, item.pitch, with_rate) && voice.pitch_curve == curve && voice.curve_shift == shift => How::Vocoder(voice.clone()),
+        _ => How::Vocoder(Arc::new(Voice::new(warp, item.pitch, with_rate, per_second).with_pitch_curve(curve, shift))),
     }
 }
 
@@ -512,7 +596,7 @@ struct Follower {
 
 impl ItemPlayer for Follower {
     /// Audio plays in seconds at rate 1, so the song's tempo isn't needed yet.
-    fn follow(&self, items: &[&Item], _: &Song<'_>) {
+    fn follow(&self, items: &[&Item], song: &Song<'_>) {
         let mut windows = self.windows.lock().unwrap_or_else(PoisonError::into_inner);
         let mut voices = self.voices.lock().unwrap_or_else(PoisonError::into_inner);
         let old_voices = std::mem::take(&mut *voices);
@@ -543,7 +627,7 @@ impl ItemPlayer for Follower {
                     self.media.load(source.clone()).ok()?;
                     self.media.audio(source).map(Source::Resident)
                 };
-                let clip = clip_reusing(item, self.rate, media, old_voices.get(&item.id))?;
+                let clip = clip_with(item, self.rate, media, old_voices.get(&item.id), song.envelopes.get(&item.id))?;
                 if let How::Vocoder(voice) = &clip.how {
                     voices.insert(item.id, voice.clone());
                 }
