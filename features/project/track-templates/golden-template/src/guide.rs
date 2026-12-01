@@ -178,7 +178,7 @@ pub(crate) fn add(work: &mut Work) -> Result<(), PrepareError> {
     };
     let folder = folder(work)?;
     adopt_stems(work, folder)?;
-    let written = guide::items(&song, &work.state.tempo, &Options::default());
+    let written = guide::items(&song, &work.state.tempo, &work.guide);
     for name in ORDER[..4].iter() {
         let id = generated_track(work, folder, name)?;
         if *name != SHAKER {
@@ -206,6 +206,7 @@ pub fn regenerate(state: &ProjectState, fresh: &mut dyn FnMut() -> u64, golden: 
         fresh,
         golden,
         heard,
+        guide: Options::default(),
     };
     add(&mut work)?;
     Ok(work.actions)

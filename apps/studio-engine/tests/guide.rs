@@ -230,26 +230,49 @@ fn sounds_from(samples: &[f32], from: usize) -> usize {
     from + samples[from..].iter().position(|s| *s != 0.0).expect("it sounds")
 }
 
-/// Each kind of guide sound starts where old Studio's render started it, at
-/// the as-opened references' windows: a sine from zero sounds from the frame
-/// after it begins, so a note on its own frame F first sounds on F + 1, and
-/// one old Studio played a frame early first sounds on F.
+/// Each kind of guide sound starts on its own frame by default, at the
+/// windows where old Studio's render started it a frame early: a sine from
+/// zero is silent on the frame it begins and sounds from the next, so a note
+/// on frame F first sounds on F + 1.
 #[test]
-fn each_kind_sounds_from_the_frame_old_studio_played_it_on() {
-    // markers-only (90 bpm, 3/4): the click on 2/3 s (frame 32,000) old
-    // Studio played on 31,999; the accent on 2 s on its own frame.
+fn each_kind_sounds_from_its_own_frame() {
+    // markers-only (90 bpm, 3/4): clicks on 2/3 s (frame 32,000) and on
+    // 26/3 s (416,000), the accent on 2 s (96,000).
     let markers_only = constant(90.0, 3, &[(0.0, 8.0, "Verse 1"), (8.0, 12.0, "Bridge")]);
     let click = heard(&markers_only, "Click");
-    assert_eq!(sounds_from(&click, 31_000), 32_000, "a click a frame early (window 0.5 s)");
-    assert_eq!(sounds_from(&click, 95_000), 96_001, "an accent on its own frame");
-    assert_eq!(sounds_from(&click, 415_000), 416_000, "a click a frame early (window 8.5 s)");
-    // same-name (120 bpm, 4/4): the count's "3" on 7 s (frame 336,000) early.
+    assert_eq!(sounds_from(&click, 31_000), 32_001, "a click (window 0.5 s)");
+    assert_eq!(sounds_from(&click, 95_000), 96_001, "an accent");
+    assert_eq!(sounds_from(&click, 415_000), 416_001, "a click (window 8.5 s)");
+    // same-name (120 bpm, 4/4): the count's 3 on 7 s (336,000), its 1 on 6 s.
     let same_name = constant(120.0, 4, &[(0.0, 8.0, "Verse 1")]);
     let count = heard(&same_name, "Count");
-    assert_eq!(sounds_from(&count, 335_000), 336_000, "a count a frame early (window 7.0 s)");
-    assert_eq!(sounds_from(&count, 287_000), 288_001, "the count's 1 on 6 s on its own frame");
-    // arrangements (120 bpm, 4/4): bar 8's accent on 14 s (frame 672,000) early.
+    assert_eq!(sounds_from(&count, 335_000), 336_001, "a count (window 7.0 s)");
+    assert_eq!(sounds_from(&count, 287_000), 288_001, "the count's 1");
+    // arrangements (120 bpm, 4/4): bar 8's accent on 14 s (672,000).
     let arrangements = constant(120.0, 4, &[(0.0, 4.0, "Intro"), (4.0, 12.0, "Verse 1"), (12.0, 16.0, "Chorus 1")]);
-    let click = heard(&arrangements, "Click");
-    assert_eq!(sounds_from(&click, 671_000), 672_000, "an accent a frame early (window 14.0 s)");
+    assert_eq!(sounds_from(&heard(&arrangements, "Click"), 671_000), 672_001, "an accent (window 14.0 s)");
+    // No note of a project's guide is on the early channel.
+    for engine in [&markers_only, &same_name, &arrangements] {
+        for role in ["Click", "Count", "Guide"] {
+            assert!(notes_of(engine, role).iter().all(|(_, early)| !early), "{role}");
+        }
+    }
+}
+
+/// Only when asked (the reference comparison's `prepare_with`): old Studio's
+/// early placement reproduced, its click on 2/3 s begun a frame early.
+#[test]
+fn old_studios_early_placement_only_when_asked() {
+    let engine = offline();
+    let actions = vec![
+        ProjectAction::Tempo(TempoAction::ReplaceTempoMap { bpm: 90.0, signature: TimeSignature::new(3, 4), points: Vec::new() }),
+        ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(1), 0.0, 8.0, "Verse 1") }),
+        ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(2), 8.0, 12.0, "Bridge") }),
+    ];
+    engine.project.execute_all(actions).unwrap();
+    let old = guide::Options { old_placement: Some(guide::OldPlacement::REFERENCES), ..guide::Options::default() };
+    engine.prepare_with(old).unwrap();
+    let click = heard(&engine, "Click");
+    assert_eq!(sounds_from(&click, 31_000), 32_000, "begun on 31,999, as old Studio played it");
+    assert_eq!(sounds_from(&click, 95_000), 96_001, "the accent on its own frame, as old Studio's was");
 }

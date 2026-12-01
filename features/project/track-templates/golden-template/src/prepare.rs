@@ -156,6 +156,8 @@ pub(crate) struct Work<'a> {
     pub(crate) fresh: &'a mut dyn FnMut() -> u64,
     pub(crate) golden: &'a Golden,
     pub(crate) heard: &'a dyn Heard,
+    /// How the guide is generated.
+    pub(crate) guide: guide::Options,
 }
 
 impl Work<'_> {
@@ -420,6 +422,12 @@ fn audio_gain(item: &Item) -> f64 {
 /// Prepare `state` with `golden`: the actions, to run as one step.
 /// `fresh` gives new ids for what's added; `heard` the audio listened to.
 pub fn prepare(state: &ProjectState, golden: &Golden, heard: &dyn Heard, fresh: &mut dyn FnMut() -> u64) -> Result<Prepared, PrepareError> {
+    prepare_with(state, golden, heard, fresh, guide::Options::default())
+}
+
+/// [`prepare`], its guide generated with `guide` (the reference comparison
+/// asks for old Studio's placement: `guide::Options::old_placement`).
+pub fn prepare_with(state: &ProjectState, golden: &Golden, heard: &dyn Heard, fresh: &mut dyn FnMut() -> u64, guide: guide::Options) -> Result<Prepared, PrepareError> {
     let mut work = Work {
         state: state.clone(),
         actions: Vec::new(),
@@ -427,6 +435,7 @@ pub fn prepare(state: &ProjectState, golden: &Golden, heard: &dyn Heard, fresh: 
         fresh,
         golden,
         heard,
+        guide,
     };
     let separated = is_separated_record(&work);
     file(&mut work)?;
@@ -460,6 +469,7 @@ pub fn prepare(state: &ProjectState, golden: &Golden, heard: &dyn Heard, fresh: 
         fresh: work.fresh,
         golden,
         heard,
+        guide,
     };
     for action in work.actions {
         if !matches!(action, ProjectAction::Track(TrackAction::MoveTrack { .. })) {

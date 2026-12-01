@@ -2202,8 +2202,16 @@ impl Engine {
     /// one step, so one undo takes it back. A project prepared already
     /// takes no step. The guide and the chart aren't part of it.
     pub fn prepare(&self) -> Result<PrepareReport, PrepareFailed> {
+        self.prepare_with(guide::Options::default())
+    }
+
+    /// [`prepare`](Self::prepare), its guide generated with `guide`. Only the
+    /// reference comparison asks for anything but the default (old Studio's
+    /// early MIDI placement, `guide::Options::old_placement`, to match its
+    /// renders).
+    pub fn prepare_with(&self, guide: guide::Options) -> Result<PrepareReport, PrepareFailed> {
         let state = self.project.state();
-        let prepared = prepare::actions(&state, &self.golden, &self.media)?;
+        let prepared = prepare::actions(&state, &self.golden, &self.media, guide)?;
         let actions = prepared.actions.len();
         if actions > 0 {
             self.project.execute_all(prepared.actions)?;

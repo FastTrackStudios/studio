@@ -71,14 +71,16 @@ pub fn trigger_length(start: i64, next: Option<i64>) -> i64 {
     next.map_or(TRIGGER_LENGTH, |next| TRIGGER_LENGTH.min((next - start) / 2)).max(1)
 }
 
+/// **Reproduces old Studio's reference renders; never used in a project.**
 /// The channel (0-based) of a click, count or cue note old Studio played a
-/// frame before its own: its renderer placed an event at the floor of
+/// frame before its own, a fault of its renderer: it placed an event at the floor of
 /// `(time − block start) × rate` over 1,024-frame blocks
 /// (`daw-standalone/src/audio_engine/render/midi.rs:50` at `6985ad98f`), and
 /// float error left some times a hair under their frame. The guide
 /// generator writes such notes on this channel and the guide's instrument
-/// starts their sound a frame in, so it renders what old Studio rendered.
-/// Every other guide note is on channel 0.
+/// starts their sound a frame in, so it renders what old Studio rendered,
+/// only when asked to (`guide::Options::old_placement`, which the reference
+/// comparison alone sets). Every guide note in a project is on channel 0.
 pub const EARLY_CHANNEL: u8 = 1;
 
 /// The click (`guide/engine/midi.rs:7-11`, `:229`). A sampler plays the

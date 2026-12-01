@@ -15744,6 +15744,7 @@ dependencies = [
  "golden-template",
  "graph",
  "graph-engine",
+ "guide",
  "guide-instrument",
  "history",
  "hound",

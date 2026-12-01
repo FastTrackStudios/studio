@@ -98,15 +98,21 @@ pub struct Options {
     /// early; in odd meters, count the groups before the last.
     pub offset_count_by_one: bool,
     pub full_count_odd_time: bool,
-    /// Old Studio's renderer's placement, to render what it rendered: a
-    /// note it played a frame before its own goes on
-    /// [`midi_conventions::EARLY_CHANNEL`] ([`old_frame`]). `None`: every
-    /// note on channel 0, played on its own frame.
+    /// `None` (the default, and what every project gets): every note on
+    /// channel 0, played on its own frame. `Some`: old Studio's fault
+    /// reproduced, for comparing with its reference renders only, never in
+    /// a project: a note its renderer played a frame before its own goes on
+    /// [`midi_conventions::EARLY_CHANNEL`] ([`old_frame`]).
     pub old_placement: Option<OldPlacement>,
 }
 
 /// How old Studio's renderer placed an event: at this rate, in blocks this
-/// long from frame 0 (its offline render's: 48 kHz, 1,024 frames).
+/// long from frame 0 (its offline render's: 48 kHz, 1,024 frames). Its
+/// fault, reproduced only to compare with its reference renders; never
+/// used in a project. It put an event at the floor of
+/// `(time − block start) × rate` (`daw-standalone/src/audio_engine/render/
+/// midi.rs:50` at `6985ad98f`), and float error in the time and in the
+/// block's start left some a hair under their frame: a frame early.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OldPlacement {
     pub rate: u32,
@@ -130,7 +136,7 @@ impl Default for Options {
             speak_lead_measures: 1.0,
             offset_count_by_one: true,
             full_count_odd_time: true,
-            old_placement: Some(OldPlacement::REFERENCES),
+            old_placement: None,
         }
     }
 }
