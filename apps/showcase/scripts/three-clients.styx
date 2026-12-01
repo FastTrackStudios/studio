@@ -26,9 +26,8 @@ steps (
     // Ana opens the MIDI editor on the keys and adds a note.
     {at 1.5, who Ana, group midi, does double_click, on "the row of C4 at beat 2.3", says "add a note"}
     {at 2.3, who Ana, group midi, does drag, on "the note C4 of bar 2", by "40 -16", says "move it"}
-    // Delete with a note picked removes the whole MIDI item in this window (the
-    // window's keys take it before the editor): erased by double-click instead.
-    {at 3.2, who Ana, group midi, does double_click, on "the note Eb3 of bar 1", says "erase a note"}
+    {at 3.2, who Ana, group midi, does click, on "the note Eb3 of bar 1", says "pick a note"}
+    {at 3.5, who Ana, group midi, does key, key "Delete", says "delete it"}
 
     // Sam mixes: a fader, a mute, a solo.
     {at 1.4, who Sam, group mix, does drag, on "the fader of track Bass", by "0 -40", says "bass up"}

@@ -321,7 +321,9 @@ impl Window for ShowWindow {
         let timeline = studio.timeline();
         [
             format!("{:?}", studio.project()),
-            format!("{:?}", timeline.presence),
+            // This person's presence, and what's drawn selected that only a
+            // panel holds (the MIDI editor's notes).
+            format!("{:?} {:?}", timeline.presence, self.screen.tree().elements.iter().filter(|e| e.attr("data-selected") == Some("true") && e.attr("data-note").is_some()).map(|e| e.attrs.clone()).collect::<Vec<_>>()),
             // The view, and the room's state the window shows: the transport's
             // buttons (playing, looping, recording, armed).
             format!("{:?}{:?}{:?}", timeline.view, studio.workspace().active().map(|set| &set.name), self.handles.transport.peek()),
