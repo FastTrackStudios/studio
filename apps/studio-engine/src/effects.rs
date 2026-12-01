@@ -179,6 +179,33 @@ pub fn timeline(slot: &Slot) -> bool {
     PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && FOLLOW_THE_TRANSPORT.contains(&id.id.as_str()))
 }
 
+/// A built-in's parameters, its contract's list: a parameter's place is its
+/// number on the slot. `None` for a signal chain (numbered as the Signal
+/// plug-in exposes itself) or anything not built in.
+pub fn parameters_of(slot: &Slot) -> Option<Vec<parameters::Parameter>> {
+    let id = PluginId::parse(&slot.effect.0).ok().filter(|id| id.format == Format::BuiltIn)?;
+    Some(match id.id.as_str() {
+        "reverb" => reverb::parameters(),
+        "delay" => delay::parameters(),
+        "eq" => eq::parameters(),
+        "comp" => comp::parameters(),
+        "gate" => gate::parameters(),
+        "limiter" => limiter::parameters(),
+        "saturation" => saturation::parameters(),
+        "modulation" => modulation::parameters(),
+        "pitch" => pitch::parameters(),
+        "unison" => unison::parameters(),
+        "transient" => transient::parameters(),
+        "mic-modeling" => mic_modeling::parameters(),
+        "drum-trigger" => drum_trigger::parameters(),
+        "nam" => nam::parameters(),
+        "amp-sim" => amp_sim::parameters(),
+        "synth" => synth::parameters(),
+        "sampler" => sampler::parameters(),
+        _ => return None,
+    })
+}
+
 /// What `slot`'s effect takes in, without making it: `Takes::Audio` for one
 /// that can't be made (its node passes sound through).
 pub fn takes(slot: &Slot, hosting: Option<&Hosting>) -> Takes {

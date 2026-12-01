@@ -1412,7 +1412,10 @@ impl Engine {
                             (true, Some(described)) => described.name,
                             (true, None) => slot.effect.0.clone(),
                         };
-                        let parameters = instance.and_then(|instance| host.parameters(instance).ok()).map_or(slot.params.len(), |listed| listed.len());
+                        let parameters = match instance {
+                            Some(instance) => host.parameters(instance).map_or(slot.params.len(), |listed| listed.len()),
+                            None => effects::parameters_of(slot).map_or(slot.params.len(), |listed| listed.len()),
+                        };
                         EffectListing {
                             slot: slot.id.0,
                             place: place as u32 + 1,
@@ -1438,7 +1441,23 @@ impl Engine {
                         });
                         listed.collect::<Result<Vec<_>, PluginError>>().map_err(refused).map(|listed| json(serde_json::to_value(listed)))
                     }),
-                    // A built-in effect: the values its slot holds, by number.
+                    // A built-in effect: its contract's parameters, by name, each
+                    // holding the slot's value (or the contract's default).
+                    (Some((_, slot)), None) if effects::parameters_of(slot).is_some() => {
+                        let contract = effects::parameters_of(slot).unwrap_or_default();
+                        let listed: Vec<ParameterListing> = contract
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name))
+                            .map(|(index, parameter)| {
+                                let value = slot.param(index as u32).map_or_else(|| parameter.normalize(parameter.default), parameters::Normalized::new);
+                                let text = parameter.text(parameter.plain(value));
+                                ParameterListing::of(index as u32, parameter, value, text, *choices)
+                            })
+                            .collect();
+                        Ok(json(serde_json::to_value(listed)))
+                    }
+                    // A signal chain: the values its slot holds, by number.
                     (Some((_, slot)), None) => {
                         let listed: Vec<ParameterListing> = slot
                             .params

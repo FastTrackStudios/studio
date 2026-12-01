@@ -2490,6 +2490,7 @@ dependencies = [
  "serde_json",
  "test-plugins",
  "time 0.1.0",
+ "transport",
 ]
 
 [[package]]

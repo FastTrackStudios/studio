@@ -293,3 +293,31 @@ fn automating_a_hosted_plug_ins_gain_is_sample_accurate() {
         assert!((heard[n] - expected).abs() <= expected * 1e-6, "frame {n}: {} against {expected}", heard[n]);
     }
 }
+
+/// A built-in effect lists its parameters as a hosted plug-in does: by its
+/// contract's ids and names, each with its value and its text, the slot's
+/// value or the contract's default.
+#[test]
+fn a_built_in_effect_lists_its_parameters_by_its_contracts_names() {
+    let engine = engine();
+    click_track(&engine, 1);
+    let mix = reverb::position(reverb::id::MIX).unwrap() as u32;
+    add(&engine, 1, Slot {
+        params: vec![ParamValue { index: mix, value: 1.0 }],
+        ..Slot::new(SlotId(10), EffectId::new("fts:reverb"), "")
+    });
+    let listed = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10})).unwrap().unwrap();
+    let listed = listed.as_array().expect("a list");
+    assert_eq!(listed.len(), reverb::PARAMETER_COUNT, "every parameter of the contract");
+    let mix_listed = &listed[mix as usize];
+    assert_eq!(mix_listed["name"], json!("Mix"));
+    assert_eq!(mix_listed["id"], json!(reverb::id::MIX));
+    assert_eq!(mix_listed["normalized"], json!(1.0));
+    // One the slot doesn't hold reads the contract's default.
+    let size = reverb::position(reverb::id::SIZE).unwrap();
+    let default = reverb::parameters()[size].default;
+    assert_eq!(listed[size]["normalized"], json!(reverb::parameters()[size].normalize(default).get()));
+    // And a filter keeps those whose name it's in.
+    let filtered = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "pre-delay"})).unwrap().unwrap();
+    assert!(filtered.as_array().unwrap().iter().all(|p| p["name"].as_str().unwrap().to_lowercase().contains("pre-delay")));
+}
