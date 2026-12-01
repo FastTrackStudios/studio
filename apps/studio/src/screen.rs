@@ -474,7 +474,10 @@ pub fn App() -> Element {
 }
 
 /// The panels this window offers, each its own component so its hooks
-/// and its re-renders are its own.
+/// and its re-renders are its own. Every one bare: the screenset puts each
+/// panel where it goes, and no tab strip sits over any of them (switching
+/// layout is switching screenset, not clicking a tab). The kit's `dock`
+/// draws a stack's tab strip only for `Chrome::Tabs`.
 fn catalog() -> Catalog {
     let kind = |kind: &'static str, title: &'static str, short: &'static str, home: Place, chrome: Chrome, render: fn(InstanceId) -> Element| Kind {
         kind,
@@ -487,8 +490,8 @@ fn catalog() -> Catalog {
     };
     Catalog::new(vec![
         kind("transport", "Transport", "▶", Place::Edge(Side::Top), Chrome::Bare, |_| rsx! { TransportPanel {} }),
-        kind("arrangement", "Arrangement", "ARR", Place::Center, Chrome::Tabs, |_| rsx! { ArrangementPanel {} }),
-        kind("mixer", "Mixer", "MIX", Place::Edge(Side::Bottom), Chrome::Tabs, |_| rsx! { MixerPanelHere {} }),
+        kind("arrangement", "Arrangement", "ARR", Place::Center, Chrome::Bare, |_| rsx! { ArrangementPanel {} }),
+        kind("mixer", "Mixer", "MIX", Place::Edge(Side::Bottom), Chrome::Bare, |_| rsx! { MixerPanelHere {} }),
     ])
 }
 
