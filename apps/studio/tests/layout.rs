@@ -72,6 +72,7 @@ fn each_screenset_holds_its_panels_and_leaves_no_empty_place() {
         let kinds: Vec<&str> = space.panels.iter().map(|panel| panel.kind.as_str()).collect();
         let mut wanted = vec![holds.centre];
         wanted.extend(holds.under.map(|(kind, _)| kind));
+        wanted.extend(holds.beside.map(|(kind, _)| kind));
         if holds.transport {
             wanted.push("transport");
         }
@@ -84,6 +85,16 @@ fn each_screenset_holds_its_panels_and_leaves_no_empty_place() {
         assert!(stacks.iter().all(|stack| stack.tabs.len() == 1), "{name}: one panel in each place, none empty, none behind another");
         assert_eq!(stacks.len(), wanted.len(), "{name}: a place for each panel");
     }
+}
+
+#[test]
+fn ignition_shows_the_stage_with_the_cue_editor_beside_it_over_the_lighting_timeline() {
+    let (room, cody) = person();
+    let window = Window::open_on(cody, Some(room.hub.clone()), studio::studio::IGNITION);
+    let html = window.html();
+    assert!(html.contains("data-stage"), "the stage");
+    assert!(html.contains("data-cue-editor"), "the cue editor");
+    assert!(html.find("data-stage") < html.find("data-lanes"), "over the arrangement");
 }
 
 #[test]

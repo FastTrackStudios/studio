@@ -480,7 +480,7 @@ fn ArrangeCanvas(
     /// Tracks whose lanes are shown, by guid: how many lanes, and the
     /// comp's areas as (lane index, start, end) seconds.
     #[props(default)]
-    lane_bands: Vec<(String, usize, Vec<(usize, f64, f64)>)>,
+    lane_bands: Vec<LaneBand>,
 ) -> Element {
     let look = use_look();
     let bar_line = look.arrange.grid_bar.css();
@@ -1542,7 +1542,7 @@ pub fn ArrangementView(
     let outlined: Vec<(String, u16)> = others_selected.iter().map(|(item, hue)| (timeline_view_model::item_guid(*item), *hue)).collect();
     // The lanes of each track whose lanes are shown, top first, and its
     // comp's areas (lane index, start, end): drawn in its row, swiped on.
-    let shown_lanes: Vec<(track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>)> = timeline_view_model::lanes_shown(&project, &view)
+    let shown_lanes: Vec<ShownLanes> = timeline_view_model::lanes_shown(&project, &view)
         .iter()
         .filter_map(|track| {
             let comping = project.comping(project::lanes::Owner::Track(*track));
@@ -1558,14 +1558,14 @@ pub fn ArrangementView(
             Some((*track, lanes, areas))
         })
         .collect();
-    let lane_bands: Vec<(String, usize, Vec<(usize, f64, f64)>)> = shown_lanes
+    let lane_bands: Vec<LaneBand> = shown_lanes
         .iter()
         .map(|(track, lanes, areas)| (mixer_view_model::guid_of(mixer::StripId::Track(*track)), lanes.len(), areas.clone()))
         .collect();
     // Where the pointer is in the lanes, from the window's coordinates:
     // time, track and, on a track whose lanes are shown, the lane. `None`
     // over the track panel or the ruler.
-    let locate: std::rc::Rc<dyn Fn(f64, f64) -> Option<(gesture::PointerAt, Option<comping::LaneId>)>> = {
+    let locate: Locate = {
         let (origin, scrolled, rows, lanes) = (origin.clone(), scrolled.clone(), pointer_rows.clone(), shown_lanes.clone());
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
@@ -1812,10 +1812,11 @@ pub fn ArrangementView(
                 }
             },
             onresize: move |evt| {
-                if let Ok(size_box) = evt.get_content_box_size() {
-                    if size_box.width > 0.0 && size_box.height > 0.0 {
-                        size.set(Some((size_box.width as f32, size_box.height as f32)));
-                    }
+                if let Ok(size_box) = evt.get_content_box_size()
+                    && size_box.width > 0.0
+                    && size_box.height > 0.0
+                {
+                    size.set(Some((size_box.width as f32, size_box.height as f32)));
                 }
             },
             onmounted: move |evt| {
@@ -1824,11 +1825,12 @@ pub fn ArrangementView(
                 // next few layouts until the box has a size.
                 spawn(async move {
                     for _ in 0..8 {
-                        if let Ok(rect) = evt.get_client_rect().await {
-                            if rect.size.width > 0.0 && rect.size.height > 0.0 {
-                                size.set(Some((rect.size.width as f32, rect.size.height as f32)));
-                                return;
-                            }
+                        if let Ok(rect) = evt.get_client_rect().await
+                            && rect.size.width > 0.0
+                            && rect.size.height > 0.0
+                        {
+                            size.set(Some((rect.size.width as f32, rect.size.height as f32)));
+                            return;
                         }
                         Yield(false).await;
                     }
@@ -2153,7 +2155,6 @@ pub fn ArrangementView(
                             ("markers", "Markers", RULER_H + MARKER_BAND_H),
                         ] {
                             {
-                                let lane_index = lane_index;
                                 rsx! {
                                 div {
                                     key: "{lane_index}",
@@ -2660,6 +2661,17 @@ fn SongBands(
         }
     }
 }
+
+/// A track's take lanes drawn: its key, how many, and each lane's band
+/// (index, top, height).
+type LaneBand = (String, usize, Vec<(usize, f64, f64)>);
+
+/// A track whose lanes show, its lanes, and each lane's band.
+type ShownLanes = (track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>);
+
+/// Where a point of the canvas is: the time and track under it, and the
+/// take lane, if one.
+type Locate = std::rc::Rc<dyn Fn(f64, f64) -> Option<(gesture::PointerAt, Option<comping::LaneId>)>>;
 
 /// The view's box until it's measured: large, so the ruler, its bars and
 /// the lanes reach past any window and the surface clips them. (A measure

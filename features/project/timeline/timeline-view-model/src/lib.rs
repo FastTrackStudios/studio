@@ -463,6 +463,7 @@ pub fn ruler(project: &ProjectState) -> Ruler {
 /// An edit the arrangement asks for: of the project (the document, one
 /// undo step), of the timeline (presence or view, never undone), or of the
 /// transport.
+#[allow(clippy::large_enum_variant, reason = "one a gesture, handed on at once: a project action is large (704 bytes since rewrite 2b1f4a8ce), boxing it would only move the copy")]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Edit {
     Project(ProjectAction),

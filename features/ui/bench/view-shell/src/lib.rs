@@ -802,7 +802,7 @@ fn TransportPanel() -> Element {
         let bench = bench.clone();
         move |()| {
             // A refusal is on the bottom line already.
-            let _ = bench.run(action.clone().into());
+            let _ = bench.run(action.into());
         }
     };
     rsx! {

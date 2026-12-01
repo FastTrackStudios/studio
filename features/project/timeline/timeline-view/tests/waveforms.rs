@@ -42,7 +42,10 @@ fn store(held: Arc<Mutex<Option<Arc<MediaPeaks>>>>, version: Arc<AtomicU64>) -> 
     Arc::new(fake)
 }
 
-fn mounted(held: Option<MediaPeaks>) -> (Mounted, Arc<Mutex<Option<Arc<MediaPeaks>>>>, Arc<AtomicU64>) {
+/// The peaks the fake store holds (none: not made yet).
+type Held = Arc<Mutex<Option<Arc<MediaPeaks>>>>;
+
+fn mounted(held: Option<MediaPeaks>) -> (Mounted, Held, Arc<AtomicU64>) {
     let version = Arc::new(AtomicU64::new(u64::from(held.is_some())));
     let held = Arc::new(Mutex::new(held.map(Arc::new)));
     let view = Mounted::with_peaks(View::Arrangement, view_fixtures::one_track(), SIZE, store(held.clone(), version.clone()));

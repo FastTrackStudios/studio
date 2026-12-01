@@ -145,10 +145,10 @@ pub fn changed(before: &Picture, after: &Picture) -> Option<(u32, u32, u32, u32)
 /// A still, as PNG bytes: RGB when every pixel is opaque (a window always
 /// is: a quarter less to store), each row filtered as suits it best.
 pub fn png(picture: &Picture) -> Vec<u8> {
-    let opaque = picture.rgba.chunks_exact(4).all(|px| px[3] == 255);
+    let opaque = picture.rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255);
     let rgb: Vec<u8>;
     let (colour, data) = if opaque {
-        rgb = picture.rgba.chunks_exact(4).flat_map(|px| [px[0], px[1], px[2]]).collect();
+        rgb = picture.rgba.as_chunks::<4>().0.iter().flat_map(|px| [px[0], px[1], px[2]]).collect();
         (png::ColorType::Rgb, &rgb[..])
     } else {
         (png::ColorType::Rgba, &picture.rgba[..])
@@ -175,7 +175,7 @@ pub fn read_png(bytes: &[u8]) -> Option<Picture> {
     rgba.truncate(info.buffer_size());
     match info.color_type {
         png::ColorType::Rgba => Some(Picture { width: info.width, height: info.height, rgba }),
-        png::ColorType::Rgb => Some(Picture { width: info.width, height: info.height, rgba: rgba.chunks_exact(3).flat_map(|px| [px[0], px[1], px[2], 255]).collect() }),
+        png::ColorType::Rgb => Some(Picture { width: info.width, height: info.height, rgba: rgba.as_chunks::<3>().0.iter().flat_map(|px| [px[0], px[1], px[2], 255]).collect() }),
         _ => None,
     }
 }

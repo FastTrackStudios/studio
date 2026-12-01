@@ -45,10 +45,6 @@ use crate::art::geometry::tcp::{
     SOLO_TOP, TINT_W, VOLUME_KNOB_X,
 };
 
-/// The panel's own grey — the same one the mixer strip's body and name
-/// plate use. A measured token, not a local hex, so a re-palette reaches
-/// it (#240).
-
 /// One track's row in the panel.
 ///
 /// Public so a test, a playground or a design review can photograph a row
