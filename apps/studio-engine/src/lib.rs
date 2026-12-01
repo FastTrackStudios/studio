@@ -533,7 +533,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         (Output::SoundCard, _) => Device::SoundCard(SoundCard::new()),
         (Output::Offline, None) => Device::Offline(OfflineDevice::new()),
         (Output::Offline, Some(latency)) => Device::Offline(OfflineDevice::with_input(
-            offline_device::Microphone::loopback(latency.input_frames + latency.output_frames),
+            audio_device::fake::Microphone::loopback(latency.input_frames + latency.output_frames),
             latency,
         )),
     };
