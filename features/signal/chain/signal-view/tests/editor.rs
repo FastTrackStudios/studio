@@ -252,7 +252,8 @@ fn a_mixer_strips_fx_slot_shows_the_block_in_strip_form() {
     view.tick(16.0);
     press(&mut view, "data-fx-slot", "1");
     assert!(view.find("data-strip-face", "1").is_some(), "the drive's strip face");
-    assert!(view.find("data-form", "lane").is_some(), "in the strip form");
+    let form = view.find("data-strip-face", "1").map(|(_, _, width, _)| signal_view::strip::strip_form(width)).unwrap();
+    assert!(view.find("data-form", form.id()).is_some(), "in the form the slot has room for");
     turn_drive(&mut view, 20.0);
     assert!(matches!(sent(&mut view).last(), Some(ChainAction::SetBlockParameter { block, .. }) if block == "1"));
 }

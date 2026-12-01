@@ -1,6 +1,8 @@
 //! The same chain in a mixer strip: each FX slot's embedded face is its
-//! block's face in the strip form (`FormFactor::Lane`), from the same
-//! registry, its moves the same `effects.*` actions.
+//! block's face from the same registry, its moves the same `effects.*`
+//! actions: in the strip form (`FormFactor::Lane`) where the slot is wide
+//! enough, else as a grid block (its name, its lamp, its first two knobs:
+//! what a narrow strip has room for).
 //!
 //! The mixer's FX stack draws a slot's embedded GUI through its registry of
 //! providers (`mixer_view::controls::EmbeddedFxGuis`, keyed by a fragment
@@ -26,6 +28,14 @@ pub struct StripFaces {
     pub execute: Callback<SignalEdit, Result<(), String>>,
 }
 
+/// The narrowest slot the strip form is drawn in, pixels; narrower, a block.
+pub const LANE_WIDTH: f32 = 240.0;
+
+/// The form a slot `width` pixels wide draws its face in.
+pub fn strip_form(width: f32) -> FormFactor {
+    if width >= LANE_WIDTH { FormFactor::Lane } else { FormFactor::Block }
+}
+
 /// Register the strip face with the mixer's embedded-GUI registry.
 pub fn register_strip_faces(guis: &mut EmbeddedFxGuis) {
     for key in ["fts:", "clap:", "vst3:"] {
@@ -46,7 +56,8 @@ fn StripFace(fx: EmbeddedFx) -> Element {
     let layer = layer.to_owned();
     let registry = faces.registry.clone();
     let own_face = move |processor: &str, name: &str, form: FormFactor| matches!(registry.face_for(processor, name, form), face::Resolved::Own(_));
-    let view = chain_view(chains.chain(owner).expect("its owner's chain"), owner, &own_face, &faces.catalog, FormFactor::Lane);
+    let form = strip_form(fx.width);
+    let view = chain_view(chains.chain(owner).expect("its owner's chain"), owner, &own_face, &faces.catalog, form);
     let Some(block) = view.block(&layer, &fx.fx.guid).cloned() else { return rsx! {} };
     let execute = faces.execute;
     let (change_layer, change_id, bypass_layer, bypass_id) = (layer.clone(), block.id.clone(), layer.clone(), block.id.clone());
@@ -65,7 +76,7 @@ fn StripFace(fx: EmbeddedFx) -> Element {
                     processor: block.processor.clone(),
                     parameters: block.parameters.clone(),
                     values: block.values.clone(),
-                    form: FormFactor::Lane,
+                    form,
                     name: block.name.clone(),
                     bypassed: block.bypass,
                     on_change,

@@ -72,6 +72,27 @@ pub struct Live {
 #[derive(Clone, Copy)]
 pub struct LiveTaps(pub ReadSignal<Live>);
 
+/// Every chain gesture there is, and its binding; one the editor can't do
+/// yet says so and why (the page lists them all, so a gap is seen).
+pub const GESTURES: &[(&str, &str)] = &[
+    ("turn a knob", "drag it up or down"),
+    ("a switch", "press it: the next choice"),
+    ("bypass a block", "its footswitch (a pedal), its lamp, or On/Off on the block"),
+    ("add a block", "a processor in the browser: at the end of the lane picked"),
+    ("move a block", "drag its name onto another block, or a lane's end"),
+    ("remove a block", "× on the block"),
+    ("replace a block", "replace mode, then a processor in the browser"),
+    ("a lane's form", "the lane's form button: pedal, amp head, rack, strip, block, mini"),
+    ("save a block preset", "Save on the block"),
+    ("save a layer or chain preset", "Save layer, Save chain"),
+    ("load a preset", "press it: a block's into the block picked, a layer's into the lane picked, a chain's into the chain"),
+    ("group blocks into a module", "Group on a block"),
+    ("a macro", "touch a control, then assign on the macro"),
+    ("the chain played live", "an armed track monitoring its input: filmed in the signal script, where the engine plays"),
+    ("save a module preset", "not yet: no button for it (the action is there, presets.save_module_preset)"),
+    ("parallel layers drawn as branches", "not yet: a send is shown as its text beside the lane"),
+];
+
 /// What the editor names, for scripts (`showcase_kit::point`).
 pub const POINTING: &[(&str, &str)] = &[
     ("the chain", "[data-chain]"),
@@ -86,6 +107,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the save button of block {name}", "[data-block-named={name}] [data-save-block]"),
     ("the {processor} in the browser", "[data-pick={processor}]"),
     ("the end of lane {name}", "[data-lane-end={name}]"),
+    ("the form button of lane {name}", "[data-lane-form={name}]"),
     ("the save chain button", "[data-save-chain]"),
     ("the preset {name}", "[data-preset-named={name}]"),
     ("the presets", "[data-presets]"),
@@ -388,6 +410,7 @@ fn Block(whose: ChainOwner, layer: String, block: BlockView, registry: Registry,
     let (grab_layer, grab_id, drop_layer, drop_id, select_layer, select_id, remove_layer, remove_id, save_layer, save_id, bypass_layer, bypass_id) =
         (layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone(), layer.clone(), id.clone());
     let index = block.index;
+    let save_name = block.name.clone();
     let selected = focus.read().block.as_ref().is_some_and(|(at, chosen)| *at == layer && *chosen == id);
     let border = if selected { "#7aa2f7" } else { "#444" };
     rsx! {
@@ -415,7 +438,7 @@ fn Block(whose: ChainOwner, layer: String, block: BlockView, registry: Registry,
                 if block.module.is_none() {
                     button { "data-group": "{id}", onclick: { let (layer, id) = (layer.clone(), id.clone()); move |_| send(edit::add_module(whose, &layer, &format!("m{id}"), "Module", &[id.as_str()])) }, "Group" }
                 }
-                button { "data-save-block": "{id}", onclick: move |_| send(edit::save_preset(whose, PresetLevel::Block { layer: save_layer.clone(), block: save_id.clone() }, &format!("block-{}", fresh()), &save_id)), "Save" }
+                button { "data-save-block": "{id}", onclick: move |_| send(edit::save_preset(whose, PresetLevel::Block { layer: save_layer.clone(), block: save_id.clone() }, &format!("block-{}", fresh()), &save_name)), "Save" }
                 button { "data-remove-block": "{id}", onclick: move |_| send(edit::remove_block(whose, &remove_layer, &remove_id)), "×" }
             }
             BlockFace { key: "{block.processor}", whose, layer: layer.clone(), block: block.clone(), registry, form: block.form, focus, execute }

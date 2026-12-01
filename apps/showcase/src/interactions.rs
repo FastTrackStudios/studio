@@ -59,6 +59,9 @@ pub const CHART_INTERACTIONS: &str = include_str!("../chart-interactions.styx");
 /// The lighting's clips.
 pub const LIGHTING_INTERACTIONS: &str = include_str!("../lighting-interactions.styx");
 
+/// The signal chain's clips.
+pub const SIGNAL_INTERACTIONS: &str = include_str!("../signal-interactions.styx");
+
 /// One view's clips: where they're written, the view they're on, the
 /// page's title, and the view's own list of gestures (a gesture with no
 /// clip is a gap on the page).
@@ -88,7 +91,7 @@ impl Set {
 }
 
 /// Every view's clips: the arrangement's, then the chart's.
-pub const SETS: [Set; 3] = [
+pub const SETS: [Set; 4] = [
     Set {
         folder: "",
         view: View::Arrangement,
@@ -112,6 +115,14 @@ pub const SETS: [Set; 3] = [
         file: "lighting-interactions.styx",
         text: LIGHTING_INTERACTIONS,
         gestures: lighting_item_view::GESTURES,
+    },
+    Set {
+        folder: "signal",
+        view: View::Signal,
+        title: "Signal",
+        file: "signal-interactions.styx",
+        text: SIGNAL_INTERACTIONS,
+        gestures: signal_view::GESTURES,
     },
 ];
 
@@ -229,6 +240,24 @@ impl Fast {
                 }
             }
         }
+        // Every chain: each lane's blocks in order, on or off, and the
+        // values set; the presets the bench keeps.
+        for owned in desk.project().effects.chains() {
+            for lane in &owned.chain.lanes {
+                let form = lane.form.as_deref().unwrap_or("");
+                out.push_str(&format!("chain {:?} lane {} {form}:", owned.owner, lane.name));
+                for block in &lane.blocks {
+                    let off = if block.bypass { " off" } else { "" };
+                    let values: Vec<String> = block.params.iter().map(|(key, value)| format!("{key}={value:.3}")).collect();
+                    out.push_str(&format!(" [{} {}{off} {}]", block.id, block.kind.processor(), values.join(" ")));
+                }
+                out.push('\n');
+            }
+        }
+        let presets = self.bench.presets.peek().clone();
+        for preset in &presets.blocks {
+            out.push_str(&format!("block preset {}\n", preset.name));
+        }
         // On the chart, its bars: each bar's chord line (symbol, a push
         // mark, the beat), its key and words; each section.
         let page = if self.view == View::Chart { chart_editing::page(desk.project(), chart_editing::UNTITLED) } else { chart::ChartPage::default() };
@@ -306,7 +335,13 @@ impl Window for Fast {
     fn state(&self) -> [String; 3] {
         let desk = self.desk.borrow();
         let playhead = desk.playhead(view_shell::desk_clock(now_ms()));
-        [format!("{:?}", desk.project()), format!("{:?}", desk.timeline().presence), format!("{:?} {playhead:.3}", desk.timeline().view)]
+        // The view, and the presets the bench keeps (a preset saved changes
+        // no document: the library is the engine's).
+        [
+            format!("{:?}", desk.project()),
+            format!("{:?}", desk.timeline().presence),
+            format!("{:?} {playhead:.3} {:?}", desk.timeline().view, self.bench.presets.peek()),
+        ]
     }
 
     fn take_refusal(&mut self) -> Option<String> {

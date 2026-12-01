@@ -134,7 +134,9 @@ fn whole(args: &[String]) -> Result<(), String> {
 
 /// Every interaction's clip in every theme (or one), and each view's page.
 fn clips(args: &[String]) -> Result<(), String> {
-    for set in &interactions::SETS {
+    // `--set signal`: that view's clips alone (its folder's name).
+    let only = value(args, "--set");
+    for set in interactions::SETS.iter().filter(|set| only.is_none_or(|only| set.folder == only)) {
         clips_of(set, args)?;
     }
     Ok(())
