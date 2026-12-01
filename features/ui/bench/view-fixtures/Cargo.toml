@@ -10,6 +10,8 @@ description = "Projects built in memory from plain values, by name (empty, one-t
 kind = "library"
 
 [dependencies]
+# The automation fixture's envelopes.
+automation.workspace = true
 project.workspace = true
 track.workspace = true
 item.workspace = true

@@ -122,15 +122,17 @@ impl Vocabulary {
                 break;
             }
         }
-        for (_, word) in &self.words {
-            if word.phrase.starts_with("… ") {
-                continue;
-            }
-            if let Some(holes) = match_whole(word.phrase, &main) {
-                return Ok((fill(word.find, &holes), along));
-            }
-        }
-        Err(unknown())
+        // Of every phrase that matches, the one that says the most in words
+        // (its holes filled least): "the foot of the {envelope} lane" over
+        // "the {envelope} lane", whatever order the views gave them in.
+        let literal = |phrase: &str| pieces(phrase).iter().filter(|(hole, _)| !hole).map(|(_, text)| text.len()).sum::<usize>();
+        self.words
+            .iter()
+            .filter(|(_, word)| !word.phrase.starts_with("… "))
+            .filter_map(|(_, word)| match_whole(word.phrase, &main).map(|holes| (literal(word.phrase), fill(word.find, &holes))))
+            .max_by_key(|(said, _)| *said)
+            .map(|(_, find)| (find, along))
+            .ok_or_else(unknown)
     }
 
     /// The element `phrase` names, on screen in `tree` (within `size`).
@@ -368,6 +370,17 @@ mod tests {
         assert!(matches!(unknown, Missing::Unknown { .. }));
         let off = words.point("the lane of track Drums at bar 9", &tree(), (1000, 1000)).unwrap_err();
         assert!(off.to_string().contains("data-bar=9"), "{off}");
+    }
+
+    #[test]
+    fn the_phrase_that_says_the_most_wins() {
+        const MORE: &[Word] = &[
+            Word { phrase: "the {envelope} lane of track {track}", find: "[data-lane={envelope}][data-track-name={track}]" },
+            Word { phrase: "the foot of the {envelope} lane of track {track}", find: "[data-foot={envelope}][data-track-name={track}]" },
+        ];
+        let words = Vocabulary::new().with("arrangement", MORE);
+        let (find, _) = words.meaning("the foot of the volume lane of track Bass").unwrap();
+        assert_eq!(find, "[data-foot=volume][data-track-name=Bass]");
     }
 
     #[test]

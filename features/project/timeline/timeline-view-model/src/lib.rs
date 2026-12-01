@@ -38,6 +38,7 @@ use transport::{TransportAction, TransportError};
 
 pub mod bindings;
 pub mod drag;
+pub mod envelope;
 pub mod gesture;
 pub mod waveform;
 
@@ -476,3 +477,20 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("split at the edit cursor", "s, with items selected"),
     ("envelope lane resize", "drag an envelope lane's bottom edge"),
 ];
+
+/// The value an envelope lane's height `lane` (0 at the foot, 1 at the
+/// top) stands for: [`lane_value`] the other way.
+pub fn value_at_lane(address: &Address, lane: f64) -> f64 {
+    let lane = lane.clamp(0.0, 1.0);
+    let Some(target) = Target::from_address(address) else { return lane };
+    match &target {
+        Target::Volume(_) | Target::VolumePreFx(_) | Target::SendVolume(_) | Target::ItemVolume(_) | Target::TakeVolume { .. } | Target::MasterVolume => {
+            mixer_view_model::fader::gain(lane)
+        }
+        Target::Other { .. } => lane,
+        _ => {
+            let (low, high) = target.range();
+            low + lane * (high - low)
+        }
+    }
+}

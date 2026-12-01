@@ -83,13 +83,17 @@ interactions (
     {name "track reorder", binding "drag a track by its number", seconds 2.5, steps (
         {at 0.3, does drag, on "the number of track Bass", to "the track panel of track Kick", lasts 1.0, says "drag Bass above Kick"}
     )}
-    {name "envelope point add", binding "shift+click an envelope", seconds 2, steps (
-        {at 0.3, does click, on "the volume lane of track Bass at bar 2", hold shift, says "shift+click the envelope"}
+    {name "envelope point add", binding "shift+click an envelope lane", seconds 2, fixture automation, expect ("point 5 of the volume lane of track Bass"), steps (
+        {at 0.3, does click, on "the volume lane of track Bass at bar 4", hold shift, says "shift+click the lane: a point"}
     )}
-    {name "envelope point drag", binding "drag an envelope point", seconds 2.5, steps (
-        {at 0.3, does drag, on "the first point of the volume lane of track Bass", by "0 -20", lasts 1.0, says "drag the point"}
+    {name "envelope point drag", binding "drag an envelope point", seconds 2.5, fixture automation, steps (
+        {at 0.3, does drag, on "point 3 of the volume lane of track Bass", by "0 -20", lasts 1.0, says "drag the dip up"}
     )}
-    {name "comp swipe", binding "drag on a take lane", seconds 2.5, steps (
-        {at 0.3, does drag, on "lane 2 of track Vocal at bar 2", to "lane 2 of track Vocal at bar 3", lasts 1.0, says "swipe take 2"}
+    {name "envelope lane resize", binding "drag an envelope lane's foot", seconds 2.5, fixture automation, steps (
+        {at 0.3, does drag, on "the foot of the volume lane of track Bass", by "0 30", lasts 1.0, says "drag the lane's foot down"}
+    )}
+    {name "comp swipe", binding "drag on a take lane", seconds 3, expect ("the comp area on lane 2 of track Vocal"), steps (
+        {at 0.2, does wheel, on "the arrangement", by "8", says "down to the vocal's takes"}
+        {at 0.8, does drag, on "lane 2 of track Vocal at bar 2", to "lane 2 of track Vocal at bar 3", lasts 1.0, says "swipe take 2"}
     )}
 )

@@ -262,3 +262,26 @@ fn tcp_control(view: &Mounted, name: &str, control: &str) -> (f32, f32) {
     }
     panic!("no {control} on {name}'s row")
 }
+
+#[test]
+fn an_envelope_point_dragged_up_raises_its_value_and_shift_click_adds_one() {
+    let mut view = Mounted::new(View::Arrangement, view_fixtures::automation());
+    let envelope = automation::EnvelopeId(1);
+    let value = |view: &Mounted, index: usize| view.project().automation.get(envelope).map(|e| e.points[index].value).expect("the bass's volume");
+    let before = value(&view, 2);
+    // The bass's volume lane: its third point (the dip at 3 s).
+    let tree = view.tree();
+    let point = tree
+        .lines()
+        .skip_while(|line| !line.contains("data-envelope-lane=Volume data-track-name=Bass"))
+        .find(|line| line.contains("data-envelope-point=3"))
+        .expect("the dip is drawn");
+    let mut parts = point.split('@').nth(1).expect("a box").split([',', ' ', 'x']).filter_map(|p| p.parse::<f32>().ok());
+    let (x, y, w, h) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
+    let at = (x + w / 2.0, y + h / 2.0);
+    view.drag(at, (at.0, at.1 - 15.0));
+    assert!(value(&view, 2) > before, "dragged up, louder: {before} → {}", value(&view, 2));
+    let points = view.project().automation.get(envelope).map(|e| e.points.len()).unwrap();
+    view.hold(Modifiers::SHIFT).click((at.0 + 300.0, at.1));
+    assert_eq!(view.project().automation.get(envelope).map(|e| e.points.len()), Some(points + 1), "shift+click adds one");
+}

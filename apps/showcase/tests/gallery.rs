@@ -10,7 +10,6 @@ use showcase_kit::{chrome::LOOKS, gallery::file_name};
 
 /// The shots that can't be taken yet, and why: each is a gap to close.
 const NOT_YET: &[&str] = &[
-    "Arrangement with automation",
     "Arrangement with tempo and time-signature changes",
     "MIDI editor",
 ];

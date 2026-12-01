@@ -255,8 +255,10 @@
                           div [data-track=8 data-track-name=Guitar R] @343,600 8457x70
                           div [data-track=9 data-track-name=Keys] @343,671 8457x70
                           div [data-track=10 data-track-name=Vocal] @343,742 8457x70
-                            div [data-comp-area=0:8-16] @1143,742 800x35
-                            div [data-comp-area=1:16-24] @1943,777 800x35
+                            div [data-take-lane=1] @343,742 8457x35
+                            div [data-take-lane=2] @343,777 8457x35
+                            div [data-comp-area=0:8-16 data-comp-lane=1] @1143,742 800x35
+                            div [data-comp-area=1:16-24 data-comp-lane=2] @1943,777 800x35
                           div [data-track=11 data-track-name=Harmony] @343,813 8457x70
                           div [data-track=12 data-track-name=Click] @343,884 8457x70
                           div [data-item=110 data-item-name=Kick Intro data-selected=false] @343,175 800x67

@@ -64,6 +64,11 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the fade-out handle of the item {item}", "[data-item][data-item-name={item}] [data-fade=out] @ 0.5,0.5"),
     ("the selected item {item}", "[data-item][data-item-name={item}][data-selected=true]"),
     ("the time selection", "[data-time-selection]"),
+    ("the {envelope} lane of track {track}", "[data-envelope-lane={envelope}][data-track-name={track}]"),
+    ("point {n} of the {envelope} lane of track {track}", "[data-envelope-lane={envelope}][data-track-name={track}] [data-envelope-point={n}]"),
+    ("the foot of the {envelope} lane of track {track}", "[data-lane-foot={envelope}][data-track-name={track}]"),
+    ("lane {lane} of track {track}", "[data-track][data-track-name={track}] [data-take-lane={lane}]"),
+    ("the comp area on lane {lane} of track {track}", "[data-track][data-track-name={track}] [data-comp-area][data-comp-lane={lane}]"),
     ("the razor area on track {track}", "[data-razor][data-track-name={track}]"),
     ("… at bar {bar}", "[data-ruler] [data-bar={bar}]"),
 ];

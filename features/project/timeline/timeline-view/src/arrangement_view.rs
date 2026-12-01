@@ -453,6 +453,8 @@ fn ArrangeCanvas(
     draw_beats: bool,
     bars: usize,
     #[props(default)] on_lane_resize: Option<EventHandler<(String, usize, f32)>>,
+    /// A press on an envelope lane: where, and whether it adds a point.
+    #[props(default)] on_envelope_press: Option<EventHandler<EnvelopePress>>,
     play_position: ReadSignal<f32>,
     edit_position: ReadSignal<f32>,
     /// Fired with an item's guid on plain click (select), or with `None`
@@ -600,6 +602,16 @@ fn ArrangeCanvas(
                             // Its lanes, when shown: a rule between each, and
                             // the comp's areas on the lanes they take from.
                             if let Some((lanes, areas)) = bands {
+                                // Each lane by its number from the top: what a
+                                // comp swipe is made on.
+                                for n in 0..lanes {
+                                    div {
+                                        key: "lane{n}",
+                                        "data-take-lane": "{n + 1}",
+                                        style: "position:absolute; left:0; top:{row_h * n as f32 / lanes as f32}px; width:{content_w}px; \
+                                                height:{row_h / lanes as f32}px; pointer-events:none;",
+                                    }
+                                }
                                 for n in 1..lanes {
                                     div {
                                         key: "rule{n}",
@@ -611,6 +623,7 @@ fn ArrangeCanvas(
                                     div {
                                         key: "area{n}",
                                         "data-comp-area": "{lane}:{start}-{end}",
+                                        "data-comp-lane": "{lane + 1}",
                                         style: "position:absolute; left:{start as f32 * pixels_per_second}px; \
                                                 top:{row_h * lane as f32 / lanes as f32}px; \
                                                 width:{(end - start) as f32 * pixels_per_second}px; height:{row_h / lanes as f32}px; \
@@ -687,13 +700,50 @@ fn ArrangeCanvas(
                 if let ArrangeRowKind::EnvelopeLane { track, lane } = kind {
                     {
                         let view = &env_lanes[&tracks[*track].guid][*lane];
+                        let (guid, lane_index, lane_h) = (tracks[*track].guid.clone(), *lane, *h);
+                        let marks: Vec<(usize, f32, f32)> = view
+                            .envelope
+                            .points
+                            .iter()
+                            .enumerate()
+                            .map(|(n, (time, value))| (n, time * pixels_per_second, 2.0 + (1.0 - value.clamp(0.0, 1.0)) * (lane_h - 4.0)))
+                            .collect();
                         rsx! {
                             div {
                                 key: "el{track}-{lane}",
+                                "data-envelope-lane": "{view.envelope.name}",
+                                "data-track-name": "{tracks[*track].name}",
                                 style: "position:absolute; left:0; top:{top}px; \
                                         width:{content_w}px; height:{h}px; \
                                         background:rgba(0,0,0,0.18); \
                                         border-bottom:1px solid {lane_rule};",
+                                // A press: a point taken hold of, or (Shift) one added.
+                                onmousedown: move |evt: MouseEvent| {
+                                    if let Some(press) = on_envelope_press {
+                                        let at = evt.element_coordinates();
+                                        let client = evt.client_coordinates();
+                                        let lane_v = 1.0 - ((at.y - 2.0) / f64::from((lane_h - 4.0).max(1.0))).clamp(0.0, 1.0);
+                                        evt.stop_propagation();
+                                        press.call(EnvelopePress {
+                                            guid: guid.clone(),
+                                            lane: lane_index,
+                                            seconds: at.x / f64::from(pixels_per_second.max(f32::EPSILON)),
+                                            lane_value: lane_v,
+                                            add: evt.modifiers().shift(),
+                                            client: (client.x, client.y),
+                                            height: f64::from(lane_h),
+                                        });
+                                    }
+                                },
+                                // Its points, where a press takes hold of one.
+                                for (n, x, y) in marks.iter().copied() {
+                                    div {
+                                        key: "pt{n}",
+                                        "data-envelope-point": "{n + 1}",
+                                        style: "position:absolute; left:{x - 3.0}px; top:{y - 3.0}px; width:6px; height:6px; \
+                                                border-radius:3px; background:{envelope_colour(&view.envelope, &crate::theme::Theme::default()).css()}; pointer-events:none;",
+                                    }
+                                }
                             }
                             EnvelopeLane {
                                 envelope: view.envelope.clone(),
@@ -717,12 +767,16 @@ fn ArrangeCanvas(
                                     let guid = tracks[*track].guid.clone();
                                     let lane = *lane;
                                     rsx! {
-                                        LaneResizeHandle {
-                                            height: *h,
-                                            width: content_w,
-                                            top: *top,
-                                            on_resize: move |h: f32| {
-                                                resize.call((guid.clone(), lane, h))
+                                        // The lane's foot: pressed, the lane follows the
+                                        // pointer's height; let go, one edit sets it.
+                                        div {
+                                            "data-lane-foot": "{view.envelope.name}",
+                                            "data-track-name": "{tracks[*track].name}",
+                                            style: "position:absolute; left:0; top:{*top + *h - 2.0}px; \
+                                                    width:{content_w}px; height:5px; cursor:ns-resize; z-index:3;",
+                                            onmousedown: move |evt: MouseEvent| {
+                                                evt.stop_propagation();
+                                                resize.call((guid.clone(), lane, evt.client_coordinates().y as f32));
                                             },
                                         }
                                     }
@@ -1185,68 +1239,6 @@ fn EnvelopeLane(
     }
 }
 
-/// The grab strip at the foot of an envelope lane.
-///
-/// REAPER resizes a lane by dragging its bottom edge, and the lane's
-/// height *is* the envcp row's height (`plan_rows` states that once), so
-/// one drag moves both panels. Relative like every other drag in this
-/// crate — grabbing the edge must not jump the lane to the pointer.
-///
-/// The write goes out through `EnvelopeHandle::show_in_lane`, which
-/// clamps to the theme's floor host-side; the local clamp is so the
-/// preview never draws below the floor mid-drag.
-#[component]
-fn LaneResizeHandle(
-    height: f32,
-    width: f32,
-    top: f32,
-    /// Called with the new height as the pointer moves, and once more on
-    /// release — the caller decides which of those reaches the DAW.
-    on_resize: EventHandler<f32>,
-    /// Called on release with the settled height.
-    #[props(default)]
-    on_commit: Option<EventHandler<f32>>,
-) -> Element {
-    let mut dragging = use_signal(|| false);
-    let mut grab_y = use_signal(|| 0.0f32);
-    let mut grab_h = use_signal(|| 0.0f32);
-
-    let press = move |e: MouseEvent| {
-        dragging.set(true);
-        grab_y.set(e.client_coordinates().y as f32);
-        grab_h.set(height);
-    };
-    let drag = move |e: MouseEvent| {
-        if !dragging() {
-            return;
-        }
-        let dy = e.client_coordinates().y as f32 - grab_y();
-        on_resize.call((grab_h() + dy).max(ENVELOPE_LANE_MIN_H));
-    };
-    let release = move |e: MouseEvent| {
-        if dragging.replace(false) {
-            if let Some(commit) = &on_commit {
-                let dy = e.client_coordinates().y as f32 - grab_y();
-                commit.call((grab_h() + dy).max(ENVELOPE_LANE_MIN_H));
-            }
-        }
-    };
-
-    rsx! {
-        div {
-            // Four rows straddling the lane's foot: thin enough not to
-            // steal clicks from the automation above it, thick enough to
-            // hit without aiming.
-            style: "position:absolute; left:0; top:{top + height - 2.0}px; \
-                    width:{width}px; height:4px; cursor:ns-resize; z-index:3;",
-            onmousedown: press,
-            onmousemove: drag,
-            onmouseup: release,
-            onmouseleave: move |_| { dragging.set(false); },
-        }
-    }
-}
-
 /// One automation item on an envelope lane.
 ///
 /// REAPER's shape: a translucent block in the envelope's own colour with
@@ -1382,6 +1374,10 @@ pub fn ArrangementView(
     let mut knob_held = use_signal(|| None::<(gesture::Knob, mixer::StripId, f64, f32)>);
     // A track picked up by its number, until it's let go over another.
     let mut track_held = use_signal(|| None::<track::TrackId>);
+    // An envelope point taken hold of, and the press it was taken by.
+    let mut point_held = use_signal(|| None::<(automation::EnvelopeId, usize, EnvelopePress)>);
+    // An envelope lane's foot held: whose, its height, and where it was grabbed.
+    let mut lane_held = use_signal(|| None::<(automation::EnvelopeId, f32, f32)>);
     // Every edit goes one way: to `execute`, a refusal reported.
     let run = move |edit: Option<Edit>| {
         if let Some(edit) = edit
@@ -1667,6 +1663,20 @@ pub fn ArrangementView(
             // following the window/dock afterwards.
             // A track panel knob let go: one edit, the mixer's drag rule.
             onmouseup: move |evt: MouseEvent| {
+                if let Some((id, height, grab_y)) = lane_held() {
+                    lane_held.set(None);
+                    let dy = evt.client_coordinates().y as f32 - grab_y;
+                    if dy.abs() >= 1.0 {
+                        run(Some(gesture::resize_lane(id, height + dy)));
+                    }
+                }
+                if let Some((id, index, press)) = point_held() {
+                    point_held.set(None);
+                    let at = evt.client_coordinates();
+                    let seconds = press.seconds + (at.x - press.client.0) / f64::from(pixels_per_second.max(f32::EPSILON));
+                    let lane = press.lane_value - (at.y - press.client.1) / (press.height - 4.0).max(1.0);
+                    run(timeline_view_model::envelope::move_point(&project_for_reorder, id, index, seconds, lane));
+                }
                 if let Some(dragged) = track_held() {
                     track_held.set(None);
                     let onto = track_at_y(evt.client_coordinates().y);
@@ -2204,11 +2214,26 @@ pub fn ArrangementView(
                                 // (Old Studio wrote each move through too; each is
                                 // a "Automation lane" step until the document
                                 // coalesces a gesture.)
+                                on_envelope_press: {
+                                    let (lanes, project) = (env_lanes_for_resize.clone(), project.clone());
+                                    move |press: EnvelopePress| {
+                                        let Some(id) = lanes.get(&press.guid).and_then(|lanes| lanes.get(press.lane)).map(|view| view.id) else { return };
+                                        let pps = f64::from(pixels_per_second);
+                                        match timeline_view_model::envelope::point_at(&project, id, press.seconds, press.lane_value, pps, press.height) {
+                                            Some(index) => point_held.set(Some((id, index, press))),
+                                            None if press.add => run(timeline_view_model::envelope::add_point(&project, id, press.seconds, press.lane_value)),
+                                            None => {}
+                                        }
+                                    }
+                                },
+                                // A lane's foot pressed: held until it's let go.
                                 on_lane_resize: {
                                     let lanes = env_lanes_for_resize.clone();
-                                    move |(guid, lane, height): (String, usize, f32)| {
-                                        let id = lanes.get(&guid).and_then(|lanes| lanes.get(lane)).map(|view| view.id);
-                                        run(id.map(|id| gesture::resize_lane(id, height)));
+                                    move |(guid, lane, grab_y): (String, usize, f32)| {
+                                        let view = lanes.get(&guid).and_then(|lanes| lanes.get(lane));
+                                        if let Some(view) = view {
+                                            lane_held.set(Some((view.id, view.height, grab_y)));
+                                        }
                                     }
                                 },
                             }
@@ -2227,6 +2252,21 @@ pub fn ArrangementView(
 // `execute_transport_action`, `seek_to_seconds`, `select_only_item` and
 // `move_edit_cursor_by_measure` called the engine; `fetch_preview` read
 // peaks and MIDI notes no contract offers yet.
+
+/// A press on an envelope lane: which track's lane, where in time and at
+/// what height (0 at the foot, 1 at the top), whether Shift adds a point,
+/// and the window position and lane height the drag that may follow is
+/// measured from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnvelopePress {
+    pub guid: String,
+    pub lane: usize,
+    pub seconds: f64,
+    pub lane_value: f64,
+    pub add: bool,
+    pub client: (f64, f64),
+    pub height: f64,
+}
 
 /// The modifier keys an event was sent with, as the bindings read them:
 /// Cmd counts as Ctrl (macOS), Option is Alt.

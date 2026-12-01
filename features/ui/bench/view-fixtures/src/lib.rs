@@ -40,7 +40,7 @@ pub struct Fixture {
 }
 
 /// Every fixture's name, in the order `view-bench --fixture` lists them.
-pub const NAMES: [&str; 7] = ["empty", "one-track", "song", "stress", "guitar", "vocal", "synth"];
+pub const NAMES: [&str; 8] = ["empty", "one-track", "song", "automation", "stress", "guitar", "vocal", "synth"];
 
 /// The fixture called `name`, or none.
 pub fn named(name: &str) -> Option<Fixture> {
@@ -48,6 +48,7 @@ pub fn named(name: &str) -> Option<Fixture> {
         "empty" => empty(),
         "one-track" => one_track(),
         "song" => song(),
+        "automation" => automation(),
         "stress" => stress(STRESS_TRACKS, STRESS_ITEMS_PER_TRACK),
         "guitar" => chains::guitar(),
         "vocal" => chains::vocal(),
@@ -195,6 +196,25 @@ pub fn song() -> Fixture {
     .try_fold(Timeline::default(), |timeline, action| timeline.apply(action))
     .expect("the song's selection is plain values the timeline takes");
     built("song", &actions, timeline)
+}
+
+/// The song with automation in lanes: the bass's volume (a dip in the
+/// second bar) and the keys' pan (left to right across the intro).
+pub fn automation() -> Fixture {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Point, Target};
+    let Fixture { project, timeline, .. } = song();
+    let lane = |id: u64, target: Target, points: &[(f64, f64)]| {
+        let mut envelope = Envelope::new(EnvelopeId(id), target);
+        envelope.points = points.iter().map(|(at, value)| Point::new(*at, *value)).collect();
+        envelope.visible = true;
+        ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })
+    };
+    let actions = [
+        lane(1, Target::Volume(song::BASS), &[(0.0, 1.0), (2.0, 1.0), (3.0, 0.35), (4.0, 1.0)]),
+        lane(2, Target::Pan(song::KEYS), &[(0.0, -0.8), (4.0, 0.8), (8.0, 0.0)]),
+    ];
+    let project = project.apply_all(&actions).expect("the automation fixture's envelopes are plain values the project takes");
+    Fixture { name: "automation", project, timeline }
 }
 
 fn vocal_lanes(action: CompingAction) -> ProjectAction {

@@ -19250,6 +19250,7 @@ name = "view-fixtures"
 version = "0.1.0"
 dependencies = [
  "audio-item",
+ "automation",
  "comping",
  "effect-chains",
  "fx-chain",

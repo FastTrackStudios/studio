@@ -8,11 +8,7 @@ use showcase::interactions::{done, film, interactions};
 use showcase_kit::{gallery::file_name, runner::Filming};
 
 /// The clips that don't do what they show yet: each a gap in the view.
-const NOT_YET: &[&str] = &[
-    "envelope point add",
-    "envelope point drag",
-    "comp swipe",
-];
+const NOT_YET: &[&str] = &[];
 
 #[test]
 fn every_clip_leaves_what_its_snapshot_says() {
