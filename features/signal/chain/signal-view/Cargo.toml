@@ -54,7 +54,6 @@ view-shell.workspace = true
 view-fixtures.workspace = true
 timeline-view-model.workspace = true
 project.workspace = true
-fx-chain.workspace = true
 track.workspace = true
 effect-chains.workspace = true
 signal.workspace = true

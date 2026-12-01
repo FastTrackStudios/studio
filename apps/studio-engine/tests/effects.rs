@@ -888,10 +888,14 @@ fn a_description_with_slots_only_opens_and_plays_as_its_chains() {
     set_on(&engine, 10, false);
     set_on(&engine, 10, true);
     let heard = from_the_start(&engine, 48_000);
+    // As a build from before chains wrote it: no `effects`, the same
+    // effects as `fx` slot lists.
     let mut written = serde_json::to_value(engine.project.state()).unwrap();
-    let slots = written["fx"].clone();
-    assert_eq!(slots[0]["slots"].as_array().map(Vec::len), Some(2), "written beside the chains as slots: {slots}");
+    assert!(written.get("fx").is_none(), "written as chains only: {written}");
+    let slots = serde_json::to_value(effect_chains::slots::flat_view(&engine.project.state().effects).chains()).unwrap();
+    assert_eq!(slots[0]["slots"].as_array().map(Vec::len), Some(2), "{slots}");
     written.as_object_mut().unwrap().remove("effects");
+    written["fx"] = slots;
     let folder = tempfile::tempdir().unwrap();
     let old = folder.path().join("old.json");
     std::fs::write(&old, serde_json::to_string(&written).unwrap()).unwrap();

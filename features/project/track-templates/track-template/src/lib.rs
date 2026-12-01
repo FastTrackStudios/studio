@@ -58,7 +58,7 @@ use alloc::{
 };
 
 use effect_chains::{EffectChains, EffectsAction, Owner};
-use fx_chain::Slot;
+use effect_chains::old::Slot;
 use signal::{Chain, ChainAction, MAIN};
 use mixer::{Look, Mixer, MixerAction, Strip, StripId};
 use routing::{Routing, RoutingAction, Send, SendId, Tap};

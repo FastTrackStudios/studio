@@ -30,7 +30,8 @@
 //!   assert a digest are ignored; their bodies run the naming, then stop
 //!   where the digest would be.
 
-use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
+use effect_chains::old::{EffectId, FxAction, Slot};
+use effect_chains::{BlockId as SlotId, Owner as Chain};
 use item::{Item, ItemAction, ItemId};
 use mixer::MixerAction;
 use project::{ProjectAction, ProjectState};

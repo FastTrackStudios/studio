@@ -27,7 +27,8 @@
 use std::{net::SocketAddr, time::Duration};
 
 use carrier::{Connection, Invite};
-use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
+use effect_chains::old::{EffectId, FxAction, Slot};
+use effect_chains::{BlockId, Owner};
 use mixer::MixerAction;
 use project::{Project as _, ProjectAction, ProjectState};
 use session::{Author, DeviceId, DeviceKind, PersonId, Role, SessionHost as _};
@@ -124,7 +125,11 @@ impl Person {
     }
 
     fn effects(&self) -> usize {
-        self.state().fx.slots(Chain::Track(VERB)).len()
+        self.state()
+            .effects
+            .chain(Owner::Track(VERB))
+            .and_then(|chain| effect_chains::slots::slots_of(chain).ok())
+            .map_or(0, |slots| slots.len())
     }
 
     fn track_name(&self) -> String {
@@ -145,8 +150,8 @@ fn seeded(room: &Room) -> (Person, Person) {
             ProjectState::from_parts([Track::new(VERB, "Verb")], []).building_actions(),
             vec![
                 FxAction::AddEffect {
-                    chain: Chain::Track(VERB),
-                    slot: Slot::new(SlotId(1), EffectId::new("vst:ReaVerb"), "ReaVerb"),
+                    chain: Owner::Track(VERB),
+                    slot: Slot::new(BlockId(1), EffectId::new("vst:ReaVerb"), "ReaVerb"),
                     at: None,
                 }
                 .into(),

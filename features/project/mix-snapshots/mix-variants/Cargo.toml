@@ -13,13 +13,12 @@ kind = "contract"
 track.workspace = true
 mixer.workspace = true
 routing.workspace = true
-fx-chain.workspace = true
 mix-snapshot.workspace = true
+effect-chains.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-effect-chains.workspace = true
 serde_json.workspace = true
 item.workspace = true

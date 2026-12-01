@@ -535,3 +535,22 @@ fn json_keeps_the_vocabulary() {
     let short: TemplateTrack = serde_json::from_str(r#"{"name":"Kick"}"#).expect("reads");
     assert!(short.vocabulary.inherit_prefix, "prefixes pass on unless it says");
 }
+
+#[test]
+fn a_template_track_saved_with_slots_reads_as_the_chain_it_would_save_now() {
+    let mut track = serde_json::to_value(TemplateTrack::new("Vocal")).unwrap();
+    // As a template saved before chains: its effects a list of slots, `fx`.
+    track["fx"] = serde_json::json!([
+        {"id": 1, "effect": "fts:eq", "name": "EQ", "params": [{"index": 2, "value": 0.25}]},
+        {"id": 2, "effect": "fts:comp", "name": "Comp", "enabled": false},
+        {"id": 3, "effect": "ReaEQ"}
+    ]);
+    let old: TemplateTrack = serde_json::from_value(track).expect("the old form reads");
+    let chain = old.effects.clone().expect("a chain");
+    let blocks: Vec<(&str, &str, bool)> = chain.lanes[0].blocks.iter().map(|b| (b.id.as_str(), b.name.as_str(), b.bypass)).collect();
+    assert_eq!(blocks, [("1", "EQ", false), ("2", "Comp", true)], "the slot whose effect isn't format:id left out");
+    assert_eq!(chain.lanes[0].blocks[0].params.get("2"), Some(&0.25));
+    let saved = serde_json::to_value(&old).unwrap();
+    assert!(saved.get("fx").is_none() && saved.get("effects").is_some(), "saved as a chain: {saved}");
+    assert_eq!(serde_json::from_value::<TemplateTrack>(saved).unwrap(), old);
+}

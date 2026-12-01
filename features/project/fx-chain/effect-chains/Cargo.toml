@@ -10,7 +10,6 @@ description = "The project's effects as signal chains, one per owner, with proje
 kind = "contract"
 
 [dependencies]
-fx-chain.workspace = true
 plugin-host.workspace = true
 track.workspace = true
 item.workspace = true

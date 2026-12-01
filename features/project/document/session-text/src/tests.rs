@@ -1,6 +1,7 @@
 use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Target};
 use curve::{Point, Shape};
-use fx_chain::{Chain, ChainSlots, EffectId, FxAction, ParamValue, Slot, SlotId};
+use effect_chains::old::{ChainSlots, EffectId, FxAction, Slot};
+use effect_chains::{BlockId, Owner as Chain, ParamValue};
 use item::{Fade, Item, ItemAction, ItemId, KindValue};
 use marker::{MarkId, Marker, MarkerAction, Marks, Region};
 use mixer::{Input, MixerAction, Monitoring, Strip, StripId};
@@ -143,31 +144,31 @@ fn song() -> ProjectState {
             slot: Slot {
                 state: Some("AAEC\"line\nbreak\"==".into()),
                 wet: 0.5,
-                ..Slot::new(SlotId(1), EffectId::new("clap:fts.eq"), "EQ")
+                ..Slot::new(BlockId(1), EffectId::new("clap:fts.eq"), "EQ")
             },
             at: None,
         }
         .into(),
         FxAction::AddEffect {
             chain: Chain::Item(ItemId(10)),
-            slot: Slot::new(SlotId(2), EffectId::new("vst3:Comp"), ""),
+            slot: Slot::new(BlockId(2), EffectId::new("vst3:Comp"), ""),
             at: None,
         }
         .into(),
         FxAction::AddEffect {
             chain: Chain::Master,
-            slot: Slot::new(SlotId(3), EffectId::new("clap:fts.limit"), "Limit"),
+            slot: Slot::new(BlockId(3), EffectId::new("clap:fts.limit"), "Limit"),
             at: None,
         }
         .into(),
         FxAction::SetParameter {
-            id: SlotId(1),
+            id: BlockId(1),
             index: 3,
             value: 0.75,
         }
         .into(),
         FxAction::SetEffectEnabled {
-            id: SlotId(3),
+            id: BlockId(3),
             enabled: false,
         }
         .into(),
@@ -186,7 +187,7 @@ fn song() -> ProjectState {
         }
         .into(),
         AutomationAction::AddEnvelope {
-            envelope: Envelope::new(EnvelopeId(2), Target::Parameter { slot: SlotId(1), index: 3 }),
+            envelope: Envelope::new(EnvelopeId(2), Target::Parameter { slot: BlockId(1), index: 3 }),
         }
         .into(),
         AutomationAction::AddEnvelope {
@@ -1055,7 +1056,7 @@ fn everything_the_project_holds_is_written_and_read_back() {
     assert_eq!(read.routing.sends().len(), 2);
     assert_eq!(read.routing.parent_send_off(), &[TrackId(3)]);
     assert!(read.mixer.master.muted);
-    assert_eq!(read.fx.chains().len(), 3);
+    assert_eq!(effect_chains::slots::flat_view(&read.effects).chains().len(), 3);
     assert_eq!(read.automation.envelopes().len(), 3);
     assert_eq!(read.items.get(ItemId(10)).unwrap().data["source"], KindValue::Text("media/kick 01.wav".into()));
     assert_eq!(read.compings.all().len(), 2, "the track's and the kick's");
@@ -1829,7 +1830,7 @@ fn parts() -> impl Strategy<Value = Parts> {
                     wet,
                     params: params.into_iter().map(|(index, value)| ParamValue { index, value }).collect(),
                     state,
-                    ..Slot::new(SlotId(n as u64 + 1), EffectId::new(effect), name)
+                    ..Slot::new(BlockId(n as u64 + 1), EffectId::new(effect), name)
                 };
                 if layer {
                     layered.push(chain);
@@ -2679,4 +2680,42 @@ fn a_kit_tracks_kind_is_one_line_edit_and_one_action() {
             .into()
         ])
     );
+}
+
+#[test]
+fn a_session_written_before_chains_opens_to_the_same_chains_the_signal_actions_build() {
+    use effect_chains::{EffectsAction, Owner};
+    use signal::{Block, BlockKind, ChainAction, MAIN};
+    // As a build from before chains wrote it: each effect an `effects` line.
+    let old = "version 1
+tracks (
+    {id 1, name Vocal}
+)
+effects (
+    {id 7, chain @track(1), effect fts:eq, name EQ, params ((2 0.25))}
+    {id 8, chain @track(1), effect clap:com.x.verb, name Verb, on false, wet 0.5}
+    {id 9, chain @master, effect fts:limit, name Limit}
+)
+";
+    let opened = from_text(old).expect("the old file reads");
+    let add = |owner: Owner, block: Block| -> ProjectAction { EffectsAction { owner, action: ChainAction::AddBlock { layer: MAIN.into(), block, at: None } }.into() };
+    let named = |mut block: Block, name: &str| {
+        block.name = name.into();
+        block
+    };
+    let mut eq = named(Block::new("7", BlockKind::Signal("eq".into())), "EQ");
+    eq.params.insert("2".into(), 0.25);
+    let mut verb = named(Block::new("8", BlockKind::from_processor(&plugin_host::PluginId::parse("clap:com.x.verb").unwrap(), String::new())), "Verb");
+    (verb.bypass, verb.wet) = (true, 0.5);
+    let limit = named(Block::new("9", BlockKind::Signal("limit".into())), "Limit");
+    let built = ProjectState::default()
+        .apply_all(&[
+            track::TrackAction::AddTrack { track: track::Track::new(TrackId(1), "Vocal") }.into(),
+            add(Owner::Track(TrackId(1)), eq),
+            add(Owner::Track(TrackId(1)), verb),
+            add(Owner::Master, limit),
+        ])
+        .expect("built by chain actions");
+    assert_eq!(opened.effects, built.effects);
+    assert_eq!(from_text(&to_text(&opened)), Ok(opened), "and it writes back to itself");
 }

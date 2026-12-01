@@ -5,7 +5,8 @@ use std::{collections::BTreeSet, vec, vec::Vec};
 
 use automation::EnvelopeId;
 use curve::Point;
-use fx_chain::{Chain, EffectId, Slot, SlotId};
+use effect_chains::old::{EffectId, Slot};
+use effect_chains::{BlockId, Owner as Chain};
 use item::{Fade, ItemId};
 use marker::{MarkId, Marker, Region};
 use mixer::Monitoring;
@@ -291,11 +292,11 @@ fn full() -> ProjectState {
     parts.fx = vec![
         ChainSlots {
             chain: Chain::Track(TrackId(3)),
-            slots: vec![Slot::new(SlotId(1), EffectId::new("clap:fts.eq"), "EQ")],
+            slots: vec![Slot::new(BlockId(1), EffectId::new("clap:fts.eq"), "EQ")],
         },
         ChainSlots {
             chain: Chain::Item(ItemId(10)),
-            slots: vec![Slot::new(SlotId(2), EffectId::new("clap:fts.pitch"), "Pitch")],
+            slots: vec![Slot::new(BlockId(2), EffectId::new("clap:fts.pitch"), "Pitch")],
         },
     ];
     parts.envelopes = vec![
@@ -304,7 +305,7 @@ fn full() -> ProjectState {
             ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(3)))
         },
         Envelope::new(EnvelopeId(2), Target::SendVolume(SendId(1))),
-        Envelope::new(EnvelopeId(3), Target::Parameter { slot: SlotId(1), index: 0 }),
+        Envelope::new(EnvelopeId(3), Target::Parameter { slot: BlockId(1), index: 0 }),
         Envelope::new(EnvelopeId(4), Target::ItemVolume(ItemId(10))),
     ];
     let project: ProjectState = parts.into();
@@ -340,11 +341,11 @@ fn removing_a_track_takes_what_hangs_on_it() {
     let without_kick = full().apply(&TrackAction::RemoveTrack { id: TrackId(3) }.into()).unwrap();
     assert!(without_kick.routing.sends().is_empty(), "its send");
     assert_eq!(without_kick.mixer.strips().count(), 0, "its strip");
-    assert!(without_kick.fx.slots(Chain::Track(TrackId(3))).is_empty(), "its effects");
+    assert!(without_kick.effects.chain(Chain::Track(TrackId(3))).is_none(), "its effects");
     let left: Vec<u64> = without_kick.automation.envelopes().iter().map(|envelope| envelope.id.0).collect();
     assert_eq!(left, [4], "envelopes on it, its send and its effect go; the item's stays");
     let without_item = full().apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).unwrap();
-    assert!(without_item.fx.slots(Chain::Item(ItemId(10))).is_empty());
+    assert!(without_item.effects.chain(Chain::Item(ItemId(10))).is_none());
     assert!(without_item.automation.get(EnvelopeId(4)).is_none());
 }
 
@@ -352,7 +353,7 @@ fn removing_a_track_takes_what_hangs_on_it() {
 fn removing_a_send_or_an_effect_takes_its_envelopes() {
     let no_send = full().apply(&RoutingAction::RemoveSend { id: SendId(1) }.into()).unwrap();
     assert!(no_send.automation.get(EnvelopeId(2)).is_none());
-    let no_eq = full().apply(&FxAction::RemoveEffect { id: SlotId(1) }.into()).unwrap();
+    let no_eq = full().apply(&FxAction::RemoveEffect { id: BlockId(1) }.into()).unwrap();
     assert!(no_eq.automation.get(EnvelopeId(3)).is_none());
 }
 
@@ -408,7 +409,7 @@ fn each_part_is_changed_by_its_own_rule() {
 
 #[test]
 fn an_envelope_is_refused_on_a_parameter_that_isnt_there() {
-    let target = Target::Parameter { slot: SlotId(9), index: 0 };
+    let target = Target::Parameter { slot: BlockId(9), index: 0 };
     assert_eq!(
         full().apply(
             &AutomationAction::AddEnvelope {
@@ -888,7 +889,7 @@ fn a_snapshot_recall_is_one_action_and_puts_the_mix_back() {
         .apply_all(&[
             MixerAction::SetVolume { id: TrackId(3).into(), gain: 2.0 }.into(),
             RoutingAction::SetSendLevel { id: SendId(1), gain: 0.25 }.into(),
-            FxAction::SetEffectEnabled { id: SlotId(1), enabled: false }.into(),
+            FxAction::SetEffectEnabled { id: BlockId(1), enabled: false }.into(),
         ])
         .unwrap();
     let recall: ProjectAction = SnapshotAction::RecallSnapshot {
@@ -899,7 +900,7 @@ fn a_snapshot_recall_is_one_action_and_puts_the_mix_back() {
     let back = changed.apply(&recall).unwrap();
     assert_eq!(back.mixer, project.mixer);
     assert_eq!(back.routing, project.routing);
-    assert_eq!(back.fx, project.fx);
+    assert_eq!(back.effects, project.effects);
     assert_eq!(back.snapshots.head, Some(mix_snapshot::SnapshotId(1)));
     assert_eq!(recall.undo(), Undo::Step("Recall mix snapshot"));
 }
@@ -1367,7 +1368,9 @@ mod effects_as_chains {
 
     use automation::{AutomationAction, Envelope, EnvelopeId, Target};
     use effect_chains::{EffectsAction, EffectsError, Owner};
-    use fx_chain::{ChainSlots, EffectId, FxAction, FxError, Slot, SlotId};
+    use effect_chains::BlockId;
+    use effect_chains::old::{ChainSlots, EffectId, FxAction, Slot};
+    use effect_chains::slots::flat_view;
     use signal::{ChainAction as C, Layer, MAIN};
     use track::{Track, TrackAction, TrackId};
 
@@ -1376,7 +1379,7 @@ mod effects_as_chains {
     const T1: Owner = Owner::Track(TrackId(1));
 
     fn slot(n: u64) -> Slot {
-        Slot::new(SlotId(n), EffectId::new("fts:eq"), "EQ")
+        Slot::new(BlockId(n), EffectId::new("fts:eq"), "EQ")
     }
 
     /// A vocal with an EQ (7), as a description written with slots has it.
@@ -1388,23 +1391,43 @@ mod effects_as_chains {
     }
 
     #[test]
-    fn a_description_written_with_slots_reads_as_chains_and_the_slots_are_their_view() {
+    fn a_description_written_with_slots_reads_as_chains_and_is_written_as_chains_only() {
         let project = vocal();
         assert_eq!(project.effects.block(7).map(|(owner, layer, _)| (owner, layer)), Some((T1, MAIN)));
-        assert_eq!(project.fx.slot(SlotId(7)).map(|(owner, _)| owner), Some(T1), "the flat view");
+        assert_eq!(flat_view(&project.effects).slot(BlockId(7)).map(|(owner, _)| owner), Some(T1), "seen as slots");
         let parts = Parts::from(project.clone());
         assert_eq!(parts.effects.len(), 1, "written as chains");
+        let json = serde_json::to_value(&parts).unwrap();
+        assert!(json.get("fx").is_none(), "and only as chains: {json}");
         assert_eq!(ProjectState::from(parts), project);
     }
 
     #[test]
+    fn a_description_saved_with_slots_only_opens_to_its_chains() {
+        // A description as one written before chains kept it: no
+        // `effects`, its slots under `fx`.
+        let mut json = serde_json::to_value(Parts::from(ProjectState::from_parts([Track::new(TrackId(1), "Vocal")], []))).unwrap();
+        json.as_object_mut().unwrap().remove("effects");
+        json["fx"] = serde_json::json!([{"chain": {"track": 1}, "slots": [
+            {"id": 7, "effect": "fts:eq", "name": "EQ", "params": [{"index": 2, "value": 0.25}]},
+            {"id": 8, "effect": "clap:com.x.verb", "name": "Verb", "enabled": false, "wet": 0.5}
+        ]}]);
+        let opened = ProjectState::from(serde_json::from_value::<Parts>(json).expect("the old form reads"));
+        let chain = opened.effects.chain(T1).expect("its chain");
+        let blocks: std::vec::Vec<(&str, bool, f64)> = chain.lanes[0].blocks.iter().map(|b| (b.id.as_str(), b.bypass, b.wet)).collect();
+        assert_eq!(blocks, [("7", false, 1.0), ("8", true, 0.5)]);
+        assert_eq!(chain.lanes[0].blocks[0].params.get("2"), Some(&0.25));
+        assert_eq!(opened, vocal().apply(&FxAction::AddEffect { chain: T1, slot: Slot { enabled: false, wet: 0.5, ..Slot::new(BlockId(8), EffectId::new("clap:com.x.verb"), "Verb") }, at: None }.into()).unwrap().apply(&FxAction::SetParameter { id: BlockId(7), index: 2, value: 0.25 }.into()).unwrap());
+    }
+
+    #[test]
     fn an_old_slot_action_is_refused_as_before_and_runs_as_its_chain_change() {
-        let bypassed = vocal().apply(&FxAction::SetEffectEnabled { id: SlotId(7), enabled: false }.into()).unwrap();
+        let bypassed = vocal().apply(&FxAction::SetEffectEnabled { id: BlockId(7), enabled: false }.into()).unwrap();
         assert!(bypassed.effects.block(7).unwrap().2.bypass);
-        assert!(!bypassed.fx.slot(SlotId(7)).unwrap().1.enabled, "and its view follows");
+        assert!(!flat_view(&bypassed.effects).slot(BlockId(7)).unwrap().1.enabled, "and seen as slots");
         assert_eq!(
-            vocal().apply(&FxAction::RemoveEffect { id: SlotId(9) }.into()),
-            Err(ProjectError::Fx(FxError::NoSuchSlot { id: SlotId(9) }))
+            vocal().apply(&FxAction::RemoveEffect { id: BlockId(9) }.into()),
+            Err(ProjectError::Effects(EffectsError::NoSuchBlock { block: "9".into() }))
         );
         let by_chain = vocal()
             .apply(&EffectsAction { owner: T1, action: C::BypassBlock { layer: MAIN.into(), block: "7".into(), bypass: true } }.into())
@@ -1417,14 +1440,14 @@ mod effects_as_chains {
         let layered = vocal()
             .apply(&EffectsAction { owner: T1, action: C::AddLayer { layer: Layer { name: "Parallel".into(), ..Layer::default() }, at: None } }.into())
             .unwrap();
-        assert!(layered.fx.slot(SlotId(7)).is_none(), "slots can't hold layers");
+        assert!(flat_view(&layered.effects).slot(BlockId(7)).is_none(), "slots can't hold layers");
         assert_eq!(layered.effects.chain(T1).map(|chain| chain.lanes.len()), Some(2));
         assert_eq!(
             layered.apply(&FxAction::AddEffect { chain: Owner::Master, slot: slot(7), at: None }.into()),
             Err(ProjectError::Effects(EffectsError::BlockExists { block: "7".into() })),
             "ids are the project's, layered chains included"
         );
-        let envelope = Envelope::new(EnvelopeId(1), Target::Parameter { slot: SlotId(7), index: 3 });
+        let envelope = Envelope::new(EnvelopeId(1), Target::Parameter { slot: BlockId(7), index: 3 });
         assert!(layered.apply(&AutomationAction::AddEnvelope { envelope }.into()).is_ok(), "a block's parameter is a target");
     }
 
@@ -1436,7 +1459,7 @@ mod effects_as_chains {
         let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();
         assert_eq!(built.effects, project.effects);
         let cleared = project.apply_all(&project.clearing_actions()).unwrap();
-        assert!(cleared.effects.chains().is_empty() && cleared.fx.chains().is_empty());
+        assert!(cleared.effects.chains().is_empty());
         let gone = project.apply(&TrackAction::RemoveTrack { id: TrackId(1) }.into()).unwrap();
         assert_eq!(gone.effects.chain(T1), None);
         assert!(gone.effects.chain(Owner::Master).is_some());

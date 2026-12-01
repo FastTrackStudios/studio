@@ -1,7 +1,7 @@
 use audio_item::{AudioItem, ChannelMode};
 use item::Fade;
 use automation::Target;
-use fx_chain::Chain;
+use effect_chains::Owner as Chain;
 use mixer::{Input, Monitoring};
 use project::{ProjectAction, ProjectState};
 use routing::{Channels, Destination, Tap};
@@ -197,7 +197,7 @@ fn effects_are_carried_as_their_id_and_raw_state_with_their_envelopes() {
     assert_eq!(eq.kind.processor().to_string(), "vst3:Pro-Q 3.vst3");
     assert!(eq.bypass, "BYPASS 1");
     assert!(eq.state.as_deref().is_some_and(|state| state.contains("c3RhdGU=")), "{:?}", eq.state);
-    let id = fx_chain::SlotId(eq.id.parse().expect("a number"));
+    let id = effect_chains::BlockId(eq.id.parse().expect("a number"));
     let gain = state.automation.on(&Target::Parameter { slot: id, index: 2 }.address()).expect("the parameter's envelope");
     assert_eq!(gain.value_at(1.0), Some(0.5));
     let volume = state.automation.on(&Target::Volume(TrackId(1)).address()).expect("the volume envelope");

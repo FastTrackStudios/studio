@@ -10,7 +10,8 @@
 //! changed, it writes the items again ([`regenerate`]): never by itself.
 
 use effect_chains::{EffectsAction, Owner};
-use fx_chain::{EffectId, Slot, SlotId};
+use effect_chains::BlockId;
+use effect_chains::old::{EffectId, Slot};
 use guide::{Options, Written};
 use item::{Item, ItemAction, ItemId};
 use midi_conventions::Role;
@@ -102,7 +103,7 @@ fn instrument(work: &mut Work, id: TrackId) -> Result<(), PrepareError> {
     if has {
         return Ok(());
     }
-    let slot = Slot::new(SlotId((work.fresh)()), EffectId::new(INSTRUMENT), "FTS Guide");
+    let slot = Slot::new(BlockId((work.fresh)()), EffectId::new(INSTRUMENT), "FTS Guide");
     let block = effect_chains::slots::block_of(&slot).expect("fts:guide is format:id");
     let action = match work.state.effects.chain(owner) {
         None => ChainAction::ReplaceChain {

@@ -499,8 +499,6 @@ pub enum Refusal {
     #[error(transparent)]
     Mixer(mixer::MixerError),
     #[error(transparent)]
-    Fx(fx_chain::FxError),
-    #[error(transparent)]
     Automation(automation::AutomationError),
     #[error(transparent)]
     Comping(comping::CompingError),
@@ -627,7 +625,6 @@ impl From<project::ProjectError> for Refusal {
             E::Marker(why) => Refusal::Marker(why),
             E::Routing(why) => Refusal::Routing(why),
             E::Mixer(why) => Refusal::Mixer(why),
-            E::Fx(why) => Refusal::Fx(why),
             E::Effects(why) => Refusal::Effects(why),
             E::Automation(why) => Refusal::Automation(why),
             E::Comping(why) => Refusal::Comping(why),

@@ -36,7 +36,6 @@ tempo-map.workspace = true
 marker.workspace = true
 routing.workspace = true
 mixer.workspace = true
-fx-chain.workspace = true
 automation.workspace = true
 parameters.workspace = true
 thiserror = { workspace = true, features = ["std"] }
@@ -45,6 +44,8 @@ thiserror = { workspace = true, features = ["std"] }
 styx-tree = "5.0.0-rc.5"
 
 [dev-dependencies]
+# A hosted block, built by its processor id (the old-file test).
+plugin-host.workspace = true
 # Every project the contract's own suite passes through, each kept by the text.
 project-conformance.workspace = true
 # Random valid projects round-trip (the version the workspace already locks).

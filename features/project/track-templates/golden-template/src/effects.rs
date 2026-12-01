@@ -14,7 +14,8 @@
 //! why: [`map`] gives [`Unmapped::Unavailable`] for it, and whoever prepares
 //! reports it.
 
-use fx_chain::{EffectId, ParamValue, Slot, SlotId};
+use effect_chains::old::{EffectId, Slot};
+use effect_chains::{BlockId, ParamValue};
 use parameters::{Parameter, Unit};
 
 use crate::file::Fx;
@@ -165,7 +166,7 @@ pub fn index_of(parameters: &[Parameter], name: &str) -> Option<usize> {
     parameters.iter().enumerate().filter(|(_, parameter)| parameter.name == base).nth(n.checked_sub(1)?).map(|(at, _)| at)
 }
 
-/// `fx` as a slot of the rewrite's (id `SlotId(0)`: whoever adds it picks
+/// `fx` as a slot of the rewrite's (id `BlockId(0)`: whoever adds it picks
 /// one), with `filled` putting values into a setting's `{hz}`-style holes.
 pub fn map(fx: &Fx, filled: &dyn Fn(&str) -> String) -> Result<Mapped, Unmapped> {
     if let Some(why) = &fx.unavailable {
@@ -178,7 +179,7 @@ pub fn map(fx: &Fx, filled: &dyn Fn(&str) -> String) -> Result<Mapped, Unmapped>
         return Err(Unmapped::Unknown { effect: fx.effect.clone() });
     };
     let parameters = (mapping.parameters)();
-    let mut slot = Slot::new(SlotId(0), EffectId::new(mapping.id), fx.effect.clone());
+    let mut slot = Slot::new(BlockId(0), EffectId::new(mapping.id), fx.effect.clone());
     slot.enabled = fx.on;
     let mut dropped = Vec::new();
     let mut set = |index: usize, value: f64| match slot.params.binary_search_by_key(&(index as u32), |param| param.index) {

@@ -12,7 +12,7 @@ kind = "ui"
 [dependencies]
 mixer-view-model.workspace = true
 # A track's effects, listed above its strip.
-fx-chain.workspace = true
+effect-chains.workspace = true
 project.workspace = true
 mixer.workspace = true
 track.workspace = true

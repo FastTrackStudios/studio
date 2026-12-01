@@ -30,7 +30,6 @@ mix-snapshot.workspace = true
 marker.workspace = true
 mixer.workspace = true
 routing.workspace = true
-fx-chain.workspace = true
 automation.workspace = true
 # Each record's fields, through its JSON form.
 serde = { workspace = true, features = ["std"] }

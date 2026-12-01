@@ -34,7 +34,7 @@
 use std::collections::BTreeMap;
 
 use automation::Envelope;
-use fx_chain::{ChainSlots, Slot};
+use effect_chains::old::{ChainSlots, Slot};
 use item::{Fade, Item, ItemId, KindData, KindValue};
 use loro::{ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager, VersionVector};
 use marker::{Marker, Marks, Region};
@@ -409,7 +409,7 @@ fn yes() -> bool {
 /// An effect as the document keeps it: the slot and the chain it's in.
 #[derive(Serialize, Deserialize)]
 struct EffectRecord {
-    chain: fx_chain::Chain,
+    chain: effect_chains::Owner,
     #[serde(flatten)]
     slot: Slot,
 }
@@ -1148,14 +1148,13 @@ fn write_order(list: &LoroMovableList, ids: &[String]) -> LoroResult<()> {
 
 // ── the project's effects as signal chains (beside the slots) ───────────
 //
-// Laid out for the move from `fx-chain` slots to `signal` chains: each
+// The project's effects are `signal` chains: each
 // block a record of its own (its owner, its layer and itself) keyed by its
 // id, so two people editing two effects both keep their change; each
 // chain's own fields (name, layers without their blocks, macros, bypass) a
 // record keyed by its owner; one order for every block. A document with
 // only slot records (every document before the move) reads its slots as
-// flat chains. The project itself still holds `fx-chain` slots: these are
-// used once it holds `effect_chains::EffectChains`.
+// flat chains, moved over on the document's first write.
 
 /// A block as the document keeps it: whose, in which layer, and itself.
 #[derive(Serialize, Deserialize)]
@@ -1334,7 +1333,8 @@ fn write_chains(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
 #[cfg(test)]
 mod signal_chains {
     use effect_chains::{EffectChains, EffectsAction, Owner};
-    use fx_chain::{ChainSlots, EffectId, FxAction, Slot, SlotId};
+    use effect_chains::BlockId;
+    use effect_chains::old::{ChainSlots, EffectId, FxAction, Slot};
     use signal::{ChainAction, Layer, MAIN};
 
     use super::*;
@@ -1344,16 +1344,17 @@ mod signal_chains {
     }
 
     fn layered() -> EffectChains {
-        let slot = |n| Slot::new(SlotId(n), EffectId::new("clap:fts.eq"), "EQ");
-        let fx = fx_chain::FxChains::from_parts(
-            [
-                ChainSlots { chain: Owner::Track(TrackId(1)), slots: vec![slot(1), slot(2)] },
-                ChainSlots { chain: Owner::Master, slots: vec![slot(3)] },
-            ],
-            &two_tracks().tracks,
-            &two_tracks().items,
-        );
-        let chains = effect_chains::slots::chains_of(&fx).unwrap();
+        let slot = |n| Slot::new(BlockId(n), EffectId::new("clap:fts.eq"), "EQ");
+        let fx = [
+            ChainSlots { chain: Owner::Track(TrackId(1)), slots: vec![slot(1), slot(2)] },
+            ChainSlots { chain: Owner::Master, slots: vec![slot(3)] },
+        ];
+        let project = two_tracks();
+        let chains = effect_chains::slots::chains_of(&fx, |owner| match owner {
+            Owner::Track(id) | Owner::Input(id) => project.tracks.get(id).is_some(),
+            Owner::Item(id) => project.items.get(id).is_some(),
+            Owner::Master | Owner::Monitoring => true,
+        });
         let parallel = EffectsAction {
             owner: Owner::Track(TrackId(1)),
             action: ChainAction::AddLayer {
@@ -1407,17 +1408,18 @@ mod signal_chains {
     }
 
     #[test]
-    fn an_old_document_reads_its_slots_as_flat_chains() {
+    fn old_slot_actions_in_a_history_are_stored_as_chains() {
         let mut old = LoroProject::new(1);
-        let slot = Slot::new(SlotId(7), EffectId::new("clap:fts.comp"), "Comp");
+        let slot = Slot::new(BlockId(7), EffectId::new("clap:fts.comp"), "Comp");
         let actions = vec![
             track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into(),
             FxAction::AddEffect { chain: Owner::Track(TrackId(1)), slot, at: None }.into(),
-            FxAction::AddEffect { chain: Owner::Master, slot: Slot::new(SlotId(8), EffectId::new("clap:fts.limit"), "Limit"), at: None }.into(),
+            FxAction::AddEffect { chain: Owner::Master, slot: Slot::new(BlockId(8), EffectId::new("clap:fts.limit"), "Limit"), at: None }.into(),
         ];
         old.execute_all(&actions).unwrap();
         let chains = read_effect_chains(&old.doc, |_| true);
-        assert_eq!(chains, effect_chains::slots::chains_of(&old.state().fx).unwrap());
+        assert_eq!(chains, old.state().effects);
+        assert!(old.doc.get_map(EFFECTS).is_empty(), "no slot records written");
         assert_eq!(chains.block(7).map(|(owner, layer, _)| (owner, layer)), Some((Owner::Track(TrackId(1)), MAIN)));
         assert_eq!(chains.block(8).map(|(owner, _, _)| owner), Some(Owner::Master));
     }
@@ -1449,7 +1451,8 @@ mod old_targets {
 #[cfg(test)]
 mod slots_to_chains {
     use effect_chains::{EffectsAction, Owner};
-    use fx_chain::{EffectId, Slot, SlotId};
+    use effect_chains::BlockId;
+    use effect_chains::old::{EffectId, Slot};
     use signal::{ChainAction, MAIN};
 
     use super::*;
@@ -1470,7 +1473,7 @@ mod slots_to_chains {
     fn put_slot(doc: &LoroDoc, id: u64, effect: &str) {
         let record = EffectRecord {
             chain: Owner::Track(TrackId(1)),
-            slot: Slot::new(SlotId(id), EffectId::new(effect), effect),
+            slot: Slot::new(BlockId(id), EffectId::new(effect), effect),
         };
         let map = doc.get_map(EFFECTS);
         let row = map.insert_container(&id.to_string(), LoroMap::new()).unwrap();
@@ -1519,6 +1522,6 @@ mod slots_to_chains {
         assert_eq!(copy.state().effects, project.state().effects);
         let layers = copy.state().effects.chain(owner).map(|chain| chain.lanes.len());
         assert_eq!(layers, Some(2));
-        assert!(copy.state().fx.chains().is_empty(), "a chain with layers isn't a slot list");
+        assert!(effect_chains::slots::flat_view(&copy.state().effects).chains().is_empty(), "a chain with layers isn't a slot list");
     }
 }
