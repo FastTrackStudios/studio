@@ -39,7 +39,6 @@ use mixer_view::MixerPanel;
 use progress_view::ProgressBar;
 use project::ProjectState;
 use session::{Author, Device, Pointer, Presence, Tool};
-use strip_art::art::geometry::tcp::ROW_W;
 use timeline::Timeline;
 use timeline_view::ArrangementView;
 use timeline_view_model::Edit;
@@ -1567,7 +1566,8 @@ fn ArrangementPanel() -> Element {
         Ok(())
     });
     let (pointing, scrolling) = (screen.clone(), screen.scroll);
-    let row_w = tcp.unwrap_or(ROW_W);
+    // The full track panel's width: the pack's track panel row as it drew it.
+    let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
     rsx! {
         div {
             style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
@@ -1654,7 +1654,7 @@ fn MidiEditorPanel() -> Element {
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
     let Some(item) = midi_editor_view::model::opened(project.items.all(), &timeline.presence.items).cloned() else {
-        let chrome = strip_art::theme::Theme::default().chrome;
+        let chrome = theme::current::use_look().chrome.clone();
         return rsx! {
             div {
                 "data-midi-editor": "none",

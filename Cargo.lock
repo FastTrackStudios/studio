@@ -16320,7 +16320,6 @@ dependencies = [
  "signal-view-model",
  "stage-picture",
  "stage-view",
- "strip-art",
  "studio-assembly",
  "studio-config",
  "studio-engine",
