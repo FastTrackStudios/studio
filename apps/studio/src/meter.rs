@@ -70,6 +70,15 @@ impl Perf {
                 self.renders, self.messages_in
             );
         }
+        if self.frame_ms == 0.0 {
+            // Every gap between frames was a pause: there's no frame time to give.
+            return format!(
+                "{:.0} fps · frames too far apart to time · {} renders/s · {} messages/s",
+                self.fps(),
+                self.renders,
+                self.messages_in
+            );
+        }
         format!(
             "{:.0} fps · frame {:.1} ms, 99% under {:.1}, longest {:.1} · {} long · {} renders/s · {} messages/s",
             self.fps(),
@@ -231,6 +240,7 @@ mod tests {
         assert!(!reports.is_empty(), "it reports");
         for report in &reports {
             assert!((report.fps() - 3.0).abs() < 0.2, "3 fps: {}", report.line());
+            assert!(report.line().starts_with("3 fps · frames too far apart to time"), "{}", report.line());
         }
     }
 
