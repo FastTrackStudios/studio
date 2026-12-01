@@ -32,6 +32,15 @@ fn spellings_read_and_write_back() {
 }
 
 #[test]
+fn the_schema_lists_every_spelling() {
+    let schema = serde_json::to_value(schemars::schema_for!(Spelling)).unwrap();
+    let names = schema["enum"].as_array().unwrap();
+    assert_eq!(names.len(), 35);
+    assert!(names.iter().all(|n| Spelling::parse(n.as_str().unwrap()).is_some()));
+    assert_eq!(names[0], "Cbb");
+}
+
+#[test]
 fn c_sharp_and_d_flat_are_one_pitch_two_spellings() {
     assert_eq!(s("C#").pitch_class(), s("Db").pitch_class());
     assert_ne!(s("C#"), s("Db"));

@@ -94,9 +94,8 @@ impl Letter {
 
 /// How a pitch is written: a letter and an accidental, −2 (double flat)
 /// to 2 (double sharp). Written `C`, `C#`, `Db`, `F##`, `Ebb`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(into = "String", try_from = "String")]
-#[schemars(with = "String")]
 pub struct Spelling {
     pub letter: Letter,
     pub accidental: i8,
@@ -216,6 +215,30 @@ impl fmt::Display for Spelling {
             _ => String::new(),
         };
         write!(f, "{}{marks}", self.letter.name())
+    }
+}
+
+impl Spelling {
+    /// Every spelling a page can show: seven letters, each with a double
+    /// flat to a double sharp.
+    pub fn all() -> impl Iterator<Item = Spelling> {
+        Letter::ALL.into_iter().flat_map(|letter| (-2..=2).map(move |a| Spelling::new(letter, a)))
+    }
+}
+
+/// A spelling is one of [`Spelling::all`]'s 35 names.
+impl JsonSchema for Spelling {
+    fn schema_name() -> alloc::borrow::Cow<'static, str> {
+        "Spelling".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let names: Vec<String> = Spelling::all().map(|s| s.to_string()).collect();
+        schemars::json_schema!({
+            "type": "string",
+            "description": "How a pitch is written: a letter, then up to two # or b (`C#`, `Db`, `F##`).",
+            "enum": names
+        })
     }
 }
 
