@@ -15379,6 +15379,7 @@ dependencies = [
  "fx-chain",
  "gate",
  "gate-engine",
+ "golden-template",
  "graph",
  "graph-engine",
  "hound",

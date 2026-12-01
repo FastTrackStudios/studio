@@ -40,6 +40,8 @@ tokio-stream.workspace = true
 session.workspace = true
 media.workspace = true
 project.workspace = true
+# Old Studio's golden template, and preparing a project with it.
+golden-template.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.
 actions.workspace = true
 # Reading a REAPER project, and opening it as the project's actions.
