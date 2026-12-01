@@ -29,3 +29,6 @@ chart-reader.workspace = true
 chart.workspace = true
 
 [dev-dependencies]
+# An edited chart through the .session text and the stored document.
+session-text.workspace = true
+loro-project.workspace = true

@@ -181,3 +181,32 @@ fn a_chord_edit_leaves_the_songs_own_tempo_map_and_a_first_chart_is_its_item() {
     assert_eq!(after.tempo, song.tempo, "the song's tempo point kept");
     assert_eq!(line(&page(&after, "Song"), 2), "Cm7@1");
 }
+
+/// A chart edit needs no stored state of its own: it comes to the
+/// project's own actions (the chart item's data, its sections, its key), so
+/// the `.session` text and the stored document already carry it.
+#[test]
+fn an_edited_chart_survives_the_session_text_and_the_stored_document() {
+    let mut fresh = || 7000;
+    let before = song();
+    let actions = edit(&before, "Morning Lantern", &ChartAction::SetChord { bar: 6, beat: 3, chord: "Am7".into() }, &mut fresh).expect("done");
+    let after = before.apply_all(&actions).unwrap();
+    let edited = page(&after, "Morning Lantern");
+    assert_eq!(line(&edited, 6), "Em7@1 Am7@3");
+    // Written as a .session and read back.
+    let text = session_text::to_text(&after);
+    let read = session_text::from_text(&text).expect("the session reads");
+    assert_eq!(page(&read, "Morning Lantern"), edited, "the .session text carries it");
+    // Stored as the document (Loro), the song first, then the edit.
+    let mut stored = loro_project::LoroProject::new(1);
+    let laid = ProjectState::default();
+    let mut next = 1000;
+    let mut fresh_song = || {
+        next += 1;
+        next
+    };
+    let applied = chart_apply::apply(SONG, "Morning Lantern", &laid, &mut fresh_song).unwrap();
+    stored.execute_all(&applied.actions).expect("the song stored");
+    stored.execute_all(&actions).expect("the edit stored");
+    assert_eq!(page(&stored.state(), "Morning Lantern"), edited, "the stored document carries it");
+}
