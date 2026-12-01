@@ -105,6 +105,7 @@ editing-fake = { path = "features/project/editing-tools/editing-fake" }
 effect-chains = { path = "features/project/fx-chain/effect-chains" }
 effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
+engine-readings = { path = "features/session/telemetry/engine-readings" }
 engraver = { path = "features/music/engraving/engraver" }
 eq = { path = "features/dsp/eq/eq" }
 eq-dsp = { path = "features/dsp/eq/eq-dsp" }
@@ -131,6 +132,7 @@ history-fake = { path = "features/project/history/history-fake" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
+job-board = { path = "features/engine/jobs/job-board" }
 jobs = { path = "features/engine/jobs/jobs" }
 jobs-conformance = { path = "features/engine/jobs/jobs-conformance" }
 jobs-fake = { path = "features/engine/jobs/jobs-fake" }

@@ -77,6 +77,7 @@
    3 effect-slot
   12 effect-stack
    0 engine
+   0 engine-readings
    3 engraver
   26 eq
   20 eq-dsp
@@ -103,8 +104,9 @@
    4 hits-dsp
    1 interchange
   81 item
-   8 jobs
-   1 jobs-conformance
+   0 job-board
+   9 jobs
+   2 jobs-conformance
    2 jobs-fake
    9 key-bindings
    1 key-profiles
@@ -176,7 +178,7 @@
    3 offline-device
  102 parameters
   40 patch
-   4 performance-meter
+   5 performance-meter
   24 pitch
    0 pitch-detection-dsp
   22 pitch-dsp
