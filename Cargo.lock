@@ -4786,6 +4786,7 @@ dependencies = [
  "comping",
  "comping-dsp",
  "edit-classes-dsp",
+ "edit-plan-dsp",
  "editing",
  "editing-conformance",
  "event-dsp",
@@ -4794,6 +4795,7 @@ dependencies = [
  "jobs",
  "jobs-fake",
  "media",
+ "midi-conventions",
  "midi-item",
  "placement-dsp",
  "quantize-dsp",
@@ -4802,6 +4804,7 @@ dependencies = [
  "slip-dsp",
  "tempo-map",
  "time 0.1.0",
+ "timebase",
  "track",
 ]
 

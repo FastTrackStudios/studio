@@ -273,6 +273,168 @@ pub struct ScopeAnswer {
     pub spans: Vec<Span>,
 }
 
+/// One note of the written part (old `DRUMS_REFERENCE`'s `NoteRow`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WrittenNoteRow {
+    /// Project seconds.
+    pub time: f64,
+    pub bar: i32,
+    /// The beat in the bar, from 1, and how far through it (`2.5`).
+    pub beat: f64,
+    pub pitch: u8,
+    pub velocity: u8,
+}
+
+/// A page of the written part (old `DRUMS_REFERENCE`'s `NotesPage`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WrittenPage {
+    /// The track the written part was read from.
+    pub track: TrackId,
+    /// How many notes there are on every page.
+    pub total: u32,
+    pub page: u32,
+    pub notes: Vec<WrittenNoteRow>,
+}
+
+/// A written note held up to the event that plays it (old `NoteVsHit`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct NoteAgainst {
+    /// The note, project seconds.
+    pub time: f64,
+    pub bar: i32,
+    pub beat: f64,
+    /// The event's offset from the note, ms (late positive); none: not played.
+    pub offset_ms: Option<f64>,
+}
+
+/// One class's events against its written notes (old `DRUMS_COMPARE`'s
+/// `CompareResult`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Compared {
+    pub class: ClassLabel,
+    pub pitches: Vec<u8>,
+    pub notes: u32,
+    pub events: u32,
+    pub matched: u32,
+    /// Written, not played.
+    pub missing: u32,
+    /// Played, not written.
+    pub extra: u32,
+    pub median_offset_ms: Option<f64>,
+    pub worst_offset_ms: Option<f64>,
+    /// The missing notes and the worst-placed first.
+    pub detail: Vec<NoteAgainst>,
+    /// Events with no note, where they were recorded.
+    pub extra_events: Vec<f64>,
+}
+
+/// An event that plays off its written note (old `DRUMS_REVIEW`'s `OffNote`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct OffNote {
+    pub event: EventId,
+    pub class: ClassLabel,
+    /// Where it plays now, project seconds, and as `bar.beat.hundredths`.
+    pub plays: f64,
+    pub plays_at: String,
+    /// Its note, likewise.
+    pub written: f64,
+    pub written_at: String,
+    /// How far from its note it plays, ms (late positive).
+    pub off_ms: f64,
+    /// Recorded inside a fill zone.
+    pub in_fill: bool,
+}
+
+/// Where an edited track plays nothing between two of its slices.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SliceGap {
+    pub track: TrackId,
+    pub from: f64,
+    pub to: f64,
+}
+
+/// One stretch reviewed (old `DRUMS_REVIEW`'s `Reviewed`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Reviewed {
+    /// The section's name, or the stretch as `from–to`.
+    pub name: String,
+    pub events: u32,
+    /// On their own class's note.
+    pub on_note: u32,
+    /// On a note of another class (a figure played on other classes).
+    pub on_other: u32,
+    /// Near a note of their own class, off it.
+    pub off_note: u32,
+    /// No written note near: the player's own.
+    pub unwritten: u32,
+    /// The ones off their notes, worst first.
+    pub off: Vec<OffNote>,
+    /// The first 20 gaps between an edited track's slices.
+    pub gaps: Vec<SliceGap>,
+}
+
+/// One slot of a groove (old `DRUMS_GROOVE`'s `SlotOut`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct GrooveSlot {
+    /// Counted as a player counts: `1`, `2e`, `3&`, `4a`, a triplet's
+    /// `2t`/`2l`; `2:3&` in the second bar of a two-bar cycle.
+    pub at: String,
+    pub played: u32,
+    pub of: u32,
+    /// Where it is played against its line, ms (late positive).
+    pub feel_ms: f64,
+    /// How much that wanders, ms.
+    pub spread_ms: f64,
+}
+
+/// One class's part in a groove.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ClassGroove {
+    pub class: ClassLabel,
+    pub slots: Vec<GrooveSlot>,
+}
+
+/// A bar that leaves the groove: events in no slot (`Snare 3:2.62`, its
+/// class, bar and beat) and slots not played (`Kick 2a`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Departure {
+    pub bar: i32,
+    pub extra: Vec<String>,
+    pub missing: Vec<String>,
+}
+
+/// One stretch's groove (old `DRUMS_GROOVE`'s `GrooveOut`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct GrooveRead {
+    pub name: String,
+    /// Bars in a cycle of it: 1, or 2.
+    pub cycle_bars: i32,
+    pub cycles: u32,
+    /// The share of the stretch's events a slot places.
+    pub placed: f64,
+    /// The share of the slots' cycles that play them.
+    pub regular: f64,
+    pub classes: Vec<ClassGroove>,
+    pub departures: Vec<Departure>,
+}
+
+/// Whether a MIDI view of the events plays them where they play (old
+/// `DRUMS_HITS_CHECK`'s `StandingOut`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct InStep {
+    pub track: TrackId,
+    /// Events that play a note (a class with a written note).
+    pub events: u32,
+    pub notes: u32,
+    pub in_step: bool,
+    /// The first 20 events with no note, where they play.
+    pub unplayed: Vec<f64>,
+    /// The first 20 notes with no event.
+    pub stray: Vec<f64>,
+    /// Notes at another velocity than their event's.
+    pub velocities: u32,
+}
+
 /// What a read answers. As JSON, `{"settings": {...}}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -289,6 +451,11 @@ pub enum EditAnswer {
     Audit(Vec<AuditRow>),
     Explain(Explained),
     Fundamental(Fundamental),
+    WrittenNotes(WrittenPage),
+    Compare(Compared),
+    Review(Vec<Reviewed>),
+    Groove(Vec<GrooveRead>),
+    NotesInStep(InStep),
 }
 
 /// The most bars one read gives (old `DRUMS_BARS`).
@@ -309,8 +476,9 @@ pub trait Editor {
 
 /// The answer to `query` from the document alone, when the document alone
 /// answers it (every read but `explain` and `fundamental`, which hear the
-/// audio, and the ones waiting on the written part). `None`: it needs
-/// more than the document.
+/// audio, and the ones an editor works out from the written part and the
+/// events: `review`, `compare`, `groove`, `notes_in_step`,
+/// `written_notes`). `None`: it needs more than the document.
 ///
 /// # Errors
 ///
@@ -329,15 +497,7 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
             zones.sort_by_key(|z| z.kind != ZoneKind::Protect);
             EditAnswer::Zones(zones)
         }
-        EditQuery::NoteMap { group: id } => {
-            let g = group(id);
-            let mut map: BTreeMap<ClassLabel, u8> = g.preset.classes.iter().filter_map(|c| Some((c.label.clone(), c.note?))).collect();
-            for (class, note) in &g.note_map {
-                map.retain(|_, n| n != note);
-                map.insert(class.clone(), *note);
-            }
-            EditAnswer::NoteMap(map)
-        }
+        EditQuery::NoteMap { group: id } => EditAnswer::NoteMap(group(id).written_notes()),
         EditQuery::ChangeList { group: id } => {
             let g = group(id);
             EditAnswer::ChangeList(ChangeList {

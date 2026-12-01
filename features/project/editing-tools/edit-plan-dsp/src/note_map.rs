@@ -113,6 +113,50 @@ pub fn learn_map(notes: &[WrittenNote], classes: &[(String, Vec<f64>)], window: 
         .collect()
 }
 
+/// The written notes of one class against its events: old Studio's
+/// `Comparison` (`engine-core/src/drum_reference.rs:319` at `6985ad98f`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Comparison {
+    /// Each note played: the note's time, the event's, the event's offset
+    /// from it (ms, late positive).
+    pub matched: Vec<(f64, f64, f64)>,
+    /// Notes with no event near them: written, not played.
+    pub missing: Vec<f64>,
+    /// Events with no note near them: played, not written.
+    pub extra: Vec<f64>,
+}
+
+/// Each note paired with the nearest event within `window` seconds, each
+/// event used once, in order; what is left over is missing or extra. Both
+/// sorted by time (`compare`, `drum_reference.rs:333`, unchanged).
+#[must_use]
+pub fn compare(notes: &[f64], events: &[f64], window: f64) -> Comparison {
+    let mut out = Comparison::default();
+    let mut used = vec![false; events.len()];
+    for &note in notes {
+        let from = events.partition_point(|h| *h < note - window);
+        let best = events
+            .iter()
+            .enumerate()
+            .skip(from)
+            .take_while(|(_, h)| **h <= note + window)
+            .filter(|(i, _)| !used.get(*i).copied().unwrap_or(true))
+            .min_by(|a, b| (a.1 - note).abs().total_cmp(&(b.1 - note).abs()))
+            .map(|(i, h)| (i, *h));
+        match best {
+            Some((i, event)) => {
+                if let Some(u) = used.get_mut(i) {
+                    *u = true;
+                }
+                out.matched.push((note, event, (event - note) * 1_000.0));
+            }
+            None => out.missing.push(note),
+        }
+    }
+    out.extra = events.iter().zip(&used).filter(|(_, u)| !**u).map(|(h, _)| *h).collect();
+    out
+}
+
 /// `part` of `whole`, 0..1 (0 of nothing).
 #[must_use]
 pub fn share(part: usize, whole: usize) -> f64 {
@@ -131,3 +175,30 @@ fn near(sorted: &[f64], t: f64, window: f64) -> bool {
     sorted.get(at).is_some_and(|x| (x - t).abs() <= window)
 }
 
+
+#[cfg(test)]
+mod compare_tests {
+    use super::compare;
+
+    /// Notes 0.5 s apart; events a little off three of them, one far from
+    /// any note: three matched (offsets in ms, late positive), one note
+    /// missing, one event extra.
+    #[test]
+    fn each_note_takes_its_nearest_event_once() {
+        let notes = [1.0, 1.5, 2.0, 2.5];
+        let events = [1.004, 1.497, 2.010, 3.2];
+        let c = compare(&notes, &events, 0.06);
+        let offsets: Vec<f64> = c.matched.iter().map(|m| (m.2 * 10.0).round() / 10.0).collect();
+        assert_eq!(offsets, [4.0, -3.0, 10.0]);
+        assert_eq!(c.missing, [2.5]);
+        assert_eq!(c.extra, [3.2]);
+    }
+
+    /// Two notes near one event: the event is the first note's only.
+    #[test]
+    fn an_event_is_used_once() {
+        let c = compare(&[1.0, 1.02], &[1.01], 0.06);
+        assert_eq!(c.matched.len(), 1);
+        assert_eq!(c.missing, [1.02]);
+    }
+}

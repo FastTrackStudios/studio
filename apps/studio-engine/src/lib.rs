@@ -1490,7 +1490,8 @@ impl Engine {
             Action::Timeline(_)
             // A capture device's (video in), not the engine's yet.
             | Action::VideoCapture(_)
-            // A block's offline analysis waits on signal-dsp's offline renderer.
+            // A block's offline analysis waits on the audio arriving at a
+            // block inside Signal, which nothing taps yet (mixdown.rs).
             | Action::Analysis(_)
             | Action::ProjectExport(_)
             // Services the engine doesn't hold yet (streaming), a window's

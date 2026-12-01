@@ -71,7 +71,7 @@
   14 dynamics-dsp
    0 dynamics-view
    6 edit-classes-dsp
-   0 edit-plan-dsp
+   4 edit-plan-dsp
   42 editing
    2 editing-conformance
    3 editing-engine
@@ -157,7 +157,7 @@
    3 mic-modeling-engine
    0 mic-modeling-view
   20 midi
-   9 midi-conventions
+  10 midi-conventions
    7 midi-device
    2 midi-device-conformance
    0 midi-device-fake

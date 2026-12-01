@@ -513,7 +513,7 @@ fn reads_check_their_group_events_and_bands() {
         EditQuery::Review { group: G, place: Where::everywhere(), fills: true, limit: Some(40) },
         EditQuery::Compare { group: G, class: ClassLabel::new("A"), span: None, window_ms: Some(60.0), limit: None },
         EditQuery::Groove { group: G, place: Where::everywhere(), triplets: true },
-        EditQuery::NotesInStep { group: G, span: None },
+        EditQuery::NotesInStep { group: G, track: TrackId(1), span: None },
         EditQuery::NoteMap { group: G },
         EditQuery::Settings { group: G },
         EditQuery::DetectSettings { group: G },

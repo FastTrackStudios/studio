@@ -87,6 +87,9 @@ pub struct Report {
     pub took_ms: Vec<(String, f64)>,
     /// Anything a person should know (an event left where it was, why).
     pub notes: Vec<String>,
+    /// A plan's every event, its target and why, its doubts and leans
+    /// (`plan`; applied as well when asked).
+    pub plan: Option<crate::plan::Plan>,
 }
 
 impl EditOutcome {
@@ -448,10 +451,13 @@ pub enum EditQuery {
         #[serde(default)]
         triplets: bool,
     },
-    /// Whether MIDI written from the events plays them where they play
-    /// (old `DRUMS_HITS_CHECK`).
+    /// Whether the MIDI on `track` (where `events_to_notes` wrote the
+    /// events) plays them where they play (old `DRUMS_HITS_CHECK`, which
+    /// found its `Drum Hits` track by name; here the call names it, since
+    /// nothing records where an `events_to_notes` wrote).
     NotesInStep {
         group: EditGroupId,
+        track: TrackId,
         #[serde(default)]
         span: Option<Span>,
     },
@@ -574,6 +580,13 @@ pub enum RequestError {
     Media { why: String },
     #[error("stopped part way: nothing was changed")]
     Cancelled,
+    /// No track holds the group's written part.
+    #[error("no track holds the written part: a MIDI track named for the group's material and MIDI (`Drum MIDI`)")]
+    NoWrittenPart,
+    #[error("too few bars of events in {name} to learn a groove from")]
+    TooFewBars { name: String },
+    #[error("no events play in the stretch to plan")]
+    NothingToPlan,
     /// What this editor can't work out yet, and what it waits on.
     #[error("not yet: {why}")]
     NotYet { why: String },

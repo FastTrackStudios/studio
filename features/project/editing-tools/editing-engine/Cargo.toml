@@ -31,8 +31,14 @@ quantize-dsp.workspace = true
 event-dsp.workspace = true
 # Comp analysis: phrases, stay-or-leave, seams cleared of hits.
 comping-dsp.workspace = true
-# Generated notes, written as a MIDI item.
+# Generated notes, written as a MIDI item; the written part read from one.
 midi-item.workspace = true
+# A generator's MIDI (a guide, a chart) is no one's written part.
+midi-conventions.workspace = true
+# Where a MIDI item's notes play.
+timebase.workspace = true
+# The planner, the written part's note map.
+edit-plan-dsp.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
