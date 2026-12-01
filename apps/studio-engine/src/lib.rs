@@ -3408,7 +3408,12 @@ impl Engine {
     }
 
     fn render_part(&self, frames: u64, samples: &mut Vec<f32>) -> Result<(), RenderError> {
-        self.commit()?;
+        // Changes still waiting for the real-time side are taken by the
+        // blocks rendered now: refusing to render would wait for ever.
+        match self.commit() {
+            Ok(()) | Err(GraphError::Busy { .. }) => {}
+            Err(other) => return Err(other.into()),
+        }
         let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let Device::Offline(offline) = &mut *device else {
             return Err(RenderError::NotOffline);

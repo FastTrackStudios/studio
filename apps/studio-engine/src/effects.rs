@@ -545,6 +545,16 @@ pub fn one_block(name: &str) -> signal::Chain {
     }
 }
 
+/// What a chain's blocks load (a cabinet's impulse response, a capture):
+/// the files their assets name, read from disk when the chain is built.
+struct Files;
+
+impl signal_dsp::SignalHost for Files {
+    fn load_file(&self, asset: &signal::AssetRef) -> Result<Vec<u8>, signal_dsp::host::HostError> {
+        std::fs::read(&asset.path).map_err(|_| signal_dsp::host::HostError::NotFound(asset.path.clone()))
+    }
+}
+
 /// `preset` built and installed in a signal chain on the engine, and its
 /// slot's parameters. Every block must build: one that doesn't is a
 /// failure, not a quieter chain.
@@ -555,7 +565,7 @@ fn signal_chain(preset: &signal::Chain, making: Making) -> Result<(signal_engine
         max_block: making.max_frames as usize,
         port: None,
         factories: &factories,
-        host: &signal_dsp::NoHost,
+        host: &Files,
     };
     let (graph, report) = signal_dsp::graph::build(preset, &options);
     if !report.all_active() {

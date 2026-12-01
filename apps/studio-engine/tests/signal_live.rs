@@ -68,6 +68,7 @@ fn the_riff_plays_through_every_block_with_the_transport_stopped() {
     let levels: Vec<f64> = taps.iter().map(|at| rms(&engine, at.clone(), 0.5)).collect();
     assert!(levels.iter().all(|db| *db > -45.0), "every block hears the riff: {levels:?}");
     assert!((levels[0] - levels[1]).abs() > 0.1, "the drive changes it: {levels:?}");
+    assert!((levels[2] - levels[3]).abs() > 0.1, "the cabinet's impulse response is read and changes it: {levels:?}");
 }
 
 #[test]
@@ -144,4 +145,24 @@ fn a_preset_keeping_the_processors_loads_live_and_one_changing_a_processor_remak
     run(PresetAction::LoadBlockPreset { id: signal::PresetId::new("amp"), owner, layer: "Main".into(), block: "10".into() });
     render(&engine, 0.2);
     assert_eq!(engine.effects_made(), made + 1, "another processor: that one effect made again");
+}
+
+/// Taps opened and closed many times between blocks (two windows following
+/// one chain): the graph's changes queue up for the real-time side, and
+/// the offline engine renders on, taking them, rather than refusing for ever.
+#[test]
+fn many_graph_changes_between_blocks_dont_stop_the_offline_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = live_rig(dir.path());
+    let point = Point { track: GUITAR, at: Tap::PreFx };
+    for _ in 0..40 {
+        engine.listening.open_live_tap(point.clone(), Some(1.0)).unwrap();
+        engine.listening.close_live_tap(point.clone());
+    }
+    engine.listening.open_live_tap(point.clone(), Some(1.0)).unwrap();
+    // A window's frames: each render takes what's waiting, the next commits on.
+    for _ in 0..10 {
+        render(&engine, 0.1);
+    }
+    assert!(rms(&engine, Tap::PreFx, 0.2) > -45.0, "it rendered, and the tap hears the riff");
 }
