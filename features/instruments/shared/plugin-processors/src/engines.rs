@@ -1,14 +1,14 @@
 //! Engines: the compiled-in DSP every algorithm runs on.
 //!
 //! An engine is a [`BlockProcessor`] whose parameters are its **targets**:
-//! a versioned schema (`eq.canonical@1`, `reverb.plate@1`) that algorithm
+//! a versioned schema (`eq.fts@2`, `reverb.plate@1`) that algorithm
 //! files map their controls onto. A target id never changes meaning within
 //! a version; a new meaning is a new version beside the old one, so a
 //! community algorithm written against `@1` keeps working.
 //!
 //! | engine | targets |
 //! |---|---|
-//! | `eq.canonical@1` | `band.{1..24}.{used,on,shape,freq,gain,q,slope}`, `gain_scale`, `output` |
+//! | `eq.fts@2` | the `eq` contract's parameters, by its ids (`freq_3`) in its order ([`crate::eq`]); `eq.canonical@1`'s old table is read through [`crate::eq::legacy`] |
 //! | `dyn_eq.bands@1` | `band.{1..4}.{used,shape,freq,q,gain,range,source,threshold,attack,hold,release}`, `velocity`, `output` |
 //! | `reverb.{room,hall,plate,spring,cloud,bloom,shimmer,chorale,magneto,nonlinear,swell,reflections,velvet,freeverb,random}@1` | the shared space controls (`decay`, `size`, `diffusion`, …) and the algorithm's own two (`extra_a`, `extra_b`) |
 //! | `delay.{tape,clean,bbd,lofi,shimmer,reverse,pitch,rhythm,drum,oilcan,multitap,spectral,filter,reverb}@1` | `time`, `feedback`, `mix`, `high_cut`, `low_cut`, `width`, `drive`, `wow`, `flutter` |
@@ -21,7 +21,7 @@ use crate::{BlockProcessor, BuildError, ParamSpec};
 /// One engine this build has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineInfo {
-    /// `eq.canonical@1`.
+    /// `eq.fts@2`.
     pub id: &'static str,
     /// The block family it serves: `eq`, `reverb`, `delay`, …
     pub family: &'static str,
@@ -63,7 +63,7 @@ pub fn all() -> alloc::vec::Vec<EngineInfo> {
     });
     #[cfg(feature = "eq")]
     out.push(EngineInfo {
-        id: "eq.canonical@1",
+        id: crate::eq::ENGINE,
         family: "eq",
         name: "FTS EQ",
     });
@@ -102,7 +102,7 @@ pub fn targets_of(id: &str) -> Option<&'static [ParamSpec]> {
         #[cfg(feature = "comp")]
         "comp.generic@1" => crate::comp::PARAMS,
         #[cfg(feature = "eq")]
-        "eq.canonical@1" => eq::targets(),
+        crate::eq::ENGINE => crate::eq::targets(),
         #[cfg(feature = "eq")]
         "dyn_eq.bands@1" => crate::dyn_eq::targets(),
         #[cfg(feature = "reverb")]
@@ -131,7 +131,7 @@ pub fn build(id: &str, sample_rate: f32, max_block: usize) -> Option<Result<Box<
         #[cfg(feature = "comp")]
         "comp.generic@1" => crate::comp::Comp::new(sample_rate, max_block).map(|c| Box::new(c) as Box<dyn BlockProcessor>),
         #[cfg(feature = "eq")]
-        "eq.canonical@1" => Ok(Box::new(eq::CanonicalEqEngine::new(sample_rate, max_block))),
+        crate::eq::ENGINE => Ok(Box::new(crate::eq::StageEngine::new(sample_rate, max_block))),
         #[cfg(feature = "eq")]
         "dyn_eq.bands@1" => Ok(Box::new(crate::dyn_eq::DynEqEngine::new(sample_rate, max_block))),
         #[cfg(feature = "reverb")]
@@ -154,200 +154,6 @@ pub fn build(id: &str, sample_rate: f32, max_block: usize) -> Option<Result<Box<
         p.reset();
         p
     }))
-}
-
-// ── eq.canonical@1 ──────────────────────────────────────────────────────
-
-#[cfg(feature = "eq")]
-pub mod eq {
-    //! `eq.canonical@1`: the FTS EQ engine (`eq::host::CanonicalEq`),
-    //! 24 bands. What the FTS EQ plugin runs; every EQ algorithm (the
-    //! parametric face, an SSL face, a community one) maps onto these.
-
-    use alloc::boxed::Box;
-    use alloc::format;
-    use alloc::vec;
-    use alloc::vec::Vec;
-
-    use dsp_core::num::narrow;
-    use eq_dsp::host::{CanonicalBandConfig, CanonicalBandDynamics, CanonicalEq};
-
-    use crate::{BlockProcessor, ParamSpec, Unit};
-
-    /// Bands in the engine.
-    pub const BANDS: usize = eq_dsp::engine::EQ_BANDS;
-
-    /// The canonical shapes, by index: the `eq` contract's.
-    pub const SHAPES: &[&str] = ::eq::SHAPES;
-
-    /// Per band, in target order.
-    const FIELDS: usize = 7;
-
-    /// The engine's targets: built once (24 bands of ids), then `'static`.
-    #[must_use]
-    pub fn targets() -> &'static [ParamSpec] {
-        // layout:allow(static) a parameter table built once and never changed
-        static TARGETS: std::sync::OnceLock<&'static [ParamSpec]> = std::sync::OnceLock::new();
-        TARGETS.get_or_init(|| {
-            let leak = |s: alloc::string::String| -> &'static str { Box::leak(s.into_boxed_str()) };
-            let mut t: Vec<ParamSpec> = Vec::with_capacity(BANDS * FIELDS + 2);
-            for b in 1..=BANDS {
-                // Default frequencies spread log-evenly, 30 Hz – 16 kHz.
-                let pos = crate::util_f32(b - 1) / crate::util_f32(BANDS - 1);
-                let freq = 30.0 * libm::powf(16_000.0 / 30.0, pos);
-                t.push(ParamSpec::new(
-                    leak(format!("band.{b}.used")),
-                    leak(format!("Band {b} Used")),
-                    Unit::Toggle,
-                    0.0,
-                    1.0,
-                    0.0,
-                ));
-                t.push(ParamSpec::new(
-                    leak(format!("band.{b}.on")),
-                    leak(format!("Band {b} On")),
-                    Unit::Toggle,
-                    0.0,
-                    1.0,
-                    1.0,
-                ));
-                t.push(ParamSpec::choice(
-                    leak(format!("band.{b}.shape")),
-                    leak(format!("Band {b} Shape")),
-                    SHAPES,
-                ));
-                t.push(
-                    ParamSpec::new(
-                        leak(format!("band.{b}.freq")),
-                        leak(format!("Band {b} Freq")),
-                        Unit::Hz,
-                        10.0,
-                        30_000.0,
-                        freq,
-                    )
-                    .skewed(0.25),
-                );
-                t.push(ParamSpec::new(
-                    leak(format!("band.{b}.gain")),
-                    leak(format!("Band {b} Gain")),
-                    Unit::Db,
-                    -30.0,
-                    30.0,
-                    0.0,
-                ));
-                t.push(
-                    ParamSpec::new(
-                        leak(format!("band.{b}.q")),
-                        leak(format!("Band {b} Q")),
-                        Unit::Plain(2),
-                        0.025,
-                        40.0,
-                        0.707,
-                    )
-                    .skewed(0.35),
-                );
-                t.push(ParamSpec::new(
-                    leak(format!("band.{b}.slope")),
-                    leak(format!("Band {b} Slope")),
-                    Unit::Plain(2),
-                    0.5,
-                    16.0,
-                    2.0,
-                ));
-            }
-            t.push(ParamSpec::new("gain_scale", "Gain Scale", Unit::Percent, 0.0, 2.0, 1.0));
-            t.push(ParamSpec::new("output", "Output", Unit::Db, -24.0, 24.0, 0.0));
-            Box::leak(t.into_boxed_slice())
-        })
-    }
-
-    pub struct CanonicalEqEngine {
-        eq: Box<CanonicalEq>,
-        bands: [CanonicalBandConfig; BANDS],
-        output: f64,
-        l: Vec<f64>,
-        r: Vec<f64>,
-    }
-
-    impl CanonicalEqEngine {
-        #[must_use]
-        pub fn new(sample_rate: f32, max_block: usize) -> Self {
-            let sr = f64::from(sample_rate);
-            let mut eq = Box::new(CanonicalEq::new(sr));
-            eq.prepare(sr, u32::try_from(max_block).unwrap_or(1024));
-            Self {
-                eq,
-                bands: [CanonicalBandConfig::default(); BANDS],
-                output: 1.0,
-                l: vec![0.0; max_block],
-                r: vec![0.0; max_block],
-            }
-        }
-    }
-
-    impl BlockProcessor for CanonicalEqEngine {
-        fn params(&self) -> &'static [ParamSpec] {
-            targets()
-        }
-
-        fn set_param(&mut self, index: usize, value: f32) {
-            let globals = BANDS * FIELDS;
-            if index >= globals {
-                match index - globals {
-                    0 => self.eq.set_gain_scale(f64::from(value)),
-                    1 => self.output = f64::from(crate::db_to_gain(value)),
-                    _ => {}
-                }
-                return;
-            }
-            let (band, field) = (index / FIELDS, index % FIELDS);
-            let Some(cfg) = self.bands.get_mut(band) else {
-                return;
-            };
-            let before = *cfg;
-            let v = f64::from(value);
-            match field {
-                0 => cfg.used = value >= 0.5,
-                1 => cfg.enabled = value >= 0.5,
-                2 => cfg.shape = u32::try_from(dsp_core::num::f32_to_index(value)).unwrap_or(0),
-                3 => cfg.freq_hz = v,
-                4 => cfg.gain_db = v,
-                5 => cfg.q = v,
-                _ => cfg.slope = v,
-            }
-            // A repeated set changes nothing (the trait's rule), and a band
-            // redesigns only when something about it moved.
-            if *cfg != before {
-                let cfg = *cfg;
-                self.eq.set_canonical_band(band, cfg, CanonicalBandDynamics::default());
-            }
-        }
-
-        fn reset(&mut self) {
-            self.eq.reset();
-        }
-
-        fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-            let n = left.len().min(right.len()).min(self.l.len());
-            let (Some(l), Some(r)) = (self.l.get_mut(..n), self.r.get_mut(..n)) else {
-                return;
-            };
-            for ((d, s), (e, t)) in l.iter_mut().zip(left.iter()).zip(r.iter_mut().zip(right.iter())) {
-                *d = f64::from(*s);
-                *e = f64::from(*t);
-            }
-            self.eq.process(l, r);
-            let g = self.output;
-            for ((d, s), (e, t)) in left.iter_mut().zip(l.iter()).zip(right.iter_mut().zip(r.iter())) {
-                *d = narrow(*s * g);
-                *e = narrow(*t * g);
-            }
-        }
-
-        fn latency(&self) -> u32 {
-            self.eq.latency()
-        }
-    }
 }
 
 // ── reverb.<algorithm>@1 ────────────────────────────────────────────────
