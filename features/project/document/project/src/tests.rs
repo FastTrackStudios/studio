@@ -1324,3 +1324,37 @@ mod the_rest {
         assert_eq!(ProjectState::from(Parts::from(project.clone())), project);
     }
 }
+
+mod take_envelopes {
+    extern crate std;
+    use std::vec;
+
+    use automation::{AutomationAction, Envelope, EnvelopeId, Point, Target};
+    use comping::LaneId;
+    use item::{Item, ItemAction, ItemId, Take};
+    use track::{Track, TrackId};
+
+    use crate::{ProjectError, ProjectRefusal, ProjectState};
+
+    /// A kick item with two takes, on lanes 5 and 6.
+    fn kick() -> ProjectState {
+        let mut item = Item::new(ItemId(10), TrackId(1), "audio", 0.0, 4.0);
+        item.takes = vec![Take::new(LaneId(5), 0.0, Default::default()), Take::new(LaneId(6), 0.0, Default::default())];
+        ProjectState::from_parts([Track::new(TrackId(1), "Kick In")], [item])
+    }
+
+    #[test]
+    fn a_take_has_a_volume_envelope_of_its_own_while_it_is_there() {
+        let mut envelope = Envelope::new(EnvelopeId(1), Target::TakeVolume { item: ItemId(10), lane: LaneId(6) });
+        envelope.points = vec![Point::new(0.0, 0.5), Point::new(1.0, 1.0)];
+        let leveled = kick().apply(&AutomationAction::AddEnvelope { envelope: envelope.clone() }.into()).unwrap();
+        assert_eq!(leveled.automation.get(EnvelopeId(1)), Some(&envelope));
+        let nowhere = Target::TakeVolume { item: ItemId(10), lane: LaneId(9) };
+        assert_eq!(
+            kick().apply(&AutomationAction::AddEnvelope { envelope: Envelope::new(EnvelopeId(2), nowhere.clone()) }.into()),
+            Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere.address() }))
+        );
+        let gone = leveled.apply(&ItemAction::RemoveItem { id: ItemId(10) }.into()).unwrap();
+        assert!(gone.automation.get(EnvelopeId(1)).is_none(), "the take's envelope goes with its item");
+    }
+}

@@ -1199,6 +1199,13 @@ impl<'t> Reader<'t> {
             "item-pan" => Target::ItemPan(ItemId(one()?)),
             "item-mute" => Target::ItemMute(ItemId(one()?)),
             "item-pitch" => Target::ItemPitch(ItemId(one()?)),
+            "take-volume" => {
+                let args = self.args(value, payload, 2, WHAT)?;
+                Target::TakeVolume {
+                    item: ItemId(self.whole(&args[0], "an item's id")?),
+                    lane: comping::LaneId(self.whole(&args[1], "a take's lane")?),
+                }
+            }
             "master-volume" => {
                 none()?;
                 Target::MasterVolume

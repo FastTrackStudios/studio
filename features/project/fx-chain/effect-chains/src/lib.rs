@@ -60,8 +60,135 @@ pub enum EffectsError {
     NotABlockNumber { block: String },
     #[error("there's already a block {block} in the project")]
     BlockExists { block: String },
+    #[error("{owner:?} has no effects")]
+    NoSuchChain { owner: Owner },
+    #[error("block {block} isn't an offline block: nothing to analyse")]
+    NotOffline { block: String },
+    #[error("{from} to {to} isn't a stretch of time")]
+    BadRange { from: f64, to: f64 },
     #[error(transparent)]
     Signal(SignalError),
+}
+
+/// Reads of the project's chains. As JSON `{"action": "get_chain", "owner": {"track": 1}}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum EffectsQuery {
+    /// An owner's chain (old `SIGNAL_CHAIN`).
+    GetChain { owner: Owner },
+    /// One block (old `signal_block`).
+    GetBlock { owner: Owner, layer: String, block: String },
+    /// An offline block's analysis, if it has one (old `SIGNAL_ANALYSIS`).
+    GetBlockAnalysis { owner: Owner, layer: String, block: String },
+    /// Every owner's chain: what an editor showing the whole kit reads
+    /// (old `SIGNAL_SESSION`).
+    ListChains,
+}
+
+/// What a read of the chains answers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum EffectsAnswer {
+    Chain { chain: Chain },
+    Block { block: Block },
+    Analysis { analysis: Option<signal::offline::Analysis> },
+    Chains { chains: Vec<OwnedChain> },
+}
+
+impl EffectsQuery {
+    /// The answer from `chains`, or why there is none.
+    pub fn answer(&self, chains: &EffectChains) -> Result<EffectsAnswer, EffectsError> {
+        let block = |owner: Owner, layer: &str, block: &str| -> Result<Block, EffectsError> {
+            let chain = chains.chain(owner).ok_or(EffectsError::NoSuchChain { owner })?;
+            let found = chain.layer(layer).ok_or_else(|| SignalError::NoSuchLayer { layer: layer.into() })?;
+            found.block(block).cloned().ok_or_else(|| {
+                SignalError::NoSuchBlock {
+                    layer: layer.into(),
+                    block: block.into(),
+                }
+                .into()
+            })
+        };
+        Ok(match self {
+            EffectsQuery::GetChain { owner } => EffectsAnswer::Chain {
+                chain: chains.chain(*owner).cloned().ok_or(EffectsError::NoSuchChain { owner: *owner })?,
+            },
+            EffectsQuery::GetBlock { owner, layer, block: id } => EffectsAnswer::Block {
+                block: block(*owner, layer, id)?,
+            },
+            EffectsQuery::GetBlockAnalysis { owner, layer, block: id } => EffectsAnswer::Analysis {
+                analysis: block(*owner, layer, id)?.analysis,
+            },
+            EffectsQuery::ListChains => EffectsAnswer::Chains {
+                chains: chains.chains().to_vec(),
+            },
+        })
+    }
+}
+
+/// Analysing an offline block over the audio arriving at it (old
+/// `SIGNAL_ANALYZE`): asked of whatever renders offline; its result lands
+/// in the chain as [`AnalysisRequest::result`], the chain's own
+/// `set_block_analysis`. As JSON `{"action": "analyze_block", "owner":
+/// {"track": 1}, "layer": "Main", "block": "7", "range": {"from": 0, "to": 30}}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum AnalysisRequest {
+    AnalyzeBlock {
+        owner: Owner,
+        layer: String,
+        block: String,
+        /// The stretch to analyse (re-analysing part keeps the rest);
+        /// the whole of what arrives when not given.
+        #[serde(default)]
+        range: Option<signal::offline::Range>,
+        /// The block's analysis settings by name (`consistency`,
+        /// `range_db`, `target_db`, `window_s` …).
+        #[serde(default)]
+        settings: alloc::collections::BTreeMap<String, f64>,
+    },
+}
+
+impl AnalysisRequest {
+    /// What the chains alone refuse: the block must be there and be one
+    /// of Signal's offline blocks, the stretch a stretch of time.
+    pub fn check(&self, chains: &EffectChains) -> Result<(), EffectsError> {
+        let AnalysisRequest::AnalyzeBlock { owner, layer, block, range, settings } = self;
+        let found = EffectsQuery::GetBlock {
+            owner: *owner,
+            layer: layer.clone(),
+            block: block.clone(),
+        }
+        .answer(chains)?;
+        let EffectsAnswer::Block { block: found } = found else { unreachable!("a block's read answers a block") };
+        let offline = matches!(&found.kind, signal::BlockKind::Signal(name) if signal::offline::mode_of(name) == signal::offline::Mode::Offline);
+        if !offline {
+            return Err(EffectsError::NotOffline { block: block.clone() });
+        }
+        if let Some(range) = range
+            && !(range.from.is_finite() && range.to.is_finite() && range.from >= 0.0 && range.to > range.from)
+        {
+            return Err(EffectsError::BadRange { from: range.from, to: range.to });
+        }
+        if let Some(value) = settings.values().find(|v| !v.is_finite()) {
+            return Err(SignalError::NotFinite { value: *value }.into());
+        }
+        Ok(())
+    }
+
+    /// Where the analysis lands: the block's own `set_block_analysis`.
+    #[must_use]
+    pub fn result(&self, analysis: signal::offline::Analysis) -> EffectsAction {
+        let AnalysisRequest::AnalyzeBlock { owner, layer, block, .. } = self;
+        EffectsAction {
+            owner: *owner,
+            action: ChainAction::SetBlockAnalysis {
+                layer: layer.clone(),
+                block: block.clone(),
+                analysis: Some(analysis),
+            },
+        }
+    }
 }
 
 impl From<SignalError> for EffectsError {

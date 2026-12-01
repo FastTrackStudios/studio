@@ -667,6 +667,7 @@ impl Plan {
                     && now.tracks.iter().zip(&group.tracks).all(|(a, b)| {
                         editing::GroupTrack {
                             lanes: b.lanes,
+                            kind: b.kind,
                             ..a.clone()
                         } == *b
                     });
@@ -676,6 +677,13 @@ impl Plan {
                             id,
                             track: a.track,
                             lanes: b.lanes,
+                        });
+                    }
+                    for (a, b) in now.tracks.iter().zip(&group.tracks).filter(|(a, b)| a.kind != b.kind) {
+                        edits.push(E::SetTrackKind {
+                            id,
+                            track: a.track,
+                            kind: b.kind,
                         });
                     }
                 } else {

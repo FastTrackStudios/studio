@@ -18,12 +18,15 @@
    7 carrier
    1 carrier-conformance
    2 carrier-fake
+   6 changes
+   2 changes-conformance
+   0 changes-fake
   10 chord-chart
    0 chord-chart-view
    0 clap-extensions
    3 click-instrument
   12 color-palette
-  54 comping
+  57 comping
    0 comping-dsp
    4 components
    4 control-surface
@@ -69,7 +72,7 @@
    4 history
    0 hits-dsp
    1 interchange
-  52 item
+  55 item
    6 jobs
    1 jobs-conformance
    0 jobs-fake
@@ -99,7 +102,7 @@
    0 lyrics-view
    0 mackie-control
    8 macro-modulation
-  23 marker
+  26 marker
   15 media
    1 media-conformance
    3 media-store
@@ -146,13 +149,13 @@
    5 plugin-processors
    4 preset-browser
    1 pro-tools
-  82 processor
+  85 processor
   13 processor-conformance
   17 project
    3 project-conformance
    0 project-conversion
    2 project-document
-   0 project-export
+   4 project-export
    4 project-file
    3 project-graph
    0 quantize-dsp
@@ -175,7 +178,7 @@
    3 sampler-engine
   17 saturation-dsp
    0 saturation-view
-   4 session
+   7 session
    3 session-history
    4 session-text
    6 set-playback
@@ -213,18 +216,18 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  56 tempo-map
+  59 tempo-map
   14 theme
-  93 time
+  96 time
    2 time-conformance
-  53 timebase
+  56 timebase
    0 timecode
-   9 timeline
+  12 timeline
    1 timeline-editing
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  64 track
+  67 track
    2 track-conformance
    3 track-fader
    0 track-template

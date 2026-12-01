@@ -84,6 +84,7 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
         tokio::spawn(report(engine.clone()));
         let app = Router::new()
             .route("/action", post(action))
+            .route("/batch", post(batch))
             .route("/new", post(|state, body| session(state, body, made)))
             .route("/open", post(|state, body| session(state, body, opened)))
             .route("/save", post(|state, body| session(state, body, saved)))
@@ -123,6 +124,19 @@ async fn action(State(engine): State<Arc<Engine>>, Json(body): Json<action_call:
         Ok(Some(answer)) => Json(answer).into_response(),
         Err(why) => (StatusCode::UNPROCESSABLE_ENTITY, Json(why)).into_response(),
     }
+}
+
+/// Several actions as one step, all or nothing (`actions::Batch`):
+/// answers the step's revision, or why it was refused and at which step.
+async fn batch(State(engine): State<Arc<Engine>>, Json(body): Json<action_call::Value>) -> Response {
+    match batched(&engine, body) {
+        Ok(revision) => Json(json!({ "revision": revision })).into_response(),
+        Err(why) => (StatusCode::UNPROCESSABLE_ENTITY, Json(why)).into_response(),
+    }
+}
+
+fn batched(engine: &Engine, body: action_call::Value) -> Result<u64, actions::BatchError> {
+    engine.run_batch(actions::Batch::from_value(body)?)
 }
 
 /// A request as a front end sends it, run.
@@ -334,6 +348,19 @@ fn tools() -> Vec<Value> {
         "inputSchema": path,
     }));
     tools.push(json!({
+        "name": "batch",
+        "description": "Several actions as one undo step, all or nothing: each checked against what the ones before leave; if one is refused none is applied and the answer names its step. At most 64. `if_revision` (from changes_since) runs it only if the document hasn't moved on.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "actions": { "type": "array", "items": { "type": "object" }, "maxItems": actions::MAX_BATCH },
+                "label": { "type": "string" },
+                "if_revision": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["actions"]
+        },
+    }));
+    tools.push(json!({
         "name": "status",
         "description": "Where the playhead is, whether it's playing, the tempo, the loop, the project's size, and the audio device.",
         "inputSchema": { "type": "object", "properties": {} },
@@ -363,6 +390,15 @@ fn call(engine: &Engine, params: &Value) -> Value {
     let name = params["name"].as_str().unwrap_or_default();
     if name == "status" {
         return json!({ "content": [{ "type": "text", "text": status_of(engine).to_string() }], "isError": false });
+    }
+    if name == "batch" {
+        let ran = serde_json::from_value::<action_call::Value>(params["arguments"].clone())
+            .map_err(|why| why.to_string())
+            .and_then(|body| batched(engine, body).map_err(|why| why.to_string()));
+        return match ran {
+            Ok(revision) => json!({ "content": [{ "type": "text", "text": json!({ "revision": revision }).to_string() }], "isError": false }),
+            Err(why) => json!({ "content": [{ "type": "text", "text": why }], "isError": true }),
+        };
     }
     let command: Option<fn(&Engine, &std::path::Path) -> Result<Value, EngineError>> = match name {
         "new" => Some(made),

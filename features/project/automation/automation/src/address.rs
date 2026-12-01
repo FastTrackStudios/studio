@@ -39,6 +39,7 @@ impl Target {
             Target::ItemPan(item) => named(Holder::Item(item.0), strip::PAN),
             Target::ItemMute(item) => named(Holder::Item(item.0), strip::MUTE),
             Target::ItemPitch(item) => named(Holder::Item(item.0), strip::PITCH),
+            Target::TakeVolume { item, lane } => named(Holder::Take { item: item.0, lane: lane.0 }, strip::VOLUME),
             Target::MasterVolume => named(Holder::Master, strip::VOLUME),
             Target::MasterPan => named(Holder::Master, strip::PAN),
             Target::Parameter { slot, index } => Address::new(Holder::Slot(slot.0), *index),
@@ -52,7 +53,7 @@ impl Target {
             ParameterId::Number(index) => {
                 return match address.holder {
                     Holder::Slot(slot) => Some(Target::Parameter { slot: SlotId(slot), index: *index }),
-                    Holder::Track(_) | Holder::Send(_) | Holder::Item(_) | Holder::Master => None,
+                    Holder::Track(_) | Holder::Send(_) | Holder::Item(_) | Holder::Master | Holder::Take { .. } => None,
                 };
             }
             ParameterId::Name(name) => name.as_str(),
@@ -76,9 +77,13 @@ impl Target {
             (Holder::Item(item), strip::PAN) => Target::ItemPan(ItemId(item)),
             (Holder::Item(item), strip::MUTE) => Target::ItemMute(ItemId(item)),
             (Holder::Item(item), strip::PITCH) => Target::ItemPitch(ItemId(item)),
+            (Holder::Take { item, lane }, strip::VOLUME) => Target::TakeVolume {
+                item: ItemId(item),
+                lane: comping::LaneId(lane),
+            },
             (Holder::Master, strip::VOLUME) => Target::MasterVolume,
             (Holder::Master, strip::PAN) => Target::MasterPan,
-            (Holder::Send(_) | Holder::Item(_) | Holder::Master | Holder::Slot(_), _) => return None,
+            (Holder::Send(_) | Holder::Item(_) | Holder::Master | Holder::Slot(_) | Holder::Take { .. }, _) => return None,
         })
     }
 }

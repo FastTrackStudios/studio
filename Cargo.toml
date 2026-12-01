@@ -47,6 +47,9 @@ automation = { path = "features/project/automation/automation" }
 carrier = { path = "features/session/carriers/carrier" }
 carrier-conformance = { path = "features/session/carriers/carrier-conformance" }
 carrier-fake = { path = "features/session/carriers/carrier-fake" }
+changes = { path = "features/control/changes/changes" }
+changes-conformance = { path = "features/control/changes/changes-conformance" }
+changes-fake = { path = "features/control/changes/changes-fake" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }

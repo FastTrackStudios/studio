@@ -400,6 +400,8 @@ impl ProjectState {
             Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) => {
                 self.items.get(*item).is_some()
             }
+            // A take's envelope is there while the item has that take.
+            Target::TakeVolume { item, lane } => self.items.get(*item).is_some_and(|item| item.takes.iter().any(|take| take.lane == *lane)),
             Target::Parameter { slot, .. } => self.fx.slot(*slot).is_some(),
             Target::MasterVolume | Target::MasterPan => true,
             Target::Volume(_)
@@ -1692,6 +1694,7 @@ impl ProjectAction {
                 EditingAction::RenameEditGroup { .. }
                 | EditingAction::SetGroupTracks { .. }
                 | EditingAction::SetTrackLanes { .. }
+                | EditingAction::SetTrackKind { .. }
                 | EditingAction::LinkGroup { .. } => "Edit group",
                 EditingAction::SetPreset { .. }
                 | EditingAction::SetSettings { .. }

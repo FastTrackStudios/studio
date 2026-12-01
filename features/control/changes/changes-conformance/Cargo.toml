@@ -1,0 +1,16 @@
+[package]
+name = "changes-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What every follower of the document's changes promises"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+changes.workspace = true
+session.workspace = true
+# Reading a subscription without waiting: `now_or_never`.
+futures-util.workspace = true

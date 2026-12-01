@@ -169,6 +169,10 @@ pub enum EditRequest {
         #[serde(default)]
         reset: bool,
     },
+    /// Mark every track of the group with its kind in the kit, by the
+    /// template's naming (`kit_kind_of`): one `set_track_kind` each, one
+    /// undo step. Old `SESSION_MARK_KINDS`.
+    MarkKinds { group: EditGroupId },
     /// Find every event once, as one id across the group's tracks. Old
     /// `HITS_DETECT`.
     Detect {
@@ -453,6 +457,26 @@ pub enum EditQuery {
     ChangeList { group: EditGroupId },
     /// What an edit would act on (old `EDIT_SCOPE`).
     Scope { scope: Scope },
+    /// The part as written (the song's drum MIDI): each note of a class,
+    /// through the group's note map, or of a note number; its time, bar,
+    /// beat and velocity, a page at a time (old `DRUMS_REFERENCE`).
+    WrittenNotes {
+        group: EditGroupId,
+        written: Written,
+        #[serde(default)]
+        span: Option<Span>,
+        /// Which page of at most 256 notes, from 0.
+        #[serde(default)]
+        page: u32,
+    },
+}
+
+/// Which written notes: a class's, through the note map, or a note number's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Written {
+    Class(ClassLabel),
+    Note(u8),
 }
 
 /// Which events a list gives (old `HITS_LIST`'s narrowing).
@@ -509,6 +533,10 @@ pub enum RequestError {
     BadBand { low: f64, high: f64 },
     #[error("class {} has no band: give one", class.0)]
     NoBand { class: ClassLabel },
+    #[error("{} has no written note: the note map doesn't name one", class.0)]
+    NotMapped { class: ClassLabel },
+    #[error("note {note} isn't a MIDI note (0 to 127)")]
+    NotANote { note: u8 },
     #[error("class {} has no written note: map one first", class.0)]
     NoNote { class: ClassLabel },
     #[error("a bench repeats at least once")]
@@ -557,6 +585,7 @@ impl EditRequest {
             | EditRequest::EventsToNotes { group, .. }
             | EditRequest::KeyFromEvents { group, .. }
             | EditRequest::RenewIds { group }
+            | EditRequest::MarkKinds { group }
             | EditRequest::Bench { group, .. } => *group,
         }
     }
@@ -576,6 +605,7 @@ impl EditRequest {
             | EditRequest::RemoveSpan { .. } => true,
             EditRequest::Plan { apply, .. } => *apply,
             EditRequest::SetUpLanes { .. }
+            | EditRequest::MarkKinds { .. }
             | EditRequest::Detect { .. }
             | EditRequest::AddSnappedEvent { .. }
             | EditRequest::Level { .. }
@@ -612,6 +642,7 @@ impl EditRequest {
         match self {
             EditRequest::SetUpLanes { .. }
             | EditRequest::RenewIds { .. }
+            | EditRequest::MarkKinds { .. }
             | EditRequest::FindZones { span: None, .. }
             | EditRequest::GridFromNotes { span: None, .. }
             | EditRequest::KeyFromEvents { .. } => Ok(()),
@@ -746,7 +777,8 @@ impl EditQuery {
             | EditQuery::Settings { group }
             | EditQuery::DetectSettings { group }
             | EditQuery::Zones { group }
-            | EditQuery::ChangeList { group } => *group,
+            | EditQuery::ChangeList { group }
+            | EditQuery::WrittenNotes { group, .. } => *group,
         };
         let group = editing.group(group).ok_or(EditingError::NoSuchGroup { id: group })?;
         match self {
@@ -763,6 +795,14 @@ impl EditQuery {
                 Some(_) => Ok(()),
             },
             EditQuery::Review { place, .. } | EditQuery::Groove { place, .. } => check_where(place),
+            EditQuery::WrittenNotes { written, span, .. } => {
+                match written {
+                    Written::Class(class) if group.note_of(class).is_none() => return Err(RequestError::NotMapped { class: class.clone() }),
+                    Written::Note(note) if *note > 127 => return Err(RequestError::NotANote { note: *note }),
+                    Written::Class(_) | Written::Note(_) => {}
+                }
+                span.map_or(Ok(()), check_span)
+            }
             EditQuery::Events { .. }
             | EditQuery::Explain { id: None, .. }
             | EditQuery::Audit { span: None, .. }

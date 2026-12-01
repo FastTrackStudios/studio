@@ -55,10 +55,10 @@ action	DRUMS_GROOVE	covered: edit_read.groove	a general action with the drums pr
 action	DRUMS_GROUP	covered: group.create_group, group.set_linked, group.add_member	the kit's tracks linked for record_arm and media_edit only; which tracks is the golden template's names (track-template)
 action	DRUMS_HITS_CHECK	covered: edit_read.notes_in_step	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	DRUMS_HITS_MIDI	covered: edit.events_to_notes	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
-action	DRUMS_LEVEL	missing: item	the edit is edit.level (with the drums preset's consistency), but its outcome is take volume changes, and item has no take volume envelope yet
+action	DRUMS_LEVEL	covered: edit.level, automation.add_envelope, automation.write_points	the leveling (edit.level, the drums preset's consistency) is written as each close mic's take volume envelope, target @take-volume(item lane): a take envelope addressed like any parameter (Holder::Take), riding with the audio through every edit
 action	DRUMS_PLAN	covered: edit.plan	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	DRUMS_PLAY_LANE	covered: comping.play_lane	per track; every drum track at once is one call per track
-action	DRUMS_REFERENCE	missing: drum-edit	the piece → note map is editing's SetNoteMap and the notes midi_item's; a read of the drum part through the map needs an EditQuery
+action	DRUMS_REFERENCE	covered: edit_read.written_notes, editing.set_note_map	the written part by class through the group's note map, or by note number, paged, a span narrowing it
 action	DRUMS_REFERENCE_MAP	covered: edit_read.note_map, editing.set_note_map	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	DRUMS_REMOVE	covered: edit.remove_span	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	DRUMS_REQUANTIZE	covered: edit.requantize	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
@@ -67,7 +67,7 @@ action	DRUMS_REVIEW	covered: edit_read.review	a general action with the drums pr
 action	DRUMS_TRIGGERS	covered: mixer.set_mute, routing.set_send_tap	each trigger muted and its sends pre-fader; the trigger tracks found by the template's names
 action	DRUMS_TRIGGERS_FROM_MICS	covered: edit.key_from_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	DRUMS_VERBS	covered: fx.add_effect, fx.set_parameter, mixer.set_volume	the template's reverb values on each Verb return
-action	EDIT_LEVEL	missing: drum-edit	editing::EditRequest::Level (old DRUMS_LEVEL, EDIT_LEVEL) exists; wiring it is drum-edit's
+action	EDIT_LEVEL	covered: edit.level, automation.add_envelope, automation.write_points	the leveling (edit.level, the drums preset's consistency) is written as each close mic's take volume envelope, target @take-volume(item lane): a take envelope addressed like any parameter (Holder::Take), riding with the audio through every edit
 action	EDIT_QUANTIZE	covered: edit.quantize_events	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	EDIT_REVERT	covered: edit.revert	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	EDIT_SCOPE	covered: edit_read.scope	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
@@ -117,7 +117,7 @@ action	LISTEN_LIVE_READ	covered: listen.read_live_taps	3 s unless asked, at most
 action	LISTEN_RENDER	covered: listen.render_points	48 kHz 32-bit float stereo WAV (render::LISTEN_FORMAT)
 action	MARKER_INSERT	covered: marker.add_marker	count-in, start, songstart, songend and end are markers by name
 action	MIX_DIFF	covered: mix_read.compare_mixes	a snapshot, a variant or the mix as it stands; `names`/`parents`/`head` are read.get_project (MixSnapshots); FX state sizes aren't said
-action	MIX_EXPORT	missing: project-export	the contract project-export has the request, the file-name rule (never over the song's file, never out of its folder), the answer and refusals; still needs the .RPP writer (beside import/rpp) and a request name (proposed export_project)
+action	MIX_EXPORT	covered: project_export.export_project	the request, the file-name rule and the refusals are project-export's; the .RPP writer behind it is still to build
 action	MIX_MEASURE	covered: listen.measure_mix	the default `tracks` (the Drums folder) is the front end's: the request names them
 action	MIX_RENDER	covered: listen.render_mix	a render::RenderRequest with bypass_signal, exact, full
 action	MIX_RESTORE	covered: mix_snapshot.recall_snapshot	its mixer, routing and effect actions in the same step
@@ -189,7 +189,7 @@ action	SESSION_JOBS	covered: jobs.list_jobs
 action	SESSION_JOB_CANCEL	covered: jobs.cancel_job	not_cancellable and not_running are refusals (JobError)
 action	SESSION_LIVE	missing: setlist
 action	SESSION_LOOP	covered: transport.set_looping
-action	SESSION_MARK_KINDS	missing: drum-edit	a kit track's kind (piece, mic, trigger, sample) is the edit group's track roles: editing::GroupTrack classes/key/reference, set by EditingAction::SetGroupTracks once drum-edit is wired
+action	SESSION_MARK_KINDS	covered: edit.mark_kinds, editing.set_track_kind	each kit track's kind (piece, sum, mic, trigger, sub, sample, reverb) on its edit group track; mark_kinds names them by the template's naming (editing::kit_kind_of), one set_track_kind each
 action	SESSION_MODE	covered: workspace.set_mode	View state
 action	SESSION_MULTITRACKS	covered: streaming.load_multitracks	media-streaming
 action	SESSION_NEW	covered: project_file.new_session	form parsed by project_file::parse_section (old session_new::section); the tracks and markers it lays out are ordinary track/marker/tempo actions
@@ -244,15 +244,15 @@ action	SESSION_VERSIONS	covered: project_file_read.list_versions	with unsaved
 action	SESSION_WINDOW_TARGET	covered: windows.target_window, windows.note_window	the engine's View of its windows
 action	SETLIST_DOWNLOAD	missing: setlist
 action	SETLIST_DOWNLOADING	missing: setlist
-action	SIGNAL_ANALYSIS	missing: signal	a read of a block's analysis (Block::analysis): the project holds fx-chain slots until the swap to signal chains, and no read gives a chain yet
-action	SIGNAL_ANALYZE	missing: signal	the analysis is an offline render (signal-dsp::offline) no action runs yet; its result lands with effects.set_block_analysis
+action	SIGNAL_ANALYSIS	covered: effects_read.get_block_analysis	served: the project's effects read as signal chains
+action	SIGNAL_ANALYZE	covered: analysis.analyze_block, effects.set_block_analysis	the request is checked against the chain (an offline block, a range of time); its result lands as the block's own set_block_analysis
 action	SIGNAL_BLOCK_SET	covered: effects.set_block_parameter, effects.bypass_block	one set_block_parameter per parameter, and the bypass; a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
 action	SIGNAL_BYPASS	covered: effects.bypass_chain	bypass_chain on each chain on the song; a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
-action	SIGNAL_CHAIN	missing: signal	a read of a track's signal chain: the project holds fx-chain slots until the swap (read.get_project gives those today)
+action	SIGNAL_CHAIN	covered: effects_read.get_chain	served: the project's effects read as signal chains
 action	SIGNAL_FEED	not carried: live meters and values are the processor's measurements, read from the engine's meters, not actions
 action	SIGNAL_KIT	covered: effects.replace_chain	replace_chain on each of the kit's tracks; making its sends is routing's; a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
 action	SIGNAL_RUN	covered: effects.bypass_block, effects.set_block_algorithm, effects.bypass_phase, effects.set_phase_makeup, effects.add_block, effects.remove_block, effects.move_block, presets.load_chain_preset	each of Signal's own actions is an action now (SIGNAL_SET, _BLOCK_ADD, _BLOCK_REMOVE, _BLOCK_MOVE, _PRESET_LOAD); a chain's own action (signal::ChainAction on effect_chains); the engine answers not served until the project holds its effects as signal chains
-action	SIGNAL_SESSION	missing: signal	a read of every chain that is a port of a shared session (SignalState::instance): as SIGNAL_CHAIN
+action	SIGNAL_SESSION	covered: effects_read.list_chains	every owner's chain: what an editor showing the whole kit reads; served
 action	SLICES_LIST	covered: edit_read.slices	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	SONG_INFO	covered: read.get_project, project_file_read.get_song_file	tempo, meter, tracks, items, markers are the project's; title and file are project-file's; the key is the KEY track's (see SONG_KEY)
 action	SONG_KEY	covered: song_key.change_song_key, item.set_pitch, song_chart.set_chart	one step: every key change moved, each pitched track's items (song_key::plan) given the interval, the chart transposed
@@ -294,18 +294,18 @@ action	ZONES_EDIT	covered: editing.edit_zone	a general action, run by the engine
 action	ZONES_FIND	covered: edit.find_zones, editing.replace_found_zones	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 action	ZONES_LIST	covered: edit_read.zones	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
 engine-mcp	actions	covered: read.list_actions
-engine-mcp	batch	missing: actions	proposed actions::Batch (one undo step, all or nothing, at most 64, if_revision): /tmp/rc/wiring-a.md
+engine-mcp	batch	covered: (dispatch)	actions::Batch run by Engine::run_batch (POST /batch, MCP batch): one undo step, all or nothing, the refused step named, at most 64, if_revision
 engine-mcp	describe	covered: read.list_actions	the engine's MCP lists each action with its schema
 engine-mcp	run	covered: (dispatch)	actions::Request: POST /action, and every action is an MCP tool of its own
-engine-mcp	watch	missing: actions	proposed actions::Happened, a subscription from a revision: /tmp/rc/wiring-a.md
+engine-mcp	watch	covered: watch.changes_since	changes::Changes: what happened since a revision (lost when fallen behind), and a subscription; the engine follows its own document (changes-conformance)
 studio-mcp	actions	covered: read.list_actions
 studio-mcp	balance	covered: listen.measure_mix	render::balance: loudest first against a reference, rel_db and share_db; `under`/`depth` pick the tracks (front end)
-studio-mcp	batch	missing: actions	proposed actions::Batch; old was not atomic yet one undo step (not carried); parallel and $ref are the MCP front end's
+studio-mcp	batch	covered: (dispatch)	as engine-mcp batch; the old parallel and $ref are the MCP front end's
 studio-mcp	block_measure	not carried: as SIGNAL_FEED: a block's meter readings are measurements, not an action
 studio-mcp	changes	covered: project_history_read.list_changes
 studio-mcp	describe	covered: read.list_actions
 studio-mcp	drums_fundamental	covered: edit_read.fundamental	a general action with the drums preset (edit_classes_dsp::presets::drums()); computed by an editing engine from the document and the audio, which isn't built: this engine answers not served
-studio-mcp	drums_level	missing: item	the edit is edit.level (with the drums preset's consistency), but its outcome is take volume changes, and item has no take volume envelope yet
+studio-mcp	drums_level	covered: edit.level, automation.add_envelope, automation.write_points	the leveling (edit.level, the drums preset's consistency) is written as each close mic's take volume envelope, target @take-volume(item lane): a take envelope addressed like any parameter (Holder::Take), riding with the audio through every edit
 studio-mcp	engine_status	covered: read.get_audio_health	the device's status with its health
 studio-mcp	fx_params	covered: plugin_query.list_effect_parameters	`choices: true` adds each choice's names
 studio-mcp	fx_set	covered: fx.set_parameter	by index or normalized value; by name or text is the host's
@@ -332,8 +332,8 @@ studio-mcp	sections	covered: read.get_project
 studio-mcp	session_mode	covered: workspace.set_mode
 studio-mcp	session_open	missing: setlist
 studio-mcp	session_tree	covered: read.get_project
-studio-mcp	signal_block	missing: signal	a read of one block (Layer::block): as SIGNAL_CHAIN
+studio-mcp	signal_block	covered: effects_read.get_block	served
 studio-mcp	signal_block_set	covered: effects.set_block_parameter, effects.bypass_block	as SIGNAL_BLOCK_SET
 studio-mcp	signal_run	covered: effects.bypass_block, effects.set_block_algorithm, effects.bypass_phase, effects.set_phase_makeup, effects.add_block, effects.remove_block, effects.move_block, presets.load_chain_preset	as SIGNAL_RUN
 studio-mcp	track_set	covered: mixer.set_volume, mixer.set_pan, mixer.set_mute, mixer.set_solo, mixer.set_polarity, mixer.set_monitoring
-studio-mcp	watch	missing: actions	proposed actions::Happened, a subscription from a revision
+studio-mcp	watch	covered: watch.changes_since	as engine-mcp watch
