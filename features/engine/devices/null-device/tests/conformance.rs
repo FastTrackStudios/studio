@@ -91,7 +91,10 @@ fn it_asks_for_blocks_at_real_time_not_as_fast_as_it_can() {
     let took = began.elapsed();
     device.stop();
     let status = device.status();
-    assert!(took >= std::time::Duration::from_millis(1_990), "two seconds of frames took {took:?}: real time, not as fast as it can");
+    assert!(
+        took >= std::time::Duration::from_millis(1_990),
+        "two seconds of frames took {took:?}: real time, not as fast as it can"
+    );
     assert!(took < std::time::Duration::from_millis(2_500), "and not much longer: {took:?}");
     assert_eq!(status.xruns, 0, "no block came more than a block late in two seconds");
     assert!(status.frames >= two_seconds);
