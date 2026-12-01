@@ -6,7 +6,7 @@
 //!
 //! [`Drive`] decides when a tick is due by a clock it's handed, so a test
 //! steps it with a clock of its own; [`Driving`] runs it on a thread of its
-//! own, by the MIDI ports' clock, until dropped. The plug-in host needs
+//! own, by the MIDI ports' clock (`Engine::midi_now_us`), until dropped. The plug-in host needs
 //! nothing: its main thread is its own (`clap-host`).
 
 use std::{
@@ -50,22 +50,6 @@ impl Drive {
     }
 }
 
-/// The MIDI ports, opened and handed to the engine. `None` (and why, on
-/// stderr) where the computer's MIDI won't open: the app runs without it.
-pub fn open_midi(engine: &Engine) -> Option<Arc<midi_ports::MidiPorts>> {
-    match midi_ports::MidiPorts::new("Studio", midi_ports::Clock::monotonic()) {
-        Ok(ports) => {
-            let ports = Arc::new(ports);
-            engine.open_midi(ports.clone());
-            Some(ports)
-        }
-        Err(why) => {
-            eprintln!("studio: no MIDI ({why})");
-            None
-        }
-    }
-}
-
 /// [`Drive`] on a thread of its own, by `clock`, until dropped.
 pub struct Driving {
     stop: Arc<AtomicBool>,
@@ -73,7 +57,7 @@ pub struct Driving {
 }
 
 impl Driving {
-    pub fn start(engine: Arc<Engine>, clock: midi_ports::Clock) -> Driving {
+    pub fn start(engine: Arc<Engine>) -> Driving {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let thread = std::thread::Builder::new()
@@ -81,7 +65,8 @@ impl Driving {
             .spawn(move || {
                 let mut drive = Drive::new(engine);
                 while !stopping.load(Ordering::Acquire) {
-                    drive.at(clock.now_us());
+                    let now = drive.engine.midi_now_us();
+                    drive.at(now);
                     // The loop's own pace: the clock says when a tick is due.
                     std::thread::sleep(Duration::from_micros(EVERY_US / 4));
                 }
@@ -103,8 +88,11 @@ impl Drop for Driving {
 /// Open the MIDI ports and drive the devices: what the app does at start.
 /// Keep what it returns for as long as the app runs.
 pub fn start(engine: &Arc<Engine>) -> Driving {
-    let clock = open_midi(engine).map_or_else(midi_ports::Clock::monotonic, |ports| ports.clock().clone());
-    Driving::start(engine.clone(), clock)
+    if let Err(why) = engine.open_system_midi() {
+        // The app runs without MIDI.
+        eprintln!("studio: no MIDI ({why})");
+    }
+    Driving::start(engine.clone())
 }
 
 #[cfg(test)]

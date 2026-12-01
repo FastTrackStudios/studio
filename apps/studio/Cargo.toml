@@ -27,8 +27,6 @@ telemetry = { workspace = true, features = ["setup"] }
 # The implementations, named: the engine, the copies of the project, the carrier.
 studio-assembly.workspace = true
 studio-engine.workspace = true
-# The MIDI ports, opened at start and handed to the engine (src/devices.rs).
-midi-ports.workspace = true
 # The contracts the app reads and acts through.
 project.workspace = true
 session.workspace = true
