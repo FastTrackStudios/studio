@@ -234,8 +234,8 @@ impl Function {
     #[must_use]
     pub fn attribute(&self) -> Attribute {
         match self {
-            Self::Known(known) => known.attribute().unwrap_or_else(|| Attribute::Custom(known.canonical().to_owned())),
-            Self::Unknown(name) => Attribute::Custom(name.clone()),
+            Self::Known(known) => known.attribute().unwrap_or_else(|| Attribute::Custom(known.canonical().into())),
+            Self::Unknown(name) => Attribute::Custom(name.as_str().into()),
         }
     }
 

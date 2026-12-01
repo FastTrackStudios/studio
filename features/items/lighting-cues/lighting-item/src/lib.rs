@@ -19,9 +19,10 @@
 //!   with the music. (Daslight keeps milliseconds against one grid BPM.)
 //! - [`LightingItem::contributions`]: given the item and a time, what each
 //!   clip contributes (its content, target, where in its content it is,
-//!   its level, blend and priority), in stacking order. The `show`
-//!   cooking turns contributions into fixture values; the view draws the
-//!   same list, so the two agree.
+//!   its level, blend and priority), in stacking order. The view draws
+//!   that list; the player evaluates the same walk every DMX frame through
+//!   [`LightingItem::visit`], which borrows instead of building the list
+//!   (allocating nothing), so the two agree.
 //! - [`LightingItemAction`]: everything composing does; each comes down to
 //!   [`item::ItemAction::SetItemData`] (and [`item::ItemAction::AddItem`]
 //!   for grouping), as the audio kind's do, so the project document stores
@@ -29,25 +30,10 @@
 //!   keep their change.
 //! - [`convert`]: a cue list to a timeline item and back.
 //!
-//! **Its player** (not built, so the kind isn't registered in the engine's
-//! `item::ItemKinds`: it is the show engine, `show-engine`, which doesn't
-//! exist). What it must be, for when it does:
-//!
-//! - a `KindPlayer` whose `outputs` are one `dmx::Dmx` port; the engine's
-//!   graph (`project-graph`) already sends DMX from every track to the one
-//!   lighting outlet, merged (latest takes precedence, `dmx`'s rule);
-//! - its processor has a `timeline` input (`transport::Timeline`), which the
-//!   graph connects from the transport, as every player's is. (`show-player`'s
-//!   `PORTS` declare a `sound` input and a `dmx` output but no `timeline`:
-//!   its frames come from the block. To be a kind's player it takes the
-//!   timeline, so it stops with the transport and follows seeks and loops.)
-//!   Its `sound` input isn't fed by the graph yet;
-//! - its controller follows the track's lighting items (`ItemPlayer::follow`)
-//!   with `item::Song`, whose tempo map turns clip beats into seconds
-//!   ([`LightingItem::contributions`] is the one function the player and the
-//!   view both call), and publishes what it works out as a value;
-//! - tested as `midi-item-player` is: `process` by hand, a cue on its
-//!   downbeat's DMX frame in any block size, nothing left on after a stop.
+//! **Its player** is `lighting-item-player`, registered in the engine's
+//! `item::ItemKinds`: a processor per lighting track, DMX to the lighting
+//! outlet, each frame evaluated live on the lighting tick
+//! (`show_cook::live_items`).
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -69,7 +55,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use show::{CueId, CueListId};
 
-pub use play::Contribution;
+pub use play::{Contribution, ContributionRef, Nested};
 
 /// What the lighting kind's items say they are.
 pub const KIND: &str = "lighting";
@@ -314,6 +300,25 @@ impl LightingItem {
         let mut clips: Vec<&Clip> = self.clips.values().filter(|clip| clip.lane == lane).collect();
         clips.sort_by(|a, b| a.start.total_cmp(&b.start));
         clips.into_iter()
+    }
+
+    /// The clips on `lane`, by start, as [`clips_on`](Self::clips_on) has
+    /// them (two starting together by id), without allocating: each next
+    /// one found by a pass over the clips, for a walk made every frame.
+    pub fn clips_in_order(&self, lane: LaneId) -> impl Iterator<Item = &Clip> {
+        let after = |clip: &Clip, last: Option<&Clip>| {
+            last.is_none_or(|last| clip.start.total_cmp(&last.start).then(clip.id.cmp(&last.id)).is_gt())
+        };
+        let mut last: Option<&Clip> = None;
+        core::iter::from_fn(move || {
+            let next = self
+                .clips
+                .values()
+                .filter(|clip| clip.lane == lane && after(clip, last))
+                .min_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)))?;
+            last = Some(next);
+            Some(next)
+        })
     }
 
     /// Where its last clip ends, in beats: its content's length.

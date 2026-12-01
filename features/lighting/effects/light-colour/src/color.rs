@@ -73,7 +73,7 @@ pub enum Intent {
     },
     /// A manufacturer's swatch — `Gel { manufacturer: "Lee", number: "201" }`.
     // r[impl color.gel] - the reference is what is stored
-    Gel { manufacturer: String, number: String },
+    Gel { manufacturer: std::sync::Arc<str>, number: std::sync::Arc<str> },
 }
 
 const fn one() -> f32 {
@@ -736,13 +736,18 @@ pub enum ColorPreference {
 // r[impl color.mix-or-wheel] - the nearest slot for a wheel-only fixture
 #[must_use]
 pub fn nearest_wheel_slot(intent: &Intent, slots: &[(u8, Intent)]) -> Option<u8> {
+    nearest_wheel_slot_of(intent, slots.iter().map(|(slot, colour)| (*slot, colour)))
+}
+
+/// [`nearest_wheel_slot`] over slots however they're held: nothing copied.
+pub fn nearest_wheel_slot_of<'i>(intent: &Intent, slots: impl IntoIterator<Item = (u8, &'i Intent)>) -> Option<u8> {
     let want = intent.xyy()?;
     let mut best: Option<(u8, f32)> = None;
     for (slot, colour) in slots {
         let Some(c) = colour.xyy() else { continue };
         let d = (c.x - want.x).mul_add(c.x - want.x, (c.y - want.y).powi(2));
         if best.is_none_or(|(_, bd)| d < bd) {
-            best = Some((*slot, d));
+            best = Some((slot, d));
         }
     }
     best.map(|(slot, _)| slot)
@@ -778,25 +783,49 @@ pub const DEFAULT_QUALITY: f32 = 0.5;
 // r[impl color.emitter-solve] - intent to levels against the fixture's own emitters
 // r[impl color.quality] - 1 favours few narrow emitters, 0 spreads across all
 pub fn solve(intent: &Intent, emitters: &[Emitter], quality: f32) -> Vec<f32> {
-    let Some(target) = intent.xyy() else {
+    if emitters.len() > MAX_EMITTERS {
         return Vec::new();
+    }
+    let mut out = [0.0; MAX_EMITTERS];
+    let n = solve_into(intent, emitters, quality, &mut out);
+    out[..n].to_vec()
+}
+
+/// The most emitters [`solve_into`] solves for at once (a fixture with more
+/// is left unsolved).
+pub const MAX_EMITTERS: usize = 16;
+
+/// [`solve`], written into `out` (one level per emitter, or the intent's
+/// RGB triple when there are none); returns how many it wrote. Allocates
+/// nothing: what the real-time evaluator calls. Nothing for an intent that
+/// can't be read, or more than [`MAX_EMITTERS`] emitters.
+pub fn solve_into(intent: &Intent, emitters: &[Emitter], quality: f32, out: &mut [f32; MAX_EMITTERS]) -> usize {
+    let Some(target) = intent.xyy() else {
+        return 0;
     };
     if emitters.is_empty() {
         let rgb = intent.rgb().unwrap_or_default();
-        return vec![rgb.red, rgb.green, rgb.blue];
+        out[..3].copy_from_slice(&[rgb.red, rgb.green, rgb.blue]);
+        return 3;
+    }
+    let count = emitters.len();
+    if count > MAX_EMITTERS {
+        return 0;
     }
     let brightness = intent.brightness().clamp(0.0, 1.0);
     if brightness <= 0.0 {
-        return vec![0.0; emitters.len()];
+        out[..count].fill(0.0);
+        return count;
     }
-    let mut w = solve_chromaticity(target, emitters, quality.clamp(0.0, 1.0));
+    solve_chromaticity(target, emitters, quality.clamp(0.0, 1.0), out);
+    let w = &mut out[..count];
     let peak = w.iter().copied().fold(0.0f32, f32::max);
     if peak > 0.0 {
-        for v in &mut w {
+        for v in w.iter_mut() {
             *v = (*v * brightness / peak).clamp(0.0, 1.0);
         }
     }
-    w
+    count
 }
 
 /// Solve luminance: a small fraction of the dimmest emitter's full
@@ -817,26 +846,25 @@ const fn float_of(n: usize) -> f32 {
 
 /// The mix (unscaled, every level well inside `0..1`) that has `target`'s
 /// chromaticity. See `solve` for the objective.
-fn solve_chromaticity(target: Xyy, emitters: &[Emitter], quality: f32) -> Vec<f32> {
-    let count = emitters.len();
+fn solve_chromaticity(target: Xyy, emitters: &[Emitter], quality: f32, out: &mut [f32; MAX_EMITTERS]) {
+    let count = emitters.len().min(MAX_EMITTERS);
     let peak = emitters.iter().map(|emitter| emitter.max_lumens).fold(0.0f32, f32::max).max(1e-6);
     let dimmest = emitters
         .iter()
         .map(|emitter| emitter.max_lumens / peak)
         .fold(f32::INFINITY, f32::min)
         .max(1e-3);
-    let cols: Vec<[f32; 3]> = emitters
-        .iter()
-        .map(|emitter| {
-            let xyz = Xyy {
-                x: emitter.x,
-                y: emitter.y,
-                luminance: emitter.max_lumens / peak,
-            }
-            .to_xyz();
-            [xyz.x, xyz.y, xyz.z]
-        })
-        .collect();
+    let mut columns = [[0.0f32; 3]; MAX_EMITTERS];
+    for (column, emitter) in columns.iter_mut().zip(emitters) {
+        let xyz = Xyy {
+            x: emitter.x,
+            y: emitter.y,
+            luminance: emitter.max_lumens / peak,
+        }
+        .to_xyz();
+        *column = [xyz.x, xyz.y, xyz.z];
+    }
+    let cols = &columns[..count];
     let probe = PROBE_FRACTION * dimmest;
     let target_xyz = Xyy {
         luminance: probe,
@@ -856,7 +884,8 @@ fn solve_chromaticity(target: Xyy, emitters: &[Emitter], quality: f32) -> Vec<f3
     let narrow = 0.02 * quality * probe;
     let broad = 0.02 * (1.0 - quality);
 
-    let mut levels = vec![probe; count];
+    let levels = &mut out[..count];
+    levels.fill(probe);
     for _ in 0..4000 {
         // `residual` accumulates the fit's error against `target_arr`;
         // both are fixed three-element arrays indexed by literal 0/1/2,
@@ -888,12 +917,11 @@ fn solve_chromaticity(target: Xyy, emitters: &[Emitter], quality: f32) -> Vec<f3
     }
     // Snap the dust the L1 term leaves behind.
     let floor = 1e-3 * probe;
-    for level in &mut levels {
+    for level in levels.iter_mut() {
         if *level < floor {
             *level = 0.0;
         }
     }
-    levels
 }
 
 #[cfg(test)]

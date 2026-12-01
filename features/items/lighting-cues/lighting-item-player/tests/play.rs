@@ -184,7 +184,7 @@ struct Desk {
 
 impl Desk {
     fn new(frames: u32) -> Desk {
-        let (controller, processor) = LightingItemPlayer::pair();
+        let (controller, processor) = LightingItemPlayer::offline();
         let source = LightingSource::default();
         source.set(stage(), &show());
         let rig = Rig::new(
@@ -196,12 +196,7 @@ impl Desk {
             },
         );
         Desk {
-            follower: Follower {
-                controller,
-                rate: RATE,
-                hz: HZ,
-                source,
-            },
+            follower: Follower::new(controller, RATE, HZ, source),
             processor,
             rig,
             block: Block::new(0, frames, RATE),
@@ -213,6 +208,7 @@ impl Desk {
     fn follow(&self, item: &Item) {
         let timebases = Timebases::default();
         self.follower.follow(&[item], &Song { tempo: &tempo(), timebases: &timebases });
+        // Built here; the tick (inline) takes it before the next frame.
     }
 
     fn block(&mut self) {

@@ -1,0 +1,15 @@
+[package]
+name = "light-arena"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Where the lighting evaluator's per-frame working memory comes from: the heap, or an arena made once and reset each frame, behind one copyable handle"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+bumpalo.workspace = true
+hashbrown.workspace = true
+allocator-api2.workspace = true

@@ -147,6 +147,33 @@ pub struct Patch {
     groups: Vec<Group>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     focus_points: Vec<FocusPoint>,
+    /// What this venue calls each of a profile's roles (`Key` is the front
+    /// wash here): the venue's `profile.json`. A patch saved before this
+    /// binds none.
+    #[serde(default, skip_serializing_if = "Bindings::is_empty")]
+    bindings: Bindings,
+}
+
+/// A venue's binding of a profile's roles (old `VenueProfile`, the
+/// playable part): each role's fixtures, and the focus point, area and
+/// canvas each role-named one is here.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Bindings {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roles: BTreeMap<String, Selection>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub focus: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub areas: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub canvases: BTreeMap<String, String>,
+}
+
+impl Bindings {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.roles.is_empty() && self.focus.is_empty() && self.areas.is_empty() && self.canvases.is_empty()
+    }
 }
 
 impl Patch {
@@ -165,7 +192,21 @@ impl Patch {
             fixtures: fixtures.into_iter().map(|patched| (patched.fixture.chan, patched)).collect(),
             groups: groups.into_iter().collect(),
             focus_points: focus_points.into_iter().collect(),
+            bindings: Bindings::default(),
         }
+    }
+
+    /// This patch binding the profile's roles as `bindings` says, or why
+    /// it's refused: a role with no name. The rule of the `SetBindings`
+    /// action `features/lighting/WIRING.md` asks for.
+    pub fn set_bindings(&self, bindings: &Bindings) -> Result<Patch, PatchError> {
+        let roles = bindings.roles.keys().chain(bindings.focus.keys()).chain(bindings.areas.keys()).chain(bindings.canvases.keys());
+        if roles.into_iter().any(|role| role.trim().is_empty()) {
+            return Err(PatchError::UnnamedRole);
+        }
+        let mut next = self.clone();
+        next.bindings.clone_from(bindings);
+        Ok(next)
     }
 
     #[must_use]
@@ -186,6 +227,12 @@ impl Patch {
     #[must_use]
     pub fn focus_points(&self) -> &[FocusPoint] {
         &self.focus_points
+    }
+
+    /// What this venue calls each of a profile's roles.
+    #[must_use]
+    pub fn bindings(&self) -> &Bindings {
+        &self.bindings
     }
 
     /// Whether any fixture is of the type `name` (so removing it from the
@@ -642,6 +689,8 @@ pub enum PatchAction {
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum PatchError {
+    #[error("every role a venue binds has a name")]
+    UnnamedRole,
     #[error("there's no fixture {chan}")]
     NoSuchFixture { chan: ChanId },
     #[error("there's already a fixture {chan}")]

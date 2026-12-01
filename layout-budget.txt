@@ -117,6 +117,7 @@
    0 keyflow-lsp
    0 kf
    4 level-scale
+  12 light-arena
    0 light-beams
   11 light-colour
    8 light-effects

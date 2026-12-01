@@ -172,7 +172,8 @@ fn start(k: u64) -> u64 {
 #[test]
 fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
     let project = project_of(&lights());
-    let source = LightingSource::default();
+    // Evaluated inside the player's processor, as an offline render is.
+    let source = LightingSource::offline();
     let part = LightingItems { rate: RATE, hz: HZ, source: source.clone() };
     let plays = [Plays {
         kind: part.kind(),
@@ -202,7 +203,7 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
     graph.commit().unwrap();
     // As the engine does on every change: what items play against, then the items.
     let follow = |project: &ProjectState| {
-        source.set(Stage::from_project(&project.patch, &project.fixtures, light_show::profile::Profile::default()), &project.show.lists);
+        source.set(Stage::from_project(&project.patch, &project.fixtures, &project.show), &project.show.lists);
         let items: Vec<&item::Item> = project.items.on(TrackId(1)).collect();
         player.follow(
             &items,

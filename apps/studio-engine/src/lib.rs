@@ -518,7 +518,9 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     }
 
     let media: MediaStoreRef = Arc::new(Traced(media_store::FileStore::new(config.rate)));
-    let lighting = LightingSource::default();
+    // Rendering offline, lighting is evaluated inside its processors (the
+    // same frames every render); playing, on the lighting tick's thread.
+    let lighting = if matches!(config.output, Output::Offline) { LightingSource::offline() } else { LightingSource::default() };
     let lights = dmx_outlet::Source::default();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
@@ -682,7 +684,7 @@ impl Mix {
             timebases: &project.timebases,
         };
         if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
-            let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, light_show::profile::Profile::default());
+            let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
             self.lighting.set(stage, &project.show.lists);
         }
         for ((id, kind), player) in &self.players {

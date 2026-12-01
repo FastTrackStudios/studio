@@ -31,6 +31,8 @@ pub struct Slot {
     pub name: String,
     /// The byte that lands in the middle of this slot.
     pub byte: u8,
+    /// The colour name its xy was read by (`magenta` for "pink / magenta").
+    pub colour: String,
     /// Approximate CIE xy. Nobody has measured these wheels; these are
     /// the textbook chromaticities of the named colours, which is good
     /// enough to pick the right slot for a preset and nothing more.
@@ -146,6 +148,7 @@ fn slots_of(ranges: &[Range]) -> Vec<Slot> {
                     .unwrap_or(name)
                     .to_owned(),
                 byte: range.centre(),
+                colour: name.to_owned(),
                 xy,
             })
         })

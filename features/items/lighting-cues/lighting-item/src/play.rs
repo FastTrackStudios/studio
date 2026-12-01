@@ -48,6 +48,51 @@ fn wrap(x: f64, period: f64) -> f64 {
     if r < 0.0 { r + period } else { r }
 }
 
+/// One clip's part in what the stage does at a moment, borrowed from the
+/// items it came through: what [`LightingItem::visit`] hands over, so a
+/// real-time caller sees every contribution without allocating.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContributionRef<'a> {
+    /// The clips it came through, outermost first.
+    pub path: &'a [ClipId],
+    pub lane: LaneId,
+    /// What plays; never `ClipContent::Item`.
+    pub content: &'a ClipContent,
+    /// Who it plays on: the innermost lane's target that's set.
+    pub target: Option<&'a Target>,
+    pub at: f64,
+    pub phase: f64,
+    pub level: f64,
+    pub blend: Blend,
+    pub priority: u8,
+}
+
+impl ContributionRef<'_> {
+    /// The same contribution, owned.
+    #[must_use]
+    pub fn to_owned(&self) -> Contribution {
+        Contribution {
+            path: self.path.to_vec(),
+            lane: self.lane,
+            content: self.content.clone(),
+            target: self.target.cloned(),
+            at: self.at,
+            phase: self.phase,
+            level: self.level,
+            blend: self.blend,
+            priority: self.priority,
+        }
+    }
+}
+
+/// How a nested item is found: `nested(id, f)` calls `f` with the item
+/// `id` names, or doesn't call it when there's none.
+pub type Nested<'n> = dyn Fn(ItemId, &mut dyn FnMut(&LightingItem)) + 'n;
+
+/// The longest path a contribution has: the item's own clip and one per
+/// nesting.
+const MAX_PATH: usize = MAX_NESTING + 2;
+
 impl LightingItem {
     /// What every clip playing at `beat` (beats from the start of the
     /// item's content) contributes, in stacking order: lower priority
@@ -56,7 +101,12 @@ impl LightingItem {
     /// looked up by `nested` and opened, at most [`MAX_NESTING`] deep.
     pub fn contributions_at(&self, beat: f64, nested: &dyn Fn(ItemId) -> Option<LightingItem>) -> Vec<Contribution> {
         let mut out = Vec::new();
-        self.collect(beat, nested, &Context::top(), &mut out);
+        let lookup = |id: ItemId, f: &mut dyn FnMut(&LightingItem)| {
+            if let Some(inner) = nested(id) {
+                f(&inner);
+            }
+        };
+        self.visit_at(beat, &lookup, &mut |c| out.push(c.to_owned()));
         out.sort_by_key(|c| c.priority);
         out
     }
@@ -66,60 +116,98 @@ impl LightingItem {
     /// at `position − offset` seconds, runs at its `rate`, and the item's
     /// mute and fades apply. Outside the item, nothing.
     pub fn contributions(&self, item: &Item, at: Seconds, tempo: &TempoMap, nested: &dyn Fn(ItemId) -> Option<LightingItem>) -> Vec<Contribution> {
+        let mut out = Vec::new();
+        let lookup = |id: ItemId, f: &mut dyn FnMut(&LightingItem)| {
+            if let Some(inner) = nested(id) {
+                f(&inner);
+            }
+        };
+        self.visit(item, at, tempo, &lookup, &mut |c| out.push(c.to_owned()));
+        out.sort_by_key(|c| c.priority);
+        out
+    }
+
+    /// [`contributions`](Self::contributions), handed to `f` one by one in
+    /// the order the clips are walked (lanes top to bottom, nested items
+    /// opened in place), **not** sorted by priority: a stable sort by
+    /// priority of what `f` sees is what `contributions` returns. Nothing
+    /// is allocated or cloned: what the live evaluator calls each frame.
+    pub fn visit(&self, item: &Item, at: Seconds, tempo: &TempoMap, nested: &Nested<'_>, f: &mut dyn FnMut(ContributionRef<'_>)) {
         let t = at.0 - item.position;
         if item.muted || t < 0.0 || t >= item.length {
-            return Vec::new();
+            return;
         }
         let origin = tempo.beats_at(Seconds(item.position - item.offset)).0;
         let beat = (tempo.beats_at(at).0 - origin) * item.rate;
         let level = envelope(t, item.length, item.fade_in.seconds, item.fade_out.seconds);
-        let mut out = self.contributions_at(beat, nested);
-        for c in &mut out {
-            c.level *= level;
-        }
-        out
+        self.visit_at(beat, nested, &mut |c| f(ContributionRef { level: c.level * level, ..c }));
     }
 
-    fn collect(&self, beat: f64, nested: &dyn Fn(ItemId) -> Option<LightingItem>, outer: &Context, out: &mut Vec<Contribution>) {
-        if outer.path.len() > MAX_NESTING {
+    /// Every clip at `beat` of the content, as [`visit`](Self::visit)
+    /// hands them over.
+    pub fn visit_at(&self, beat: f64, nested: &Nested<'_>, f: &mut dyn FnMut(ContributionRef<'_>)) {
+        self.walk(Some(beat), nested, &Context::top(), f);
+    }
+
+    /// Every clip that can contribute, at any time (muted lanes and clips
+    /// left out, nested items opened): each one's path, content and
+    /// target, as [`visit`](Self::visit) would hand it over when it plays.
+    /// What a player prepares ahead, once per clip.
+    pub fn leaves(&self, nested: &Nested<'_>, f: &mut dyn FnMut(ContributionRef<'_>)) {
+        self.walk(None, nested, &Context::top(), f);
+    }
+
+    /// The clips playing at `beat` (every clip when `None`), nested items
+    /// opened.
+    fn walk(&self, beat: Option<f64>, nested: &Nested<'_>, outer: &Context<'_>, f: &mut dyn FnMut(ContributionRef<'_>)) {
+        if outer.depth > MAX_NESTING {
             return;
         }
         for lane in self.lanes.iter().filter(|lane| !lane.muted) {
-            for clip in self.clips_on(lane.id).filter(|clip| !clip.muted && clip.start <= beat && beat < clip.end()) {
-                let t = beat - clip.start;
-                let level = outer.level * clip.intensity * envelope(t, clip.length, clip.fade_in, clip.fade_out);
-                let inner = self.content_length(clip, nested);
-                let mut at = clip.offset + t * clip.speed;
-                if clip.looped
-                    && let Some(period) = clip.loop_beats.or(inner).filter(|p| *p > 0.0)
-                {
-                    at = wrap(at, period);
-                }
-                let mut path = outer.path.clone();
-                path.push(clip.id);
-                let target = lane.target.clone().or_else(|| outer.target.clone());
+            let playing = |clip: &&Clip| !clip.muted && beat.is_none_or(|beat| clip.start <= beat && beat < clip.end());
+            for clip in self.clips_in_order(lane.id).filter(playing) {
+                let (at, level) = match beat {
+                    Some(beat) => {
+                        let t = beat - clip.start;
+                        let level = outer.level * clip.intensity * envelope(t, clip.length, clip.fade_in, clip.fade_out);
+                        let mut at = clip.offset + t * clip.speed;
+                        if clip.looped
+                            && let Some(period) = clip.loop_beats.or_else(|| self.content_length(clip, nested)).filter(|p| *p > 0.0)
+                        {
+                            at = wrap(at, period);
+                        }
+                        (Some(at), level)
+                    }
+                    None => (None, outer.level),
+                };
+                let mut path = outer.path;
+                path[outer.depth] = clip.id;
+                let depth = outer.depth + 1;
+                let target = lane.target.as_ref().or(outer.target);
                 match &clip.content {
                     ClipContent::Item { item } => {
-                        if outer.visited.contains(item) {
+                        if outer.visited[..outer.depth].contains(item) {
                             continue;
                         }
-                        let Some(inner_item) = nested(*item) else { continue };
-                        let mut visited = outer.visited.clone();
-                        visited.push(*item);
-                        let context = Context {
-                            path,
-                            level,
-                            target,
-                            visited,
-                        };
-                        inner_item.collect(at, nested, &context, out);
+                        let mut visited = outer.visited;
+                        visited[outer.depth] = *item;
+                        nested(*item, &mut |inner: &LightingItem| {
+                            let context = Context {
+                                path,
+                                depth,
+                                level,
+                                target,
+                                visited,
+                            };
+                            inner.walk(at, nested, &context, f);
+                        });
                     }
-                    content => out.push(Contribution {
-                        path,
+                    content => f(ContributionRef {
+                        path: &path[..depth],
                         lane: lane.id,
-                        content: content.clone(),
+                        content,
                         target,
-                        at,
+                        at: at.unwrap_or(0.0),
                         phase: clip.phase,
                         level,
                         blend: clip.blend,
@@ -130,29 +218,39 @@ impl LightingItem {
         }
     }
 
-    fn content_length(&self, clip: &Clip, nested: &dyn Fn(ItemId) -> Option<LightingItem>) -> Option<f64> {
+    fn content_length(&self, clip: &Clip, nested: &Nested<'_>) -> Option<f64> {
         match &clip.content {
-            ClipContent::Item { item } => nested(*item).map(|inner| inner.length()),
+            ClipContent::Item { item } => {
+                let mut length = None;
+                nested(*item, &mut |inner| length = Some(inner.length()));
+                length
+            }
             ClipContent::Effect { bars: Some(bars), .. } => Some(bars * 4.0),
             _ => None,
         }
     }
 }
 
-/// What an enclosing clip passes to a nested item's clips.
-#[derive(Default)]
-struct Context {
-    path: Vec<ClipId>,
+/// What an enclosing clip passes to a nested item's clips: on the stack,
+/// so walking allocates nothing.
+#[derive(Clone, Copy)]
+struct Context<'t> {
+    path: [ClipId; MAX_PATH],
+    /// How many of `path` (and `visited`) are in use.
+    depth: usize,
     level: f64,
-    target: Option<Target>,
-    visited: Vec<ItemId>,
+    target: Option<&'t Target>,
+    visited: [ItemId; MAX_PATH],
 }
 
-impl Context {
-    fn top() -> Context {
+impl Context<'_> {
+    fn top() -> Context<'static> {
         Context {
+            path: [ClipId(0); MAX_PATH],
+            depth: 0,
             level: 1.0,
-            ..Context::default()
+            target: None,
+            visited: [ItemId(0); MAX_PATH],
         }
     }
 }

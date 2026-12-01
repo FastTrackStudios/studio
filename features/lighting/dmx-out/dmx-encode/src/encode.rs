@@ -18,9 +18,10 @@
 use std::collections::{BTreeMap, HashMap};
 
 use fixture::{Attribute, ChanId, ChannelMap, ColorChannel};
-use light_colour::color::{ColorPreference, DEFAULT_QUALITY, Intent, Rgb, nearest_wheel_slot};
+use light_arena::{Alloc, List, Map};
+use light_colour::color::{ColorPreference, DEFAULT_QUALITY, Intent, Rgb, nearest_wheel_slot_of};
 
-use crate::profile::{FixtureEmitters, FixtureProfile};
+use crate::profile::FixtureProfile;
 use crate::table::{PatchTable, Patched};
 
 /// Channels in a universe.
@@ -77,8 +78,16 @@ fn encode_wide(range_deg: f32, value: f32) -> [u8; 2] {
 /// of six warm whites patched as one fixture lights all six for "white").
 #[must_use]
 pub fn encode_attribute(map: &ChannelMap, attr: &Attribute, value: f32) -> Vec<(u16, u8)> {
+    let mut out = Vec::new();
+    each_byte(map, attr, value, |offset, byte| out.push((offset, byte)));
+    out
+}
+
+/// [`encode_attribute`], each `(offset, byte)` handed to `put`: nothing
+/// allocated.
+pub fn each_byte(map: &ChannelMap, attr: &Attribute, value: f32, mut put: impl FnMut(u16, u8)) {
     let Some(offset) = map.offset_of(attr) else {
-        return Vec::new();
+        return;
     };
     let wide = match attr {
         Attribute::Pan => map.offset_of(&Attribute::PanFine).map(|f| (540.0, f)),
@@ -88,11 +97,14 @@ pub fn encode_attribute(map: &ChannelMap, attr: &Attribute, value: f32) -> Vec<(
     match wide {
         Some((range, fine)) => {
             let [coarse, low] = encode_wide(range, value);
-            vec![(offset, coarse), (fine, low)]
+            put(offset, coarse);
+            put(fine, low);
         }
         None => {
             let byte = encode_attribute_byte(map, attr, value);
-            map.channels.iter().filter(|(_, a)| a == attr).map(|(o, _)| (*o, byte)).collect()
+            for (o, _) in map.channels.iter().filter(|(_, a)| a == attr) {
+                put(*o, byte);
+            }
         }
     }
 }
@@ -152,8 +164,24 @@ pub fn encode_values(patch: &PatchTable, values: &HashMap<(ChanId, Attribute), f
 // r[impl playback.park] - parked DMX overlays the encoded frame
 #[must_use]
 pub fn encode(patch: &PatchTable, frame: &OutputFrame<'_>) -> Vec<(u16, u16, u8)> {
-    let mut bytes = Vec::with_capacity(frame.values.len());
-    let solved = solve_colors(patch, frame.values, frame.intents);
+    let values = Alloc::Global.collect_map(frame.values.iter().map(|(k, v)| (k.clone(), *v)));
+    let intents = Alloc::Global.collect_map(frame.intents.iter().map(|(k, v)| (*k, v.clone())));
+    encode_in(patch, &values, &intents, frame.parked_dmx, Alloc::Global).into_iter().collect()
+}
+
+/// [`encode`], in a frame's working memory (`light-arena`): what the
+/// real-time evaluator calls. Allocates nothing on an arena.
+#[must_use]
+pub fn encode_in<'a>(
+    patch: &PatchTable,
+    values: &Map<'_, (ChanId, Attribute), f32>,
+    intents: &Map<'_, ChanId, Intent>,
+    parked_dmx: &BTreeMap<(u16, u16), u8>,
+    alloc: Alloc<'a>,
+) -> List<'a, (u16, u16, u8)> {
+    let frame = Frame { values, intents, parked_dmx };
+    let mut bytes = alloc.list_with_capacity(frame.values.len() * 2);
+    let solved = solve_colors(patch, frame.values, frame.intents, alloc);
     let mut push = |fixture: &Patched, offset: u16, byte: u8| {
         // Every address this fixture drives, not just its first: four
         // house pars on one address are one fixture in the show and
@@ -175,7 +203,7 @@ pub fn encode(patch: &PatchTable, frame: &OutputFrame<'_>) -> Vec<(u16, u16, u8)
     // level over that, so each is as bright as it was asked to be.
     // r[impl playback.clamp-at-output]
     let own = |chan: ChanId| -> f32 { frame.values.get(&(chan, Attribute::Dimmer)).map_or(0.0, |d| d.clamp(0.0, 1.0)) };
-    let mut masters: HashMap<(u16, u16), f32> = HashMap::new();
+    let mut masters: Map<'_, (u16, u16), f32> = alloc.map();
     for (chan, attr) in frame.values.keys() {
         if *attr == Attribute::Dimmer
             && let Some(fixture) = patch.by_chan(*chan)
@@ -240,9 +268,7 @@ pub fn encode(patch: &PatchTable, frame: &OutputFrame<'_>) -> Vec<(u16, u16, u8)
         let Some(value) = scaled(*chan, fixture, attr, value) else {
             continue;
         };
-        for (offset, byte) in encode_attribute(&fixture.map, attr, value) {
-            push(fixture, offset, byte);
-        }
+        each_byte(&fixture.map, attr, value, |offset, byte| push(fixture, offset, byte));
     }
     for (chan, color) in &solved {
         let Some(fixture) = patch.by_chan(*chan) else {
@@ -253,9 +279,7 @@ pub fn encode(patch: &PatchTable, frame: &OutputFrame<'_>) -> Vec<(u16, u16, u8)
             let Some(value) = scaled(*chan, fixture, &attr, *emitter) else {
                 continue;
             };
-            for (offset, byte) in encode_attribute(&fixture.map, &attr, value) {
-                push(fixture, offset, byte);
-            }
+            each_byte(&fixture.map, &attr, value, |offset, byte| push(fixture, offset, byte));
         }
         if let Some(slot) = color.wheel
             && let Some(offset) = wheel_offset(&fixture.map)
@@ -269,9 +293,7 @@ pub fn encode(patch: &PatchTable, frame: &OutputFrame<'_>) -> Vec<(u16, u16, u8)
     for (chan, fixture) in patch.iter() {
         for attr in [Attribute::Pan, Attribute::Tilt] {
             if !frame.values.contains_key(&(chan, attr.clone())) {
-                for (offset, byte) in encode_attribute(&fixture.map, &attr, 0.0) {
-                    push(fixture, offset, byte);
-                }
+                each_byte(&fixture.map, &attr, 0.0, |offset, byte| push(fixture, offset, byte));
             }
         }
     }
@@ -287,6 +309,13 @@ pub fn encode(patch: &PatchTable, frame: &OutputFrame<'_>) -> Vec<(u16, u16, u8)
     bytes
 }
 
+/// One frame's inputs, borrowed.
+struct Frame<'f, 'm> {
+    values: &'f Map<'m, (ChanId, Attribute), f32>,
+    intents: &'f Map<'m, ChanId, Intent>,
+    parked_dmx: &'f BTreeMap<(u16, u16), u8>,
+}
+
 /// The offset of a map's colour wheel channel, whatever slot index the
 /// map spelled it with.
 fn wheel_offset(map: &ChannelMap) -> Option<u16> {
@@ -296,9 +325,9 @@ fn wheel_offset(map: &ChannelMap) -> Option<u16> {
 /// What one fixture's colour resolved to: emitter levels to write over
 /// its `ColorAdd` channels, and/or a wheel byte. `None` in a field means
 /// that channel group is not the solve's to write.
-#[derive(Debug, Default, PartialEq)]
-pub struct SolvedColor {
-    pub emitters: Option<Vec<(ColorChannel, f32)>>,
+#[derive(Debug, PartialEq)]
+pub struct SolvedColor<'a> {
+    pub emitters: Option<List<'a, (ColorChannel, f32)>>,
     pub wheel: Option<u8>,
 }
 
@@ -313,17 +342,22 @@ pub struct SolvedColor {
 // r[impl color.mix-or-wheel]
 // r[impl color.spaces] - an RGB intent is read in the fixture's declared space first
 // r[impl color.quality] - no preset reaches this point, so the fixture picks the default
-fn solve_colors(patch: &PatchTable, values: &HashMap<(ChanId, Attribute), f32>, intents: &HashMap<ChanId, Intent>) -> HashMap<ChanId, SolvedColor> {
-    let mut out = HashMap::new();
+fn solve_colors<'a>(
+    patch: &PatchTable,
+    values: &Map<'_, (ChanId, Attribute), f32>,
+    intents: &Map<'_, ChanId, Intent>,
+    alloc: Alloc<'a>,
+) -> Map<'a, ChanId, SolvedColor<'a>> {
+    let mut out = alloc.map();
     for (chan, intent) in intents {
         let Some(fixture) = patch.by_chan(*chan) else {
             continue;
         };
-        if let Some(color) = solve_intent(&fixture.profile, intent) {
+        if let Some(color) = solve_intent_in(&fixture.profile, intent, alloc) {
             out.insert(*chan, color);
         }
     }
-    let mut triples: HashMap<ChanId, [Option<f32>; 3]> = HashMap::new();
+    let mut triples: Map<'_, ChanId, [Option<f32>; 3]> = alloc.map();
     for ((chan, attr), &value) in values {
         if out.contains_key(chan) {
             continue;
@@ -345,10 +379,12 @@ fn solve_colors(patch: &PatchTable, values: &HashMap<(ChanId, Attribute), f32>, 
         let [Some(r), Some(g), Some(b)] = rgb else {
             continue;
         };
-        let Some(fixture) = patch.by_chan(chan) else {
+        if patch.by_chan(chan).is_none() {
             continue;
-        };
-        let Some(emitters) = FixtureEmitters::from_channel_map(&fixture.map) else {
+        }
+        // The emitters of the fixture's own (lamp-narrowed) map, made with
+        // the table.
+        let Some(emitters) = patch.emitters_of(chan) else {
             continue;
         };
         if !emitters.beyond_rgb() {
@@ -358,7 +394,7 @@ fn solve_colors(patch: &PatchTable, values: &HashMap<(ChanId, Attribute), f32>, 
         out.insert(
             chan,
             SolvedColor {
-                emitters: Some(emitters.solve(&intent, DEFAULT_QUALITY)),
+                emitters: Some(emitters.solve_in(&intent, DEFAULT_QUALITY, alloc)),
                 wheel: None,
             },
         );
@@ -373,24 +409,30 @@ fn solve_colors(patch: &PatchTable, values: &HashMap<(ChanId, Attribute), f32>, 
 // r[impl color.intent-to-output]
 // r[impl color.mix-or-wheel]
 #[must_use]
-pub fn solve_intent(profile: &FixtureProfile, intent: &Intent) -> Option<SolvedColor> {
+pub fn solve_intent(profile: &FixtureProfile, intent: &Intent) -> Option<SolvedColor<'static>> {
+    solve_intent_in(profile, intent, Alloc::Global)
+}
+
+/// [`solve_intent`] in a frame's working memory.
+#[must_use]
+pub fn solve_intent_in<'a>(profile: &FixtureProfile, intent: &Intent, alloc: Alloc<'a>) -> Option<SolvedColor<'a>> {
     let intent = profile.color_space.interpret(intent);
     let mix = profile.emitters.as_ref();
-    let wheel = (!profile.wheel.is_empty()).then(|| profile.wheel_slots());
+    let wheel = !profile.wheel.is_empty();
     match (profile.color_preference, mix, wheel) {
-        (ColorPreference::Mix, Some(emitters), _) | (ColorPreference::Wheel, Some(emitters), None) => Some(SolvedColor {
-            emitters: Some(emitters.solve(&intent, DEFAULT_QUALITY)),
+        (ColorPreference::Mix, Some(emitters), _) | (ColorPreference::Wheel, Some(emitters), false) => Some(SolvedColor {
+            emitters: Some(emitters.solve_in(&intent, DEFAULT_QUALITY, alloc)),
             wheel: None,
         }),
-        (_, mix, Some(slots)) => {
-            let slot = nearest_wheel_slot(&intent, &slots)?;
+        (_, mix, true) => {
+            let slot = nearest_wheel_slot_of(&intent, profile.wheel.iter().map(|s| (s.byte, &s.color)))?;
             let white = Intent::Rgb(Rgb::WHITE);
             Some(SolvedColor {
-                emitters: mix.map(|e| e.solve(&white, DEFAULT_QUALITY)),
+                emitters: mix.map(|e| e.solve_in(&white, DEFAULT_QUALITY, alloc)),
                 wheel: Some(slot),
             })
         }
-        (_, None, None) => None,
+        (_, None, false) => None,
     }
 }
 

@@ -1,12 +1,14 @@
-//! `process` never allocates or frees, counted on the thread that runs it,
-//! while another thread edits the item and the player follows it as fast
-//! as it can (each edit cooked and published). The playhead loops round
-//! every two seconds and stops now and then.
+//! `process`, with the lighting tick inline (so every frame is evaluated
+//! on the counted thread), never allocates or frees while another thread
+//! edits the item and the player follows it as fast as it can (each edit
+//! built and handed over) and four more threads spin on the CPU. The
+//! playhead loops round every two seconds and stops now and then. The loop
+//! runs until enough edits were made, counted, never timed.
 
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread,
 };
@@ -97,15 +99,10 @@ fn item(fade: f64) -> item::Item {
 
 #[test]
 fn processing_allocates_nothing_while_the_item_is_edited() {
-    let (controller, mut processor) = LightingItemPlayer::pair();
+    let (controller, mut processor) = LightingItemPlayer::offline();
     let source = LightingSource::default();
     source.set(stage(), &show());
-    let follower = Follower {
-        controller,
-        rate: RATE,
-        hz: 40,
-        source,
-    };
+    let follower = Follower::new(controller, RATE, 40, source);
     let mut rig = Rig::new(
         &processor,
         &Format {
@@ -118,8 +115,23 @@ fn processing_allocates_nothing_while_the_item_is_edited() {
     let (tempo, timebases) = (TempoMap::constant(120.0, TimeSignature::COMMON), Timebases::default());
     follower.follow(&[&item(1.0)], &Song { tempo: &tempo, timebases: &timebases });
     let done = Arc::new(AtomicBool::new(false));
+    let made = Arc::new(AtomicU32::new(0));
+    let spinners: Vec<_> = (0..4_u64)
+        .map(|i| {
+            let done = done.clone();
+            thread::spawn(move || {
+                let mut x = i + 1;
+                while !done.load(Ordering::Relaxed) {
+                    for _ in 0..10_000 {
+                        x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    }
+                    std::hint::black_box(x);
+                }
+            })
+        })
+        .collect();
     let editor = {
-        let done = done.clone();
+        let (done, made) = (done.clone(), made.clone());
         thread::spawn(move || {
             let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
             let timebases = Timebases::default();
@@ -127,6 +139,7 @@ fn processing_allocates_nothing_while_the_item_is_edited() {
             while !done.load(Ordering::Relaxed) {
                 let edited = item(f64::from(n % 4));
                 follower.follow(&[&edited], &Song { tempo: &tempo, timebases: &timebases });
+                made.fetch_add(1, Ordering::Relaxed);
                 n += 1;
             }
             n
@@ -135,7 +148,8 @@ fn processing_allocates_nothing_while_the_item_is_edited() {
     let sent = architect::rt::assert_no_alloc(|| {
         let mut block = Block::new(0, 256, RATE);
         let mut sent = 0_usize;
-        for n in 0..20_000_i64 {
+        let mut n = 0_i64;
+        while n < 20_000 || made.load(Ordering::Relaxed) < 200 {
             rig.clear_inputs(256);
             if let Some(input) = rig.input::<Timeline>(0) {
                 input.push(TimelineEvent {
@@ -149,10 +163,15 @@ fn processing_allocates_nothing_while_the_item_is_edited() {
             rig.run(&mut processor, &block);
             sent += rig.output::<Dmx>(0).map_or(0, |out| out.len());
             block = block.next();
+            n += 1;
         }
         sent
     });
     done.store(true, Ordering::Relaxed);
     let edits = editor.join().expect("the editor finished");
-    assert!(edits > 0 && sent > 0, "it sent {sent} DMX events while {edits} edits were cooked and published");
+    for spinner in spinners {
+        spinner.join().expect("a spinner finished");
+    }
+    println!("{sent} DMX events, no allocation, while {edits} edits were built and handed over");
+    assert!(edits >= 200 && sent > 0, "it sent {sent} DMX events while {edits} edits were built and handed over");
 }

@@ -382,6 +382,22 @@ pub trait DmxOut {
     fn status(&self) -> OutputStatus;
 }
 
+/// What anyone can ask the outputs without changing them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum OutputRead {
+    /// Every universe that goes out, how, and whether output is on
+    /// ([`DmxOut::outputs`]).
+    ListOutputs,
+    /// What each universe last did on the wire ([`DmxOut::status`]).
+    OutputStatus,
+}
+
+/// The JSON Schema of [`OutputRead`].
+pub fn read_schema() -> schemars::Schema {
+    schemars::schema_for!(OutputRead)
+}
+
 /// The JSON Schema of [`OutputAction`], for the command line's and MCP's lists.
 pub fn action_schema() -> schemars::Schema {
     schemars::schema_for!(OutputAction)

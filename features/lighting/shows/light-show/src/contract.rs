@@ -243,3 +243,92 @@ mod tests {
         assert!(effects > 0 && looks > 0 && carried > 0, "{effects} {looks} {carried}");
     }
 }
+
+/// A profile's playable part (and a venue's palettes) as the `show`
+/// contract carries it: each effect, bundle, look and trick, and each named
+/// colour, as its JSON; the palettes whole.
+#[must_use]
+pub fn library_to_contract(profile: &crate::profile::Profile, palettes: Option<&light_colour::Palettes>) -> show::Library {
+    show::Library {
+        name: profile.name.clone(),
+        effects: profile.effects.iter().map(|(name, recipe)| (name.clone(), json(recipe))).collect(),
+        bundles: profile.bundles.iter().map(|(name, bundle)| (name.clone(), json(bundle))).collect(),
+        looks: profile.looks.iter().map(|(name, look)| (name.clone(), json(look))).collect(),
+        tricks: profile.tricks.iter().map(|(name, tricks)| (name.clone(), json(tricks))).collect(),
+        beams: std::collections::BTreeMap::new(),
+        colours: profile.colors.iter().map(json).collect(),
+        palettes: palettes.map(json),
+    }
+}
+
+/// A library the contract carries, as the cue engine reads it: a profile
+/// holding its effects, bundles, looks, tricks and colours, and the
+/// venue's palettes (its colours, the profile's added where the venue has
+/// none of that name, when it carried no palettes).
+///
+/// # Errors
+/// An entry whose JSON doesn't read, named.
+pub fn library_from_contract(library: &show::Library) -> Result<(crate::profile::Profile, light_colour::Palettes), FromContractError> {
+    fn read<T: serde::de::DeserializeOwned>(name: &str, json: &Json) -> Result<T, FromContractError> {
+        serde_json::from_str(&json.0).map_err(|source| FromContractError { cue: name.to_string(), source })
+    }
+    fn each<T: serde::de::DeserializeOwned>(map: &std::collections::BTreeMap<String, Json>) -> Result<std::collections::BTreeMap<String, T>, FromContractError> {
+        map.iter().map(|(name, json)| Ok((name.clone(), read(name, json)?))).collect()
+    }
+    let mut profile = crate::profile::Profile {
+        name: library.name.clone(),
+        ..crate::profile::Profile::default()
+    };
+    profile.effects = each(&library.effects)?;
+    profile.bundles = each(&library.bundles)?;
+    profile.looks = each(&library.looks)?;
+    profile.tricks = each(&library.tricks)?;
+    profile.colors = library.colours.iter().map(|json| read("colour", json)).collect::<Result<_, _>>()?;
+    let palettes = match &library.palettes {
+        Some(json) => read("palettes", json)?,
+        None => light_colour::Palettes {
+            colors: profile.colors.clone(),
+            ..light_colour::Palettes::default()
+        },
+    };
+    Ok((profile, palettes))
+}
+
+/// The beam presets a library carries, as the cue engine reads them.
+///
+/// # Errors
+/// One whose JSON doesn't read, named.
+pub fn beams_from_contract(library: &show::Library) -> Result<std::collections::BTreeMap<String, crate::library::Beam>, FromContractError> {
+    library
+        .beams
+        .iter()
+        .map(|(name, json)| {
+            serde_json::from_str(&json.0)
+                .map(|beam| (name.clone(), beam))
+                .map_err(|source| FromContractError { cue: name.clone(), source })
+        })
+        .collect()
+}
+
+/// A venue's role bindings as the `patch` contract carries them.
+#[must_use]
+pub fn bindings_to_contract(venue: &crate::profile::VenueProfile) -> patch::Bindings {
+    patch::Bindings {
+        roles: venue.groups.clone(),
+        focus: venue.focus.clone(),
+        areas: venue.areas.clone(),
+        canvases: venue.canvases.clone(),
+    }
+}
+
+/// The patch's role bindings as the cue engine reads a venue's.
+#[must_use]
+pub fn bindings_from_contract(bindings: &patch::Bindings) -> crate::profile::VenueProfile {
+    crate::profile::VenueProfile {
+        groups: bindings.roles.clone(),
+        focus: bindings.focus.clone(),
+        areas: bindings.areas.clone(),
+        canvases: bindings.canvases.clone(),
+        ..crate::profile::VenueProfile::default()
+    }
+}

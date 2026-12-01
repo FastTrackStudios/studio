@@ -276,6 +276,62 @@ impl FixtureType {
     }
 }
 
+impl FixtureType {
+    /// This document resolved into the `fixture` contract's type (what a
+    /// project holds): every mode as its channel map and rest values, the
+    /// colour wheel (from the widest mode that has one), its names. The
+    /// prose, ranges and research notes stay in the document.
+    #[must_use]
+    pub fn resolved(&self) -> fixture::FixtureType {
+        let modes = self
+            .modes
+            .keys()
+            .map(|name| {
+                let (channels, _) = self.channel_map(name);
+                (name.clone(), fixture::Mode { channels, rest: self.rest_defaults(name) })
+            })
+            .filter(|(_, mode)| mode.channels.footprint > 0)
+            .collect();
+        let mut by_width: Vec<&String> = self.modes.keys().collect();
+        by_width.sort_by_key(|mode| core::cmp::Reverse(self.channel_map(mode).0.footprint));
+        let wheel = by_width
+            .into_iter()
+            .map(|mode| self.color_wheel(mode))
+            .find(|slots| !slots.is_empty())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|slot| fixture::WheelSlot {
+                colour: if named_is(&slot.name, &slot.colour) { String::new() } else { slot.colour.clone() },
+                name: slot.name,
+                value: slot.byte,
+            })
+            .collect();
+        fixture::FixtureType {
+            name: self.console_name.clone(),
+            manufacturer: self.manufacturer.clone(),
+            model: self.model.clone(),
+            aliases: self.console_aliases.clone(),
+            modes,
+            colour: fixture::ColourSystem {
+                emitters: Vec::new(),
+                wheel,
+            },
+            beam: fixture::Beam::default(),
+            movement: None,
+            confidence: match self.confidence {
+                Confidence::ManualFound => fixture::Confidence::ManualFound,
+                Confidence::ListingOnly => fixture::Confidence::ListingOnly,
+                Confidence::Guessed => fixture::Confidence::Guessed,
+            },
+        }
+    }
+}
+
+/// Whether a slot's own name reads as the colour it was read by.
+fn named_is(name: &str, colour: &str) -> bool {
+    wheel::named_colour(name) == wheel::named_colour(colour)
+}
+
 #[cfg(test)]
 mod hint_tests {
     use super::{FixtureType, mode_hint};
