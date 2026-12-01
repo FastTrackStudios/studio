@@ -2837,8 +2837,18 @@ impl Engine {
     /// colour was chosen by hand: one step, announced like any edit. How many
     /// tracks were recoloured.
     pub fn recolour_renamed(&self, before: &[(track::TrackId, String)]) -> Result<usize, project::ProjectError> {
+        self.recolour(before, false)
+    }
+
+    /// Every track with no colour coloured by its name (the template's
+    /// rules): what a project built from names alone (a fixture) is given.
+    pub fn colour_by_names(&self) -> Result<usize, project::ProjectError> {
+        self.recolour(&[], true)
+    }
+
+    fn recolour(&self, before: &[(track::TrackId, String)], new_too: bool) -> Result<usize, project::ProjectError> {
         let Ok(template) = self.golden.template() else { return Ok(0) };
-        let actions = colours::recolour(before, &self.project.state(), &template);
+        let actions = colours::recolour(before, &self.project.state(), &template, new_too);
         let count = actions.len();
         if count > 0 {
             self.project.execute_all(actions)?;

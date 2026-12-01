@@ -20,9 +20,10 @@ pub fn names(state: &ProjectState) -> Vec<(TrackId, String)> {
     state.tracks.all().iter().map(|track| (track.id, track.name.clone())).collect()
 }
 
-/// The colours tracks renamed since `before`, or new since then with no
-/// colour, take from `template`: one `set_color` each that changes something.
-pub fn recolour(before: &[(TrackId, String)], state: &ProjectState, template: &TrackTemplate) -> Vec<ProjectAction> {
+/// The colours tracks renamed since `before` take from `template` (and,
+/// with `new_too`, tracks new since then with no colour): one `set_color`
+/// each that changes something.
+pub fn recolour(before: &[(TrackId, String)], state: &ProjectState, template: &TrackTemplate, new_too: bool) -> Vec<ProjectAction> {
     state
         .tracks
         .all()
@@ -32,7 +33,7 @@ pub fn recolour(before: &[(TrackId, String)], state: &ProjectState, template: &T
             let Some((_, old)) = before.iter().find(|(id, _)| *id == track.id) else {
                 // New since: coloured by its name, unless it came with a colour.
                 let color = colour_of(template, &track.name);
-                return (now.is_none() && color.is_some()).then(|| ProjectAction::Mixer(MixerAction::SetColor { id: track.id, color }));
+                return (new_too && now.is_none() && color.is_some()).then(|| ProjectAction::Mixer(MixerAction::SetColor { id: track.id, color }));
             };
             if *old == track.name {
                 return None;
@@ -64,8 +65,8 @@ mod tests {
         let state = ProjectState::from_parts([Track::new(TrackId(1), "Track 1")], []);
         let before = names(&state);
         let renamed = state.apply(&ProjectAction::Track(TrackAction::RenameTrack { id: TrackId(1), name: "Kick".into() })).unwrap();
-        assert_eq!(recolour(&before, &renamed, &template), [ProjectAction::Mixer(MixerAction::SetColor { id: TrackId(1), color: Some(drums) })]);
-        assert!(recolour(&names(&renamed), &renamed, &template).is_empty(), "nothing renamed since: nothing to do");
+        assert_eq!(recolour(&before, &renamed, &template, false), [ProjectAction::Mixer(MixerAction::SetColor { id: TrackId(1), color: Some(drums) })]);
+        assert!(recolour(&names(&renamed), &renamed, &template, false).is_empty(), "nothing renamed since: nothing to do");
     }
 
     #[test]
@@ -73,7 +74,8 @@ mod tests {
         let template = template();
         let state = ProjectState::from_parts([Track::new(TrackId(1), "Snare"), Track::new(TrackId(2), "Track 2")], []);
         let snare = colour_of(&template, "Snare");
-        assert_eq!(recolour(&[], &state, &template), [ProjectAction::Mixer(MixerAction::SetColor { id: TrackId(1), color: snare })]);
+        assert_eq!(recolour(&[], &state, &template, true), [ProjectAction::Mixer(MixerAction::SetColor { id: TrackId(1), color: snare })]);
+        assert!(recolour(&[], &state, &template, false).is_empty(), "renames only: a session opened isn't recoloured");
     }
 
     #[test]
@@ -84,7 +86,7 @@ mod tests {
             .unwrap();
         let before = names(&state);
         let renamed = state.apply(&ProjectAction::Track(TrackAction::RenameTrack { id: TrackId(1), name: "Kick".into() })).unwrap();
-        assert!(recolour(&before, &renamed, &template).is_empty());
+        assert!(recolour(&before, &renamed, &template, false).is_empty());
         let _ = renamed.building_actions();
     }
 }
