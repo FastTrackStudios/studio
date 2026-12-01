@@ -225,6 +225,7 @@ recording = { path = "features/project/recording/recording" }
 render = { path = "features/project/render/render" }
 render-ahead = { path = "features/engine/render-ahead/render-ahead" }
 render-conformance = { path = "features/project/render/render-conformance" }
+render-engine = { path = "features/project/render/render-engine" }
 render-fake = { path = "features/project/render/render-fake" }
 reverb = { path = "features/dsp/reverb/reverb" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }

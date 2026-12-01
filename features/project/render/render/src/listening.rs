@@ -1134,6 +1134,11 @@ pub enum ListenError {
     Render(crate::RenderError),
     #[error("it failed: {why}")]
     Failed { why: String },
+    #[error("stopped part way: no file was left half written")]
+    Cancelled,
+    /// What this engine can't do yet, and what it waits on.
+    #[error("not yet: {why}")]
+    NotYet { why: String },
 }
 
 /// The engine's listening: renders only what's asked, offline, beside

@@ -13119,6 +13119,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "render-engine"
+version = "0.1.0"
+dependencies = [
+ "dsp-core",
+ "hound",
+ "jobs",
+ "jobs-fake",
+ "marker",
+ "render",
+ "render-conformance",
+ "rubato",
+ "tempfile",
+ "track",
+]
+
+[[package]]
 name = "render-fake"
 version = "0.1.0"
 dependencies = [
