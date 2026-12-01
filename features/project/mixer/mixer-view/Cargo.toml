@@ -25,6 +25,8 @@ theme.workspace = true
 audio-controls.workspace = true
 # The meters' scale (a strip's meter fields).
 level-scale.workspace = true
+# A strip painted by Frame into the window's scene, at its laid-out size.
+theme-widget.workspace = true
 dioxus.workspace = true
 lucide-dioxus.workspace = true
 tracing.workspace = true

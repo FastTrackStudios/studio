@@ -47,7 +47,7 @@ pub fn golden() -> Fixture {
     let project = project.apply_all(&actions).expect("the golden fixture's items are plain values the project takes");
     // Its lights: a made-up rig and show, played by a "Lights" track.
     let project = project.apply_all(&crate::lighting::lit(&project, SECONDS)).expect("the made-up rig and show are plain values the project takes");
-    Fixture { name: "golden", project, timeline }
+    Fixture { name: "golden", project, timeline, people: Vec::new() }
 }
 
 /// The instruments, each one file's worth of audio.
@@ -220,7 +220,7 @@ pub fn tempo_changes() -> Fixture {
         ProjectAction::SongChart(SongChartAction::SetChart { text: "Song - Studio\n120bpm 4/4 #Eb\n\nVS 4\nEb | Cm | Ab | Bb\n".into() }),
     ];
     let project = project.apply_all(&actions).expect("the tempo fixture's song is plain values the project takes");
-    Fixture { name: "tempo-changes", project, timeline }
+    Fixture { name: "tempo-changes", project, timeline, people: Vec::new() }
 }
 
 #[cfg(test)]
@@ -249,4 +249,47 @@ mod tests {
         assert_eq!(instrument_of("media/Vocal Verse take 2.wav"), Some("Vocal"));
         assert_eq!(audio("media/Kick Chorus.wav"), Some(kick), "every kick file is the kick");
     }
+}
+
+/// The golden session with two other people in it, each doing something,
+/// and a third gone quiet, all within the first bars (what the opening
+/// view shows): what a theme's presence pages draw (#1137).
+///
+/// - Sam has the second and third seconds selected in time, a razor area
+///   on Guitar R, the keys track selected, their edit cursor at 6.5 s and
+///   their pointer over Guitar L holding the razor.
+/// - Ana is copying the bass intro onto Guitar L (the copy on its way),
+///   her pointer where she holds it, her edit cursor at 8.6 s.
+/// - Carter has the snare's intro selected and has done nothing for two
+///   minutes.
+pub fn people() -> Fixture {
+    use crate::song::*;
+    use timeline::{Gesture, Range, RazorArea, Reshape, Spot, Tool};
+    use timeline_view_model::people::{Someone, initials};
+    let person = |key: &str, name: &str, hue: u16| Someone {
+        key: key.into(),
+        name: name.into(),
+        initials: initials(name),
+        role: "member".into(),
+        seat: "desktop".into(),
+        hue,
+        ..Someone::default()
+    };
+    let snare_intro = golden().project.items.all().iter().find(|item| item.track == SNARE).map(|item| item.id).expect("the snare's intro");
+    let mut sam = person("2-2", "Sam Lee", 222);
+    sam.presence.edit_cursor = 6.5;
+    sam.presence.time_selection = Some(Range { start: 1.0, end: 3.0 });
+    sam.presence.razor = vec![RazorArea { track: GUITAR_R, range: Range { start: 4.0, end: 6.0 } }];
+    sam.presence.tracks = vec![KEYS];
+    sam.pointer = Some((Spot { seconds: 5.0, track: Some(GUITAR_L), down: 0.3 }, Tool::Razor));
+    let mut ana = person("3-3", "Ana Ruiz", 84);
+    ana.presence.edit_cursor = 8.6;
+    ana.presence.items = vec![BASS_INTRO];
+    ana.pointer = Some((Spot { seconds: 2.5, track: Some(GUITAR_L), down: 0.6 }, Tool::Move));
+    ana.gesture = Some(Gesture::Item { item: BASS_INTRO, how: Reshape::Copy, track: GUITAR_L, start: 0.5, end: 8.5, fade_in: 0.0, fade_out: 0.0 });
+    let mut carter = person("4-4", "Carter", 307);
+    carter.presence.edit_cursor = 7.5;
+    carter.presence.items = vec![snare_intro];
+    carter.idle_seconds = 120.0;
+    Fixture { name: "people", people: vec![sam, ana, carter], ..golden() }
 }

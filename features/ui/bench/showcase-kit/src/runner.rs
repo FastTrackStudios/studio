@@ -10,7 +10,7 @@
 
 use crate::chrome::Caption;
 use crate::film::{self, Arrange};
-use crate::headless::{At, Headless, Picture};
+use headless_window::{At, Headless, Picture};
 use crate::point::{Missing, Vocabulary};
 use crate::script::{Does, Planned, Script, ScriptError, Target};
 

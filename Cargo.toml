@@ -145,6 +145,7 @@ graph-fake = { path = "features/engine/graph/graph-fake" }
 group = { path = "features/project/groups/group" }
 guide = { path = "features/items/midi/guide" }
 guide-instrument = { path = "features/items/midi/guide-instrument" }
+headless-window = { path = "features/ui/bench/headless-window" }
 history = { path = "features/project/history/history" }
 history-conformance = { path = "features/project/history/history-conformance" }
 history-fake = { path = "features/project/history/history-fake" }
@@ -301,6 +302,7 @@ session-fake = { path = "features/session/session/session-fake" }
 session-history = { path = "features/project/document/session-history" }
 session-host = { path = "features/session/session/session-host" }
 session-link = { path = "features/session/sync/session-link" }
+session-people = { path = "features/session/session/session-people" }
 session-text = { path = "features/project/document/session-text" }
 set-performance = { path = "features/setlists/performing/set-performance" }
 set-playback = { path = "features/engine/set-playback/set-playback" }
@@ -363,6 +365,7 @@ tempo-detect = { path = "features/project/tempo/tempo-detect" }
 tempo-map = { path = "features/project/tempo/tempo-map" }
 test-plugins = { path = "features/engine/plugin-hosting/test-plugins" }
 theme = { path = "features/ui/kit/theme" }
+theme-widget = { path = "features/ui/kit/theme-widget" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
 timebase = { path = "features/project/tempo/timebase" }
@@ -372,6 +375,9 @@ timeline-editing = { path = "features/ui/kit/timeline-editing" }
 timeline-state = { path = "features/project/transport/timeline-state" }
 timeline-view = { path = "features/project/timeline/timeline-view" }
 timeline-view-model = { path = "features/project/timeline/timeline-view-model" }
+tool = { path = "features/ui/tools/tool" }
+tool-conformance = { path = "features/ui/tools/tool-conformance" }
+tool-host = { path = "features/ui/tools/tool-host" }
 track = { path = "features/project/tracks/track" }
 track-colours = { path = "features/project/track-templates/track-colours" }
 track-conformance = { path = "features/project/tracks/track-conformance" }

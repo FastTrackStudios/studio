@@ -350,15 +350,26 @@ fn pressable(geometry: &geometry::Geometry) -> Vec<Anchor> {
     PRESSABLE.iter().flat_map(|kind| geometry.of_kind(kind).cloned()).collect()
 }
 
-/// The paper (`notation.paper`) with the engraving in its slot; a white
-/// sheet when no pack draws the paper.
+/// The paper (`notation.paper`) with the engraving over its slot
+/// `engraving`; a white sheet when no pack draws the paper. The slot is
+/// painted onto the page's canvas by its owner; until the engraver paints
+/// through a canvas (#1139), its page is placed over the slot's box.
 fn paper(look: &Look, sheet: &engraving::Page) -> String {
-    let drawn = look.pages.draw("notation.paper", (sheet.width, sheet.height), &Values::new(), "paper", look.chrome.text, &mut |slot, at| {
-        if slot == "engraving" { placed(&sheet.svg, at.x0, at.y0, at.width(), at.height()) } else { String::new() }
-    });
+    let drawn = look.pages.draw("notation.paper", (sheet.width, sheet.height), &Values::new(), "paper", look.chrome.text, &mut |_, _| {});
     match drawn {
-        Some(drawn) if drawn.slots.iter().any(|(name, _)| name == "engraving") => drawn.svg,
-        _ => format!("<div style=\"background:#ffffff; width:{}px; height:{}px;\">{}</div>", sheet.width, sheet.height, sheet.svg),
+        Some(drawn) => match drawn.slots.iter().find(|(name, _)| name == "engraving") {
+            Some((_, at)) => format!(
+                "<div style=\"position:relative; width:{w}px; height:{h}px;\"><div style=\"position:absolute; inset:0;\">{paper}</div><div style=\"position:absolute; left:{x}px; top:{y}px;\">{music}</div></div>",
+                w = sheet.width,
+                h = sheet.height,
+                paper = drawn.svg,
+                x = at.x0,
+                y = at.y0,
+                music = placed(&sheet.svg, 0.0, 0.0, at.width(), at.height()),
+            ),
+            None => drawn.svg,
+        },
+        None => format!("<div style=\"background:#ffffff; width:{}px; height:{}px;\">{}</div>", sheet.width, sheet.height, sheet.svg),
     }
 }
 
@@ -383,7 +394,7 @@ fn placed(svg: &str, x: f64, y: f64, width: f64, height: f64) -> String {
 
 /// A page of the look over `rect` (the pointer passing through).
 fn overlay(look: &Look, role: &str, rect: Rect, values: &Values, key: &str) -> Element {
-    let Some(drawn) = look.pages.draw(role, (rect.w, rect.h), values, key, look.chrome.text, &mut |_, _| String::new()) else {
+    let Some(drawn) = look.pages.draw(role, (rect.w, rect.h), values, key, look.chrome.text, &mut |_, _| {}) else {
         return rsx! {};
     };
     rsx! {
@@ -399,7 +410,7 @@ fn overlay(look: &Look, role: &str, rect: Rect, values: &Values, key: &str) -> E
 /// The status line (`notation.status`): where the selection is, what is
 /// being typed, or why an edit was refused.
 fn status_line(look: &Look, text: &str) -> Element {
-    let drawn = look.pages.draw("notation.status", (1600.0, STATUS_H), &Values::new().text("status.text", text), "status", look.chrome.text, &mut |_, _| String::new());
+    let drawn = look.pages.draw("notation.status", (1600.0, STATUS_H), &Values::new().text("status.text", text), "status", look.chrome.text, &mut |_, _| {});
     rsx! {
         div {
             "data-notation-status": "{text}",

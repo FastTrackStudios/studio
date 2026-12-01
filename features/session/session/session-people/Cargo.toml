@@ -1,0 +1,15 @@
+[package]
+name = "session-people"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The people of a session as the arrangement draws them"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+session.workspace = true
+timeline.workspace = true
+timeline-view-model.workspace = true

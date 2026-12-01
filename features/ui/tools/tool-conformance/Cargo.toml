@@ -1,0 +1,13 @@
+[package]
+name = "tool-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The tool contract's promises, as tests any tool runs"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+tool.workspace = true

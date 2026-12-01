@@ -15,9 +15,9 @@ use showcase_kit::{
     chrome::{self, Look},
     film,
     gallery::{Gallery, Shot},
-    headless::{Headless, Picture},
-    point::{Tree, Vocabulary},
+    point::Vocabulary,
 };
+use headless_window::{Headless, Picture, Tree};
 use view_fixtures::Desk;
 use view_shell::{Host, Shell, View};
 

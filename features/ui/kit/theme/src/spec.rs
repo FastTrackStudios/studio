@@ -427,6 +427,48 @@ const fn component(name: &'static str, doc: &'static str) -> Part {
     Part { name, kind: PartKind::Component, family: false, doc, fields: &[], targets: &[], slots: &[] }
 }
 
+/// Who a presence page is about: every presence page binds these.
+const PERSON: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following",
+];
+
+/// A selection someone has made, or is making.
+const SELECTION: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "gesture.drawing",
+];
+
+/// Someone's pointer.
+const POINTER: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "pointer.tool", "pointer.track",
+];
+
+/// Someone's pointer in the MIDI editor.
+const EDITOR_POINTER: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "pointer.row",
+];
+
+/// An item someone has selected.
+const SELECTED_ITEM: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "item.name", "item.color",
+];
+
+/// A track someone has selected.
+const SELECTED_TRACK: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "track.name",
+];
+
+/// An item on its way.
+const GHOST: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "gesture.how", "item.name", "item.color", "item.fade_in", "item.fade_out",
+];
+
 /// What a mixer strip binds.
 const MCP_STRIP: &[&str] = &[
     "track.name", "track.label", "track.label_size", "track.number", "track.color", "track.has_color", "track.selected", "track.folder",
@@ -456,7 +498,7 @@ const LANE: &[&str] = &["track.color", "track.has_color", "track.selected", "tra
 /// What an item binds, whatever its kind.
 const ITEM: &[&str] = &[
     "item.name", "item.labelled", "item.color", "item.selected", "item.muted", "item.locked", "item.offline", "item.fade_in", "item.fade_out",
-    "item.handles", "item.other", "item.other_color", "item.loops", "item.loop_x", "item.takes", "item.take",
+    "item.handles", "item.loops", "item.loop_x", "item.takes", "item.take",
 ];
 
 /// Where an item is pointed at (a press is the view model's to decide, by
@@ -518,12 +560,18 @@ pub const PARTS: &[Part] = &[
     drawn("band.signature", "a meter change on the tempo band", &["mark.text", "mark.typing"], &[], &[]),
     drawn("band.key", "a key change on the key band", &["mark.text", "mark.typing"], &[], &[]),
     drawn("band.chord", "a chord on the chord band", &["mark.text", "mark.typing"], &[], &[]),
-    drawn("selection.time", "this person's time selection, over every lane", &[], &[], &[]),
-    drawn("razor", "a razor area on a track", &[], &[], &[]),
-    drawn("marquee", "a marquee being dragged", &[], &[], &[]),
+    // Presence: what each person here is doing, this person's own with
+    // `person.is_me`. Every page carries the person (PERSON), so a theme
+    // decides how collaboration looks.
+    drawn("selection.time", "someone's time selection, over every lane (being dragged: gesture.drawing)", SELECTION, &[], &[]),
+    drawn("razor", "one of someone's razor areas on a track (being drawn or moved: gesture.drawing)", SELECTION, &[], &[]),
+    drawn("marquee", "a marquee someone is dragging", PERSON, &[], &[]),
     drawn("cursor.play", "the play cursor, 1 wide, the lanes' height", &[], &[], &[]),
-    drawn("cursor.edit", "the edit cursor, 1 wide, the lanes' height", &[], &[], &[]),
-    drawn("cursor.other", "someone else's pointer over the lanes", &["person.name", "person.color"], &[], &[]),
+    drawn("cursor.edit", "someone's edit cursor, 1 wide, the lanes' height", PERSON, &[], &[]),
+    drawn("cursor.other", "someone else's pointer over the lanes, the tool it holds, the track it's over", POINTER, &[], &[]),
+    drawn("selection.item", "over an item someone has selected", SELECTED_ITEM, &[], &[]),
+    drawn("selection.track", "along the lane of a track someone has selected", SELECTED_TRACK, &[], &[]),
+    drawn("drag.ghost", "where an item someone is dragging would land (moved, copied, trimmed, faded, slipped, or a swipe on a take lane)", GHOST, &[], &[]),
     drawn("toolbar", "the bar over the arrangement", &[], &[], &[]),
     drawn("toolbar.button", "a tool bar button", &["button.label", "button.on", "button.hover", "button.enabled", "button.tint", "button.has_tint"], &[], &[]),
     drawn("browser.head", "a browser's name in the tool bar (Media, Templates)", &["band.label"], &[], &[]),
@@ -532,13 +580,14 @@ pub const PARTS: &[Part] = &[
     // The engraver fills the paper's slot; the boxes the rest are placed on
     // are the engraver's published geometry (a bar, a beat).
     drawn("notation.paper", "one engraved page: the paper around the music, which the engraver draws in its slot", &[], &[], &["engraving"]),
-    drawn("notation.selection", "a bar selected on the engraved page, this person's or someone else's", &["person.is_me", "person.name", "person.color"], &[], &[]),
+    drawn("notation.selection", "a bar selected on the engraved page, this person's or someone else's", PERSON, &[], &[]),
     drawn("notation.caret", "where the next chord or note goes on the engraved page, the staff's height", &["typing"], &[], &[]),
     drawn("notation.typing", "a chord symbol being typed, over its beat", &["typed"], &[], &[]),
     drawn("notation.playing", "the bar playing on the engraved page (a Music Stand following the song)", &[], &[], &[]),
     drawn("notation.status", "the engraved page's status line: where the selection is, what is typed, why an edit was refused", &["status.text"], &[], &[]),
     // ── the MIDI editor ───────────────────────────────────────────────
     page("editor.bar", "the tool bar"),
+    drawn("editor.pointer", "someone else's pointer in the MIDI editor: a line down the notes at its time, its chip at the row it's over (pointer.row, -1 over none)", EDITOR_POINTER, &[], &[]),
     page("editor.button", "a tool bar button"),
     page("editor.keys", "the keyboard"),
     page("editor.key", "one key"),
@@ -681,8 +730,6 @@ pub const FIELDS: &[Field] = &[
     field("item.fade_in"),
     field("item.fade_out"),
     field("item.handles"),
-    field("item.other"),
-    field("item.other_color"),
     field("item.loops"),
     field("item.loop_x"),
     field("item.takes"),
@@ -703,7 +750,18 @@ pub const FIELDS: &[Field] = &[
     field("mark.typing"),
     field("person.name"),
     field("person.color"),
+    field("person.initials"),
+    field("person.role"),
+    field("person.seat"),
     field("person.is_me"),
+    field("person.active"),
+    field("person.idle"),
+    field("person.following"),
+    field("pointer.tool"),
+    field("pointer.track"),
+    field("pointer.row"),
+    field("gesture.drawing"),
+    field("gesture.how"),
     field("typing"),
     field("typed"),
     field("status.text"),
@@ -825,6 +883,17 @@ mod tests {
                 for n in list {
                     assert!(seen.insert(n), "{} lists {n} twice", p.name);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn every_presence_page_carries_the_whole_person() {
+        let presence: Vec<&Part> = PARTS.iter().filter(|p| p.fields.contains(&"person.name")).collect();
+        assert!(presence.len() >= 8, "the arrangement's presence pages: {:?}", presence.iter().map(|p| p.name).collect::<Vec<_>>());
+        for p in presence {
+            for f in PERSON {
+                assert!(p.fields.contains(f), "{} is presence but doesn't bind {f}", p.name);
             }
         }
     }

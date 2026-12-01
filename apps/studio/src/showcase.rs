@@ -14,9 +14,9 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 use actions::{Action, Request};
 use dioxus::prelude::*;
 use session::{Author, DeviceId, DeviceKind, PersonId, Role};
+use headless_window::Headless;
 use showcase_kit::{
     chrome::{self, Caption, Framed, Look},
-    headless::Headless,
     point::Vocabulary,
     runner::{Room, Window},
     script::Client,

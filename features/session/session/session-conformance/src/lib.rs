@@ -103,7 +103,8 @@ pub fn presence_goes_in_and_out_with_its_device<R: Rig>(mut rig: R) {
         pointer: Some(Pointer {
             seconds: 12.5,
             track: None,
-            tool: session::Tool::Razor,
+            tool: timeline::Tool::Razor,
+            down: 0.5,
         }),
         ..Presence::default()
     };

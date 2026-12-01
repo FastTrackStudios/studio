@@ -44,7 +44,7 @@ fn filmed(stills: Vec<Still>) -> (runner::Run, ShowRoom) {
 
 #[test]
 fn three_people_run_a_script_and_see_the_same_project() {
-    let strip = |name: &str, seconds: f64| Still { name: name.into(), client: 2, seconds, element: Some("the strip of track Bass".into()) };
+    let strip = |name: &str, seconds: f64| Still { name: name.into(), client: 2, seconds, element: Some("the fader of track Bass".into()) };
     let (run, room) = filmed(vec![strip("before", 0.0), strip("after", 1.9)]);
     for report in &run.reports {
         assert!(matches!(report.outcome, Outcome::Done(ref changed) if changed.contains(&"document")), "step {} ({}): {:?}", report.step.index, report.step.says, report.outcome);
@@ -55,10 +55,12 @@ fn three_people_run_a_script_and_see_the_same_project() {
     assert_eq!(projects[0], room.engine.project.state(), "and the engine has the same project");
     let bass = projects[0].tracks.all().iter().find(|t| t.name == "Bass").expect("a bass track").id;
     assert!(projects[0].mixer.strip(bass).gain > 1.0, "Sam's fader drag raised the bass for everyone");
-    // The bass strip in Sam's window looks different after the drag.
-    let still = |name: &str| run.stills.iter().find(|(n, _)| n == name).and_then(|(_, p)| p.clone().ok()).expect("the strip's still");
+    // The bass fader in Sam's window looks different after the drag (its
+    // box, not the strip's: a strip as short as a docked mixer's has a
+    // short fader, and +11 dB moves its cap a few pixels).
+    let still = |name: &str| run.stills.iter().find(|(n, _)| n == name).and_then(|(_, p)| p.clone().ok()).expect("the fader's still");
     let moved = diff::changed_share(&still("before"), &still("after"));
-    assert!(moved > 0.005, "the fader moved on screen: {:.3}% of the strip changed", moved * 100.0);
+    assert!(moved > 0.005, "the fader moved on screen: {:.3}% of its box changed", moved * 100.0);
 }
 
 #[test]
@@ -90,6 +92,16 @@ fn the_shipped_scripts_run_to_their_end() {
         assert_eq!(run.reports.len(), script.steps.len(), "{name}: every step was tried");
         let projects = room.projects();
         assert!(projects.windows(2).all(|pair| pair[0] == pair[1]), "{name}: everyone converged");
+        if name == "three-clients" {
+            // Each sees the others' marks as theirs (#1137): Sam's razor area
+            // in Cody's window and Ana's, Cody's time selection in Sam's.
+            use showcase_kit::runner::Window as _;
+            let tree = |n: usize, room: &mut ShowRoom| room.windows[n].screen().tree().snapshot();
+            for n in [0, 1] {
+                assert!(tree(n, &mut room).contains("data-presence=razor data-person=Sam data-track-name=Overheads"), "{name}: Sam's razor area in window {n}");
+            }
+            assert!(tree(2, &mut room).contains("data-presence=time data-person=Cody"), "{name}: Cody's time selection in Sam's window");
+        }
     }
 }
 

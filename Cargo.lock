@@ -7255,6 +7255,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "headless-window"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "anyrender_vello_cpu",
+ "blitz-dom",
+ "blitz-html",
+ "blitz-paint",
+ "blitz-traits",
+ "dioxus",
+ "dioxus-native-dom",
+ "fontique 0.12.0",
+ "png 0.17.16",
+]
+
+[[package]]
 name = "heapless"
 version = "0.7.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9869,6 +9885,7 @@ dependencies = [
  "dioxus",
  "facet",
  "facet-styx",
+ "headless-window",
  "item",
  "midi-item",
  "project",
@@ -9877,6 +9894,7 @@ dependencies = [
  "spelling",
  "strip-art",
  "tempo-map",
+ "theme",
  "time 0.1.0",
  "timebase",
  "timeline-view-model",
@@ -10136,6 +10154,7 @@ dependencies = [
  "project",
  "strip-art",
  "theme",
+ "theme-widget",
  "timeline",
  "tracing",
  "track",
@@ -15058,6 +15077,7 @@ dependencies = [
  "carrier",
  "session",
  "sync",
+ "timeline",
 ]
 
 [[package]]
@@ -15110,6 +15130,7 @@ dependencies = [
  "session-link",
  "sync",
  "sync-fake",
+ "timeline",
  "tracing",
 ]
 
@@ -15123,6 +15144,15 @@ dependencies = [
  "session",
  "sync",
  "tracing",
+]
+
+[[package]]
+name = "session-people"
+version = "0.1.0"
+dependencies = [
+ "session",
+ "timeline",
+ "timeline-view-model",
 ]
 
 [[package]]
@@ -15408,6 +15438,7 @@ dependencies = [
  "dioxus",
  "facet",
  "facet-styx",
+ "headless-window",
  "key-profiles",
  "lighting-item",
  "lighting-item-view",
@@ -15443,6 +15474,7 @@ dependencies = [
  "facet-styx",
  "fontique 0.12.0",
  "gif 0.14.2",
+ "headless-window",
  "png 0.17.16",
  "theme",
  "thiserror 2.0.21",
@@ -15607,6 +15639,7 @@ dependencies = [
  "face",
  "face-form",
  "gate",
+ "headless-window",
  "limiter",
  "mic-modeling",
  "mic-modeling-view",
@@ -16347,6 +16380,7 @@ dependencies = [
  "fontique 0.12.0",
  "fts-theme",
  "futures-timer",
+ "headless-window",
  "hound",
  "item",
  "key-bindings",
@@ -16369,6 +16403,7 @@ dependencies = [
  "serde_json",
  "session",
  "session-link",
+ "session-people",
  "setlist",
  "show",
  "showcase-kit",
@@ -17596,6 +17631,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "theme-widget"
+version = "0.1.0"
+dependencies = [
+ "anyrender",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "fontique 0.12.0",
+ "frame",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "theme",
+]
+
+[[package]]
 name = "thin-slice"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17773,6 +17823,7 @@ dependencies = [
  "curve",
  "dioxus",
  "dioxus-ssr",
+ "headless-window",
  "item",
  "kurbo 0.13.1",
  "level-scale",
@@ -17781,10 +17832,12 @@ dependencies = [
  "mixer",
  "mixer-store",
  "mixer-view-model",
+ "peniko 0.6.1",
  "project",
  "theme",
  "timeline",
  "timeline-view-model",
+ "tool",
  "tracing",
  "track",
  "transport",
@@ -18163,6 +18216,31 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
+]
+
+[[package]]
+name = "tool"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+]
+
+[[package]]
+name = "tool-conformance"
+version = "0.1.0"
+dependencies = [
+ "tool",
+]
+
+[[package]]
+name = "tool-host"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "theme",
+ "tool",
+ "tool-conformance",
 ]
 
 [[package]]
@@ -19548,6 +19626,7 @@ name = "video-view"
 version = "0.1.0"
 dependencies = [
  "dioxus",
+ "headless-window",
  "png 0.17.16",
  "timeline-view-model",
  "transport",
@@ -19584,6 +19663,7 @@ dependencies = [
  "project",
  "session",
  "session-link",
+ "session-people",
  "studio-assembly",
  "sync",
  "telemetry",
@@ -19673,19 +19753,12 @@ dependencies = [
 name = "view-test"
 version = "0.1.0"
 dependencies = [
- "anyrender",
- "anyrender_vello_cpu",
- "blitz-dom",
- "blitz-html",
- "blitz-paint",
  "blitz-traits",
  "comping",
  "dioxus",
- "dioxus-native-dom",
- "fontique 0.12.0",
+ "headless-window",
  "item",
  "media",
- "png 0.17.16",
  "project",
  "theme",
  "timeline",

@@ -38,10 +38,13 @@ use dock_model::screenset::{FormClass, Screenset, Screensets};
 use mixer_view::MixerPanel;
 use progress_view::ProgressBar;
 use project::ProjectState;
-use session::{Author, Device, Pointer, Presence, Tool};
+use session::{Author, Device, Pointer, Presence};
+use timeline::Tool;
 use timeline::Timeline;
 use timeline_view::ArrangementView;
 use timeline_view_model::Edit;
+use session_people as people;
+use timeline_view_model::people::Someone;
 use transport::{Transport, TransportAction, TransportState};
 use transport_bar::TransportControlBar;
 
@@ -92,10 +95,12 @@ pub struct Renders {
     pub mixer: Cell<u32>,
     pub transport: Cell<u32>,
     pub pointer: Cell<u32>,
-    pub others: Cell<u32>,
     pub midi_editor: Cell<u32>,
     /// The progress bar's parts, counted by the bar itself.
     pub progress: Rc<progress_view::Renders>,
+    /// The arrangement's own leaves (others' pointers, everyone's
+    /// selections, waveforms), counted by the view.
+    pub lanes: Rc<timeline_view::Renders>,
 }
 
 impl Renders {
@@ -111,7 +116,8 @@ impl Renders {
             ("mixer", self.mixer.get()),
             ("transport", self.transport.get()),
             ("pointer", self.pointer.get()),
-            ("others", self.others.get()),
+            ("others", self.lanes.pointers.get()),
+            ("selections", self.lanes.selections.get()),
             ("midi editor", self.midi_editor.get()),
         ];
         window.into_iter().chain(self.progress.all()).collect()
@@ -139,6 +145,12 @@ pub struct Screen {
     /// Everyone else's presence: what's drawn of them, not when they
     /// were last heard from, so a heartbeat with nothing new draws nothing.
     pub others: Signal<Vec<(Author, Presence)>>,
+    /// Everyone else as the arrangement draws them (`people`), and this
+    /// person.
+    pub people: Signal<Vec<Someone>>,
+    pub me: Signal<Someone>,
+    /// When each of the others last changed what they're doing.
+    seen: Rc<RefCell<people::Seen>>,
     pub pointer: Signal<Option<Pointer>>,
     pub playhead: Signal<f32>,
     pub transport: Signal<Shown>,
@@ -220,15 +232,20 @@ fn opening_look(platform: &Platform) -> std::sync::Arc<theme::Look> {
 
 impl Screen {
     fn new(platform: Platform) -> Screen {
-        let (project, timeline, others) = {
-            let studio = platform.studio.borrow();
-            (studio.project(), studio.timeline().clone(), drawn(&studio.others()))
-        };
         let now = (platform.now_ms)();
+        let seen = Rc::new(RefCell::new(people::Seen::default()));
+        let (project, timeline, others, everyone, me) = {
+            let studio = platform.studio.borrow();
+            let (session, author) = (studio.session(), studio.who().author);
+            (studio.project(), studio.timeline().clone(), drawn(&studio.others()), people::others(&session, author, now, &mut seen.borrow_mut()), people::me(&session, author))
+        };
         Screen {
             project: Signal::new(project),
             timeline: Signal::new(timeline),
             others: Signal::new(others),
+            people: Signal::new(everyone),
+            me: Signal::new(me),
+            seen,
             pointer: Signal::new(None),
             playhead: Signal::new(0.0),
             transport: Signal::new(Shown {
@@ -439,10 +456,25 @@ impl Screen {
     /// After anything that may have changed the Studio: update what's
     /// drawn from it, and only the parts that really changed.
     pub fn redraw(&self) {
-        let (project, timeline, others) = {
+        let now = (self.platform.now_ms)();
+        let (project, timeline, others, everyone, me) = {
             let studio = self.platform.studio.borrow();
-            (studio.project(), studio.timeline().clone(), drawn(&studio.others()))
+            let (session, author) = (studio.session(), studio.who().author);
+            (
+                studio.project(),
+                studio.timeline().clone(),
+                drawn(&studio.others()),
+                people::others(&session, author, now, &mut self.seen.borrow_mut()),
+                people::me(&session, author),
+            )
         };
+        let (mut people_signal, mut me_signal) = (self.people, self.me);
+        if *people_signal.peek() != everyone {
+            people_signal.set(everyone);
+        }
+        if *me_signal.peek() != me {
+            me_signal.set(me);
+        }
         let (mut project_signal, mut timeline_signal, mut others_signal) = (self.project, self.timeline, self.others);
         if *project_signal.peek() != project {
             project_signal.set(project);
@@ -759,6 +791,7 @@ impl Screen {
             seconds,
             track: Some(item.track),
             tool: Tool::Pointer,
+            down: 0.5,
         }));
     }
 
@@ -826,7 +859,14 @@ impl Screen {
             seconds: at.seconds,
             track: at.track,
             tool: Tool::Pointer,
+            down: at.across,
         }));
+    }
+
+    /// The tool our pointer would take up and what we're in the middle of
+    /// in the arrangement: our presence, nothing redrawn here.
+    pub fn hold(&self, tool: Tool, gesture: Option<timeline::Gesture>) {
+        self.platform.studio.borrow_mut().hold(tool, gesture);
     }
 
     /// Our pointer, or none when it has left the arrangement.
@@ -1024,6 +1064,7 @@ pub fn App() -> Element {
     use_context_provider(|| theme::current::CurrentLook(screen.look));
     // The progress bar counts its own parts into the window's counts.
     use_context_provider(|| screen.renders.progress.clone());
+    use_context_provider(|| screen.renders.lanes.clone());
     Renders::count(&screen.renders.root);
     screen.meter.borrow_mut().rendered();
 
@@ -1545,21 +1586,6 @@ fn ArrangementPanel() -> Element {
     let tcp = track_panel_width(&dock.state(me));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
-    // What others have selected, each in their colour: a memo, so their
-    // pointers moving (which changes `others`) doesn't change it.
-    let others = screen.others;
-    let hues = screen.clone();
-    let others_selected = use_memo(move || {
-        let session = hues.studio().borrow().session().clone();
-        others
-            .read()
-            .iter()
-            .flat_map(|(author, presence)| {
-                let hue = session.hue_of(author.person);
-                presence.timeline.items.iter().map(move |item| (*item, hue))
-            })
-            .collect::<Vec<_>>()
-    })();
     let running = screen.clone();
     let execute = use_callback(move |edit: Edit| {
         running.run(edit);
@@ -1577,9 +1603,14 @@ fn ArrangementPanel() -> Element {
                 play_position: screen.playhead,
                 execute,
                 track_panel_width: tcp,
-                others_selected,
+                people: Some(screen.people.into()),
+                me: screen.me.read().clone(),
                 media: screen.media.read().clone(),
                 on_pointer: move |at| pointing.pointer_at(at),
+                on_gesture: {
+                    let holding = screen.clone();
+                    move |(tool, gesture)| holding.hold(tool, gesture)
+                },
                 on_scroll: move |at: (f64, f64)| {
                     let mut scroll = scrolling;
                     if *scroll.peek() != at {
@@ -1588,7 +1619,6 @@ fn ArrangementPanel() -> Element {
                 },
             }
             OwnPointer { row_w }
-            OthersPointers { row_w }
         }
     }
 }
@@ -1640,9 +1670,12 @@ fn MidiEditorPanel() -> Element {
                 let pointer = presence.pointer.filter(|pointer| pointer.track == Some(item.track))?;
                 let ticks = midi_editor_view::model::measure::ticks_at(item, &project.tempo, timebase, pointer.seconds)?;
                 let person = session.person(author.person);
+                let name = person.map_or_else(String::new, |person| person.name.clone());
                 Some(midi_editor_view::Other {
-                    name: person.map_or_else(String::new, |person| person.name.clone()),
+                    initials: timeline_view_model::people::initials(&name),
+                    name,
                     hue: session.hue_of(author.person),
+                    active: true,
                     ticks,
                     pitch: None,
                 })
@@ -1710,53 +1743,6 @@ fn OwnPointer(row_w: f32) -> Element {
 }
 
 /// Everyone else's pointers, each in their colour, with their name.
-#[component]
-fn OthersPointers(row_w: f32) -> Element {
-    let screen: Screen = use_context();
-    Renders::count(&screen.renders.others);
-    let others = (screen.others)();
-    let (scrolled_left, _) = (screen.scroll)();
-    let timeline = screen.timeline.peek().clone();
-    let session = screen.studio().borrow().session().clone();
-    rsx! {
-        for (author, presence) in others.iter().filter(|(_, presence)| presence.pointer.is_some()) {
-            {
-                let pointer = presence.pointer.expect("filtered: they have one");
-                let person = session.person(author.person);
-                let hue = session.hue_of(author.person);
-                // Their name, and the track they're over.
-                let track = pointer.track.and_then(|track| project_track_name(&screen, track));
-                let name = match (person.map(|person| person.name.clone()), track) {
-                    (Some(name), Some(track)) => format!("{name} · {track}"),
-                    (Some(name), None) => name,
-                    (None, _) => String::new(),
-                };
-                let (display, left) = match x_of(&timeline, pointer.seconds, row_w, scrolled_left) {
-                    Some(x) => ("block", x),
-                    None => ("none", 0.0),
-                };
-                rsx! {
-                    div {
-                        key: "{author.person.0}-{author.device.0}",
-                        style: "display:{display}; position:absolute; top:0; bottom:0; left:{left}px; width:2px; z-index:30; \
-                                background:hsl({hue} 70% 60%); pointer-events:none;",
-                        span {
-                            style: "position:absolute; top:34px; left:4px; padding:0 4px; font-size:11px; \
-                                    background:hsl({hue} 70% 30%); color:#fff; white-space:nowrap;",
-                            "{name}"
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// A track's name, as the window's project has it.
-fn project_track_name(screen: &Screen, track: track::TrackId) -> Option<String> {
-    screen.project.peek().tracks.get(track).map(|track| track.name.clone())
-}
-
 /// What the last key did, or the sequence waiting for its next key.
 #[component]
 fn KeyLine() -> Element {

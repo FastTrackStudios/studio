@@ -60,6 +60,10 @@ pub struct Studio {
     /// window's own, never sent.
     arrangement: timeline::Arrangement,
     pointer: Option<Pointer>,
+    /// The tool our pointer would take up, and what we're in the middle of
+    /// in the arrangement.
+    tool: timeline::Tool,
+    gesture: Option<timeline::Gesture>,
     /// This window's workspace: its screensets and which is shown. View
     /// state: never in the project, never sent to anyone, gone with the
     /// window.
@@ -194,6 +198,8 @@ impl Studio {
             recorder: None,
             timeline: Timeline::default(),
             pointer: None,
+            tool: timeline::Tool::Pointer,
+            gesture: None,
             workspace: starting_workspace(),
             arrangement: timeline::Arrangement::default(),
             presence_changed: false,
@@ -273,8 +279,9 @@ impl Studio {
     pub fn presence(&self) -> Presence {
         Presence {
             timeline: self.timeline.presence.clone(),
-            pointer: self.pointer,
+            pointer: self.pointer.map(|pointer| Pointer { tool: self.tool, ..pointer }),
             playhead: None,
+            gesture: self.gesture.clone(),
         }
     }
 
@@ -433,6 +440,16 @@ impl Studio {
     pub fn point(&mut self, pointer: Option<Pointer>) {
         if self.pointer != pointer {
             self.pointer = pointer;
+            self.presence_changed = true;
+        }
+    }
+
+    /// The tool our pointer would take up and what we're in the middle of
+    /// in the arrangement: sent with the pointer, at its rate.
+    pub fn hold(&mut self, tool: timeline::Tool, gesture: Option<timeline::Gesture>) {
+        if (self.tool, &self.gesture) != (tool, &gesture) {
+            self.tool = tool;
+            self.gesture = gesture;
             self.presence_changed = true;
         }
     }

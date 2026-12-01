@@ -22,7 +22,10 @@
 
 
 pub mod arrangement_view;
+mod geometry;
+mod presence;
 mod painted;
+mod slots;
 pub mod tcp;
 pub mod toolbars;
 

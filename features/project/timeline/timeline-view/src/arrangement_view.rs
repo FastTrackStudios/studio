@@ -56,12 +56,24 @@ pub struct Waves {
 pub struct Renders {
     /// Waveform paths built: one per item whose peaks or zoom bucket changed.
     pub waveforms: Cell<u32>,
+    /// Renders of other people's pointers' leaf.
+    pub pointers: Cell<u32>,
+    /// Renders of everyone's selections' leaf.
+    pub selections: Cell<u32>,
 }
 
 impl Renders {
     /// Every count, by name.
     pub fn all(&self) -> Vec<(&'static str, u32)> {
-        vec![("waveform", self.waveforms.get())]
+        vec![("waveform", self.waveforms.get()), ("pointers", self.pointers.get()), ("selections", self.selections.get())]
+    }
+
+    /// One more render of `part`, when a host counts them.
+    pub(crate) fn count(part: impl Fn(&Renders) -> &Cell<u32>) {
+        if let Some(renders) = try_use_context::<Rc<Renders>>() {
+            let cell = part(&renders);
+            cell.set(cell.get() + 1);
+        }
     }
 }
 
@@ -251,6 +263,9 @@ pub fn ArrangePreview(
     /// Edit cursor, in seconds — independent of the playhead while
     /// transport runs. Same reasoning as `play_position`.
     edit_position: ReadSignal<f32>,
+    /// Who this person is: their edit cursor is a presence page.
+    #[props(default)]
+    me: timeline_view_model::people::Someone,
     /// Fired with `(scroll_left, scroll_top)` on every scroll of the
     /// lanes area — `ArrangementView` mirrors the vertical component into
     /// the TCP column, which lives outside this component and has no
@@ -395,6 +410,7 @@ pub fn ArrangePreview(
                     on_lane_resize,
                     play_position,
                     edit_position,
+                    me: me.clone(),
                 }
             }
         }
@@ -413,17 +429,30 @@ fn PositionCursor(
     height: f32,
     /// Its page: `cursor.play` or `cursor.edit`.
     role: &'static str,
+    /// Whose it is, for a presence page (`cursor.edit`: this person's).
+    #[props(default)]
+    person: Option<timeline_view_model::people::Someone>,
 ) -> Element {
     let look = use_look();
-    // The cursor's picture changes only with its height and the look: a
-    // move is the box's left, nothing redrawn.
-    let drawn = use_memo(use_reactive!(|height, look| painted::draw(&look, role, (1.0, height), &Values::new(), role)));
+    // The cursor's picture changes only with its height, whose it is and
+    // the look: a move is the box's left, nothing redrawn.
+    let drawn = use_memo(use_reactive!(|height, look, person| {
+        let (values, width) = match &person {
+            Some(me) => (
+                crate::presence::person_values(&timeline_view_model::people::Someone { is_me: true, ..me.clone() }),
+                crate::presence::authored(&look, role, (1.0, height)).0,
+            ),
+            None => (Values::new(), 1.0),
+        };
+        (painted::draw(&look, role, (width, height), &values, role), width)
+    }));
+    let width = drawn.read().1;
     rsx! {
         div {
             "data-cursor": "{role}",
             style: "position:absolute; top:0; left:{position() * pixels_per_second}px; \
-                    width:1px; height:{height}px; line-height:0; pointer-events:none; z-index:7;",
-            dangerous_inner_html: "{drawn.read().svg}",
+                    width:{width}px; height:{height}px; line-height:0; pointer-events:none; z-index:7;",
+            dangerous_inner_html: "{drawn.read().0.svg}",
         }
     }
 }
@@ -483,6 +512,9 @@ fn ArrangeCanvas(
     #[props(default)] on_envelope_press: Option<EventHandler<EnvelopePress>>,
     play_position: ReadSignal<f32>,
     edit_position: ReadSignal<f32>,
+    /// Who this person is: their edit cursor is a presence page.
+    #[props(default)]
+    me: timeline_view_model::people::Someone,
     /// Fired with an item's guid on plain click (select), or with `None`
     /// on a click that hit empty lane space (deselect all) — REAPER's
     /// `MM_CTX_ITEMLOWER_CLK` / `MM_CTX_TRACK_CLK` defaults.
@@ -490,7 +522,6 @@ fn ArrangeCanvas(
     on_item_click: Option<EventHandler<(Option<String>, bool)>>,
     /// Items someone else has selected, by guid, with their colour.
     #[props(default)]
-    outlined: Vec<(String, u16)>,
     /// Tracks whose lanes are shown, by guid: how many lanes, and the
     /// comp's areas as (lane index, start, end) seconds.
     #[props(default)]
@@ -698,7 +729,6 @@ fn ArrangeCanvas(
                                 height: row_h,
                                 pixels_per_second,
                                 preview: previews.get(&item.guid).cloned(),
-                                outline: outlined.iter().find(|(guid, _)| *guid == item.guid).map(|(_, hue)| *hue),
                                 on_click: move |(guid, add): (String, bool)| {
                                     if let Some(cb) = on_item_click {
                                         cb.call((Some(guid), add));
@@ -759,7 +789,11 @@ fn ArrangeCanvas(
                                 .flag("track.has_color", own.is_some()),
                             &format!("env{track}-{lane}"),
                             Some(&format!("{pixels_per_second}:{points:?}")),
-                            &mut |slot, at| if slot == "curve" { curve_svg(&points, at, pixels_per_second) } else { String::new() },
+                            &mut |canvas, slot| {
+                                if slot.name == "curve" {
+                                    crate::slots::curve(canvas, slot, &points, pixels_per_second);
+                                }
+                            },
                         );
                         // Where the lane's foot is (the page says): what a
                         // resize takes hold of.
@@ -858,6 +892,7 @@ fn ArrangeCanvas(
                 pixels_per_second,
                 height: content_h,
                 role: "cursor.edit",
+                person: Some(me.clone()),
             }
             PositionCursor {
                 position: play_position,
@@ -871,7 +906,7 @@ fn ArrangeCanvas(
 
 /// The page an item of `kind` is drawn by (`item.audio`, `item.midi`, …);
 /// one the pack lacks is FTS's.
-fn item_page(kind: &str, media: bool) -> &'static str {
+pub(crate) fn item_page(kind: &str, media: bool) -> &'static str {
     match kind {
         "audio" if media => "item.audio",
         "midi" => "item.midi",
@@ -889,6 +924,27 @@ fn item_page(kind: &str, media: bool) -> &'static str {
 /// Its edges and fade handles are boxes where the page puts its hit areas
 /// (`data-edge`, `data-fade`), for a person or a script to aim at; what a
 /// press there does is the view model's (`drag::press`).
+/// What an item's page is handed: its name, colour, state and fades.
+pub(crate) fn item_values(look: &Look, item: &Item, track_colour: Option<u32>, offline: bool, pixels_per_second: f32) -> Values {
+    let label = item.label.clone().unwrap_or_default();
+    let own = item.color.or(track_colour).map(rgb);
+    Values::new()
+        .text("item.name", &label)
+        .flag("item.labelled", !label.is_empty())
+        .color("item.color", own.map_or(look.tracks.none, |c| look.track(Some(c))))
+        .flag("item.selected", item.selected)
+        .flag("item.muted", item.muted)
+        .flag("item.locked", false)
+        .flag("item.offline", offline)
+        .num("item.fade_in", item.fade_in * f64::from(pixels_per_second))
+        .num("item.fade_out", item.fade_out * f64::from(pixels_per_second))
+        .flag("item.handles", item.selected)
+        .flag("item.loops", false)
+        .num("item.loop_x", 0.0)
+        .num("item.takes", 1.0)
+        .num("item.take", 0.0)
+}
+
 #[component]
 fn ArrangeItem(
     item: Item,
@@ -905,9 +961,6 @@ fn ArrangeItem(
     /// a non-interactive item.
     #[props(default)]
     on_click: Option<EventHandler<(String, bool)>>,
-    /// Someone else has it selected: their colour (a hue, 0 to 359).
-    #[props(default)]
-    outline: Option<u16>,
 ) -> Element {
     let look = use_look();
     let left = item.position.as_seconds() as f32 * pixels_per_second;
@@ -939,24 +992,7 @@ fn ArrangeItem(
     let offline = offline() == Some(true);
     let wave = wave();
 
-    let own = item.color.or(track_colour).map(rgb);
-    let values = Values::new()
-        .text("item.name", &label)
-        .flag("item.labelled", !label.is_empty())
-        .color("item.color", own.map_or(look.tracks.none, |c| look.track(Some(c))))
-        .flag("item.selected", item.selected)
-        .flag("item.muted", item.muted)
-        .flag("item.locked", false)
-        .flag("item.offline", offline)
-        .num("item.fade_in", item.fade_in * f64::from(pixels_per_second))
-        .num("item.fade_out", item.fade_out * f64::from(pixels_per_second))
-        .flag("item.handles", item.selected)
-        .flag("item.other", outline.is_some())
-        .color("item.other_color", outline.map_or(look.chrome.accent, painted::person))
-        .flag("item.loops", false)
-        .num("item.loop_x", 0.0)
-        .num("item.takes", 1.0)
-        .num("item.take", 0.0);
+    let values = item_values(&look, &item, track_colour, offline, pixels_per_second);
     let page = item_page(&item.kind, item.media.is_some());
     // What the slot will hold, named so an unchanged item is drawn once:
     // its waveform by its points (notes and lights are drawn every time).
@@ -965,13 +1001,17 @@ fn ArrangeItem(
         (None, None) => Some(String::new()),
         (Some(_), _) => None,
     };
-    let drawn = painted::draw_with(&look, page, (w, box_h), &values, &format!("item{}", item.guid), content.as_deref(), &mut |slot, at| {
-        match (slot, &preview) {
-            ("notes", Some(ItemPreview::Notes(notes))) => notes_svg(notes, item.length.as_seconds() as f32, at),
-            ("swatches", Some(ItemPreview::Lights(lights))) => lights_svg(lights, pixels_per_second, at),
-            ("peaks", Some(ItemPreview::Waveform(amps))) => waveform_svg(amps, at),
-            ("peaks", _) => wave.as_deref().map_or_else(String::new, |amps| waveform_svg(amps, at)),
-            _ => String::new(),
+    let drawn = painted::draw_with(&look, page, (w, box_h), &values, &format!("item{}", item.guid), content.as_deref(), &mut |canvas, slot| {
+        match (slot.name, &preview) {
+            ("notes", Some(ItemPreview::Notes(notes))) => crate::slots::notes(canvas, slot, notes, item.length.as_seconds() as f32),
+            ("swatches", Some(ItemPreview::Lights(lights))) => crate::slots::lights(canvas, slot, lights, pixels_per_second),
+            ("peaks", Some(ItemPreview::Waveform(amps))) => crate::slots::waveform(canvas, slot, amps),
+            ("peaks", _) => {
+                if let Some(amps) = wave.as_deref() {
+                    crate::slots::waveform(canvas, slot, amps);
+                }
+            }
+            _ => {}
         }
     });
 
@@ -1026,135 +1066,6 @@ fn hash_of(amps: &[f32]) -> u64 {
     hasher.finish()
 }
 
-/// A number short, for SVG.
-fn n(v: f64) -> String {
-    let s = format!("{v:.2}");
-    s.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
-/// A waveform in `at`: one filled shape mirrored about the middle, a point
-/// at the middle of each slice, and the centre line (an empty bar still
-/// reads as audio, REAPER's way), in the slot's ink.
-fn waveform_svg(amps: &[f32], at: kurbo::Rect) -> String {
-    if amps.is_empty() || at.height() <= 3.0 {
-        return String::new();
-    }
-    let span = (amps.len().max(2) - 1) as f64;
-    let (x0, mid, half) = (at.x0, at.y0 + at.height() / 2.0, at.height() / 2.0);
-    let x = |i: usize| x0 + at.width() * i as f64 / span;
-    let mut d = String::with_capacity(amps.len() * 24 + 16);
-    for (i, a) in amps.iter().enumerate() {
-        let y = mid - f64::from(a.clamp(0.0, 1.0)) * 0.96 * half;
-        d.push_str(&format!("{}{} {} ", if i == 0 { "M" } else { "L" }, n(x(i)), n(y)));
-    }
-    for (i, a) in amps.iter().enumerate().rev() {
-        let y = mid + f64::from(a.clamp(0.0, 1.0)) * 0.96 * half;
-        d.push_str(&format!("L{} {} ", n(x(i)), n(y)));
-    }
-    d.push('Z');
-    format!(
-        "<path d=\"{d}\" fill=\"currentColor\"/><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"currentColor\" fill-opacity=\"0.5\"/>",
-        n(x0),
-        n(mid - 0.015 * half),
-        n(at.width()),
-        n(0.03 * half)
-    )
-}
-
-/// A MIDI item's notes in `at`: rows from the lowest note it has to the
-/// highest, a semitone either side, so a two-note bassline doesn't draw as
-/// two hairlines at the bottom of 128 rows.
-fn notes_svg(notes: &[NotePreview], length: f32, at: kurbo::Rect) -> String {
-    if notes.is_empty() || at.height() <= 3.0 {
-        return String::new();
-    }
-    let lo = notes.iter().map(|n| n.pitch).min().unwrap_or(60).saturating_sub(1);
-    let hi = notes.iter().map(|n| n.pitch).max().unwrap_or(72).saturating_add(1);
-    let rows = f64::from((hi - lo + 1).max(2));
-    let secs = f64::from(length.max(0.001));
-    let (sx, sy) = (at.width() / secs, at.height() / rows);
-    notes
-        .iter()
-        .map(|note| {
-            format!(
-                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"currentColor\"/>",
-                n(at.x0 + f64::from(note.start) * sx),
-                n(at.y0 + (f64::from(hi - note.pitch) + 0.15) * sy),
-                n((f64::from(note.length).max(secs * 0.004)) * sx),
-                n(0.7 * sy)
-            )
-        })
-        .collect()
-}
-
-/// A lighting item's clips in `at`, each on its lane in its cue's own
-/// colour (the show's data) with its name, its fades shaded; a muted clip
-/// hollow.
-fn lights_svg(lights: &timeline_view_model::LightPreview, pixels_per_second: f32, at: kurbo::Rect) -> String {
-    let lanes = lights.lanes.len().max(1) as f64;
-    let lane_h = at.height() / lanes;
-    let pps = f64::from(pixels_per_second);
-    lights
-        .clips
-        .iter()
-        .map(|clip| {
-            let colour = ::theme::pages::escape(clip.colour.as_deref().unwrap_or("currentColor"));
-            let (x, w) = (at.x0 + f64::from(clip.start) * pps, (f64::from(clip.length) * pps).max(2.0));
-            let (y, h) = (at.y0 + lane_h * clip.lane as f64 + 1.0, (lane_h - 2.0).max(2.0));
-            let body = if clip.muted { "none".to_owned() } else { colour.clone() };
-            let opacity = 0.35 + 0.55 * f64::from(clip.intensity.clamp(0.0, 1.0));
-            let (fade_in, fade_out) = (f64::from(clip.fade_in) * pps, f64::from(clip.fade_out) * pps);
-            let mut out = format!(
-                "<g data-light-clip=\"{}\" data-light-lane=\"{}\" opacity=\"{}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"2\" fill=\"{body}\" stroke=\"{colour}\"/>",
-                ::theme::pages::escape(&clip.name),
-                clip.lane + 1,
-                n(opacity),
-                n(x),
-                n(y),
-                n(w),
-                n(h)
-            );
-            if fade_in > 0.5 {
-                out.push_str(&format!("<path d=\"M{} {} L{} {} L{} {} Z\" fill=\"#000\" fill-opacity=\"0.45\"/>", n(x), n(y), n(x + fade_in), n(y), n(x), n(y + h)));
-            }
-            if fade_out > 0.5 {
-                out.push_str(&format!("<path d=\"M{} {} L{} {} L{} {} Z\" fill=\"#000\" fill-opacity=\"0.45\"/>", n(x + w - fade_out), n(y), n(x + w), n(y), n(x + w), n(y + h)));
-            }
-            out.push_str(&format!(
-                "<text x=\"{}\" y=\"{}\" font-size=\"9\" font-family=\"Inter, Fira Sans, DejaVu Sans, sans-serif\" fill=\"#000\">{}</text></g>",
-                n(x + 3.0),
-                n(y + h / 2.0 + 3.0),
-                ::theme::pages::escape(&clip.name)
-            ));
-            out
-        })
-        .collect()
-}
-
-/// An envelope across `at`: linear between points, the first value held
-/// back to the start and the last on to the end (REAPER's rule), a true
-/// 1.2 px line in the slot's ink.
-fn curve_svg(points: &[(f32, f32)], at: kurbo::Rect, pixels_per_second: f32) -> String {
-    if points.is_empty() {
-        return String::new();
-    }
-    let (pad, h) = (2.0, (at.height() - 4.0).max(1.0));
-    let y = |v: f32| at.y0 + pad + (1.0 - f64::from(v.clamp(0.0, 1.0))) * h;
-    let mut d = String::new();
-    for (i, (time, value)) in points.iter().enumerate() {
-        let x = at.x0 + f64::from(*time * pixels_per_second);
-        if i == 0 {
-            d.push_str(&format!("M{} {} L{} {} ", n(at.x0), n(y(*value)), n(x), n(y(*value))));
-        } else {
-            d.push_str(&format!("L{} {} ", n(x), n(y(*value))));
-        }
-    }
-    if let Some((_, value)) = points.last() {
-        d.push_str(&format!("L{} {}", n(at.x1), n(y(*value))));
-    }
-    format!("<path d=\"{d}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\"/>")
-}
-
 /// An envelope drawn over its track's lane (REAPER's overlay): only the
 /// curve, in the ink the pack's `lane.envelope` gives its own.
 #[component]
@@ -1163,8 +1074,8 @@ fn EnvelopeOver(envelope: EnvelopePreview, top: f32, height: f32, width: f32, pi
     let tint = envelope_colour(&envelope, &look);
     let lane = painted::draw(&look, "lane.envelope", (width, height), &Values::new().text("lane.name", &envelope.name).color("lane.tint", tint), "over");
     let ink = lane.slot("curve").map_or_else(|| tint.css(), |(_, ink)| ink.to_owned());
-    let curve = curve_svg(&envelope.points, kurbo::Rect::new(0.0, 0.0, f64::from(width), f64::from(height)), pixels_per_second);
-    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" style=\"display:block\">{curve}</svg>");
+    let curve = crate::slots::curve_path(&envelope.points, kurbo::Rect::new(0.0, 0.0, f64::from(width), f64::from(height)), pixels_per_second).to_svg();
+    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" style=\"display:block\"><path d=\"{curve}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\"/></svg>");
     rsx! {
         div {
             style: "position:absolute; left:0; top:{top}px; width:{width}px; height:{height}px; line-height:0; pointer-events:none; color:{ink};",
@@ -1182,11 +1093,9 @@ fn AutomationItemBlock(item: AutomationItemView, top: f32, height: f32, pixels_p
     let w = (item.length * pixels_per_second).max(8.0);
     let values = Values::new().text("item.name", &item.name).flag("automation.pooled", item.pooled).color("lane.tint", colour);
     let points = item.points.clone();
-    let drawn = painted::draw_with(&look, "automation.item", (w, height - 3.0), &values, &format!("ai{}", item.name), Some(&format!("{pixels_per_second}:{points:?}")), &mut |slot, at| {
-        if slot == "curve" {
-            curve_svg(&points, at, pixels_per_second)
-        } else {
-            String::new()
+    let drawn = painted::draw_with(&look, "automation.item", (w, height - 3.0), &values, &format!("ai{}", item.name), Some(&format!("{pixels_per_second}:{points:?}")), &mut |canvas, slot| {
+        if slot.name == "curve" {
+            crate::slots::curve(canvas, slot, &points, pixels_per_second);
         }
     });
     rsx! {
@@ -1249,10 +1158,25 @@ pub fn ArrangementView(
     /// over them (pointers) to line up.
     #[props(default)]
     on_scroll: Option<EventHandler<(f64, f64)>>,
-    /// Items other people have selected, each with their colour (a hue):
-    /// outlined in it. Changes only when a selection does.
+    /// Everyone else here and what each is doing (their selections, razor
+    /// areas, pointer, what they're in the middle of): drawn over the lanes
+    /// by the look's presence pages (`crate::presence`). Read only by those
+    /// pages' leaves.
     #[props(default)]
-    others_selected: Vec<(item::ItemId, u16)>,
+    people: Option<ReadSignal<Vec<timeline_view_model::people::Someone>>>,
+    /// Who this person is (name, colour, role): their own presence is
+    /// `timeline`'s, drawn by the same pages with `person.is_me`.
+    #[props(default)]
+    me: timeline_view_model::people::Someone,
+    /// The tool the pointer would take up here and what this person is in
+    /// the middle of, as they change: their presence, for the others.
+    #[props(default)]
+    on_gesture: Option<EventHandler<(timeline::Tool, Option<timeline::Gesture>)>>,
+    /// What the view draws, as `tool::Geometry` (its lanes, items and
+    /// their pages' hit areas, this person's selection), each time it
+    /// changes: what tools, overlays and annotations work over (#1138).
+    #[props(default)]
+    on_geometry: Option<EventHandler<std::sync::Arc<::tool::Geometry>>>,
     /// How wide the track panel is drawn, in pixels; narrower than its full
     /// width it shows the start of each row (number, name, first controls)
     /// and gives the lanes the rest. `None`: full width.
@@ -1357,19 +1281,39 @@ pub fn ArrangementView(
             (track, *top, *height)
         })
         .collect();
-    // Each razor area's box: on its track's row, across its time.
-    let razor_boxes: Vec<(String, f32, f32, f32, f32)> = timeline
-        .presence
-        .razor
-        .iter()
-        .filter_map(|area| {
-            let (_, top, height) = pointer_rows.iter().find(|(track, _, _)| *track == Some(area.track))?;
-            let name = project.tracks.get(area.track).map(|track| track.name.clone()).unwrap_or_default();
-            let left = area.range.start as f32 * pixels_per_second;
-            Some((name, left, *top, (area.range.length() as f32 * pixels_per_second).max(1.0), *height))
-        })
-        .collect();
-    let outlined: Vec<(String, u16)> = others_selected.iter().map(|(item, hue)| (timeline_view_model::item_guid(*item), *hue)).collect();
+    // Where things are in the lanes, for presence: rows, tracks, items.
+    let presence_lanes = crate::presence::Lanes {
+        rows: pointer_rows.clone(),
+        tracks: project.tracks.all().iter().map(|track| (track.id, track.name.clone())).collect(),
+        items: project
+            .items
+            .all()
+            .iter()
+            .map(|item| crate::presence::Placed {
+                id: item.id,
+                track: item.track,
+                start: item.position,
+                end: item.end(),
+                name: timeline_view_model::item_name(item),
+                colour: tracks.iter().find(|strip| strip.id == mixer::StripId::Track(item.track)).and_then(|strip| strip.color).map_or(look.tracks.none, |c| look.track(Some(painted::rgb(c)))),
+            })
+            .collect(),
+        pixels_per_second,
+        width: 0.0,
+        height: 0.0,
+    };
+    // Other people, their pointers left out: what the selections leaf
+    // reads, so a pointer moving redraws only the pointers.
+    let no_one = use_signal(Vec::new);
+    let people: ReadSignal<Vec<timeline_view_model::people::Someone>> = people.unwrap_or_else(|| no_one.into());
+    let still = use_memo(move || people.read().iter().map(timeline_view_model::people::Someone::without_pointer).collect::<Vec<_>>());
+    let everyone = use_memo(move || people.read().clone());
+    // This person, with what they have: their presence is the timeline's.
+    let me_now = timeline_view_model::people::Someone { presence: timeline.presence.clone(), is_me: true, ..me.clone() };
+    // What this person is in the middle of: set as the pointer moves while
+    // a press holds something, read only by the selections leaf.
+    let mut mine = use_signal(|| None::<timeline::Gesture>);
+    let mut told = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((timeline::Tool::Pointer, false))));
     // The lanes of each track whose lanes are shown, top first, and its
     // comp's areas (lane index, start, end): drawn in its row, swiped on.
     let shown_lanes: Vec<ShownLanes> = timeline_view_model::lanes_shown(&project, &view)
@@ -1471,6 +1415,34 @@ pub fn ArrangementView(
         .map(|(_, top, rh)| top + rh)
         .fold(0.0f32, f32::max)
         .max(h - RULER_H - BANDS * MARKER_BAND_H);
+    // The geometry, published when someone reads it and only when it changed.
+    let published = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::sync::Arc<::tool::Geometry>>)));
+    if let Some(handler) = on_geometry {
+        let colours: Vec<(track::TrackId, Option<u32>)> = tracks
+            .iter()
+            .filter_map(|strip| match strip.id {
+                mixer::StripId::Track(id) => Some((id, strip.color)),
+                mixer::StripId::Master(_) => None,
+            })
+            .collect();
+        let laid = crate::geometry::Laid {
+            rows: &pointer_rows,
+            colours: &colours,
+            items: &item_list,
+            pixels_per_second,
+            size: (content_w, content_h),
+            visible: ((view.scroll * view.zoom) as f32, view.top as f32, arrange_w, h),
+        };
+        let last = published.borrow().clone();
+        let revision = last.as_ref().map_or(1, |last| last.revision + 1);
+        let now = crate::geometry::publish(&look, &timeline, &laid, revision);
+        let same = last.as_ref().is_some_and(|last| last.anchors == now.anchors && last.size == now.size && last.visible == now.visible && last.axes == now.axes);
+        if !same {
+            let now = std::sync::Arc::new(now);
+            *published.borrow_mut() = Some(now.clone());
+            handler.call(now);
+        }
+    }
     let bars = (content_w / bar_px).ceil() as usize + 1;
 
     // The pack's pictures of what spans the view: the tool bar, the
@@ -1813,6 +1785,13 @@ pub fn ArrangementView(
                         let bindings = bindings.clone();
                         move |evt: MouseEvent| {
                             let Some(grab) = grabbed.take() else { return };
+                            // Let go: nothing in the middle any more.
+                            if mine.peek().is_some() {
+                                mine.set(None);
+                            }
+                            if let Some(handler) = on_gesture {
+                                handler.call((timeline_view_model::drag::tool_of(&grab), None));
+                            }
                             let held = held_of(&evt);
                             let at = evt.client_coordinates();
                             if let Some((at, _)) = locate(at.x, at.y) {
@@ -1828,6 +1807,7 @@ pub fn ArrangementView(
                     // coordinates, less where this surface is, plus its scroll.
                     onmousemove: {
                         let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
+                        let (locate, grabbed, project, timeline, bindings, told) = (locate.clone(), grabbed.clone(), project.clone(), timeline.clone(), bindings.clone(), told.clone());
                         move |evt: MouseEvent| {
                             if let Some(handler) = on_pointer {
                                 let at = evt.client_coordinates();
@@ -1835,6 +1815,31 @@ pub fn ArrangementView(
                                 let x = at.x - left + across - f64::from(row_w);
                                 let y = at.y - top + down - f64::from(RULER_H + BANDS * MARKER_BAND_H);
                                 handler.call(Some(gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows)));
+                            }
+                            // The tool a press here would take up, and what a
+                            // held press would do if let go now: presence,
+                            // drawn here and sent to the others.
+                            let held = held_of(&evt);
+                            let at = evt.client_coordinates();
+                            let (tool, going) = match (grabbed.get(), locate(at.x, at.y)) {
+                                (Some(grab), Some((at, _))) => (timeline_view_model::drag::tool_of(&grab), timeline_view_model::drag::progress(&project, grab, at, held, &bindings)),
+                                (Some(grab), None) => (timeline_view_model::drag::tool_of(&grab), mine.peek().clone()),
+                                (None, Some((at, lane))) => (
+                                    timeline_view_model::drag::press(&project, &timeline, at, lane, f64::from(pixels_per_second), held, &bindings)
+                                        .map_or(timeline::Tool::Pointer, |grab| timeline_view_model::drag::tool_of(&grab)),
+                                    None,
+                                ),
+                                (None, None) => (timeline::Tool::Pointer, None),
+                            };
+                            let changed = *mine.peek() != going;
+                            if changed {
+                                mine.set(going.clone());
+                            }
+                            if changed || told.get() != (tool, going.is_some()) {
+                                told.set((tool, going.is_some()));
+                                if let Some(handler) = on_gesture {
+                                    handler.call((tool, going));
+                                }
                             }
                         }
                     },
@@ -2179,34 +2184,26 @@ pub fn ArrangementView(
                         div {
                             "data-lanes": "origin",
                             style: "position:absolute; left:{row_w}px; top:{RULER_H + BANDS * MARKER_BAND_H}px;",
-                            // This person's razor areas: a tinted box on each
-                            // track's row, the pointer passing through to the lanes.
-                            for (n, (name, left, top, width, height), drawn) in razor_boxes.iter().cloned().enumerate().map(|(n, b)| { let drawn = painted::draw(&look, "razor", (b.3, b.4), &Values::new(), &format!("razor{n}")); (n, b, drawn) }) {
-                                div {
-                                    key: "razor{n}",
-                                    "data-razor": "{n}",
-                                    "data-track-name": "{name}",
-                                    style: "position:absolute; left:{left}px; top:{top}px; width:{width}px; height:{height}px; \
-                                            line-height:0; pointer-events:none; z-index:6;",
-                                    dangerous_inner_html: "{drawn.svg}",
-                                }
+                            // Everyone's presence, this person's own included:
+                            // selections, razor areas, edit cursors, what each
+                            // is in the middle of; the pointers in their own
+                            // leaf. The look's presence pages draw them.
+                            crate::presence::Selections {
+                                people: still,
+                                me: me_now.clone(),
+                                mine,
+                                lanes: crate::presence::Lanes { width: content_w, height: content_h, ..presence_lanes.clone() },
                             }
-                            // This person's time selection, over every lane: a
-                            // light band the pointer passes through.
-                            if let Some((range, drawn)) = timeline.presence.time_selection.map(|range| (range, painted::draw(&look, "selection.time", (((range.end - range.start) as f32 * pixels_per_second).max(1.0), content_h), &Values::new(), "selection"))) {
-                                div {
-                                    "data-time-selection": "{range.start:.3}-{range.end:.3}",
-                                    style: "position:absolute; left:{range.start as f32 * pixels_per_second}px; top:0; \
-                                            width:{((range.end - range.start) as f32 * pixels_per_second).max(1.0)}px; height:{content_h}px; \
-                                            line-height:0; pointer-events:none; z-index:5;",
-                                    dangerous_inner_html: "{drawn.svg}",
-                                }
+                            crate::presence::Pointers {
+                                people: everyone,
+                                // No items: a pointer is placed by rows alone,
+                                // so an edit doesn't redraw the pointers.
+                                lanes: crate::presence::Lanes { width: content_w, height: content_h, items: Vec::new(), ..presence_lanes.clone() },
                             }
                             ArrangeCanvas {
                                 lane_bands,
                                 tracks,
                                 items: item_list,
-                                outlined,
                                 // A MIDI item's notes; an audio item's waveform comes from
                                 // the peak store (`Waves`). Envelopes over the media lane:
                                 // not drawn yet.
@@ -2232,6 +2229,7 @@ pub fn ArrangementView(
                                 bars,
                                 play_position,
                                 edit_position,
+                                me: me.clone(),
                                 // A plain click: this item and nothing else, or
                                 // nothing on empty lane space. The selection is
                                 // the timeline's, so it shows when the new

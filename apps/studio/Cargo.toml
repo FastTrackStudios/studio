@@ -27,10 +27,12 @@ default = ["window"]
 # is its screen and its session, drawn headless (`--headless`).
 window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
 # The showcase: windows headless on the CPU, run from scripts, filmed.
-showcase = ["dep:showcase-kit", "dep:view-fixtures", "dep:audio-files", "dep:audio-device"]
+showcase = ["dep:showcase-kit", "dep:headless-window", "dep:view-fixtures", "dep:audio-files", "dep:audio-device"]
 
 [dependencies]
+session-people.workspace = true
 showcase-kit = { workspace = true, optional = true }
+headless-window = { workspace = true, optional = true }
 # What a showcase opens, and the golden fixture's media written for it.
 view-fixtures = { workspace = true, optional = true }
 audio-files = { workspace = true, optional = true }

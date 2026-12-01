@@ -30,6 +30,7 @@
 extern crate alloc;
 
 pub mod arrangement;
+mod gesture;
 
 use alloc::vec::Vec;
 
@@ -39,6 +40,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
+pub use self::gesture::{Gesture, Reshape, Spot, Tool};
 pub use self::arrangement::{Arrangement, ArrangementAction, ArrangementError, ItemStyle, Page, PageAt, PageFrame, SpanAsk};
 
 /// A stretch of the song in seconds, from `start` up to `end`.

@@ -18,6 +18,8 @@ png = "0.17"
 [dev-dependencies]
 # The panel mounted headless in the view bench (tests/panel.rs).
 view-test.workspace = true
+# The headless window's snapshot asserts.
+headless-window.workspace = true
 view-shell.workspace = true
 view-fixtures.workspace = true
 timeline-view-model.workspace = true

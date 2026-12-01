@@ -191,18 +191,6 @@ pub enum DeviceKind {
     Engine,
 }
 
-/// What a pointer over the tracks would do: daw-lite's tools.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Tool {
-    #[default]
-    Pointer,
-    /// Cuts an item in two where it's clicked.
-    Razor,
-    /// Dragging the selected items.
-    Move,
-}
-
 /// Where someone's pointer is, in the document's units, never pixels:
 /// everyone's window is a different size.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -213,7 +201,11 @@ pub struct Pointer {
     #[serde(default)]
     pub track: Option<TrackId>,
     #[serde(default)]
-    pub tool: Tool,
+    pub tool: timeline::Tool,
+    /// How far down the track's row, 0 at the top to 1 at the foot: a
+    /// fraction, so the same on every screen.
+    #[serde(default)]
+    pub down: f64,
 }
 
 /// Someone's playhead, at a moment: old live-doc's `PlayState`. Not
@@ -255,6 +247,10 @@ pub struct Presence {
     /// Their own playhead, when they play apart from everyone.
     #[serde(default)]
     pub playhead: Option<Playhead>,
+    /// What they're in the middle of in the arrangement (a marquee, an item
+    /// on its way): sent with the pointer, at its rate, while it lasts.
+    #[serde(default)]
+    pub gesture: Option<timeline::Gesture>,
 }
 
 /// One person on one device.

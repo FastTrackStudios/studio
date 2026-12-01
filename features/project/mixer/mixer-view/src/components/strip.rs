@@ -8,11 +8,9 @@
 //! from a pack the same way: `skin::fields`, `6985ad98f`
 //! `kit/daw-view-kit/src/skin/mod.rs`.)
 
-use std::rc::Rc;
-
 use ::theme::current::use_look;
 use ::theme::look::{Color, Look};
-use ::theme::pages::{Drawn, Values};
+use ::theme::pages::Values;
 use mixer::Levels;
 use mixer_view_model::Strip as Track;
 use mixer_view_model::gesture::{self, Feel};
@@ -110,7 +108,9 @@ fn strip_values(look: &Look, track: &Track, height: f32, levels: Levels, hover: 
         .text("ui.pressed", "")
 }
 
-/// One channel strip, drawn by the pack's `mcp.strip` at `height`.
+/// One channel strip, drawn by the pack's `mcp.strip`: painted by Frame into
+/// the window's scene (`theme-widget`) at the height layout gives it (the
+/// panel's), `height` only the guess before its first paint.
 #[component]
 pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Option<EventHandler<()>>) -> Element {
     // The store first (a dragged value shows as it moves), the prop as the seed.
@@ -133,12 +133,13 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
     let own = use_signal(|| None::<(String, f32, f64)>);
     let mut held = try_use_context::<FaderHeld>().map_or(own, |panel| panel.0);
     let width = strip_width(&look);
-    let values = strip_values(&look, &track, height, levels, hover());
-    let drawn: Rc<Drawn> = Rc::new(
-        look.pages
-            .draw(STRIP, (f64::from(width), f64::from(height)), &values, &format!("mcp{}", track.guid), look.chrome.text, &mut |_, _| String::new())
-            .unwrap_or_else(|| Drawn { svg: String::new(), targets: Vec::new(), slots: Vec::new(), inks: Vec::new() }),
-    );
+    // The size the strip was painted at (layout's), once it has been.
+    let mut painted = use_signal(|| (f64::from(width), f64::from(height)));
+    let size = *painted.read();
+    let values = strip_values(&look, &track, size.1 as f32, levels, hover());
+    // Where its hit areas are at that size: the boxes scripts point at.
+    let places = look.pages.places(STRIP, size, &values);
+    let ink = ::theme::pages::paint_of(look.chrome.text);
     let feel = DragSensitivity::DEFAULT;
     let feel = Feel { normal_pixels: feel.normal_pixels, fine_multiplier: feel.fine_multiplier };
     let panel = try_use_context::<FaderHeld>().map(|_| ());
@@ -154,7 +155,7 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
         div {
             "data-strip": "{track.guid}",
             "data-track-name": "{track.name}",
-            style: "position:relative; flex:0 0 auto; width:{width}px; height:{height}px; user-select:none;",
+            style: "position:relative; flex:1 1 0; min-height:0; width:{width}px; user-select:none;",
             // A strip with no panel above it follows the pointer itself.
             onmousemove: move |evt: MouseEvent| {
                 if let (Some((guid, grab_y, grab_gain)), true) = (held.peek().clone(), panel.is_none()) {
@@ -172,13 +173,17 @@ pub fn PackStrip(track: Track, height: f32, #[props(default)] onfoldertoggle: Op
                     release_leave();
                 }
             },
-            div {
-                style: "position:absolute; left:0; top:0; line-height:0; pointer-events:none;",
-                dangerous_inner_html: "{drawn.svg}",
+            theme_widget::Page {
+                pages: look.pages.clone(),
+                role: STRIP.to_owned(),
+                values,
+                ink,
+                style: "position:absolute; left:0; top:0; width:100%; height:100%;",
+                onsize: move |at: (f64, f64)| painted.set(at),
             }
-            for name in CONTROLS.iter().copied().filter(|name| drawn.target(name).is_some()) {
+            for name in CONTROLS.iter().copied().filter(|name| places.target(name).is_some()) {
                 {
-                    let at = drawn.target(name).unwrap_or_default();
+                    let at = places.target(name).unwrap_or_default();
                     let track = track.clone();
                     rsx! {
                         div {
@@ -245,12 +250,27 @@ mod tests {
         assert!(readout(&track).contains("\"-6.0\""), "half the gain reads -6.0");
     }
 
+    /// The input is named on a tall strip and dropped on a short one (FTS's
+    /// strip, REAPER's shape): the page laid out at the height it's given.
+    #[test]
+    fn a_tall_strip_names_its_input_and_a_short_one_drops_it() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Bass");
+        track.record_input = Some(mixer::Input::Audio { channel: 2 });
+        let drawn = |height: f64| {
+            let values = strip_values(&look, &track, height as f32, Levels::default(), None);
+            look.pages.draw(STRIP, (86.0, height), &values, "k", look.chrome.text, &mut |_, _| {}).expect("drawn").svg
+        };
+        assert!(drawn(800.0).contains("Input 3"), "tall: its input named");
+        assert!(!drawn(300.0).contains("Input 3"), "short: no room for the input field");
+    }
+
     #[test]
     fn fts_places_the_controls_a_script_points_at() {
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
         let values = strip_values(&look, &track, 371.0, Levels::default(), None);
-        let drawn = look.pages.draw(STRIP, (86.0, 371.0), &values, "k", look.chrome.text, &mut |_, _| String::new()).expect("FTS draws the strip");
+        let drawn = look.pages.draw(STRIP, (86.0, 371.0), &values, "k", look.chrome.text, &mut |_, _| {}).expect("FTS draws the strip");
         for name in ["fader", "mute", "solo"] {
             assert!(drawn.target(name).is_some(), "FTS's strip places @{name}");
         }

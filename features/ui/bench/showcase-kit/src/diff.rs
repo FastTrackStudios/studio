@@ -4,7 +4,7 @@
 //! between machines), and the share of changed pixels compared with a
 //! threshold the caller states.
 
-use crate::headless::Picture;
+use headless_window::Picture;
 
 /// How far a pixel's lightness must move to count as changed.
 pub const LEVELS: u8 = 24;
