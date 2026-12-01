@@ -364,3 +364,158 @@ fn fades_are_the_item_s_own_frames_after_the_warp() {
         assert_eq!(left[k as usize], (2 * k) as f32 / 1_000.0 * level, "frame {k}");
     }
 }
+
+/// The energy centroid of `samples[from..to]`, frames: where a burst is,
+/// whatever smears it evenly either side.
+fn centroid(samples: &[f32], (from, to): (usize, usize)) -> f64 {
+    let (mut weighted, mut total) = (0.0f64, 0.0f64);
+    for (n, s) in samples[from..to].iter().enumerate() {
+        let e = f64::from(*s) * f64::from(*s);
+        weighted += e * (from + n) as f64;
+        total += e;
+    }
+    weighted / total
+}
+
+/// `frames` of deterministic noise (xorshift), left and right apart.
+fn noise(frames: usize) -> Arc<Decoded> {
+    let mut x = 0x2545_f491_4f6c_dd1du64;
+    let mut next = move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 40) as f32 / (1u64 << 24) as f32 - 0.5
+    };
+    let left: Vec<f32> = (0..frames).map(|_| next()).collect();
+    let right: Vec<f32> = (0..frames).map(|_| next()).collect();
+    Arc::new(Decoded::new(48_000, 48_000, vec![left, right]))
+}
+
+/// The media as the vocoder reads it straight: frame `at` of the item's
+/// content coordinate, `base + direction × at`.
+struct Direct {
+    media: Arc<Decoded>,
+    base: i64,
+    direction: i64,
+}
+
+impl stretch_dsp::pv::Source for Direct {
+    fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]) {
+        for (j, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let at = self.base + self.direction * (start + j as i64);
+            let frame = |n: usize| usize::try_from(at).ok().and_then(|at| self.media.channel(n).get(at).copied()).unwrap_or(0.0);
+            (*l, *r) = (frame(0), frame(1));
+        }
+    }
+}
+
+/// The library called directly: from `position` at `ratio` and
+/// `transpose`, `frames` frames, in one render.
+fn vocoder(source: &mut Direct, position: f64, ratio: f64, transpose: f32, frames: usize) -> (Vec<f32>, Vec<f32>) {
+    let mut stretcher = stretch_dsp::pv::Stretcher::new(stretch_dsp::pv::Config::for_sample_rate(48_000.0));
+    stretcher.seek(position, ratio, transpose, source);
+    let (mut left, mut right) = (vec![0.0; frames], vec![0.0; frames]);
+    stretcher.render(&mut left, &mut right, ratio, transpose, source);
+    (left, right)
+}
+
+/// An item of `frames` at frame 0 from content frame 4,800 at `rate`,
+/// shifted `semitones`, its pitch kept.
+fn kept(frames: f64, rate: f64, semitones: f64) -> Item {
+    let mut item = audio(1, 0.0, frames / 48_000.0);
+    (item.offset, item.rate, item.pitch, item.preserve_pitch) = (0.1, rate, semitones, true);
+    item
+}
+
+#[test]
+fn a_kept_pitch_rate_and_a_pitch_shift_play_what_the_vocoder_plays_called_directly() {
+    let media = noise(96_000);
+    for (rate, semitones) in [(1.5, 0.0), (0.75, 0.0), (1.0, 7.0), (1.25, -5.0)] {
+        let mut player = Player::new();
+        player.controller.play(clips(&[kept(9_600.0, rate, semitones)], &media));
+        let (left, right) = player.run(9_600);
+        let mut direct = Direct { media: media.clone(), base: 0, direction: 1 };
+        let (l, r) = vocoder(&mut direct, 4_800.0, rate, (semitones / 12.0).exp2() as f32, 9_600);
+        assert_eq!((left, right), (l, r), "rate {rate}, {semitones} semitones: sample for sample");
+    }
+}
+
+#[test]
+fn a_reversed_kept_pitch_rate_plays_the_vocoder_over_the_media_backwards() {
+    // Rate 1.5 over 9,600 item frames from content frame 4,800: the item's
+    // last frame (9,599) plays content 4,800 + 9,599 × 1.5; reversed, that
+    // is its first, and the vocoder runs back from there.
+    let media = noise(96_000);
+    let mut item = kept(9_600.0, 1.5, 0.0);
+    item.reversed = true;
+    let mut player = Player::new();
+    player.controller.play(clips(&[item], &media));
+    let (left, _) = player.run(9_600);
+    // The voice counts back from the whole frame nearest it (19,199), so its
+    // first frame is half a frame in (19,199 − 19,198.5).
+    let first = 4_800.0f64 + 9_599.0 * 1.5;
+    let base = first.round();
+    let mut direct = Direct { media: media.clone(), base: base as i64, direction: -1 };
+    let (l, _) = vocoder(&mut direct, base - first, 1.5, 1.0, 9_600);
+    assert_eq!(left, l);
+}
+
+#[test]
+fn the_vocoder_adds_no_latency_a_burst_is_where_it_was() {
+    // Silence with a burst of noise 2,400 frames long from content frame
+    // 24,000 (its energy centred at 25,200); an item from content 0 at rate
+    // 1, pitch shifted: the burst's energy is centred where it was, within
+    // 4 ms (192 frames). (Its
+    // onset is smeared up to half a frame, 2,048, either way: the window.)
+    let mut burst = vec![0.0f32; 48_000];
+    for (n, sample) in noise(2_400).channel(0).iter().enumerate() {
+        burst[24_000 + n] = *sample;
+    }
+    let media = Arc::new(Decoded::new(48_000, 48_000, vec![burst.clone(), burst.clone()]));
+    let written = centroid(&burst, (0, 48_000));
+    for semitones in [12.0, -7.0, 3.0] {
+        let mut item = audio(1, 0.0, 1.0);
+        (item.pitch, item.preserve_pitch) = (semitones, true);
+        let mut player = Player::new();
+        player.controller.play(clips(&[item], &media));
+        let (left, _) = player.run(48_000);
+        let heard = centroid(&left, (0, 48_000));
+        println!("pitch {semitones:+}: the burst's energy centred {:+.1} frames from where it was ({written:.1})", heard - written);
+        // Measured: +12 −3.4 frames, −7 +152.2, +3 (see the output): the
+        // vocoder's own, the player being it sample for sample (above).
+        assert!((heard - written).abs() < 192.0, "{semitones}: {heard} against {written}");
+    }
+}
+
+#[test]
+fn stretch_markers_with_kept_pitch_land_each_marker_where_it_says() {
+    // Markers pin content 4,800 at item 0, 14,400 at 4,800 (rate 2) and
+    // 19,200 at 14,400 (rate 1/2). The voice runs each chunk at the speed
+    // that lands it where the warp says; how far its read position strays
+    // from the warp at each marker, measured by a burst in the media there.
+    let mut wave = vec![0.0f32; 60_000];
+    for (n, sample) in noise(480).channel(0).iter().enumerate() {
+        wave[14_400 + n] = *sample;
+        wave[19_200 + n] = *sample;
+    }
+    let media = Arc::new(Decoded::new(48_000, 48_000, vec![wave.clone(), wave]));
+    let mut item = audio(1, 0.0, 24_000.0 / 48_000.0);
+    item.preserve_pitch = true;
+    item.stretch_markers = [(0.0, 4_800.0), (4_800.0, 14_400.0), (14_400.0, 19_200.0)]
+        .iter()
+        .map(|&(at, source)| item::StretchMarker::new(at / 48_000.0, source / 48_000.0))
+        .collect();
+    let mut player = Player::new();
+    player.controller.play(clips(&[item], &media));
+    let (left, _) = player.run(24_000);
+    // The first burst, content 14,400..14,880 at rate 1/2 after its
+    // marker: item 4,800..5,760, centred at 5,280; the second, 19,200..
+    // 19,680 at rate 1 after its marker: item 14,400..14,880, centred at
+    // 14,640.
+    let (first, second) = (centroid(&left, (2_000, 9_600)), centroid(&left, (11_000, 18_000)));
+    println!("markers: bursts centred {:+.1} and {:+.1} frames from where the warp puts them", first - 5_280.0, second - 14_640.0);
+    // Measured −273.1 and +232.2: a new speed takes effect from the
+    // vocoder's next hop (1,024 frames), and the voice steers it a chunk
+    // (256) at a time. Within 320 frames (6.7 ms).
+    assert!((first - 5_280.0).abs() < 320.0 && (second - 14_640.0).abs() < 320.0, "{first}, {second}");
+}
