@@ -179,6 +179,11 @@ pub struct Mode {
 pub struct WheelSlot {
     pub name: String,
     pub value: u8,
+    /// The colour it is, by a colour's name, where the slot's own name
+    /// isn't the one its colour is read by ("pink" charted as "pink /
+    /// magenta" is magenta). Empty: the slot's name says it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub colour: String,
 }
 
 /// How a type makes colour: the emitters it mixes, and its wheel, if any.

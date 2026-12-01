@@ -14190,6 +14190,7 @@ dependencies = [
  "light-playback",
  "light-show",
  "lighting-data",
+ "patch",
  "processor",
  "processor-conformance",
  "serde_json",

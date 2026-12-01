@@ -56,7 +56,7 @@ use fixture::Attribute;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use document::{Cue, CueId, CueList, CueListId, EffectPart, Finding, Json, ListRestart, Part, Severity, ShowDocument};
+pub use document::{Cue, CueId, CueList, CueListId, EffectPart, Finding, Json, Library, ListRestart, Part, Severity, ShowDocument};
 pub use store::StoreMode;
 pub use time::{Bars, Position};
 pub use timing::{
@@ -205,6 +205,8 @@ pub enum ShowAction {
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
 pub enum ShowError {
+    #[error("every effect, bundle, look and trick in a library has a name")]
+    UnnamedInLibrary,
     #[error("there's no cue list {}", list.0)]
     NoSuchList { list: CueListId },
     #[error("there's already a cue list {}", list.0)]
@@ -258,6 +260,7 @@ impl ShowDocument {
             profile,
             venue,
             lists: Vec::new(),
+            library: Library::default(),
         };
         for mut list in lists {
             if show.list(list.id).is_some() {
@@ -276,6 +279,19 @@ impl ShowDocument {
     }
 
     /// The show after `action`, or why it's refused.
+    /// The show carrying `library` (the profile's playable part) from now
+    /// on, or why it's refused: an entry with no name. The rule of the
+    /// `SetLibrary` action `features/lighting/WIRING.md` asks for.
+    pub fn set_library(&self, library: &Library) -> Result<ShowDocument, ShowError> {
+        let names = library.effects.keys().chain(library.bundles.keys()).chain(library.looks.keys()).chain(library.tricks.keys());
+        if names.into_iter().any(|name| name.trim().is_empty()) {
+            return Err(ShowError::UnnamedInLibrary);
+        }
+        let mut next = self.clone();
+        next.library.clone_from(library);
+        Ok(next)
+    }
+
     pub fn apply(&self, action: &ShowAction) -> Result<ShowDocument, ShowError> {
         let mut next = self.clone();
         match action {

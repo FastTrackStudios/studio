@@ -143,10 +143,13 @@ impl Stage {
     }
 
     /// The project's own: its patch and fixture types, its groups and
-    /// placements, and `profile` for the effects cues name. No role
-    /// bindings: the project holds none yet.
+    /// placements, the roles its venue binds (`patch::Bindings`), and what
+    /// its show carries of the profile (`show::Library`: effects, bundles,
+    /// looks, tricks, colours, the venue's palettes). A library entry that
+    /// doesn't read leaves the whole library out (the show plays its cues'
+    /// own values and inline recipes, as one saved before it did).
     #[must_use]
-    pub fn from_project(patch: &patch::Patch, library: &FixtureLibrary, profile: Profile) -> Stage {
+    pub fn from_project(patch: &patch::Patch, library: &FixtureLibrary, show: &show::ShowDocument) -> Stage {
         let table = PatchTable::from_patch(patch, library);
         let rig = Rig::new(
             patch
@@ -163,15 +166,14 @@ impl Stage {
                 })
                 .collect(),
         );
-        let mut palettes = Palettes::default();
-        palettes.colors.clone_from(&profile.colors);
+        let (profile, palettes) = light_show::contract::library_from_contract(&show.library).unwrap_or_default();
         Stage {
             defaults: table.defaults(),
             table,
             groups: patch.groups().to_vec(),
             rig,
             palettes,
-            roles: VenueProfile::default(),
+            roles: light_show::contract::bindings_from_contract(patch.bindings()),
             profile,
         }
     }
@@ -192,6 +194,94 @@ impl Stage {
             ..Show::new(&self.groups, &self.rig)
         }
     }
+}
+
+/// What a venue folder and a profile hold, as the project holds it: the
+/// fixture types its fixtures are (resolved from their documents), the
+/// patch (each fixture's type and the mode the room's spacing says, its
+/// addresses, placement, label, gel and tags; the groups; the role
+/// bindings), and the profile's playable part with the venue's palettes
+/// (what [`Stage::from_venue`] merges) for the show to carry.
+pub struct VenueProject {
+    pub fixtures: FixtureLibrary,
+    pub patch: patch::Patch,
+    pub library: show::Library,
+    /// Records a project can't hold yet: a lamp of a fixture patched lamp by
+    /// lamp (`cell`), by channel.
+    pub not_carried: Vec<ChanId>,
+}
+
+/// A venue folder and a profile, as a project's fixture types, patch and
+/// show library.
+///
+/// # Errors
+/// A file that's there and doesn't read.
+pub fn venue_project(dir: &Path, profile: &Path, documents: &light_fixture::Library) -> Result<VenueProject, StageError> {
+    #[derive(Deserialize)]
+    struct Extra {
+        #[serde(default)]
+        label: String,
+        #[serde(default)]
+        gel: String,
+        #[serde(default)]
+        name: String,
+    }
+    let records: Vec<VenueFixture> = read(&dir.join("fixtures.json"))?;
+    let hung: Vec<Hung> = read(&dir.join("fixtures.json"))?;
+    let extra: Vec<Extra> = read(&dir.join("fixtures.json"))?;
+    let groups: Vec<GroupRecord> = if dir.join("groups.json").is_file() { read(&dir.join("groups.json"))? } else { Vec::new() };
+    let stage = Stage::from_venue(dir, profile, documents)?;
+    let gaps = dmx_encode::table::address_gaps(&records);
+    let mut types: Vec<fixture::FixtureType> = Vec::new();
+    let mut fixtures = Vec::new();
+    let mut not_carried = Vec::new();
+    for (((record, hung), extra), gap) in records.iter().zip(&hung).zip(&extra).zip(gaps) {
+        let (Some(chan), Some(address)) = (record.chan, record.address()) else { continue };
+        if record.cell.is_some() {
+            not_carried.push(chan);
+            continue;
+        }
+        let (manufacturer, model) = if record.wired_as.is_empty() {
+            (record.manufacturer.as_deref().unwrap_or(""), record.model.as_deref().unwrap_or(""))
+        } else {
+            ("", record.wired_as.as_str())
+        };
+        let Some(document) = documents.find(manufacturer, model) else { continue };
+        let Some(mode) = document.mode_for(model, gap) else { continue };
+        let resolved = document.resolved();
+        if !types.iter().any(|t| t.name == resolved.name) {
+            types.push(resolved);
+        }
+        let mut addresses = vec![address];
+        addresses.extend(record.mirrors.iter().copied());
+        fixtures.push(patch::Patched {
+            addresses,
+            placement: hung.position.zip(hung.quat).map(|(position, orientation)| Placement { position, orientation }),
+            label: extra.label.clone(),
+            gel: extra.gel.clone(),
+            tags: hung.tags.clone(),
+            ..patch::Patched::new(fixture::Fixture {
+                chan,
+                fixture_type: document.console_name.clone(),
+                mode: mode.to_string(),
+                name: extra.name.clone(),
+            })
+        });
+    }
+    let (library, _) = FixtureLibrary::from_types(types);
+    let groups = groups.into_iter().map(|g| Group {
+        name: g.label,
+        chans: chans_of(&g.channels),
+    });
+    let patch = patch::Patch::from_parts(dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), fixtures, groups, [])
+        .set_bindings(&light_show::contract::bindings_to_contract(&stage.roles))
+        .map_err(|why| StageError::Binding(why.to_string()))?;
+    Ok(VenueProject {
+        fixtures: library,
+        patch,
+        library: light_show::contract::library_to_contract(&stage.profile, Some(&stage.palettes)),
+        not_carried,
+    })
 }
 
 /// The speed masters a show starts with: `Tap` and `Song` at 120 (as old

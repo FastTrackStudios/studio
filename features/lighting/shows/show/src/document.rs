@@ -274,6 +274,44 @@ pub struct ShowDocument {
     pub venue: String,
     #[serde(default)]
     pub lists: Vec<CueList>,
+    /// What `profile` names, carried in the show so it plays wherever it's
+    /// opened: the effects, bundles, looks and named tricks cues name, and
+    /// the named colours. A show saved before this carries none (empty),
+    /// and plays as it did: cues' own values and inline recipes only.
+    #[serde(default, skip_serializing_if = "Library::is_empty")]
+    pub library: Library,
+}
+
+/// A profile's playable part (an `.ig-profile`'s `effects`, `bundles`,
+/// `looks`, `tricks` and `colors`), each entry as the file holds it (its
+/// JSON, read by `light_show`), and the venue's palettes file (named
+/// colours, splits, focus presets) the same way.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Library {
+    /// The profile's name (`Ignition`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub effects: BTreeMap<String, Json>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bundles: BTreeMap<String, Json>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub looks: BTreeMap<String, Json>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tricks: BTreeMap<String, Json>,
+    /// The profile's named colours, each a colour preset.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colours: Vec<Json>,
+    /// The venue's palettes (`palettes.json`), if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palettes: Option<Json>,
+}
+
+impl Library {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Library::default()
+    }
 }
 
 impl ShowDocument {

@@ -547,7 +547,7 @@ impl Mix {
             timebases: &project.timebases,
         };
         if self.players.keys().any(|(_, kind)| *kind == lighting_item::KIND) {
-            let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, light_show::profile::Profile::default());
+            let stage = show_cook::Stage::from_project(&project.patch, &project.fixtures, &project.show);
             self.lighting.set(stage, &project.show.lists);
         }
         for ((id, kind), player) in &self.players {
