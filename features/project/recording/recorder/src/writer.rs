@@ -84,8 +84,8 @@ pub struct Written {
     /// The passes, in order: each a run of frames, the files holding them
     /// one after the other.
     pub passes: Vec<Run>,
-    /// The MIDI that came, on its timeline frames.
-    pub midi: Vec<(i64, [u8; 3])>,
+    /// The MIDI that came, on its timeline frames, with its input slot.
+    pub midi: Vec<(i64, u16, [u8; 3])>,
     /// Frames written as silence because the ring had no room.
     pub dropped: u64,
 }
@@ -236,9 +236,9 @@ fn drain(
                     session.frames(at, frames, scratch, channels, shared);
                 }
             }
-            Piece::Midi { epoch, at, bytes } => {
+            Piece::Midi { epoch, at, slot, bytes } => {
                 if let Some(session) = sessions.get_mut(&epoch) {
-                    session.written.midi.push((at, bytes));
+                    session.written.midi.push((at, slot, bytes));
                 }
             }
         }

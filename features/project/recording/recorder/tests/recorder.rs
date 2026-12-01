@@ -136,6 +136,7 @@ impl Bench {
                 LaneId(lanes)
             },
             ticks: &|seconds| (seconds * 2.0 * 960.0).round() as i64,
+            midi_slot: &|device| Some(u16::from(device)),
         })
     }
 
@@ -294,6 +295,7 @@ fn a_take_lane_free_over_the_take_is_reused_when_the_policy_says_lowest_free() {
                 LaneId(lanes + 500)
             },
             ticks: &|_| 0,
+            midi_slot: &|_| None,
         })
         .unwrap();
     assert_eq!(items_of(&done), [Some(LaneId(7))], "lane 7 is free after the first second");
@@ -541,14 +543,17 @@ fn midi_is_recorded_into_a_midi_item_on_its_frames() {
     let keys = Armed {
         track: TrackId(2),
         name: "Keys".into(),
-        input: Input::Midi { device: None, channel: None },
+        input: Input::Midi { device: Some(0), channel: Some(1) },
     };
     bench.start(&RecordingSettings::default(), vec![keys], 0.0).unwrap();
     // A note on at device frame 300 (block 1), off at 12,300: a quarter
     // second at 120 bpm is half a beat, 480 ticks.
-    bench.midi.push(300, [0x90, 60, 100]);
+    bench.midi.push(300, 0, [0x90, 60, 100]);
     bench.play(0, 2);
-    bench.midi.push(12_300, [0x80, 60, 0]);
+    bench.midi.push(12_300, 0, [0x80, 60, 0]);
+    // Another device's note, and one on a channel it doesn't listen to: not recorded.
+    bench.midi.push(12_310, 1, [0x90, 62, 100]);
+    bench.midi.push(12_320, 0, [0x91, 64, 100]);
     bench.play(512, 47);
     let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
     let [item] = items(&done)[..] else { panic!("{:?}", done.actions) };
@@ -580,7 +585,7 @@ fn a_block_allocates_nothing_while_recording_with_every_core_busy() {
     let midi = AtomicU64::new(0);
     for n in 1..2_000u32 {
         if n % 50 == 0 {
-            bench.midi.push(bench.clock + 10, [0x90, 60, 90]);
+            bench.midi.push(bench.clock + 10, 0, [0x90, 60, 90]);
             midi.fetch_add(1, Ordering::Relaxed);
         }
         let position = i64::from(n * BLOCK);

@@ -67,13 +67,14 @@ pub struct Setup {
 }
 
 /// The MIDI arriving for the recorder: push each message with the device
-/// clock's frame it came on. Real-time safe; false (and counted lost when
-/// recording) if there's no room.
-pub struct MidiIn(rtrb::Producer<(u64, [u8; 3])>);
+/// clock's frame it came on and the input slot it came in on (the MIDI
+/// ports'). Real-time safe; false (and counted lost when recording) if
+/// there's no room.
+pub struct MidiIn(rtrb::Producer<(u64, u16, [u8; 3])>);
 
 impl MidiIn {
-    pub fn push(&mut self, frame: u64, bytes: [u8; 3]) -> bool {
-        self.0.push((frame, bytes)).is_ok()
+    pub fn push(&mut self, frame: u64, slot: u16, bytes: [u8; 3]) -> bool {
+        self.0.push((frame, slot, bytes)).is_ok()
     }
 }
 
@@ -153,6 +154,9 @@ pub struct StopContext<'a> {
     pub next_lane: &'a mut dyn FnMut() -> LaneId,
     /// The project's ticks at a time in seconds (for a MIDI take's notes).
     pub ticks: &'a dyn Fn(f64) -> i64,
+    /// The input slot a MIDI input's device number (the mixer's) is open
+    /// on, if it is: a track naming a device records that slot only.
+    pub midi_slot: &'a dyn Fn(u8) -> Option<u16>,
 }
 
 /// One action a finished recording leaves, in order: a lane added or
@@ -455,7 +459,7 @@ impl Recorder {
             let on_track = items.entry(take.track).or_insert_with(|| (context.items)(take.track));
             let (kind, data) = match media.get(&take.track) {
                 Some(file) => (audio_item::KIND, audio_item::AudioItem::new(file.clone()).to_data()),
-                None => (midi_item::KIND, midi_data(&written.midi, take, rate, &midi, context.ticks)),
+                None => (midi_item::KIND, midi_data(&written.midi, take, rate, &midi, context.ticks, context.midi_slot)),
             };
             let placement = take.place((context.next_item)(), kind, data, comping, on_track.iter(), context.policy, (context.next_lane)());
             if let Some(lane) = placement.lane {
@@ -513,13 +517,23 @@ fn frames(seconds: f64, rate: u32) -> i64 {
 }
 
 /// A MIDI take's notes: each note-on in the pass, ended by its note-off
-/// (or the pass's end), on the channels its track listens to, in ticks from
-/// the take's start.
-fn midi_data(events: &[(i64, [u8; 3])], take: &Take, rate: u32, midi: &[(TrackId, Input)], ticks: &dyn Fn(f64) -> i64) -> KindData {
+/// (or the pass's end), from the device and on the channel (1 to 16) its
+/// track listens to, in ticks from the take's start.
+fn midi_data(
+    events: &[(i64, u16, [u8; 3])],
+    take: &Take,
+    rate: u32,
+    midi: &[(TrackId, Input)],
+    ticks: &dyn Fn(f64) -> i64,
+    midi_slot: &dyn Fn(u8) -> Option<u16>,
+) -> KindData {
     let listens = midi.iter().find(|(track, _)| *track == take.track).map(|(_, input)| *input);
-    let wanted = |status: u8| match listens {
-        Some(Input::Midi { channel: Some(channel), .. }) => status & 0x0f == channel,
-        _ => true,
+    let (device, channel) = match listens {
+        Some(Input::Midi { device, channel }) => (device, channel),
+        _ => (None, None),
+    };
+    let wanted = |slot: u16, status: u8| {
+        device.is_none_or(|device| midi_slot(device) == Some(slot)) && channel.is_none_or(|channel| (status & 0x0f) + 1 == channel)
     };
     let seconds = |frame: i64| frame as f64 / f64::from(rate.max(1));
     let (from, to) = (take.position, take.position + take.length);
@@ -533,9 +547,9 @@ fn midi_data(events: &[(i64, [u8; 3])], take: &Take, rate: u32, midi: &[(TrackId
         content.notes.insert(NoteId(*next), note);
         *next += 1;
     };
-    for (frame, [status, pitch, velocity]) in events.iter().copied() {
+    for (frame, slot, [status, pitch, velocity]) in events.iter().copied() {
         let at = seconds(frame);
-        if !(from..to).contains(&at) || !wanted(status) {
+        if !(from..to).contains(&at) || !wanted(slot, status) {
             continue;
         }
         let tick = ticks(at) - origin;
