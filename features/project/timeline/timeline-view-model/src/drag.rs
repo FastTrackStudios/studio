@@ -55,6 +55,8 @@ pub enum Grab {
     MoveRazor { from: f64 },
     /// An item's fade handle at `edge`: the fade's length follows the pointer.
     Fade { item: ItemId, edge: ItemEdge },
+    /// An item's content, grabbed at `from` seconds: it slips with the pointer.
+    Slip { item: ItemId, from: f64 },
 }
 
 /// How far down a row an item's fade handles reach: its top quarter.
@@ -70,10 +72,15 @@ pub const FADE_HANDLE_ACROSS: f64 = 0.25;
 pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: Option<LaneId>, pixels_per_second: f64, held: Held, bindings: &Bindings) -> Option<Grab> {
     let track = at.track?;
     let in_razor = timeline.presence.razor.iter().any(|area| area.track == track && area.range.contains(at.seconds));
-    let swipe = lane.and_then(|lane| {
+    // A take lane is swiped into the comp that plays (or a new one, made
+    // when the swipe is let go, where the takes have none yet).
+    let swipe = lane.map(|lane| {
         let comping = project.comping(Owner::Track(track));
-        let comp = comping.active_comp().or_else(|| comping.comps().first()).map(|comp| comp.id)?;
-        Some((comp, lane))
+        let comp = comping
+            .active_comp()
+            .or_else(|| comping.comps().first())
+            .map_or_else(|| CompId(comping.comps().iter().map(|comp| comp.id.0).max().unwrap_or(0) + 1), |comp| comp.id);
+        (comp, lane)
     });
     let near = EDGE_PX / pixels_per_second.max(f64::EPSILON);
     let hit = project
@@ -102,15 +109,18 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
             None
         }
     });
-    let place = match (in_razor, swipe, hit, edge) {
-        (true, _, _, _) => Place::RazorArea,
-        (false, None, Some(_), _) if fade.is_some() => Place::FadeHandle,
-        (false, Some(_), _, _) => Place::TakeLane,
-        (false, None, Some(_), Some(_)) => Place::ItemEdge,
-        (false, None, Some(_), None) => Place::Item,
-        (false, None, None, _) => Place::EmptyLane,
-    };
-    let does = bindings.does(place, held)?;
+    // Every place the pointer is over, the most particular first; the
+    // first the held keys do something on is the one (a plain drag on a
+    // take lane swipes; Ctrl+Alt there slips the take under it).
+    let places = [
+        (Place::RazorArea, in_razor),
+        (Place::FadeHandle, hit.is_some() && fade.is_some()),
+        (Place::TakeLane, swipe.is_some()),
+        (Place::ItemEdge, hit.is_some() && edge.is_some()),
+        (Place::Item, hit.is_some() && edge.is_none()),
+        (Place::EmptyLane, hit.is_none()),
+    ];
+    let does = places.into_iter().filter(|(_, here)| *here).find_map(|(place, _)| bindings.does(place, held))?;
     Some(match does {
         Does::Marquee | Does::MarqueeAdd => Grab::Marquee { from: at, add: does == Does::MarqueeAdd },
         Does::Razor | Does::RazorAdd => Grab::Razor { from: at, add: does == Does::RazorAdd },
@@ -129,6 +139,7 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
             Grab::Trim { item: item.id, edge: edge?, start: item.position, end: item.end() }
         }
         Does::Fade => Grab::Fade { item: hit?.id, edge: fade? },
+        Does::Slip => Grab::Slip { item: hit?.id, from: at.seconds },
     })
 }
 
@@ -169,8 +180,17 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
         Grab::Range { from } => stretch(from, at.seconds).map_or_else(Vec::new, |range| one(TimelineAction::SetTimeSelection { range: Some(range) }.into())),
         Grab::Swipe { track, comp, lane, from } => {
             let Some(Range { start, end }) = stretch(from, at.seconds) else { return Vec::new() };
-            let action = CompingAction::AddCompArea { comp, area: Area::new(start, end, lane) };
-            one(Edit::Project(LaneAction { owner: Owner::Track(track), action }.into()))
+            let on_track = |action: CompingAction| project::ProjectAction::from(LaneAction { owner: Owner::Track(track), action });
+            let swiped = on_track(CompingAction::AddCompArea { comp, area: Area::new(start, end, lane) });
+            if project.comping(Owner::Track(track)).comps().iter().any(|made| made.id == comp) {
+                return one(Edit::Project(swiped));
+            }
+            // The takes' first comp, made and chosen, then swiped into: one step.
+            one(Edit::Together(vec![
+                on_track(CompingAction::CreateComp { id: comp, name: "Comp".into() }),
+                on_track(CompingAction::SetActiveComp { id: Some(comp) }),
+                swiped,
+            ]))
         }
         Grab::Marquee { from, add } => {
             let Some(range) = stretch(from.seconds, at.seconds) else { return Vec::new() };
@@ -190,6 +210,13 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             one(TimelineAction::SetRazor { areas, how: if add { Pick::Add } else { Pick::Only } }.into())
         }
         Grab::MoveRazor { from } => move_razor(project, timeline, at.seconds - from, bindings.copies(held)),
+        Grab::Slip { item, from } => {
+            let by = at.seconds - from;
+            if by == 0.0 {
+                return Vec::new();
+            }
+            one(ItemAction::SlipItem { id: item, by }.into_edit())
+        }
         Grab::Fade { item, edge } => {
             let Some(item) = project.items.get(item) else { return Vec::new() };
             // The fade stops at the other fade, and never goes below nothing.
@@ -437,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lane_with_no_comp_alt_dragged_selects_time_instead() {
+    fn a_take_lane_alt_dragged_selects_time() {
         let grab = press(&project(), &Timeline::default(), at(9.0, BASS), Some(TAKE_2), PPS, Held::ALT, &Bindings::default()).expect("grabs");
         assert_eq!(grab, Grab::Range { from: 9.0 });
     }
@@ -574,6 +601,15 @@ mod tests {
         let (riff, other) = (after.items.get(RIFF).unwrap(), after.items.get(ItemId(77)).unwrap());
         assert_eq!((riff.position, riff.fade_out.seconds), (4.0, 1.0), "the earlier fades out across the overlap");
         assert_eq!(other.fade_in.seconds, 1.0, "the later fades in");
+    }
+
+
+    #[test]
+    fn ctrl_alt_dragging_an_item_slips_its_content() {
+        let edits = let_go(&Timeline::default(), at(3.0, GUITAR), at(3.5, GUITAR), Held::CTRL_ALT);
+        assert_eq!(edits, [ItemAction::SlipItem { id: RIFF, by: 0.5 }.into_edit()]);
+        let after = project().apply_all(&[ProjectAction::Item(ItemAction::SlipItem { id: RIFF, by: 0.5 })]).expect("the contract takes it");
+        assert_eq!(after.items.get(RIFF).map(|item| item.position), project().items.get(RIFF).map(|item| item.position), "the item stays");
     }
 
 }

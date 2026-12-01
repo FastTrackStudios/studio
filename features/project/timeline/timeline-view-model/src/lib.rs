@@ -38,9 +38,11 @@ use transport::{TransportAction, TransportError};
 
 pub mod bindings;
 pub mod drag;
+pub mod editing_ui;
 pub mod envelope;
 pub mod gesture;
 pub mod song_lanes;
+pub mod templates;
 pub mod waveform;
 
 /// A time on the timeline, in seconds: old `daw_proto`'s position type,
@@ -390,6 +392,9 @@ pub enum Edit {
     /// gesture that touches several items asks for (a razor move splits and
     /// moves them).
     Together(Vec<ProjectAction>),
+    /// Asked of the engine, in order, on its own copy of the project: what
+    /// listens to the audio (hits found, a best comp proposed, quantising).
+    Engine(Vec<editing_ui::EngineAsk>),
     Timeline(TimelineAction),
     Transport(TransportAction),
 }
@@ -430,6 +435,10 @@ pub enum Refusal {
     Timeline(#[from] TimelineError),
     #[error(transparent)]
     Transport(#[from] TransportError),
+    /// What only the engine does (it listens to the audio) asked where
+    /// there's no engine.
+    #[error("there's no engine here to do that")]
+    NoEngine,
 }
 
 impl From<mixer_view_model::Refusal> for Refusal {
@@ -448,6 +457,7 @@ pub fn mixer_refusal(refusal: Refusal) -> mixer_view_model::Refusal {
         Refusal::Project(error) => mixer_view_model::Refusal::Project(error),
         Refusal::Timeline(error) => mixer_view_model::Refusal::Timeline(error),
         Refusal::Transport(error) => unreachable!("a mixer edit is never the transport's, yet it was refused: {error}"),
+        Refusal::NoEngine => unreachable!("a mixer edit is never asked of the engine"),
     }
 }
 
@@ -494,4 +504,46 @@ pub fn value_at_lane(address: &Address, lane: f64) -> f64 {
             low + lane * (high - low)
         }
     }
+}
+
+/// Each MIDI item's notes, by the item's key: what its box draws (a note
+/// roll), in seconds from the item's start, at the tempo where the item
+/// starts (a tempo change inside an item isn't followed yet).
+pub fn note_previews(project: &ProjectState) -> HashMap<String, ItemPreview> {
+    project
+        .items
+        .all()
+        .iter()
+        .filter(|item| item.kind == midi_item::KIND)
+        .filter_map(|item| {
+            let midi = midi_item::MidiItem::from_data(&item.data)?;
+            let seconds_a_tick = 60.0 / project.tempo.tempo_at(time::Seconds(item.position)).max(1.0) / midi_item::TICKS_PER_QUARTER as f64;
+            let notes = midi
+                .notes
+                .values()
+                .map(|note| NotePreview { pitch: note.pitch, start: (note.start as f64 * seconds_a_tick) as f32, length: (note.length as f64 * seconds_a_tick) as f32 })
+                .filter(|note| f64::from(note.start) < item.length)
+                .collect();
+            Some((item_guid(item.id), ItemPreview::Notes(notes)))
+        })
+        .collect()
+}
+
+/// The tracks whose lanes are drawn: every track with two or more take
+/// lanes (recorded takes are seen where they were made), and any the view
+/// shows lanes for.
+pub fn lanes_shown(project: &ProjectState, view: &timeline::View) -> Vec<track::TrackId> {
+    let mut shown: Vec<track::TrackId> = project
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|track| project.comping(project::lanes::Owner::Track(*track)).lanes().len() >= 2)
+        .collect();
+    for track in &view.lanes_shown {
+        if !shown.contains(track) {
+            shown.push(*track);
+        }
+    }
+    shown
 }

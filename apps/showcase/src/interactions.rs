@@ -55,7 +55,7 @@ impl Interaction {
         Script {
             name: self.name.clone(),
             seconds: self.seconds,
-            opens: Some(self.fixture.clone().unwrap_or_else(|| "song".into())),
+            opens: Some(self.fixture.clone().unwrap_or_else(|| "golden".into())),
             clients: vec![Client { name: "You".into(), theme: theme.into(), screenset: "Arrangement".into() }],
             steps: self.steps.clone(),
         }
@@ -107,7 +107,7 @@ impl Fast {
         let look = chrome::look(theme).ok_or_else(|| format!("no theme named {theme}"))?;
         let desk = Rc::new(RefCell::new(Desk::new(fixture)));
         let views = chrome::load(&look, chrome::themes_folder().as_deref())?;
-        let host = Host::new(desk.clone(), View::Arrangement, now_ms, view_shell::never).with_look(views);
+        let host = Host::new(desk.clone(), View::Arrangement, now_ms, view_shell::never).with_look(views).with_peaks(crate::golden_peaks());
         let bench_slot = host.bench.clone();
         let slot = Slot::default();
         let vdom = VirtualDom::new(Clip).with_root_context(host).with_root_context(look).with_root_context(slot.clone()).with_root_context(size);
@@ -226,10 +226,10 @@ pub fn film(interaction: &Interaction, theme: &str, filming: &Filming) -> Result
 /// Whether every step was done through the UI and everything expected is there.
 pub fn done(filmed: &Filmed) -> Result<(), String> {
     let run = &filmed.run;
-    if let Some(unmet) = filmed.unmet.first() {
-        if !run.reports.iter().any(|r| r.outcome.is_gap()) {
-            return Err(unmet.clone());
-        }
+    if let Some(unmet) = filmed.unmet.first()
+        && !run.reports.iter().any(|r| r.outcome.is_gap())
+    {
+        return Err(unmet.clone());
     }
     match run.reports.iter().find(|r| r.outcome.is_gap()) {
         None => Ok(()),

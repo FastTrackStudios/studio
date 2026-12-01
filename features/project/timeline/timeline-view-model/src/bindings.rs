@@ -25,6 +25,7 @@ impl Held {
     pub const SHIFT: Held = Held { ctrl: false, shift: true, alt: false };
     pub const ALT: Held = Held { ctrl: false, shift: false, alt: true };
     pub const CTRL_SHIFT: Held = Held { ctrl: true, shift: true, alt: false };
+    pub const CTRL_ALT: Held = Held { ctrl: true, shift: false, alt: true };
 }
 
 /// Where a drag starts.
@@ -69,6 +70,8 @@ pub enum Does {
     Swipe,
     /// Drag the fade's length.
     Fade,
+    /// Slip the item's content under it (the item stays).
+    Slip,
 }
 
 /// One binding: a drag from `place` with exactly `held` does `does`.
@@ -103,6 +106,7 @@ impl Default for Bindings {
                 bind(EmptyLane, Held::CTRL_SHIFT, RazorAdd),
                 bind(Item, Held::NONE, MoveItem),
                 bind(Item, Held::ALT, CopyItem),
+                bind(Item, Held::CTRL_ALT, Slip),
                 bind(Item, Held::CTRL, Razor),
                 bind(Item, Held::CTRL_SHIFT, RazorAdd),
                 bind(ItemEdge, Held::NONE, Trim),
@@ -113,6 +117,7 @@ impl Default for Bindings {
                 bind(RazorArea, Held::CTRL_SHIFT, RazorAdd),
                 bind(TakeLane, Held::NONE, Swipe),
                 bind(FadeHandle, Held::NONE, Fade),
+                bind(TakeLane, Held::ALT, SelectTime),
                 bind(TakeLane, Held::CTRL, Razor),
                 bind(TakeLane, Held::CTRL_SHIFT, RazorAdd),
             ],
@@ -158,6 +163,7 @@ mod tests {
         assert_eq!(bindings.does(Place::Item, Held::ALT), Some(Does::CopyItem));
         assert_eq!(bindings.does(Place::ItemEdge, Held::ALT), None, "nothing bound");
         assert_eq!(bindings.does(Place::FadeHandle, Held::NONE), Some(Does::Fade));
+        assert_eq!(bindings.does(Place::Item, Held::CTRL_ALT), Some(Does::Slip));
         for place in [Place::EmptyLane, Place::Item, Place::ItemEdge, Place::RazorArea, Place::TakeLane] {
             assert_eq!(bindings.does(place, Held::CTRL), Some(Does::Razor), "a razor starts anywhere: {place:?}");
         }

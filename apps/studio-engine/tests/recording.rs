@@ -246,3 +246,24 @@ fn the_transports_stop_ends_a_recording_with_its_takes_in() {
     assert!(!engine.recorder_state().recording());
     assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 1, "the take is in");
 }
+
+/// Arming is enough: a track armed with no input chosen records the sound
+/// card's first input (REAPER's default for a new track).
+#[test]
+fn an_armed_track_with_no_input_records_the_first_input() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack { track: Track::new(TrackId(5), "Vox") }.into(),
+            ProjectAction::Mixer(MixerAction::SetRecordArm { id: TrackId(5), armed: true }),
+        ])
+        .unwrap();
+    run(&engine, "recorder.start_recording", json!({})).expect("it records");
+    assert!(engine.recorder_state().recording());
+    engine.render_wav(u64::from(BLOCK) * 8).unwrap();
+    run(&engine, "recorder.stop_recording", json!({})).unwrap();
+    use project::Project as _;
+    assert!(engine.project.state().items.all().iter().any(|item| item.track == TrackId(5)), "and a take is on the track");
+}

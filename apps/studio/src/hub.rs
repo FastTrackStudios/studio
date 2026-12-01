@@ -8,6 +8,8 @@
 
 use std::sync::Arc;
 
+use project::Project as _;
+
 use carrier::{CarrierRef, Connection, Invite};
 use studio_engine::SessionHost as Host;
 use session_link::link::Arrived;
@@ -24,6 +26,11 @@ pub struct Hub {
     kept: Option<f64>,
     owed: f64,
     rendered: Vec<f32>,
+    /// How many seconds the offline engine renders for each second of the
+    /// clock: 1, or more where a showcase speeds a recording up.
+    speed: f64,
+    /// Every track's name when last looked: a rename since recolours it.
+    names: Vec<(track::TrackId, String)>,
 }
 
 impl Hub {
@@ -48,7 +55,10 @@ impl Hub {
     }
 
     fn on(engine: Arc<Engine>, host: Host) -> Hub {
+        let names = studio_engine::colours::names(&engine.project.state());
         Hub {
+            speed: 1.0,
+            names,
             engine,
             host,
             kept: None,
@@ -65,7 +75,26 @@ impl Hub {
     /// arrived and answer what's asked.
     pub fn receive(&mut self, now_ms: f64) -> Arrived {
         self.host.announce();
-        self.host.receive(now_ms)
+        let arrived = self.host.receive(now_ms);
+        if arrived.changed {
+            self.recolour();
+        }
+        arrived
+    }
+
+    /// Tracks renamed since the last look take their name's colour (the
+    /// engine's rule); everyone gets it on the next announce.
+    fn recolour(&mut self) {
+        let now = studio_engine::colours::names(&self.engine.project.state());
+        if now == self.names {
+            return;
+        }
+        if let Err(why) = self.engine.recolour_renamed(&self.names) {
+            tracing::warn!(error = %why, "renamed tracks weren't recoloured");
+        }
+        self.names = studio_engine::colours::names(&self.engine.project.state());
+        // Sent now, with what made it, not on the next look.
+        self.host.announce();
     }
 
     /// Everyone gets what the engine's document gained that they weren't
@@ -78,6 +107,12 @@ impl Hub {
     /// gets it, and forget whoever has gone quiet.
     pub fn heartbeat(&mut self, now_ms: f64) {
         self.host.heartbeat(now_ms);
+    }
+
+    /// Render `speed` seconds for each second of the clock from now on
+    /// (offline only): a showcase records four passes in a second's clip.
+    pub fn set_speed(&mut self, speed: f64) {
+        self.speed = speed.max(0.0);
     }
 
     /// Frames the hub has sent, ever.
@@ -94,7 +129,7 @@ impl Hub {
             return;
         }
         let Some(last) = self.kept.replace(now_ms) else { return };
-        let seconds = ((now_ms - last) / 1_000.0).clamp(0.0, MOST_SECONDS);
+        let seconds = ((now_ms - last) / 1_000.0 * self.speed).clamp(0.0, MOST_SECONDS * self.speed.max(1.0));
         self.owed += seconds * f64::from(self.engine.config.rate.hz());
         let frames = self.owed.floor();
         self.owed -= frames;

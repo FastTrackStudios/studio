@@ -422,7 +422,10 @@ pub fn MidiEditor(
             let ed = Editing { item: item.id, content: &content, selection: &chosen, grid: grid_ticks(), snap: snap(), ids };
             let done = gesture::key(&ed, &evt.key().to_string(), mods);
             if done != Done::default() {
+                // The editor's key: the window's keys don't take it too (a
+                // Delete here deletes notes, not the item in the arrangement).
                 evt.prevent_default();
+                evt.stop_propagation();
                 run(done);
             }
         }

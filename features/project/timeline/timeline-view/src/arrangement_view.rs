@@ -168,8 +168,8 @@ const RULER_H: f32 = 26.0;
 /// unified-scroll layout (see its module doc); `ArrangePreview`'s
 /// screenshot path doesn't have live marker/region data to show.
 const MARKER_BAND_H: f32 = 20.0;
-/// The bands under the ruler: regions, markers, tempo, key.
-const BANDS: f32 = 4.0;
+/// The bands under the ruler: regions, markers, tempo, key, chords.
+const BANDS: f32 = 5.0;
 
 /// One second of timeline, in pixels, at the default zoom.
 ///
@@ -658,6 +658,7 @@ fn ArrangeCanvas(
                                 key: "{item.guid}",
                                 item: item.clone(),
                                 track_colour: tracks[i].color,
+                                track_name: tracks[i].name.clone(),
                                 top: track_top(i),
                                 height: row_h,
                                 pixels_per_second,
@@ -738,6 +739,7 @@ fn ArrangeCanvas(
                                             seconds: at.x / f64::from(pixels_per_second.max(f32::EPSILON)),
                                             lane_value: lane_v,
                                             add: evt.modifiers().shift(),
+                                            draw: evt.modifiers().ctrl() || evt.modifiers().meta(),
                                             client: (client.x, client.y),
                                             height: f64::from(lane_h),
                                         });
@@ -827,6 +829,9 @@ fn ArrangeCanvas(
 fn ArrangeItem(
     item: Item,
     track_colour: Option<u32>,
+    /// Its track's name (what a script names an item by: "the first item of track Kick").
+    #[props(default)]
+    track_name: String,
     top: f32,
     height: f32,
     pixels_per_second: f32,
@@ -888,6 +893,7 @@ fn ArrangeItem(
         div {
             "data-item": "{item.guid}",
             "data-item-name": "{label}",
+            "data-item-track-name": "{track_name}",
             "data-selected": "{item.selected}",
             style: "position:absolute; left:{left}px; top:{top + 1.0}px; \
                     width:{w}px; height:{box_h}px; \
@@ -1373,6 +1379,10 @@ pub fn ArrangementView(
     /// and gives the lanes the rest. `None`: full width.
     #[props(default)]
     track_panel_width: Option<f32>,
+    /// The session's media files, each with its length in seconds: the
+    /// media browser, dragged onto a lane.
+    #[props(default)]
+    media: Vec<(String, f64)>,
 ) -> Element {
     let look = use_look();
     let row_w = track_panel_width.map_or(ROW_W, |width| width.clamp(40.0, ROW_W));
@@ -1386,8 +1396,14 @@ pub fn ArrangementView(
     let mut track_held = use_signal(|| None::<track::TrackId>);
     // An envelope point taken hold of, and the press it was taken by.
     let mut point_held = use_signal(|| None::<(automation::EnvelopeId, usize, EnvelopePress)>);
+    // A line being drawn on an envelope lane (Ctrl+drag), from its press.
+    let mut draw_held = use_signal(|| None::<(automation::EnvelopeId, EnvelopePress)>);
     // An envelope lane's foot held: whose, its height, and where it was grabbed.
     let mut lane_held = use_signal(|| None::<(automation::EnvelopeId, f32, f32)>);
+    // A template picked up from the browser, and where it was picked up.
+    let mut template_held = use_signal(|| None::<(&'static str, f64, f64)>);
+    // A media file picked up from the browser: its id and length.
+    let mut media_held = use_signal(|| None::<(String, f64)>);
     // Every edit goes one way: to `execute`, a refusal reported.
     let run = move |edit: Option<Edit>| {
         if let Some(edit) = edit
@@ -1478,8 +1494,7 @@ pub fn ArrangementView(
     let outlined: Vec<(String, u16)> = others_selected.iter().map(|(item, hue)| (timeline_view_model::item_guid(*item), *hue)).collect();
     // The lanes of each track whose lanes are shown, top first, and its
     // comp's areas (lane index, start, end): drawn in its row, swiped on.
-    let shown_lanes: Vec<(track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>)> = view
-        .lanes_shown
+    let shown_lanes: Vec<(track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>)> = timeline_view_model::lanes_shown(&project, &view)
         .iter()
         .filter_map(|track| {
             let comping = project.comping(project::lanes::Owner::Track(*track));
@@ -1533,6 +1548,7 @@ pub fn ArrangementView(
         }
     };
     let project_for_reorder = project.clone();
+    let locate_for_drop = locate.clone();
     // What a press took hold of, until it's let go: a plain cell, so a
     // drag re-renders nothing until the edit it ends in.
     let grabbed = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<timeline_view_model::drag::Grab>)));
@@ -1584,6 +1600,7 @@ pub fn ArrangementView(
     let rule = look.ruler.rule.css();
     let bar_line = look.arrange.grid_bar.css();
     let header_ground = look.chrome.surface_bar.css();
+    let (header_ink, header_chip) = (look.chrome.text_dim.css(), look.chrome.control.css());
     let header_rule = look.chrome.border.css();
     let band_ground = look.ruler.region.css();
     let panel_ground = look.tcp.column.css();
@@ -1694,12 +1711,39 @@ pub fn ArrangementView(
             // following the window/dock afterwards.
             // A track panel knob let go: one edit, the mixer's drag rule.
             onmouseup: move |evt: MouseEvent| {
+                // A template let go over the arrangement (not where it was picked
+                // up): inserted at the bottom, one step.
+                if let Some((file, seconds)) = media_held() {
+                    media_held.set(None);
+                    let at = evt.client_coordinates();
+                    if let Some((at, _)) = locate_for_drop(at.x, at.y) {
+                        run(gesture::media_drop(&project_for_reorder, &file, seconds, at));
+                    }
+                }
+                if let Some((name, x, y)) = template_held() {
+                    template_held.set(None);
+                    let at = evt.client_coordinates();
+                    if (at.x - x).hypot(at.y - y) > 10.0 {
+                        match timeline_view_model::templates::group(name).map(|template| timeline_view_model::templates::insert(&project_for_reorder, &template)) {
+                            Some(Ok(edit)) => run(Some(edit)),
+                            Some(Err(why)) => tracing::info!(template = name, refused = %why, "a template wasn't inserted"),
+                            None => {}
+                        }
+                    }
+                }
                 if let Some((id, height, grab_y)) = lane_held() {
                     lane_held.set(None);
                     let dy = evt.client_coordinates().y as f32 - grab_y;
                     if dy.abs() >= 1.0 {
                         run(Some(gesture::resize_lane(id, height + dy)));
                     }
+                }
+                if let Some((id, press)) = draw_held() {
+                    draw_held.set(None);
+                    let at = evt.client_coordinates();
+                    let seconds = press.seconds + (at.x - press.client.0) / f64::from(pixels_per_second.max(f32::EPSILON));
+                    let lane = press.lane_value - (at.y - press.client.1) / (press.height - 4.0).max(1.0);
+                    run(timeline_view_model::envelope::draw_line(&project_for_reorder, id, (press.seconds, press.lane_value), (seconds, lane.clamp(0.0, 1.0))));
                 }
                 if let Some((id, index, press)) = point_held() {
                     point_held.set(None);
@@ -1750,6 +1794,50 @@ pub fn ArrangementView(
                         background:{header_ground}; \
                         border-bottom:1px solid {header_rule};",
                 div { style: "display:flex; align-items:center; gap:8px; padding:4px 0 4px 6px;",
+                    // The media browser: the session's files, dragged onto a lane.
+                    if !media.is_empty() {
+                        div {
+                            "data-media-browser": "",
+                            style: "display:flex; align-items:center; gap:4px; font-size:10px; color:{header_ink};",
+                            "Media"
+                            for (file, seconds) in media.iter().cloned() {
+                                {
+                                    let name = file.rsplit('/').next().unwrap_or(&file).trim_end_matches(".wav").to_owned();
+                                    rsx! {
+                                        div {
+                                            key: "{file}",
+                                            "data-media-file": "{name}",
+                                            style: "padding:2px 6px; border-radius:3px; background:{header_chip}; cursor:grab; white-space:nowrap;",
+                                            onmousedown: move |evt: MouseEvent| {
+                                                evt.stop_propagation();
+                                                media_held.set(Some((file.clone(), seconds)));
+                                            },
+                                            "{name}"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // The template browser: drag one onto the arrangement.
+                    div {
+                        "data-template-browser": "",
+                        style: "display:flex; align-items:center; gap:4px; font-size:10px; color:{header_ink};",
+                        "Templates"
+                        for name in timeline_view_model::templates::OFFERED {
+                            div {
+                                key: "{name}",
+                                "data-template": "{name}",
+                                style: "padding:2px 6px; border-radius:3px; background:{header_chip}; cursor:grab; white-space:nowrap;",
+                                onmousedown: move |evt: MouseEvent| {
+                                    evt.stop_propagation();
+                                    let at = evt.client_coordinates();
+                                    template_held.set(Some((name, at.x, at.y)));
+                                },
+                                "{name}"
+                            }
+                        }
+                    }
                     if !modes.is_empty() {
                         ModeDropdown {
                             modes: modes.clone(),
@@ -2102,6 +2190,7 @@ pub fn ArrangementView(
                         SongBands {
                             tempo: song_lanes::tempo_marks(&project),
                             keys: song_lanes::key_marks(&project),
+                            chords: song_lanes::chord_marks(&project),
                             top: RULER_H + 2.0 * MARKER_BAND_H,
                             row_w,
                             content_w,
@@ -2112,7 +2201,10 @@ pub fn ArrangementView(
                                 let project = project.clone();
                                 move |at: f64| run(Some(song_lanes::add_tempo_point(&project, at)))
                             },
-                            on_retype: move |what: song_lanes::Retype| retyping.set(Some(song_lanes::Retyping { what, typed: String::new() })),
+                            on_retype: {
+                                let song = song_lanes::SongHead::of(&project);
+                                move |what: song_lanes::Retype| retyping.set(Some(song_lanes::Retyping { what, typed: String::new(), song: song.clone() }))
+                            },
                         }
 
                         // TCP — sticky to the left; scrolls vertically
@@ -2153,6 +2245,38 @@ pub fn ArrangementView(
                                                             gesture::Knob::Pan => strip.pan,
                                                         };
                                                         knob_held.set(Some((knob, id, value, y)));
+                                                    }
+                                                }
+                                            },
+                                            onenvelopes: {
+                                                let (id, project) = (tracks[i].id, project.clone());
+                                                move |()| {
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        run(timeline_view_model::envelope::show_envelopes(&project, track));
+                                                    }
+                                                }
+                                            },
+                                            onhits: {
+                                                let (id, project) = (tracks[i].id, project.clone());
+                                                move |()| {
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        run(Some(timeline_view_model::editing_ui::hits(&project, track)));
+                                                    }
+                                                }
+                                            },
+                                            onbestcomp: {
+                                                let id = tracks[i].id;
+                                                move |()| {
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        run(Some(timeline_view_model::editing_ui::best_comp(track)));
+                                                    }
+                                                }
+                                            },
+                                            onselect: {
+                                                let id = tracks[i].id;
+                                                move |add: bool| {
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        run(Some(gesture::select_track(track, add)));
                                                     }
                                                 }
                                             },
@@ -2236,9 +2360,10 @@ pub fn ArrangementView(
                                 tracks,
                                 items: item_list,
                                 outlined,
-                                // Unavailable: no contract offers peaks, notes, or
-                                // envelopes drawn over the media lane yet.
-                                previews: HashMap::new(),
+                                // A MIDI item's notes; an audio item's waveform comes from
+                                // the peak store (`Waves`). Envelopes over the media lane:
+                                // not drawn yet.
+                                previews: timeline_view_model::note_previews(&project),
                                 envelopes: HashMap::new(),
                                 env_lanes: env_lanes_snapshot,
                                 width: content_w,
@@ -2274,6 +2399,10 @@ pub fn ArrangementView(
                                     move |press: EnvelopePress| {
                                         let Some(id) = lanes.get(&press.guid).and_then(|lanes| lanes.get(press.lane)).map(|view| view.id) else { return };
                                         let pps = f64::from(pixels_per_second);
+                                        if press.draw {
+                                            draw_held.set(Some((id, press)));
+                                            return;
+                                        }
                                         match timeline_view_model::envelope::point_at(&project, id, press.seconds, press.lane_value, pps, press.height) {
                                             Some(index) => point_held.set(Some((id, index, press))),
                                             None if press.add => run(timeline_view_model::envelope::add_point(&project, id, press.seconds, press.lane_value)),
@@ -2319,6 +2448,8 @@ pub struct EnvelopePress {
     pub seconds: f64,
     pub lane_value: f64,
     pub add: bool,
+    /// Ctrl held: a line drawn from here to where it's let go.
+    pub draw: bool,
     pub client: (f64, f64),
     pub height: f64,
 }
@@ -2338,6 +2469,7 @@ fn held_of(evt: &MouseEvent) -> timeline_view_model::bindings::Held {
 fn SongBands(
     tempo: Vec<song_lanes::TempoMark>,
     keys: Vec<song_lanes::KeyMark>,
+    chords: Vec<chart_reader::TimedChord>,
     top: f32,
     row_w: f32,
     content_w: f32,
@@ -2352,6 +2484,7 @@ fn SongBands(
     let (ground, ink, rule) = (look.ruler.ground.css(), look.ruler.ink_dim.css(), look.ruler.rule.css());
     // A tempo, a meter and a key: each its own chip colour from the look.
     let (tempo_chip, meter_chip, key_chip) = (look.ruler.region.css(), look.chrome.control_active.css(), look.chrome.accent.shade(-0.35).css());
+    let chord_chip = look.ruler.marker.shade(-0.3).css();
     let typed = |what: &song_lanes::Retype| retyping.as_ref().filter(|r| &r.what == what).map(|r| format!("{}|", r.typed));
     let band = |n: f32| format!(
         "display:flex; flex-direction:row; position:sticky; top:{}px; z-index:14; height:{MARKER_BAND_H}px; width:{}px; background:{ground}; border-bottom:1px solid {rule};",
@@ -2430,6 +2563,29 @@ fn SongBands(
                         "data-key-typing": "",
                         style: "{chip(typing.0 as f32 * pixels_per_second, &key_chip)} pointer-events:none;",
                         "{typing.1}|"
+                    }
+                }
+            }
+        }
+        div { style: "{band(2.0)}",
+            div { style: "{label}", "Chords" }
+            div {
+                "data-song-band": "chords",
+                style: "position:relative; flex:1 1 auto; overflow:hidden;",
+                ondoubleclick: move |_| on_retype.call(song_lanes::Retype::Chords),
+                for (n, chord) in chords.iter().enumerate() {
+                    div {
+                        key: "c{n}",
+                        "data-chord": "{chord.name}",
+                        style: "{chip(chord.start as f32 * pixels_per_second, &chord_chip)} pointer-events:none;",
+                        "{chord.name}"
+                    }
+                }
+                if let Some(typed) = retyping.as_ref().filter(|r| r.what == song_lanes::Retype::Chords).map(|r| r.typed.clone()) {
+                    div {
+                        "data-chords-typing": "",
+                        style: "{chip(0.0, &chord_chip)} pointer-events:none;",
+                        "{typed}|"
                     }
                 }
             }

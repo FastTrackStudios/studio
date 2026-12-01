@@ -86,7 +86,7 @@ pub fn mount(view: View, fixture: &str, look: Look, size: (u32, u32)) -> Result<
     let views = chrome::load(&look, chrome::themes_folder().as_deref()).map_err(NotTaken::Skipped)?;
     let desk = Rc::new(RefCell::new(Desk::new(fixture)));
     let ground = Ground(views.chrome.surface.css());
-    let host = Host::new(desk, view, now_ms, view_shell::never).with_look(views);
+    let host = Host::new(desk, view, now_ms, view_shell::never).with_look(views).with_peaks(golden_peaks());
     let vdom = VirtualDom::new(Root).with_root_context(host).with_root_context(size).with_root_context(ground);
     Ok(Headless::new(vdom, size, 0.0))
 }
@@ -120,4 +120,24 @@ pub fn take(shot: &Shot, theme: &str) -> Result<(Picture, Tree), NotTaken> {
             Ok((film::crop(&picture, element.rect), inside))
         }
     }
+}
+
+/// The golden fixture's waveforms, without an engine: each media file's
+/// peaks made once from the same synthesized audio the studio showcase
+/// writes, and held.
+pub fn golden_peaks() -> media::PeakStoreRef {
+    use std::{collections::HashMap, sync::{Arc, Mutex}};
+    let held: Arc<Mutex<HashMap<String, Option<Arc<media::MediaPeaks>>>>> = Arc::default();
+    let store = media::FakePeakStore::new();
+    store.on_peaks(move |id| {
+        let mut held = held.lock().expect("one view at a time");
+        held.entry(id.0.clone())
+            .or_insert_with(|| {
+                let rate = view_fixtures::golden::RATE;
+                view_fixtures::golden::audio(&id.0).map(|samples| Arc::new(media::MediaPeaks::of(&media::Decoded::new(rate, rate, vec![samples]))))
+            })
+            .clone()
+    });
+    store.on_version(|| 1);
+    std::sync::Arc::new(store)
 }

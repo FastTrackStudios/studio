@@ -160,3 +160,14 @@ fn a_chart_item_reads_back_as_its_chart() {
     assert_eq!(chart_reader::shown_with(&none, &song, Some(&item)).summary.source, ChartSource::Chart);
     assert_eq!(chart_reader::shown_with(&none, &song, None).summary.source, ChartSource::Generated);
 }
+
+#[test]
+fn a_written_charts_chords_have_their_times() {
+    // 120 bpm, 2 s bars, a chord a bar.
+    let chart = "Song - Artist\n120bpm 4/4 #Eb\n\nVS 4\nEb | Cm | Ab | Bb\n";
+    let chords: Vec<(String, f64, f64)> = chart_reader::written_chords(chart).expect("it reads").into_iter().map(|c| (c.name, c.start, c.end)).collect();
+    assert_eq!(chords, [("Eb".to_owned(), 0.0, 2.0), ("Cm".into(), 2.0, 4.0), ("Ab".into(), 4.0, 6.0), ("Bb".into(), 6.0, 8.0)]);
+    // A repeat's second pass is the next bars along.
+    let repeated: Vec<String> = chart_reader::written_chords(REPEAT).unwrap().into_iter().take(4).map(|c| c.name).collect();
+    assert_eq!(repeated, ["C", "G", "C", "G"]);
+}

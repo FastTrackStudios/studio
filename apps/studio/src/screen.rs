@@ -172,7 +172,15 @@ pub struct Screen {
     /// (`workspace.set_theme`), provided to the views as
     /// `theme::current::CurrentLook`.
     pub look: Signal<std::sync::Arc<theme::Look>>,
+    /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
+    deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
+    /// The session's media files and their lengths (seconds): the
+    /// arrangement's media browser. Looked at every [`MEDIA_EVERY_FRAMES`].
+    pub media: Signal<Vec<(String, f64)>>,
 }
+
+/// How often the window looks at the session's media folder: half a second.
+const MEDIA_EVERY_FRAMES: u64 = 30;
 
 /// The look a window opens in: its workspace's theme, else (none named,
 /// or a pack that won't read, which the log says) the default.
@@ -220,6 +228,8 @@ impl Screen {
             peaks: Signal::new(0),
             picture: Signal::new(None),
             look: Signal::new(opening_look(&platform)),
+            deferred: Rc::default(),
+            media: Signal::new(Vec::new()),
             platform,
         }
     }
@@ -452,6 +462,18 @@ impl Screen {
         if actions.len() == 1 {
             return self.run_action(actions.into_iter().next().expect("one"));
         }
+        // Only project actions are one step together. Anything else runs one
+        // a frame: a transport command is applied by the next audio block,
+        // and the one after it is checked against what blocks have applied
+        // (the loop range, then looping on over it).
+        if actions.iter().any(|action| action.project().is_none()) {
+            let mut actions = actions.into_iter();
+            if let Some(first) = actions.next() {
+                self.run_action(first);
+            }
+            self.deferred.borrow_mut().extend(actions);
+            return;
+        }
         let by = self.platform.studio.borrow().who().author;
         let now = self.now();
         let done = self.platform.studio.borrow_mut().execute_all(by, actions, now);
@@ -502,6 +524,20 @@ impl Screen {
     /// What a binding names: a named action as it is, or a REAPER id
     /// resolved from what the window shows now.
     fn run_binding(&self, run: action_call::Call) {
+        // Quantise names no group: it's the selected track's (its folder's).
+        if run.name == "edit.quantize_events" && !run.args.contains_key("group") {
+            let project = self.platform.studio.borrow().project();
+            let selected = self.platform.studio.borrow().timeline().presence.tracks.first().copied();
+            let folder = selected.map(|track| project.tracks.get(track).and_then(|t| t.parent).filter(|_| timeline_view_model::editing_ui::inside(&project, track).is_empty()).unwrap_or(track));
+            match folder {
+                Some(folder) => self.run(timeline_view_model::editing_ui::quantise(&project, folder)),
+                None => {
+                    let mut refused = self.refused;
+                    refused.set(Some("select a drum track to quantise its kit".into()));
+                }
+            }
+            return;
+        }
         if actions::is_action(&run.name) {
             match Action::from_call(run) {
                 Ok(action) => self.run_action(action),
@@ -518,6 +554,8 @@ impl Screen {
             let ruler = timeline_view_model::ruler(&project);
             crate::keys::Now {
                 playing: self.transport.peek().playing,
+                looping: self.transport.peek().looping,
+                time_selection: studio.timeline().presence.time_selection,
                 edit_cursor: studio.timeline().presence.edit_cursor,
                 bar: timeline_view_model::gesture::bar_seconds(ruler.bpm, ruler.beats_per_bar),
                 selected_items: studio.timeline().presence.items.clone(),
@@ -556,6 +594,7 @@ impl Screen {
                 }
                 return;
             }
+            Edit::Engine(asks) => return self.ask_engine(asks),
             Edit::Timeline(action) => action.into(),
             Edit::Transport(action) => action.into(),
         };
@@ -598,6 +637,62 @@ impl Screen {
             track: Some(item.track),
             tool: Tool::Pointer,
         }));
+    }
+
+    /// The session's `media/*.wav`, each with its length from the engine's
+    /// media store: what the media browser lists. Set only when it changed.
+    fn follow_media(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let engine = hub.borrow().engine().clone();
+        let Some(folder) = engine.session_folder() else { return };
+        let Ok(entries) = std::fs::read_dir(folder.join("media")) else { return };
+        let mut files: Vec<(String, f64)> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.ends_with(".wav"))
+            .filter_map(|name| {
+                let id = format!("media/{name}");
+                let info = media::MediaStore::load(&*engine.media, media::MediaId(id.clone())).ok()?;
+                Some((id, info.frames as f64 / f64::from(info.source_rate.max(1))))
+            })
+            .collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut media = self.media;
+        if *media.peek() != files {
+            media.set(files);
+        }
+    }
+
+    /// Asks of the engine, in order (each on its own copy, so the next sees
+    /// it): an answer proposing a best comp is applied here as one step.
+    fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
+        use timeline_view_model::editing_ui::EngineAsk;
+        for ask in asks {
+            let (action, folder) = match ask {
+                EngineAsk::Editing(action) => (Action::Editing(action), None),
+                EngineAsk::Edit(request) => (Action::Edit(request), None),
+                EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), Some(group)),
+            };
+            let answer = self.platform.studio.borrow().serve(action);
+            match answer {
+                Ok(Some(value)) => {
+                    let best = serde_json::from_value::<comping::CompAnalysisAnswer>(value).ok();
+                    if let (Some(folder), Some(comping::CompAnalysisAnswer::Best { choices, .. })) = (folder, best) {
+                        let project = self.platform.studio.borrow().project();
+                        if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
+                            self.run(edit);
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(why) => {
+                    let mut refused = self.refused;
+                    refused.set(Some(why.to_string()));
+                    return;
+                }
+            }
+        }
+        self.redraw();
     }
 
     /// The pointer over the arrangement, as the arrangement says it is
@@ -644,12 +739,20 @@ impl Screen {
                 picture.set(frame.and_then(|frame| video_view::picture_of(engine.video_pool(), frame)));
             }
         }
+        if frame % MEDIA_EVERY_FRAMES == 1 {
+            self.follow_media();
+        }
+        // One deferred action a frame, after the engine has had this frame's block.
+        let next = self.deferred.borrow_mut().pop_front();
+        if let Some(action) = next {
+            self.run_action(action);
+        }
         let arrived = self.platform.studio.borrow_mut().receive(now);
         self.meter.borrow_mut().took_in(arrived.frames);
-        if frame % PRESENCE_EVERY_FRAMES == 0 {
+        if frame.is_multiple_of(PRESENCE_EVERY_FRAMES) {
             self.platform.studio.borrow_mut().send_presence(now);
         }
-        if frame % HEARTBEAT_FRAMES == 0 {
+        if frame.is_multiple_of(HEARTBEAT_FRAMES) {
             self.platform.studio.borrow_mut().heartbeat(now);
             if let Some(hub) = &self.platform.hub {
                 hub.borrow_mut().heartbeat(now);
@@ -1168,6 +1271,7 @@ fn ArrangementPanel() -> Element {
                 execute,
                 track_panel_width: tcp,
                 others_selected,
+                media: screen.media.read().clone(),
                 on_pointer: move |at| pointing.pointer_at(at),
                 on_scroll: move |at: (f64, f64)| {
                     let mut scroll = scrolling;

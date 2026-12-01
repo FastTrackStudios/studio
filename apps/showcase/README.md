@@ -68,6 +68,15 @@ A step is **done** only if it changed the document, the person's presence or the
 (the table says which) and nothing refused it. Time is the runner's: frame k is at k/fps
 seconds; the engine renders offline on that clock; nothing reads the wall.
 
+What a step points at must be in sight. One that's in the window but cut off (scrolled out of its
+panel, a sliver at the edge, or under a header stuck to the top, like the ruler and the song's
+bands) is scrolled to first, as a person would: the wheel over what it's in, one notch, and on the
+next frame the notches still needed, measured from how far that one moved it (a view scrolls on the
+frame after the wheel: its scroll is its state). The step starts when it's in sight, a frame or two
+late. A double click is one step (`double_click`, two presses at one moment); two click steps on one
+spot never make one, however long the frames between them took to draw (Blitz counts double clicks
+by the wall clock, so the headless screen moves a press on the spot of an earlier one by 3 pixels).
+
 ## Names (`point`)
 
 A view says what its names mean beside its markup: `timeline_view::POINTING`,
@@ -107,3 +116,8 @@ clip is a visible gap.
 
 Sizes (round 1): the 15 s three-client clip at 10 fps, three windows side by side (1932x400),
 is 284 KB; the 15 s one-person clip 79 KB; a step clip 22 to 32 KB; an interaction clip 3 to 7 KB.
+
+Sizes (round 3, the golden multitrack's waveforms in every frame): the 15 s three-client clip 380 KB;
+the 15 s one-person clip 212 KB; a step clip 24 to 126 KB (ten, 448 KB); an arrangement interaction clip
+31 to 58 KB, in the Studio look only (27, 1 MB); `docs/showcase` 7.9 MB in all, 3 MB of it the MIDI
+editor's clips in three looks.

@@ -61,9 +61,12 @@ fn shot(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Each shot's name and where it went, or why not.
+type Taken = Vec<(String, Result<String, String>)>;
+
 /// Every fast shot in `theme` into `out`; what can't be taken here, said.
 /// The shots that look changed (with `check`), and where each went or why not.
-fn all_in(theme: &str, out: &Path, check: bool) -> Result<(Vec<String>, Vec<(String, Result<String, String>)>), String> {
+fn all_in(theme: &str, out: &Path, check: bool) -> Result<(Vec<String>, Taken), String> {
     let mut changed = Vec::new();
     let mut made = Vec::new();
     for shot in &gallery().shots {

@@ -11,9 +11,9 @@ steps (
     {at 0.2, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 1, \"name\": \"Track 1\"}}"}
     {at 0.5, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 2, \"name\": \"Track 2\"}}"}
     {at 0.8, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 3, \"name\": \"Track 3\"}}"}
-    {at 1.1, group tracks, does double_click, on "the name of track Track 1", says "rename to Drums", quiet true}
-    {at 1.15, group tracks, does type, text "Drums", lasts 0.15, says "type Drums", quiet true}
-    {at 1.35, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 1, \"name\": \"Drums\"}"}
+    {at 1.1, group tracks, does double_click, on "the name of track Track 1", says "rename to Guitar", quiet true}
+    {at 1.15, group tracks, does type, text "Guitar", lasts 0.15, says "type Guitar", quiet true}
+    {at 1.35, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 1, \"name\": \"Guitar\"}"}
     {at 1.4, group tracks, does double_click, on "the name of track Track 2", says "rename to Bass", quiet true}
     {at 1.45, group tracks, does type, text "Bass", lasts 0.15, says "type Bass", quiet true}
     {at 1.65, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 2, \"name\": \"Bass\"}"}
@@ -22,11 +22,11 @@ steps (
     {at 1.95, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 3, \"name\": \"Keys\"}"}
 
     // Mute and solo, on and off; volume and pan dragged on the track panel.
-    {at 2.1, group mute-solo, does click, on "the mute button of track Drums", or_action mixer.set_mute, or_args "{\"id\": 1, \"muted\": true}"}
-    {at 2.4, group mute-solo, does click, on "the mute button of track Drums", or_action mixer.set_mute, or_args "{\"id\": 1, \"muted\": false}"}
+    {at 2.1, group mute-solo, does click, on "the mute button of track Guitar", or_action mixer.set_mute, or_args "{\"id\": 1, \"muted\": true}"}
+    {at 2.4, group mute-solo, does click, on "the mute button of track Guitar", or_action mixer.set_mute, or_args "{\"id\": 1, \"muted\": false}"}
     {at 2.7, group mute-solo, does click, on "the solo button of track Bass", or_action mixer.set_solo, or_args "{\"id\": 2, \"soloed\": true}"}
     {at 3.0, group mute-solo, does click, on "the solo button of track Bass", or_action mixer.set_solo, or_args "{\"id\": 2, \"soloed\": false}"}
-    {at 3.3, group volume-pan, does drag, on "the volume knob of track Drums", by "0 -30", says "volume up on the track panel", or_action mixer.set_volume, or_args "{\"id\": 1, \"gain\": 1.4}"}
+    {at 3.3, group volume-pan, does drag, on "the volume knob of track Guitar", by "0 -30", says "volume up on the track panel", or_action mixer.set_volume, or_args "{\"id\": 1, \"gain\": 1.4}"}
     {at 3.8, group volume-pan, does drag, on "the pan knob of track Keys", by "0 -20", says "pan right on the track panel", or_action mixer.set_pan, or_args "{\"id\": 3, \"pan\": 0.4}"}
 
     // Tempo, time signatures, key and chords, before recording.
@@ -51,27 +51,35 @@ steps (
     {at 5.76, group key-chords, does double_click, on "the key lane at bar 1", says "the key", quiet true}
     {at 5.83, group key-chords, does type, text "D", lasts 0.1, says "type D", quiet true}
     {at 5.95, group key-chords, does key, key Enter, says "D major", or_action song_key.set_key_change, or_args "{\"change\": {\"at\": 0.0, \"key\": {\"root\": 2, \"sharps\": true}}}"}
-    {at 6.1, group key-chords, does click, on "the chord lane at bar 1", says "a chord progression"}
+    {at 6.05, group key-chords, does double_click, on "the chord lane at bar 1", says "the chords", quiet true}
+    {at 6.12, group key-chords, does type, text "Eb Cm Ab Bb", lasts 0.1, says "type Eb Cm Ab Bb", quiet true}
+    {at 6.28, group key-chords, does key, key Enter, says "a chord progression"}
 
     // Audio: a file dragged in, then a recording.
-    {at 6.4, group audio, does drag, on "the file bass-loop.wav in the media browser", to "the lane of track Bass at bar 2", says "drag a file onto Bass"}
+    {at 6.4, group audio, does drag, on "the file Bass loop in the media browser", to "the lane of track Bass at bar 2", lasts 0.3, says "drag a file onto Bass"}
     {at 6.9, group audio, does click, on "the record arm of track Bass", says "arm Bass", or_action mixer.set_record_arm, or_args "{\"id\": 2, \"armed\": true}"}
-    {at 7.1, group audio, does key, key "ctrl+r", says "record", or_action recorder.start_recording}
-    {at 8.0, group audio, does key, key "space", says "stop", or_action recorder.stop_recording}
+    {at 7.1, group audio, does key, key "r", says "record (r)"}
+    {at 7.9, group audio, does key, key "r", says "stop (r)"}
 
     // Drums: the template, four takes looped onto lanes, hits, comp, edits.
-    {at 8.4, group drums, does drag, on "the drums template in the template browser", to "the empty track panel", says "import the drums template"}
-    {at 8.8, group drums, does drag, on "the ruler at bar 1", to "the ruler at bar 3", says "loop bars 1 to 3"}
-    {at 9.2, group drums, does key, key "ctrl+r", says "record four takes in a loop"}
-    {at 10.4, group drums, does key, key "space", says "stop"}
-    {at 10.6, group drums, does click, on "the hit analysis button of track Drums", says "analyse the hits"}
-    {at 11.0, group comp, does drag, on "lane 2 of track Drums at bar 1", to "lane 2 of track Drums at bar 2", says "swipe a comp area on take 2"}
-    {at 11.5, group comp, does click, on "the best comp button of track Drums", says "apply the proposed best comp"}
-    {at 11.9, group edit, does key, key "q", says "quantise to the grid"}
-    {at 12.2, group edit, does drag, on "the item Drums take 3", by "6 0", hold "alt", says "slip take 3"}
+    {at 8.1, group drums, does drag, on "the Drums template in the template browser", to "the empty track panel", lasts 0.3, says "import the drums template"}
+    {at 8.4, group drums, does drag, on "the ruler at bar 1", to "the ruler at bar 2", lasts 0.3, says "select bar 1"}
+    {at 8.8, group drums, does key, key "c", says "repeat on (c)"}
+    {at 8.92, group drums, does click, on "the record arm of track Kick", says "arm the kick"}
+    {at 8.96, group drums, does click, on "the record arm of track Snare", says "arm the snare"}
+    {at 9.0, group drums, does click, on "the record arm of track Bass", says "disarm the bass"}
+    {at 9.15, group drums, does key, key "r", says "record four passes, a take each (fast)"}
+    {at 11.4, group drums, does key, key "r", says "stop"}
+    {at 11.5, group drums, does key, key "c", says "repeat off"}
+    {at 11.7, group drums, does click, on "the hit analysis button of track Drum Kit", says "find the kit's hits"}
+    {at 12.0, group comp, does drag, on "lane 2 of track Kick at bar 1", to "lane 2 of track Kick at bar 2", lasts 0.3, says "swipe take 2 into the comp"}
+    {at 12.4, group comp, does click, on "the best comp button of track Drum Kit", says "apply the proposed best comp"}
+    {at 12.6, group edit, does click, on "the track panel of track Kick", says "select the kick", quiet true}
+    {at 12.75, group edit, does key, key "q", says "quantise the kit to the grid (q)"}
+    {at 13.0, group edit, does drag, on "the first item of track Kick", by "8 0", hold "ctrl+alt", lasts 0.3, says "slip the take that plays (ctrl+alt)"}
 
     // Automation: volume and pan drawn.
-    {at 12.8, group automation, does click, on "the envelope button of track Keys", says "show Keys' envelopes"}
-    {at 13.2, group automation, does drag, on "the volume lane of track Keys at bar 2", to "the volume lane of track Keys at bar 4", hold "ctrl", says "draw volume automation"}
-    {at 14.0, group automation, does drag, on "the pan lane of track Keys at bar 2", to "the pan lane of track Keys at bar 4", hold "ctrl", says "draw pan automation"}
+    {at 13.5, group automation, does click, on "the envelope button of track Keys", says "show Keys' envelopes"}
+    {at 13.8, group automation, does drag, on "the volume lane of track Keys at bar 2", to "the volume lane of track Keys at bar 4", hold "ctrl", says "draw volume automation"}
+    {at 14.4, group automation, does drag, on "the pan lane of track Keys at bar 2", to "the pan lane of track Keys at bar 4", hold "ctrl", says "draw pan automation"}
 )

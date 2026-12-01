@@ -22,6 +22,8 @@ transport.workspace = true
 audio-device.workspace = true
 track.workspace = true
 mixer.workspace = true
+# A track's colour by its name: the template's rules.
+track-template.workspace = true
 # Each strip's meter, after its fader.
 strip-meter.workspace = true
 # A monitored track's input from the sound card, through its chain.

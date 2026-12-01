@@ -49,7 +49,15 @@ pub struct Headless {
     held: Modifiers,
     /// Where the pointer is now, so a key or a release goes where it was.
     pub pointer: Option<At>,
+    /// The last press: where, and when on the runner's clock.
+    pressed: Option<(At, f64)>,
+    /// How far this press was moved off the spot asked for (see `down`).
+    nudged: (f32, f32),
 }
+
+/// How far, in pixels, Blitz lets two presses be apart and still count as
+/// one double click (`blitz-dom`'s `handle_mousedown`).
+const SAME_SPOT_PX: f32 = 2.0;
 
 impl Headless {
     /// `vdom` (its root and contexts already given) in a window `size` pixels, built once.
@@ -68,6 +76,8 @@ impl Headless {
             size,
             held: Modifiers::empty(),
             pointer: None,
+            pressed: None,
+            nudged: (0.0, 0.0),
         };
         headless.settle(now_ms);
         headless
@@ -127,18 +137,38 @@ impl Headless {
         self.settle(now_ms);
     }
 
+    /// A press at `at`. Blitz makes a second press a double click by the
+    /// wall clock (within 500 ms of the last, on the same spot), which a run
+    /// doesn't keep: so a double click is two presses at one moment of the
+    /// runner's clock, and a press on the spot of one from an earlier moment
+    /// is moved a few pixels, so separate steps never make one however long
+    /// the frames between them took to draw.
     pub fn down(&mut self, at: At, now_ms: f64) {
+        let again = self.pressed.is_some_and(|(was, when)| {
+            when != now_ms && (was.0 - at.0).abs() <= SAME_SPOT_PX && (was.1 - at.1).abs() <= SAME_SPOT_PX
+        });
+        self.nudged = if again { (SAME_SPOT_PX + 1.0, 0.0) } else { (0.0, 0.0) };
+        let at = self.moved(at);
+        self.pressed = Some((at, now_ms));
         self.pointer = Some(at);
         self.send(UiEvent::PointerDown(self.pointer_event(at, MouseEventButtons::Primary)), now_ms);
     }
 
+    /// `at` moved as this press was.
+    fn moved(&self, at: At) -> At {
+        (at.0 + self.nudged.0, at.1 + self.nudged.1)
+    }
+
     pub fn move_to(&mut self, at: At, pressed: bool, now_ms: f64) {
+        let at = if pressed { self.moved(at) } else { at };
         self.pointer = Some(at);
         let buttons = if pressed { MouseEventButtons::Primary } else { MouseEventButtons::None };
         self.send(UiEvent::PointerMove(self.pointer_event(at, buttons)), now_ms);
     }
 
     pub fn up(&mut self, at: At, now_ms: f64) {
+        let at = self.moved(at);
+        self.nudged = (0.0, 0.0);
         self.pointer = Some(at);
         self.send(UiEvent::PointerUp(self.pointer_event(at, MouseEventButtons::None)), now_ms);
     }
@@ -185,7 +215,7 @@ impl Headless {
         let doc = self.document.inner();
         let mut elements = Vec::new();
         let window = (0.0, 0.0, self.size.0 as f32, self.size.1 as f32);
-        walk(&doc, doc.root_node(), 0, window, &mut |node, depth, clip| {
+        walk(&doc, doc.root_node(), 0, window, None, &mut |node, depth, clip| {
             let Some(element) = node.element_data() else { return };
             if matches!(&*element.name.local, "style" | "script" | "head" | "title") {
                 return;
@@ -244,25 +274,64 @@ type Rect = (f32, f32, f32, f32);
 
 /// Every node under `node`, depth first, with its depth among elements and
 /// the box it's clipped to: the window, narrowed by every ancestor that
-/// doesn't show what overflows it.
-fn walk(doc: &BaseDocument, node: &Node, depth: usize, clip: Rect, visit: &mut dyn FnMut(&Node, usize, Rect)) {
+/// doesn't show what overflows it, and, inside one that scrolls, by the
+/// headers stuck to its top (`position: sticky; top: …`, the ruler and the
+/// song's bands): what scrolls under them can't be seen or pressed there.
+/// `headers` is the clip a header itself is drawn in, inside a scroller.
+fn walk(doc: &BaseDocument, node: &Node, depth: usize, clip: Rect, headers: Option<Rect>, visit: &mut dyn FnMut(&Node, usize, Rect)) {
+    let clip = match headers {
+        Some(uncovered) if stuck_to_top(node) => uncovered,
+        _ => clip,
+    };
     visit(node, depth, clip);
     let below = depth + usize::from(node.is_element());
-    let inner = if clips(node) {
+    let (inner, headers) = if clips(node) {
         // Its own box: a scrolled node's position counts its own scroll,
         // which moves what's inside it, not the box that clips them.
         let at = node.absolute_position(0.0, 0.0);
         let scrolled = node.scroll_offset();
         let size = node.final_layout().size;
-        intersect((at.x + scrolled.x as f32, at.y + scrolled.y as f32, size.width, size.height), clip)
+        let own = intersect((at.x + scrolled.x as f32, at.y + scrolled.y as f32, size.width, size.height), clip);
+        let under = match headers_bottom(doc, node) {
+            Some(bottom) if bottom > own.1 => intersect(own, (own.0, bottom, own.2, (own.1 + own.3 - bottom).max(0.0))),
+            _ => own,
+        };
+        (under, Some(own))
     } else {
-        clip
+        (clip, headers)
     };
     for child in &node.children {
         if let Some(child) = doc.get_node(*child) {
-            walk(doc, child, below, inner, visit);
+            walk(doc, child, below, inner, headers, visit);
         }
     }
+}
+
+/// Whether `node` sticks to the top of what scrolls it.
+fn stuck_to_top(node: &Node) -> bool {
+    let Some(styles) = node.primary_styles() else { return false };
+    format!("{:?}", styles.get_box().position) == "Sticky" && !format!("{:?}", styles.get_position().top).contains("Auto")
+}
+
+/// Where the headers stuck to the top of scroller `node` end, down the
+/// window: the lowest bottom among them (none when it has none). Not
+/// looked for inside another scroller or a header.
+fn headers_bottom(doc: &BaseDocument, node: &Node) -> Option<f32> {
+    let mut bottom: Option<f32> = None;
+    let look = |found: &Node, bottom: &mut Option<f32>| {
+        let at = found.absolute_position(0.0, 0.0);
+        let end = at.y + found.final_layout().size.height;
+        *bottom = Some(bottom.map_or(end, |b: f32| b.max(end)));
+    };
+    let mut stack: Vec<&Node> = node.children.iter().filter_map(|child| doc.get_node(*child)).collect();
+    while let Some(next) = stack.pop() {
+        if stuck_to_top(next) {
+            look(next, &mut bottom);
+        } else if !clips(next) {
+            stack.extend(next.children.iter().filter_map(|child| doc.get_node(*child)));
+        }
+    }
+    bottom
 }
 
 /// Whether `node` cuts off what overflows it (any overflow but `visible`).
@@ -278,4 +347,74 @@ fn intersect(a: Rect, b: Rect) -> Rect {
     let (x0, y0) = (a.0.max(b.0), a.1.max(b.1));
     let (x1, y1) = ((a.0 + a.2).min(b.0 + b.2), (a.1 + a.3).min(b.1 + b.3));
     (x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use dioxus::prelude::*;
+
+    use super::*;
+
+    /// A scroller with a header stuck to its top, and a row pulled up 20
+    /// pixels under it (what scrolling does to the first row).
+    #[allow(non_snake_case)]
+    fn Page() -> dioxus::prelude::Element {
+        rsx! {
+            div { style: "height:200px; overflow:scroll;",
+                div { "data-header": "", style: "position:sticky; top:0; height:40px; background:#000;" }
+                div { "data-row": "", style: "margin-top:-20px; height:30px;" }
+            }
+        }
+    }
+
+    /// A button counting its clicks and double clicks.
+    #[allow(non_snake_case)]
+    fn Clicks() -> dioxus::prelude::Element {
+        let mut clicks = use_signal(|| 0);
+        let mut doubles = use_signal(|| 0);
+        rsx! {
+            div {
+                style: "width:100px; height:100px;",
+                onclick: move |_| clicks += 1,
+                ondoubleclick: move |_| doubles += 1,
+                "data-clicks": "{clicks}",
+                "data-doubles": "{doubles}",
+            }
+        }
+    }
+
+    #[test]
+    fn a_double_click_is_two_presses_at_one_moment_and_separate_clicks_never_are_one() {
+        let mut screen = Headless::new(VirtualDom::new(Clicks), (300, 300), 0.0);
+        let counts = |screen: &Headless| {
+            let tree = screen.tree();
+            let button = tree.elements.iter().find(|e| e.attr("data-clicks").is_some()).expect("the button").clone();
+            (button.attr("data-clicks").unwrap().to_owned(), button.attr("data-doubles").unwrap().to_owned())
+        };
+        let click = |screen: &mut Headless, now_ms: f64| {
+            screen.down((50.0, 50.0), now_ms);
+            screen.up((50.0, 50.0), now_ms);
+        };
+        // Two clicks on one spot, a frame apart on the runner's clock (and
+        // well within 500 ms of the wall's): two clicks, not a double.
+        click(&mut screen, 100.0);
+        click(&mut screen, 200.0);
+        assert_eq!(counts(&screen), ("2".to_owned(), "0".to_owned()));
+        // Two presses at one moment: a double click.
+        click(&mut screen, 1000.0);
+        click(&mut screen, 1000.0);
+        assert_eq!(counts(&screen).1, "1");
+    }
+
+    #[test]
+    fn what_scrolls_under_a_header_stuck_to_the_top_is_covered() {
+        let screen = Headless::new(VirtualDom::new(Page), (300, 300), 0.0);
+        let tree = screen.tree();
+        let find = |name: &str| tree.elements.iter().find(|e| e.attr(name).is_some()).expect(name).clone();
+        let (header, row) = (find("data-header"), find("data-row"));
+        assert_eq!(header.shown, header.rect, "the header itself is seen");
+        let below = header.rect.1 + header.rect.3;
+        assert_eq!(below - row.rect.1, 20.0, "the row starts under the header");
+        assert_eq!((row.shown.1, row.shown.3), (below, 10.0), "only the row's part below the header is seen");
+    }
 }

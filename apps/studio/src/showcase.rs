@@ -44,6 +44,9 @@ fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
     Box::pin(std::future::pending())
 }
 
+/// How much faster than the clip's clock the engine runs while it records.
+pub const RECORDING_SPEED: f64 = 4.0;
+
 /// Each window's size, pixels, its showcase frame included.
 pub const SIZE: (u32, u32) = (1280, 800);
 
@@ -80,11 +83,51 @@ pub struct ShowRoom {
 
 /// An offline engine with the metronome off, holding `opens`'s project.
 pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
-    let engine = studio_engine::start(Config { output: Output::Offline, ..Config::default() }).map_err(|why| format!("the engine didn't start: {why}"))?;
+    // Offline, its input hearing what it plays (a take records the mix).
+    let engine = studio_engine::start(Config { output: Output::Offline, loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300 }), ..Config::default() })
+        .map_err(|why| format!("the engine didn't start: {why}"))?;
     engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
+    // The golden media the project reads, in a session folder of its own, so
+    // the engine has them and their peaks: no item reads "Offline".
+    // Every showcase engine has a session: the golden media the project
+    // reads, and a loop of each instrument to drag in from the media browser.
+    let files = view_fixtures::golden::files(opens);
+    let library: Vec<String> = view_fixtures::golden::INSTRUMENTS.iter().filter(|name| **name != "Click").map(|name| format!("media/{name} loop.wav")).collect();
+    let folder = session_folder()?;
+    engine.new_session(&folder).map_err(|why| format!("no session in {}: {why}", folder.display()))?;
+    // One file an instrument, each of its names a link to it.
+    let originals = folder.join("media/golden");
+    std::fs::create_dir_all(&originals).map_err(|why| why.to_string())?;
+    for file in files.iter().chain(&library) {
+        let instrument = view_fixtures::golden::instrument_of(file).expect("a golden file has an instrument");
+        let original = originals.join(format!("{instrument}.wav"));
+        if !original.exists() {
+            let samples = view_fixtures::golden::audio(file).expect("a golden file the fixture makes");
+            audio_files::write_wav_f32(&original, view_fixtures::golden::RATE, &[samples]).map_err(|why| format!("{}: {why}", original.display()))?;
+        }
+        let path = folder.join(file);
+        std::fs::hard_link(&original, &path).map_err(|why| format!("{}: {why}", path.display()))?;
+    }
     use project::Project as _;
     engine.project.execute_all(opens.building_actions()).map_err(|why| format!("the project didn't open: {why}"))?;
+    // Its tracks coloured by their names, as the engine colours a rename.
+    engine.colour_by_names().map_err(|why| format!("the tracks weren't coloured: {why}"))?;
+    // Every file's peaks built before the first frame (a build reads the file
+    // through; done here, the frames don't depend on when it finishes).
+    for file in files.iter().chain(&library) {
+        media::PeakStore::build(&*engine.peaks, media::MediaId(file.clone())).map_err(|why| format!("{file}'s peaks: {why}"))?;
+    }
     Ok(Arc::new(engine))
+}
+
+/// A new, empty folder for one showcase run's session: under
+/// `target/showcase/sessions/`, named by the process and a count, never reused.
+fn session_folder() -> Result<std::path::PathBuf, String> {
+    static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); // layout:allow(static) a count of this process's runs, for a fresh folder each
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let folder = sessions().join(format!("{}-{run}", std::process::id()));
+    std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+    Ok(folder)
 }
 
 /// Where a window's caption signal is put once its root has made it.
@@ -123,7 +166,7 @@ impl ShowRoom {
             studios.push(studio);
         }
         room.pump();
-        for (n, (client, studio)) in clients.iter().zip(studios).enumerate() {
+        for (client, studio) in clients.iter().zip(studios) {
             let look = chrome::look(&client.theme).ok_or_else(|| format!("no theme named {} (the looks: studio, ableton, pro-tools)", client.theme))?;
             // The window opens in the workspace's theme: the client's pack's,
             // or the run stops and says the pack isn't here.
@@ -135,8 +178,10 @@ impl ShowRoom {
             let platform = Platform {
                 kind: "headless",
                 studio: studio.clone(),
-                // The engine's frame loop runs in the first window, as in the app.
-                hub: (n == 0).then(|| hub.clone()),
+                // One engine in this process, every window on it: its peaks
+                // (waveforms) and meters for all; its frame work is the same
+                // for the same clock, so taking it in each window is harmless.
+                hub: Some(hub.clone()),
                 now_ms,
                 next_frame: never,
                 screen: Rc::new(RefCell::new(None)),
@@ -183,6 +228,26 @@ fn room_carrier(room: &ShowRoom, peer: u64) -> Result<carrier::CarrierRef, Strin
     studio_assembly::join_counted(room._relay.addr(), peer, room.traffic.clone()).map_err(|why| format!("the relay refused a peer: {why}"))
 }
 
+/// Where the showcase's sessions are made.
+fn sessions() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/showcase/sessions")
+}
+
+/// A run's session folder (its media, its recordings) goes with the run:
+/// only one the showcase made, under [`sessions`].
+impl Drop for ShowRoom {
+    fn drop(&mut self) {
+        let made_here = |folder: &std::path::PathBuf| match (folder.canonicalize(), sessions().canonicalize()) {
+            (Ok(folder), Ok(sessions)) => folder.starts_with(sessions),
+            _ => false,
+        };
+        if let Some(folder) = self.engine.session_folder().filter(made_here) {
+            // Best effort: a folder left behind is only disk.
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+}
+
 impl Room for ShowRoom {
     fn windows(&mut self) -> Vec<&mut dyn Window> {
         self.windows.iter_mut().map(|w| w as &mut dyn Window).collect()
@@ -190,6 +255,10 @@ impl Room for ShowRoom {
 
     fn advance(&mut self, now: f64) {
         NOW_MS.with(|clock| clock.set(now));
+        // The fast recording service: while the engine records, it renders
+        // RECORDING_SPEED seconds a second of the clip.
+        let speed = if self.engine.recorder_state().recording() { RECORDING_SPEED } else { 1.0 };
+        self.hub.borrow_mut().set_speed(speed);
         // Everything said since the last frame arrives before anyone's frame.
         self.pump();
         for window in &mut self.windows {
@@ -252,8 +321,12 @@ impl Window for ShowWindow {
         let timeline = studio.timeline();
         [
             format!("{:?}", studio.project()),
-            format!("{:?}", timeline.presence),
-            format!("{:?}{:?}", timeline.view, studio.workspace().active().map(|set| &set.name)),
+            // This person's presence, and what's drawn selected that only a
+            // panel holds (the MIDI editor's notes).
+            format!("{:?} {:?}", timeline.presence, self.screen.tree().elements.iter().filter(|e| e.attr("data-selected") == Some("true") && e.attr("data-note").is_some()).map(|e| e.attrs.clone()).collect::<Vec<_>>()),
+            // The view, and the room's state the window shows: the transport's
+            // buttons (playing, looping, recording, armed).
+            format!("{:?}{:?}{:?}", timeline.view, studio.workspace().active().map(|set| &set.name), self.handles.transport.peek()),
         ]
     }
 

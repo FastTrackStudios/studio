@@ -124,6 +124,8 @@ impl Source for Joined {
                 self.link.send_since(before);
                 self.state = self.project.state();
             }
+            // A joined bench has no engine of its own.
+            Edit::Engine(_) => return Err(Refusal::NoEngine),
             Edit::Together(actions) => {
                 let before = self.link.shared.version();
                 self.project.execute_all(actions)?;

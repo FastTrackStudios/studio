@@ -163,6 +163,16 @@ impl Run {
     }
 }
 
+/// How many times at most the runner scrolls towards something cut off (it
+/// gives up sooner when a scroll stops moving it).
+const SCROLLS_TO_FIND: usize = 80;
+
+/// Notches of the wheel a scroll towards it turns.
+const NOTCHES_A_SCROLL: f64 = 1.0;
+
+/// How many frames an instant step has to show what it did: this one and the next.
+const JUDGED_AFTER_FRAMES: u8 = 2;
+
 /// A gesture under way.
 struct Active {
     /// Its report, decided when it ends.
@@ -236,9 +246,14 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
     let mut out = Run { fps: filming.fps, ..Run::default() };
     let mut next = 0;
     let mut active: Vec<Active> = Vec::new();
+    // Instant steps under way, judged at the end of the frame after the one
+    // they started in (a window may take a frame to act on one: a transport
+    // command after another): (report, client, state before, frames to go).
+    let mut to_judge: Vec<(usize, usize, [String; 3], u8)> = Vec::new();
     let mut captions: Vec<Caption> = Vec::new();
     let mut stills_due: Vec<&Still> = filming.stills.iter().collect();
     let mut group = String::from("start");
+    let mut revealing: Option<Reveal> = None;
     {
         let mut windows = room.windows();
         for (n, window) in windows.iter_mut().enumerate() {
@@ -254,8 +269,15 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
     for k in 0..frames {
         let seconds = k as f64 / fps;
         let now_ms = seconds * 1_000.0;
-        // Steps due start now.
+        // Steps due start now (one whose target is scrolled out of sight
+        // waits while it's scrolled to).
         while next < plan.len() && plan[next].at <= seconds + 1e-9 {
+            if let Some(window) = room.windows().into_iter().nth(plan[next].client)
+                && scrolled_towards(window, &plan[next], &mut revealing, now_ms)
+            {
+                break;
+            }
+            revealing = None;
             let step = plan[next].clone();
             next += 1;
             group = step.group.clone();
@@ -270,7 +292,14 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             // A failure is shown until this person's next step.
             caption.failed = None;
             caption.held = badge(&step.hold);
-            let outcome = begin(&mut **window, &step, out.reports.len(), seconds, now_ms, &mut active);
+            let (outcome, before) = begin(&mut **window, &step, out.reports.len(), seconds, now_ms, &mut active);
+            // An instant gesture is judged at the end of its frame, once the
+            // window has taken in what it did (the transport's state, say).
+            if matches!(outcome, Outcome::Done(_)) && !matches!(step.does, Does::Drag { .. } | Does::Wait) {
+                to_judge.push((out.reports.len(), step.client, before, JUDGED_AFTER_FRAMES));
+                out.reports.push(Report { step, outcome });
+                continue;
+            }
             let outcome = fall_back(&mut **window, &step, outcome, now_ms);
             caption_outcome(caption, &step, &outcome);
             out.reports.push(Report { step, outcome });
@@ -282,7 +311,9 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             active.retain_mut(|gesture| {
                 let screen = windows[gesture.client].screen();
                 screen.hold(modifiers(&gesture.hold));
-                let p = if gesture.lasts <= 0.0 { 1.0 } else { ((seconds - gesture.started) / gesture.lasts).clamp(0.0, 1.0) };
+                // Within a millionth of its end is its end (0.3 s from 8.4 is 8.7,
+                // whatever the floating point says).
+                let p = if gesture.lasts <= 0.0 { 1.0 } else { ((seconds - gesture.started) / gesture.lasts + 1e-6).clamp(0.0, 1.0) };
                 let at = (gesture.from.0 + (gesture.to.0 - gesture.from.0) * p as f32, gesture.from.1 + (gesture.to.1 - gesture.from.1) * p as f32);
                 if !gesture.pressed {
                     screen.move_to(gesture.from, false, now_ms);
@@ -315,6 +346,21 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
             }
         }
         room.advance(now_ms);
+        {
+            let mut windows = room.windows();
+            for entry in &mut to_judge {
+                entry.3 = entry.3.saturating_sub(1);
+            }
+            let due: Vec<_> = to_judge.iter().filter(|entry| entry.3 == 0).cloned().collect();
+            to_judge.retain(|entry| entry.3 > 0);
+            for (report, client, before, _) in due {
+                let step = out.reports[report].step.clone();
+                let outcome = judged(&mut *windows[client], &before, step.must_change);
+                let outcome = fall_back(&mut *windows[client], &step, outcome, now_ms);
+                caption_outcome(&mut captions[client], &step, &outcome);
+                out.reports[report].outcome = outcome;
+            }
+        }
         // Draw.
         let want_frame = filming.frames;
         let mut pictures = Vec::new();
@@ -368,24 +414,98 @@ pub fn run(script: &Script, room: &mut dyn Room, filming: &Filming) -> Result<Ru
     Ok(out)
 }
 
+/// A step's target being scrolled into sight, frame by frame.
+struct Reveal {
+    /// Where the target's middle was (down the window) before the last turn.
+    was: f32,
+    /// The notches of that turn.
+    turned: f64,
+    /// Turns so far.
+    turns: usize,
+}
+
+/// The most turns of the wheel the runner gives a step's target to come
+/// into sight (it measures the first and aims the rest).
+const TURNS_TO_REVEAL: usize = 6;
+
+/// Whether `step` waits this frame for its target to be scrolled to: when
+/// it's in the window but cut off, the wheel over what it's in turns
+/// towards it, as a person would. A view scrolls on the frame after the
+/// wheel (its scroll is its state), so the first turn is a notch, and how
+/// far that moved the target sets how many notches the next turn needs.
+fn scrolled_towards(window: &mut dyn Window, step: &Planned, revealing: &mut Option<Reveal>, now_ms: f64) -> bool {
+    let (Does::Click { on, .. } | Does::Drag { on, .. } | Does::Wheel { on, .. }) = &step.does else { return false };
+    let size = window.screen().size();
+    let tree = window.screen().tree();
+    if !matches!(window.vocabulary().point(on, &tree, size), Err(Missing::NotShown { .. })) {
+        return false;
+    }
+    let Some((target, around)) = window.vocabulary().hidden(on, &tree, size) else { return false };
+    let Some(around) = around.first() else { return false };
+    let (x, y, w, h) = around.shown;
+    let middle = (x + w / 2.0, y + h / 2.0);
+    let now = target.rect.1 + target.rect.3 / 2.0;
+    let away = f64::from(now - middle.1);
+    let notches = match revealing {
+        None => away.signum() * NOTCHES_A_SCROLL,
+        Some(reveal) => {
+            let per_notch = f64::from(reveal.was - now) / reveal.turned;
+            if reveal.turns >= TURNS_TO_REVEAL || per_notch.abs() < 1.0 {
+                return false; // it doesn't scroll (any further): the step says so
+            }
+            let notches = away / per_notch;
+            if notches.abs() < 1.0 { notches.signum() } else { notches.round() }
+        }
+    };
+    window.screen().wheel(middle, notches, now_ms);
+    let turns = revealing.as_ref().map_or(0, |reveal| reveal.turns) + 1;
+    *revealing = Some(Reveal { was: now, turned: notches, turns });
+    true
+}
+
 /// Start `step` on `window`: an instant gesture is done now, one that lasts goes on `active`.
-fn begin(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, now_ms: f64, active: &mut Vec<Active>) -> Outcome {
+/// Start `step`: what became of it so far, and the window's state before
+/// it (what it's judged against when it's done).
+fn begin(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, now_ms: f64, active: &mut Vec<Active>) -> (Outcome, [String; 3]) {
     let before = window.state();
     let _ = window.take_refusal(); // a refusal from before this step isn't this step's
     let outcome = start(window, step, report, seconds, now_ms, active, &before);
     window.screen().hold(blitz_traits::events::Modifiers::empty());
-    match outcome {
-        // Done now: judged now. A drag is judged when it ends.
-        Outcome::Done(_) if !matches!(step.does, Does::Drag { .. } | Does::Wait) => judged(window, &before, step.must_change),
-        other => other,
-    }
+    (outcome, before)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, now_ms: f64, active: &mut Vec<Active>, before: &[String; 3]) -> Outcome {
     window.screen().hold(modifiers(&step.hold));
     let size = window.screen().size();
+    // What a step names, found; scrolled into view first when it's there
+    // but cut off, as a person would: the wheel over what it's in, towards
+    // it, a few notches at a time.
     let find = |window: &mut dyn Window, phrase: &str| -> Result<At, Failure> {
+        let mut was: Option<(f32, f32)> = None;
+        let mut stuck = 0;
+        for _ in 0..SCROLLS_TO_FIND {
+            let tree = window.screen().tree();
+            let found = window.vocabulary().point(phrase, &tree, size);
+            match found {
+                Err(Missing::NotShown { .. }) => {
+                    let Some((target, around)) = window.vocabulary().hidden(phrase, &tree, size) else { return found.map_err(Failure::Missing) };
+                    let now = (target.rect.0, target.rect.1);
+                    stuck = if was == Some(now) { stuck + 1 } else { 0 };
+                    if stuck > 2 {
+                        return found.map_err(Failure::Missing);
+                    }
+                    was = Some(now);
+                    // The wheel over the nearest thing around it, towards it.
+                    let Some(around) = around.first() else { return found.map_err(Failure::Missing) };
+                    let (x, y, w, h) = around.shown;
+                    let middle = (x + w / 2.0, y + h / 2.0);
+                    let below = target.rect.1 + target.rect.3 / 2.0 > middle.1;
+                    window.screen().wheel(middle, if below { NOTCHES_A_SCROLL } else { -NOTCHES_A_SCROLL }, now_ms);
+                }
+                other => return other.map_err(Failure::Missing),
+            }
+        }
         let tree = window.screen().tree();
         window.vocabulary().point(phrase, &tree, size).map_err(Failure::Missing)
     };

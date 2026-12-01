@@ -9,7 +9,7 @@ bindings (
     // together, the kit kept in phase); Shift+Q opens the panel — a
     // section, its groove, the settings, Preview and Apply. A profile
     // binding `q` has it over macro recording.
-    {keys q, action "FTS_QUANTIZE_DRUMS", desc "Quantize the kit with the last settings",
+    {keys q, action "edit.quantize_events", desc "Quantize the kit to the grid (the selected track's group)",
      mnemonic "Q for Quantize",
      why "A kit is many mics of one performance: cutting and moving them apart would put it out of phase with itself, so the kit quantizes as one — and once a section's settings are judged, the next is one key."}
     {keys "<A-q>", action "FTS_REVERT_DRUMS", desc "Put the drums back as played (the edit undone, the hit markers kept)",

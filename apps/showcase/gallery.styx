@@ -5,13 +5,13 @@
 // crops to what a view names (`timeline_view::POINTING`, `mixer_view::POINTING`).
 // Areas to come: charts, lighting, signal.
 shots (
-    {name "TCP", area arrangement, view arrangement, fixture song, element "the track panel"}
-    {name "Arrangement", area arrangement, view arrangement, fixture song}
-    {name "Arrangement with comping lanes", area arrangement, view arrangement, fixture song, element "the lane of track Vocal", height 1100}
+    {name "TCP", area arrangement, view arrangement, fixture golden, element "the track panel"}
+    {name "Arrangement", area arrangement, view arrangement, fixture golden}
+    {name "Arrangement with comping lanes", area arrangement, view arrangement, fixture golden, element "the lane of track Vocal", height 1100}
     {name "Arrangement with automation", area arrangement, view arrangement, fixture automation}
     {name "Arrangement with tempo and time-signature changes", area arrangement, view arrangement, fixture tempo-changes}
-    {name "Mixer", area mixer, view mixer, fixture song}
+    {name "Mixer", area mixer, view mixer, fixture golden}
     {name "MIDI editor", area "midi editor", view "midi editor", fixture midi}
-    {name "Transport and progress", area transport, view progress, fixture song, height 360}
+    {name "Transport and progress", area transport, view progress, fixture golden, height 360}
     {name "Three people on one project", area collaboration, script three-clients, at 7.2}
 )

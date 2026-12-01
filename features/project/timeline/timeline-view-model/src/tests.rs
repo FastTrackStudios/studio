@@ -398,3 +398,41 @@ fn a_track_dragged_onto_another_takes_its_place() {
     assert_eq!(reorder(&song, TrackId(2), Some(TrackId(2))), None, "onto itself");
     assert_eq!(reorder(&song, TrackId(2), None), None, "onto no track");
 }
+
+#[test]
+fn a_midi_items_box_shows_its_notes_in_seconds() {
+    use item::ItemId;
+    use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER};
+    use project::{ProjectAction, ProjectState};
+    use track::{Track, TrackId};
+    let mut midi = MidiItem::new();
+    midi.notes.insert(NoteId(1), Note::new(TICKS_PER_QUARTER, TICKS_PER_QUARTER / 2, 60, 90));
+    let song = ProjectState::from_parts([Track::new(TrackId(1), "Keys")], [])
+        .apply(&ProjectAction::Item(item::ItemAction::AddItem { item: midi.item(ItemId(5), TrackId(1), 0.0, 4.0) }))
+        .unwrap();
+    let previews = crate::note_previews(&song);
+    // At 120 BPM a quarter is half a second.
+    assert_eq!(previews.get(&crate::item_guid(ItemId(5))), Some(&crate::ItemPreview::Notes(vec![crate::NotePreview { pitch: 60, start: 0.5, length: 0.25 }])));
+}
+
+#[test]
+fn a_click_on_a_track_panel_selects_that_track() {
+    use timeline::{Pick, TimelineAction};
+    use track::TrackId;
+    assert_eq!(crate::gesture::select_track(TrackId(3), false), crate::Edit::Timeline(TimelineAction::SelectTracks { tracks: vec![TrackId(3)], how: Pick::Only }));
+    assert_eq!(crate::gesture::select_track(TrackId(3), true), crate::Edit::Timeline(TimelineAction::SelectTracks { tracks: vec![TrackId(3)], how: Pick::Add }));
+}
+
+#[test]
+fn a_file_dropped_on_a_lane_is_an_audio_item_there() {
+    use crate::gesture::{PointerAt, media_drop};
+    use project::ProjectState;
+    use track::{Track, TrackId};
+    let song = ProjectState::from_parts([Track::new(TrackId(2), "Bass")], []);
+    let Some(crate::Edit::Project(action)) = media_drop(&song, "media/Bass loop.wav", 16.0, PointerAt { seconds: 2.0, track: Some(TrackId(2)), across: 0.5 }) else { panic!("an item") };
+    let after = song.apply(&action).unwrap();
+    let item = &after.items.all()[0];
+    assert_eq!((item.track, item.position, item.length), (TrackId(2), 2.0, 16.0));
+    assert_eq!(audio_item::AudioItem::from_data(&item.data).map(|audio| audio.source.0), Some("media/Bass loop.wav".into()));
+    assert_eq!(media_drop(&song, "media/Bass loop.wav", 16.0, PointerAt { seconds: 2.0, track: None, across: 0.5 }), None);
+}

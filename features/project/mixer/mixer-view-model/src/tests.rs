@@ -370,3 +370,14 @@ fn a_chain_with_two_layers_lists_and_counts_the_blocks_of_both() {
     let bass = crate::strips(&project, None).into_iter().find(|strip| strip.name == "Bass").expect("its strip");
     assert_eq!(bass.fx_count, 2);
 }
+
+#[test]
+fn a_strip_is_its_tracks_colour() {
+    use mixer::MixerAction;
+    use project::{ProjectAction, ProjectState};
+    use track::{Track, TrackId};
+    let song = ProjectState::from_parts([Track::new(TrackId(1), "Kick")], [])
+        .apply(&ProjectAction::Mixer(MixerAction::SetColor { id: TrackId(1), color: Some(0xB91C1C) }))
+        .unwrap();
+    assert_eq!(crate::strips(&song, None)[0].color, Some(0xB91C1C));
+}

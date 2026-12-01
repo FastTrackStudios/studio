@@ -91,6 +91,17 @@ pub fn TrackRow(
     /// The track's number pressed: it's picked up to be moved.
     #[props(default)]
     ongrab: Option<EventHandler<()>>,
+    /// A click on the panel: select the track (true: add to the selection).
+    #[props(default)]
+    onselect: Option<EventHandler<bool>>,
+    /// A folder's editing tools: find its hits; comp its takes as proposed.
+    #[props(default)]
+    onhits: Option<EventHandler<()>>,
+    #[props(default)]
+    onbestcomp: Option<EventHandler<()>>,
+    /// The envelope button: the track's volume and pan lanes shown.
+    #[props(default)]
+    onenvelopes: Option<EventHandler<()>>,
 ) -> Element {
     // The store first, the prop as the seed — see `use_live_track`.
     let row_h = height;
@@ -164,6 +175,13 @@ pub fn TrackRow(
             "data-testid": "tcp-{track.guid}",
             "data-tcp-track": "{track.guid}",
             "data-track-name": "{track.name}",
+            "data-selected": "{selected}",
+            onclick: move |evt: MouseEvent| {
+                if let Some(onselect) = onselect {
+                    let held = evt.modifiers();
+                    onselect.call(held.ctrl() || held.meta());
+                }
+            },
             style: "position:relative; width:{ROW_W}px; height:{row_h + 1.0}px; \
                     border-bottom:1px solid {rule}; {selection_ring}",
 
@@ -326,9 +344,46 @@ pub fn TrackRow(
                 FxButton { track: track.guid.clone(), panel: Panel::Track }
             }
 
+            // A folder's editing tools, over its input field: Hits finds the
+            // kit's hits, Comp applies the best comp the engine proposes.
+            if track.is_folder {
+                div {
+                    style: "position:absolute; left:{NAME_FIELD_X + indent}px; top:{ROW_TWO}px; display:flex; gap:4px; z-index:2;",
+                    div {
+                        "data-control": "hits",
+                        style: "padding:1px 6px; border-radius:3px; background:{combo}; color:{combo_ink}; font-size:10px; cursor:pointer;",
+                        onclick: move |evt: MouseEvent| {
+                            evt.stop_propagation();
+                            if let Some(onhits) = onhits {
+                                onhits.call(());
+                            }
+                        },
+                        "Hits"
+                    }
+                    div {
+                        "data-control": "best-comp",
+                        style: "padding:1px 6px; border-radius:3px; background:{combo}; color:{combo_ink}; font-size:10px; cursor:pointer;",
+                        onclick: move |evt: MouseEvent| {
+                            evt.stop_propagation();
+                            if let Some(onbestcomp) = onbestcomp {
+                                onbestcomp.call(());
+                            }
+                        },
+                        "Best comp"
+                    }
+                }
+            }
             // ── Row two: envelope, the FX slot, the input combo ──
             // 29, measured: the envelope's block runs 29..48 of the row.
-            div { style: "position:absolute; left:29px; top:{ROW_TWO}px;",
+            div {
+                "data-control": "envelopes",
+                style: "position:absolute; left:29px; top:{ROW_TWO}px;",
+                onclick: move |evt: MouseEvent| {
+                    evt.stop_propagation();
+                    if let Some(onenvelopes) = onenvelopes {
+                        onenvelopes.call(());
+                    }
+                },
                 EnvelopeButton { width: 22, height: 20, panel: Panel::Track }
             }
             div {
@@ -613,10 +668,6 @@ pub fn TrackPanel(
     let (visible, depths) = mixer_view_model::visible(&strips, &folded);
 
     rsx! {
-        // The flush loop, so a fader or knob in here reaches the engine.
-        // Harmless if a window above already mounts one: each drains the
-        // drafts it finds, and an empty pass does nothing.
-        crate::controls::ControlSync {}
         div {
             class: "daw-tcp",
             "data-testid": "tcp-panel",

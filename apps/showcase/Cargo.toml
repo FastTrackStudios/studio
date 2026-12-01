@@ -24,6 +24,9 @@ timeline-view.workspace = true
 mixer-view.workspace = true
 midi-editor-view.workspace = true
 dioxus.workspace = true
+# The golden fixture's waveforms, from its audio: the contract's in-memory
+# peak store (this app is fixtures only, no engine).
+media = { workspace = true, features = ["fake"] }
 # The interactions and the mouse map are Styx.
 facet.workspace = true
 facet-styx.workspace = true

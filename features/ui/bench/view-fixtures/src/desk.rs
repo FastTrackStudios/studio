@@ -128,6 +128,8 @@ impl Desk {
                 let next = self.project.apply_all(actions)?;
                 self.step(next);
             }
+            // The engine's to do (it listens): a desk has no engine.
+            Edit::Engine(_) => return Err(Refusal::NoEngine),
             Edit::Timeline(action) => self.timeline = self.timeline.apply(action)?,
             Edit::Transport(action) => self.transport = self.transport.apply(action.clone(), clock)?,
         }

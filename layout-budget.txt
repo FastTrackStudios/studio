@@ -19,7 +19,7 @@
   11 audio-controls
   11 audio-device
    2 audio-device-conformance
-   0 audio-files
+   1 audio-files
   31 audio-item
    3 audio-item-document
    3 audio-item-player
@@ -31,15 +31,15 @@
    2 changes-conformance
    0 changes-fake
    3 chart-apply
-   5 chart-midi
-   4 chart-reader
-  18 chord-chart
+  16 chart-midi
+  15 chart-reader
+  29 chord-chart
    0 chord-chart-view
    0 clap-extensions
    3 clap-host
    3 click-instrument
-  20 color-palette
-  35 comp
+  31 color-palette
+  37 comp
    3 comp-engine
  104 comping
    4 comping-dsp
@@ -48,7 +48,7 @@
    0 cradle-mix
  103 curve
    0 daslight
-  29 delay
+  31 delay
   27 delay-dsp
    3 delay-engine
   10 delay-view
@@ -73,7 +73,7 @@
   69 dsp-core
   23 dynamics-dsp
   10 dynamics-view
-   6 edit-classes-dsp
+  17 edit-classes-dsp
    4 edit-plan-dsp
   46 editing
    2 editing-conformance
@@ -85,7 +85,7 @@
    0 engine
    3 engine-readings
    4 engraver
-  39 eq
+  41 eq
   29 eq-dsp
    3 eq-engine
   13 eq-view
@@ -97,16 +97,16 @@
   22 fts-audio-ui
   31 fts-theme
   44 fx-chain
-  25 gate
+  27 gate
    3 gate-engine
    0 gdtf
-   3 golden-template
+  14 golden-template
    7 graph
    2 graph-conformance
    3 graph-engine
    0 graph-fake
   36 group
-   4 guide
+  15 guide
    3 guide-instrument
    7 history
    2 history-conformance
@@ -122,7 +122,7 @@
    2 key-profiles
    2 keyboard-focus
    5 keyflow-annotate
-  11 keyflow-lang
+  22 keyflow-lang
    0 keyflow-lsp
    0 kf
   12 level-scale
@@ -163,13 +163,13 @@
    3 mic-modeling-engine
   10 mic-modeling-view
   20 midi
-  12 midi-conventions
+  23 midi-conventions
    7 midi-device
    2 midi-device-conformance
    0 midi-device-fake
    9 midi-editor-view
    0 midi-editor-view-model
-  28 midi-item
+  29 midi-item
    3 midi-item-document
    3 midi-item-player
    3 midi-ports
@@ -185,7 +185,7 @@
   10 modulation-view
   12 multiband
    0 multiband-dsp
-  19 music-catalog
+  30 music-catalog
   17 nam
    3 nam-engine
    0 nam-library
@@ -195,7 +195,7 @@
   52 patch
    3 peak-store
    5 performance-meter
-  35 pitch
+  37 pitch
    0 pitch-detection-dsp
   32 pitch-dsp
    3 pitch-engine
@@ -232,7 +232,7 @@
    3 render-conformance
    3 render-engine
    0 render-fake
-  29 reverb
+  31 reverb
   27 reverb-dsp
    3 reverb-engine
   10 reverb-view
@@ -248,7 +248,7 @@
    4 sampler-bank
    7 sampler-dsp
    3 sampler-engine
-  29 saturation
+  31 saturation
   27 saturation-dsp
    3 saturation-engine
   10 saturation-view
@@ -331,7 +331,7 @@
  120 track
    2 track-conformance
    3 track-fader
-   4 track-template
+  15 track-template
   17 transient
    7 transient-dsp
    3 transient-engine
@@ -342,7 +342,7 @@
    0 transport-fake
    7 transport-link
    0 transport-sync
-  14 unison
+  16 unison
    3 unison-engine
    0 valverig-nam
   29 video

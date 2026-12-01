@@ -74,6 +74,13 @@ pub trait Recording {
     fn run(&self, action: recording::RecorderAction, by: Author) -> Result<Option<Value>, recording::RecordingError>;
     /// Whether a recording is under way.
     fn recording(&self) -> bool;
+    /// How the next recording goes (normal, punch, loop): set on the
+    /// recorder's own copy of the project, so the recording that starts
+    /// next reads it.
+    fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal>;
+    /// What only the engine serves (it listens to the audio: hits, comp
+    /// analysis, quantising), run on its own copy; its answer, if any.
+    fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
 }
 
 impl Recording for studio_engine::Engine {
@@ -83,6 +90,15 @@ impl Recording for studio_engine::Engine {
 
     fn recording(&self) -> bool {
         self.recorder_state().recording()
+    }
+
+    fn serve(&self, request: Request) -> Result<Option<Value>, Refusal> {
+        self.run(request)
+    }
+
+    fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal> {
+        self.project.execute(project::ProjectAction::Recording(recording::RecordingAction::SetRecordMode { mode }))?;
+        Ok(())
     }
 }
 
@@ -196,6 +212,16 @@ impl Studio {
         self.recorder = Some(recorder);
     }
 
+    /// Run what only the engine serves (`edit.*`, `comp_analysis.*`, or a
+    /// project edit it must have first) on the engine in this process, as
+    /// this person. Refused as not served without one.
+    pub fn serve(&self, action: Action) -> Result<Option<Value>, Refusal> {
+        match &self.recorder {
+            Some(engine) => engine.serve(Request { by: self.who.author, action }),
+            None => Err(ActionError::NotServed { name: action.name().to_string() }.into()),
+        }
+    }
+
     /// Whether the engine's recorder is recording.
     pub fn recording(&self) -> bool {
         self.recorder.as_ref().is_some_and(|recorder| recorder.recording())
@@ -286,7 +312,21 @@ impl Studio {
 
     fn record(&self, step: recording::RecorderAction, by: Author) -> Result<Option<Value>, Refusal> {
         match &self.recorder {
-            Some(recorder) => recorder.run(step, by).map_err(Refusal::Recording),
+            Some(recorder) => {
+                // Starting with the transport repeating over a time selection
+                // records round it, a take a pass (REAPER's loop recording);
+                // otherwise from where it starts.
+                let starts = matches!(step, recording::RecorderAction::StartRecording)
+                    || (matches!(step, recording::RecorderAction::ToggleRecording) && !recorder.recording());
+                if starts {
+                    let mode = match (self.transport.state().looping, self.timeline.presence.time_selection) {
+                        (true, Some(range)) => recording::RecordMode::Loop { start: range.start, end: range.end },
+                        _ => recording::RecordMode::Normal,
+                    };
+                    recorder.set_mode(mode)?;
+                }
+                recorder.run(step, by).map_err(Refusal::Recording)
+            }
             None => Err(ActionError::NotServed {
                 name: Action::Recorder(step).name().to_string(),
             }
