@@ -32,6 +32,7 @@ fn render(app: fn() -> Element) -> String {
 
 fn face(form: FormFactor) -> FaceProps {
     FaceProps {
+        processor: String::new(),
         parameters: reverb::parameters(),
         values: Vec::new(),
         form,

@@ -18,6 +18,7 @@ fn made_up() -> Vec<Parameter> {
 
 fn props(form: FormFactor) -> FaceProps {
     FaceProps {
+        processor: String::new(),
         parameters: made_up(),
         values: vec![-6.0, 2.0],
         form,
@@ -72,6 +73,7 @@ fn OwnPedal(_: FaceProps) -> Element {
 static DRIVE: ProcessorFaces = ProcessorFaces {
     processor: "fts:drive",
     faces: &[(FormFactor::Pedal, OwnPedal)],
+    named: &[],
 };
 
 #[test]

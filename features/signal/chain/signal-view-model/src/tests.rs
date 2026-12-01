@@ -24,7 +24,7 @@ fn catalog() -> Catalog {
 }
 
 /// The reverb has a face of its own as a 2U rack and a pedal; nothing else has one.
-fn own_face(processor: &str, form: FormFactor) -> bool {
+fn own_face(processor: &str, _: &str, form: FormFactor) -> bool {
     processor == "fts:reverb" && matches!(form, FormFactor::Rack { units: 2 } | FormFactor::Pedal)
 }
 

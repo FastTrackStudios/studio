@@ -172,11 +172,11 @@ pub fn processor_of(block: &Block) -> String {
 }
 
 /// `chain`, owned by `owner`, as drawn: each layer in its own form or
-/// `form`, each block with its own face where `own_face(processor, form)`
+/// `form`, each block with its own face where `own_face(processor, name, form)`
 /// says it has one (else the generic) and its parameters from `catalog`
 /// (none for a processor it doesn't know: the generic face draws what
 /// there is).
-pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, FormFactor) -> bool, catalog: &Catalog, form: FormFactor) -> ChainView {
+pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, &str, FormFactor) -> bool, catalog: &Catalog, form: FormFactor) -> ChainView {
     let macros_on = |layer: &str, block: &str| -> Vec<String> {
         chain
             .macros
@@ -199,7 +199,7 @@ pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, FormFacto
                     .iter()
                     .map(|parameter| block.params.get(&signal::parameter_key(&parameter.id)).copied().unwrap_or(parameter.default))
                     .collect();
-                let face = if own_face(&processor, shown) { FaceChoice::Own } else { FaceChoice::Generic };
+                let face = if own_face(&processor, block.shown_name(), shown) { FaceChoice::Own } else { FaceChoice::Generic };
                 let view = BlockView {
                     id: block.id.clone(),
                     name: block.shown_name().to_owned(),

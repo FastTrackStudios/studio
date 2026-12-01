@@ -77,7 +77,7 @@ pub fn ChainEditor(
 ) -> Element {
     let mut focus = use_signal(Focus::default);
     let registry_for_view = registry.clone();
-    let own_face = move |processor: &str, form: FormFactor| matches!(registry_for_view.face(processor, form), face::Resolved::Own(_));
+    let own_face = move |processor: &str, name: &str, form: FormFactor| matches!(registry_for_view.face_for(processor, name, form), face::Resolved::Own(_));
     let Some(chain) = chains.chain(whose) else {
         return rsx! {
             div { "data-chain": "none", class: "chain chain-empty", style: "padding:12px; color:#aaa;",
@@ -326,6 +326,7 @@ fn BlockFace(whose: ChainOwner, layer: String, block: BlockView, registry: Regis
             registry,
             processor: block.processor.clone(),
             face: FaceProps {
+                processor: String::new(),
                 parameters: block.parameters.clone(),
                 values: block.values.clone(),
                 form,

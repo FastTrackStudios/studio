@@ -22,6 +22,7 @@ pub const PROCESSOR: &str = "fts:reverb";
 pub static FACES: ProcessorFaces = ProcessorFaces {
     processor: PROCESSOR,
     faces: &[(FormFactor::Rack { units: 2 }, space), (FormFactor::Panel, space)],
+    named: &[],
 };
 
 /// The space, with the drag state its controls share: a face brings what
