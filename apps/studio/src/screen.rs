@@ -174,7 +174,13 @@ pub struct Screen {
     pub look: Signal<std::sync::Arc<theme::Look>>,
     /// Actions to run on the next frames, one a frame (see [`Screen::run_actions`]).
     deferred: Rc<RefCell<std::collections::VecDeque<Action>>>,
+    /// The session's media files and their lengths (seconds): the
+    /// arrangement's media browser. Looked at every [`MEDIA_EVERY_FRAMES`].
+    pub media: Signal<Vec<(String, f64)>>,
 }
+
+/// How often the window looks at the session's media folder: half a second.
+const MEDIA_EVERY_FRAMES: u64 = 30;
 
 /// The look a window opens in: its workspace's theme, else (none named,
 /// or a pack that won't read, which the log says) the default.
@@ -223,6 +229,7 @@ impl Screen {
             picture: Signal::new(None),
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
+            media: Signal::new(Vec::new()),
             platform,
         }
     }
@@ -632,6 +639,30 @@ impl Screen {
         }));
     }
 
+    /// The session's `media/*.wav`, each with its length from the engine's
+    /// media store: what the media browser lists. Set only when it changed.
+    fn follow_media(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let engine = hub.borrow().engine().clone();
+        let Some(folder) = engine.session_folder() else { return };
+        let Ok(entries) = std::fs::read_dir(folder.join("media")) else { return };
+        let mut files: Vec<(String, f64)> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.ends_with(".wav"))
+            .filter_map(|name| {
+                let id = format!("media/{name}");
+                let info = media::MediaStore::load(&*engine.media, media::MediaId(id.clone())).ok()?;
+                Some((id, info.frames as f64 / f64::from(info.source_rate.max(1))))
+            })
+            .collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut media = self.media;
+        if *media.peek() != files {
+            media.set(files);
+        }
+    }
+
     /// Asks of the engine, in order (each on its own copy, so the next sees
     /// it): an answer proposing a best comp is applied here as one step.
     fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
@@ -707,6 +738,9 @@ impl Screen {
             if picture.peek().as_ref().map(|shown| shown.frame) != frame {
                 picture.set(frame.and_then(|frame| video_view::picture_of(engine.video_pool(), frame)));
             }
+        }
+        if frame % MEDIA_EVERY_FRAMES == 1 {
+            self.follow_media();
         }
         // One deferred action a frame, after the engine has had this frame's block.
         let next = self.deferred.borrow_mut().pop_front();
@@ -1237,6 +1271,7 @@ fn ArrangementPanel() -> Element {
                 execute,
                 track_panel_width: tcp,
                 others_selected,
+                media: screen.media.read().clone(),
                 on_pointer: move |at| pointing.pointer_at(at),
                 on_scroll: move |at: (f64, f64)| {
                     let mut scroll = scrolling;

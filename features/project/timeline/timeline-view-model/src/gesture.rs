@@ -295,3 +295,13 @@ pub fn reorder(project: &project::ProjectState, dragged: TrackId, onto: Option<T
 pub fn select_track(track: TrackId, add: bool) -> Edit {
     TimelineAction::SelectTracks { tracks: vec![track], how: if add { Pick::Add } else { Pick::Only } }.into()
 }
+
+/// A media file (`media/Bass loop.wav`, `seconds` long) dragged from the
+/// media browser and let go `at` a track's lane: an audio item of it there,
+/// with the next item id. None over no track.
+pub fn media_drop(project: &project::ProjectState, file: &str, seconds: f64, at: PointerAt) -> Option<Edit> {
+    let track = at.track?;
+    let id = ItemId(project.items.all().iter().map(|item| item.id.0).max().unwrap_or(0) + 1);
+    let item = audio_item::AudioItem::new(file).item(id, track, at.seconds.max(0.0), seconds.max(0.01));
+    Some(Edit::Project(project::ProjectAction::Item(item::ItemAction::AddItem { item })))
+}

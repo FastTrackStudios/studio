@@ -68,6 +68,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the first item of track {track}", "[data-item][data-item-track-name={track}]"),
     ("the selected item {item}", "[data-item][data-item-name={item}][data-selected=true]"),
     ("the time selection", "[data-time-selection]"),
+    ("the file {name} in the media browser", "[data-media-browser] [data-media-file={name}]"),
     ("the {name} template in the template browser", "[data-template-browser] [data-template={name}]"),
     ("the tempo lane", "[data-song-band=tempo]"),
     ("the tempo of tempo point {n}", "[data-tempo-point={n}]"),

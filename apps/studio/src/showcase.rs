@@ -89,23 +89,24 @@ pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
     engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
     // The golden media the project reads, in a session folder of its own, so
     // the engine has them and their peaks: no item reads "Offline".
+    // Every showcase engine has a session: the golden media the project
+    // reads, and a loop of each instrument to drag in from the media browser.
     let files = view_fixtures::golden::files(opens);
-    if !files.is_empty() {
-        let folder = session_folder()?;
-        engine.new_session(&folder).map_err(|why| format!("no session in {}: {why}", folder.display()))?;
-        // One file an instrument, each of its names a link to it.
-        let originals = folder.join("media/golden");
-        std::fs::create_dir_all(&originals).map_err(|why| why.to_string())?;
-        for file in &files {
-            let instrument = view_fixtures::golden::instrument_of(file).expect("a golden file has an instrument");
-            let original = originals.join(format!("{instrument}.wav"));
-            if !original.exists() {
-                let samples = view_fixtures::golden::audio(file).expect("a golden file the fixture makes");
-                audio_files::write_wav_f32(&original, view_fixtures::golden::RATE, &[samples]).map_err(|why| format!("{}: {why}", original.display()))?;
-            }
-            let path = folder.join(file);
-            std::fs::hard_link(&original, &path).map_err(|why| format!("{}: {why}", path.display()))?;
+    let library: Vec<String> = view_fixtures::golden::INSTRUMENTS.iter().filter(|name| **name != "Click").map(|name| format!("media/{name} loop.wav")).collect();
+    let folder = session_folder()?;
+    engine.new_session(&folder).map_err(|why| format!("no session in {}: {why}", folder.display()))?;
+    // One file an instrument, each of its names a link to it.
+    let originals = folder.join("media/golden");
+    std::fs::create_dir_all(&originals).map_err(|why| why.to_string())?;
+    for file in files.iter().chain(&library) {
+        let instrument = view_fixtures::golden::instrument_of(file).expect("a golden file has an instrument");
+        let original = originals.join(format!("{instrument}.wav"));
+        if !original.exists() {
+            let samples = view_fixtures::golden::audio(file).expect("a golden file the fixture makes");
+            audio_files::write_wav_f32(&original, view_fixtures::golden::RATE, &[samples]).map_err(|why| format!("{}: {why}", original.display()))?;
         }
+        let path = folder.join(file);
+        std::fs::hard_link(&original, &path).map_err(|why| format!("{}: {why}", path.display()))?;
     }
     use project::Project as _;
     engine.project.execute_all(opens.building_actions()).map_err(|why| format!("the project didn't open: {why}"))?;
@@ -113,7 +114,7 @@ pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
     engine.colour_by_names().map_err(|why| format!("the tracks weren't coloured: {why}"))?;
     // Every file's peaks built before the first frame (a build reads the file
     // through; done here, the frames don't depend on when it finishes).
-    for file in &files {
+    for file in files.iter().chain(&library) {
         media::PeakStore::build(&*engine.peaks, media::MediaId(file.clone())).map_err(|why| format!("{file}'s peaks: {why}"))?;
     }
     Ok(Arc::new(engine))
@@ -124,7 +125,7 @@ pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
 fn session_folder() -> Result<std::path::PathBuf, String> {
     static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); // layout:allow(static) a count of this process's runs, for a fresh folder each
     let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/showcase/sessions").join(format!("{}-{run}", std::process::id()));
+    let folder = sessions().join(format!("{}-{run}", std::process::id()));
     std::fs::create_dir_all(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     Ok(folder)
 }
@@ -225,6 +226,26 @@ impl ShowRoom {
 
 fn room_carrier(room: &ShowRoom, peer: u64) -> Result<carrier::CarrierRef, String> {
     studio_assembly::join_counted(room._relay.addr(), peer, room.traffic.clone()).map_err(|why| format!("the relay refused a peer: {why}"))
+}
+
+/// Where the showcase's sessions are made.
+fn sessions() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/showcase/sessions")
+}
+
+/// A run's session folder (its media, its recordings) goes with the run:
+/// only one the showcase made, under [`sessions`].
+impl Drop for ShowRoom {
+    fn drop(&mut self) {
+        let made_here = |folder: &std::path::PathBuf| match (folder.canonicalize(), sessions().canonicalize()) {
+            (Ok(folder), Ok(sessions)) => folder.starts_with(sessions),
+            _ => false,
+        };
+        if let Some(folder) = self.engine.session_folder().filter(made_here) {
+            // Best effort: a folder left behind is only disk.
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
 }
 
 impl Room for ShowRoom {

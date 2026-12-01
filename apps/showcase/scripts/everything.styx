@@ -54,7 +54,7 @@ steps (
     {at 6.1, group key-chords, does click, on "the chord lane at bar 1", says "a chord progression"}
 
     // Audio: a file dragged in, then a recording.
-    {at 6.4, group audio, does drag, on "the file bass-loop.wav in the media browser", to "the lane of track Bass at bar 2", says "drag a file onto Bass"}
+    {at 6.4, group audio, does drag, on "the file Bass loop in the media browser", to "the lane of track Bass at bar 2", lasts 0.3, says "drag a file onto Bass"}
     {at 6.9, group audio, does click, on "the record arm of track Bass", says "arm Bass", or_action mixer.set_record_arm, or_args "{\"id\": 2, \"armed\": true}"}
     {at 7.1, group audio, does key, key "r", says "record (r)"}
     {at 7.9, group audio, does key, key "r", says "stop (r)"}

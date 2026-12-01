@@ -1379,6 +1379,10 @@ pub fn ArrangementView(
     /// and gives the lanes the rest. `None`: full width.
     #[props(default)]
     track_panel_width: Option<f32>,
+    /// The session's media files, each with its length in seconds: the
+    /// media browser, dragged onto a lane.
+    #[props(default)]
+    media: Vec<(String, f64)>,
 ) -> Element {
     let look = use_look();
     let row_w = track_panel_width.map_or(ROW_W, |width| width.clamp(40.0, ROW_W));
@@ -1398,6 +1402,8 @@ pub fn ArrangementView(
     let mut lane_held = use_signal(|| None::<(automation::EnvelopeId, f32, f32)>);
     // A template picked up from the browser, and where it was picked up.
     let mut template_held = use_signal(|| None::<(&'static str, f64, f64)>);
+    // A media file picked up from the browser: its id and length.
+    let mut media_held = use_signal(|| None::<(String, f64)>);
     // Every edit goes one way: to `execute`, a refusal reported.
     let run = move |edit: Option<Edit>| {
         if let Some(edit) = edit
@@ -1542,6 +1548,7 @@ pub fn ArrangementView(
         }
     };
     let project_for_reorder = project.clone();
+    let locate_for_drop = locate.clone();
     // What a press took hold of, until it's let go: a plain cell, so a
     // drag re-renders nothing until the edit it ends in.
     let grabbed = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<timeline_view_model::drag::Grab>)));
@@ -1706,6 +1713,13 @@ pub fn ArrangementView(
             onmouseup: move |evt: MouseEvent| {
                 // A template let go over the arrangement (not where it was picked
                 // up): inserted at the bottom, one step.
+                if let Some((file, seconds)) = media_held() {
+                    media_held.set(None);
+                    let at = evt.client_coordinates();
+                    if let Some((at, _)) = locate_for_drop(at.x, at.y) {
+                        run(gesture::media_drop(&project_for_reorder, &file, seconds, at));
+                    }
+                }
                 if let Some((name, x, y)) = template_held() {
                     template_held.set(None);
                     let at = evt.client_coordinates();
@@ -1780,6 +1794,31 @@ pub fn ArrangementView(
                         background:{header_ground}; \
                         border-bottom:1px solid {header_rule};",
                 div { style: "display:flex; align-items:center; gap:8px; padding:4px 0 4px 6px;",
+                    // The media browser: the session's files, dragged onto a lane.
+                    if !media.is_empty() {
+                        div {
+                            "data-media-browser": "",
+                            style: "display:flex; align-items:center; gap:4px; font-size:10px; color:{header_ink};",
+                            "Media"
+                            for (file, seconds) in media.iter().cloned() {
+                                {
+                                    let name = file.rsplit('/').next().unwrap_or(&file).trim_end_matches(".wav").to_owned();
+                                    rsx! {
+                                        div {
+                                            key: "{file}",
+                                            "data-media-file": "{name}",
+                                            style: "padding:2px 6px; border-radius:3px; background:{header_chip}; cursor:grab; white-space:nowrap;",
+                                            onmousedown: move |evt: MouseEvent| {
+                                                evt.stop_propagation();
+                                                media_held.set(Some((file.clone(), seconds)));
+                                            },
+                                            "{name}"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // The template browser: drag one onto the arrangement.
                     div {
                         "data-template-browser": "",

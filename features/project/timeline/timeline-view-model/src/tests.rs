@@ -422,3 +422,17 @@ fn a_click_on_a_track_panel_selects_that_track() {
     assert_eq!(crate::gesture::select_track(TrackId(3), false), crate::Edit::Timeline(TimelineAction::SelectTracks { tracks: vec![TrackId(3)], how: Pick::Only }));
     assert_eq!(crate::gesture::select_track(TrackId(3), true), crate::Edit::Timeline(TimelineAction::SelectTracks { tracks: vec![TrackId(3)], how: Pick::Add }));
 }
+
+#[test]
+fn a_file_dropped_on_a_lane_is_an_audio_item_there() {
+    use crate::gesture::{PointerAt, media_drop};
+    use project::ProjectState;
+    use track::{Track, TrackId};
+    let song = ProjectState::from_parts([Track::new(TrackId(2), "Bass")], []);
+    let Some(crate::Edit::Project(action)) = media_drop(&song, "media/Bass loop.wav", 16.0, PointerAt { seconds: 2.0, track: Some(TrackId(2)), across: 0.5 }) else { panic!("an item") };
+    let after = song.apply(&action).unwrap();
+    let item = &after.items.all()[0];
+    assert_eq!((item.track, item.position, item.length), (TrackId(2), 2.0, 16.0));
+    assert_eq!(audio_item::AudioItem::from_data(&item.data).map(|audio| audio.source.0), Some("media/Bass loop.wav".into()));
+    assert_eq!(media_drop(&song, "media/Bass loop.wav", 16.0, PointerAt { seconds: 2.0, track: None, across: 0.5 }), None);
+}
