@@ -146,6 +146,12 @@ fn run_check(
         for (n, to) in &report.missing_tokens {
             writeln!(out, "    {n:<24} -> {to}").map_err(w)?;
         }
+        for n in &report.missing_targets {
+            writeln!(out, "  missing hit area: {n}").map_err(w)?;
+        }
+        if !report.missing_pages.is_empty() {
+            writeln!(out, "  pages not drawn ({}): FTS's are drawn in their place: {}", report.missing_pages.len(), report.missing_pages.join(", ")).map_err(w)?;
+        }
         if !report.missing_components.is_empty() {
             writeln!(
                 out,
@@ -189,6 +195,19 @@ fn run_spec(out: &mut impl std::io::Write) -> Result<bool, String> {
             p.doc
         )
         .map_err(w)?;
+        for (what, list) in [("binds", p.fields), ("hit at", p.targets), ("fills", p.slots)] {
+            if !list.is_empty() {
+                let named: Vec<String> = list
+                    .iter()
+                    .map(|n| match what {
+                        "hit at" => format!("@{n}"),
+                        "fills" => format!("%{n}"),
+                        _ => (*n).to_owned(),
+                    })
+                    .collect();
+                writeln!(out, "    {what}: {}", named.join(" ")).map_err(w)?;
+            }
+        }
     }
     writeln!(out, "fields:").map_err(w)?;
     for f in spec::FIELDS {

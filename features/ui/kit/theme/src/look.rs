@@ -23,6 +23,7 @@ use std::sync::{Arc, OnceLock};
 use frame::theme::runtime::{Theme, Value};
 
 use crate::pack::{self, Pack};
+use crate::pages::Pages;
 use crate::spec::{self, Kind};
 use crate::tokens::{Resolved, Tokens};
 
@@ -707,6 +708,9 @@ pub struct Look {
     /// The pack's `vectors/` folder, when it has one: drawn art a view may
     /// use in place of its own (a knob, a fader cap).
     pub vectors: Option<PathBuf>,
+    /// The pack's pages over FTS's: what the views draw every row, item,
+    /// band and control from ([`crate::pages`]).
+    pub pages: Pages,
     /// Every colour by its token, for what names a token (the MIDI
     /// editor's view model says which hue, by token).
     by_token: BTreeMap<&'static str, Color>,
@@ -784,6 +788,7 @@ impl Look {
             progress: Progress::read(&mut r, base.map(|b| &b.progress)),
             automation: Automation::read(&mut r, base.map(|b| &b.automation)),
             vectors: None,
+            pages: Pages::fts(),
             by_token: BTreeMap::new(),
         };
         if !r.errors.is_empty() {
@@ -804,6 +809,7 @@ impl Look {
         let def = pack.theme(theme)?;
         let compiled = def.compile()?;
         let mut look = Look::read(&compiled, base)?;
+        look.pages = pages_of(&pack::files(&def.layers), def.mode.as_deref())?;
         look.name.clone_from(&def.name);
         look.title.clone_from(&def.title);
         look.pack.clone_from(&pack.name);
@@ -821,6 +827,10 @@ impl Look {
     pub fn from_sources(manifest: &str, files: &[(&str, &str)], theme: Option<&str>, base: Option<&Look>) -> Result<Look, LookError> {
         let (pack, def) = pack::from_sources(manifest, files, theme)?;
         let mut look = Look::read(&def.1, base)?;
+        // FTS's own pages are the base every look already has.
+        if manifest != fts_theme::MANIFEST {
+            look.pages = Pages::compile(&pack::chosen(&def.0, files), def.0.mode.as_deref()).map_err(|why| LookError::Pack(pack::Error::Compile(why)))?;
+        }
         look.name = def.0.name;
         look.title = def.0.title;
         look.pack = pack;
@@ -966,6 +976,17 @@ impl Look {
             Some(c) => c,
         }
     }
+}
+
+/// The pages of a pack's `files` (on disk) over FTS's, in `mode`.
+fn pages_of(files: &[PathBuf], mode: Option<&str>) -> Result<Pages, LookError> {
+    let mut sources = Vec::with_capacity(files.len());
+    for path in files {
+        let text = std::fs::read_to_string(path).map_err(|e| LookError::Pack(pack::Error::Io(path.clone(), e)))?;
+        sources.push((path.display().to_string(), text));
+    }
+    let sources: Vec<(&str, &str)> = sources.iter().map(|(label, text)| (label.as_str(), text.as_str())).collect();
+    Pages::compile(&sources, mode).map_err(|why| LookError::Pack(pack::Error::Compile(why)))
 }
 
 /// Whether a token name is one the spec has (for a test that the look and
