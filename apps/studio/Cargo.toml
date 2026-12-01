@@ -129,6 +129,8 @@ time.workspace = true
 setlist.workspace = true
 audio-item.workspace = true
 tempfile = "3"
+# The R1 fixture's media, written for the two-process test (tests/two_processes.rs).
+hound.workspace = true
 dioxus-ssr.workspace = true
 # The lossy network the convergence test needs (a fake: tests only).
 carrier-fake.workspace = true

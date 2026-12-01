@@ -1,18 +1,31 @@
 //! Studio: a window with the transport, the arrangement and the mixer.
 //!
 //! ```text
-//! studio [<session folder | song.rpp>] [--people 2] [--offline] [--headless]
+//! studio [<session folder | song.rpp>] [--people 2] [--offline | --null] [--headless | --drive]
 //! studio <a song old Studio saved> --import-to <new session folder> [...]
-//! studio --join 127.0.0.1:<port> [--people 2] [--offline] [--headless]
+//! studio --join unix:<socket> [--people 2] [--headless | --drive]
 //! … [--screenset <n|name>] 3 Session (what one person opens on), 4 Mix,
 //!                         5 Edit, or Collaborate (the thin track panel;
 //!                         what two or more people open on)
 //! ```
 //!
-//! Every studio hosts its session on a free port of 127.0.0.1 and says
-//! which; another studio on this machine joins it with `--join`, and its
-//! windows edit the same project (its engine is in the session too, and
-//! plays what everyone sees).
+//! **One session, one host.** A studio started on a session folder hosts
+//! it: its engine opens the folder and plays, and shares the session on a
+//! Unix socket in the user's private runtime folder, behind a pass minted
+//! for it (`socket-carrier`; no port is bound). `.session-host` in the
+//! folder names the host. A studio started on a folder that's hosted on
+//! this machine already doesn't open it twice: it joins the host as a
+//! second window process, its engine silent (the host plays), the pass
+//! picked up from the host's ticket (never on a command line). A lock left
+//! by a host that died is taken over.
+//!
+//! **When the host closes**, the session closes with it: every joined
+//! window is told the host stopped and its process exits cleanly. The
+//! folder is the host's alone to write (its history and its text), so
+//! hosting isn't handed on; start Studio on the folder again to host it.
+//!
+//! `--drive` (for the gate's two-process test) runs headless and answers
+//! commands on stdin, a JSON line each, on stdout (`drive.rs`).
 //!
 //! A folder that isn't there is made a new session; a `.rpp` is imported
 //! into a new, unsaved one. A song old Studio saved opens only by
@@ -20,16 +33,17 @@
 //! is made into (the old song is left as it is); without it, Studio says
 //! so and opens nothing. `--people 2` opens a second window, a second
 //! person on the same project (their own undo, their pointer in the other
-//! window). `--offline` renders nowhere instead of the sound card.
+//! window). `--offline` renders nowhere instead of the sound card;
+//! `--null` plays in real time to the null device (no sound card).
 //! `--headless` (and any build without the `window` feature) draws the
 //! window off screen for two seconds and prints what it showed.
 
+mod drive;
 #[cfg(feature = "window")]
 mod native;
 
 use std::{
     cell::RefCell,
-    net::SocketAddr,
     path::{Path, PathBuf},
     process::ExitCode,
     rc::Rc,
@@ -39,7 +53,7 @@ use std::{
 
 use account::Accounts as _;
 use actions::Request;
-use carrier::{ConnectionAction, Invite};
+use carrier::{ConnectionAction, Invite, PeerId};
 use session::{Author, DeviceId, DeviceKind, Role};
 use studio::{
     hub::Hub,
@@ -56,12 +70,14 @@ static STARTED: OnceLock<Instant> = OnceLock::new();
 
 struct Options {
     path: Option<PathBuf>,
-    /// Join the session hosted at this address instead of hosting one.
-    join: Option<SocketAddr>,
+    /// Join the session at this invite instead of hosting one.
+    join: Option<Invite>,
     people: usize,
     screenset: Option<String>,
     output: Output,
     headless: bool,
+    /// Headless, answering commands on stdin (`drive.rs`).
+    drive: bool,
     /// Where a song old Studio saved is imported to, if it's one.
     import_to: Option<PathBuf>,
 }
@@ -75,6 +91,7 @@ impl Options {
             screenset: None,
             output: Output::SoundCard,
             headless: !cfg!(feature = "window"),
+            drive: false,
             import_to: None,
         };
         let mut args = args.iter();
@@ -85,12 +102,17 @@ impl Options {
                     options.people = people.ok_or(format!("--people takes 1 to {}", PEOPLE.len()))?;
                 }
                 "--offline" => options.output = Output::Offline,
+                "--null" => options.output = Output::Null,
+                "--drive" => {
+                    options.drive = true;
+                    options.headless = true;
+                }
                 "--screenset" => {
                     options.screenset = Some(args.next().cloned().ok_or("--screenset takes a screenset's number or name (3 Session, 4 Mix, 5 Edit, Collaborate)")?);
                 }
                 "--join" => {
-                    let at = args.next().and_then(|at| at.parse().ok());
-                    options.join = Some(at.ok_or("--join takes the address another studio said, 127.0.0.1:<port>")?);
+                    let invite = args.next().map(|invite| Invite(invite.clone()));
+                    options.join = Some(invite.ok_or("--join takes the invite another studio said, unix:<socket>")?);
                 }
                 "--headless" => options.headless = true,
                 "--import-to" => {
@@ -98,7 +120,9 @@ impl Options {
                     options.import_to = Some(to.ok_or("--import-to takes the new session folder an old Studio song is imported into")?);
                 }
                 flag if flag.starts_with("--") => {
-                    return Err(format!("{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline] [--headless]"));
+                    return Err(format!(
+                        "{flag}? studio [<session folder | song.rpp>] [--import-to <folder>] [--people 2] [--offline | --null] [--headless | --drive]"
+                    ));
                 }
                 "" => {}
                 path => options.path = Some(PathBuf::from(path)),
@@ -130,7 +154,21 @@ fn main() -> ExitCode {
 
 fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
     let options = Options::parse(args)?;
-    let engine = Arc::new(start(options.output)?);
+    // Sessions between this user's processes: a Unix socket behind a pass.
+    let network = studio_assembly::local_network()?;
+    // The launcher: a session folder hosted on this machine already is
+    // joined, not opened twice.
+    let folder = options.path.as_deref().and_then(session_folder);
+    let joining = match (&options.join, &folder) {
+        (Some(invite), _) => Some(invite.clone()),
+        (None, Some(folder)) => studio_assembly::folder_host(folder).map(|holder| {
+            eprintln!("studio: {} is open in Studio already (process {}): joining it", folder.display(), holder.pid);
+            Invite::socket(&holder.socket.to_string_lossy())
+        }),
+        (None, None) => None,
+    };
+    // A joined window's engine stays silent: the host plays.
+    let engine = Arc::new(start(if joining.is_some() { Output::Offline } else { options.output })?);
     // The configuration, read once: where the songs and setlists are, who one is.
     let (config, accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
         .map_err(|why| format!("the configuration: {why}"))?;
@@ -141,11 +179,11 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // This process's own numbers: nobody else's person, device or engine
     // is the same, in this session or one it joins.
     let seed = process_seed();
-    // The engine shares its session (a relay on 127.0.0.1), or joins the
-    // one asked for: its own `connection.*` actions, as any client's.
-    engine.set_session_network(studio_assembly::network());
-    let connect = match options.join {
-        Some(at) => ConnectionAction::Connect { invite: Invite(at.to_string()) },
+    // The engine shares its session, or joins the one asked for: its own
+    // `connection.*` actions, as any client's.
+    engine.set_session_network(network.network());
+    let connect = match &joining {
+        Some(invite) => ConnectionAction::Connect { invite: invite.clone() },
         None => {
             if let Some(path) = &options.path {
                 open(&engine, path, options.import_to.as_deref())?;
@@ -159,16 +197,20 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             action: connect.into(),
         })
         .map_err(|why| format!("the session: {why}"))?;
-    let at: SocketAddr = match options.join {
-        Some(at) => at,
-        None => {
-            let invite = status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?;
-            let at = invite.parse().map_err(|_| format!("the invite {invite} isn't an address"))?;
-            println!("studio: the session is at {at}; another studio joins with `studio --join {at}`");
-            at
-        }
+    let invite = match &joining {
+        Some(invite) => invite.clone(),
+        None => Invite(status.as_ref().and_then(|status| status["invite"].as_str()).ok_or("sharing gave no invite")?.to_owned()),
     };
-    let carrier = |peer: u64| studio_assembly::join(at, peer).map_err(|why| format!("joining the session at {at}: {why}"));
+    // Hosting a folder: its lock names this process, now its relay listens.
+    let _lock = match (&joining, &folder) {
+        (None, Some(folder)) => Some(host(folder, &invite)?),
+        _ => None,
+    };
+    if joining.is_none() {
+        eprintln!("studio: hosting the session; another studio joins with `studio {}`", folder.as_deref().map_or_else(|| "--join <invite>".to_owned(), |folder| folder.display().to_string()));
+    }
+    let network_ref = network.network();
+    let carrier = |peer: u64| network_ref.connect(&invite, PeerId(peer)).map_err(|why| format!("joining the session: {why}"));
     let hub = Rc::new(RefCell::new(Hub::alone(engine.clone())));
     let me = accounts.state();
     let platforms = (0..options.people)
@@ -184,12 +226,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 project: copy.project,
                 shared: copy.shared,
                 carrier: carrier(author.peer())?,
-                invite: Invite(at.to_string()),
+                invite: invite.clone(),
                 transport: engine.transport.clone(),
             };
             let who = Who {
                 author,
-                name: if options.join.is_some() { format!("{name} (joined)") } else { name },
+                name: if joining.is_some() { format!("{name} (joined)") } else { name },
                 role: Role::Member,
                 device: DeviceKind::Desktop,
             };
@@ -212,19 +254,78 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 themes: Some(config.themes.clone()),
                 // Several people: the set with the thin track panel, more timeline.
                 screenset: options.screenset.clone().unwrap_or_else(|| {
-                    (if options.people > 1 || options.join.is_some() { studio::studio::COLLABORATE } else { "Session" }).to_owned()
+                    (if options.people > 1 || joining.is_some() { studio::studio::COLLABORATE } else { "Session" }).to_owned()
                 }),
             })
         })
         .collect::<Result<Vec<Platform>, String>>()?;
-    if options.headless {
-        return headless(&platforms, &engine);
+    let host_gone = network.host_gone();
+    let ran = if options.drive {
+        drive::run(&platforms, &engine, joining.is_some().then_some(&host_gone))
+    } else if options.headless {
+        headless(&platforms, &engine)
+    } else {
+        // A joined window closes when its host does: the host's folder is
+        // the host's to write, so nothing here is left to save.
+        if joining.is_some() {
+            std::thread::Builder::new()
+                .name("host watch".into())
+                .spawn(move || {
+                    host_gone.wait(None);
+                    eprintln!("studio: the host closed the session; closing");
+                    std::process::exit(0);
+                })
+                .map_err(|why| format!("watching the host: {why}"))?;
+        }
+        #[cfg(feature = "window")]
+        native::run(platforms);
+        Ok(())
+    };
+    // The host closing closes the session: sharing stops (the relay closes
+    // every joined window and its socket and ticket go), then the lock goes.
+    if joining.is_none() {
+        let _ = engine.run(Request {
+            by: Author::LOCAL,
+            action: ConnectionAction::Disconnect.into(),
+        });
     }
-    #[cfg(feature = "window")]
-    native::run(platforms);
-    // The relay lives as long as the engine's host shares it: the session
-    // ends with the process.
-    Ok(())
+    drop(_lock);
+    ran
+}
+
+/// The session folder `path` opens, if it's one: a folder (made if it
+/// isn't there), or the `.session` in one. A `.rpp` opens into no folder.
+fn session_folder(path: &Path) -> Option<PathBuf> {
+    if path.is_dir() || (!path.exists() && path.extension().is_none()) {
+        return Some(path.to_path_buf());
+    }
+    path.extension()
+        .is_some_and(|extension| extension == "session")
+        .then(|| path.parent().map(Path::to_path_buf))
+        .flatten()
+}
+
+/// Take `folder`'s lock for the session shared at `invite`. Another studio
+/// that started hosting it at the same moment won: this one stops, and
+/// started again it joins.
+fn host(folder: &Path, invite: &Invite) -> Result<studio_assembly::FolderLock, String> {
+    let Ok(carrier::Local::Socket(socket)) = invite.local() else {
+        return Err("sharing gave no socket".into());
+    };
+    std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+    match studio_assembly::claim_folder(folder, Path::new(&socket)).map_err(|why| format!("{}: {why}", folder.display()))? {
+        studio_assembly::FolderClaim::Host(lock) => {
+            if let Some(dead) = &lock.took_over {
+                eprintln!("studio: took {} over from process {}, which had stopped", folder.display(), dead.pid);
+            }
+            Ok(lock)
+        }
+        studio_assembly::FolderClaim::Join(holder) => Err(format!(
+            "process {} started hosting {} at the same moment; start Studio again to join it",
+            holder.pid,
+            folder.display()
+        )),
+    }
 }
 
 /// The engine, on the sound card or offline. Without a sound card it runs
@@ -240,7 +341,7 @@ fn start(output: Output) -> Result<Engine, String> {
             eprintln!("studio: no sound card ({why}); rendering offline instead");
             start(Output::Offline)
         }
-        (Err(why), Output::Offline) => Err(why.to_string()),
+        (Err(why), Output::Offline | Output::Null) => Err(why.to_string()),
     }
 }
 

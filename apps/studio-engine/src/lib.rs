@@ -73,6 +73,7 @@ use lighting_item_document::LightingItemDocument;
 use lighting_item_player::{LightingItems, LightingSource};
 use video_item_document::VideoItemDocument;
 use video_item_player::VideoItems;
+use null_device::NullDevice;
 use offline_device::OfflineDevice;
 use processor::Format;
 use project::{Project, ProjectAction, ProjectError, ProjectRef, ProjectRefusal, ProjectState, lanes::Owner};
@@ -104,6 +105,10 @@ pub enum Output {
     SoundCard,
     /// Nowhere until asked: [`Engine::render_wav`] renders as fast as it can.
     Offline,
+    /// Nowhere, in real time: a clock of its own plays it as a sound card
+    /// would, and keeps what it was handed ([`Engine::device_heard`]). For
+    /// a machine with no sound card, and for tests that play.
+    Null,
 }
 
 /// Where the lighting outlet's DMX goes, unless [`Engine::set_dmx_out`] says otherwise.
@@ -138,6 +143,10 @@ pub struct Config {
     pub capacity: usize,
     /// Where the lighting goes.
     pub dmx: DmxOutput,
+    /// Null output only: called once on the device's real-time thread
+    /// before its first block. A test marks the thread with it, to watch
+    /// what that thread does (it never allocates).
+    pub on_audio_thread: Option<fn()>,
 }
 
 impl Default for Config {
@@ -152,6 +161,7 @@ impl Default for Config {
             bpm: 120.0,
             capacity: 512,
             dmx: DmxOutput::Off,
+            on_audio_thread: None,
         }
     }
 }
@@ -417,6 +427,7 @@ impl set_performance::Engine for SetStage {
 enum Device {
     SoundCard(SoundCard),
     Offline(OfflineDevice),
+    Null(NullDevice),
 }
 
 impl Device {
@@ -424,6 +435,7 @@ impl Device {
         match self {
             Device::SoundCard(card) => card,
             Device::Offline(offline) => offline,
+            Device::Null(null) => null,
         }
     }
 }
@@ -705,6 +717,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     };
     let mut device = match (config.output, config.loopback) {
         (Output::SoundCard, _) => Device::SoundCard(SoundCard::new()),
+        (Output::Null, _) => Device::Null(config.on_audio_thread.map_or_else(NullDevice::new, NullDevice::starting_with)),
         (Output::Offline, None) => Device::Offline(OfflineDevice::new()),
         (Output::Offline, Some(latency)) => Device::Offline(OfflineDevice::with_input(
             audio_device::fake::Microphone::loopback(latency.input_frames + latency.output_frames),
@@ -714,6 +727,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     match &mut device {
         Device::SoundCard(card) => card.open(device_config, Box::new(callback))?,
         Device::Offline(offline) => offline.open(device_config, Box::new(callback))?,
+        Device::Null(null) => null.open(device_config, Box::new(callback))?,
     }
 
     // Playing through a sound card, a long WAV file is read while it plays
@@ -721,7 +735,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     // a render is the same however fast it runs.
     let store = media_store::FileStore::new(config.rate);
     let store = match config.output {
-        Output::SoundCard => store.streaming(media_store::Streaming::at(config.rate)),
+        Output::SoundCard | Output::Null => store.streaming(media_store::Streaming::at(config.rate)),
         Output::Offline => store,
     };
     let media: MediaStoreRef = Arc::new(Traced(store));
@@ -3155,6 +3169,15 @@ impl Engine {
 
     pub fn device_status(&self) -> Status {
         self.device.lock().unwrap_or_else(PoisonError::into_inner).as_device().status()
+    }
+
+    /// What the null device has played (frames, the loudest sample), when
+    /// it's the output ([`Output::Null`]).
+    pub fn device_heard(&self) -> Option<null_device::Heard> {
+        match &*self.device.lock().unwrap_or_else(PoisonError::into_inner) {
+            Device::Null(null) => Some(null.heard()),
+            Device::SoundCard(_) | Device::Offline(_) => None,
+        }
     }
 
     /// Record video from `device` from now on (a camera, a capture card, a

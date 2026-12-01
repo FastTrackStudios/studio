@@ -84,13 +84,46 @@ pub enum CarrierError {
     NotConnected,
     #[error("that invite is empty")]
     NoInvite,
-    /// Only this machine is reached: an invite is `127.0.0.1:<port>`.
-    #[error("only a session on this machine (127.0.0.1:<port>) can be joined from here")]
+    /// Only this machine is reached: an invite is `127.0.0.1:<port>`, or a
+    /// socket on this machine (`unix:<absolute path>`).
+    #[error("only a session on this machine (127.0.0.1:<port>, or unix:<socket>) can be joined from here")]
     NotLoopback,
+    /// The session at the invite turned this device away, and why.
+    #[error("the session refused this device: {reason}")]
+    Refused { reason: Refusal },
     /// The session at the invite didn't answer, or this device couldn't
     /// share (no free port).
     #[error("couldn't reach that session: {why}")]
     Unreachable { why: String },
+}
+
+/// Why a session on this machine turned a device away (a socket carrier's
+/// door): nothing is said to a device without the session's pass but this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    /// It came without the session's pass.
+    #[error("it brought no pass")]
+    NoToken,
+    /// Its pass isn't this session's.
+    #[error("its pass isn't this session's")]
+    WrongToken,
+    /// It runs as another user than the session's (or the socket, or its
+    /// folder, belongs to another user).
+    #[error("it isn't the session's user")]
+    WrongOwner,
+    /// The socket's folder or the pass's file can be read by others.
+    #[error("the session's folder isn't private to its user")]
+    NotPrivate,
+}
+
+/// Where a session on this machine is, from its invite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Local {
+    /// A relay on 127.0.0.1, at this port.
+    Loopback(u16),
+    /// A Unix socket, at this absolute path.
+    Socket(String),
 }
 
 /// A transport of bytes between the devices in one session.
@@ -157,6 +190,26 @@ impl Invite {
     /// An invite to a session on this machine: `127.0.0.1:<port>`.
     pub fn loopback(port: u16) -> Invite {
         Invite(alloc::format!("127.0.0.1:{port}"))
+    }
+
+    /// An invite to a session on a Unix socket: `unix:<absolute path>`. It
+    /// holds no pass: the pass is handed over beside it (`socket-carrier`).
+    pub fn socket(path: &str) -> Invite {
+        Invite(alloc::format!("unix:{path}"))
+    }
+
+    /// Where on this machine the session is.
+    ///
+    /// # Errors
+    ///
+    /// [`CarrierError::NoInvite`] when it's empty, [`CarrierError::NotLoopback`]
+    /// when it's neither `127.0.0.1:<port>` nor `unix:<absolute path>`.
+    pub fn local(&self) -> Result<Local, CarrierError> {
+        match self.0.trim().strip_prefix("unix:") {
+            Some(path) if path.starts_with('/') => Ok(Local::Socket(path.into())),
+            Some(_) => Err(CarrierError::NotLoopback),
+            None => self.loopback_port().map(Local::Loopback),
+        }
     }
 
     /// The port of a session on this machine, the only kind reached from
@@ -297,6 +350,18 @@ mod tests {
             assert_eq!(invite(elsewhere).loopback_port(), Err(CarrierError::NotLoopback), "{elsewhere}");
         }
         assert_eq!(invite("  ").loopback_port(), Err(CarrierError::NoInvite));
+        assert_eq!(Invite::socket("/run/user/1/s.sock").local(), Ok(Local::Socket("/run/user/1/s.sock".into())));
+        assert_eq!(Invite::loopback(4100).local(), Ok(Local::Loopback(4100)));
+        for elsewhere in ["unix:relative.sock", "unix:", "192.168.1.4:4100"] {
+            assert_eq!(invite(elsewhere).local(), Err(CarrierError::NotLoopback), "{elsewhere}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_says_why_in_its_own_words() {
+        let refused = CarrierError::Refused { reason: Refusal::WrongToken };
+        assert_eq!(serde_json::to_value(&refused).unwrap(), serde_json::json!({"error": "refused", "reason": "wrong_token"}));
+        assert!(refused.to_string().contains("pass"));
     }
 
     #[test]

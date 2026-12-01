@@ -10642,6 +10642,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "null-device"
+version = "0.1.0"
+dependencies = [
+ "audio",
+ "audio-device",
+ "audio-device-conformance",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "num"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15789,6 +15799,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "socket-carrier"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "carrier-conformance",
+ "getrandom 0.3.4",
+ "libc",
+ "tempfile",
+]
+
+[[package]]
 name = "socket2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16206,6 +16227,7 @@ dependencies = [
  "face-form",
  "fontique 0.12.0",
  "futures-timer",
+ "hound",
  "item",
  "key-bindings",
  "key-profiles",
@@ -16262,6 +16284,7 @@ dependencies = [
  "loopback-carrier",
  "project",
  "project-document",
+ "socket-carrier",
  "sync",
 ]
 
@@ -16372,6 +16395,7 @@ dependencies = [
  "modulation-engine",
  "nam",
  "nam-engine",
+ "null-device",
  "offline-device",
  "old-session",
  "parameters",
