@@ -180,6 +180,21 @@ pub struct Done {
     pub high_water: u64,
 }
 
+impl From<RecorderError> for RecordingError {
+    /// As the contract says it: a file that couldn't be made or written is
+    /// `Write`, with its path.
+    fn from(why: RecorderError) -> RecordingError {
+        match why {
+            RecorderError::Refused(why) => why,
+            RecorderError::Create { path, why } => RecordingError::Write { path, why },
+            RecorderError::Write(failed) => RecordingError::Write { path: failed.path, why: failed.why },
+            RecorderError::WriterGone => RecordingError::NoRecorder {
+                why: "its writer has stopped".into(),
+            },
+        }
+    }
+}
+
 /// Why the recorder refused, or a recording failed.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum RecorderError {
