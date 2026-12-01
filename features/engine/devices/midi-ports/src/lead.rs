@@ -34,6 +34,12 @@ impl Leading {
     };
 }
 
+impl Default for Leading {
+    fn default() -> Leading {
+        Leading::NOWHERE
+    }
+}
+
 /// The node.
 pub struct ClockOut {
     to: Producer<ToPort>,

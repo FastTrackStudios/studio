@@ -137,7 +137,7 @@
    1 lyric-alignment
    1 lyrics
    0 lyrics-view
-   1 mackie-control
+   4 mackie-control
    9 macro-modulation
   40 marker
   17 media
@@ -275,7 +275,7 @@
    3 studio-config
    2 studio-engine
   20 studio-utils
-   0 surface-host
+   3 surface-host
   10 sync
    3 sync-conformance
    1 sync-fake

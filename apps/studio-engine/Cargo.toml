@@ -136,6 +136,11 @@ engine-readings.workspace = true
 chart-reader.workspace = true
 midi-ports.workspace = true
 midi-device.workspace = true
+surface-host.workspace = true
+control-surface.workspace = true
+transport-link.workspace = true
+midi-sync.workspace = true
+rtrb.workspace = true
 session-text.workspace = true
 setlist-files.workspace = true
 set-performance.workspace = true
@@ -153,6 +158,8 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# Mackie Control's wire, for a simulated surface (tests/device_hosts.rs).
+mackie-control.workspace = true
 # A virtual keyboard: MIDI in from the computer's own port (tests/midi_in.rs).
 midir = "0.11.1"
 # The engine follows its own document as `changes` promises.
