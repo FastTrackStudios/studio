@@ -41,6 +41,18 @@ impl media::MediaStore for NoMedia {
         None
     }
     fn set_folder(&self, _folder: String) {}
+    fn stream(&self, _id: media::MediaId, _from: u64) -> Option<std::sync::Arc<media::Window>> {
+        None
+    }
+    fn underruns(&self) -> u64 {
+        0
+    }
+    fn availability(&self, _id: media::MediaId) -> media::Availability {
+        media::Availability::Offline
+    }
+    fn read(&self, id: media::MediaId) -> Result<Box<dyn media::Frames>, media::MediaError> {
+        Err(media::MediaError::NotFound { id })
+    }
 }
 
 /// Where beat `beat` (from 1) of bar `bar` (from 1) is, s.
