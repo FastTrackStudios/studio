@@ -55,6 +55,7 @@
 extern crate alloc;
 
 mod document;
+mod hand;
 pub mod store;
 mod time;
 mod timing;
@@ -69,6 +70,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use document::{Cue, CueId, CueList, CueListId, EffectPart, Finding, Json, Library, ListRestart, Part, Severity, ShowDocument};
+pub use hand::{HandAction, HandError, hand_schema};
 pub use store::StoreMode;
 pub use time::{Bars, Position};
 pub use timing::{
