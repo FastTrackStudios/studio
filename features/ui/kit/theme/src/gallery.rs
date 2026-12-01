@@ -901,10 +901,20 @@ pub const SHOTS: &[Shot] = &[
 ];
 
 /// The spec's names no shot can show, each with the reason.
-pub const UNSHOWN: &[(&str, &str)] = &[(
-    "strip.touch",
-    "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
-)];
+pub const UNSHOWN: &[(&str, &str)] = &[
+    (
+        "strip.touch",
+        "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
+    ),
+    ("notation.paper", ENGRAVED),
+    ("notation.selection", ENGRAVED),
+    ("notation.caret", ENGRAVED),
+    ("notation.typing", ENGRAVED),
+    ("notation.status", ENGRAVED),
+];
+
+/// Why the engraved page's parts are not in this gallery.
+const ENGRAVED: &str = "drawn by the engraved page (notation-view), which this gallery's views don't host: the showcase's chart shots show them (`just shot \"Chart, engraved\"`)";
 
 /// Every spec name (token or part) that no shot shows and [`UNSHOWN`] does
 /// not explain.
