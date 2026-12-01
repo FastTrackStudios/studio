@@ -46,19 +46,48 @@ use crate::file::{Fx, Golden, Return};
 use crate::listen;
 use crate::template::TemplateProblem;
 
-/// An item's audio as it plays: from its start, its own gain not applied.
+/// An item's audio: its whole source, and where in it the item plays. Its
+/// own gain not applied.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemAudio {
     pub rate: u32,
-    /// One list of samples per channel.
-    pub channels: Vec<Vec<f32>>,
+    /// The source, one list of samples per channel.
+    pub source: Vec<Vec<f32>>,
+    /// Where the item starts in it, seconds.
+    pub offset: f64,
+    /// How long it plays, seconds.
+    pub length: f64,
 }
 
 impl ItemAudio {
+    /// A whole source played from its start.
+    pub fn whole(rate: u32, source: Vec<Vec<f32>>) -> ItemAudio {
+        let length = source.iter().map(Vec::len).min().unwrap_or(0) as f64 / f64::from(rate.max(1));
+        ItemAudio { rate, source, offset: 0.0, length }
+    }
+
+    /// What it plays, each channel.
+    pub fn played(&self) -> Vec<&[f32]> {
+        let rate = f64::from(self.rate);
+        let from = (self.offset * rate).round().max(0.0) as usize;
+        let to = from + (self.length * rate).round() as usize;
+        self.source.iter().map(|c| &c[from.min(c.len())..to.min(c.len())]).collect()
+    }
+
+    pub fn channels(&self) -> usize {
+        self.source.len()
+    }
+
     fn mono(&self) -> Vec<f64> {
-        let frames = self.channels.iter().map(Vec::len).max().unwrap_or(0);
-        let count = self.channels.len().max(1) as f64;
-        (0..frames).map(|n| self.channels.iter().map(|c| f64::from(c.get(n).copied().unwrap_or(0.0))).sum::<f64>() / count).collect()
+        let played = self.played();
+        let frames = played.iter().map(|c| c.len()).max().unwrap_or(0);
+        let count = played.len().max(1) as f64;
+        (0..frames).map(|n| played.iter().map(|c| f64::from(c.get(n).copied().unwrap_or(0.0))).sum::<f64>() / count).collect()
+    }
+
+    /// Its take peaks, as old Studio read them.
+    fn peaks(&self, block: u32) -> Vec<f64> {
+        listen::take_peaks(&self.source, self.rate, self.offset, self.length, block)
     }
 }
 
@@ -571,7 +600,7 @@ fn gain_stage(work: &mut Work) -> Result<(), PrepareError> {
         for item in work.items(track.id) {
             if let Some(audio) = work.heard.item(item.id) {
                 step = f64::from(staging.block) / f64::from(audio.rate);
-                points.extend(listen::peaks(&audio.channels, staging.block as usize));
+                points.extend(audio.peaks(staging.block));
             }
         }
         let Some(level) = listen::level(&points, step, &staging) else {
@@ -809,7 +838,7 @@ fn threshold(work: &Work, keys: &[TrackId]) -> Option<f64> {
             if let Some(audio) = work.heard.item(item.id) {
                 step = f64::from(staging.block) / f64::from(audio.rate);
                 let gain = audio_gain(&item);
-                points.extend(listen::peaks(&audio.channels, staging.block as usize).into_iter().map(|p| p * gain));
+                points.extend(audio.peaks(staging.block).into_iter().map(|p| p * gain));
             }
         }
         if let Some(hits) = listen::level(&points, step, staging) {
@@ -908,7 +937,7 @@ fn chains(work: &mut Work) -> Result<(), PrepareError> {
         }
         if !folder && !referenced && !work.is_trigger(&name) && work.has_items(id) {
             let stereo = path.iter().any(|p| p == "vocals")
-                && work.items(id).iter().all(|item| work.heard.item(item.id).is_some_and(|a| a.channels.len() == 2))
+                && work.items(id).iter().all(|item| work.heard.item(item.id).is_some_and(|a| a.channels() == 2))
                 && !work.items(id).is_empty();
             if stereo {
                 let mic = mix.chains.mic.clone();

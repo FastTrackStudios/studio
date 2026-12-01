@@ -1,7 +1,7 @@
 //! What preparing finds by listening, as pure functions over samples:
 //! old Studio's, ported with their constants (now the file's).
 //!
-//! - [`peaks`] and [`level`]: a track's level for gain staging
+//! - [`take_peaks`] and [`level`]: a track's level for gain staging
 //!   (`gain_stage::level`, `engine-runtime/src/client/gain_stage.rs:143`).
 //! - [`floor_db`] and [`gate_threshold`]: a gate's threshold from its
 //!   triggers (`mix_chains.rs:915`).
@@ -12,18 +12,63 @@
 
 use crate::file::{Fundamental, GainStaging, Gates, KitLoudness};
 
-/// The loudest sample of each `block` samples, over every channel: a take's
-/// peaks as old Studio read them (`take_peaks`, one point per 1024).
-pub fn peaks(channels: &[Vec<f32>], block: usize) -> Vec<f64> {
-    let frames = channels.iter().map(Vec::len).max().unwrap_or(0);
-    let block = block.max(1);
-    (0..frames.div_ceil(block))
-        .map(|n| {
-            let span = n * block..((n + 1) * block).min(frames);
-            channels
-                .iter()
-                .flat_map(|channel| channel.get(span.clone()).unwrap_or(&[]))
-                .fold(0.0_f64, |peak, sample| peak.max(f64::from(sample.abs())))
+/// A take's peaks as old Studio read them for gain staging and gates
+/// (`take_peaks`, `daw/standalone/src/peak.rs:43`): one point per `block`
+/// samples of the take, each the loudest of the source's peak cache over
+/// that span (REAPER's `.reapeaks` ladder, `dawfile-reaper/src/reapeaks.rs`:
+/// its finest level `rate / 300` samples a peak, each peak's max and min as
+/// 16-bit, the span widened to whole peaks), or of the samples themselves
+/// where the span is under one peak. `source` is the whole source at
+/// `rate`; the take plays `length` seconds of it from `offset` seconds.
+pub fn take_peaks(source: &[Vec<f32>], rate: u32, offset: f64, length: f64, block: u32) -> Vec<f64> {
+    let rate_f = f64::from(rate);
+    let frames = source.iter().map(Vec::len).min().unwrap_or(0);
+    if rate == 0 || length <= 0.0 || frames == 0 {
+        return Vec::new();
+    }
+    let per = (rate as usize / 300).max(1);
+    let quantize = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
+    // The finest level: per channel, (max, min) of each `per` frames.
+    let fine: Vec<Vec<(i16, i16)>> = source
+        .iter()
+        .map(|channel| {
+            channel[..frames]
+                .chunks(per)
+                .map(|chunk| {
+                    let (max, min) = chunk.iter().fold((f32::MIN, f32::MAX), |(mx, mn), v| (mx.max(*v), mn.min(*v)));
+                    (quantize(max), quantize(min))
+                })
+                .collect()
+        })
+        .collect();
+    let block_secs = f64::from(block.max(1)) / rate_f;
+    let blocks = (length / block_secs).ceil() as usize;
+    (0..blocks)
+        .map(|b| {
+            let t0 = b as f64 * block_secs;
+            let t1 = (t0 + block_secs).min(length);
+            let (a, z) = ((offset + t0) * rate_f, (offset + t1) * rate_f);
+            let lo = a.max(0.0).floor() as usize;
+            let hi = (z.ceil() as usize).min(frames);
+            if lo >= hi {
+                return 0.0;
+            }
+            let mut loudest = 0.0_f64;
+            for (c, channel) in source.iter().enumerate() {
+                let (min, max) = if hi - lo >= per {
+                    // Folded from the cache: every peak the span touches.
+                    let (first, last) = (lo / per, hi.div_ceil(per).min(fine[c].len()).max(lo / per));
+                    let (mx, mn) = fine[c][first..last].iter().fold((i16::MIN, i16::MAX), |(mx, mn), (pmax, pmin)| (mx.max(*pmax), mn.min(*pmin)));
+                    // In f32, as the cache's reader divides (`PeakLevel::pair`).
+                    if mx < mn { (0.0, 0.0) } else { (f64::from(f32::from(mn) / 32767.0), f64::from(f32::from(mx) / 32767.0)) }
+                } else {
+                    let span = &channel[lo..hi];
+                    let (mx, mn) = span.iter().fold((f32::MIN, f32::MAX), |(mx, mn), v| (mx.max(*v), mn.min(*v)));
+                    (f64::from(mn), f64::from(mx))
+                };
+                loudest = loudest.max(max.max(0.0)).max(-min.min(0.0));
+            }
+            loudest
         })
         .collect()
 }

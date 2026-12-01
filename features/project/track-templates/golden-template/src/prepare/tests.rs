@@ -36,7 +36,7 @@ fn hits(level: f32) -> ItemAudio {
             level * (-(since as f32) / 2400.0).exp() * ((n as f32) * 0.0131).sin()
         })
         .collect();
-    ItemAudio { rate: RATE, channels: vec![samples] }
+    ItemAudio::whole(RATE, vec![samples])
 }
 
 /// A project of `(name, folder, audio)` tracks, folders by index, each
@@ -188,7 +188,8 @@ fn a_bass_di_is_staged_to_its_reference_level() {
     let gain = AudioItem::from_data(&di.data).expect("audio").gain;
     // Its level, as old Studio heard it: the hits' peaks.
     let staging = &golden().mix.gain_staging;
-    let peaks = listen::peaks(&hits(0.5).channels, 1024);
+    let audio = hits(0.5);
+    let peaks = listen::take_peaks(&audio.source, RATE, 0.0, 16.0, 1024);
     let level = listen::level(&peaks, 1024.0 / 48_000.0, staging).expect("heard");
     assert!((20.0 * gain.log10() - (-10.0 - level)).abs() < 1e-9, "-10 dBFS target: {}", prepared.notes.join("; "));
     let amp = session.state.items.on(session.named("Bass/Bass Amp")).next().expect("its item");
@@ -338,7 +339,7 @@ fn a_kit_becomes_the_golden_kit() {
         20.0 * AudioItem::from_data(&item.data).expect("audio").gain.log10()
     };
     let staging = &golden().mix.gain_staging;
-    let heard = |level: f32| listen::level(&listen::peaks(&hits(level).channels, 1024), 1024.0 / 48_000.0, staging).expect("heard");
+    let heard = |level: f32| listen::level(&listen::take_peaks(&hits(level).source, RATE, 0.0, 16.0, 1024), 1024.0 / 48_000.0, staging).expect("heard");
     assert!((gain("Drums/Kick/Sum/In") - (0.0 - heard(0.5))).abs() < 1e-9);
     assert!((gain("Drums/Kick/Sum/Out") - (-6.2 - heard(0.4))).abs() < 1e-9);
     assert_eq!(gain("Drums/Kick/Sum/Trig"), 0.0, "a trigger isn't staged");

@@ -230,6 +230,81 @@ for each set (`apps/studio-engine/tests/reference.rs`). At this commit,
 
 As opened, 0 of 7 null.
 
+## The prepared set (`prepared/`)
+
+The third set renders each song **as the old engine prepares it, without
+its guide or its chart**: what its golden template and the application of
+it make of the file, and nothing else. It is what the new engine's
+`--prepare` (`Engine::prepare`, `golden-template`) is compared against.
+
+**The old engine has no switch for "prepare on, guide off".**
+`Prepare::for_song_in` turns organize, the chart and the guide on or off
+together (`FTS_SESSION_PREPARE`); `Prepare::from_env`'s separate
+`FTS_BLITZ_*` switches are read only by the Blitz window, not by
+`SESSION_OPEN`. No source was patched. Instead, with the engine's own
+actions and nothing else:
+
+- **The chart is left out**: each session is staged without its `.kf`
+  (`old-engine.py render --drop .kf`), so `Prepare` finds no chart beside
+  it (`only_with_extension(dir, "kf")`). Only chart-repeats has one.
+- **The guide is muted** after opening, by `TRACK_SET {"mute": true}` on
+  the `Guide` folder and on each of `Guide/Click`, `Guide/Count`,
+  `Guide/Guide` and `Guide/Shaker` (`--then`), before `MIX_RENDER`. The
+  file's own click is inside the Guide folder (the guide moved it there and
+  muted it as `Click Audio`), so it is silent too, as in the first set.
+
+Checked, not assumed:
+
+- markers-only, whose only tracks are the guide's, renders to **exact
+  silence**, byte-identical to its plain render.
+- chart-repeats' samples equal its plain render's for all 16 s of the
+  file; its render is **60 s** long because `MIX_RENDER` renders to where
+  the last item ends, and the muted guide's items run on (a length the new
+  engine's song can't have: see the table's reason).
+- Each render's `.json` holds `SESSION_TRACKS` as rendered: every guide
+  track muted, everything else as prepared.
+
+**Self-consistency:** every render is byte-identical across
+`prepared/renders/`, `prepared/checks/again/` and `prepared/checks/full/`
+(`full: true`), each made in a fresh engine.
+
+```sh
+OLD=/run/media/Development/wt/studio-ref-old-engine
+O=/run/media/Development/studio/reference/6985ad98f
+MUTE=(--drop .kf --then 'TRACK_SET={"track":"Guide","mute":true}' \
+  --then 'TRACK_SET={"track":"Guide/Click","mute":true}' --then 'TRACK_SET={"track":"Guide/Count","mute":true}' \
+  --then 'TRACK_SET={"track":"Guide/Guide","mute":true}' --then 'TRACK_SET={"track":"Guide/Shaker","mute":true}')
+reference/render-old.sh $OLD $O/prepared renders "${MUTE[@]}"
+reference/render-old.sh $OLD $O/prepared/checks again "${MUTE[@]}"
+reference/render-old.sh $OLD $O/prepared/checks full --full "${MUTE[@]}"
+python3 -I reference/old-engine.py manifest --renders $O/prepared/renders \
+  --against $O/prepared/checks/again $O/prepared/checks/full --switches \
+  --out $O/prepared/MANIFEST.tsv --work $O/prepared/work/renders --inputs $O/prepared/INPUTS.tsv
+```
+
+`prepared/INPUTS.tsv` equals `plain/INPUTS.tsv`. The manifest's `switches`
+column says `staged without *.kf`; its `command` column lists the
+`TRACK_SET` steps.
+
+**What the prepared sessions hold**, as the old engine's own reads say
+(`prepared/probe/muted2/*.json` beside the WAVs: `MIX_STATE` of every
+track with each enabled effect's parameters, `SENDS_LIST` of every send,
+and `MIX_EXPORT`'s `.RPP` in `prepared/probe/work/muted/`):
+
+- every instrument in its group folder (`Bass/Bass`, `Keys/Piano`,
+  `Vocals/Vox`), the folder's parent send off and a post-fader unity send
+  to its bus under `MIX BUS/INST BUS` or `MIX BUS/VOX BUS`;
+- `FTS EQ`, `FTS Comp` (and `FTS Saturate` on recorded tracks) on every
+  bus, group and recorded track, **bypassed**;
+- gain staging as **item volume**: same-name's `Bass DI` at 0.630973 (its
+  measured level to -10 dBFS), drum-kit's mics to the reference kit;
+- drum-kit's `Drums` folder at -7.90 dB (-23 LUFS short-term), its golden
+  kit (Sum, Sample, Sub and Fund with a band-pass `FTS EQ` and keyed
+  `FTS Gate`), its gates keyed by the triggers through pre-FX sends into
+  channels 3/4, its Process folder (5 compressors, 7 reverbs, all muted);
+- Waltz's `Vox FX` returns (Slap -6.7 dB, Verb Short -16.5, Verb Long
+  -28.6, Oct- -29.4 on; the rest muted at -20) with their effects set.
+
 ## How it was made
 
 ### 1. The old tree
