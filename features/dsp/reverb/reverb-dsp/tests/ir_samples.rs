@@ -1,8 +1,8 @@
-//! End-to-end IR loading test, exercised against the local
-//! `ir_samples/` directory.
-//!
-//! Run `./scripts/fetch_irs.sh` once to populate it. If the directory
-//! is empty, the test no-ops (so CI without IR files passes).
+//! End-to-end IR loading test, exercised against a folder of real IR WAVs
+//! named by `FTS_IR_SAMPLES` (`assets.txt`). Never run by default: they
+//! used to look in `features/dsp/ir_samples`, which nothing makes (the old
+//! reverb repository's `scripts/fetch_irs.sh` made it), and passed there
+//! doing nothing. Asked for (`--ignored`) without IRs, they fail, saying so.
 //!
 //! Verifies:
 //! 1. Every WAV decodes through `IrAsset::load`.
@@ -25,11 +25,7 @@ use reverb_dsp::ReverbChain;
 const SR: f64 = 48000.0;
 
 fn ir_dir() -> PathBuf {
-    let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    p.pop(); // reverb-dsp → crates
-    p.pop(); // crates → repo root
-    p.push("ir_samples");
-    p
+    std::env::var_os("FTS_IR_SAMPLES").map(PathBuf::from).expect("these tests need FTS_IR_SAMPLES: a folder of IR WAVs (assets.txt)")
 }
 
 fn list_wavs() -> Vec<PathBuf> {
@@ -46,12 +42,10 @@ fn list_wavs() -> Vec<PathBuf> {
 }
 
 #[test]
+#[ignore = "needs a folder of IR WAVs (FTS_IR_SAMPLES; assets.txt: the old reverb repository made it with scripts/fetch_irs.sh, which isn't found): run with --ignored where it is"]
 fn every_sample_ir_loads_and_transforms() {
     let wavs = list_wavs();
-    if wavs.is_empty() {
-        eprintln!("skipping: no IRs in {:?} — run ./scripts/fetch_irs.sh", ir_dir());
-        return;
-    }
+    assert!(!wavs.is_empty(), "no IR WAVs in {}", ir_dir().display());
     eprintln!("loading {} IR files from {:?}", wavs.len(), ir_dir());
 
     let transforms = IrTransforms::default();
@@ -69,12 +63,10 @@ fn every_sample_ir_loads_and_transforms() {
 }
 
 #[test]
+#[ignore = "needs a folder of IR WAVs (FTS_IR_SAMPLES; assets.txt: the old reverb repository made it with scripts/fetch_irs.sh, which isn't found): run with --ignored where it is"]
 fn engine_pipeline_hot_swaps_real_ir() {
     let wavs = list_wavs();
-    if wavs.is_empty() {
-        eprintln!("skipping: no IRs in {:?}", ir_dir());
-        return;
-    }
+    assert!(!wavs.is_empty(), "no IR WAVs in {}", ir_dir().display());
     // Pick a smallish IR to keep the test fast.
     let chosen = wavs
         .iter()
