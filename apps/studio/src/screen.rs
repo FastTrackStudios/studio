@@ -445,6 +445,15 @@ impl Screen {
         sets.active_set().map(|set| set.name.clone())
     }
 
+    /// [`Screen::screenset`], read so that whoever reads it in a render is
+    /// drawn again when it changes (use it in a memo: the dock's sets
+    /// change for more than which is active).
+    pub fn screenset_read(&self) -> Option<String> {
+        let dock = self.dock.get()?;
+        let sets = dock.sets.read();
+        sets.active_set().map(|set| set.name.clone())
+    }
+
     fn now(&self) -> f64 {
         (self.platform.now_ms)()
     }
@@ -1595,6 +1604,10 @@ fn ArrangementPanel() -> Element {
     let tcp = track_panel_width(&dock.state(me));
     let project = screen.project.read().clone();
     let timeline = screen.timeline.read().clone();
+    // The Session and the Collaborate windows leave out the key and chord
+    // bands, for the lanes' room; the editing ones keep them.
+    let choosing = screen.clone();
+    let key_and_chords = use_memo(move || !matches!(choosing.screenset_read().as_deref(), Some("Session" | crate::studio::COLLABORATE)))();
     let running = screen.clone();
     let execute = use_callback(move |edit: Edit| {
         running.run(edit);
@@ -1613,9 +1626,7 @@ fn ArrangementPanel() -> Element {
                 execute,
                 track_panel_width: tcp,
                 people: Some(screen.people.into()),
-                // The Session and the Collaborate windows leave out the key
-                // and chord bands, for the lanes' room; the editing ones keep them.
-                key_and_chords: !matches!(screen.screenset().as_deref(), Some("Session" | crate::studio::COLLABORATE)),
+                key_and_chords,
                 me: screen.me.read().clone(),
                 media: screen.media.read().clone(),
                 on_pointer: move |at| pointing.pointer_at(at),

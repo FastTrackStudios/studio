@@ -1368,17 +1368,21 @@ pub fn ArrangementView(
             Some((at, lane))
         })
     };
-    // Where a window point is in the lanes' own coordinates (the geometry's),
-    // or none over the track panel or the ruler.
+    // Where a window point is in the geometry's coordinates (the lanes':
+    // time 0 at x 0, the first lane's top at y 0): over the sticky ruler
+    // and bands it's above the lanes (y negative), whatever the scroll;
+    // over the sticky track panel it's none.
     let lanes_at = {
         let (origin, scrolled) = (origin.clone(), scrolled.clone());
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
-            // Over the track panel or the ruler and its bands (sticky: they
-            // don't scroll), it isn't the lanes, however far they're scrolled.
             let (local_x, local_y) = (client_x - left, client_y - top);
             let (panel, header) = (f64::from(row_w), f64::from(RULER_H + band_count * MARKER_BAND_H));
-            (local_x >= panel && local_y >= header).then_some(::tool::Point { x: local_x + across - panel, y: local_y + down - header })
+            if local_x < panel || local_y < 0.0 {
+                return None;
+            }
+            let y = if local_y < header { local_y - header } else { local_y + down - header };
+            Some(::tool::Point { x: local_x + across - panel, y })
         })
     };
     // The track whose row is at a window height (the track panel's rows and
@@ -1393,8 +1397,6 @@ pub fn ArrangementView(
     };
     let project_for_reorder = project.clone();
     let locate_for_drop = locate.clone();
-    // Where a press on the ruler began (pixels into it), until it's let go.
-    let ruler_from = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(None::<f32>)));
     // The view's scroll (a zoom about the pointer moves it) onto the surface.
     let (scroll_px, scroll_top) = (view.scroll * view.zoom, view.top);
     let (following, following_scroll) = (surface.clone(), scrolled.clone());
@@ -1447,6 +1449,7 @@ pub fn ArrangementView(
             colours: &colours,
             items: &item_list,
             take_lanes: &take_lanes,
+            ruler: (-(RULER_H + band_count * MARKER_BAND_H), RULER_H),
             pixels_per_second,
             size: (content_w, content_h),
             visible: ((view.scroll * view.zoom) as f32, view.top as f32, arrange_w, h),
@@ -1478,7 +1481,10 @@ pub fn ArrangementView(
             let bindings = timeline_view_model::bindings::Bindings::default();
             scene.borrow_mut().bindings = bindings.clone();
             tool_host::Shared::new(tool_host::host::Host::new(
-                vec![Box::new(timeline_view_model::tools::Drag::new(scene.clone()))],
+                vec![
+                    Box::new(timeline_view_model::tools::Drag::new(scene.clone())),
+                    Box::new(timeline_view_model::tools::Ruler::new(scene.clone())),
+                ],
                 timeline_view_model::tools::profile(&bindings),
             ))
         }
@@ -1828,7 +1834,7 @@ pub fn ArrangementView(
                             let Some(geometry) = published.borrow().clone() else { return };
                             let holding = scene.borrow().holding;
                             let at = evt.client_coordinates();
-                            // Let go outside the lanes: the gesture is dropped.
+                            // Let go past the view: the gesture is dropped.
                             let raw = match lanes_at(at.x, at.y) {
                                 Some(at) => tool_host::host::Raw::Up { at, held: tool_held_of(&evt) },
                                 None => tool_host::host::Raw::Key { name: "Escape".into(), held: tool::Held::default() },
@@ -1966,32 +1972,8 @@ pub fn ArrangementView(
                             div {
                                 "data-ruler": "time",
                                 style: "position:relative; flex:1 1 auto; overflow:hidden; cursor:text;",
-                                // Plain click moves the edit cursor — REAPER's
-                                // own default for `MM_CTX_RULER_CLK` with no
-                                // modifier held (the modified variants in
-                                // `mouse-profile.styx` are alternates on top
-                                // of this base behavior). `element_coordinates`
-                                // is already relative to this box's own
-                                // origin, which is the timeline's zero — no
-                                // scroll-offset math needed, native scroll
-                                // already accounts for it.
-                                onclick: move |evt: MouseEvent| {
-                                    let x = evt.element_coordinates().x as f32;
-                                    run(Some(gesture::seek(x, pixels_per_second)));
-                                },
-                                // A drag across it selects that time.
-                                onmousedown: {
-                                    let ruler_from = ruler_from.clone();
-                                    move |evt: MouseEvent| ruler_from.set(Some(evt.element_coordinates().x as f32))
-                                },
-                                onmouseup: {
-                                    let ruler_from = ruler_from.clone();
-                                    move |evt: MouseEvent| {
-                                        if let Some(from) = ruler_from.take() {
-                                            run(gesture::ruler_drag(from, evt.element_coordinates().x as f32, pixels_per_second));
-                                        }
-                                    }
-                                },
+                                // Its click (seek) and drag (time) are the ruler
+                                // tool's (#1138), through the lanes' handlers.
                                 {picture(&ruler_ground, 0.0, 0.0)}
                                 for bar in 0..bars {
                                     RulerBar { key: "r{bar}", bar, left: bar as f32 * bar_px, width: bar_px, beats: ruler.beats_per_bar.max(1) }

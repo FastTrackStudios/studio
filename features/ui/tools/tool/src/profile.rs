@@ -11,13 +11,14 @@ use serde::{Deserialize, Serialize};
 use crate::geometry::{Geometry, Point};
 use crate::tool::Held;
 
-/// One rule: over an anchor of kind `over`, with `held`, take up `tool`.
+/// One rule: over an anchor of kind `over`, with `held` (any keys when
+/// none is given), take up `tool`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Pick {
     /// An anchor's kind: `item`, `item@top`, `item@trim-start`, `lane`.
     pub over: String,
     #[serde(default)]
-    pub held: Held,
+    pub held: Option<Held>,
     pub tool: String,
 }
 
@@ -37,7 +38,10 @@ impl Profile {
     #[must_use]
     pub fn pick(&self, geometry: &Geometry, at: Point, held: Held) -> Option<&str> {
         let under = geometry.at(at);
-        self.picks.iter().find(|pick| pick.held == held && under.iter().any(|anchor| anchor.kind == pick.over)).map(|pick| pick.tool.as_str())
+        self.picks
+            .iter()
+            .find(|pick| pick.held.is_none_or(|keys| keys == held) && under.iter().any(|anchor| anchor.kind == pick.over))
+            .map(|pick| pick.tool.as_str())
     }
 
     /// `self`, with `over`'s picks first: a theme's profile on top of the
@@ -57,7 +61,7 @@ mod tests {
     use alloc::vec;
 
     fn pick(over: &str, held: Held, tool: &str) -> Pick {
-        Pick { over: over.into(), held, tool: tool.into() }
+        Pick { over: over.into(), held: Some(held), tool: tool.into() }
     }
 
     /// An item split into the zones a theme's item page declares.

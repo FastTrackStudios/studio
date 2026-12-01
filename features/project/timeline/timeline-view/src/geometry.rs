@@ -27,6 +27,8 @@ pub(crate) struct Laid<'a> {
     /// share its row's height equally).
     pub take_lanes: &'a [(TrackId, Vec<comping::LaneId>)],
     pub pixels_per_second: f32,
+    /// The ruler, above the lanes: its top (negative) and height.
+    pub ruler: (f32, f32),
     /// The content's size, and what's on screen of it.
     pub size: (f32, f32),
     pub visible: (f32, f32, f32, f32),
@@ -46,6 +48,8 @@ pub(crate) fn publish(look: &Look, timeline: &Timeline, laid: &Laid<'_>, revisio
             anchors.push(Anchor::new(format!("lane:{}", track.0), "lane", rect(0.0, f64::from(*top), f64::from(laid.size.0), f64::from(*height))).with("track", Value::Num(track.0 as f64)));
         }
     }
+    let (ruler_top, ruler_h) = laid.ruler;
+    anchors.push(Anchor::new("ruler", "ruler", rect(0.0, f64::from(ruler_top), f64::from(laid.size.0), f64::from(ruler_h))));
     // Take lanes, each a share of its track's row.
     for (track, lanes) in laid.take_lanes {
         if let Some((top, height)) = row(*track) {

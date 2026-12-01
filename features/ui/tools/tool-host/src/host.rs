@@ -303,7 +303,7 @@ mod tests {
     }
 
     fn host() -> Host<&'static str> {
-        Host::new(vec![mover(), stepper()], Profile { name: "test".into(), picks: vec![Pick { over: "item".into(), held: Held::NONE, tool: "move".into() }] })
+        Host::new(vec![mover(), stepper()], Profile { name: "test".into(), picks: vec![Pick { over: "item".into(), held: Some(Held::NONE), tool: "move".into() }] })
     }
 
     #[test]

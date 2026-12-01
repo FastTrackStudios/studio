@@ -37,7 +37,7 @@ steps (
     // Each marks something of their own, which the others see as theirs:
     // Sam a razor area on the overheads, Cody a stretch of time.
     {at 3.6, who Sam, group together, does drag, on "the lane of track Overheads at bar 3", to "the lane of track Overheads at bar 4", hold ctrl, says "a razor area on the overheads"}
-    {at 3.7, who Cody, group drums, does drag, on "the ruler at bar 2", to "the ruler at bar 3", says "select a stretch of time"}
+    {at 3.0, who Cody, group drums, does drag, on "the ruler at bar 2", to "the ruler at bar 3", says "select a stretch of time"}
 
     // All three at once in the arrangement.
     {at 4.0, who Cody, group together, does drag, on "the item Bass Intro", by "60 0", says "move the bass intro"}

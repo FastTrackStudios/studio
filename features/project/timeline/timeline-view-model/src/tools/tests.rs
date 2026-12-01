@@ -33,6 +33,7 @@ fn geometry() -> Geometry {
             Anchor::new("item:10", "item", r(200.0, 1.0, 400.0, 67.0)).inside("lane:1"),
             Anchor::new("item:10@start", "item@start", r(200.0, 1.0, 6.0, 67.0)).inside("item:10"),
             Anchor::new("item:10@end", "item@end", r(594.0, 1.0, 6.0, 67.0)).inside("item:10"),
+            Anchor::new("ruler", "ruler", r(0.0, -126.0, 2000.0, 26.0)),
         ],
         axes: vec![Axis { along: Along::X, unit: "seconds".into(), points: vec![(0.0, 0.0), (PPS, 1.0)] }],
         ..Geometry::default()
@@ -113,3 +114,55 @@ fn drag_rig() -> DragRig {
 }
 
 tool_conformance::suite!(drag_rig);
+
+#[test]
+fn the_ruler_seeks_on_a_click_and_selects_time_on_a_drag() {
+    let scene = scene();
+    let mut ruler = Ruler::new(scene);
+    let geometry = geometry();
+    let none = tool::Held::default();
+    let on_ruler = |x: f64| Point { x, y: -110.0 };
+    ruler.input(&geometry, &press(on_ruler(300.0), none));
+    assert_eq!(ruler.input(&geometry, &Input::Release { at: on_ruler(300.0), held: none }), Out::Commit(vec![crate::gesture::seek(300.0, PPS as f32)]), "a click seeks");
+    ruler.input(&geometry, &press(on_ruler(200.0), none));
+    let range = crate::gesture::ruler_drag(200.0, 600.0, PPS as f32).expect("a stretch");
+    assert_eq!(ruler.input(&geometry, &Input::Release { at: on_ruler(600.0), held: none }), Out::Commit(vec![range]), "a drag selects that time, and doesn't seek");
+    assert_eq!(profile(&Bindings::default()).pick(&geometry, on_ruler(300.0), tool::Held { shift: true, ..none }), Some(RULER), "whatever keys are held");
+}
+
+#[test]
+fn a_lanes_drag_let_go_over_the_ruler_is_dropped() {
+    let mut tool = Drag::new(scene());
+    let geometry = geometry();
+    let none = tool::Held::default();
+    tool.input(&geometry, &press(Point { x: 300.0, y: 30.0 }, none));
+    assert_eq!(tool.input(&geometry, &Input::Release { at: Point { x: 550.0, y: -110.0 }, held: none }), Out::Nothing, "no move, no click");
+}
+
+struct RulerRig(Ruler);
+
+impl tool_conformance::Rig for RulerRig {
+    type Tool = Ruler;
+    fn tool(&mut self) -> &mut Ruler {
+        &mut self.0
+    }
+    fn geometry(&self) -> Geometry {
+        geometry()
+    }
+    fn start(&self) -> Vec<Input> {
+        vec![press(Point { x: 200.0, y: -110.0 }, tool::Held::default()), Input::Move { at: Point { x: 600.0, y: -110.0 }, held: tool::Held::default() }]
+    }
+    fn finish(&self) -> Input {
+        Input::Release { at: Point { x: 600.0, y: -110.0 }, held: tool::Held::default() }
+    }
+}
+
+mod ruler_conformance {
+    use super::*;
+
+    fn ruler_rig() -> RulerRig {
+        RulerRig(Ruler::new(scene()))
+    }
+
+    tool_conformance::suite!(ruler_rig);
+}

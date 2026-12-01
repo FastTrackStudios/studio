@@ -94,7 +94,9 @@ pub fn profile(bindings: &Bindings) -> Profile {
     let picks = PRIORITY
         .iter()
         .flat_map(|place| bindings.drags.iter().filter(move |binding| binding.place == *place))
-        .flat_map(|binding| kinds(binding.place).iter().map(move |kind| Pick { over: (*kind).to_owned(), held: tool_held(binding.held), tool: DRAG.to_owned() }))
+        .flat_map(|binding| kinds(binding.place).iter().map(move |kind| Pick { over: (*kind).to_owned(), held: Some(tool_held(binding.held)), tool: DRAG.to_owned() }))
+        // The ruler, whatever keys are held.
+        .chain([Pick { over: "ruler".into(), held: None, tool: RULER.to_owned() }])
         .collect();
     Profile { name: "default".into(), picks }
 }
@@ -145,6 +147,10 @@ impl Tool for Drag {
             }
             Input::Move { at, held: keys } => {
                 let Some(grab) = self.grab else { return Out::Nothing };
+                // Over the ruler and bands: the lanes' gesture waits.
+                if at.y < 0.0 {
+                    return Out::Nothing;
+                }
                 let (pointer, _) = pointer_at(geometry, *at);
                 let keys = held(*keys);
                 self.last = Some((pointer, keys));
@@ -154,6 +160,14 @@ impl Tool for Drag {
                 };
                 self.scene.borrow_mut().gesture = going;
                 Out::Preview { actions: self.release_at(pointer, keys), readout: None }
+            }
+            // Let go over the ruler and bands: the gesture is dropped.
+            Input::Release { at, .. } if at.y < 0.0 => {
+                self.grab = None;
+                self.last = None;
+                let mut scene = self.scene.borrow_mut();
+                (scene.gesture, scene.holding) = (None, None);
+                Out::Nothing
             }
             Input::Release { at, held: keys } => {
                 let (pointer, _) = pointer_at(geometry, *at);
@@ -181,6 +195,64 @@ impl Tool for Drag {
                 Out::Cancel
             }
             Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+        }
+    }
+}
+
+/// The ruler's id.
+pub const RULER: &str = "fts.ruler";
+
+/// The ruler: a click seeks there (REAPER's `MM_CTX_RULER_CLK` default),
+/// a drag across it selects that time ([`crate::gesture::ruler_drag`]).
+pub struct Ruler {
+    scene: SceneRef,
+    from: Option<f64>,
+}
+
+impl Ruler {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Ruler {
+        Ruler { scene, from: None }
+    }
+
+    fn selects(&self, to: f64) -> Option<Edit> {
+        let pps = self.scene.borrow().pixels_per_second as f32;
+        self.from.and_then(|from| crate::gesture::ruler_drag(from as f32, to as f32, pps))
+    }
+}
+
+impl Tool for Ruler {
+    type Action = Edit;
+
+    fn id(&self) -> &str {
+        RULER
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Edit> {
+        match input {
+            Input::Press { at, .. } => {
+                self.from = Some(at.x);
+                Out::Nothing
+            }
+            Input::Move { at, .. } if self.from.is_some() => Out::Preview { actions: self.selects(at.x).into_iter().collect(), readout: None },
+            Input::Release { at, .. } if self.from.is_some() => {
+                // A drag selects that time; a click (no drag) on the ruler seeks.
+                let mut edits: Vec<Edit> = self.selects(at.x).into_iter().collect();
+                if edits.is_empty() && geometry.at(*at).iter().any(|anchor| anchor.kind == "ruler") {
+                    edits.push(crate::gesture::seek(at.x as f32, self.scene.borrow().pixels_per_second as f32));
+                }
+                self.from = None;
+                if edits.is_empty() { Out::Nothing } else { Out::Commit(edits) }
+            }
+            Input::Cancel => {
+                self.from = None;
+                Out::Cancel
+            }
+            Input::Hover { .. } | Input::Move { .. } | Input::Release { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
         }
     }
 }
