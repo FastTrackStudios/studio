@@ -23,6 +23,7 @@ click and drag, `look.sh stop`. It never touches a real desktop.
 | `07-two-people.png` | `--people 2`: You's window and Guest's (an app-shell pop-out), one project. |
 | `08-mute-in-both.png` | Drums muted in Guest's mixer (left) is muted in You's (right). |
 | `10-split-two-people.png` | Two people side by side, each fullscreen on half the screen (`look.sh start 2`): Drums muted by one is muted in both. The track panel's arm buttons draw as a checker pattern (the icon's SVG; usvg warns of a rect with no height). |
+| `11-collaborate-pointers.png` | The Collaborate screenset (Ctrl+3; what `--people 2` opens on): a thin track panel and more timeline. Guest's pointer in You's window, labelled "Guest · Vocals": the time and the track Guest is pointing at, scroll honoured. |
 | `09-others-pointer.png` | Guest's pointer over the arrangement, drawn in You's window in Guest's colour. |
 
 Still wrong when these were taken: the mixer's meters stay at rest (the

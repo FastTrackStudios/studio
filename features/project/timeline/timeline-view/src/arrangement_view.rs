@@ -1217,6 +1217,8 @@ pub fn ArrangementView(
     // pointer: plain cells, so neither a move nor a scroll re-renders this.
     let scrolled = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
     let origin = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
+    // The surface itself, to measure again: on mount it may not be laid out yet.
+    let surface = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::rc::Rc<MountedData>>)));
     // The edit cursor, as a signal its own leaf reads (as the playhead's).
     let edit_at = timeline.presence.edit_cursor as f32;
     let edit_position = use_memo(use_reactive!(|edit_at| edit_at));
@@ -1416,11 +1418,27 @@ pub fn ArrangementView(
                     style: "position:relative; flex:1 1 0; min-width:0; \
                             overflow:scroll; cursor:default;",
                     onmounted: {
-                        let origin = origin.clone();
+                        let (origin, surface) = (origin.clone(), surface.clone());
                         move |evt: MountedEvent| {
+                            let data = evt.data();
+                            *surface.borrow_mut() = Some(data.clone());
                             let origin = origin.clone();
                             spawn(async move {
-                                if let Ok(rect) = evt.get_client_rect().await {
+                                if let Ok(rect) = data.get_client_rect().await {
+                                    origin.set((rect.origin.x, rect.origin.y));
+                                }
+                            });
+                        }
+                    },
+                    // Where the surface is now: measured each time the
+                    // pointer comes in (the dock may have moved it).
+                    onmouseenter: {
+                        let (origin, surface) = (origin.clone(), surface.clone());
+                        move |_| {
+                            let Some(data) = surface.borrow().clone() else { return };
+                            let origin = origin.clone();
+                            spawn(async move {
+                                if let Ok(rect) = data.get_client_rect().await {
                                     origin.set((rect.origin.x, rect.origin.y));
                                 }
                             });
