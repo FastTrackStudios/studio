@@ -268,3 +268,15 @@ fn rendering_while_recording_allocates_nothing_with_every_core_busy() {
     let stopped = run(&engine, "recorder.stop_recording", json!({})).unwrap().unwrap();
     assert_eq!(stopped["lost"], 0);
 }
+
+#[test]
+fn the_transports_stop_ends_a_recording_with_its_takes_in() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    click_and_mic(&engine);
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    engine.render_wav(4 * u64::from(BLOCK)).unwrap();
+    run(&engine, "transport.stop", json!({})).unwrap();
+    assert!(!engine.recorder_state().recording());
+    assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 1, "the take is in");
+}

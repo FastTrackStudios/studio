@@ -1080,6 +1080,11 @@ impl Engine {
                 // Through `execute`, so an item linked to another takes it along.
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
             }
+            // Stopping while recording ends the recording too (its takes in,
+            // one step): a stop never leaves one running.
+            Action::Transport(TransportAction::Stop) if self.recorder.state().recording() => self
+                .run_recorder(recording::RecorderAction::StopRecording, request.by)
+                .map_err(Refusal::Recording),
             Action::Transport(action) => self.move_transport(action.clone()).map(|()| None).map_err(Refusal::from),
             // The work going on: listed, and stopped where it can stop.
             Action::Jobs(asked) => {

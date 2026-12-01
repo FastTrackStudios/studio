@@ -323,6 +323,8 @@ fn every_processor_shows_in_the_meters_and_none_is_over_budget() {
             "graph",
             "transport",
             "metronome",
+            // Follows the transport: what's recorded and monitored.
+            "recorder",
             "audio items",
             "track fader",
             "audio items",
