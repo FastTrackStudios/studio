@@ -47,6 +47,7 @@ use slip_dsp::{
 
 use crate::cut::{Base, Ids};
 
+
 /// The action names this engine doesn't work out yet, each with what it
 /// waits on. Every other `edit.*` and `edit_read.*` name is served.
 pub const WAITING: &[(&str, &str)] = &[
@@ -58,7 +59,7 @@ pub const WAITING: &[(&str, &str)] = &[
     ("edit_read.compare", "it compares a class's events with its written notes, which an edit group doesn't hold yet"),
     ("edit_read.groove", "the groove read (quantize-dsp groove) needs the song's sections as bars and the written part"),
     ("edit_read.written_notes", "no edit group says which track holds its written part (the song's drum MIDI), and the song an edit reads has no MIDI notes yet"),
-    ("edit_read.notes_in_step", "it compares the MIDI written from the events with the events, and the engine writes no MIDI from an edit yet"),
+    ("edit_read.notes_in_step", "it compares the MIDI written from the events with the events, and nothing records which MIDI item an earlier events_to_notes wrote"),
 ];
 
 /// Why a name in [`WAITING`] waits.
@@ -414,10 +415,41 @@ impl EditingEngine {
             EditRequest::FindZones { .. } => return Err(not_yet("edit.find_zones")),
             EditRequest::Stretch { .. } => return Err(not_yet("edit.stretch")),
         };
+        if !outcome.notes.is_empty() {
+            outcome.items.extend(written(song, &outcome.notes, &mut ids));
+            outcome.report.notes.push(format!("{} notes written as a new MIDI item on each track named", outcome.notes.len()));
+        }
         work.step()?;
         timed(&mut outcome.report, "total", started);
         Ok(outcome)
     }
+}
+
+/// Generated notes as a new MIDI item on each track they're for, from the
+/// song's start (positions in the project's beats, 960 ticks a quarter).
+fn written(song: &Song, notes: &[editing::GeneratedNote], ids: &mut Ids) -> Vec<item::ItemAction> {
+    let ticks = |at: f64| (song.tempo.beats_at(time::Seconds(at)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
+    let mut by_track: BTreeMap<track::TrackId, Vec<&editing::GeneratedNote>> = BTreeMap::new();
+    for note in notes {
+        by_track.entry(note.track).or_default().push(note);
+    }
+    by_track
+        .into_iter()
+        .map(|(track, notes)| {
+            let mut content = midi_item::MidiItem::new();
+            for (n, note) in notes.iter().enumerate() {
+                let start = ticks(note.at).max(0);
+                let length = (ticks(note.at + note.length.max(0.001)) - start).max(1);
+                content
+                    .notes
+                    .insert(midi_item::NoteId(n as u64 + 1), midi_item::Note::new(start, length, note.pitch.min(127), note.velocity.clamp(1, 127)));
+            }
+            let end = notes.iter().map(|n| n.at + n.length).fold(0.0, f64::max) + 1.0;
+            item::ItemAction::AddItem {
+                item: content.item(ids.take(), track, 0.0, end),
+            }
+        })
+        .collect()
 }
 
 /// Each class's events evened out toward their median, as gain changes on

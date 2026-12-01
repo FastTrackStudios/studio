@@ -29,6 +29,8 @@ slicing-dsp.workspace = true
 placement-dsp.workspace = true
 quantize-dsp.workspace = true
 event-dsp.workspace = true
+# Generated notes, written as a MIDI item.
+midi-item.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

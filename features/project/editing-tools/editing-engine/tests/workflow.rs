@@ -570,14 +570,17 @@ fn a_leveling_is_computed_per_class_and_reported_not_written() {
 #[test]
 fn events_become_notes_on_each_class_s_note_and_a_dead_key_track_gets_its_own() {
     let (song, _, kick, engine) = prepared();
-    let notes = engine
+    let outcome = engine
         .edit(song.clone(), EditRequest::EventsToNotes {
             group: GROUP,
             track: TrackId(4),
             classes: Vec::new(),
         })
-        .unwrap()
-        .notes;
+        .unwrap();
+    let [item::ItemAction::AddItem { item }] = outcome.items.as_slice() else { panic!("{:?}", outcome.items) };
+    let written = midi_item::MidiItem::of(item).expect("a MIDI item");
+    assert_eq!((item.track, written.notes.len()), (TrackId(4), 14), "written on the track asked");
+    let notes = outcome.notes;
     assert_eq!(notes.len(), 14);
     assert_eq!(notes.iter().filter(|n| n.pitch == 36).count(), 7, "the drums preset's kick note");
     assert_eq!(notes.iter().filter(|n| n.pitch == 38).count(), 7, "and its snare's");

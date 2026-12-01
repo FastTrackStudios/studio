@@ -4529,6 +4529,7 @@ dependencies = [
  "jobs",
  "jobs-fake",
  "media",
+ "midi-item",
  "placement-dsp",
  "quantize-dsp",
  "serde_json",

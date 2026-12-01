@@ -139,7 +139,7 @@
    1 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-  10 midi-item
+  11 midi-item
    3 midi-item-document
    3 midi-item-player
   19 mix-snapshot
