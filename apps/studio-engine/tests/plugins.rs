@@ -1,0 +1,247 @@
+//! Real CLAP plug-ins in a project: the ones built in this workspace
+//! (`test-plugins`), found by the engine's CLAP host (`clap-host`, scanned
+//! by its helper) and rendered offline to what each computes by hand; the
+//! graph lining the rest up behind a plug-in's latency; the plug-in host's
+//! actions served by name.
+
+use action_call::Value as Body;
+use actions::{Action, Refusal, Request};
+use fx_chain::{Chain, EffectId, FxAction, ParamValue, Slot, SlotId};
+use item::{ItemAction, ItemId};
+use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
+use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
+use project::{Project, ProjectAction};
+use serde_json::{Value, json};
+use studio_engine::{Config, EffectStatus, Engine, Output};
+use test_plugins::sound;
+use track::{Track, TrackAction, TrackId};
+use transport::{Transport, TransportAction};
+
+const BLOCK: u32 = 512;
+const RATE: f64 = 48_000.0;
+
+fn gain_delay() -> String {
+    format!("clap:{}", test_plugins::GAIN_DELAY)
+}
+
+/// An offline engine hosting the test plug-ins' folder, its scan's helper
+/// built beside the tests (where the engine looks for it).
+fn engine() -> Engine {
+    let folder = test_plugins::bundles().good.clone();
+    test_plugins::binary("clap-host", "clap-scan");
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    })
+    .expect("the offline output always opens");
+    engine.host_plugins(vec![folder]);
+    engine
+}
+
+/// Track `track` holding the click as MIDI: four clicks at full velocity
+/// on beats 0 to 3.
+fn click_track(engine: &Engine, track: u64) {
+    let mut content = MidiItem::new();
+    for beat in 0..4 {
+        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+    }
+    let mut item = content.item(ItemId(track), TrackId(track), 0.0, 2.0);
+    MidiRole::Click.write_into(&mut item.data);
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(track), "Click"),
+            }
+            .into(),
+            ItemAction::AddItem { item }.into(),
+        ])
+        .unwrap();
+}
+
+fn add(engine: &Engine, track: u64, slot: Slot) {
+    engine
+        .project
+        .execute(ProjectAction::Fx(FxAction::AddEffect {
+            chain: Chain::Track(TrackId(track)),
+            slot,
+            at: None,
+        }))
+        .unwrap();
+}
+
+/// The gain-and-delay effect in slot `id`, its Gain at `db`.
+fn gain_slot(id: u64, db: f64) -> Slot {
+    Slot {
+        // Gain's range is -60 to 12 dB, linear.
+        params: vec![ParamValue {
+            index: 0,
+            value: (db + 60.0) / 72.0,
+        }],
+        ..Slot::new(SlotId(id), EffectId::new(&gain_delay()), "")
+    }
+}
+
+fn left(wav: Vec<u8>) -> Vec<f32> {
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+    reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
+}
+
+fn from_the_start(engine: &Engine, frames: u64) -> Vec<f32> {
+    let _ = engine.transport.execute(TransportAction::Stop);
+    engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
+    engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
+    engine.transport.execute(TransportAction::Play).unwrap();
+    left(engine.render_wav(frames).unwrap())
+}
+
+/// The click track with no effect, rendered by an engine with no host.
+fn dry(frames: u64) -> Vec<f32> {
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    })
+    .unwrap();
+    click_track(&engine, 1);
+    from_the_start(&engine, frames)
+}
+
+fn statuses(engine: &Engine) -> Vec<EffectStatus> {
+    engine.effects().into_iter().map(|report| report.status).collect()
+}
+
+fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, Refusal> {
+    value["action"] = json!(name);
+    let body: Body = serde_json::from_value(value.clone()).expect("an object");
+    let action = Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}: {value}"));
+    engine.run(Request {
+        by: session::Author::LOCAL,
+        action,
+    })
+}
+
+#[test]
+fn a_hosted_clap_effect_renders_to_what_it_computes_by_hand() {
+    let engine = engine();
+    click_track(&engine, 1);
+    add(&engine, 1, gain_slot(10, -6.0));
+    assert_eq!(statuses(&engine), [EffectStatus::Ready {
+        name: "hosted plug-in",
+        latency: sound::DELAY
+    }]);
+    let heard = from_the_start(&engine, 48_000);
+    let dry = dry(48_000);
+    let factor = sound::gain_factor(-6.0, false);
+    let delay = sound::DELAY as usize;
+    assert!(dry.iter().any(|sample| *sample != 0.0));
+    assert!(heard[..delay].iter().all(|sample| *sample == 0.0), "nothing before its latency");
+    for (k, (heard, dry)) in heard[delay..].iter().zip(&dry).enumerate() {
+        assert_eq!(*heard, dry * factor, "frame {k}");
+    }
+}
+
+#[test]
+fn a_hosted_clap_instrument_plays_a_midi_item_on_its_frames() {
+    let engine = engine();
+    // A4 for a quarter note from beat 1: frames 24,000 to 48,000.
+    let mut content = MidiItem::new();
+    content.notes.insert(NoteId(1), Note::new(Q, Q, 69, 127));
+    engine
+        .project
+        .execute_all(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Synth"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: content.item(ItemId(1), TrackId(1), 0.0, 2.0),
+            }
+            .into(),
+            ProjectAction::Fx(FxAction::AddEffect {
+                chain: Chain::Track(TrackId(1)),
+                slot: Slot::new(SlotId(10), EffectId::new(&format!("clap:{}", test_plugins::SYNTH)), "Synth"),
+                at: None,
+            }),
+        ])
+        .unwrap();
+    assert_eq!(statuses(&engine), [EffectStatus::Ready {
+        name: "hosted plug-in",
+        latency: 0
+    }]);
+    let heard = from_the_start(&engine, 72_000);
+    // Level 0.5 (its default) times velocity 127 of 127.
+    for (frame, heard) in heard.iter().enumerate() {
+        let wanted = match frame as u64 {
+            on @ 24_000..48_000 => sound::sample(69, 0.0, 0.5, on - 24_000, RATE),
+            _ => 0.0,
+        };
+        assert_eq!(*heard, wanted, "frame {frame}");
+    }
+}
+
+#[test]
+fn the_graph_lines_everything_up_behind_a_hosted_plugins_latency() {
+    // Two click tracks, one through the gain-and-delay at 0 dB: lined up,
+    // the two are one click twice as loud, 64 frames late.
+    let engine = engine();
+    click_track(&engine, 1);
+    click_track(&engine, 2);
+    add(&engine, 2, gain_slot(20, 0.0));
+    let heard = from_the_start(&engine, 48_000);
+    let dry = dry(48_000);
+    let delay = sound::DELAY as usize;
+    assert!(heard[..delay].iter().all(|sample| *sample == 0.0));
+    for (k, (heard, dry)) in heard[delay..].iter().zip(&dry).enumerate() {
+        assert_eq!(*heard, dry + dry, "frame {k}");
+    }
+}
+
+#[test]
+fn the_plugin_hosts_actions_are_served_by_name() {
+    let engine = engine();
+    click_track(&engine, 1);
+    add(&engine, 1, gain_slot(10, -6.0));
+    from_the_start(&engine, u64::from(BLOCK));
+
+    let listed = run(&engine, "plugin_query.list_effects", json!({"track": 1})).unwrap().unwrap();
+    assert_eq!(listed[0]["name"], "FTS Test Gain Delay");
+    assert_eq!(listed[0]["parameters"], 2);
+    let instance = listed[0]["instance"].as_u64().expect("a hosted effect names its instance");
+
+    let parameters = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "gain"})).unwrap().unwrap();
+    assert_eq!(parameters.as_array().map(Vec::len), Some(1), "{parameters}");
+    assert_eq!(parameters[0]["value"], "-6.00 dB", "the plug-in's own text");
+
+    // Stopped, it's silent; started again, it sounds.
+    run(&engine, "plugin_host.stop_processing", json!({"instance": instance})).unwrap();
+    let refused = run(&engine, "plugin_host.stop_processing", json!({"instance": instance}));
+    assert!(matches!(refused, Err(Refusal::PluginHost(plugin_host::PluginError::NotActive))), "{refused:?}");
+    assert!(from_the_start(&engine, 24_000).iter().all(|sample| *sample == 0.0));
+    run(&engine, "plugin_host.start_processing", json!({"instance": instance})).unwrap();
+    assert!(from_the_start(&engine, 24_000).iter().any(|sample| *sample != 0.0));
+    let deactivate = run(&engine, "plugin_host.deactivate", json!({"instance": instance}));
+    assert!(matches!(deactivate, Err(Refusal::PluginHost(plugin_host::PluginError::StillProcessing))), "{deactivate:?}");
+    let activate = run(&engine, "plugin_host.activate", json!({"instance": instance, "rate": 48_000, "max_frames": BLOCK}));
+    assert!(matches!(activate, Err(Refusal::PluginHost(plugin_host::PluginError::AlreadyActive))), "{activate:?}");
+
+    // Reloaded while it plays: the same sound, from a copy of the bundle.
+    let before = from_the_start(&engine, 48_000);
+    let path = test_plugins::bundles().gain_delay.display().to_string();
+    let report = run(&engine, "plugin_query.reload_plugin", json!({"path": path})).unwrap().unwrap();
+    assert_eq!((report["instances"].as_u64(), report["reloaded"].as_u64()), (Some(1), Some(1)), "{report}");
+    assert_eq!(from_the_start(&engine, 48_000), before);
+    let nowhere = run(&engine, "plugin_query.reload_plugin", json!({"path": "/no/such.clap"}));
+    assert!(matches!(nowhere, Err(Refusal::PluginQuery(plugin_host::ReloadError::NotABundle { .. }))), "{nowhere:?}");
+}
+
+#[test]
+fn a_plugin_the_host_doesnt_have_stays_unavailable_with_why_and_passes_through() {
+    let engine = engine();
+    click_track(&engine, 1);
+    add(&engine, 1, Slot::new(SlotId(10), EffectId::new("clap:com.example.not-installed"), ""));
+    let why = format!("{:?}", statuses(&engine));
+    assert!(why.contains("Unavailable") && why.contains("NoSuchPlugin"), "{why}");
+    assert_eq!(from_the_start(&engine, 48_000), dry(48_000));
+}

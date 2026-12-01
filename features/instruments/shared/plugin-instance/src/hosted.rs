@@ -17,8 +17,10 @@
 //!   from the GUI thread; pending writes are drained at the top of
 //!   `process_interleaved` and applied as a `PluginEvents` block.
 //!
-//! - **Format-agnostic load.** [`HostedPlugin::load`] sniffs the extension
-//!   (`.clap` / `.vst3`) and dispatches through `crate::load_plugin`.
+//! - **Format-agnostic load.** [`HostedPlugin::load`] goes through the
+//!   loader the assembly installed ([`install_loader`]: the engine's CLAP
+//!   host, `clap-host`), else sniffs the extension (`.clap` / `.vst3`) and
+//!   dispatches through `crate::load_plugin`, which has no loader of its own.
 //!
 //! This crate is the runtime — it holds the live `Box<dyn PluginInstance>`.
 //! The data model (parameter mappings, virtual-module grouping, plugin
@@ -56,18 +58,37 @@ pub struct HostedPlugin {
     pending: Mutex<Vec<PendingParam>>,
 }
 
+/// What loads a plug-in from a path or name, as [`crate::load_plugin`] does.
+pub type Loader = dyn Fn(&str) -> Result<Option<Box<dyn PluginInstance>>, PluginError> + Send + Sync;
+
+/// The loader the assembly installed: a library can't name the host that
+/// loads plug-ins (an implementation), so the engine hands it over once.
+// layout:allow(static) the assembly's plug-in loader, installed once at start (a library may not depend on the host that implements it)
+static LOADER: std::sync::OnceLock<Box<Loader>> = std::sync::OnceLock::new();
+
+/// Make [`HostedPlugin::load`] go through `loader` (the engine's CLAP host).
+/// The first install wins; whether this one did.
+pub fn install_loader(loader: Box<Loader>) -> bool {
+    LOADER.set(loader).is_ok()
+}
+
 impl HostedPlugin {
-    /// Load a plugin from `path`. Sniffs the format from the extension
-    /// (`.clap` / `.vst3`); see [`PluginFormat::from_path_or_name`]. Returns
-    /// `Ok(None)` if `path` resolves to the synthetic backend (caller should
-    /// fall back to its own DSP).
+    /// Load a plugin from `path`, through the loader the assembly installed
+    /// ([`install_loader`]); without one, by its extension (`.clap` /
+    /// `.vst3`, [`PluginFormat::from_path_or_name`]), which no backend here
+    /// loads. Returns `Ok(None)` if `path` resolves to the synthetic
+    /// backend (caller should fall back to its own DSP).
     ///
     /// # Errors
     ///
     /// Returns [`PluginError`] if loading or initializing the plugin fails.
     pub fn load(path: impl AsRef<Path>) -> Result<Option<Self>, PluginError> {
         let path_str = path.as_ref().to_string_lossy();
-        let Some(mut inner) = crate::load_plugin(&path_str)? else {
+        let loaded = match LOADER.get() {
+            Some(loader) => loader(&path_str)?,
+            None => crate::load_plugin(&path_str)?,
+        };
+        let Some(mut inner) = loaded else {
             return Ok(None);
         };
         let descriptor = inner.descriptor();

@@ -1,0 +1,195 @@
+//! CLAP plug-ins built in this workspace, so every plug-in hosting test
+//! runs with no third-party plug-in installed, and the build step tests call
+//! to make them ([`bundles`]).
+//!
+//! - **Gain Delay** ([`GAIN_DELAY`]): a stereo effect. Its input, [`sound::DELAY`]
+//!   frames late, times Gain (dB, -60 to 12, id 0), flipped by Invert
+//!   (stepped, id 1). Latency and tail [`sound::DELAY`]. Showing its editor
+//!   plays a gesture: Gain to -12 dB, sent out as the plug-in's own change.
+//! - **Synth** ([`SYNTH`]): an instrument, one sine voice per note (Level
+//!   0 to 1, id 0; Octave -2 to 2, stepped, id 1); CLAP note events or MIDI.
+//! - **Crash** ([`CRASH`]): aborts the process when an instance is made. Its
+//!   descriptor reads fine.
+//!
+//! Each declares its parameters and keeps them as its state; the two that
+//! work have an editor that opens no window. Each is an example of this
+//! package built as a `cdylib` (`plugins/`); [`bundles`] runs cargo for
+//! them, once per process, and lays each out as the platform's `.clap` (a
+//! bundle folder on macOS, the library renamed elsewhere).
+
+pub mod sound;
+
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+    sync::OnceLock,
+};
+
+/// The gain-and-delay effect's CLAP id.
+pub const GAIN_DELAY: &str = "com.fasttrackstudio.test.gain-delay";
+/// The synth's CLAP id.
+pub const SYNTH: &str = "com.fasttrackstudio.test.synth";
+/// The crashing plug-in's CLAP id.
+pub const CRASH: &str = "com.fasttrackstudio.test.crash";
+
+/// Where the built plug-ins are.
+#[derive(Debug, Clone)]
+pub struct Bundles {
+    /// A folder holding the gain-and-delay effect and the synth.
+    pub good: PathBuf,
+    /// A folder holding only the crashing plug-in.
+    pub crashing: PathBuf,
+    pub gain_delay: PathBuf,
+    pub synth: PathBuf,
+    pub crash: PathBuf,
+}
+
+/// The three plug-ins, built and laid out as `.clap`s. Built once per
+/// process; a failed build panics with cargo's own words (this is a test's
+/// setup).
+pub fn bundles() -> &'static Bundles {
+    // layout:allow(static) a test process builds the plug-ins once, whichever test asks first
+    static BUILT: OnceLock<Bundles> = OnceLock::new();
+    BUILT.get_or_init(|| build_bundles().unwrap_or_else(|why| panic!("building the test plug-ins: {why}")))
+}
+
+/// A binary of this workspace (`package`'s `binary`), built as the tests
+/// are: what a test runs when it needs a helper another package owns (the
+/// scanner, `clap-host`'s `clap-scan`). Panics with cargo's words if the
+/// build fails.
+pub fn binary(package: &str, binary: &str) -> PathBuf {
+    let built = cargo_build(&["-p", package, "--bin", binary]).unwrap_or_else(|why| panic!("building {package}'s {binary}: {why}"));
+    built
+        .into_iter()
+        .find(|artifact| artifact.kind == "bin" && artifact.name == binary)
+        .map(|artifact| artifact.path)
+        .unwrap_or_else(|| panic!("cargo built no binary {binary}"))
+}
+
+fn build_bundles() -> Result<Bundles, String> {
+    let built = cargo_build(&["-p", env!("CARGO_PKG_NAME"), "--examples"])?;
+    let library = |name: &str| {
+        built
+            .iter()
+            .find(|artifact| artifact.name == name && artifact.kind == "cdylib")
+            .map(|artifact| artifact.path.clone())
+            .ok_or_else(|| format!("cargo built no library {name}"))
+    };
+    let gain_delay = library("fts_test_gain_delay")?;
+    let synth = library("fts_test_synth")?;
+    let crash = library("fts_test_crash")?;
+    // Beside cargo's own output: `target/<profile>/test-plugins`.
+    let root = gain_delay
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("the library has no folder")?
+        .join("test-plugins");
+    let good = root.join("good");
+    let crashing = root.join("crashing");
+    Ok(Bundles {
+        gain_delay: lay_out(&gain_delay, &good, "FTS Test Gain Delay", GAIN_DELAY)?,
+        synth: lay_out(&synth, &good, "FTS Test Synth", SYNTH)?,
+        crash: lay_out(&crash, &crashing, "FTS Test Crash", CRASH)?,
+        good,
+        crashing,
+    })
+}
+
+/// One artifact cargo said it made.
+struct Artifact {
+    name: String,
+    kind: String,
+    path: PathBuf,
+}
+
+/// `cargo build <arguments>` in this workspace, with the profile and
+/// target folder the tests were built with, and what it made.
+fn cargo_build(arguments: &[&str]) -> Result<Vec<Artifact>, String> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = Command::new(cargo)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["build", "--message-format=json-render-diagnostics"])
+        .args(arguments)
+        .output()
+        .map_err(|why| format!("running cargo: {why}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    let mut made = Vec::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        if message["reason"] != "compiler-artifact" {
+            continue;
+        }
+        let target = &message["target"];
+        let name = target["name"].as_str().unwrap_or_default();
+        // An example's kind is `example`; what it builds is in `crate_types`.
+        let kinds: Vec<serde_json::Value> = ["kind", "crate_types"]
+            .iter()
+            .flat_map(|field| target[*field].as_array().cloned().unwrap_or_default())
+            .collect();
+        let files = message["filenames"].as_array().cloned().unwrap_or_default();
+        let executable = message["executable"].as_str().map(PathBuf::from);
+        for kind in kinds.iter().filter_map(|kind| kind.as_str()) {
+            let path = match kind {
+                "bin" => executable.clone(),
+                "cdylib" => files
+                    .iter()
+                    .filter_map(|file| file.as_str())
+                    .find(|file| [".dylib", ".so", ".dll"].iter().any(|end| file.ends_with(end)))
+                    .map(PathBuf::from),
+                _ => None,
+            };
+            if let Some(path) = path {
+                made.push(Artifact {
+                    name: name.to_string(),
+                    kind: kind.to_string(),
+                    path,
+                });
+            }
+        }
+    }
+    Ok(made)
+}
+
+/// `library` as `<folder>/<name>.clap`, replaced whole (a renamed copy, so a
+/// process that has the old one loaded keeps it).
+fn lay_out(library: &Path, folder: &Path, name: &str, id: &str) -> Result<PathBuf, String> {
+    let fail = |why: std::io::Error| format!("laying out {name}: {why}");
+    std::fs::create_dir_all(folder).map_err(fail)?;
+    let bundle = folder.join(format!("{name}.clap"));
+    let staging = folder.join(format!(".{name}.{}.clap", std::process::id()));
+    if cfg!(target_os = "macos") {
+        let executable = staging.join("Contents").join("MacOS");
+        std::fs::create_dir_all(&executable).map_err(fail)?;
+        std::fs::copy(library, executable.join(name)).map_err(fail)?;
+        std::fs::write(staging.join("Contents").join("Info.plist"), info_plist(name, id)).map_err(fail)?;
+        if bundle.exists() {
+            // A folder can't be renamed over: move the old one aside first.
+            let old = folder.join(format!(".{name}.{}.old", std::process::id()));
+            std::fs::rename(&bundle, &old).map_err(fail)?;
+            let _ = std::fs::remove_dir_all(&old);
+        }
+    } else {
+        std::fs::copy(library, &staging).map_err(fail)?;
+    }
+    std::fs::rename(&staging, &bundle).map_err(fail)?;
+    Ok(bundle)
+}
+
+fn info_plist(name: &str, id: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>{name}</string>
+  <key>CFBundleIdentifier</key><string>{id}</string>
+  <key>CFBundleName</key><string>{name}</string>
+  <key>CFBundlePackageType</key><string>BNDL</string>
+  <key>CFBundleVersion</key><string>1.0.0</string>
+</dict>
+</plist>
+"#
+    )
+}

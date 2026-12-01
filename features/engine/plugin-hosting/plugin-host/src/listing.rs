@@ -30,6 +30,11 @@ pub struct EffectListing {
     pub on: bool,
     /// How many parameters it has.
     pub parameters: u32,
+    /// The running instance of a hosted plug-in, which the lifecycle
+    /// actions (`plugin_host.activate`…) name; none for a built-in effect
+    /// or one that couldn't be made.
+    #[serde(default)]
+    pub instance: Option<InstanceId>,
 }
 
 /// One parameter, as listed.
@@ -177,6 +182,7 @@ mod tests {
             name: "Gain".to_string(),
             on: true,
             parameters: 2,
+            instance: None,
         }];
         assert!(ReloadError::NoInstances { path: "a.clap".to_string() }.to_string().contains("a.clap"));
     }

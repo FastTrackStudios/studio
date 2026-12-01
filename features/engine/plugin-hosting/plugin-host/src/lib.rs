@@ -23,6 +23,8 @@
 //!   deactivated, and may crash; [`Lifecycle::apply`] says when each step
 //!   is refused (CLAP's rules, `clap/plugin.h`, which VST3 and AU follow
 //!   in substance).
+//! - [`ParameterChange`]: what a plug-in changed itself (its editor, a
+//!   gesture), read with [`PluginHost::changes`].
 //! - [`State`]: what an instance saves, as opaque bytes, kept byte for
 //!   byte. [`Latency`] and [`Tail`]: what it reports. [`EditorToken`]: an
 //!   open editor window, opaque.
@@ -274,15 +276,30 @@ pub enum Lifecycle {
     Crashed { why: String },
 }
 
-/// What can be done to an instance's lifecycle.
+/// What can be done to an instance's lifecycle. Each names the instance
+/// it acts on, so a request from anywhere (the command line, MCP) says
+/// which (`{"action": "activate", "instance": 3, "rate": 48000,
+/// "max_frames": 512}`); [`Lifecycle::apply`] decides the step alone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum InstanceAction {
     /// Make it ready to process at `rate`, in blocks of at most `max_frames`.
-    Activate { rate: u32, max_frames: u32 },
-    Deactivate,
-    StartProcessing,
-    StopProcessing,
+    Activate { instance: InstanceId, rate: u32, max_frames: u32 },
+    Deactivate { instance: InstanceId },
+    StartProcessing { instance: InstanceId },
+    StopProcessing { instance: InstanceId },
+}
+
+impl InstanceAction {
+    /// The instance it acts on.
+    pub const fn instance(&self) -> InstanceId {
+        match self {
+            InstanceAction::Activate { instance, .. }
+            | InstanceAction::Deactivate { instance }
+            | InstanceAction::StartProcessing { instance }
+            | InstanceAction::StopProcessing { instance } => *instance,
+        }
+    }
 }
 
 impl Lifecycle {
@@ -296,25 +313,24 @@ impl Lifecycle {
         match (self, action) {
             (L::Crashed { why }, _) => Err(PluginError::Crashed { why: why.clone() }),
             (L::Inactive, A::Activate { rate: 0, .. } | A::Activate { max_frames: 0, .. }) => Err(PluginError::BadActivation),
-            (L::Inactive, A::Activate { rate, max_frames }) => Ok(L::Active {
+            (L::Inactive, A::Activate { rate, max_frames, .. }) => Ok(L::Active {
                 rate: *rate,
                 max_frames: *max_frames,
             }),
             (L::Active { .. } | L::Processing { .. }, A::Activate { .. }) => Err(PluginError::AlreadyActive),
-            (L::Active { rate, max_frames }, A::StartProcessing) => Ok(L::Processing {
+            (L::Active { rate, max_frames }, A::StartProcessing { .. }) => Ok(L::Processing {
                 rate: *rate,
                 max_frames: *max_frames,
             }),
-            (L::Processing { .. }, A::StartProcessing) => Err(PluginError::AlreadyProcessing),
-            (L::Processing { rate, max_frames }, A::StopProcessing) => Ok(L::Active {
+            (L::Processing { .. }, A::StartProcessing { .. }) => Err(PluginError::AlreadyProcessing),
+            (L::Processing { rate, max_frames }, A::StopProcessing { .. }) => Ok(L::Active {
                 rate: *rate,
                 max_frames: *max_frames,
             }),
-            (L::Active { .. }, A::Deactivate) => Ok(L::Inactive),
-            (L::Processing { .. }, A::Deactivate) => Err(PluginError::StillProcessing),
-            (L::Inactive, A::StartProcessing | A::StopProcessing | A::Deactivate) | (L::Active { .. }, A::StopProcessing) => {
-                Err(PluginError::NotActive)
-            }
+            (L::Active { .. }, A::Deactivate { .. }) => Ok(L::Inactive),
+            (L::Processing { .. }, A::Deactivate { .. }) => Err(PluginError::StillProcessing),
+            (L::Inactive, A::StartProcessing { .. } | A::StopProcessing { .. } | A::Deactivate { .. })
+            | (L::Active { .. }, A::StopProcessing { .. }) => Err(PluginError::NotActive),
         }
     }
 
@@ -415,6 +431,17 @@ impl Health {
     }
 }
 
+/// A change a plug-in made to one of its own parameters: a person at its
+/// editor, or its own automation. A gesture brackets a drag, so an
+/// automation write knows where one starts and ends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "change", rename_all = "snake_case")]
+pub enum ParameterChange {
+    Begin { parameter: ParameterId },
+    Value { parameter: ParameterId, value: Normalized },
+    End { parameter: ParameterId },
+}
+
 /// Why a plug-in or an instance couldn't do what was asked.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
@@ -462,7 +489,8 @@ pub enum PluginError {
 #[architect::service(fake)]
 pub trait PluginHost {
     /// Look for plug-ins of these formats, skipping blocked ones. A plug-in
-    /// that crashes the scan is counted against its health.
+    /// that crashes the scan is blocked at once, with why (it would crash
+    /// every scan), and the scan carries on.
     fn scan(&self, formats: Vec<Format>) -> ScanReport;
 
     /// Every plug-in found so far.
@@ -479,8 +507,9 @@ pub trait PluginHost {
 
     fn instance(&self, instance: InstanceId) -> Result<Instance, PluginError>;
 
-    /// Move its lifecycle, by [`Lifecycle::apply`]'s rule.
-    fn execute(&self, instance: InstanceId, action: InstanceAction) -> Result<(), PluginError>;
+    /// Move the lifecycle of the instance `action` names, by
+    /// [`Lifecycle::apply`]'s rule.
+    fn execute(&self, action: InstanceAction) -> Result<(), PluginError>;
 
     /// Its parameters, in its own order.
     fn parameters(&self, instance: InstanceId) -> Result<Vec<Parameter>, PluginError>;
@@ -494,6 +523,10 @@ pub trait PluginHost {
 
     /// The value the instance reads `text` as.
     fn text_value(&self, instance: InstanceId, parameter: ParameterId, text: String) -> Result<Normalized, PluginError>;
+
+    /// What the plug-in changed itself since this was last asked (its
+    /// editor, its own gestures), in order. Asking takes them.
+    fn changes(&self, instance: InstanceId) -> Result<Vec<ParameterChange>, PluginError>;
 
     fn save_state(&self, instance: InstanceId) -> Result<State, PluginError>;
 

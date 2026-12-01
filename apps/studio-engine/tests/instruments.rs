@@ -312,6 +312,7 @@ fn muting_a_track_mutes_its_midi_so_a_held_note_doesnt_come_back_when_unmuted() 
         Some(studio_engine::Hosting {
             host: Arc::clone(&host) as plugin_host::PluginHostRef,
             sound: Box::new(move |instance, rate| sound.processor(instance, rate)),
+            reloading: None,
         }),
     )
     .unwrap();

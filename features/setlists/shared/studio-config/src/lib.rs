@@ -29,6 +29,12 @@
 //! 3. The environment: `STUDIO_SONGS`, `STUDIO_SETLISTS`, `STUDIO_PRESETS`,
 //!    `STUDIO_PERSON`.
 //!
+//! Where CLAP plug-ins are looked for ([`Config::plugin_folders`]) is
+//! every one of these, in order: the file's `plugin_folders` (a path list,
+//! `:`-separated, `;` on Windows), `STUDIO_PLUGIN_FOLDERS`, `CLAP_PATH` (the
+//! variable the CLAP spec says hosts read), then the platform's own
+//! folders (`plugin_host::search_folders`).
+//!
 //! [`load`] does all of it with what it's given (the environment, the
 //! platform's folders, a way to read a file), so it's tested with plain
 //! values; the app passes the real ones.
@@ -43,6 +49,7 @@ pub const ENV_SONGS: &str = "STUDIO_SONGS";
 pub const ENV_SETLISTS: &str = "STUDIO_SETLISTS";
 pub const ENV_PERSON: &str = "STUDIO_PERSON";
 pub const ENV_PRESETS: &str = "STUDIO_PRESETS";
+pub const ENV_PLUGIN_FOLDERS: &str = "STUDIO_PLUGIN_FOLDERS";
 
 /// Where the songs and setlists are, and the local person's name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +65,8 @@ pub struct Config {
     pub device_settings: Option<PathBuf>,
     /// Who Studio is with no account signed in; None: "Me".
     pub person: Option<String>,
+    /// Every folder CLAP plug-ins are looked for in, in order, each once.
+    pub plugin_folders: Vec<PathBuf>,
     /// The config file read, if one was.
     pub file: Option<PathBuf>,
 }
@@ -105,13 +114,15 @@ pub fn load(
         factory_presets: data.as_ref().map(|dir| dir.join("Factory Presets")),
         device_settings: platform.config_dir.as_ref().map(|dir| dir.join("studio").join("device.styx")),
         person: None,
+        plugin_folders: Vec::new(),
         file: None,
     };
+    let mut configured = Vec::new();
     if let Some(file) = config_file(env, platform) {
         let named = env(ENV_CONFIG).is_some();
         match read(&file) {
             Ok(Some(text)) => {
-                from_file(&text, &file, platform, &mut config)?;
+                configured = from_file(&text, &file, platform, &mut config)?;
                 config.file = Some(file);
             }
             Ok(None) if !named => {}
@@ -147,7 +158,48 @@ pub fn load(
     if config.songs.as_os_str().is_empty() || config.setlists.as_os_str().is_empty() {
         return Err(ConfigError::NoDataFolder);
     }
+    config.plugin_folders = plugin_folders(env, platform, configured);
     Ok(config)
+}
+
+/// The OS this was built for, as the plug-in formats name it.
+const fn this_os() -> plugin_host::Os {
+    if cfg!(target_os = "macos") {
+        plugin_host::Os::MacOs
+    } else if cfg!(windows) {
+        plugin_host::Os::Windows
+    } else {
+        plugin_host::Os::Linux
+    }
+}
+
+/// `configured`, then `STUDIO_PLUGIN_FOLDERS`, then `CLAP_PATH`, then the
+/// platform's CLAP folders (`~` the home folder, `%NAME%` a variable; one
+/// naming what isn't set is left out). Each once.
+fn plugin_folders(env: &dyn Fn(&str) -> Option<String>, platform: &Platform, configured: Vec<PathBuf>) -> Vec<PathBuf> {
+    let listed = |name: &str| env(name).map(|list| std::env::split_paths(&list).collect::<Vec<_>>()).unwrap_or_default();
+    let standard = plugin_host::search_folders(plugin_host::Format::Clap, this_os()).iter().filter_map(|folder| {
+        if let Some(rest) = folder.strip_prefix("~/") {
+            return platform.home_dir.as_ref().map(|home| home.join(rest));
+        }
+        if let Some(rest) = folder.strip_prefix('%') {
+            let (name, rest) = rest.split_once('%')?;
+            return env(name).map(|value| PathBuf::from(value).join(rest.trim_start_matches('\\')));
+        }
+        Some(PathBuf::from(folder))
+    });
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for folder in configured
+        .into_iter()
+        .chain(listed(ENV_PLUGIN_FOLDERS))
+        .chain(listed(plugin_host::path_variable(plugin_host::Format::Clap).unwrap_or("CLAP_PATH")))
+        .chain(standard)
+    {
+        if !folder.as_os_str().is_empty() && !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    folders
 }
 
 /// `~/x` from the home folder; a relative path from `base`.
@@ -164,7 +216,8 @@ fn expand(text: &str, base: &Path, platform: &Platform) -> PathBuf {
     if path.is_absolute() { path } else { base.join(path) }
 }
 
-fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) -> Result<(), ConfigError> {
+/// Read the file into `config`; the plug-in folders it names.
+fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) -> Result<Vec<PathBuf>, ConfigError> {
     let shown = file.display().to_string();
     let refused = |span: Option<styx_tree::Span>, why: String| {
         let at = span.map_or(0, |span| span.start as usize).min(text.len());
@@ -192,6 +245,7 @@ fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) 
         _ => Err(refused(value.span, "expected text".into())),
     };
     let mut version = false;
+    let mut plugin_folders = Vec::new();
     for entry in &object.entries {
         let name = scalar(&entry.key)?;
         let value = scalar(&entry.value)?;
@@ -204,13 +258,19 @@ fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) 
             "factory_presets" => config.factory_presets = Some(expand(&value, &base, platform)),
             "device_settings" => config.device_settings = Some(expand(&value, &base, platform)),
             "person" => config.person = Some(value).filter(|name| !name.trim().is_empty()),
-            other => return Err(refused(entry.key.span, format!("there's no setting called `{other}` (songs, setlists, presets, factory_presets, device_settings, person)"))),
+            "plugin_folders" => plugin_folders.extend(std::env::split_paths(&value).map(|folder| expand(&folder.to_string_lossy(), &base, platform))),
+            other => {
+                return Err(refused(
+                    entry.key.span,
+                    format!("there's no setting called `{other}` (songs, setlists, presets, factory_presets, device_settings, person, plugin_folders)"),
+                ));
+            }
         }
     }
     if !version {
         return Err(refused(None, "`version` is missing".into()));
     }
-    Ok(())
+    Ok(plugin_folders)
 }
 
 #[cfg(test)]

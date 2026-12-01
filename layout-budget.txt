@@ -15,7 +15,7 @@
    3 amp-sim-engine
    5 analysis
    0 analysis-dsp
-  42 audio
+  43 audio
    3 audio-controls
   11 audio-device
    2 audio-device-conformance
@@ -34,6 +34,7 @@
   14 chord-chart
    0 chord-chart-view
    0 clap-extensions
+   3 clap-host
    3 click-instrument
   16 color-palette
   26 comp
@@ -152,7 +153,7 @@
    4 mic-modeling-dsp
    3 mic-modeling-engine
    0 mic-modeling-view
-  16 midi
+  17 midi
    5 midi-conventions
    6 midi-device
    1 midi-device-conformance
@@ -178,7 +179,7 @@
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
- 107 parameters
+ 109 parameters
   40 patch
    5 performance-meter
   26 pitch
@@ -189,16 +190,16 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-  40 plugin-host
-   1 plugin-host-conformance
+  42 plugin-host
+   2 plugin-host-conformance
    1 plugin-host-fake
-  10 plugin-instance
+  11 plugin-instance
    5 plugin-processors
    4 preset-browser
    3 preset-library
    1 pro-tools
- 127 processor
-  30 processor-conformance
+ 128 processor
+  31 processor-conformance
    1 progress-view
    2 progress-view-model
   23 project
@@ -284,8 +285,9 @@
    6 telemetry
    0 tempo-detect
   86 tempo-map
+   2 test-plugins
   14 theme
- 139 time
+ 140 time
    2 time-conformance
   82 timebase
    0 timecode
