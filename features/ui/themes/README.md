@@ -8,8 +8,8 @@ The app reads a pack's theme into one typed look (`features/ui/kit/theme`,
 | Pack | Where it lives | Themes |
 |---|---|---|
 | `fts` | here, `fts/` (built into the app: the default) | `console` |
-| `ableton` | its own repository, `FastTrackStudio/studio-ableton-theme` | `ableton-dark`, `ableton-light` |
-| `protools` | its own repository, `FastTrackStudio/studio-protools-theme` | `protools-dark`, `protools-classic` |
+| `ableton` | its own repository, `FastTrackStudios/studio-ableton-theme` | `ableton-dark`, `ableton-light` |
+| `protools` | its own repository, `FastTrackStudios/studio-protools-theme` | `protools-dark`, `protools-classic` |
 
 ## The packs in their own repositories
 
