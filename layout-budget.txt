@@ -1,6 +1,11 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    1 ableton
+   4 account
+   0 account-auth
+   3 account-conformance
+   0 account-fake
+   0 account-local
    7 action-call
    3 actions
    1 alignment
@@ -18,7 +23,7 @@
   12 audio-item
    3 audio-item-document
    3 audio-item-player
-  18 automation
+  19 automation
    8 carrier
    2 carrier-conformance
    1 carrier-fake
@@ -32,7 +37,7 @@
   12 color-palette
   21 comp
    3 comp-engine
-  60 comping
+  66 comping
    0 comping-dsp
    4 components
    4 control-surface
@@ -60,7 +65,7 @@
    0 dynamics-view
    2 edit-classes-dsp
    0 edit-plan-dsp
-  25 editing
+  26 editing
   10 effect-chains
    3 effect-slot
   12 effect-stack
@@ -73,9 +78,9 @@
    0 event-dsp
    1 face
    1 finale-import
-  36 fixture
+  37 fixture
   12 fts-audio-ui
-  24 fx-chain
+  25 fx-chain
   11 gate
    3 gate-engine
    0 gdtf
@@ -83,11 +88,11 @@
    2 graph-conformance
    3 graph-engine
    0 graph-fake
-  18 group
+  19 group
    4 history
    0 hits-dsp
    1 interchange
-  58 item
+  64 item
    6 jobs
    1 jobs-conformance
    0 jobs-fake
@@ -121,7 +126,7 @@
    0 lyrics-view
    0 mackie-control
    8 macro-modulation
-  26 marker
+  32 marker
   15 media
    1 media-conformance
    3 media-store
@@ -142,9 +147,9 @@
   10 midi-item
    3 midi-item-document
    3 midi-item-player
-  19 mix-snapshot
-  18 mix-variants
-  24 mixer
+  20 mix-snapshot
+  19 mix-variants
+  25 mixer
    2 mixer-view
    4 mixer-view-model
   16 modulation
@@ -159,8 +164,8 @@
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
-  91 parameters
-  34 patch
+  92 parameters
+  35 patch
    4 performance-meter
   23 pitch
    0 pitch-detection-dsp
@@ -177,9 +182,9 @@
    5 plugin-processors
    4 preset-browser
    1 pro-tools
- 102 processor
+ 108 processor
   29 processor-conformance
-  17 project
+  18 project
    3 project-conformance
    0 project-conversion
    2 project-document
@@ -187,9 +192,9 @@
    4 project-file
    3 project-graph
    0 quantize-dsp
-  18 recording
-  20 render
-  18 render-ahead
+  19 recording
+  21 render
+  19 render-ahead
    1 render-conformance
    0 render-fake
   19 reverb
@@ -197,7 +202,7 @@
    3 reverb-engine
    0 reverb-view
    4 room
-  26 routing
+  27 routing
    5 rpp
    3 rpp-to-project
   13 sample-stream
@@ -209,13 +214,18 @@
   18 saturation-dsp
    3 saturation-engine
    0 saturation-view
-   7 session
+  12 session
    3 session-history
    4 session-text
-   6 set-playback
-   1 set-playback-conformance
+   3 set-performance
+   7 set-playback
+   2 set-playback-conformance
    0 set-playback-fake
-  30 show
+   7 setlist
+   3 setlist-conformance
+   1 setlist-fake
+   3 setlist-files
+  31 show
    5 show-cook
    0 show-engine
    6 show-player
@@ -229,8 +239,9 @@
    0 signal-widgets
    0 slicing-dsp
    0 slip-dsp
-  18 song-chart
-  18 song-key
+   8 song
+  19 song-chart
+  24 song-key
   10 song-map
    3 sound-card
    1 sound-space
@@ -239,6 +250,7 @@
    3 strip-art
    0 studio
    1 studio-assembly
+   0 studio-config
    2 studio-engine
   19 studio-utils
   10 sync
@@ -250,18 +262,18 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  62 tempo-map
+  68 tempo-map
   14 theme
- 113 time
+ 119 time
    2 time-conformance
-  59 timebase
+  65 timebase
    0 timecode
-  12 timeline
+  17 timeline
    1 timeline-editing
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  70 track
+  76 track
    2 track-conformance
    3 track-fader
    0 track-template
@@ -282,7 +294,7 @@
    0 video-edit-list
    7 video-item
    0 video-item-document
-  18 vocal-leveling
+  19 vocal-leveling
    7 vocal-leveling-dsp
    4 workspace
    0 xtask

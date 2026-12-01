@@ -109,6 +109,10 @@ signal.workspace = true
 signal-dsp.workspace = true
 media-store.workspace = true
 session-history.workspace = true
+# Setlists: the contract, the files they're kept in, and playing one.
+setlist.workspace = true
+setlist-files.workspace = true
+set-performance.workspace = true
 # The session's document, handed to the other copies of it.
 sync.workspace = true
 # `Traced`: a span round every service call, added once, here. `BlockStats`
@@ -157,6 +161,8 @@ time-conformance.workspace = true
 midi-conventions.workspace = true
 tempo-map.workspace = true
 divan.workspace = true
+# A setlist's songs named by id (tests/setlist.rs).
+song.workspace = true
 
 [[bench]]
 name = "overhead"

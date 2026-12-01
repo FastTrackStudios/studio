@@ -66,6 +66,9 @@ use project_graph::{Makes, Plays, Role};
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
 use session_history::{Opened, SessionError, SessionHistory};
+use set_performance::Performer;
+use setlist::{SetPerformerRef, SetlistStoreRef};
+use setlist_files::{FolderStore, Folders};
 use sync::SharedDocumentRef;
 use serde::{Deserialize, Serialize};
 use sound_card::SoundCard;
@@ -201,6 +204,9 @@ pub struct Engine {
     pub config: Config,
     mix: Arc<Mutex<Mix>>,
     device: Mutex<Device>,
+    /// The songs and setlists, and the setlist being played, once
+    /// [`Engine::open_setlists`] is told where they are.
+    setlists: Mutex<Option<Setlists>>,
     /// Every document step applied through `run` and `run_batch`, numbered,
     /// for whoever follows it (`changes`).
     changes: Mutex<changes::ChangeLog>,
@@ -210,6 +216,58 @@ pub struct Engine {
     dmx: dmx_outlet::Target,
     lights: dmx_outlet::Source,
     _forwarding: dmx_outlet::Forwarding,
+}
+
+/// The setlist store and the performer, as made by [`Engine::open_setlists`].
+#[derive(Clone)]
+struct Setlists {
+    store: SetlistStoreRef,
+    performer: Arc<Performer<SetStage>>,
+}
+
+/// The engine as playing a setlist needs it: handles on its own parts.
+struct SetStage {
+    session: SessionHistory,
+    project: ProjectRef,
+    transport: TransportRef,
+    media: MediaStoreRef,
+    rate: u32,
+}
+
+impl set_performance::Engine for SetStage {
+    fn load(&self, folder: &Path) -> Result<(), String> {
+        self.media.set_folder(folder.to_string_lossy().into_owned());
+        self.session.open(folder).map(drop).map_err(|why| why.to_string())
+    }
+
+    fn project(&self) -> ProjectState {
+        self.project.state()
+    }
+
+    fn change(&self, actions: Vec<ProjectAction>) -> Result<(), String> {
+        self.project.execute_all(actions).map_err(|why| why.to_string())
+    }
+
+    fn locate(&self, seconds: f64, play: bool) -> Result<(), String> {
+        self.transport.execute(TransportAction::Seek { seconds }).map_err(|why| why.to_string())?;
+        match play {
+            // Already playing is playing: the state read back can lag on the offline output.
+            true => match self.transport.execute(TransportAction::Play) {
+                Ok(()) | Err(TransportError::AlreadyPlaying) => Ok(()),
+                Err(why) => Err(why.to_string()),
+            },
+            false => Ok(()),
+        }
+    }
+
+    fn stop(&self) {
+        // Not playing is stopped.
+        let _ = self.transport.execute(TransportAction::Stop);
+    }
+
+    fn rate(&self) -> u32 {
+        self.rate
+    }
 }
 
 enum Device {
@@ -303,6 +361,8 @@ pub enum RenderError {
     Wav(#[from] hound::Error),
     #[error("the transport: {0}")]
     Transport(#[from] TransportError),
+    #[error("the setlist: {0}")]
+    Set(setlist::PerformError),
 }
 
 /// How a session folder opened, as the front ends say it (the app sees
@@ -448,6 +508,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         config,
         mix,
         device: Mutex::new(device),
+        setlists: Mutex::new(None),
         changes: Mutex::new(changes::ChangeLog::default()),
         applied: tokio::sync::broadcast::Sender::new(1024),
         dmx,
@@ -883,6 +944,35 @@ impl Engine {
         ran
     }
 
+    /// Keep songs and setlists in `folders` (the app's configuration,
+    /// handed down) and play setlists from them. Replaces any before.
+    pub fn open_setlists(&self, folders: Folders) {
+        let store: SetlistStoreRef = Arc::new(Traced(FolderStore::new(folders)));
+        let stage = SetStage {
+            session: self.session.clone(),
+            project: self.project.clone(),
+            transport: self.transport.clone(),
+            media: self.media.clone(),
+            rate: self.config.rate.hz(),
+        };
+        let performer = Arc::new(Performer::new(stage, store.clone()));
+        *self.setlists.lock().unwrap_or_else(PoisonError::into_inner) = Some(Setlists { store, performer });
+    }
+
+    fn set(&self) -> Option<Setlists> {
+        self.setlists.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The songs and setlists, once [`open_setlists`](Self::open_setlists) said where.
+    pub fn setlist_store(&self) -> Option<SetlistStoreRef> {
+        self.set().map(|set| set.store)
+    }
+
+    /// The setlist being played, and playing one.
+    pub fn performer(&self) -> Option<SetPerformerRef> {
+        self.set().map(|set| -> SetPerformerRef { Arc::new(Traced(set.performer)) })
+    }
+
     /// Open `path`: a session folder (or the `.session` file in one), by
     /// the session's rules; or a REAPER project (`.rpp`) or the JSON
     /// description of one, imported into the session open now as one step.
@@ -1043,6 +1133,19 @@ impl Engine {
     /// room for them already, the rendering thread allocates nothing. Only
     /// the offline output renders.
     pub fn render_into(&self, frames: u64, samples: &mut Vec<f32>) -> Result<(), RenderError> {
+        let Some(set) = self.set() else {
+            return self.render_part(frames, samples);
+        };
+        // A setlist's hand-over is made on its frame: rendered up to it,
+        // the next song loaded, rendered on from it.
+        let now = self.device_status().frames;
+        set.performer.render(now, frames, |part| self.render_part(part, samples)).map_err(|why| match why {
+            set_performance::RenderError::Render(why) => why,
+            set_performance::RenderError::Perform(why) => RenderError::Set(why),
+        })
+    }
+
+    fn render_part(&self, frames: u64, samples: &mut Vec<f32>) -> Result<(), RenderError> {
         self.commit()?;
         let mut device = self.device.lock().unwrap_or_else(PoisonError::into_inner);
         let Device::Offline(offline) = &mut *device else {

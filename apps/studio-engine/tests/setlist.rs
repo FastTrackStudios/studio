@@ -1,0 +1,142 @@
+//! A setlist played through the assembly, offline: three tiny session
+//! folders made here, song 1 rendered into song 2 with roll-on on, the
+//! hand-over on exactly the frame song 1 ends; then go to song 3; the
+//! engine says which song is current throughout.
+
+use std::path::{Path, PathBuf};
+
+use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer, SetlistAction, SetlistId, SetlistStore};
+use setlist_files::Folders;
+use song::SongId;
+use studio_engine::{Config, Engine, EngineAction, Output};
+use time::SampleRate;
+use transport::TransportAction;
+
+const RATE: u32 = 48_000;
+/// Each song is half a second: song 1 ends on frame 24,000.
+const SONG: u32 = RATE / 2;
+
+/// Song `n`'s one sample value, all through it.
+fn level(n: u32) -> f32 {
+    n as f32 / 8.0
+}
+
+fn write_wav(path: &Path, value: f32, frames: u32) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    for _ in 0..frames {
+        writer.write_sample(value).unwrap();
+    }
+    writer.finalize().unwrap();
+}
+
+fn engine() -> Engine {
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 256,
+        rate: SampleRate::constant(RATE),
+        ..Config::default()
+    })
+    .unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::SetMetronome { on: false })).unwrap();
+    engine
+}
+
+/// `Songs/Song <n>/`: a session holding one track and one item, its own
+/// media (a constant `level(n)`), made and saved through the engine.
+fn make_song(engine: &Engine, songs: &Path, n: u32) -> PathBuf {
+    let folder = songs.join(format!("Song {n}"));
+    engine.new_session(&folder).unwrap();
+    let media = format!("Media/song{n}.wav");
+    write_wav(&folder.join(&media), level(n), SONG);
+    let description = folder.join("song.json");
+    std::fs::write(
+        &description,
+        format!(
+            r#"{{"tracks": [{{"id": 1, "name": "Song {n}"}}],
+                "items": [{{"id": 1, "track": 1, "kind": "audio", "position": 0, "length": 0.5, "data": {{"source": "{media}"}}}}]}}"#
+        ),
+    )
+    .unwrap();
+    engine.open(&description).unwrap();
+    engine.save().unwrap();
+    std::fs::remove_file(description).unwrap();
+    folder
+}
+
+/// The left side of frame `n` of interleaved stereo.
+fn left(samples: &[f32], n: usize) -> f32 {
+    samples[n * 2]
+}
+
+#[test]
+fn a_setlist_plays_song_1_into_song_2_on_the_sample_then_goes_to_song_3() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = engine();
+    for n in 1..=3 {
+        make_song(&engine, &folders.songs, n);
+    }
+    engine.open_setlists(folders.clone());
+    let store = engine.setlist_store().unwrap();
+    let id = SetlistId("gig".into());
+    store
+        .execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Gig".into(), details: Details::default() })
+        .unwrap();
+    for n in 1..=3 {
+        store
+            .execute(SetlistAction::AddEntry {
+                setlist: id.clone(),
+                piece: Piece::song(SongId(format!("song-{n}")), ""),
+                at: None,
+            })
+            .unwrap();
+    }
+    assert!(store.problems().is_empty(), "{:?}", store.problems());
+
+    let performer = engine.performer().unwrap();
+    performer.perform(PerformAction::OpenSetlist { setlist: id.clone(), from: None }).unwrap();
+    assert_eq!(performer.performance().unwrap().current, EntryId(1));
+    assert!(engine.session_folder().unwrap().ends_with("Song 1"));
+    performer.perform(PerformAction::SetLive { on: true }).unwrap();
+    performer.perform(PerformAction::PlaySetlist).unwrap();
+
+    // Three quarters of a second, in blocks that don't land on 24,000.
+    let mut samples = Vec::new();
+    let start = engine.device_status().frames as usize;
+    for _ in 0..(RATE * 3 / 4 / 1000) {
+        engine.render_into(1000, &mut samples).unwrap();
+    }
+    assert_eq!(performer.performance().unwrap().current, EntryId(2), "song 2 is current");
+    assert!(engine.session_folder().unwrap().ends_with("Song 2"));
+    let handover = SONG as usize - start;
+    let before = left(&samples, handover - 1);
+    let after = left(&samples, handover);
+    assert!(before != 0.0 && after != 0.0, "both sound: {before}, {after}");
+    assert_eq!(after / before, level(2) / level(1), "frame {handover} is song 2's first; the one before is song 1's last");
+    assert_eq!(left(&samples, 100), before, "song 1 throughout");
+    assert_eq!(left(&samples, handover + 100), after, "song 2 from there on");
+
+    // Go to song 3: it's loaded, plays from its start, and is current.
+    performer.perform(PerformAction::GoToSong { entry: EntryId(3) }).unwrap();
+    assert_eq!(performer.performance().unwrap().current, EntryId(3));
+    let followed = performer.followed().unwrap();
+    assert_eq!(followed.song, SongId("song-3".into()));
+    assert!(followed.folder.ends_with("Song 3"));
+    let mut samples = Vec::new();
+    engine.render_into(1024, &mut samples).unwrap();
+    let three = left(&samples, 512);
+    assert_eq!(three / after, level(3) / level(2), "song 3 sounds");
+
+    performer.perform(PerformAction::CloseSetlist).unwrap();
+    assert_eq!(performer.performance(), None);
+}
