@@ -213,6 +213,8 @@ preset-browser = { path = "features/engine/plugin-hosting/preset-browser" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 processor-conformance = { path = "foundation/processor-conformance" }
+progress-view = { path = "features/project/transport/progress-view" }
+progress-view-model = { path = "features/project/transport/progress-view-model" }
 project = { path = "features/project/document/project" }
 project-conformance = { path = "features/project/document/project-conformance" }
 project-conversion = { path = "features/project/import/project-conversion" }

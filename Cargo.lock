@@ -12264,6 +12264,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
+name = "progress-view"
+version = "0.1.0"
+
+[[package]]
+name = "progress-view-model"
+version = "0.1.0"
+dependencies = [
+ "marker",
+ "project",
+ "render",
+ "tempo-map",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "project"
 version = "0.1.0"
 dependencies = [
