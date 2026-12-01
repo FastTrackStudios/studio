@@ -32,7 +32,7 @@ Every shot is made by `just gallery` (the shots are `apps/showcase/gallery.styx`
 
 | studio | ableton | ableton-light | pro-tools | pro-tools-classic |
 |---|---|---|---|---|
-| *not yet: no fixture named tempo-changes* | *not yet: no fixture named tempo-changes* | *not yet: no fixture named tempo-changes* | *not yet: no fixture named tempo-changes* | *not yet: no fixture named tempo-changes* |
+| ![Arrangement with tempo and time-signature changes (studio)](studio/arrangement-with-tempo-and-time-signature-changes.png) | ![Arrangement with tempo and time-signature changes (ableton)](ableton/arrangement-with-tempo-and-time-signature-changes.png) | ![Arrangement with tempo and time-signature changes (ableton-light)](ableton-light/arrangement-with-tempo-and-time-signature-changes.png) | ![Arrangement with tempo and time-signature changes (pro-tools)](pro-tools/arrangement-with-tempo-and-time-signature-changes.png) | ![Arrangement with tempo and time-signature changes (pro-tools-classic)](pro-tools-classic/arrangement-with-tempo-and-time-signature-changes.png) |
 
 ## Mixer
 

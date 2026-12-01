@@ -1,11 +1,12 @@
 # Studio, rebuilt
 
-![Three people on one project: Cody on the Studio theme editing drums, Ana on the Ableton stand-in, Sam on the Pro Tools stand-in at the arrangement and the mixer](docs/showcase/three-clients.gif)
+![Three people on one project: Cody in the Studio look soloing from the track panel, Ana in the Ableton look adding, moving and deleting notes in the MIDI editor, Sam in the Pro Tools look at the mixer](docs/showcase/three-clients.gif)
 
 *Three people in one session, each in their own window, theme and screenset: real windows drawn headless,
 every step a pointer or a key through the views, each person's edits arriving in the others' windows.
-Made by `just showcase-publish` from `apps/showcase/scripts/three-clients.styx`. A red line is a step the
-UI can't do yet; an orange "via action" badge is one done by naming the action instead.*
+Made by `just showcase-publish` from `apps/showcase/scripts/three-clients.styx`: 29 steps, all 29
+through the UI. A red line is a step the UI can't do yet; an orange "via action" badge is one done by
+naming the action instead.*
 
 This branch (`rewrite`) is Studio rebuilt on the FastTrackStudios Rust style guide:
 the same functionality, far fewer lines, and a crate graph where an edit recompiles
@@ -21,12 +22,13 @@ Nothing here replaces `main` until every item of the gate in the plan's
 ## Showcase
 
 Everything below is made by scripts, not by hand: `apps/showcase/README.md` says how, and
-`just showcase-publish` makes it all again. The themes other than Studio are stand-ins until
-the theme packs land.
+`just showcase-publish` makes it all again. The looks are the theme packs' (`just themes` fetches
+them).
 
 ### The arrangement
 
-Every arrangement feature in order, one person (`apps/showcase/scripts/everything.styx`):
+Every arrangement feature in order, one person (`apps/showcase/scripts/everything.styx`): 64 steps,
+all 64 through the UI, on the golden multitrack (generated audio, so every item has its waveform):
 
 ![everything](docs/showcase/everything.gif)
 
