@@ -123,15 +123,19 @@ fn show() -> Vec<ProjectAction> {
 /// The lanes of the "Lights" item: the pars and the heads.
 pub const PAR_LANE: LaneId = LaneId(1);
 pub const HEAD_LANE: LaneId = LaneId(2);
+/// An empty lane over the pars, for cues placed while the show plays.
+pub const HIT_LANE: LaneId = LaneId(3);
 
 /// The "Lights" item's timeline: on the pars a blue wash (fading in),
 /// red, amber and the blue again (fading out), eight beats each; on the
-/// heads a sweep left for sixteen beats and back.
+/// heads a sweep left for sixteen beats and back; Hits, over the pars,
+/// empty (for cues placed as it plays).
 pub fn lights() -> LightingItem {
     let mut item = LightingItem {
         lanes: vec![
             Lane { target: Some(Target::Group("Pars".into())), ..Lane::new(PAR_LANE, "Pars") },
             Lane { target: Some(Target::Group("Heads".into())), ..Lane::new(HEAD_LANE, "Heads") },
+            Lane { target: Some(Target::Group("Pars".into())), ..Lane::new(HIT_LANE, "Hits") },
         ],
         clips: std::collections::BTreeMap::new(),
     };

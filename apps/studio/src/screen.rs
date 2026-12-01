@@ -168,6 +168,9 @@ pub struct Screen {
     /// The picture the video panel shows: the engine's frame in effect at
     /// the clock frame being heard, worked out each refresh.
     pub picture: Signal<Option<video_view::Picture>>,
+    /// The stage as the engine's lights leave it (None: no engine here to
+    /// read them from).
+    pub stage: Signal<Option<stage_picture::StagePicture>>,
     /// The look every view draws in: the theme the workspace names
     /// (`workspace.set_theme`), provided to the views as
     /// `theme::current::CurrentLook`.
@@ -227,6 +230,7 @@ impl Screen {
             dock: Rc::new(Cell::new(None)),
             peaks: Signal::new(0),
             picture: Signal::new(None),
+            stage: Signal::new(None),
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
             media: Signal::new(Vec::new()),
@@ -601,6 +605,35 @@ impl Screen {
         self.run_action(action);
     }
 
+    /// A cue editor's change, as the named actions it is (a lighting item's
+    /// edit, or the show's as one step); the refusal said on the window's
+    /// line and handed back.
+    pub fn run_lighting(&self, change: lighting_item_view::model::Change) -> Result<(), String> {
+        use lighting_item_view::model::Change;
+        let by = self.platform.studio.borrow().who().author;
+        let now = self.now();
+        let done = match change {
+            Change::Item(action) => self.platform.studio.borrow_mut().execute(Request { by, action: Action::LightingItem(action) }, now).map(drop),
+            Change::Show(actions) => self.platform.studio.borrow_mut().execute_all(by, actions.into_iter().map(Action::Show).collect(), now),
+        };
+        let mut refused = self.refused;
+        let done = match done {
+            Ok(()) => {
+                if refused.peek().is_some() {
+                    refused.set(None);
+                }
+                Ok(())
+            }
+            Err(why) => {
+                tracing::info!(refusal = %why, "refused");
+                refused.set(Some(why.to_string()));
+                Err(why.to_string())
+            }
+        };
+        self.redraw();
+        done
+    }
+
     /// A chart edit, as the named action it is (`chart`); the refusal, if
     /// any, said on the window's line and handed back to the chart.
     pub fn run_chart(&self, action: chart::ChartAction) -> Result<(), String> {
@@ -761,6 +794,17 @@ impl Screen {
             let mut picture = self.picture;
             if picture.peek().as_ref().map(|shown| shown.frame) != frame {
                 picture.set(frame.and_then(|frame| video_view::picture_of(engine.video_pool(), frame)));
+            }
+            // The stage: the engine's lights as they leave it (the bytes DMX
+            // out sends), read through the patch; a changed one redraws it.
+            let lights = engine.lights();
+            let stage = {
+                let project = self.project.peek();
+                stage_picture::picture(&project.patch, &project.fixtures, |universe| lights.as_ref().and_then(|lights| lights.universe(universe)))
+            };
+            let mut shown = self.stage;
+            if shown.peek().as_ref() != Some(&stage) {
+                shown.set(Some(stage));
             }
         }
         if frame % MEDIA_EVERY_FRAMES == 1 {
@@ -971,6 +1015,8 @@ fn catalog() -> Catalog {
         kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
         kind("midi editor", "MIDI editor", "MIDI", Place::Center, Chrome::Bare, |_| rsx! { MidiEditorPanel {} }),
         kind("chart", "Chart", "CHT", Place::Center, Chrome::Bare, |_| rsx! { ChartPanel {} }),
+        kind("stage", "Stage", "STG", Place::Center, Chrome::Bare, |_| rsx! { StagePanel {} }),
+        kind("cue editor", "Cue editor", "CUE", Place::Center, Chrome::Bare, |_| rsx! { CueEditorPanel {} }),
     ])
 }
 
@@ -989,6 +1035,8 @@ pub struct Holds {
     pub under: Option<(&'static str, f32)>,
     /// The arrangement's track panel this wide (pixels), when not full.
     pub track_panel: Option<f32>,
+    /// A panel beside the centre, on its right, and its share of the width.
+    pub beside: Option<(&'static str, f32)>,
 }
 
 /// The arrangement's share over the mixer: old Studio's.
@@ -996,7 +1044,7 @@ pub const OVER_THE_MIXER: f32 = 0.62;
 
 /// Every screenset this window shows, by the name the workspace gives it,
 /// and what it holds.
-pub const LAYOUTS: [(&str, Holds); 9] = [
+pub const LAYOUTS: [(&str, Holds); 11] = [
     // 3: old Studio's main window: the progress bar, the arrangement over the mixer.
     (
         "Session",
@@ -1005,6 +1053,7 @@ pub const LAYOUTS: [(&str, Holds); 9] = [
             centre: "arrangement",
             under: Some(("mixer", OVER_THE_MIXER)),
             track_panel: None,
+            beside: None,
         },
     ),
     // 4: the mixer, under the progress bar.
@@ -1015,6 +1064,7 @@ pub const LAYOUTS: [(&str, Holds); 9] = [
             centre: "mixer",
             under: None,
             track_panel: None,
+            beside: None,
         },
     ),
     // 5: the arrangement over the mixer, nothing else (old Studio's Edit was
@@ -1026,6 +1076,7 @@ pub const LAYOUTS: [(&str, Holds); 9] = [
             centre: "arrangement",
             under: Some(("mixer", OVER_THE_MIXER)),
             track_panel: None,
+            beside: None,
         },
     ),
     // By name: the arrangement with a thin track panel (numbers and names),
@@ -1037,6 +1088,7 @@ pub const LAYOUTS: [(&str, Holds); 9] = [
             centre: "arrangement",
             under: Some(("mixer", OVER_THE_MIXER)),
             track_panel: Some(THIN_TRACK_PANEL),
+            beside: None,
         },
     ),
     // 7: the selected track's signal chain over the mixer (pick a track in
@@ -1048,6 +1100,7 @@ pub const LAYOUTS: [(&str, Holds); 9] = [
             centre: "signal",
             under: Some(("mixer", OVER_THE_MIXER)),
             track_panel: None,
+            beside: None,
         },
     ),
     // By name: the arrangement over the MIDI editor, which edits the MIDI
@@ -1059,6 +1112,7 @@ pub const LAYOUTS: [(&str, Holds); 9] = [
             centre: "arrangement",
             under: Some(("midi editor", 0.4)),
             track_panel: None,
+            beside: None,
         },
     ),
     // 6: the chart over the arrangement, under the progress bar: old
@@ -1070,6 +1124,7 @@ pub const LAYOUTS: [(&str, Holds); 9] = [
             centre: "chart",
             under: Some(("arrangement", CHART_OVER_THE_ARRANGEMENT)),
             track_panel: Some(THIN_TRACK_PANEL),
+            beside: None,
         },
     ),
     // By name: the chart alone, for a performer's tablet or phone on a
@@ -1081,6 +1136,30 @@ pub const LAYOUTS: [(&str, Holds); 9] = [
             centre: "chart",
             under: None,
             track_panel: None,
+            beside: None,
+        },
+    ),
+    // By name: Ignition: the stage (lit as the engine sends it) with the
+    // cue editor beside it, over the lighting timeline (the arrangement).
+    (
+        crate::studio::IGNITION,
+        Holds {
+            transport: false,
+            centre: "stage",
+            under: Some(("arrangement", STAGE_OVER_THE_ARRANGEMENT)),
+            track_panel: Some(THIN_TRACK_PANEL),
+            beside: Some(("cue editor", CUE_EDITOR_WIDTH)),
+        },
+    ),
+    // By name: the stage alone, for a lighting operator's second screen.
+    (
+        crate::studio::STAGE,
+        Holds {
+            transport: false,
+            centre: "stage",
+            under: None,
+            track_panel: None,
+            beside: None,
         },
     ),
     // By name: the picture over the arrangement, under the progress bar:
@@ -1092,6 +1171,7 @@ pub const LAYOUTS: [(&str, Holds); 9] = [
             centre: "video",
             under: Some(("arrangement", 0.5)),
             track_panel: None,
+            beside: None,
         },
     ),
 ];
@@ -1099,6 +1179,12 @@ pub const LAYOUTS: [(&str, Holds); 9] = [
 /// The shipped screensets this window can't show yet, and what old Studio
 /// showed in each (`apps/studio/src/session.rs:102`).
 pub const NOT_HERE_YET: [(&str, &str); 2] = [("Performance", "the lighting"), ("Overview", "the set at a glance")];
+
+/// The stage's share of the height over the arrangement in Ignition.
+pub const STAGE_OVER_THE_ARRANGEMENT: f32 = 0.62;
+
+/// The cue editor's share of the width beside the stage in Ignition.
+pub const CUE_EDITOR_WIDTH: f32 = 0.32;
 
 /// The chart's share of the height over the arrangement in Charts.
 pub const CHART_OVER_THE_ARRANGEMENT: f32 = 0.6;
@@ -1175,6 +1261,10 @@ pub fn layout(holds: Holds) -> Dockspace {
     if let Some((kind, share)) = holds.under {
         let (_, stack) = space.locate(centre).expect("just opened");
         space.open(kind, Place::Stack(stack, Zone::Split(Side::Bottom, Share::Ratio(share)))).expect("a split under the centre");
+    }
+    if let Some((kind, share)) = holds.beside {
+        let (_, stack) = space.locate(centre).expect("just opened");
+        space.open(kind, Place::Stack(stack, Zone::Split(Side::Right, Share::Ratio(1.0 - share)))).expect("a split beside the centre");
     }
     // The model opens every stack bare; said here as well, since it's the point.
     let stacks: Vec<_> = space.areas().flat_map(|(_, root)| root.stacks()).map(|stack| stack.id).collect();
@@ -1602,4 +1692,49 @@ fn ChartPanel() -> Element {
             onseek: move |seconds: f64| seeking.run_action(TransportAction::Seek { seconds }.into()),
         }
     }
+}
+
+/// The stage: every fixture lit as the engine is sending it now. Sized by
+/// the window and the screenset it's in.
+#[component]
+fn StagePanel() -> Element {
+    let screen: Screen = use_context();
+    let WindowSize(w, h) = try_use_context().unwrap_or_default();
+    let holds = screen.screenset().and_then(|name| holds(&name)).filter(|holds| holds.centre == "stage");
+    let tall = holds.and_then(|holds| holds.under).map_or(1.0, |(_, share)| share);
+    let wide = holds.and_then(|holds| holds.beside).map_or(1.0, |(_, share)| 1.0 - share);
+    let (width, height) = ((w as f32 * wide).max(120.0), (h as f32 * tall).max(120.0));
+    let look = ::theme::current::use_look();
+    let look = stage_view::StageLook {
+        ground: look.chrome.surface_deep.css(),
+        deck: look.chrome.surface_sunken.css(),
+        rule: look.chrome.border.css(),
+        ink: look.chrome.text_bright.css(),
+        faint: look.chrome.text_faint.css(),
+    };
+    rsx! { stage_view::StageView { picture: (screen.stage)(), width, height, look } }
+}
+
+/// The cue editor on the lighting item selected (else the song's first),
+/// the playhead marking the clips playing; each change the named actions.
+#[component]
+fn CueEditorPanel() -> Element {
+    let screen: Screen = use_context();
+    let project = screen.project.read().clone();
+    let timeline = screen.timeline.read().clone();
+    let playhead = f64::from((screen.playhead)());
+    let lighting = |id: &item::ItemId| project.items.get(*id).is_some_and(|item| item.kind == lighting_item::KIND);
+    let item = timeline.presence.items.iter().copied().find(|id| lighting(id)).or_else(|| project.items.all().iter().find(|item| item.kind == lighting_item::KIND).map(|item| item.id));
+    let editor = item.and_then(|item| lighting_item_view::model::editor(&project, item, playhead));
+    let look = ::theme::current::use_look();
+    let look = lighting_item_view::EditorLook {
+        ground: look.chrome.surface_sunken.css(),
+        ink: look.chrome.text_bright.css(),
+        faint: look.chrome.text_faint.css(),
+        rule: look.chrome.border.css(),
+        accent: look.chrome.accent.css(),
+    };
+    let running = screen.clone();
+    let execute = use_callback(move |change: lighting_item_view::model::Change| running.run_lighting(change));
+    rsx! { lighting_item_view::CueEditor { editor, look, execute } }
 }

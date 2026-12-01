@@ -114,6 +114,14 @@ pub const VIDEO: &str = "Video";
 /// the song.
 pub const MUSIC_STAND: &str = "Music Stand";
 
+/// The window's own screenset for the lights alone: the stage, for a
+/// lighting operator's second screen.
+pub const STAGE: &str = "Stage";
+
+/// The window's own screenset for lighting: the stage and the cue editor
+/// over the lighting timeline.
+pub const IGNITION: &str = "Ignition";
+
 /// The window's own screenset for MIDI: the arrangement over the MIDI
 /// editor, which edits the MIDI item selected in it.
 pub const MIDI: &str = "MIDI";
@@ -145,7 +153,17 @@ pub fn starting_workspace() -> workspace::Workspace {
             id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 4),
             name: Some(MUSIC_STAND.into()),
         })
-        .expect("Music Stand is a new name and a new id");
+        .expect("Music Stand is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 5),
+            name: Some(STAGE.into()),
+        })
+        .expect("Stage is a new name and a new id")
+        .apply(&WorkspaceAction::SaveScreensetAs {
+            id: ScreensetId(workspace::BUILT_IN_SCREENSETS.len() as u64 + 6),
+            name: Some(IGNITION.into()),
+        })
+        .expect("Ignition is a new name and a new id");
     match first {
         // Saving it as a new set shows it: back to what was shown.
         Some(id) => with_ours
@@ -280,6 +298,16 @@ impl Studio {
             Action::MidiItem(action) => {
                 let state = self.project.state();
                 let edits = action.to_item_actions(&state.items, &state.tempo)?;
+                self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
+                self.host.announce();
+                self.prune();
+                Ok(None)
+            }
+            // A lighting item's edit comes to edits of its item (its
+            // contract's rule), run as one step, as a MIDI edit does.
+            Action::LightingItem(action) => {
+                let state = self.project.state();
+                let edits = action.to_item_actions(&state.items)?;
                 self.project.execute_all(edits.into_iter().map(project::ProjectAction::from).collect())?;
                 self.host.announce();
                 self.prune();

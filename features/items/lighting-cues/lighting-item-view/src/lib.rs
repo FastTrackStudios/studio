@@ -66,7 +66,7 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
         .or_else(|| editor.clips.iter().find(|c| c.playing))
         .or_else(|| editor.clips.first())
         .cloned();
-    let button = format!("display:inline-block; padding:2px 8px; margin:0 4px 4px 0; border:1px solid {}; border-radius:3px; cursor:pointer; font-size:12px;", look.rule);
+    let button = format!("display:inline-block; padding:1px 6px; margin:0 3px 3px 0; border:1px solid {}; border-radius:3px; cursor:pointer; font-size:11px;", look.rule);
     let rows = editor.clips.iter().map(|row| {
         let id = row.id;
         let on = chosen.as_ref().is_some_and(|c| c.id == id);
@@ -80,7 +80,7 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
                 "data-clip-row": "{row.name}",
                 "data-picked": "{on}",
                 "data-playing": "{row.playing}",
-                style: "display:flex; flex-direction:row; align-items:center; padding:3px 6px; border:1px solid {edge}; border-radius:3px; cursor:pointer; font-size:12px;",
+                style: "display:flex; flex-direction:row; align-items:center; padding:1px 6px; border:1px solid {edge}; border-radius:3px; cursor:pointer; font-size:11px;",
                 onclick: move |_| picked.set(Some(id)),
                 div { style: "width:10px; height:10px; border-radius:2px; background:{dot}; margin-right:6px;" }
                 div { style: "flex:1; white-space:nowrap; overflow:hidden;", "{playing}{row.name}" }
@@ -97,22 +97,22 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
         rsx! {
             div {
                 "data-cue-controls": "",
-                style: "padding:6px 0; border-top:1px solid {look.rule}; margin-top:6px;",
-                div { style: "font-size:12px; color:{look.faint}; margin-bottom:4px;", "{row.name} on {row.lane_name}" }
+                style: "padding:4px 0 0; border-top:1px solid {look.rule}; margin-top:4px;",
+                div { style: "font-size:11px; color:{look.faint}; margin-bottom:3px;", "{row.name} on {row.lane_name}" }
                 div {
-                    span { style: "font-size:12px; margin-right:6px;", "Level {level}%" }
+                    span { style: "font-size:11px; margin-right:6px;", "Level {level}%" }
                     {step("level down", model::level(&e, &r, -LEVEL_STEP))}
                     {step("level up", model::level(&e, &r, LEVEL_STEP))}
                 }
                 div {
-                    span { style: "font-size:12px; margin-right:6px;", "Fades {row.fade_in:.1} / {row.fade_out:.1} beats" }
+                    span { style: "font-size:11px; margin-right:6px;", "Fades {row.fade_in:.1} / {row.fade_out:.1}" }
                     {step("fade in longer", model::fades(&e, &r, FADE_STEP, 0.0))}
                     {step("fade in shorter", model::fades(&e, &r, -FADE_STEP, 0.0))}
                     {step("fade out longer", model::fades(&e, &r, 0.0, FADE_STEP))}
                     {step("fade out shorter", model::fades(&e, &r, 0.0, -FADE_STEP))}
                 }
                 div {
-                    span { style: "font-size:12px; margin-right:6px;", "Speed ×{row.speed:.2}" }
+                    span { style: "font-size:11px; margin-right:6px;", "Speed ×{row.speed:.2}" }
                     {step("slower", model::speed(&e, &r, 0.5))}
                     {step("faster", model::speed(&e, &r, 2.0))}
                 }
@@ -126,7 +126,7 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
                                         key: "{swatch.name}",
                                         "data-swatch": "{swatch.name}",
                                         title: "{swatch.name}",
-                                        style: "display:inline-block; width:22px; height:22px; margin:0 4px 4px 0; border-radius:3px; background:{swatch.css}; border:1px solid {look.rule}; cursor:pointer;",
+                                        style: "display:inline-block; width:18px; height:18px; margin:0 4px 3px 0; border-radius:3px; background:{swatch.css}; border:1px solid {look.rule}; cursor:pointer;",
                                         onclick: move |_| run(change.clone()),
                                     }
                                 }
@@ -154,12 +154,12 @@ pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, exe
     rsx! {
         div {
             "data-cue-editor": "",
-            style: "height:100%; overflow-y:auto; padding:8px; box-sizing:border-box; background:{look.ground}; color:{look.ink}; font-family:Fira Sans, DejaVu Sans, sans-serif;",
-            div { style: "font-weight:700; font-size:13px; margin-bottom:6px;", "Cues on the timeline" }
+            style: "height:100%; overflow-y:auto; padding:6px 8px; box-sizing:border-box; background:{look.ground}; color:{look.ink}; font-family:Fira Sans, DejaVu Sans, sans-serif;",
+            div { style: "font-size:12px; color:{look.faint}; margin-bottom:2px;", "Place a cue at the playhead" }
+            div { style: "padding-bottom:4px; border-bottom:1px solid {look.rule}; margin-bottom:6px;", {chips} }
+            div { style: "font-weight:700; font-size:13px; margin-bottom:4px;", "Cues on the timeline" }
             {rows}
             {controls}
-            div { style: "border-top:1px solid {look.rule}; margin-top:6px; padding-top:6px; font-size:12px; color:{look.faint};", "Place a cue at the playhead" }
-            div { style: "padding-top:4px;", {chips} }
             {refusal}
         }
     }
