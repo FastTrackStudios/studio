@@ -1,19 +1,79 @@
-//! The chart beside a song, laid over it when it's prepared (old Studio's
-//! prepare at `6985ad98f`: `engine-core/src/prepare.rs:735`, the one `.kf`
-//! beside the song, `engine-runtime/src/client/prepare.rs:11`): its
-//! sections, tempo and song markers before the guide, so the guide covers
-//! the charted sections; the song as long as the chart says. Worked out by
-//! hand on chart-repeats' shape: a 16 s bass tone and its chart, with no
-//! reference files.
+//! The song's chart, served and laid.
+//!
+//! - The chart reads: `read.get_chart` answers the chart the song shows
+//!   (generated from its sections until someone charts it, then its own);
+//!   `read.get_chart_at` the bar at a time, or where the transport is.
+//! - The chart beside a song, laid over it when it's prepared (old
+//!   Studio's prepare at `6985ad98f`: `engine-core/src/prepare.rs:735`,
+//!   the one `.kf` beside the song, `engine-runtime/src/client/
+//!   prepare.rs:11`): its sections, tempo and song markers before the
+//!   guide, so the guide covers the charted sections; the song as long as
+//!   the chart says. Worked out by hand on chart-repeats' shape: a 16 s
+//!   bass tone and its chart, with no reference files.
 
 use std::path::{Path, PathBuf};
 
+use actions::{Action, Refusal, Request};
 use audio_item::AudioItem;
 use item::ItemId;
 use project::{HistoryAction, Project as _, ProjectAction, ProjectState};
+use serde_json::{Value, json};
 use studio_engine::{ChartNote, Config, Engine, EngineAction, Output, PrepareOptions};
 use time::{SampleRate, Seconds};
 use track::{Track, TrackId};
+
+fn offline() -> Engine {
+    studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output always opens")
+}
+
+fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, Refusal> {
+    value["action"] = json!(name);
+    let body: action_call::Value = serde_json::from_value(value.clone()).expect("an object");
+    let action = Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}: {value}"));
+    engine.run(Request {
+        by: session::Author::LOCAL,
+        action,
+    })
+}
+
+/// 120 in 4/4 (2 s bars): an intro of 2 bars, then a verse of 4.
+fn song() -> Engine {
+    let engine = offline();
+    for (id, start, end, name) in [(1, 0.0, 4.0, "Intro"), (2, 4.0, 12.0, "Verse 1")] {
+        run(&engine, "marker.add_region", json!({"region": {"id": id, "start": start, "end": end, "name": name}})).expect("a region");
+    }
+    engine
+}
+
+#[test]
+fn a_song_nobody_charted_shows_its_sections_and_the_bar_at_a_time() {
+    let engine = song();
+    let chart = run(&engine, "read.get_chart", json!({})).unwrap().unwrap();
+    assert_eq!(chart["source"], json!("generated"), "{chart}");
+    assert_eq!(chart["sections"], json!([{"name": "Intro", "first_bar": 1, "bars": 2}, {"name": "Verse 1", "first_bar": 3, "bars": 4}]));
+    let place = run(&engine, "read.get_chart_at", json!({"at": 5.0})).unwrap().unwrap();
+    assert_eq!((place["bar"]["bar"].clone(), place["bar"]["section"].clone()), (json!(3), json!("Verse 1")), "{place}");
+}
+
+#[test]
+fn a_written_chart_is_shown_and_followed_where_the_transport_is() {
+    let engine = song();
+    let text = "Song - Artist\n120bpm 4/4 #C\n\nVS 4\n|: C | G :| F C\n\nCH 2\nF G\n";
+    run(&engine, "song_chart.set_chart", json!({"text": text})).unwrap();
+    let chart = run(&engine, "read.get_chart", json!({})).unwrap().unwrap();
+    assert_eq!(chart["source"], json!("chart"));
+    assert_eq!(chart["text"], json!(text));
+    run(&engine, "transport.seek", json!({"seconds": 4.5})).unwrap();
+    let place = run(&engine, "read.get_chart_at", json!({})).unwrap().unwrap();
+    assert_eq!(place["at"], json!(4.5), "where the transport is");
+    assert_eq!(place["bar"]["bar"], json!(3));
+    assert_eq!((place["bar"]["written"].clone(), place["bar"]["pass"].clone()), (json!(1), json!(2)), "the repeat's second pass: {place}");
+}
 
 const RATE: u32 = 48_000;
 
@@ -24,7 +84,7 @@ const REPEATS: &str = "Repeats - Fixtures\n120bpm 4/4 #C\n\nVS 4\n|: C | G :| F 
 
 /// chart-repeats' song in `dir`: one track, a 55 Hz tone at -12 dB for
 /// 16 s, and `charts` beside it (`(file name, text)`).
-fn song(dir: &Path, charts: &[(&str, &str)]) -> PathBuf {
+fn repeats_song(dir: &Path, charts: &[(&str, &str)]) -> PathBuf {
     std::fs::create_dir_all(dir.join("Media")).unwrap();
     let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
     let mut writer = hound::WavWriter::create(dir.join("Media/bass.wav"), spec).unwrap();
@@ -75,7 +135,7 @@ fn notes(engine: &Engine, role: &str) -> Vec<(f64, u8)> {
 #[test]
 fn the_chart_beside_a_song_lays_its_sections_and_the_guide_covers_them() {
     let dir = tempfile::tempdir().unwrap();
-    let file = song(dir.path(), &[("chart-repeats.kf", REPEATS)]);
+    let file = repeats_song(dir.path(), &[("chart-repeats.kf", REPEATS)]);
     let engine = opened(&file);
     let report = engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
     let ChartNote::Applied { sections, bpm, song_start, file: Some(from) } = &report.chart else {
@@ -115,7 +175,7 @@ fn the_chart_beside_a_song_lays_its_sections_and_the_guide_covers_them() {
 #[test]
 fn chart_guide_and_template_are_one_step_and_prepared_again_nothing_changes() {
     let dir = tempfile::tempdir().unwrap();
-    let file = song(dir.path(), &[("chart-repeats.kf", REPEATS)]);
+    let file = repeats_song(dir.path(), &[("chart-repeats.kf", REPEATS)]);
     let engine = opened(&file);
     let before = engine.project.state();
     engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
@@ -133,7 +193,7 @@ fn chart_guide_and_template_are_one_step_and_prepared_again_nothing_changes() {
 #[test]
 fn a_file_that_isn_t_a_chart_is_noted_and_the_song_prepared_as_it_is() {
     let dir = tempfile::tempdir().unwrap();
-    let file = song(dir.path(), &[("notes.kf", "remember to bring the capo\n")]);
+    let file = repeats_song(dir.path(), &[("notes.kf", "remember to bring the capo\n")]);
     let engine = opened(&file);
     let report = engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
     assert!(matches!(&report.chart, ChartNote::NotApplied { file: Some(_), .. }), "{:?}", report.chart);
@@ -146,12 +206,12 @@ fn a_file_that_isn_t_a_chart_is_noted_and_the_song_prepared_as_it_is() {
 #[test]
 fn two_charts_beside_a_song_lay_neither_and_none_is_no_chart() {
     let dir = tempfile::tempdir().unwrap();
-    let file = song(dir.path(), &[("a.kf", REPEATS), ("b.kf", REPEATS)]);
+    let file = repeats_song(dir.path(), &[("a.kf", REPEATS), ("b.kf", REPEATS)]);
     let report = opened(&file).prepare_with(PrepareOptions::beside(&file)).unwrap();
     assert!(matches!(&report.chart, ChartNote::SeveralCharts { files } if files.len() == 2), "{:?}", report.chart);
 
     let bare = tempfile::tempdir().unwrap();
-    let file = song(bare.path(), &[]);
+    let file = repeats_song(bare.path(), &[]);
     let engine = opened(&file);
     assert_eq!(engine.prepare_with(PrepareOptions::beside(&file)).unwrap().chart, ChartNote::NoChart);
     assert_eq!(engine.prepare().unwrap().chart, ChartNote::NoChart, "prepare alone lays no chart");
