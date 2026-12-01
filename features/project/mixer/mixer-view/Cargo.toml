@@ -18,6 +18,8 @@ mixer.workspace = true
 track.workspace = true
 timeline.workspace = true
 strip-art.workspace = true
+# The window's look, every colour the mixer draws.
+theme.workspace = true
 audio-controls.workspace = true
 dioxus.workspace = true
 lucide-dioxus.workspace = true

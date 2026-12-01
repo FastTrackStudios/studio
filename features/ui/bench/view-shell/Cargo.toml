@@ -25,6 +25,8 @@ mixer-view.workspace = true
 progress-view.workspace = true
 transport-bar.workspace = true
 dioxus.workspace = true
+# The look the views draw in, switched by a test.
+theme.workspace = true
 tracing.workspace = true
 # The peak store waveforms are drawn from, when the host has one.
 media.workspace = true

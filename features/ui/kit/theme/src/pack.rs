@@ -261,6 +261,56 @@ pub fn compile(files: &[PathBuf], mode: Option<&str>) -> Result<Theme, Error> {
     })
 }
 
+/// A pack given as its files' text (one built into the app): `manifest`
+/// is its `pack.styx`, `files` each `.frame` file by its path in the pack
+/// (`themes/console/tokens.frame`). Its theme `name` (else its only one),
+/// compiled: the pack's name, the theme and the compiled theme.
+///
+/// # Errors
+/// As [`Pack::open`] and [`compile`].
+pub fn from_sources(manifest: &str, files: &[(&str, &str)], name: Option<&str>) -> Result<(String, (ThemeDef, Theme)), Error> {
+    let path = PathBuf::from(MANIFEST);
+    let manifest = facet_styx::from_str::<Manifest>(manifest).map_err(|e| Error::Manifest(path.clone(), e.to_string()))?;
+    if let Some(wants) = manifest.spec
+        && wants > crate::spec::VERSION
+    {
+        return Err(Error::Spec { path, wants });
+    }
+    let pack_name = manifest.name.clone().unwrap_or_default();
+    let mut themes: Vec<ThemeDef> = manifest
+        .themes
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(theme, e)| ThemeDef {
+            title: e.title.unwrap_or_else(|| theme.clone()),
+            name: theme,
+            layers: e.layers.iter().map(PathBuf::from).collect(),
+            mode: e.mode,
+        })
+        .collect();
+    themes.sort_by(|a, b| a.name.cmp(&b.name));
+    let pack = Pack { name: pack_name.clone(), title: manifest.title.unwrap_or_default(), root: PathBuf::new(), themes };
+    let def = pack.theme(name)?.clone();
+    // A layer is a file, or a folder whose files come in name order.
+    let mut chosen: Vec<(&str, &str)> = Vec::new();
+    for layer in &def.layers {
+        let layer = layer.to_string_lossy();
+        let mut inside: Vec<(&str, &str)> = files
+            .iter()
+            .copied()
+            .filter(|(at, _)| *at == layer || at.strip_prefix(layer.as_ref()).is_some_and(|rest| rest.starts_with('/') && !rest[1..].contains('/')))
+            .collect();
+        inside.sort_by(|a, b| a.0.cmp(b.0));
+        chosen.extend(inside);
+    }
+    if chosen.is_empty() {
+        return Err(Error::Empty(def.name));
+    }
+    let theme = Theme::from_sources(&chosen, crate::spec::schema(), def.mode.as_deref())
+        .map_err(|errors| Error::Compile(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")))?;
+    Ok((pack_name, (def, theme)))
+}
+
 impl ThemeDef {
     /// This theme, compiled.
     ///

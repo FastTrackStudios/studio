@@ -11,6 +11,8 @@ kind = "ui"
 
 [dependencies]
 level-scale.workspace = true
+# The app's look: the palette below is read from it while the app runs.
+theme.workspace = true
 dioxus.workspace = true
 facet.workspace = true
 facet-styx.workspace = true

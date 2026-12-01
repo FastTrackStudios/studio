@@ -32,3 +32,5 @@ facet.workspace = true
 facet-styx.workspace = true
 facet-json.workspace = true
 thiserror.workspace = true
+# The default look: FastTrackStudio's pack, built in.
+fts-theme.workspace = true

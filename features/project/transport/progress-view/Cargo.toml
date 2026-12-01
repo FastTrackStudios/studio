@@ -13,6 +13,8 @@ kind = "ui"
 progress-view-model.workspace = true
 project.workspace = true
 dioxus.workspace = true
+# The window's look: every colour the bar draws.
+theme.workspace = true
 
 [dev-dependencies]
 dioxus-ssr.workspace = true

@@ -48,7 +48,6 @@ use crate::art::geometry::tcp::{
 /// The panel's own grey — the same one the mixer strip's body and name
 /// plate use. A measured token, not a local hex, so a re-palette reaches
 /// it (#240).
-use crate::theme::defaults::STRIP_BODY as BODY_GREY;
 
 /// One track's row in the panel.
 ///
@@ -100,34 +99,40 @@ pub fn TrackRow(
     const INDENT_PX: f32 = 10.0;
     let indent = depth as f32 * INDENT_PX;
 
-    let theme = crate::theme::Theme::default();
+    let look = ::theme::current::use_look();
+    let theme = crate::theme::Theme::from(&*look);
+    let art = |c: ::theme::Color| crate::theme::Color::rgba(c.r, c.g, c.b, c.a);
+    // The track's colour as the look draws it (snapped to its palette
+    // when it says so), tinting the row; `tcp.tint` for a track with none.
     let tint = track
         .color
-        .map(|c| {
-            crate::art::dress::panel_tint(crate::theme::Color::rgb(
-                (c >> 16) as u8,
-                (c >> 8) as u8,
-                c as u8,
-            ))
-        })
-        .unwrap_or(theme.chrome.surface_raised);
+        .map(|c| crate::art::dress::panel_tint(art(look.track(Some(::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8))))))
+        .unwrap_or(art(look.tcp.ground));
     // The fields are the track colour, darkened — not a flat grey. Measured
     // against the tint in REAPER's own render: the input combo is 0.75 of
     // it (#752D3F against #9D3C55) and the FX slot 0.64 (#652637). The
     // effect is of a translucent panel over the colour, which is what makes
     // a REAPER row read as one surface rather than grey boxes on a tint.
-    let combo = tint.shade(-0.25).css();
-    let slot = tint.shade(-0.36).css();
+    let (combo_ground, slot_ground) = (tint.shade(-0.25), tint.shade(-0.36));
+    let (combo, slot) = (combo_ground.css(), slot_ground.css());
+    // Ink on a field: the look's brightest ink or its deepest surface,
+    // whichever reads better on it (a light pack's fields are light).
+    let ink_on = |ground: crate::theme::Color| {
+        let ground = ::theme::Color::rgba(ground.r, ground.g, ground.b, 255);
+        let (light, dark) = (look.chrome.text_bright, look.chrome.surface_deep);
+        if light.contrast(ground) >= dark.contrast(ground) { light } else { dark }
+    };
     // The name field is the exception: REAPER paints it the panel's own
     // #262626, flat, whatever the track's colour.
-    let field = BODY_GREY;
+    let field = look.tcp.column.css();
     let gutter = theme.chrome.hardware.shade(-0.40).css();
-    let rule = theme.chrome.hardware.shade(-0.72).css();
-    let index_ink = theme.chrome.hardware_mark.shade(0.1).css();
-    let name_ink = theme.chrome.hardware_mark.shade(0.62).css();
-    let combo_ink = theme.chrome.hardware_mark.shade(0.5).css();
-    let caret = theme.chrome.hardware_mark.shade(0.2).css();
-    let fx_ink = theme.chrome.hardware_mark.shade(-0.1).css();
+    let rule = look.tcp.rule.css();
+    let index_ink = look.tcp.index.css();
+    let name_ink = look.tcp.ink.css();
+    let edge = look.tcp.rail.css();
+    let combo_ink = ink_on(combo_ground).mix(look.chrome.text_dim, 0.25).css();
+    let caret = ink_on(combo_ground).mix(look.chrome.text_dim, 0.5).css();
+    let fx_ink = ink_on(slot_ground).mix(look.chrome.text_dim, 0.25).css();
 
     // Where the lanes button lands: above phase in the corner when the row
     // has room for both, tucked under solo when it only has room for one.
@@ -145,7 +150,7 @@ pub fn TrackRow(
     let lanes_shown = if row_h >= LANES_HIDE_H { "" } else { hide };
 
     let selection_ring = if selected {
-        format!("box-shadow: inset 0 0 0 2px {};", theme.chrome.accent.css())
+        format!("box-shadow: inset 0 0 0 2px {};", look.tcp.selected.css())
     } else {
         String::new()
     };
@@ -179,7 +184,7 @@ pub fn TrackRow(
             // into the panel rather than printed on it.
             div {
                 style: "position:absolute; left:0; top:0; width:{3.0 + indent}px; height:{row_h}px; \
-                        background:#323232;",
+                        background:{edge};",
             }
             div {
                 style: "position:absolute; left:{COLUMN_RULE_X + indent}px; top:0; \
@@ -423,7 +428,7 @@ pub fn EnvcpRow(
     #[props(default)]
     readout: String,
 ) -> Element {
-    let t = crate::theme::Theme::default();
+    let t = crate::theme::use_palette();
     // The envelope panel's own dark ground — a step below the track rows
     // it hangs from.
     let bg = t.chrome.hardware_edge.shade(0.05).css();

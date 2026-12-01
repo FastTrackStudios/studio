@@ -6,7 +6,8 @@
 //!
 //! 1. The defaults: `<data dir>/studio/Songs`, `<data dir>/studio/Setlists`,
 //!    `<data dir>/studio/Presets` (the user's presets),
-//!    `<data dir>/studio/Rooms` (the rooms, one file each) and
+//!    `<data dir>/studio/Rooms` (the rooms, one file each),
+//!    `<data dir>/studio/Themes` (theme packs a person adds, a folder each) and
 //!    `<data dir>/studio/Factory Presets` (the presets shipped, read only);
 //!    the device's settings in `<config dir>/studio/device.styx`
 //!    (the platform's data directory: `~/.local/share` on Linux,
@@ -20,6 +21,7 @@
 //!    setlists "~/Drive/Studio/Setlists"
 //!    presets "~/Drive/Studio/Presets"
 //!    rooms "~/Drive/Studio/Rooms"
+//!    themes "~/Drive/Studio/Themes"
 //!    factory_presets "/Applications/Studio.app/Contents/Resources/Presets"
 //!    device_settings "device.styx"
 //!    person "Cody Wright"
@@ -29,7 +31,7 @@
 //!    folder. Point them anywhere: a synced folder, a USB stick, a bare
 //!    directory. Studio only reads and writes files there.
 //! 3. The environment: `STUDIO_SONGS`, `STUDIO_SETLISTS`, `STUDIO_PRESETS`,
-//!    `STUDIO_ROOMS`,
+//!    `STUDIO_ROOMS`, `STUDIO_THEMES`,
 //!    `STUDIO_PERSON`.
 //!
 //! Where CLAP plug-ins are looked for ([`Config::plugin_folders`]) is
@@ -53,6 +55,7 @@ pub const ENV_SETLISTS: &str = "STUDIO_SETLISTS";
 pub const ENV_PERSON: &str = "STUDIO_PERSON";
 pub const ENV_PRESETS: &str = "STUDIO_PRESETS";
 pub const ENV_ROOMS: &str = "STUDIO_ROOMS";
+pub const ENV_THEMES: &str = "STUDIO_THEMES";
 pub const ENV_PLUGIN_FOLDERS: &str = "STUDIO_PLUGIN_FOLDERS";
 
 /// Where the songs and setlists are, and the local person's name.
@@ -66,6 +69,10 @@ pub struct Config {
     pub factory_presets: Option<PathBuf>,
     /// The rooms: one plain file a room (`room-files`).
     pub rooms: PathBuf,
+    /// Theme packs a person adds: a folder each (a `studio-<name>-theme`
+    /// checkout, or any folder with `themes/` and a `pack.styx`), chosen
+    /// by its name with the workspace's `set_theme`.
+    pub themes: PathBuf,
     /// This machine's own settings (key bindings, stop behaviour,
     /// render-ahead, the output): one file.
     pub device_settings: Option<PathBuf>,
@@ -118,6 +125,7 @@ pub fn load(
         setlists: data.as_ref().map(|dir| dir.join("Setlists")).unwrap_or_default(),
         presets: data.as_ref().map(|dir| dir.join("Presets")).unwrap_or_default(),
         rooms: data.as_ref().map(|dir| dir.join("Rooms")).unwrap_or_default(),
+        themes: data.as_ref().map(|dir| dir.join("Themes")).unwrap_or_default(),
         factory_presets: data.as_ref().map(|dir| dir.join("Factory Presets")),
         device_settings: platform.config_dir.as_ref().map(|dir| dir.join("studio").join("device.styx")),
         person: None,
@@ -161,6 +169,9 @@ pub fn load(
     }
     if let Some(rooms) = env(ENV_ROOMS) {
         config.rooms = expand(&rooms, &base, platform);
+    }
+    if let Some(themes) = env(ENV_THEMES) {
+        config.themes = expand(&themes, &base, platform);
     }
     if let Some(person) = env(ENV_PERSON).filter(|name| !name.trim().is_empty()) {
         config.person = Some(person);
@@ -266,6 +277,7 @@ fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) 
             "setlists" => config.setlists = expand(&value, &base, platform),
             "presets" => config.presets = expand(&value, &base, platform),
             "rooms" => config.rooms = expand(&value, &base, platform),
+            "themes" => config.themes = expand(&value, &base, platform),
             "factory_presets" => config.factory_presets = Some(expand(&value, &base, platform)),
             "device_settings" => config.device_settings = Some(expand(&value, &base, platform)),
             "person" => config.person = Some(value).filter(|name| !name.trim().is_empty()),
@@ -273,7 +285,7 @@ fn from_file(text: &str, file: &Path, platform: &Platform, config: &mut Config) 
             other => {
                 return Err(refused(
                     entry.key.span,
-                    format!("there's no setting called `{other}` (songs, setlists, presets, rooms, factory_presets, device_settings, person, plugin_folders)"),
+                    format!("there's no setting called `{other}` (songs, setlists, presets, rooms, themes, factory_presets, device_settings, person, plugin_folders)"),
                 ));
             }
         }

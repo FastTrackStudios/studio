@@ -193,12 +193,10 @@ fn pct_from_ratio(ratio: f64) -> i32 {
     }
 }
 
-/// `#RRGGBB` for a track color, or a neutral grey fallback.
-fn color_hex(color: Option<u32>) -> String {
-    color.map_or_else(
-        || "#52525b".to_string(),
-        |c| format!("#{:06x}", c & 0xFF_FF_FF),
-    )
+/// A track's colour as the look draws it, or the look's colour for a
+/// track with none (`track.none`).
+fn color_hex(look: &::theme::Look, color: Option<u32>) -> String {
+    look.track(color.map(|c| ::theme::Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8))).css()
 }
 
 // ── Submix tree ─────────────────────────────────────────────────────────────
@@ -480,7 +478,8 @@ fn MixGroup(
         let count = u32::try_from(leaves.len()).unwrap_or(1);
         leaves.iter().map(|t| t.volume).sum::<f64>() / f64::from(count)
     };
-    let accent = color_hex(leaves.iter().find_map(|t| t.color));
+    let look = ::theme::current::use_look();
+    let accent = color_hex(&look, leaves.iter().find_map(|t| t.color));
     let db_label = fader_db_label(avg_vol);
 
     // Snapshots captured by the group-control closures.
@@ -667,7 +666,8 @@ fn ChannelStrip(
 
     // The track's own REAPER color (0xRRGGBB) — the ONLY raw color allowed for
     // chrome; everything else is theme tokens.
-    let accent = color_hex(track.color);
+    let look = ::theme::current::use_look();
+    let accent = color_hex(&look, track.color);
 
     let db_label = fader_db_label(track.volume);
     let is_hovered = hovered.read().as_deref() == Some(guid.as_str());
@@ -700,7 +700,12 @@ fn ChannelStrip(
         let pct = pct_from_ratio(f64::from(l.clamp(0.0, 1.0)));
         (
             pct,
-            "background:linear-gradient(to top,#22c55e,#eab308 70%,#ef4444);".to_string(),
+            format!(
+                "background:linear-gradient(to top,{},{} 70%,{});",
+                look.meters.safe.css(),
+                look.meters.warn.css(),
+                look.meters.danger.css()
+            ),
         )
     } else {
         let pct = pct_from_ratio(track.volume.clamp(0.0, 1.0));

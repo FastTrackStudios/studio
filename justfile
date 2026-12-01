@@ -125,3 +125,11 @@ showcase-publish:
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q -p studio --features showcase --bin studio-showcase -- shot "Three people on one project" --out docs/showcase/gallery/studio/three-people-on-one-project.png
     just interactions --out docs/showcase/interactions
     du -sh docs/showcase
+
+# The theme packs kept in their own repositories (ableton, protools), at their pinned commits, into the themes folder
+themes into="":
+    scripts/themes.sh "{{into}}"
+
+# A theme pack's gallery, drawn by the views on the bench's song: the FTS pack's, or the pack in each folder given
+theme-gallery *packs="features/ui/themes/fts":
+    for pack in {{packs}}; do cargo run -p view-test --example gallery -- "$pack"; done

@@ -16,7 +16,6 @@
 //! thing to draw is a correct one-pixel border and fill, not a small
 //! picture of a mixer strip.
 
-use crate::theme::Theme;
 use dioxus::prelude::*;
 
 /// Props every art component takes: the box to fill, in source pixels.
@@ -36,7 +35,7 @@ pub struct ArtProps {
 /// and the art lives inside them.
 #[component]
 pub fn McpBg(props: ArtProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (w, h) = (props.width as f32, props.height as f32);
     // Inset by the marker gutter. At 4×4 this leaves exactly the 2×2 the
     // original fills.

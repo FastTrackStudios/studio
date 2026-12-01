@@ -151,18 +151,12 @@ pub(crate) struct Ink {
 /// track panel it does *not* — `track_mute_off` shows #494949 in both
 /// cells, identical. Assuming either way invents a state one of the two
 /// families does not have.
-pub(crate) fn ink(lit: Option<Color>, at: Interaction, sinks: bool, hover: f32) -> Ink {
-    ink_in(&Theme::default().chrome, lit, at, sinks, hover)
-}
-
-/// The same, against a palette the caller supplies.
 ///
-/// The components above are drawn for one theme and reach for
-/// `Theme::default()`; the canvas is drawn against whatever REAPER theme
+/// Against the palette the caller supplies (the window's look, through
+/// `use_palette`): the canvas is drawn against whatever REAPER theme
 /// the user actually opened, and taking the default there put the track
 /// panel's buttons in a grey the rest of the window had moved away from.
-/// So the palette became a parameter, and `ink` is the default-palette
-/// case of it rather than a second implementation.
+/// So the palette is a parameter.
 pub(crate) fn ink_in(
     c: &crate::theme::Chrome,
     lit: Option<Color>,
@@ -285,7 +279,8 @@ pub struct LabelButtonProps {
 /// offset shadow, which read as a bevel at 20px and as a badge at 300px.
 #[component]
 pub fn LabelButton(props: LabelButtonProps) -> Element {
-    let k = ink(props.lit, props.at, props.sinks, props.hover);
+    let t = crate::theme::use_palette();
+    let k = ink_in(&t.chrome, props.lit, props.at, props.sinks, props.hover);
     let (vw, vh) = props.art.source;
     let (body_y, body_h) = (vh * props.body.0, vh * props.body.1);
     // The radius was never the problem — the stroke was.
@@ -455,7 +450,7 @@ pub struct ToggleProps {
 
 #[component]
 pub fn MuteButton(props: ToggleProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     rsx! {
         LabelButton {
             label: "M",
@@ -516,7 +511,7 @@ pub struct SoloProps {
 
 #[component]
 pub fn SoloButton(props: SoloProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     // Defeat is a different thing from solo, not more of it, so it gets a
     // different hue rather than a brighter one.
     let lit = match props.state {
@@ -760,8 +755,8 @@ pub struct FxControlProps {
 /// knows it is an image.
 #[component]
 pub fn FxControl(props: FxControlProps) -> Element {
-    let t = Theme::default();
-    let k = ink(None, props.at, true, 0.35);
+    let t = crate::theme::use_palette();
+    let k = ink_in(&t.chrome, None, props.at, true, 0.35);
     let mut p = props.family.pill();
 
     // Widened by *redrawing*, never by scaling.
@@ -1177,7 +1172,7 @@ pub struct RecordArmProps {
 
 #[component]
 pub fn RecordArmButton(props: RecordArmProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let armed = matches!(
         props.state,
         RecordArm::On | RecordArm::NoRecord | RecordArm::AutoOn | RecordArm::AutoNoRecord
@@ -1532,8 +1527,8 @@ pub struct RoutingProps {
 
 #[component]
 pub fn RoutingButton(props: RoutingProps) -> Element {
-    let t = Theme::default();
-    let k = ink(None, props.at, true, 0.35);
+    let t = crate::theme::use_palette();
+    let k = ink_in(&t.chrome, None, props.at, true, 0.35);
     let (vw, vh) = props.art.source;
 
     // Three lanes, not two: the original stacks the track's own output,
@@ -1722,7 +1717,7 @@ pub struct MonitoringProps {
 /// same-colour slash-on-icon read as a scribble.
 #[component]
 pub fn InputMonitorIndicator(props: MonitoringProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.art.source;
     let mark = t.chrome.hardware_mark;
 
@@ -1883,7 +1878,7 @@ pub struct PanProps {
 /// disc — and it was light, because it derived from `hardware` unshaded.
 #[component]
 pub fn PanningKnob(props: PanProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = if props.large {
         (28.0f32, 29.0f32)
     } else {
@@ -2031,7 +2026,7 @@ pub struct FaderCapProps {
 /// supposed to stop happening.
 #[component]
 pub fn VolumeFaderCap(props: FaderCapProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = (27.0f32, 53.0f32);
 
     // Traced off `mcp_volthumb`, row by row down the centre column:
@@ -2343,7 +2338,7 @@ pub struct EnvelopeProps {
 /// so that offset is keyed off the letter rather than off the mode.
 #[component]
 pub fn EnvelopeButton(props: EnvelopeProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.cell;
     let letter = props.mode.letter();
     let lit = letter.is_some();
@@ -2443,7 +2438,7 @@ pub struct PhaseProps {
 /// blue plate shaded down is still blue and the source's is black.
 #[component]
 pub fn PhaseButton(props: PhaseProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.art.source;
 
     let plate = if props.inverted {
@@ -2745,7 +2740,7 @@ pub struct FxInProps {
 /// The input-FX button — "FX" on the track panel's usual scrim.
 #[component]
 pub fn FxInButton(props: FxInProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.cell;
     // #46b9fe is `accent` exactly. Empty is the same wash the rest of the
     // panel's disabled marks use.
@@ -2825,7 +2820,7 @@ pub struct FolderProps {
 /// second look.
 #[component]
 pub fn FolderButton(props: FolderProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.cell;
     let ink = match props.at {
         Interaction::Hover => 0.46,
@@ -2991,7 +2986,7 @@ pub struct TransportProps {
 /// *and* turns its ring white.
 #[component]
 pub fn TransportButton(props: TransportProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.cell;
     let repeat = props.glyph == TransportGlyph::Repeat;
     let h = t.chrome.hardware;
@@ -3489,7 +3484,7 @@ pub struct TransportPartProps {
 /// bevel had not been mistaken for its top.
 #[component]
 pub fn TransportPanel(props: TransportPartProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.cell;
     let h = t.chrome.hardware;
     let tb_plate = if props.at == Interaction::Hover {
@@ -3759,7 +3754,7 @@ pub struct SliderProps {
 /// that stretches gets stretched.
 #[component]
 pub fn PanelSlider(props: SliderProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.art.source;
     let h = t.chrome.hardware;
 
@@ -4115,7 +4110,7 @@ pub struct EnvcpPlateProps {
 /// of nothing and cell 2 of the same image is 350 pixels of `#2f2f2f`.
 #[component]
 pub fn EnvcpPlate(props: EnvcpPlateProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.cell;
     let mark = t.chrome.hardware_mark;
 
@@ -4236,7 +4231,7 @@ pub struct EnvcpOptionsProps {
 /// whatever is behind it instead of covering it.
 #[component]
 pub fn EnvcpOptionsButton(props: EnvcpOptionsProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.cell;
     // The source prints `#b7b7b7` at alpha 0.79 — *instead of* the scrim,
     // not on top of it. Painted over a fifth of black the same values
@@ -4344,7 +4339,7 @@ pub struct EnvcpArmProps {
 /// family a gradient appears at all.
 #[component]
 pub fn EnvcpArmButton(props: EnvcpArmProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.cell;
     let (cx, cy) = (vw * 0.5, vh * 0.5);
     let unit = vw.min(vh);
@@ -4431,7 +4426,7 @@ pub struct EnvcpBypassProps {
 /// colours they measure as rather than as one rule bent to fit both.
 #[component]
 pub fn EnvcpBypassButton(props: EnvcpBypassProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.cell;
     let hovered = props.at == Interaction::Hover;
 
@@ -4523,7 +4518,7 @@ pub struct MeterProps {
 /// unlit.
 #[component]
 pub fn Meter(props: MeterProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.cell;
     // The scale takes four-fifths of the block and the bars share the
     // rest, which is why REAPER's meters are as thin as they are: "-18-"
@@ -4704,7 +4699,7 @@ pub struct EnvcpPanelProps {
 /// left edge, so REAPER never shows the corner that would be square.
 #[component]
 pub fn EnvcpPanel(props: EnvcpPanelProps) -> Element {
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     let (vw, vh) = props.cell;
     let g = |v: f32| t.chrome.hardware.shade(v);
     let slab = g(-0.56); // #1c1c1c
@@ -4881,7 +4876,7 @@ pub const VOLUME_KNOB_SWEEP: f32 = 320.0;
 /// is the check that the sweep is right.
 #[component]
 pub fn VolumeKnob(props: VolumeKnobProps) -> Element {
-    let _t = Theme::default();
+    let t = crate::theme::use_palette();
     // 24, the height of the field it straddles. REAPER's knob fills that
     // band exactly — a knob two rows shorter than the box it sits on reads
     // as sunk into it rather than seated on its edge.
@@ -4923,7 +4918,7 @@ pub fn VolumeKnob(props: VolumeKnobProps) -> Element {
 
     let value = props.value.clamp(0.0, 1.0);
     let lit_to = start + sweep * value;
-    let ink = ink(None, props.at, true, 0.35);
+    let ink = ink_in(&t.chrome, None, props.at, true, 0.35);
 
     rsx! {
         svg {
@@ -5105,7 +5100,7 @@ pub struct FixedLanesProps {
 pub fn FixedLanesButton(props: FixedLanesProps) -> Element {
     let (vw, vh) = (20.0f32, 24.0f32);
     let (cx, r) = (vw * 0.475, 2.5f32);
-    let t = Theme::default();
+    let t = crate::theme::use_palette();
     // Hover and press lift the marks, as everything else here does.
     let lift = match props.at {
         Interaction::Normal => 0.0,
