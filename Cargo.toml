@@ -359,6 +359,9 @@ unison = { path = "features/dsp/pitch/unison" }
 unison-engine = { path = "features/dsp/pitch/unison-engine" }
 valverig-nam = { path = "features/instruments/neural-amps/valverig-nam" }
 video = { path = "foundation/video" }
+video-decoder = { path = "features/items/video/video-decoder" }
+video-decoder-conformance = { path = "features/items/video/video-decoder-conformance" }
+video-decoder-fake = { path = "features/items/video/video-decoder-fake" }
 video-device = { path = "features/engine/devices/video-device" }
 video-device-conformance = { path = "features/engine/devices/video-device-conformance" }
 video-edit-list = { path = "features/items/video/video-edit-list" }

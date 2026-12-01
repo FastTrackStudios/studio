@@ -1,0 +1,17 @@
+[package]
+name = "video-decoder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The video decoder contract: what a video file is (probe) and its frames into frames of the pool, on a reader thread, never the audio or graph thread"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+video.workspace = true
+video-item.workspace = true
+media.workspace = true
+serde.workspace = true
+thiserror.workspace = true

@@ -18792,6 +18792,39 @@ name = "video"
 version = "0.1.0"
 dependencies = [
  "processor",
+ "schemars",
+ "serde",
+]
+
+[[package]]
+name = "video-decoder"
+version = "0.1.0"
+dependencies = [
+ "media",
+ "serde",
+ "thiserror 2.0.21",
+ "video",
+ "video-item",
+]
+
+[[package]]
+name = "video-decoder-conformance"
+version = "0.1.0"
+dependencies = [
+ "media",
+ "video",
+ "video-decoder",
+]
+
+[[package]]
+name = "video-decoder-fake"
+version = "0.1.0"
+dependencies = [
+ "media",
+ "video",
+ "video-decoder",
+ "video-decoder-conformance",
+ "video-item",
 ]
 
 [[package]]
@@ -18801,6 +18834,7 @@ dependencies = [
  "schemars",
  "serde",
  "thiserror 2.0.21",
+ "video",
 ]
 
 [[package]]
@@ -18817,6 +18851,7 @@ dependencies = [
  "item",
  "media",
  "track",
+ "video",
  "video-device",
  "video-item",
 ]
@@ -18833,6 +18868,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "track",
+ "video",
  "video-device",
 ]
 

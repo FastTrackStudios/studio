@@ -23,7 +23,7 @@ use std::fmt::Write as _;
 use item::{Item, ItemId};
 use media::MediaId;
 use track::TrackId;
-use video_device::{FrameRate, ON_A_FRAME, floor, round};
+use video::{FrameRate, ON_A_FRAME, floor, round};
 use video_item::{FadeTo, VideoItem, timing::showing_at};
 
 /// One clip of the edit.

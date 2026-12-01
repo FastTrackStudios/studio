@@ -15,3 +15,4 @@ track.workspace = true
 media.workspace = true
 video-item.workspace = true
 video-device.workspace = true
+video.workspace = true

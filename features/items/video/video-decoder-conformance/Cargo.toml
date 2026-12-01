@@ -1,0 +1,15 @@
+[package]
+name = "video-decoder-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "What every video decoder promises: a clip probed, its frames in order, seeks and out-of-order reads, a missing clip refused"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+video-decoder.workspace = true
+video.workspace = true
+media.workspace = true

@@ -1,6 +1,6 @@
 use item::{Fade, Item, ItemId};
 use track::TrackId;
-use video_device::FrameRate;
+use video::FrameRate;
 use video_item::{FadeTo, VideoInfo, VideoItem};
 
 use super::*;
