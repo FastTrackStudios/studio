@@ -64,6 +64,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the fade-out handle of the item {item}", "[data-item][data-item-name={item}] [data-fade=out] @ 0.5,0.5"),
     ("the selected item {item}", "[data-item][data-item-name={item}][data-selected=true]"),
     ("the time selection", "[data-time-selection]"),
+    ("the {name} template in the template browser", "[data-template-browser] [data-template={name}]"),
     ("the tempo lane", "[data-song-band=tempo]"),
     ("the tempo of tempo point {n}", "[data-tempo-point={n}]"),
     ("the meter of tempo point {n}", "[data-signature={n}]"),

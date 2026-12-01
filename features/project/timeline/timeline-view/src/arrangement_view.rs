@@ -1388,6 +1388,8 @@ pub fn ArrangementView(
     let mut point_held = use_signal(|| None::<(automation::EnvelopeId, usize, EnvelopePress)>);
     // An envelope lane's foot held: whose, its height, and where it was grabbed.
     let mut lane_held = use_signal(|| None::<(automation::EnvelopeId, f32, f32)>);
+    // A template picked up from the browser, and where it was picked up.
+    let mut template_held = use_signal(|| None::<(&'static str, f64, f64)>);
     // Every edit goes one way: to `execute`, a refusal reported.
     let run = move |edit: Option<Edit>| {
         if let Some(edit) = edit
@@ -1584,6 +1586,7 @@ pub fn ArrangementView(
     let rule = look.ruler.rule.css();
     let bar_line = look.arrange.grid_bar.css();
     let header_ground = look.chrome.surface_bar.css();
+    let (header_ink, header_chip) = (look.chrome.text_dim.css(), look.chrome.control.css());
     let header_rule = look.chrome.border.css();
     let band_ground = look.ruler.region.css();
     let panel_ground = look.tcp.column.css();
@@ -1694,6 +1697,19 @@ pub fn ArrangementView(
             // following the window/dock afterwards.
             // A track panel knob let go: one edit, the mixer's drag rule.
             onmouseup: move |evt: MouseEvent| {
+                // A template let go over the arrangement (not where it was picked
+                // up): inserted at the bottom, one step.
+                if let Some((name, x, y)) = template_held() {
+                    template_held.set(None);
+                    let at = evt.client_coordinates();
+                    if (at.x - x).hypot(at.y - y) > 10.0 {
+                        match timeline_view_model::templates::group(name).map(|template| timeline_view_model::templates::insert(&project_for_reorder, &template)) {
+                            Some(Ok(edit)) => run(Some(edit)),
+                            Some(Err(why)) => tracing::info!(template = name, refused = %why, "a template wasn't inserted"),
+                            None => {}
+                        }
+                    }
+                }
                 if let Some((id, height, grab_y)) = lane_held() {
                     lane_held.set(None);
                     let dy = evt.client_coordinates().y as f32 - grab_y;
@@ -1750,6 +1766,25 @@ pub fn ArrangementView(
                         background:{header_ground}; \
                         border-bottom:1px solid {header_rule};",
                 div { style: "display:flex; align-items:center; gap:8px; padding:4px 0 4px 6px;",
+                    // The template browser: drag one onto the arrangement.
+                    div {
+                        "data-template-browser": "",
+                        style: "display:flex; align-items:center; gap:4px; font-size:10px; color:{header_ink};",
+                        "Templates"
+                        for name in timeline_view_model::templates::OFFERED {
+                            div {
+                                key: "{name}",
+                                "data-template": "{name}",
+                                style: "padding:2px 6px; border-radius:3px; background:{header_chip}; cursor:grab; white-space:nowrap;",
+                                onmousedown: move |evt: MouseEvent| {
+                                    evt.stop_propagation();
+                                    let at = evt.client_coordinates();
+                                    template_held.set(Some((name, at.x, at.y)));
+                                },
+                                "{name}"
+                            }
+                        }
+                    }
                     if !modes.is_empty() {
                         ModeDropdown {
                             modes: modes.clone(),

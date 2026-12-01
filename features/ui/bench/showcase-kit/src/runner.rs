@@ -163,6 +163,12 @@ impl Run {
     }
 }
 
+/// How many times the runner scrolls towards something cut off before it gives up.
+const SCROLLS_TO_FIND: usize = 8;
+
+/// Notches of the wheel a scroll towards it turns.
+const NOTCHES_A_SCROLL: f64 = 3.0;
+
 /// How many frames an instant step has to show what it did: this one and the next.
 const JUDGED_AFTER_FRAMES: u8 = 2;
 
@@ -414,7 +420,24 @@ fn begin(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, n
 fn start(window: &mut dyn Window, step: &Planned, report: usize, seconds: f64, now_ms: f64, active: &mut Vec<Active>, before: &[String; 3]) -> Outcome {
     window.screen().hold(modifiers(&step.hold));
     let size = window.screen().size();
+    // What a step names, found; scrolled into view first when it's there
+    // but cut off, as a person would: the wheel over what it's in, towards
+    // it, a few notches at a time.
     let find = |window: &mut dyn Window, phrase: &str| -> Result<At, Failure> {
+        for _ in 0..SCROLLS_TO_FIND {
+            let tree = window.screen().tree();
+            let found = window.vocabulary().point(phrase, &tree, size);
+            match found {
+                Err(Missing::NotShown { .. }) => {
+                    let Some((target, around)) = window.vocabulary().hidden(phrase, &tree, size) else { return found.map_err(Failure::Missing) };
+                    let (x, y, w, h) = around.shown;
+                    let middle = (x + w / 2.0, y + h / 2.0);
+                    let below = target.rect.1 + target.rect.3 / 2.0 > middle.1;
+                    window.screen().wheel(middle, if below { NOTCHES_A_SCROLL } else { -NOTCHES_A_SCROLL }, now_ms);
+                }
+                other => return other.map_err(Failure::Missing),
+            }
+        }
         let tree = window.screen().tree();
         window.vocabulary().point(phrase, &tree, size).map_err(Failure::Missing)
     };

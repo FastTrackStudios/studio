@@ -11,9 +11,9 @@ steps (
     {at 0.2, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 1, \"name\": \"Track 1\"}}"}
     {at 0.5, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 2, \"name\": \"Track 2\"}}"}
     {at 0.8, group tracks, does double_click, on "the empty track panel", says "a new track", or_action track.add_track, or_args "{\"track\": {\"id\": 3, \"name\": \"Track 3\"}}"}
-    {at 1.1, group tracks, does double_click, on "the name of track Track 1", says "rename to Drums", quiet true}
-    {at 1.15, group tracks, does type, text "Drums", lasts 0.15, says "type Drums", quiet true}
-    {at 1.35, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 1, \"name\": \"Drums\"}"}
+    {at 1.1, group tracks, does double_click, on "the name of track Track 1", says "rename to Guitar", quiet true}
+    {at 1.15, group tracks, does type, text "Guitar", lasts 0.15, says "type Guitar", quiet true}
+    {at 1.35, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 1, \"name\": \"Guitar\"}"}
     {at 1.4, group tracks, does double_click, on "the name of track Track 2", says "rename to Bass", quiet true}
     {at 1.45, group tracks, does type, text "Bass", lasts 0.15, says "type Bass", quiet true}
     {at 1.65, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 2, \"name\": \"Bass\"}"}
@@ -22,11 +22,11 @@ steps (
     {at 1.95, group tracks, does key, key Enter, says "Enter", or_action track.rename_track, or_args "{\"id\": 3, \"name\": \"Keys\"}"}
 
     // Mute and solo, on and off; volume and pan dragged on the track panel.
-    {at 2.1, group mute-solo, does click, on "the mute button of track Drums", or_action mixer.set_mute, or_args "{\"id\": 1, \"muted\": true}"}
-    {at 2.4, group mute-solo, does click, on "the mute button of track Drums", or_action mixer.set_mute, or_args "{\"id\": 1, \"muted\": false}"}
+    {at 2.1, group mute-solo, does click, on "the mute button of track Guitar", or_action mixer.set_mute, or_args "{\"id\": 1, \"muted\": true}"}
+    {at 2.4, group mute-solo, does click, on "the mute button of track Guitar", or_action mixer.set_mute, or_args "{\"id\": 1, \"muted\": false}"}
     {at 2.7, group mute-solo, does click, on "the solo button of track Bass", or_action mixer.set_solo, or_args "{\"id\": 2, \"soloed\": true}"}
     {at 3.0, group mute-solo, does click, on "the solo button of track Bass", or_action mixer.set_solo, or_args "{\"id\": 2, \"soloed\": false}"}
-    {at 3.3, group volume-pan, does drag, on "the volume knob of track Drums", by "0 -30", says "volume up on the track panel", or_action mixer.set_volume, or_args "{\"id\": 1, \"gain\": 1.4}"}
+    {at 3.3, group volume-pan, does drag, on "the volume knob of track Guitar", by "0 -30", says "volume up on the track panel", or_action mixer.set_volume, or_args "{\"id\": 1, \"gain\": 1.4}"}
     {at 3.8, group volume-pan, does drag, on "the pan knob of track Keys", by "0 -20", says "pan right on the track panel", or_action mixer.set_pan, or_args "{\"id\": 3, \"pan\": 0.4}"}
 
     // Tempo, time signatures, key and chords, before recording.
@@ -60,10 +60,11 @@ steps (
     {at 7.9, group audio, does key, key "r", says "stop (r)"}
 
     // Drums: the template, four takes looped onto lanes, hits, comp, edits.
-    {at 8.1, group drums, does drag, on "the drums template in the template browser", to "the empty track panel", says "import the drums template"}
+    {at 8.1, group drums, does drag, on "the Drums template in the template browser", to "the empty track panel", lasts 0.3, says "import the drums template"}
     {at 8.4, group drums, does drag, on "the ruler at bar 1", to "the ruler at bar 2", lasts 0.3, says "select bar 1"}
     {at 8.8, group drums, does key, key "c", says "repeat on (c)"}
-    {at 8.95, group drums, does click, on "the record arm of track Drums", says "arm the drums"}
+    {at 8.92, group drums, does click, on "the record arm of track Kick", says "arm the kick"}
+    {at 8.96, group drums, does click, on "the record arm of track Snare", says "arm the snare"}
     {at 9.0, group drums, does click, on "the record arm of track Bass", says "disarm the bass"}
     {at 9.15, group drums, does key, key "r", says "record four passes, a take each (fast)"}
     {at 11.4, group drums, does key, key "r", says "stop"}

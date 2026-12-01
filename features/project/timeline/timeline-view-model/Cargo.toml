@@ -10,6 +10,9 @@ description = "What the arrangement draws, as rows built from the project and th
 kind = "library"
 
 [dependencies]
+# The template browser: the golden template's groups, inserted.
+golden-template.workspace = true
+track-template.workspace = true
 # A MIDI item's notes, drawn in its box.
 midi-item.workspace = true
 # An envelope point (the curve contract).

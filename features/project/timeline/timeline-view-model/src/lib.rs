@@ -41,6 +41,7 @@ pub mod drag;
 pub mod envelope;
 pub mod gesture;
 pub mod song_lanes;
+pub mod templates;
 pub mod waveform;
 
 /// A time on the timeline, in seconds: old `daw_proto`'s position type,

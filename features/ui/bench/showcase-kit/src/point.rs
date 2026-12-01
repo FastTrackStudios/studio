@@ -145,6 +145,27 @@ impl Vocabulary {
         find_in(tree, selector, size).ok_or_else(|| Missing::NotShown { phrase: phrase.trim().to_owned(), looked_for: selector.to_owned() })
     }
 
+    /// Where `phrase`'s element is, shown or not, and the nearest element
+    /// around it that is shown (what to scroll it into view over): none
+    /// when nothing in the window is it.
+    pub fn hidden<'t>(&self, phrase: &str, tree: &'t Tree, size: (u32, u32)) -> Option<(&'t Element, &'t Element)> {
+        let (find, _) = self.meaning(phrase).ok()?;
+        let (selector, _) = split_at_fraction(&find);
+        let at = find_matching(tree, selector, None)?;
+        let target = &tree.elements[at];
+        let shown = |e: &Element| e.shown.2 > 1.0 && e.shown.3 > 1.0 && e.shown.0 < size.0 as f32 && e.shown.1 < size.1 as f32;
+        // Its ancestors: before it, each shallower than the last found.
+        let mut depth = target.depth;
+        let around = tree.elements[..at].iter().rev().filter(|e| {
+            let ancestor = e.depth < depth;
+            if ancestor {
+                depth = e.depth;
+            }
+            ancestor
+        }).find(|e| shown(e))?;
+        Some((target, around))
+    }
+
     /// How many elements on screen `phrase` names (its first step's matches
     /// that are drawn; a selector of one step only).
     pub fn count(&self, phrase: &str, tree: &Tree, size: (u32, u32)) -> Result<usize, Missing> {
@@ -197,11 +218,18 @@ fn split_at_fraction(find: &str) -> (&str, (f32, f32)) {
 
 /// The first element matching `selector` that is drawn inside the window.
 pub fn find_in<'t>(tree: &'t Tree, selector: &str, size: (u32, u32)) -> Option<&'t Element> {
+    find_matching(tree, selector, Some(size)).map(|at| &tree.elements[at])
+}
+
+/// Where in `tree` the first element matching `selector` is: drawn inside
+/// a window `size` big, or (none) anywhere.
+fn find_matching(tree: &Tree, selector: &str, size: Option<(u32, u32)>) -> Option<usize> {
     let steps: Vec<Vec<(String, Option<String>)>> = selector.split(' ').filter(|s| !s.is_empty()).map(compound).collect();
     if steps.is_empty() {
         return None;
     }
     let shown = |e: &Element| {
+        let Some(size) = size else { return true };
         let (x, y, w, h) = e.shown;
         w > 0.0 && h > 0.0 && x < size.0 as f32 && y < size.1 as f32 && x + w > 0.0 && y + h > 0.0
     };
@@ -216,7 +244,7 @@ pub fn find_in<'t>(tree: &'t Tree, selector: &str, size: (u32, u32)) -> Option<&
                 if matches(e, step) {
                     if last {
                         if shown(e) {
-                            return Some(e);
+                            return Some(i);
                         }
                     } else {
                         next.push((i + 1, end_of(tree, i)));

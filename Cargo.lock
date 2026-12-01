@@ -17538,6 +17538,7 @@ dependencies = [
  "comping",
  "curve",
  "fx-chain",
+ "golden-template",
  "item",
  "marker",
  "media",
@@ -17552,6 +17553,7 @@ dependencies = [
  "time 0.1.0",
  "timeline",
  "track",
+ "track-template",
  "transport",
 ]
 
