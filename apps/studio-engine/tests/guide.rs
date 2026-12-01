@@ -1,0 +1,187 @@
+//! The guide, measured: generated for a song and rendered, its click lands
+//! on the frames worked out by hand through a tempo and meter change
+//! (120 bpm in 4/4, then 90 in 6/8), its count where old Studio's rule puts
+//! it, its cues on their notes; and a prepared song with its guide muted
+//! renders what it renders with no guide at all, sample for sample (what
+//! the references' prepared set compares).
+
+use std::path::Path;
+
+use audio_item::AudioItem;
+use item::ItemId;
+use marker::{MarkId, MarkerAction, Region};
+use midi_conventions::{Cue, Role};
+use mixer::{MixerAction, StripId};
+use project::{Project as _, ProjectAction};
+use studio_engine::{Config, Engine, Output};
+use tempo_map::{TempoAction, TempoPoint, TimeSignature};
+use time::Seconds;
+use track::{Track, TrackAction, TrackId};
+
+const RATE: u32 = 48_000;
+
+fn offline() -> Engine {
+    studio_engine::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .expect("the offline output always opens")
+}
+
+/// A song of two sections: Verse 0-4 s at 120 bpm in 4/4, Chorus 4-8 s at
+/// 90 in 6/8; its guide generated.
+fn song() -> Engine {
+    let engine = offline();
+    let mut change = TempoPoint::new(4.0, 90.0);
+    change.signature = Some(TimeSignature::new(6, 8));
+    let mut actions = vec![ProjectAction::Tempo(TempoAction::ReplaceTempoMap {
+        bpm: 120.0,
+        signature: TimeSignature::COMMON,
+        points: vec![change],
+    })];
+    for (id, start, end, name) in [(1, 0.0, 4.0, "Verse"), (2, 4.0, 8.0, "Chorus")] {
+        actions.push(ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(id), start, end, name) }));
+    }
+    engine.project.execute_all(actions).unwrap();
+    assert!(engine.regenerate_guide().unwrap() > 0, "the guide made");
+    engine
+}
+
+/// The guide's track called `name` (not the Guide folder).
+fn track(engine: &Engine, name: &str) -> TrackId {
+    engine.project.state().tracks.all().iter().find(|t| t.name == name && t.parent.is_some()).unwrap_or_else(|| panic!("no {name}")).id
+}
+
+/// The song rendered with only `heard` of the guide's tracks heard; its
+/// left channel.
+fn heard(engine: &Engine, heard: &str) -> Vec<f32> {
+    let mutes = ["Click", "Count", "Guide"]
+        .into_iter()
+        .map(|name| ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(track(engine, name)), muted: name != heard }))
+        .collect();
+    engine.project.execute_all(mutes).unwrap();
+    left(engine)
+}
+
+fn left(engine: &Engine) -> Vec<f32> {
+    let (wav, _) = engine.render_song_wav().unwrap();
+    let reader = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap();
+    reader.into_samples::<f32>().step_by(2).map(Result::unwrap).collect()
+}
+
+/// Every sound starts on a frame of `onsets` (a sine from zero: silent on
+/// its first frame, sounding on its next), lasts at most `longest` frames,
+/// and nothing else sounds.
+fn sounds_only_from(samples: &[f32], onsets: &[usize], longest: usize) {
+    for &at in onsets {
+        assert_eq!(samples[at], 0.0, "silent on its first frame, {at}");
+        assert!(at == 0 || samples[at - 1] == 0.0, "nothing just before {at}");
+        assert_ne!(samples[at + 1], 0.0, "sounding from {}", at + 1);
+    }
+    let held = |n: usize| onsets.iter().any(|&at| n > at && n < at + longest);
+    let stray: Vec<usize> = (0..samples.len()).filter(|&n| samples[n] != 0.0 && !held(n)).take(5).collect();
+    assert!(stray.is_empty(), "sound where no note is: {stray:?}");
+}
+
+#[test]
+fn the_click_lands_on_the_frames_worked_out_by_hand_through_a_tempo_and_meter_change() {
+    let engine = song();
+    let samples = heard(&engine, "Click");
+    assert_eq!(samples.len(), 8 * RATE as usize, "the song's 8 s");
+    // 120 in 4/4: a beat every 24,000 frames to 4 s. Then 90 in 6/8: an
+    // eighth (the meter's beat) every 16,000 frames from 192,000 to 8 s.
+    let mut onsets: Vec<usize> = (0..8).map(|k| k * 24_000).collect();
+    onsets.extend((0..12).map(|k| 192_000 + k * 16_000));
+    // The accent (35 ms) is the longest click: 1,680 frames.
+    sounds_only_from(&samples, &onsets, 1_680);
+    // The accent on each bar's first: 0 and 96,000, then 192,000 and 288,000.
+    let state = engine.project.state();
+    let click = state.items.on(track(&engine, "Click")).next().unwrap();
+    let accents: Vec<f64> = midi_item::MidiItem::of(click)
+        .unwrap()
+        .notes
+        .values()
+        .filter(|n| n.pitch == midi_conventions::click::ACCENT)
+        .map(|n| state.tempo.seconds_at(time::Beats(n.start as f64 / 960.0)).0)
+        .collect();
+    assert_eq!(accents, [0.0, 2.0, 4.0, 6.0]);
+}
+
+#[test]
+fn the_count_sounds_where_old_studios_rule_puts_it() {
+    let engine = song();
+    let samples = heard(&engine, "Count");
+    // Old Studio counts at the song's tempo where it starts (120 in 4/4: a
+    // bar is 2 s): into the chorus from 2 s ("1" under its cue, silent;
+    // 2 3 4 at 2.5, 3 and 3.5 s), and out over the last two bars from 4 s
+    // ("1" under "Ending", silent; "2" at 5 s; then 1 2 3 4 from 6 s).
+    let onsets: Vec<usize> = [2.5, 3.0, 3.5, 5.0, 6.0, 6.5, 7.0, 7.5].iter().map(|s: &f64| (s * f64::from(RATE)) as usize).collect();
+    sounds_only_from(&samples, &onsets, 2_640);
+}
+
+#[test]
+fn the_cues_are_a_bar_before_each_section_and_the_ending_two_before_the_end() {
+    let engine = song();
+    let state = engine.project.state();
+    let cues = state.items.on(track(&engine, "Guide")).next().unwrap();
+    assert_eq!(Role::of(&cues.data), Some(Role::Guide));
+    let mut at: Vec<(f64, u8)> = midi_item::MidiItem::of(cues)
+        .unwrap()
+        .notes
+        .values()
+        .map(|n| (state.tempo.seconds_at(time::Beats(n.start as f64 / 960.0)).0, n.pitch))
+        .collect();
+    at.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(at, [(0.0, Cue::Verse.note()), (2.0, Cue::Chorus.note()), (4.0, Cue::Ending.note())]);
+    // Old Studio's synthesized kit speaks no cue: the Guide track is silent.
+    assert!(heard(&engine, "Guide").iter().all(|s| *s == 0.0));
+    let _ = Seconds(0.0);
+}
+
+/// A song with a bass line on a track of its own, its sections marked.
+fn a_bass_song(dir: &Path) -> Engine {
+    let engine = offline();
+    let path = dir.join("bass.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    for n in 0..8 * RATE {
+        writer.write_sample(((std::f64::consts::TAU * 110.0 * f64::from(n) / f64::from(RATE)).sin() * 0.3) as f32).unwrap();
+    }
+    writer.finalize().unwrap();
+    let mut actions: Vec<ProjectAction> = vec![
+        TrackAction::AddTrack { track: Track::new(TrackId(1), "Bass") }.into(),
+        item::ItemAction::AddItem { item: AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 8.0) }.into(),
+    ];
+    for (id, start, end, name) in [(1, 0.0, 4.0, "Verse 1"), (2, 4.0, 8.0, "Chorus 1")] {
+        actions.push(ProjectAction::Marker(MarkerAction::AddRegion { region: Region::new(MarkId(id), start, end, name) }));
+    }
+    engine.project.execute_all(actions).unwrap();
+    engine
+}
+
+#[test]
+fn prepared_with_its_guide_muted_a_song_renders_as_with_no_guide_at_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = a_bass_song(dir.path());
+    engine.prepare().unwrap();
+    assert!(engine.prepare().unwrap().actions == 0, "prepared again: nothing");
+    let with_guide = left(&engine);
+    assert_eq!(engine.mute_guide(true).unwrap(), 4, "Click, Shaker, Count, Guide");
+    let muted = left(&engine);
+    assert_ne!(with_guide, muted, "the guide is heard when it isn't muted");
+    // The guide's tracks and folder taken away altogether.
+    let state = engine.project.state();
+    let folder = state.tracks.all().iter().find(|t| t.name == "Guide" && t.parent.is_none()).unwrap().id;
+    let mut gone: Vec<ProjectAction> =
+        state.tracks.all().iter().filter(|t| t.parent == Some(folder)).map(|t| TrackAction::RemoveTrack { id: t.id }.into()).collect();
+    gone.push(TrackAction::RemoveTrack { id: folder }.into());
+    // And the bus the Guide folder came with (the song had no click of its
+    // own, so without the guide there'd be no Guide folder to file).
+    if let Some(bus) = state.tracks.all().iter().find(|t| t.name == "CLICK + GUIDE BUS") {
+        gone.push(TrackAction::RemoveTrack { id: bus.id }.into());
+    }
+    engine.project.execute_all(gone).unwrap();
+    let without = left(&engine);
+    assert!(muted == without, "muted, the guide changes nothing: sample for sample");
+}
