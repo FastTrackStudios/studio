@@ -76,6 +76,10 @@ delay = { path = "features/dsp/delay/delay" }
 delay-dsp = { path = "features/dsp/delay/delay-dsp" }
 delay-engine = { path = "features/dsp/delay/delay-engine" }
 delay-view = { path = "features/dsp/delay/delay-view" }
+device-settings = { path = "features/engine/device-settings/device-settings" }
+device-settings-conformance = { path = "features/engine/device-settings/device-settings-conformance" }
+device-settings-fake = { path = "features/engine/device-settings/device-settings-fake" }
+device-settings-file = { path = "features/engine/device-settings/device-settings-file" }
 dmx = { path = "foundation/dmx" }
 dmx-artnet = { path = "features/lighting/dmx-out/dmx-artnet" }
 dmx-encode = { path = "features/lighting/dmx-out/dmx-encode" }

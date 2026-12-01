@@ -1,0 +1,28 @@
+[package]
+name = "device-settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "This device's settings (key bindings, stop behaviour, render-ahead, the output): neither the song's nor a window's, kept per machine"
+
+[package.metadata.style]
+kind = "contract"
+
+[features]
+# `FakeDeviceSettingsStore`, for other crates' tests.
+fake = ["architect/fake"]
+
+[dependencies]
+architect.workspace = true
+serde.workspace = true
+schemars.workspace = true
+# The groups' own values and actions.
+key-bindings.workspace = true
+transport.workspace = true
+render-ahead.workspace = true
+audio-device.workspace = true
+
+[dev-dependencies]
+architect = { workspace = true, features = ["fake"] }
+action-call.workspace = true

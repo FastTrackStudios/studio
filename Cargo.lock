@@ -3568,6 +3568,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-settings"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "architect",
+ "audio-device",
+ "key-bindings",
+ "render-ahead",
+ "schemars",
+ "serde",
+ "transport",
+]
+
+[[package]]
+name = "device-settings-conformance"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "audio-device",
+ "device-settings",
+ "key-bindings",
+ "render-ahead",
+ "transport",
+]
+
+[[package]]
+name = "device-settings-fake"
+version = "0.1.0"
+dependencies = [
+ "device-settings",
+ "device-settings-conformance",
+ "key-bindings",
+]
+
+[[package]]
+name = "device-settings-file"
+version = "0.1.0"
+dependencies = [
+ "device-settings",
+ "device-settings-conformance",
+ "key-bindings",
+ "render-ahead",
+ "serde",
+ "session-text",
+ "styx-tree",
+ "tempfile",
+ "transport",
+]
+
+[[package]]
 name = "diff"
 version = "0.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
