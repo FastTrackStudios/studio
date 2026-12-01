@@ -22,7 +22,7 @@ use routing::{Channels, Destination, MidiRoute, Send, Tap};
 use tempo_map::{TempoPoint, TempoShape, TimeSignature};
 use track::Track;
 
-use crate::{VERSION, words::Word};
+use crate::{VERSION, mirror, words::Word};
 
 /// One `{field value, …}` line being built.
 struct Line(Vec<String>);
@@ -145,8 +145,11 @@ pub fn chain(chain: Chain) -> String {
 }
 
 /// `@volume(3)`, `@parameter(1 3)`: what an envelope moves.
-pub fn target(target: &Target) -> String {
-    match target {
+pub fn target(address: &parameters::Address) -> String {
+    let Some(target) = Target::from_address(address) else {
+        return format!("@address{}", mirror::json(&mirror::form(address)));
+    };
+    match &target {
         Target::Volume(track) => format!("@volume({})", track.0),
         Target::VolumePreFx(track) => format!("@volume-pre-fx({})", track.0),
         Target::Pan(track) => format!("@pan({})", track.0),
@@ -789,6 +792,52 @@ fn envelope(envelope: &Envelope) -> String {
     line.done()
 }
 
+/// An edit group's own line: everything but its events and zones (their
+/// own lines), as its serde form (`mirror`).
+fn edit_group(group: &editing::EditGroup) -> String {
+    let mut form = mirror::form(group);
+    let fields = form.as_object_mut().expect("a group is an object");
+    fields.remove("events");
+    fields.remove("zones");
+    mirror::json(&form)
+}
+
+/// An event's or a zone's line: its serde form, with its group's id.
+fn in_group(group: editing::EditGroupId, value: &impl serde::Serialize) -> String {
+    let mut form = mirror::form(value);
+    form.as_object_mut()
+        .expect("an event or zone is an object")
+        .insert("group".into(), group.0.into());
+    mirror::json(&form)
+}
+
+/// A patched fixture's line: its serde form with the fixture's own fields
+/// (`chan`, `fixture_type`, `mode`, `name`) on the line itself.
+fn patched(patched: &patch::Patched) -> String {
+    let mut form = mirror::form(patched);
+    let fields = form.as_object_mut().expect("a patched fixture is an object");
+    if let Some(serde_json::Value::Object(fixture)) = fields.remove("fixture") {
+        fields.extend(fixture);
+    }
+    mirror::json(&form)
+}
+
+/// A value's serde form without `drop`'s fields, and without fields that
+/// are empty text (which read back as their default).
+fn mirrored_without(value: &impl serde::Serialize, drop: &[&str]) -> String {
+    let mut form = mirror::form(value);
+    let fields = form.as_object_mut().expect("an object");
+    fields.retain(|key, value| !drop.contains(&key.as_str()) && value.as_str() != Some(""));
+    mirror::json(&form)
+}
+
+/// A cue's line: its serde form, with its list's id.
+fn cue(list: show::CueListId, cue: &show::Cue) -> String {
+    let mut form = mirror::form(cue);
+    form.as_object_mut().expect("a cue is an object").insert("list".into(), list.0.into());
+    mirror::json(&form)
+}
+
 /// A `name (` … `)` list, one entry per line.
 fn list(out: &mut String, name: &str, lines: impl IntoIterator<Item = String>) {
     let lines: Vec<String> = lines.into_iter().collect();
@@ -823,6 +872,19 @@ pub fn to_text(project: &ProjectState) -> String {
         groups,
         snapshots,
         timebase,
+        editing,
+        fixtures,
+        patch,
+        show,
+        track_marks,
+        points_of_interest,
+        mix_variants,
+        comp_holds,
+        key,
+        chart,
+        levelers,
+        automation_items,
+        live_tracks,
     } = Parts::from(project.clone());
     let mut out = String::new();
     let _ = writeln!(out, "// A Studio session. Edit it and import it: what changed is applied as one undo step.");
@@ -854,10 +916,132 @@ pub fn to_text(project: &ProjectState) -> String {
     list(&mut out, "effects", fx.iter().flat_map(|chains| chains.slots.iter().map(|slot| effect(chains.chain, slot))));
     list(&mut out, "envelopes", envelopes.iter().map(envelope));
     list(&mut out, "groups", groups.all().map(|(id, slot)| group(id, slot)));
+    list(&mut out, "editing", editing.groups().iter().map(edit_group));
+    list(
+        &mut out,
+        "edit-events",
+        editing
+            .groups()
+            .iter()
+            .flat_map(|group| group.events.iter().map(|event| in_group(group.id, event))),
+    );
+    list(
+        &mut out,
+        "edit-zones",
+        editing
+            .groups()
+            .iter()
+            .flat_map(|group| group.zones.iter().map(|zone| in_group(group.id, zone))),
+    );
     list(
         &mut out,
         "mix-snapshots",
         snapshots.all().map(|(id, kept)| snapshot(id, kept, snapshots.head == Some(id))),
     );
+    list(&mut out, "fixture-types", fixtures.types().map(|t| mirror::json(&mirror::form(t))));
+    let _ = writeln!(out, "patch {}", mirrored_without(&patch, &["fixtures", "groups", "focus_points"]));
+    list(&mut out, "fixtures", patch.fixtures().map(patched));
+    list(&mut out, "fixture-groups", patch.groups().iter().map(|g| mirror::json(&mirror::form(g))));
+    list(&mut out, "focus-points", patch.focus_points().iter().map(|p| mirror::json(&mirror::form(p))));
+    let _ = writeln!(out, "show {}", mirrored_without(&show, &["lists"]));
+    list(&mut out, "cue-lists", show.lists.iter().map(|l| mirrored_without(l, &["cues"])));
+    list(&mut out, "cues", show.lists.iter().flat_map(|l| l.cues.iter().map(|c| cue(l.id, c))));
+    list(
+        &mut out,
+        "track-regions",
+        track_marks.tracks().flat_map(|(track, marks)| marks.regions.iter().map(move |r| on_track(track, r))),
+    );
+    list(
+        &mut out,
+        "track-markers",
+        track_marks.tracks().flat_map(|(track, marks)| marks.markers.iter().map(move |m| on_track(track, m))),
+    );
+    list(&mut out, "points-of-interest", points_of_interest.points().iter().map(|p| mirror::json(&mirror::exact_form(p))));
+    list(
+        &mut out,
+        "mix-variants",
+        mix_variants.all().map(|(id, group)| variant_group(id, group, mix_variants.active == Some(id))),
+    );
+    list(&mut out, "comp-holds", comp_holds.iter().map(|(group, holds)| with(mirror::exact_form(holds), "group", group.0)));
+    list(&mut out, "key-changes", key.changes().iter().map(|change| mirror::json(&mirror::exact_form(change))));
+    if let Some(text) = &chart.text {
+        let _ = writeln!(out, "chart {}", chart_text(text));
+    }
+    list(&mut out, "levelers", levelers.tracks().map(|(track, leveler)| on_track(track, leveler)));
+    list(&mut out, "automation-pools", automation_items.pools().iter().map(|p| mirror::json(&mirror::exact_form(p))));
+    list(&mut out, "automation-items", automation_items.items().iter().map(|i| mirror::json(&mirror::exact_form(i))));
+    let live: Vec<String> = live_tracks.tracks().map(|track| track.0.to_string()).collect();
+    let _ = writeln!(out, "live-tracks ({})", live.join(" "));
+    out
+}
+
+/// A value on a track, as a line: its form with its `track`.
+fn on_track<T: serde::Serialize + serde::de::DeserializeOwned + PartialEq>(track: track::TrackId, value: &T) -> String {
+    with(mirror::exact_form(value), "track", track.0)
+}
+
+/// A form with one more field (what the line hangs on), as a line.
+fn with(mut form: serde_json::Value, key: &str, id: u64) -> String {
+    form.as_object_mut().expect("an object").insert(key.into(), id.into());
+    mirror::json(&form)
+}
+
+/// A variant group's line: its id, whether it's the active group, and
+/// everything else but an audition in progress (put back on open, so never
+/// written).
+fn variant_group(id: mix_variants::VariantGroupId, group: &mix_variants::VariantGroup, active: bool) -> String {
+    let mut group = group.clone();
+    group.audition = None;
+    let mut form = mirror::exact_form(&group);
+    let fields = form.as_object_mut().expect("a group is an object");
+    fields.remove("audition");
+    fields.insert("id".into(), id.0.into());
+    if active {
+        fields.insert("active".into(), true.into());
+    }
+    mirror::json(&form)
+}
+
+/// The chart as a heredoc when it's lines (ending with a newline, as a
+/// heredoc's text does) and reads back exactly so, quoted otherwise.
+fn chart_text(text: &str) -> String {
+    let heredoc = format!("<<CHART\n{text}CHART");
+    let reads_back = |written: &str| {
+        let Ok(root) = styx_tree::parse(&format!("chart {written}\n")) else { return false };
+        let Some(styx_tree::Payload::Object(object)) = &root.payload else { return false };
+        object.entries.first().and_then(|entry| match &entry.value.payload {
+            Some(styx_tree::Payload::Scalar(scalar)) => Some(scalar.text == text),
+            _ => None,
+        }) == Some(true)
+    };
+    if text.ends_with('\n') && !text.lines().any(|line| line == "CHART") && reads_back(&heredoc) {
+        heredoc
+    } else {
+        quoted(text)
+    }
+}
+
+/// The project's effects as signal chains, as text: a flat chain (one
+/// plain layer) as the `effects` lines a session writes today, block by
+/// block; a chain with more (layers, modules, macros, routing, phases) as
+/// one `signal-chains` line, its serde form with its `owner`.
+pub fn chains_to_text(chains: &effect_chains::EffectChains) -> String {
+    let mut out = String::new();
+    let mut flat = Vec::new();
+    let mut layered = Vec::new();
+    for owned in chains.chains() {
+        match signal_fx_chain::slots_of(&owned.chain) {
+            Ok(slots) => flat.extend(slots.into_iter().map(|slot| effect(owned.owner, &slot))),
+            Err(_) => {
+                let mut form = mirror::exact_form(&owned.chain);
+                form.as_object_mut()
+                    .expect("a chain is an object")
+                    .insert("owner".into(), mirror::form(&owned.owner));
+                layered.push(mirror::json(&form));
+            }
+        }
+    }
+    list(&mut out, "effects", flat);
+    list(&mut out, "signal-chains", layered);
     out
 }

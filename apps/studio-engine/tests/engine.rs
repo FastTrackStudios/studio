@@ -150,3 +150,42 @@ fn a_midi_edit_runs_as_its_item_actions_in_one_step() {
     project(ProjectAction::History(HistoryAction::Undo));
     assert!(content(&engine).notes.is_empty(), "one undo takes the edit back");
 }
+
+#[test]
+fn lighting_runs_by_name_the_show_in_the_project_and_a_lighting_item_as_its_data() {
+    use item::ItemId;
+    use lighting_item::{Clip, ClipContent, ClipId, Lane, LaneId, LightingItem};
+    use project::{Project, ProjectAction};
+    use studio_engine::EngineAction;
+    use track::{Track, TrackAction, TrackId};
+    let engine = offline();
+    let run = |json: serde_json::Value| {
+        let body: action_call::Value = serde_json::from_value(json).expect("a body");
+        engine.run(actions::Request::from_value(body).expect("a request"))
+    };
+    assert_eq!(run(serde_json::json!({"action": "add_list", "list": 1, "name": "Song"})), Ok(None));
+    assert_eq!(engine.project.state().show.lists[0].name, "Song");
+    assert!(matches!(
+        run(serde_json::json!({"action": "renumber_cues", "list": 9})),
+        Err(actions::Refusal::Show(show::ShowError::NoSuchList { .. }))
+    ));
+    assert!(matches!(
+        run(serde_json::json!({"action": "remove_fixture", "chan": 1})),
+        Err(actions::Refusal::Patch(patch::PatchError::NoSuchFixture { chan: 1 }))
+    ));
+    engine
+        .execute(EngineAction::Project(ProjectAction::from(TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Lights"),
+        })))
+        .expect("a track");
+    let timeline = LightingItem {
+        lanes: vec![Lane::new(LaneId(1), "Wash")],
+        clips: [(ClipId(1), Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, ClipContent::Look { look: "warm".into() }))].into(),
+    };
+    let item = timeline.item(ItemId(1), TrackId(1), 0.0, 2.0);
+    engine.execute(EngineAction::Project(item::ItemAction::AddItem { item }.into())).expect("a lighting item");
+    let muted = serde_json::json!({"action": "edit_lighting", "id": 1, "edit": {"edit": "set_lane_muted", "lane": 1, "muted": true}});
+    assert_eq!(run(muted), Ok(None));
+    let data = engine.project.state().items.get(ItemId(1)).expect("the item").data.clone();
+    assert!(LightingItem::from_data(&data).expect("still lighting").lanes[0].muted);
+}

@@ -121,17 +121,18 @@ pub struct Recording {
     pub repeated: u64,
 }
 
-/// What can be done to a recording.
+/// What can be done to a recording. Named for video capture, so none is
+/// taken for the transport's (`stop`) or the record arm's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum RecordAction {
     /// Get ready to record from a source in one of its formats.
-    Arm { source: CaptureSourceId, format: CaptureFormat },
+    ArmVideoCapture { source: CaptureSourceId, format: CaptureFormat },
     /// Stop being ready.
-    Disarm,
+    DisarmVideoCapture,
     /// Start writing `file`, for an item on `track` from `started` seconds
     /// on the ruler, which is `started_audio` on the audio clock.
-    Start {
+    StartVideoCapture {
         file: MediaId,
         track: TrackId,
         started: f64,
@@ -139,9 +140,9 @@ pub enum RecordAction {
         alignment: ClockAlignment,
     },
     /// A newer measurement of the clocks.
-    Realign { alignment: ClockAlignment },
+    RealignVideoCapture { alignment: ClockAlignment },
     /// Stop writing; ready again.
-    Stop,
+    StopVideoCapture,
 }
 
 /// Why a recording action was refused.
@@ -166,10 +167,10 @@ impl RecordState {
     /// Where it is after `action`, or why that's refused.
     pub fn apply(&self, action: &RecordAction) -> Result<RecordState, RecordError> {
         Ok(match (self, action) {
-            (RecordState::Recording { .. }, RecordAction::Arm { .. } | RecordAction::Disarm | RecordAction::Start { .. }) => {
+            (RecordState::Recording { .. }, RecordAction::ArmVideoCapture { .. } | RecordAction::DisarmVideoCapture | RecordAction::StartVideoCapture { .. }) => {
                 return Err(RecordError::Recording);
             }
-            (_, RecordAction::Arm { source, format }) => {
+            (_, RecordAction::ArmVideoCapture { source, format }) => {
                 if !(format.rate.is_valid() && format.width > 0 && format.height > 0) {
                     return Err(RecordError::BadFormat);
                 }
@@ -178,10 +179,10 @@ impl RecordState {
                     format: *format,
                 }
             }
-            (_, RecordAction::Disarm) => RecordState::Idle,
+            (_, RecordAction::DisarmVideoCapture) => RecordState::Idle,
             (
                 RecordState::Armed { source, format },
-                RecordAction::Start {
+                RecordAction::StartVideoCapture {
                     file,
                     track,
                     started,
@@ -210,18 +211,18 @@ impl RecordState {
                     },
                 }
             }
-            (RecordState::Idle, RecordAction::Start { .. }) => return Err(RecordError::NotArmed),
-            (RecordState::Recording { recording }, RecordAction::Realign { alignment }) => RecordState::Recording {
+            (RecordState::Idle, RecordAction::StartVideoCapture { .. }) => return Err(RecordError::NotArmed),
+            (RecordState::Recording { recording }, RecordAction::RealignVideoCapture { alignment }) => RecordState::Recording {
                 recording: Recording {
                     alignment: *alignment,
                     ..recording.clone()
                 },
             },
-            (RecordState::Recording { recording }, RecordAction::Stop) => RecordState::Armed {
+            (RecordState::Recording { recording }, RecordAction::StopVideoCapture) => RecordState::Armed {
                 source: recording.source.clone(),
                 format: recording.format,
             },
-            (_, RecordAction::Realign { .. } | RecordAction::Stop) => return Err(RecordError::NotRecording),
+            (_, RecordAction::RealignVideoCapture { .. } | RecordAction::StopVideoCapture) => return Err(RecordError::NotRecording),
         })
     }
 }

@@ -26,6 +26,7 @@
 
 use std::collections::HashMap;
 
+use parameters::Address;
 use automation::{Envelope, Target};
 use item::ItemId;
 use marker::MarkId;
@@ -258,8 +259,9 @@ pub fn regions(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<Regio
 }
 
 /// What an envelope is called on its lane.
-pub fn envelope_name(project: &ProjectState, target: &Target) -> String {
-    match target {
+pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
+    let Some(target) = Target::from_address(address) else { return alloc_name(address) };
+    match &target {
         Target::Volume(_) | Target::MasterVolume => "Volume".to_owned(),
         Target::VolumePreFx(_) => "Volume (Pre-FX)".to_owned(),
         Target::Pan(_) | Target::MasterPan => "Pan".to_owned(),
@@ -285,8 +287,9 @@ pub fn envelope_name(project: &ProjectState, target: &Target) -> String {
 /// Where `value` sits in the lane, 0 at the bottom and 1 at the top: a
 /// volume on the fader's taper (as REAPER draws a volume envelope), any
 /// other over its range.
-pub fn lane_value(target: &Target, value: f64) -> f64 {
-    match target {
+pub fn lane_value(address: &Address, value: f64) -> f64 {
+    let Some(target) = Target::from_address(address) else { return value.clamp(0.0, 1.0) };
+    match &target {
         Target::Volume(_) | Target::VolumePreFx(_) | Target::SendVolume(_) | Target::ItemVolume(_) | Target::MasterVolume => {
             mixer_view_model::fader::position(value)
         }
@@ -315,12 +318,12 @@ pub fn envelope_preview(project: &ProjectState, envelope: &Envelope) -> Envelope
 pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLaneView>> {
     let mut lanes: HashMap<String, Vec<EnvelopeLaneView>> = HashMap::new();
     for envelope in project.automation.envelopes().iter().filter(|envelope| envelope.visible) {
-        let track = match &envelope.target {
-            Target::Parameter { slot, .. } => match project.fx.slot(*slot) {
+        let track = match Target::from_address(&envelope.target) {
+            Some(Target::Parameter { slot, .. }) => match project.fx.slot(slot) {
                 Some((fx_chain::Chain::Track(track) | fx_chain::Chain::Input(track), _)) => Some(track),
                 _ => None,
             },
-            target => target.track(),
+            _ => automation::track_of(&envelope.target),
         };
         let Some(track) = track else { continue };
         lanes.entry(mixer_view_model::guid_of(track.into())).or_default().push(EnvelopeLaneView {
@@ -420,3 +423,9 @@ pub fn mixer_refusal(refusal: Refusal) -> mixer_view_model::Refusal {
 
 #[cfg(test)]
 mod tests;
+
+/// A lane's name for a parameter no `Target` names: its holder and parameter.
+fn alloc_name(address: &Address) -> String {
+    format!("{:?} {:?}", address.holder, address.parameter)
+}
+

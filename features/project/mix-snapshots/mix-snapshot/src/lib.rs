@@ -520,11 +520,13 @@ impl MixSnapshots {
     }
 
     /// The snapshots from whatever a merged document holds: each id once,
-    /// the order fixed to hold exactly the snapshots there are.
+    /// each named, each name once (the first keeps it, as the actions
+    /// refuse a name taken or empty), the order fixed to hold exactly the
+    /// snapshots there are.
     pub fn from_parts(snapshots: impl IntoIterator<Item = (SnapshotId, Snapshot)>, head: Option<SnapshotId>) -> MixSnapshots {
         let mut out = MixSnapshots::default();
         for (id, snapshot) in snapshots {
-            if !out.snapshots.contains_key(&id) {
+            if !out.snapshots.contains_key(&id) && check_name(&snapshot.name).is_ok() && out.named(&snapshot.name).is_none() {
                 out.order.push(id);
                 out.snapshots.insert(id, snapshot);
             }

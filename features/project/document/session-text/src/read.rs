@@ -70,6 +70,13 @@ pub struct Read {
     pub groups: Vec<(GroupId, Group, Place)>,
     /// Each snapshot as written, and where.
     pub snapshots: Vec<(SnapshotId, Snapshot, Place)>,
+    /// Each edit group as written (its events and zones in it), and where;
+    /// where each of its events and zones is.
+    pub editing: Vec<(editing::EditGroup, Place)>,
+    pub edit_places: BTreeMap<(u64, String), Place>,
+    /// Where each fixture type (`type par`), fixture (`fixture 1`), fixture
+    /// group, focus point, cue list (`list 1`) and cue (`cue 1/5`) is.
+    pub lighting: BTreeMap<String, Place>,
     /// Where each owner's comping is.
     pub owners: BTreeMap<Owner, Place>,
     pub tempo: Place,
@@ -127,6 +134,11 @@ impl<'t> Reader<'t> {
 
     fn error(&self, span: Option<Span>, problem: Problem) -> TextError {
         let Place { line, column } = self.place(span);
+        TextError { line, column, problem }
+    }
+
+    /// A refusal at a place already found.
+    fn at(&self, Place { line, column }: Place, problem: Problem) -> TextError {
         TextError { line, column, problem }
     }
 
@@ -506,6 +518,67 @@ impl<'t> Reader<'t> {
             data.insert((*name).to_string(), value);
         }
         Ok(data)
+    }
+
+    /// A line written by the mirror, read as `T`, without the keys in
+    /// `besides` (the line's own, like `group`).
+    fn mirrored<T: serde::de::DeserializeOwned + serde::Serialize>(&self, value: &Value, what: &'static str, besides: &[&str]) -> Result<(T, Place)> {
+        let mut form = crate::mirror::to_json(value).map_err(|why| self.unread(value, what, why))?;
+        if let Some(fields) = form.as_object_mut() {
+            for key in besides {
+                fields.remove(*key);
+            }
+        }
+        self.mirrored_form(value, what, form)
+    }
+
+    /// A serde form read as `T`, refusing a key `T` doesn't have.
+    fn mirrored_form<T: serde::de::DeserializeOwned + serde::Serialize>(&self, value: &Value, what: &'static str, form: serde_json::Value) -> Result<(T, Place)> {
+        let read: T = crate::mirror::read(form.clone()).map_err(|why| self.unread(value, what, why))?;
+        if let Some(name) = crate::mirror::unknown_key(&form, &crate::mirror::form(&read)) {
+            return Err(self.error(value.span, Problem::UnknownField { name }));
+        }
+        Ok((read, self.place(value.span)))
+    }
+
+    fn unread(&self, line: &Value, what: &'static str, why: crate::mirror::Unread<'_>) -> TextError {
+        match why {
+            crate::mirror::Unread::Here(at, expected) => self.error(
+                at.span,
+                Problem::Expected {
+                    what: expected,
+                    found: shown(at),
+                },
+            ),
+            crate::mirror::Unread::Refused(why) => self.error(line.span, Problem::Invalid { what, why }),
+        }
+    }
+
+    /// The whole number a line's `key` field holds (a cue's `list`).
+    fn whole_of(&self, value: &Value, key: &'static str, what: &'static str) -> Result<u64> {
+        let mut fields = self.fields(value, what)?;
+        self.whole(self.required(&mut fields, key)?, what)
+    }
+
+    /// Record where a lighting thing is, refusing a second with its key.
+    fn place_lighting(&self, out: &mut Read, line: &Value, key: String, what: &'static str) -> Result<()> {
+        if out.lighting.insert(key, self.place(line.span)).is_some() {
+            return Err(self.error(
+                line.span,
+                Problem::NotKept {
+                    what,
+                    why: "another has its name or number",
+                },
+            ));
+        }
+        Ok(())
+    }
+
+    /// The `group` an event's or a zone's line names.
+    fn group_of(&self, value: &Value) -> Result<(u64, Place)> {
+        let mut fields = self.fields(value, "an event or zone of an edit group ({group 1, id …})")?;
+        let group = self.whole(self.required(&mut fields, "group")?, "an edit group's id")?;
+        Ok((group, self.place(value.span)))
     }
 
     /// `1` to `5` stars, or `down`.
@@ -1092,8 +1165,22 @@ impl<'t> Reader<'t> {
         Ok((chain, slot))
     }
 
-    fn target(&self, value: &Value) -> Result<Target> {
-        const WHAT: &str = "what an envelope moves (@volume(1), @send-pan(2), @parameter(slot index), @master-volume…)";
+    /// What an envelope moves: a tag for each kind of target, or any
+    /// parameter's address (`@address{holder {slot 7}, parameter "gain"}`).
+    fn target(&self, value: &Value) -> Result<parameters::Address> {
+        if let Some(tag) = &value.tag
+            && tag.name == "address"
+        {
+            let mut plain = value.clone();
+            plain.tag = None;
+            let form = crate::mirror::to_json(&plain).map_err(|why| self.unread(value, "address", why))?;
+            return Ok(self.mirrored_form::<parameters::Address>(value, "address", form)?.0);
+        }
+        Ok(self.target_named(value)?.address())
+    }
+
+    fn target_named(&self, value: &Value) -> Result<Target> {
+        const WHAT: &str = "what an envelope moves (@volume(1), @send-pan(2), @parameter(slot index), @master-volume, @address{…}…)";
         let (tag, payload) = self.tagged(value, WHAT)?;
         let one = || -> Result<u64> { self.whole(&self.args(value, payload, 1, WHAT)?[0], "an id") };
         let none = || -> Result<()> { self.args(value, payload, 0, WHAT).map(drop) };
@@ -1214,7 +1301,7 @@ fn comping_span(reader: &Reader<'_>, place: Place) -> Option<Span> {
 }
 
 /// The section names, in the order they're written.
-const SECTIONS: [&str; 19] = [
+const SECTIONS: [&str; 41] = [
     "version",
     "tempo",
     "tempo-changes",
@@ -1234,7 +1321,288 @@ const SECTIONS: [&str; 19] = [
     "envelopes",
     "groups",
     "mix-snapshots",
+    "editing",
+    "edit-events",
+    "edit-zones",
+    "fixture-types",
+    "patch",
+    "fixtures",
+    "fixture-groups",
+    "focus-points",
+    "show",
+    "cue-lists",
+    "cues",
+    "track-regions",
+    "track-markers",
+    "points-of-interest",
+    "mix-variants",
+    "comp-holds",
+    "key-changes",
+    "chart",
+    "levelers",
+    "automation-pools",
+    "automation-items",
+    "live-tracks",
 ];
+
+type Section<'t> = fn(&Reader<'t>, &mut Fields<'t>, &'static str) -> Result<Vec<Value>>;
+
+/// The fixture types, the patch and the show: each line its serde form
+/// (`mirror`), read through the contract's own types.
+fn read_lighting<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, list: Section<'t>) -> Result<()> {
+    let mut types = Vec::new();
+    for line in list(reader, root, "fixture-types")? {
+        let (fixture_type, _) = reader.mirrored::<fixture::FixtureType>(&line, "fixture type", &[])?;
+        reader.place_lighting(out, &line, format!("type {}", fixture::normalize(&fixture_type.name)), "fixture type")?;
+        types.push(fixture_type);
+    }
+    let (library, refused) = fixture::FixtureLibrary::from_types(types);
+    if let Some((name, why)) = refused.into_iter().next() {
+        let place = out.lighting.get(&format!("type {}", fixture::normalize(&name))).copied().unwrap_or_default();
+        return Err(reader.at(place, Problem::Refused { why: why.into() }));
+    }
+    out.parts.fixtures = library;
+    let mut venue = String::new();
+    if let Some(line) = root.take("patch") {
+        #[derive(serde::Deserialize, serde::Serialize)]
+        struct Own {
+            #[serde(default)]
+            venue: String,
+        }
+        venue = reader.mirrored::<Own>(line, "patch", &[])?.0.venue;
+    }
+    let mut fixtures = Vec::new();
+    for line in list(reader, root, "fixtures")? {
+        let mut form = crate::mirror::to_json(&line).map_err(|why| reader.unread(&line, "fixture", why))?;
+        if let Some(fields) = form.as_object_mut() {
+            let own: serde_json::Map<String, serde_json::Value> = ["chan", "fixture_type", "mode", "name"]
+                .into_iter()
+                .filter_map(|key| Some((key.to_owned(), fields.remove(key)?)))
+                .collect();
+            fields.insert("fixture".into(), serde_json::Value::Object(own));
+        }
+        let (patched, _) = reader.mirrored_form::<patch::Patched>(&line, "fixture", form)?;
+        reader.place_lighting(out, &line, format!("fixture {}", patched.fixture.chan), "fixture")?;
+        fixtures.push(patched);
+    }
+    let mut groups = Vec::new();
+    for line in list(reader, root, "fixture-groups")? {
+        let (group, _) = reader.mirrored::<patch::Group>(&line, "fixture group", &[])?;
+        reader.place_lighting(out, &line, format!("fixture group {}", group.name), "fixture group")?;
+        groups.push(group);
+    }
+    let mut points = Vec::new();
+    for line in list(reader, root, "focus-points")? {
+        let (point, _) = reader.mirrored::<patch::FocusPoint>(&line, "focus point", &[])?;
+        reader.place_lighting(out, &line, format!("focus point {}", point.name), "focus point")?;
+        points.push(point);
+    }
+    out.parts.patch = patch::Patch::from_parts(venue, fixtures, groups, points);
+    let mut show = show::ShowDocument::default();
+    if let Some(line) = root.take("show") {
+        show = reader.mirrored::<show::ShowDocument>(line, "show", &[])?.0;
+        if !show.lists.is_empty() {
+            return Err(reader.error(line.span, Problem::UnknownField { name: "lists".into() }));
+        }
+    }
+    for line in list(reader, root, "cue-lists")? {
+        let mut form = crate::mirror::to_json(&line).map_err(|why| reader.unread(&line, "cue list", why))?;
+        if let Some(fields) = form.as_object_mut() {
+            if fields.contains_key("cues") {
+                return Err(reader.error(line.span, Problem::UnknownField { name: "cues".into() }));
+            }
+            // Its cues are lines of their own.
+            fields.insert("cues".into(), serde_json::Value::Array(Vec::new()));
+        }
+        let (cue_list, _) = reader.mirrored_form::<show::CueList>(&line, "cue list", form)?;
+        reader.place_lighting(out, &line, format!("list {}", cue_list.id.0), "cue list")?;
+        show.lists.push(cue_list);
+    }
+    for line in list(reader, root, "cues")? {
+        let list_id = reader.whole_of(&line, "list", "a cue ({list 1, id …})")?;
+        let (cue, _) = reader.mirrored::<show::Cue>(&line, "cue", &["list"])?;
+        let Some(into) = show.lists.iter_mut().find(|l| l.id.0 == list_id) else {
+            return Err(reader.error(
+                line.span,
+                Problem::NotKept {
+                    what: "cue",
+                    why: "its cue list isn't there",
+                },
+            ));
+        };
+        if out.lighting.keys().any(|key| key.starts_with("cue ") && key.ends_with(&format!("/{}", cue.id.0))) {
+            return Err(reader.error(line.span, Problem::Repeated { what: "cue", id: cue.id.0 }));
+        }
+        out.lighting.insert(format!("cue {}/{}", list_id, cue.id.0), reader.place(line.span));
+        into.cues.push(cue);
+    }
+    // A cue the show wouldn't take is refused, with the show's reason.
+    let kept = show::ShowDocument::from_lists(show.name.clone(), show.profile.clone(), show.venue.clone(), show.lists.clone());
+    for list in &show.lists {
+        for cue in &list.cues {
+            if kept.cue(list.id, cue.id) != Some(cue) {
+                let place = out.lighting.get(&format!("cue {}/{}", list.id.0, cue.id.0)).copied().unwrap_or_default();
+                let why = show::ShowDocument::default()
+                    .apply(&show::ShowAction::AddList { list: list.id, name: String::new() })
+                    .and_then(|alone| {
+                        alone.apply(&show::ShowAction::AddCue {
+                            list: list.id,
+                            index: 0,
+                            cue: cue.clone(),
+                        })
+                    })
+                    .err()
+                    .unwrap_or(show::ShowError::CueTaken { cue: cue.id });
+                return Err(reader.at(place, Problem::Refused { why: why.into() }));
+            }
+        }
+    }
+    out.parts.show = kept;
+    Ok(())
+}
+
+/// A line's own number field (`track`, `group`): what it hangs on.
+fn hangs_on(reader: &Reader<'_>, line: &Value, key: &'static str, what: &'static str) -> Result<u64> {
+    reader.whole_of(line, key, what)
+}
+
+/// Track marks, points of interest, mix variants, comp holds, the key, the
+/// chart, levelers, automation items and render-live tracks: each line its
+/// serde form, read through the contract's own types; each place recorded
+/// for `kept`'s refusals.
+fn read_extras<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read, list: Section<'t>) -> Result<()> {
+    use std::collections::BTreeMap;
+    let mut marks: BTreeMap<track::TrackId, marker::OneTrack> = BTreeMap::new();
+    for line in list(reader, root, "track-regions")? {
+        let track = hangs_on(reader, &line, "track", "a track region ({track 1, id …})")?;
+        let (region, _) = reader.mirrored::<marker::TrackRegion>(&line, "track region", &["track"])?;
+        reader.place_lighting(out, &line, format!("track mark {}", region.id.0), "track mark")?;
+        marks.entry(track::TrackId(track)).or_default().regions.push(region);
+    }
+    for line in list(reader, root, "track-markers")? {
+        let track = hangs_on(reader, &line, "track", "a track marker ({track 1, id …})")?;
+        let (marker, _) = reader.mirrored::<marker::TrackMarker>(&line, "track marker", &["track"])?;
+        reader.place_lighting(out, &line, format!("track mark {}", marker.id.0), "track mark")?;
+        marks.entry(track::TrackId(track)).or_default().markers.push(marker);
+    }
+    let kept = marker::TrackMarks::from_parts(marks.clone());
+    for (track, one) in &marks {
+        let ids = one.regions.iter().map(|r| r.id).chain(one.markers.iter().map(|m| m.id));
+        let same = kept.of(*track).is_some_and(|k| {
+            one.regions.iter().all(|r| k.regions.contains(r)) && one.markers.iter().all(|m| k.markers.contains(m))
+        });
+        if !same {
+            let place = ids.map(|id| out.lighting.get(&format!("track mark {}", id.0)).copied().unwrap_or_default()).next().unwrap_or_default();
+            return Err(reader.at(place, Problem::NotKept {
+                what: "track mark",
+                why: "a time isn't a time, or a region doesn't end after it starts",
+            }));
+        }
+    }
+    out.parts.track_marks = kept;
+    let mut points = Vec::new();
+    for line in list(reader, root, "points-of-interest")? {
+        let (point, _) = reader.mirrored::<marker::PointOfInterest>(&line, "point of interest", &[])?;
+        reader.place_lighting(out, &line, format!("point {}", point.id.0), "point of interest")?;
+        points.push(point);
+    }
+    let kept = marker::PointsOfInterest::from_parts(points.clone());
+    if let Some(point) = points.iter().find(|p| kept.point(p.id) != Some(*p)) {
+        let place = out.lighting.get(&format!("point {}", point.id.0)).copied().unwrap_or_default();
+        return Err(reader.at(place, Problem::NotKept {
+            what: "point of interest",
+            why: "its time isn't a time",
+        }));
+    }
+    out.parts.points_of_interest = kept;
+    let mut groups = Vec::new();
+    let mut active = None;
+    for line in list(reader, root, "mix-variants")? {
+        let id = hangs_on(reader, &line, "id", "a group of mix variants ({id 1, name …})")?;
+        let mut form = crate::mirror::to_json(&line).map_err(|why| reader.unread(&line, "mix variant group", why))?;
+        let fields = form.as_object_mut().ok_or_else(|| reader.error(line.span, Problem::Missing { field: "id" }))?;
+        fields.remove("id");
+        if fields.remove("active") == Some(serde_json::Value::Bool(true)) {
+            if active.is_some() {
+                return Err(reader.error(line.span, Problem::Repeated { what: "active mix variant group", id }));
+            }
+            active = Some(mix_variants::VariantGroupId(id));
+        }
+        if fields.contains_key("audition") {
+            return Err(reader.error(line.span, Problem::UnknownField { name: "audition".into() }));
+        }
+        let (group, _) = reader.mirrored_form::<mix_variants::VariantGroup>(&line, "mix variant group", form)?;
+        reader.place_lighting(out, &line, format!("variant group {id}"), "mix variant group")?;
+        groups.push((mix_variants::VariantGroupId(id), group));
+    }
+    out.parts.mix_variants = mix_variants::MixVariants::from_parts(groups, active);
+    for line in list(reader, root, "comp-holds")? {
+        let group = hangs_on(reader, &line, "group", "a group's comp holds ({group 3, …})")?;
+        let (holds, _) = reader.mirrored::<comping::CompHolds>(&line, "comp holds", &["group"])?;
+        reader.place_lighting(out, &line, format!("comp holds {group}"), "comp holds")?;
+        out.parts.comp_holds.insert(track::TrackId(group), holds);
+    }
+    let mut changes = Vec::new();
+    for line in list(reader, root, "key-changes")? {
+        let (change, _) = reader.mirrored::<song_key::KeyChange>(&line, "key change", &[])?;
+        reader.place_lighting(out, &line, format!("key change {}", change.at), "key change")?;
+        changes.push(change);
+    }
+    let kept = song_key::SongKey::from_changes(changes.clone());
+    if let Some(change) = changes.iter().find(|c| !kept.changes().contains(c)) {
+        let place = out.lighting.get(&format!("key change {}", change.at)).copied().unwrap_or_default();
+        return Err(reader.at(place, Problem::NotKept {
+            what: "key change",
+            why: "its time isn't a time, its root isn't 0 to 11, or another is at its time",
+        }));
+    }
+    out.parts.key = kept;
+    if let Some(chart) = root.take("chart") {
+        out.lighting.insert("chart".into(), reader.place(chart.span));
+        out.parts.chart.text = Some(reader.text(chart)?.to_owned());
+    }
+    let mut levelers = serde_json::Map::new();
+    for line in list(reader, root, "levelers")? {
+        let track = hangs_on(reader, &line, "track", "a leveler ({track 1, …})")?;
+        let (leveler, _) = reader.mirrored::<vocal_leveling::Leveler>(&line, "leveler", &["track"])?;
+        reader.place_lighting(out, &line, format!("leveler {track}"), "leveler")?;
+        levelers.insert(track.to_string(), serde_json::to_value(leveler).expect("our own values serialize"));
+    }
+    out.parts.levelers = serde_json::from_value(serde_json::Value::Object(levelers)).expect("levelers read as they were written");
+    let mut pools = Vec::new();
+    for line in list(reader, root, "automation-pools")? {
+        let (pool, _) = reader.mirrored::<automation::Pool>(&line, "automation pool", &[])?;
+        reader.place_lighting(out, &line, format!("pool {}", pool.id.0), "automation pool")?;
+        pools.push(pool);
+    }
+    let mut items = Vec::new();
+    for line in list(reader, root, "automation-items")? {
+        let (item, _) = reader.mirrored::<automation::AutomationItem>(&line, "automation item", &[])?;
+        reader.place_lighting(out, &line, format!("automation item {}", item.id.0), "automation item")?;
+        items.push(item);
+    }
+    let kept = automation::AutomationItems::from_parts(pools.clone(), items.clone());
+    let lost_pool = pools.iter().find(|p| kept.pool(p.id) != Some(*p)).map(|p| format!("pool {}", p.id.0));
+    let lost_item = items.iter().find(|i| kept.item(i.id) != Some(*i)).map(|i| format!("automation item {}", i.id.0));
+    if let Some(key) = lost_pool.or(lost_item) {
+        let place = out.lighting.get(&key).copied().unwrap_or_default();
+        return Err(reader.at(place, Problem::NotKept {
+            what: "automation item or pool",
+            why: "a length isn't positive, or its pool isn't there",
+        }));
+    }
+    out.parts.automation_items = kept;
+    if let Some(live) = root.take("live-tracks") {
+        out.lighting.insert("live tracks".into(), reader.place(live.span));
+        let tracks = reader
+            .sequence(live, "track ids ( … )")?
+            .iter()
+            .map(|id| reader.whole(id, "a track's id").map(track::TrackId))
+            .collect::<Result<Vec<_>>>()?;
+        out.parts.live_tracks = render_ahead::LiveTracks::from_tracks(tracks);
+    }
+    Ok(())
+}
 
 /// Read session text. An entry with no id gets the next one free of
 /// `taken`'s and the text's.
@@ -1276,6 +1644,70 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
             None => Vec::new(),
         })
     };
+    for line in list(&reader, &mut root, "editing")? {
+        let (mut group, place) = reader.mirrored::<editing::EditGroup>(&line, "edit group", &[])?;
+        group.events.clear();
+        group.zones.clear();
+        if out.editing.iter().any(|(other, _)| other.id == group.id) {
+            return Err(reader.error(
+                line.span,
+                Problem::Repeated {
+                    what: "edit group",
+                    id: group.id.0,
+                },
+            ));
+        }
+        out.editing.push((group, place));
+    }
+    for line in list(&reader, &mut root, "edit-events")? {
+        let (group, place) = reader.group_of(&line)?;
+        let (event, _) = reader.mirrored::<editing::Event>(&line, "edit event", &["group"])?;
+        let Some((into, _)) = out.editing.iter_mut().find(|(other, _)| other.id.0 == group) else {
+            return Err(reader.error(
+                line.span,
+                Problem::NotKept {
+                    what: "edit event",
+                    why: "its group isn't there",
+                },
+            ));
+        };
+        if out.edit_places.insert((group, format!("event {}", event.id.0)), place).is_some() {
+            return Err(reader.error(
+                line.span,
+                Problem::NotKept {
+                    what: "edit event",
+                    why: "another event of its group has its id",
+                },
+            ));
+        }
+        into.events.push(event);
+    }
+    for line in list(&reader, &mut root, "edit-zones")? {
+        let (group, place) = reader.group_of(&line)?;
+        let (zone, _) = reader.mirrored::<editing::Zone>(&line, "edit zone", &["group"])?;
+        let Some((into, _)) = out.editing.iter_mut().find(|(other, _)| other.id.0 == group) else {
+            return Err(reader.error(
+                line.span,
+                Problem::NotKept {
+                    what: "edit zone",
+                    why: "its group isn't there",
+                },
+            ));
+        };
+        if out.edit_places.insert((group, format!("zone {}", zone.id.0)), place).is_some() {
+            return Err(reader.error(
+                line.span,
+                Problem::Repeated {
+                    what: "edit zone",
+                    id: zone.id.0,
+                },
+            ));
+        }
+        into.zones.push(zone);
+    }
+    out.parts.editing = editing::Editing::from_groups(out.editing.iter().map(|(group, _)| group.clone()));
+    read_lighting(&reader, &mut root, &mut out, list)?;
+    read_extras(&reader, &mut root, &mut out, list)?;
     if let Some(timebase) = root.take("timebase") {
         out.parts.timebase = reader.word(timebase)?;
     }
@@ -1466,4 +1898,71 @@ pub fn read(text: &str, taken_by: &ProjectState) -> Result<Read> {
     out.parts.snapshots = MixSnapshots::from_parts(out.snapshots.iter().map(|(id, snapshot, _)| (*id, snapshot.clone())), head);
     out.places = places;
     Ok(out)
+}
+
+/// The project's effects as signal chains, from the text `chains_to_text`
+/// writes: `effects` lines (flat chains, as a session writes them) and
+/// `signal-chains` lines (each a whole chain, with its `owner`).
+pub fn read_chains(text: &str) -> Result<effect_chains::EffectChains> {
+    let mut reader = Reader {
+        text,
+        places: BTreeMap::new(),
+        counts: BTreeMap::new(),
+        unnamed: BTreeMap::new(),
+    };
+    let root = styx_tree::parse(text).map_err(|why| reader.error(None, Problem::Syntax { why: why.to_string() }))?;
+    let mut root = reader.fields(&root, "effects and signal chains")?;
+    for (name, at, ..) in &root.entries {
+        if !["effects", "signal-chains"].contains(name) {
+            return Err(reader.error(*at, Problem::UnknownField { name: name.to_string() }));
+        }
+    }
+    let mut flat: Vec<(Chain, Vec<Slot>)> = Vec::new();
+    let effects = match root.take("effects") {
+        Some(value) => reader.sequence(value, "a list ( … )")?.to_vec(),
+        None => Vec::new(),
+    };
+    for line in &effects {
+        let (owner, slot) = reader.effect(line)?;
+        if let Some(place) = reader.unnamed.values().next() {
+            return Err(reader.at(*place, Problem::Missing { field: "id" }));
+        }
+        match flat.iter_mut().find(|(o, _)| *o == owner) {
+            Some((_, slots)) => slots.push(slot),
+            None => flat.push((owner, vec![slot])),
+        }
+    }
+    let mut chains = Vec::new();
+    for (owner, slots) in flat {
+        let chain = signal_fx_chain::chain_of(&effect_chains::owner_name(owner), &slots).map_err(|_| {
+            reader.error(None, Problem::NotKept {
+                what: "effect",
+                why: "its effect id isn't `format:id`",
+            })
+        })?;
+        chains.push(effect_chains::OwnedChain { owner, chain });
+    }
+    let layered = match root.take("signal-chains") {
+        Some(value) => reader.sequence(value, "a list ( … )")?.to_vec(),
+        None => Vec::new(),
+    };
+    for line in &layered {
+        let owner_form = crate::mirror::to_json(line)
+            .map_err(|why| reader.unread(line, "signal chain", why))?
+            .get("owner")
+            .cloned()
+            .ok_or_else(|| reader.error(line.span, Problem::Missing { field: "owner" }))?;
+        let owner: Chain = crate::mirror::read(owner_form).map_err(|why| reader.unread(line, "signal chain's owner", why))?;
+        let (chain, _) = reader.mirrored::<signal::Chain>(line, "signal chain", &["owner"])?;
+        chains.push(effect_chains::OwnedChain { owner, chain });
+    }
+    let count = chains.len();
+    let kept = effect_chains::EffectChains::from_parts(chains, |_| true);
+    if kept.chains().len() != count {
+        return Err(reader.error(None, Problem::NotKept {
+            what: "signal chain",
+            why: "an owner has two, a block id isn't a number or is another's, or a chain breaks its own rules",
+        }));
+    }
+    Ok(kept)
 }

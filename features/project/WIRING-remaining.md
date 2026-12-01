@@ -1,5 +1,15 @@
 # Wiring the remaining contracts (from `rw/remaining-contracts`)
 
+**Wired on `rw/wire-remaining`.** Kept below as the record of what was asked. Where the wiring differs:
+
+- **Document state** (in `project`, `loro-project`, the `.session` text and the table): track marks, points of interest, mix variants, comp holds (`project::CompHoldsAction {group, action}`), the song's key, the chart, vocal levelers, automation items, render-live tracks. The `.session` sections are each value's serde form (`track-regions`, `track-markers`, `points-of-interest`, `mix-variants`, `comp-holds`, `key-changes`, `chart`, `levelers`, `automation-pools`, `automation-items`, `live-tracks`), as edit groups and lighting are, not the hand syntaxes proposed here: complete by construction, and a typo'd key is refused.
+- **Mix variants**: every action is an ordinary undo step (a switch included); the store has no "change without an undo step" yet. An audition in progress is not written in the text and an import leaves it running. `head` after a keep is left alone.
+- **The chart** is a value of the song in `loro-project`, not a Loro text: two people typing in it at once keep the later whole.
+- **`change_song_key`** pitches the pitched tracks' items in the same step; the chart is not transposed with it (that needs chord-chart's `transpose_source`, a library the `project` contract can't use: the engine's to compose).
+- **Vocal leveling** doesn't yet write the leveler's curves onto the item's volume envelope; a leveler with no leveled item has no action that makes it alone.
+- **Services, view and device state, in the table only, not stored** (the engine answers each "not served" until its service is built): `transport_preferences`, `room`, `listen`, `streaming`, `plugin_query`, `workspace`, `dock`, `windows`, `arrangement`, `comp_analysis` (`{group, …}`), `project_history`, `project_history_read`, `project_file`, `project_file_read`, `jobs`, `render_ahead`, `audio_output`, `mix_read`, and the reads `get_rooms`, `get_chart`, `get_chart_at`, `get_performance`, `get_audio_health`, `resolve_span` (`ReadAction` is no longer `Copy`). `recorder` (one `RecorderAction`, with `toggle_recording`) needs editing, as proposed here.
+- **Batch and watch** were a proposal for `actions`; not done here.
+
 This branch added contracts and their tests only. Nothing here is wired into `project`, `loro-project`, `session-text`, `apps/studio-engine` or the `actions` table: those belong to `rw/wire-remaining`. This page says exactly what each needs. The proposed coverage judgments are in `reference/6985ad98f/coverage-proposed.tsv` (157 rows, one per old row this branch owned).
 
 ## Rules every section follows

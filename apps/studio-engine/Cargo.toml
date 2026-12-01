@@ -27,6 +27,8 @@ midi.workspace = true
 dmx.workspace = true
 video.workspace = true
 video-item.workspace = true
+# Its actions, dispatched (the kinds registry is not touched here).
+lighting-item.workspace = true
 media.workspace = true
 project.workspace = true
 # Every action of every contract, by name, and refusals that name their contract.
@@ -82,6 +84,11 @@ hound.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# Lighting by name: the refusals its contracts give.
+show.workspace = true
+patch.workspace = true
+# A request as a front end sends it.
+action-call.workspace = true
 comping.workspace = true
 # Hosted effects through the fake host's two made-up plug-ins (tests/effects.rs).
 plugin-host-fake.workspace = true

@@ -100,9 +100,73 @@ envelopes (
 groups (
     {id 1, name Rhythm, members ({track 1, role lead} {track 3, role follow, modifiers (volume-reverse)})}
 )
+editing (
+    {id 1, name "Kit", detect {crest_db 5, key_under_db 24, retrig_ms 40, trust "Auto"}, note_map {}, plan (), preset {name "plain", classes ({contains (), detects true, label "Event", order 0, slot_bank 0, splits_members false, tokens ()}), detect {}, group_folders (), key_tokens (), parked (), settings {}}, settings {fills "Skip", grid 8, grid_scan false, lead_ms 5, strength 1, sure_ms 15, target "Guided", tolerance_ms 3, window_ms 30, xfade_ms 5}, tracks ({track 2, classes ("Kick"), key false, lanes {edit 2, source 1}, reference false, weight 1})}
+)
+edit-events (
+    {group 1, id "k1", at 1.5, class "Kick", confidence 1, flags (), heard "unknown", note "", origin "auto", peak_db 0, take ""}
+)
+edit-zones (
+    {group 1, id 1, end 6, kind "Fill", note "", origin "Manual", start 4}
+)
 mix-snapshots (
     {id 1, name Verse, head true, scope (3), only (volume pan), strips ({track 3, mix {gain 0dB, pan 0, width 1, mute false, solo false, invert false}})}
 )
+fixture-types (
+    {name "Par", aliases ("Uking Par"), beam {}, colour {}, confidence "guessed", modes {7ch {channels {channels ((0 "Dimmer") (1 "Strobe")), footprint 7}}}}
+)
+patch {venue "norco"}
+fixtures (
+    {chan 1, addresses ({start_channel 1, universe 1}), fixture_type "Par", mode "7ch", placement {orientation {w 1, x 0, y 0, z 0}, position {x -2, y 1.5, z 4}}}
+    {chan 2, addresses ({start_channel 8, universe 1}), fixture_type "Par", gel "R02", mode "7ch"}
+)
+fixture-groups (
+    {name "Front", chans (2 1)}
+)
+focus-points (
+    {name "Riser", at {x 0, y 4, z 1}}
+)
+show {name "Tour"}
+cue-lists (
+    {id 1, name "Song"}
+)
+cues (
+    {list 1, id 1, name "Open", block false, fade_secs 2.5, number 1, parts ({effect "wave", part "effect"}), values ({chan 1, attr "Dimmer", value 0.8})}
+    {list 1, id 2, name "Chorus", block false, fade_secs 0, number 2, parts (), values ()}
+)
+track-regions (
+    {track 2, id 30, division 16, end 4, kind "fill", note "leave the flam", origin "manual", start 2}
+)
+track-markers (
+    {track 2, id 31, name "flam", at 3.5}
+)
+points-of-interest (
+    {id 32, at 6, done false, note "check the snare"}
+)
+mix-variants (
+    {id 1, name "Chorus", active true, blind @, ended false, kept @, matched false, note "", only ("volume" "pan" "width" "mute" "solo" "polarity" "sends" "fx_enabled" "fx_params" "fx_state"), roots (3), variants ({id 1, name "Wide", comments (), lufs @, measurements "", mix {name "Wide", fx {}, master @, only ("volume" "pan" "width" "mute" "solo" "polarity" "sends" "fx_enabled" "fx_params" "fx_state"), parent @, scope (3), sends ({id 2, audio @, from 3, gain 1, inverted false, midi @, mono false, muted true, pan 0, tap "post_fader", to {hardware {outputs {count 2, start 2}}}}), strips {3 {gain 0.25, inverted false, muted false, pan 0, soloed false, width 1}}}, note "", parent {snapshot 1}, picked false, stars 0, trim_db 0} {id 2, name "Dry", comments (), lufs @, measurements "", mix {name "Dry", fx {}, master @, only ("volume" "pan" "width" "mute" "solo" "polarity" "sends" "fx_enabled" "fx_params" "fx_state"), parent @, scope (3), sends ({id 2, audio @, from 3, gain 1, inverted false, midi @, mono false, muted true, pan 0, tap "post_fader", to {hardware {outputs {count 2, start 2}}}}), strips {3 {gain 0.25, inverted false, muted false, pan 0, soloed false, width 1}}}, note "", parent {snapshot 1}, picked false, stars 0, trim_db 0})}
+)
+comp-holds (
+    {group 1, kept ({end 2, start 1, take "2"})}
+)
+key-changes (
+    {at 0, key {minor true, root 9, sharps false}}
+    {at 8, key {minor false, root 0, sharps false}}
+)
+chart <<CHART
+| Am | F |
+| C | G |
+CHART
+levelers (
+    {track 2, dials {de_breath {amount_percent 100, on true}, de_ess {amount_percent 100, on true}, gate {amount_percent 50, on false}, ride {amount_percent 100, on true}}, expanded false, items {10 {bypass {de_breath false, de_ess false, gate false, ride false}, curves {de_breath (), de_ess (), gate (), ride ({db -3, hold false, t 0} {db 1.5, hold true, t 1})}, item 10, origin 0}}}
+)
+automation-pools (
+    {id 1, length 2, points ({at 0, shape "linear", tension 0, value 0.5} {at 1, shape "linear", tension 0, value 1})}
+)
+automation-items (
+    {id 1, at 4, envelope 1, length 4, loops true, offset 0, pool 1}
+)
+live-tracks (3)
 ```
 
 - **Times** are seconds: the contracts keep seconds, not bars.
@@ -137,6 +201,38 @@ mix-snapshots (
   from its start), `lock`, `group`, `loop`, `reverse`, `pitch`
   (semitones), `preserve-pitch`, `stretch` markers `((position source
   [slope]) …)`, `color` and `notes`.
+- **Edit groups** (`editing`): one line per group (its tracks and the
+  lanes each is cut between, its link, preset, settings, detection
+  settings, note map and plan), then `edit-events` and `edit-zones`, one
+  line each, each naming its `group`: so marking one event is one line
+  and one action. These are written as the contract's own serde form
+  (field names as its `Deserialize` reads them, strings quoted, every
+  field there, a field with no value left out): the state is too deep to
+  lay out by hand, and this way no field can be missed. A key the type
+  doesn't have is refused, not passed over; numbers are written as their
+  own type writes them (a cue's `f32` level 0.8 is `0.8`).
+- **Lighting**, in the same serde form: `fixture-types` (one line per
+  type, its modes and aliases), `patch` (its venue), `fixtures` (one per
+  patched fixture: its `chan`, `fixture_type` and `mode` on the line, its
+  addresses, hang, label, gel and tags), `fixture-groups` and
+  `focus-points` (in order, by name), `show` (its name, profile and
+  venue), `cue-lists` (in order) and `cues` (one per cue, naming its
+  `list`, in its list's order). A fixture whose type the types don't have
+  is refused unless it's unchanged (a venue may load with one, and keep
+  it), as is an address past a universe, a group of fixtures that aren't
+  there, or a cue the show wouldn't take, each with the contract's own
+  reason. A conflict (two fixtures overlapping) is kept: importing forces
+  it, as the patch allows. A lighting item's timeline is its item's
+  `data`, like any kind's.
+- **The rest of the song's state**, in the same serde form, one line per
+  thing: `track-regions` and `track-markers` (each naming its `track`),
+  `points-of-interest`, `mix-variants` (a group per line, its variants and
+  their mixes in it, the active one marked `active true`; an audition in
+  progress isn't written and an import leaves it running), `comp-holds`
+  (per group, by its folder track), `key-changes`, `chart` (a heredoc when
+  it ends with a newline), `levelers` (per track), `automation-pools`,
+  `automation-items`, and `live-tracks`. A field with no value is left
+  out when its type reads it so, and written `@` when it doesn't.
 - **Recording** is one line: the mode (`normal`, or `punch`/`loop` with
   its `start` and `end`, project seconds), where takes go (`lanes
   lowest-free` or `always-new`), the pre-roll in measures and its
@@ -153,6 +249,9 @@ mix-snapshots (
   `@master`, `@monitoring` for an effect's chain; `@volume(1)`,
   `@send-pan(2)`, `@item-pitch(10)`, `@parameter(slot index)`,
   `@other(track "name")`, `@master-volume` … for an envelope's target.
+  An envelope's target is a parameter's address (`parameters::Address`);
+  any address can be written `@address{holder {track 1}, parameter "volume"}`,
+  and one that has a tag is written with it.
 - **Not written**: what isn't the document's. Presence and the view (where
   the playhead is, the selection, the zoom) are never saved.
 
@@ -171,6 +270,11 @@ in a value it holds) needs it in the text, and two checks make sure it gets it:
    every project it passes through, and round-trips each through the text.
    Add the contract's actions to the conformance suite (where they belong
    anyway) and the text is checked against them.
+
+State too deep to lay out by hand can be written as its serde form
+(`mirror.rs`: complete by construction, read back through the type's own
+`Deserialize`); a line per thing that's edited on its own, so one edit is
+one line.
 
 Then, in `session-text`: a section (or fields) in `write.rs`, the same in
 `read.rs` (and in `SECTIONS`), what the contracts' rules would drop refused

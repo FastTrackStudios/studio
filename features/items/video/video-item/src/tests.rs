@@ -485,7 +485,7 @@ const CAMERA: CaptureFormat = CaptureFormat {
 
 fn armed() -> RecordState {
     RecordState::Idle
-        .apply(&RecordAction::Arm {
+        .apply(&RecordAction::ArmVideoCapture {
             source: "camera".into(),
             format: CAMERA,
         })
@@ -493,7 +493,7 @@ fn armed() -> RecordState {
 }
 
 fn start(alignment: ClockAlignment) -> RecordAction {
-    RecordAction::Start {
+    RecordAction::StartVideoCapture {
         file: "Media/take 1.mov".into(),
         track: PICTURE,
         started: 12.0,
@@ -513,10 +513,10 @@ fn recording(alignment: ClockAlignment) -> recording::Recording {
 fn a_recording_arms_starts_and_stops_in_order() {
     let running = armed().apply(&start(ClockAlignment::default())).unwrap();
     assert!(matches!(running, RecordState::Recording { .. }));
-    assert_eq!(running.apply(&RecordAction::Stop).unwrap(), armed());
-    assert_eq!(armed().apply(&RecordAction::Disarm).unwrap(), RecordState::Idle);
+    assert_eq!(running.apply(&RecordAction::StopVideoCapture).unwrap(), armed());
+    assert_eq!(armed().apply(&RecordAction::DisarmVideoCapture).unwrap(), RecordState::Idle);
     let realigned = running
-        .apply(&RecordAction::Realign {
+        .apply(&RecordAction::RealignVideoCapture {
             alignment: ClockAlignment { offset: 1.0, drift_ppm: 0.0 },
         })
         .unwrap();
@@ -527,15 +527,15 @@ fn a_recording_arms_starts_and_stops_in_order() {
 #[test]
 fn a_recording_refuses_what_its_state_does_not_allow() {
     let running = armed().apply(&start(ClockAlignment::default())).unwrap();
-    for action in [RecordAction::Arm { source: "camera".into(), format: CAMERA }, RecordAction::Disarm, start(ClockAlignment::default())] {
+    for action in [RecordAction::ArmVideoCapture { source: "camera".into(), format: CAMERA }, RecordAction::DisarmVideoCapture, start(ClockAlignment::default())] {
         assert_eq!(running.apply(&action), Err(RecordError::Recording));
     }
     assert_eq!(RecordState::Idle.apply(&start(ClockAlignment::default())), Err(RecordError::NotArmed));
-    assert_eq!(armed().apply(&RecordAction::Stop), Err(RecordError::NotRecording));
-    assert_eq!(RecordState::Idle.apply(&RecordAction::Realign { alignment: ClockAlignment::default() }), Err(RecordError::NotRecording));
+    assert_eq!(armed().apply(&RecordAction::StopVideoCapture), Err(RecordError::NotRecording));
+    assert_eq!(RecordState::Idle.apply(&RecordAction::RealignVideoCapture { alignment: ClockAlignment::default() }), Err(RecordError::NotRecording));
     let flat = CaptureFormat { height: 0, ..CAMERA };
-    assert_eq!(RecordState::Idle.apply(&RecordAction::Arm { source: "camera".into(), format: flat }), Err(RecordError::BadFormat));
-    let nowhere = RecordAction::Start {
+    assert_eq!(RecordState::Idle.apply(&RecordAction::ArmVideoCapture { source: "camera".into(), format: flat }), Err(RecordError::BadFormat));
+    let nowhere = RecordAction::StartVideoCapture {
         file: "".into(),
         track: PICTURE,
         started: 0.0,
@@ -543,7 +543,7 @@ fn a_recording_refuses_what_its_state_does_not_allow() {
         alignment: ClockAlignment::default(),
     };
     assert_eq!(armed().apply(&nowhere), Err(RecordError::NoFile));
-    let before = RecordAction::Start {
+    let before = RecordAction::StartVideoCapture {
         file: "a.mov".into(),
         started: -1.0,
         track: PICTURE,

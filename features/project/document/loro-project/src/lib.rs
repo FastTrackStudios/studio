@@ -21,7 +21,11 @@
 //! the mixer's settings, the grouping switch and the snapshot head are
 //! values of the song. The tempo map is one value, as the old session document
 //! kept it, and so are an envelope's points: two people editing one
-//! envelope at once keep the later edit whole.
+//! envelope at once keep the later edit whole. Lighting: each fixture
+//! type (by name), each patched fixture (by number), each cue list and each
+//! cue (`list/cue`) is a record of its own, the patch's groups and focus
+//! points records by name, with movable lists for every order; the patch's
+//! venue and the show's name, profile and venue are records of one.
 //!
 //! Undo is the document's, per copy: each person's copy undoes its own
 //! steps and leaves everyone else's alone. One action, or one batch, is
@@ -68,6 +72,38 @@ const SNAPSHOT_ORDER: &str = "mix-snapshot-order";
 const MIXING: &str = "mixing";
 const GANGING: &str = "ganging";
 const SNAPSHOT_HEAD: &str = "mix-snapshot-head";
+const EDIT_GROUPS: &str = "edit-groups";
+const EDIT_GROUP_ORDER: &str = "edit-group-order";
+const EDIT_EVENTS: &str = "edit-events";
+const EDIT_ZONES: &str = "edit-zones";
+const FIXTURE_TYPES: &str = "fixture-types";
+const PATCH: &str = "patch";
+const PATCHED: &str = "patched-fixtures";
+const FIXTURE_GROUPS: &str = "fixture-groups";
+const FIXTURE_GROUP_ORDER: &str = "fixture-group-order";
+const FOCUS_POINTS: &str = "focus-points";
+const FOCUS_POINT_ORDER: &str = "focus-point-order";
+const SHOW: &str = "show";
+const CUE_LISTS: &str = "cue-lists";
+const CUE_LIST_ORDER: &str = "cue-list-order";
+const CUES: &str = "cues";
+const CUE_ORDER: &str = "cue-order";
+const TRACK_REGIONS: &str = "track-regions";
+const TRACK_MARKERS: &str = "track-markers";
+const POINTS: &str = "points-of-interest";
+const VARIANT_GROUPS: &str = "mix-variant-groups";
+const VARIANT_ORDER: &str = "mix-variant-order";
+const VARIANTS_ACTIVE: &str = "mix-variants-active";
+const COMP_HOLDS: &str = "comp-holds";
+const KEY: &str = "key";
+const CHART: &str = "chart";
+const LEVELERS: &str = "levelers";
+const POOLS: &str = "automation-pools";
+const AUTOMATION_ITEMS: &str = "automation-items";
+const LIVE_TRACKS: &str = "live-tracks";
+const SIGNAL_CHAINS: &str = "signal-chains";
+const SIGNAL_BLOCKS: &str = "signal-blocks";
+const SIGNAL_BLOCK_ORDER: &str = "signal-block-order";
 
 /// One copy of the project as a Loro document, with its own undo: what
 /// `project-document` and `session-history` each hold behind a lock.
@@ -442,8 +478,313 @@ fn view(doc: &LoroDoc) -> ProjectState {
         groups,
         snapshots: MixSnapshots::from_parts(snapshots, head),
         timebase,
+        editing: read_editing(doc),
+        fixtures: fixture::FixtureLibrary::from_types(read_records::<fixture::FixtureType>(doc, FIXTURE_TYPES).into_iter().map(|(_, t)| t)).0,
+        patch: read_patch(doc),
+        show: read_show(doc),
+        track_marks: read_track_marks(doc),
+        points_of_interest: marker::PointsOfInterest::from_parts(read_records::<marker::PointOfInterest>(doc, POINTS).into_iter().map(|(_, p)| p)),
+        mix_variants: read_mix_variants(doc),
+        comp_holds: read_records::<comping::CompHolds>(doc, COMP_HOLDS)
+            .into_iter()
+            .filter_map(|(key, holds)| Some((TrackId(key.parse().ok()?), holds)))
+            .collect(),
+        key: song_value(doc, KEY).unwrap_or_default(),
+        chart: song_value(doc, CHART).unwrap_or_default(),
+        levelers: {
+            let levelers: serde_json::Map<String, serde_json::Value> = read_records::<serde_json::Value>(doc, LEVELERS).into_iter().collect();
+            serde_json::from_value(serde_json::Value::Object(levelers)).unwrap_or_default()
+        },
+        automation_items: automation::AutomationItems::from_parts(
+            read_records::<automation::Pool>(doc, POOLS).into_iter().map(|(_, pool)| pool),
+            read_records::<automation::AutomationItem>(doc, AUTOMATION_ITEMS).into_iter().map(|(_, item)| item),
+        ),
+        live_tracks: song_value(doc, LIVE_TRACKS).unwrap_or_default(),
     }
     .into()
+}
+
+/// A value of the song's, or `None` when it isn't there or a merge left it
+/// unreadable.
+fn song_value<T: DeserializeOwned>(doc: &LoroDoc, name: &str) -> Option<T> {
+    doc.get_map(SONG).get(name).and_then(|value| read_record(&value.into_value().ok()?))
+}
+
+/// Each track's regions and markers, a record each keyed `track/id`.
+fn read_track_marks(doc: &LoroDoc) -> marker::TrackMarks {
+    let mut tracks: BTreeMap<TrackId, marker::OneTrack> = BTreeMap::new();
+    let track_of = |key: &str| Some(TrackId(key.split_once('/')?.0.parse().ok()?));
+    for (key, region) in read_records::<marker::TrackRegion>(doc, TRACK_REGIONS) {
+        if let Some(track) = track_of(&key) {
+            tracks.entry(track).or_default().regions.push(region);
+        }
+    }
+    for (key, marker) in read_records::<marker::TrackMarker>(doc, TRACK_MARKERS) {
+        if let Some(track) = track_of(&key) {
+            tracks.entry(track).or_default().markers.push(marker);
+        }
+    }
+    marker::TrackMarks::from_parts(tracks)
+}
+
+/// The variant groups, each a record (its variants with it), in order.
+fn read_mix_variants(doc: &LoroDoc) -> mix_variants::MixVariants {
+    let groups: Vec<(String, (mix_variants::VariantGroupId, mix_variants::VariantGroup))> = read_records::<mix_variants::VariantGroup>(doc, VARIANT_GROUPS)
+        .into_iter()
+        .filter_map(|(key, group)| Some((key.clone(), (mix_variants::VariantGroupId(key.parse().ok()?), group))))
+        .collect();
+    let active = song_value(doc, VARIANTS_ACTIVE);
+    mix_variants::MixVariants::from_parts(in_order(&read_list(doc, VARIANT_ORDER), groups), active)
+}
+
+fn track_mark_records(project: &ProjectState, regions: bool) -> BTreeMap<String, Fields> {
+    project
+        .track_marks
+        .tracks()
+        .flat_map(|(track, marks)| {
+            let (r, m): (Vec<_>, Vec<_>) = (
+                marks.regions.iter().map(|region| (region.id, fields_of(region))).collect(),
+                marks.markers.iter().map(|marker| (marker.id, fields_of(marker))).collect(),
+            );
+            if regions { r } else { m }.into_iter().map(move |(id, fields)| (format!("{}/{}", track.0, id.0), fields))
+        })
+        .collect()
+}
+
+/// Write a song value when it changed (or isn't there yet and isn't the default).
+fn write_song_value<T: Serialize + PartialEq + Default>(doc: &LoroDoc, name: &str, before: &T, after: &T) -> LoroResult<()> {
+    let song = doc.get_map(SONG);
+    if before != after || song.get(name).is_none() && *after != T::default() {
+        song.insert(name, to_loro(&serde_json::to_value(after).expect("our own values serialize")))?;
+    }
+    Ok(())
+}
+
+/// Track marks, points of interest, mix variants, comp holds, the key and
+/// chart, levelers, automation items and render-live tracks.
+fn write_extras(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
+    if before.track_marks != after.track_marks {
+        write_records(&doc.get_map(TRACK_REGIONS), &track_mark_records(before, true), &track_mark_records(after, true))?;
+        write_records(&doc.get_map(TRACK_MARKERS), &track_mark_records(before, false), &track_mark_records(after, false))?;
+    }
+    let points = |project: &ProjectState| keyed(project.points_of_interest.points().iter().map(|p| (p.id.0, p)));
+    write_records(&doc.get_map(POINTS), &points(before), &points(after))?;
+    if before.mix_variants != after.mix_variants {
+        let groups = |project: &ProjectState| keyed(project.mix_variants.all().map(|(id, group)| (id.0, group)));
+        write_records(&doc.get_map(VARIANT_GROUPS), &groups(before), &groups(after))?;
+        write_order(
+            &doc.get_movable_list(VARIANT_ORDER),
+            &after.mix_variants.all().map(|(id, _)| id.0.to_string()).collect::<Vec<_>>(),
+        )?;
+        write_song_value(doc, VARIANTS_ACTIVE, &before.mix_variants.active, &after.mix_variants.active)?;
+    }
+    let holds = |project: &ProjectState| keyed(project.comp_holds.iter().map(|(track, holds)| (track.0, holds)));
+    write_records(&doc.get_map(COMP_HOLDS), &holds(before), &holds(after))?;
+    write_song_value(doc, KEY, &before.key, &after.key)?;
+    write_song_value(doc, CHART, &before.chart, &after.chart)?;
+    let levelers = |project: &ProjectState| keyed(project.levelers.tracks().map(|(track, leveler)| (track.0, leveler)));
+    write_records(&doc.get_map(LEVELERS), &levelers(before), &levelers(after))?;
+    let pools = |project: &ProjectState| keyed(project.automation_items.pools().iter().map(|pool| (pool.id.0, pool)));
+    write_records(&doc.get_map(POOLS), &pools(before), &pools(after))?;
+    let items = |project: &ProjectState| keyed(project.automation_items.items().iter().map(|item| (item.id.0, item)));
+    write_records(&doc.get_map(AUTOMATION_ITEMS), &items(before), &items(after))?;
+    write_song_value(doc, LIVE_TRACKS, &before.live_tracks, &after.live_tracks)
+}
+
+/// The patch: its fixtures by number, its groups and focus points in their
+/// order, its venue a record of one.
+fn read_patch(doc: &LoroDoc) -> patch::Patch {
+    #[derive(Deserialize, Default)]
+    struct Venue {
+        #[serde(default)]
+        venue: String,
+    }
+    let venue: Venue = read_record(&doc.get_map(PATCH).get_deep_value()).unwrap_or_default();
+    let groups = in_order(&read_list(doc, FIXTURE_GROUP_ORDER), read_records::<patch::Group>(doc, FIXTURE_GROUPS));
+    let points = in_order(&read_list(doc, FOCUS_POINT_ORDER), read_records::<patch::FocusPoint>(doc, FOCUS_POINTS));
+    let fixtures = read_records::<patch::Patched>(doc, PATCHED).into_iter().map(|(_, patched)| patched);
+    patch::Patch::from_parts(venue.venue, fixtures, groups, points)
+}
+
+/// The show: its own fields a record of one, its lists in order, each
+/// cue a record keyed `list/cue`, in one order across the lists.
+fn read_show(doc: &LoroDoc) -> show::ShowDocument {
+    let own: serde_json::Value = from_loro(&doc.get_map(SHOW).get_deep_value());
+    let field = |name: &str| own.get(name).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+    let cues: Vec<(String, (String, serde_json::Value))> = read_records::<serde_json::Value>(doc, CUES)
+        .into_iter()
+        .map(|(key, cue)| (key.clone(), (key, cue)))
+        .collect();
+    let mut by_list: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+    for (key, cue) in in_order(&read_list(doc, CUE_ORDER), cues) {
+        if let Some((list, _)) = key.split_once('/') {
+            by_list.entry(list.into()).or_default().push(cue);
+        }
+    }
+    let lists: Vec<(String, serde_json::Value)> = read_records(doc, CUE_LISTS);
+    let lists = in_order(&read_list(doc, CUE_LIST_ORDER), lists.into_iter().map(|(key, list)| (key.clone(), (key, list))).collect());
+    let lists = lists.into_iter().filter_map(|(key, mut list)| {
+        let cues = by_list.remove(&key).unwrap_or_default();
+        list.as_object_mut()?.insert("cues".into(), serde_json::Value::Array(cues));
+        // A record a merge left unreadable is left out.
+        serde_json::from_value::<show::CueList>(list).ok()
+    });
+    show::ShowDocument::from_lists(field("name"), field("profile"), field("venue"), lists.collect::<Vec<_>>())
+}
+
+fn fixture_type_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project.fixtures.types().map(|t| (fixture::normalize(&t.name), fields_of(t))).collect()
+}
+
+fn named<'a, T: Serialize + 'a>(records: impl IntoIterator<Item = (&'a str, &'a T)>) -> BTreeMap<String, Fields> {
+    records.into_iter().map(|(name, record)| (name.to_owned(), fields_of(record))).collect()
+}
+
+/// A cue list's own fields: everything but its cues.
+fn cue_list_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .show
+        .lists
+        .iter()
+        .map(|list| {
+            let mut fields = fields_of(list);
+            fields.remove("cues");
+            (list.id.0.to_string(), fields)
+        })
+        .collect()
+}
+
+fn cue_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .show
+        .lists
+        .iter()
+        .flat_map(|list| list.cues.iter().map(move |cue| (format!("{}/{}", list.id.0, cue.id.0), fields_of(cue))))
+        .collect()
+}
+
+/// The show's own fields: its name, profile and venue.
+fn show_fields(project: &ProjectState) -> Fields {
+    let mut fields = fields_of(&project.show);
+    fields.remove("lists");
+    fields
+}
+
+fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
+    if before.fixtures != after.fixtures {
+        write_records(&doc.get_map(FIXTURE_TYPES), &fixture_type_records(before), &fixture_type_records(after))?;
+    }
+    if before.patch != after.patch {
+        let (was, will) = (&before.patch, &after.patch);
+        if was.venue != will.venue {
+            doc.get_map(PATCH).insert("venue", will.venue.as_str())?;
+        }
+        let fixtures = |patch: &patch::Patch| keyed(patch.fixtures().map(|p| (u64::from(p.fixture.chan), p)));
+        write_records(&doc.get_map(PATCHED), &fixtures(was), &fixtures(will))?;
+        let groups = |patch: &patch::Patch| named(patch.groups().iter().map(|g| (g.name.as_str(), g)));
+        write_records(&doc.get_map(FIXTURE_GROUPS), &groups(was), &groups(will))?;
+        write_order(
+            &doc.get_movable_list(FIXTURE_GROUP_ORDER),
+            &will.groups().iter().map(|g| g.name.clone()).collect::<Vec<_>>(),
+        )?;
+        let points = |patch: &patch::Patch| named(patch.focus_points().iter().map(|p| (p.name.as_str(), p)));
+        write_records(&doc.get_map(FOCUS_POINTS), &points(was), &points(will))?;
+        write_order(
+            &doc.get_movable_list(FOCUS_POINT_ORDER),
+            &will.focus_points().iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
+        )?;
+    }
+    if before.show != after.show {
+        let own = doc.get_map(SHOW);
+        let had = (!own.is_empty()).then(|| show_fields(before));
+        write_fields(&own, had.as_ref(), &show_fields(after))?;
+        write_records(&doc.get_map(CUE_LISTS), &cue_list_records(before), &cue_list_records(after))?;
+        write_order(
+            &doc.get_movable_list(CUE_LIST_ORDER),
+            &after.show.lists.iter().map(|list| list.id.0.to_string()).collect::<Vec<_>>(),
+        )?;
+        write_records(&doc.get_map(CUES), &cue_records(before), &cue_records(after))?;
+        let order: Vec<String> = after
+            .show
+            .lists
+            .iter()
+            .flat_map(|list| list.cues.iter().map(move |cue| format!("{}/{}", list.id.0, cue.id.0)))
+            .collect();
+        write_order(&doc.get_movable_list(CUE_ORDER), &order)?;
+    }
+    Ok(())
+}
+
+/// The edit groups: each group's own fields by its id, in their order;
+/// its events and zones each a record of their own, keyed `group/id`.
+fn read_editing(doc: &LoroDoc) -> editing::Editing {
+    let mut events: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+    for (key, event) in read_records::<serde_json::Value>(doc, EDIT_EVENTS) {
+        if let Some((group, _)) = key.split_once('/') {
+            events.entry(group.into()).or_default().push(event);
+        }
+    }
+    let mut zones: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+    for (key, zone) in read_records::<serde_json::Value>(doc, EDIT_ZONES) {
+        if let Some((group, _)) = key.split_once('/') {
+            zones.entry(group.into()).or_default().push(zone);
+        }
+    }
+    let groups: Vec<(String, serde_json::Value)> = read_records(doc, EDIT_GROUPS);
+    let groups = in_order(
+        &read_list(doc, EDIT_GROUP_ORDER),
+        groups.into_iter().map(|(key, group)| (key.clone(), (key, group))).collect(),
+    );
+    editing::Editing::from_groups(groups.into_iter().filter_map(|(key, mut group)| {
+        let fields = group.as_object_mut()?;
+        fields.insert("events".into(), serde_json::Value::Array(events.remove(&key).unwrap_or_default()));
+        fields.insert("zones".into(), serde_json::Value::Array(zones.remove(&key).unwrap_or_default()));
+        // A record a merge left unreadable is left out.
+        serde_json::from_value::<editing::EditGroup>(group).ok()
+    }))
+}
+
+/// A group's own fields: everything but its events and zones.
+fn edit_group_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .editing
+        .groups()
+        .iter()
+        .map(|group| {
+            let mut fields = fields_of(group);
+            fields.remove("events");
+            fields.remove("zones");
+            (group.id.0.to_string(), fields)
+        })
+        .collect()
+}
+
+fn edit_event_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .editing
+        .groups()
+        .iter()
+        .flat_map(|group| {
+            group
+                .events
+                .iter()
+                .map(move |event| (format!("{}/{}", group.id.0, event.id.0), fields_of(event)))
+        })
+        .collect()
+}
+
+fn edit_zone_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .editing
+        .groups()
+        .iter()
+        .flat_map(|group| {
+            group
+                .zones
+                .iter()
+                .map(move |zone| (format!("{}/{}", group.id.0, zone.id.0), fields_of(zone)))
+        })
+        .collect()
 }
 
 fn read_items(doc: &LoroDoc) -> Vec<Item> {
@@ -717,7 +1058,25 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
     if before.snapshots.head != after.snapshots.head || song.get(SNAPSHOT_HEAD).is_none() && after.snapshots.head.is_some() {
         song.insert(SNAPSHOT_HEAD, to_loro(&serde_json::to_value(after.snapshots.head).expect("an id serializes")))?;
     }
-    Ok(())
+    // Edit groups: a group's fields one per fact, each event and zone a
+    // record of its own (thousands a song), so two people marking two
+    // events both keep their change.
+    if before.editing != after.editing {
+        write_records(&doc.get_map(EDIT_GROUPS), &edit_group_records(before), &edit_group_records(after))?;
+        write_order(
+            &doc.get_movable_list(EDIT_GROUP_ORDER),
+            &after
+                .editing
+                .groups()
+                .iter()
+                .map(|group| group.id.0.to_string())
+                .collect::<Vec<_>>(),
+        )?;
+        write_records(&doc.get_map(EDIT_EVENTS), &edit_event_records(before), &edit_event_records(after))?;
+        write_records(&doc.get_map(EDIT_ZONES), &edit_zone_records(before), &edit_zone_records(after))?;
+    }
+    write_lighting(doc, before, after)?;
+    write_extras(doc, before, after)
 }
 
 fn write_items(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
@@ -783,4 +1142,232 @@ fn write_order(list: &LoroMovableList, ids: &[String]) -> LoroResult<()> {
         }
     }
     Ok(())
+}
+
+// ── the project's effects as signal chains (beside the slots) ───────────
+//
+// Laid out for the move from `fx-chain` slots to `signal` chains: each
+// block a record of its own (its owner, its layer and itself) keyed by its
+// id, so two people editing two effects both keep their change; each
+// chain's own fields (name, layers without their blocks, macros, bypass) a
+// record keyed by its owner; one order for every block. A document with
+// only slot records (every document before the move) reads its slots as
+// flat chains. The project itself still holds `fx-chain` slots: these are
+// used once it holds `effect_chains::EffectChains`.
+
+/// A block as the document keeps it: whose, in which layer, and itself.
+#[derive(Serialize, Deserialize)]
+struct BlockRecord {
+    owner: effect_chains::Owner,
+    layer: String,
+    block: signal::Block,
+}
+
+fn chain_key(owner: effect_chains::Owner) -> String {
+    serde_json::to_string(&owner).expect("an owner serializes")
+}
+
+/// A chain's own fields: everything but its layers' blocks.
+fn chain_records(chains: &effect_chains::EffectChains) -> BTreeMap<String, Fields> {
+    chains
+        .chains()
+        .iter()
+        .map(|owned| {
+            let mut chain = owned.chain.clone();
+            for layer in &mut chain.lanes {
+                layer.blocks.clear();
+            }
+            (chain_key(owned.owner), fields_of(&chain))
+        })
+        .collect()
+}
+
+fn block_records(chains: &effect_chains::EffectChains) -> BTreeMap<String, Fields> {
+    chains
+        .chains()
+        .iter()
+        .flat_map(|owned| {
+            owned.chain.lanes.iter().flat_map(move |layer| {
+                layer.blocks.iter().map(move |block| {
+                    let record = BlockRecord {
+                        owner: owned.owner,
+                        layer: layer.name.clone(),
+                        block: block.clone(),
+                    };
+                    (block.id.clone(), fields_of(&record))
+                })
+            })
+        })
+        .collect()
+}
+
+fn block_order(chains: &effect_chains::EffectChains) -> Vec<String> {
+    chains
+        .chains()
+        .iter()
+        .flat_map(|owned| owned.chain.lanes.iter().flat_map(|layer| layer.blocks.iter().map(|block| block.id.clone())))
+        .collect()
+}
+
+/// Store the difference between two sets of chains.
+pub fn write_effect_chains(doc: &LoroDoc, before: &effect_chains::EffectChains, after: &effect_chains::EffectChains) -> LoroResult<()> {
+    if before == after {
+        return Ok(());
+    }
+    write_records(&doc.get_map(SIGNAL_CHAINS), &chain_records(before), &chain_records(after))?;
+    write_records(&doc.get_map(SIGNAL_BLOCKS), &block_records(before), &block_records(after))?;
+    write_order(&doc.get_movable_list(SIGNAL_BLOCK_ORDER), &block_order(after))
+}
+
+/// The chains the document holds, kept as `EffectChains::from_parts`
+/// keeps them against the owners `there`; a document with none reads its
+/// `fx-chain` slots as flat chains.
+pub fn read_effect_chains(doc: &LoroDoc, there: impl Fn(effect_chains::Owner) -> bool) -> effect_chains::EffectChains {
+    let chains: Vec<(String, signal::Chain)> = read_records(doc, SIGNAL_CHAINS);
+    let blocks: Vec<(String, BlockRecord)> = read_records(doc, SIGNAL_BLOCKS);
+    if chains.is_empty() && blocks.is_empty() {
+        let fx = view(doc).fx;
+        return signal_fx_chain::chains_of(&fx).unwrap_or_default().with_owners(there);
+    }
+    let mut owned: Vec<effect_chains::OwnedChain> = chains
+        .into_iter()
+        .filter_map(|(key, chain)| {
+            Some(effect_chains::OwnedChain {
+                owner: serde_json::from_str(&key).ok()?,
+                chain,
+            })
+        })
+        .collect();
+    for record in in_order(&read_list(doc, SIGNAL_BLOCK_ORDER), blocks) {
+        let at = match owned.iter().position(|o| o.owner == record.owner) {
+            Some(at) => at,
+            None => {
+                owned.push(effect_chains::OwnedChain {
+                    owner: record.owner,
+                    chain: effect_chains::new_chain(record.owner),
+                });
+                owned.len() - 1
+            }
+        };
+        // A block whose layer a merge took away is left out.
+        if let Some(layer) = owned[at].chain.lanes.iter_mut().find(|layer| layer.name == record.layer) {
+            layer.blocks.push(record.block);
+        }
+    }
+    effect_chains::EffectChains::from_parts(owned, there)
+}
+
+#[cfg(test)]
+mod signal_chains {
+    use effect_chains::{EffectChains, EffectsAction, Owner};
+    use fx_chain::{ChainSlots, EffectId, FxAction, Slot, SlotId};
+    use signal::{ChainAction, Layer, MAIN};
+
+    use super::*;
+
+    fn two_tracks() -> ProjectState {
+        ProjectState::from_parts([Track::new(TrackId(1), "Vocal"), Track::new(TrackId(2), "Bass")], [])
+    }
+
+    fn layered() -> EffectChains {
+        let slot = |n| Slot::new(SlotId(n), EffectId::new("clap:fts.eq"), "EQ");
+        let fx = fx_chain::FxChains::from_parts(
+            [
+                ChainSlots { chain: Owner::Track(TrackId(1)), slots: vec![slot(1), slot(2)] },
+                ChainSlots { chain: Owner::Master, slots: vec![slot(3)] },
+            ],
+            &two_tracks().tracks,
+            &two_tracks().items,
+        );
+        let chains = signal_fx_chain::chains_of(&fx).unwrap();
+        let parallel = EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::AddLayer {
+                layer: Layer { name: "Parallel".into(), ..Layer::default() },
+                at: None,
+            },
+        };
+        let chains = chains.apply(&parallel, |_| true).unwrap();
+        let moved = EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::MoveBlock { layer: MAIN.into(), block: "2".into(), to: 0, to_layer: Some("Parallel".into()) },
+        };
+        chains.apply(&moved, |_| true).unwrap()
+    }
+
+    #[test]
+    fn chains_with_layers_are_stored_and_read_back() {
+        let doc = LoroDoc::new();
+        let chains = layered();
+        write_effect_chains(&doc, &EffectChains::default(), &chains).unwrap();
+        assert_eq!(read_effect_chains(&doc, |_| true), chains);
+        let gone = chains.apply(
+            &EffectsAction { owner: Owner::Master, action: ChainAction::RemoveBlock { layer: MAIN.into(), block: "3".into() } },
+            |_| true,
+        ).unwrap();
+        write_effect_chains(&doc, &chains, &gone).unwrap();
+        assert_eq!(read_effect_chains(&doc, |_| true), gone);
+    }
+
+    #[test]
+    fn two_people_editing_two_blocks_both_keep_their_change() {
+        let (one, other) = (LoroDoc::new(), LoroDoc::new());
+        one.set_peer_id(1).unwrap();
+        other.set_peer_id(2).unwrap();
+        let chains = layered();
+        write_effect_chains(&one, &EffectChains::default(), &chains).unwrap();
+        other.import(&one.export(ExportMode::Snapshot).unwrap()).unwrap();
+        let bypass = |block: &str| EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::BypassBlock { layer: MAIN.into(), block: block.into(), bypass: true },
+        };
+        let wet = EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::SetBlockWet { layer: "Parallel".into(), block: "2".into(), wet: 0.5 },
+        };
+        write_effect_chains(&one, &chains, &chains.apply(&bypass("1"), |_| true).unwrap()).unwrap();
+        write_effect_chains(&other, &chains, &chains.apply(&wet, |_| true).unwrap()).unwrap();
+        one.import(&other.export(ExportMode::Snapshot).unwrap()).unwrap();
+        let both = read_effect_chains(&one, |_| true);
+        assert!(both.block(1).unwrap().2.bypass && both.block(2).unwrap().2.wet == 0.5, "both kept");
+    }
+
+    #[test]
+    fn an_old_document_reads_its_slots_as_flat_chains() {
+        let mut old = LoroProject::new(1);
+        let slot = Slot::new(SlotId(7), EffectId::new("clap:fts.comp"), "Comp");
+        let actions = vec![
+            track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into(),
+            FxAction::AddEffect { chain: Owner::Track(TrackId(1)), slot, at: None }.into(),
+            FxAction::AddEffect { chain: Owner::Master, slot: Slot::new(SlotId(8), EffectId::new("clap:fts.limit"), "Limit"), at: None }.into(),
+        ];
+        old.execute_all(&actions).unwrap();
+        let chains = read_effect_chains(&old.doc, |_| true);
+        assert_eq!(chains, signal_fx_chain::chains_of(&old.state().fx).unwrap());
+        assert_eq!(chains.block(7).map(|(owner, layer, _)| (owner, layer)), Some((Owner::Track(TrackId(1)), MAIN)));
+        assert_eq!(chains.block(8).map(|(owner, _, _)| owner), Some(Owner::Master));
+    }
+}
+
+
+#[cfg(test)]
+mod old_targets {
+    use super::*;
+
+    #[test]
+    fn an_envelope_stored_with_its_old_target_still_loads() {
+        let mut project = LoroProject::new(1);
+        project
+            .execute_all(&[track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into()])
+            .unwrap();
+        // As a document from before the move to addresses stored it.
+        let old = serde_json::json!({"id": 1, "target": {"volume": 1}, "points": [{"at": 0.0, "value": 0.5}], "visible": true});
+        let record = project.doc.get_map(ENVELOPES).insert_container("1", LoroMap::new()).unwrap();
+        for (name, value) in old.as_object().unwrap() {
+            record.insert(name, to_loro(value)).unwrap();
+        }
+        let envelope = project.state().automation.get(automation::EnvelopeId(1)).cloned().expect("it loads");
+        assert_eq!(envelope.target, automation::Target::Volume(TrackId(1)).address());
+        assert!(envelope.visible);
+    }
 }

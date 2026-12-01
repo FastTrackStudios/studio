@@ -62,7 +62,9 @@ fn cues_are_numbered_where_they_land() {
         cue: cue(5, vec![]),
     })
     .unwrap();
-    assert_eq!(ids(&first)[0], (5, 0.0_f32.max(0.0)), "one before the first is 0");
+    // The old rule gave 0, a number `add_cue` and `set_cue_number` refuse:
+    // half the first keeps every number one the show takes.
+    assert_eq!(ids(&first)[0], (5, 0.5), "one before cue 1 is halfway to 0");
 }
 
 #[test]
@@ -95,7 +97,7 @@ fn move_copy_delete_and_renumber() {
     })
     .unwrap();
     assert_eq!(ids(&moved), [(3, 3.0), (1, 1.0), (2, 2.0)], "a moved cue keeps its number");
-    let renumbered = moved.apply(&Renumber { list: L }).unwrap();
+    let renumbered = moved.apply(&RenumberCues { list: L }).unwrap();
     assert_eq!(ids(&renumbered), [(3, 1.0), (1, 2.0), (2, 3.0)]);
     let copied = apply(CopyCue {
         list: L,
@@ -447,3 +449,79 @@ fn moved_types_read_the_files_json() {
     assert!(Class::Song > Class::Show && Layer::Hand > Layer::CuePlayer);
 }
 
+
+#[test]
+fn the_shows_own_fields_and_a_lists_triggers_are_set() {
+    let doc = show()
+        .apply(&RenameShow { name: "Tour".into() })
+        .and_then(|doc| doc.apply(&SetProfile { profile: "house".into() }))
+        .and_then(|doc| doc.apply(&SetShowVenue { venue: "norco".into() }))
+        .and_then(|doc| {
+            doc.apply(&SetTriggers {
+                list: L,
+                triggers: vec![Json("{\"at\":\"chorus\"}".into())],
+            })
+        })
+        .unwrap();
+    assert_eq!((doc.name.as_str(), doc.profile.as_str(), doc.venue.as_str()), ("Tour", "house", "norco"));
+    assert_eq!(doc.list(L).unwrap().triggers, vec![Json("{\"at\":\"chorus\"}".into())]);
+    assert_eq!(
+        doc.apply(&SetTriggers {
+            list: CueListId(9),
+            triggers: vec![]
+        }),
+        Err(ShowError::NoSuchList { list: CueListId(9) })
+    );
+}
+
+#[test]
+fn from_lists_keeps_what_the_actions_would() {
+    let mut second = CueList::new(CueListId(2), "Two");
+    second.cues = vec![
+        cue(1, vec![]),
+        Cue {
+            fade_secs: -1.0,
+            ..cue(7, vec![])
+        },
+        cue(8, vec![]),
+        cue(8, vec![]),
+    ];
+    let lists = show().lists.into_iter().chain([second, CueList::new(L, "again")]);
+    let doc = ShowDocument::from_lists("Tour".into(), String::new(), String::new(), lists);
+    assert_eq!(doc.name, "Tour");
+    assert_eq!(doc.lists.len(), 2, "the second list 1 is left out");
+    assert_eq!(doc.list(L).unwrap().cues.len(), 3);
+    let ids: Vec<u64> = doc.list(CueListId(2)).unwrap().cues.iter().map(|c| c.id.0).collect();
+    assert_eq!(ids, vec![8], "cue 1 is list 1's, 7's fade is negative, 8 is there once");
+    assert_eq!(ShowDocument::from_lists(String::new(), String::new(), String::new(), show().lists), show());
+}
+
+#[test]
+fn a_cue_put_before_cue_one_is_numbered_half_and_every_number_stays_positive() {
+    let doc = show()
+        .apply(&AddCue {
+            list: L,
+            index: 0,
+            cue: cue(9, vec![]),
+        })
+        .unwrap();
+    assert_eq!(doc.cue(L, CueId(9)).unwrap().number, Some(0.5));
+    let doc = doc
+        .apply(&CopyCue {
+            list: L,
+            cue: CueId(9),
+            index: 0,
+            new_id: CueId(10),
+        })
+        .unwrap();
+    assert_eq!(doc.cue(L, CueId(10)).unwrap().number, Some(0.25));
+    let later = doc.apply(&AddCue {
+        list: L,
+        index: 0,
+        cue: Cue {
+            number: Some(0.0),
+            ..cue(11, vec![])
+        },
+    });
+    assert_eq!(later, Err(ShowError::BadNumber { number: 0.0 }), "what an action gives, an action takes");
+}

@@ -236,3 +236,23 @@ fn key_bindings_and_surfaces_ask_the_catalog_whether_an_action_exists() {
     let refusal = Refusal::from(KeyError::NoKeys);
     assert_eq!(serde_json::to_value(&refusal).unwrap(), serde_json::json!({"contract": "key_bindings", "error": "no_keys"}));
 }
+
+#[test]
+fn a_grouped_gesture_has_a_name_and_is_the_projects_grouped_action() {
+    let gang = action(r#"{"action": "gang", "grouped": {"action": "set_volume", "id": 2, "gain": 0.5}}"#).expect("read by its bare name");
+    assert_eq!(gang.name().to_string(), "grouped.gang");
+    let set = MixerAction::SetVolume {
+        id: TrackId(2).into(),
+        gain: 0.5,
+    };
+    assert_eq!(gang.project(), Some(project::ProjectAction::Grouped { grouped: set }));
+    assert_eq!(gang.needs(), Some(Permission::Edit));
+}
+
+#[test]
+fn video_capture_is_named_apart_from_the_transport() {
+    let stop = action(r#"{"action": "stop_video_capture"}"#).expect("its own name");
+    assert_eq!(stop.name().to_string(), "video_capture.stop_video_capture");
+    assert_eq!(action(r#"{"action": "stop"}"#).unwrap().name().to_string(), "transport.stop");
+    assert_eq!(stop.project(), None, "a capture device's, not the document's");
+}

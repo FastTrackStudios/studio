@@ -25,6 +25,7 @@
 //! (`timeline`: the playhead, the selection, the zoom) are never saved.
 
 mod diff;
+mod mirror;
 mod read;
 mod words;
 mod write;
@@ -40,7 +41,14 @@ use track::TrackId;
 
 pub use diff::changes;
 pub use read::{Kind, Place};
-pub use write::to_text;
+pub use write::{chains_to_text, to_text};
+
+/// The project's effects as signal chains, read from the text
+/// [`chains_to_text`] writes. (The project still holds `fx-chain` slots;
+/// this is the text its chains will be written as.)
+pub fn chains_from_text(text: &str) -> Result<effect_chains::EffectChains, TextError> {
+    read::read_chains(text)
+}
 
 /// The format's version: the number on the text's `version` line.
 pub const VERSION: u32 = 1;
@@ -71,6 +79,8 @@ pub enum Problem {
     Repeated { what: &'static str, id: u64 },
     #[error("the project can't hold this {what} as written: {why}")]
     NotKept { what: &'static str, why: &'static str },
+    #[error("this {what} doesn't read: {why}")]
+    Invalid { what: &'static str, why: String },
     #[error("refused: {why}")]
     Refused { why: ProjectError },
 }
@@ -118,13 +128,17 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         Chain::Item(item) => item_gone(item) || current.items.get(item).is_some_and(|item| track_gone(item.track)),
         Chain::Master | Chain::Monitoring => false,
     };
-    let target_gone = |target: &Target| match target {
+    let target_gone = |address: &parameters::Address| match &Target::from_address(address).unwrap_or(Target::MasterVolume) {
         Target::SendVolume(send) | Target::SendPan(send) | Target::SendMute(send) => {
             !sends.contains(send) || parts.sends.iter().any(|s| s.id == *send && send_gone(s))
         }
         Target::ItemVolume(item) | Target::ItemPan(item) | Target::ItemMute(item) | Target::ItemPitch(item) => item_gone(*item),
         Target::Parameter { slot, .. } => {
-            !slots.contains(slot) || parts.fx.iter().any(|c| chain_gone(c.chain) && c.slots.iter().any(|s| s.id == *slot))
+            !slots.contains(slot)
+                || parts
+                    .fx
+                    .iter()
+                    .any(|c| chain_gone(c.chain) && c.slots.iter().any(|s| s.id == *slot))
         }
         Target::MasterVolume | Target::MasterPan => false,
         Target::Volume(_)
@@ -134,7 +148,7 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         | Target::Width(_)
         | Target::WidthPreFx(_)
         | Target::Mute(_)
-        | Target::Other { .. } => target.track().is_some_and(track_gone),
+        | Target::Other { .. } => automation::track_of(address).is_some_and(track_gone),
     };
     let project = ProjectState::from(parts.clone());
     let parts = &parts;
@@ -147,7 +161,11 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
     for entry in &parts.tracks {
         let id = entry.track.id;
         if project.tracks.get(id) != Some(&entry.track) {
-            return Err(refuse(at(Kind::Track, id.0), "track", "its parent isn't a track, or makes a loop of folders"));
+            return Err(refuse(
+                at(Kind::Track, id.0),
+                "track",
+                "its parent isn't a track, or makes a loop of folders",
+            ));
         }
         if project.timebases.track(id) != entry.timebase {
             return Err(refuse(at(Kind::Track, id.0), "track", "its timebase isn't one"));
@@ -157,7 +175,11 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
         }
     }
     if project.mixer.master != parts.master {
-        return Err(refuse(read.master, "master", "a level or pan is out of range, or it arms, monitors or has an input"));
+        return Err(refuse(
+            read.master,
+            "master",
+            "a level or pan is out of range, or it arms, monitors or has an input",
+        ));
     }
     for item in &parts.items {
         if !project.tracks.get(item.track).is_some() {
@@ -176,26 +198,40 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
             return Err(refuse(at(Kind::Marker, marker.id.0), "marker", "its time isn't a time"));
         }
     }
-    if parts.marks.markers().len() + parts.marks.regions().len()
-        != read.places.keys().filter(|(kind, _)| *kind == Kind::Marker).count()
-    {
+    if parts.marks.markers().len() + parts.marks.regions().len() != read.places.keys().filter(|(kind, _)| *kind == Kind::Marker).count() {
         let place = read
             .places
             .iter()
-            .find(|((kind, id), _)| *kind == Kind::Marker && project.marks.marker(marker::MarkId(*id)).is_none() && project.marks.region(marker::MarkId(*id)).is_none())
+            .find(|((kind, id), _)| {
+                *kind == Kind::Marker
+                    && project.marks.marker(marker::MarkId(*id)).is_none()
+                    && project.marks.region(marker::MarkId(*id)).is_none()
+            })
             .map(|(_, place)| *place)
             .unwrap_or_default();
-        return Err(refuse(place, "marker or region", "its times aren't times, or a region ends before it starts"));
+        return Err(refuse(
+            place,
+            "marker or region",
+            "its times aren't times, or a region ends before it starts",
+        ));
     }
     for send in parts.sends.iter().filter(|send| !send_gone(send)) {
         if project.routing.send(send.id) != Some(send) {
-            return Err(refuse(at(Kind::Send, send.id.0), "send", "a track isn't there, it makes a feedback loop, or a value is out of range"));
+            return Err(refuse(
+                at(Kind::Send, send.id.0),
+                "send",
+                "a track isn't there, it makes a feedback loop, or a value is out of range",
+            ));
         }
     }
     for chains in parts.fx.iter().filter(|chains| !chain_gone(chains.chain)) {
         for slot in &chains.slots {
             if project.fx.slot(slot.id) != Some((chains.chain, slot)) {
-                return Err(refuse(at(Kind::Effect, slot.id.0), "effect", "what it's on isn't there, it names no effect, or a value is out of range"));
+                return Err(refuse(
+                    at(Kind::Effect, slot.id.0),
+                    "effect",
+                    "what it's on isn't there, it names no effect, or a value is out of range",
+                ));
             }
         }
     }
@@ -229,14 +265,164 @@ fn kept(read: &read::Read, current: &ProjectState) -> Result<ProjectState, TextE
             return Err(refuse(*place, "mix snapshot", "it isn't kept as written"));
         }
     }
+    for (written, place) in &read.editing {
+        let mut written = written.clone();
+        // A track the text removed leaves its edit group, as the contract's removal takes it.
+        written.tracks.retain(|t| !track_gone(t.track));
+        let normal = editing::Editing::from_groups([written.clone()]);
+        let normal = normal.group(written.id).expect("one group made");
+        let whole = normal.tracks.len() == written.tracks.len()
+            && normal.events.len() == written.events.len()
+            && normal.zones.len() == written.zones.len();
+        if !whole || project.editing.group(written.id) != Some(normal) {
+            return Err(refuse(
+                *place,
+                "edit group",
+                "a track isn't there or is in another group, a lane isn't its track's, or an event or zone isn't one",
+            ));
+        }
+    }
     for envelope in parts.envelopes.iter().filter(|envelope| !target_gone(&envelope.target)) {
         let mut sorted = envelope.clone();
         sorted.points.sort_by(|a, b| a.at.total_cmp(&b.at));
         if project.automation.get(envelope.id) != Some(&sorted) {
-            return Err(refuse(at(Kind::Envelope, envelope.id.0), "envelope", "what it moves isn't there, another envelope moves it, or a point is out of range"));
+            return Err(refuse(
+                at(Kind::Envelope, envelope.id.0),
+                "envelope",
+                "what it moves isn't there, another envelope moves it, or a point is out of range",
+            ));
         }
     }
+    kept_patch(read, current, &project)?;
+    kept_extras(read, current, &project)?;
+    // An audition in progress isn't written: the text leaves it running.
+    let mut project = project;
+    let groups = project.mix_variants.all().map(|(id, group)| {
+        let mut group = group.clone();
+        group.audition = current.mix_variants.get(id).and_then(|now| now.audition.clone());
+        (id, group)
+    });
+    project.mix_variants = mix_variants::MixVariants::from_parts(groups.collect::<Vec<_>>(), project.mix_variants.active);
     Ok(project)
+}
+
+/// What hangs on a track, an item or an envelope the project hasn't got
+/// is refused (unless the text itself removed it from `current`, when it
+/// goes with it): track marks, comp holds, levelers and leveled items,
+/// automation items, render-live tracks; and a group of mix variants or a
+/// comp hold the contract would read differently.
+fn kept_extras(read: &read::Read, current: &ProjectState, project: &ProjectState) -> Result<(), TextError> {
+    let refuse = |key: String, what: &'static str, why: &'static str| {
+        let Place { line, column } = read.lighting.get(&key).copied().unwrap_or_default();
+        TextError {
+            line,
+            column,
+            problem: Problem::NotKept { what, why },
+        }
+    };
+    let track_gone = |track: TrackId| current.tracks.get(track).is_some() && project.tracks.get(track).is_none();
+    let item_gone = |item: ItemId| current.items.get(item).is_some() && project.items.get(item).is_none();
+    let parts = &read.parts;
+    for (track, marks) in parts.track_marks.tracks().filter(|(track, _)| !track_gone(*track)) {
+        if project.track_marks.of(track) != Some(marks) {
+            let id = marks.regions.iter().map(|r| r.id).chain(marks.markers.iter().map(|m| m.id)).next();
+            let key = id.map_or_else(String::new, |id| format!("track mark {}", id.0));
+            return Err(refuse(key, "track mark", "its track isn't there"));
+        }
+    }
+    for (group, holds) in parts.comp_holds.iter().filter(|(track, _)| !track_gone(**track)) {
+        if project.comp_holds.get(group) != Some(holds) {
+            return Err(refuse(format!("comp holds {}", group.0), "comp holds", "its group's track isn't there, or nothing is held"));
+        }
+    }
+    for (track, leveler) in parts.levelers.tracks().filter(|(track, _)| !track_gone(*track)) {
+        let mut expected = leveler.clone();
+        expected.items.retain(|item, _| !item_gone(*item));
+        if project.levelers.leveler(track) != Some(&expected) {
+            return Err(refuse(format!("leveler {}", track.0), "leveler", "its track isn't there, or an item it levels isn't on it"));
+        }
+    }
+    let envelope_gone = |envelope| current.automation.get(envelope).is_some() && project.automation.get(envelope).is_none();
+    for item in parts.automation_items.items().iter().filter(|item| !envelope_gone(item.envelope)) {
+        if project.automation_items.item(item.id) != Some(item) {
+            return Err(refuse(format!("automation item {}", item.id.0), "automation item", "its envelope isn't there"));
+        }
+    }
+    if let Some(track) = parts.live_tracks.tracks().find(|track| !track_gone(*track) && !project.live_tracks.is_live(*track)) {
+        let _ = track;
+        return Err(refuse("live tracks".into(), "live track", "a track it names isn't there"));
+    }
+    for (id, group) in parts.mix_variants.all() {
+        let mut ours = project.mix_variants.get(id).cloned();
+        if let Some(ours) = &mut ours {
+            ours.audition = None;
+        }
+        if ours.as_ref() != Some(group) {
+            return Err(refuse(format!("variant group {}", id.0), "mix variant group", "the contract keeps it differently (a repeated name or id)"));
+        }
+    }
+    Ok(())
+}
+
+/// The patch as written, refused at the first fixture, group or focus
+/// point the patch's own actions couldn't make (a type or mode the fixture
+/// types lack, an address past a universe, a hang that isn't a rotation, a
+/// group of fixtures that aren't there), with the patch's reason. What's
+/// unchanged from `current` is left as it is: a venue may load with a type
+/// it doesn't know, and keep it.
+fn kept_patch(read: &read::Read, current: &ProjectState, project: &ProjectState) -> Result<(), TextError> {
+    use patch::{Patch, PatchAction as P};
+    let refuse = |key: String, why: patch::PatchError| {
+        let Place { line, column } = read.lighting.get(&key).copied().unwrap_or_default();
+        TextError {
+            line,
+            column,
+            problem: Problem::Refused { why: why.into() },
+        }
+    };
+    let library = &project.fixtures;
+    for patched in project.patch.fixtures() {
+        let chan = patched.fixture.chan;
+        if current.patch.get(chan) == Some(patched) && current.fixtures.check_fixture(&patched.fixture).is_err() {
+            continue;
+        }
+        Patch::default()
+            .apply(library, &P::AddFixture {
+                fixture: patched.fixture.clone(),
+                address: None,
+                force: true,
+            })
+            .and_then(|made| {
+                made.apply(library, &P::SetAddresses {
+                    chan,
+                    addresses: patched.addresses.clone(),
+                    force: true,
+                })
+            })
+            .and_then(|made| {
+                made.apply(library, &P::SetPlacement {
+                    chan,
+                    placement: patched.placement.clone(),
+                })
+            })
+            .map_err(|why| refuse(format!("fixture {chan}"), why))?;
+    }
+    let fixtures = Patch::from_parts("", project.patch.fixtures().cloned(), [], []);
+    for group in project.patch.groups() {
+        let same = |chan: &u32| current.patch.get(*chan).is_some() == project.patch.get(*chan).is_some();
+        if current.patch.groups().contains(group) && group.chans.iter().all(same) {
+            continue;
+        }
+        fixtures
+            .apply(library, &P::AddFixtureGroup { group: group.clone() })
+            .map_err(|why| refuse(format!("fixture group {}", group.name), why))?;
+    }
+    for point in project.patch.focus_points().iter().filter(|point| !current.patch.focus_points().contains(point)) {
+        Patch::default()
+            .apply(library, &P::SetFocusPoint { point: point.clone() })
+            .map_err(|why| refuse(format!("focus point {}", point.name), why))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

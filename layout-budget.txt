@@ -6,9 +6,9 @@
    0 alignment-dsp
    5 amp-sim-dsp
    0 analysis-dsp
-  20 audio
+  21 audio
    3 audio-controls
-   6 audio-device
+   7 audio-device
    2 audio-device-conformance
    0 audio-files
   12 audio-item
@@ -23,7 +23,7 @@
    0 clap-extensions
    3 click-instrument
   12 color-palette
-  53 comping
+  54 comping
    0 comping-dsp
    4 components
    4 control-surface
@@ -46,7 +46,8 @@
    0 dynamics-view
    2 edit-classes-dsp
    0 edit-plan-dsp
-   7 editing
+  25 editing
+  10 effect-chains
    3 effect-slot
   12 effect-stack
    0 engine
@@ -56,20 +57,20 @@
    0 event-dsp
    1 face
    1 finale-import
-  14 fixture
+  32 fixture
   12 fts-audio-ui
-  23 fx-chain
+  24 fx-chain
    0 gdtf
    7 graph
    2 graph-conformance
    3 graph-engine
    0 graph-fake
   18 group
-   0 history
+   4 history
    0 hits-dsp
    1 interchange
-  51 item
-   2 jobs
+  52 item
+   6 jobs
    1 jobs-conformance
    0 jobs-fake
    4 key-bindings
@@ -89,7 +90,7 @@
    3 light-show
    0 light-show-authoring
    6 lighting-data
-   2 lighting-item
+  10 lighting-item
    0 lighting-item-document
    0 logic
    6 loro-project
@@ -102,7 +103,7 @@
   15 media
    1 media-conformance
    3 media-store
-   2 media-streaming
+   6 media-streaming
    1 media-streaming-conformance
    0 media-streaming-fake
    3 metronome
@@ -118,7 +119,7 @@
    3 midi-item-document
    3 midi-item-player
   19 mix-snapshot
-   0 mix-variants
+  18 mix-variants
   24 mixer
    2 mixer-view
    4 mixer-view-model
@@ -129,42 +130,42 @@
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
-  49 parameters
-  12 patch
-   0 performance-meter
+  50 parameters
+  30 patch
+   4 performance-meter
    0 pitch-detection-dsp
   20 pitch-dsp
    0 placement-dsp
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-  15 plugin-host
+  21 plugin-host
    1 plugin-host-conformance
    1 plugin-host-fake
    8 plugin-instance
    5 plugin-processors
    4 preset-browser
    1 pro-tools
-  81 processor
+  82 processor
   13 processor-conformance
   17 project
    3 project-conformance
    0 project-conversion
    2 project-document
    0 project-export
-   0 project-file
+   4 project-file
    3 project-graph
    0 quantize-dsp
   18 recording
   20 render
-   0 render-ahead
+  18 render-ahead
    1 render-conformance
    0 render-fake
   19 reverb
   18 reverb-dsp
    3 reverb-engine
    0 reverb-view
-   0 room
+   4 room
   26 routing
    5 rpp
    3 rpp-to-project
@@ -180,20 +181,20 @@
    6 set-playback
    1 set-playback-conformance
    0 set-playback-fake
-   9 show
+  27 show
    0 show-player
-  11 signal
+  18 signal
    4 signal-dsp
    3 signal-engine
-   0 signal-fx-chain
+   8 signal-fx-chain
    0 signal-grid
    7 signal-model
    6 signal-support
    0 signal-widgets
    0 slicing-dsp
    0 slip-dsp
-   0 song-chart
-   0 song-key
+  18 song-chart
+  18 song-key
    4 song-map
    3 sound-card
    1 sound-space
@@ -212,18 +213,18 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  55 tempo-map
+  56 tempo-map
   14 theme
-  92 time
+  93 time
    2 time-conformance
-  52 timebase
+  53 timebase
    0 timecode
    9 timeline
    1 timeline-editing
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  63 track
+  64 track
    2 track-conformance
    3 track-fader
    0 track-template
@@ -242,7 +243,7 @@
    0 video-edit-list
    7 video-item
    0 video-item-document
-   0 vocal-leveling
+  18 vocal-leveling
    7 vocal-leveling-dsp
-   0 workspace
+   4 workspace
    0 xtask

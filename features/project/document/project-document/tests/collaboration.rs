@@ -357,3 +357,106 @@ fn every_item_field_is_stored_and_read_back() {
     other.import_all(&[copy.missing_from(&other.version())]);
     assert_eq!(other.state().timebases.track(TrackId(2)), Some(timebase::Timebase::Time));
 }
+
+#[test]
+fn two_people_marking_two_events_of_one_edit_group_both_keep_their_mark() {
+    use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction as E, Event, EventId, EventMark, GroupTrack, Preset};
+    let (cody, carter) = two_copies();
+    let g = EditGroupId(1);
+    let mut group = EditGroup::new(g, "Kit", Preset::plain());
+    group.tracks = vec![GroupTrack::new(TrackId(1), [ClassLabel::new("Kick")])];
+    group.events = vec![
+        Event::new(EventId::new("a"), ClassLabel::new("Kick"), 1.0),
+        Event::new(EventId::new("b"), ClassLabel::new("Kick"), 2.0),
+    ];
+    cody.execute_all(&[E::AddEditGroup { group }.into()]).unwrap();
+    sync(&cody, &carter);
+    let ghost = |id: &str| E::MarkEvents {
+        id: g,
+        ids: vec![EventId::new(id)],
+        mark: EventMark {
+            ghost: Some(true),
+            ..EventMark::default()
+        },
+    };
+    cody.execute_all(&[ghost("a").into()]).unwrap();
+    carter.execute_all(&[ghost("b").into()]).unwrap();
+    sync(&cody, &carter);
+    assert_eq!(cody.state(), carter.state());
+    let marked = cody.state();
+    let group = marked.editing.group(g).unwrap();
+    assert!(
+        group.events.iter().all(|event| event.flags.contains(&editing::Flag::Ghost)),
+        "both marks kept"
+    );
+}
+
+#[test]
+fn two_people_editing_two_cues_and_two_fixtures_both_keep_their_change() {
+    use fixture::{Attribute, ChannelMap, Fixture, FixtureAction as F, FixtureType};
+    use patch::PatchAction as P;
+    use show::{Cue, CueId, CueListId, CueTiming, ShowAction as S};
+    let (one, other) = two_copies();
+    let list = CueListId(1);
+    let fixture = |chan| Fixture {
+        chan,
+        fixture_type: "Par".into(),
+        mode: "7ch".into(),
+        name: String::new(),
+    };
+    let mut setup: Vec<ProjectAction> = vec![
+        F::AddType {
+            fixture_type: FixtureType::new("Par", "7ch", ChannelMap::new(7, vec![(0, Attribute::Dimmer)])),
+        }
+        .into(),
+        S::AddList { list, name: "Song".into() }.into(),
+    ];
+    for n in 1..=2 {
+        setup.push(
+            P::AddFixture {
+                fixture: fixture(n),
+                address: None,
+                force: false,
+            }
+            .into(),
+        );
+        setup.push(
+            S::AddCue {
+                list,
+                index: 9,
+                cue: Cue::new(CueId(n.into()), "cue"),
+            }
+            .into(),
+        );
+    }
+    one.execute_all(&setup).unwrap();
+    sync(&one, &other);
+    one.execute_all(&[
+        S::SetCueName {
+            list,
+            cue: CueId(1),
+            name: "Open".into(),
+        }
+        .into(),
+        P::SetLabel { chan: 1, label: "SL".into() }.into(),
+    ])
+    .unwrap();
+    other
+        .execute_all(&[
+            S::SetTiming {
+                list,
+                cue: CueId(2),
+                fade_secs: 3.0,
+                timing: CueTiming::default(),
+            }
+            .into(),
+            P::SetGel { chan: 2, gel: "R02".into() }.into(),
+        ])
+        .unwrap();
+    sync(&one, &other);
+    assert_eq!(one.state(), other.state());
+    let both = one.state();
+    let cues = &both.show.list(list).unwrap().cues;
+    assert_eq!((cues[0].name.as_str(), cues[1].fade_secs), ("Open", 3.0), "both cue edits kept");
+    assert_eq!((both.patch.get(1).unwrap().label.as_str(), both.patch.get(2).unwrap().gel.as_str()), ("SL", "R02"));
+}

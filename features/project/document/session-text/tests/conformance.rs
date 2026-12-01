@@ -81,12 +81,30 @@ fn every_state_the_conformance_suite_reaches_is_kept_by_the_text() {
         states.iter().any(|state| state.items.all().iter().any(|item| !item.takes.is_empty())),
         "takes are among them"
     );
+    assert!(
+        states.iter().any(|state| state.mix_variants.all().any(|(_, group)| group.audition.is_some())),
+        "an audition is among them"
+    );
     for (n, state) in states.iter().enumerate() {
         let text = to_text(state);
-        assert_eq!(from_text(&text).as_ref(), Ok(state), "state {n} isn't kept whole:\n{text}");
+        assert_eq!(from_text(&text).map(|read| no_audition(&read)), Ok(no_audition(state)), "state {n} isn't kept whole:\n{text}");
     }
     for pair in states.windows(2) {
         let actions = import(&to_text(&pair[1]), &pair[0]).expect("the text reads");
-        assert_eq!(pair[0].apply_all(&actions).as_ref(), Ok(&pair[1]), "{actions:?}");
+        let landed = pair[0].apply_all(&actions).map(|state| no_audition(&state));
+        assert_eq!(landed, Ok(no_audition(&pair[1])), "{actions:?}");
     }
+}
+
+/// The state without a mix variant audition in progress: what the text
+/// doesn't write (it's put back on open, and an import leaves it running).
+fn no_audition(state: &ProjectState) -> ProjectState {
+    let mut state = state.clone();
+    let groups = state.mix_variants.all().map(|(id, group)| {
+        let mut group = group.clone();
+        group.audition = None;
+        (id, group)
+    });
+    state.mix_variants = mix_variants::MixVariants::from_parts(groups.collect::<Vec<_>>(), state.mix_variants.active);
+    state
 }

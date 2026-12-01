@@ -45,7 +45,7 @@ fn patch() -> Patch {
     patch
         .apply(
             &library(),
-            &AddGroup {
+            &AddFixtureGroup {
                 group: Group {
                     name: "Pars".into(),
                     chans: vec![1, 2],
@@ -218,10 +218,10 @@ fn changing_type_rechecks_the_span() {
 
 #[test]
 fn renumbering_and_removing_carry_the_groups() {
-    let renumbered = apply(Renumber { chan: 2, to: 20 }).unwrap();
+    let renumbered = apply(RenumberFixture { chan: 2, to: 20 }).unwrap();
     assert_eq!(renumbered.groups()[0].chans, [1, 20]);
     assert_eq!(renumbered.get(20).unwrap().fixture.chan, 20);
-    assert_eq!(apply(Renumber { chan: 2, to: 1 }), Err(PatchError::ChanTaken { chan: 1 }));
+    assert_eq!(apply(RenumberFixture { chan: 2, to: 1 }), Err(PatchError::ChanTaken { chan: 1 }));
     let removed = apply(RemoveFixture { chan: 1 }).unwrap();
     assert_eq!(removed.groups()[0].chans, [2]);
     assert!(removed.get(1).is_none());
@@ -288,7 +288,7 @@ fn a_placement_must_be_a_whole_hang() {
 
 #[test]
 fn groups_are_added_set_renamed_moved_and_removed() {
-    let patch = apply(AddGroup {
+    let patch = apply(AddFixtureGroup {
         group: Group {
             name: "Odd".into(),
             chans: vec![3, 1],
@@ -299,7 +299,7 @@ fn groups_are_added_set_renamed_moved_and_removed() {
     let patch = patch
         .apply(
             &library(),
-            &SetGroup {
+            &SetFixtureGroup {
                 name: "Odd".into(),
                 chans: vec![1],
             },
@@ -308,32 +308,32 @@ fn groups_are_added_set_renamed_moved_and_removed() {
     let patch = patch
         .apply(
             &library(),
-            &RenameGroup {
+            &RenameFixtureGroup {
                 name: "Odd".into(),
                 to: "One".into(),
             },
         )
         .unwrap();
-    let patch = patch.apply(&library(), &MoveGroup { name: "One".into(), to: 0 }).unwrap();
+    let patch = patch.apply(&library(), &MoveFixtureGroup { name: "One".into(), to: 0 }).unwrap();
     assert_eq!(patch.groups().iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["One", "Pars"]);
-    let patch = patch.apply(&library(), &RemoveGroup { name: "One".into() }).unwrap();
+    let patch = patch.apply(&library(), &RemoveFixtureGroup { name: "One".into() }).unwrap();
     assert_eq!(patch.groups().len(), 1);
 }
 
 #[test]
 fn group_refusals() {
-    let group = |name: &str, chans: Vec<ChanId>| AddGroup {
+    let group = |name: &str, chans: Vec<ChanId>| AddFixtureGroup {
         group: Group { name: name.into(), chans },
     };
     assert_eq!(apply(group(" ", vec![1])), Err(PatchError::NoGroupName));
     assert_eq!(apply(group("Pars", vec![1])), Err(PatchError::GroupNameTaken { name: "Pars".into() }));
     assert_eq!(apply(group("Ghost", vec![9])), Err(PatchError::NoSuchFixture { chan: 9 }));
     assert_eq!(
-        apply(RemoveGroup { name: "Nope".into() }),
+        apply(RemoveFixtureGroup { name: "Nope".into() }),
         Err(PatchError::NoSuchGroup { name: "Nope".into() })
     );
     assert_eq!(
-        apply(RenameGroup {
+        apply(RenameFixtureGroup {
             name: "Pars".into(),
             to: "".into()
         }),
@@ -429,7 +429,36 @@ fn a_venue_loads_with_its_problems_reported_not_dropped() {
 #[test]
 fn every_action_is_in_the_schema() {
     let schema = serde_json::to_string(&action_schema()).unwrap();
-    for name in ["add_fixture", "add_fixtures", "set_addresses", "set_type", "renumber", "add_group", "set_focus_point"] {
+    for name in ["add_fixture", "add_fixtures", "set_addresses", "set_type", "renumber_fixture", "add_fixture_group", "set_focus_point"] {
         assert!(schema.contains(name), "{name}");
     }
+}
+
+#[test]
+fn a_type_a_fixture_uses_can_be_changed_but_not_taken_away() {
+    use fixture::FixtureAction;
+    let patch = patch();
+    let before = library();
+    let change = |action: FixtureAction| {
+        let after = before.apply(&action).unwrap();
+        patch.check_library(&before, &after)
+    };
+    assert_eq!(change(FixtureAction::RemoveType { name: "Dimmer".into() }), Ok(()), "no fixture is a dimmer");
+    assert_eq!(
+        change(FixtureAction::RemoveType { name: "par".into() }),
+        Err(PatchError::TypeInUse { name: "Par".into(), chan: 1 })
+    );
+    let wider = FixtureType::new("Par", "7ch", ChannelMap::new(8, vec![(0, Attribute::Dimmer)]));
+    let replace = |fixture_type: FixtureType| FixtureAction::ReplaceType {
+        name: "Par".into(),
+        fixture_type,
+    };
+    assert_eq!(change(replace(wider)), Ok(()), "a wider par may overlap its neighbour: a conflict, reported");
+    let renamed_mode = FixtureType::new("Par", "8ch", ChannelMap::new(8, vec![(0, Attribute::Dimmer)]));
+    assert!(matches!(change(replace(renamed_mode)), Err(PatchError::Fixture(FixtureError::NoSuchMode { .. }))));
+    let past = add(&Patch::default(), 1, Some(at(1, 506))).unwrap();
+    let huge = before.apply(&replace(FixtureType::new("Par", "7ch", ChannelMap::new(12, vec![(0, Attribute::Dimmer)])))).unwrap();
+    assert!(matches!(past.check_library(&before, &huge), Err(PatchError::PastTheUniverse { chan: 1, .. })));
+    let unknown = Patch::from_parts("", [Patched::new(Fixture { fixture_type: "Mover".into(), ..par(9) })], [], []);
+    assert_eq!(unknown.check_library(&before, &FixtureLibrary::default()), Ok(()), "an unknown type was unknown already");
 }

@@ -17,6 +17,15 @@ loro.workspace = true
 tempo-map.workspace = true
 comping.workspace = true
 timebase.workspace = true
+editing.workspace = true
+fixture.workspace = true
+patch.workspace = true
+show.workspace = true
+mix-variants.workspace = true
+# The effects as signal chains, beside the slots.
+effect-chains.workspace = true
+signal.workspace = true
+signal-fx-chain.workspace = true
 group.workspace = true
 mix-snapshot.workspace = true
 marker.workspace = true

@@ -415,7 +415,7 @@ fn an_envelope_is_refused_on_a_parameter_that_isnt_there() {
             }
             .into()
         ),
-        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target }))
+        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: target.into() }))
     );
     let pan = Envelope::new(EnvelopeId(9), Target::Pan(TrackId(2)));
     assert!(full().apply(&AutomationAction::AddEnvelope { envelope: pan }.into()).is_ok());
@@ -1008,12 +1008,319 @@ fn an_envelope_is_retargeted_only_onto_a_parameter_that_is_there() {
         )
         .unwrap();
     let moved = with
-        .apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(2)) }.into())
+        .apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(2)).into() }.into())
         .unwrap();
-    assert!(moved.automation.on(&Target::Pan(TrackId(2))).is_some());
+    assert!(moved.automation.on(&Target::Pan(TrackId(2)).address()).is_some());
     let nowhere = Target::Pan(TrackId(9));
     assert_eq!(
-        with.apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: nowhere.clone() }.into()),
-        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere }))
+        with.apply(&AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: nowhere.clone().into() }.into()),
+        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere.into() }))
     );
+}
+
+// ── edit groups ─────────────────────────────────────────────────────────
+
+mod edit_groups {
+    extern crate std;
+    use std::vec;
+
+    use comping::{CompingAction as C, Lane, LaneId};
+    use editing::{EditGroup, EditGroupId, EditLanes, EditingAction as E, GroupTrack, Preset};
+    use track::{TrackAction, TrackError, TrackId};
+
+    use crate::{
+        ProjectAction, ProjectError, ProjectRefusal, ProjectState,
+        lanes::{LaneAction, Owner},
+    };
+
+    const G: EditGroupId = EditGroupId(1);
+
+    /// Track 1 with lanes 1 and 2, track 2 with none, and a group of both.
+    fn grouped() -> ProjectState {
+        let tracks = [track::Track::new(TrackId(1), "Kick"), track::Track::new(TrackId(2), "Snare")];
+        let mut project = ProjectState::from_parts(tracks, []);
+        for lane in [1, 2] {
+            project = project
+                .apply(&ProjectAction::Lanes(LaneAction {
+                    owner: Owner::Track(TrackId(1)),
+                    action: C::AddLane {
+                        lane: Lane::new(LaneId(lane), ""),
+                        at: None,
+                    },
+                }))
+                .unwrap();
+        }
+        let mut group = EditGroup::new(G, "Drums", Preset::plain());
+        group.tracks = vec![GroupTrack::new(TrackId(1), []), GroupTrack::new(TrackId(2), [])];
+        project.apply(&E::AddEditGroup { group }.into()).unwrap()
+    }
+
+    fn lanes() -> EditLanes {
+        EditLanes {
+            source: LaneId(1),
+            edit: LaneId(2),
+        }
+    }
+
+    #[test]
+    fn a_groups_tracks_must_be_tracks_and_its_lanes_their_lanes() {
+        let mut group = EditGroup::new(EditGroupId(2), "Bass", Preset::plain());
+        group.tracks = vec![GroupTrack::new(TrackId(9), [])];
+        assert_eq!(
+            grouped().apply(&E::AddEditGroup { group }.into()),
+            Err(ProjectError::Track(TrackError::NoSuchTrack { id: TrackId(9) }))
+        );
+        let laned = grouped()
+            .apply(
+                &E::SetTrackLanes {
+                    id: G,
+                    track: TrackId(1),
+                    lanes: Some(lanes()),
+                }
+                .into(),
+            )
+            .unwrap();
+        assert_eq!(laned.editing.group(G).unwrap().tracks[0].lanes, Some(lanes()));
+        assert_eq!(
+            grouped().apply(
+                &E::SetTrackLanes {
+                    id: G,
+                    track: TrackId(2),
+                    lanes: Some(lanes())
+                }
+                .into()
+            ),
+            Err(ProjectError::Project(ProjectRefusal::NoSuchLane {
+                owner: Owner::Track(TrackId(2)),
+                lane: LaneId(1)
+            }))
+        );
+    }
+
+    #[test]
+    fn a_removed_track_leaves_its_group_and_a_removed_lane_its_track() {
+        let laned = grouped()
+            .apply(
+                &E::SetTrackLanes {
+                    id: G,
+                    track: TrackId(1),
+                    lanes: Some(lanes()),
+                }
+                .into(),
+            )
+            .unwrap();
+        let unlaned = laned
+            .apply(&ProjectAction::Lanes(LaneAction {
+                owner: Owner::Track(TrackId(1)),
+                action: C::RemoveLane { id: LaneId(2) },
+            }))
+            .unwrap();
+        assert_eq!(unlaned.editing.group(G).unwrap().tracks[0].lanes, None);
+        let removed = laned.apply(&TrackAction::RemoveTrack { id: TrackId(2) }.into()).unwrap();
+        let tracks: vec::Vec<TrackId> = removed.editing.group(G).unwrap().tracks.iter().map(|t| t.track).collect();
+        assert_eq!(tracks, [TrackId(1)]);
+    }
+
+    #[test]
+    fn edit_groups_are_built_and_cleared_with_the_project() {
+        let project = grouped()
+            .apply(
+                &E::SetTrackLanes {
+                    id: G,
+                    track: TrackId(1),
+                    lanes: Some(lanes()),
+                }
+                .into(),
+            )
+            .unwrap();
+        let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();
+        assert_eq!(built, project);
+        let cleared = project.apply_all(&project.clearing_actions()).unwrap();
+        assert!(cleared.editing.groups().is_empty());
+        // And through its description: made valid against its tracks.
+        let parts = crate::Parts::from(project.clone());
+        assert_eq!(ProjectState::from(parts), project);
+    }
+}
+
+mod lighting {
+    extern crate std;
+    use std::{string::String, vec};
+
+    use fixture::{Attribute, ChannelMap, Fixture, FixtureAction as F, FixtureType};
+    use patch::{DmxAddress, Group, PatchAction as P, PatchError};
+    use show::{Cue, CueId, CueList, CueListId, Json, ShowAction as S};
+
+    use crate::{Parts, ProjectError, ProjectState};
+
+    fn par(chan: u32) -> Fixture {
+        Fixture {
+            chan,
+            fixture_type: "Par".into(),
+            mode: "7ch".into(),
+            name: String::new(),
+        }
+    }
+
+    /// A par type; pars 1 at 1.1 and 2 at 1.4 (a conflict, forced) in group
+    /// "Front"; a show with list 1 holding cues 1 and 2 (both numbered 1).
+    fn lit() -> ProjectState {
+        let par_type = FixtureType::new("Par", "7ch", ChannelMap::new(7, vec![(0, Attribute::Dimmer)]));
+        let mut list = CueList::new(CueListId(1), "Song");
+        list.wrap = true;
+        list.triggers = vec![Json("{}".into())];
+        let numbered = |id| Cue {
+            number: Some(1.0),
+            ..Cue::new(CueId(id), "look")
+        };
+        let mut actions: vec::Vec<crate::ProjectAction> = vec![
+            F::AddType { fixture_type: par_type }.into(),
+            P::SetVenue { venue: "norco".into() }.into(),
+        ];
+        for (chan, start) in [(1, 1), (2, 4)] {
+            actions.push(
+                P::AddFixture {
+                    fixture: par(chan),
+                    address: Some(DmxAddress { universe: 1, start_channel: start }),
+                    force: true,
+                }
+                .into(),
+            );
+        }
+        actions.push(P::SetGel { chan: 2, gel: "R02".into() }.into());
+        actions.push(
+            P::AddFixtureGroup {
+                group: Group {
+                    name: "Front".into(),
+                    chans: vec![2, 1],
+                },
+            }
+            .into(),
+        );
+        actions.push(S::RenameShow { name: "Tour".into() }.into());
+        actions.extend(crate::list_building_actions(&CueList {
+            cues: vec![numbered(1), numbered(2)],
+            ..list
+        }));
+        ProjectState::default().apply_all(&actions).unwrap()
+    }
+
+    #[test]
+    fn a_fixture_type_in_use_stays() {
+        let project = lit();
+        assert_eq!(
+            project.apply(&F::RemoveType { name: "par".into() }.into()),
+            Err(ProjectError::Patch(PatchError::TypeInUse { name: "Par".into(), chan: 1 }))
+        );
+        let unpatched = project
+            .apply_all(&[P::RemoveFixture { chan: 1 }.into(), P::RemoveFixture { chan: 2 }.into()])
+            .unwrap();
+        assert!(unpatched.apply(&F::RemoveType { name: "par".into() }.into()).is_ok());
+        assert!(unpatched.patch.groups()[0].chans.is_empty(), "a removed fixture leaves its group");
+    }
+
+    #[test]
+    fn lighting_is_built_and_cleared_with_the_project() {
+        let project = lit();
+        assert_eq!(project.patch.conflicts(&project.fixtures).len(), 1);
+        let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();
+        assert_eq!(built, project);
+        let cleared = project.apply_all(&project.clearing_actions()).unwrap();
+        assert_eq!((cleared.fixtures, cleared.patch, cleared.show), Default::default());
+        let parts = Parts::from(project.clone());
+        assert_eq!(ProjectState::from(parts), project);
+    }
+
+    #[test]
+    fn a_description_is_kept_as_each_contract_keeps_it() {
+        let mut parts = Parts::from(lit());
+        let mut again = parts.show.lists[0].clone();
+        again.name = "again".into();
+        parts.show.lists.push(again);
+        let project = ProjectState::from(parts);
+        assert_eq!(project.show.lists.len(), 1, "the second list 1 is left out");
+        assert_eq!(project, lit());
+    }
+}
+
+mod the_rest {
+    use item::{Item, ItemAction, ItemId};
+    use marker::{MarkId, TrackMarkAction as T, TrackMarker};
+    use render_ahead::LiveTrackAction;
+    use song_key::{Key, KeyChange, SongKeyAction as K};
+    use track::{Track, TrackAction, TrackError, TrackId};
+    use vocal_leveling::{LevelerAction as L, LeveledItem, Stages};
+
+    use crate::{CompHoldsAction, Parts, ProjectError, ProjectState};
+
+    /// Drums (1) and Bass (2), an item on each; a marker on Bass, Bass
+    /// leveled and live, comp holds on Drums, the song in C.
+    fn song() -> ProjectState {
+        let project = ProjectState::from_parts(
+            [Track::new(TrackId(1), "Drums"), Track::new(TrackId(2), "Bass")],
+            [Item::new(ItemId(1), TrackId(1), "audio", 0.0, 1.0), Item::new(ItemId(2), TrackId(2), "audio", 0.0, 1.0)],
+        );
+        project
+            .apply_all(&[
+                T::AddTrackMarker {
+                    track: TrackId(2),
+                    marker: TrackMarker { id: MarkId(1), at: 1.0, name: "in".into() },
+                }
+                .into(),
+                L::SetLeveledItem {
+                    track: TrackId(2),
+                    leveled: LeveledItem {
+                        item: ItemId(2),
+                        origin: 0.0,
+                        curves: Stages::default(),
+                        bypass: Stages::default(),
+                    },
+                }
+                .into(),
+                LiveTrackAction::SetTrackRenderLive { track: TrackId(2), live: true }.into(),
+                CompHoldsAction {
+                    group: TrackId(1),
+                    action: comping::CompHoldAction::SetMainTake { take: Some(comping::Take("1".into())) },
+                }
+                .into(),
+                K::SetKeyChange {
+                    change: KeyChange {
+                        at: 0.0,
+                        key: Key { root: 0, minor: false, sharps: false },
+                    },
+                }
+                .into(),
+            ])
+            .unwrap()
+    }
+
+    #[test]
+    fn what_hangs_on_a_track_goes_with_it_and_a_missing_one_is_refused() {
+        let gone = song().apply(&TrackAction::RemoveTrack { id: TrackId(2) }.into()).unwrap();
+        assert!(gone.track_marks.is_empty() && gone.levelers.tracks().count() == 0 && gone.live_tracks.tracks().count() == 0);
+        let unleveled = song().apply(&ItemAction::RemoveItem { id: ItemId(2) }.into()).unwrap();
+        assert!(unleveled.levelers.leveler(TrackId(2)).unwrap().items.is_empty(), "a removed item leaves its leveler");
+        assert_eq!(
+            song().apply(&LiveTrackAction::SetTrackRenderLive { track: TrackId(9), live: true }.into()),
+            Err(ProjectError::Track(TrackError::NoSuchTrack { id: TrackId(9) }))
+        );
+    }
+
+    #[test]
+    fn a_change_of_key_pitches_the_pitched_tracks_items_in_the_same_step() {
+        let moved = song().apply(&K::ChangeSongKey { root: 2, sharps: false }.into()).unwrap();
+        assert_eq!(moved.key.key().map(|key| key.root), Some(2));
+        assert_eq!(moved.items.get(ItemId(2)).unwrap().pitch, 2.0, "the bass is pitched");
+        assert_eq!(moved.items.get(ItemId(1)).unwrap().pitch, 0.0, "the drums are left alone");
+    }
+
+    #[test]
+    fn the_rest_is_built_and_cleared_with_the_project() {
+        let project = song();
+        let built = ProjectState::default().apply_all(&project.building_actions()).unwrap();
+        assert_eq!(built, project);
+        let cleared = project.apply_all(&project.clearing_actions()).unwrap();
+        assert!(cleared.track_marks.is_empty() && cleared.comp_holds.is_empty() && cleared.key.changes().is_empty());
+        assert_eq!(ProjectState::from(Parts::from(project.clone())), project);
+    }
 }

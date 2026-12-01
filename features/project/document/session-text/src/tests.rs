@@ -254,7 +254,747 @@ fn song() -> ProjectState {
             .into(),
         ])
         .expect("the mixing is allowed");
-    song
+    let mut kit = editing::EditGroup::new(editing::EditGroupId(1), "Kit", editing::Preset::plain());
+    kit.tracks = vec![editing::GroupTrack::new(TrackId(2), [editing::ClassLabel::new("Kick")])];
+    kit.events = vec![editing::Event::new(
+        editing::EventId::new("k1"),
+        editing::ClassLabel::new("Kick"),
+        1.5,
+    )];
+    kit.zones = vec![editing::Zone {
+        id: editing::ZoneId(1),
+        start: 4.0,
+        end: 6.0,
+        kind: editing::ZoneKind::Fill,
+        origin: editing::ZoneOrigin::Manual,
+        note: String::new(),
+        grid: None,
+    }];
+    song = song
+        .apply_all(&[
+            editing::EditingAction::AddEditGroup { group: kit }.into(),
+            editing::EditingAction::SetTrackLanes {
+                id: editing::EditGroupId(1),
+                track: TrackId(2),
+                lanes: Some(editing::EditLanes {
+                    source: comping::LaneId(1),
+                    edit: comping::LaneId(2),
+                }),
+            }
+            .into(),
+        ])
+        .expect("the edit group is allowed");
+    let song = song.apply_all(&lighting_actions()).expect("the lighting is allowed");
+    song.apply_all(&extra_actions()).expect("the rest is allowed")
+}
+/// A region and a marker on the kick's track, a point of interest, the key
+/// with a change, a two-line chart, comp holds on the drums folder, the
+/// kick leveled, an automation item on envelope 1, the bass rendered live,
+/// and a group of two mix variants, one kept.
+fn extra_actions() -> Vec<ProjectAction> {
+    use automation::{AutomationItem, AutomationItemAction as A, AutomationItemId, Pool, PoolId};
+    use comping::{CompHoldAction, Take};
+    use marker::{Division, EditKind, Origin, PointOfInterest, PointOfInterestAction as P, TrackMarkAction as T, TrackMarker, TrackRegion};
+    use mix_variants::{MixVariantAction as V, VariantBase, VariantGroupId, VariantId};
+    use song_key::{Key, KeyChange, SongKeyAction as K};
+    use vocal_leveling::{LevelerAction as L, LeveledItem, Stage, StagePoint, Stages};
+    let variant = |id, name: &str| V::AddMixVariant {
+        group: None,
+        id: VariantId(id),
+        name: name.into(),
+        note: String::new(),
+        measurements: String::new(),
+        from: VariantBase::Mix,
+        set: vec![],
+    };
+    let key = |at, root, minor| KeyChange {
+        at,
+        key: Key { root, minor, sharps: false },
+    };
+    let ride = Stages {
+        ride: vec![StagePoint { t: 0.0, db: -3.0, hold: false }, StagePoint { t: 1.0, db: 1.5, hold: true }],
+        ..Stages::default()
+    };
+    vec![
+        T::AddTrackRegion {
+            track: TrackId(2),
+            region: TrackRegion {
+                id: MarkId(30),
+                start: 2.0,
+                end: 4.0,
+                kind: EditKind::Fill { division: Division::parse("16") },
+                origin: Origin::default(),
+                note: "leave the flam".into(),
+            },
+        }
+        .into(),
+        T::AddTrackMarker {
+            track: TrackId(2),
+            marker: TrackMarker {
+                id: MarkId(31),
+                at: 3.5,
+                name: "flam".into(),
+            },
+        }
+        .into(),
+        P::AddPointOfInterest {
+            point: PointOfInterest {
+                id: MarkId(32),
+                at: 6.0,
+                note: "check the snare".into(),
+                done: false,
+            },
+        }
+        .into(),
+        K::SetKeyChange { change: key(0.0, 9, true) }.into(),
+        K::SetKeyChange { change: key(8.0, 0, false) }.into(),
+        song_chart::SongChartAction::SetChart {
+            text: "| Am | F |\n| C | G |\n".into(),
+        }
+        .into(),
+        project::CompHoldsAction {
+            group: TrackId(1),
+            action: CompHoldAction::KeepCompStretch {
+                start: 1.0,
+                end: 2.0,
+                take: Take("2".into()),
+            },
+        }
+        .into(),
+        L::SetLeveledItem {
+            track: TrackId(2),
+            leveled: LeveledItem {
+                item: ItemId(10),
+                origin: 0.0,
+                curves: ride,
+                bypass: Stages::default(),
+            },
+        }
+        .into(),
+        L::SetLevelerStage {
+            track: TrackId(2),
+            stage: Some(Stage::Gate),
+            on: Some(false),
+            amount_percent: Some(50.0),
+        }
+        .into(),
+        A::AddPool {
+            pool: Pool {
+                id: PoolId(1),
+                length: 2.0,
+                points: vec![Point::new(0.0, 0.5), Point::new(1.0, 1.0)],
+            },
+        }
+        .into(),
+        A::AddAutomationItem {
+            item: AutomationItem {
+                id: AutomationItemId(1),
+                envelope: EnvelopeId(1),
+                pool: PoolId(1),
+                at: 4.0,
+                length: 4.0,
+                offset: 0.0,
+                loops: true,
+            },
+        }
+        .into(),
+        render_ahead::LiveTrackAction::SetTrackRenderLive { track: TrackId(3), live: true }.into(),
+        V::CreateMixVariantGroup {
+            id: VariantGroupId(1),
+            name: "Chorus".into(),
+            note: String::new(),
+            scope: Some([TrackId(3)].into()),
+            only: None,
+            again: false,
+        }
+        .into(),
+        variant(1, "Wide").into(),
+        variant(2, "Dry").into(),
+    ]
+}
+
+/// One step of work on the rest of the song's state: which action, small
+/// numbers, a number and a name.
+type ExtraSeed = (u8, u8, u8, u8, f64, String);
+
+fn extra_seeds() -> impl Strategy<Value = Vec<ExtraSeed>> {
+    proptest::collection::vec((0u8..30, 0u8..8, 0u8..8, 0u8..8, 0.0..10.0f64, prop_oneof![Just(String::new()), name()]), 0..30)
+}
+
+/// That state made by its contracts' own actions, those refused left out.
+fn with_extras(project: ProjectState, seeds: Vec<ExtraSeed>) -> ProjectState {
+    let mut project = project;
+    for seed in seeds {
+        let Some(action) = extra_action(&project, seed) else { continue };
+        if let Ok(next) = project.apply(&action) {
+            project = next;
+        }
+    }
+    project
+}
+
+fn extra_action(project: &ProjectState, (op, a, b, c, x, text): ExtraSeed) -> Option<ProjectAction> {
+    use automation::{AutomationItem, AutomationItemAction as A, AutomationItemId, Pool, PoolId};
+    use comping::{CompHoldAction, Take};
+    use marker::{EditKind, Origin, PointOfInterest, PointOfInterestAction as P, TrackMarkAction as T, TrackMarker, TrackRegion};
+    use mix_variants::{MixVariantAction as V, VariantBase, VariantGroupId, VariantId, Which};
+    use song_key::{Key, KeyChange, SongKeyAction as K};
+    use vocal_leveling::{LevelerAction as L, LeveledItem, Stage, StagePoint, Stages};
+    let tracks = project.tracks.all();
+    let track = (!tracks.is_empty()).then(|| tracks[usize::from(a) % tracks.len()].id);
+    let mark = MarkId(u64::from(b % 6) + 100);
+    let at = (x * 4.0).round() / 4.0;
+    Some(match op {
+        0 | 1 => T::AddTrackRegion {
+            track: track?,
+            region: TrackRegion {
+                id: mark,
+                start: at,
+                end: at + f64::from(c % 4) + 0.5,
+                kind: [EditKind::NoQuantize, EditKind::Note, EditKind::Fill { division: None }][usize::from(c % 3)].clone(),
+                origin: Origin::default(),
+                note: text,
+            },
+        }
+        .into(),
+        2 => T::AddTrackMarker {
+            track: track?,
+            marker: TrackMarker { id: mark, at, name: text },
+        }
+        .into(),
+        3 => T::SetTrackRegionBounds {
+            track: track?,
+            id: mark,
+            start: at,
+            end: at + 1.0,
+        }
+        .into(),
+        4 => T::SetTrackRegionNote { track: track?, id: mark, note: text }.into(),
+        5 => T::RemoveTrackMarks { track: track?, ids: vec![mark] }.into(),
+        6 => P::AddPointOfInterest {
+            point: PointOfInterest {
+                id: mark,
+                at,
+                note: text,
+                done: c % 2 == 0,
+            },
+        }
+        .into(),
+        7 => P::MovePointOfInterest { id: mark, at }.into(),
+        8 => P::SetPointOfInterestDone { id: mark, done: c % 2 == 0 }.into(),
+        9 => P::RemovePointsOfInterest { ids: vec![mark] }.into(),
+        10 => K::SetKeyChange {
+            change: KeyChange {
+                at: f64::from(b % 3) * 4.0,
+                key: Key {
+                    root: c % 12,
+                    minor: a % 2 == 0,
+                    sharps: b % 2 == 0,
+                },
+            },
+        }
+        .into(),
+        11 => K::RemoveKeyChange { at: f64::from(b % 3) * 4.0 }.into(),
+        12 if text.is_empty() => song_chart::SongChartAction::ClearChart.into(),
+        12 => song_chart::SongChartAction::SetChart {
+            text: format!("| {text} |\n| C |"),
+        }
+        .into(),
+        13 => {
+            let action = match c % 3 {
+                0 => CompHoldAction::SetMainTake {
+                    take: (b % 2 == 0).then(|| Take(text.clone())),
+                },
+                1 => CompHoldAction::KeepCompStretch {
+                    start: at,
+                    end: at + 1.0,
+                    take: Take(format!("{b}")),
+                },
+                _ => CompHoldAction::ReleaseCompStretch { start: at, end: at + 1.0 },
+            };
+            project::CompHoldsAction { group: track?, action }.into()
+        }
+        14 | 15 => {
+            let items: Vec<&Item> = project.items.all().iter().collect();
+            let item = items.get(usize::from(b) % items.len().max(1))?;
+            let curves = Stages {
+                ride: vec![StagePoint { t: 0.0, db: -x, hold: c % 2 == 0 }],
+                ..Stages::default()
+            };
+            L::SetLeveledItem {
+                track: item.track,
+                leveled: LeveledItem {
+                    item: item.id,
+                    origin: at,
+                    curves,
+                    bypass: Stages::default(),
+                },
+            }
+            .into()
+        }
+        16 => L::SetLevelerStage {
+            track: track?,
+            stage: Some([Stage::DeEss, Stage::DeBreath, Stage::Ride, Stage::Gate][usize::from(c % 4)]),
+            on: Some(b % 2 == 0),
+            amount_percent: Some(x * 10.0),
+        }
+        .into(),
+        17 => L::SetLevelerExpanded { track: track?, expanded: b % 2 == 0 }.into(),
+        18 => L::RemoveLeveler { track: track? }.into(),
+        19 => A::AddPool {
+            pool: Pool {
+                id: PoolId(u64::from(b % 3) + 1),
+                length: f64::from(c % 4) + 1.0,
+                points: vec![Point::new(0.0, x / 10.0)],
+            },
+        }
+        .into(),
+        20 => {
+            let envelopes = project.automation.envelopes();
+            let envelope = envelopes.get(usize::from(a) % envelopes.len().max(1))?;
+            A::AddAutomationItem {
+                item: AutomationItem {
+                    id: AutomationItemId(u64::from(c % 3) + 1),
+                    envelope: envelope.id,
+                    pool: PoolId(u64::from(b % 3) + 1),
+                    at,
+                    length: f64::from(c % 3) + 1.0,
+                    offset: 0.0,
+                    loops: b % 2 == 0,
+                },
+            }
+            .into()
+        }
+        21 => A::MoveAutomationItem {
+            id: AutomationItemId(u64::from(c % 3) + 1),
+            at,
+        }
+        .into(),
+        22 => A::RemoveAutomationItem {
+            id: AutomationItemId(u64::from(c % 3) + 1),
+        }
+        .into(),
+        23 => render_ahead::LiveTrackAction::SetTrackRenderLive { track: track?, live: b % 2 == 0 }.into(),
+        24 => V::CreateMixVariantGroup {
+            id: VariantGroupId(u64::from(b % 2) + 1),
+            name: format!("Group {}", b % 2),
+            note: text,
+            scope: None,
+            only: None,
+            again: false,
+        }
+        .into(),
+        25 => V::AddMixVariant {
+            group: None,
+            id: VariantId(u64::from(c % 4) + 1),
+            name: format!("V{c}"),
+            note: text,
+            measurements: String::new(),
+            from: VariantBase::Mix,
+            set: vec![],
+        }
+        .into(),
+        26 => V::RateMixVariant {
+            group: None,
+            variant: Some(Which::Variant {
+                id: VariantId(u64::from(c % 4) + 1),
+            }),
+            stars: Some(b % 6),
+            pick: Some(a % 2 == 0),
+            comment: (!text.is_empty()).then_some(text),
+        }
+        .into(),
+        27 => V::SetActiveMixVariantGroup {
+            group: VariantGroupId(u64::from(b % 2) + 1),
+        }
+        .into(),
+        28 => V::EndMixVariants { group: None, drop: b % 2 == 0 }.into(),
+        _ => T::SetTrackRegionOrigin {
+            track: track?,
+            id: mark,
+            origin: Origin::default(),
+        }
+        .into(),
+    })
+}
+
+
+/// A par type with an alias; two pars patched (one hung, one gelled) in a
+/// group, a focus point, a venue; a show with a list of two cues, one with
+/// a level and an effect.
+fn lighting_actions() -> Vec<ProjectAction> {
+    use fixture::{Attribute, ChannelMap, Fixture, FixtureAction as F, FixtureType};
+    use patch::{DmxAddress, FocusPoint, Group, PatchAction as P, Placement, Quat, Vec3};
+    use show::{Cue, CueId, CueListId, CueValue, ShowAction as S};
+    let par = FixtureType {
+        aliases: vec!["Uking Par".into()],
+        ..FixtureType::new("Par", "7ch", ChannelMap::new(7, vec![(0, Attribute::Dimmer), (1, Attribute::Strobe)]))
+    };
+    let fixture = |chan| Fixture {
+        chan,
+        fixture_type: "Par".into(),
+        mode: "7ch".into(),
+        name: String::new(),
+    };
+    let list = CueListId(1);
+    let open = Cue {
+        fade_secs: 2.5,
+        values: vec![CueValue {
+            chan: 1,
+            attr: Attribute::Dimmer,
+            value: 0.8,
+        }],
+        parts: vec![show::effect_part("wave")],
+        ..Cue::new(CueId(1), "Open")
+    };
+    vec![
+        F::AddType { fixture_type: par }.into(),
+        P::SetVenue { venue: "norco".into() }.into(),
+        P::AddFixture {
+            fixture: fixture(1),
+            address: Some(DmxAddress { universe: 1, start_channel: 1 }),
+            force: false,
+        }
+        .into(),
+        P::SetPlacement {
+            chan: 1,
+            placement: Some(Placement {
+                position: Vec3 { x: -2.0, y: 1.5, z: 4.0 },
+                orientation: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 },
+            }),
+        }
+        .into(),
+        P::AddFixture {
+            fixture: fixture(2),
+            address: Some(DmxAddress { universe: 1, start_channel: 8 }),
+            force: false,
+        }
+        .into(),
+        P::SetGel { chan: 2, gel: "R02".into() }.into(),
+        P::AddFixtureGroup {
+            group: Group {
+                name: "Front".into(),
+                chans: vec![2, 1],
+            },
+        }
+        .into(),
+        P::SetFocusPoint {
+            point: FocusPoint {
+                name: "Riser".into(),
+                at: Vec3 { x: 0.0, y: 4.0, z: 1.0 },
+            },
+        }
+        .into(),
+        S::RenameShow { name: "Tour".into() }.into(),
+        S::AddList { list, name: "Song".into() }.into(),
+        S::AddCue { list, index: 0, cue: open }.into(),
+        S::AddCue {
+            list,
+            index: 1,
+            cue: Cue::new(CueId(2), "Chorus"),
+        }
+        .into(),
+    ]
+}
+
+/// One step of lighting work: which action, and the small numbers, the
+/// number and the name it takes.
+type LightSeed = (u8, u8, u8, u8, f64, String);
+
+fn light_seeds() -> impl Strategy<Value = Vec<LightSeed>> {
+    proptest::collection::vec((0u8..24, 0u8..8, 0u8..8, 0u8..8, 0.0..10.0f64, prop_oneof![Just(String::new()), name()]), 0..40)
+}
+
+/// Lighting made by its contracts' own actions, each step the seed says,
+/// those refused left out: every project here is one the actions reach.
+fn with_lighting(project: ProjectState, seeds: Vec<LightSeed>) -> ProjectState {
+    let mut project = project;
+    for seed in seeds {
+        if let Ok(next) = project.apply(&light_action(seed)) {
+            project = next;
+        }
+    }
+    project
+}
+
+fn light_action((op, a, b, c, x, text): LightSeed) -> ProjectAction {
+    use fixture::{Attribute, FixtureAction as F};
+    use patch::{FocusPoint, Group, PatchAction as P, Placement, Quat, Vec3};
+    use show::{Bars, CueId, CueTiming, Json, ListRestart, Part, Position, ShowAction as S, Trig};
+    let types = ["Par", "Wash", "Spot"];
+    let chan = |n: u8| u32::from(n % 6) + 1;
+    let (l, id) = (light_list(a), CueId(u64::from(b % 8) + 1));
+    match op {
+        0 if c % 3 == 0 => F::AddType {
+            fixture_type: light_type(a, b, c, text),
+        }
+        .into(),
+        0 => F::ReplaceType {
+            name: types[usize::from(a % 3)].into(),
+            fixture_type: light_type(a, b, c, text),
+        }
+        .into(),
+        1 => F::RemoveType {
+            name: types[usize::from(a % 3)].into(),
+        }
+        .into(),
+        2 | 3 => P::AddFixture {
+            fixture: light_fixture(a, b, c),
+            address: (c % 3 != 0).then(|| light_address(b, c)),
+            force: op == 3,
+        }
+        .into(),
+        4 => P::RemoveFixture { chan: chan(a) }.into(),
+        5 => P::SetAddresses {
+            chan: chan(a),
+            addresses: (0..b % 3).map(|n| light_address(n, c + n)).collect(),
+            force: c % 2 == 0,
+        }
+        .into(),
+        6 => {
+            let turn = x / 10.0 * std::f64::consts::PI;
+            P::SetPlacement {
+                chan: chan(a),
+                placement: (b % 4 != 0).then(|| Placement {
+                    position: Vec3 { x, y: -x, z: 2.5 },
+                    orientation: Quat {
+                        w: turn.cos(),
+                        x: 0.0,
+                        y: 0.0,
+                        z: turn.sin(),
+                    },
+                }),
+            }
+            .into()
+        }
+        7 => match b % 4 {
+            0 => P::SetLabel { chan: chan(a), label: text }.into(),
+            1 => P::SetGel { chan: chan(a), gel: text }.into(),
+            2 => P::SetName { chan: chan(a), name: text }.into(),
+            _ => P::SetTags {
+                chan: chan(a),
+                tags: vec!["wash".into(); usize::from(c % 2)],
+            }
+            .into(),
+        },
+        8 => {
+            let to = light_fixture(a, b, c);
+            P::SetType {
+                chan: chan(c),
+                fixture_type: to.fixture_type,
+                mode: to.mode,
+                force: true,
+            }
+            .into()
+        }
+        9 => P::RenumberFixture { chan: chan(a), to: chan(b) }.into(),
+        10 => {
+            let name = ["Front", "Back", "Side"][usize::from(a % 3)].to_string();
+            match b % 5 {
+                0 => P::AddFixtureGroup {
+                    group: Group {
+                        name,
+                        chans: (1..=u32::from(c % 4)).collect(),
+                    },
+                }
+                .into(),
+                1 => P::SetFixtureGroup {
+                    name,
+                    chans: (1..=u32::from(c % 4)).rev().collect(),
+                }
+                .into(),
+                2 => P::RenameFixtureGroup {
+                    name,
+                    to: ["Front", "Back", "Side"][usize::from(c % 3)].into(),
+                }
+                .into(),
+                3 => P::MoveFixtureGroup { name, to: usize::from(c % 3) }.into(),
+                _ => P::RemoveFixtureGroup { name }.into(),
+            }
+        }
+        11 => {
+            let name = ["Riser", "Lectern"][usize::from(a % 2)].to_string();
+            if b % 3 == 0 {
+                P::RemoveFocusPoint { name }.into()
+            } else {
+                P::SetFocusPoint {
+                    point: FocusPoint {
+                        name,
+                        at: Vec3 { x, y: 1.0, z: f64::from(c) },
+                    },
+                }
+                .into()
+            }
+        }
+        12 => match a % 4 {
+            0 => P::SetVenue { venue: text }.into(),
+            1 => S::RenameShow { name: text }.into(),
+            2 => S::SetProfile { profile: text }.into(),
+            _ => S::SetShowVenue { venue: text }.into(),
+        },
+        13 => S::AddList { list: l, name: text }.into(),
+        14 => S::RemoveList { list: l }.into(),
+        15 | 16 => S::AddCue {
+            list: l,
+            index: usize::from(c),
+            cue: light_cue(b, x, &text),
+        }
+        .into(),
+        17 => match c % 3 {
+            0 => S::MoveCue { list: l, cue: id, index: usize::from(a) }.into(),
+            1 => S::DeleteCue { list: l, cue: id }.into(),
+            _ => S::CopyCue {
+                list: l,
+                cue: id,
+                index: usize::from(a),
+                new_id: CueId(u64::from(c) + 9),
+            }
+            .into(),
+        },
+        18 => match c % 6 {
+            0 => S::RenumberCues { list: l }.into(),
+            1 => S::SetCueNumber {
+                list: l,
+                cue: id,
+                number: (x > 2.0).then_some((x as f32 * 2.0).round() / 2.0 + 0.5),
+            }
+            .into(),
+            2 => S::SetTiming {
+                list: l,
+                cue: id,
+                fade_secs: x as f32,
+                timing: CueTiming::default(),
+            }
+            .into(),
+            3 => S::SetTrigger {
+                list: l,
+                cue: id,
+                trig: if x > 5.0 { Trig::Follow { beats: x as f32 } } else { Trig::Go },
+            }
+            .into(),
+            4 => S::SetPosition {
+                list: l,
+                cue: id,
+                at: match a % 3 {
+                    0 => None,
+                    1 => Some(Position::Absolute(Bars {
+                        bar: u32::from(a) + 1,
+                        beat: 1.0,
+                    })),
+                    _ => Some(Position::at("Verse", u32::from(a))),
+                },
+            }
+            .into(),
+            _ => S::SetCueNote { list: l, cue: id, note: text }.into(),
+        },
+        19 => match c % 4 {
+            0 => S::AddPart {
+                list: l,
+                cue: id,
+                part: Part::Look { look: "warm".into() },
+            }
+            .into(),
+            1 => S::RemovePart {
+                list: l,
+                cue: id,
+                index: usize::from(a % 2),
+            }
+            .into(),
+            2 => S::SetEffectParam {
+                list: l,
+                cue: id,
+                index: 0,
+                name: "depth".into(),
+                value: (x / 10.0) as f32,
+            }
+            .into(),
+            _ => S::SetValues {
+                list: l,
+                cue: id,
+                values: vec![show::CueValue {
+                    chan: chan(a),
+                    attr: Attribute::Pan,
+                    value: (x / 10.0) as f32,
+                }],
+            }
+            .into(),
+        },
+        20 => S::SetListPlayback {
+            list: l,
+            wrap: b % 2 == 0,
+            restart: [ListRestart::First, ListRestart::Current, ListRestart::Next][usize::from(c % 3)],
+        }
+        .into(),
+        21 => S::SetTriggers {
+            list: l,
+            triggers: vec![Json(format!("{{\"bar\":{c}}}")); usize::from(b % 2)],
+        }
+        .into(),
+        22 => S::ReplaceCues {
+            list: l,
+            cues: (0..b % 3).map(|n| light_cue(c + n * 3, x, &text)).collect(),
+        }
+        .into(),
+        _ => S::RenameList { list: l, name: text }.into(),
+    }
+}
+
+fn light_list(n: u8) -> show::CueListId {
+    show::CueListId(u64::from(n % 3) + 1)
+}
+
+fn light_type(a: u8, b: u8, c: u8, alias: String) -> fixture::FixtureType {
+    use fixture::{Attribute, ChannelMap, FixtureType, Mode};
+    let mut kind = FixtureType::new(["Par", "Wash", "Spot"][usize::from(a % 3)], "1ch", ChannelMap::new(1, vec![(0, Attribute::Dimmer)]));
+    if b % 2 == 0 {
+        let channels = ChannelMap::new(7, vec![(0, Attribute::Dimmer), (6, Attribute::Strobe)]);
+        kind.modes.insert("7ch".into(), Mode { channels, rest: vec![(6, 0)] });
+    }
+    if !alias.is_empty() {
+        kind.aliases = vec![alias];
+    }
+    kind.manufacturer = "Acme".repeat(usize::from(c % 2));
+    kind
+}
+
+fn light_fixture(chan: u8, kind: u8, mode: u8) -> fixture::Fixture {
+    fixture::Fixture {
+        chan: u32::from(chan % 6) + 1,
+        fixture_type: ["Par", "Wash", "Spot"][usize::from(kind % 3)].into(),
+        mode: format!("{}ch", 1 + mode % 2 * 6),
+        name: String::new(),
+    }
+}
+
+fn light_address(a: u8, b: u8) -> patch::DmxAddress {
+    patch::DmxAddress {
+        universe: u16::from(a % 2) + 1,
+        start_channel: u16::from(b % 9) * 64 + 1,
+    }
+}
+
+/// A cue: some with an effect, a number, a fan and morph (fields no action
+/// of its own sets).
+fn light_cue(id: u8, x: f64, name: &str) -> show::Cue {
+    use show::{Cue, CueId, CueValue, Json};
+    let mut cue = Cue::new(CueId(u64::from(id % 8) + 1), name);
+    cue.fade_secs = (x as f32 * 4.0).round() / 4.0;
+    cue.values = vec![CueValue {
+        chan: u32::from(id % 6) + 1,
+        attr: fixture::Attribute::Dimmer,
+        value: (x / 10.0) as f32,
+    }];
+    if id % 3 == 0 {
+        cue.parts = vec![show::effect_part("wave")];
+    }
+    if id % 4 == 1 {
+        cue.number = Some(f32::from(id) + 0.5);
+    }
+    if id % 5 == 2 {
+        cue.morph = true;
+        cue.fan = Some(Json("{\"spread\":1}".into()));
+    }
+    cue
 }
 
 /// Lanes and a comp on the kick's track, the kick on a lane, takes in the
@@ -372,8 +1112,21 @@ fn the_same_project_is_the_same_bytes_and_text_reads_back_to_itself() {
 #[test]
 fn the_view_isnt_written() {
     let text = to_text(&song());
+    // A heredoc's lines (the chart's) are its section's, up to its end tag.
+    let mut heredoc: Option<String> = None;
     let sections: Vec<&str> = text
         .lines()
+        .filter(|line| match &heredoc {
+            Some(end) if line == end => {
+                heredoc = None;
+                false
+            }
+            Some(_) => false,
+            None => {
+                heredoc = line.split_once("<<").map(|(_, tag)| tag.to_owned());
+                true
+            }
+        })
         .filter(|line| !line.starts_with(' ') && !line.starts_with(')') && !line.starts_with("//"))
         .map(|line| line.split([' ', '(']).next().unwrap())
         .collect();
@@ -396,7 +1149,29 @@ fn the_view_isnt_written() {
         "effects",
         "envelopes",
         "groups",
-        "mix-snapshots"
+        "editing",
+        "edit-events",
+        "edit-zones",
+        "mix-snapshots",
+        "fixture-types",
+        "patch",
+        "fixtures",
+        "fixture-groups",
+        "focus-points",
+        "show",
+        "cue-lists",
+        "cues",
+        "track-regions",
+        "track-markers",
+        "points-of-interest",
+        "mix-variants",
+        "comp-holds",
+        "key-changes",
+        "chart",
+        "levelers",
+        "automation-pools",
+        "automation-items",
+        "live-tracks"
     ]);
     for view in ["playhead", "selection", "zoom", "scroll"] {
         assert!(!text.contains(view));
@@ -542,7 +1317,7 @@ fn a_number_a_parameter_a_target_a_route_and_a_comps_order_are_each_one_action()
     );
     assert_eq!(
         one("{id 1, target @volume(1),", "{id 1, target @pan(1),"),
-        AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(1)) }.into()
+        AutomationAction::SetEnvelopeTarget { id: EnvelopeId(1), target: Target::Pan(TrackId(1)).into() }.into()
     );
     assert_eq!(
         one("{id 1, from 1, to @track(3),", "{id 1, from 2, to @track(3),"),
@@ -560,6 +1335,67 @@ fn a_number_a_parameter_a_target_a_route_and_a_comps_order_are_each_one_action()
             owner: Owner::Track(TrackId(2)),
             action: CompingAction::MoveComp { id: CompId(2), to: 0 },
         })
+    );
+}
+
+/// An event marked, a zone approved, a group renamed: one line, one action each.
+#[test]
+fn an_edit_groups_events_and_zones_are_edited_one_action_each() {
+    use editing::{EditGroupId, EditingAction as E, EventId, EventMark, ZoneChange, ZoneId, ZoneOrigin};
+    let song = song();
+    let text = to_text(&song);
+    let event = text
+        .lines()
+        .find(|line| line.contains("id \"k1\""))
+        .expect("the event's line")
+        .to_owned();
+    let ghosted = text.replace(&event, &event.replace("flags ()", "flags (\"ghost\")"));
+    assert_eq!(
+        import(&ghosted, &song),
+        Ok(vec![
+            E::MarkEvents {
+                id: EditGroupId(1),
+                ids: vec![EventId::new("k1")],
+                mark: EventMark {
+                    ghost: Some(true),
+                    ..EventMark::default()
+                },
+            }
+            .into()
+        ]),
+        "{event}"
+    );
+    let zone = text
+        .lines()
+        .find(|line| line.contains("kind \"Fill\""))
+        .expect("the zone's line")
+        .to_owned();
+    let approved = text.replace(&zone, &zone.replace("origin \"Manual\"", "origin \"Approved\""));
+    assert_eq!(
+        import(&approved, &song),
+        Ok(vec![
+            E::EditZone {
+                id: EditGroupId(1),
+                zone: ZoneId(1),
+                change: ZoneChange {
+                    origin: Some(ZoneOrigin::Approved),
+                    ..ZoneChange::default()
+                },
+            }
+            .into()
+        ]),
+        "{zone}"
+    );
+    let renamed = text.replace("name \"Kit\"", "name \"Drums\"");
+    assert_eq!(
+        import(&renamed, &song),
+        Ok(vec![
+            E::RenameEditGroup {
+                id: EditGroupId(1),
+                name: "Drums".into()
+            }
+            .into()
+        ])
     );
 }
 
@@ -599,7 +1435,7 @@ fn bad_text_is_refused_with_where() {
     assert_eq!(error.problem, Problem::Repeated { what: "track", id: 1 });
     assert_eq!(error.line, track_line + 1);
 
-    let error = refusal(&good.replace("items ()", "items (\n    {id 4, track 9, kind audio, at 0, length 1}\n)"));
+    let error = refusal(&good.replace("\nitems ()", "\nitems (\n    {id 4, track 9, kind audio, at 0, length 1}\n)"));
     assert!(matches!(error.problem, Problem::NotKept { what: "item", .. }), "{error}");
 
     let error = refusal(&good.replace("{id 1, name One}", "{id 1, name One, pan 3}"));
@@ -1316,14 +2152,158 @@ fn with_snapshots(project: ProjectState, (seeds, head): (Vec<SnapshotSeed>, Opti
     ProjectState::from(parts)
 }
 
+/// Edit groups from seeds: each over tracks no earlier group has, its
+/// tracks' lanes where they have two, some settings, a note map, a plan
+/// step, events (some riding an earlier one) and zones.
+#[derive(Debug, Clone)]
+struct EditSeed {
+    name: String,
+    tracks: Vec<(prop::sample::Index, bool, bool, f64, bool)>,
+    grid: u32,
+    strength: f64,
+    note: Option<u8>,
+    planned: bool,
+    events: Vec<(f64, u8, f64, [bool; 3], u8, String, Option<f64>, Option<u8>, bool)>,
+    zones: Vec<(f64, f64, u8, u8, Option<u32>)>,
+}
+
+fn edit_seeds() -> impl Strategy<Value = Vec<EditSeed>> {
+    let one = (
+        name(),
+        proptest::collection::vec(
+            (
+                any::<prop::sample::Index>(),
+                any::<bool>(),
+                any::<bool>(),
+                0.0..=1.0f64,
+                any::<bool>(),
+            ),
+            0..3,
+        ),
+        (1u32..33, 0.0..=1.0f64, proptest::option::of(1u8..128), any::<bool>()),
+        proptest::collection::vec(
+            (
+                0.0..100.0f64,
+                0u8..3,
+                0.0..=1.0f64,
+                any::<[bool; 3]>(),
+                0u8..3,
+                prop_oneof![Just(String::new()), name()],
+                proptest::option::of(0.0..100.0f64),
+                proptest::option::of(1u8..128),
+                any::<bool>(),
+            ),
+            0..5,
+        ),
+        proptest::collection::vec((0.0..100.0f64, 0.01..10.0f64, 0u8..3, 0u8..4, proptest::option::of(1u32..33)), 0..3),
+    )
+        .prop_map(|(name, tracks, (grid, strength, note, planned), events, zones)| EditSeed {
+            name,
+            tracks,
+            grid,
+            strength,
+            note,
+            planned,
+            events,
+            zones,
+        });
+    proptest::collection::vec(one, 0..3)
+}
+
+fn with_editing(project: ProjectState, seeds: Vec<EditSeed>) -> ProjectState {
+    use editing::{
+        ClassLabel, EditGroup, EditGroupId, EditLanes, Event, EventId, Flag, GroupTrack, Origin, PlanStep, Preset, Ride, RideKind, Zone,
+        ZoneId, ZoneKind, ZoneOrigin,
+    };
+    use project::lanes::Owner;
+    let classes = ["Kick", "Snare", "Bass"];
+    let mut taken = std::collections::BTreeSet::new();
+    let mut groups = Vec::new();
+    for (n, seed) in seeds.into_iter().enumerate() {
+        let mut group = EditGroup::new(EditGroupId(n as u64 + 1), seed.name, Preset::plain());
+        for (which, key, reference, weight, laned) in seed.tracks {
+            let all = project.tracks.all();
+            if all.is_empty() {
+                break;
+            }
+            let track = all[which.index(all.len())].id;
+            if !taken.insert(track) {
+                continue;
+            }
+            let mut entry = GroupTrack::new(track, [ClassLabel::new(classes[n % 3])]);
+            (entry.key, entry.reference, entry.weight) = (key, reference, weight);
+            let lanes = project.comping(Owner::Track(track));
+            if laned && lanes.lanes().len() >= 2 {
+                entry.lanes = Some(EditLanes {
+                    source: lanes.lanes()[0].id,
+                    edit: lanes.lanes()[1].id,
+                });
+            }
+            group.tracks.push(entry);
+        }
+        group.settings.grid = seed.grid;
+        group.settings.strength = seed.strength;
+        if let Some(note) = seed.note {
+            group.note_map.insert(ClassLabel::new("Kick"), note);
+        }
+        if seed.planned {
+            group.plan = vec![PlanStep {
+                lock: Some(ClassLabel::new("Kick")),
+                ..PlanStep::default()
+            }];
+        }
+        for (e, (at, class, confidence, [ghost, bleed, rides], origin, note, placed, velocity, pair)) in seed.events.into_iter().enumerate()
+        {
+            let mut event = Event::new(EventId::new(format!("e{e}")), ClassLabel::new(classes[class as usize]), at);
+            event.confidence = confidence;
+            if ghost {
+                event.flags.insert(Flag::Ghost);
+            }
+            if bleed {
+                event.flags.insert(Flag::Bleed);
+            }
+            event.origin = [Origin::Auto, Origin::Manual, Origin::Approved][origin as usize];
+            event.note = note;
+            event.placed = placed;
+            event.velocity = velocity;
+            if rides && e > 0 {
+                let kind = if pair { RideKind::Pair } else { RideKind::Grace };
+                if kind == RideKind::Pair {
+                    event.flags.insert(Flag::Pair);
+                }
+                event.ride = Some(Ride {
+                    leader: EventId::new(format!("e{}", e - 1)),
+                    kind,
+                });
+            }
+            group.events.push(event);
+        }
+        for (z, (start, length, kind, origin, grid)) in seed.zones.into_iter().enumerate() {
+            group.zones.push(Zone {
+                id: ZoneId(z as u64 + 1),
+                start,
+                end: start + length,
+                kind: [ZoneKind::Fill, ZoneKind::Protect, ZoneKind::Grid][kind as usize],
+                origin: [ZoneOrigin::Auto, ZoneOrigin::Manual, ZoneOrigin::Approved, ZoneOrigin::Rejected][origin as usize],
+                note: String::new(),
+                grid,
+            });
+        }
+        groups.push(group);
+    }
+    let mut parts = Parts::from(project);
+    parts.editing = editing::Editing::from_groups(groups);
+    ProjectState::from(parts)
+}
+
 fn project() -> impl Strategy<Value = ProjectState> {
-    (parts(), comping_seed(), recording_settings(), mixing(), group_seeds(), snapshot_seeds(), 0u8..4).prop_map(
-        |(mut parts, seed, recording, settings, groups, snapshots, timebase)| {
+    (parts(), comping_seed(), recording_settings(), mixing(), group_seeds(), snapshot_seeds(), 0u8..4, edit_seeds(), light_seeds(), extra_seeds()).prop_map(
+        |(mut parts, seed, recording, settings, groups, snapshots, timebase, edits, lights, extras)| {
             parts.recording = recording;
             parts.timebase = [timebase::Timebase::Time, timebase::Timebase::Beats, timebase::Timebase::BeatsPosition, timebase::Timebase::BeatsStretch]
                 [timebase as usize];
             let parts = with_mixing(parts, settings, groups);
-            with_snapshots(with_comping(parts, seed), snapshots)
+            with_extras(with_lighting(with_editing(with_snapshots(with_comping(parts, seed), snapshots), edits), lights), extras)
         },
     )
 }
@@ -1369,3 +2349,270 @@ proptest! {
     }
 }
 
+
+#[test]
+fn lighting_is_edited_one_action_each() {
+    use patch::PatchAction as P;
+    use show::{CueId, CueListId, ShowAction as S};
+    let song = song();
+    let text = to_text(&song);
+    let edit = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        import(&text.replacen(from, to, 1), &song)
+    };
+    let list = CueListId(1);
+    assert_eq!(
+        edit("name \"Open\"", "name \"Opening\""),
+        Ok(vec![
+            S::SetCueName {
+                list,
+                cue: CueId(1),
+                name: "Opening".into()
+            }
+            .into()
+        ])
+    );
+    assert_eq!(
+        edit("fade_secs 2.5", "fade_secs 3"),
+        Ok(vec![
+            S::SetTiming {
+                list,
+                cue: CueId(1),
+                fade_secs: 3.0,
+                timing: show::CueTiming::default()
+            }
+            .into()
+        ])
+    );
+    assert_eq!(
+        edit("value 0.8}", "value 0.6}"),
+        Ok(vec![
+            S::SetValues {
+                list,
+                cue: CueId(1),
+                values: vec![show::CueValue {
+                    chan: 1,
+                    attr: fixture::Attribute::Dimmer,
+                    value: 0.6
+                }]
+            }
+            .into()
+        ])
+    );
+    let (open, chorus) = (
+        text.lines().find(|l| l.contains("\"Open\"")).unwrap(),
+        text.lines().find(|l| l.contains("\"Chorus\"")).unwrap(),
+    );
+    let swapped = text.replace(open, "SWAP").replace(chorus, open).replace("SWAP", chorus);
+    assert_eq!(
+        import(&swapped, &song),
+        Ok(vec![
+            S::MoveCue {
+                list,
+                cue: CueId(2),
+                index: 0
+            }
+            .into()
+        ])
+    );
+    assert_eq!(edit("gel \"R02\"", "gel \"R26\""), Ok(vec![P::SetGel { chan: 2, gel: "R26".into() }.into()]));
+    assert_eq!(
+        edit("chans (2 1)", "chans (1 2)"),
+        Ok(vec![
+            P::SetFixtureGroup {
+                name: "Front".into(),
+                chans: vec![1, 2]
+            }
+            .into()
+        ])
+    );
+    assert_eq!(
+        edit("{name \"Front\"", "{name \"Stage\""),
+        Ok(vec![
+            P::RenameFixtureGroup {
+                name: "Front".into(),
+                to: "Stage".into()
+            }
+            .into()
+        ])
+    );
+    assert_eq!(edit("show {name \"Tour\"}", "show {name \"Tour\", profile \"house\"}"), Ok(vec![S::SetProfile { profile: "house".into() }.into()]));
+    let aliased = edit("aliases (\"Uking Par\")", "aliases (\"Uking Par\" \"Par 7\")").unwrap();
+    assert!(matches!(aliased.as_slice(), [ProjectAction::Fixture(fixture::FixtureAction::ReplaceType { .. })]), "{aliased:?}");
+}
+
+#[test]
+fn lighting_the_contracts_would_refuse_is_refused_with_their_reason() {
+    let song = song();
+    let text = to_text(&song);
+    let refused = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        match import(&text.replacen(from, to, 1), &song) {
+            Err(TextError { problem, .. }) => problem,
+            Ok(actions) => panic!("{to} was taken: {actions:?}"),
+        }
+    };
+    assert!(matches!(
+        refused("fade_secs 2.5", "fade_secs -1"),
+        Problem::Refused {
+            why: project::ProjectError::Show(show::ShowError::BadTime { .. })
+        }
+    ));
+    assert!(matches!(
+        refused("fixture_type \"Par\", gel", "fixture_type \"Mover\", gel"),
+        Problem::Refused {
+            why: project::ProjectError::Patch(patch::PatchError::Fixture(fixture::FixtureError::NoSuchType { .. }))
+        }
+    ));
+    assert!(matches!(
+        refused("{start_channel 8, universe 1}", "{start_channel 510, universe 1}"),
+        Problem::Refused {
+            why: project::ProjectError::Patch(patch::PatchError::PastTheUniverse { chan: 2, .. })
+        }
+    ));
+    assert!(matches!(
+        refused("chans (2 1)", "chans (2 9)"),
+        Problem::Refused {
+            why: project::ProjectError::Patch(patch::PatchError::NoSuchFixture { chan: 9 })
+        }
+    ));
+    assert_eq!(refused("gel \"R02\"", "gell \"R02\""), Problem::UnknownField { name: "gell".into() });
+    assert!(matches!(refused("{list 1, id 2,", "{list 4, id 2,"), Problem::NotKept { what: "cue", .. }));
+    // A type a fixture uses can't go from the text either.
+    let typeless = text.replace(text.lines().find(|l| l.contains("\"Uking Par\"")).unwrap(), "");
+    assert!(matches!(
+        import(&typeless, &song),
+        Err(TextError {
+            problem: Problem::Refused {
+                why: project::ProjectError::Patch(patch::PatchError::Fixture(fixture::FixtureError::NoSuchType { .. }))
+            },
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_lighting_items_timeline_is_its_items_data_and_an_edit_to_it_is_its_contracts() {
+    use lighting_item::{Clip, ClipContent, ClipId, Edit, Lane, LaneId, LightingItem, LightingItemAction};
+    let timeline = LightingItem {
+        lanes: vec![Lane::new(LaneId(1), "Wash")],
+        clips: [(ClipId(1), Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, ClipContent::Look { look: "warm".into() }))].into(),
+    };
+    let song = song()
+        .apply(&ItemAction::AddItem { item: timeline.item(ItemId(40), TrackId(1), 0.0, 2.0) }.into())
+        .unwrap();
+    let text = to_text(&song);
+    assert_eq!(from_text(&text), Ok(song.clone()), "written and read back");
+    let muted = LightingItemAction::EditLighting {
+        id: ItemId(40),
+        edit: Edit::SetLaneMuted { lane: LaneId(1), muted: true },
+    };
+    let theirs: Vec<ProjectAction> = muted.to_item_actions(&song.items).unwrap().into_iter().map(ProjectAction::from).collect();
+    let edited = song.apply_all(&theirs).unwrap();
+    assert_eq!(import(&to_text(&edited), &song), Ok(theirs), "the text's edit is the lighting contract's own");
+}
+
+#[test]
+fn the_rest_of_the_songs_state_is_edited_one_action_each() {
+    use automation::{AutomationItemAction as A, AutomationItemId};
+    use marker::{PointOfInterestAction as P, TrackMarkAction as T};
+    use vocal_leveling::{LevelerAction as L, Stage};
+    let song = song();
+    let text = to_text(&song);
+    let edit = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        import(&text.replacen(from, to, 1), &song)
+    };
+    assert_eq!(
+        edit("note \"leave the flam\"", "note \"keep the flam\""),
+        Ok(vec![
+            T::SetTrackRegionNote {
+                track: TrackId(2),
+                id: MarkId(30),
+                note: "keep the flam".into()
+            }
+            .into()
+        ])
+    );
+    assert_eq!(edit("done false", "done true"), Ok(vec![P::SetPointOfInterestDone { id: MarkId(32), done: true }.into()]));
+    let changed = edit("{at 8, key {minor false, root 0,", "{at 8, key {minor false, root 2,").unwrap();
+    assert!(matches!(changed.as_slice(), [ProjectAction::SongKey(song_key::SongKeyAction::SetKeyChange { .. })]), "{changed:?}");
+    let charted = edit("| C | G |", "| C | D |").unwrap();
+    assert!(matches!(charted.as_slice(), [ProjectAction::SongChart(song_chart::SongChartAction::SetChart { .. })]), "{charted:?}");
+    assert_eq!(
+        edit("live-tracks (3)", "live-tracks ()"),
+        Ok(vec![render_ahead::LiveTrackAction::SetTrackRenderLive { track: TrackId(3), live: false }.into()])
+    );
+    assert_eq!(
+        edit("{id 1, at 4, envelope 1", "{id 1, at 6, envelope 1"),
+        Ok(vec![A::MoveAutomationItem { id: AutomationItemId(1), at: 6.0 }.into()])
+    );
+    assert_eq!(
+        edit("gate {amount_percent 50, on false}", "gate {amount_percent 75, on false}"),
+        Ok(vec![
+            L::SetLevelerStage {
+                track: TrackId(2),
+                stage: Some(Stage::Gate),
+                on: Some(false),
+                amount_percent: Some(75.0)
+            }
+            .into()
+        ])
+    );
+    let moved = text.replacen("{track 2, id 30,", "{track 9, id 30,", 1);
+    assert!(
+        matches!(import(&moved, &song), Err(TextError { problem: Problem::NotKept { what: "track mark", .. }, .. })),
+        "a mark on a track that isn't there"
+    );
+    assert!(text.contains("chart <<CHART\n| Am | F |\n| C | G |\nCHART\n"), "a chart is a heredoc");
+}
+
+#[test]
+fn a_flat_chain_is_written_as_effects_are_today_and_a_layered_one_round_trips() {
+    use effect_chains::{EffectsAction, Owner};
+    use signal::{ChainAction, Layer};
+    let song = song();
+    let chains = signal_fx_chain::chains_of(&song.fx).expect("the song's effects map");
+    let text = crate::chains_to_text(&chains);
+    let effects = |text: &str| {
+        let start = text.find("effects (").expect("an effects section");
+        text[start..].split_inclusive('\n').take_while(|line| !line.starts_with(')')).collect::<String>()
+    };
+    assert_eq!(effects(&text), effects(&to_text(&song)), "a flat chain's text is the session's own");
+    assert!(text.contains("signal-chains ()"));
+    assert_eq!(crate::chains_from_text(&text), Ok(chains.clone()));
+    let layered = chains
+        .apply(
+            &EffectsAction {
+                owner: Owner::Track(TrackId(1)),
+                action: ChainAction::AddLayer {
+                    layer: Layer {
+                        name: "Parallel".into(),
+                        gain_db: -6.0,
+                        ..Layer::default()
+                    },
+                    at: None,
+                },
+            },
+            |_| true,
+        )
+        .expect("a layer is added");
+    let text = crate::chains_to_text(&layered);
+    assert!(text.contains("signal-chains (\n    {owner {track 1}"), "{text}");
+    assert_eq!(crate::chains_from_text(&text), Ok(layered));
+    assert!(matches!(
+        crate::chains_from_text("signal-chains (\n    {owner {track 1}, name \"x\", lanes (), colour 3}\n)\n"),
+        Err(TextError { problem: Problem::UnknownField { .. } | Problem::NotKept { .. }, .. })
+    ));
+}
+
+#[test]
+fn an_envelopes_target_reads_from_its_tag_or_its_address() {
+    let song = song();
+    let text = to_text(&song);
+    assert!(text.contains("target @volume(1)"), "a target is written as it was");
+    let by_address = text.replacen("target @volume(1)", "target @address{holder {track 1}, parameter \"volume\"}", 1);
+    assert_eq!(from_text(&by_address), Ok(song.clone()));
+    let nowhere = text.replacen("target @volume(1)", "target @address{holder {track 1}, parameter \"sparkle\"}", 1);
+    assert!(matches!(from_text(&nowhere), Err(TextError { problem: Problem::NotKept { what: "envelope", .. }, .. })));
+}

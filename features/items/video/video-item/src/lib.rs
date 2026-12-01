@@ -77,6 +77,7 @@ use video_device::FrameRate;
 
 pub use action::{VideoItemAction, VideoItemError, action_schema, keep_linked};
 pub use picture::{Crop, FadeTo, Fit, Orientation};
+pub use recording::{RecordAction, RecordError};
 
 /// What the video kind's items say they are.
 pub const KIND: &str = "video";

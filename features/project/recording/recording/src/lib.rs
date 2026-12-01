@@ -156,7 +156,8 @@ pub struct RecordingSettings {
 /// half a measure, one and two; `double_pre_roll`, `halve_pre_roll`) and
 /// the record mode and take-lane policy settings. Arming, inputs and
 /// monitoring are `MixerAction`s (`TRACK_ARM`); starting and stopping
-/// (`TRANSPORT_RECORD`) is the recorder's, not the document's.
+/// (`TRANSPORT_RECORD`) is the recorder's, not the document's
+/// ([`RecorderAction`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum RecordingAction {

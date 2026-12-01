@@ -139,6 +139,9 @@ fn actions() -> Vec<ProjectAction> {
     actions.extend(lane_actions());
     actions.extend(mixing_actions());
     actions.extend(small_actions());
+    actions.extend(editing_actions());
+    actions.extend(lighting_actions());
+    actions.extend(extra_actions());
     actions.extend(item_actions());
     actions.push(TrackAction::RemoveTrack { id: TrackId(1) }.into());
     actions
@@ -274,7 +277,7 @@ fn small_actions() -> Vec<ProjectAction> {
         FxAction::RemoveParameter { id: SlotId(1), index: 3 }.into(),
         AutomationAction::SetEnvelopeTarget {
             id: EnvelopeId(1),
-            target: Target::Pan(TrackId(2)),
+            target: Target::Pan(TrackId(2)).into(),
         }
         .into(),
         RoutingAction::SetSendRoute {
@@ -290,6 +293,358 @@ fn small_actions() -> Vec<ProjectAction> {
             owner: Owner::Track(TrackId(1)),
             action: CompingAction::MoveComp { id: CompId(1), to: 0 },
         }),
+    ]
+}
+
+/// An edit group of both tracks: its lanes, settings, note map, an event
+/// added, marked and moved, a zone added and changed, an event removed.
+fn editing_actions() -> Vec<ProjectAction> {
+    use editing::{
+        ClassLabel, EditGroup, EditGroupId, EditLanes, EditingAction as E, Event, EventId, EventMark, GroupTrack, Patch, Preset, Shift,
+        Zone, ZoneChange, ZoneId, ZoneKind, ZoneOrigin,
+    };
+    let g = EditGroupId(1);
+    let mut group = EditGroup::new(g, "Kit", Preset::plain());
+    group.tracks = vec![
+        GroupTrack::new(TrackId(1), [ClassLabel::new("Kick")]),
+        GroupTrack::new(TrackId(2), [ClassLabel::new("Snare")]),
+    ];
+    group.events = vec![Event::new(EventId::new("k1"), ClassLabel::new("Kick"), 1.0)];
+    vec![
+        E::AddEditGroup { group }.into(),
+        E::SetTrackLanes {
+            id: g,
+            track: TrackId(1),
+            lanes: Some(EditLanes {
+                source: comping::LaneId(1),
+                edit: comping::LaneId(2),
+            }),
+        }
+        .into(),
+        E::RenameEditGroup {
+            id: g,
+            name: "Drums".into(),
+        }
+        .into(),
+        E::SetSettings {
+            id: g,
+            patch: Patch {
+                grid: Some(16),
+                ..Patch::default()
+            },
+            reset: false,
+        }
+        .into(),
+        E::SetNoteMap {
+            id: g,
+            set: [(ClassLabel::new("Kick"), 36)].into(),
+            clear: false,
+        }
+        .into(),
+        E::AddEvent {
+            id: g,
+            event: Event::new(EventId::new("s1"), ClassLabel::new("Snare"), 2.0),
+        }
+        .into(),
+        E::MarkEvents {
+            id: g,
+            ids: vec![EventId::new("s1")],
+            mark: EventMark {
+                ghost: Some(true),
+                ..EventMark::default()
+            },
+        }
+        .into(),
+        E::MoveEvent {
+            id: g,
+            event: EventId::new("k1"),
+            to: Shift::By { ms: 5.0 },
+        }
+        .into(),
+        E::AddZone {
+            id: g,
+            zone: Zone {
+                id: ZoneId(1),
+                start: 4.0,
+                end: 6.0,
+                kind: ZoneKind::Fill,
+                origin: ZoneOrigin::Manual,
+                note: String::new(),
+                grid: None,
+            },
+        }
+        .into(),
+        E::EditZone {
+            id: g,
+            zone: ZoneId(1),
+            change: ZoneChange {
+                origin: Some(ZoneOrigin::Approved),
+                ..ZoneChange::default()
+            },
+        }
+        .into(),
+        E::RemoveEditEvents {
+            id: g,
+            ids: vec![EventId::new("k1")],
+        }
+        .into(),
+    ]
+}
+
+/// A fixture type, two fixtures patched and hung, a group and a focus
+/// point; a show with a cue list, a cue edited and given an effect; and a
+/// lighting item on track 2 with a clip, edited as its contract says (an
+/// item's data).
+fn lighting_actions() -> Vec<ProjectAction> {
+    use fixture::{Attribute, ChannelMap, Fixture, FixtureAction as F, FixtureType};
+    use lighting_item::{Clip, ClipContent, ClipId, Edit, Lane, LaneId, LightingItem, LightingItemAction};
+    use patch::{DmxAddress, FocusPoint, Group, PatchAction as P, Placement, Quat, Vec3};
+    use show::{Cue, CueId, CueListId, CueTiming, Json, ShowAction as S};
+    let fixture = |chan| Fixture {
+        chan,
+        fixture_type: "Par".into(),
+        mode: "7ch".into(),
+        name: String::new(),
+    };
+    let list = CueListId(1);
+    let lit = LightingItem {
+        lanes: vec![Lane::new(LaneId(1), "Wash")],
+        clips: [(ClipId(1), Clip::new(ClipId(1), LaneId(1), 0.0, 4.0, ClipContent::Look { look: "warm".into() }))].into(),
+    };
+    let lighting_item = lit.item(ItemId(30), TrackId(2), 0.0, 2.0);
+    let mut items = item::Items::default();
+    items = items.apply(&ItemAction::AddItem { item: lighting_item.clone() }).expect("a lighting item adds");
+    let edit = LightingItemAction::EditLighting {
+        id: ItemId(30),
+        edit: Edit::SetLaneMuted {
+            lane: LaneId(1),
+            muted: true,
+        },
+    };
+    let mut actions: Vec<ProjectAction> = vec![
+        F::AddType {
+            fixture_type: FixtureType::new("Par", "7ch", ChannelMap::new(7, vec![(0, Attribute::Dimmer)])),
+        }
+        .into(),
+        P::AddFixture {
+            fixture: fixture(1),
+            address: Some(DmxAddress { universe: 1, start_channel: 1 }),
+            force: false,
+        }
+        .into(),
+        P::AddFixture {
+            fixture: fixture(2),
+            address: None,
+            force: false,
+        }
+        .into(),
+        P::SetAddresses {
+            chan: 2,
+            addresses: vec![DmxAddress { universe: 1, start_channel: 8 }],
+            force: false,
+        }
+        .into(),
+        P::SetLabel { chan: 1, label: "SL".into() }.into(),
+        P::SetPlacement {
+            chan: 1,
+            placement: Some(Placement {
+                position: Vec3 { x: 1.0, y: 2.0, z: 3.0 },
+                orientation: Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 },
+            }),
+        }
+        .into(),
+        P::AddFixtureGroup {
+            group: Group {
+                name: "Front".into(),
+                chans: vec![1, 2],
+            },
+        }
+        .into(),
+        P::SetFocusPoint {
+            point: FocusPoint {
+                name: "Riser".into(),
+                at: Vec3 { x: 0.0, y: 4.0, z: 1.0 },
+            },
+        }
+        .into(),
+        S::RenameShow { name: "Tour".into() }.into(),
+        S::AddList { list, name: "Song".into() }.into(),
+        S::AddCue {
+            list,
+            index: 0,
+            cue: Cue::new(CueId(1), "Open"),
+        }
+        .into(),
+        S::SetTiming {
+            list,
+            cue: CueId(1),
+            fade_secs: 2.5,
+            timing: CueTiming::default(),
+        }
+        .into(),
+        S::AddPart {
+            list,
+            cue: CueId(1),
+            part: show::effect_part("wave"),
+        }
+        .into(),
+        S::SetTriggers {
+            list,
+            triggers: vec![Json("{\"at\":\"chorus\"}".into())],
+        }
+        .into(),
+        ItemAction::AddItem { item: lighting_item }.into(),
+    ];
+    actions.extend(edit.to_item_actions(&items).expect("a lane mutes").into_iter().map(ProjectAction::from));
+    actions
+}
+
+/// Track marks, a point of interest, the key (and a change of it, which
+/// pitches the pitched tracks' items), the chart, comp holds, a leveled
+/// item, an automation item on envelope 1, a render-live track, and a group
+/// of mix variants switched, rated and kept. Track 1 goes at the end of
+/// the suite, and what hangs on it with it.
+fn extra_actions() -> Vec<ProjectAction> {
+    use automation::{AutomationItem, AutomationItemAction as A, AutomationItemId, Pool, PoolId};
+    use comping::{CompHoldAction, Take};
+    use marker::{EditKind, Origin, PointOfInterest, PointOfInterestAction as P, TrackMarkAction as T, TrackMarker, TrackRegion};
+    use mix_variants::{MixVariantAction as V, VariantBase, VariantGroupId, VariantId, Which};
+    use project::CompHoldsAction;
+    use render_ahead::LiveTrackAction;
+    use song_chart::SongChartAction;
+    use song_key::{Key, KeyChange, SongKeyAction as K};
+    use vocal_leveling::{LevelerAction as L, LeveledItem, Stage, Stages};
+    let variant = |id, name: &str| V::AddMixVariant {
+        group: None,
+        id: VariantId(id),
+        name: name.into(),
+        note: String::new(),
+        measurements: String::new(),
+        from: VariantBase::Mix,
+        set: vec![],
+    };
+    let hold = |action| CompHoldsAction { group: TrackId(2), action };
+    vec![
+        T::AddTrackRegion {
+            track: TrackId(2),
+            region: TrackRegion {
+                id: MarkId(1),
+                start: 1.0,
+                end: 2.0,
+                kind: EditKind::NoQuantize,
+                origin: Origin::default(),
+                note: String::new(),
+            },
+        }
+        .into(),
+        T::SetTrackRegionNote {
+            track: TrackId(2),
+            id: MarkId(1),
+            note: "leave the flam".into(),
+        }
+        .into(),
+        T::AddTrackMarker {
+            track: TrackId(1),
+            marker: TrackMarker {
+                id: MarkId(2),
+                at: 1.5,
+                name: "fill".into(),
+            },
+        }
+        .into(),
+        P::AddPointOfInterest {
+            point: PointOfInterest {
+                id: MarkId(1),
+                at: 3.0,
+                note: "check the snare".into(),
+                done: false,
+            },
+        }
+        .into(),
+        P::SetPointOfInterestDone { id: MarkId(1), done: true }.into(),
+        K::SetKeyChange {
+            change: KeyChange {
+                at: 0.0,
+                key: Key {
+                    root: 0,
+                    minor: false,
+                    sharps: false,
+                },
+            },
+        }
+        .into(),
+        K::ChangeSongKey { root: 2, sharps: false }.into(),
+        SongChartAction::SetChart { text: "| C | G |".into() }.into(),
+        hold(CompHoldAction::SetMainTake { take: Some(Take("1".into())) }).into(),
+        hold(CompHoldAction::KeepCompStretch {
+            start: 1.0,
+            end: 2.0,
+            take: Take("2".into()),
+        })
+        .into(),
+        L::SetLeveledItem {
+            track: TrackId(1),
+            leveled: LeveledItem {
+                item: ItemId(10),
+                origin: 0.0,
+                curves: Stages::default(),
+                bypass: Stages::default(),
+            },
+        }
+        .into(),
+        L::SetLevelerStage {
+            track: TrackId(1),
+            stage: Some(Stage::Ride),
+            on: Some(false),
+            amount_percent: None,
+        }
+        .into(),
+        A::AddPool {
+            pool: Pool {
+                id: PoolId(1),
+                length: 2.0,
+                points: vec![],
+            },
+        }
+        .into(),
+        A::AddAutomationItem {
+            item: AutomationItem {
+                id: AutomationItemId(1),
+                envelope: EnvelopeId(1),
+                pool: PoolId(1),
+                at: 0.0,
+                length: 4.0,
+                offset: 0.0,
+                loops: true,
+            },
+        }
+        .into(),
+        LiveTrackAction::SetTrackRenderLive { track: TrackId(2), live: true }.into(),
+        V::CreateMixVariantGroup {
+            id: VariantGroupId(1),
+            name: "Chorus".into(),
+            note: String::new(),
+            scope: None,
+            only: None,
+            again: false,
+        }
+        .into(),
+        variant(1, "Wide").into(),
+        variant(2, "Dry").into(),
+        V::SwitchMixVariant {
+            group: None,
+            to: Which::Variant { id: VariantId(2) },
+        }
+        .into(),
+        V::RateMixVariant {
+            group: None,
+            variant: None,
+            stars: Some(4),
+            pick: None,
+            comment: None,
+        }
+        .into(),
+        V::KeepMixVariant { group: None, variant: None }.into(),
     ]
 }
 
@@ -396,7 +751,7 @@ pub fn a_refusal_changes_nothing<P: Project>(new: impl Fn() -> P) {
             }
             .into()
         ),
-        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere }))
+        Err(ProjectError::Project(ProjectRefusal::NoSuchTarget { target: nowhere.into() }))
     );
     let batch = vec![
         MixerAction::SetMute {

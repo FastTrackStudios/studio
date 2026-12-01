@@ -38,13 +38,13 @@ fn group() -> EditGroup {
 }
 
 fn editing() -> Editing {
-    Editing::default().apply(&EditingAction::AddGroup { group: group() }).expect("a group")
+    Editing::default().apply(&EditingAction::AddEditGroup { group: group() }).expect("a group")
 }
 
 fn with_events(events: Vec<Event>) -> Editing {
     let mut g = group();
     g.events = events;
-    Editing::default().apply(&EditingAction::AddGroup { group: g }).expect("a group")
+    Editing::default().apply(&EditingAction::AddEditGroup { group: g }).expect("a group")
 }
 
 fn g(e: &Editing) -> &EditGroup {
@@ -69,17 +69,17 @@ fn zone(n: u64, start: f64, end: f64, kind: ZoneKind) -> Zone {
 fn a_group_is_added_once_with_its_events_in_time_order() {
     let e = with_events(vec![ev("b", "A", 2.0), ev("a", "A", 1.0)]);
     assert_eq!(g(&e).events.iter().map(|e| e.id.0.as_str()).collect::<Vec<_>>(), ["a", "b"]);
-    assert_eq!(e.apply(&EditingAction::AddGroup { group: group() }), Err(EditingError::GroupExists { id: G }));
+    assert_eq!(e.apply(&EditingAction::AddEditGroup { group: group() }), Err(EditingError::GroupExists { id: G }));
 }
 
 #[test]
 fn a_group_with_a_repeated_event_or_zone_is_refused() {
     let mut twice = group();
     twice.events = vec![ev("a", "A", 1.0), ev("a", "A", 2.0)];
-    assert_eq!(Editing::default().apply(&EditingAction::AddGroup { group: twice }), Err(EditingError::EventExists { id: id("a") }));
+    assert_eq!(Editing::default().apply(&EditingAction::AddEditGroup { group: twice }), Err(EditingError::EventExists { id: id("a") }));
     let mut zones = group();
     zones.zones = vec![zone(1, 0.0, 1.0, ZoneKind::Fill), zone(1, 2.0, 3.0, ZoneKind::Fill)];
-    assert_eq!(Editing::default().apply(&EditingAction::AddGroup { group: zones }), Err(EditingError::ZoneExists { id: ZoneId(1) }));
+    assert_eq!(Editing::default().apply(&EditingAction::AddEditGroup { group: zones }), Err(EditingError::ZoneExists { id: ZoneId(1) }));
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn a_track_is_in_one_group_only() {
     let mut other = EditGroup::new(EditGroupId(2), "Bass", Preset::plain());
     other.tracks = vec![GroupTrack::new(TrackId(10), [])];
     assert_eq!(
-        e.apply(&EditingAction::AddGroup { group: other }),
+        e.apply(&EditingAction::AddEditGroup { group: other }),
         Err(EditingError::TrackInAnotherGroup { track: TrackId(10), group: G })
     );
     assert_eq!(e.group_of(TrackId(11)).map(|g| g.id), Some(G));
@@ -97,12 +97,12 @@ fn a_track_is_in_one_group_only() {
 #[test]
 fn a_group_is_removed_and_renamed() {
     let e = editing();
-    let renamed = e.apply(&EditingAction::RenameGroup { id: G, name: "Bass".into() }).expect("renamed");
+    let renamed = e.apply(&EditingAction::RenameEditGroup { id: G, name: "Bass".into() }).expect("renamed");
     assert_eq!(g(&renamed).name, "Bass");
-    let gone = e.apply(&EditingAction::RemoveGroup { id: G }).expect("removed");
+    let gone = e.apply(&EditingAction::RemoveEditGroup { id: G }).expect("removed");
     assert!(gone.groups().is_empty());
-    assert_eq!(gone.apply(&EditingAction::RemoveGroup { id: G }), Err(EditingError::NoSuchGroup { id: G }));
-    assert_eq!(gone.apply(&EditingAction::RenameGroup { id: G, name: "x".into() }), Err(EditingError::NoSuchGroup { id: G }));
+    assert_eq!(gone.apply(&EditingAction::RemoveEditGroup { id: G }), Err(EditingError::NoSuchGroup { id: G }));
+    assert_eq!(gone.apply(&EditingAction::RenameEditGroup { id: G, name: "x".into() }), Err(EditingError::NoSuchGroup { id: G }));
 }
 
 #[test]
@@ -222,10 +222,10 @@ fn an_event_is_added_and_refused_when_it_exists_rides_nothing_or_isnt_a_time() {
 fn removing_an_event_frees_what_rode_it() {
     let rider = Event { ride: Some(Ride { leader: id("a"), kind: RideKind::Pair }), ..ev("b", "A", 1.01) };
     let e = with_events(vec![ev("a", "A", 1.0), rider]);
-    let e = e.apply(&EditingAction::RemoveEvents { id: G, ids: vec![id("a")] }).expect("removed");
+    let e = e.apply(&EditingAction::RemoveEditEvents { id: G, ids: vec![id("a")] }).expect("removed");
     assert_eq!(g(&e).events.len(), 1);
     assert_eq!(g(&e).events[0].ride, None);
-    assert_eq!(e.apply(&EditingAction::RemoveEvents { id: G, ids: vec![id("a")] }), Err(EditingError::NoSuchEvent { id: id("a") }));
+    assert_eq!(e.apply(&EditingAction::RemoveEditEvents { id: G, ids: vec![id("a")] }), Err(EditingError::NoSuchEvent { id: id("a") }));
 }
 
 #[test]
@@ -374,7 +374,7 @@ fn laned() -> Editing {
 #[test]
 fn a_cut_needs_every_track_set_up_and_a_group() {
     let bare = with_events(vec![ev("a", "A", 1.0)]);
-    let quantize = EditRequest::Quantize { group: G, place: Where::everywhere(), settings: Patch::default(), lock: None, plan: vec![] };
+    let quantize = EditRequest::QuantizeEvents { group: G, place: Where::everywhere(), settings: Patch::default(), lock: None, plan: vec![] };
     assert_eq!(quantize.check(&bare), Err(RequestError::NoLanes { track: TrackId(10) }));
     assert_eq!(quantize.check(&laned()), Ok(()));
     let other = EditRequest::SetUpLanes { group: EditGroupId(9), reset: false };
@@ -466,7 +466,7 @@ fn the_other_requests_check_what_they_name() {
     let e = laned();
     let ok: Vec<EditRequest> = vec![
         EditRequest::Detect { group: G, span: Some(Span { from: 0.0, to: 9.0 }), classes: vec![], all_takes: true, settings: DetectPatch::default() },
-        EditRequest::AddEvent { group: G, class: ClassLabel::new("A"), at: 1.0, now: false, snap: true, note: String::new() },
+        EditRequest::AddSnappedEvent { group: G, class: ClassLabel::new("A"), at: 1.0, now: false, snap: true, note: String::new() },
         EditRequest::Plan { group: G, place: Where::everywhere(), settings: plan::Settings::default(), apply: true },
         EditRequest::Requantize { group: G, plan: None, keep_manual: true },
         EditRequest::FindZones { group: G, span: None },
@@ -485,10 +485,10 @@ fn the_other_requests_check_what_they_name() {
         EditRequest::Detect { group: G, span: Some(Span { from: 1.0, to: 1.0 }), classes: vec![], all_takes: false, settings: DetectPatch::default() }.check(&e),
         Err(RequestError::Editing(EditingError::EmptySpan { .. }))
     ));
-    assert!(matches!(EditRequest::AddEvent { group: G, class: ClassLabel::new("A"), at: f64::NAN, now: true, snap: false, note: String::new() }.check(&e), Err(RequestError::Editing(EditingError::NotATime { .. }))));
+    assert!(matches!(EditRequest::AddSnappedEvent { group: G, class: ClassLabel::new("A"), at: f64::NAN, now: true, snap: false, note: String::new() }.check(&e), Err(RequestError::Editing(EditingError::NotATime { .. }))));
     let bad_step = PlanStep { place: Where::span(3.0, 1.0), ..PlanStep::default() };
     assert!(matches!(
-        EditRequest::Quantize { group: G, place: Where::everywhere(), settings: Patch::default(), lock: None, plan: vec![bad_step] }.check(&e),
+        EditRequest::QuantizeEvents { group: G, place: Where::everywhere(), settings: Patch::default(), lock: None, plan: vec![bad_step] }.check(&e),
         Err(RequestError::Editing(EditingError::EmptySpan { .. }))
     ));
 }
@@ -526,7 +526,7 @@ fn reads_check_their_group_events_and_bands() {
 #[test]
 fn an_outcome_is_ordinary_actions_and_serialises() {
     let outcome = EditOutcome {
-        editing: vec![EditingAction::RemoveEvents { id: G, ids: vec![id("a")] }],
+        editing: vec![EditingAction::RemoveEditEvents { id: G, ids: vec![id("a")] }],
         items: vec![item::ItemAction::RemoveItem { id: item::ItemId(4) }],
         notes: vec![GeneratedNote { track: TrackId(3), at: 1.0, length: 0.05, pitch: 36, velocity: 100 }],
         ..EditOutcome::default()
@@ -774,7 +774,7 @@ fn a_click_on_two_plain_tracks_is_edited_like_any_material() {
     let click = ClassLabel::new("Click");
     let mut group = EditGroup::new(EditGroupId(7), "Clicks", Preset::plain());
     group.tracks = vec![GroupTrack::new(TrackId(1), [click.clone()]), GroupTrack { reference: true, ..GroupTrack::new(TrackId(2), [click.clone()]) }];
-    let e = Editing::default().apply(&EditingAction::AddGroup { group }).expect("group");
+    let e = Editing::default().apply(&EditingAction::AddEditGroup { group }).expect("group");
     let found: Vec<Event> = (0..4).map(|n| ev(&format!("c{n}"), "Click", 0.5 * f64::from(n))).collect();
     let e = e.apply(&EditingAction::ReplaceFound { id: EditGroupId(7), span: None, classes: vec![], events: found }).expect("found");
     let clicks = e.group(EditGroupId(7)).expect("group");
@@ -799,4 +799,55 @@ fn a_warp_draws_only_past_its_start() {
     assert!((warp.at(0.5) - 0.5).abs() < 1e-12);
     assert!((warp.at(2.0) - 2.25).abs() < 1e-12);
     assert!(render::Warp::of(&Piece { drawn_to: None, ..piece }).is_none());
+}
+
+
+// ── made from parts, and the project's removals ─────────────────────────
+
+#[test]
+fn from_groups_keeps_what_the_actions_would_and_sorts() {
+    let mut first = group();
+    first.events = vec![ev("b", "A", 2.0), ev("a", "A", 1.0), ev("a", "B", 3.0), ev("bad", "A", f64::NAN)];
+    first.zones = vec![
+        zone(2, 5.0, 6.0, ZoneKind::Fill),
+        zone(1, 1.0, 2.0, ZoneKind::Fill),
+        zone(1, 3.0, 4.0, ZoneKind::Grid),
+    ];
+    let mut second = EditGroup::new(EditGroupId(2), "Bass", Preset::plain());
+    second.tracks = vec![
+        GroupTrack::new(TrackId(10), [ClassLabel::new("A")]), // in the first group
+        GroupTrack::new(TrackId(12), [ClassLabel::new("A")]),
+        GroupTrack::new(TrackId(12), [ClassLabel::new("B")]), // twice
+    ];
+    let again = EditGroup::new(G, "Again", Preset::plain());
+    let made = Editing::from_groups([first, second, again]);
+    assert_eq!(made.groups().len(), 2, "a repeated group id is dropped");
+    let events: Vec<&str> = g(&made).events.iter().map(|e| e.id.0.as_str()).collect();
+    assert_eq!(events, ["a", "b"], "sorted; a repeated id and a bad time dropped");
+    let zones: Vec<u64> = g(&made).zones.iter().map(|z| z.id.0).collect();
+    assert_eq!(zones, [1, 2]);
+    let tracks: Vec<u64> = made.group(EditGroupId(2)).unwrap().tracks.iter().map(|t| t.track.0).collect();
+    assert_eq!(tracks, [12]);
+    // What the actions make is kept as it is.
+    assert_eq!(Editing::from_groups(editing().groups().to_vec()), editing());
+}
+
+#[test]
+fn a_removed_track_leaves_its_group_and_a_removed_lane_its_track() {
+    let laned = editing()
+        .apply(&EditingAction::SetTrackLanes {
+            id: G,
+            track: TrackId(11),
+            lanes: Some(EditLanes {
+                source: LaneId(1),
+                edit: LaneId(2),
+            }),
+        })
+        .unwrap();
+    let without = laned.without_track(TrackId(10));
+    let tracks: Vec<u64> = g(&without).tracks.iter().map(|t| t.track.0).collect();
+    assert_eq!(tracks, [11]);
+    let kept = laned.retain_lanes(|_, lanes| lanes.edit != LaneId(2));
+    assert_eq!(g(&kept).tracks[1].lanes, None);
+    assert_eq!(laned.retain_lanes(|_, _| true), laned);
 }

@@ -77,6 +77,12 @@ pub enum Layer {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ShowAction {
+    /// Name the show.
+    RenameShow { name: String },
+    /// The `.ig-profile` it uses.
+    SetProfile { profile: String },
+    /// The venue it's patched for.
+    SetShowVenue { venue: String },
     /// Add an empty cue list.
     AddList { list: CueListId, name: String },
     RemoveList { list: CueListId },
@@ -84,6 +90,9 @@ pub enum ShowAction {
     /// Whether GO after the last cue goes to the first, and where a
     /// re-enabled list restarts.
     SetListPlayback { list: CueListId, wrap: bool, restart: ListRestart },
+    /// Replace a list's triggers (positions or sound that fire it), as the
+    /// file holds them.
+    SetTriggers { list: CueListId, triggers: Vec<Json> },
     /// Put a cue at `index` (the end if past it). With no number it gets
     /// one halfway between its neighbours.
     AddCue { list: CueListId, index: usize, cue: Cue },
@@ -98,7 +107,7 @@ pub enum ShowAction {
         new_id: CueId,
     },
     /// Number every cue by its place: 1, 2, 3.
-    Renumber { list: CueListId },
+    RenumberCues { list: CueListId },
     SetCueName { list: CueListId, cue: CueId, name: String },
     SetCueNumber { list: CueListId, cue: CueId, number: Option<f32> },
     SetCueNote { list: CueListId, cue: CueId, note: String },
@@ -228,10 +237,41 @@ impl ShowDocument {
         self.lists.iter().flat_map(|l| &l.cues).any(|c| c.id == cue)
     }
 
+    /// A show from what a merged document or a file holds, kept as the
+    /// actions would have it: the first of two lists with one id, the first
+    /// of two cues with one id anywhere in the show, and only cues whose
+    /// times, values, parts and number are ones `add_cue` takes.
+    pub fn from_lists(name: String, profile: String, venue: String, lists: impl IntoIterator<Item = CueList>) -> ShowDocument {
+        let mut show = ShowDocument {
+            name,
+            profile,
+            venue,
+            lists: Vec::new(),
+        };
+        for mut list in lists {
+            if show.list(list.id).is_some() {
+                continue;
+            }
+            let mut kept: Vec<Cue> = Vec::new();
+            for cue in core::mem::take(&mut list.cues) {
+                if check_cue(&cue).is_ok() && !show.id_taken(cue.id) && kept.iter().all(|c| c.id != cue.id) {
+                    kept.push(cue);
+                }
+            }
+            list.cues = kept;
+            show.lists.push(list);
+        }
+        show
+    }
+
     /// The show after `action`, or why it's refused.
     pub fn apply(&self, action: &ShowAction) -> Result<ShowDocument, ShowError> {
         let mut next = self.clone();
         match action {
+            ShowAction::RenameShow { name } => next.name.clone_from(name),
+            ShowAction::SetProfile { profile } => next.profile.clone_from(profile),
+            ShowAction::SetShowVenue { venue } => next.venue.clone_from(venue),
+            ShowAction::SetTriggers { list, triggers } => next.list_mut(*list)?.triggers.clone_from(triggers),
             ShowAction::AddList { list, name } => {
                 if self.list(*list).is_some() {
                     return Err(ShowError::ListTaken { list: *list });
@@ -287,7 +327,7 @@ impl ShowDocument {
                 };
                 l.cues.insert(index, copy);
             }
-            ShowAction::Renumber { list } => {
+            ShowAction::RenumberCues { list } => {
                 for (i, cue) in next.list_mut(*list)?.cues.iter_mut().enumerate() {
                     cue.number = Some(float_of(i) + 1.0);
                 }

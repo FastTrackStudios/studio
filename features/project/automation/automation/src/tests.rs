@@ -96,22 +96,22 @@ fn add_envelope_on_a_free_target() {
         envelope: Envelope::new(e(3), Target::Pan(TrackId(1))),
     })
     .unwrap();
-    assert_eq!(added.on(&Target::Pan(TrackId(1))).unwrap().id, e(3));
+    assert_eq!(added.on(&Target::Pan(TrackId(1)).address()).unwrap().id, e(3));
 }
 
 #[test]
 fn an_envelope_is_retargeted_with_its_points_or_refused() {
-    let retargeted = apply(SetEnvelopeTarget { id: e(1), target: Target::Pan(TrackId(1)) }).unwrap();
-    assert_eq!(retargeted.on(&Target::Pan(TrackId(1))).unwrap().id, e(1));
-    assert!(retargeted.on(&Target::Volume(TrackId(1))).is_none(), "the old parameter is free");
+    let retargeted = apply(SetEnvelopeTarget { id: e(1), target: Target::Pan(TrackId(1)).into() }).unwrap();
+    assert_eq!(retargeted.on(&Target::Pan(TrackId(1)).address()).unwrap().id, e(1));
+    assert!(retargeted.on(&Target::Volume(TrackId(1)).address()).is_none(), "the old parameter is free");
     assert_eq!(times(&retargeted, 1), [0.0, 4.0], "its points kept");
     assert_eq!(
-        apply(SetEnvelopeTarget { id: e(1), target: Target::Parameter { slot: SlotId(7), index: 3 } }),
+        apply(SetEnvelopeTarget { id: e(1), target: Target::Parameter { slot: SlotId(7), index: 3 }.into() }),
         Err(AutomationError::TargetTaken { id: e(2) })
     );
-    assert_eq!(apply(SetEnvelopeTarget { id: e(9), target: Target::Pan(TrackId(1)) }), Err(AutomationError::NoSuchEnvelope { id: e(9) }));
+    assert_eq!(apply(SetEnvelopeTarget { id: e(9), target: Target::Pan(TrackId(1)).into() }), Err(AutomationError::NoSuchEnvelope { id: e(9) }));
     // Onto its own target: nothing changes.
-    assert_eq!(apply(SetEnvelopeTarget { id: e(1), target: Target::Volume(TrackId(1)) }), Ok(automation()));
+    assert_eq!(apply(SetEnvelopeTarget { id: e(1), target: Target::Volume(TrackId(1)).into() }), Ok(automation()));
 }
 
 #[test]
@@ -282,7 +282,7 @@ fn from_envelopes_sorts_tidies_and_keeps_one_per_target() {
     ]);
     assert_eq!(tidy.envelopes().len(), 1);
     assert_eq!(tidy.get(e(1)).unwrap().points, [pt(1.0, 0.0), pt(3.0, 1.0)]);
-    let without = automation().retain_targets(|target| target.track() != Some(TrackId(1)));
+    let without = automation().retain_targets(|target| track_of(target) != Some(TrackId(1)));
     assert_eq!(without.envelopes().len(), 1);
 }
 
@@ -346,4 +346,18 @@ mod address {
         assert_eq!(Target::from_address(&Address::new(Holder::Master, "width")), None);
         assert_eq!(Target::from_address(&Address::new(Holder::Slot(7), "gain")), None);
     }
+}
+
+#[test]
+fn an_envelope_saved_with_a_target_loads_and_is_saved_with_its_address() {
+    let old: Envelope = serde_json::from_str(r#"{"id": 1, "target": {"volume": 2}, "points": [{"at": 0, "value": 0.5}]}"#).unwrap();
+    assert_eq!(old.target, Target::Volume(TrackId(2)).address());
+    let parameter: Envelope = serde_json::from_str(r#"{"id": 2, "target": {"parameter": {"slot": 7, "index": 3}}}"#).unwrap();
+    assert_eq!(parameter.target, Target::Parameter { slot: SlotId(7), index: 3 }.address());
+    let saved = serde_json::to_value(&old).unwrap();
+    assert_eq!(saved["target"], serde_json::json!({"holder": {"track": 2}, "parameter": "volume"}));
+    assert_eq!(serde_json::from_value::<Envelope>(saved).unwrap(), old);
+    let retarget: AutomationAction = serde_json::from_str(r#"{"action": "set_envelope_target", "id": 1, "target": {"pan": 2}}"#).unwrap();
+    assert_eq!(retarget, SetEnvelopeTarget { id: e(1), target: Target::Pan(TrackId(2)).address() });
+    assert_eq!((range(&old.target), neutral(&old.target), track_of(&old.target)), (Target::Volume(TrackId(2)).range(), 1.0, Some(TrackId(2))));
 }

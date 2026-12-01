@@ -44,6 +44,24 @@ slots: a Signal instance's own chain, a rig.
 
 ### The steps, in order
 
+**Where it stands (`rw/wire-remaining`).** Done: step 1 as the contract
+`effect-chains` (`features/project/fx-chain/effect-chains`: `Owner`,
+`OwnedChain`, `EffectChains` in owner order, `EffectsAction { owner, action }`,
+`EffectsError`), with `signal-fx-chain`'s `chains_of`, `fx_chains_of` and
+`effects_action` (a property test: every `FxAction` on a project and its
+mapped action leave the same effects, both ways, refused together); step 3's
+storage (`loro_project::{write_effect_chains, read_effect_chains}`: a
+record per block, one per chain, an order; old slot records read as flat
+chains; tested, merges included); step 4's text
+(`session_text::{chains_to_text, chains_from_text}`: a flat chain is the
+`effects` lines as today, a chain with more is a `signal-chains` line).
+Not done: the project holding `EffectChains` (2), `loro-project`'s
+`write`/`view` and `session-text`'s `to_text`/import using them (3, 4),
+the conformance examples (5), the table's `Effects` group replacing `Fx`
+(6; the `ChainAction` and `PresetAction` names are in the table, not served),
+`project-graph` and the engine (7), the readers (8), and
+`MoveBlockToChain`.
+
 1. **A project-level contract for the chains.** Rename `fx-chain` to
    `effect-chains` (or keep its name). It keeps `Chain` (the owner enum,
    perhaps renamed `Owner`) and `ChainSlots`→`OwnedChain { owner, chain: signal::Chain }`.
@@ -131,6 +149,18 @@ a slot's number. Once the swap is made, nothing needs `slots_of` except an
 exporter to a host that only has slot lists (REAPER).
 
 ## 2. `automation::Target` → `parameters::Address`
+
+**Done on `rw/wire-remaining`** (differently in one way): `Envelope::target`
+and `SetEnvelopeTarget::target` are `Address`es, saved as addresses and read
+from either form; `range`, `neutral` and `track_of` are free functions of an
+address. `Target` stays public, as the typed view of the addresses an
+envelope may move today (`Target::from_address`) and a builder
+(`From<Target> for Address`, so `Envelope::new(id, Target::Volume(t))` still
+reads); `fx-chain`, `item`, `routing` and `track` stay in `automation`'s
+dependencies for it. `project::has_target` takes an address (one no
+`Target` names is refused); the `.session` text writes a target's tag as
+before and reads `@address{…}` for any; the timeline view-model names and
+scales lanes by address.
 
 **Not made here**: every user of `automation` matches on `Target`'s
 variants, and those users are other workers' files. What's done is

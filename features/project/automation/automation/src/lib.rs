@@ -45,6 +45,8 @@ pub use self::items::{
 
 use alloc::{string::String, vec::Vec};
 
+use parameters::{Address, Holder};
+
 use fx_chain::SlotId;
 use item::ItemId;
 use routing::SendId;
@@ -249,11 +251,61 @@ pub enum Mode {
     Off,
 }
 
+/// The range of values a parameter takes at `address`: a strip's volume
+/// 0 to its most, pan and width -1 to 1, mute 0 to 1, pitch -48 to 48, an
+/// effect's parameter 0 to 1 (normalized); anything else is unbounded.
+#[must_use]
+pub fn range(address: &Address) -> (f64, f64) {
+    match Target::from_address(address) {
+        Some(target) => target.range(),
+        None if matches!(address.holder, Holder::Slot(_)) => (0.0, 1.0),
+        None => (f64::MIN, f64::MAX),
+    }
+}
+
+/// The value the parameter at `address` rests at with no automation.
+#[must_use]
+pub fn neutral(address: &Address) -> f64 {
+    Target::from_address(address).map_or(0.0, |target| target.neutral())
+}
+
+/// The track the parameter at `address` belongs to, when it belongs to one directly.
+#[must_use]
+pub fn track_of(address: &Address) -> Option<TrackId> {
+    match address.holder {
+        Holder::Track(track) => Some(TrackId(track)),
+        Holder::Send(_) | Holder::Item(_) | Holder::Master | Holder::Slot(_) => None,
+    }
+}
+
+impl From<Target> for Address {
+    fn from(target: Target) -> Address {
+        target.address()
+    }
+}
+
+/// An envelope's target as saved: an address (`{"holder": {"track": 1},
+/// "parameter": "volume"}`), or as it was saved before (`{"volume": 1}`).
+fn saved_target<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Address, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Address(Address),
+        Old(Target),
+    }
+    Ok(match Saved::deserialize(deserializer)? {
+        Saved::Address(address) => address,
+        Saved::Old(target) => target.address(),
+    })
+}
+
 /// One envelope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Envelope {
     pub id: EnvelopeId,
-    pub target: Target,
+    /// The parameter it moves. Read from the old form (a [`Target`]) too.
+    #[serde(deserialize_with = "saved_target")]
+    pub target: Address,
     /// In time order; two at one time are a jump.
     #[serde(default)]
     pub points: Vec<Point>,
@@ -271,10 +323,10 @@ pub struct Envelope {
 }
 
 impl Envelope {
-    pub fn new(id: EnvelopeId, target: Target) -> Envelope {
+    pub fn new(id: EnvelopeId, target: impl Into<Address>) -> Envelope {
         Envelope {
             id,
-            target,
+            target: target.into(),
             points: Vec::new(),
             mode: Mode::TrimRead,
             visible: false,
@@ -324,11 +376,11 @@ pub fn value_at(points: &[Point], at: f64) -> Option<f64> {
     }
 }
 
-fn check_point(target: &Target, point: &Point) -> Result<(), AutomationError> {
+fn check_point(target: &Address, point: &Point) -> Result<(), AutomationError> {
     if !point.at.is_finite() {
         return Err(AutomationError::NotATime { at: point.at });
     }
-    let (low, high) = target.range();
+    let (low, high) = range(target);
     if !(low..=high).contains(&point.value) {
         return Err(AutomationError::ValueOutOfRange { value: point.value });
     }
@@ -356,7 +408,7 @@ impl Automation {
             if kept.get(envelope.id).is_some() || kept.on(&envelope.target).is_some() {
                 continue;
             }
-            let (low, high) = envelope.target.range();
+            let (low, high) = range(&envelope.target);
             envelope.points.retain(|point| point.at.is_finite() && !point.value.is_nan());
             for point in &mut envelope.points {
                 point.value = point.value.clamp(low, high);
@@ -380,7 +432,7 @@ impl Automation {
     }
 
     /// The envelope on `target`, if it has one.
-    pub fn on(&self, target: &Target) -> Option<&Envelope> {
+    pub fn on(&self, target: &Address) -> Option<&Envelope> {
         self.envelopes.iter().find(|envelope| envelope.target == *target)
     }
 
@@ -390,7 +442,7 @@ impl Automation {
 
     /// The envelopes whose targets `keep` says still exist: what removing
     /// a track, a send, an item or an effect does here.
-    pub fn retain_targets(&self, keep: impl Fn(&Target) -> bool) -> Automation {
+    pub fn retain_targets(&self, keep: impl Fn(&Address) -> bool) -> Automation {
         Automation {
             envelopes: self.envelopes.iter().filter(|envelope| keep(&envelope.target)).cloned().collect(),
         }
@@ -507,7 +559,11 @@ pub enum AutomationAction {
     SetEnvelopeMode { id: EnvelopeId, mode: Mode },
     /// Make an envelope move another parameter, its points kept (they must
     /// be in the new one's range). One envelope per parameter.
-    SetEnvelopeTarget { id: EnvelopeId, target: Target },
+    SetEnvelopeTarget {
+        id: EnvelopeId,
+        #[serde(deserialize_with = "saved_target")]
+        target: Address,
+    },
     /// Show an envelope in a lane of its own, or hide it.
     ShowEnvelope { id: EnvelopeId, visible: bool },
     /// Arm an envelope to be written, or disarm it.

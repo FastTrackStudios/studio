@@ -38,6 +38,7 @@ use architect::{Traced, rt::BlockStats};
 use audio::{Audio, AudioBuffer};
 use audio_device::{AudioDevice, DeviceError, Status};
 use audio_item::{AudioItemAction, AudioItemError};
+use lighting_item::{LightingItemAction, LightingItemError};
 use midi_item::{MidiItemAction, MidiItemError};
 use audio_item_document::AudioItemDocument;
 use audio_item_player::AudioItems;
@@ -116,6 +117,7 @@ pub enum EngineAction {
     AudioItem(AudioItemAction),
     MidiItem(MidiItemAction),
     VideoItem(VideoItemAction),
+    LightingItem(LightingItemAction),
 }
 
 /// Why an action was refused: its own contract's error.
@@ -132,6 +134,8 @@ pub enum EngineError {
     MidiItem(#[from] MidiItemError),
     #[error(transparent)]
     VideoItem(#[from] VideoItemError),
+    #[error(transparent)]
+    LightingItem(#[from] LightingItemError),
 }
 
 /// The JSON Schema of every action: the command line's and MCP's lists.
@@ -646,6 +650,11 @@ impl Engine {
                 let actions = action.to_item_actions(&self.project.state().items)?;
                 Ok(self.project.execute_all(actions.into_iter().map(Into::into).collect())?)
             }
+            // A lighting item's edit is its item's data, as its contract says.
+            EngineAction::LightingItem(action) => {
+                let actions = action.to_item_actions(&self.project.state().items)?;
+                Ok(self.project.execute_all(actions.into_iter().map(Into::into).collect())?)
+            }
         }
     }
 
@@ -673,6 +682,20 @@ impl Engine {
             | Action::Group(_)
             | Action::MixSnapshot(_)
             | Action::Timebase(_)
+            | Action::Editing(_)
+            | Action::Fixture(_)
+            | Action::Patch(_)
+            | Action::Show(_)
+            | Action::Grouped(_)
+            | Action::TrackMarks(_)
+            | Action::PointsOfInterest(_)
+            | Action::MixVariants(_)
+            | Action::CompHolds(_)
+            | Action::SongKey(_)
+            | Action::SongChart(_)
+            | Action::VocalLeveling(_)
+            | Action::AutomationItems(_)
+            | Action::LiveTracks(_)
             | Action::History(_) => {
                 let project = action.project().expect("each of these is a project action");
                 // Through `execute`, so an item linked to another takes it along.
@@ -682,6 +705,7 @@ impl Engine {
             Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::VideoItem(action) => self.execute(EngineAction::VideoItem(action.clone())).map(|()| None).map_err(Refusal::from),
+            Action::LightingItem(action) => self.execute(EngineAction::LightingItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
@@ -696,7 +720,49 @@ impl Engine {
             | Action::ControlSurface(_)
             | Action::MidiDevice(_)
             | Action::PluginHost(_)
-            | Action::SetPlayback(_) => Err(Refusal::Action(ActionError::NotServed {
+            | Action::SetPlayback(_)
+            // A capture device's (video in), not the engine's yet.
+            | Action::VideoCapture(_)
+            // A recorder's: the engine records nothing yet.
+            | Action::Recorder(_)
+            // The project's effects are fx-chain slots still: its signal
+            // chains, and the user's preset library, aren't held here yet.
+            | Action::Effects(_)
+            | Action::Presets(_)
+            // Services the engine doesn't hold yet (rooms, listening,
+            // streaming, plug-in reloading, history, the song's files,
+            // jobs), a window's or a device's (workspace, docks, windows,
+            // the arrangement's page, stop behaviour, render-ahead, the
+            // output), and reads that need them.
+            | Action::TransportPreferences(_)
+            | Action::Room(_)
+            | Action::Listen(_)
+            | Action::Streaming(_)
+            | Action::PluginQuery(_)
+            | Action::Workspace(_)
+            | Action::Dock(_)
+            | Action::Windows(_)
+            | Action::Arrangement(_)
+            | Action::CompAnalysis(_)
+            | Action::ProjectHistory(_)
+            | Action::ProjectHistoryRead(_)
+            | Action::ProjectFile(_)
+            | Action::ProjectFileRead(_)
+            | Action::Jobs(_)
+            | Action::RenderAhead(_)
+            | Action::AudioOutput(_)
+            | Action::MixRead(_)
+            | Action::Read(
+                ReadAction::GetRooms
+                | ReadAction::GetChart
+                | ReadAction::GetChartAt { .. }
+                | ReadAction::GetPerformance { .. }
+                | ReadAction::GetAudioHealth
+                | ReadAction::ResolveSpan { .. },
+            )
+            // Computed edits and their reads: an editing engine's, not built yet.
+            | Action::Edit(_)
+            | Action::EditRead(_) => Err(Refusal::Action(ActionError::NotServed {
                 name: action.name().to_string(),
             })),
         }
@@ -892,6 +958,7 @@ impl From<EngineError> for actions::Refusal {
             EngineError::AudioItem(why) => why.into(),
             EngineError::MidiItem(why) => why.into(),
             EngineError::VideoItem(why) => why.into(),
+            EngineError::LightingItem(why) => why.into(),
         }
     }
 }
