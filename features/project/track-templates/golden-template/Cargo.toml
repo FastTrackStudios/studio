@@ -32,7 +32,14 @@ saturation.workspace = true
 pitch.workspace = true
 unison.workspace = true
 thiserror.workspace = true
+# The guide: generated for the song, its items MIDI.
+guide.workspace = true
+midi-conventions.workspace = true
+midi-item.workspace = true
 # The file's parser, into a tree with spans (as session-text's and setlist-files').
 styx-tree = "5.0.0-rc.5"
 # A drum's fundamental: the spectrum after each hit (old fundamental.rs).
 realfft = "3.0"
+
+[dev-dependencies]
+marker.workspace = true

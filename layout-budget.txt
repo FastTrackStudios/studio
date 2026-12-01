@@ -31,12 +31,12 @@
    2 changes-conformance
    0 changes-fake
    3 chart-reader
-  15 chord-chart
+  16 chord-chart
    0 chord-chart-view
    0 clap-extensions
    3 clap-host
    3 click-instrument
-  17 color-palette
+  18 color-palette
   26 comp
    3 comp-engine
   85 comping
@@ -100,7 +100,7 @@
    3 graph-engine
    0 graph-fake
   24 group
-   0 guide
+   4 guide
    3 guide-instrument
    7 history
    2 history-conformance
@@ -156,12 +156,12 @@
    3 mic-modeling-engine
    0 mic-modeling-view
   18 midi
-   7 midi-conventions
+   8 midi-conventions
    6 midi-device
    1 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-  13 midi-item
+  14 midi-item
    3 midi-item-document
    3 midi-item-player
   25 mix-snapshot
@@ -175,7 +175,7 @@
    0 modulation-view
    2 multiband
    0 multiband-dsp
-  16 music-catalog
+  17 music-catalog
    8 nam
    3 nam-engine
    0 nam-library
