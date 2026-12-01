@@ -1,0 +1,20 @@
+[package]
+name = "golden-prepare"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A song prepared by the golden template: its tracks named and placed, its guide made, the chart beside it read"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+guide.workspace = true
+item.workspace = true
+audio-item.workspace = true
+media.workspace = true
+project.workspace = true
+golden-template.workspace = true
+chart-apply.workspace = true
+serde = { workspace = true, features = ["std"] }

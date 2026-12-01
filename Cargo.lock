@@ -6914,6 +6914,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "golden-prepare"
+version = "0.1.0"
+dependencies = [
+ "audio-item",
+ "chart-apply",
+ "golden-template",
+ "guide",
+ "item",
+ "media",
+ "project",
+ "serde",
+]
+
+[[package]]
 name = "golden-template"
 version = "0.1.0"
 dependencies = [
@@ -16384,7 +16398,6 @@ dependencies = [
  "changes",
  "changes-conformance",
  "chart",
- "chart-apply",
  "chart-editing",
  "chart-heard",
  "chart-reader",
@@ -16420,6 +16433,7 @@ dependencies = [
  "fixture",
  "gate",
  "gate-engine",
+ "golden-prepare",
  "golden-template",
  "graph",
  "graph-engine",

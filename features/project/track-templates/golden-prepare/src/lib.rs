@@ -218,7 +218,7 @@ fn fresh(state: &ProjectState) -> impl FnMut() -> u64 {
 
 /// What preparing takes: its actions, as one step; what became of the
 /// chart; what it noted.
-pub(crate) struct Prepared {
+pub struct Prepared {
     pub actions: Vec<project::ProjectAction>,
     pub chart: ChartNote,
     pub notes: Vec<String>,
@@ -228,7 +228,7 @@ pub(crate) struct Prepared {
 /// Studio's `prepare::steps`, `rebuild_from_chart` before the guide), then
 /// the golden template's on the song as the chart leaves it. `title` is
 /// the song's, for its region when the chart has no title.
-pub(crate) fn actions(state: &ProjectState, golden: &Golden, media: &MediaStoreRef, options: &PrepareOptions, title: &str) -> Result<Prepared, golden_template::PrepareError> {
+pub fn actions(state: &ProjectState, golden: &Golden, media: &MediaStoreRef, options: &PrepareOptions, title: &str) -> Result<Prepared, golden_template::PrepareError> {
     let mut fresh = fresh(state);
     let (mut actions, chart) = lay_chart(state, &options.chart, title, &mut fresh);
     let charted = state.apply_all(&actions)?;
@@ -243,7 +243,7 @@ pub(crate) fn actions(state: &ProjectState, golden: &Golden, media: &MediaStoreR
 }
 
 /// The guide's actions alone, for the song as it is now.
-pub(crate) fn regenerate_guide(state: &ProjectState, golden: &Golden, media: &MediaStoreRef) -> Result<Vec<project::ProjectAction>, golden_template::PrepareError> {
+pub fn regenerate_guide(state: &ProjectState, golden: &Golden, media: &MediaStoreRef) -> Result<Vec<project::ProjectAction>, golden_template::PrepareError> {
     let heard = Media { media, items: &state.items };
     let mut fresh = fresh(state);
     golden_template::guide::regenerate(state, &mut fresh, golden, &heard)

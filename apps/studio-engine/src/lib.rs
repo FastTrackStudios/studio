@@ -37,7 +37,7 @@ use chart_heard as heard;
 mod meters;
 mod mixdown;
 mod peaks;
-mod prepare;
+use golden_prepare as prepare;
 mod taps;
 mod parts;
 
@@ -347,6 +347,7 @@ pub struct Engine {
     midi_clock: midi_ports::Clock,
 }
 
+#[doc(inline)]
 pub use prepare::{ChartNote, ChartSource, PrepareOptions, PrepareReport};
 
 /// Build the engine and open its output, with no plug-in host: every hosted
