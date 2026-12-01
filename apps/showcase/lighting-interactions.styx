@@ -1,0 +1,39 @@
+// One short clip per lighting gesture, on the golden multitrack's Lights
+// track (a made-up rig and show): a lighting item moved, trimmed, split and
+// copied in the arrangement as any item is, and each button of the cue
+// editor. What each leaves (every item's place, each lighting clip's level,
+// fades and speed, each cue's colour) is a committed snapshot. The
+// gestures the engine or the contracts can't do yet are on the page with
+// why (`lighting_item_view::GESTURES`).
+interactions (
+    {name "move a lighting item", binding "drag it in the arrangement", seconds 3.0, fixture golden, view arrangement, steps (
+        {at 0.3, does drag, on "the item Lighting", by "100 0", lasts 1.0, says "drag the lights later"}
+    )}
+    {name "trim a lighting item", binding "drag its edge", seconds 3.0, fixture golden, view arrangement, steps (
+        {at 0.3, does drag, on "the left edge of the item Lighting", by "150 0", lasts 1.0, says "trim its start"}
+    )}
+    {name "split a lighting item", binding "s at the edit cursor, the item selected", seconds 3.0, fixture golden, view arrangement, expect ("2 of the item Lighting"), steps (
+        {at 0.3, does click, on "the item Lighting", says "select"}
+        {at 0.8, does click, on "the ruler at bar 3", says "the edit cursor"}
+        {at 1.4, does key, key s, says "split"}
+    )}
+    {name "copy a lighting item", binding "alt+drag it", seconds 3.0, fixture golden, view arrangement, expect ("2 of the item Lighting"), steps (
+        {at 0.3, does drag, on "the item Lighting", by "300 0", hold alt, lasts 1.0, says "alt+drag: a copy"}
+    )}
+    {name "a cue's colour", binding "a swatch, its clip picked", seconds 2.0, fixture golden, steps (
+        {at 0.3, does click, on "the Green swatch", says "the blue wash, green"}
+    )}
+    {name "a clip's level", binding "level up or down", seconds 2.0, fixture golden, steps (
+        {at 0.3, does click, on "the level down button of the cue editor", says "down a tenth"}
+    )}
+    {name "a clip's fades", binding "fade in or out, longer or shorter", seconds 2.0, fixture golden, steps (
+        {at 0.3, does click, on "the fade in longer button of the cue editor", says "half a beat longer in"}
+    )}
+    {name "a clip's speed", binding "slower or faster", seconds 2.0, fixture golden, steps (
+        {at 0.3, does click, on "the clip Sweep left in the cue editor", says "pick the sweep", quiet true}
+        {at 0.8, does click, on "the faster button of the cue editor", says "twice as fast"}
+    )}
+    {name "a cue placed at the playhead", binding "press a cue under Place", seconds 2.0, fixture golden, steps (
+        {at 0.3, does click, on "the cue Amber to place", says "amber at the playhead"}
+    )}
+)

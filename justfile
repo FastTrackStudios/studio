@@ -133,14 +133,18 @@ showcase-publish:
     just showcase three-clients --out target/showcase/publish
     just showcase everything --steps --out target/showcase/publish
     just showcase chart --steps --out target/showcase/publish
+    just showcase ignition --steps --out target/showcase/publish
     mkdir -p docs/showcase/steps
-    cp target/showcase/publish/three-clients.gif target/showcase/publish/everything.gif target/showcase/publish/chart.gif docs/showcase/
-    cp target/showcase/publish/everything-*.gif target/showcase/publish/chart-*.gif docs/showcase/steps/
-    rm -f docs/showcase/steps/everything-start.gif docs/showcase/steps/chart-start.gif
+    cp target/showcase/publish/three-clients.gif target/showcase/publish/everything.gif target/showcase/publish/chart.gif target/showcase/publish/ignition.gif docs/showcase/
+    cp target/showcase/publish/everything-*.gif target/showcase/publish/chart-*.gif target/showcase/publish/ignition-*.gif docs/showcase/steps/
+    rm -f docs/showcase/steps/everything-start.gif docs/showcase/steps/chart-start.gif docs/showcase/steps/ignition-start.gif
     just gallery --out docs/showcase/gallery
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Three people on one project" --out docs/showcase/gallery/studio/three-people-on-one-project.png
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Chart following playback" --out docs/showcase/gallery/studio/chart-following-playback.png
     OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Chart on a phone following playback" --out docs/showcase/gallery/studio/chart-on-a-phone-following-playback.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Ignition" --out docs/showcase/gallery/studio/ignition.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Stage following playback" --out docs/showcase/gallery/studio/stage-following-playback.png
+    OTEL_SDK_DISABLED=true RUST_LOG=error cargo run -q --profile release-fast -p studio --features showcase --bin studio-showcase -- shot "Cue editor" --out docs/showcase/gallery/studio/cue-editor.png
     just interactions --theme studio --out docs/showcase/interactions
     du -sh docs/showcase
 

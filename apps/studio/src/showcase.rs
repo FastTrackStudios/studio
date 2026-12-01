@@ -59,6 +59,8 @@ pub fn vocabulary() -> Vocabulary {
     Vocabulary::new()
         .with_pairs("arrangement", timeline_view::POINTING)
         .with_pairs("chart", chart_view::POINTING)
+        .with_pairs("stage", stage_view::POINTING)
+        .with_pairs("cue editor", lighting_item_view::POINTING)
         .with_pairs("mixer", mixer_view::POINTING)
         .with_pairs("midi editor", midi_editor_view::POINTING)
 }

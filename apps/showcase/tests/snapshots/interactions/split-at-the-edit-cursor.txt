@@ -10,7 +10,8 @@ item 113 on track 2: 40.000 s, 16.000 s long
 item 114 on track 2: 56.000 s, 16.000 s long
 item 115 on track 2: 72.000 s, 8.000 s long
 item 1200 on track 12: 0.000 s, 16.000 s long
-item 1201 on track 2: 4.000 s, 4.000 s long
+item 1202 on track 1201: 0.000 s, 16.000 s long
+item 1203 on track 2: 4.000 s, 4.000 s long
 item 210 on track 3: 0.000 s, 8.000 s long
 item 211 on track 3: 8.000 s, 16.000 s long
 item 212 on track 3: 24.000 s, 16.000 s long
@@ -45,3 +46,14 @@ item 713 on track 9: 40.000 s, 16.000 s long
 item 714 on track 9: 56.000 s, 16.000 s long
 item 715 on track 9: 72.000 s, 8.000 s long
 item 901 on track 9: 0.000 s, 8.000 s long
+lighting clip 1 Blue wash on Pars: beat 0 for 8, level 1.00, fades 1.00/0.00, speed 1.00
+lighting clip 2 Red on Pars: beat 8 for 8, level 1.00, fades 0.50/0.00, speed 1.00
+lighting clip 3 Amber on Pars: beat 16 for 8, level 1.00, fades 0.50/0.00, speed 1.00
+lighting clip 4 Blue wash on Pars: beat 24 for 8, level 1.00, fades 0.00/2.00, speed 1.00
+lighting clip 5 Sweep left on Heads: beat 0 for 16, level 1.00, fades 2.00/0.00, speed 1.00
+lighting clip 6 Sweep right on Heads: beat 16 for 16, level 1.00, fades 4.00/0.00, speed 1.00
+cue Blue wash #2f6fff
+cue Red #ff3030
+cue Amber #ffb030
+cue Sweep left #e0e0ff
+cue Sweep right #c0d0ff

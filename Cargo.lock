@@ -8842,6 +8842,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting-item-view"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "fixture",
+ "item",
+ "lighting-item",
+ "project",
+ "show",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
 name = "limiter"
 version = "0.1.0"
 dependencies = [
@@ -15267,10 +15282,13 @@ dependencies = [
  "facet",
  "facet-styx",
  "key-profiles",
+ "lighting-item",
+ "lighting-item-view",
  "media",
  "midi-editor-view",
  "mixer-view",
  "showcase-kit",
+ "stage-view",
  "telemetry",
  "timeline-view",
  "timeline-view-model",
@@ -15935,6 +15953,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
+name = "stage-picture"
+version = "0.1.0"
+dependencies = [
+ "dmx-encode",
+ "fixture",
+ "patch",
+]
+
+[[package]]
+name = "stage-view"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "stage-picture",
+]
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16173,6 +16209,8 @@ dependencies = [
  "item",
  "key-bindings",
  "key-profiles",
+ "lighting-item",
+ "lighting-item-view",
  "marker",
  "media",
  "midi-editor-view",
@@ -16191,6 +16229,8 @@ dependencies = [
  "showcase-kit",
  "signal-view",
  "signal-view-model",
+ "stage-picture",
+ "stage-view",
  "strip-art",
  "studio-assembly",
  "studio-config",
@@ -17611,6 +17651,7 @@ dependencies = [
  "effect-chains",
  "golden-template",
  "item",
+ "lighting-item",
  "marker",
  "media",
  "midi-item",
@@ -17619,6 +17660,7 @@ dependencies = [
  "parameters",
  "project",
  "serde_json",
+ "show",
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",
@@ -19396,12 +19438,16 @@ dependencies = [
  "comping",
  "curve",
  "effect-chains",
+ "fixture",
  "golden-template",
  "item",
+ "lighting-item",
  "marker",
  "midi-item",
  "mixer",
+ "patch",
  "project",
+ "show",
  "signal",
  "song-chart",
  "song-key",
@@ -19429,6 +19475,8 @@ dependencies = [
  "fontique 0.12.0",
  "futures-timer",
  "item",
+ "lighting-item",
+ "lighting-item-view",
  "media",
  "midi-editor-view",
  "midi-item",

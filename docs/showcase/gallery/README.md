@@ -74,13 +74,39 @@ Every shot is made by `just gallery` (the shots are `apps/showcase/gallery.styx`
 
 | studio | ableton | ableton-light | pro-tools | pro-tools-classic |
 |---|---|---|---|---|
-| *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+| ![Chart following playback (studio)](studio/chart-following-playback.png) | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
 
 ### Chart on a phone following playback
 
 | studio | ableton | ableton-light | pro-tools | pro-tools-classic |
 |---|---|---|---|---|
-| *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+| ![Chart on a phone following playback (studio)](studio/chart-on-a-phone-following-playback.png) | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+
+## Lighting
+
+### Lighting on the timeline
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![Lighting on the timeline (studio)](studio/lighting-on-the-timeline.png) | ![Lighting on the timeline (ableton)](ableton/lighting-on-the-timeline.png) | ![Lighting on the timeline (ableton-light)](ableton-light/lighting-on-the-timeline.png) | ![Lighting on the timeline (pro-tools)](pro-tools/lighting-on-the-timeline.png) | ![Lighting on the timeline (pro-tools-classic)](pro-tools-classic/lighting-on-the-timeline.png) |
+
+### Ignition
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![Ignition (studio)](studio/ignition.png) | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+
+### Stage following playback
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![Stage following playback (studio)](studio/stage-following-playback.png) | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+
+### Cue editor
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![Cue editor (studio)](studio/cue-editor.png) | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
 
 ## Transport
 

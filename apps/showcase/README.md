@@ -126,3 +126,7 @@ Sizes (round 3, the golden multitrack's waveforms in every frame): the 15 s thre
 the 15 s one-person clip 212 KB; a step clip 24 to 126 KB (ten, 448 KB); an arrangement interaction clip
 31 to 58 KB, in the Studio look only (27, 1 MB); `docs/showcase` 7.9 MB in all, 3 MB of it the MIDI
 editor's clips in three looks.
+
+Round 5: stills are written as RGB (a window is opaque) with adaptive row filters, a fifth smaller
+than RGBA; `docs/showcase` holds four scripts' clips, their steps, the gallery in five looks and
+three views' interaction clips in 8.0 MB.

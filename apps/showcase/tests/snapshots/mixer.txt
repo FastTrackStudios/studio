@@ -1,6 +1,6 @@
             div [data-mixer=] @0,0 1280x779
                 h2 [] @12,6 29x16 "Mixer"
-                span [] @1227,7 41x15 "12 tracks"
+                span [] @1227,7 41x15 "13 tracks"
                     div [data-testid=mcp-1] @0,29 86x371
                         button [data-testid=folder-Drums] @0,30 20x20 "▾"
                         span [] @20,33 28x15 "Folder"
@@ -291,4 +291,28 @@
                           div [data-control=envelope] @1001,323 21x36
                           div [] @946,353 86x26 "Click"
                           div [] @946,379 85x20 "12"
+                    div [data-testid=mcp-1201] @1032,29 86x371
+                        span [] @1032,33 8x15 "↳"
+                      div [data-strip=1201 data-track-name=Lights] @1032,51 86x349
+                                text [] @0,0 0x0 "FX"
+                            div [] @1063,111 24x7 "pan"
+                          div [] @1036,128 13x9 "0.0"
+                              text [] @0,0 0x0 "-inf"
+                              text [] @0,0 0x0 "-0-"
+                              text [] @0,0 0x0 "-12-"
+                              text [] @0,0 0x0 "-24-"
+                              text [] @0,0 0x0 "-36-"
+                              text [] @0,0 0x0 "-48-"
+                              text [] @0,0 0x0 "-60-"
+                          div [data-control=fader] @1060,143 23x206
+                          div [data-control=monitor] @1087,142 21x25
+                          div [data-control=mute] @1087,163 21x25
+                                text [] @0,0 0x0 "M"
+                          div [data-control=solo] @1087,186 21x25
+                                text [] @0,0 0x0 "S"
+                          div [data-control=io] @1086,211 23x37
+                          div [data-control=phase] @1090,303 16x24
+                          div [data-control=envelope] @1087,323 21x36
+                          div [] @1032,353 86x26 "Lights"
+                          div [] @1032,379 85x20 "13"
           div [] @0,779 1280x21 "mixer · measuring…"

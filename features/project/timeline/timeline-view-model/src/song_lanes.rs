@@ -203,6 +203,7 @@ pub fn retype_chords_at(project: &ProjectState, at: f64) -> Retype {
 }
 
 /// What a key does to a meter or key being typed.
+#[allow(clippy::large_enum_variant, reason = "one a gesture, handed on at once: a project action is large (704 bytes since rewrite 2b1f4a8ce), boxing it would only move the copy")]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Retyped {
     Still(Retyping),

@@ -304,3 +304,27 @@ fn the_lighting_reaches_the_dmx_output_a_universe_is_patched_to() {
     engine.dmx_out().unwrap().execute(OutputAction::RemoveOutput { universe: 1 }).unwrap();
     assert_eq!(engine.dmx_out().unwrap().outputs().all().count(), 0);
 }
+
+/// The engine says what its lights are: the universes the lighting outlet
+/// last published, the bytes DMX out sends. Played offline a block at a
+/// time, the red cue's level is in the pars' bytes; none before it plays.
+#[test]
+fn the_engine_reads_out_the_lights_it_sends() {
+    use project::Project as _;
+    use studio_engine::{Config, EngineAction, Output};
+
+    let engine = studio_engine::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).expect("the offline output opens");
+    assert_eq!(engine.lights(), None, "no lighting yet");
+    engine.project.execute_all(project_of(&lights()).building_actions()).unwrap();
+    engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
+    // A second of it, a tenth at a time (as a window's frames ask): the
+    // red cue has faded in on Left.
+    let mut rendered = Vec::new();
+    for _ in 0..20 {
+        engine.render_into(4_800, &mut rendered).unwrap();
+    }
+    let lights = engine.lights().expect("a project with lighting has lights");
+    let universe = lights.universe(1).expect("universe 1 is patched");
+    assert!(universe[0] > 200, "par 1's level: the red cue at full ({})", universe[0]);
+    assert!(universe[1] > 200, "par 1's red ({})", universe[1]);
+}

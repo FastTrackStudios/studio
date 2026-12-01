@@ -15,6 +15,7 @@ use track::TrackId;
 use crate::Edit;
 
 /// One thing asked of the engine.
+#[allow(clippy::large_enum_variant, reason = "one a gesture, handed on at once: a project action is large (704 bytes since rewrite 2b1f4a8ce), boxing it would only move the copy")]
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineAsk {
     Editing(EditingAction),

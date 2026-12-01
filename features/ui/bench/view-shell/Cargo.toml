@@ -14,6 +14,9 @@ kind = "ui"
 chart.workspace = true
 chart-view.workspace = true
 chart-editing.workspace = true
+# The cue editor panel.
+lighting-item-view.workspace = true
+lighting-item.workspace = true
 # What a view draws and sends.
 project.workspace = true
 timeline.workspace = true

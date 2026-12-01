@@ -142,27 +142,42 @@ pub fn changed(before: &Picture, after: &Picture) -> Option<(u32, u32, u32, u32)
     (x0 != u32::MAX).then(|| (x0, y0, x1 - x0 + 1, y1 - y0 + 1))
 }
 
-/// A still, as PNG bytes.
+/// A still, as PNG bytes: RGB when every pixel is opaque (a window always
+/// is: a quarter less to store), each row filtered as suits it best.
 pub fn png(picture: &Picture) -> Vec<u8> {
+    let opaque = picture.rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255);
+    let rgb: Vec<u8>;
+    let (colour, data) = if opaque {
+        rgb = picture.rgba.as_chunks::<4>().0.iter().flat_map(|px| [px[0], px[1], px[2]]).collect();
+        (png::ColorType::Rgb, &rgb[..])
+    } else {
+        (png::ColorType::Rgba, &picture.rgba[..])
+    };
     let mut bytes = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut bytes, picture.width, picture.height);
-        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_color(colour);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.set_compression(png::Compression::Best);
+        encoder.set_adaptive_filter(png::AdaptiveFilterType::Adaptive);
         let mut writer = encoder.write_header().expect("a PNG header writes to memory");
-        writer.write_image_data(&picture.rgba).expect("RGBA of the size given");
+        writer.write_image_data(data).expect("pixels of the size given");
     }
     bytes
 }
 
-/// A PNG read back (RGBA only), for a check against what was written.
+/// A PNG read back (RGB or RGBA), as RGBA, for a check against what was
+/// written.
 pub fn read_png(bytes: &[u8]) -> Option<Picture> {
     let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().ok()?;
     let mut rgba = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut rgba).ok()?;
     rgba.truncate(info.buffer_size());
-    (info.color_type == png::ColorType::Rgba).then_some(Picture { width: info.width, height: info.height, rgba })
+    match info.color_type {
+        png::ColorType::Rgba => Some(Picture { width: info.width, height: info.height, rgba }),
+        png::ColorType::Rgb => Some(Picture { width: info.width, height: info.height, rgba: rgba.as_chunks::<3>().0.iter().flat_map(|px| [px[0], px[1], px[2], 255]).collect() }),
+        _ => None,
+    }
 }
 
 /// One palette for a clip: up to 255 colours learnt from a sample of
@@ -345,5 +360,19 @@ mod tests {
         assert_eq!(delays, [(20, 16), (10, 1)], "the still frame held twice as long, then only the changed pixel");
         assert_eq!(read_png(&png(&b)), Some(b.clone()));
         assert!(apng(&[a.clone(), a, b], 100).starts_with(b"\x89PNG"));
+    }
+}
+
+#[cfg(test)]
+mod png_tests {
+    use super::*;
+
+    #[test]
+    fn a_still_reads_back_as_it_was_opaque_or_not() {
+        let opaque = Picture { width: 3, height: 2, rgba: [10, 20, 30, 255].repeat(6) };
+        let bytes = png(&opaque);
+        assert_eq!(read_png(&bytes), Some(opaque.clone()), "stored as RGB, read back as RGBA");
+        let clear = Picture { width: 3, height: 2, rgba: [10, 20, 30, 128].repeat(6) };
+        assert_eq!(read_png(&png(&clear)), Some(clear));
     }
 }

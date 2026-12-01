@@ -149,4 +149,16 @@
                             div [] @91,978 195x20 "No input"
                           div [data-control=mute] @317,947 21x30
                           div [data-control=solo] @317,969 21x30
-                        div [data-tcp-empty=] @0,1015 343x1183
+                        div [data-testid=tcp-1201 data-tcp-track=1201 data-track-name=Lights data-selected=false] @0,1015 343x71
+                          div [data-control=number] @9,1042 13x16 "13"
+                          div [data-control=arm] @35,1022 20x26
+                          div [data-control=name data-renaming=false] @58,1021 111x24 "Lights"
+                          div [data-control=volume] @157,1021 24x30
+                          div [data-control=pan] @184,1020 24x31
+                          div [data-control=fx] @248,1021 36x22
+                          div [data-control=envelopes] @29,1049 22x26
+                          div [] @56,1049 34x20 "FX"
+                            div [] @91,1049 195x20 "No input"
+                          div [data-control=mute] @317,1018 21x30
+                          div [data-control=solo] @317,1040 21x30
+                        div [data-tcp-empty=] @0,1086 343x1112
