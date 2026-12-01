@@ -54,7 +54,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the solo button of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=solo]"),
     ("the record arm of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=arm]"),
     ("the fx button of track {track}", "[data-tcp-track][data-track-name={track}] [data-control=fx]"),
-    ("the empty track panel", "[data-tcp-empty]"),
+    ("the empty track panel", "[data-tcp-empty] @ 0.5,0.02"),
     ("the ruler", "[data-ruler]"),
     ("the lane of track {track}", "[data-track][data-track-name={track}]"),
     ("the item {item}", "[data-item][data-item-name={item}]"),
