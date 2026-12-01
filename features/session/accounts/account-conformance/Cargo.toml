@@ -1,0 +1,16 @@
+[package]
+name = "account-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The account contract's promises, as tests every Accounts runs"
+
+# A library only tests use: each implementation of `Accounts` takes it as a
+# dev-dependency and runs `suite!` (and `signing_in!` if it signs in).
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+account.workspace = true
+session.workspace = true

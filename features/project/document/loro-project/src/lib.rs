@@ -208,6 +208,41 @@ impl LoroProject {
     pub fn snapshot(&self) -> Vec<u8> {
         self.doc.export(ExportMode::Snapshot).expect("an export of our own document")
     }
+
+    /// The document as it is now with none of its history before now: what
+    /// a store keeps once it has let go of the steps that led here. A copy
+    /// that imports it can't go back past it, nor take in a change made
+    /// before it.
+    pub fn shallow_snapshot(&self) -> Vec<u8> {
+        self.doc
+            .export(ExportMode::shallow_snapshot(&self.doc.oplog_frontiers()))
+            .expect("an export of our own document")
+    }
+
+    /// The project as this copy had it at `version` (a [`version`](Self::version)
+    /// taken then), or none when it can't go back there (a version it never
+    /// had, or one before what a shallow snapshot kept).
+    pub fn state_at(&self, version: &[u8]) -> Option<ProjectState> {
+        let vv = VersionVector::decode(version).ok()?;
+        if !self.doc.oplog_vv().includes_vv(&vv) {
+            return None;
+        }
+        let at = self.doc.vv_to_frontiers(&vv);
+        let fork = self.doc.fork_at(&at).ok()?;
+        Some(view(&fork))
+    }
+
+    /// From now until [`end_group`](Self::end_group), this copy's steps undo
+    /// and redo as one (a named step).
+    pub fn begin_group(&mut self) {
+        // Already gathering: the steps keep joining the one group.
+        let _ = self.undo.group_start();
+    }
+
+    /// The steps since [`begin_group`](Self::begin_group) are one undo now.
+    pub fn end_group(&mut self) {
+        self.undo.group_end();
+    }
 }
 
 /// Bytes given as a version that aren't one.
@@ -451,14 +486,6 @@ fn view(doc: &LoroDoc) -> ProjectState {
     let head = value(SNAPSHOT_HEAD).and_then(|value| read_record::<SnapshotId>(&value));
     let markers = read_records::<Marker>(doc, MARKERS).into_iter().map(|(_, marker)| marker);
     let regions = read_records::<Region>(doc, REGIONS).into_iter().map(|(_, region)| region);
-    let effects: Vec<EffectRecord> = in_order(&read_list(doc, EFFECT_ORDER), read_records(doc, EFFECTS));
-    let mut chains: Vec<ChainSlots> = Vec::new();
-    for EffectRecord { chain, slot } in effects {
-        match chains.iter_mut().find(|chains| chains.chain == chain) {
-            Some(chains) => chains.slots.push(slot),
-            None => chains.push(ChainSlots { chain, slots: vec![slot] }),
-        }
-    }
     Parts {
         tracks,
         items: read_items(doc),
@@ -467,7 +494,8 @@ fn view(doc: &LoroDoc) -> ProjectState {
         sends: read_records::<routing::Send>(doc, SENDS).into_iter().map(|(_, send)| send).collect(),
         parent_send_off,
         master,
-        fx: chains,
+        effects: read_owned_chains(doc),
+        fx: Vec::new(),
         envelopes: read_records::<Envelope>(doc, ENVELOPES).into_iter().map(|(_, envelope)| envelope).collect(),
         compings: read_records::<comping::Comping>(doc, COMPINGS)
             .into_iter()
@@ -905,31 +933,6 @@ fn track_records(project: &ProjectState) -> BTreeMap<String, Fields> {
         .collect()
 }
 
-fn effect_records(project: &ProjectState) -> BTreeMap<String, Fields> {
-    project
-        .fx
-        .chains()
-        .iter()
-        .flat_map(|chains| {
-            chains.slots.iter().map(|slot| {
-                let record = EffectRecord {
-                    chain: chains.chain,
-                    slot: slot.clone(),
-                };
-                (slot.id.0.to_string(), fields_of(&record))
-            })
-        })
-        .collect()
-}
-
-fn effect_order(project: &ProjectState) -> Vec<String> {
-    project
-        .fx
-        .chains()
-        .iter()
-        .flat_map(|chains| chains.slots.iter().map(|slot| slot.id.0.to_string()))
-        .collect()
-}
 
 fn item_fields(item: &Item) -> Vec<(&'static str, LoroValue)> {
     vec![
@@ -1025,8 +1028,7 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
     write_records(&doc.get_map(REGIONS), &regions(&before.marks), &regions(&after.marks))?;
     let sends = |project: &ProjectState| keyed(project.routing.sends().iter().map(|send| (send.id.0, send)));
     write_records(&doc.get_map(SENDS), &sends(before), &sends(after))?;
-    write_records(&doc.get_map(EFFECTS), &effect_records(before), &effect_records(after))?;
-    write_order(&doc.get_movable_list(EFFECT_ORDER), &effect_order(after))?;
+    write_chains(doc, before, after)?;
     let envelopes = |project: &ProjectState| keyed(project.automation.envelopes().iter().map(|envelope| (envelope.id.0, envelope)));
     write_records(&doc.get_map(ENVELOPES), &envelopes(before), &envelopes(after))?;
     // An owner's lanes, its comps, its record lane and its choice: one
@@ -1220,15 +1222,63 @@ pub fn write_effect_chains(doc: &LoroDoc, before: &effect_chains::EffectChains, 
 }
 
 /// The chains the document holds, kept as `EffectChains::from_parts`
-/// keeps them against the owners `there`; a document with none reads its
-/// `fx-chain` slots as flat chains.
+/// keeps them against the owners `there` (see [`read_owned_chains`]).
 pub fn read_effect_chains(doc: &LoroDoc, there: impl Fn(effect_chains::Owner) -> bool) -> effect_chains::EffectChains {
+    effect_chains::EffectChains::from_parts(read_owned_chains(doc), there)
+}
+
+/// The slot records of a document written before chains (`effects`, by
+/// slot id, with their order), owner by owner.
+fn read_slot_records(doc: &LoroDoc) -> Vec<ChainSlots> {
+    let effects: Vec<EffectRecord> = in_order(&read_list(doc, EFFECT_ORDER), read_records(doc, EFFECTS));
+    let mut chains: Vec<ChainSlots> = Vec::new();
+    for EffectRecord { chain, slot } in effects {
+        match chains.iter_mut().find(|chains| chains.chain == chain) {
+            Some(chains) => chains.slots.push(slot),
+            None => chains.push(ChainSlots { chain, slots: vec![slot] }),
+        }
+    }
+    chains
+}
+
+/// Every owner's chain as the document holds it: its chain records and
+/// block records; and any slot record (a document from before chains, or
+/// a slot an old copy added since) whose block the chains don't have,
+/// put at the end of its owner's `Main` layer. A slot that doesn't map
+/// (an effect id that isn't one) is left out.
+pub fn read_owned_chains(doc: &LoroDoc) -> Vec<effect_chains::OwnedChain> {
+    let mut owned = read_chain_records(doc);
+    let has = |owned: &[effect_chains::OwnedChain], id: &str| {
+        owned.iter().any(|o| o.chain.lanes.iter().any(|layer| layer.blocks.iter().any(|block| block.id == id)))
+    };
+    for ChainSlots { chain: owner, slots } in read_slot_records(doc) {
+        for slot in slots {
+            let Ok(block) = effect_chains::slots::block_of(&slot) else { continue };
+            if has(&owned, &block.id) {
+                continue;
+            }
+            let at = match owned.iter().position(|o| o.owner == owner) {
+                Some(at) => at,
+                None => {
+                    owned.push(effect_chains::OwnedChain {
+                        owner,
+                        chain: effect_chains::new_chain(owner),
+                    });
+                    owned.len() - 1
+                }
+            };
+            if let Some(main) = owned[at].chain.lanes.iter_mut().find(|layer| layer.name == signal::MAIN) {
+                main.blocks.push(block);
+            }
+        }
+    }
+    owned
+}
+
+/// The chain records and block records alone, without the slot records.
+fn read_chain_records(doc: &LoroDoc) -> Vec<effect_chains::OwnedChain> {
     let chains: Vec<(String, signal::Chain)> = read_records(doc, SIGNAL_CHAINS);
     let blocks: Vec<(String, BlockRecord)> = read_records(doc, SIGNAL_BLOCKS);
-    if chains.is_empty() && blocks.is_empty() {
-        let fx = view(doc).fx;
-        return signal_fx_chain::chains_of(&fx).unwrap_or_default().with_owners(there);
-    }
     let mut owned: Vec<effect_chains::OwnedChain> = chains
         .into_iter()
         .filter_map(|(key, chain)| {
@@ -1254,7 +1304,31 @@ pub fn read_effect_chains(doc: &LoroDoc, there: impl Fn(effect_chains::Owner) ->
             layer.blocks.push(record.block);
         }
     }
-    effect_chains::EffectChains::from_parts(owned, there)
+    owned
+}
+
+/// The project's effects stored as chains. A document that still holds
+/// slot records is moved over on its first write: its chains written
+/// whole, its slot records taken out (what they held is in the chains
+/// now), so a block removed through the chains can't come back from one.
+fn write_chains(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
+    let slots = doc.get_map(EFFECTS);
+    if slots.is_empty() {
+        return write_effect_chains(doc, &before.effects, &after.effects);
+    }
+    // Written against the chain records alone, so what came from a slot
+    // record is written as a chain record.
+    let stored = effect_chains::EffectChains::from_parts(read_chain_records(doc), |_| true);
+    write_effect_chains(doc, &stored, &after.effects)?;
+    let keys: Vec<String> = slots.keys().map(|key| key.to_string()).collect();
+    for key in keys {
+        slots.delete(&key)?;
+    }
+    let order = doc.get_movable_list(EFFECT_ORDER);
+    if !order.is_empty() {
+        order.delete(0, order.len())?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1279,7 +1353,7 @@ mod signal_chains {
             &two_tracks().tracks,
             &two_tracks().items,
         );
-        let chains = signal_fx_chain::chains_of(&fx).unwrap();
+        let chains = effect_chains::slots::chains_of(&fx).unwrap();
         let parallel = EffectsAction {
             owner: Owner::Track(TrackId(1)),
             action: ChainAction::AddLayer {
@@ -1343,7 +1417,7 @@ mod signal_chains {
         ];
         old.execute_all(&actions).unwrap();
         let chains = read_effect_chains(&old.doc, |_| true);
-        assert_eq!(chains, signal_fx_chain::chains_of(&old.state().fx).unwrap());
+        assert_eq!(chains, effect_chains::slots::chains_of(&old.state().fx).unwrap());
         assert_eq!(chains.block(7).map(|(owner, layer, _)| (owner, layer)), Some((Owner::Track(TrackId(1)), MAIN)));
         assert_eq!(chains.block(8).map(|(owner, _, _)| owner), Some(Owner::Master));
     }
@@ -1369,5 +1443,82 @@ mod old_targets {
         let envelope = project.state().automation.get(automation::EnvelopeId(1)).cloned().expect("it loads");
         assert_eq!(envelope.target, automation::Target::Volume(TrackId(1)).address());
         assert!(envelope.visible);
+    }
+}
+
+#[cfg(test)]
+mod slots_to_chains {
+    use effect_chains::{EffectsAction, Owner};
+    use fx_chain::{EffectId, Slot, SlotId};
+    use signal::{ChainAction, MAIN};
+
+    use super::*;
+
+    /// A document as a build from before chains stored it: a vocal track
+    /// and, as slot records, an EQ (7) and a compressor (8) on it.
+    fn old_document() -> LoroProject {
+        let mut project = LoroProject::new(1);
+        project
+            .execute_all(&[track::TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") }.into()])
+            .unwrap();
+        put_slot(&project.doc, 7, "fts:eq");
+        put_slot(&project.doc, 8, "fts:comp");
+        project
+    }
+
+    /// A slot record, as an old build wrote one.
+    fn put_slot(doc: &LoroDoc, id: u64, effect: &str) {
+        let record = EffectRecord {
+            chain: Owner::Track(TrackId(1)),
+            slot: Slot::new(SlotId(id), EffectId::new(effect), effect),
+        };
+        let map = doc.get_map(EFFECTS);
+        let row = map.insert_container(&id.to_string(), LoroMap::new()).unwrap();
+        for (name, value) in fields_of(&record) {
+            row.insert(&name, value).unwrap();
+        }
+        let order = doc.get_movable_list(EFFECT_ORDER);
+        order.push(id.to_string()).unwrap();
+    }
+
+    fn ids(project: &LoroProject) -> Vec<String> {
+        let state = project.state();
+        state.effects.chain(Owner::Track(TrackId(1))).map_or_else(Vec::new, |chain| chain.lanes[0].blocks.iter().map(|b| b.id.clone()).collect())
+    }
+
+    #[test]
+    fn an_old_documents_slots_open_as_chains_and_its_first_write_moves_them_over() {
+        let mut project = old_document();
+        assert_eq!(ids(&project), ["7", "8"], "read as a chain, in order");
+        let remove = EffectsAction {
+            owner: Owner::Track(TrackId(1)),
+            action: ChainAction::RemoveBlock { layer: MAIN.into(), block: "7".into() },
+        };
+        project.execute_all(&[remove.into()]).unwrap();
+        assert!(project.doc.get_map(EFFECTS).is_empty(), "the slot records are gone");
+        assert_eq!(ids(&project), ["8"], "and the removed block doesn't come back from one");
+        // An old copy, still writing slots, adds one: it's merged in.
+        put_slot(&project.doc, 9, "fts:gate");
+        assert_eq!(ids(&project), ["8", "9"]);
+    }
+
+    #[test]
+    fn a_chain_with_two_layers_reads_back_whole_in_another_copy() {
+        let mut project = old_document();
+        let owner = Owner::Track(TrackId(1));
+        let mut chain = effect_chains::new_chain(owner);
+        chain.lanes[0].blocks.push(signal::Block::signal("7", "eq"));
+        let mut wet = chain.lanes[0].clone();
+        wet.name = "Wet".into();
+        wet.blocks = vec![signal::Block::signal("8", "reverb")];
+        chain.lanes.push(wet);
+        let replace = EffectsAction { owner, action: ChainAction::ReplaceChain { chain } };
+        project.execute_all(&[replace.into()]).unwrap();
+        let mut copy = LoroProject::new(2);
+        copy.import_all(&[project.snapshot()]).unwrap();
+        assert_eq!(copy.state().effects, project.state().effects);
+        let layers = copy.state().effects.chain(owner).map(|chain| chain.lanes.len());
+        assert_eq!(layers, Some(2));
+        assert!(copy.state().fx.chains().is_empty(), "a chain with layers isn't a slot list");
     }
 }

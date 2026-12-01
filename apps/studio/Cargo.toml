@@ -19,7 +19,7 @@ default = ["window"]
 # Blitz's loader (blitz-net) builds reqwest with native-tls; the dev shell
 # gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
 # is its screen and its session, drawn headless (`--headless`).
-window = ["dep:app-shell", "dep:app-shell-native", "dep:fontique"]
+window = ["dep:app-shell", "dep:app-shell-native", "dep:dioxus-native", "dep:fontique"]
 
 [dependencies]
 # Where spans and metrics go: one setup function, called first in `main`.
@@ -37,6 +37,13 @@ transport.workspace = true
 track.workspace = true
 mixer.workspace = true
 actions.workspace = true
+# Songs and setlists in folders, and who one is: the configuration read once.
+studio-config.workspace = true
+account.workspace = true
+# The platform's config, data and home folders (already in the build).
+dirs = "7"
+# The window's screensets and which is shown (View state).
+workspace.workspace = true
 # Keys: the contract, the shipped profiles, and what a binding names.
 key-bindings.workspace = true
 key-profiles.workspace = true
@@ -48,6 +55,7 @@ timeline-view-model.workspace = true
 mixer-view.workspace = true
 mixer-view-model.workspace = true
 transport-bar.workspace = true
+progress-view.workspace = true
 strip-art.workspace = true
 # The window's frame timer.
 futures-timer.workspace = true
@@ -60,15 +68,21 @@ thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 app-shell = { workspace = true, optional = true }
 app-shell-native = { workspace = true, optional = true }
+# The window's redraws, counted as the frames it presents (`native.rs`).
+dioxus-native = { workspace = true, optional = true }
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
+# What the library test reads back (tests/library.rs).
+setlist.workspace = true
 audio-item.workspace = true
 tempfile = "3"
 dioxus-ssr.workspace = true
 # The lossy network the convergence test needs (a fake: tests only).
 carrier-fake.workspace = true
 mixer.workspace = true
+# The regions the progress test plays through.
+marker.workspace = true

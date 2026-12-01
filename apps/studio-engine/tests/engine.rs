@@ -280,3 +280,30 @@ fn following() -> Following {
 }
 
 changes_conformance::suite!(following);
+
+#[test]
+fn a_metronome_switched_off_just_before_a_render_stays_off_after_it() {
+    use transport::Transport as _;
+    let engine = offline();
+    use project::Project as _;
+    // A song with something in it, so the render really runs: one MIDI item.
+    let content = midi_item::MidiItem::new();
+    engine
+        .project
+        .execute_all(vec![
+            track::TrackAction::AddTrack {
+                track: track::Track::new(track::TrackId(1), "Keys"),
+            }
+            .into(),
+            item::ItemAction::AddItem {
+                item: content.item(item::ItemId(1), track::TrackId(1), 0.0, 0.25),
+            }
+            .into(),
+        ])
+        .expect("a song");
+    engine.transport.execute(SetMetronome { on: false }).expect("off");
+    engine.render_song_wav().expect("a quarter second rendered");
+    assert!(!engine.transport.sent().metronome, "what was asked is put back, not what a block had applied");
+    engine.render_wav(512).expect("a block");
+    assert!(!engine.transport.state().metronome, "and it's what plays");
+}

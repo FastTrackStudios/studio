@@ -3,7 +3,7 @@
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt;
 
 use super::marker_region::MarkerRegionCollection;
@@ -266,7 +266,9 @@ pub struct ProjectProperties {
     pub env_fade_sz10: Option<i32>,         // ENVFADESZ10 40
     pub peak_gain: Option<i32>,             // PEAKGAIN 1
     pub feedback: Option<i32>,              // FEEDBACK 0
-    pub pan_law: Option<i32>,               // PANLAW 1
+    /// PANLAW: the gain at the centre (1 = 0 dB, 0.5 = -6 dB, 0.707 = -3 dB),
+    /// a fraction, as ReaScript's `D_PANLAW`.
+    pub pan_law: Option<f64>,
 
     // Project settings
     pub proj_offs: Option<(i32, i32, i32)>,                     // PROJOFFS 0 0 0
@@ -354,7 +356,7 @@ pub struct ProjectProperties {
     pub ruler_height: Option<(i32, i32)>,
 
     // Custom properties (for any we haven't defined yet)
-    pub custom_properties: HashMap<String, Vec<Token>>,
+    pub custom_properties: BTreeMap<String, Vec<Token>>,
 }
 
 impl Default for ProjectProperties {
@@ -432,7 +434,7 @@ impl ProjectProperties {
             tempo_env: None,
             ruler_lanes: Vec::new(),
             ruler_height: None,
-            custom_properties: HashMap::new(),
+            custom_properties: BTreeMap::new(),
         }
     }
 
@@ -452,8 +454,9 @@ impl ProjectProperties {
                 "TEMPOENVEX" => {
                     properties.tempo_env = Self::parse_envelope_block(block);
                 }
-                _ => {
-                    // Look for content lines in blocks that represent project properties
+                // The project's own lines only: a track's or an item's
+                // (their blocks come in this list too) aren't the project's.
+                "REAPER_PROJECT" => {
                     for content in &block.children {
                         if let RppBlockContent::Content(tokens) = content
                             && let Some(property_name) = tokens.first()
@@ -463,6 +466,7 @@ impl ProjectProperties {
                         }
                     }
                 }
+                _ => {}
             }
         }
 
@@ -672,7 +676,7 @@ impl ProjectProperties {
             }
             "PANLAW" => {
                 if let Some(val) = tokens.first().and_then(|t| t.as_number()) {
-                    self.pan_law = Some(val as i32);
+                    self.pan_law = Some(val);
                 }
             }
             "PROJOFFS" => {
@@ -1115,6 +1119,8 @@ impl ProjectProperties {
                     self.ruler_height = Some((a as i32, b as i32));
                 }
             }
+            // Markers and regions are `MarkerRegions`' (`markers_regions`).
+            "MARKER" => {}
             _ => {
                 // Store unknown properties in custom_properties
                 self.custom_properties.insert(name.to_string(), tokens.to_vec());
@@ -1567,7 +1573,7 @@ mod tests {
         assert_eq!(props.env_fade_sz10, Some(40));
         assert_eq!(props.peak_gain, Some(1));
         assert_eq!(props.feedback, Some(0));
-        assert_eq!(props.pan_law, Some(1));
+        assert_eq!(props.pan_law, Some(1.0));
         assert_eq!(props.proj_offs, Some((0, 0, 0)));
         assert_eq!(props.max_proj_len, Some((0, 0)));
         assert_eq!(props.grid, Some((3199, 8, 1, 8, 1, 0, 0, 0)));

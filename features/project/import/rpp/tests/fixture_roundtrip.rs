@@ -58,61 +58,6 @@ fn every_fixture_chunk_tree_is_stable_after_one_write() {
     }
 }
 
-/// What the typed writer (`ReaperProject::to_rpp_string`) loses on every
-/// run, by fixture and field: it writes a subset of each block, so a typed
-/// read of its text differs. The lossless write is the chunk tree's (above).
-const TYPED_WRITER_ALWAYS_LOSES: &[&str] = &[
-    "arrangements.RPP: tracks",
-    "Basic Template (Tracks Only) .RPP: properties",
-    "Basic Template (Tracks Only) .RPP: tracks",
-    "BeatPos Calculator Test.RPP: markers_regions",
-    "BeatPos Calculator Test.RPP: properties",
-    "BeatPos Calculator Test.RPP: tempo_envelope",
-    "chart-repeats.RPP: tracks",
-    "drum-kit.RPP: tracks",
-    "key-signatures.RPP: properties",
-    "key-signatures.RPP: tracks",
-    "multitrack-click.RPP: tracks",
-    "Project Information Only.RPP: properties",
-    "Region Test.RPP: properties",
-    "Region Test.RPP: tracks",
-    "same-name.RPP: tracks",
-    "song_a.RPP: properties",
-    "song_a.RPP: tracks",
-    "song_b.RPP: properties",
-    "song_b.RPP: tracks",
-    "song_c.RPP: properties",
-    "song_c.RPP: tracks",
-    "Template-with-takes-lanes.RPP: properties",
-    "Template-with-takes-lanes.RPP: tracks",
-    "tempo-calibration-edge.RPP: properties",
-    "tempo-calibration-edge.RPP: tempo_envelope",
-    "tempo-calibration.RPP: properties",
-    "tempo-calibration.RPP: tempo_envelope",
-    "tempo-map-advanced.RPP: properties",
-    "tempo-map-advanced.RPP: tempo_envelope",
-    "tempo-map-advanced.RPP: tracks",
-];
-
-/// Lost on some runs only: the marker reader groups markers in a `HashMap`
-/// (`types/marker_region.rs`) and the project keeps unknown properties in
-/// one (`types/project.rs`), so their order, and with it the comparison,
-/// changes from run to run. Old behaviour, kept as it was.
-const TYPED_WRITER_SOMETIMES_LOSES: &[&str] = &[
-    "arrangements.RPP: markers_regions",
-    "arrangements.RPP: properties",
-    "drum-kit.RPP: markers_regions",
-    "drum-kit.RPP: properties",
-    "markers-only.RPP: markers_regions",
-    "markers-only.RPP: properties",
-    "multitrack-click.RPP: markers_regions",
-    "multitrack-click.RPP: properties",
-    "Region Test.RPP: markers_regions",
-    "song_a.RPP: markers_regions",
-    "song_b.RPP: markers_regions",
-    "song_c.RPP: markers_regions",
-];
-
 #[test]
 fn every_fixture_keeps_its_tracks_and_items_through_the_typed_writer() {
     for path in fixtures() {
@@ -126,8 +71,8 @@ fn every_fixture_keeps_its_tracks_and_items_through_the_typed_writer() {
 }
 
 #[test]
-fn the_typed_writer_loses_only_what_it_is_known_to_lose() {
-    let mut differ = Vec::new();
+fn the_typed_writer_loses_nothing() {
+    let mut differ: Vec<String> = Vec::new();
     for path in fixtures() {
         let before = typed(&read(&path), &path);
         let after = typed(&before.to_rpp_string(), &path);
@@ -155,10 +100,5 @@ fn the_typed_writer_loses_only_what_it_is_known_to_lose() {
             }
         }
     }
-    for loss in TYPED_WRITER_ALWAYS_LOSES {
-        assert!(differ.iter().any(|d| d == loss), "no longer lost: {loss}");
-    }
-    let known = |d: &String| TYPED_WRITER_ALWAYS_LOSES.contains(&d.as_str()) || TYPED_WRITER_SOMETIMES_LOSES.contains(&d.as_str());
-    let new: Vec<_> = differ.iter().filter(|d| !known(d)).collect();
-    assert!(new.is_empty(), "newly lost: {new:#?}");
+    assert!(differ.is_empty(), "the typed writer lost: {differ:#?}");
 }

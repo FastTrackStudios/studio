@@ -5,7 +5,9 @@
 //! make an empty one>)`.
 
 use automation::{AutomationAction, Envelope, EnvelopeId, Mode, Point, Target};
-use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
+use effect_chains::{EffectsAction, Owner as Chain, slots::block_of};
+use fx_chain::{EffectId, Slot, SlotId};
+use signal::{ChainAction, MAIN};
 use item::{Fade, Item, ItemAction, ItemError, ItemId};
 use marker::{MarkId, Marker, MarkerAction, Region};
 use group::{GroupAction, GroupId, Role};
@@ -83,35 +85,33 @@ fn actions() -> Vec<ProjectAction> {
             muted: true,
         }
         .into(),
-        FxAction::AddEffect {
-            chain: Chain::Track(TrackId(1)),
-            slot: Slot::new(SlotId(1), EffectId::new("clap:fts.eq"), "EQ"),
+        on_track_1(ChainAction::AddBlock {
+            layer: MAIN.into(),
+            block: block("1", "clap:fts.eq", "EQ"),
             at: None,
-        }
-        .into(),
-        FxAction::AddEffect {
-            chain: Chain::Track(TrackId(1)),
-            slot: Slot::new(SlotId(2), EffectId::new("clap:fts.comp"), "Comp"),
+        }),
+        on_track_1(ChainAction::AddBlock {
+            layer: MAIN.into(),
+            block: block("2", "clap:fts.comp", "Comp"),
             at: Some(0),
-        }
-        .into(),
-        FxAction::MoveEffect {
-            id: SlotId(2),
+        }),
+        on_track_1(ChainAction::MoveBlock {
+            layer: MAIN.into(),
+            block: "2".into(),
             to: 1,
-            chain: None,
-        }
-        .into(),
-        FxAction::SetParameter {
-            id: SlotId(1),
-            index: 3,
+            to_layer: None,
+        }),
+        on_track_1(ChainAction::SetBlockParameter {
+            layer: MAIN.into(),
+            block: "1".into(),
+            parameter: "3".into(),
             value: 0.75,
-        }
-        .into(),
-        FxAction::SetEffectEnabled {
-            id: SlotId(2),
-            enabled: false,
-        }
-        .into(),
+        }),
+        on_track_1(ChainAction::BypassBlock {
+            layer: MAIN.into(),
+            block: "2".into(),
+            bypass: true,
+        }),
         AutomationAction::AddEnvelope {
             envelope: Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))),
         }
@@ -274,7 +274,11 @@ fn small_actions() -> Vec<ProjectAction> {
             number: Some(4),
         }
         .into(),
-        FxAction::RemoveParameter { id: SlotId(1), index: 3 }.into(),
+        on_track_1(ChainAction::ResetBlockParameter {
+            layer: MAIN.into(),
+            block: "1".into(),
+            parameter: "3".into(),
+        }),
         AutomationAction::SetEnvelopeTarget {
             id: EnvelopeId(1),
             target: Target::Pan(TrackId(2)).into(),
@@ -889,3 +893,19 @@ macro_rules! suite {
         }
     };
 }
+
+/// A change to track 1's effects chain.
+fn on_track_1(action: ChainAction) -> ProjectAction {
+    EffectsAction {
+        owner: Chain::Track(TrackId(1)),
+        action,
+    }
+    .into()
+}
+
+/// A block named by an effect id, as a slot of it was (`slots::block_of`).
+fn block(id: &str, effect: &str, name: &str) -> signal::Block {
+    let number = id.parse().expect("a block's number");
+    block_of(&Slot::new(SlotId(number), EffectId::new(effect), name)).expect("an effect id")
+}
+

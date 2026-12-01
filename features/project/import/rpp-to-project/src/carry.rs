@@ -6,7 +6,7 @@
 //! (`daw/standalone/src/project_loader.rs` at `6985ad98f`).
 
 use automation::{Envelope, EnvelopeId, Mode, Point, Shape, Target};
-use fx_chain::{Chain, ChainSlots, EffectId, Slot, SlotId};
+use fx_chain::{Chain, EffectId, Slot, SlotId};
 use marker::{MarkId, Marker, Marks, Region};
 use group::Groups;
 use mixer::{Input, Look, MasterOutput, Monitoring, PanMode, Settings, Strip};
@@ -44,11 +44,17 @@ pub(crate) fn tempo(file: &ReaperProject) -> TempoMap {
     TempoMap::from_points(bpm, signature, points)
 }
 
-/// REAPER's colour: its native value with `0x1000000` set when one is
-/// chosen; without the flag, the ruler's own.
+/// REAPER's colour as the contracts keep one, `0xRRGGBB`. REAPER writes
+/// `0x01BBGGRR`: the Windows `RGB()` order (red in the low byte) on every
+/// platform, with `0x0100_0000` set when a colour was chosen; without that
+/// flag (0, or the theme's) there's none, never black.
 pub(crate) fn color(native: i32) -> Option<u32> {
     let native = native as u32;
-    (native & 0x0100_0000 != 0).then_some(native & 0x00ff_ffff)
+    if native & 0x0100_0000 == 0 {
+        return None;
+    }
+    let (red, green, blue) = (native & 0xff, (native >> 8) & 0xff, (native >> 16) & 0xff);
+    Some(red << 16 | green << 8 | blue)
 }
 
 /// Markers and regions, with REAPER's numbers, colours and lanes,
@@ -130,6 +136,10 @@ pub(crate) fn mixing(file: &ReaperProject) -> Settings {
     };
     Settings {
         pan_mode: properties.pan_mode.and_then(PanMode::from_reaper).unwrap_or_default(),
+        pan_law: properties
+            .pan_law
+            .filter(|law| (mixer::MIN_PAN_LAW..=mixer::MAX_PAN_LAW).contains(law))
+            .unwrap_or(Settings::default().pan_law),
         master_outputs,
         ..Settings::default()
     }
@@ -365,17 +375,18 @@ fn effect_id(plugin: &FxPlugin) -> EffectId {
     EffectId::new(format!("{}:{file}", format.to_lowercase()))
 }
 
-/// A chain's effects as slots, and their parameter envelopes. Each slot's
+/// A chain's effects as a signal chain of one layer (REAPER's is one
+/// effect after another), and their parameter envelopes. Each block's
 /// state is the plugin's block as REAPER wrote it, raw. A container
-/// (REAPER 7's) and an effect run in parallel with the one before are
-/// noted: a chain here is one effect after another.
+/// (REAPER 7's), an effect run in parallel with the one before, and an
+/// effect of a format no host loads (`video`) are noted.
 pub(crate) fn chain(
     chain: Chain,
     nodes: &[FxChainNode],
     numbers: &mut Numbers,
     place: &Place,
     notes: &mut Notes,
-) -> (ChainSlots, Vec<Envelope>) {
+) -> (effect_chains::OwnedChain, Vec<Envelope>) {
     let mut slots = Vec::new();
     let mut envelopes = Vec::new();
     for node in nodes {
@@ -389,13 +400,18 @@ pub(crate) fn chain(
         if plugin.parallel {
             notes.add(place, What::ParallelFx { name: plugin.name.clone() });
         }
+        let effect = effect_id(plugin);
+        if plugin_host::PluginId::parse(&effect.0).is_err() {
+            notes.add(place, What::NoHostFormat { name: plugin.name.clone(), effect: effect.0 });
+            continue;
+        }
         let id = numbers.slot();
         let state = if plugin.raw_block.is_empty() { plugin.state_data.join("\n") } else { plugin.raw_block.clone() };
         slots.push(Slot {
             enabled: !plugin.bypassed,
             offline: plugin.offline,
             state: (!state.is_empty()).then_some(state),
-            ..Slot::new(id, effect_id(plugin), plugin.custom_name.clone().unwrap_or_else(|| plugin.name.clone()))
+            ..Slot::new(id, effect, plugin.custom_name.clone().unwrap_or_else(|| plugin.name.clone()))
         });
         for from in &plugin.param_envelopes {
             if !from.automation_items.is_empty() {
@@ -418,7 +434,11 @@ pub(crate) fn chain(
             });
         }
     }
-    (ChainSlots { chain, slots }, envelopes)
+    let owned = effect_chains::OwnedChain {
+        owner: chain,
+        chain: effect_chains::slots::chain_of(&effect_chains::owner_name(chain), &slots).expect("every effect id was parsed above"),
+    };
+    (owned, envelopes)
 }
 
 /// REAPER's automation mode number (0 trim/read … 4 latch, 5 latch preview).

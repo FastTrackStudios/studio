@@ -98,14 +98,17 @@ pub enum End {
 pub enum What {
     /// A pan mode REAPER has and the mixer doesn't (`project/mixer`).
     PanMode { mode: i32 },
-    /// A project pan law the reader keeps only the whole part of (`PANLAW`
-    /// is read as a whole number), or one out of range (`project/mixer`).
+    /// A pan law out of the mixer's range (`project/mixer`): the project's
+    /// default law is kept instead.
     PanLaw { law: f64 },
     /// A container of effects (REAPER 7's): the chain here is one effect
     /// after another (`project/fx-chain`, to become the block system's).
     FxContainer { name: String },
     /// An effect run in parallel with the one before it.
     ParallelFx { name: String },
+    /// An effect of a format no host loads (REAPER's video processors):
+    /// left out, its envelopes with it.
+    NoHostFormat { name: String, effect: String },
     /// Automation items on an envelope: its own points are kept (`project/automation`).
     AutomationItems { count: usize },
     /// A master envelope of a kind the project has no target for (`project/automation`).
@@ -121,9 +124,11 @@ pub enum What {
     GainClamped { gain: f64 },
     /// Items outside any track.
     ItemsOutsideTracks { count: usize },
-    /// A MIDI item: carried, with its notes and events, but silent until
-    /// its player is built (`items/midi`).
-    Midi,
+    /// A take's own colour (`TAKECOLOR`): no take holds one (`items/item`).
+    TakeColor,
+    /// Pooled MIDI (`POOLEDEVTS`): each item keeps its own copy of the
+    /// events, so editing one no longer edits the others (`items/midi`).
+    PooledMidi,
     /// An item with no audio to play: empty, a section of another source, or no source.
     NoAudio { source: String },
     /// A video item's sound: REAPER plays a video file's sound from the
@@ -186,7 +191,7 @@ pub fn open(file: &ReaperProject) -> Opened {
         &Place::Master,
         &mut notes,
     );
-    parts.fx.push(master_chain);
+    parts.effects.push(master_chain);
     parts.envelopes.extend(master_envelopes);
     parts
         .envelopes
@@ -212,8 +217,8 @@ pub fn open(file: &ReaperProject) -> Opened {
             });
         }
         if let Some(chain) = &from.fx_chain {
-            let (slots, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, &mut numbers, &place, &mut notes);
-            parts.fx.push(slots);
+            let (owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, &mut numbers, &place, &mut notes);
+            parts.effects.push(owned);
             parts.envelopes.extend(envelopes);
         }
         parts
@@ -278,8 +283,9 @@ fn project_notes(file: &ReaperProject, notes: &mut Notes) {
             notes.add(&Place::Project, What::PanMode { mode });
         }
     }
-    if let Some(law) = properties.pan_law.filter(|law| *law != 1) {
-        notes.add(&Place::Project, What::PanLaw { law: f64::from(law) });
+    // In range it's the mixer's (carry::mixing); out of it, noted.
+    if let Some(law) = properties.pan_law.filter(|law| !(mixer::MIN_PAN_LAW..=mixer::MAX_PAN_LAW).contains(law)) {
+        notes.add(&Place::Project, What::PanLaw { law });
     }
     if !file.items.is_empty() {
         notes.add(&Place::Project, What::ItemsOutsideTracks { count: file.items.len() });
@@ -364,7 +370,9 @@ fn carried_item(
             notes.add(place, What::Undecoded { format: format!("{format:?}") });
         }
         SourceType::Midi => {
-            notes.add(place, What::Midi);
+            if source.midi_data.as_ref().is_some_and(|midi| midi.pooled_evts_guid.is_some()) {
+                notes.add(place, What::PooledMidi);
+            }
             // A MIDI item's other takes: no MIDI take content yet.
             if from.takes.len() > 1 {
                 notes.add(place, What::Takes { count: from.takes.len() });
@@ -449,18 +457,20 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
     item.fade_in = fade(from.fade_in.as_ref(), End::In, place, notes);
     item.fade_out = fade(from.fade_out.as_ref(), End::Out, place, notes);
     item.muted = from.mute.as_ref().is_some_and(|mute| mute.muted);
-    // BEAT: -1 (or none) is the track's; REAPER's 2 is read as `Unknown(2)`.
+    // BEAT: -1 (or none) is the track's.
     item.timebase = from.beat.and_then(|beat| {
         let mode = match beat {
             ItemTimebase::ProjectDefault => -1,
             ItemTimebase::Time => 0,
             ItemTimebase::Beats => 1,
+            ItemTimebase::BeatsPositionOnly => 2,
             ItemTimebase::Unknown(mode) => mode,
         };
         Timebase::from_reaper(mode, false)
     });
     item.snap_offset = from.snap_offset.clamp(0.0, item.length);
     item.loop_source = from.loop_source;
+    item.group = from.group.and_then(|group| u32::try_from(group).ok()).filter(|group| *group > 0);
     item.color = from.color.and_then(carry::color);
     item.stretch_markers = take
         .stretch_markers
@@ -473,8 +483,13 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
     if item.offset < 0.0 {
         before_its_source(item, place, notes);
     }
-    if from.loop_source {
+    // The MIDI player loops; the audio player doesn't yet.
+    let midi = take.source.as_ref().is_some_and(|source| source.source_type == SourceType::Midi);
+    if from.loop_source && !midi {
         notes.add(place, What::LoopSource);
+    }
+    if from.takes.iter().any(|take| take.take_color.is_some_and(|native| carry::color(native).is_some())) {
+        notes.add(place, What::TakeColor);
     }
     if !take.stretch_markers.is_empty() {
         notes.add(place, What::StretchMarkers { count: take.stretch_markers.len() });
@@ -500,8 +515,9 @@ fn audio_take(from: &rpp::Item, take: &Take, place: &Place, notes: &mut Notes) -
         format @ (SourceType::Flac | SourceType::Mp3 | SourceType::Vorbis) => {
             notes.add(place, What::Undecoded { format: format!("{format:?}") });
         }
+        // A MIDI take of an audio item plays no audio.
         SourceType::Midi => {
-            notes.add(place, What::Midi);
+            notes.add(place, What::NoAudio { source: "Midi".into() });
             return None;
         }
         other @ (SourceType::Empty | SourceType::Video | SourceType::Section | SourceType::Unknown(_)) => {
@@ -585,9 +601,13 @@ fn take_rate(take: &Take, place: &Place, notes: &mut Notes) -> f64 {
 /// field, `D_FADEINDIR`). A shape other than a straight line is noted:
 /// the players draw straight lines until shapes are built.
 fn fade(fade: Option<&FadeSettings>, end: End, place: &Place, notes: &mut Notes) -> Fade {
-    let Some(fade) = fade.filter(|fade| fade.time > 0.0) else {
+    let Some(fade) = fade else { return Fade::NONE };
+    // An automatic crossfade's length (field 3) is what plays when there
+    // is one; the manual length (field 2) otherwise.
+    let time = if fade.auto_time > 0.0 { fade.auto_time } else { fade.time };
+    if !(time > 0.0) {
         return Fade::NONE;
-    };
+    }
     let number = match fade.curve_type {
         FadeCurveType::Linear => 0,
         FadeCurveType::Square => 1,
@@ -604,10 +624,11 @@ fn fade(fade: Option<&FadeSettings>, end: End, place: &Place, notes: &mut Notes)
             shape: format!("{shape:?}"),
         });
     }
+    // Which field holds the curve (REAPER's fade direction) isn't known
+    // from any file here: none is carried (features/project/import/README.md).
     Fade {
         shape,
-        curve: if fade.unknown_field_3.is_finite() { fade.unknown_field_3.clamp(-1.0, 1.0) } else { 0.0 },
-        ..Fade::linear(fade.time)
+        ..Fade::linear(time)
     }
 }
 

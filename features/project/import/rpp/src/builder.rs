@@ -220,6 +220,8 @@ impl MidiSourceBuilder {
             MidiEvent {
                 delta_ticks: 0, // will be computed in build()
                 bytes: vec![0x90 | (channel & 0x0F), note & 0x7F, velocity & 0x7F],
+                selected: false,
+                muted: false,
             },
         ));
         self.pending_note_offs.push((abs_tick + duration_ticks as u64, channel, note, 0));
@@ -235,6 +237,8 @@ impl MidiSourceBuilder {
             MidiEvent {
                 delta_ticks: 0,
                 bytes: vec![0x90 | (channel & 0x0F), note & 0x7F, velocity & 0x7F],
+                selected: false,
+                muted: false,
             },
         ));
         self.cursor = abs_tick;
@@ -249,6 +253,8 @@ impl MidiSourceBuilder {
             MidiEvent {
                 delta_ticks: 0,
                 bytes: vec![0x80 | (channel & 0x0F), note & 0x7F, velocity & 0x7F],
+                selected: false,
+                muted: false,
             },
         ));
         self.cursor = abs_tick;
@@ -263,6 +269,8 @@ impl MidiSourceBuilder {
             MidiEvent {
                 delta_ticks: 0,
                 bytes: vec![0xB0 | (channel & 0x0F), controller & 0x7F, value & 0x7F],
+                selected: false,
+                muted: false,
             },
         ));
         self.cursor = abs_tick;
@@ -277,6 +285,8 @@ impl MidiSourceBuilder {
             MidiEvent {
                 delta_ticks: 0,
                 bytes: vec![0xC0 | (channel & 0x0F), program & 0x7F],
+                selected: false,
+                muted: false,
             },
         ));
         self.cursor = abs_tick;
@@ -293,6 +303,8 @@ impl MidiSourceBuilder {
             MidiEvent {
                 delta_ticks: 0,
                 bytes: vec![0xE0 | (channel & 0x0F), lsb, msb],
+                selected: false,
+                muted: false,
             },
         ));
         self.cursor = abs_tick;
@@ -307,6 +319,8 @@ impl MidiSourceBuilder {
             MidiEvent {
                 delta_ticks: 0,
                 bytes: vec![0xD0 | (channel & 0x0F), pressure & 0x7F],
+                selected: false,
+                muted: false,
             },
         ));
         self.cursor = abs_tick;
@@ -321,6 +335,8 @@ impl MidiSourceBuilder {
             MidiEvent {
                 delta_ticks: 0,
                 bytes: vec![0xA0 | (channel & 0x0F), note & 0x7F, pressure & 0x7F],
+                selected: false,
+                muted: false,
             },
         ));
         self.cursor = abs_tick;
@@ -348,6 +364,8 @@ impl MidiSourceBuilder {
                 MidiEvent {
                     delta_ticks: 0,
                     bytes: vec![0x80 | (ch & 0x0F), note & 0x7F, vel & 0x7F],
+                    selected: false,
+                    muted: false,
                 },
             ));
         }
@@ -714,7 +732,7 @@ impl ItemBuilder {
         self.item.fade_in = Some(FadeSettings {
             curve_type: curve,
             time,
-            unknown_field_3: 0.0,
+            auto_time: 0.0,
             unknown_field_4: 1,
             unknown_field_5: 0,
             unknown_field_6: 0,
@@ -728,7 +746,7 @@ impl ItemBuilder {
         self.item.fade_out = Some(FadeSettings {
             curve_type: curve,
             time,
-            unknown_field_3: 0.0,
+            auto_time: 0.0,
             unknown_field_4: 1,
             unknown_field_5: 0,
             unknown_field_6: 0,

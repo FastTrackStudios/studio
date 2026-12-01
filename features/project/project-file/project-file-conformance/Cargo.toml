@@ -1,0 +1,15 @@
+[package]
+name = "project-file-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The project-file contract's promises, as tests every ProjectFiles runs"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+project-file.workspace = true
+# Each promise's folder.
+tempfile = "3.8"

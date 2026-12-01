@@ -30,6 +30,11 @@ contract-allow = ["architect", "schemars", "serde", "thiserror"]
 [workspace.dependencies]
 # ── our crates: `cargo xtask new` adds each one here, in order ──
 ableton = { path = "features/project/import/ableton" }
+account = { path = "features/session/accounts/account" }
+account-auth = { path = "features/session/accounts/account-auth" }
+account-conformance = { path = "features/session/accounts/account-conformance" }
+account-fake = { path = "features/session/accounts/account-fake" }
+account-local = { path = "features/session/accounts/account-local" }
 action-call = { path = "features/control/actions/action-call" }
 actions = { path = "features/control/actions/actions" }
 alignment = { path = "features/dsp/alignment/alignment" }
@@ -90,6 +95,9 @@ dynamics-view = { path = "features/dsp/dynamics/dynamics-view" }
 edit-classes-dsp = { path = "features/project/editing-tools/edit-classes-dsp" }
 edit-plan-dsp = { path = "features/project/editing-tools/edit-plan-dsp" }
 editing = { path = "features/project/editing-tools/editing" }
+editing-conformance = { path = "features/project/editing-tools/editing-conformance" }
+editing-engine = { path = "features/project/editing-tools/editing-engine" }
+editing-fake = { path = "features/project/editing-tools/editing-fake" }
 effect-chains = { path = "features/project/fx-chain/effect-chains" }
 effect-slot = { path = "features/engine/graph/effect-slot" }
 effect-stack = { path = "features/dsp/shared/effect-stack" }
@@ -107,12 +115,15 @@ fx-chain = { path = "features/project/fx-chain/fx-chain" }
 gate = { path = "features/dsp/dynamics/gate" }
 gate-engine = { path = "features/dsp/dynamics/gate-engine" }
 gdtf = { path = "features/lighting/fixture-profiles/gdtf" }
+golden-template = { path = "features/project/track-templates/golden-template" }
 graph = { path = "features/engine/graph/graph" }
 graph-conformance = { path = "features/engine/graph/graph-conformance" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
 graph-fake = { path = "features/engine/graph/graph-fake" }
 group = { path = "features/project/groups/group" }
 history = { path = "features/project/history/history" }
+history-conformance = { path = "features/project/history/history-conformance" }
+history-fake = { path = "features/project/history/history-fake" }
 hits-dsp = { path = "features/dsp/analysis/hits-dsp" }
 interchange = { path = "features/project/import/interchange" }
 item = { path = "features/items/shared/item" }
@@ -206,18 +217,23 @@ preset-browser = { path = "features/engine/plugin-hosting/preset-browser" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 processor-conformance = { path = "foundation/processor-conformance" }
+progress-view = { path = "features/project/transport/progress-view" }
+progress-view-model = { path = "features/project/transport/progress-view-model" }
 project = { path = "features/project/document/project" }
 project-conformance = { path = "features/project/document/project-conformance" }
 project-conversion = { path = "features/project/import/project-conversion" }
 project-document = { path = "features/project/document/project-document" }
 project-export = { path = "features/project/export/project-export" }
 project-file = { path = "features/project/project-file/project-file" }
+project-file-conformance = { path = "features/project/project-file/project-file-conformance" }
+project-file-fake = { path = "features/project/project-file/project-file-fake" }
 project-graph = { path = "features/engine/graph/project-graph" }
 quantize-dsp = { path = "features/project/editing-tools/quantize-dsp" }
 recording = { path = "features/project/recording/recording" }
 render = { path = "features/project/render/render" }
 render-ahead = { path = "features/engine/render-ahead/render-ahead" }
 render-conformance = { path = "features/project/render/render-conformance" }
+render-engine = { path = "features/project/render/render-engine" }
 render-fake = { path = "features/project/render/render-fake" }
 reverb = { path = "features/dsp/reverb/reverb" }
 reverb-dsp = { path = "features/dsp/reverb/reverb-dsp" }
@@ -239,9 +255,14 @@ saturation-view = { path = "features/dsp/saturation/saturation-view" }
 session = { path = "features/session/session/session" }
 session-history = { path = "features/project/document/session-history" }
 session-text = { path = "features/project/document/session-text" }
+set-performance = { path = "features/setlists/performing/set-performance" }
 set-playback = { path = "features/engine/set-playback/set-playback" }
 set-playback-conformance = { path = "features/engine/set-playback/set-playback-conformance" }
 set-playback-fake = { path = "features/engine/set-playback/set-playback-fake" }
+setlist = { path = "features/setlists/setlists/setlist" }
+setlist-conformance = { path = "features/setlists/setlists/setlist-conformance" }
+setlist-fake = { path = "features/setlists/setlists/setlist-fake" }
+setlist-files = { path = "features/setlists/setlists/setlist-files" }
 show = { path = "features/lighting/shows/show" }
 show-cook = { path = "features/lighting/shows/show-cook" }
 show-engine = { path = "features/lighting/shows/show-engine" }
@@ -249,13 +270,13 @@ show-player = { path = "features/lighting/shows/show-player" }
 signal = { path = "features/signal/chain/signal" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-engine = { path = "features/signal/chain/signal-engine" }
-signal-fx-chain = { path = "features/signal/chain/signal-fx-chain" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
 signal-support = { path = "features/signal/chain/signal-support" }
 signal-widgets = { path = "features/ui/kit/signal-widgets" }
 slicing-dsp = { path = "features/project/editing-tools/slicing-dsp" }
 slip-dsp = { path = "features/project/editing-tools/slip-dsp" }
+song = { path = "features/setlists/songs/song" }
 song-chart = { path = "features/music/chord-charts/song-chart" }
 song-key = { path = "features/music/key/song-key" }
 song-map = { path = "features/lighting/shared/song-map" }
@@ -265,6 +286,7 @@ sound-tags = { path = "features/signal/tags/sound-tags" }
 stretch-dsp = { path = "features/dsp/stretch/stretch-dsp" }
 strip-art = { path = "features/ui/kit/strip-art" }
 studio-assembly = { path = "apps/studio-assembly" }
+studio-config = { path = "features/setlists/shared/studio-config" }
 studio-engine = { path = "apps/studio-engine" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
 sync = { path = "features/session/sync/sync" }
@@ -374,6 +396,10 @@ uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 # 0.8.0-alpha.3; the [patch.crates-io] line at the end hands it the git
 # rev the views are built on, as old Studio did.
 app-shell = { git = "https://github.com/FastTrackStudios/app-shell", rev = "46a0d04a9bde95deac00745fa996313c874e9be8" }
+# The auth repository's client kit (session store, the account server's
+# requests and answers; it sends nothing itself), at the rev old Studio
+# pins. Only account-auth uses it.
+auth-client = { git = "https://github.com/FastTrackStudios/auth", rev = "39f4bf2d8eb438fe4773a753314d643603885374" }
 app-shell-native = { git = "https://github.com/FastTrackStudios/app-shell", rev = "46a0d04a9bde95deac00745fa996313c874e9be8" }
 # ── Blitz, dioxus-native and the plug-in editors: old Studio's pins ──
 # Copied from old Studio's root manifest (FastTrackStudios/studio main at

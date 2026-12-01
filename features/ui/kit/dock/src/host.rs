@@ -176,6 +176,8 @@ pub struct Dock {
     held: Signal<bool>,
     /// Arrange is turned on (a touch screen has no key to hold).
     latched: Signal<bool>,
+    /// Whether panels can be arranged at all ([`Dock::set_arrangeable`]).
+    arrangeable: CopyValue<bool>,
     key: CopyValue<ArrangeKey>,
     /// The edge docks [`Dock::toggle_docks`] hid, and how each was shown
     /// before: what the next press brings back. This window's alone, and
@@ -219,6 +221,7 @@ pub fn use_dock_provider(
         mounts: CopyValue::new(HashMap::new()),
         held: Signal::new(false),
         latched: Signal::new(false),
+        arrangeable: CopyValue::new(true),
         key: CopyValue::new(ArrangeKey::default()),
         stashed: Signal::new(Vec::new()),
         router: CopyValue::new(None),
@@ -317,14 +320,38 @@ impl Dock {
     /// Arrange is on. A held key lets go the moment typing starts.
     #[must_use]
     pub fn arranging(&self) -> bool {
-        ((self.held)() && keyboard_focus::hotkeys_on()) || (self.latched)()
+        *self.arrangeable.peek() && (((self.held)() && keyboard_focus::hotkeys_on()) || (self.latched)())
+    }
+
+    /// Whether panels can be grabbed and moved at all. Off, the arrange key
+    /// and the Arrange button do nothing, so a panel stays where its
+    /// screenset put it (an app whose layouts change only by screenset,
+    /// with no tab strip to grab). On unless turned off. Dividers still drag.
+    pub fn set_arrangeable(&self, on: bool) {
+        let mut arrangeable = self.arrangeable;
+        arrangeable.set(on);
+        if !on {
+            let (mut held, mut latched) = (self.held, self.latched);
+            if *held.peek() {
+                held.set(false);
+            }
+            if *latched.peek() {
+                latched.set(false);
+            }
+        }
+    }
+
+    /// Whether panels can be arranged ([`Dock::set_arrangeable`]).
+    #[must_use]
+    pub fn arrangeable(&self) -> bool {
+        *self.arrangeable.peek()
     }
 
     /// Holds or lets go of arranging, for an app that reads the keyboard
     /// itself (the Session window reads winit's keys, not the DOM's).
     /// Ignored while text is being typed (`keyboard_focus::typing`).
     pub fn set_arranging(&self, on: bool) {
-        let on = on && keyboard_focus::hotkeys_on();
+        let on = on && *self.arrangeable.peek() && keyboard_focus::hotkeys_on();
         let mut held = self.held;
         if *held.peek() != on {
             held.set(on);
@@ -334,7 +361,7 @@ impl Dock {
     /// Turns Arrange on or off (the button for touch screens).
     pub fn toggle_arrange(&self) {
         let mut latched = self.latched;
-        let on = !*latched.peek();
+        let on = !*latched.peek() && *self.arrangeable.peek();
         latched.set(on);
     }
 

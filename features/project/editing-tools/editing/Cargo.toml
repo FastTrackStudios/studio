@@ -9,8 +9,17 @@ description = "Editing a recorded performance on a group of tracks cut as one: i
 [package.metadata.style]
 kind = "contract"
 
+[features]
+# `FakeEditor`, for other crates' tests.
+fake = ["architect/fake"]
+
 [dependencies]
+# The service an editing engine provides.
+architect.workspace = true
 track.workspace = true
+# Bars and grid lines: where a song's beats are.
+tempo-map.workspace = true
+time.workspace = true
 # The lanes an edit group's tracks are cut on.
 comping.workspace = true
 # An edit's result: ordinary item actions.
@@ -20,4 +29,5 @@ schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+architect = { workspace = true, features = ["fake"] }
 serde_json.workspace = true

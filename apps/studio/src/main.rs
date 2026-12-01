@@ -3,7 +3,8 @@
 //! ```text
 //! studio [<session folder | song.rpp>] [--people 2] [--offline] [--headless]
 //! studio --join 127.0.0.1:<port> [--people 2] [--offline] [--headless]
-//! … [--screenset 1|2|3]   Edit, Transport, Collaborate (the thin track panel;
+//! … [--screenset <n|name>] 3 Session (what one person opens on), 4 Mix,
+//!                         5 Edit, or Collaborate (the thin track panel;
 //!                         what two or more people open on)
 //! ```
 //!
@@ -32,6 +33,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use account::Accounts as _;
 use session::{Author, DeviceId, DeviceKind, PersonId, Role};
 use studio::{
     hub::Hub,
@@ -51,7 +53,7 @@ struct Options {
     /// Join the session hosted at this address instead of hosting one.
     join: Option<SocketAddr>,
     people: usize,
-    screenset: Option<u8>,
+    screenset: Option<String>,
     output: Output,
     headless: bool,
 }
@@ -75,8 +77,7 @@ impl Options {
                 }
                 "--offline" => options.output = Output::Offline,
                 "--screenset" => {
-                    let slot = args.next().and_then(|n| n.parse().ok()).filter(|n| (1..=3).contains(n));
-                    options.screenset = Some(slot.ok_or("--screenset takes 1 (Edit), 2 (Transport) or 3 (Collaborate)")?);
+                    options.screenset = Some(args.next().cloned().ok_or("--screenset takes a screenset's number or name (3 Session, 4 Mix, 5 Edit, Collaborate)")?);
                 }
                 "--join" => {
                     let at = args.next().and_then(|at| at.parse().ok());
@@ -103,7 +104,7 @@ fn main() -> ExitCode {
         }
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match run(&args) {
+    match run(&args, &|name| std::env::var(name).ok()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("studio: {why}");
@@ -112,9 +113,13 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &[String]) -> Result<(), String> {
+fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
     let options = Options::parse(args)?;
     let engine = Arc::new(start(options.output)?);
+    // The configuration, read once: where the songs and setlists are, who one is.
+    let (config, accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
+        .map_err(|why| format!("the configuration: {why}"))?;
+    eprintln!("studio: songs in {}, setlists in {}", config.songs.display(), config.setlists.display());
     // This process's own numbers: nobody else's person, device or engine
     // is the same, in this session or one it joins.
     let seed = process_seed();
@@ -136,10 +141,13 @@ fn run(args: &[String]) -> Result<(), String> {
     };
     let carrier = |peer: u64| studio_assembly::join(at, peer).map_err(|why| format!("joining the session at {at}: {why}"));
     let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), carrier(engine_author.peer())?)));
+    let me = accounts.state();
     let platforms = (0..options.people)
         .map(|n| {
+            // The first window is me, as the account says; the others stand in.
+            let (person, name) = studio::library::window(&me, n, seed, PEOPLE[n]);
             let author = Author {
-                person: PersonId(seed.wrapping_add(n as u64 + 1)),
+                person,
                 device: DeviceId(seed.wrapping_add(100 + n as u64)),
             };
             let copy = studio_assembly::copy(author.peer());
@@ -151,7 +159,7 @@ fn run(args: &[String]) -> Result<(), String> {
             };
             let who = Who {
                 author,
-                name: if options.join.is_some() { format!("{} (joined)", PEOPLE[n]) } else { PEOPLE[n].into() },
+                name: if options.join.is_some() { format!("{name} (joined)") } else { name },
                 role: Role::Member,
                 device: DeviceKind::Desktop,
             };
@@ -164,8 +172,12 @@ fn run(args: &[String]) -> Result<(), String> {
                 // Headless, the frames are ticked by hand (`headless`), not by a timer.
                 next_frame: if options.headless { never } else { next_frame },
                 screen: Rc::new(RefCell::new(None)),
+                // The main window's host counts what it presents (`native.rs`).
+                presents: false,
                 // Several people: the set with the thin track panel, more timeline.
-                screenset: options.screenset.unwrap_or(if options.people > 1 || options.join.is_some() { 3 } else { 1 }),
+                screenset: options.screenset.clone().unwrap_or_else(|| {
+                    (if options.people > 1 || options.join.is_some() { studio::studio::COLLABORATE } else { "Session" }).to_owned()
+                }),
             })
         })
         .collect::<Result<Vec<Platform>, String>>()?;

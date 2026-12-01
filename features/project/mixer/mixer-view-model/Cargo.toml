@@ -17,3 +17,8 @@ routing.workspace = true
 fx-chain.workspace = true
 timeline.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+effect-chains.workspace = true
+signal.workspace = true
+plugin-host.workspace = true
