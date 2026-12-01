@@ -198,8 +198,8 @@
   19 recording
   22 render
   19 render-ahead
-   2 render-conformance
-   0 render-engine
+   3 render-conformance
+   3 render-engine
    0 render-fake
   19 reverb
   18 reverb-dsp

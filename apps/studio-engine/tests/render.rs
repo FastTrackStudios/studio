@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use render::Listening as _;
+
 use audio_item::AudioItem;
 use item::{ItemAction, ItemId};
 use mixer::{MixerAction, StripId};
@@ -44,6 +46,13 @@ fn run(engine: &Engine, action: ProjectAction) {
 /// a 330 Hz one on track 2 from 0.5 s at half volume panned left, and a
 /// marker at 2 s (past the items: the song ends there).
 fn small_song(dir: &Path) -> Engine {
+    let engine = offline();
+    build(&engine, dir);
+    engine
+}
+
+/// [`small_song`]'s tracks, items, mix and marker, made in `engine`.
+fn build(engine: &Engine, dir: &Path) {
     let tone = |hz: f64, seconds: f64| -> Vec<f32> {
         (0..(seconds * f64::from(RATE)) as usize)
             .map(|n| {
@@ -52,28 +61,26 @@ fn small_song(dir: &Path) -> Engine {
             })
             .collect()
     };
-    let engine = offline();
     for (id, name, hz, at) in [(1, "One", 220.0, 0.25), (2, "Two", 330.0, 0.5)] {
         let path = dir.join(format!("{name}.wav"));
         write(&path, &tone(hz, 1.2));
-        run(&engine, ProjectAction::Track(TrackAction::AddTrack {
+        run(engine, ProjectAction::Track(TrackAction::AddTrack {
             track: Track::new(TrackId(id), name),
         }));
         let item = AudioItem::new(path.display().to_string()).item(ItemId(id), TrackId(id), at, 1.2);
-        run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
+        run(engine, ProjectAction::Item(ItemAction::AddItem { item }));
     }
-    run(&engine, ProjectAction::Mixer(MixerAction::SetVolume {
+    run(engine, ProjectAction::Mixer(MixerAction::SetVolume {
         id: StripId::Track(TrackId(2)),
         gain: 0.5,
     }));
-    run(&engine, ProjectAction::Mixer(MixerAction::SetPan {
+    run(engine, ProjectAction::Mixer(MixerAction::SetPan {
         id: StripId::Track(TrackId(2)),
         pan: -0.5,
     }));
-    run(&engine, ProjectAction::Marker(marker::MarkerAction::AddMarker {
+    run(engine, ProjectAction::Marker(marker::MarkerAction::AddMarker {
         marker: marker::Marker::new(marker::MarkId(1), 2.0, "Out"),
     }));
-    engine
 }
 
 /// FNV-1a, 64-bit: a file's fingerprint.
@@ -94,3 +101,219 @@ fn a_whole_song_master_render_is_the_bytes_it_always_was() {
     eprintln!("pin: ({frames}, {:#x}), {} bytes", fnv(&wav), wav.len());
     assert_eq!((frames, fnv(&wav)), PINNED);
 }
+
+/// A WAV file's samples.
+fn samples(path: &Path) -> Vec<f32> {
+    hound::WavReader::open(path).unwrap().samples::<f32>().map(Result::unwrap).collect()
+}
+
+fn render_mix(engine: &Engine, request: render::RenderRequest) -> Vec<render::RenderedFile> {
+    engine
+        .listening
+        .render_mix(render::RenderMix {
+            request,
+            bypass_signal: false,
+            exact: true,
+            full: false,
+        })
+        .expect("a render")
+}
+
+/// [`small_song`] in a session in `dir`, so renders go beside it.
+fn session(dir: &Path) -> Engine {
+    std::fs::create_dir_all(dir).unwrap();
+    let engine = offline();
+    engine.new_session(&dir.join("Song")).expect("a session");
+    build(&engine, dir);
+    engine
+}
+
+#[test]
+fn stems_sum_to_the_master_and_a_region_is_its_span_of_the_whole_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = session(dir.path());
+    let folder = dir.path().join("Song");
+    let master = render_mix(&engine, render::RenderRequest::default());
+    assert_eq!((master[0].path.as_str(), master[0].frames), ("Renders/Song.wav", 96_000));
+    let stems = render_mix(&engine, render::RenderRequest {
+        source: render::Source::Stems {
+            tracks: [TrackId(1), TrackId(2)].into(),
+        },
+        naming: render::Naming {
+            folder: "Stems".into(),
+            pattern: "$track".into(),
+        },
+        ..render::RenderRequest::default()
+    });
+    let whole = samples(&folder.join(&master[0].path));
+    let (one, two) = (samples(&folder.join(&stems[0].path)), samples(&folder.join(&stems[1].path)));
+    let worst = whole.iter().zip(one.iter().zip(&two)).map(|(m, (a, b))| (m - (a + b)).abs()).fold(0.0_f32, f32::max);
+    eprintln!("stems against the master: worst {worst:e}");
+    assert_eq!(worst, 0.0, "nothing nonlinear on the master: the stems sum to it exactly");
+    let span = render_mix(&engine, render::RenderRequest {
+        range: render::Range::Span { from: 0.5, to: 1.5 },
+        naming: render::Naming {
+            folder: "Span".into(),
+            pattern: "$project".into(),
+        },
+        ..render::RenderRequest::default()
+    });
+    assert_eq!(samples(&folder.join(&span[0].path))[..], whole[2 * 24_000..2 * 72_000], "0.5 s to 1.5 s, sample for sample");
+}
+
+#[test]
+fn a_render_while_playing_changes_nothing_that_is_heard() {
+    let dir = tempfile::tempdir().unwrap();
+    let (playing, alone) = (session(&dir.path().join("a")), session(&dir.path().join("b")));
+    for engine in [&playing, &alone] {
+        engine.execute(EngineAction::Transport(transport::TransportAction::Play)).unwrap();
+    }
+    let before = (playing.render_wav(24_000).unwrap(), alone.render_wav(24_000).unwrap());
+    assert_eq!(before.0, before.1);
+    render_mix(&playing, render::RenderRequest::default());
+    let after = (playing.render_wav(48_000).unwrap(), alone.render_wav(48_000).unwrap());
+    assert!(after.0 == after.1, "the engine that rendered plays on exactly as the one that didn't");
+}
+
+#[test]
+fn how_fast_a_render_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let small = session(dir.path());
+    let t = std::time::Instant::now();
+    let files = render_mix(&small, render::RenderRequest::default());
+    let small_x = files[0].frames as f64 / f64::from(RATE) / t.elapsed().as_secs_f64();
+    // Sixteen tracks of ten seconds each.
+    let big = offline();
+    big.new_session(&dir.path().join("Big")).unwrap();
+    for id in 1..=16_u64 {
+        let tone: Vec<f32> = (0..10 * RATE as usize).map(|n| ((n as f64 * 0.01 * id as f64).sin() * 0.05) as f32).collect();
+        let path = dir.path().join(format!("t{id}.wav"));
+        write(&path, &tone);
+        run(&big, ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(id), format!("T{id}")),
+        }));
+        let item = AudioItem::new(path.display().to_string()).item(ItemId(id), TrackId(id), 0.0, 10.0);
+        run(&big, ProjectAction::Item(ItemAction::AddItem { item }));
+    }
+    let t = std::time::Instant::now();
+    let files = render_mix(&big, render::RenderRequest::default());
+    let big_x = files[0].frames as f64 / f64::from(RATE) / t.elapsed().as_secs_f64();
+    eprintln!("render speed: small {small_x:.0}x real time, 16 tracks x 10 s {big_x:.0}x");
+    assert!(small_x > 1.0 && big_x > 1.0);
+}
+
+/// Arguments for every listening name: a name added without a line here
+/// fails until it's answered (and given one) or listed as waiting in
+/// `render_engine::WAITING`.
+fn sample(name: &str) -> Option<serde_json::Value> {
+    use serde_json::json;
+    let span = json!({"from": 0.0, "to": 1.0});
+    Some(match name {
+        "listen.listen" => json!({"points": [{"track": 1}, {"track": 2, "at": "pre_fx"}], "span": span}),
+        "listen.listen_hits" => json!({"sum": 1, "mics": [1, 2], "hits": [0.3, 0.6]}),
+        "listen.align_mics" => json!({"sum": 1, "mics": [1, 2], "hits": [0.3, 0.6]}),
+        "listen.measure_mix" => json!({"tracks": [1], "span": span}),
+        "listen.render_points" => json!({"points": [{"track": 2}], "span": span}),
+        "listen.render_mix" => json!({"request": {}}),
+        "listen.read_track_samples" => json!({"track": 1, "span": {"from": 0.0, "to": 0.5}}),
+        "listen.read_track_peaks" => json!({"track": 1, "span": span}),
+        "listen.set_listen_cache_limit" => json!({"limit_mb": 10}),
+        "listen.open_live_tap" | "listen.close_live_tap" => json!({"point": {"track": 1}}),
+        "listen.read_live_taps" | "listen.read_listen_cache" | "listen.forget_listen_cache" | "listen.measure_sections" => json!({}),
+        _ => return None,
+    })
+}
+
+#[test]
+fn every_listening_name_is_answered_or_waits_with_its_reason() {
+    use actions::{Action, ActionError, Refusal, Request};
+    let names: Vec<String> = actions::CATALOG.iter().filter(|e| e.name.contract == "listen").map(|e| e.name.to_string()).collect();
+    assert_eq!(names.len(), 15);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = session(dir.path());
+    let mut problems = Vec::new();
+    for name in &names {
+        let Some(mut value) = sample(name) else {
+            problems.push(format!("{name}: no sample here: answer it and give it one, or list it in render_engine::WAITING"));
+            continue;
+        };
+        value["action"] = serde_json::json!(name);
+        let body: action_call::Value = serde_json::from_value(value).unwrap();
+        let ran = engine.run(Request {
+            by: session::Author::LOCAL,
+            action: Action::from_value(body).unwrap_or_else(|why| panic!("{name}: {why}")),
+        });
+        match (render_engine::waiting(name), ran) {
+            (Some(_), Err(Refusal::Action(ActionError::NotServed { .. }))) => {}
+            (Some(_), other) => problems.push(format!("{name}: listed as waiting, yet answered {other:?}")),
+            (None, Ok(Some(_))) => {}
+            (None, other) => problems.push(format!("{name}: answered {other:?}")),
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert!(dir.path().join("Song/Renders/Song.wav").exists() && dir.path().join("Song/Listen").exists());
+}
+
+/// The engine's listening, on a song of `tracks` and nothing else.
+struct Listens(Engine);
+
+fn listens(tracks: Vec<TrackId>) -> Listens {
+    let engine = offline();
+    for id in tracks {
+        run(&engine, ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(id, format!("Track {}", id.0)),
+        }));
+    }
+    Listens(engine)
+}
+
+impl render::Listening for Listens {
+    fn listen(&self, request: render::Listen) -> Result<render::Heard, render::ListenError> {
+        self.0.listening.listen(request)
+    }
+    fn listen_hits(&self, request: render::ListenHits) -> Result<render::HitsHeard, render::ListenError> {
+        self.0.listening.listen_hits(request)
+    }
+    fn align_mics(&self, request: render::AlignMics) -> Result<render::Alignment, render::ListenError> {
+        self.0.listening.align_mics(request)
+    }
+    fn measure_mix(&self, request: render::MeasureMix) -> Result<render::Measured, render::ListenError> {
+        self.0.listening.measure_mix(request)
+    }
+    fn measure_sections(&self) -> Result<Vec<render::SectionContent>, render::ListenError> {
+        self.0.listening.measure_sections()
+    }
+    fn render_points(&self, request: render::RenderPoints) -> Result<Vec<render::PointFile>, render::ListenError> {
+        self.0.listening.render_points(request)
+    }
+    fn render_mix(&self, request: render::RenderMix) -> Result<Vec<render::RenderedFile>, render::ListenError> {
+        self.0.listening.render_mix(request)
+    }
+    fn open_live_tap(&self, point: render::Point, keep_s: Option<f64>) -> Result<render::TapState, render::ListenError> {
+        self.0.listening.open_live_tap(point, keep_s)
+    }
+    fn close_live_tap(&self, point: render::Point) -> bool {
+        self.0.listening.close_live_tap(point)
+    }
+    fn read_live_taps(&self, request: render::ReadTaps) -> Vec<render::TapReading> {
+        self.0.listening.read_live_taps(request)
+    }
+    fn listen_cache(&self) -> render::ListenCache {
+        self.0.listening.listen_cache()
+    }
+    fn set_listen_cache_limit(&self, limit_mb: Option<u64>) -> render::ListenCache {
+        self.0.listening.set_listen_cache_limit(limit_mb)
+    }
+    fn forget_listen_cache(&self) -> render::ListenCache {
+        self.0.listening.forget_listen_cache()
+    }
+    fn track_samples(&self, request: render::TrackSamples) -> Result<render::Samples, render::ListenError> {
+        self.0.listening.track_samples(request)
+    }
+    fn track_peaks(&self, request: render::TrackPeaks) -> Result<render::Peaks, render::ListenError> {
+        self.0.listening.track_peaks(request)
+    }
+}
+
+// The listening service's promises, kept by the engine's own copies.
+render_conformance::suite!(listens);

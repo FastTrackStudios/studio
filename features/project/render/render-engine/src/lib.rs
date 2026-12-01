@@ -193,6 +193,27 @@ impl RenderEngine {
         files::render(&*self.mix, request, &mut work)
     }
 
+    /// What `request` renders, file by file, interleaved stereo at the
+    /// mix's rate, not written: each planned file and its samples (a whole
+    /// song for the command line, as it always was).
+    ///
+    /// # Errors
+    ///
+    /// The plan's refusals; the mix failing.
+    pub fn render_samples(&self, request: &render::RenderRequest) -> Result<Vec<(render::PlannedFile, Vec<f32>)>, ListenError> {
+        render::check(request).map_err(ListenError::Render)?;
+        let files = render::plan(request, self.mix.song().song()).map_err(ListenError::Render)?;
+        let mut work = Work::start(self.jobs.as_ref(), "Rendering".into());
+        let tail_s = f64::from(request.tail_ms) / 1000.0;
+        files
+            .into_iter()
+            .map(|file| {
+                let samples = files::rendered(&*self.mix, &file.hears, &file, tail_s, request.tail_until_db, &mut work)?;
+                Ok((file, samples))
+            })
+            .collect()
+    }
+
     /// What `hears` sounds like over `span`, interleaved stereo at the
     /// mix's rate, from the cache when nothing it hears has changed: and
     /// whether it came from there.

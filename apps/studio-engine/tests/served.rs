@@ -56,7 +56,8 @@ const WAITS_ON: &[(&str, &str)] = &[
     // The project's effects are fx-chain slots until the swap (features/signal/chain/WIRING.md).
     ("effects", "signal chains in the project (the fx-chain → signal swap)"),
     ("presets", "a preset library (signal presets, the user's)"),
-    ("analysis", "an offline renderer (signal-dsp's offline analysis)"),
+    // An offline render exists; a block's analysis needs the block in the project.
+    ("analysis", "signal chains in the project (the fx-chain → signal swap)"),
     // The editing engine serves the rest of edit and edit_read; these wait
     // (editing_engine::WAITING says each one's reason).
     ("edit.plan", "the written part in an edit group (the editing engine's planner, fills, grid zones, reviews)"),
@@ -74,7 +75,12 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("dock", "a window (its view, held by a front end)"),
     ("windows", "a window (its view, held by a front end)"),
     ("read.resolve_span", "a window (its view, held by a front end)"),
-    ("listen", "a listening service (render, measure, live taps)"),
+    // The render engine serves the rest of listen; these wait
+    // (render_engine::WAITING says each one's reason).
+    ("listen.measure_sections", "which tracks are sung (render engine: a section's sung part)"),
+    ("listen.open_live_tap", "tap points in the graph (render engine: live taps while playing)"),
+    ("listen.close_live_tap", "tap points in the graph (render engine: live taps while playing)"),
+    ("listen.read_live_taps", "tap points in the graph (render engine: live taps while playing)"),
     ("session", "a session host (people, roles, presence, sync, connection)"),
     ("sync", "a session host (people, roles, presence, sync, connection)"),
     ("connection", "a session host (people, roles, presence, sync, connection)"),

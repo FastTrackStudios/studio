@@ -41,7 +41,7 @@ impl SongNow {
 }
 
 /// One mix rendering, from where it started, block after block.
-pub trait Mixing: Send {
+pub trait Mixing {
     /// The next `frames` frames, interleaved stereo, appended to `out`.
     ///
     /// # Errors
