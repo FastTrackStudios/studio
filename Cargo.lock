@@ -2301,9 +2301,11 @@ dependencies = [
 name = "chart-apply"
 version = "0.1.0"
 dependencies = [
+ "chart-midi",
  "chart-reader",
  "chord-chart",
  "color-palette",
+ "engraver",
  "item",
  "keyflow-lang",
  "lyrics",
@@ -2313,6 +2315,7 @@ dependencies = [
  "project",
  "song-chart",
  "song-key",
+ "spelling",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",

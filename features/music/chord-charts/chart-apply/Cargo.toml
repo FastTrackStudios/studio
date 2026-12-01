@@ -34,3 +34,7 @@ lyrics.workspace = true
 [dev-dependencies]
 # The chart a song shows once it's laid: its bars must meet the sections.
 chart-reader.workspace = true
+# `just charts`: the owner's charts through the MIDI and back, engraved.
+chart-midi.workspace = true
+spelling.workspace = true
+engraver = { workspace = true, default-features = false, features = ["svg"] }
