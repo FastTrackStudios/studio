@@ -98,6 +98,29 @@ pub struct Options {
     /// early; in odd meters, count the groups before the last.
     pub offset_count_by_one: bool,
     pub full_count_odd_time: bool,
+    /// `None` (the default, and what every project gets): every note on
+    /// channel 0, played on its own frame. `Some`: old Studio's fault
+    /// reproduced, for comparing with its reference renders only, never in
+    /// a project: a note its renderer played a frame before its own goes on
+    /// [`midi_conventions::EARLY_CHANNEL`] ([`old_frame`]).
+    pub old_placement: Option<OldPlacement>,
+}
+
+/// How old Studio's renderer placed an event: at this rate, in blocks this
+/// long from frame 0 (its offline render's: 48 kHz, 1,024 frames). Its
+/// fault, reproduced only to compare with its reference renders; never
+/// used in a project. It put an event at the floor of
+/// `(time − block start) × rate` (`daw-standalone/src/audio_engine/render/
+/// midi.rs:50` at `6985ad98f`), and float error in the time and in the
+/// block's start left some a hair under their frame: a frame early.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OldPlacement {
+    pub rate: u32,
+    pub block: u32,
+}
+
+impl OldPlacement {
+    pub const REFERENCES: OldPlacement = OldPlacement { rate: 48_000, block: 1_024 };
 }
 
 impl Default for Options {
@@ -113,6 +136,7 @@ impl Default for Options {
             speak_lead_measures: 1.0,
             offset_count_by_one: true,
             full_count_odd_time: true,
+            old_placement: None,
         }
     }
 }
@@ -341,6 +365,60 @@ pub fn notes(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<GuideNote>
     notes
 }
 
+/// Old Studio's tempo map as its renderer built it from the project's
+/// (`daw-standalone/src/audio_engine/render/snapshot.rs:417`): a segment per
+/// tempo point (seconds, the beat there, bpm), a first one at 0.
+fn old_segments(tempo: &TempoMap) -> Vec<(f64, f64, f64)> {
+    let mut points: Vec<(f64, f64)> = tempo.points().iter().map(|p| (p.at, p.bpm.max(1.0))).collect();
+    points.dedup_by(|later, kept| {
+        let same = (later.0 - kept.0).abs() < 1e-9;
+        if same {
+            *kept = *later;
+        }
+        same
+    });
+    let mut segments: Vec<(f64, f64, f64)> = Vec::new();
+    // Old Studio seeded 0 with the first point's tempo; its projects always
+    // had a point at 0 (the file's TEMPO). This map's tempo before its first
+    // point is its own opening tempo.
+    if points.first().is_none_or(|p| p.0 > 1e-9) {
+        segments.push((0.0, 0.0, tempo.bpm.max(1.0)));
+    }
+    for (at, bpm) in points {
+        let beat = segments.last().map_or(0.0, |(s, b, prev)| b + (at - s) * prev / 60.0);
+        segments.push((at, beat, bpm));
+    }
+    segments
+}
+
+/// The frame old Studio's renderer played a guide note at `seconds` (as its
+/// generator worked the time out) on: the time to the project's quarter
+/// notes at its one tempo (`position_conversion.rs:71`), less the item's
+/// start, back to seconds through its tempo map (`snapshot.rs:681`, `:510`),
+/// then the floor of its distance into the block holding it, times the
+/// rate (`render/midi.rs:50`).
+pub fn old_frame(seconds: f64, item_start: f64, tempo: &TempoMap, placement: OldPlacement) -> i64 {
+    let bpm = tempo.bpm.max(1.0);
+    let ppq = seconds * bpm / 60.0 - item_start * bpm / 60.0;
+    let segments = old_segments(tempo);
+    let segment = |pick: &dyn Fn(&(f64, f64, f64)) -> bool| *segments.iter().rev().find(|s| pick(s)).unwrap_or(&segments[0]);
+    let (s, b, bpm) = segment(&|s| s.0 <= item_start);
+    let start_beat = b + (item_start - s) * bpm / 60.0;
+    let beat = start_beat + ppq;
+    let (s, b, bpm) = segment(&|s| s.1 <= beat);
+    let time = s + (beat - b) * 60.0 / bpm;
+    let rate = f64::from(placement.rate);
+    let block = i64::from(placement.block.max(1));
+    let mut start = ((time * rate).floor() as i64).div_euclid(block) * block;
+    while start as f64 / rate > time {
+        start -= block;
+    }
+    while (start + block) as f64 / rate <= time {
+        start += block;
+    }
+    start + (((time - start as f64 / rate) * rate).floor() as i64).clamp(0, block - 1)
+}
+
 /// One of the guide's MIDI items: its role, where it is and its content.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
@@ -376,7 +454,15 @@ pub fn items(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<Written> {
             let mut content = MidiItem::new();
             for (k, (note, tick)) in mine.iter().zip(&ticks).enumerate() {
                 let length = trigger_length(*tick, ticks.get(k + 1).copied());
-                content.notes.insert(NoteId(k as u64 + 1), Note::new(*tick, length, note.pitch, note.velocity));
+                // Where the engine plays the tick (the nearest frame), and
+                // whether old Studio played it a frame before.
+                let early = options.old_placement.is_some_and(|placement| {
+                    let at = tempo.seconds_at(time::Beats(origin + *tick as f64 / TICKS_PER_QUARTER as f64)).0;
+                    let own = (at * f64::from(placement.rate)).round() as i64;
+                    old_frame(note.at, start, tempo, placement) == own - 1
+                });
+                let channel = if early { midi_conventions::EARLY_CHANNEL } else { 0 };
+                content.notes.insert(NoteId(k as u64 + 1), Note { channel, ..Note::new(*tick, length, note.pitch, note.velocity) });
             }
             Some(Written {
                 role,

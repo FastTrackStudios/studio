@@ -11,6 +11,8 @@ kind = "assembly"
 
 [dependencies]
 guide-instrument.workspace = true
+# How prepare generates the guide (Engine::prepare_with).
+guide.workspace = true
 # Contracts: what the apps are handed.
 time.workspace = true
 processor.workspace = true
