@@ -128,6 +128,7 @@ graph-conformance = { path = "features/engine/graph/graph-conformance" }
 graph-engine = { path = "features/engine/graph/graph-engine" }
 graph-fake = { path = "features/engine/graph/graph-fake" }
 group = { path = "features/project/groups/group" }
+guide = { path = "features/items/midi/guide" }
 history = { path = "features/project/history/history" }
 history-conformance = { path = "features/project/history/history-conformance" }
 history-fake = { path = "features/project/history/history-fake" }

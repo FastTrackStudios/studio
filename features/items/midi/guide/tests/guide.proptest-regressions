@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 57f0192a743f19316b4553009c0a9563c803ce8d6eb3b38b50dae169c6af19ab # shrinks to (song, tempo) = (Song { sections: [Section { start: 0.0, end: 2.0, kind: Intro, number: None }], start: 0.0, end: 2.0, count_in: None }, TempoMap { bpm: 60.0, signature: TimeSignature { numerator: 2, denominator: 4 }, points: [] })
+cc 0d85cdb148e8b5cbb219117376809bc18d8764fa7daecac95cd69cb61901aa5c # shrinks to (song, tempo) = (Song { sections: [Section { start: 0.0, end: 9.54593375834447, kind: Intro, number: None }, Section { start: 9.54593375834447, end: 28.63780127503341, kind: Intro, number: None }, Section { start: 28.63780127503341, end: 33.41076815420565, kind: Intro, number: None }, Section { start: 33.41076815420565, end: 47.729668791722354, kind: Intro, number: None }, Section { start: 47.729668791722354, end: 52.50263567089459, kind: Intro, number: None }, Section { start: 52.50263567089459, end: 54.889119110480706, kind: Intro, number: None }], start: 0.0, end: 54.889119110480706, count_in: None }, TempoMap { bpm: 125.70797476475612, signature: TimeSignature { numerator: 5, denominator: 4 }, points: [] })

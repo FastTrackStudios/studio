@@ -31,15 +31,15 @@
    2 changes-conformance
    0 changes-fake
    3 chart-reader
-  14 chord-chart
+  15 chord-chart
    0 chord-chart-view
    0 clap-extensions
    3 clap-host
    3 click-instrument
-  16 color-palette
+  17 color-palette
   26 comp
    3 comp-engine
-  83 comping
+  84 comping
    4 comping-dsp
    4 components
    4 control-surface
@@ -100,12 +100,13 @@
    3 graph-engine
    0 graph-fake
   24 group
+   0 guide
    7 history
    2 history-conformance
    0 history-fake
    4 hits-dsp
    1 interchange
-  81 item
+  82 item
    3 job-board
    9 jobs
    2 jobs-conformance
@@ -141,7 +142,7 @@
    0 lyrics-view
    0 mackie-control
    9 macro-modulation
-  39 marker
+  40 marker
   17 media
    1 media-conformance
    3 media-store
@@ -154,12 +155,12 @@
    3 mic-modeling-engine
    0 mic-modeling-view
   17 midi
-   5 midi-conventions
+   6 midi-conventions
    6 midi-device
    1 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-  11 midi-item
+  12 midi-item
    3 midi-item-document
    3 midi-item-player
   25 mix-snapshot
@@ -173,7 +174,7 @@
    0 modulation-view
    2 multiband
    0 multiband-dsp
-  15 music-catalog
+  16 music-catalog
    8 nam
    3 nam-engine
    0 nam-library
@@ -198,7 +199,7 @@
    4 preset-browser
    3 preset-library
    1 pro-tools
- 128 processor
+ 129 processor
   31 processor-conformance
    1 progress-view
    2 progress-view-model
@@ -284,19 +285,19 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  86 tempo-map
+  87 tempo-map
    2 test-plugins
   14 theme
- 140 time
+ 141 time
    2 time-conformance
-  82 timebase
+  83 timebase
    0 timecode
   17 timeline
    1 timeline-editing
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  98 track
+  99 track
    2 track-conformance
    3 track-fader
    4 track-template

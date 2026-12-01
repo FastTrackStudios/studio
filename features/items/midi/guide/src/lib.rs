@@ -1,0 +1,389 @@
+//! The guide generated: a song's sections and tempo map in, its click, its
+//! spoken count and its spoken section cues out, as MIDI items written as
+//! `midi-conventions` says (a `role` of click, count or guide; old Studio's
+//! note layout). A pure function: regenerating the same song gives the same
+//! items.
+//!
+//! Old Studio's guide, at `6985ad98f`, existed three times:
+//! `engine-domain/src/guide/` (the authoring half, `guide/mod.rs`, and the
+//! engine that plays, `guide/engine/`), `keyflow-lang/src/midi/guide/` (a
+//! chart-side copy of the legacy plug-in's scheduler) and
+//! `plugins/guide` (a CLAP/VST3 shell around engine-domain's engine).
+//! The one that ran when a session opened was engine-domain's: prepare
+//! (`engine-core/src/prepare.rs:850`) called its `Guide::generate`, which
+//! wrote the notes this crate writes, played by `engine-runtime`'s
+//! `guide_instrument.rs` (engine-domain's `GuideEngine` in MIDI mode). Its
+//! rules are the ones ported here:
+//!
+//! - **The click** ([`click_notes`], `guide/engine/midi.rs:233`): a note on
+//!   every beat of each tempo segment, a beat being the meter's own unit (an
+//!   eighth in 6/8, so six a bar), the bar's first accented; below 75 bpm
+//!   eighths between the beats too. The bar count starts again at each tempo
+//!   or meter change, as the old click did.
+//! - **The count** ([`schedule`], `guide/engine/schedule.rs:291`): one bar
+//!   counted into every section whose spoken name differs from the one
+//!   before ("1 2 3 4" ending on its downbeat), unless it would start before
+//!   0; into the first section from a count-in marker over the measures to
+//!   it, only the last of them counted; and two bars counted out before the
+//!   song's end ("1 _ 2 _ | 1 2 3 4").
+//! - **The cues**: each new section announced a bar before it starts (on
+//!   the count's "1", never before the count-in marker or 0), and "Ending"
+//!   where the count-out starts. A count the cue lands on is kept, at
+//!   velocity 1: the instrument plays the cue in its place
+//!   (`guide/engine/midi.rs:136` `mark_counts_under_cues`).
+
+pub mod count_in;
+pub mod sections;
+
+use item::{Item, ItemId};
+use midi_conventions::{Cue, Role, click, count, trigger_length};
+use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER};
+use tempo_map::TempoMap;
+use time::Seconds;
+use track::TrackId;
+
+pub use sections::{Section, Song, parse_name, song_of};
+
+/// How finely the click goes (`midi.rs:186` `ClickSubdivision`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Subdivision {
+    /// Eighths below [`click::EIGHTHS_BELOW_BPM`], a note a beat at or
+    /// above it, decided per tempo segment.
+    #[default]
+    Auto,
+    Beat,
+    Eighth,
+    Sixteenth,
+    Triplet,
+}
+
+impl Subdivision {
+    fn at(self, bpm: f64) -> Subdivision {
+        match self {
+            Subdivision::Auto if bpm < click::EIGHTHS_BELOW_BPM => Subdivision::Eighth,
+            Subdivision::Auto => Subdivision::Beat,
+            fixed => fixed,
+        }
+    }
+
+    /// Notes a beat, and the note off the beat.
+    fn divisions(self) -> (u32, u8) {
+        match self {
+            Subdivision::Auto | Subdivision::Beat => (1, click::BEAT),
+            Subdivision::Eighth => (2, click::EIGHTH),
+            Subdivision::Sixteenth => (4, click::SIXTEENTH),
+            Subdivision::Triplet => (3, click::TRIPLET),
+        }
+    }
+}
+
+/// What the guide has, and how it counts (old Studio's defaults:
+/// `schedule.rs:236`, `:264`, with the generator's `guide_replace_beat1`
+/// off, `guide/mod.rs:217`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Options {
+    pub click: bool,
+    pub count: bool,
+    pub cues: bool,
+    pub subdivision: Subdivision,
+    /// A bar counted into every new section.
+    pub count_into_sections: bool,
+    /// Of a count-in over several bars, only the last counted.
+    pub count_final_measure_only: bool,
+    /// Two bars counted out before the song's end, and "Ending".
+    pub count_out: bool,
+    /// How many bars before a section it's announced.
+    pub speak_lead_measures: f64,
+    /// The legacy count options: over 16, end the count on 1 a measure
+    /// early; in odd meters, count the groups before the last.
+    pub offset_count_by_one: bool,
+    pub full_count_odd_time: bool,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            click: true,
+            count: true,
+            cues: true,
+            subdivision: Subdivision::Auto,
+            count_into_sections: true,
+            count_final_measure_only: true,
+            count_out: true,
+            speak_lead_measures: 1.0,
+            offset_count_by_one: true,
+            full_count_odd_time: true,
+        }
+    }
+}
+
+/// One note of the guide, where it plays.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GuideNote {
+    pub role: Role,
+    /// Seconds.
+    pub at: f64,
+    pub pitch: u8,
+    pub velocity: u8,
+}
+
+/// A stretch of one tempo and meter (`midi.rs:154` `TempoSegment`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Segment {
+    pub start: f64,
+    pub bpm: f64,
+    pub num: u32,
+    pub den: u32,
+}
+
+impl Segment {
+    /// A beat in the meter's own unit, seconds.
+    fn beat(&self) -> f64 {
+        60.0 / self.bpm * 4.0 / f64::from(self.den.max(1))
+    }
+}
+
+/// The tempo map from `start` to `end` as segments: each tempo point a
+/// segment, from where it is (or `start`), with the meter there; one at
+/// `start` when no point is (`guide/mod.rs:458` `tempo_segments`). A ramp
+/// is held at its point's tempo, as the old click held it.
+pub fn segments(tempo: &TempoMap, start: f64, end: f64) -> Vec<Segment> {
+    let segment = |at: f64, bpm: f64| {
+        let signature = tempo.signature_at(Seconds(at));
+        Segment {
+            start: at,
+            bpm,
+            num: signature.numerator.max(1),
+            den: signature.denominator.max(1),
+        }
+    };
+    let mut out: Vec<Segment> = tempo.points().iter().filter(|p| p.at < end).map(|p| segment(p.at.max(start), p.bpm)).collect();
+    if out.first().map(|s| s.start) != Some(start) {
+        out.insert(0, segment(start, tempo.tempo_at(Seconds(start))));
+    }
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    out
+}
+
+/// The click over `[start of the first segment, end)` (`midi.rs:233`).
+pub fn click_notes(segments: &[Segment], end: f64, subdivision: Subdivision) -> Vec<GuideNote> {
+    let mut notes = Vec::new();
+    for (i, segment) in segments.iter().enumerate() {
+        let (per_beat, off) = subdivision.at(segment.bpm).divisions();
+        let until = segments.get(i + 1).map_or(end, |next| next.start).min(end);
+        let beat = segment.beat();
+        if until <= segment.start || beat <= 0.0 {
+            continue;
+        }
+        let step = beat / f64::from(per_beat);
+        for index in 0u64.. {
+            let at = step.mul_add(index as f64, segment.start);
+            // A nanosecond's grace: a beat that lands on the segment's end
+            // by float error is the next segment's (the old loop could
+            // stamp one on the song's end).
+            if at >= until - 1e-9 {
+                break;
+            }
+            let on_beat = index % u64::from(per_beat) == 0;
+            let downbeat = on_beat && (index / u64::from(per_beat)) % u64::from(segment.num) == 0;
+            notes.push(GuideNote {
+                role: Role::Click,
+                at,
+                pitch: if downbeat {
+                    click::ACCENT
+                } else if on_beat {
+                    click::BEAT
+                } else {
+                    off
+                },
+                velocity: if downbeat { click::ACCENT_VELOCITY } else { click::VELOCITY },
+            });
+        }
+    }
+    notes
+}
+
+/// A count or a cue, scheduled.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Spoken {
+    /// Says 1 to 8.
+    Count(u8),
+    Cue(Option<Cue>),
+}
+
+/// The song's tempo and meter as the cues are worked out at: where it starts
+/// (`schedule.rs:122` `GuideSongTiming`: one tempo a song).
+#[derive(Debug, Clone, Copy)]
+struct Timing {
+    bpm: f64,
+    num: i32,
+    den: i32,
+}
+
+impl Timing {
+    fn beat(&self) -> f64 {
+        60.0 / self.bpm * 4.0 / f64::from(self.den)
+    }
+    fn measure(&self) -> f64 {
+        self.beat() * f64::from(self.num)
+    }
+    fn quarters(&self, seconds: f64) -> f64 {
+        seconds * self.bpm / 60.0
+    }
+    fn measure_quarters(&self) -> f64 {
+        f64::from(self.num) * 4.0 / f64::from(self.den)
+    }
+}
+
+/// The counts of a count-in `total` bars long from `start` (`schedule.rs:499`
+/// `push_count_pattern`).
+fn count_pattern(out: &mut Vec<(f64, Spoken)>, start: f64, total: i32, timing: &Timing, options: &Options, final_only: bool) {
+    let first = if final_only { total - 1 } else { 0 };
+    for measure in first..total {
+        let (pattern_measure, pattern_total) = if final_only { (0, 1) } else { (measure, total) };
+        for beat in 1..=timing.num {
+            let Some(number) = count_in::should_count(pattern_measure, beat, pattern_total, timing.num, timing.den, options.offset_count_by_one, options.full_count_odd_time) else {
+                continue;
+            };
+            let Ok(number @ 1..=8) = u8::try_from(number) else { continue };
+            let at = f64::from(measure).mul_add(f64::from(timing.num), f64::from(beat - 1)).mul_add(timing.beat(), start);
+            if at >= 0.0 {
+                out.push((at, Spoken::Count(number)));
+            }
+        }
+    }
+}
+
+/// Every count and cue of `song`, in time order (`schedule.rs:291`
+/// `CueSchedule::build`).
+fn schedule(song: &Song, timing: &Timing, options: &Options) -> Vec<(f64, Spoken)> {
+    let mut out = Vec::new();
+    let measure = timing.measure();
+    let first_musical = song.sections.iter().position(|s| s.kind != chord_chart::sections::SectionType::CountIn);
+    let mut previous: Option<String> = None;
+    for (i, section) in song.sections.iter().enumerate() {
+        let name = section.spoken_name();
+        let change = previous.as_deref() != Some(name.as_str());
+        let count_in = song.count_in.filter(|_| Some(i) == first_musical);
+        // The count into it.
+        if let Some(from) = count_in {
+            let total = count_in::measures(timing.quarters(from), timing.quarters(section.start), timing.measure_quarters());
+            let start = f64::from(total).mul_add(-measure, section.start);
+            count_pattern(&mut out, start, total, timing, options, options.count_final_measure_only);
+        } else if change && options.count_into_sections && section.start - measure >= 0.0 {
+            count_pattern(&mut out, section.start - measure, 1, timing, options, true);
+        }
+        // Its cue.
+        if change {
+            let mut lead = options.speak_lead_measures * measure;
+            if let Some(from) = count_in {
+                lead = lead.min(section.start - from);
+            }
+            out.push(((section.start - lead).max(0.0), Spoken::Cue(section.cue())));
+        }
+        previous = Some(name);
+        // The count out, after the last section (`schedule.rs:461`).
+        if options.count_out && i + 1 == song.sections.len() {
+            let start = song.end - 2.0 * measure;
+            count_pattern(&mut out, start, 2, timing, options, false);
+            out.push((start.max(0.0), Spoken::Cue(Some(Cue::Ending))));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+/// Every note of the guide for `song` on `tempo`, in time order; the counts
+/// a cue lands on (within a millisecond) at [`count::UNDER_CUE_VELOCITY`].
+pub fn notes(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<GuideNote> {
+    let mut notes = Vec::new();
+    if options.click {
+        notes.extend(click_notes(&segments(tempo, song.start, song.end), song.end, options.subdivision));
+    }
+    if options.count || options.cues {
+        let signature = tempo.signature_at(Seconds(song.start));
+        let timing = Timing {
+            bpm: tempo.tempo_at(Seconds(song.start)),
+            num: signature.numerator.max(1) as i32,
+            den: signature.denominator.max(1) as i32,
+        };
+        for (at, spoken) in schedule(song, &timing, options) {
+            match spoken {
+                Spoken::Count(n) if options.count => notes.push(GuideNote {
+                    role: Role::Count,
+                    at,
+                    pitch: count::note(n).expect("1 to 8"),
+                    velocity: count::VELOCITY,
+                }),
+                Spoken::Cue(Some(cue)) if options.cues => notes.push(GuideNote {
+                    role: Role::Guide,
+                    at,
+                    pitch: cue.note(),
+                    velocity: Cue::VELOCITY,
+                }),
+                Spoken::Count(_) | Spoken::Cue(_) => {}
+            }
+        }
+        let cues: Vec<f64> = notes.iter().filter(|n| n.role == Role::Guide).map(|n| n.at).collect();
+        for note in notes.iter_mut().filter(|n| n.role == Role::Count) {
+            if cues.iter().any(|at| (at - note.at).abs() < 0.001) {
+                note.velocity = count::UNDER_CUE_VELOCITY;
+            }
+        }
+    }
+    // The same note twice at one moment (a count into the last section and
+    // the count out over the same bar) is one: old Studio stamped both, and
+    // its instrument started the one sound twice on the same frame.
+    let rank = |role: Role| [Role::Click, Role::Count, Role::Guide].iter().position(|r| *r == role);
+    notes.sort_by(|a, b| rank(a.role).cmp(&rank(b.role)).then(a.pitch.cmp(&b.pitch)).then(a.at.total_cmp(&b.at)));
+    notes.dedup_by(|b, a| a.role == b.role && a.pitch == b.pitch && (a.at - b.at).abs() < 1e-6);
+    notes.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.pitch.cmp(&b.pitch)));
+    notes
+}
+
+/// One of the guide's MIDI items: its role, where it is and its content.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Written {
+    pub role: Role,
+    /// Seconds.
+    pub start: f64,
+    pub end: f64,
+    pub content: MidiItem,
+}
+
+impl Written {
+    /// The item, on `track`, its role in its data.
+    pub fn item(&self, id: ItemId, track: TrackId) -> Item {
+        let mut item = self.content.item(id, track, self.start, self.end - self.start);
+        self.role.write_into(&mut item.data);
+        item
+    }
+}
+
+/// The guide's items: one per role that has notes, from the song's start
+/// (or its first note, if a count comes before it) to its end, each note a
+/// trigger ([`trigger_length`]) at its tick in the project's beats.
+pub fn items(song: &Song, tempo: &TempoMap, options: &Options) -> Vec<Written> {
+    let notes = notes(song, tempo, options);
+    let beats = |at: f64| tempo.beats_at(Seconds(at)).0;
+    [Role::Click, Role::Count, Role::Guide]
+        .into_iter()
+        .filter_map(|role| {
+            let mine: Vec<&GuideNote> = notes.iter().filter(|n| n.role == role).collect();
+            let start = mine.first()?.at.min(song.start);
+            let origin = beats(start);
+            let ticks: Vec<i64> = mine.iter().map(|n| ((beats(n.at) - origin) * TICKS_PER_QUARTER as f64).round() as i64).collect();
+            let mut content = MidiItem::new();
+            for (k, (note, tick)) in mine.iter().zip(&ticks).enumerate() {
+                let length = trigger_length(*tick, ticks.get(k + 1).copied());
+                content.notes.insert(NoteId(k as u64 + 1), Note::new(*tick, length, note.pitch, note.velocity));
+            }
+            Some(Written {
+                role,
+                start,
+                end: song.end.max(start),
+                content,
+            })
+        })
+        .collect()
+}

@@ -6941,6 +6941,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "guide"
+version = "0.1.0"
+dependencies = [
+ "chord-chart",
+ "item",
+ "marker",
+ "midi-conventions",
+ "midi-item",
+ "proptest",
+ "tempo-map",
+ "time 0.1.0",
+ "track",
+]
+
+[[package]]
 name = "guillotiere"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
