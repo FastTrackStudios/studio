@@ -16079,6 +16079,8 @@ dependencies = [
  "key-profiles",
  "marker",
  "media",
+ "midi-editor-view",
+ "midi-item",
  "mixer",
  "mixer-view",
  "mixer-view-model",

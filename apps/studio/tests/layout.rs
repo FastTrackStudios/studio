@@ -18,7 +18,7 @@ use workspace::{ScreensetRef, WorkspaceAction};
 const TAB_STRIP: &str = "flex:0 0 30px; height:30px;";
 
 /// Every screenset this window shows.
-const SHOWN: [&str; 6] = ["Session", "Mix", "Edit", "Collaborate", "Video", "Signal"];
+const SHOWN: [&str; 7] = ["Session", "Mix", "Edit", "Collaborate", "Video", "Signal", "MIDI"];
 
 fn person() -> (Room, Rc<RefCell<Studio>>) {
     let mut room = Room::new(engine(), 0);

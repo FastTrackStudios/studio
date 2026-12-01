@@ -165,7 +165,7 @@
    7 midi-device
    2 midi-device-conformance
    0 midi-device-fake
-   8 midi-editor-view
+   9 midi-editor-view
    0 midi-editor-view-model
   28 midi-item
    3 midi-item-document
