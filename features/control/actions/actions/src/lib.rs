@@ -323,6 +323,8 @@ impl Action {
             | Action::Jobs(_)
             | Action::RenderAhead(_)
             | Action::AudioOutput(_)
+            | Action::DmxOutput(_)
+            | Action::DmxOutputRead(_)
             | Action::MixRead(_)
             | Action::Edit(_)
             | Action::EditRead(_)
@@ -573,6 +575,9 @@ pub enum Refusal {
     AutomationItems(automation::AutomationItemError),
     #[error(transparent)]
     Effects(effect_chains::EffectsError),
+    /// A DMX output's (a bad universe, a rate DMX can't carry, …).
+    #[error(transparent)]
+    DmxOutput(dmx_out::OutputError),
     /// A setlist's or the library's (a song's refusal comes inside it).
     #[error(transparent)]
     Setlist(setlist::SetlistError),
@@ -680,6 +685,7 @@ from_errors!(
     PluginHost(plugin_host::PluginError),
     SetPlayback(set_playback::SetError),
     Effects(effect_chains::EffectsError),
+    DmxOutput(dmx_out::OutputError),
     Setlist(setlist::SetlistError),
     Perform(setlist::PerformError),
     Account(account::AccountError),
@@ -1658,6 +1664,17 @@ actions! {
     }
     AudioOutput("audio_output", audio_device::OutputAction, audio_device::OutputAction) {
         ChooseOutput "choose_output" Changes,
+    }
+    DmxOutput("dmx_output", dmx_out::OutputAction, dmx_out::OutputAction) {
+        AddOutput "add_output" Changes,
+        ReplaceOutput "replace_output" Changes,
+        RemoveOutput "remove_output" Changes,
+        SetUniverseEnabled "set_universe_enabled" Changes,
+        SetEnabled "set_enabled" Changes,
+    }
+    DmxOutputRead("dmx_output_read", dmx_out::OutputRead, dmx_out::OutputRead) {
+        ListOutputs "list_outputs" Reads,
+        OutputStatus "output_status" Reads,
     }
     MixRead("mix_read", mix_variants::MixReadAction, mix_variants::MixReadAction) {
         CompareMixes "compare_mixes" Reads,
