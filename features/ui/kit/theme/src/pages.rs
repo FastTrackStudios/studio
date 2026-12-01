@@ -16,8 +16,8 @@
 //!
 //! **Slots.** Content only the engine has (an audio item's peaks, a MIDI
 //! item's notes, a lighting item's swatches, a meter's level) is a node
-//! named `%name`: the page lays it out and says its colour by filling it
-//! (see [`svg`]); the view draws its content there.
+//! named `%name`: the page lays it out and says its colour in its slot
+//! arguments (`arg:ink`, Frame's); the view draws its content there.
 
 use std::fmt;
 use std::sync::{Arc, LazyLock};
@@ -121,9 +121,9 @@ impl Pages {
     pub fn draw(&self, role: &str, size: (f64, f64), values: &Values, key: &str, ink: Color, fill: &mut dyn FnMut(&str, Rect) -> String) -> Option<Drawn> {
         let theme = self.theme_of(role)?;
         let mut canvas = svg::Svg::new(key, size);
-        theme.record_with(role, size, values, &mut canvas, Affine::IDENTITY, &mut |canvas, name, at| {
-            let content = fill(name.trim_start_matches('%'), at);
-            canvas.slot(name.trim_start_matches('%'), at, &content);
+        theme.record_slots(role, size, values, &mut canvas, Affine::IDENTITY, &mut |canvas, slot| {
+            let content = fill(&slot.name, slot.rect);
+            canvas.slot(&slot.name, slot.color("ink").map(svg::ink_of), &content);
         });
         theme.live(role, size, values, &mut canvas, Affine::IDENTITY);
         let targets = theme
@@ -297,7 +297,7 @@ mod tests {
             .expect("drawn");
         assert_eq!(drawn.target("mute"), Some(Rect::new(70.0, 0.0, 80.0, 10.0)), "laid out at the size asked");
         assert_eq!(asked, [("peaks".to_owned(), Rect::new(2.0, 2.0, 8.0, 8.0))]);
-        assert!(drawn.svg.contains("fill=\"#010203\""), "no fill of its own: the default ink: {}", drawn.svg);
+        assert!(drawn.svg.contains("fill=\"#010203\""), "no ink of its own: the default ink: {}", drawn.svg);
         assert_eq!(pages.hit("zz.test", (80.0, 10.0), &Values::new(), kurbo::Point::new(75.0, 5.0)).as_deref(), Some("mute"));
     }
 

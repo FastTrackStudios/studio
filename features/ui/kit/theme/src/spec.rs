@@ -17,10 +17,11 @@
 //! - A **slot** is a node named `%name` in a page: a place the view fills
 //!   with what only the engine has (an audio item's `%peaks`, a MIDI
 //!   item's `%notes`, a lighting item's `%swatches`, a row's `%meter`).
-//!   The page decides where it is and how big; its colour is the slot
-//!   node's own fill, which is not painted but handed to the view as the
-//!   ink it draws the content in (`theme::pages`). A slot with no fill is
-//!   drawn in the page's default ink. The data is never the page's.
+//!   The page decides where it is and how big, and how it's drawn through
+//!   the slot's arguments (Frame's `arg:` on a `%` node, evaluated per
+//!   instance and never painted): `arg:ink` is the colour the view draws
+//!   the content in (`theme::pages`); a slot with no ink is drawn in the
+//!   page's default ink. The data is never the page's.
 //!
 //! Every page of the spec is drawn from a pack: a pack that lacks one
 //! draws FastTrackStudio's (`fts-theme`, the base layer), never code.

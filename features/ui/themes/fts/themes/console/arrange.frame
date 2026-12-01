@@ -41,7 +41,7 @@
       <Rectangle name="Body" w=160 h=67 radius=3 bind:w="w" bind:h="h" bind:fill="mix(item.color, #000000, 0.3)" />
       <Vector name="Fade in" w=10 h=67 geometry="M0,0 L10,0 L0,67 Z" bind:geometry="\"M0,0 L\" + fmt(item.fade_in, 2) + \",0 L0,\" + fmt(h, 2) + \" Z\"" bind:fill="alpha($item.fade, 0.38)" bind:visible="item.fade_in > 0" />
       <Vector name="Fade out" w=10 h=67 geometry="M0,0 L10,0 L10,67 Z" bind:geometry="\"M\" + fmt(w - item.fade_out, 2) + \",0 L\" + fmt(w, 2) + \",0 L\" + fmt(w, 2) + \",\" + fmt(h, 2) + \" Z\"" bind:fill="alpha($item.fade, 0.38)" bind:visible="item.fade_out > 0" />
-      <Rectangle name="%peaks" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" bind:fill="alpha(mix(mix(item.color, #000000, 0.3), #000000, 0.38), 0.85)" bind:visible="!item.offline && h > 16" />
+      <Rectangle name="%peaks" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" arg:ink="alpha(mix(mix(item.color, #000000, 0.3), #000000, 0.38), 0.85)" bind:visible="!item.offline && h > 16" />
       <Frame name="Offline" w=160 h=67 bind:w="w" bind:h="h" bind:visible="item.offline">
         <Text name="Says" y=28 w=160 h=12 size=10 text-align="center" bind:w="w" bind:y="h / 2 - 6" bind:fill="mix(item.color, #000000, 0.6)">Offline</Text>
       </Frame>
@@ -60,7 +60,7 @@
       <Rectangle name="Body" w=160 h=67 radius=3 bind:w="w" bind:h="h" bind:fill="mix(item.color, #000000, 0.3)" />
       <Vector name="Fade in" w=10 h=67 geometry="M0,0 L10,0 L0,67 Z" bind:geometry="\"M0,0 L\" + fmt(item.fade_in, 2) + \",0 L0,\" + fmt(h, 2) + \" Z\"" bind:fill="alpha($item.fade, 0.38)" bind:visible="item.fade_in > 0" />
       <Vector name="Fade out" w=10 h=67 geometry="M0,0 L10,0 L10,67 Z" bind:geometry="\"M\" + fmt(w - item.fade_out, 2) + \",0 L\" + fmt(w, 2) + \",0 L\" + fmt(w, 2) + \",\" + fmt(h, 2) + \" Z\"" bind:fill="alpha($item.fade, 0.38)" bind:visible="item.fade_out > 0" />
-      <Rectangle name="%notes" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" bind:fill="alpha(mix(mix(item.color, #000000, 0.3), #000000, 0.38), 0.9)" bind:visible="h > 16" />
+      <Rectangle name="%notes" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" arg:ink="alpha(mix(mix(item.color, #000000, 0.3), #000000, 0.38), 0.9)" bind:visible="h > 16" />
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)">Item</Text>
       <Rectangle name="Handle in" w=8 h=6 radius=2 bind:x="max(item.fade_in - 4, 0)" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)" bind:opacity="0.7" bind:visible="item.handles || item.fade_in > 0" />
       <Rectangle name="Handle out" w=8 h=6 radius=2 bind:x="w - max(item.fade_out - 4, 0) - 8" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)" bind:opacity="0.7" bind:visible="item.handles || item.fade_out > 0" />
@@ -74,7 +74,7 @@
   <Page name="item.lighting">
     <Frame name="Item" w=160 h=67 bind:w="w" bind:h="h" bind:opacity="item.muted ? 0.45 : 1" clip=true>
       <Rectangle name="Body" w=160 h=67 radius=3 bind:w="w" bind:h="h" bind:fill="mix(item.color, #000000, 0.3)" />
-      <Rectangle name="%swatches" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" bind:fill="#000000" bind:visible="h > 16" />
+      <Rectangle name="%swatches" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" arg:ink="#000000" bind:visible="h > 16" />
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" bind:fill="ink(mix(item.color, #000000, 0.3), $surface.deep, $text.bright)">Item</Text>
       <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : (item.other ? item.other_color : mix(mix(item.color, #000000, 0.3), #000000, 0.45))" />
       <Frame name="@start" w=6 h=67 bind:h="h" />
@@ -86,7 +86,7 @@
   <Page name="item.video">
     <Frame name="Item" w=160 h=67 bind:w="w" bind:h="h" bind:opacity="item.muted ? 0.45 : 1" clip=true>
       <Rectangle name="Body" w=160 h=67 radius=3 bind:w="w" bind:h="h" bind:fill="mix(item.color, #000000, 0.45)" />
-      <Rectangle name="%frames" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" bind:fill="#ffffff" bind:visible="h > 16" />
+      <Rectangle name="%frames" y=12 w=160 h=53 bind:y="item.labelled ? 12 : 2" bind:w="w" bind:h="max(h - (item.labelled ? 12 : 2) - 2, 0)" arg:ink="#ffffff" bind:visible="h > 16" />
       <Text name="Name" x=4 y=1 w=152 h=11 size=9 bind:w="max(w - 8, 0)" bind:text="item.name" bind:visible="item.labelled" fill="#fafafa">Item</Text>
       <Rectangle name="Edge" x=0.5 y=0.5 w=159 h=66 radius=3 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="item.selected ? $item.selected : (item.other ? item.other_color : #000000)" />
       <Frame name="@start" w=6 h=67 bind:h="h" />
@@ -115,7 +115,7 @@
   <Page name="lane.envelope">
     <Frame name="Lane" w=800 h=49 bind:w="w" bind:h="h">
       <Rectangle name="Ground" w=800 h=48 bind:w="w" bind:h="h - 1" bind:fill="$lane.ground" />
-      <Rectangle name="%curve" w=800 h=48 bind:w="w" bind:h="h - 1" bind:fill="alpha(lane.tint, 0.9)" />
+      <Rectangle name="%curve" w=800 h=48 bind:w="w" bind:h="h - 1" arg:ink="alpha(lane.tint, 0.9)" />
       <Rectangle name="Divider" y=48 w=800 h=1 bind:y="h - 1" bind:w="w" bind:fill="$arrange.divider" />
       <Frame name="@foot" y=46 w=800 h=5 bind:y="h - 3" bind:w="w" />
     </Frame>
@@ -130,7 +130,7 @@
       <Rectangle name="Ground" w=120 h=45 radius=2 bind:w="w" bind:h="h" bind:fill="$lane.ground" />
       <Rectangle name="Header" w=120 h=10 bind:w="w" bind:fill="darken(lane.tint, 0.55)" />
       <Text name="Name" x=3 y=1 w=114 h=9 size=7 bind:w="max(w - 6, 0)" bind:text="(automation.pooled ? \"∞ \" : \"\") + item.name" bind:fill="lane.tint">Item</Text>
-      <Rectangle name="%curve" y=10 w=120 h=35 bind:w="w" bind:h="max(h - 10, 0)" bind:fill="alpha(lane.tint, 0.95)" />
+      <Rectangle name="%curve" y=10 w=120 h=35 bind:w="w" bind:h="max(h - 10, 0)" arg:ink="alpha(lane.tint, 0.95)" />
       <Rectangle name="Edge" x=0.5 y=0.5 w=119 h=44 radius=2 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="lane.tint" />
     </Frame>
   </Page>

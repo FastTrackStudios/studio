@@ -8,21 +8,17 @@
 //! the theme's family.
 //!
 //! **Slots** (nodes named `%name`): the view's own content goes in at the
-//! slot's place in paint order, drawn in `currentColor`; the slot node's
-//! own fill, which Frame paints straight after, is not painted but taken
-//! as that colour (its *ink*). So a pack styles what only the engine can
-//! supply (peaks, notes, swatches) by filling its slot, and the view never
-//! decides a colour. A slot with no fill of its own is drawn in the ink
-//! the view passes as the default.
+//! slot's place in paint order, drawn in `currentColor`, which is written
+//! as the slot's `arg:ink` (Frame's slot arguments). So a pack styles what
+//! only the engine can supply (peaks, notes, swatches) by its slot's
+//! arguments, and the view never decides a colour. A slot with no ink is
+//! drawn in the ink the view passes as the default.
 
 use std::fmt::Write as _;
 
 use frame::theme::runtime::{Canvas, TextAlign, TextRun};
 use kurbo::{Affine, BezPath, Rect, Shape as _, Stroke};
 use peniko::{Brush, Color, Fill};
-
-/// Where a slot's ink goes until it's known.
-const INK: &str = "\u{1}ink";
 
 /// An SVG being written.
 pub(super) struct Svg<'a> {
@@ -37,27 +33,22 @@ pub(super) struct Svg<'a> {
     next_id: u32,
     /// How many groups each push opened (a pop closes them).
     open: Vec<u8>,
-    /// The slots still waiting for their node's fill: (index, its box).
-    waiting: Vec<(usize, Rect)>,
-    /// Each slot's name and ink, by index, the ink once seen.
-    inks: Vec<(String, Option<String>)>,
+    /// Each slot's name and ink.
+    inks: Vec<(String, String)>,
 }
 
 impl<'a> Svg<'a> {
     pub(super) fn new(key: &'a str, size: (f64, f64)) -> Self {
-        Self { key, size, out: String::with_capacity(1024), defs: String::new(), next_id: 0, open: Vec::new(), waiting: Vec::new(), inks: Vec::new() }
+        Self { key, size, out: String::with_capacity(1024), defs: String::new(), next_id: 0, open: Vec::new(), inks: Vec::new() }
     }
 
-    /// The view's content for a slot at `at`: written now, in paint order,
-    /// in the colour the slot's own fill gives it.
-    pub(super) fn slot(&mut self, name: &str, at: Rect, content: &str) {
-        let index = self.inks.len();
-        self.inks.push((name.to_owned(), None));
-        self.waiting.push((index, at));
-        // The ink goes straight into the content's paint (`currentColor`),
-        // so a renderer that doesn't carry `color` into an SVG still draws it.
-        let content = content.replace("currentColor", &format!("{INK}{index}\u{1}"));
-        let _ = write!(self.out, "<g>{content}</g>");
+    /// The view's content for slot `name`: written now, in paint order, in
+    /// `ink` (its `currentColor`; `None`: the default ink, written when the
+    /// picture is finished).
+    pub(super) fn slot(&mut self, name: &str, ink: Option<String>, content: &str) {
+        let ink = ink.unwrap_or_else(|| DEFAULT.to_owned());
+        let _ = write!(self.out, "<g>{}</g>", content.replace("currentColor", &ink));
+        self.inks.push((name.to_owned(), ink));
     }
 
     /// The finished `<svg>`, `width × height`, and each slot's ink by its
@@ -69,11 +60,8 @@ impl<'a> Svg<'a> {
             }
             true
         }) {}
-        let mut body = self.out;
-        for (index, (_, found)) in self.inks.iter().enumerate() {
-            body = body.replace(&format!("{INK}{index}\u{1}"), found.as_deref().unwrap_or(ink));
-        }
-        let inks = self.inks.into_iter().map(|(name, found)| (name, found.unwrap_or_else(|| ink.to_owned()))).collect();
+        let body = self.out.replace(DEFAULT, ink);
+        let inks = self.inks.into_iter().map(|(name, found)| (name, if found == DEFAULT { ink.to_owned() } else { found })).collect();
         let defs = if self.defs.is_empty() { String::new() } else { format!("<defs>{}</defs>", self.defs) };
         let svg = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" style=\"display:block\">{defs}{body}</svg>",
@@ -133,43 +121,16 @@ impl<'a> Svg<'a> {
             Brush::Image(_) => "none".to_owned(),
         }
     }
-
-    /// A fill that is a waiting slot's own node: its colour becomes the
-    /// slot's ink, and it is not painted.
-    fn takes_ink(&mut self, transform: Affine, brush: &Brush, shape: &BezPath) -> bool {
-        let Some(&(index, at)) = self.waiting.first() else { return false };
-        let bounds = transform.transform_rect_bbox(shape.bounding_box());
-        let near = |a: f64, b: f64| (a - b).abs() <= 0.75;
-        if !(near(bounds.x0, at.x0) && near(bounds.y0, at.y0) && near(bounds.x1, at.x1) && near(bounds.y1, at.y1)) {
-            return false;
-        }
-        self.waiting.remove(0);
-        let ink = match brush {
-            Brush::Solid(color) => css(*color),
-            Brush::Gradient(gradient) => gradient.stops.first().map_or_else(|| "currentColor".to_owned(), |stop| css(stop.color.to_alpha_color())),
-            Brush::Image(_) => return false,
-        };
-        if let Some(slot) = self.inks.get_mut(index) {
-            slot.1 = Some(ink);
-        }
-        true
-    }
 }
 
 impl Canvas for Svg<'_> {
     fn fill(&mut self, transform: Affine, rule: Fill, brush: &Brush, brush_transform: Option<Affine>, shape: &BezPath) {
-        if self.takes_ink(transform, brush, shape) {
-            return;
-        }
-        // Anything painted after a slot's place that isn't its node ends the wait.
-        self.waiting.clear();
         let paint = self.paint(brush, brush_transform);
         let rule = if matches!(rule, Fill::EvenOdd) { " fill-rule=\"evenodd\"" } else { "" };
         let _ = write!(self.out, "<path d=\"{}\" fill=\"{paint}\"{rule}{}/>", path(shape), at(transform));
     }
 
     fn stroke(&mut self, transform: Affine, style: &Stroke, brush: &Brush, shape: &BezPath) {
-        self.waiting.clear();
         let paint = self.paint(brush, None);
         let cap = match style.start_cap {
             kurbo::Cap::Butt => "",
@@ -228,7 +189,6 @@ impl Canvas for Svg<'_> {
     }
 
     fn text(&mut self, transform: Affine, run: &TextRun) -> bool {
-        self.waiting.clear();
         let (x, anchor) = match run.align {
             TextAlign::Left => (run.left, "start"),
             TextAlign::Center => (run.left + run.width / 2.0, "middle"),
@@ -293,6 +253,16 @@ fn path(shape: &BezPath) -> String {
     d
 }
 
+/// The default ink until the picture is finished (a character no paint
+/// or text holds).
+const DEFAULT: &str = "\u{1}ink\u{1}";
+
+/// A colour as SVG paint, from Frame's.
+pub(super) fn ink_of(c: frame::theme::runtime::Rgba) -> String {
+    let [r, g, b, a] = c.to_rgba8();
+    if a == 255 { format!("rgb({r},{g},{b})") } else { format!("rgba({r},{g},{b},{})", num(f64::from(a) / 255.0)) }
+}
+
 /// `transform` as an attribute, nothing for the identity.
 fn at(transform: Affine) -> String {
     if transform == Affine::IDENTITY { String::new() } else { format!(" transform=\"{}\"", matrix(transform)) }
@@ -343,25 +313,21 @@ mod tests {
     }
 
     #[test]
-    fn a_slots_own_fill_is_its_ink_and_is_not_painted() {
-        let mut svg = Svg::new("k", (100.0, 100.0));
-        let at = Rect::new(0.0, 0.0, 10.0, 4.0);
-        svg.slot("peaks", at, "<path d=\"M0 0\" fill=\"currentColor\"/>");
-        svg.fill(Affine::IDENTITY, Fill::NonZero, &Brush::Solid(Color::from_rgb8(255, 0, 0)), None, &at.to_path(0.1));
+    fn a_slots_ink_paints_its_content() {
+        let mut svg = Svg::new("k", (10.0, 4.0));
+        svg.slot("peaks", Some("rgb(255,0,0)".into()), "<path d=\"M0 0\" fill=\"currentColor\"/>");
         let (out, inks) = svg.finish(10.0, 4.0, "black");
         assert_eq!(inks, [("peaks".to_owned(), "rgb(255,0,0)".to_owned())]);
         assert!(out.contains("fill=\"rgb(255,0,0)\""), "{out}");
-        assert_eq!(out.matches("<path").count(), 1, "only the view's content: {out}");
     }
 
     #[test]
-    fn a_slot_with_no_fill_of_its_own_takes_the_default() {
-        let mut svg = Svg::new("k", (100.0, 100.0));
-        svg.slot("peaks", Rect::new(0.0, 0.0, 10.0, 4.0), "<rect fill=\"currentColor\"/>");
-        svg.fill(Affine::IDENTITY, Fill::NonZero, &Brush::Solid(Color::from_rgb8(1, 2, 3)), None, &Rect::new(0.0, 0.0, 3.0, 3.0).to_path(0.1));
-        let (out, _) = svg.finish(10.0, 4.0, "gold");
+    fn a_slot_with_no_ink_takes_the_default() {
+        let mut svg = Svg::new("k", (10.0, 4.0));
+        svg.slot("peaks", None, "<rect fill=\"currentColor\"/>");
+        let (out, inks) = svg.finish(10.0, 4.0, "gold");
         assert!(out.contains("fill=\"gold\""), "{out}");
-        assert!(out.contains("rgb(1,2,3)"), "the other fill is painted: {out}");
+        assert_eq!(inks, [("peaks".to_owned(), "gold".to_owned())]);
     }
 
     #[test]
