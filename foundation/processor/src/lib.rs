@@ -43,6 +43,7 @@
 extern crate alloc;
 
 mod events;
+pub mod sleep;
 mod rig;
 
 use alloc::boxed::Box;
@@ -406,6 +407,15 @@ pub trait Processor: Send {
 
     /// One block. Inputs are filled and outputs are empty.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>);
+
+    /// What it needs after the block it just ran ([`sleep`]): `Continue`
+    /// (the default) has it called every block; one that says it has
+    /// nothing to do may be left asleep until input, an event or a change
+    /// wakes it, its output silence meanwhile. Read on the real-time thread
+    /// after `process`.
+    fn status(&self) -> sleep::Status {
+        sleep::Status::Continue
+    }
 }
 
 #[cfg(test)]

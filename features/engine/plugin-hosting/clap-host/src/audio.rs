@@ -153,6 +153,8 @@ pub struct HostedProcessor {
     clap_notes: bool,
     /// Frames processed since it started: CLAP's steady time.
     steady: u64,
+    /// What the plug-in said of its last block, for its slot's sleep.
+    status: processor::sleep::Status,
     /// The latency it plays: its instance's, as activated.
     latency: u32,
     /// What the graph last compensated for it (`None`: run by hand, never
@@ -226,6 +228,7 @@ impl HostedProcessor {
             tail: making.tail,
             clap_notes: making.clap_notes,
             steady: 0,
+            status: processor::sleep::Status::Continue,
             granted: None,
             pending: None,
             back: making.back,
@@ -351,6 +354,11 @@ impl Processor for HostedProcessor {
         self.ports
     }
 
+    /// What the plug-in said of its last block (CLAP's process status).
+    fn status(&self) -> processor::sleep::Status {
+        self.status
+    }
+
     fn latency(&self) -> u32 {
         self.latency
     }
@@ -453,17 +461,31 @@ impl Processor for HostedProcessor {
             Some(self.steady),
             transport.as_ref(),
         );
-        if ran.is_err() {
+        let Ok(said) = ran else {
             self.link.failed.store(true, Ordering::Release);
+            self.status = processor::sleep::Status::Continue;
             return;
-        }
-        if let Some(tail) = self.tail {
-            let frames = match tail.get(&started.plugin_handle()) {
-                TailLength::Finite(frames) => Some(frames),
-                TailLength::Infinite => None,
-            };
+        };
+        let tail = self.tail.map(|tail| match tail.get(&started.plugin_handle()) {
+            TailLength::Finite(frames) => Some(frames),
+            TailLength::Infinite => None,
+        });
+        if let Some(frames) = tail {
             self.link.store_tail(frames);
         }
+        // CLAP's process status, for the slot's sleep. CONTINUE_IF_NOT_QUIET
+        // is taken as CONTINUE: a plug-in can't yet say its quiet is honest
+        // (old Studio's `com.fasttrackstudio.sleep/1`), and nice-plug says it
+        // of every block. A tail with no tail extension is CLAP's "infinite".
+        self.status = {
+            use clack_host::process::ProcessStatus as Clap;
+            use processor::sleep::{Status, Tail};
+            match said {
+                Clap::Continue | Clap::ContinueIfNotQuiet => Status::Continue,
+                Clap::Tail => Status::Tail(tail.flatten().map_or(Tail::Infinite, Tail::Finite)),
+                Clap::Sleep => Status::Sleep,
+            }
+        };
         self.steady += frames as u64;
 
         // The plug-in's main output into the graph's; a mono plug-in fills

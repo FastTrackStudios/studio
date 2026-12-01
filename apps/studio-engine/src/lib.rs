@@ -782,6 +782,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>) -> Result<Engine,
     let media_folder = Arc::new(Mutex::new(String::from(".")));
     let mixdown = Arc::new(mixdown::EngineMixdown {
         mix: Arc::clone(&mix),
+        slept: Arc::default(),
         project: Arc::new(Traced(session.clone())),
         session: session.clone(),
         media_folder: media_folder.clone(),
@@ -1241,6 +1242,10 @@ impl Mix {
             if run.block.params != node.made.params {
                 if let Some(latency) = (node.parameters)(&run.block.params) {
                     node.latency = latency;
+                }
+                // New values wake an effect asleep.
+                if let Some(controller) = &node.controller {
+                    controller.touch();
                 }
                 node.made.params.clone_from(&run.block.params);
             }
@@ -3068,6 +3073,19 @@ impl Engine {
 
     /// What every effect slot in the graph is: playing (its processor's
     /// name and latency) or unavailable (and why), in slot order.
+    /// How many blocks this engine's effects have slept through, all told
+    /// (`effect_slot`'s sleep).
+    pub fn effects_slept(&self) -> u64 {
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.effects.values().filter_map(|node| node.controller.as_ref()).map(EffectSlotController::slept).sum()
+    }
+
+    /// How many blocks effects slept through in this engine's renders and
+    /// listens, all told (old Studio's `offline_stats.slept`).
+    pub fn rendered_asleep(&self) -> u64 {
+        self.mixdown.slept.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub fn effects(&self) -> Vec<EffectReport> {
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.effects
