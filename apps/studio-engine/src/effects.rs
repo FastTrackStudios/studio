@@ -27,6 +27,7 @@
 //! | `fts:amp-sim` | `amp-sim-engine`; the slot's state is its rig (`amp_sim::Rig` as JSON: an amp capture and maybe a cabinet IR) | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
 //! | `fts:sampler` | `sampler-engine`; the slot's state is the instrument's `library.styx` path | MIDI |
+//! | `fts:guide` | `guide-instrument`: the guide's click, count and cue notes; the slot's state is an FTS-GUIDE sample folder, or none for old Studio's synthesized kit | MIDI |
 //! | `fts:signal` | `signal-engine`; the slot's state is the chain (a signal preset, as JSON); its parameters numbered as the Signal plug-in's (gains, bypass, macros, then every block's) | sound and MIDI |
 //! | `fts:gain`, `fts:drive` | that one signal block, run by `signal-engine` | sound |
 //!
@@ -185,7 +186,7 @@ pub fn takes(slot: &Slot, hosting: Option<&Hosting>) -> Takes {
     let Ok(id) = PluginId::parse(&slot.effect.0) else { return Takes::Audio };
     if id.format == Format::BuiltIn {
         match id.id.as_str() {
-            "synth" | "sampler" => return Takes::Midi,
+            "synth" | "sampler" | "guide" => return Takes::Midi,
             "signal" => return Takes::AudioAndMidi,
             name if ENGINES.contains(&name) || BLOCKS.contains(&name) => return Takes::Audio,
             // Another built-in: the host's to describe, if one runs.
@@ -347,6 +348,20 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
             let oscillator = synth_dsp::NativeOscillator::new(making.rate.hz());
             controller.play(Box::new(oscillator)).map_err(|_| failed("its generator wasn't taken".into()))?;
             made!((controller, processor), collect)
+        }
+        // No folder: old Studio's synthesized kit, what its references played.
+        "guide" => {
+            let kit = match slot.state.as_deref() {
+                Some(folder) => guide_instrument::Kit::from_folder(Path::new(folder), making.rate.hz()),
+                None => guide_instrument::Kit::synthesized(making.rate.hz()),
+            };
+            Ok(Made {
+                processor: Box::new(guide_instrument::GuideInstrument::new(kit)),
+                parameters: Box::new(|_: &[ParamValue]| None),
+                most_latency: 0,
+                collect: Box::new(|| {}),
+                instance: None,
+            })
         }
         "sampler" => {
             let spec = slot.state.as_deref().ok_or_else(|| failed("its state names no instrument".into()))?;

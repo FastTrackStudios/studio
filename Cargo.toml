@@ -129,6 +129,7 @@ graph-engine = { path = "features/engine/graph/graph-engine" }
 graph-fake = { path = "features/engine/graph/graph-fake" }
 group = { path = "features/project/groups/group" }
 guide = { path = "features/items/midi/guide" }
+guide-instrument = { path = "features/items/midi/guide-instrument" }
 history = { path = "features/project/history/history" }
 history-conformance = { path = "features/project/history/history-conformance" }
 history-fake = { path = "features/project/history/history-fake" }

@@ -15,7 +15,7 @@
    3 amp-sim-engine
    5 analysis
    0 analysis-dsp
-  43 audio
+  44 audio
    3 audio-controls
   11 audio-device
    2 audio-device-conformance
@@ -39,7 +39,7 @@
   17 color-palette
   26 comp
    3 comp-engine
-  84 comping
+  85 comping
    4 comping-dsp
    4 components
    4 control-surface
@@ -101,12 +101,13 @@
    0 graph-fake
   24 group
    0 guide
+   3 guide-instrument
    7 history
    2 history-conformance
    0 history-fake
    4 hits-dsp
    1 interchange
-  82 item
+  83 item
    3 job-board
    9 jobs
    2 jobs-conformance
@@ -154,13 +155,13 @@
    4 mic-modeling-dsp
    3 mic-modeling-engine
    0 mic-modeling-view
-  17 midi
-   6 midi-conventions
+  18 midi
+   7 midi-conventions
    6 midi-device
    1 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-  12 midi-item
+  13 midi-item
    3 midi-item-document
    3 midi-item-player
   25 mix-snapshot
@@ -199,8 +200,8 @@
    4 preset-browser
    3 preset-library
    1 pro-tools
- 129 processor
-  31 processor-conformance
+ 130 processor
+  32 processor-conformance
    1 progress-view
    2 progress-view-model
   23 project
@@ -285,19 +286,19 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  87 tempo-map
+  88 tempo-map
    2 test-plugins
   14 theme
- 141 time
+ 142 time
    2 time-conformance
-  83 timebase
+  84 timebase
    0 timecode
   17 timeline
    1 timeline-editing
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  99 track
+ 100 track
    2 track-conformance
    3 track-fader
    4 track-template

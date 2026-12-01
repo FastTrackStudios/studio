@@ -10,6 +10,7 @@ description = "Builds the engine: names every implementation, wires each to what
 kind = "assembly"
 
 [dependencies]
+guide-instrument.workspace = true
 # Contracts: what the apps are handed.
 time.workspace = true
 processor.workspace = true
