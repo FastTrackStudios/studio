@@ -107,9 +107,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("imported {file}: {} actions, one undo step", answer["actions"]);
             Ok(())
         }
-        ["open", file] => {
+        ["open", file] | ["open", file, "--prepare"] | ["open", "--prepare", file] => {
             let path = std::fs::canonicalize(file).map_err(|why| format!("{file}: {why}"))?;
-            let answer = post("/open", &json!({ "path": path }))?;
+            let prepare = args.iter().any(|arg| arg == "--prepare");
+            let answer = post("/open", &json!({ "path": path, "prepare": prepare }))?;
+            if prepare {
+                let prepared = &answer["prepared"];
+                println!("prepared with the golden template: {} actions, one undo step", prepared["actions"]);
+                for note in prepared["notes"].as_array().into_iter().flatten() {
+                    println!("  {}", note.as_str().unwrap_or_default());
+                }
+            }
             if let Some(how) = answer["session"].as_str() {
                 let said = match how {
                     "history" => "its history".to_string(),
@@ -175,6 +183,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("rendered {seconds} s to {out} in {:.1} ms ({:.0}× real time)", micros / 1_000.0, seconds * 1e6 / micros.max(1.0));
             Ok(())
         }
-        _ => Err("usage: engine [serve] | play | stop | seek <seconds> | status | stats | new <folder> | open <folder|song.rpp|song.json> | save | import <file.session> | render [--seconds <n>] --out <file.wav> | do <action> [field=value…] | actions".into()),
+        _ => Err("usage: engine [serve] | play | stop | seek <seconds> | status | stats | new <folder> | open <folder|song.rpp|song.json> [--prepare] | save | import <file.session> | render [--seconds <n>] --out <file.wav> | do <action> [field=value…] | actions".into()),
     }
 }

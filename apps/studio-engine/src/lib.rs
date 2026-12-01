@@ -32,6 +32,7 @@ use std::{
 
 mod effects;
 mod mixdown;
+mod prepare;
 
 pub use effects::{EffectStatus, Hosting, Unmade};
 
@@ -232,6 +233,9 @@ pub struct Engine {
     dmx: dmx_outlet::Target,
     lights: dmx_outlet::Source,
     _forwarding: dmx_outlet::Forwarding,
+    /// Old Studio's golden template, read at start: what [`Engine::prepare`]
+    /// prepares a project with.
+    golden: golden_template::Golden,
 }
 
 /// The setlist store and the performer, as made by [`Engine::open_setlists`].
@@ -445,6 +449,17 @@ pub enum OpenError {
     Refused(#[from] ProjectError),
 }
 
+/// Why preparing failed: the template's rule, or the project refusing a step.
+#[derive(Debug, thiserror::Error)]
+pub enum PrepareFailed {
+    #[error(transparent)]
+    Template(#[from] golden_template::PrepareError),
+    #[error(transparent)]
+    Refused(#[from] ProjectError),
+}
+
+pub use prepare::PrepareReport;
+
 /// Build the engine and open its output, with no plug-in host: every hosted
 /// effect is unavailable (its sound passes through).
 pub fn start(config: Config) -> Result<Engine, DeviceError> {
@@ -544,6 +559,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         dmx,
         lights,
         _forwarding: forwarding,
+        golden: golden_template::golden(),
     })
 }
 
@@ -1173,6 +1189,22 @@ impl Engine {
         Ok(Open::Imported(not_carried))
     }
 
+    /// Prepare the project open now with the golden template, as old Studio
+    /// did on opening a song (`engine_core::prepare`, organize on): its
+    /// tracks filed into the template's folders and buses, their chains,
+    /// the kit's and vocals' returns, the levels it finds by listening; as
+    /// one step, so one undo takes it back. A project prepared already
+    /// takes no step. The guide and the chart aren't part of it.
+    pub fn prepare(&self) -> Result<PrepareReport, PrepareFailed> {
+        let state = self.project.state();
+        let prepared = prepare::actions(&state, &self.golden, &self.media)?;
+        let actions = prepared.actions.len();
+        if actions > 0 {
+            self.project.execute_all(prepared.actions)?;
+        }
+        Ok(PrepareReport { actions, notes: prepared.notes })
+    }
+
     /// Make a new, empty session in `folder` and open it. Refused if the
     /// folder holds a session already.
     pub fn new_session(&self, folder: &Path) -> Result<SessionOpened, OpenError> {
@@ -1417,6 +1449,15 @@ impl From<OpenError> for EngineError {
     fn from(why: OpenError) -> EngineError {
         match why {
             OpenError::Refused(refused) => EngineError::Project(refused),
+            other => EngineError::Project(ProjectError::Project(ProjectRefusal::Unreadable { why: other.to_string() })),
+        }
+    }
+}
+
+impl From<PrepareFailed> for EngineError {
+    fn from(why: PrepareFailed) -> EngineError {
+        match why {
+            PrepareFailed::Refused(refused) => EngineError::Project(refused),
             other => EngineError::Project(ProjectError::Project(ProjectRefusal::Unreadable { why: other.to_string() })),
         }
     }

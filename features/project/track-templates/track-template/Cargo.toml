@@ -16,10 +16,10 @@ routing.workspace = true
 fx-chain.workspace = true
 effect-chains.workspace = true
 signal.workspace = true
+item.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-item.workspace = true
