@@ -8,7 +8,7 @@
 //!   icon and bus, and what preparing does past filing ([`file::Mix`]:
 //!   chains, the kit's and vocals' returns, gates, levels found by
 //!   listening). [`golden`] reads it, [`text::to_text`] writes it back.
-//! - [`Golden::template`] is it as a [`TrackTemplate`].
+//! - [`Golden::template`] is it as a `track_template::TrackTemplate`.
 //! - [`effects`] maps old Studio's plug-ins and their parameters (by name
 //!   and value text) onto the rewrite's effect ids and parameter indexes;
 //!   what can't be mapped is marked unavailable, with why, never dropped.
@@ -26,7 +26,6 @@ pub mod text;
 pub use file::Golden;
 pub use prepare::{Heard, ItemAudio, PrepareError, Prepared, prepare};
 pub use template::TemplateProblem;
-pub use track_template::TrackTemplate;
 
 /// The file as shipped.
 pub const GOLDEN_STYX: &str = include_str!("../golden.styx");
