@@ -1124,7 +1124,13 @@ impl ProjectState {
         }
         actions.extend(self.patch.groups().iter().map(|group| PatchAction::AddFixtureGroup { group: group.clone() }.into()));
         actions.extend(self.patch.focus_points().iter().map(|point| PatchAction::SetFocusPoint { point: point.clone() }.into()));
+        if !self.patch.bindings().is_empty() {
+            actions.push(PatchAction::SetBindings { bindings: self.patch.bindings().clone() }.into());
+        }
         let show = &self.show;
+        if !show.library.is_empty() {
+            actions.push(ShowAction::SetLibrary { library: show.library.clone() }.into());
+        }
         if !show.name.is_empty() {
             actions.push(ShowAction::RenameShow { name: show.name.clone() }.into());
         }
@@ -1149,6 +1155,12 @@ impl ProjectState {
         let mut actions: Vec<ProjectAction> = self.extras_clearing_actions();
         actions.extend(self.snapshots.all().map(|(id, _)| SnapshotAction::DeleteSnapshot { id }.into()));
         actions.extend(self.show.lists.iter().map(|list| ShowAction::RemoveList { list: list.id }.into()));
+        if !self.show.library.is_empty() {
+            actions.push(ShowAction::SetLibrary { library: show::Library::default() }.into());
+        }
+        if !self.patch.bindings().is_empty() {
+            actions.push(PatchAction::SetBindings { bindings: patch::Bindings::default() }.into());
+        }
         for (empty, action) in [
             (self.show.name.is_empty(), ShowAction::RenameShow { name: String::new() }),
             (self.show.profile.is_empty(), ShowAction::SetProfile { profile: String::new() }),

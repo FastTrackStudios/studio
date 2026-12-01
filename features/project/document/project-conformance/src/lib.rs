@@ -562,6 +562,11 @@ pub fn the_shows_library_and_the_patchs_bindings_are_stored_and_undone<P: Projec
     fewer.effects.clear();
     project.execute(show::ShowAction::SetLibrary { library: fewer.clone() }.into()).expect("a smaller library");
     assert_eq!(project.state().show.library, fewer, "an entry taken out is gone");
+    // Opened again from its building actions, and emptied by its clearing ones.
+    let state = project.state();
+    assert_eq!(ProjectState::default().apply_all(&state.building_actions()), Ok(state.clone()), "built again whole");
+    let cleared = state.apply_all(&state.clearing_actions()).expect("it clears");
+    assert!(cleared.show.library.is_empty() && cleared.patch.bindings().is_empty(), "cleared");
     let undo = || project.execute(ProjectAction::History(HistoryAction::Undo));
     assert_eq!((undo(), undo(), undo()), (Ok(()), Ok(()), Ok(())));
     assert_eq!(project.state(), before, "each undone");
