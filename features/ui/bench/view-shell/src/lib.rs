@@ -136,6 +136,8 @@ pub struct Host {
     pub presents: bool,
     /// Where the arrangement's waveforms come from, if anywhere.
     pub peaks: Option<media::PeakStoreRef>,
+    /// Whether each item's media is here, if anyone says.
+    pub media: Option<media::MediaStoreRef>,
 }
 
 impl Host {
@@ -148,7 +150,14 @@ impl Host {
             bench: Rc::new(RefCell::new(None)),
             presents: false,
             peaks: None,
+            media: None,
         }
+    }
+
+    /// The same host, the arrangement drawing an item whose media `media`
+    /// says is offline as offline.
+    pub fn with_media(self, media: media::MediaStoreRef) -> Host {
+        Host { media: Some(media), ..self }
     }
 
     /// The same host, the arrangement drawing waveforms from `peaks`.
@@ -365,6 +374,7 @@ pub fn Shell() -> Element {
         use_context_provider(|| timeline_view::Waves {
             store,
             version: bench.peaks.into(),
+            media: host.media.clone(),
         });
     }
     Renders::count(&bench.renders.root);

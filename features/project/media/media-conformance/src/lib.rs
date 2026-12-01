@@ -190,6 +190,16 @@ pub fn reading_gives_the_files_own_frames<S: MediaStore>(new: impl Fn(u32) -> S)
     assert!(matches!(store.read(MediaId(folder.path("none.wav"))), Err(MediaError::NotFound { .. })));
 }
 
+/// A file that's here is here, one that isn't is offline (and isn't loaded).
+pub fn a_missing_file_is_offline<S: MediaStore>(new: impl Fn(u32) -> S) {
+    let folder = Folder::new();
+    write(&folder.path("here.wav"), 48_000, 32, true, &[ramp(10, 0.5)]);
+    let store = new(48_000);
+    assert_eq!(store.availability(MediaId(folder.path("here.wav"))), media::Availability::Here);
+    assert_eq!(store.availability(MediaId(folder.path("gone.wav"))), media::Availability::Offline);
+    assert!(matches!(store.load(MediaId(folder.path("gone.wav"))), Err(MediaError::NotFound { .. })));
+}
+
 /// A peak store's media: a file whose frames are a growing sine on the
 /// left and a quarter on the right, 3 s at 48 kHz.
 fn peak_media() -> (MediaStoreRef, Vec<Vec<f32>>) {
@@ -269,6 +279,11 @@ macro_rules! suite {
             #[test]
             fn a_float_wav_at_the_engine_rate_loads_sample_for_sample() {
                 $crate::a_float_wav_at_the_engine_rate_loads_sample_for_sample($new);
+            }
+
+            #[test]
+            fn a_missing_file_is_offline() {
+                $crate::a_missing_file_is_offline($new);
             }
 
             #[test]

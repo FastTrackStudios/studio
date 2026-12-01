@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use media::{Decoded, Frames, MediaError, MediaId, MediaInfo, Shape, Window};
+use media::{Availability, Decoded, Frames, MediaError, MediaId, MediaInfo, Shape, Window};
 use rubato::{FftFixedIn, Resampler};
 use time::SampleRate;
 
@@ -92,10 +92,11 @@ impl media::MediaStore for FileStore {
         if let Some(decoded) = self.audio(id.clone()) {
             return Ok(decoded.info);
         }
-        let path = self.path(&id);
-        if !path.is_file() {
-            return Err(MediaError::NotFound { id });
-        }
+        let path = match self.availability(id.clone()) {
+            Availability::Here => self.path(&id),
+            Availability::Proxy { path } => self.path(&MediaId(path)),
+            Availability::Offline => return Err(MediaError::NotFound { id }),
+        };
         let unreadable = |why: String| MediaError::Unreadable { id: id.clone(), why };
         let (source_rate, channels) = read(&path).map_err(unreadable)?;
         let channels = if source_rate == self.rate {
@@ -144,6 +145,16 @@ impl media::MediaStore for FileStore {
 
     fn underruns(&self) -> u64 {
         self.reader.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or(0, stream::Reader::underruns)
+    }
+
+    fn availability(&self, id: MediaId) -> Availability {
+        if self.path(&id).is_file() {
+            return Availability::Here;
+        }
+        match media_streaming::proxy_path(&id.0) {
+            Some(proxy) if self.path(&MediaId(proxy.clone())).is_file() => Availability::Proxy { path: proxy },
+            _ => Availability::Offline,
+        }
     }
 
     fn read(&self, id: MediaId) -> Result<Box<dyn Frames>, MediaError> {

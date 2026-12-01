@@ -9473,6 +9473,7 @@ dependencies = [
  "hound",
  "media",
  "media-conformance",
+ "media-streaming",
  "rubato",
  "symphonia",
  "tempfile",

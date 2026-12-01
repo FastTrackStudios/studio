@@ -44,6 +44,8 @@ use timeline_view_model::{
 pub struct Waves {
     pub store: media::PeakStoreRef,
     pub version: ReadSignal<u64>,
+    /// Whether each item's media is here: an offline item is drawn so.
+    pub media: Option<media::MediaStoreRef>,
 }
 
 /// How often the arrangement's parts rendered, counted by the parts
@@ -951,12 +953,31 @@ pub fn Waveform(amps: Vec<f32>, width: f32, top: f32, height: f32, colour: Strin
 #[component]
 fn ItemWaveform(media: media::MediaId, offset: f64, length: f64, rate: f64, points: usize, top: f32, height: f32, colour: String) -> Element {
     let waves: Option<Waves> = try_use_context();
+    let asking = waves.clone();
+    let offline = use_memo(use_reactive!(|media| {
+        let store = asking.as_ref()?.media.clone()?;
+        Some(media::MediaStore::availability(&*store, media) == media::Availability::Offline)
+    }));
     let wave = use_memo(use_reactive!(|media, offset, length, rate, points| {
         let waves = waves.clone()?;
         let _ = waves.version.read();
         let peaks = media::PeakStore::peaks(&*waves.store, media)?;
         Some(Rc::new(timeline_view_model::waveform::waveform(&peaks, offset, length, rate, points)))
     }));
+    if offline() == Some(true) {
+        // Its file isn't here (nor its proxy): silent until relinked.
+        return rsx! {
+            div {
+                "data-offline": "{media.0}",
+                style: "position:absolute; left:0; right:0; top:{top}px; height:{height}px; \
+                        display:flex; align-items:center; justify-content:center; \
+                        font-size:10px; font-style:italic; color:{colour}; \
+                        border-top:1px dashed {colour}; border-bottom:1px dashed {colour}; \
+                        font-family:Fira Sans, DejaVu Sans, sans-serif;",
+                "Offline"
+            }
+        };
+    }
     rsx! {
         div {
             "data-waveform": "{points}",

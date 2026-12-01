@@ -115,3 +115,27 @@ fn peaks_arriving_draw_that_items_waveform_once() {
     });
     assert_eq!(rendered, [("waveform", 1)], "only the waveform, once");
 }
+
+#[test]
+fn an_item_whose_media_is_offline_is_drawn_offline_until_relinked() {
+    let held = Arc::new(Mutex::new(Some(Arc::new(peaks()))));
+    let peaks_store = {
+        let fake = FakePeakStore::new();
+        let held = held.clone();
+        fake.on_peaks(move |_| held.lock().unwrap().clone());
+        fake.on_version(|| 1);
+        Arc::new(fake)
+    };
+    let media = media::FakeMediaStore::new();
+    media.on_availability(|id| if id.0 == "media/Guitar DI.wav" { media::Availability::Offline } else { media::Availability::Here });
+    let mut view = Mounted::with_media(View::Arrangement, view_fixtures::one_track(), SIZE, peaks_store, Arc::new(media));
+    assert!(view.find("data-offline", "media/Guitar DI.wav").is_some(), "drawn offline");
+    assert!(waveform_box(&view).is_none(), "with no waveform");
+    // Relinked (as `audio_item.relink` leaves it): the item plays found media.
+    let item = view.project().items.get(item::ItemId(1)).cloned().unwrap();
+    let mut audio = audio_item::AudioItem::from_data(&item.data).unwrap();
+    audio.source = "Found/Guitar DI.wav".into();
+    view.run(Edit::Project(item::ItemAction::SetItemData { id: item.id, data: audio.to_data() }.into())).unwrap();
+    assert!(view.find("data-offline", "media/Guitar DI.wav").is_none());
+    assert!(waveform_box(&view).is_some(), "its waveform back");
+}

@@ -147,7 +147,7 @@
   25 media
    2 media-conformance
    3 media-store
-   7 media-streaming
+   8 media-streaming
    2 media-streaming-conformance
    0 media-streaming-fake
    3 metronome

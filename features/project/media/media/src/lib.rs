@@ -140,6 +140,25 @@ pub trait MediaStore {
     /// it. Slow; never on the audio thread.
     #[traced(skip)]
     fn read(&self, id: MediaId) -> Result<alloc::boxed::Box<dyn Frames>, MediaError>;
+
+    /// Whether `id` is here to play: its file, only its proxy (played in
+    /// its place, as old Studio did for a song whose originals hadn't
+    /// arrived), or neither: offline. Quick (it looks, it doesn't read);
+    /// on the control side.
+    fn availability(&self, id: MediaId) -> Availability;
+}
+
+/// Whether a piece of media is here to play.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "media", rename_all = "snake_case")]
+pub enum Availability {
+    /// Its file is here.
+    Here,
+    /// Its file isn't, its proxy (`path`) is: that plays instead.
+    Proxy { path: String },
+    /// Neither: its items are silent, and drawn as offline, until it's
+    /// found again (relinked).
+    Offline,
 }
 
 /// Where an item's waveform comes from: each media file's peaks, built

@@ -1272,6 +1272,7 @@ actions! {
         SetSource "set_source" Changes,
         SetItemGain "set_item_gain" Changes,
         SetChannelMode "set_channel_mode" Changes,
+        Relink "relink" Changes,
     }
     Session("session", session::SessionAction, session::SessionAction) {
         Join "join" Changes,

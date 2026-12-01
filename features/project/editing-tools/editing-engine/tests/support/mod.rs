@@ -51,6 +51,10 @@ impl MediaStore for Memory {
         0
     }
 
+    fn availability(&self, id: MediaId) -> media::Availability {
+        if self.held.lock().unwrap().contains_key(&id) { media::Availability::Here } else { media::Availability::Offline }
+    }
+
     fn read(&self, id: MediaId) -> Result<Box<dyn media::Frames>, MediaError> {
         let decoded = self.audio(id.clone()).ok_or(MediaError::NotFound { id })?;
         let channels = (0..decoded.channel_count()).map(|n| decoded.channel(n).to_vec()).collect();
