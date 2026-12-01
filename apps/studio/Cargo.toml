@@ -86,3 +86,6 @@ carrier-fake.workspace = true
 mixer.workspace = true
 # The regions the progress test plays through.
 marker.workspace = true
+# A take recorded in one studio, seen in the other (tests/recording_together.rs).
+recording.workspace = true
+audio-device.workspace = true
