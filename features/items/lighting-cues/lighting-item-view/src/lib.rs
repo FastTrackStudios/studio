@@ -1,0 +1,166 @@
+//! The cue editor: a lighting item's clips (what each plays, on which
+//! lane, when, at what level) and the show's cues, and a button for each
+//! thing a person changes while the show plays: a clip's level, its fades,
+//! its speed (a chase's rate), the colour of the cue it plays, and a cue
+//! placed on the timeline at the playhead. Every button asks for a
+//! contract action ([`model::Change`]: `lighting_item`'s or the show's);
+//! the window does it, and the stage shows it from the next DMX frame.
+//!
+//! Picking a clip is the editor's own (the clip playing is picked until
+//! another is pressed).
+
+pub mod model;
+
+use dioxus::prelude::*;
+use lighting_item::ClipId;
+use model::{Change, ClipRow, Editor, FADE_STEP, LEVEL_STEP, SWATCHES};
+
+/// What the editor names, for scripts (`showcase_kit::point`).
+pub const POINTING: &[(&str, &str)] = &[
+    ("the cue editor", "[data-cue-editor]"),
+    ("the clip {name} in the cue editor", "[data-cue-editor] [data-clip-row={name}]"),
+    ("the {control} button of the cue editor", "[data-cue-editor] [data-cue-control={control}]"),
+    ("the {name} swatch", "[data-cue-editor] [data-swatch={name}]"),
+    ("the cue {name} to place", "[data-cue-editor] [data-cue-chip={name}]"),
+];
+
+/// The colours the editor is drawn in (the window gives its theme's).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditorLook {
+    pub ground: String,
+    pub ink: String,
+    pub faint: String,
+    pub rule: String,
+    pub accent: String,
+}
+
+impl Default for EditorLook {
+    fn default() -> Self {
+        EditorLook { ground: "#16181c".into(), ink: "#e8e6e1".into(), faint: "#6b6f78".into(), rule: "#3a3e46".into(), accent: "#4aa3ff".into() }
+    }
+}
+
+/// The cue editor on `editor` (None: no lighting item to edit, said so).
+#[component]
+pub fn CueEditor(editor: Option<Editor>, #[props(default)] look: EditorLook, execute: Callback<Change, Result<(), String>>) -> Element {
+    let mut picked = use_signal(|| None::<ClipId>);
+    let mut refused = use_signal(|| None::<String>);
+    let Some(editor) = editor else {
+        return rsx! {
+            div {
+                "data-cue-editor": "none",
+                style: "padding:12px; color:{look.faint}; background:{look.ground}; height:100%; box-sizing:border-box; font-size:12px;",
+                "No lighting item: put one on a lighting track to edit its cues here."
+            }
+        };
+    };
+    let mut run = move |change: Option<Change>| {
+        let Some(change) = change else { return };
+        match execute.call(change) {
+            Ok(()) => refused.set(None),
+            Err(why) => refused.set(Some(why)),
+        }
+    };
+    let chosen: Option<ClipRow> = picked()
+        .and_then(|id| editor.clips.iter().find(|c| c.id == id))
+        .or_else(|| editor.clips.iter().find(|c| c.playing))
+        .or_else(|| editor.clips.first())
+        .cloned();
+    let button = format!("display:inline-block; padding:2px 8px; margin:0 4px 4px 0; border:1px solid {}; border-radius:3px; cursor:pointer; font-size:12px;", look.rule);
+    let rows = editor.clips.iter().map(|row| {
+        let id = row.id;
+        let on = chosen.as_ref().is_some_and(|c| c.id == id);
+        let edge = if on { look.accent.clone() } else { "transparent".to_owned() };
+        let dot = row.colour.clone().unwrap_or_else(|| "#8a8f98".to_owned());
+        let level = (row.intensity * 100.0).round();
+        let playing = if row.playing { "▸ " } else { "" };
+        rsx! {
+            div {
+                key: "{id.0}",
+                "data-clip-row": "{row.name}",
+                "data-picked": "{on}",
+                "data-playing": "{row.playing}",
+                style: "display:flex; flex-direction:row; align-items:center; padding:3px 6px; border:1px solid {edge}; border-radius:3px; cursor:pointer; font-size:12px;",
+                onclick: move |_| picked.set(Some(id)),
+                div { style: "width:10px; height:10px; border-radius:2px; background:{dot}; margin-right:6px;" }
+                div { style: "flex:1; white-space:nowrap; overflow:hidden;", "{playing}{row.name}" }
+                div { style: "color:{look.faint}; margin-left:6px;", "{row.lane_name} · {row.start:.0}–{row.start + row.length:.0} · {level}%" }
+            }
+        }
+    });
+    let controls = chosen.clone().map(|row| {
+        let (r, e) = (row.clone(), editor.clone());
+        let step = |name: &'static str, change: Change| {
+            rsx! { div { "data-cue-control": "{name}", style: "{button}", onclick: move |_| run(Some(change.clone())), "{name}" } }
+        };
+        let level = (row.intensity * 100.0).round();
+        rsx! {
+            div {
+                "data-cue-controls": "",
+                style: "padding:6px 0; border-top:1px solid {look.rule}; margin-top:6px;",
+                div { style: "font-size:12px; color:{look.faint}; margin-bottom:4px;", "{row.name} on {row.lane_name}" }
+                div {
+                    span { style: "font-size:12px; margin-right:6px;", "Level {level}%" }
+                    {step("level down", model::level(&e, &r, -LEVEL_STEP))}
+                    {step("level up", model::level(&e, &r, LEVEL_STEP))}
+                }
+                div {
+                    span { style: "font-size:12px; margin-right:6px;", "Fades {row.fade_in:.1} / {row.fade_out:.1} beats" }
+                    {step("fade in longer", model::fades(&e, &r, FADE_STEP, 0.0))}
+                    {step("fade in shorter", model::fades(&e, &r, -FADE_STEP, 0.0))}
+                    {step("fade out longer", model::fades(&e, &r, 0.0, FADE_STEP))}
+                    {step("fade out shorter", model::fades(&e, &r, 0.0, -FADE_STEP))}
+                }
+                div {
+                    span { style: "font-size:12px; margin-right:6px;", "Speed ×{row.speed:.2}" }
+                    {step("slower", model::speed(&e, &r, 0.5))}
+                    {step("faster", model::speed(&e, &r, 2.0))}
+                }
+                if row.cue.is_some() {
+                    div { style: "margin-top:4px;",
+                        for swatch in SWATCHES.iter() {
+                            {
+                                let change = model::colour(&e, &r, swatch);
+                                rsx! {
+                                    div {
+                                        key: "{swatch.name}",
+                                        "data-swatch": "{swatch.name}",
+                                        title: "{swatch.name}",
+                                        style: "display:inline-block; width:22px; height:22px; margin:0 4px 4px 0; border-radius:3px; background:{swatch.css}; border:1px solid {look.rule}; cursor:pointer;",
+                                        onclick: move |_| run(change.clone()),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    let chips = editor.cues.iter().map(|chip| {
+        let change = model::place(&editor, chip);
+        let colour = chip.colour.clone().unwrap_or_else(|| "#8a8f98".to_owned());
+        rsx! {
+            div {
+                key: "{chip.list.0}-{chip.cue.0}",
+                "data-cue-chip": "{chip.name}",
+                style: "{button} border-left:6px solid {colour};",
+                onclick: move |_| run(change.clone()),
+                "{chip.name}"
+            }
+        }
+    });
+    let refusal = refused().map(|why| rsx! { div { "data-cue-refusal": "", style: "color:#ff6b5e; font-size:12px; padding-top:4px;", "{why}" } });
+    rsx! {
+        div {
+            "data-cue-editor": "",
+            style: "height:100%; overflow-y:auto; padding:8px; box-sizing:border-box; background:{look.ground}; color:{look.ink}; font-family:Fira Sans, DejaVu Sans, sans-serif;",
+            div { style: "font-weight:700; font-size:13px; margin-bottom:6px;", "Cues on the timeline" }
+            {rows}
+            {controls}
+            div { style: "border-top:1px solid {look.rule}; margin-top:6px; padding-top:6px; font-size:12px; color:{look.faint};", "Place a cue at the playhead" }
+            div { style: "padding-top:4px;", {chips} }
+            {refusal}
+        }
+    }
+}

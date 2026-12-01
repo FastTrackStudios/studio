@@ -8844,6 +8844,17 @@ dependencies = [
 [[package]]
 name = "lighting-item-view"
 version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "dioxus-ssr",
+ "fixture",
+ "item",
+ "lighting-item",
+ "project",
+ "show",
+ "time 0.1.0",
+ "track",
+]
 
 [[package]]
 name = "limiter"
