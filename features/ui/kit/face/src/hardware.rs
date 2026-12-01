@@ -114,11 +114,11 @@ pub fn room(form: FormFactor) -> Room {
         display,
     };
     match form {
-        FormFactor::Pedal => room(Some(156.0), 264.0, 40.0, 6, true, true),
+        FormFactor::Pedal => room(Some(160.0), 350.0, 36.0, 6, true, true),
         FormFactor::AmpHead => room(Some(380.0), 150.0, 38.0, 8, true, true),
         FormFactor::Rack { units } => {
             let units = f64::from(units.clamp(1, 3));
-            room(Some(500.0), 44.0 * units, if units < 2.0 { 24.0 } else { 34.0 }, 8, units >= 2.0, units >= 2.0)
+            room(Some(780.0), 44.0 * units, if units < 2.0 { 22.0 } else { 30.0 }, 8, units >= 2.0, units >= 2.0)
         }
         FormFactor::Lane => room(None, 84.0, 30.0, 8, true, true),
         FormFactor::LaneTall => room(None, 164.0, 42.0, 8, true, true),
@@ -188,6 +188,8 @@ fn HardwareFace(face: FaceProps, design: DesignRef) -> Element {
             None => rsx! {},
         }
     };
+    // A rack unit is one row; the panel has room to wrap.
+    let rack_wrap = if matches!(face.form, FormFactor::Panel) { "wrap" } else { "nowrap" };
     let release = move |_| grab.set(None);
     let drag = move |event: MouseEvent| {
         let Some(held) = grab.peek().clone() else { return };
@@ -200,7 +202,7 @@ fn HardwareFace(face: FaceProps, design: DesignRef) -> Element {
             div { style: "display:flex; justify-content:space-between; align-items:center; width:100%;", {label} {lamp} }
             div { style: "display:flex; flex-wrap:wrap; justify-content:center; gap:6px 10px;", {knob_row} }
             div { style: "display:flex; flex-wrap:wrap; justify-content:center; gap:4px;", {switch_row} }
-            {picture(room.width.unwrap_or(156.0) - 24.0, 44.0)}
+            {picture(room.width.unwrap_or(160.0) - 24.0, 44.0)}
             div { style: "flex:1 1 auto;" }
             div {
                 "data-footswitch": if bypassed { "off" } else { "on" },
@@ -213,7 +215,7 @@ fn HardwareFace(face: FaceProps, design: DesignRef) -> Element {
             div { style: "display:flex; align-items:center; gap:10px; width:100%; padding:6px 10px; box-sizing:border-box; background:#121214; border-radius:4px 4px 0 0; border-bottom:2px solid {design.accent};",
                 {label}
                 div { style: "flex:1 1 auto;" }
-                {picture(120.0, 30.0)}
+                {picture(160.0, 30.0)}
                 {lamp}
             }
             div { style: "display:flex; flex-wrap:wrap; align-items:flex-start; gap:6px 12px; padding:8px 10px; box-sizing:border-box; width:100%;",
@@ -223,9 +225,9 @@ fn HardwareFace(face: FaceProps, design: DesignRef) -> Element {
         },
         FormFactor::Rack { .. } | FormFactor::Panel => rsx! {
             div { style: "width:10px; align-self:stretch; background:#2b2d33; border-right:1px solid #000;" }
-            div { style: "display:flex; flex-direction:column; gap:4px; padding:4px 8px; width:110px; flex:0 0 auto;", {label} {lamp} }
-            {picture(140.0, (room.height - 12.0).max(20.0))}
-            div { style: "display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; padding:0 8px; flex:1 1 auto;", {knob_row} {switch_row} }
+            div { style: "display:flex; flex-direction:column; gap:4px; padding:4px 8px; width:96px; flex:0 0 auto;", {label} {lamp} }
+            {picture(130.0, (room.height - 12.0).max(20.0))}
+            div { style: "display:flex; flex-wrap:{rack_wrap}; align-items:center; gap:4px 6px; padding:0 8px; flex:1 1 auto; min-width:0; overflow:hidden;", {knob_row} {switch_row} }
             div { style: "width:10px; align-self:stretch; background:#2b2d33; border-left:1px solid #000;" }
         },
         FormFactor::Lane | FormFactor::LaneTall | FormFactor::Mini => rsx! {

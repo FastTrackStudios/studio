@@ -1,5 +1,5 @@
 //! The chain editor in the view bench, headless, on the guitar fixture
-//! (Board: Drive → Amp: Amp, Cab → Rack: Room): each gesture done as a
+//! (Board: Drive, Echo → Amp: Amp, Cab → Rack: Room): each gesture done as a
 //! person does it, then the action sent and the chain after; the re-render
 //! counts; a chain of every processor drawn with no face missing.
 
@@ -65,9 +65,9 @@ fn adding_from_the_browser_puts_the_processor_at_the_selected_lanes_end() {
     press(&mut view, "data-lane-end", "Amp");
     press(&mut view, "data-pick", "fts:delay");
     let sent = sent(&mut view);
-    assert!(matches!(&sent[..], [ChainAction::AddBlock { layer, block, at: None }] if layer == "Amp" && block.id == "5" && block.kind == signal::BlockKind::Signal("delay".into())), "{sent:?}");
-    assert_eq!(lanes(&view)[1], ("Amp".into(), ids(&["2", "3", "5"])));
-    assert!(view.find("data-block", "5").is_some(), "drawn");
+    assert!(matches!(&sent[..], [ChainAction::AddBlock { layer, block, at: None }] if layer == "Amp" && block.id == "6" && block.kind == signal::BlockKind::Signal("delay".into())), "{sent:?}");
+    assert_eq!(lanes(&view)[1], ("Amp".into(), ids(&["2", "3", "6"])));
+    assert!(view.find("data-block", "6").is_some(), "drawn");
 }
 
 #[test]
@@ -103,7 +103,7 @@ fn dragging_a_block_moves_it_within_its_lane_and_into_another() {
     view.drag(from, to);
     let sent = sent(&mut view);
     assert!(matches!(&sent[..], [ChainAction::MoveBlock { block: a, to: 0, to_layer: None, .. }, ChainAction::MoveBlock { block: b, to: 0, to_layer: Some(rack), .. }] if a == "3" && b == "1" && rack == "Rack"), "{sent:?}");
-    assert_eq!(lanes(&view), [("Board".into(), Vec::new()), ("Amp".into(), ids(&["3", "2"])), ("Rack".into(), ids(&["1", "4"]))]);
+    assert_eq!(lanes(&view), [("Board".into(), ids(&["5"])), ("Amp".into(), ids(&["3", "2"])), ("Rack".into(), ids(&["1", "4"]))]);
 }
 
 #[test]
