@@ -278,7 +278,6 @@ pub struct Engine {
     golden: golden_template::Golden,
     /// The recorder's control side, and the MIDI arriving for it.
     recorder: Arc<recorder::Recorder>,
-    midi_in: Mutex<recorder::MidiIn>,
 }
 
 /// The project's owner of a chain that a preset action names by number.
@@ -550,7 +549,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     // The recorder: its capture follows the transport's timeline and plays
     // what's monitored into the outlet; the device's input reaches it on
     // its tap (no input node in the graph yet).
-    let (recorder, capture, mut tap, record_midi_in) = recorder::recorder(
+    let (recorder, capture, mut tap, mut record_midi) = recorder::recorder(
         recorder::Setup {
             rate: config.rate.hz(),
             inputs: config.inputs,
@@ -572,8 +571,11 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         tap.push(block.frames, input);
         player.woke_late(late_nanos, block.budget_nanos());
         // MIDI that came in since the last block, handed to the tracks
-        // whose input takes it, before the graph runs them.
-        midi_in.block(block.frames, block.rate.hz());
+        // whose input takes it, before the graph runs them; and every
+        // message to the recorder, on its device frame, from its slot.
+        midi_in.block_with(block.frames, block.rate.hz(), |slot, event| {
+            let _ = record_midi.push(block.start + u64::from(event.offset), u16::try_from(slot).unwrap_or(u16::MAX), event.bytes);
+        });
         // Never too long: the device's blocks are at most the graph's longest.
         let _ = player.process_into::<Audio>(block, outlet, out);
         // What nodes sent to the MIDI ports this block, stamped to it.
@@ -609,6 +611,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
             control: midi_in_control,
             ports: None,
             taps: BTreeMap::new(),
+            recording: false,
             outs: BTreeMap::new(),
         },
         lead: Lead::default(),
@@ -688,7 +691,6 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         _forwarding: forwarding,
         golden: golden_template::golden(),
         recorder,
-        midi_in: Mutex::new(record_midi_in),
     })
 }
 
@@ -779,6 +781,9 @@ struct Live {
     /// Tracks' MIDI outputs: each one's ring, where it sends, and where to
     /// tell it another.
     outs: BTreeMap<TrackId, (midi_ports::live::OutId, midi_ports::track_out::Sending, rtrb::Producer<midi_ports::track_out::Sending>)>,
+    /// A recording is under way: an armed track on auto hears its input
+    /// (the recording contract's `hears_input`), stopped or playing.
+    recording: bool,
 }
 
 impl Live {
@@ -805,10 +810,11 @@ impl Live {
 
     /// When a track's input is heard: always when monitoring is on, while
     /// stopped when it's auto and the track is armed (tape style).
-    fn heard(strip: &mixer::Strip) -> midi_ports::live::Heard {
+    fn heard(strip: &mixer::Strip, recording: bool) -> midi_ports::live::Heard {
         use midi_ports::live::Heard;
         match strip.monitoring {
             mixer::Monitoring::On => Heard::Always,
+            mixer::Monitoring::Auto if strip.armed && recording => Heard::Always,
             mixer::Monitoring::Auto if strip.armed => Heard::WhileStopped,
             mixer::Monitoring::Auto | mixer::Monitoring::Off => Heard::Never,
         }
@@ -817,7 +823,7 @@ impl Live {
     fn tap(&mut self, track: TrackId, project: &ProjectState) -> Option<midi_ports::live::LiveInput> {
         let strip = project.mixer.strip(track);
         let route = self.route(&strip);
-        let (tap, node, hearing) = self.control.tap(route, Live::heard(&strip))?;
+        let (tap, node, hearing) = self.control.tap(route, Live::heard(&strip, self.recording))?;
         self.taps.insert(track, (tap, route, hearing));
         Some(node)
     }
@@ -874,7 +880,7 @@ impl Live {
             let strip = project.mixer.strip(track);
             let route = self.route(&strip);
             let Some((tap, held, hearing)) = self.taps.get_mut(&track) else { continue };
-            midi_ports::live::set_heard(hearing, Live::heard(&strip));
+            midi_ports::live::set_heard(hearing, Live::heard(&strip, self.recording));
             if *held != route && self.control.route(*tap, route) {
                 *held = route;
             }
@@ -1708,6 +1714,7 @@ impl Engine {
                         folder: &folder,
                     })
                     .map_err(recording::RecordingError::from)?;
+                self.hear_while_recording(true, &state);
                 if let recording::RecordMode::Loop { start: from, end } = state.recording.mode {
                     let _ = self.move_transport(TransportAction::SetLoopRange { start: from, end });
                     let _ = self.move_transport(TransportAction::SetLooping { on: true });
@@ -1739,6 +1746,14 @@ impl Engine {
                     .unwrap_or(0);
                 let lanes = |track: TrackId| state.compings.get(Owner::Track(track)).cloned().unwrap_or_default();
                 let items = |track: TrackId| state.items.on(track).cloned().collect::<Vec<_>>();
+                // A MIDI input's device number, as the MIDI ports have it open.
+                let ports = self.midi_ports();
+                let midi_slot = |device: u8| -> Option<u16> {
+                    let ports = ports.as_ref()?;
+                    let listed = ports.listed();
+                    let port = listed.ports.iter().filter(|port| port.direction == midi_device::Direction::Input).nth(usize::from(device))?.id.clone();
+                    ports.input_slot(&port).and_then(|slot| u16::try_from(slot).ok())
+                };
                 let ticks = |seconds: f64| (state.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
                 let stopped = self.recorder.stop(recorder::StopContext {
                     compensation,
@@ -1754,8 +1769,10 @@ impl Engine {
                         comping::LaneId(next_lane)
                     },
                     ticks: &ticks,
+                    midi_slot: &midi_slot,
                 });
                 let _ = self.move_transport(TransportAction::Stop);
+                self.hear_while_recording(false, &state);
                 let done = stopped.map_err(recording::RecordingError::from)?;
                 let actions: Vec<ProjectAction> = done
                     .actions
@@ -1785,12 +1802,11 @@ impl Engine {
         }
     }
 
-    /// A MIDI message for the recorder, arriving now (on the next block's
-    /// first frame). False if its queue is full.
-    pub fn midi_in(&self, bytes: [u8; 3]) -> bool {
-        use transport::Transport as _;
-        let now = self.transport.now();
-        self.midi_in.lock().unwrap_or_else(PoisonError::into_inner).push(now, bytes)
+    /// Armed MIDI tracks on auto hear their input while recording.
+    fn hear_while_recording(&self, recording: bool, state: &ProjectState) {
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.live.recording = recording;
+        mix.live.follow(state);
     }
 
     /// Whether a recording is under way, and where.
