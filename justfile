@@ -44,7 +44,7 @@ reference:
 # The owner's two setlists' charts through the MIDI and back, engraved, with their lyrics; prints the table and checks
 # features/music/CHARTS.md (needs the setlists on this machine). `UPDATE_CHARTS=1 just charts` rewrites the table.
 charts:
-    cargo test -p chart-apply --test charts -- --ignored --nocapture
+    cargo test -p chart-apply --test it charts:: -- --ignored --nocapture
 
 # Write old-session's fixtures again with old Studio's own writers, from `old`, a checkout of old Studio at
 # 6985ad98f (only read: the writer builds in its own folder). Remove the fixture folders first; it won't overwrite.
