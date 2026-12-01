@@ -84,3 +84,30 @@ fn presets_and_the_device_s_settings_have_folders_of_their_own() {
     assert_eq!(config.factory_presets, Some(PathBuf::from("/opt/studio/Presets")));
     assert_eq!(config.device_settings, Some(PathBuf::from("/home/me/.config/studio/here.styx")));
 }
+
+#[test]
+fn plugins_are_looked_for_where_configured_then_clap_path_then_the_platforms_folders() {
+    let file = "version 1\nplugin_folders \"Plugins:~/More\"\n";
+    let config = run(
+        &[(ENV_PLUGIN_FOLDERS, "/opt/studio/clap"), ("CLAP_PATH", "/opt/clap:/opt/studio/clap")],
+        &[("/home/me/.config/studio/studio.styx", file)],
+        &platform(),
+    )
+    .unwrap();
+    let first: Vec<PathBuf> = config.plugin_folders.iter().take(4).cloned().collect();
+    assert_eq!(
+        first,
+        [
+            PathBuf::from("/home/me/.config/studio/Plugins"),
+            PathBuf::from("/home/me/More"),
+            PathBuf::from("/opt/studio/clap"),
+            PathBuf::from("/opt/clap"),
+        ],
+        "configured (relative to the file), the variable, CLAP_PATH; each once"
+    );
+    let standard = &config.plugin_folders[4..];
+    assert!(!standard.is_empty() && standard.iter().all(|folder| folder.to_string_lossy().to_lowercase().contains("clap")), "{standard:?}");
+    if cfg!(target_os = "macos") {
+        assert_eq!(standard[0], PathBuf::from("/home/me/Library/Audio/Plug-Ins/CLAP"), "~ is the home folder");
+    }
+}

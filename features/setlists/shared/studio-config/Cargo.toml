@@ -4,12 +4,14 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Where Studio keeps songs and setlists, and who it is signed out: worked out once from the defaults, a config file and the environment, handed down as a value"
+description = "Where Studio keeps songs and setlists, who it is signed out, and where plug-ins are: worked out once from the defaults, a config file and the environment, handed down as a value"
 
 [package.metadata.style]
 kind = "library"
 
 [dependencies]
 thiserror = { workspace = true, features = ["std"] }
+# Where each plug-in format is looked for (its spec's folders).
+plugin-host.workspace = true
 # The config file is Styx, read with the parser session-text uses.
 styx-tree = "5.0.0-rc.5"
