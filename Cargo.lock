@@ -15302,6 +15302,7 @@ dependencies = [
  "carrier",
  "carrier-fake",
  "dioxus",
+ "dioxus-native",
  "dioxus-ssr",
  "dirs",
  "dock",
@@ -15336,6 +15337,7 @@ dependencies = [
  "track",
  "transport",
  "transport-bar",
+ "workspace",
 ]
 
 [[package]]

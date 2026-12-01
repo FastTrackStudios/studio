@@ -47,3 +47,8 @@ fontique.workspace = true
 [[example]]
 name = "dock_shot"
 required-features = ["host"]
+
+# The host's own switches, in a window of just the dock.
+[[test]]
+name = "host"
+required-features = ["host"]

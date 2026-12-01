@@ -1,6 +1,6 @@
 //! Playing re-renders the progress bar's moving leaves and nothing else
 //! (the guide's `observability/screens.md`, in the pattern of
-//! `rerenders.rs`): the window on the Transport screenset, a second of a
+//! `rerenders.rs`): the window on the Session screenset, a second of a
 //! song played offline a frame at a time, every part of the window
 //! counting its renders.
 
@@ -45,11 +45,11 @@ fn playing_a_second_re_renders_the_progress_bars_leaves_and_nothing_else() {
     let mut room = Room::new(engine, 0);
     let cody = room.join(1, "Cody");
     room.pump();
-    let mut window = Window::open_on(cody, Some(room.hub.clone()), 2);
+    let mut window = Window::open_on(cody, Some(room.hub.clone()), "Session");
     for _ in 0..4 {
         window.tick();
     }
-    assert!(window.html().contains("Verse"), "the Transport screenset shows the progress bar");
+    assert!(window.html().contains("Verse"), "the Session screenset shows the progress bar");
     // Play, and let a block take it and the window show it.
     room.engine.render_wav(256).expect("a first block");
     window.does(|screen| screen.run_action(TransportAction::Play.into()));
