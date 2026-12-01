@@ -116,8 +116,9 @@ const AS_OPENED: Set = Set {
         (
             "chart-repeats",
             "its chart laid over it on prepare as old Studio laid it (VS 0-12 s with its repeat, CH 12-16, =END at 20 s, so \
-             both 960,000 frames) and its guide over those sections; expected to differ only where old Studio played the \
-             guide's sounds a frame early (120 bpm in 4/4, as arrangements': see AS_OPENED_OLD_PLACEMENT)",
+             both 960,000 frames) and its guide over the song as old Studio's song builder read it (to =END, the 16-20 s \
+             ring-out counted into and counted out); expected to differ only where old Studio played the guide's sounds a \
+             frame early (120 bpm in 4/4, as arrangements': see AS_OPENED_OLD_PLACEMENT)",
         ),
         (
             "drum-kit",
@@ -171,12 +172,6 @@ const AS_OPENED_OLD_PLACEMENT: Set = Set {
     old_placement: true,
     pass: "matches with the old placement reproduced",
     expected_to_fail: &[
-        (
-            "chart-repeats",
-            "measured after the chart was laid on prepare: the length matches (20 s) and seconds 0-12 and 14-15 are exact \
-             (-198 dBFS); two things differ: at 13 s the new render has a sound the old one lacks (-20.2 dBFS), and from \
-             16 s to 20 s the new render is silent where the old one's guide plays on (-7.3 dBFS)",
-        ),
         ("drum-kit", "as prepared (-37.1 dBFS on the first kick only: the old render's start, before its gates had heard anything)"),
         (
             "Waltz",
