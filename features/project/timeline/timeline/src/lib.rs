@@ -87,6 +87,33 @@ pub struct Presence {
     /// Selected markers and regions.
     #[serde(default)]
     pub marks: Vec<MarkId>,
+    /// Razor areas: stretches of time on single tracks, several at once,
+    /// what a razor move or copy takes. Each person's own (REAPER keeps them
+    /// in the project; with several people on one project, one person's
+    /// razor must not cut another's work), shown to the others as presence.
+    #[serde(default)]
+    pub razor: Vec<RazorArea>,
+}
+
+/// One razor area: a stretch of time on one track.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RazorArea {
+    pub track: TrackId,
+    pub range: Range,
+}
+
+/// `areas` with `area` added: areas on the same track that overlap or touch
+/// it become one (REAPER's), the rest kept in order.
+fn add_razor(areas: &mut Vec<RazorArea>, area: RazorArea) {
+    let mut merged = area;
+    areas.retain(|other| {
+        let touches = other.track == merged.track && other.range.start <= merged.range.end && merged.range.start <= other.range.end;
+        if touches {
+            merged.range = Range { start: merged.range.start.min(other.range.start), end: merged.range.end.max(other.range.end) };
+        }
+        !touches
+    });
+    areas.push(merged);
 }
 
 /// The fewest and most pixels a second can take: a three-hour song across
@@ -224,6 +251,7 @@ impl Timeline {
         next.presence.tracks.retain(|id| track(*id));
         next.presence.items.retain(|id| item(*id));
         next.presence.marks.retain(|id| mark(*id));
+        next.presence.razor.retain(|area| track(area.track));
         next.view.folded.retain(|id| track(*id));
         next.view.heights.retain(|(id, _)| track(*id));
         next.view.lanes_shown.retain(|id| track(*id));
@@ -255,6 +283,25 @@ impl Timeline {
             }
             TimelineAction::SelectTracks { tracks, how } => pick(&mut presence.tracks, tracks, *how),
             TimelineAction::SelectItems { items, how } => pick(&mut presence.items, items, *how),
+            TimelineAction::SetRazor { areas, how } => {
+                for area in areas {
+                    area.range.check()?;
+                }
+                if matches!(how, Pick::Only) {
+                    presence.razor.clear();
+                }
+                for area in areas {
+                    match how {
+                        Pick::Only | Pick::Add => add_razor(&mut presence.razor, *area),
+                        Pick::Toggle => match presence.razor.iter().position(|other| other == area) {
+                            Some(at) => drop(presence.razor.remove(at)),
+                            None => add_razor(&mut presence.razor, *area),
+                        },
+                        Pick::Remove => presence.razor.retain(|other| other != area),
+                    }
+                }
+            }
+            TimelineAction::ClearRazor => presence.razor.clear(),
             TimelineAction::SelectMarks { marks, how } => pick(&mut presence.marks, marks, *how),
             TimelineAction::ClearSelection => {
                 presence.tracks.clear();
@@ -348,6 +395,15 @@ pub enum TimelineAction {
         #[serde(default)]
         how: Pick,
     },
+    /// Razor areas: these only (`Only`, the default), added to the others
+    /// (`Add`: overlapping areas on a track become one), toggled or removed.
+    SetRazor {
+        areas: Vec<RazorArea>,
+        #[serde(default)]
+        how: Pick,
+    },
+    /// No razor areas.
+    ClearRazor,
     /// Select markers and regions.
     SelectMarks {
         marks: Vec<MarkId>,

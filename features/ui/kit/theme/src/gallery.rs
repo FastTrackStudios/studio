@@ -224,6 +224,7 @@ const ITEMS: &[&str] = &[
     "track.snap",
     "track.dim",
     "arrange.selection",
+    "arrange.razor",
     "ruler.rule",
     "ruler.marker",
     "ruler.region",

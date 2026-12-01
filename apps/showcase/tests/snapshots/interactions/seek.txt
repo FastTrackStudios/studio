@@ -1,5 +1,5 @@
-presence: Presence { edit_cursor: 4.0, time_selection: None, loop_range: None, tracks: [TrackId(1)], items: [ItemId(501)], marks: [] }
-playhead: 4.000
+presence: Presence { edit_cursor: 4.0, time_selection: None, loop_range: None, tracks: [TrackId(1)], items: [ItemId(501)], marks: [], razor: [] }
+playhead: 4.020
 item 1001 on track 10: 8.000 s, 16.000 s long
 item 1002 on track 10: 8.000 s, 16.000 s long
 item 110 on track 2: 0.000 s, 8.000 s long

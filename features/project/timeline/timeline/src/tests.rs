@@ -227,3 +227,33 @@ fn show_and_hide_a_track_s_lanes() {
     assert!(after(&shown, ShowLanes { track: t(1), shown: false }).view.lanes_shown.is_empty());
     assert!(shown.prune(|_| false, |_| true, |_| true).view.lanes_shown.is_empty(), "forgotten with its track");
 }
+
+fn area(track: u64, start: f64, end: f64) -> crate::RazorArea {
+    crate::RazorArea { track: track::TrackId(track), range: Range { start, end } }
+}
+
+#[test]
+fn a_razor_area_replaces_the_others_and_an_added_one_joins_them() {
+    let made = Timeline::default().apply(&TimelineAction::SetRazor { areas: vec![area(1, 1.0, 2.0)], how: Pick::Only }).unwrap();
+    let added = made.apply(&TimelineAction::SetRazor { areas: vec![area(2, 3.0, 4.0)], how: Pick::Add }).unwrap();
+    assert_eq!(added.presence.razor, [area(1, 1.0, 2.0), area(2, 3.0, 4.0)]);
+    let replaced = added.apply(&TimelineAction::SetRazor { areas: vec![area(3, 0.0, 1.0)], how: Pick::Only }).unwrap();
+    assert_eq!(replaced.presence.razor, [area(3, 0.0, 1.0)]);
+    assert!(replaced.apply(&TimelineAction::ClearRazor).unwrap().presence.razor.is_empty());
+}
+
+#[test]
+fn overlapping_razor_areas_on_a_track_become_one() {
+    let one = Timeline::default().apply(&TimelineAction::SetRazor { areas: vec![area(1, 1.0, 3.0)], how: Pick::Only }).unwrap();
+    let two = one.apply(&TimelineAction::SetRazor { areas: vec![area(1, 2.0, 5.0), area(2, 2.0, 5.0)], how: Pick::Add }).unwrap();
+    assert_eq!(two.presence.razor, [area(1, 1.0, 5.0), area(2, 2.0, 5.0)]);
+}
+
+#[test]
+fn an_empty_razor_area_is_refused_and_a_gone_tracks_areas_go() {
+    let refused = Timeline::default().apply(&TimelineAction::SetRazor { areas: vec![area(1, 2.0, 2.0)], how: Pick::Only });
+    assert_eq!(refused, Err(TimelineError::EmptyRange { start: 2.0, end: 2.0 }));
+    let made = Timeline::default().apply(&TimelineAction::SetRazor { areas: vec![area(1, 1.0, 2.0), area(2, 1.0, 2.0)], how: Pick::Only }).unwrap();
+    let pruned = made.prune(|track| track != track::TrackId(1), |_| true, |_| true);
+    assert_eq!(pruned.presence.razor, [area(2, 1.0, 2.0)]);
+}

@@ -10,6 +10,8 @@ description = "The arrangement: ruler, marker and region lanes, track lanes with
 kind = "ui"
 
 [dependencies]
+# An envelope point held while it's dragged (its envelope's id).
+automation.workspace = true
 timeline-view-model.workspace = true
 mixer-view-model.workspace = true
 mixer-view.workspace = true
@@ -40,7 +42,6 @@ audio-item.workspace = true
 marker.workspace = true
 track.workspace = true
 comping.workspace = true
-automation.workspace = true
 # The gesture tests: the view mounted headless on a fixture (tests/gestures.rs).
 view-test.workspace = true
 view-fixtures.workspace = true

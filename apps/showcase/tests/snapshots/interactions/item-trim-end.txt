@@ -1,4 +1,4 @@
-presence: Presence { edit_cursor: 4.0, time_selection: None, loop_range: None, tracks: [TrackId(1)], items: [ItemId(501)], marks: [] }
+presence: Presence { edit_cursor: 4.0, time_selection: None, loop_range: None, tracks: [TrackId(1)], items: [ItemId(501)], marks: [], razor: [] }
 playhead: 0.000
 item 1001 on track 10: 8.000 s, 16.000 s long
 item 1002 on track 10: 8.000 s, 16.000 s long
@@ -27,7 +27,7 @@ item 412 on track 5: 24.000 s, 16.000 s long
 item 413 on track 5: 40.000 s, 16.000 s long
 item 414 on track 5: 56.000 s, 16.000 s long
 item 415 on track 5: 72.000 s, 8.000 s long
-item 501 on track 5: 0.000 s, 8.000 s long
+item 501 on track 5: 0.000 s, 7.560 s long
 item 511 on track 7: 8.000 s, 16.000 s long
 item 512 on track 7: 24.000 s, 16.000 s long
 item 513 on track 7: 40.000 s, 16.000 s long

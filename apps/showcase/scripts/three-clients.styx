@@ -5,17 +5,18 @@
 // the arrangement in view. Sam (Pro Tools): arrangement and mixer.
 name three-clients
 seconds 15
-opens song
+opens band
 clients (
     {name Cody, theme studio, screenset Edit}
-    {name Ana, theme ableton, screenset Session}
+    {name Ana, theme ableton, screenset MIDI}
     {name Sam, theme pro-tools, screenset Collaborate}
 )
 steps (
     // Everyone settles in.
     {at 0.3, who Cody, group drums, does click, on "the track panel of track Kick", says "select the kick"}
     {at 0.3, who Sam, group mix, does click, on "the track panel of track Bass", says "select the bass"}
-    {at 0.6, who Ana, group midi, does click, on "the track panel of track Keys", says "select the keys"}
+    {at 0.4, who Ana, group midi, does wheel, on "the arrangement", by "11", says "down to the keys"}
+    {at 0.8, who Ana, group midi, does click, on "the item midi", says "open the keys' MIDI in the editor"}
 
     // Cody edits drums: hits, quantise, comp.
     {at 1.0, who Cody, group drums, does click, on "the hit analysis button of track Drums", says "analyse the drum hits"}
@@ -23,9 +24,11 @@ steps (
     {at 2.2, who Cody, group drums, does drag, on "lane 1 of track Snare at bar 2", to "lane 1 of track Snare at bar 3", says "comp swipe on the snare"}
 
     // Ana opens the MIDI editor on the keys and adds a note.
-    {at 1.2, who Ana, group midi, does double_click, on "the item Keys Intro", says "open the MIDI editor"}
-    {at 2.0, who Ana, group midi, does double_click, on "the piano roll at C4 at beat 2", says "add a note"}
-    {at 2.8, who Ana, group midi, does drag, on "the note C4 at beat 2", by "0 -24", says "move it up"}
+    {at 1.5, who Ana, group midi, does double_click, on "the row of C4 at beat 2.3", says "add a note"}
+    {at 2.3, who Ana, group midi, does drag, on "the note C4 of bar 2", by "40 -16", says "move it"}
+    // Delete with a note picked removes the whole MIDI item in this window (the
+    // window's keys take it before the editor): erased by double-click instead.
+    {at 3.2, who Ana, group midi, does double_click, on "the note Eb3 of bar 1", says "erase a note"}
 
     // Sam mixes: a fader, a mute, a solo.
     {at 1.4, who Sam, group mix, does drag, on "the fader of track Bass", by "0 -40", says "bass up"}
@@ -35,19 +38,19 @@ steps (
     // All three at once in the arrangement.
     {at 4.0, who Cody, group together, does drag, on "the item Bass Intro", by "60 0", says "move the bass intro"}
     {at 4.0, who Ana, group together, does wheel, on "the arrangement", by "-3", says "scroll"}
-    {at 4.0, who Sam, group together, does click, on "the mute button of track Guitar L", says "mute guitar L"}
+    {at 4.0, who Sam, group together, does click, on "the mixer mute of track Guitar L", says "mute guitar L"}
 
     // Everyone opens the mixer, changes something, and the MIDI editor.
     {at 5.5, who Ana, group together, does screenset, name Mix, says "open the mixer"}
     {at 6.0, who Ana, group together, does drag, on "the fader of track Keys", by "0 -25", says "keys up"}
     {at 6.5, who Cody, group together, does screenset, name Session, says "open the mixer"}
-    {at 7.0, who Cody, group together, does click, on "the mixer solo of track Kick", says "solo the kick"}
-    {at 7.5, who Sam, group together, does double_click, on "the item Vocal take 1", says "open the MIDI editor"}
-    {at 8.5, who Cody, group together, does click, on "the mixer solo of track Kick", says "unsolo the kick"}
+    {at 7.0, who Cody, group together, does click, on "the solo button of track Kick", says "solo the kick"}
+    {at 7.5, who Sam, group together, does click, on "the item midi", says "select the keys' MIDI"}
+    {at 8.5, who Cody, group together, does click, on "the solo button of track Kick", says "unsolo the kick"}
     {at 9.0, who Ana, group together, does screenset, name Edit, says "back to the arrangement"}
-    {at 9.5, who Sam, group together, does drag, on "the pan knob of track Keys", by "0 -20", says "pan the keys"}
+    {at 9.5, who Sam, group together, does drag, on "the fader of track Keys", by "0 20", says "keys down"}
     {at 10.0, who Cody, group together, does key, key "ctrl+z", says "undo"}
-    {at 11.0, who Ana, group together, does drag, on "the item Bass Intro", by "-40 0", says "move it back"}
+    {at 11.0, who Ana, group together, does drag, on "the item Bass Intro", by "40 0", says "nudge it later"}
     {at 12.0, who Sam, group together, does wait, says "watching"}
     {at 13.0, who Cody, group together, does screenset, name Edit, says "back to editing"}
 )

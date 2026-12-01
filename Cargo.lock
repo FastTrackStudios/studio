@@ -17542,8 +17542,10 @@ dependencies = [
  "mixer-view-model",
  "parameters",
  "project",
+ "song-key",
  "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
  "timeline",
  "track",
  "transport",
@@ -19311,7 +19313,9 @@ name = "view-fixtures"
 version = "0.1.0"
 dependencies = [
  "audio-item",
+ "automation",
  "comping",
+ "curve",
  "effect-chains",
  "fx-chain",
  "item",

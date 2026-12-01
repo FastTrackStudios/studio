@@ -277,8 +277,8 @@ mod pointer {
 
     #[test]
     fn the_pointer_is_a_time_and_the_track_under_it() {
-        assert_eq!(pointer_at(80.0, 10.0, 40.0, &ROWS), PointerAt { seconds: 2.0, track: Some(TrackId(1)) });
-        assert_eq!(pointer_at(20.0, 100.0, 40.0, &ROWS), PointerAt { seconds: 0.5, track: Some(TrackId(2)) });
+        assert_eq!(pointer_at(80.0, 10.0, 40.0, &ROWS), PointerAt { seconds: 2.0, track: Some(TrackId(1)), across: 0.25 });
+        assert_eq!(pointer_at(20.0, 100.0, 40.0, &ROWS), PointerAt { seconds: 0.5, track: Some(TrackId(2)), across: 0.775 });
     }
 
     #[test]
@@ -349,4 +349,52 @@ fn a_track_panel_knob_dragged_up_is_the_mixers_drag() {
     let strip = StripId::Track(TrackId(2));
     assert_eq!(knob_release(Knob::Volume, strip, 1.0, 100.0, 70.0, false), drag_volume(strip, 1.0, 100.0, 70.0, false, Feel::DEFAULT).into());
     assert_eq!(knob_release(Knob::Pan, strip, 0.0, 100.0, 80.0, true), drag_pan(strip, 0.0, 100.0, 80.0, true, Feel::DEFAULT).into());
+}
+
+#[test]
+fn a_drag_across_the_ruler_selects_that_time_and_a_click_does_not() {
+    use crate::gesture::ruler_drag;
+    use timeline::{Range, TimelineAction};
+    assert_eq!(ruler_drag(240.0, 80.0, 40.0), Some(crate::Edit::Timeline(TimelineAction::SetTimeSelection { range: Some(Range { start: 2.0, end: 6.0 }) })));
+    assert_eq!(ruler_drag(80.0, 81.0, 40.0), None, "a click seeks instead");
+}
+
+#[test]
+fn a_scrolled_surface_moves_the_view_and_a_still_one_does_not() {
+    use crate::gesture::scrolled;
+    use timeline::{TimelineAction, View};
+    let view = View { zoom: 100.0, ..View::default() };
+    assert_eq!(scrolled(&view, 0.0, 0.0), Vec::new(), "nothing moved");
+    assert_eq!(
+        scrolled(&view, 250.0, 80.0),
+        vec![crate::Edit::Timeline(TimelineAction::ScrollTo { at: 2.5 }), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 80.0 })]
+    );
+}
+
+#[test]
+fn the_wheel_scrolls_the_tracks_and_with_shift_the_time() {
+    use crate::gesture::{WheelBy, wheel};
+    use timeline::{TimelineAction, View};
+    let view = View { zoom: 48.0, top: 10.0, ..View::default() };
+    assert_eq!(wheel(&view, WheelBy::Notches(2.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 106.0 }));
+    assert_eq!(wheel(&view, WheelBy::Notches(12.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 586.0 }), "a dozen notches are notches");
+    assert_eq!(wheel(&view, WheelBy::Pixels(12.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 22.0 }));
+    assert_eq!(wheel(&view, WheelBy::Notches(-5.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 0.0 }), "never above the top");
+    assert_eq!(wheel(&view, WheelBy::Pages(1.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 610.0 }));
+    assert_eq!(wheel(&view, WheelBy::Notches(1.0), 600.0, true), crate::Edit::Timeline(TimelineAction::ScrollTo { at: 1.0 }));
+}
+
+#[test]
+fn a_track_dragged_onto_another_takes_its_place() {
+    use crate::gesture::reorder;
+    use project::{ProjectAction, ProjectState};
+    use track::{Track, TrackAction, TrackId};
+    let song = ProjectState::from_parts([Track::new(TrackId(1), "Kick"), Track::new(TrackId(2), "Snare"), Track::new(TrackId(3), "Bass")], []);
+    let edit = reorder(&song, TrackId(3), Some(TrackId(1))).expect("a move");
+    assert_eq!(edit, crate::Edit::Project(ProjectAction::Track(TrackAction::MoveTrack { id: TrackId(3), to: 0, parent: None })));
+    let crate::Edit::Project(action) = edit else { unreachable!() };
+    let order: Vec<u64> = song.apply(&action).unwrap().tracks.all().iter().map(|t| t.id.0).collect();
+    assert_eq!(order, [3, 1, 2], "Bass above Kick");
+    assert_eq!(reorder(&song, TrackId(2), Some(TrackId(2))), None, "onto itself");
+    assert_eq!(reorder(&song, TrackId(2), None), None, "onto no track");
 }

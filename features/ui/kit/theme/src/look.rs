@@ -395,6 +395,7 @@ colors! {
         playhead = "playhead",
         edit_cursor = "cursor.edit",
         selection = "arrange.selection",
+        razor = "arrange.razor",
     }
 }
 

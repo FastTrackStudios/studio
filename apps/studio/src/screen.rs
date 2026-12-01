@@ -544,6 +544,18 @@ impl Screen {
                     return;
                 }
             },
+            Edit::Together(actions) => {
+                // One step: every action named, run together.
+                let named: Option<Vec<Action>> = actions.into_iter().map(named).collect();
+                match named {
+                    Some(actions) => self.run_actions(actions),
+                    None => {
+                        let mut refused = self.refused;
+                        refused.set(Some("a grouped mixer edit has no action of its own yet".into()));
+                    }
+                }
+                return;
+            }
             Edit::Timeline(action) => action.into(),
             Edit::Transport(action) => action.into(),
         };
@@ -767,6 +779,12 @@ pub fn App() -> Element {
             style: "position:absolute; inset:0; display:flex; flex-direction:column; background:#09090b; color:#e4e4e7; \
                     font-family:system-ui, sans-serif; font-size:13px; overflow:hidden;",
             tabindex: "0",
+            // The window takes keys from the start, before anything in it is
+            // clicked (a key otherwise goes nowhere until a click focuses it).
+            onmounted: move |evt: MountedEvent| async move {
+                // A host that can't focus leaves keys to the first click.
+                let _ = evt.set_focus(true).await;
+            },
             // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…).
             onkeydown: {
                 let screen = screen.clone();

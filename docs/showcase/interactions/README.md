@@ -2,35 +2,37 @@
 
 One clip per pointer gesture, made by `just interactions` from `apps/showcase/interactions.styx`: real pointer and modifier events through the view, the held keys in the key badge. *Not yet* is a gesture the view can't do yet (the run says why); *no clip* is one listed by the view or the mouse map with no clip written.
 
-8 of 25 gestures done.
+27 of 27 gestures done.
 
 | clip | gesture | binding | |
 |---|---|---|---|
-| ![marquee selection](studio/marquee-selection.gif) | marquee selection [ableton](ableton/marquee-selection.gif) [pro-tools](pro-tools/marquee-selection.gif) | drag on empty arrange space | **not yet**: expected the selected item Kick Intro: "the selected item Kick Intro" isn't on screen (looked for `[data-item][data-item-name=Kick Intro][data-selected=true]`) |
-| ![time selection](studio/time-selection.gif) | time selection [ableton](ableton/time-selection.gif) [pro-tools](pro-tools/time-selection.gif) | drag in the ruler | **not yet**: step 1 (drag in the ruler): the gesture changed nothing (no document, presence or view change) |
-| ![time selection in the lanes](studio/time-selection-in-the-lanes.gif) | time selection in the lanes [ableton](ableton/time-selection-in-the-lanes.gif) [pro-tools](pro-tools/time-selection-in-the-lanes.gif) | drag on empty lane space | done |
-| ![razor area](studio/razor-area.gif) | razor area [ableton](ableton/razor-area.gif) [pro-tools](pro-tools/razor-area.gif) | ctrl+drag | **not yet**: expected the razor area on track Snare: no view names "the razor area on track Snare" (22 names known) |
-| ![razor areas added](studio/razor-areas-added.gif) | razor areas added [ableton](ableton/razor-areas-added.gif) [pro-tools](pro-tools/razor-areas-added.gif) | ctrl+drag, then shift+ctrl+drag | **not yet**: expected the razor area on track Kick: no view names "the razor area on track Kick" (22 names known) |
-| ![razor move](studio/razor-move.gif) | razor move [ableton](ableton/razor-move.gif) [pro-tools](pro-tools/razor-move.gif) | drag a razor area | **not yet**: step 2 (drag it: its contents move): no view names "the razor area on track Bass" (22 names known) |
-| ![razor copy](studio/razor-copy.gif) | razor copy [ableton](ableton/razor-copy.gif) [pro-tools](pro-tools/razor-copy.gif) | drag a razor area, alt pressed while dragging | **not yet**: step 2 (drag it, alt pressed halfway: a copy): no view names "the razor area on track Bass" (22 names known) |
-| ![item move](studio/item-move.gif) | item move [ableton](ableton/item-move.gif) [pro-tools](pro-tools/item-move.gif) | drag an item's body | done |
-| ![item move to another track](studio/item-move-to-another-track.gif) | item move to another track [ableton](ableton/item-move-to-another-track.gif) [pro-tools](pro-tools/item-move-to-another-track.gif) | drag an item onto another track | done |
-| ![item copy-drag](studio/item-copy-drag.gif) | item copy-drag [ableton](ableton/item-copy-drag.gif) [pro-tools](pro-tools/item-copy-drag.gif) | ctrl+drag an item | **not yet**: expected 2 of the item Bass Intro, 1 on screen |
-| ![item trim start](studio/item-trim-start.gif) | item trim start [ableton](ableton/item-trim-start.gif) [pro-tools](pro-tools/item-trim-start.gif) | drag an item's left edge | **not yet**: step 1 (trim the start): no view names "the left edge of the item Bass Intro" (22 names known) |
-| ![item trim end](studio/item-trim-end.gif) | item trim end [ableton](ableton/item-trim-end.gif) [pro-tools](pro-tools/item-trim-end.gif) | drag an item's right edge | **not yet**: step 1 (trim the end): no view names "the right edge of the item Bass Intro" (22 names known) |
-| ![fade in](studio/fade-in.gif) | fade in [ableton](ableton/fade-in.gif) [pro-tools](pro-tools/fade-in.gif) | drag an item's top-left corner | **not yet**: step 1 (drag the fade-in handle): no view names "the fade-in handle of the item Bass Intro" (22 names known) |
-| ![item select](studio/item-select.gif) | item select [ableton](ableton/item-select.gif) [pro-tools](pro-tools/item-select.gif) | click an item | done |
-| ![item add to selection](studio/item-add-to-selection.gif) | item add to selection [ableton](ableton/item-add-to-selection.gif) [pro-tools](pro-tools/item-add-to-selection.gif) | ctrl+click an item | **not yet**: expected the selected item Kick Intro: "the selected item Kick Intro" isn't on screen (looked for `[data-item][data-item-name=Kick Intro][data-selected=true]`) |
-| ![split at the edit cursor](studio/split-at-the-edit-cursor.gif) | split at the edit cursor [ableton](ableton/split-at-the-edit-cursor.gif) [pro-tools](pro-tools/split-at-the-edit-cursor.gif) | s | done |
-| ![snap off while dragging](studio/snap-off-while-dragging.gif) | snap off while dragging [ableton](ableton/snap-off-while-dragging.gif) [pro-tools](pro-tools/snap-off-while-dragging.gif) | shift held while dragging | done |
-| ![seek](studio/seek.gif) | seek [ableton](ableton/seek.gif) [pro-tools](pro-tools/seek.gif) | click the ruler | done |
-| ![zoom about the pointer](studio/zoom-about-the-pointer.gif) | zoom about the pointer [ableton](ableton/zoom-about-the-pointer.gif) [pro-tools](pro-tools/zoom-about-the-pointer.gif) | ctrl+wheel | done |
-| ![scroll](studio/scroll.gif) | scroll [ableton](ableton/scroll.gif) [pro-tools](pro-tools/scroll.gif) | wheel | **not yet**: step 1 (wheel): the gesture changed nothing (no document, presence or view change) |
-| ![track reorder](studio/track-reorder.gif) | track reorder [ableton](ableton/track-reorder.gif) [pro-tools](pro-tools/track-reorder.gif) | drag a track by its number | **not yet**: step 1 (drag Bass above Kick): no view names "the number of track Bass" (22 names known) |
-| ![envelope point add](studio/envelope-point-add.gif) | envelope point add [ableton](ableton/envelope-point-add.gif) [pro-tools](pro-tools/envelope-point-add.gif) | shift+click an envelope | **not yet**: step 1 (shift+click the envelope): no view names "the volume lane of track Bass at bar 2" (22 names known) |
-| ![envelope point drag](studio/envelope-point-drag.gif) | envelope point drag [ableton](ableton/envelope-point-drag.gif) [pro-tools](pro-tools/envelope-point-drag.gif) | drag an envelope point | **not yet**: step 1 (drag the point): no view names "the first point of the volume lane of track Bass" (22 names known) |
-| ![comp swipe](studio/comp-swipe.gif) | comp swipe [ableton](ableton/comp-swipe.gif) [pro-tools](pro-tools/comp-swipe.gif) | drag on a take lane | **not yet**: step 1 (swipe take 2): no view names "lane 2 of track Vocal at bar 2" (22 names known) |
-|  | envelope lane resize  | drag an envelope lane's bottom edge | no clip (the view's gestures) |
+| ![marquee selection](studio/marquee-selection.gif) | marquee selection  | drag from empty lane space | done |
+| ![time selection](studio/time-selection.gif) | time selection  | drag in the ruler | done |
+| ![time selection in the lanes](studio/time-selection-in-the-lanes.gif) | time selection in the lanes  | alt+drag on empty lane space | done |
+| ![razor area](studio/razor-area.gif) | razor area  | ctrl+drag | done |
+| ![razor areas added](studio/razor-areas-added.gif) | razor areas added  | ctrl+drag, then shift+ctrl+drag | done |
+| ![razor move](studio/razor-move.gif) | razor move  | drag a razor area | done |
+| ![razor copy](studio/razor-copy.gif) | razor copy  | drag a razor area, alt pressed while dragging | done |
+| ![item move](studio/item-move.gif) | item move  | drag an item's body | done |
+| ![item move to another track](studio/item-move-to-another-track.gif) | item move to another track  | drag an item onto another track | done |
+| ![item copy-drag](studio/item-copy-drag.gif) | item copy-drag  | alt+drag an item | done |
+| ![item trim start](studio/item-trim-start.gif) | item trim start  | drag an item's left edge | done |
+| ![item trim end](studio/item-trim-end.gif) | item trim end  | drag an item's right edge | done |
+| ![fade in](studio/fade-in.gif) | fade in  | drag an item's top-left corner | done |
+| ![fade out](studio/fade-out.gif) | fade out  | drag an item's top-right corner | done |
+| ![crossfade](studio/crossfade.gif) | crossfade  | drag an item over its neighbour | done |
+| ![item select](studio/item-select.gif) | item select  | click an item | done |
+| ![item add to selection](studio/item-add-to-selection.gif) | item add to selection  | ctrl+click an item | done |
+| ![split at the edit cursor](studio/split-at-the-edit-cursor.gif) | split at the edit cursor  | s | done |
+| ![snap off while dragging](studio/snap-off-while-dragging.gif) | snap off while dragging  | shift held while dragging | done |
+| ![seek](studio/seek.gif) | seek  | click the ruler | done |
+| ![zoom about the pointer](studio/zoom-about-the-pointer.gif) | zoom about the pointer  | ctrl+wheel | done |
+| ![scroll](studio/scroll.gif) | scroll  | wheel | done |
+| ![track reorder](studio/track-reorder.gif) | track reorder  | drag a track by its number | done |
+| ![envelope point add](studio/envelope-point-add.gif) | envelope point add  | shift+click an envelope lane | done |
+| ![envelope point drag](studio/envelope-point-drag.gif) | envelope point drag  | drag an envelope point | done |
+| ![envelope lane resize](studio/envelope-lane-resize.gif) | envelope lane resize  | drag an envelope lane's foot | done |
+| ![comp swipe](studio/comp-swipe.gif) | comp swipe  | drag on a take lane | done |
 
 ## The mouse map's arrangement bindings (128)
 

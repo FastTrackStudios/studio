@@ -36,8 +36,11 @@ use timeline::{Timeline, TimelineAction, TimelineError};
 use track::TrackId;
 use transport::{TransportAction, TransportError};
 
+pub mod bindings;
 pub mod drag;
+pub mod envelope;
 pub mod gesture;
+pub mod song_lanes;
 pub mod waveform;
 
 /// A time on the timeline, in seconds: old `daw_proto`'s position type,
@@ -92,6 +95,10 @@ pub struct ItemRow {
     pub media: Option<media::MediaId>,
     pub offset: Seconds,
     pub rate: f64,
+    /// Its fades' lengths, seconds: drawn as shaded corners with a handle
+    /// where each ends (an overlap's crossfade is the two drawn together).
+    pub fade_in: f64,
+    pub fade_out: f64,
 }
 
 /// What an item shows of its content: REAPER's waveform or note preview.
@@ -227,6 +234,8 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
                 offset: Seconds(item.offset),
                 rate: item.rate,
+                fade_in: item.fade_in.seconds,
+                fade_out: item.fade_out.seconds,
             }
         })
         .collect()
@@ -377,6 +386,10 @@ pub fn ruler(project: &ProjectState) -> Ruler {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Edit {
     Project(ProjectAction),
+    /// Several project actions as one step, all or none, one undo: what a
+    /// gesture that touches several items asks for (a razor move splits and
+    /// moves them).
+    Together(Vec<ProjectAction>),
     Timeline(TimelineAction),
     Transport(TransportAction),
 }
@@ -465,3 +478,20 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("split at the edit cursor", "s, with items selected"),
     ("envelope lane resize", "drag an envelope lane's bottom edge"),
 ];
+
+/// The value an envelope lane's height `lane` (0 at the foot, 1 at the
+/// top) stands for: [`lane_value`] the other way.
+pub fn value_at_lane(address: &Address, lane: f64) -> f64 {
+    let lane = lane.clamp(0.0, 1.0);
+    let Some(target) = Target::from_address(address) else { return lane };
+    match &target {
+        Target::Volume(_) | Target::VolumePreFx(_) | Target::SendVolume(_) | Target::ItemVolume(_) | Target::TakeVolume { .. } | Target::MasterVolume => {
+            mixer_view_model::fader::gain(lane)
+        }
+        Target::Other { .. } => lane,
+        _ => {
+            let (low, high) = target.range();
+            low + lane * (high - low)
+        }
+    }
+}

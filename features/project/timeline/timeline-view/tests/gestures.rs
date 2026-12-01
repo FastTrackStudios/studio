@@ -26,8 +26,12 @@ fn an_item_dragged_along_the_timeline_moves_by_as_much() {
     let mut view = opened();
     let (from, to) = (view.at(2.0, song::BASS), view.at(5.0, song::BASS));
     view.drag(from, to);
-    assert_eq!(view.applied(), [Edit::Project(ItemAction::MoveItem { id: song::BASS_INTRO, track: song::BASS, position: 3.0 }.into())]);
+    // It now overlaps the next bass item by 3 s: one step, the move and the crossfade.
+    let moved = ItemAction::MoveItem { id: song::BASS_INTRO, track: song::BASS, position: 3.0 }.into();
+    assert!(matches!(view.applied().as_slice(), [Edit::Together(actions)] if actions.first() == Some(&moved)), "the move, with its crossfade, as one step");
     assert_eq!(position(&view, song::BASS_INTRO), Some(3.0));
+    let intro = view.project().items.get(song::BASS_INTRO).expect("still there").fade_out.seconds;
+    assert_eq!(intro, 3.0, "it fades out across the overlap");
 }
 
 #[test]
@@ -51,10 +55,10 @@ fn s_splits_the_selected_item_at_the_edit_cursor() {
 }
 
 #[test]
-fn empty_lane_dragged_selects_that_time() {
+fn empty_lane_alt_dragged_selects_that_time() {
     let mut view = opened();
     let (from, to) = (view.at(6.0, song::HARMONY), view.at(2.0, song::HARMONY));
-    view.drag(from, to);
+    view.hold(Modifiers::ALT).drag(from, to);
     assert_eq!(view.timeline().presence.time_selection, Some(Range { start: 2.0, end: 6.0 }));
 }
 
@@ -160,4 +164,124 @@ fn a_track_panel_volume_knob_dragged_up_raises_that_track() {
     view.drag(grab, (grab.0, grab.1 - 30.0));
     let after = view.project().mixer.strip(track).gain;
     assert!(after > before, "dragged up, the gain went up: {before} → {after}");
+}
+
+#[test]
+fn a_plain_drag_from_empty_space_selects_the_items_inside() {
+    let mut view = opened();
+    // Guitars (a folder, no items) at 6 s up to Kick at 1 s: the intros of Kick, Snare,
+    // Overheads and Bass start inside it.
+    let (from, to) = (view.at(6.0, song::GUITARS), view.at(1.0, song::KICK));
+    view.drag(from, to);
+    let selected = view.timeline().presence.items;
+    // The song's intros: Kick 110, Snare 210, Bass 501 (view-fixtures).
+    for (name, id) in [("Kick Intro", 110), ("Snare Intro", 210), ("Bass Intro", 501)] {
+        assert!(selected.contains(&item::ItemId(id)), "{name} is selected: {selected:?}");
+    }
+    assert!(view.tree().contains("data-item-name=Kick Intro data-selected=true"), "and drawn selected");
+}
+
+#[test]
+fn ctrl_click_adds_an_item_to_the_selection() {
+    let mut view = opened();
+    let kick = view.at(1.0, song::KICK);
+    let snare = view.at(1.0, song::SNARE);
+    view.click(kick);
+    view.hold(Modifiers::CONTROL).click(snare);
+    assert_eq!(view.timeline().presence.items.len(), 2, "both selected: {:?}", view.timeline().presence.items);
+}
+
+#[test]
+fn a_drag_across_the_ruler_selects_that_time() {
+    let mut view = opened();
+    let (x, y, _, h) = view.find("data-ruler", "time").expect("the ruler");
+    let zoom = view.timeline().view.zoom as f32;
+    view.drag((x + 2.0 * zoom, y + h / 2.0), (x + 6.0 * zoom, y + h / 2.0));
+    let range = view.timeline().presence.time_selection.expect("a time selection");
+    assert!((range.start - 2.0).abs() < 0.05 && (range.end - 6.0).abs() < 0.05, "{range:?}");
+    assert!(view.tree().contains("data-time-selection"), "drawn");
+}
+
+#[test]
+fn ctrl_drag_makes_a_razor_area_and_dragging_it_moves_whats_inside() {
+    let mut view = opened();
+    let (from, to) = (view.at(1.0, song::BASS), view.at(3.0, song::BASS));
+    view.hold(Modifiers::CONTROL).drag(from, to);
+    let areas = view.timeline().presence.razor;
+    assert_eq!(areas.len(), 1, "one razor area: {areas:?}");
+    assert!(view.tree().contains("data-razor=0 data-track-name=Bass"), "drawn on Bass");
+    let items_before = view.project().items.all().len();
+    let (grab, drop) = (view.at(2.0, song::BASS), view.at(6.0, song::BASS));
+    view.hold(Modifiers::empty()).drag(grab, drop);
+    assert!(view.project().items.all().len() > items_before, "the bass intro was split at the area's edges");
+    let moved = view.timeline().presence.razor[0].range;
+    assert!((moved.start - 5.0).abs() < 0.1, "the area followed: {moved:?}");
+}
+
+#[test]
+fn the_wheel_scrolls_the_tracks_on_screen() {
+    let mut view = opened();
+    let at = view.at(2.0, song::BASS);
+    let (_, before, _, _) = view.find("data-track", &song::BASS.0.to_string()).expect("the bass lane");
+    view.wheel(at, 3.0);
+    for _ in 0..3 {
+        view.tick(16.0);
+    }
+    let (_, after, _, _) = view.find("data-track", &song::BASS.0.to_string()).expect("the bass lane");
+    assert_eq!(view.timeline().view.top, 144.0, "three notches down");
+    assert_eq!(before - after, 144.0, "and drawn that much higher");
+}
+
+#[test]
+fn a_track_dragged_by_its_number_onto_another_takes_its_place() {
+    let mut view = opened();
+    let (from, to) = (
+        tcp_control(&view, "Bass", "number"),
+        tcp_control(&view, "Kick", "number"),
+    );
+    view.drag(from, to);
+    let order: Vec<String> = view.project().tracks.all().iter().map(|track| track.name.clone()).collect();
+    let (bass, kick) = (order.iter().position(|n| n == "Bass").unwrap(), order.iter().position(|n| n == "Kick").unwrap());
+    assert!(bass < kick, "Bass now above Kick: {order:?}");
+}
+
+/// The middle of a track panel control (`data-control`) on the row of the track named `name`.
+fn tcp_control(view: &Mounted, name: &str, control: &str) -> (f32, f32) {
+    let tree = view.tree();
+    let mut in_row = false;
+    for line in tree.lines() {
+        if line.contains("data-tcp-track=") {
+            in_row = line.contains(&format!("data-track-name={name}]")) || line.contains(&format!("data-track-name={name} "));
+        }
+        if in_row && line.contains(&format!("data-control={control}")) {
+            let at = line.split('@').nth(1).expect("a box");
+            let mut parts = at.split([',', ' ', 'x']).filter_map(|p| p.parse::<f32>().ok());
+            let (x, y, w, h) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
+            return (x + w / 2.0, y + h / 2.0);
+        }
+    }
+    panic!("no {control} on {name}'s row")
+}
+
+#[test]
+fn an_envelope_point_dragged_up_raises_its_value_and_shift_click_adds_one() {
+    let mut view = Mounted::new(View::Arrangement, view_fixtures::automation());
+    let envelope = automation::EnvelopeId(1);
+    let value = |view: &Mounted, index: usize| view.project().automation.get(envelope).map(|e| e.points[index].value).expect("the bass's volume");
+    let before = value(&view, 2);
+    // The bass's volume lane: its third point (the dip at 3 s).
+    let tree = view.tree();
+    let point = tree
+        .lines()
+        .skip_while(|line| !line.contains("data-envelope-lane=Volume data-track-name=Bass"))
+        .find(|line| line.contains("data-envelope-point=3"))
+        .expect("the dip is drawn");
+    let mut parts = point.split('@').nth(1).expect("a box").split([',', ' ', 'x']).filter_map(|p| p.parse::<f32>().ok());
+    let (x, y, w, h) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
+    let at = (x + w / 2.0, y + h / 2.0);
+    view.drag(at, (at.0, at.1 - 15.0));
+    assert!(value(&view, 2) > before, "dragged up, louder: {before} → {}", value(&view, 2));
+    let points = view.project().automation.get(envelope).map(|e| e.points.len()).unwrap();
+    view.hold(Modifiers::SHIFT).click((at.0 + 300.0, at.1));
+    assert_eq!(view.project().automation.get(envelope).map(|e| e.points.len()), Some(points + 1), "shift+click adds one");
 }

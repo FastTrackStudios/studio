@@ -1203,6 +1203,8 @@ actions! {
         MarkLoopRange "mark_loop_range" Changes,
         SelectTracks "select_tracks" Changes,
         SelectItems "select_items" Changes,
+        SetRazor "set_razor" Changes,
+        ClearRazor "clear_razor" Changes,
         SelectMarks "select_marks" Changes,
         ClearSelection "clear_selection" Changes,
         SetZoom "set_zoom" Changes,

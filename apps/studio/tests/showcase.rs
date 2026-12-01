@@ -1,5 +1,6 @@
 //! The showcase as a test: a short script on three real windows in one
 //! session (`cargo test -p studio --features showcase --test showcase`).
+//! (Every client on the built-in look: the outside theme packs are fetched.)
 //! Every step finds its target and does what it says through the UI; the
 //! three copies of the project converge; the clip has the frames the clock
 //! says; the same script makes the same frames, bit for bit; and the
@@ -22,8 +23,8 @@ seconds 2
 opens song
 clients (
     {name Cody, theme studio, screenset Edit}
-    {name Ana, theme ableton, screenset Edit}
-    {name Sam, theme pro-tools, screenset Collaborate}
+    {name Ana, theme studio, screenset Edit}
+    {name Sam, theme studio, screenset Collaborate}
 )
 steps (
     {at 0.2, who Sam, does drag, on "the fader of track Bass", by "0 -40"}
@@ -77,7 +78,12 @@ fn the_same_script_makes_the_same_frames() {
 fn the_shipped_scripts_run_to_their_end() {
     for name in ["everything", "three-clients"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../showcase/scripts/{name}.styx"));
-        let script = Script::parse(&std::fs::read_to_string(&path).expect("the script is there")).expect("it reads");
+        let mut script = Script::parse(&std::fs::read_to_string(&path).expect("the script is there")).expect("it reads");
+        // The built-in look for everyone: the outside packs are fetched, not built
+        // (`just themes`), and this checks what's done, not how it looks.
+        for client in &mut script.clients {
+            client.theme = "studio".into();
+        }
         let opens = view_fixtures::named(script.opens.as_deref().unwrap_or("empty")).expect("its fixture").project;
         let mut room = ShowRoom::open(engine(&opens).expect("an engine"), &script.clients).expect("its windows");
         let run = runner::run(&script, &mut room, &Filming { frames: false, ..Filming::default() }).expect("it runs");

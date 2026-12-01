@@ -307,6 +307,7 @@ pub const TOKENS: &[Token] = &[
     color("tcp.rule", To("rail.rule"), "the line between track panel rows"),
     color("tcp.selected", To("selected"), "a selected track's ring"),
     color("arrange.selection", To("accent"), "the time selection"),
+    color("arrange.razor", To("rec"), "a razor area: a stretch of one track a move or copy takes"),
     color("ruler.rule", To("border"), "the ruler's lower edge and ticks"),
     color("ruler.marker", To("accent"), "a marker on the ruler"),
     color("ruler.region", To("surface.raised"), "a section (region) band on the ruler"),

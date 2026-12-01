@@ -47,7 +47,7 @@ fn another_persons_pointer_has_its_time_and_track() {
     let mut carters = Window::open(carter.clone(), None);
 
     // What Cody's arrangement reports as his pointer crosses the bass lane.
-    codys.does(|screen| screen.pointer_at(Some(PointerAt { seconds: 2.5, track: Some(TrackId(2)) })));
+    codys.does(|screen| screen.pointer_at(Some(PointerAt { seconds: 2.5, track: Some(TrackId(2)), across: 0.5 })));
     cody.borrow_mut().send_presence(room.now_ms);
     room.pump();
     carters.tick();

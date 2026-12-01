@@ -120,6 +120,7 @@
     <Var name="arrange.row_alt" value="#0f0f12" />
     <Var name="arrange.divider" value="#1f1f23" />
     <Var name="arrange.selection" value="#38bdf833" />
+    <Var name="arrange.razor" value="#ef44443a" />
     <Var name="grid.bar" value="#3f3f46" />
     <Var name="grid.beat" value="#27272a" />
     <Var name="grid.sub" value="#1b1b1f" />

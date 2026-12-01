@@ -577,8 +577,7 @@ fn MidiEditorPanel() -> Element {
                 on_pointer: move |at: Option<midi_editor_view::Pointing>| {
                     let at = at.and_then(|at| midi_editor_view::model::measure::seconds_of(&placed, &tempo, timebase, at.ticks)).map(|seconds| PointerAt {
                         seconds,
-                        track: Some(placed.track),
-                    });
+                        track: Some(placed.track), across: 0.5 });
                     pointing.host.source.borrow_mut().pointer(at);
                 },
             }

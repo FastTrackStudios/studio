@@ -78,11 +78,14 @@ struct Slot(Rc<RefCell<Option<Signal<Caption>>>>);
 fn Clip() -> Element {
     let look: Look = use_context();
     let slot: Slot = use_context();
+    let (w, h): (u32, u32) = use_context();
     let caption = use_context_provider(|| Signal::new(Caption::default()));
     slot.0.borrow_mut().replace(caption);
+    // The window's own size, stated: a percentage of a body with no height
+    // is nothing, and the frame's body (which clips) was drawn black.
     rsx! {
         style { "html, body {{ margin: 0; padding: 0; width: 100%; height: 100%; }}" }
-        div { style: "position:relative; width:100%; height:100%;", Framed { look, Shell {} } }
+        div { style: "position:relative; width:{w}px; height:{h}px; overflow:hidden;", Framed { look, Shell {} } }
     }
 }
 
@@ -107,7 +110,7 @@ impl Fast {
         let host = Host::new(desk.clone(), View::Arrangement, now_ms, view_shell::never).with_look(views);
         let bench_slot = host.bench.clone();
         let slot = Slot::default();
-        let vdom = VirtualDom::new(Clip).with_root_context(host).with_root_context(look).with_root_context(slot.clone());
+        let vdom = VirtualDom::new(Clip).with_root_context(host).with_root_context(look).with_root_context(slot.clone()).with_root_context(size);
         let screen = Headless::new(vdom, size, 0.0);
         let bench = bench_slot.borrow().clone().ok_or("the shell didn't make its bench")?;
         let caption = (*slot.0.borrow()).ok_or("the clip didn't make its caption")?;
