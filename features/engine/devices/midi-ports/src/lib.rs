@@ -28,6 +28,7 @@
 //! split over packets; sysex isn't carried.)
 
 pub mod clock;
+pub mod lead;
 pub mod live;
 pub mod queues;
 pub mod settings;
@@ -63,6 +64,17 @@ pub struct MidiPorts {
     arrived: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     sender: Option<JoinHandle<()>>,
+    /// Inputs listened to on the control side (a surface, a clock
+    /// followed), by port.
+    listening: Mutex<BTreeMap<PortId, MidiInputConnection<Listener>>>,
+    listened: Arc<AtomicU64>,
+}
+
+/// Where a control-side listener's messages go: stamped with the clock.
+struct Listener {
+    to: std::sync::mpsc::Sender<(u64, Vec<u8>)>,
+    clock: Clock,
+    count: Arc<AtomicU64>,
 }
 
 struct Inner {
@@ -165,6 +177,8 @@ impl MidiPorts {
             arrived: Arc::new(AtomicU64::new(0)),
             stop,
             sender: Some(sender),
+            listening: Mutex::new(BTreeMap::new()),
+            listened: Arc::new(AtomicU64::new(0)),
         };
         ports.rescan()?;
         Ok(ports)
@@ -195,6 +209,47 @@ impl MidiPorts {
     /// been on.
     pub fn output_slot(&self, port: &PortId) -> Option<usize> {
         lock(&self.inner).output_slots.get(port).copied()
+    }
+
+    /// Hear `port` on the control side: each message (sysex too), stamped
+    /// with the clock as it arrives, sent to `to`. Apart from the audio
+    /// thread's inputs, and whatever the input's settings say: a control
+    /// surface, a clock followed. This path allocates (it isn't the
+    /// audio thread's). Listening again replaces the listener.
+    pub fn listen(&self, port: &PortId, to: std::sync::mpsc::Sender<(u64, Vec<u8>)>) -> Result<(), MidiDeviceError> {
+        let listed = self.list()?;
+        let (_, found) = listed
+            .inputs
+            .iter()
+            .find(|(info, _)| info.id == *port)
+            .ok_or_else(|| MidiDeviceError::NoSuchPort { port: port.clone() })?;
+        let mut input = MidiInput::new(&self.client).map_err(driver)?;
+        input.ignore(Ignore::None);
+        let listener = Listener {
+            to,
+            clock: self.clock.clone(),
+            count: self.listened.clone(),
+        };
+        let connection = input
+            .connect(found, "studio listens", |_, bytes, listener: &mut Listener| {
+                let at = listener.clock.now_us();
+                if listener.to.send((at, bytes.to_vec())).is_ok() {
+                    listener.count.fetch_add(1, Ordering::Release);
+                }
+            }, listener)
+            .map_err(driver)?;
+        lock(&self.listening).insert(port.clone(), connection);
+        Ok(())
+    }
+
+    /// Stop hearing `port` on the control side.
+    pub fn unlisten(&self, port: &PortId) {
+        lock(&self.listening).remove(port);
+    }
+
+    /// Messages heard by control-side listeners since the start.
+    pub fn listened(&self) -> u64 {
+        self.listened.load(Ordering::Acquire)
     }
 
     /// The ports and settings as last listed, without listing them again.

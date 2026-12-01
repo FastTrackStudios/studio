@@ -9593,12 +9593,14 @@ dependencies = [
  "midi",
  "midi-device",
  "midi-device-conformance",
+ "midi-sync",
  "midir",
  "processor",
  "processor-conformance",
  "rtrb 0.4.1",
  "time 0.1.0",
  "transport",
+ "transport-link",
 ]
 
 [[package]]

@@ -32,10 +32,25 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
 use transport::Timeline;
 
-use crate::{Clock, InputReader};
+use crate::{Clock, InputReader, OutputWriter};
 
 /// Tracks whose input can be heard at once.
 pub const TAPS: usize = 64;
+/// Nodes that can send MIDI to the ports at once.
+pub const OUTS: usize = 64;
+/// Messages one sending node holds within a block.
+const OUT_LEN: usize = 256;
+
+/// A message a node sends to an output slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToPort {
+    pub slot: u16,
+    pub event: MidiEvent,
+}
+
+/// A sending node's number, while it lasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct OutId(usize);
 /// Messages one tap holds within a block.
 const TAP_LEN: usize = 256;
 /// Changes crossing to the audio thread, and things crossing back, between
@@ -99,6 +114,9 @@ struct Tap {
 
 enum ToAudio {
     Reader(InputReader, Clock),
+    Writer(OutputWriter),
+    Out(usize, Consumer<ToPort>),
+    Unout(usize),
     Tap(usize, Route, Producer<MidiEvent>),
     Route(usize, Route),
     Untap(usize),
@@ -106,6 +124,8 @@ enum ToAudio {
 
 enum FromAudio {
     Tap(#[allow(dead_code)] Producer<MidiEvent>),
+    Out(#[allow(dead_code)] Consumer<ToPort>),
+    Writer(#[allow(dead_code)] OutputWriter),
     Reader(#[allow(dead_code)] InputReader, #[allow(dead_code)] Clock),
 }
 
@@ -114,6 +134,10 @@ enum FromAudio {
 pub struct MidiIn {
     reader: Option<(InputReader, Clock)>,
     taps: [Option<Tap>; TAPS],
+    writer: Option<OutputWriter>,
+    outs: [Option<Consumer<ToPort>>; OUTS],
+    /// When this block started, on the ports' clock.
+    block_us: u64,
     changes: Consumer<ToAudio>,
     back: Producer<FromAudio>,
 }
@@ -123,6 +147,7 @@ pub struct MidiInControl {
     changes: Producer<ToAudio>,
     back: Consumer<FromAudio>,
     used: [bool; TAPS],
+    outs_used: [bool; OUTS],
 }
 
 /// A new pair: the audio thread's, the control side's.
@@ -133,6 +158,9 @@ pub fn midi_in() -> (MidiIn, MidiInControl) {
         MidiIn {
             reader: None,
             taps: std::array::from_fn(|_| None),
+            writer: None,
+            outs: std::array::from_fn(|_| None),
+            block_us: 0,
             changes: from_control,
             back,
         },
@@ -140,6 +168,7 @@ pub fn midi_in() -> (MidiIn, MidiInControl) {
             changes,
             back: from_audio,
             used: [false; TAPS],
+            outs_used: [false; OUTS],
         },
     )
 }
@@ -171,11 +200,27 @@ impl MidiIn {
                         let _ = self.back.push(FromAudio::Tap(old.to));
                     }
                 }
+                ToAudio::Writer(writer) => {
+                    if let Some(old) = self.writer.replace(writer) {
+                        let _ = self.back.push(FromAudio::Writer(old));
+                    }
+                }
+                ToAudio::Out(at, from) => {
+                    if let Some(old) = self.outs.get_mut(at).and_then(|out| out.replace(from)) {
+                        let _ = self.back.push(FromAudio::Out(old));
+                    }
+                }
+                ToAudio::Unout(at) => {
+                    if let Some(old) = self.outs.get_mut(at).and_then(Option::take) {
+                        let _ = self.back.push(FromAudio::Out(old));
+                    }
+                }
             }
         }
         let Some((reader, clock)) = &mut self.reader else { return };
+        self.block_us = clock.now_us();
         let taps = &mut self.taps;
-        reader.read_block(clock.now_us(), frames, rate, |slot, event| {
+        reader.read_block(self.block_us, frames, rate, |slot, event| {
             for tap in taps.iter_mut().flatten() {
                 if tap.route.takes(slot, &event) {
                     let _ = tap.to.push(event);
@@ -185,7 +230,53 @@ impl MidiIn {
     }
 }
 
+impl MidiIn {
+    /// After the graph: every message the sending nodes made this block,
+    /// to its output, to leave by the stamping rule ([`crate::stamp`]).
+    /// Never allocates, locks or waits.
+    pub fn after(&mut self, frames: u32, rate: u32) {
+        let (Some(writer), block_us) = (&mut self.writer, self.block_us) else {
+            for out in self.outs.iter_mut().flatten() {
+                while out.pop().is_ok() {}
+            }
+            return;
+        };
+        for out in self.outs.iter_mut().flatten() {
+            while let Ok(ToPort { slot, event }) = out.pop() {
+                writer.send(usize::from(slot), block_us, frames, rate, event);
+            }
+        }
+    }
+}
+
 impl MidiInControl {
+    /// Hand the audio thread the ports' writer.
+    pub fn give_writer(&mut self, writer: OutputWriter) -> bool {
+        self.tidy();
+        self.changes.push(ToAudio::Writer(writer)).is_ok()
+    }
+
+    /// A ring for a node that sends to the ports: its id, and the end the
+    /// node pushes [`ToPort`]s into. `None` when every one is in use.
+    pub fn out(&mut self) -> Option<(OutId, Producer<ToPort>)> {
+        self.tidy();
+        let at = self.outs_used.iter().position(|used| !used)?;
+        let (to, from) = RingBuffer::new(OUT_LEN);
+        self.changes.push(ToAudio::Out(at, from)).ok()?;
+        self.outs_used[at] = true;
+        Some((OutId(at), to))
+    }
+
+    /// Stop sending what a node's ring holds; its number is free again.
+    pub fn unout(&mut self, out: OutId) -> bool {
+        self.tidy();
+        let sent = self.changes.push(ToAudio::Unout(out.0)).is_ok();
+        if sent {
+            self.outs_used[out.0] = false;
+        }
+        sent
+    }
+
     fn tidy(&mut self) {
         while self.back.pop().is_ok() {}
     }

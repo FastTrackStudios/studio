@@ -20,8 +20,12 @@ rtrb.workspace = true
 processor.workspace = true
 transport.workspace = true
 time.workspace = true
+# Leading over MIDI: the clock and timecode leaders.
+midi-sync.workspace = true
+transport-link.workspace = true
 
 [dev-dependencies]
+rtrb.workspace = true
 processor-conformance.workspace = true
 # Counting allocations: the callback's and the audio thread's work allocate nothing.
 architect = { workspace = true, features = ["rt"] }

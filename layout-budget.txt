@@ -161,7 +161,7 @@
    3 midi-item-document
    3 midi-item-player
    3 midi-ports
-   0 midi-sync
+   4 midi-sync
   26 mix-snapshot
   25 mix-variants
   31 mixer
@@ -290,7 +290,7 @@
  133 time
    2 time-conformance
   73 timebase
-   1 timecode
+   5 timecode
   17 timeline
    1 timeline-editing
    0 timeline-state
@@ -308,7 +308,7 @@
    2 transport-conformance
    3 transport-engine
    0 transport-fake
-   6 transport-link
+   7 transport-link
    0 transport-sync
    0 valverig-nam
    5 video
