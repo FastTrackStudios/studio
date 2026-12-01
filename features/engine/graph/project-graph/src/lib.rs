@@ -6,7 +6,7 @@
 //! transport ──timeline──▶ metronome ─────────────────────────────────────────▶ outlet
 //!           ──timeline──▶ player (per track, per kind it holds), and its MIDI input (when monitored)
 //!                           ├─audio──▶ effects ──▶ fader ──▶ its folder's entry, or the master
-//!                           ├─midi───▶ the track's MIDI outlet
+//!                           ├─midi───▶ the track's MIDI outlet (──▶ its MIDI output, when it has one)
 //!                           │          and its first instrument, else its click (when it holds the click),
 //!                           │          and through its MIDI sends to theirs
 //!                           ├─dmx────▶ the lighting outlet (one, every track merged)
@@ -29,6 +29,9 @@
 //!   input is MIDI and it's monitored: the transport's timeline in, its
 //!   MIDI out routed as a player's MIDI is. What it hears (which device,
 //!   which channel, armed or not) is the engine's to decide.
+//! - **A track's MIDI output** ([`Role::MidiOutput`]), when its strip
+//!   names one (`mixer::Strip::midi_output`) and it has MIDI: its MIDI
+//!   outlet into it. Which port that is, the engine decides.
 //! - **The clock out** ([`Role::ClockOut`]) leads MIDI clock and timecode
 //!   from the transport's timeline. Whether there is one is the computer's
 //!   setting, not the project's, so the engine adds it to what this
@@ -99,6 +102,8 @@ pub enum Role {
     /// A track's MIDI input, while it's monitored: MIDI from a device,
     /// placed on the timeline; routed as a player's MIDI is.
     MidiInput(TrackId),
+    /// A track's MIDI to the port its strip names: fed by its MIDI outlet.
+    MidiOutput(TrackId),
     /// What leads MIDI clock and timecode to the MIDI outputs, from the
     /// transport's timeline. Never described here: the engine adds it.
     ClockOut,
@@ -398,6 +403,12 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
         }
     }
     sends(&mut description, project, makes);
+    for track in project.tracks.all() {
+        let outlet = Role::MidiOutlet(track.id);
+        if project.mixer.strip(track.id).midi_output.is_some() && description.has_node(&outlet) {
+            description.connect(outlet, "out", Role::MidiOutput(track.id), "in");
+        }
+    }
     description
 }
 

@@ -569,6 +569,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
             control: midi_in_control,
             ports: None,
             taps: BTreeMap::new(),
+            outs: BTreeMap::new(),
         },
         lead: Lead::default(),
         kinds: kinds_with(&media, config.rate, &lighting),
@@ -715,6 +716,9 @@ struct Live {
     control: midi_ports::live::MidiInControl,
     ports: Option<Arc<midi_ports::MidiPorts>>,
     taps: BTreeMap<TrackId, (midi_ports::live::TapId, midi_ports::live::Route, Arc<std::sync::atomic::AtomicU8>)>,
+    /// Tracks' MIDI outputs: each one's ring, where it sends, and where to
+    /// tell it another.
+    outs: BTreeMap<TrackId, (midi_ports::live::OutId, midi_ports::track_out::Sending, rtrb::Producer<midi_ports::track_out::Sending>)>,
 }
 
 impl Live {
@@ -764,8 +768,47 @@ impl Live {
         }
     }
 
-    /// Each tap's route and hearing as its strip says now.
+    /// Where a track's MIDI goes out: `device` is the n-th MIDI output the
+    /// computer lists (REAPER's device number); one that isn't open,
+    /// nowhere.
+    fn sending(&self, strip: &mixer::Strip) -> midi_ports::track_out::Sending {
+        use midi_ports::track_out::Sending;
+        let Some(mixer::MidiOutput { device, channel }) = strip.midi_output else {
+            return Sending::default();
+        };
+        let slot = self.ports.as_ref().and_then(|ports| {
+            let listed = ports.listed();
+            let port = listed.ports.iter().filter(|port| port.direction == midi_device::Direction::Output).nth(usize::from(device))?.id.clone();
+            ports.output_slot(&port).and_then(|slot| u16::try_from(slot).ok())
+        });
+        Sending { slot, channel }
+    }
+
+    fn out(&mut self, track: TrackId, project: &ProjectState) -> Option<midi_ports::track_out::TrackOut> {
+        let sending = self.sending(&project.mixer.strip(track));
+        let (out, to) = self.control.out()?;
+        let (node, tell) = midi_ports::track_out::track_out(to, sending);
+        self.outs.insert(track, (out, sending, tell));
+        Some(node)
+    }
+
+    fn unout(&mut self, track: TrackId) {
+        if let Some((out, _, _)) = self.outs.remove(&track) {
+            self.control.unout(out);
+        }
+    }
+
+    /// Each tap's route and hearing, and each output's port, as its strip
+    /// says now.
     fn follow(&mut self, project: &ProjectState) {
+        let outs: Vec<TrackId> = self.outs.keys().copied().collect();
+        for track in outs {
+            let sending = self.sending(&project.mixer.strip(track));
+            let Some((_, held, tell)) = self.outs.get_mut(&track) else { continue };
+            if *held != sending && tell.push(sending).is_ok() {
+                *held = sending;
+            }
+        }
         let tracks: Vec<TrackId> = self.taps.keys().copied().collect();
         for track in tracks {
             let strip = project.mixer.strip(track);
@@ -944,6 +987,7 @@ impl Mix {
                     self.faders.remove(&track);
                 }
                 Role::MidiInput(track) => self.live.untap(track),
+                Role::MidiOutput(track) => self.live.unout(track),
                 Role::ClockOut => {
                     if let Some((out, _)) = self.lead.node.take() {
                         self.live.control.unout(out);
@@ -996,6 +1040,12 @@ impl Mix {
                 })?;
                 let (node, tell) = midi_ports::lead::clock_out(to, self.lead.leading);
                 self.lead.node = Some((out, tell));
+                self.graph.add(node)
+            }
+            Role::MidiOutput(track) => {
+                let node = self.live.out(track, project).ok_or(GraphError::Full {
+                    capacity: midi_ports::live::OUTS,
+                })?;
                 self.graph.add(node)
             }
             Role::MidiInput(track) => {
@@ -1520,6 +1570,7 @@ impl Engine {
                     Some(
                         Role::Player { track, .. }
                         | Role::MidiInput(track)
+                        | Role::MidiOutput(track)
                         | Role::Fader(track)
                         | Role::Click(track)
                         | Role::MidiOutlet(track)

@@ -441,6 +441,29 @@ fn a_monitored_midi_input_is_the_tracks_midi_and_an_unmonitored_one_isn_t_in_the
     assert!(!described.has_node(&Role::ClockOut), "the engine adds the clock out");
 }
 
+#[test]
+fn a_tracks_midi_reaches_the_output_its_strip_names_and_a_track_without_midi_has_none() {
+    let out = |id| TrackEntry {
+        strip: Strip {
+            midi_output: Some(mixer::MidiOutput { device: 0, channel: None }),
+            ..Strip::default()
+        },
+        ..track(id, None)
+    };
+    let project = ProjectState::from(Parts {
+        tracks: vec![out(1), track(2, None), out(3)],
+        items: vec![midi_item(1, 1, None), midi_item(2, 2, None), audio_item(3, 3)],
+        ..Parts::default()
+    });
+    let described = describe(&project, &Makes { players: EVERY, ..makes() });
+    assert_eq!(into(&described, Role::MidiOutput(TrackId(1))), [Role::MidiOutlet(TrackId(1))]);
+    assert!(!described.has_node(&Role::MidiOutput(TrackId(2))), "none named");
+    assert!(!described.has_node(&Role::MidiOutput(TrackId(3))), "no MIDI to send");
+    assert_eq!(described.check(|role| ports(role, MIDI_OUT_PLAYER)), Ok(()));
+}
+
+const MIDI_OUT_PLAYER: &[Port] = &[Port::input::<transport::Timeline>("timeline"), Port::output::<Midi>("out")];
+
 /// The player kinds' ports, and the engine's own, as a graph builder sees
 /// them: what `Description::check` is handed.
 fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
@@ -454,6 +477,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
     const METRONOME: &[Port] = &[TIMELINE_IN, Port::output::<Audio>("out")];
     const LIVE: &[Port] = &[TIMELINE_IN, Port::output::<Midi>("out")];
     const CLOCK_OUT: &[Port] = &[TIMELINE_IN];
+    const MIDI_IN: &[Port] = &[Port::input::<Midi>("in")];
     Some(match role {
         Role::Transport => TRANSPORT,
         Role::Metronome => METRONOME,
@@ -464,6 +488,7 @@ fn ports(role: &Role, midi_player: &'static [Port]) -> Option<&'static [Port]> {
         Role::Click(_) => CLICK,
         Role::MidiInput(_) => LIVE,
         Role::ClockOut => CLOCK_OUT,
+        Role::MidiOutput(_) => MIDI_IN,
         Role::LightingOutlet | Role::VideoOutlet(_) => return None,
     })
 }

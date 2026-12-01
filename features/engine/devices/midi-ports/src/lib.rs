@@ -25,6 +25,8 @@
 //! - **Into tracks** ([`live`]): the audio thread hands each block's
 //!   messages to the tracks whose MIDI input takes them, each a
 //!   [`live::LiveInput`] node in the graph.
+//! - **Out of tracks** ([`track_out`]): a track's MIDI to its output, a
+//!   [`track_out::TrackOut`] node sending to an output slot.
 //!
 //! The callback and the audio thread never allocate, lock or wait: their
 //! queues are preallocated rings, an input's settings one atomic word,
@@ -40,6 +42,7 @@ mod naming;
 pub mod queues;
 pub mod settings;
 pub mod stamp;
+pub mod track_out;
 
 use std::collections::BTreeMap;
 use std::sync::{
