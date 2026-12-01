@@ -164,7 +164,7 @@ impl Studio {
             role: who.role,
             device: who.device,
         };
-        let host = studio_engine::window_host(parts.shared, me, now_ms, studio_assembly::network());
+        let host = studio_engine::window_host(parts.shared, me, now_ms, studio_assembly::window_network());
         host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
         let mut studio = Studio {
             project: parts.project,

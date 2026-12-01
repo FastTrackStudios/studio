@@ -20,7 +20,7 @@ use carrier::{Carrier, CarrierError, Event, PeerId, To};
 
 use crate::door::{self, DoorError, Pass};
 use crate::wire::{ACCEPT, DATA, EVERYONE, HELLO, JOINED, LEFT, MAX_MESSAGE, REFUSE, read_frame, refusal_of, write_frame};
-use crate::{Traffic, guard};
+use crate::{HostGone, Traffic, guard};
 
 /// How long a relay may take to answer a hello: it answers at once, so
 /// this only bounds a relay that's stuck.
@@ -42,7 +42,7 @@ pub struct SocketCarrier {
     inbox: Arc<(Mutex<Inbox>, Condvar)>,
     traffic: Traffic,
     leaving: Arc<AtomicBool>,
-    host_gone: Arc<AtomicBool>,
+    host_gone: HostGone,
 }
 
 /// Join the relay at `socket` as `me`, with `pass` (none: knocking).
@@ -52,7 +52,7 @@ pub struct SocketCarrier {
 /// and private, or the relay turns this peer away; [`DoorError::Io`] when
 /// nothing answers there.
 pub fn join(socket: &Path, me: PeerId, pass: Option<&Pass>) -> Result<SocketCarrier, DoorError> {
-    join_with(socket, me, pass, Traffic::default(), Arc::default())
+    join_with(socket, me, pass, Traffic::default(), HostGone::default())
 }
 
 /// The same, counting in `traffic`, and raising `host_gone` if the relay
@@ -60,8 +60,16 @@ pub fn join(socket: &Path, me: PeerId, pass: Option<&Pass>) -> Result<SocketCarr
 ///
 /// # Errors
 /// As [`join`].
-pub fn join_with(socket: &Path, me: PeerId, pass: Option<&Pass>, traffic: Traffic, host_gone: Arc<AtomicBool>) -> Result<SocketCarrier, DoorError> {
-    let folder = socket.parent().ok_or_else(|| DoorError::Io(format!("{} has no folder", socket.display())))?;
+pub fn join_with(
+    socket: &Path,
+    me: PeerId,
+    pass: Option<&Pass>,
+    traffic: Traffic,
+    host_gone: HostGone,
+) -> Result<SocketCarrier, DoorError> {
+    let folder = socket
+        .parent()
+        .ok_or_else(|| DoorError::Io(format!("{} has no folder", socket.display())))?;
     door::check_private(folder, true)?;
     door::check_private(socket, false)?;
     let io = |why: std::io::Error| DoorError::Io(format!("{}: {why}", socket.display()));
@@ -115,7 +123,7 @@ pub fn join_with(socket: &Path, me: PeerId, pass: Option<&Pass>, traffic: Traffi
                 let mut inbox = guard(&filling.0);
                 let peers: Vec<PeerId> = std::mem::take(&mut inbox.peers).into_iter().collect();
                 inbox.events.extend(peers.into_iter().map(|peer| Event::Left { peer }));
-                gone.store(true, Ordering::Release);
+                gone.raise();
                 inbox.closed = true;
             }
             filling.1.notify_all();
@@ -134,7 +142,7 @@ pub fn join_with(socket: &Path, me: PeerId, pass: Option<&Pass>, traffic: Traffi
 impl SocketCarrier {
     /// Whether the host stopped the session under this peer.
     pub fn host_gone(&self) -> bool {
-        self.host_gone.load(Ordering::Acquire)
+        self.host_gone.is_raised()
     }
 
     /// Wait until something has arrived to [`receive`](Carrier::receive),

@@ -65,7 +65,9 @@ impl Relay {
     /// # Errors
     /// As [`Relay::start`].
     pub fn start_with(path: &Path, pass: Pass, admit: Admit, traffic: Traffic) -> Result<Relay, DoorError> {
-        let folder = path.parent().ok_or_else(|| DoorError::Io(format!("{} has no folder", path.display())))?;
+        let folder = path
+            .parent()
+            .ok_or_else(|| DoorError::Io(format!("{} has no folder", path.display())))?;
         door::check_private(folder, true)?;
         let io = |why: std::io::Error| DoorError::Io(format!("{}: {why}", path.display()));
         let listener = UnixListener::bind(path).map_err(io)?;
@@ -129,7 +131,9 @@ fn refused(stream: &UnixStream, offered: &[u8], pass: &Pass, admit: Admit) -> Op
 
 /// One peer's connection, for as long as it lasts.
 fn serve(stream: UnixStream, at: &Path, pass: &Pass, admit: Admit, table: &Table, traffic: &Traffic) {
-    let Ok(mut reader) = stream.try_clone().map(BufReader::new) else { return };
+    let Ok(mut reader) = stream.try_clone().map(BufReader::new) else {
+        return;
+    };
     let Ok(hello) = read_frame(&mut reader, MAX_PASS) else { return };
     if hello.kind != HELLO {
         return;

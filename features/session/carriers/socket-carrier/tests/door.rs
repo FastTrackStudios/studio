@@ -37,7 +37,9 @@ fn refused(joined: Result<socket_carrier::SocketCarrier, DoorError>) -> Refusal 
 }
 
 fn network(folder: &Path) -> SocketNetwork {
-    SocketNetwork::in_folder(folder.to_path_buf(), Traffic::default(), |carrier| -> carrier::CarrierRef { Arc::new(carrier) })
+    SocketNetwork::in_folder(folder.to_path_buf(), Traffic::default(), |carrier| -> carrier::CarrierRef {
+        Arc::new(carrier)
+    })
 }
 
 #[test]
@@ -58,7 +60,12 @@ fn a_wrong_pass_is_refused() {
 #[test]
 fn a_process_of_another_user_is_refused_even_with_the_pass() {
     let folder = private();
-    let (relay, pass) = relay_in(folder.path(), Admit { user: door::me().wrapping_add(1) });
+    let (relay, pass) = relay_in(
+        folder.path(),
+        Admit {
+            user: door::me().wrapping_add(1),
+        },
+    );
     assert_eq!(refused(join(relay.path(), PeerId(1), Some(&pass))), Refusal::WrongOwner);
 }
 
@@ -67,12 +74,19 @@ fn a_folder_others_can_read_is_refused_both_ways() {
     let folder = private();
     let (relay, pass) = relay_in(folder.path(), Admit::default());
     std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o755)).expect("opened up");
-    assert_eq!(refused(join(relay.path(), PeerId(1), Some(&pass))), Refusal::NotPrivate, "no pass goes to a socket others can reach");
+    assert_eq!(
+        refused(join(relay.path(), PeerId(1), Some(&pass))),
+        Refusal::NotPrivate,
+        "no pass goes to a socket others can reach"
+    );
     let opened = folder.path().join("open");
     std::fs::create_dir(&opened).expect("a folder");
     std::fs::set_permissions(&opened, std::fs::Permissions::from_mode(0o755)).expect("open");
     assert!(
-        matches!(Relay::start(&opened.join("s.sock"), pass), Err(DoorError::Refused(Refusal::NotPrivate))),
+        matches!(
+            Relay::start(&opened.join("s.sock"), pass),
+            Err(DoorError::Refused(Refusal::NotPrivate))
+        ),
         "no relay in a folder others can reach"
     );
 }
@@ -116,12 +130,17 @@ fn the_pass_is_picked_up_once_and_is_gone_from_the_disk() {
     assert_eq!(mode, 0o600);
     let pass = std::fs::read_to_string(&ticket).expect("the ticket reads");
     assert!(pass.len() >= 32, "a pass of 32 random bytes");
-    assert!(!shared.invite.0.contains(&pass) && !format!("{:?}", shared.invite).contains(&pass), "the invite holds no pass");
+    assert!(
+        !shared.invite.0.contains(&pass) && !format!("{:?}", shared.invite).contains(&pass),
+        "the invite holds no pass"
+    );
     // Two other processes' windows (networks that don't host it) come in.
     let (first, second) = (network(folder.path()), network(folder.path()));
     let one = first.connect(&shared.invite, PeerId(2)).expect("the first window comes in");
     assert!(!ticket.exists(), "picked up and gone");
-    let two = second.connect(&shared.invite, PeerId(3)).expect("the second knocks, finds a new ticket and comes in");
+    let two = second
+        .connect(&shared.invite, PeerId(3))
+        .expect("the second knocks, finds a new ticket and comes in");
     assert!(!ticket.exists(), "gone again");
     assert_eq!((one.me(), two.me()), (PeerId(2), PeerId(3)));
 }
@@ -136,14 +155,14 @@ fn the_pass_is_never_shown() {
 fn when_the_host_stops_every_joined_window_hears_it() {
     let folder = private();
     let (relay, pass) = relay_in(folder.path(), Admit::default());
-    let gone = Arc::default();
-    let window = join_with(relay.path(), PeerId(2), Some(&pass), Traffic::default(), Arc::clone(&gone)).expect("let in");
+    let gone = socket_carrier::HostGone::default();
+    let window = join_with(relay.path(), PeerId(2), Some(&pass), Traffic::default(), gone.clone()).expect("let in");
     assert!(!window.host_gone());
     let socket = relay.path().to_path_buf();
     drop(relay);
     assert!(window.wait(Duration::from_secs(10)), "the end arrives");
     assert!(window.host_gone(), "the window knows the host stopped");
-    assert!(gone.load(std::sync::atomic::Ordering::Acquire));
+    assert!(gone.wait(Some(Duration::from_secs(10))), "and so does whoever waits on it");
     assert!(!socket.exists(), "the socket is gone");
     assert!(!door::ticket_path(&socket).exists(), "and its ticket");
 }
@@ -160,7 +179,10 @@ fn a_second_studio_on_a_hosted_folder_joins_the_host() {
         Claim::Join(holder) => assert_eq!(holder.socket, relay.path()),
         Claim::Host(_) => panic!("opened twice"),
     }
-    assert_eq!(lock::hosted(session.path()).map(|holder| holder.socket), Some(relay.path().to_path_buf()));
+    assert_eq!(
+        lock::hosted(session.path()).map(|holder| holder.socket),
+        Some(relay.path().to_path_buf())
+    );
     drop(held);
     assert!(!session.path().join(LOCK).exists(), "letting go removes the lock");
 }
@@ -175,9 +197,15 @@ fn a_stale_lock_from_a_dead_host_is_taken_over() {
     let Claim::Host(held) = lock::claim(session.path(), relay.path()).expect("claimed") else {
         panic!("a dead host's lock is taken over");
     };
-    assert_eq!(held.took_over.as_ref().map(|holder| (holder.pid, holder.socket.clone())), Some((999_999, dead)));
+    assert_eq!(
+        held.took_over.as_ref().map(|holder| (holder.pid, holder.socket.clone())),
+        Some((999_999, dead))
+    );
     assert_eq!(lock::hosted(session.path()).map(|holder| holder.pid), Some(std::process::id()));
-    let leftovers: Vec<_> = std::fs::read_dir(session.path()).expect("the folder").map(|entry| entry.expect("an entry").file_name()).collect();
+    let leftovers: Vec<_> = std::fs::read_dir(session.path())
+        .expect("the folder")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
     assert_eq!(leftovers, [std::ffi::OsString::from(LOCK)], "no stale or staged files are left");
 }
 

@@ -38,6 +38,45 @@ pub use self::peer::{SocketCarrier, join, join_with};
 pub use self::relay::{Admit, Relay};
 pub use self::wire::MAX_MESSAGE;
 
+/// Raised once, when a host stops a session under a joined window: read,
+/// or waited on (never on an audio thread). Clone it to share it.
+#[derive(Clone, Default)]
+pub struct HostGone {
+    gone: Arc<(Mutex<bool>, Condvar)>,
+}
+
+impl HostGone {
+    pub(crate) fn raise(&self) {
+        *guard(&self.gone.0) = true;
+        self.gone.1.notify_all();
+    }
+
+    /// Whether the host has stopped the session.
+    pub fn is_raised(&self) -> bool {
+        *guard(&self.gone.0)
+    }
+
+    /// Wait until the host stops the session, for at most `bound` (none:
+    /// for as long as it takes). False when the bound passed first.
+    pub fn wait(&self, bound: Option<Duration>) -> bool {
+        let until = bound.map(|bound| Instant::now() + bound);
+        let mut gone = guard(&self.gone.0);
+        while !*gone {
+            gone = match until {
+                None => self.gone.1.wait(gone).unwrap_or_else(PoisonError::into_inner),
+                Some(until) => {
+                    let left = until.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return false;
+                    }
+                    self.gone.1.wait_timeout(gone, left).unwrap_or_else(PoisonError::into_inner).0
+                }
+            };
+        }
+        true
+    }
+}
+
 pub(crate) fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

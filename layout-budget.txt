@@ -15,10 +15,10 @@
    3 amp-sim-engine
    5 analysis
    0 analysis-dsp
-  49 audio
+  50 audio
   11 audio-controls
-  11 audio-device
-   2 audio-device-conformance
+  12 audio-device
+   3 audio-device-conformance
    1 audio-files
   32 audio-item
    3 audio-item-document
@@ -192,6 +192,7 @@
    3 nam-engine
    0 nam-library
    0 nam-plugin-chunk
+   3 null-device
    3 offline-device
    3 old-session
  127 parameters
@@ -214,7 +215,7 @@
   14 preset-browser
    3 preset-library
    1 pro-tools
- 159 processor
+ 160 processor
   40 processor-conformance
   10 progress-view
   11 progress-view-model
@@ -289,7 +290,7 @@
    0 signal-widgets
    4 slicing-dsp
    4 slip-dsp
-   0 socket-carrier
+   3 socket-carrier
    9 song
   39 song-chart
   44 song-key
@@ -323,7 +324,7 @@
  108 tempo-map
    3 test-plugins
   29 theme
- 171 time
+ 172 time
    2 time-conformance
  104 timebase
    5 timecode

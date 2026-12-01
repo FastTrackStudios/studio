@@ -45,7 +45,10 @@ impl Holder {
                 _ => {}
             }
         }
-        Some(Holder { pid: pid?, socket: socket? })
+        Some(Holder {
+            pid: pid?,
+            socket: socket?,
+        })
     }
 
     /// Whether its relay answers.
@@ -80,7 +83,10 @@ impl HostLock {
 
 impl Drop for HostLock {
     fn drop(&mut self) {
-        let mine = fs::read_to_string(&self.path).ok().and_then(|text| Holder::parse(&text)).is_some_and(|there| there == self.holder);
+        let mine = fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|text| Holder::parse(&text))
+            .is_some_and(|there| there == self.holder);
         if mine {
             let _ = fs::remove_file(&self.path);
         }

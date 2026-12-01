@@ -35,7 +35,14 @@ impl carrier_conformance::Rig for Socket {
     type Carrier = SocketCarrier;
 
     fn join(&mut self, peer: PeerId) -> SocketCarrier {
-        join_with(self.relay.path(), peer, Some(&self.pass), self.traffic.clone(), Default::default()).expect("the relay lets the pass in")
+        join_with(
+            self.relay.path(),
+            peer,
+            Some(&self.pass),
+            self.traffic.clone(),
+            socket_carrier::HostGone::default(),
+        )
+        .expect("the relay lets the pass in")
     }
 
     fn settle(&mut self) {

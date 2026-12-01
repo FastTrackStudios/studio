@@ -43,7 +43,15 @@ pub(crate) fn peer_user(stream: &std::os::unix::net::UnixStream) -> io::Result<u
         let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
         // SAFETY: `fd` is a connected socket this stream owns; the buffer is
         // a `ucred` and `length` its size, as SO_PEERCRED asks.
-        let done = unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut credentials).cast(), &raw mut length) };
+        let done = unsafe {
+            libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                (&raw mut credentials).cast(),
+                &raw mut length,
+            )
+        };
         if done != 0 {
             return Err(io::Error::last_os_error());
         }
@@ -67,12 +75,17 @@ pub(crate) fn peer_user(stream: &std::os::unix::net::UnixStream) -> io::Result<u
 /// # Errors
 /// It can't be made, or it's another user's or readable by others.
 pub fn runtime_folder() -> Result<PathBuf, DoorError> {
-    let folder = match std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir).join("fts-studio"),
-        None => std::env::temp_dir().join(format!("fts-studio-{}", me())),
-    };
+    let folder = runtime_path();
     private_folder(&folder)?;
     Ok(folder)
+}
+
+/// Where the user's runtime folder for sessions is (made or not).
+pub fn runtime_path() -> PathBuf {
+    match std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir).join("fts-studio"),
+        None => std::env::temp_dir().join(format!("fts-studio-{}", me())),
+    }
 }
 
 /// `folder`, made `0700` if it isn't there, and checked: this user's, and
@@ -139,7 +152,10 @@ impl Pass {
     }
 
     pub(crate) fn from_bytes(bytes: &[u8]) -> Option<Pass> {
-        std::str::from_utf8(bytes).ok().filter(|text| !text.is_empty()).map(|text| Pass(text.to_owned()))
+        std::str::from_utf8(bytes)
+            .ok()
+            .filter(|text| !text.is_empty())
+            .map(|text| Pass(text.to_owned()))
     }
 
     pub(crate) fn bytes(&self) -> &[u8] {
@@ -182,7 +198,12 @@ pub(crate) fn lay_ticket(socket: &Path, pass: &Pass) -> io::Result<()> {
     let laying = PathBuf::from(laying);
     {
         use io::Write as _;
-        let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&laying)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&laying)?;
         file.write_all(pass.bytes())?;
     }
     fs::rename(&laying, &ticket)
