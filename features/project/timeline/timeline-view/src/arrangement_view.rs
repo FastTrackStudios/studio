@@ -25,7 +25,7 @@ use mixer_view::controls::{use_strips, use_track_store};
 use mixer_view_model::Strip as Track;
 use project::ProjectState;
 use timeline::Timeline;
-use timeline_view_model::{
+use timeline_view_model::{song_lanes, 
     AutomationItemView, Edit, EnvelopeLaneView, EnvelopePreview, ItemPreview, ItemRow as Item, NotePreview,
     Refusal, gesture,
 };
@@ -151,6 +151,8 @@ const RULER_H: f32 = 26.0;
 /// unified-scroll layout (see its module doc); `ArrangePreview`'s
 /// screenshot path doesn't have live marker/region data to show.
 const MARKER_BAND_H: f32 = 20.0;
+/// The bands under the ruler: regions, markers, tempo, key.
+const BANDS: f32 = 4.0;
 
 /// One second of timeline, in pixels, at the default zoom.
 ///
@@ -1370,6 +1372,8 @@ pub fn ArrangementView(
     let row_w = track_panel_width.map_or(ROW_W, |width| width.clamp(40.0, ROW_W));
     // A track's name being typed: this window's only, never sent.
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
+    // A meter or a key being typed in the song's bands: this window's only.
+    let mut retyping = use_signal(|| None::<song_lanes::Retyping>);
     // A track panel knob held: which, whose, its value and where it was grabbed.
     let mut knob_held = use_signal(|| None::<(gesture::Knob, mixer::StripId, f64, f32)>);
     // A track picked up by its number, until it's let go over another.
@@ -1399,6 +1403,8 @@ pub fn ArrangementView(
     use_strips(store, strips.clone());
 
     let mut size = use_signal(|| Option::<(f32, f32)>::None);
+    // The view's mounted handle, kept for measuring it.
+    let measured = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::rc::Rc<MountedData>>)));
     // The scroll surface's place in the window and its scroll, for the
     // pointer: plain cells, so neither a move nor a scroll re-renders this.
     let scrolled = use_hook(|| std::rc::Rc::new(std::cell::Cell::new((0.0f64, 0.0f64))));
@@ -1423,7 +1429,7 @@ pub fn ArrangementView(
     let ruler = timeline_view_model::ruler(&project);
     // Drawn at the box the dock gives, measured on mount — the same move
     // the mixer makes, for the same reason.
-    let (w, h) = size.read().unwrap_or((800.0, 600.0));
+    let (w, h) = size.read().unwrap_or(UNMEASURED);
 
     // The TCP's spacer + row plan mirror `MainWindowPreview`'s "TCP |
     // arrangement" block exactly — one row list, two renderings, sharing
@@ -1492,7 +1498,7 @@ pub fn ArrangementView(
         std::rc::Rc::new(move |client_x: f64, client_y: f64| {
             let ((left, top), (across, down)) = (origin.get(), scrolled.get());
             let x = client_x - left + across - f64::from(row_w);
-            let y = client_y - top + down - f64::from(RULER_H + 2.0 * MARKER_BAND_H);
+            let y = client_y - top + down - f64::from(RULER_H + BANDS * MARKER_BAND_H);
             if x < 0.0 || y < 0.0 {
                 return None;
             }
@@ -1513,7 +1519,7 @@ pub fn ArrangementView(
         let (origin, scrolled, rows) = (origin.clone(), scrolled.clone(), pointer_rows.clone());
         move |client_y: f64| -> Option<track::TrackId> {
             let ((_, top), (_, down)) = (origin.get(), scrolled.get());
-            let y = client_y - top + down - f64::from(RULER_H + 2.0 * MARKER_BAND_H);
+            let y = client_y - top + down - f64::from(RULER_H + BANDS * MARKER_BAND_H);
             rows.iter().find(|(_, row_top, height)| (f64::from(*row_top)..f64::from(*row_top + *height)).contains(&y)).and_then(|(track, _, _)| *track)
         }
     };
@@ -1561,7 +1567,7 @@ pub fn ArrangementView(
         .iter()
         .map(|(_, top, rh)| top + rh)
         .fold(0.0f32, f32::max)
-        .max(h - RULER_H - 2.0 * MARKER_BAND_H);
+        .max(h - RULER_H - BANDS * MARKER_BAND_H);
     let bars = (content_w / bar_px).ceil() as usize + 1;
 
     let theme = crate::theme::Theme::default();
@@ -1632,6 +1638,18 @@ pub fn ArrangementView(
             onkeydown: {
                 let (project, timeline) = (project.clone(), timeline.clone());
                 move |evt: KeyboardEvent| {
+                    if let Some(typing) = retyping() {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                        match song_lanes::retype_key(&typing, &evt.key().to_string()) {
+                            song_lanes::Retyped::Still(next) => retyping.set(Some(next)),
+                            song_lanes::Retyped::Done(edit) => {
+                                retyping.set(None);
+                                run(edit);
+                            }
+                        }
+                        return;
+                    }
                     if let Some(typing) = renaming() {
                         evt.prevent_default();
                         evt.stop_propagation();
@@ -1696,11 +1714,18 @@ pub fn ArrangementView(
                 }
             },
             onmounted: move |evt| {
+                *measured.borrow_mut() = Some(evt.data());
+                // Mounted before it's laid out: ask again after each of the
+                // next few layouts until the box has a size.
                 spawn(async move {
-                    if let Ok(rect) = evt.get_client_rect().await {
-                        if rect.size.width > 0.0 && rect.size.height > 0.0 {
-                            size.set(Some((rect.size.width as f32, rect.size.height as f32)));
+                    for _ in 0..8 {
+                        if let Ok(rect) = evt.get_client_rect().await {
+                            if rect.size.width > 0.0 && rect.size.height > 0.0 {
+                                size.set(Some((rect.size.width as f32, rect.size.height as f32)));
+                                return;
+                            }
                         }
+                        Yield(false).await;
                     }
                 });
             },
@@ -1831,7 +1856,7 @@ pub fn ArrangementView(
                                 let at = evt.client_coordinates();
                                 let ((left, top), (across, down)) = (origin.get(), scrolled.get());
                                 let x = at.x - left + across - f64::from(row_w);
-                                let y = at.y - top + down - f64::from(RULER_H + 2.0 * MARKER_BAND_H);
+                                let y = at.y - top + down - f64::from(RULER_H + BANDS * MARKER_BAND_H);
                                 handler.call(Some(gesture::pointer_at(x, y, f64::from(pixels_per_second), &rows)));
                             }
                         }
@@ -1871,8 +1896,12 @@ pub fn ArrangementView(
                         // view's own state, which the surface then follows.
                         if !m.alt() {
                             evt.prevent_default();
-                            let dy = evt.delta().strip_units().y;
-                            run(Some(gesture::wheel(&view, dy, m.shift())));
+                            let by = match evt.delta() {
+                                dioxus::html::geometry::WheelDelta::Lines(lines) => gesture::WheelBy::Notches(lines.y),
+                                dioxus::html::geometry::WheelDelta::Pixels(px) => gesture::WheelBy::Pixels(px.y),
+                                dioxus::html::geometry::WheelDelta::Pages(pages) => gesture::WheelBy::Pages(pages.y),
+                            };
+                            run(Some(gesture::wheel(&view, by, f64::from(h), m.shift())));
                             return;
                         }
                         evt.prevent_default();
@@ -1889,7 +1918,7 @@ pub fn ArrangementView(
                     },
                     div {
                         style: "position:relative; width:{row_w + content_w}px; \
-                                height:{RULER_H + 2.0 * MARKER_BAND_H + content_h}px;",
+                                height:{RULER_H + BANDS * MARKER_BAND_H + content_h}px;",
 
                         // Ruler row — sticky to the top; scrolls
                         // horizontally with everything else.
@@ -2060,6 +2089,23 @@ pub fn ArrangementView(
                             }
                         }
 
+                        // The song's tempo and key, under the markers.
+                        SongBands {
+                            tempo: song_lanes::tempo_marks(&project),
+                            keys: song_lanes::key_marks(&project),
+                            top: RULER_H + 2.0 * MARKER_BAND_H,
+                            row_w,
+                            content_w,
+                            pixels_per_second,
+                            bar_seconds: bar_secs,
+                            retyping: retyping(),
+                            on_add_tempo: {
+                                let project = project.clone();
+                                move |at: f64| run(Some(song_lanes::add_tempo_point(&project, at)))
+                            },
+                            on_retype: move |what: song_lanes::Retype| retyping.set(Some(song_lanes::Retyping { what, typed: String::new() })),
+                        }
+
                         // TCP — sticky to the left; scrolls vertically
                         // with everything else (it's ordinary flow
                         // content directly below the ruler, not absolute
@@ -2138,7 +2184,7 @@ pub fn ArrangementView(
                             // double-click adds a track (REAPER's).
                             div {
                                 "data-tcp-empty": "",
-                                style: "width:{row_w}px; height:{(h - RULER_H - 2.0 * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H)}px; \
+                                style: "width:{row_w}px; height:{(h - RULER_H - BANDS * MARKER_BAND_H - plan.iter().map(|(_, top, height)| top + height).fold(0.0_f32, f32::max)).max(MARKER_BAND_H)}px; \
                                         background:{crate::theme::Theme::default().chrome.surface_deep().css()};",
                                 ondoubleclick: {
                                     let project = project.clone();
@@ -2152,7 +2198,7 @@ pub fn ArrangementView(
                         // SAME scroll box as both.
                         div {
                             "data-lanes": "origin",
-                            style: "position:absolute; left:{row_w}px; top:{RULER_H + 2.0 * MARKER_BAND_H}px;",
+                            style: "position:absolute; left:{row_w}px; top:{RULER_H + BANDS * MARKER_BAND_H}px;",
                             // This person's razor areas: a tinted box on each
                             // track's row, the pointer passing through to the lanes.
                             for (n, (name, left, top, width, height)) in razor_boxes.iter().cloned().enumerate() {
@@ -2273,4 +2319,135 @@ pub struct EnvelopePress {
 fn held_of(evt: &MouseEvent) -> timeline_view_model::bindings::Held {
     let held = evt.modifiers();
     timeline_view_model::bindings::Held { ctrl: held.ctrl() || held.meta(), shift: held.shift(), alt: held.alt() }
+}
+
+/// The song's tempo and key bands under the ruler, sticky as the regions
+/// and markers are: each tempo change with its meter, each key change. A
+/// double-click on the tempo band adds a tempo point there; on a meter or a
+/// key, starts typing a new one (shown as it's typed).
+#[component]
+fn SongBands(
+    tempo: Vec<song_lanes::TempoMark>,
+    keys: Vec<song_lanes::KeyMark>,
+    top: f32,
+    row_w: f32,
+    content_w: f32,
+    pixels_per_second: f32,
+    /// A bar's length: tempo points and key changes land on the nearest bar.
+    bar_seconds: f64,
+    retyping: Option<song_lanes::Retyping>,
+    on_add_tempo: EventHandler<f64>,
+    on_retype: EventHandler<song_lanes::Retype>,
+) -> Element {
+    let t = crate::theme::Theme::default();
+    let (ground, ink, rule) = (t.chrome.surface_sunken.css(), t.chrome.text.css(), t.chrome.border.css());
+    let typed = |what: &song_lanes::Retype| retyping.as_ref().filter(|r| &r.what == what).map(|r| format!("{}|", r.typed));
+    let band = |n: f32| format!(
+        "display:flex; flex-direction:row; position:sticky; top:{}px; z-index:14; height:{MARKER_BAND_H}px; width:{}px; background:{ground}; border-bottom:1px solid {rule};",
+        top + n * MARKER_BAND_H,
+        row_w + content_w
+    );
+    let label = format!(
+        "position:sticky; left:0; z-index:2; flex:0 0 auto; width:{row_w}px; height:{MARKER_BAND_H}px; background:{ground}; font-size:9px; color:{ink}; display:flex; align-items:center; padding-left:4px; font-family:Fira Sans, DejaVu Sans, sans-serif;"
+    );
+    let chip = |left: f32, colour: &str| format!(
+        "position:absolute; left:{left}px; top:2px; height:{}px; line-height:{}px; padding:0 4px; border-radius:2px; background:{colour}; color:#fff; font-size:9px; font-weight:600; white-space:nowrap; font-family:Fira Sans, DejaVu Sans, sans-serif;",
+        MARKER_BAND_H - 4.0,
+        MARKER_BAND_H - 4.0
+    );
+    rsx! {
+        div { style: "{band(0.0)}",
+            div { style: "{label}", "Tempo" }
+            div {
+                "data-song-band": "tempo",
+                style: "position:relative; flex:1 1 auto; overflow:hidden;",
+                ondoubleclick: move |evt: MouseEvent| on_add_tempo.call(song_lanes::on_bar(evt.element_coordinates().x / f64::from(pixels_per_second.max(f32::EPSILON)), bar_seconds)),
+                for mark in tempo.iter() {
+                    {
+                        let what = song_lanes::Retype::Signature { index: mark.index };
+                        let meter = typed(&what).unwrap_or_else(|| format!("{}/{}", mark.signature.numerator, mark.signature.denominator));
+                        let bpm_shown = typed(&song_lanes::Retype::Tempo { index: mark.index }).unwrap_or_else(|| format!("{:.0}", mark.bpm));
+                        let left = mark.at as f32 * pixels_per_second;
+                        rsx! {
+                            div {
+                                key: "t{mark.at}",
+                                "data-tempo-point": "{mark.index.map_or(0, |i| i + 1)}",
+                                "data-at": "{mark.at:.3}",
+                                style: "{chip(left, \"#4b5563\")}",
+                                ondoubleclick: {
+                                    let what = song_lanes::Retype::Tempo { index: mark.index };
+                                    move |evt: MouseEvent| {
+                                        evt.stop_propagation();
+                                        on_retype.call(what.clone());
+                                    }
+                                },
+                                "{bpm_shown}"
+                            }
+                            div {
+                                key: "s{mark.at}",
+                                "data-signature": "{mark.index.map_or(0, |i| i + 1)}",
+                                style: "{chip(left + 30.0, \"#6b21a8\")}",
+                                ondoubleclick: move |evt: MouseEvent| {
+                                    evt.stop_propagation();
+                                    on_retype.call(what.clone());
+                                },
+                                "{meter}"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        div { style: "{band(1.0)}",
+            div { style: "{label}", "Key" }
+            div {
+                "data-song-band": "key",
+                style: "position:relative; flex:1 1 auto; overflow:hidden;",
+                ondoubleclick: move |evt: MouseEvent| {
+                    let at = song_lanes::on_bar(evt.element_coordinates().x / f64::from(pixels_per_second.max(f32::EPSILON)), bar_seconds);
+                    on_retype.call(song_lanes::Retype::Key { at });
+                },
+                for mark in keys.iter() {
+                    div {
+                        key: "k{mark.at}",
+                        "data-key": "{mark.name}",
+                        style: "{chip(mark.at as f32 * pixels_per_second, \"#0f766e\")} pointer-events:none;",
+                        "{mark.name}"
+                    }
+                }
+                if let Some(typing) = retyping.as_ref().and_then(|r| match r.what { song_lanes::Retype::Key { at } => Some((at, r.typed.clone())), _ => None }) {
+                    div {
+                        "data-key-typing": "",
+                        style: "{chip(typing.0 as f32 * pixels_per_second, \"#14b8a6\")} pointer-events:none;",
+                        "{typing.1}|"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The view's box until it's measured: large, so the ruler, its bars and
+/// the lanes reach past any window and the surface clips them. (A measure
+/// is refused while the document is busy, which is whenever a task asks,
+/// and Blitz sends no resize events, so the view may never learn its size:
+/// a host that knows it should say. Was 800 × 600: the ruler and lanes
+/// stopped there in every window.)
+const UNMEASURED: (f32, f32) = (3840.0, 2160.0);
+
+/// Pending once, then ready: lets the host lay out (and poll again) before
+/// what follows runs.
+struct Yield(bool);
+
+impl std::future::Future for Yield {
+    type Output = ();
+
+    fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        if self.0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }
 }

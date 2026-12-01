@@ -25,6 +25,10 @@ mixer.workspace = true
 fx-chain.workspace = true
 automation.workspace = true
 tempo-map.workspace = true
+# Times on the tempo map.
+time.workspace = true
+# The key lane.
+song-key.workspace = true
 timeline.workspace = true
 transport.workspace = true
 thiserror.workspace = true

@@ -251,11 +251,26 @@ pub fn scrolled(view: &View, left: f64, top: f64) -> Vec<Edit> {
 /// Pixels one notch of the wheel scrolls.
 pub const WHEEL_NOTCH_PX: f64 = 48.0;
 
-/// The wheel turned by `dy` (notches when small, as a mouse sends them;
-/// pixels when larger, as a trackpad does): the tracks scroll down (or, with
-/// `shift`, the time scrolls on), never before the top or the start.
-pub fn wheel(view: &View, dy: f64, shift: bool) -> Edit {
-    let px = if dy.abs() < 10.0 { dy * WHEEL_NOTCH_PX } else { dy };
+/// How far a turn of the wheel goes, in the unit it came in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WheelBy {
+    /// A mouse's notches (lines).
+    Notches(f64),
+    /// A trackpad's pixels.
+    Pixels(f64),
+    /// Pages: a view's height each.
+    Pages(f64),
+}
+
+/// The wheel turned `by`: the tracks scroll down (or, with `shift`, the
+/// time scrolls on), never before the top or the start. A page is
+/// `page_px` pixels.
+pub fn wheel(view: &View, by: WheelBy, page_px: f64, shift: bool) -> Edit {
+    let px = match by {
+        WheelBy::Notches(notches) => notches * WHEEL_NOTCH_PX,
+        WheelBy::Pixels(px) => px,
+        WheelBy::Pages(pages) => pages * page_px,
+    };
     if shift {
         let at = (view.scroll + px / view.zoom.max(f64::EPSILON)).max(0.0);
         TimelineAction::ScrollTo { at }.into()

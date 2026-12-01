@@ -372,12 +372,15 @@ fn a_scrolled_surface_moves_the_view_and_a_still_one_does_not() {
 
 #[test]
 fn the_wheel_scrolls_the_tracks_and_with_shift_the_time() {
-    use crate::gesture::wheel;
+    use crate::gesture::{WheelBy, wheel};
     use timeline::{TimelineAction, View};
     let view = View { zoom: 48.0, top: 10.0, ..View::default() };
-    assert_eq!(wheel(&view, 2.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 106.0 }));
-    assert_eq!(wheel(&view, -5.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 0.0 }), "never above the top");
-    assert_eq!(wheel(&view, 1.0, true), crate::Edit::Timeline(TimelineAction::ScrollTo { at: 1.0 }));
+    assert_eq!(wheel(&view, WheelBy::Notches(2.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 106.0 }));
+    assert_eq!(wheel(&view, WheelBy::Notches(12.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 586.0 }), "a dozen notches are notches");
+    assert_eq!(wheel(&view, WheelBy::Pixels(12.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 22.0 }));
+    assert_eq!(wheel(&view, WheelBy::Notches(-5.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 0.0 }), "never above the top");
+    assert_eq!(wheel(&view, WheelBy::Pages(1.0), 600.0, false), crate::Edit::Timeline(TimelineAction::ScrollTracks { top: 610.0 }));
+    assert_eq!(wheel(&view, WheelBy::Notches(1.0), 600.0, true), crate::Edit::Timeline(TimelineAction::ScrollTo { at: 1.0 }));
 }
 
 #[test]

@@ -7,7 +7,7 @@
 shots (
     {name "TCP", area arrangement, view arrangement, fixture song, element "the track panel"}
     {name "Arrangement", area arrangement, view arrangement, fixture song}
-    {name "Arrangement with comping lanes", area arrangement, view arrangement, fixture song, element "the lane of track Vocal"}
+    {name "Arrangement with comping lanes", area arrangement, view arrangement, fixture song, element "the lane of track Vocal", height 1100}
     {name "Arrangement with automation", area arrangement, view arrangement, fixture automation}
     {name "Arrangement with tempo and time-signature changes", area arrangement, view arrangement, fixture tempo-changes}
     {name "Mixer", area mixer, view mixer, fixture song}

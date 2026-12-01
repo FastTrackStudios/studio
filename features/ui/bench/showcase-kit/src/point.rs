@@ -173,7 +173,9 @@ impl Vocabulary {
         if let Some(along) = along {
             let (selector, _) = split_at_fraction(&along);
             let mark = find_in(tree, selector, size).ok_or_else(|| not_shown(selector))?;
-            at.0 = mark.rect.0;
+            // Just inside the mark's start, not on the edge (where the element
+            // before it ends).
+            at.0 = mark.rect.0 + 2.0;
             if at.0 < x || at.0 > x + w {
                 return Err(not_shown(&format!("{selector} within {}", split_at_fraction(&find).0)));
             }
@@ -366,7 +368,7 @@ mod tests {
     #[test]
     fn a_place_along_gives_the_horizontal_position() {
         let words = Vocabulary::new().with("arrangement", WORDS);
-        assert_eq!(words.point("the lane of track Drums at bar 3", &tree(), (1000, 1000)), Ok((300.0, 320.0)));
+        assert_eq!(words.point("the lane of track Drums at bar 3", &tree(), (1000, 1000)), Ok((302.0, 320.0)));
     }
 
     #[test]

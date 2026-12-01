@@ -249,9 +249,12 @@ fn walk(doc: &BaseDocument, node: &Node, depth: usize, clip: Rect, visit: &mut d
     visit(node, depth, clip);
     let below = depth + usize::from(node.is_element());
     let inner = if clips(node) {
+        // Its own box: a scrolled node's position counts its own scroll,
+        // which moves what's inside it, not the box that clips them.
         let at = node.absolute_position(0.0, 0.0);
+        let scrolled = node.scroll_offset();
         let size = node.final_layout().size;
-        intersect((at.x, at.y, size.width, size.height), clip)
+        intersect((at.x + scrolled.x as f32, at.y + scrolled.y as f32, size.width, size.height), clip)
     } else {
         clip
     };
