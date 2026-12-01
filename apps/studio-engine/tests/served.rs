@@ -89,9 +89,9 @@ const WAITS_ON: &[(&str, &str)] = &[
     // The render engine serves the rest of listen; these wait
     // (render_engine::WAITING says each one's reason).
     ("listen.measure_sections", "which tracks are sung (render engine: a section's sung part)"),
-    ("listen.open_live_tap", "tap points in the graph (render engine: live taps while playing)"),
-    ("listen.close_live_tap", "tap points in the graph (render engine: live taps while playing)"),
-    ("listen.read_live_taps", "tap points in the graph (render engine: live taps while playing)"),
+    ("listen.open_live_tap", "audio from tap points while playing (a tap node feeding a ring in the graph; per-strip levels are peak and RMS only)"),
+    ("listen.close_live_tap", "audio from tap points while playing (a tap node feeding a ring in the graph; per-strip levels are peak and RMS only)"),
+    ("listen.read_live_taps", "audio from tap points while playing (a tap node feeding a ring in the graph; per-strip levels are peak and RMS only)"),
     ("video_capture", "a video capture device"),
     ("streaming", "a media streaming store"),
     // The performer is a set player too; until it's served as one,
