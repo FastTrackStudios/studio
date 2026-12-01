@@ -423,12 +423,12 @@ fn walk_for(
         }
         // Recurse into plain subdirs (vendor folders). Skip symlinks to
         // avoid loops; cap depth.
-        if depth > 0 {
-            if let Ok(meta) = entry.metadata() {
-                if meta.is_dir() && !meta.file_type().is_symlink() {
-                    walk_for(&path, fmt, depth - 1, seen, out);
-                }
-            }
+        if depth > 0
+            && let Ok(meta) = entry.metadata()
+            && meta.is_dir()
+            && !meta.file_type().is_symlink()
+        {
+            walk_for(&path, fmt, depth - 1, seen, out);
         }
     }
 }
