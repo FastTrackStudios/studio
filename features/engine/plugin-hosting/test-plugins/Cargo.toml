@@ -1,0 +1,48 @@
+[package]
+name = "test-plugins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "CLAP plug-ins built in this workspace for tests (a gain with a fixed delay, a one-oscillator synth, one that aborts on init) and the build step that makes their bundles"
+
+[package.metadata.style]
+kind = "fake"
+
+[lib]
+doctest = false
+
+# Each plug-in is an example built as a `cdylib`: one package, three
+# libraries, and nothing in the lib depends on the CLAP SDK.
+[[example]]
+name = "fts_test_gain_delay"
+path = "plugins/gain_delay.rs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "fts_test_synth"
+path = "plugins/synth.rs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "fts_test_crash"
+path = "plugins/crash.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+# Reading cargo's artifact messages for each built library's path.
+serde_json.workspace = true
+
+[dev-dependencies]
+# The plug-ins' half of CLAP, at the revision old Studio used (MIT OR Apache-2.0).
+clack-plugin = { git = "https://github.com/prokopyl/clack", rev = "f874e858ad576c601367b3038af5088a4e671744" }
+clack-extensions = { git = "https://github.com/prokopyl/clack", rev = "f874e858ad576c601367b3038af5088a4e671744", features = [
+    "clack-plugin",
+    "audio-ports",
+    "note-ports",
+    "params",
+    "state",
+    "latency",
+    "tail",
+    "gui",
+] }

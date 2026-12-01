@@ -1,0 +1,356 @@
+//! A hosted instance's sound: a [`Processor`] the assembly puts in the
+//! graph. It owns the plug-in's audio-thread half (clack's
+//! `PluginAudioProcessor`), so CLAP's audio-thread calls (`start_processing`,
+//! `process`, `stop_processing`, `tail.get`) are made where `process` runs,
+//! and nowhere else.
+//!
+//! `process` allocates nothing, takes no lock and never waits: every buffer
+//! (the plug-in's port buffers, the event lists, the values waiting for
+//! their frame) is made when the processor is, sized for the activation's
+//! longest block. Values come in on a lock-free queue, each with the clock
+//! position it lands on, and are placed on that frame of the block it falls
+//! in; notes and MIDI come on the `midi` port. What the plug-in changes
+//! itself goes out on another queue. A block the plug-in says failed
+//! silences it for good ([`crate::ClapHost`] reports it crashed).
+//!
+//! When the processor is dropped its audio half goes back to the host's
+//! main thread, which deactivates it there (or keeps it, still active, for
+//! the next processor).
+
+use std::sync::{Arc, atomic::Ordering, mpsc::Sender};
+
+use ::audio::Audio;
+use architect::rt::CommandReceiver;
+use clack_extensions::tail::{PluginTail, TailLength};
+use clack_host::{
+    events::{
+        Match,
+        event_types::{MidiEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent},
+    },
+    prelude::*,
+    utils::Cookie,
+};
+use midi::Midi;
+use plugin_host::{InstanceId, Ports};
+use processor::{Inputs, Outputs, Port, Processor};
+use time::Block;
+
+use crate::{
+    handlers::{Host, mark_audio_thread},
+    link::{Link, ParameterIn, ParameterOut, QUEUE},
+    main_thread::Job,
+};
+
+/// Events one block can hand the plug-in: values and notes together.
+const EVENTS: usize = 2048;
+/// Events the plug-in may send out in one block before its buffer grows.
+const EVENTS_OUT: usize = 1024;
+
+const EFFECT: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
+const EFFECT_WITH_NOTES: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+const INSTRUMENT: &[Port] = &[Port::input::<Midi>("midi"), Port::output::<Audio>("out")];
+
+/// Which graph ports a plug-in has, from its own: sound in if it has a main
+/// input, notes in if it has a note port.
+pub(crate) fn ports_for(ports: &Ports) -> &'static [Port] {
+    let sound = ports.audio_in.iter().any(|port| port.main) || (ports.audio_in.len() == 1);
+    match (sound, ports.midi_in) {
+        (true, false) => EFFECT,
+        (true, true) => EFFECT_WITH_NOTES,
+        (false, _) => INSTRUMENT,
+    }
+}
+
+/// The plug-in's own port buffers: one list of channels per port, each
+/// channel the activation's longest block.
+struct Buffers {
+    ports: Vec<Vec<Vec<f32>>>,
+    /// Which port the graph's sound goes through.
+    main: Option<usize>,
+}
+
+impl Buffers {
+    fn new(ports: &[plugin_host::AudioPort], frames: usize) -> Buffers {
+        Buffers {
+            ports: ports.iter().map(|port| vec![vec![0.0; frames]; usize::from(port.channels.max(1))]).collect(),
+            main: ports.iter().position(|port| port.main).or((!ports.is_empty()).then_some(0)),
+        }
+    }
+
+    fn channels(&self) -> usize {
+        self.ports.iter().map(Vec::len).sum()
+    }
+}
+
+/// A hosted instance's sound ([`crate::ClapHost::sound`]).
+pub struct HostedProcessor {
+    instance: InstanceId,
+    /// The plug-in's audio-thread half; `None` only once dropped.
+    audio: Option<PluginAudioProcessor<Host>>,
+    link: Arc<Link>,
+    ports: &'static [Port],
+    /// The graph's port numbers: (sound in, notes in).
+    inputs: (Option<usize>, Option<usize>),
+    max_frames: usize,
+    ins: Buffers,
+    outs: Buffers,
+    in_ports: AudioPorts,
+    out_ports: AudioPorts,
+    events_in: EventBuffer,
+    events_out: EventBuffer,
+    values: CommandReceiver<ParameterIn>,
+    /// Values taken off the queue that land in a later block, in time order.
+    waiting: Vec<ParameterIn>,
+    changes: rtrb::Producer<ParameterOut>,
+    tail: Option<PluginTail>,
+    /// Notes as CLAP note events (else as MIDI 1.0 bytes).
+    clap_notes: bool,
+    /// Frames processed since it started: CLAP's steady time.
+    steady: u64,
+    latency: u32,
+    back: Sender<Job>,
+}
+
+/// What a processor is made from (on the main thread, from the instance).
+pub(crate) struct Making {
+    pub instance: InstanceId,
+    pub audio: PluginAudioProcessor<Host>,
+    pub link: Arc<Link>,
+    pub ports: Ports,
+    pub max_frames: u32,
+    pub values: CommandReceiver<ParameterIn>,
+    pub changes: rtrb::Producer<ParameterOut>,
+    pub tail: Option<PluginTail>,
+    pub clap_notes: bool,
+    pub back: Sender<Job>,
+}
+
+impl HostedProcessor {
+    pub(crate) fn new(making: Making) -> HostedProcessor {
+        let frames = making.max_frames as usize;
+        let ports = ports_for(&making.ports);
+        let ins = Buffers::new(&making.ports.audio_in, frames);
+        let outs = Buffers::new(&making.ports.audio_out, frames);
+        let inputs = match ports.len() {
+            3 => (Some(0), Some(1)),
+            _ if ports[0].kind.is::<Midi>() => (None, Some(0)),
+            _ => (Some(0), None),
+        };
+        HostedProcessor {
+            instance: making.instance,
+            audio: Some(making.audio),
+            latency: making.link.latency.load(Ordering::Acquire),
+            link: making.link,
+            ports,
+            inputs,
+            max_frames: frames,
+            in_ports: AudioPorts::with_capacity(ins.channels(), ins.ports.len()),
+            out_ports: AudioPorts::with_capacity(outs.channels(), outs.ports.len()),
+            ins,
+            outs,
+            events_in: EventBuffer::with_capacity(EVENTS),
+            events_out: EventBuffer::with_capacity(EVENTS_OUT),
+            values: making.values,
+            waiting: Vec::with_capacity(QUEUE),
+            changes: making.changes,
+            tail: making.tail,
+            clap_notes: making.clap_notes,
+            steady: 0,
+            back: making.back,
+        }
+    }
+
+    /// Take every value off the queue into `waiting`, in time order.
+    fn take_values(&mut self) {
+        while self.waiting.len() < self.waiting.capacity() {
+            let Some(value) = self.values.pop() else { break };
+            let at = self.waiting.partition_point(|waiting| waiting.at <= value.at);
+            self.waiting.insert(at, value);
+        }
+    }
+
+    /// This block's values and notes into `events_in`, in time order;
+    /// values first on a shared frame. At most [`EVENTS`]: values past that
+    /// wait for the next block (on its first frame), notes past it are
+    /// dropped and counted. (A sender that fell behind can hand one block
+    /// thousands of values whose time has passed.)
+    fn fill_events(&mut self, block: &Block, frames: u32, inputs: &Inputs<'_>) {
+        self.events_in.clear();
+        let due = self.waiting.partition_point(|value| value.at < block.end());
+        let notes = self.inputs.1.and_then(|port| inputs.get::<Midi>(port));
+        let mut notes = notes.into_iter().flat_map(|notes| notes.iter()).peekable();
+        let last = frames.saturating_sub(1);
+        let mut taken = 0;
+        loop {
+            let value_at = self.waiting[..due]
+                .get(taken)
+                .map(|value| (value.at.saturating_sub(block.start) as u32).min(last));
+            let note_at = notes.peek().map(|note| note.offset.min(last));
+            let value_first = match (value_at, note_at) {
+                (None, None) => break,
+                (Some(value), Some(note)) => value <= note,
+                (value, _) => value.is_some(),
+            };
+            if self.events_in.len() as usize >= EVENTS {
+                let lost = notes.count() as u64;
+                self.link.dropped.fetch_add(lost, Ordering::Relaxed);
+                break;
+            }
+            match (value_at, note_at) {
+                (Some(at), _) if value_first => {
+                    let value = self.waiting[taken];
+                    self.events_in
+                        .push(&ParamValueEvent::new(at, ClapId::new(value.id), Pckn::match_all(), value.value, Cookie::empty()));
+                    taken += 1;
+                }
+                (_, Some(at)) => {
+                    if let Some(note) = notes.next() {
+                        push_note(&mut self.events_in, self.clap_notes, at, note.bytes);
+                    }
+                }
+                _ => break,
+            }
+        }
+        self.waiting.drain(..taken);
+    }
+
+    /// What the plug-in sent out, onto the changes queue.
+    fn send_changes(&mut self) {
+        for change in self.events_out.iter().filter_map(ParameterOut::of) {
+            if self.changes.push(change).is_err() {
+                self.link.dropped.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+/// A MIDI 1.0 message as the plug-in takes notes.
+fn push_note(events: &mut EventBuffer, clap_notes: bool, at: u32, bytes: [u8; 3]) {
+    let [status, key, velocity] = bytes;
+    let channel = u16::from(status & 0x0f);
+    let key16 = u16::from(key);
+    let pckn = || Pckn::new(0u16, channel, key16, Match::All);
+    match (clap_notes, status & 0xf0) {
+        (true, 0x90) if velocity > 0 => events.push(&NoteOnEvent::new(at, pckn(), f64::from(velocity) / 127.0)),
+        (true, 0x80 | 0x90) => events.push(&NoteOffEvent::new(at, pckn(), f64::from(velocity) / 127.0)),
+        _ => events.push(&MidiEvent::new(at, 0, bytes)),
+    }
+}
+
+impl Processor for HostedProcessor {
+    fn name(&self) -> &'static str {
+        "hosted plug-in"
+    }
+
+    fn ports(&self) -> &[Port] {
+        self.ports
+    }
+
+    fn latency(&self) -> u32 {
+        self.latency
+    }
+
+    fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        mark_audio_thread();
+        let frames = (block.frames as usize).min(self.max_frames);
+        let Some(audio) = self.audio.as_mut() else { return };
+        let wanted = self.link.active.load(Ordering::Acquire) && self.link.run.load(Ordering::Acquire) && !self.link.failed.load(Ordering::Acquire);
+        if !wanted {
+            if audio.is_started() {
+                audio.ensure_processing_stopped();
+            }
+            return;
+        }
+        if audio.ensure_processing_started().is_err() {
+            self.link.failed.store(true, Ordering::Release);
+            return;
+        }
+        self.take_values();
+        self.fill_events(block, frames as u32, inputs);
+        self.events_out.clear();
+
+        // The graph's sound into the plug-in's main input; every other
+        // input port silent, and said to be constant.
+        let sound = self.inputs.0.and_then(|port| inputs.get::<Audio>(port));
+        for (index, port) in self.ins.ports.iter_mut().enumerate() {
+            for (channel, buffer) in port.iter_mut().enumerate() {
+                let from = sound.filter(|_| Some(index) == self.ins.main).filter(|sound| sound.channels() > 0);
+                match from {
+                    Some(sound) => buffer[..frames].copy_from_slice(&sound.channel(channel.min(sound.channels() - 1))[..frames]),
+                    None => buffer[..frames].fill(0.0),
+                }
+            }
+        }
+        let main_in = self.ins.main;
+        let Self {
+            audio,
+            ins,
+            outs,
+            in_ports,
+            out_ports,
+            events_in,
+            events_out,
+            ..
+        } = self;
+        let Some(audio) = audio.as_mut() else { return };
+        let Ok(started) = audio.ensure_processing_started() else { return };
+        let input_buffers = in_ports.with_input_buffers(ins.ports.iter_mut().enumerate().map(|(index, port)| AudioPortBuffer {
+            latency: 0,
+            channels: AudioPortBufferType::f32_input_only(port.iter_mut().map(move |buffer| InputChannel {
+                buffer: &mut buffer[..frames],
+                is_constant: Some(index) != main_in,
+            })),
+        }));
+        let mut output_buffers = out_ports.with_output_buffers(outs.ports.iter_mut().map(|port| AudioPortBuffer {
+            latency: 0,
+            channels: AudioPortBufferType::f32_output_only(port.iter_mut().map(|buffer| &mut buffer[..frames])),
+        }));
+        let ran = started.process(
+            &input_buffers,
+            &mut output_buffers,
+            &events_in.as_input(),
+            &mut events_out.as_output(),
+            Some(self.steady),
+            None,
+        );
+        if ran.is_err() {
+            self.link.failed.store(true, Ordering::Release);
+            return;
+        }
+        if let Some(tail) = self.tail {
+            let frames = match tail.get(&started.plugin_handle()) {
+                TailLength::Finite(frames) => Some(frames),
+                TailLength::Infinite => None,
+            };
+            self.link.store_tail(frames);
+        }
+        self.steady += frames as u64;
+
+        // The plug-in's main output into the graph's; a mono plug-in fills
+        // every channel.
+        if let (Some(out), Some(main)) = (outputs.get_mut::<Audio>(0), self.outs.main) {
+            let produced = &self.outs.ports[main];
+            if !produced.is_empty() {
+                for (channel, buffer) in out.channels_mut().enumerate() {
+                    let from = &produced[channel.min(produced.len() - 1)];
+                    let frames = frames.min(buffer.len());
+                    buffer[..frames].copy_from_slice(&from[..frames]);
+                }
+            }
+        }
+        self.send_changes();
+    }
+}
+
+impl Drop for HostedProcessor {
+    /// The audio half goes back to the main thread, stopped here (the last
+    /// thread that ran it).
+    fn drop(&mut self) {
+        let Some(mut audio) = self.audio.take() else { return };
+        if audio.is_started() {
+            audio.ensure_processing_stopped();
+        }
+        let instance = self.instance;
+        let _ = self.back.send(Box::new(move |state| state.returned(instance, audio)));
+    }
+}

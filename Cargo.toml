@@ -63,6 +63,7 @@ chart-reader = { path = "features/music/chord-charts/chart-reader" }
 chord-chart = { path = "features/music/chord-charts/chord-chart" }
 chord-chart-view = { path = "features/music/chord-charts/chord-chart-view" }
 clap-extensions = { path = "features/engine/plugin-hosting/clap-extensions" }
+clap-host = { path = "features/engine/plugin-hosting/clap-host" }
 click-instrument = { path = "features/items/midi/click-instrument" }
 color-palette = { path = "features/music/shared/color-palette" }
 comp = { path = "features/dsp/dynamics/comp" }
@@ -309,6 +310,7 @@ system-clock = { path = "features/engine/clock/system-clock" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }
 tempo-map = { path = "features/project/tempo/tempo-map" }
+test-plugins = { path = "features/engine/plugin-hosting/test-plugins" }
 theme = { path = "features/ui/kit/theme" }
 time = { path = "foundation/time" }
 time-conformance = { path = "foundation/time-conformance" }
