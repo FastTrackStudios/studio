@@ -14489,6 +14489,14 @@ dependencies = [
 [[package]]
 name = "session-link"
 version = "0.1.0"
+dependencies = [
+ "carrier",
+ "serde",
+ "serde_json",
+ "session",
+ "sync",
+ "tracing",
+]
 
 [[package]]
 name = "session-text"
@@ -15526,6 +15534,7 @@ dependencies = [
  "serde",
  "serde_json",
  "session",
+ "session-link",
  "setlist",
  "strip-art",
  "studio-assembly",
@@ -18438,7 +18447,21 @@ dependencies = [
 name = "view-bench-join"
 version = "0.1.0"
 dependencies = [
+ "carrier",
+ "carrier-fake",
+ "item",
+ "project",
+ "session",
+ "session-link",
+ "studio-assembly",
+ "sync",
  "telemetry",
+ "time 0.1.0",
+ "timeline",
+ "timeline-view-model",
+ "track",
+ "transport",
+ "view-shell",
 ]
 
 [[package]]
