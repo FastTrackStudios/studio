@@ -54,6 +54,14 @@ pub enum Net {
 }
 
 impl Net {
+    /// Where the session is, as an invite.
+    fn invite(&self) -> carrier::Invite {
+        match self {
+            Net::Loopback { relay, .. } => carrier::Invite(relay.addr().to_string()),
+            Net::Lossy(_) => carrier::Invite("an in-process network".into()),
+        }
+    }
+
     fn carrier(&self, peer: u64) -> carrier::CarrierRef {
         match self {
             Net::Loopback { relay, traffic } => studio_assembly::join_counted(relay.addr(), peer, traffic.clone()).expect("the relay takes a peer"),
@@ -99,7 +107,7 @@ impl Room {
         } else {
             Net::Lossy(carrier_fake::FakeNetwork::losing(lose_one_in, 0x5EED))
         };
-        let hub = Hub::new(engine.clone(), network.carrier(ENGINE.peer()));
+        let hub = Hub::new(engine.clone(), network.carrier(ENGINE.peer()), network.invite());
         Room {
             network,
             engine,
@@ -118,6 +126,7 @@ impl Room {
             project: copy.project,
             shared: copy.shared,
             carrier: self.network.carrier(author.peer()),
+            invite: self.network.invite(),
             transport: self.engine.transport.clone(),
         };
         let who = Who {
@@ -137,8 +146,8 @@ impl Room {
         for _ in 0..64 {
             self.network.settle();
             // Someone joining is work too: it's answered with who we are.
-            let work = |arrived: studio::link::Arrived| arrived.frames + arrived.joined.len();
-            let mut round = work(self.hub.borrow_mut().receive());
+            let work = |arrived: session_link::link::Arrived| arrived.frames + arrived.joined.len();
+            let mut round = work(self.hub.borrow_mut().receive(self.now_ms));
             for studio in &self.studios {
                 round += work(studio.borrow_mut().receive(self.now_ms));
             }
@@ -155,7 +164,7 @@ impl Room {
     /// and whoever has more answers.
     pub fn heartbeat(&mut self) {
         self.now_ms += 2_000.0;
-        self.hub.borrow_mut().heartbeat();
+        self.hub.borrow_mut().heartbeat(self.now_ms);
         for studio in &self.studios {
             studio.borrow_mut().heartbeat(self.now_ms);
         }

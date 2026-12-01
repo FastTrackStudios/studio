@@ -6,7 +6,10 @@
 //!   so it takes back this person's steps and nobody else's.
 //! - **Presence**: this person's [`Timeline`] presence (selection, edit
 //!   cursor, time selection) and pointer, sent at a steady rate; everyone
-//!   else's in the [`Session`]. Never saved, never undone.
+//!   else's in the [`Session`]. Never saved, never undone. Who is here, the
+//!   frames, the lock and the connection are this person's session host
+//!   (`session-host`, the same implementation the engine serves its
+//!   session through).
 //! - **View**: this window's zoom, scroll and folds (the timeline's `View`).
 //! - **Room**: the engine's transport, read through its contract.
 //!
@@ -14,16 +17,15 @@
 //! to [`Studio::execute`].
 
 use actions::{Action, ActionError, Refusal, Request, read::ReadAction};
-use carrier::{CarrierRef, To};
+use carrier::{CarrierRef, Connection, Invite};
 use project::{Project, ProjectAction, ProjectRef, ProjectState};
 use serde_json::Value;
-use session::{Author, Device, DeviceKind, PersonKind, Pointer, Presence, Role, Session, SessionAction, SessionError};
-use sync::{SharedDocument, SharedDocumentRef};
+use session::{Author, Device, DeviceKind, Pointer, Presence, Role, Session, SessionError, SessionHost};
+use studio_engine::{Me, SessionHost as Host};
+use session_link::link::Arrived;
+use sync::SharedDocumentRef;
 use timeline::Timeline;
 use transport::{Transport, TransportRef};
-
-use crate::frame::{Frame, Said};
-use crate::link::{Arrived, Link};
 
 /// One person in the session, on one device.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,12 +37,13 @@ pub struct Who {
 }
 
 /// What a Studio is made of: its copy of the project (one object, seen as
-/// the project and as a shared document), the carrier, and the engine's
-/// transport.
+/// the project and as a shared document), the carrier into the session at
+/// `invite`, and the engine's transport.
 pub struct Parts {
     pub project: ProjectRef,
     pub shared: SharedDocumentRef,
     pub carrier: CarrierRef,
+    pub invite: Invite,
     pub transport: TransportRef,
 }
 
@@ -48,11 +51,12 @@ pub struct Parts {
 pub struct Studio {
     who: Who,
     project: ProjectRef,
-    link: Link,
+    /// This person's part in the session: frames, who is here, the lock,
+    /// the connection.
+    host: Host,
     transport: TransportRef,
     timeline: Timeline,
     pointer: Option<Pointer>,
-    session: Session,
     /// This window's workspace: its screensets and which is shown. View
     /// state: never in the project, never sent to anyone, gone with the
     /// window.
@@ -90,31 +94,26 @@ pub fn starting_workspace() -> workspace::Workspace {
 impl Studio {
     /// Join the session as `who`, at `now_ms` on this machine's clock.
     pub fn new(who: Who, parts: Parts, now_ms: f64) -> Studio {
+        let me = Me {
+            author: who.author,
+            name: who.name.clone(),
+            role: who.role,
+            device: who.device,
+        };
+        let host = studio_engine::window_host(parts.shared, me, now_ms, studio_assembly::network());
+        host.attach(parts.carrier, Connection::Joined { invite: parts.invite });
         let mut studio = Studio {
             project: parts.project,
-            link: Link::new(parts.shared, parts.carrier),
+            host,
             transport: parts.transport,
             timeline: Timeline::default(),
             pointer: None,
-            session: Session::default(),
             workspace: starting_workspace(),
             presence_changed: false,
             who,
         };
-        let join = studio.join(now_ms);
-        studio.session = studio.session.apply(studio.who.author, &join).expect("a new session takes its first person");
         studio.heartbeat(now_ms);
         studio
-    }
-
-    fn join(&self, now_ms: f64) -> SessionAction {
-        SessionAction::Join {
-            name: self.who.name.clone(),
-            kind: PersonKind::Human,
-            role: self.who.role,
-            device: self.who.device,
-            at_ms: now_ms,
-        }
     }
 
     pub fn who(&self) -> &Who {
@@ -134,8 +133,14 @@ impl Studio {
         &self.timeline
     }
 
-    pub fn session(&self) -> &Session {
-        &self.session
+    /// Who is here and what each is doing, now.
+    pub fn session(&self) -> Session {
+        self.host.session()
+    }
+
+    /// This person's session host: the lock and the connection.
+    pub fn host(&self) -> &Host {
+        &self.host
     }
 
     pub fn transport(&self) -> &TransportRef {
@@ -144,12 +149,12 @@ impl Studio {
 
     /// Everyone else's devices, and what each is doing.
     pub fn others(&self) -> Vec<Device> {
-        self.session.devices().iter().filter(|device| device.author != self.who.author).cloned().collect()
+        self.host.session().devices().iter().filter(|device| device.author != self.who.author).cloned().collect()
     }
 
     /// Frames this Studio has sent, ever.
     pub fn sent(&self) -> u64 {
-        self.link.sent
+        self.host.sent()
     }
 
     /// Our presence as it is now.
@@ -175,12 +180,11 @@ impl Studio {
             return Err(SessionError::NotHere { author: by }.into());
         }
         if let Some(needed) = action.needs() {
-            self.session.check(by, needed)?;
+            self.host.session().check(by, needed)?;
         }
         if let Some(project) = action.project() {
-            let before = self.link.shared.version();
             self.project.execute(project)?;
-            self.link.send_since(before);
+            self.host.announce();
             self.prune();
             return Ok(None);
         }
@@ -198,14 +202,17 @@ impl Studio {
                 Ok(None)
             }
             Action::Session(action) => {
-                self.session = self.session.apply(by, &action)?;
-                self.link.send(To::Everyone, &Frame::Session(Said { by, actions: vec![action] }));
                 let _ = now_ms;
-                Ok(None)
+                Ok(self.host.act(by, action).map(|()| None)?)
+            }
+            Action::Sync(action) => Ok(self.host.sync(action).map(|()| None)?),
+            Action::Connection(action) => {
+                self.host.connect(action)?;
+                answer(serde_json::to_value(self.host.status()))
             }
             Action::Read(ReadAction::GetProject) => answer(serde_json::to_value(self.project.state())),
             Action::Read(ReadAction::GetTransport) => answer(serde_json::to_value(self.transport.state())),
-            Action::Read(ReadAction::GetSession) => answer(serde_json::to_value(&self.session)),
+            Action::Read(ReadAction::GetSession) => answer(serde_json::to_value(self.host.session())),
             Action::Read(ReadAction::ListActions) => answer(Ok(studio_engine::catalog())),
             other => Err(ActionError::NotServed {
                 name: other.name().to_string(),
@@ -226,9 +233,10 @@ impl Studio {
             return Err(SessionError::NotHere { author: by }.into());
         }
         let mut project = Vec::with_capacity(actions.len());
+        let session = self.host.session();
         for action in actions {
             if let Some(needed) = action.needs() {
-                self.session.check(by, needed)?;
+                session.check(by, needed)?;
             }
             let name = action.name().to_string();
             project.push(action.project().ok_or(ActionError::NotServed { name })?);
@@ -236,9 +244,8 @@ impl Studio {
         if project.is_empty() {
             return Ok(());
         }
-        let before = self.link.shared.version();
         self.project.execute_all(project)?;
-        self.link.send_since(before);
+        self.host.announce();
         self.prune();
         Ok(())
     }
@@ -272,40 +279,11 @@ impl Studio {
     /// Take in what arrived: changes to the project, versions to answer,
     /// others' presence. Someone new is told who we are.
     pub fn receive(&mut self, now_ms: f64) -> Arrived {
-        let arrived = self.link.take_in();
-        for said in &arrived.said {
-            for action in &said.actions {
-                match self.session.apply(said.by, action) {
-                    Ok(next) => self.session = next,
-                    // Joining again, or presence from someone whose join
-                    // we haven't seen: their next heartbeat says both.
-                    Err(SessionError::AlreadyHere { .. } | SessionError::NotHere { .. }) => {}
-                    Err(why) => tracing::debug!(error = %why, "a session action refused"),
-                }
-            }
-        }
-        for peer in &arrived.joined {
-            let hello = self.hello(now_ms);
-            self.link.send(To::Peer(*peer), &hello);
-            self.link.send(To::Peer(*peer), &Frame::Version(self.link.shared.version()));
-        }
+        let arrived = self.host.receive(now_ms);
         if arrived.changed {
             self.prune();
         }
         arrived
-    }
-
-    fn hello(&self, now_ms: f64) -> Frame {
-        Frame::Session(Said {
-            by: self.who.author,
-            actions: vec![
-                self.join(now_ms),
-                SessionAction::SetPresence {
-                    presence: self.presence(),
-                    at_ms: now_ms,
-                },
-            ],
-        })
     }
 
     /// Send our presence if it changed. Called at a steady rate (30 times a
@@ -315,32 +293,15 @@ impl Studio {
             return;
         }
         self.presence_changed = false;
-        let set = SessionAction::SetPresence {
-            presence: self.presence(),
-            at_ms: now_ms,
-        };
-        if let Ok(next) = self.session.apply(self.who.author, &set) {
-            self.session = next;
-        }
-        let by = self.who.author;
-        self.link.send(To::Everyone, &Frame::Session(Said { by, actions: vec![set] }));
+        self.host.set_presence(self.presence(), now_ms);
     }
 
     /// Now and then (every two seconds): say who we are and what we have,
     /// so newcomers see us and anything lost is sent again, and forget
     /// whoever has gone quiet.
     pub fn heartbeat(&mut self, now_ms: f64) {
-        let hello = self.hello(now_ms);
-        self.link.send(To::Everyone, &hello);
-        self.link.say_version();
-        let set = SessionAction::SetPresence {
-            presence: self.presence(),
-            at_ms: now_ms,
-        };
-        if let Ok(next) = self.session.apply(self.who.author, &set) {
-            self.session = next;
-        }
-        self.session = self.session.expire(now_ms);
+        self.host.set_presence(self.presence(), now_ms);
+        self.host.heartbeat(now_ms);
     }
 }
 

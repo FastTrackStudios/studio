@@ -14578,12 +14578,34 @@ dependencies = [
 name = "session"
 version = "0.1.0"
 dependencies = [
+ "architect",
+ "carrier",
  "schemars",
  "serde",
  "serde_json",
+ "sync",
  "thiserror 2.0.21",
  "timeline",
  "track",
+]
+
+[[package]]
+name = "session-conformance"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "session",
+ "sync",
+]
+
+[[package]]
+name = "session-fake"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "session",
+ "session-conformance",
+ "sync",
 ]
 
 [[package]]
@@ -14613,6 +14635,32 @@ dependencies = [
  "track",
  "track-conformance",
  "turso",
+]
+
+[[package]]
+name = "session-host"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "carrier-fake",
+ "session",
+ "session-conformance",
+ "session-link",
+ "sync",
+ "sync-fake",
+ "tracing",
+]
+
+[[package]]
+name = "session-link"
+version = "0.1.0"
+dependencies = [
+ "carrier",
+ "serde",
+ "serde_json",
+ "session",
+ "sync",
+ "tracing",
 ]
 
 [[package]]
@@ -15651,6 +15699,7 @@ dependencies = [
  "serde",
  "serde_json",
  "session",
+ "session-link",
  "setlist",
  "strip-art",
  "studio-assembly",
@@ -15707,6 +15756,8 @@ dependencies = [
  "audio-item",
  "audio-item-document",
  "audio-item-player",
+ "carrier",
+ "carrier-fake",
  "changes",
  "changes-conformance",
  "chart-reader",
@@ -15813,6 +15864,7 @@ dependencies = [
  "serde_json",
  "session",
  "session-history",
+ "session-host",
  "session-text",
  "set-performance",
  "setlist",

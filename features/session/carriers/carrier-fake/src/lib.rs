@@ -85,6 +85,24 @@ impl FakeNetwork {
     }
 }
 
+/// The network as a [`carrier::Network`]: one session, which sharing and
+/// connecting both join (the invite is `127.0.0.1:4100`, checked as a real
+/// network checks one: nothing beyond this machine).
+impl carrier::Network for FakeNetwork {
+    fn share(&self, me: PeerId) -> Result<carrier::Shared, CarrierError> {
+        Ok(carrier::Shared {
+            invite: carrier::Invite::loopback(4100),
+            carrier: std::sync::Arc::new(self.join(me)),
+            keep: Box::new(()),
+        })
+    }
+
+    fn connect(&self, invite: &carrier::Invite, me: PeerId) -> Result<carrier::CarrierRef, CarrierError> {
+        invite.loopback_port()?;
+        Ok(std::sync::Arc::new(self.join(me)))
+    }
+}
+
 /// One peer on a [`FakeNetwork`]. Dropping it is leaving.
 pub struct FakeCarrier {
     me: PeerId,

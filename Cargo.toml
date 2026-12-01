@@ -266,6 +266,10 @@ saturation-dsp = { path = "features/dsp/saturation/saturation-dsp" }
 saturation-engine = { path = "features/dsp/saturation/saturation-engine" }
 saturation-view = { path = "features/dsp/saturation/saturation-view" }
 session = { path = "features/session/session/session" }
+session-conformance = { path = "features/session/session/session-conformance" }
+session-fake = { path = "features/session/session/session-fake" }
+session-host = { path = "features/session/session/session-host" }
+session-link = { path = "features/session/sync/session-link" }
 session-history = { path = "features/project/document/session-history" }
 session-text = { path = "features/project/document/session-text" }
 set-performance = { path = "features/setlists/performing/set-performance" }

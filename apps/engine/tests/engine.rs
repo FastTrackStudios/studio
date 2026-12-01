@@ -578,8 +578,10 @@ fn an_unknown_action_is_refused_by_name_and_a_refusal_names_its_contract() {
     assert_eq!(post(json!({ "action": "transport.seek", "seconds": 1.0 })).0, 204);
     let (status, project) = post(json!({ "action": "get_project" }));
     assert_eq!((status, project["tracks"].clone()), (200, json!([])));
-    let (_, not_here) = post(json!({ "action": "lock" }));
-    assert_eq!(not_here, json!({ "contract": "actions", "error": "not_served", "name": "sync.lock" }));
+    // The lock is the engine's session host's now: served.
+    assert_eq!(post(json!({ "action": "lock" })).0, 204);
+    let (_, not_here) = post(json!({ "action": "stop_recording" }));
+    assert_eq!(not_here, json!({ "contract": "actions", "error": "not_served", "name": "recorder.stop_recording" }));
 
     let called = engine.mcp(1, "tools/call", json!({ "name": "fly", "arguments": {} }));
     assert_eq!(

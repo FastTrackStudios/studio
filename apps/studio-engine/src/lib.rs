@@ -72,6 +72,7 @@ use plugin_host::{InstanceId, PluginHost, Reloading as _};
 use project_graph::{Makes, Plays, Role};
 use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
+use session::SessionHost as _;
 use session_history::{Opened, SessionError, SessionHistory};
 use set_performance::Performer;
 use account::Accounts as _;
@@ -239,6 +240,13 @@ pub struct Engine {
     /// Who one is (signed in or not), as the app hands it over
     /// ([`Engine::open_accounts`]): the app's, not made here.
     accounts: Mutex<Option<account::AccountsRef>>,
+    /// The engine's part in its session (`session-host`): its document on
+    /// a carrier, who is here, the sync lock and the connection. The frame
+    /// loop (`apps/studio`'s hub) drives this handle; the dispatch serves
+    /// `session.*`, `sync.*`, `connection.*` and `read.get_session`
+    /// through `session_service`, the same host.
+    session_host: session_host::Host,
+    session_service: session::SessionHostRef,
     /// The preset library: in memory until the app opens its folders.
     presets: Mutex<signal::PresetLibraryRef>,
     /// This device's settings (key bindings, stop behaviour, render-ahead,
@@ -601,6 +609,9 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     }
     #[expect(clippy::cast_precision_loss, reason = "a DMX rate is at most 44")]
     let forwarding = dmx_outlet::Forwarding::start(lights.clone(), dmx.clone(), clock.clone(), show_player::DEFAULT_RATE_HZ as f32);
+    // Alone until it shares or connects (or the app attaches a carrier);
+    // the network to do either is the app's (`set_session_network`).
+    let session_host = session_host::Host::new(Arc::new(Traced(session.clone())), session_history::fresh_peer(), None, 0.0);
     let media_folder = Arc::new(Mutex::new(String::from(".")));
     let mixdown = Arc::new(mixdown::EngineMixdown {
         project: Arc::new(Traced(session.clone())),
@@ -630,6 +641,8 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         device: Mutex::new(device),
         setlists: Mutex::new(None),
         accounts: Mutex::new(None),
+        session_service: Arc::new(Traced(session_host.clone())),
+        session_host,
         presets: Mutex::new(Arc::new(Traced(preset_library::PresetFiles::in_memory()))),
         settings: Mutex::new(Arc::new(Traced(device_settings_file::SettingsFile::in_memory(actions::is_action)))),
         play_started: Mutex::new(None),
@@ -1372,12 +1385,18 @@ impl Engine {
             // A track's effects and an effect's parameters listed, and a
             // rebuilt bundle reloaded under its instances.
             Action::PluginQuery(query) => self.plugin_query(query).map(|listed| listed.map(Some)).unwrap_or_else(|| Err(not_served())),
-            // Held by a session, a window or a device, not by the engine yet.
-            Action::Read(ReadAction::GetSession)
-            | Action::Timeline(_)
-            | Action::Session(_)
-            | Action::Sync(_)
-            | Action::Connection(_)
+            // Who is here, the lock and the connection: the session host's.
+            Action::Session(act) => self.session_service.act(request.by, act.clone()).map(|()| None).map_err(Refusal::Session),
+            Action::Sync(act) => self.session_service.sync(*act).map(|()| None).map_err(Refusal::Sync),
+            // Answered with the connection after it (sharing: its invite).
+            Action::Connection(act) => self
+                .session_service
+                .connect(act.clone())
+                .map(|()| answer(serde_json::to_value(self.session_service.status())))
+                .map_err(Refusal::Connection),
+            Action::Read(ReadAction::GetSession) => Ok(answer(serde_json::to_value(self.session_service.session()))),
+            // Held by a window or a device, not by the engine yet.
+            Action::Timeline(_)
             | Action::SetPlayback(_)
             // A capture device's (video in), not the engine's yet.
             | Action::VideoCapture(_)
@@ -2259,6 +2278,19 @@ impl Engine {
     /// what arrived. What it takes in is kept in the session's history and
     /// played, like any step; what the engine is told (command line, HTTP,
     /// MCP) is in what it has.
+    /// The engine's part in its session: the frame loop drives it (taking
+    /// in, heartbeats, announcing what the engine was told), and the
+    /// dispatch serves the session's actions through the same host.
+    pub fn session_host(&self) -> SessionHost {
+        self.session_host.clone()
+    }
+
+    /// Where the engine's session host gets carriers to share and connect
+    /// over (the app's: a relay on 127.0.0.1). Until then both are refused.
+    pub fn set_session_network(&self, network: Arc<dyn carrier::Network>) {
+        self.session_host.set_network(network);
+    }
+
     pub fn shared(&self) -> SharedDocumentRef {
         Arc::new(Traced(self.session.clone()))
     }
@@ -2487,6 +2519,21 @@ fn outcome_actions(outcome: &EditOutcome) -> Vec<ProjectAction> {
 /// Every action there is, as the command line and MCP list them: its
 /// name, its effect, the permission it needs, and the schema of what it
 /// takes (its contract's variant).
+/// A device's part in its session (`session-host`): a window's for its
+/// person, the engine's for no one. Named here, the one assembly that names
+/// it.
+pub type SessionHost = session_host::Host;
+
+/// The person a window's session host is.
+pub type Me = session_host::Me;
+
+/// A window's session host: `me` on the copy `shared` (its author's peer
+/// on the carrier), sharing and connecting over `network`.
+pub fn window_host(shared: SharedDocumentRef, me: Me, now_ms: f64, network: Arc<dyn carrier::Network>) -> SessionHost {
+    let peer = me.author.peer();
+    session_host::Host::new(shared, peer, Some(me), now_ms).with_network(network)
+}
+
 pub fn catalog() -> serde_json::Value {
     let entries: Vec<serde_json::Value> = actions::CATALOG
         .iter()

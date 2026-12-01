@@ -28,7 +28,7 @@
 
 extern crate alloc;
 
-use alloc::{string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, vec::Vec};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -84,6 +84,13 @@ pub enum CarrierError {
     NotConnected,
     #[error("that invite is empty")]
     NoInvite,
+    /// Only this machine is reached: an invite is `127.0.0.1:<port>`.
+    #[error("only a session on this machine (127.0.0.1:<port>) can be joined from here")]
+    NotLoopback,
+    /// The session at the invite didn't answer, or this device couldn't
+    /// share (no free port).
+    #[error("couldn't reach that session: {why}")]
+    Unreachable { why: String },
 }
 
 /// A transport of bytes between the devices in one session.
@@ -110,12 +117,66 @@ pub trait Carrier {
     fn receive(&self) -> Vec<Event>;
 }
 
+/// Where a device's carriers come from: sharing its session (a place others
+/// join, and this device's carrier into it) or joining someone's by invite.
+/// The assembly names one (a relay on 127.0.0.1); a session host asks it
+/// on `share` and `connect`.
+pub trait Network: Send + Sync {
+    /// Share a session: others join at the invite while what's kept lives.
+    ///
+    /// # Errors
+    ///
+    /// [`CarrierError::Unreachable`] when there's no place to share from.
+    fn share(&self, me: PeerId) -> Result<Shared, CarrierError>;
+
+    /// `me`'s carrier into the session at `invite`.
+    ///
+    /// # Errors
+    ///
+    /// [`CarrierError::NotLoopback`] for an invite beyond this machine,
+    /// [`CarrierError::Unreachable`] when nothing answers there.
+    fn connect(&self, invite: &Invite, me: PeerId) -> Result<CarrierRef, CarrierError>;
+}
+
+/// A session being shared: how others reach it, this device's carrier
+/// into it, and what keeps it going (dropping it stops the sharing).
+pub struct Shared {
+    pub invite: Invite,
+    pub carrier: CarrierRef,
+    pub keep: Box<dyn core::any::Any + Send + Sync>,
+}
+
 /// How to reach someone's session: old Studio's ticket
 /// (`fts-session:<endpoint>/<set>/<pass>`) or a room's link. It may hold a
 /// pass, which is presented, never shown: its `Debug` hides it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct Invite(pub String);
+
+impl Invite {
+    /// An invite to a session on this machine: `127.0.0.1:<port>`.
+    pub fn loopback(port: u16) -> Invite {
+        Invite(alloc::format!("127.0.0.1:{port}"))
+    }
+
+    /// The port of a session on this machine, the only kind reached from
+    /// here: nothing beyond 127.0.0.1.
+    ///
+    /// # Errors
+    ///
+    /// [`CarrierError::NoInvite`] when it's empty, [`CarrierError::NotLoopback`]
+    /// when it isn't `127.0.0.1:<port>`.
+    pub fn loopback_port(&self) -> Result<u16, CarrierError> {
+        let text = self.0.trim();
+        if text.is_empty() {
+            return Err(CarrierError::NoInvite);
+        }
+        text.strip_prefix("127.0.0.1:")
+            .and_then(|port| port.parse::<u16>().ok())
+            .filter(|port| *port != 0)
+            .ok_or(CarrierError::NotLoopback)
+    }
+}
 
 impl core::fmt::Debug for Invite {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -226,6 +287,16 @@ mod tests {
             Connection::Alone.apply(&ConnectionAction::Connect { invite: invite(" ") }),
             Err(CarrierError::NoInvite)
         );
+    }
+
+    #[test]
+    fn only_this_machine_is_reached() {
+        assert_eq!(Invite::loopback(4100).loopback_port(), Ok(4100));
+        assert_eq!(invite(" 127.0.0.1:80 ").loopback_port(), Ok(80));
+        for elsewhere in ["192.168.1.4:4100", "example.com:4100", "127.0.0.2:4100", "[::1]:4100", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:70000"] {
+            assert_eq!(invite(elsewhere).loopback_port(), Err(CarrierError::NotLoopback), "{elsewhere}");
+        }
+        assert_eq!(invite("  ").loopback_port(), Err(CarrierError::NoInvite));
     }
 
     #[test]

@@ -8,6 +8,9 @@
 //! - [`SessionAction`]: everything anyone can do to the session, and
 //!   [`Session::apply`]: what each does and when it's refused, given who
 //!   asks.
+//! - [`SessionHost`]: the service a device offers its session through: who
+//!   is here, this device's sync lock (`sync`'s `Hold`) and its connection
+//!   (`carrier`'s `Connection`), each by its own actions and rules.
 //!
 //! Everything here is Presence or Room state (the guide's `state/kinds.md`):
 //! sent live, **never saved**, never undone, gone when the person goes. A
@@ -585,6 +588,42 @@ pub enum SessionError {
     EmptyRange { start: f64, end: f64 },
     #[error("a playhead can't move at a rate of {rate}")]
     BadRate { rate: f64 },
+}
+
+/// What a device does for its session: the session's actions by whoever
+/// asks, read back as [`Session`]; this device's sync lock; and its
+/// connection (share, connect by invite, leave). Never saved: a host's
+/// whole state is Presence and Room state, gone when it goes.
+///
+/// **Its rules** (`session-conformance`): a session action does what
+/// [`Session::apply`] says and a refused one changes nothing; the lock is
+/// `sync`'s [`Hold`](sync::Hold) rule, the connection `carrier`'s
+/// [`Connection::apply`](carrier::Connection::apply); and an invite reaches
+/// only this machine ([`carrier::Invite::loopback_port`]): nothing beyond
+/// 127.0.0.1.
+#[architect::service]
+pub trait SessionHost {
+    /// Who is here and what each is doing, now.
+    #[traced(skip)]
+    fn session(&self) -> Session;
+
+    /// Run `action` as `by`: it goes to everyone in the session.
+    fn act(&self, by: Author, action: SessionAction) -> Result<(), SessionError>;
+
+    /// Lock or unlock this device's sync.
+    fn sync(&self, action: sync::SyncAction) -> Result<(), sync::SyncError>;
+
+    /// Whether this device's sync is locked, and what waits each way
+    /// (made here, arrived): `sync::Hold::waiting`.
+    #[traced(skip)]
+    fn held(&self) -> (bool, usize, usize);
+
+    /// Share this device's session, connect to someone's by invite, or leave.
+    fn connect(&self, action: carrier::ConnectionAction) -> Result<(), carrier::CarrierError>;
+
+    /// This device's connection, as its collaboration control shows it.
+    #[traced(skip)]
+    fn status(&self) -> carrier::ConnectionStatus;
 }
 
 /// The JSON Schema of [`SessionAction`], for the command line's and MCP's lists.
