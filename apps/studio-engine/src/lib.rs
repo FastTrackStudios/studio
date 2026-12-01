@@ -439,6 +439,7 @@ impl Mix {
                 players: &plays,
                 effect: &takes,
                 timeline: &effects::timeline,
+                midi_out: &effects::midi_out,
             },
         );
         // A slot given another effect (or state) is made again.

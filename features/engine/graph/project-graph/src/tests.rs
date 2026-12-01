@@ -86,11 +86,17 @@ fn timeline(slot: &Slot) -> bool {
     slot.effect.0.starts_with("clap:delay")
 }
 
+/// A trigger puts out MIDI; nothing else here does.
+fn midi_out(slot: &Slot) -> bool {
+    slot.effect.0.starts_with("clap:trigger")
+}
+
 fn makes() -> Makes<'static> {
     Makes {
         players: AUDIO,
         effect: &takes,
         timeline: &timeline,
+        midi_out: &midi_out,
     }
 }
 
@@ -592,4 +598,56 @@ fn an_effect_that_follows_the_transport_hears_its_timeline_and_no_other_does() {
     assert!(!described.connections().contains(&timeline(effect(10))));
     assert!(!described.connections().contains(&timeline(effect(12))));
     assert_eq!(into(&described, effect(11)), [Role::Transport, effect(10)], "the timeline, and its sound as before");
+}
+
+/// A drum trigger on track 1 (its audio), a synth on track 2, and the sends
+/// `sends` from 1 to 2.
+fn triggered(sends: Vec<Send>) -> Description<Role> {
+    let project = ProjectState::from(Parts {
+        tracks: vec![track(1, None), track(2, None)],
+        items: vec![audio_item(1, 1)],
+        fx: vec![
+            ChainSlots {
+                chain: Chain::Track(TrackId(1)),
+                slots: vec![slot(10, "clap:trigger")],
+            },
+            ChainSlots {
+                chain: Chain::Track(TrackId(2)),
+                slots: vec![slot(20, "clap:synth")],
+            },
+        ],
+        sends,
+        ..Parts::default()
+    });
+    describe(&project, &Makes { players: EVERY, ..makes() })
+}
+
+fn midi_send(id: u64) -> Send {
+    Send {
+        audio: None,
+        midi: Some(routing::MidiRoute::default()),
+        ..Send::to_track(SendId(id), TrackId(1), TrackId(2))
+    }
+}
+
+#[test]
+fn an_effects_midi_is_its_tracks_and_a_midi_send_plays_it_on_the_other_tracks_instrument() {
+    let into_synth = Connection::new(effect(10), "midi", effect(20), "midi");
+    let into_its_outlet = Connection::new(effect(10), "midi", Role::MidiOutlet(TrackId(1)), "in");
+    let into_the_others = Connection::new(effect(10), "midi", Role::MidiOutlet(TrackId(2)), "in");
+
+    let alone = triggered(vec![]);
+    assert!(alone.connections().contains(&into_its_outlet), "its track's MIDI");
+    assert!(!alone.connections().contains(&into_synth), "no send, nowhere else");
+
+    let sent = triggered(vec![midi_send(1)]);
+    assert!(sent.connections().contains(&into_synth));
+    assert!(sent.connections().contains(&into_the_others));
+    assert_eq!(into(&sent, effect(10)), [Role::Player { track: TrackId(1), kind: "audio" }], "its sound as before");
+
+    // A muted send, and one carrying sound only, carry no MIDI.
+    let muted = triggered(vec![Send { muted: true, ..midi_send(1) }]);
+    assert!(!muted.connections().contains(&into_synth));
+    let sound_only = triggered(vec![Send::to_track(SendId(1), TrackId(1), TrackId(2))]);
+    assert!(!sound_only.connections().contains(&into_synth));
 }

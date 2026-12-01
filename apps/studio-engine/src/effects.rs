@@ -21,7 +21,7 @@
 //! | `fts:pitch` | `pitch-engine` (PSOLA, WSOLA, granular, spectral); latency the longest engine's | sound |
 //! | `fts:transient` | `transient-engine` | sound |
 //! | `fts:mic-modeling` | `mic-modeling-engine`; its models from `$FTS_MIC_MODELS` (else `fts/mic-models` under the data folder), unavailable without them | sound |
-//! | `fts:drum-trigger` | `drum-trigger-engine`: its sound through, a note at each hit on its `midi` out (not wired on yet) | sound |
+//! | `fts:drum-trigger` | `drum-trigger-engine`: its sound through, a note at each hit on its `midi` out (its track's MIDI, sent on by MIDI sends), late by how late it finds a hit | sound |
 //! | `fts:nam` | `nam-engine`; the slot's state is the capture's `.nam` path | sound |
 //! | `fts:amp-sim` | `amp-sim-engine`; the slot's state is its rig (`amp_sim::Rig` as JSON: an amp capture and maybe a cabinet IR) | sound |
 //! | `fts:synth` | `synth-engine`, its native oscillator | MIDI |
@@ -129,6 +129,15 @@ pub struct Making {
 /// which the graph connects to the transport's timeline (a synced delay
 /// time, a synced tremolo or wah).
 pub const FOLLOW_THE_TRANSPORT: &[&str] = &["delay", "modulation"];
+
+/// The built-ins that put out MIDI: each has a `midi` output, part of its
+/// track's MIDI (and so sent on by the track's MIDI sends).
+pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
+
+/// Whether `slot`'s effect puts out MIDI, without making it.
+pub fn midi_out(slot: &Slot) -> bool {
+    PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && PUT_OUT_MIDI.contains(&id.id.as_str()))
+}
 
 /// Whether `slot`'s effect follows the transport, without making it.
 pub fn timeline(slot: &Slot) -> bool {
@@ -271,7 +280,7 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
             let pair = mic_modeling_engine::Mic::new(making.rate, mic_modeling_engine::installed(folder)).map_err(|why| failed(why.to_string()))?;
             made!(pair, collect)
         }
-        "drum-trigger" => made!(drum_trigger_engine::Trigger::new(making.rate, making.max_frames), collect),
+        "drum-trigger" => made!(drum_trigger_engine::Trigger::new(making.rate, making.max_frames), latency_collect),
         "nam" => {
             let capture = slot.state.as_deref().ok_or_else(|| failed("its state names no capture".into()))?;
             let (controller, processor) = nam_engine::NeuralAmp::new(making.rate, making.max_frames);
@@ -399,8 +408,9 @@ mod tests {
     use super::*;
 
     /// A built-in has a `timeline` input exactly when it's said to follow
-    /// the transport: one that has it and isn't listed would never hear
-    /// the tempo; one listed without it would be refused by the graph.
+    /// the transport (one that has it and isn't listed would never hear
+    /// the tempo; one listed without it would be refused by the graph), and
+    /// a `midi` output exactly when it's said to put out MIDI.
     #[test]
     fn the_built_ins_that_follow_the_transport_are_the_ones_with_a_timeline() {
         let making = Making {
@@ -414,6 +424,11 @@ mod tests {
             let timeline = made.processor.ports().iter().any(|port| port.name == "timeline" && port.kind.is::<transport::Timeline>());
             assert_eq!(timeline, FOLLOW_THE_TRANSPORT.contains(name), "{name}");
             assert_eq!(timeline, super::timeline(&slot), "{name}");
+            let midi_out = made.processor.ports().iter().any(|port| {
+                port.name == "midi" && port.direction == processor::Direction::Output && port.kind.is::<midi::Midi>()
+            });
+            assert_eq!(midi_out, PUT_OUT_MIDI.contains(name), "{name}");
+            assert_eq!(midi_out, super::midi_out(&slot), "{name}");
         }
     }
 }

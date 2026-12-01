@@ -14863,6 +14863,7 @@ dependencies = [
  "delay-engine",
  "divan",
  "dmx",
+ "drum-trigger",
  "drum-trigger-engine",
  "effect-slot",
  "eq",

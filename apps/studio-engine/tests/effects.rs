@@ -383,14 +383,17 @@ fn the_mic_modeller_is_built_in_or_says_its_models_are_missing() {
 }
 
 #[test]
-fn the_drum_trigger_is_built_in_and_its_sound_passes_through_untouched() {
+fn the_drum_trigger_is_built_in_and_its_sound_passes_through_untouched_late_by_its_latency() {
     let engine = engine(None);
     click_track(&engine, 1, 0.0);
     add(&engine, 1, slot(10, "fts:drum-trigger"));
-    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "drum-trigger", latency: 0 }]);
+    // It finds a hit 1 ms (48 frames) after its onset (the default Sensitivity).
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "drum-trigger", latency: 48 }]);
     // It hears the clicks and makes notes of them (on its `midi` out); the
-    // sound goes on as it came.
-    assert_eq!(from_the_start(&engine, 48_000), dry(48_000));
+    // sound goes on as it came, that late.
+    let heard = from_the_start(&engine, 48_000);
+    assert_eq!(heard[..48], [0.0; 48]);
+    assert_eq!(heard[48..], dry(48_000)[..48_000 - 48]);
 }
 #[test]
 fn the_eq_is_built_in_flat_at_first_and_follows_the_slots_values() {
@@ -660,4 +663,63 @@ fn a_synced_delay_follows_the_transports_tempo() {
     // (where the click itself comes on the beat after, at 48,000, too).
     assert!((24_000..24_010).contains(&first_repeat_at(120.0)), "{}", first_repeat_at(120.0));
     assert!((48_000..48_010).contains(&first_repeat_at(60.0)), "{}", first_repeat_at(60.0));
+}
+
+/// One hit, the click on track 1 at 0.3 s (frame 14,400: inside a block),
+/// through a drum trigger; a synth on track 2; and (when `sent`) a MIDI
+/// send from 1 to 2. What's heard up to before the next click, and the
+/// effects' statuses.
+fn triggering(sent: bool) -> (Vec<f32>, Vec<EffectStatus>) {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.3);
+    add(&engine, 1, slot(10, "fts:drum-trigger"));
+    engine
+        .project
+        .execute(
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(2), "Synth"),
+            }
+            .into(),
+        )
+        .unwrap();
+    add(&engine, 2, slot(20, "fts:synth"));
+    if sent {
+        let send = routing::Send {
+            audio: None,
+            midi: Some(routing::MidiRoute::default()),
+            ..routing::Send::to_track(routing::SendId(1), TrackId(1), TrackId(2))
+        };
+        engine.project.execute(ProjectAction::Routing(routing::RoutingAction::AddSend { send })).unwrap();
+    }
+    (from_the_start(&engine, 38_000), statuses(&engine))
+}
+
+#[test]
+fn a_drum_triggers_hits_play_an_instrument_on_another_track_in_time_with_the_drum() {
+    let (both, statuses) = triggering(true);
+    let (drum, _) = triggering(false);
+    let first = |heard: &[f32]| heard.iter().position(|sample| sample.abs() > 1e-6).expect("a sound");
+    // The trigger finds a hit 1 ms (48 frames) after its onset and says so;
+    // the graph puts every track that late.
+    assert_eq!(
+        statuses,
+        [
+            EffectStatus::Ready { name: "drum-trigger", latency: 48 },
+            EffectStatus::Ready { name: "synth", latency: 0 }
+        ]
+    );
+    let hit = first(&drum);
+    assert_eq!(hit, 14_400 + 48, "the drum, compensated");
+    // The synth alone (what the send added) starts on the hit: on the
+    // frame its note starts, or a frame or two after (its oscillator starts at 0).
+    let synth: Vec<f32> = both.iter().zip(&drum).map(|(both, drum)| both - drum).collect();
+    let note = first(&synth);
+    assert!((hit..hit + 4).contains(&note), "the note at {note}, the hit at {hit}");
+}
+
+#[test]
+fn two_tracks_stay_aligned_when_a_drum_triggers_sensitivity_changes_while_playing() {
+    let (at, parameters) = (drum_trigger::position(drum_trigger::id::SENSITIVITY).unwrap(), drum_trigger::parameters());
+    // 1 ms is 48 frames, 5 ms 240.
+    stays_aligned("fts:drum-trigger", &[value_of(&parameters, at, 1.0)], &[value_of(&parameters, at, 5.0)], (48, 240));
 }

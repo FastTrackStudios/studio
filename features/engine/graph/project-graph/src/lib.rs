@@ -7,7 +7,8 @@
 //!           ──timeline──▶ player (per track, per kind it holds)
 //!                           ├─audio──▶ effects ──▶ fader ──▶ its folder's entry, or the master
 //!                           ├─midi───▶ the track's MIDI outlet
-//!                           │          and its first instrument, else its click (when it holds the click)
+//!                           │          and its first instrument, else its click (when it holds the click),
+//!                           │          and through its MIDI sends to theirs
 //!                           ├─dmx────▶ the lighting outlet (one, every track merged)
 //!                           └─video──▶ the track's video outlet
 //! master's effects ──▶ master ──▶ outlet
@@ -34,10 +35,19 @@
 //!   entry; nowhere while it's off. While something is soloed, a track that
 //!   only feeds a soloed bus (`Pass::Feed`) goes nowhere and a soloed
 //!   track with no way out (`Pass::Monitor`) goes straight to the master.
-//! - **Not yet** (each is a missing processor, not a missing rule): sends
-//!   (`routing`'s sends aren't played), an item's own effects, a track's
-//!   input and the monitoring chain (heard while recording or monitoring,
-//!   never rendered), a track's MIDI muted with its fader, MIDI sends.
+//! - **A track's MIDI** is what its players make and what its effects put
+//!   out on their `midi` output (a drum trigger's notes, [`Makes::midi_out`]).
+//!   It goes to the track's MIDI outlet, and **through each MIDI send**
+//!   (`routing::Send::midi`, not muted, to a track) to the receiving
+//!   track's first instrument (else its click) and its MIDI outlet. A
+//!   send carries every channel as it is (its channel mapping isn't played
+//!   yet).
+//! - **Not yet** (each is a missing processor, not a missing rule): sends'
+//!   sound (`routing`'s sends carry only their MIDI), a send's MIDI channel
+//!   mapping, an item's own effects, a track's input and the monitoring
+//!   chain (heard while recording or monitoring, never rendered), a track's
+//!   MIDI muted with its fader, an effect's MIDI into the instruments after
+//!   it on its own track.
 //!
 //! Moved from `apps/studio-engine` (`Mix::follow`, `route` and `strip`),
 //! where it was spread over the code that made the processors.
@@ -159,6 +169,9 @@ pub struct Makes<'a> {
     /// input (a synced delay or tremolo), which the transport's timeline
     /// goes into, as it goes into the players and the metronome.
     pub timeline: &'a dyn Fn(&Slot) -> bool,
+    /// Whether a slot's effect puts out MIDI on a `midi` output (a drum
+    /// trigger): it's part of its track's MIDI.
+    pub midi_out: &'a dyn Fn(&Slot) -> bool,
 }
 
 impl<'a> Makes<'a> {
@@ -168,6 +181,7 @@ impl<'a> Makes<'a> {
             players,
             effect: &|_| None,
             timeline: &|_| false,
+            midi_out: &|_| false,
         }
     }
 }
@@ -238,6 +252,10 @@ fn holds_the_click(project: &ProjectState, track: TrackId) -> bool {
 /// players, then its effects), connections in the order they merge.
 pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> {
     let mut description = fixed();
+    // Each track's MIDI (where it comes out: a node and its port), and where
+    // MIDI sent to it goes.
+    let mut midi: Vec<(TrackId, Vec<(Role, &'static str)>)> = Vec::new();
+    let mut receivers: Vec<(TrackId, Vec<(Role, &'static str)>)> = Vec::new();
     let master_effects = in_graph(project, makes, Chain::Master);
     chain(&mut description, &master_effects, makes, Role::Master);
     let master_entry = entry(&master_effects, Role::Master);
@@ -260,6 +278,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             .find(|(_, takes)| takes.midi())
             .map(|(slot, _)| Role::Effect(slot.id));
         let click = (instrument.is_none() && holds_the_click(project, track.id)).then_some(Role::Click(track.id));
+        let mut sources = Vec::new();
         for plays in &plays {
             let player = Role::Player { track: track.id, kind: plays.kind };
             description.connect(Role::Transport, "timeline", player, "timeline");
@@ -269,6 +288,7 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
                         description.connect(player, port.name, into, "in");
                     }
                     Some(Destination::Midi) => {
+                        sources.push((player, port.name));
                         description.connect(player, port.name, Role::MidiOutlet(track.id), "in");
                         if let Some(instrument) = instrument {
                             description.connect(player, port.name, instrument, "midi");
@@ -288,6 +308,29 @@ pub fn describe(project: &ProjectState, makes: &Makes<'_>) -> Description<Role> 
             }
         }
         chain(&mut description, &effects, makes, fader);
+        for (slot, _) in effects.iter().filter(|(slot, _)| (makes.midi_out)(slot)) {
+            let effect = Role::Effect(slot.id);
+            sources.push((effect, "midi"));
+            description.connect(effect, "midi", Role::MidiOutlet(track.id), "in");
+        }
+        midi.push((track.id, sources));
+        // MIDI sent here plays what this track's own MIDI would: its first
+        // instrument (else the click, when it holds the click), and its outlet.
+        let mut received = vec![(Role::MidiOutlet(track.id), "in")];
+        received.extend(instrument.map(|instrument| (instrument, "midi")));
+        received.extend(click.map(|click| (click, "midi")));
+        receivers.push((track.id, received));
+    }
+
+    for send in project.routing.sends().iter().filter(|send| send.midi.is_some() && !send.muted) {
+        let Some(to) = send.to_track_id() else { continue };
+        let of = |list: &[(TrackId, Vec<(Role, &'static str)>)], track| list.iter().find(|(id, _)| *id == track).map(|(_, roles)| roles.clone());
+        let (Some(sources), Some(into)) = (of(&midi, send.from), of(&receivers, to)) else { continue };
+        for (from, output) in &sources {
+            for (node, input) in &into {
+                description.connect(*from, *output, *node, *input);
+            }
+        }
     }
 
     let passes = project.mixer.passes(&project.tracks, &project.routing);
