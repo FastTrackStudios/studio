@@ -140,6 +140,24 @@ impl Schedule {
     }
 }
 
+impl Schedule {
+    /// Frames `from .. until` of this schedule as one of their own.
+    #[must_use]
+    pub fn slice(&self, from: u64, until: u64) -> Schedule {
+        let mut builder = Builder::new(&self.universes, from, self.rate, self.hz);
+        let mut state = [[0; CHANNELS]; MAX_UNIVERSES];
+        for k in from..until {
+            self.state_into(k, &mut state);
+            let mut universes = Universes::new();
+            for (slot, number) in self.universes.iter().enumerate() {
+                universes.set_channels(state[slot].iter().enumerate().map(|(c, l)| (*number, c as u16, *l)));
+            }
+            builder.push(&universes);
+        }
+        builder.finish()
+    }
+}
+
 /// Builds a [`Schedule`] frame by frame from whole states.
 pub struct Builder {
     schedule: Schedule,

@@ -375,3 +375,24 @@ Bye Bye Bye at Norco: cooked 30 s (1201 frames) in 1021 ms (850 µs a frame); pl
 
 Unchanged within noise: the bigger buffer costs nothing per block (it's
 cleared by length, not by capacity).
+
+## An edit reaches the lights: the playhead's part cooked first (2026-12-02, rw/show-engine-2)
+
+The cook now runs on a thread of its own per player, in chunks of 80 DMX
+frames (2 s at 40 Hz): on an edit, the two chunks from the playhead are
+cooked and handed over first, then the rest (forward, then from the start),
+each version swapped in by the processor and the one it replaces given back
+to be freed on the control side. Same machine and conditions as above.
+
+```text
+$ cargo test -p show-engine --test edit -- --nocapture
+Bye Bye Bye at Norco, 4 min: first cook 7.0 s; an edit at 2:00 on the wire in 107 ms (published after 103 ms), recooked whole in 7.1 s; 50347915 blocks ran meanwhile, the longest 46 µs
+```
+
+An edit to the cue under the playhead at 2:00 is on the wire 107 ms after
+it's made (before: the whole song first, about 8 s). Of that, most is
+playing the cue list unencoded from the start up to the playhead (a cue
+list's tracking needs it) and cooking the 160 frames there. The whole
+four-minute show is recooked 7.1 s after the edit, behind it; the real-time
+side ran 50 million blocks meanwhile (parked, as fast as the test could run
+them), the longest 46 µs.

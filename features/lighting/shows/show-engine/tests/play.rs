@@ -26,6 +26,7 @@ fn loaded(desk_frames: u32) -> (ShowControl, Desk) {
     let contract = light_show::contract::list_to_contract(&list, CueListId(1), 1);
     control.follow(norco(), &[contract], &tempo(), &sections).expect("the show reads");
     control.command(PlayerCommand::Load { list: CueListId(1) }).expect("the list loads");
+    assert!(control.wait_cooked(std::time::Duration::from_secs(60)), "cooked");
     (control, desk)
 }
 
@@ -90,6 +91,7 @@ fn a_change_reaches_the_wire_from_the_next_block() {
     desk.play_to(common::seconds(10.0));
     let before = desk.sent.len();
     control.command(PlayerCommand::Release).expect("released");
+    assert!(control.wait_cooked(std::time::Duration::from_secs(60)), "cooked");
     let out = desk.block();
     assert!(!out.is_empty() && out.iter().all(|e| e.offset == 0), "the change, on the block's first frame");
     assert!(desk.sent.len() > before);

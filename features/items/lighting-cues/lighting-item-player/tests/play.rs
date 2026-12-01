@@ -184,7 +184,7 @@ struct Desk {
 
 impl Desk {
     fn new(frames: u32) -> Desk {
-        let (controller, processor) = LightingItemPlayer::pair();
+        let (controller, processor) = LightingItemPlayer::new();
         let source = LightingSource::default();
         source.set(stage(), &show());
         let rig = Rig::new(
@@ -196,12 +196,7 @@ impl Desk {
             },
         );
         Desk {
-            follower: Follower {
-                controller,
-                rate: RATE,
-                hz: HZ,
-                source,
-            },
+            follower: Follower::new(controller, RATE, HZ, source),
             processor,
             rig,
             block: Block::new(0, frames, RATE),
@@ -213,6 +208,9 @@ impl Desk {
     fn follow(&self, item: &Item) {
         let timebases = Timebases::default();
         self.follower.follow(&[item], &Song { tempo: &tempo(), timebases: &timebases });
+        // Cooked on its own thread: the change goes to the real-time side
+        // when it's cooked, and the next block sends it.
+        assert!(self.follower.wait_cooked(std::time::Duration::from_secs(30)), "cooked");
     }
 
     fn block(&mut self) {

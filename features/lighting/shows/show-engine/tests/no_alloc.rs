@@ -91,7 +91,7 @@ fn list(id: u64, n: u32, shade: f32) -> show::CueList {
 
 #[test]
 fn processing_allocates_nothing_while_the_show_is_commanded_and_edited() {
-    let (controller, mut processor) = ShowEngine::pair();
+    let (controller, mut processor) = ShowEngine::new();
     let format = Format {
         max_frames: 256,
         channels: 1,
@@ -102,6 +102,7 @@ fn processing_allocates_nothing_while_the_show_is_commanded_and_edited() {
     let mut control = ShowControl::new(controller, RATE, 4.0);
     control.follow(pars(), &[list(1, 4, 0.0), list(2, 4, 0.5)], &tempo, &[]).unwrap();
     control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
+    assert!(control.wait_cooked(std::time::Duration::from_secs(60)), "cooked");
     let done = Arc::new(AtomicBool::new(false));
     let desk = {
         let done = done.clone();
@@ -169,12 +170,13 @@ fn a_block_of_the_real_show_costs_a_few_microseconds() {
         cue.at = Some(Position::Absolute(Bars::bar(1 + u32::try_from(i).unwrap())));
     }
     let contract = light_show::contract::list_to_contract(&song, CueListId(1), 1);
-    let (controller, mut processor) = ShowEngine::pair();
+    let (controller, mut processor) = ShowEngine::new();
     let mut control = ShowControl::new(controller, RATE, 30.0);
     let tempo = TempoMap::constant(173.0, TimeSignature::COMMON);
     let cooking = Instant::now();
     control.follow(stage, &[contract], &tempo, &[]).unwrap();
     control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
+    assert!(control.wait_cooked(std::time::Duration::from_secs(60)), "cooked");
     let cooked = cooking.elapsed();
     let format = Format {
         max_frames: 256,

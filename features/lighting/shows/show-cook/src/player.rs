@@ -15,12 +15,15 @@
 //!   state then. Counted.
 //! - A universe a new schedule no longer drives has whatever it last sent
 //!   brought down to zero.
+//! - A chunk of the show not cooked yet sends nothing: the lights hold
+//!   until the playhead reaches a cooked one, which is sent whole.
 
 use dmx::DmxEvent;
 use dmx_encode::CHANNELS;
 use processor::Events;
 use transport::{Follow, Run, TimelineEvent};
 
+use crate::cooked::Cooked;
 use crate::schedule::{MAX_UNIVERSES, Schedule};
 
 /// What the player keeps between blocks. Made on the control side
@@ -73,28 +76,29 @@ impl Player {
     /// One block of `frames`: the transport's `timeline` events in, `out`
     /// filled. `changed` says the schedule is new since the last block.
     /// Real-time safe.
-    pub fn block(&mut self, schedule: &Schedule, changed: bool, timeline: &Events<TimelineEvent>, frames: u32, out: &mut Events<DmxEvent>) {
+    pub fn block(&mut self, cooked: &Cooked, changed: bool, timeline: &Events<TimelineEvent>, frames: u32, out: &mut Events<DmxEvent>) {
         if changed {
-            self.retarget(schedule, out);
+            self.retarget(&cooked.universes, out);
         }
         let mut whole = changed || self.owed;
         let mut follow = self.follow;
         follow.block(timeline, frames, |run| {
-            self.run(schedule, &run, &mut whole, out);
+            self.run(cooked, &run, &mut whole, out);
         });
         self.follow = follow;
     }
 
-    fn run(&mut self, schedule: &Schedule, run: &Run, whole: &mut bool, out: &mut Events<DmxEvent>) {
-        if schedule.is_empty() {
+    fn run(&mut self, cooked: &Cooked, run: &Run, whole: &mut bool, out: &mut Events<DmxEvent>) {
+        if cooked.frames() == 0 {
             return;
         }
         let position = run.position.0;
         let jumped = !run.playing || self.next != Some(position);
-        let here = schedule.frame_at(position);
+        let here = cooked.frame_at(position);
         if *whole || (jumped && self.shown != Some(here)) || self.shown.is_none() {
-            self.send_whole(schedule, here, run.offset, out);
-            *whole = false;
+            if self.send_whole(cooked, here, run.offset, out) {
+                *whole = false;
+            }
         }
         if !run.playing {
             self.next = None;
@@ -103,17 +107,19 @@ impl Player {
         // Every DMX frame that starts inside the run.
         let end = position + i64::from(run.frames);
         let mut k = here;
-        while k < schedule.first + schedule.len() {
-            let start = schedule.start_of(k).max(position);
+        while k < cooked.frames() {
+            let start = cooked.start_of(k).max(position);
             if start >= end {
                 break;
             }
             if self.shown != Some(k) {
                 let offset = run.offset + u32::try_from(start - position).unwrap_or(0);
-                if k.checked_sub(1).is_some_and(|before| self.shown == Some(before)) && !self.owed {
-                    self.send_changes(schedule, k, offset, out);
-                } else {
-                    self.send_whole(schedule, k, offset, out);
+                let follows = k.checked_sub(1).is_some_and(|before| self.shown == Some(before) && Cooked::same_chunk(before, k));
+                match cooked.chunk(k) {
+                    Some(chunk) if follows && !self.owed => self.send_changes(chunk, k, offset, out),
+                    _ => {
+                        self.send_whole(cooked, k, offset, out);
+                    }
                 }
             }
             k += 1;
@@ -123,10 +129,10 @@ impl Player {
 
     /// The universes of a new schedule: each keeps the slot it had; one no
     /// longer driven is brought down to zero.
-    fn retarget(&mut self, schedule: &Schedule, out: &mut Events<DmxEvent>) {
+    fn retarget(&mut self, universes: &[u16], out: &mut Events<DmxEvent>) {
         for slot in 0..MAX_UNIVERSES {
             let Some(number) = self.numbers[slot] else { continue };
-            if schedule.universes.contains(&number) {
+            if universes.contains(&number) {
                 continue;
             }
             for (channel, level) in self.sent[slot].iter_mut().enumerate() {
@@ -149,7 +155,7 @@ impl Player {
                 self.numbers[slot] = None;
             }
         }
-        for number in &schedule.universes {
+        for number in universes {
             if self.numbers.contains(&Some(*number)) {
                 continue;
             }
@@ -165,8 +171,12 @@ impl Player {
         self.numbers.iter().position(|n| *n == Some(number))
     }
 
-    /// Frame `k`'s whole state, against what was sent.
-    fn send_whole(&mut self, schedule: &Schedule, k: u64, offset: u32, out: &mut Events<DmxEvent>) {
+    /// Frame `k`'s whole state, against what was sent. Nothing, and
+    /// `false`, when its chunk isn't cooked yet.
+    fn send_whole(&mut self, cooked: &Cooked, k: u64, offset: u32, out: &mut Events<DmxEvent>) -> bool {
+        let Some(schedule) = cooked.chunk(k) else {
+            return false;
+        };
         schedule.state_into(k, &mut self.target);
         let mut all = true;
         for (index, number) in schedule.universes.iter().enumerate().take(MAX_UNIVERSES) {
@@ -192,6 +202,7 @@ impl Player {
         }
         self.owed = !all;
         self.shown = Some(k);
+        true
     }
 
     /// Frame `k`'s changes over frame `k - 1`, already sent.

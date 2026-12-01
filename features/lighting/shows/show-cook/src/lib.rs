@@ -19,6 +19,8 @@
 //! - [`items`]: lighting items' clips, cooked.
 //! - [`schedule`], [`player`]: the cooked frames and their playback.
 
+pub mod cooked;
+pub mod cooker;
 pub mod items;
 pub mod list;
 pub mod player;
@@ -26,6 +28,8 @@ pub mod schedule;
 pub mod stage;
 
 pub use list::{ListCook, ListPlayer, cook_list};
+pub use cooked::{CHUNK, Cooked};
+pub use cooker::{Cooker, Publish, Source};
 pub use player::Player;
 pub use schedule::{Builder, Change, MAX_UNIVERSES, Schedule};
 pub use stage::{Stage, StageError};

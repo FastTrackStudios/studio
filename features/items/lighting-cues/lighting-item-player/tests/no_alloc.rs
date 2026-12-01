@@ -97,15 +97,10 @@ fn item(fade: f64) -> item::Item {
 
 #[test]
 fn processing_allocates_nothing_while_the_item_is_edited() {
-    let (controller, mut processor) = LightingItemPlayer::pair();
+    let (controller, mut processor) = LightingItemPlayer::new();
     let source = LightingSource::default();
     source.set(stage(), &show());
-    let follower = Follower {
-        controller,
-        rate: RATE,
-        hz: 40,
-        source,
-    };
+    let follower = Follower::new(controller, RATE, 40, source);
     let mut rig = Rig::new(
         &processor,
         &Format {
@@ -117,6 +112,7 @@ fn processing_allocates_nothing_while_the_item_is_edited() {
     // Something to play before the editor starts.
     let (tempo, timebases) = (TempoMap::constant(120.0, TimeSignature::COMMON), Timebases::default());
     follower.follow(&[&item(1.0)], &Song { tempo: &tempo, timebases: &timebases });
+    assert!(follower.wait_cooked(std::time::Duration::from_secs(30)), "cooked");
     let done = Arc::new(AtomicBool::new(false));
     let editor = {
         let done = done.clone();

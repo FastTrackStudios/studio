@@ -202,3 +202,54 @@ pub fn cook_items(cook: ItemsCook<'_>, items: &[&Item]) -> Schedule {
 pub fn elapsed(tempo: &TempoMap, at: Seconds, beats: f64) -> f64 {
     beats * 60.0 / tempo.tempo_at(at).max(1.0)
 }
+
+/// A track's lighting items, owned, for the cook thread.
+pub struct ItemsSource {
+    pub stage: std::sync::Arc<Stage>,
+    pub lists: std::sync::Arc<Lists>,
+    pub items: Vec<Item>,
+    pub tempo: TempoMap,
+    pub rate: SampleRate,
+    pub hz: u32,
+}
+
+impl crate::cooker::Source for ItemsSource {
+    fn rate(&self) -> SampleRate {
+        self.rate
+    }
+    fn hz(&self) -> u32 {
+        self.hz
+    }
+    fn universes(&self) -> Vec<u16> {
+        self.stage.table.universes()
+    }
+    /// To the end of the last item, and one frame past it, at rest.
+    fn frames(&self) -> u64 {
+        let end = self.items.iter().map(Item::end).fold(0.0, f64::max);
+        crate::list::frames_for(end, self.rate, self.hz) + 1
+    }
+    fn stateless(&self) -> bool {
+        true
+    }
+    fn play(&self) -> crate::cooker::Play<'_> {
+        let read: Vec<(&Item, LightingItem)> = self
+            .items
+            .iter()
+            .filter(|item| item.kind == lighting_item::KIND)
+            .filter_map(|item| LightingItem::from_data(&item.data).map(|read| (item, read)))
+            .collect();
+        let mut speeds = default_speeds();
+        Box::new(move |k, encode| {
+            encode.then(|| {
+                let cook = ItemsCook {
+                    stage: &self.stage,
+                    lists: &self.lists,
+                    tempo: &self.tempo,
+                    rate: self.rate,
+                    hz: self.hz,
+                };
+                frame(cook, &read, k, &mut speeds)
+            })
+        })
+    }
+}

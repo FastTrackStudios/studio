@@ -83,6 +83,7 @@ fn check(tempo: &TempoMap, hz: u32, block: u32, from: i64) -> (i64, u64, i64) {
     control.follow(one_par(), &[list()], tempo, &[]).expect("the show reads");
     control.command(PlayerCommand::SetRate { hz }).expect("a rate");
     control.command(PlayerCommand::Load { list: CueListId(1) }).expect("loads");
+    assert!(control.wait_cooked(std::time::Duration::from_secs(60)), "cooked");
     desk.at = from;
     let beat = downbeat(tempo);
     desk.play_to(beat + 48_000);
@@ -180,6 +181,7 @@ fn a_cue_touching_every_channel_of_four_universes_lands_whole_on_its_downbeat() 
         let mut control = ShowControl::new(controller, RATE, 6.0);
         control.follow(four_full_universes(), &[list.clone()], &tempo, &[]).unwrap();
         control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
+        assert!(control.wait_cooked(std::time::Duration::from_secs(60)), "cooked");
         desk.play_to(192_000 + 48_000);
         // At 40 Hz bar 3 (sample 192,000) starts frame 160 exactly.
         let start = show_player::frame_start(160, RATE.hz(), 40) as i64;

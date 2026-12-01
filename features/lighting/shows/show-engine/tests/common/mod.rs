@@ -130,7 +130,7 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(frames: u32, events: u32) -> (ShowEngineController, Desk) {
-        let (controller, processor) = ShowEngine::pair();
+        let (controller, processor) = ShowEngine::new();
         let format = Format {
             max_frames: frames,
             channels: 1,

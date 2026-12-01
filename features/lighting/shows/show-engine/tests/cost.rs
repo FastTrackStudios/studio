@@ -87,12 +87,13 @@ struct Cost {
 }
 
 fn measure(stage: Stage, list: show::CueList, tempo: &TempoMap, hz: u32) -> Cost {
-    let (controller, mut processor) = ShowEngine::pair();
+    let (controller, mut processor) = ShowEngine::new();
     let mut control = ShowControl::new(controller, RATE, SECONDS);
     control.follow(stage, &[list], tempo, &[]).unwrap();
     control.command(PlayerCommand::SetRate { hz }).unwrap();
     let cooking = Instant::now();
     control.command(PlayerCommand::Load { list: CueListId(1) }).unwrap();
+    assert!(control.wait_cooked(std::time::Duration::from_secs(60)), "cooked");
     let frames = show_cook::list::frames_for(SECONDS, RATE, hz);
     let cook_per_frame_us = cooking.elapsed().as_secs_f64() * 1e6 / frames as f64;
 

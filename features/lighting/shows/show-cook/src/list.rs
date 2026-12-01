@@ -139,3 +139,75 @@ pub fn at_rest(stage: &Stage, rate: SampleRate, hz: u32) -> Schedule {
     builder.push(&universes);
     builder.finish()
 }
+
+/// A cue list following the transport, owned, for the cook thread.
+pub struct ListSource {
+    pub stage: std::sync::Arc<Stage>,
+    pub list: CueList,
+    pub tempo: TempoMap,
+    pub rate: SampleRate,
+    pub hz: u32,
+    pub master: f32,
+    /// How much timeline to cook, in seconds.
+    pub seconds: f64,
+}
+
+impl crate::cooker::Source for ListSource {
+    fn rate(&self) -> SampleRate {
+        self.rate
+    }
+    fn hz(&self) -> u32 {
+        self.hz
+    }
+    fn universes(&self) -> Vec<u16> {
+        self.stage.table.universes()
+    }
+    fn frames(&self) -> u64 {
+        frames_for(self.seconds, self.rate, self.hz)
+    }
+    fn stateless(&self) -> bool {
+        false
+    }
+    fn play(&self) -> crate::cooker::Play<'_> {
+        let mut player = ListPlayer::new(ListCook {
+            stage: &self.stage,
+            list: &self.list,
+            tempo: &self.tempo,
+            rate: self.rate,
+            hz: self.hz,
+            master: self.master,
+        });
+        Box::new(move |k, encode| player.frame(k, encode))
+    }
+}
+
+/// Every patched universe at rest, for as long as the timeline runs.
+pub struct RestSource {
+    pub stage: std::sync::Arc<Stage>,
+    pub rate: SampleRate,
+    pub hz: u32,
+    pub seconds: f64,
+}
+
+impl crate::cooker::Source for RestSource {
+    fn rate(&self) -> SampleRate {
+        self.rate
+    }
+    fn hz(&self) -> u32 {
+        self.hz
+    }
+    fn universes(&self) -> Vec<u16> {
+        self.stage.table.universes()
+    }
+    fn frames(&self) -> u64 {
+        frames_for(self.seconds, self.rate, self.hz)
+    }
+    fn stateless(&self) -> bool {
+        true
+    }
+    fn play(&self) -> crate::cooker::Play<'_> {
+        let mut universes = Universes::new();
+        universes.set_channels(dmx_encode::encode_values(&self.stage.table, &self.stage.defaults));
+        Box::new(move |_, encode| encode.then(|| universes.clone()))
+    }
+}

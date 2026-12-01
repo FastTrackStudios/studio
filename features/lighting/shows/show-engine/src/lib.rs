@@ -36,19 +36,37 @@ use dmx::Dmx;
 use light_show::CueList;
 use processor::{Inputs, Outputs, Port, Processor};
 use show::{Class, CueListId};
-use show_cook::{ListCook, Player, Schedule, Stage, cook_list};
+use std::{sync::Arc, time::Duration};
+
+use architect::rt::{self, Collector, GiveBack};
+use show_cook::list::{ListSource, RestSource};
+use show_cook::{Cooked, Cooker, Player, Source, Stage};
 use show_player::{Follow, PlayerCommand, PlayerError, PlayerState};
 use tempo_map::TempoMap;
 use time::{Block, SampleRate};
 use transport::Timeline;
 
+/// How many cooked versions may be out to the real-time side before the
+/// cook waits for one to come back.
+const IN_FLIGHT: usize = 64;
+
 /// The cue player.
 #[architect::processor(name = "cue-player")]
 pub struct ShowEngine {
-    /// What to play: cooked and published by the controller.
-    #[value]
-    #[init(Schedule::default())]
-    schedule: Schedule,
+    /// Versions of the cooked show, newest last: the processor plays the
+    /// newest and gives the rest back.
+    #[command(capacity = 64)]
+    shows: Box<Cooked>,
+    #[init(None)]
+    playing: Option<Box<Cooked>>,
+    /// Replaced versions, back to the control side to be freed.
+    returns: GiveBack<Option<Box<Cooked>>>,
+    /// The control side's end of `returns`.
+    #[control]
+    collector: Collector<Option<Box<Cooked>>>,
+    /// What plays before anything is cooked: nothing.
+    #[init(Cooked::default())]
+    nothing: Cooked,
     /// What it last sent, where the playhead was, what it owes.
     #[init(Player::new())]
     player: Player,
@@ -58,6 +76,33 @@ pub struct ShowEngine {
     /// DMX events that found no room in a block, ever (sent a block late).
     #[measure]
     pub late: u64,
+}
+
+impl ShowEngine {
+    /// A cue player playing nothing until it's handed a cooked show.
+    #[must_use]
+    pub fn new() -> (ShowEngineController, ShowEngineProcessor) {
+        let (collector, returns) = rt::give_back(IN_FLIGHT);
+        ShowEngine::pair(returns, collector)
+    }
+}
+
+impl ShowEngineController {
+    /// Hand `cooked` to the real-time side; it plays from the next block,
+    /// and the version it replaces comes back here to be freed. Given back
+    /// when too many versions are still out.
+    ///
+    /// # Errors
+    /// `cooked` itself, when [`IN_FLIGHT`] versions haven't come back yet.
+    pub fn publish(&self, cooked: Box<Cooked>) -> Result<(), Box<Cooked>> {
+        let mut collector = self.collector.lock();
+        if collector.reserve().is_err() {
+            return Err(cooked);
+        }
+        // `reserve` keeps the versions out within the queue's capacity.
+        let _ = self.send_shows(cooked);
+        Ok(())
+    }
 }
 
 impl Processor for ShowEngineProcessor {
@@ -74,9 +119,14 @@ impl Processor for ShowEngineProcessor {
         let (Some(timeline), Some(out)) = (inputs.get::<Timeline>(0), outputs.get_mut::<Dmx>(0)) else {
             return;
         };
-        let changed = self.schedule.updated();
-        let schedule: &Schedule = self.schedule.read();
-        self.player.block(schedule, changed, timeline, block.frames, out);
+        let mut changed = false;
+        while let Some(next) = self.shows.pop() {
+            let replaced = self.playing.replace(next);
+            self.returns.give(replaced);
+            changed = true;
+        }
+        let cooked = self.playing.as_deref().unwrap_or(&self.nothing);
+        self.player.block(cooked, changed, timeline, block.frames, out);
         if let Some(frame) = self.player.shown() {
             self.frame.set(frame);
         }
@@ -102,9 +152,10 @@ pub enum CommandError {
 /// The control side: what plays, cooked into the processor whenever it
 /// changes.
 pub struct ShowControl {
-    controller: ShowEngineController,
+    controller: Arc<ShowEngineController>,
+    cooker: Cooker,
     rate: SampleRate,
-    stage: Stage,
+    stage: Arc<Stage>,
     tempo: TempoMap,
     lists: Vec<show::CueList>,
     /// The song's sections, which a cue placed in one is placed by.
@@ -122,10 +173,13 @@ impl ShowControl {
     /// timeline, with nothing loaded.
     #[must_use]
     pub fn new(controller: ShowEngineController, rate: SampleRate, length: f64) -> ShowControl {
+        let controller = Arc::new(controller);
+        let publishing = controller.clone();
         ShowControl {
+            cooker: Cooker::start(Box::new(move |cooked| publishing.publish(cooked))),
             controller,
             rate,
-            stage: Stage::default(),
+            stage: Arc::new(Stage::default()),
             tempo: TempoMap::constant(120.0, tempo_map::TimeSignature::COMMON),
             lists: Vec::new(),
             sections: Vec::new(),
@@ -138,8 +192,22 @@ impl ShowControl {
 
     /// The controller, for its measurements.
     #[must_use]
-    pub const fn controller(&self) -> &ShowEngineController {
+    pub fn controller(&self) -> &ShowEngineController {
         &self.controller
+    }
+
+    /// Block until the newest change is cooked whole and handed to the
+    /// real-time side, for at most `within`; `false` if it wasn't by then.
+    #[must_use]
+    pub fn wait_cooked(&self, within: Duration) -> bool {
+        self.cooker.wait(within)
+    }
+
+    /// How long the newest change took to reach the real-time side (the
+    /// chunks at the playhead) and to be cooked whole, once each has.
+    #[must_use]
+    pub fn timings(&self) -> (Option<Duration>, Option<Duration>) {
+        self.cooker.timings()
     }
 
     /// What the player is doing.
@@ -169,7 +237,7 @@ impl ShowControl {
     /// from now on: the list loaded is read again and everything is cooked
     /// again.
     pub fn follow(&mut self, stage: Stage, lists: &[show::CueList], tempo: &TempoMap, sections: &[song_map::Section]) -> Result<(), CommandError> {
-        self.stage = stage;
+        self.stage = Arc::new(stage);
         self.lists = lists.to_vec();
         self.tempo = tempo.clone();
         self.sections = sections.to_vec();
@@ -231,25 +299,26 @@ impl ShowControl {
         Ok(())
     }
 
-    /// Cook what plays now and hand it to the processor.
+    /// Cook what plays now, the playhead's part first, on the cook thread.
     fn cook(&self) {
         let hz = self.state.rate_hz;
-        let until = show_cook::list::frames_for(self.length, self.rate, hz);
-        let schedule = match (&self.loaded, self.state.follow) {
-            (Some((_, list)), Follow::Transport) => cook_list(
-                ListCook {
-                    stage: &self.stage,
-                    list,
-                    tempo: &self.tempo,
-                    rate: self.rate,
-                    hz,
-                    master: self.master,
-                },
-                0,
-                until,
-            ),
-            _ => show_cook::list::at_rest(&self.stage, self.rate, hz),
+        let source: Arc<dyn Source> = match (&self.loaded, self.state.follow) {
+            (Some((_, list)), Follow::Transport) => Arc::new(ListSource {
+                stage: self.stage.clone(),
+                list: list.clone(),
+                tempo: self.tempo.clone(),
+                rate: self.rate,
+                hz,
+                master: self.master,
+                seconds: self.length,
+            }),
+            _ => Arc::new(RestSource {
+                stage: self.stage.clone(),
+                rate: self.rate,
+                hz,
+                seconds: self.length,
+            }),
         };
-        self.controller.set_schedule(schedule);
+        self.cooker.cook(source, self.controller.frame());
     }
 }
