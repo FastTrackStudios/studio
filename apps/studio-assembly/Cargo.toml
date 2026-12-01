@@ -15,4 +15,7 @@ sync.workspace = true
 carrier.workspace = true
 project-document.workspace = true
 loopback-carrier.workspace = true
+# Between the app's processes: a Unix socket behind a per-session pass,
+# and who hosts a session folder.
+socket-carrier.workspace = true
 architect = { workspace = true, features = ["tracing"] }

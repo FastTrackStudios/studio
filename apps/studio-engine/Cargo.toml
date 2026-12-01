@@ -89,6 +89,7 @@ transport-engine.workspace = true
 metronome.workspace = true
 offline-device.workspace = true
 sound-card.workspace = true
+null-device.workspace = true
 track-fader.workspace = true
 audio-item-document.workspace = true
 audio-item-player.workspace = true

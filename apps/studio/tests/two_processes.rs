@@ -1,0 +1,307 @@
+//! The gate's run (G4), as one test of two real Studio processes: the R1
+//! fixture (`multitrack-click.RPP`, its media generated as `fixture.toml`
+//! says) made a session folder; `studio` started on it hosts it and plays
+//! through the null device (the playhead moves on, sound leaves the
+//! device); a second `studio` started on the same folder joins it through
+//! the launcher (the lock, the socket, the ticket) instead of opening it
+//! twice; a fader moved in one window shows in the other, an item moved in
+//! the other shows in the first; the host stops and quits, the joined
+//! window hears it and ends; both exit cleanly, and the folder holds the
+//! edits, with no lock, socket or ticket left behind.
+//!
+//! Each process is driven over stdin and stdout (`studio --drive`). The
+//! test waits on their answers, each bounded, never on a clock: nothing
+//! here sleeps. Nothing binds a port; telemetry doesn't export; the
+//! children's home, configuration and runtime folders are the test's own.
+
+use std::{
+    io::{BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::mpsc::{self, Receiver, RecvTimeoutError},
+    time::Duration,
+};
+
+use item::{ItemAction, ItemId};
+use mixer::{MixerAction, StripId};
+use serde_json::{Value, json};
+use studio_engine::{Config, Output};
+use track::TrackId;
+
+/// How long any one answer may take: generous, as a cold start on a busy
+/// machine is slow. Only a hang ever waits this long.
+const ANSWER: Duration = Duration::from_secs(60);
+const RATE: u32 = 48_000;
+
+fn r1() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/6985ad98f/sessions/multitrack-click/multitrack-click.RPP")
+}
+
+/// `seconds` of a sine at `hz`, `db` below full scale (or a click on every
+/// beat at 120 bpm, `hz` 0), as `fixture.toml` asks for R1's media.
+fn write_wav(path: &Path, hz: f64, db: f64, seconds: u32) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).expect("a WAV file");
+    let gain = 10f64.powf(db / 20.0);
+    for n in 0..RATE * seconds {
+        let t = f64::from(n) / f64::from(RATE);
+        let sample = if hz > 0.0 {
+            (std::f64::consts::TAU * hz * t).sin() * gain
+        } else if n % (RATE / 2) < 480 {
+            gain
+        } else {
+            0.0
+        };
+        writer.write_sample(sample as f32).expect("a sample");
+    }
+    writer.finalize().expect("written");
+}
+
+/// R1 as a session folder: its media, and the REAPER project imported and saved.
+fn r1_session(folder: &Path) {
+    let media = folder.join("Media");
+    std::fs::create_dir_all(&media).expect("the media folder");
+    write_wav(&media.join("click.wav"), 0.0, -6.0, 16);
+    write_wav(&media.join("bass.wav"), 55.0, -12.0, 16);
+    write_wav(&media.join("keys.wav"), 440.0, -18.0, 16);
+    let engine = studio_engine::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .expect("an offline engine");
+    engine.new_session(folder).expect("a session folder");
+    engine.open(&r1()).expect("R1 imports");
+    engine.save().expect("saved");
+}
+
+/// A `studio --drive` process, its answers read on a thread of their own.
+struct Studio {
+    name: &'static str,
+    child: Child,
+    stdin: ChildStdin,
+    lines: Receiver<String>,
+}
+
+impl Studio {
+    fn start(name: &'static str, folder: &Path, places: &Places, extra: &[&str]) -> Studio {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_studio"))
+            .arg(folder)
+            .arg("--drive")
+            .args(extra)
+            .env("OTEL_SDK_DISABLED", "true")
+            .env("XDG_RUNTIME_DIR", &places.runtime)
+            .env("HOME", &places.home)
+            .env("XDG_CONFIG_HOME", places.home.join("config"))
+            .env("XDG_DATA_HOME", places.home.join("data"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("studio starts");
+        let stdin = child.stdin.take().expect("its stdin");
+        let stdout = BufReader::new(child.stdout.take().expect("its stdout"));
+        let (send, lines) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in stdout.lines().map_while(Result::ok) {
+                if send.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut studio = Studio { name, child, stdin, lines };
+        assert_eq!(studio.next()["event"], "ready", "{name} is ready");
+        studio
+    }
+
+    /// Its next answer.
+    fn next(&mut self) -> Value {
+        let line = self
+            .lines
+            .recv_timeout(ANSWER)
+            .unwrap_or_else(|why| panic!("{} said nothing: {why:?}", self.name));
+        serde_json::from_str(&line).unwrap_or_else(|why| panic!("{} said {line:?}: {why}", self.name))
+    }
+
+    fn ask(&mut self, command: Value) -> Value {
+        writeln!(self.stdin, "{command}")
+            .and_then(|()| self.stdin.flush())
+            .expect("a command sent");
+        self.next()
+    }
+
+    /// The window runs `action` (a contract's action, named `contract.name`).
+    fn does(&mut self, name: &str, action: impl serde::Serialize) {
+        let mut action = serde_json::to_value(action).expect("an action");
+        action["action"] = json!(name);
+        let done = self.ask(json!({ "cmd": "do", "action": action }));
+        assert_eq!(done["ok"], true, "{}: {name}: {done}", self.name);
+    }
+
+    /// Wait until the window shows `shows`: its status when it does.
+    fn shows(&mut self, shows: Value) -> Value {
+        let seen = self.ask(json!({ "cmd": "until", "shows": shows, "within_ms": ANSWER.as_millis() as u64 }));
+        assert_eq!(seen["ok"], true, "{} never showed {shows}: {seen}", self.name);
+        seen["status"].clone()
+    }
+
+    /// Wait for it to end: its stdout closes, then it's reaped.
+    fn ends(mut self) -> std::process::ExitStatus {
+        loop {
+            match self.lines.recv_timeout(ANSWER) {
+                Ok(_) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => panic!("{} didn't end", self.name),
+            }
+        }
+        self.child.wait().expect("reaped")
+    }
+}
+
+impl Drop for Studio {
+    /// A test that fails leaves no process behind: this one, by its handle.
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+/// The children's own folders.
+struct Places {
+    runtime: PathBuf,
+    home: PathBuf,
+}
+
+impl Places {
+    /// The children's folders under `root`, private.
+    fn under(root: &Path) -> Places {
+        let places = Places {
+            runtime: root.join("run"),
+            home: root.join("home"),
+        };
+        for folder in [&places.runtime, &places.home] {
+            std::fs::create_dir_all(folder).expect("a folder");
+            std::fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(0o700)).expect("private");
+        }
+        places
+    }
+}
+
+#[test]
+fn a_folder_left_locked_by_a_host_that_died_is_hosted_again() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = Places::under(root.path());
+    let song = root.path().join("Song");
+    r1_session(&song);
+    let dead = places.runtime.join("fts-studio").join("session-1-0.sock");
+    std::fs::write(song.join(".session-host"), format!("pid 1\nsocket {}\n", dead.display())).expect("a lock left behind");
+
+    let mut host = Studio::start("the new host", &song, &places, &["--null"]);
+    host.shows(json!({ "tracks": ["Click", "Bass", "Keys"] }));
+    assert_eq!(
+        host.ask(json!({ "cmd": "status" }))["device"],
+        "null",
+        "it hosts (and plays), it didn't try to join"
+    );
+    let lock = std::fs::read_to_string(song.join(".session-host")).expect("the lock");
+    assert!(lock.contains(&format!("pid {}", host.child.id())), "the lock is taken over: {lock}");
+    assert_eq!(host.ask(json!({ "cmd": "quit" }))["ok"], true);
+    assert!(host.ends().success());
+    assert!(!song.join(".session-host").exists(), "and let go on quitting");
+}
+
+#[test]
+fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {
+    let root = tempfile::tempdir().expect("a folder");
+    let places = Places::under(root.path());
+    let song = root.path().join("Song");
+    r1_session(&song);
+    let names = json!(["Click", "Bass", "Keys"]);
+
+    // The host: opens R1's folder, plays through the null device.
+    let mut host = Studio::start("the host", &song, &places, &["--null"]);
+    assert_eq!(host.shows(json!({ "tracks": names }))["device"], "null");
+    host.does("transport.play", json!({}));
+    let playing = host.shows(json!({ "playing_past": 0.5 }));
+    assert_eq!(playing["shown_playing"], true, "the transport bar shows it playing: {playing}");
+    assert!(
+        playing["device_frames"].as_u64().unwrap_or(0) >= u64::from(RATE / 2),
+        "the device's clock ran: {playing}"
+    );
+    let loudest = playing["device_loudest"].as_f64().unwrap_or(0.0);
+    assert!(loudest > 0.05, "sound left the device: {playing}");
+    let lock = std::fs::read_to_string(song.join(".session-host")).expect("the host's lock");
+    assert!(
+        lock.contains(&format!("pid {}", host.child.id())),
+        "the lock names the host: {lock}"
+    );
+
+    // The second window: the same folder, joined through the launcher.
+    let mut guest = Studio::start("the second window", &song, &places, &[]);
+    guest.shows(json!({ "tracks": names }));
+    let guest_status = guest.shows(json!({ "others": 1 }));
+    assert_eq!(guest_status["device"], "offline", "a joined window plays nothing itself");
+    host.shows(json!({ "others": 1 }));
+
+    // An edit in each, seen in the other.
+    host.does(
+        "mixer.set_volume",
+        MixerAction::SetVolume {
+            id: StripId::Track(TrackId(2)),
+            gain: 0.5,
+        },
+    );
+    guest.shows(json!({ "gain": [2, 0.5] }));
+    guest.does(
+        "item.move_item",
+        ItemAction::MoveItem {
+            id: ItemId(2),
+            track: TrackId(2),
+            position: 4.0,
+        },
+    );
+    host.shows(json!({ "item": [2, 2, 4.0] }));
+    let still = host.ask(json!({ "cmd": "status" }));
+    assert!(
+        still["seconds"].as_f64().unwrap_or(0.0) > playing["seconds"].as_f64().unwrap_or(0.0),
+        "still playing: {still}"
+    );
+
+    // Stop, and close the host: the joined window hears it and ends.
+    host.does("transport.stop", json!({}));
+    assert_eq!(host.ask(json!({ "cmd": "quit" }))["ok"], true);
+    assert_eq!(guest.next()["event"], "host_gone", "the joined window is told");
+    assert!(host.ends().success(), "the host exits cleanly");
+    assert!(guest.ends().success(), "the joined window exits cleanly");
+
+    // The folder: the edits kept, no lock left; nothing left in the runtime folder.
+    assert!(!song.join(".session-host").exists(), "the host's lock is gone");
+    let leftovers: Vec<_> = std::fs::read_dir(places.runtime.join("fts-studio"))
+        .expect("the runtime folder")
+        .flatten()
+        .map(|entry| entry.file_name())
+        .collect();
+    assert!(leftovers.is_empty(), "no socket or ticket is left: {leftovers:?}");
+    let reopened = studio_engine::start(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .expect("an offline engine");
+    reopened.open(&song).expect("the folder reopens");
+    let project = project::Project::state(&*reopened.project);
+    let tracks: Vec<&str> = project.tracks.all().iter().map(|track| track.name.as_str()).collect();
+    assert_eq!(tracks, ["Click", "Bass", "Keys"]);
+    assert_eq!(project.mixer.strip(TrackId(2)).gain, 0.5, "the fader moved in the host");
+    let item = project.items.get(ItemId(2)).expect("the bass's item");
+    assert_eq!(
+        (item.track, item.position),
+        (TrackId(2), 4.0),
+        "the item moved in the second window"
+    );
+}

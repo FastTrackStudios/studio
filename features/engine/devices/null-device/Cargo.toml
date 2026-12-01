@@ -1,0 +1,19 @@
+[package]
+name = "null-device"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "An audio output with no sound card: it calls the engine in real time on a clock of its own and keeps what it was handed as numbers (frames, the loudest sample)"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+audio-device.workspace = true
+audio.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+# The audio device's promises (tests/conformance.rs).
+audio-device-conformance.workspace = true

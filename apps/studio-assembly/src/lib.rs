@@ -1,10 +1,18 @@
 //! Names what the app is made of: a person's copy of the project (the Loro
-//! document, `project-document`) and the carrier the copies talk over (the
-//! loopback carrier: a relay on 127.0.0.1, so windows in one process and
-//! studios in several share a session the same way). Each is wrapped in
-//! `Traced` once, here.
+//! document, `project-document`) and the carriers the copies talk over: the
+//! app's own between its processes, a Unix socket behind a per-session pass
+//! (`socket-carrier`: [`local_network`], and who hosts a session folder,
+//! [`claim_folder`]); and the loopback relay on 127.0.0.1 the in-process
+//! tests and the showcase use. Each carrier is wrapped in `Traced` once,
+//! here.
 
-use std::{io, net::SocketAddr, sync::Arc};
+use std::{
+    io,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use architect::Traced;
 use carrier::{CarrierRef, PeerId};
@@ -59,4 +67,128 @@ pub fn join_counted(addr: SocketAddr, peer: u64, traffic: Traffic) -> io::Result
 /// (the engine's, a window's) shares and connects over.
 pub fn network() -> Arc<dyn carrier::Network> {
     Arc::new(loopback_carrier::LoopbackNetwork::new(|carrier| -> CarrierRef { Arc::new(Traced(carrier)) }))
+}
+
+// ── between the app's processes ─────────────────────────────────────────
+
+fn traced(carrier: socket_carrier::SocketCarrier) -> CarrierRef {
+    Arc::new(Traced(carrier))
+}
+
+/// Sessions between this user's processes on this machine: sharing starts
+/// a relay on a Unix socket in the user's private runtime folder, behind a
+/// pass minted for the session; connecting goes through that door with the
+/// pass (this process's own, else the host's ticket's). Binds no port.
+pub struct LocalNetwork(Arc<socket_carrier::SocketNetwork>);
+
+impl LocalNetwork {
+    /// The network, for a session host.
+    pub fn network(&self) -> Arc<dyn carrier::Network> {
+        self.0.clone()
+    }
+
+    /// A session this process joined being stopped by its host.
+    pub fn host_gone(&self) -> HostGone {
+        HostGone(self.0.host_gone())
+    }
+}
+
+/// The app's network, in the user's runtime folder.
+///
+/// # Errors
+/// The runtime folder can't be made, or isn't private to this user.
+pub fn local_network() -> Result<LocalNetwork, String> {
+    socket_carrier::SocketNetwork::new(traced)
+        .map(|network| LocalNetwork(Arc::new(network)))
+        .map_err(|why| format!("the session's door: {why}"))
+}
+
+/// The same, in `folder` (private already): a test's own runtime folder.
+pub fn local_network_in(folder: &Path) -> LocalNetwork {
+    LocalNetwork(Arc::new(socket_carrier::SocketNetwork::in_folder(
+        folder.to_path_buf(),
+        socket_carrier::Traffic::default(),
+        traced,
+    )))
+}
+
+/// What a window shares and connects over: [`local_network`]; or, when the
+/// runtime folder can't be had, the same network on that folder, whose
+/// sharing is refused with the reason. A window never falls back to a port.
+pub fn window_network() -> Arc<dyn carrier::Network> {
+    match local_network() {
+        Ok(network) => network.network(),
+        Err(_) => Arc::new(socket_carrier::SocketNetwork::in_folder(
+            socket_carrier::door::runtime_path(),
+            socket_carrier::Traffic::default(),
+            traced,
+        )),
+    }
+}
+
+/// Raised once, when a host stops a session under a joined window.
+#[derive(Clone)]
+pub struct HostGone(socket_carrier::HostGone);
+
+impl HostGone {
+    pub fn is_raised(&self) -> bool {
+        self.0.is_raised()
+    }
+
+    /// Wait for it, for at most `bound` (none: as long as it takes). False
+    /// when the bound passed first.
+    pub fn wait(&self, bound: Option<Duration>) -> bool {
+        self.0.wait(bound)
+    }
+}
+
+/// Whoever hosts a session folder: their process and their relay's socket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderHost {
+    pub pid: u32,
+    pub socket: PathBuf,
+}
+
+impl From<socket_carrier::lock::Holder> for FolderHost {
+    fn from(holder: socket_carrier::lock::Holder) -> FolderHost {
+        FolderHost {
+            pid: holder.pid,
+            socket: holder.socket,
+        }
+    }
+}
+
+/// Who hosts `folder` now, if a live host does (its socket answers).
+pub fn folder_host(folder: &Path) -> Option<FolderHost> {
+    socket_carrier::lock::hosted(folder).map(FolderHost::from)
+}
+
+/// This process's hold on a session folder: dropping it lets the folder go.
+pub struct FolderLock {
+    _lock: socket_carrier::lock::HostLock,
+    /// Taken over from a host whose process had stopped.
+    pub took_over: Option<FolderHost>,
+}
+
+/// What starting to host a session folder came to.
+pub enum FolderClaim {
+    /// This process hosts it.
+    Host(FolderLock),
+    /// Another does: join them.
+    Join(FolderHost),
+}
+
+/// Host `folder` with the relay at `socket` (listening already), unless a
+/// live host has it. A lock left by a host that stopped is taken over.
+///
+/// # Errors
+/// The folder can't be written.
+pub fn claim_folder(folder: &Path, socket: &Path) -> io::Result<FolderClaim> {
+    Ok(match socket_carrier::lock::claim(folder, socket)? {
+        socket_carrier::lock::Claim::Host(lock) => {
+            let took_over = lock.took_over.clone().map(FolderHost::from);
+            FolderClaim::Host(FolderLock { _lock: lock, took_over })
+        }
+        socket_carrier::lock::Claim::Join(holder) => FolderClaim::Join(holder.into()),
+    })
 }

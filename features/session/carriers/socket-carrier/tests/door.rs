@@ -1,0 +1,218 @@
+//! The door: every refusal, typed (no pass, a wrong pass, another user, a
+//! folder others can read); the pass handed over once through a ticket and
+//! gone from the disk once picked up, and never shown; the host stopping
+//! tells every joined window. And the lock: a second Studio on a hosted
+//! folder joins, a stale lock is taken over, two takers leave one host.
+//! Waits are on the carrier's own condition, never a fixed time.
+
+use std::{os::unix::fs::PermissionsExt, path::Path, sync::Arc, time::Duration};
+
+use carrier::{Carrier, CarrierError, Invite, Network, PeerId, Refusal};
+use socket_carrier::{
+    Admit, Relay, SocketNetwork, Traffic,
+    door::{self, DoorError, Pass},
+    join, join_with,
+    lock::{self, Claim, LOCK},
+};
+
+fn private() -> tempfile::TempDir {
+    let folder = tempfile::tempdir().expect("a folder");
+    std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o700)).expect("made private");
+    door::private_folder(folder.path()).expect("private");
+    folder
+}
+
+fn relay_in(folder: &Path, admit: Admit) -> (Relay, Pass) {
+    let pass = Pass::mint().expect("a pass");
+    let relay = Relay::start_with(&folder.join("s.sock"), pass.clone(), admit, Traffic::default()).expect("a relay");
+    (relay, pass)
+}
+
+fn refused(joined: Result<socket_carrier::SocketCarrier, DoorError>) -> Refusal {
+    match joined {
+        Err(DoorError::Refused(reason)) => reason,
+        Err(other) => panic!("not refused: {other}"),
+        Ok(_) => panic!("let in"),
+    }
+}
+
+fn network(folder: &Path) -> SocketNetwork {
+    SocketNetwork::in_folder(folder.to_path_buf(), Traffic::default(), |carrier| -> carrier::CarrierRef {
+        Arc::new(carrier)
+    })
+}
+
+#[test]
+fn a_peer_without_the_pass_is_refused() {
+    let folder = private();
+    let (relay, _) = relay_in(folder.path(), Admit::default());
+    assert_eq!(refused(join(relay.path(), PeerId(1), None)), Refusal::NoToken);
+}
+
+#[test]
+fn a_wrong_pass_is_refused() {
+    let folder = private();
+    let (relay, _) = relay_in(folder.path(), Admit::default());
+    let other = Pass::mint().expect("another pass");
+    assert_eq!(refused(join(relay.path(), PeerId(1), Some(&other))), Refusal::WrongToken);
+}
+
+#[test]
+fn a_process_of_another_user_is_refused_even_with_the_pass() {
+    let folder = private();
+    let (relay, pass) = relay_in(
+        folder.path(),
+        Admit {
+            user: door::me().wrapping_add(1),
+        },
+    );
+    assert_eq!(refused(join(relay.path(), PeerId(1), Some(&pass))), Refusal::WrongOwner);
+}
+
+#[test]
+fn a_folder_others_can_read_is_refused_both_ways() {
+    let folder = private();
+    let (relay, pass) = relay_in(folder.path(), Admit::default());
+    std::fs::set_permissions(folder.path(), std::fs::Permissions::from_mode(0o755)).expect("opened up");
+    assert_eq!(
+        refused(join(relay.path(), PeerId(1), Some(&pass))),
+        Refusal::NotPrivate,
+        "no pass goes to a socket others can reach"
+    );
+    let opened = folder.path().join("open");
+    std::fs::create_dir(&opened).expect("a folder");
+    std::fs::set_permissions(&opened, std::fs::Permissions::from_mode(0o755)).expect("open");
+    assert!(
+        matches!(
+            Relay::start(&opened.join("s.sock"), pass),
+            Err(DoorError::Refused(Refusal::NotPrivate))
+        ),
+        "no relay in a folder others can reach"
+    );
+}
+
+#[test]
+fn the_right_pass_is_let_in_and_the_socket_is_the_users_alone() {
+    let folder = private();
+    let (relay, pass) = relay_in(folder.path(), Admit::default());
+    let carrier = join(relay.path(), PeerId(1), Some(&pass)).expect("let in");
+    assert_eq!(carrier.me(), PeerId(1));
+    let mode = std::fs::metadata(relay.path()).expect("the socket").permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+}
+
+#[test]
+fn a_refusal_reaches_the_session_as_the_contract_s_error() {
+    let folder = private();
+    let host = network(folder.path());
+    let shared = host.share(PeerId(1)).expect("shared");
+    let socket = shared.invite.0.trim_start_matches("unix:").to_owned();
+    // Somebody picks up the ticket first and keeps it; a stranger then
+    // knocks, finds none, and is asked for a pass it hasn't got.
+    door::private_folder(folder.path()).expect("still private");
+    let stranger = join(Path::new(&socket), PeerId(9), None);
+    assert_eq!(refused(stranger), Refusal::NoToken);
+    let elsewhere = network(folder.path());
+    let wrong = elsewhere.connect(&Invite("unix:relative.sock".into()), PeerId(2)).err();
+    assert_eq!(wrong, Some(CarrierError::NotLoopback));
+    drop(shared);
+}
+
+#[test]
+fn the_pass_is_picked_up_once_and_is_gone_from_the_disk() {
+    let folder = private();
+    let host = network(folder.path());
+    let shared = host.share(PeerId(1)).expect("shared");
+    let socket = shared.invite.0.trim_start_matches("unix:").to_owned();
+    let ticket = door::ticket_path(Path::new(&socket));
+    assert!(ticket.exists(), "the ticket is laid for the first window");
+    let mode = std::fs::metadata(&ticket).expect("the ticket").permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    let pass = std::fs::read_to_string(&ticket).expect("the ticket reads");
+    assert!(pass.len() >= 32, "a pass of 32 random bytes");
+    assert!(
+        !shared.invite.0.contains(&pass) && !format!("{:?}", shared.invite).contains(&pass),
+        "the invite holds no pass"
+    );
+    // Two other processes' windows (networks that don't host it) come in.
+    let (first, second) = (network(folder.path()), network(folder.path()));
+    let one = first.connect(&shared.invite, PeerId(2)).expect("the first window comes in");
+    assert!(!ticket.exists(), "picked up and gone");
+    let two = second
+        .connect(&shared.invite, PeerId(3))
+        .expect("the second knocks, finds a new ticket and comes in");
+    assert!(!ticket.exists(), "gone again");
+    assert_eq!((one.me(), two.me()), (PeerId(2), PeerId(3)));
+}
+
+#[test]
+fn the_pass_is_never_shown() {
+    let pass = Pass::mint().expect("a pass");
+    assert_eq!(format!("{pass:?}"), "Pass(…)");
+}
+
+#[test]
+fn when_the_host_stops_every_joined_window_hears_it() {
+    let folder = private();
+    let (relay, pass) = relay_in(folder.path(), Admit::default());
+    let gone = socket_carrier::HostGone::default();
+    let window = join_with(relay.path(), PeerId(2), Some(&pass), Traffic::default(), gone.clone()).expect("let in");
+    assert!(!window.host_gone());
+    let socket = relay.path().to_path_buf();
+    drop(relay);
+    assert!(window.wait(Duration::from_secs(10)), "the end arrives");
+    assert!(window.host_gone(), "the window knows the host stopped");
+    assert!(gone.wait(Some(Duration::from_secs(10))), "and so does whoever waits on it");
+    assert!(!socket.exists(), "the socket is gone");
+    assert!(!door::ticket_path(&socket).exists(), "and its ticket");
+}
+
+#[test]
+fn a_second_studio_on_a_hosted_folder_joins_the_host() {
+    let (session, runtime) = (tempfile::tempdir().expect("a session"), private());
+    let (relay, _) = relay_in(runtime.path(), Admit::default());
+    let Claim::Host(held) = lock::claim(session.path(), relay.path()).expect("claimed") else {
+        panic!("the first hosts");
+    };
+    assert_eq!(held.holder().pid, std::process::id());
+    match lock::claim(session.path(), &runtime.path().join("other.sock")).expect("claimed") {
+        Claim::Join(holder) => assert_eq!(holder.socket, relay.path()),
+        Claim::Host(_) => panic!("opened twice"),
+    }
+    assert_eq!(
+        lock::hosted(session.path()).map(|holder| holder.socket),
+        Some(relay.path().to_path_buf())
+    );
+    drop(held);
+    assert!(!session.path().join(LOCK).exists(), "letting go removes the lock");
+}
+
+#[test]
+fn a_stale_lock_from_a_dead_host_is_taken_over() {
+    let (session, runtime) = (tempfile::tempdir().expect("a session"), private());
+    let dead = runtime.path().join("dead.sock");
+    std::fs::write(session.path().join(LOCK), format!("pid 999999\nsocket {}\n", dead.display())).expect("a stale lock");
+    assert_eq!(lock::hosted(session.path()), None, "nobody answers there");
+    let (relay, _) = relay_in(runtime.path(), Admit::default());
+    let Claim::Host(held) = lock::claim(session.path(), relay.path()).expect("claimed") else {
+        panic!("a dead host's lock is taken over");
+    };
+    assert_eq!(
+        held.took_over.as_ref().map(|holder| (holder.pid, holder.socket.clone())),
+        Some((999_999, dead))
+    );
+    assert_eq!(lock::hosted(session.path()).map(|holder| holder.pid), Some(std::process::id()));
+    let leftovers: Vec<_> = std::fs::read_dir(session.path())
+        .expect("the folder")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
+    assert_eq!(leftovers, [std::ffi::OsString::from(LOCK)], "no stale or staged files are left");
+}
+
+#[test]
+fn a_torn_lock_is_stale_too() {
+    let (session, runtime) = (tempfile::tempdir().expect("a session"), private());
+    std::fs::write(session.path().join(LOCK), "pid").expect("half a lock");
+    let (relay, _) = relay_in(runtime.path(), Admit::default());
+    assert!(matches!(lock::claim(session.path(), relay.path()), Ok(Claim::Host(_))));
+}

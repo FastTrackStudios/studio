@@ -17,7 +17,7 @@
 //!   both over, this device's first.
 //! - **Connecting** goes through the assembly's [`Network`]: sharing makes a
 //!   place others join (its invite in [`SessionHost::status`]), connecting
-//!   joins one by invite, and only on this machine (127.0.0.1); leaving
+//!   joins one by invite, and only on this machine (127.0.0.1, or a Unix socket); leaving
 //!   drops the carrier, and everyone else with it.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -391,7 +391,7 @@ impl SessionHost for Host {
 impl Inner {
     fn connect(&mut self, action: &ConnectionAction) -> Result<(), CarrierError> {
         if let ConnectionAction::Connect { invite } = action {
-            invite.loopback_port()?;
+            invite.local()?;
         }
         let connection = self.status.connection.apply(action)?;
         match action {
