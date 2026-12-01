@@ -299,6 +299,7 @@ studio-assembly = { path = "apps/studio-assembly" }
 studio-config = { path = "features/setlists/shared/studio-config" }
 studio-engine = { path = "apps/studio-engine" }
 studio-utils = { path = "features/instruments/shared/studio-utils" }
+surface-host = { path = "features/control/control-surfaces/surface-host" }
 sync = { path = "features/session/sync/sync" }
 sync-conformance = { path = "features/session/sync/sync-conformance" }
 sync-fake = { path = "features/session/sync/sync-fake" }

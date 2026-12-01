@@ -15975,6 +15975,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "surface-host"
+version = "0.1.0"
+dependencies = [
+ "action-call",
+ "control-surface",
+ "mackie-control",
+ "mixer",
+ "project",
+ "serde_json",
+ "track",
+]
+
+[[package]]
 name = "svg"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

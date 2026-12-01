@@ -1,0 +1,23 @@
+[package]
+name = "surface-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Control surfaces hosted: a Mackie Control surface's bytes in become named actions, the project's state goes back to its faders, lights, displays and meters, only what changed"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+control-surface.workspace = true
+# The Mackie Control wire, the fader's taper, the surface's shadow.
+mackie-control.workspace = true
+action-call.workspace = true
+project.workspace = true
+track.workspace = true
+# The Mackie Control profile, as data.
+serde_json.workspace = true
+
+[dev-dependencies]
+mixer.workspace = true
