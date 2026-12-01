@@ -17,6 +17,9 @@
 //! - **Going out**, the audio thread queues a message for an output slot
 //!   ([`OutputWriter::send`]); a sender thread sends it when it's due.
 //!   [`MidiPorts::send`] sends now, from the control side.
+//! - **Into tracks** ([`live`]): the audio thread hands each block's
+//!   messages to the tracks whose MIDI input takes them, each a
+//!   [`live::LiveInput`] node in the graph.
 //!
 //! The callback and the audio thread never allocate, lock or wait: their
 //! queues are preallocated rings, an input's settings one atomic word,
@@ -25,6 +28,7 @@
 //! split over packets; sysex isn't carried.)
 
 pub mod clock;
+pub mod live;
 pub mod queues;
 pub mod settings;
 pub mod stamp;
@@ -191,6 +195,11 @@ impl MidiPorts {
     /// been on.
     pub fn output_slot(&self, port: &PortId) -> Option<usize> {
         lock(&self.inner).output_slots.get(port).copied()
+    }
+
+    /// The ports and settings as last listed, without listing them again.
+    pub fn listed(&self) -> MidiState {
+        lock(&self.inner).state.clone()
     }
 
     /// Messages queued for the audio thread since the start, every input.
@@ -405,8 +414,41 @@ impl Drop for MidiPorts {
 }
 
 #[cfg(test)]
+architect::rt::count_allocations!();
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A message's whole way, once everything is made: it arrives, the
+    /// audio thread reads its block and hands it to a track's tap; one goes
+    /// out. None of it allocates or frees.
+    #[test]
+    fn the_callback_s_and_the_audio_thread_s_work_allocates_nothing() {
+        let clock = Clock::manual(0);
+        let on = settings::pack(midi_device::InputSettings { enabled: true, ..Default::default() });
+        let (mut arrivals, queue) = queues::input_queue(Arc::new(AtomicU64::new(on)), clock.clone(), Arc::default(), Arc::default());
+        let (reader, mut handing) = queues::reader();
+        assert!(handing.to_audio.push(queues::Handoff { slot: 0, queue }).is_ok());
+        let (mut midi_in, mut control) = live::midi_in();
+        assert!(control.give_reader(reader, clock.clone()));
+        let (_, mut node, _) = control.tap(live::Route { slot: None, channel: None }, live::Heard::Always).unwrap();
+        let (mut writer, _outgoing) = queues::writer(Arc::default());
+        midi_in.block(480, 48_000);
+        let format = processor::Format { max_frames: 480, channels: 2, events: 64 };
+        let mut rig = processor::Rig::new(&node, &format);
+        let block = time::Block::new(0, 480, time::SampleRate::constant(48_000));
+        architect::rt::assert_no_alloc(|| {
+            clock.set(2_000);
+            arrivals.arrive(&[0x90, 60, 100]);
+            clock.set(10_000);
+            midi_in.block(480, 48_000);
+            rig.clear_inputs(480);
+            rig.run(&mut node, &block);
+            writer.send(0, 10_000, 480, 48_000, midi::MidiEvent::note_on(5, 0, 60, 100));
+        });
+        assert_eq!(rig.output::<midi::Midi>(0).unwrap().len(), 1, "the note reached the track");
+    }
 
     #[test]
     fn a_port_s_id_is_its_direction_and_lasting_name() {

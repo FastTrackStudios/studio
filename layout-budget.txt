@@ -160,7 +160,7 @@
   11 midi-item
    3 midi-item-document
    3 midi-item-player
-   0 midi-ports
+   3 midi-ports
   25 mix-snapshot
   24 mix-variants
   30 mixer
@@ -198,7 +198,7 @@
    3 preset-library
    1 pro-tools
  119 processor
-  29 processor-conformance
+  30 processor-conformance
    1 progress-view
    2 progress-view-model
   23 project
@@ -301,7 +301,7 @@
    8 transient
    7 transient-dsp
    3 transient-engine
-  21 transport
+  22 transport
    1 transport-bar
    2 transport-conformance
    3 transport-engine

@@ -1,0 +1,325 @@
+//! MIDI coming in, into tracks: what a track's MIDI input feeds into its
+//! MIDI path (its first instrument, its MIDI outlet), monitored as its
+//! strip says.
+//!
+//! - [`MidiIn`] runs on the audio thread once a block, before the graph:
+//!   it reads every input ([`InputReader::read_block`]) and hands each
+//!   message to every [`Tap`] whose [`Route`] takes it.
+//! - [`LiveInput`] is a tap's node in the graph: what its tap was handed
+//!   this block, on its `out`, while it's [`Heard`]. A note it let through
+//!   is ended when hearing stops, so nothing hangs.
+//! - [`MidiInControl`] is the control side: it gives the audio thread the
+//!   reader once the ports are open, and makes, re-routes and drops taps.
+//!   Whatever the audio thread stops using comes back here to be freed.
+//!
+//! The audio thread never allocates, locks or waits: taps are a fixed
+//! array, and everything crosses in preallocated rings.
+//!
+//! **The recorder's tap.** What a [`LiveInput`] puts on its `out` (each
+//! message at its frame of the block, the block's start on the device
+//! clock) is what a recorder records from a track's MIDI input: a
+//! recorder adds a second ring here, pushed beside `out`, and writes the
+//! messages it drains into a MIDI item.
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicU8, Ordering},
+};
+
+use midi::{Midi, MidiEvent};
+use processor::{Inputs, Outputs, Port, Processor};
+use rtrb::{Consumer, Producer, RingBuffer};
+use time::Block;
+use transport::Timeline;
+
+use crate::{Clock, InputReader};
+
+/// Tracks whose input can be heard at once.
+pub const TAPS: usize = 64;
+/// Messages one tap holds within a block.
+const TAP_LEN: usize = 256;
+/// Changes crossing to the audio thread, and things crossing back, between
+/// two blocks.
+const CROSSING: usize = 128;
+
+/// Which messages a track takes: from one input slot or every one, on one
+/// channel (1 to 16) or every one. Channel messages only: clock, transport
+/// and other system messages are the transport link's, not a track's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Route {
+    pub slot: Option<usize>,
+    pub channel: Option<u8>,
+}
+
+impl Route {
+    pub fn takes(&self, slot: usize, event: &MidiEvent) -> bool {
+        let status = event.bytes[0];
+        (0x80..0xf0).contains(&status)
+            && self.slot.is_none_or(|only| only == slot)
+            && self.channel.is_none_or(|channel| channel == (status & 0x0f) + 1)
+    }
+}
+
+/// When a track's input is heard (the strip's monitoring).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Heard {
+    Never = 0,
+    Always = 1,
+    /// Tape style: while the transport is stopped.
+    WhileStopped = 2,
+}
+
+impl Heard {
+    fn of(word: u8) -> Heard {
+        match word {
+            1 => Heard::Always,
+            2 => Heard::WhileStopped,
+            _ => Heard::Never,
+        }
+    }
+
+    pub fn now(self, playing: bool) -> bool {
+        match self {
+            Heard::Never => false,
+            Heard::Always => true,
+            Heard::WhileStopped => !playing,
+        }
+    }
+}
+
+/// A tap's number, while it lasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TapId(usize);
+
+struct Tap {
+    route: Route,
+    to: Producer<MidiEvent>,
+}
+
+enum ToAudio {
+    Reader(InputReader, Clock),
+    Tap(usize, Route, Producer<MidiEvent>),
+    Route(usize, Route),
+    Untap(usize),
+}
+
+enum FromAudio {
+    Tap(#[allow(dead_code)] Producer<MidiEvent>),
+    Reader(#[allow(dead_code)] InputReader, #[allow(dead_code)] Clock),
+}
+
+/// The audio thread's end: call [`block`](Self::block) at every block's
+/// start, before the graph.
+pub struct MidiIn {
+    reader: Option<(InputReader, Clock)>,
+    taps: [Option<Tap>; TAPS],
+    changes: Consumer<ToAudio>,
+    back: Producer<FromAudio>,
+}
+
+/// The control side's end.
+pub struct MidiInControl {
+    changes: Producer<ToAudio>,
+    back: Consumer<FromAudio>,
+    used: [bool; TAPS],
+}
+
+/// A new pair: the audio thread's, the control side's.
+pub fn midi_in() -> (MidiIn, MidiInControl) {
+    let (changes, from_control) = RingBuffer::new(CROSSING);
+    let (back, from_audio) = RingBuffer::new(CROSSING);
+    (
+        MidiIn {
+            reader: None,
+            taps: std::array::from_fn(|_| None),
+            changes: from_control,
+            back,
+        },
+        MidiInControl {
+            changes,
+            back: from_audio,
+            used: [false; TAPS],
+        },
+    )
+}
+
+impl MidiIn {
+    /// Take what the control side changed, then hand every message that
+    /// came in for this block (of `frames` at `rate`) to the taps that take
+    /// it. Never allocates, locks or waits.
+    pub fn block(&mut self, frames: u32, rate: u32) {
+        while let Ok(change) = self.changes.pop() {
+            match change {
+                ToAudio::Reader(reader, clock) => {
+                    if let Some((old, clock)) = self.reader.replace((reader, clock)) {
+                        let _ = self.back.push(FromAudio::Reader(old, clock));
+                    }
+                }
+                ToAudio::Tap(at, route, to) => {
+                    if let Some(old) = self.taps.get_mut(at).and_then(|tap| tap.replace(Tap { route, to })) {
+                        let _ = self.back.push(FromAudio::Tap(old.to));
+                    }
+                }
+                ToAudio::Route(at, route) => {
+                    if let Some(Some(tap)) = self.taps.get_mut(at) {
+                        tap.route = route;
+                    }
+                }
+                ToAudio::Untap(at) => {
+                    if let Some(old) = self.taps.get_mut(at).and_then(Option::take) {
+                        let _ = self.back.push(FromAudio::Tap(old.to));
+                    }
+                }
+            }
+        }
+        let Some((reader, clock)) = &mut self.reader else { return };
+        let taps = &mut self.taps;
+        reader.read_block(clock.now_us(), frames, rate, |slot, event| {
+            for tap in taps.iter_mut().flatten() {
+                if tap.route.takes(slot, &event) {
+                    let _ = tap.to.push(event);
+                }
+            }
+        });
+    }
+}
+
+impl MidiInControl {
+    fn tidy(&mut self) {
+        while self.back.pop().is_ok() {}
+    }
+
+    /// Hand the audio thread the ports' reader and their clock.
+    pub fn give_reader(&mut self, reader: InputReader, clock: Clock) -> bool {
+        self.tidy();
+        self.changes.push(ToAudio::Reader(reader, clock)).is_ok()
+    }
+
+    /// A new tap taking `route`, heard as `heard` says: its id, and its
+    /// node for the graph. `None` when every tap is in use.
+    pub fn tap(&mut self, route: Route, heard: Heard) -> Option<(TapId, LiveInput, Arc<AtomicU8>)> {
+        self.tidy();
+        let at = self.used.iter().position(|used| !used)?;
+        let (to, from) = RingBuffer::new(TAP_LEN);
+        self.changes.push(ToAudio::Tap(at, route, to)).ok()?;
+        self.used[at] = true;
+        let hearing = Arc::new(AtomicU8::new(heard as u8));
+        Some((TapId(at), LiveInput::new(from, hearing.clone()), hearing))
+    }
+
+    /// Take `route` from now on.
+    pub fn route(&mut self, tap: TapId, route: Route) -> bool {
+        self.changes.push(ToAudio::Route(tap.0, route)).is_ok()
+    }
+
+    /// Stop handing a tap anything; its number is free again.
+    pub fn untap(&mut self, tap: TapId) -> bool {
+        self.tidy();
+        let sent = self.changes.push(ToAudio::Untap(tap.0)).is_ok();
+        if sent {
+            self.used[tap.0] = false;
+        }
+        sent
+    }
+}
+
+/// Set how a tap's input is heard.
+pub fn set_heard(hearing: &AtomicU8, heard: Heard) {
+    hearing.store(heard as u8, Ordering::Release);
+}
+
+/// A track's MIDI input in the graph: what its tap was handed this block,
+/// on `out`, while heard.
+pub struct LiveInput {
+    from: Consumer<MidiEvent>,
+    hearing: Arc<AtomicU8>,
+    /// Notes let through and not yet ended: a bit per channel and pitch.
+    sounding: [u128; 16],
+}
+
+impl LiveInput {
+    fn new(from: Consumer<MidiEvent>, hearing: Arc<AtomicU8>) -> LiveInput {
+        LiveInput { from, hearing, sounding: [0; 16] }
+    }
+
+    fn note(&mut self, event: &MidiEvent) {
+        let [status, pitch, velocity] = event.bytes;
+        let (channel, bit) = (usize::from(status & 0x0f), 1u128 << (pitch & 0x7f));
+        match status & 0xf0 {
+            0x90 if velocity > 0 => self.sounding[channel] |= bit,
+            0x80 | 0x90 => self.sounding[channel] &= !bit,
+            _ => {}
+        }
+    }
+}
+
+const PORTS: &[Port] = &[Port::input::<Timeline>("timeline"), Port::output::<Midi>("out")];
+
+impl Processor for LiveInput {
+    fn name(&self) -> &'static str {
+        "midi input"
+    }
+
+    fn ports(&self) -> &[Port] {
+        PORTS
+    }
+
+    /// One block. Real-time safe.
+    fn process(&mut self, _: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
+        let playing = inputs.get::<Timeline>(0).and_then(|timeline| timeline.iter().next()).is_some_and(|event| event.playing);
+        let heard = Heard::of(self.hearing.load(Ordering::Acquire)).now(playing);
+        let Some(out) = outputs.get_mut::<Midi>(0) else {
+            while self.from.pop().is_ok() {}
+            return;
+        };
+        if !heard {
+            while self.from.pop().is_ok() {}
+            // What it let through ends as hearing stops.
+            for (channel, notes) in self.sounding.iter_mut().enumerate() {
+                for pitch in 0..128u8 {
+                    if *notes & (1u128 << pitch) != 0 && out.push(MidiEvent::note_off(0, channel as u8, pitch)) {
+                        *notes &= !(1u128 << pitch);
+                    }
+                }
+            }
+            return;
+        }
+        while let Ok(event) = self.from.pop() {
+            if out.push(event) {
+                self.note(&event);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_route_takes_its_slot_and_channel_and_never_system_messages() {
+        let on_2 = MidiEvent::note_on(0, 1, 60, 100);
+        assert!(Route { slot: None, channel: None }.takes(3, &on_2));
+        assert!(Route { slot: Some(3), channel: Some(2) }.takes(3, &on_2));
+        assert!(!Route { slot: Some(4), channel: None }.takes(3, &on_2), "another input");
+        assert!(!Route { slot: None, channel: Some(1) }.takes(3, &on_2), "another channel");
+        let clock = MidiEvent { offset: 0, bytes: [0xf8, 0, 0] };
+        assert!(!Route { slot: None, channel: None }.takes(3, &clock), "the transport link's");
+    }
+
+    #[test]
+    fn heard_follows_monitoring() {
+        assert_eq!([Heard::Always.now(true), Heard::Never.now(false), Heard::WhileStopped.now(false), Heard::WhileStopped.now(true)], [true, false, true, false]);
+    }
+
+    #[test]
+    fn taps_are_reused_once_dropped_and_run_out_at_their_number() {
+        let (_, mut control) = midi_in();
+        let route = Route { slot: None, channel: None };
+        let (first, _, _) = control.tap(route, Heard::Always).unwrap();
+        assert!(control.untap(first));
+        let (again, _, _) = control.tap(route, Heard::Always).unwrap();
+        assert_eq!(again, first, "a dropped tap's number is used again");
+    }
+}

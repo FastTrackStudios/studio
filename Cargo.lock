@@ -9589,11 +9589,16 @@ dependencies = [
 name = "midi-ports"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "midi",
  "midi-device",
  "midi-device-conformance",
  "midir",
+ "processor",
+ "processor-conformance",
  "rtrb 0.4.1",
+ "time 0.1.0",
+ "transport",
 ]
 
 [[package]]
@@ -15618,9 +15623,12 @@ dependencies = [
  "mic-modeling-engine",
  "midi",
  "midi-conventions",
+ "midi-device",
  "midi-item",
  "midi-item-document",
  "midi-item-player",
+ "midi-ports",
+ "midir",
  "mix-snapshot",
  "mixer",
  "modulation-engine",
