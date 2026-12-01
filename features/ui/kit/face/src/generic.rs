@@ -29,8 +29,9 @@ fn id_text(id: &ParameterId) -> String {
 }
 
 /// The generic face: name and on/off where the form factor shows them,
-/// then a control per parameter — a list for a choice, a switch for a
-/// toggle, a slider along the taper for the rest — with its value as text.
+/// then a control per parameter — a button stepping through the choices
+/// for a choice, a switch for a toggle, a slider along the taper for the
+/// rest — with its value as text.
 #[allow(non_snake_case)]
 pub fn GenericFace(props: FaceProps) -> Element {
     count(|renders| &renders.faces);
@@ -122,20 +123,20 @@ fn Control(parameter: Parameter, plain: f64, on_change: EventHandler<(ParameterI
     let key = id_text(&id);
     let text = parameter.text(plain);
     let control = match &parameter.unit {
+        // A button that steps to the next choice, its name on it. Not a
+        // `select`: Blitz draws one's options run together as text, and
+        // crashes laying out once one is taken out of the page.
         Unit::Choice(names) => {
-            let chosen = plain.round() as usize;
+            let count = names.len().max(1);
+            let chosen = (plain.round().max(0.0) as usize).min(count - 1);
+            let shown = names.get(chosen).cloned().unwrap_or_default();
             let id = id.clone();
             rsx! {
-                select {
+                button {
                     class: "face-choice",
-                    onchange: move |event: FormEvent| {
-                        if let Ok(index) = event.value().parse::<usize>() {
-                            on_change.call((id.clone(), index as f64));
-                        }
-                    },
-                    for (index, name) in names.iter().enumerate() {
-                        option { value: "{index}", selected: index == chosen, "{name}" }
-                    }
+                    "data-choice": "{key}",
+                    onclick: move |_| on_change.call((id.clone(), ((chosen + 1) % count) as f64)),
+                    "{shown}"
                 }
             }
         }

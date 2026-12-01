@@ -92,6 +92,8 @@ pub struct BlockView {
     pub values: Vec<f64>,
     /// The macros with a target on it.
     pub macros: Vec<String>,
+    /// The module it's in.
+    pub module: Option<String>,
 }
 
 /// A module's header.
@@ -210,6 +212,7 @@ pub fn chain_view(chain: &Chain, owner: Owner, own_face: &dyn Fn(&str, FormFacto
                     parameters,
                     values,
                     macros: macros_on(&layer.name, &block.id),
+                    module: block.module.clone(),
                 };
                 let module = block.module.as_ref().and_then(|id| layer.modules.iter().find(|module| &module.id == id)).map(|module| ModuleView {
                     id: module.id.clone(),

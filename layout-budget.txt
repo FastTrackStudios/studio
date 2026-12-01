@@ -89,7 +89,7 @@
   10 eq-view
    4 event-dsp
    8 face
-  10 face-form
+  11 face-form
    1 finale-import
   52 fixture
   19 fts-audio-ui
@@ -276,7 +276,7 @@
    8 signal-model
    8 signal-support
    6 signal-view
-   7 signal-view-model
+   8 signal-view-model
    0 signal-widgets
    4 slicing-dsp
    4 slip-dsp

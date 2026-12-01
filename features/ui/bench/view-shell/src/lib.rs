@@ -353,7 +353,9 @@ impl Bench {
                 let chain = owner.and_then(|owner| project.effects.chain(owner).cloned()).or_else(|| owner.map(effect_chains::new_chain)).unwrap_or_else(|| signal::Chain::serial("", Vec::new()));
                 let (presets, after) = self.presets.peek().apply(&chain, &action).map_err(|why| why.to_string())?;
                 let mut held = self.presets;
-                held.set(presets);
+                if *held.peek() != presets {
+                    held.set(presets);
+                }
                 match owner {
                     Some(owner) if after != chain => self
                         .run(Edit::Project(project::ProjectAction::Effects(effect_chains::EffectsAction {

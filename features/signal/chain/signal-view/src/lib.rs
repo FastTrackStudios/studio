@@ -127,7 +127,9 @@ pub fn ChainEditor(
             }
             if panel && let Some((layer, block)) = selected {
                 div { "data-selected": "{block.id}", style: "flex:0 0 auto; border-left:1px solid #333; padding-left:12px;",
-                    BlockFace { whose, layer, block: block.clone(), registry: registry.clone(), form: FormFactor::Panel, focus, execute }
+                    // Keyed by processor: another processor's face is mounted
+                    // afresh, not diffed into the last one's.
+                    BlockFace { key: "{block.processor}", whose, layer, block: block.clone(), registry: registry.clone(), form: FormFactor::Panel, focus, execute }
                 }
             }
         }
@@ -219,9 +221,18 @@ fn Lane(whose: ChainOwner, layer: LayerView, registry: Registry, focus: Signal<F
                 for group in layer.groups.clone() {
                     div { "data-module": group.module.as_ref().map_or(String::new(), |module| module.id.clone()),
                         style: if group.module.is_some() { "display:flex; gap:8px; padding:4px; border:1px dashed #555; border-radius:6px;" } else { "display:flex; gap:8px;" },
-                        if let Some(module) = &group.module { span { style: "writing-mode:vertical-rl; color:#aaa;", "{module.name}" } }
+                        if let Some(module) = group.module.clone() {
+                            div { style: "display:flex; flex-direction:column; gap:4px; color:#aaa;",
+                                span { "{module.name}" }
+                                button { "data-ungroup": "{module.id}", onclick: { let layer = name.clone(); move |_| send(edit::remove_module(whose, &layer, &module.id)) }, "Ungroup" }
+                            }
+                        }
                         for block in group.blocks.clone() {
-                            Block { key: "{block.id}", whose, layer: name.clone(), block: block.clone(), registry: registry.clone(), focus, execute }
+                            // Keyed by what it is too: a block that becomes another
+                            // processor (a replace, a preset loaded) is mounted
+                            // afresh. Diffed in place, Blitz kept a removed text
+                            // node in its parent's layout and panicked laying out.
+                            Block { key: "{block.id}:{block.processor}:{block.name}", whose, layer: name.clone(), block: block.clone(), registry: registry.clone(), focus, execute }
                         }
                     }
                 }
@@ -285,10 +296,13 @@ fn Block(whose: ChainOwner, layer: String, block: BlockView, registry: Registry,
                     "{block.name}"
                 }
                 button { "data-block-bypass": "{id}", onclick: move |_| send(edit::bypass_block(whose, &bypass_layer, &bypass_id, !bypass)), if bypass { "Off" } else { "On" } }
+                if block.module.is_none() {
+                    button { "data-group": "{id}", onclick: { let (layer, id) = (layer.clone(), id.clone()); move |_| send(edit::add_module(whose, &layer, &format!("m{id}"), "Module", &[id.as_str()])) }, "Group" }
+                }
                 button { "data-save-block": "{id}", onclick: move |_| send(edit::save_preset(whose, PresetLevel::Block { layer: save_layer.clone(), block: save_id.clone() }, &format!("block-{}", fresh()), &save_id)), "Save" }
                 button { "data-remove-block": "{id}", onclick: move |_| send(edit::remove_block(whose, &remove_layer, &remove_id)), "×" }
             }
-            BlockFace { whose, layer: layer.clone(), block: block.clone(), registry, form: block.form, focus, execute }
+            BlockFace { key: "{block.processor}", whose, layer: layer.clone(), block: block.clone(), registry, form: block.form, focus, execute }
         }
     }
 }
@@ -317,8 +331,8 @@ fn BlockFace(whose: ChainOwner, layer: String, block: BlockView, registry: Regis
                 form,
                 name: block.name.clone(),
                 bypassed: block.bypass,
-                on_change: EventHandler::new(move |change| on_change.call(change)),
-                on_bypass: Some(EventHandler::new(move |bypass| on_bypass.call(bypass))),
+                on_change,
+                on_bypass: Some(on_bypass),
             },
         }
     }
@@ -330,7 +344,7 @@ fn Browser(catalog: Catalog, on_pick: EventHandler<String>) -> Element {
         div { "data-browser": "", style: "display:flex; flex-direction:column; gap:2px; border:1px solid #333; border-radius:6px; padding:6px; max-height:420px; overflow:auto;",
             div { style: "color:#888;", "Built in" }
             for processor in catalog.built_in().cloned().collect::<Vec<_>>() {
-                button { "data-pick": "{processor.id}", onclick: move |_| on_pick.call(processor.id.clone()), "+ {processor.name}" }
+                button { key: "{processor.id}", "data-pick": "{processor.id}", onclick: move |_| on_pick.call(processor.id.clone()), "+ {processor.name}" }
             }
             div { style: "color:#888; margin-top:4px;", "Hosted" }
             for processor in catalog.hosted().cloned().collect::<Vec<_>>() {
@@ -346,7 +360,7 @@ fn PresetList(presets: Vec<PresetEntry>, whose: ChainOwner, focus: Signal<Focus>
         div { "data-presets": "", style: "display:flex; flex-direction:column; gap:2px; border:1px solid #333; border-radius:6px; padding:6px;",
             div { style: "color:#888;", "Presets" }
             for preset in presets {
-                button { "data-load-preset": "{preset.id}",
+                button { key: "{preset.id}", "data-load-preset": "{preset.id}",
                     onclick: move |_| {
                         let focused = focus.peek().clone();
                         let level = match (preset.level, focused.block, focused.layer) {
