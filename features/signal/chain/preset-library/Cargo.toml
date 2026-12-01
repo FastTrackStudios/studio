@@ -1,0 +1,25 @@
+[package]
+name = "preset-library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The preset library in folders: the user's presets and the factory's (read only), one readable Styx file each, old Studio's block and module presets converted on read"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+signal.workspace = true
+# Old Studio's block and module presets, converted (to_signal).
+signal-model.workspace = true
+# A chain written and read as a session writes it.
+session-text.workspace = true
+styx-tree = "5.0.0-rc.5"
+serde_json.workspace = true
+
+[dev-dependencies]
+signal-conformance.workspace = true
+tempfile = "3.8"
+# An old block preset's parameters, made by the test.
+macro-modulation.workspace = true

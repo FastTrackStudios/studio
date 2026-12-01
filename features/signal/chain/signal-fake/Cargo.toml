@@ -1,0 +1,16 @@
+[package]
+name = "signal-fake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A preset library for tests: the factory's presets read only, the user's in memory, by the contract's rules"
+
+[package.metadata.style]
+kind = "fake"
+
+[dependencies]
+signal.workspace = true
+
+[dev-dependencies]
+signal-conformance.workspace = true

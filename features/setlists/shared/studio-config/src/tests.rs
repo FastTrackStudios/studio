@@ -71,3 +71,16 @@ fn with_no_data_folder_the_folders_must_be_set() {
     let config = run(&[(ENV_SONGS, "/a"), (ENV_SETLISTS, "/b")], &[], &bare).unwrap();
     assert_eq!((config.songs, config.setlists), (PathBuf::from("/a"), PathBuf::from("/b")));
 }
+
+#[test]
+fn presets_and_the_device_s_settings_have_folders_of_their_own() {
+    let config = run(&[], &[], &platform()).unwrap();
+    assert_eq!(config.presets, PathBuf::from("/home/me/.local/share/studio/Presets"));
+    assert_eq!(config.factory_presets, Some(PathBuf::from("/home/me/.local/share/studio/Factory Presets")));
+    assert_eq!(config.device_settings, Some(PathBuf::from("/home/me/.config/studio/device.styx")));
+    let file = "version 1\npresets \"~/Drive/Presets\"\nfactory_presets /opt/studio/Presets\ndevice_settings here.styx\n";
+    let config = run(&[(ENV_PRESETS, "/srv/Presets")], &[("/home/me/.config/studio/studio.styx", file)], &platform()).unwrap();
+    assert_eq!(config.presets, PathBuf::from("/srv/Presets"), "the environment wins");
+    assert_eq!(config.factory_presets, Some(PathBuf::from("/opt/studio/Presets")));
+    assert_eq!(config.device_settings, Some(PathBuf::from("/home/me/.config/studio/here.styx")));
+}

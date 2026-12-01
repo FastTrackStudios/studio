@@ -213,6 +213,7 @@ plugin-host-fake = { path = "features/engine/plugin-hosting/plugin-host-fake" }
 plugin-instance = { path = "features/instruments/shared/plugin-instance" }
 plugin-processors = { path = "features/instruments/shared/plugin-processors" }
 preset-browser = { path = "features/engine/plugin-hosting/preset-browser" }
+preset-library = { path = "features/signal/chain/preset-library" }
 pro-tools = { path = "features/project/import/pro-tools" }
 processor = { path = "foundation/processor" }
 processor-conformance = { path = "foundation/processor-conformance" }
@@ -267,8 +268,10 @@ show-cook = { path = "features/lighting/shows/show-cook" }
 show-engine = { path = "features/lighting/shows/show-engine" }
 show-player = { path = "features/lighting/shows/show-player" }
 signal = { path = "features/signal/chain/signal" }
+signal-conformance = { path = "features/signal/chain/signal-conformance" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-engine = { path = "features/signal/chain/signal-engine" }
+signal-fake = { path = "features/signal/chain/signal-fake" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
 signal-support = { path = "features/signal/chain/signal-support" }

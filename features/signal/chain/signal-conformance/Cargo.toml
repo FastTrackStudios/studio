@@ -1,0 +1,13 @@
+[package]
+name = "signal-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The preset library's promises, as tests every PresetLibrary runs"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+signal.workspace = true

@@ -12138,6 +12138,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "preset-library"
+version = "0.1.0"
+dependencies = [
+ "macro-modulation",
+ "serde_json",
+ "session-text",
+ "signal",
+ "signal-conformance",
+ "signal-model",
+ "styx-tree",
+ "tempfile",
+]
+
+[[package]]
 name = "presser"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14667,6 +14681,8 @@ dependencies = [
 name = "signal"
 version = "0.1.0"
 dependencies = [
+ "architect",
+ "fx-chain",
  "parameters",
  "plugin-host",
  "proptest",
@@ -14674,6 +14690,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "signal-conformance"
+version = "0.1.0"
+dependencies = [
+ "signal",
 ]
 
 [[package]]
@@ -14706,6 +14729,14 @@ dependencies = [
  "processor-conformance",
  "signal-dsp",
  "time 0.1.0",
+]
+
+[[package]]
+name = "signal-fake"
+version = "0.1.0"
+dependencies = [
+ "signal",
+ "signal-conformance",
 ]
 
 [[package]]

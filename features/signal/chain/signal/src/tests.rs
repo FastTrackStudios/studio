@@ -513,14 +513,14 @@ fn saved() -> (Presets, Chain) {
     let library = Presets::default();
     let chain = with_module();
     let (library, chain) = library
-        .apply(&chain, &PresetAction::SaveBlockPreset { id: "b".into(), name: s("Tight gate"), layer: s("Main"), block: s("rescue.gate") })
+        .apply(&chain, &PresetAction::SaveBlockPreset { id: "b".into(), owner: fx_chain::Chain::Master, name: s("Tight gate"), layer: s("Main"), block: s("rescue.gate") })
         .expect("saved");
     let (library, chain) = library
-        .apply(&chain, &PresetAction::SaveModulePreset { id: "m".into(), name: s("Tone"), layer: s("Main"), module: s("tone") })
+        .apply(&chain, &PresetAction::SaveModulePreset { id: "m".into(), owner: fx_chain::Chain::Master, name: s("Tone"), layer: s("Main"), module: s("tone") })
         .expect("saved");
     let (library, chain) =
-        library.apply(&chain, &PresetAction::SaveLayerPreset { id: "l".into(), name: s("Kick in"), layer: s("Main") }).expect("saved");
-    library.apply(&chain, &PresetAction::SaveChainPreset { id: "c".into(), name: s("Kick") }).expect("saved")
+        library.apply(&chain, &PresetAction::SaveLayerPreset { id: "l".into(), owner: fx_chain::Chain::Master, name: s("Kick in"), layer: s("Main") }).expect("saved");
+    library.apply(&chain, &PresetAction::SaveChainPreset { id: "c".into(), owner: fx_chain::Chain::Master, name: s("Kick") }).expect("saved")
 }
 
 #[test]
@@ -540,6 +540,7 @@ fn saving_is_refused_for_a_taken_id_a_bad_name_or_nothing_to_save() {
     let save = |id: &str, name: &str, layer: &str, block: &str| PresetAction::SaveBlockPreset {
         id: id.into(),
         name: s(name),
+        owner: fx_chain::Chain::Master,
         layer: s(layer),
         block: s(block),
     };
@@ -547,11 +548,11 @@ fn saving_is_refused_for_a_taken_id_a_bad_name_or_nothing_to_save() {
     assert!(matches!(library.apply(&chain, &save("n", " ", "Main", "tone.eq")), Err(SignalError::BadName { .. })));
     assert!(matches!(library.apply(&chain, &save("n", "x", "Main", "nope")), Err(SignalError::NoSuchBlock { .. })));
     assert!(matches!(
-        library.apply(&chain, &PresetAction::SaveModulePreset { id: "n".into(), name: s("x"), layer: s("Main"), module: s("nope") }),
+        library.apply(&chain, &PresetAction::SaveModulePreset { id: "n".into(), owner: fx_chain::Chain::Master, name: s("x"), layer: s("Main"), module: s("nope") }),
         Err(SignalError::NoSuchModule { .. })
     ));
     assert!(matches!(
-        library.apply(&chain, &PresetAction::SaveLayerPreset { id: "n".into(), name: s("x"), layer: s("Nope") }),
+        library.apply(&chain, &PresetAction::SaveLayerPreset { id: "n".into(), owner: fx_chain::Chain::Master, name: s("x"), layer: s("Nope") }),
         Err(SignalError::NoSuchLayer { .. })
     ));
 }
@@ -560,7 +561,7 @@ fn saving_is_refused_for_a_taken_id_a_bad_name_or_nothing_to_save() {
 fn a_block_preset_loads_into_a_block_keeping_its_place() {
     let (library, chain) = saved();
     let (_, loaded) = library
-        .apply(&chain, &PresetAction::LoadBlockPreset { id: "b".into(), layer: s("Main"), block: s("tone.eq") })
+        .apply(&chain, &PresetAction::LoadBlockPreset { id: "b".into(), owner: fx_chain::Chain::Master, layer: s("Main"), block: s("tone.eq") })
         .expect("loaded");
     let eq = block(&loaded, "Main", "tone.eq");
     assert_eq!((eq.kind.clone(), eq.phase, eq.module.as_deref()), (BlockKind::Signal(s("gate")), Some(Phase::Tone), Some("tone")));
@@ -571,12 +572,12 @@ fn a_block_preset_loads_into_a_block_keeping_its_place() {
 fn a_module_preset_loads_as_a_new_module_with_its_own_ids() {
     let (library, chain) = saved();
     let (_, loaded) = library
-        .apply(&chain, &PresetAction::LoadModulePreset { id: "m".into(), layer: s("Bus"), module: s("again"), at: Some(0) })
+        .apply(&chain, &PresetAction::LoadModulePreset { id: "m".into(), owner: fx_chain::Chain::Master, layer: s("Bus"), module: s("again"), at: Some(0) })
         .expect("loaded");
     assert_eq!(ids(&loaded, "Bus"), ["again.tone.eq", "again.tone.comp", "glue"]);
     assert_eq!(loaded.check(), Ok(()));
     assert!(matches!(
-        library.apply(&chain, &PresetAction::LoadModulePreset { id: "m".into(), layer: s("Main"), module: s("tone"), at: None }),
+        library.apply(&chain, &PresetAction::LoadModulePreset { id: "m".into(), owner: fx_chain::Chain::Master, layer: s("Main"), module: s("tone"), at: None }),
         Err(SignalError::ModuleExists { .. })
     ));
 }
@@ -585,7 +586,7 @@ fn a_module_preset_loads_as_a_new_module_with_its_own_ids() {
 fn a_layer_preset_loads_its_processing_keeping_the_routing() {
     let (library, chain) = saved();
     let (_, loaded) =
-        library.apply(&chain, &PresetAction::LoadLayerPreset { id: "l".into(), layer: s("Bus") }).expect("loaded");
+        library.apply(&chain, &PresetAction::LoadLayerPreset { id: "l".into(), owner: fx_chain::Chain::Master, layer: s("Bus") }).expect("loaded");
     assert_eq!(ids(&loaded, "Bus"), ids(&chain, "Main"));
     assert_eq!(loaded.lanes[1].name, "Bus");
     assert_eq!(loaded.check(), Ok(()));
@@ -594,9 +595,9 @@ fn a_layer_preset_loads_its_processing_keeping_the_routing() {
 #[test]
 fn a_chain_preset_replaces_the_chain() {
     let (library, chain) = saved();
-    let (library, changed) = library.apply(&chain, &PresetAction::LoadChainPreset { id: "c".into() }).expect("loaded");
+    let (library, changed) = library.apply(&chain, &PresetAction::LoadChainPreset { id: "c".into(), owner: fx_chain::Chain::Master }).expect("loaded");
     assert_eq!(changed, chain);
-    let (_, back) = library.apply(&Chain::passthrough(), &PresetAction::LoadChainPreset { id: "c".into() }).expect("loaded");
+    let (_, back) = library.apply(&Chain::passthrough(), &PresetAction::LoadChainPreset { id: "c".into(), owner: fx_chain::Chain::Master }).expect("loaded");
     assert_eq!(back, chain);
 }
 
@@ -604,11 +605,11 @@ fn a_chain_preset_replaces_the_chain() {
 fn loading_is_refused_for_a_missing_preset_or_one_of_another_level() {
     let (library, chain) = saved();
     assert!(matches!(
-        library.apply(&chain, &PresetAction::LoadChainPreset { id: "b".into() }),
+        library.apply(&chain, &PresetAction::LoadChainPreset { id: "b".into(), owner: fx_chain::Chain::Master }),
         Err(SignalError::WrongLevel { holds: Level::Block, wanted: Level::Chain, .. })
     ));
     assert!(matches!(
-        library.apply(&chain, &PresetAction::LoadLayerPreset { id: "nope".into(), layer: s("Main") }),
+        library.apply(&chain, &PresetAction::LoadLayerPreset { id: "nope".into(), owner: fx_chain::Chain::Master, layer: s("Main") }),
         Err(SignalError::NoSuchPreset { .. })
     ));
 }
