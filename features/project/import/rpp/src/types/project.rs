@@ -3,7 +3,7 @@
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt;
 
 use super::marker_region::MarkerRegionCollection;
@@ -356,7 +356,7 @@ pub struct ProjectProperties {
     pub ruler_height: Option<(i32, i32)>,
 
     // Custom properties (for any we haven't defined yet)
-    pub custom_properties: HashMap<String, Vec<Token>>,
+    pub custom_properties: BTreeMap<String, Vec<Token>>,
 }
 
 impl Default for ProjectProperties {
@@ -434,7 +434,7 @@ impl ProjectProperties {
             tempo_env: None,
             ruler_lanes: Vec::new(),
             ruler_height: None,
-            custom_properties: HashMap::new(),
+            custom_properties: BTreeMap::new(),
         }
     }
 
