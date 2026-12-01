@@ -157,12 +157,12 @@
    3 mic-modeling-engine
    0 mic-modeling-view
   20 midi
-   8 midi-conventions
+   9 midi-conventions
    7 midi-device
    2 midi-device-conformance
    0 midi-device-fake
    0 midi-editor-view-model
-  16 midi-item
+  17 midi-item
    3 midi-item-document
    3 midi-item-player
    3 midi-ports

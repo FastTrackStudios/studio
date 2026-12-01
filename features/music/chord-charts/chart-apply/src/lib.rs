@@ -26,7 +26,10 @@
 //!   `demo.rs:421`: the ring-out), on the MARKS lane. The song's length
 //!   follows `=END`.
 //! - **The key**: the chart's opening key, from 0.
-//! - **The chart**: its text, kept in the song (`song_chart::SongChart`).
+//! - **The chart**: its text, kept in the song (`song_chart::SongChart`),
+//!   and reflected as MIDI ([`midi`]): one item of the chart's role on the
+//!   Keyflow folder's CHORD track (made if missing), its chords, symbols,
+//!   sections and key.
 //!
 //! **A song that has regions or a tempo map already**: the chart wins, as
 //! old Studio's `clear_chart_structure` did: the song markers, the regions
@@ -46,11 +49,15 @@
 //! laid ([`NotApplied`]): Keyflow reads almost anything, so text that
 //! isn't a chart reads as one with no sections.
 
+pub mod midi;
+
 use chord_chart::sections::SectionType;
 use chord_chart::{Chart, ScaleMode};
 use keyflow_lang::text::bar_times::{BarClock, BarTime, DEFAULT_BPM, bar_times};
 use keyflow_lang::text::chart::parse_chart;
+use item::{ItemAction, ItemId};
 use marker::{MarkId, Marker, MarkerAction, Marks, Region};
+use track::{Track, TrackAction, TrackId};
 use project::{ProjectAction, ProjectState};
 use song_chart::{ChartApplied, SongChartAction};
 use song_key::{Key, KeyChange, SongKeyAction};
@@ -107,6 +114,8 @@ pub struct Layout {
     /// Where the last bar ends.
     pub song_end: f64,
     pub sections: Vec<Section>,
+    /// Its chords on their bars as played, in quarter notes on [`tempo`](Self::tempo).
+    pub chords: Vec<midi::Voiced>,
 }
 
 impl Layout {
@@ -132,20 +141,26 @@ pub struct Applied {
 /// [`NotApplied`]: the text doesn't read, or has no bars.
 pub fn layout(text: &str) -> Result<Layout, NotApplied> {
     let chart = parse_chart(text).map_err(NotApplied::DoesNotRead)?;
-    let opening = Opening::of(&chart);
-    let song_start = f64::from(count_in_bars(&chart)) * opening.bar_seconds();
-    let played = bar_times(&chart, BarClock::at(song_start));
+    laid_out(&chart)
+}
+
+fn laid_out(chart: &Chart) -> Result<Layout, NotApplied> {
+    let opening = Opening::of(chart);
+    let song_start = f64::from(count_in_bars(chart)) * opening.bar_seconds();
+    let played = bar_times(chart, BarClock::at(song_start));
     let (Some(first), Some(last)) = (played.first(), played.last()) else {
         return Err(NotApplied::NoBars);
     };
     debug_assert!((first.start - song_start).abs() < TOUCHING);
+    let tempo = tempo_map(chart, &played, opening);
     Ok(Layout {
         title: chart.metadata.title.clone().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
-        tempo: tempo_map(&chart, &played, opening),
+        chords: midi::voiced(chart, &played, &tempo),
+        tempo,
         key: chart.initial_key.as_ref().map(key_of),
         song_start,
         song_end: last.end,
-        sections: sections(&chart, &played),
+        sections: sections(chart, &played),
     })
 }
 
@@ -177,6 +192,7 @@ pub fn apply(text: &str, title: &str, state: &ProjectState, fresh: &mut dyn FnMu
         }
     }
     actions.extend(marks(&layout, layout.title.as_deref().unwrap_or(title), &state.marks, fresh));
+    actions.extend(chart_item(&layout, text, state, fresh));
     let applied = ChartApplied {
         sections: u32::try_from(layout.sections.len()).unwrap_or(u32::MAX),
         bpm: layout.tempo.bpm,
@@ -432,5 +448,49 @@ fn marks(layout: &Layout, title: &str, marks: &Marks, fresh: &mut dyn FnMut() ->
     for marker in markers {
         actions.push(ProjectAction::Marker(MarkerAction::AddMarker { marker: Marker { id: id(), ..marker } }));
     }
+    actions
+}
+
+/// The top-level track called `name`, or one inside `parent` called so.
+fn track_named(state: &ProjectState, parent: Option<TrackId>, name: &str) -> Option<TrackId> {
+    state.tracks.all().iter().find(|t| t.parent == parent && t.name.trim().eq_ignore_ascii_case(name)).map(|t| t.id)
+}
+
+/// The chart's MIDI item on the Keyflow folder's CHORD track (both made
+/// when missing): nothing when it's there as it should be, else every
+/// chart item there replaced by it.
+fn chart_item(layout: &Layout, text: &str, state: &ProjectState, fresh: &mut dyn FnMut() -> u64) -> Vec<ProjectAction> {
+    let used = |id: u64| state.tracks.get(TrackId(id)).is_some() || state.items.get(ItemId(id)).is_some();
+    let mut id = || loop {
+        let id = fresh();
+        if !used(id) {
+            return id;
+        }
+    };
+    let mut actions = Vec::new();
+    let folder = track_named(state, None, midi::FOLDER).unwrap_or_else(|| {
+        let folder = TrackId(id());
+        actions.push(ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, midi::FOLDER) }));
+        folder
+    });
+    let chord = track_named(state, Some(folder), midi::CHORD_TRACK).unwrap_or_else(|| {
+        let chord = TrackId(id());
+        actions.push(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track { parent: Some(folder), ..Track::new(chord, midi::CHORD_TRACK) },
+        }));
+        chord
+    });
+    let keys: Vec<(f64, song_key::Key)> = layout.key.map(|key| (0.0, key)).into_iter().collect();
+    let content = midi::content(&layout.chords, &layout.sections, &keys, &layout.tempo);
+    let wanted = midi::item(&content, text, ItemId(0), chord, layout.song_end);
+    let mine: Vec<&item::Item> = state.items.on(chord).filter(|i| midi_conventions::Role::of(&i.data) == Some(midi_conventions::Role::Chart)).collect();
+    let same = |i: &item::Item| i.position == wanted.position && i.length == wanted.length && i.data == wanted.data;
+    if let [one] = mine.as_slice()
+        && same(one)
+    {
+        return actions;
+    }
+    actions.extend(mine.iter().map(|i| ProjectAction::Item(ItemAction::RemoveItem { id: i.id })));
+    actions.push(ProjectAction::Item(ItemAction::AddItem { item: item::Item { id: ItemId(id()), ..wanted } }));
     actions
 }

@@ -295,3 +295,46 @@ fn a_session_moved_elsewhere_keeps_its_chart_and_shows_it() {
     assert_eq!(again.chart, ChartNote::NoChart);
     assert_eq!(moved.project.state().chart.text.as_deref(), Some(REPEATS));
 }
+
+/// The song's whole render, both channels.
+fn rendered(engine: &Engine) -> Vec<f32> {
+    let (wav, _) = engine.render_song_wav().unwrap();
+    hound::WavReader::new(std::io::Cursor::new(wav)).unwrap().into_samples::<f32>().map(Result::unwrap).collect()
+}
+
+#[test]
+fn the_chart_s_midi_is_on_a_track_of_its_own_and_sounds_nothing() {
+    // The chord notes (octave 4: 60-71) are the guide instrument's click
+    // notes: filed under the Guide, or anywhere with an instrument, they'd
+    // sound. A prepared, charted song renders exactly as it does with the
+    // chart's MIDI taken away.
+    let dir = tempfile::tempdir().unwrap();
+    let file = repeats_song(dir.path(), &[("chart-repeats.kf", REPEATS)]);
+    let engine = opened(&file);
+    engine.prepare_with(PrepareOptions::beside(&file)).unwrap();
+    let state = engine.project.state();
+    let keyflow = state.tracks.all().iter().find(|t| t.name == "Keyflow").expect("the Keyflow folder").clone();
+    assert_eq!(keyflow.parent, None, "at the top, not filed");
+    let chord = state.tracks.all().iter().find(|t| t.name == "CHORD").expect("its CHORD track").clone();
+    assert_eq!(chord.parent, Some(keyflow.id));
+    let tops: Vec<&str> = state.tracks.all().iter().filter(|t| t.parent.is_none()).map(|t| t.name.as_str()).collect();
+    assert_eq!(&tops[..2], ["Guide", "Keyflow"], "first after the Guide: {tops:?}");
+    for id in [keyflow.id, chord.id] {
+        assert!(state.effects.chain(effect_chains::Owner::Track(id)).is_none(), "nothing mixed under Keyflow");
+    }
+    let chart_items: Vec<item::ItemId> = state.items.on(chord.id).map(|i| i.id).collect();
+    assert_eq!(chart_items.len(), 1);
+    let guide = state.tracks.all().iter().find(|t| t.name == "Guide" && t.parent.is_none()).unwrap().id;
+    assert!(state.tracks.all().iter().filter(|t| state.tracks.is_within(t.id, guide)).all(|t| state.items.on(t.id).all(|i| midi_conventions::Role::of(&i.data) != Some(midi_conventions::Role::Chart))));
+
+    let with_chart = rendered(&engine);
+    let gone = vec![
+        ProjectAction::Item(item::ItemAction::RemoveItem { id: chart_items[0] }),
+        ProjectAction::Track(track::TrackAction::RemoveTrack { id: chord.id }),
+        ProjectAction::Track(track::TrackAction::RemoveTrack { id: keyflow.id }),
+    ];
+    engine.project.execute_all(gone).unwrap();
+    let without = rendered(&engine);
+    assert!(with_chart.iter().any(|s| *s != 0.0), "the song sounds");
+    assert!(with_chart == without, "the chart's MIDI changes nothing heard: sample for sample");
+}

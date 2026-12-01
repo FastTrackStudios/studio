@@ -2303,13 +2303,18 @@ version = "0.1.0"
 dependencies = [
  "chart-reader",
  "chord-chart",
+ "item",
  "keyflow-lang",
  "marker",
+ "midi-conventions",
+ "midi-item",
  "project",
  "song-chart",
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
+ "track",
 ]
 
 [[package]]
