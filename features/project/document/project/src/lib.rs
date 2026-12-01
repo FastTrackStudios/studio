@@ -284,13 +284,22 @@ impl From<Parts> for ProjectState {
             timebases,
             editing: Editing::from_groups(parts.editing.groups().iter().cloned()),
             fixtures: FixtureLibrary::from_types(parts.fixtures.types().cloned()).0,
-            patch: Patch::from_parts(
-                parts.patch.venue.clone(),
-                parts.patch.fixtures().cloned(),
-                parts.patch.groups().to_vec(),
-                parts.patch.focus_points().to_vec(),
-            ),
-            show: ShowDocument::from_lists(parts.show.name, parts.show.profile, parts.show.venue, parts.show.lists),
+            // The patch and the show as their rules keep them, their role
+            // bindings and library with them (each checked when it was set;
+            // refused now, it's left out).
+            patch: {
+                let patch = Patch::from_parts(
+                    parts.patch.venue.clone(),
+                    parts.patch.fixtures().cloned(),
+                    parts.patch.groups().to_vec(),
+                    parts.patch.focus_points().to_vec(),
+                );
+                patch.set_bindings(parts.patch.bindings()).unwrap_or(patch)
+            },
+            show: {
+                let show = ShowDocument::from_lists(parts.show.name, parts.show.profile, parts.show.venue, parts.show.lists);
+                show.set_library(&parts.show.library).unwrap_or(show)
+            },
             track_marks: TrackMarks::from_parts(parts.track_marks.tracks().map(|(track, marks)| (track, marks.clone()))),
             points_of_interest: PointsOfInterest::from_parts(parts.points_of_interest.points().to_vec()),
             mix_variants: MixVariants::from_parts(
@@ -1684,6 +1693,7 @@ impl ProjectAction {
                 | PatchAction::MoveFixtureGroup { .. } => "Fixture group",
                 PatchAction::SetFocusPoint { .. } | PatchAction::RemoveFocusPoint { .. } => "Focus point",
                 PatchAction::SetVenue { .. } => "Venue",
+                PatchAction::SetBindings { .. } => "Role bindings",
             },
             ProjectAction::TrackMarks(action) => match action {
                 TrackMarkAction::AddTrackMarker { .. } | TrackMarkAction::SetTrackMarkers { .. } => "Track markers",
@@ -1720,6 +1730,7 @@ impl ProjectAction {
                 ShowAction::RenumberCues { .. } | ShowAction::SetCueNumber { .. } => "Number cues",
                 ShowAction::Record { .. } => "Record cue",
                 ShowAction::ReplaceCues { .. } => "Replace cues",
+                ShowAction::SetLibrary { .. } => "Show library",
                 ShowAction::SetCueName { .. }
                 | ShowAction::SetCueNote { .. }
                 | ShowAction::SetCueAppearance { .. }

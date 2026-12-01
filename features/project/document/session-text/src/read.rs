@@ -1425,13 +1425,17 @@ fn read_lighting<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read,
     }
     out.parts.fixtures = library;
     let mut venue = String::new();
+    let mut bindings = patch::Bindings::default();
     if let Some(line) = root.take("patch") {
         #[derive(serde::Deserialize, serde::Serialize)]
         struct Own {
             #[serde(default)]
             venue: String,
+            #[serde(default, skip_serializing_if = "patch::Bindings::is_empty")]
+            bindings: patch::Bindings,
         }
-        venue = reader.mirrored::<Own>(line, "patch", &[])?.0.venue;
+        let own = reader.mirrored::<Own>(line, "patch", &[])?.0;
+        (venue, bindings) = (own.venue, own.bindings);
     }
     let mut fixtures = Vec::new();
     for line in list(reader, root, "fixtures")? {
@@ -1459,7 +1463,8 @@ fn read_lighting<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read,
         reader.place_lighting(out, &line, format!("focus point {}", point.name), "focus point")?;
         points.push(point);
     }
-    out.parts.patch = patch::Patch::from_parts(venue, fixtures, groups, points);
+    let patch = patch::Patch::from_parts(venue, fixtures, groups, points);
+    out.parts.patch = patch.set_bindings(&bindings).unwrap_or(patch);
     let mut show = show::ShowDocument::default();
     if let Some(line) = root.take("show") {
         show = reader.mirrored::<show::ShowDocument>(line, "show", &[])?.0;
@@ -1519,7 +1524,8 @@ fn read_lighting<'t>(reader: &Reader<'t>, root: &mut Fields<'t>, out: &mut Read,
             }
         }
     }
-    out.parts.show = kept;
+    // Its library, as the show takes it.
+    out.parts.show = kept.set_library(&show.library).unwrap_or(kept);
     Ok(())
 }
 

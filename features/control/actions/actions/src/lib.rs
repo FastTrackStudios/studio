@@ -1109,6 +1109,7 @@ actions! {
         SetFocusPoint "set_focus_point" Changes,
         RemoveFocusPoint "remove_focus_point" Destroys,
         SetVenue "set_venue" Changes,
+        SetBindings "set_bindings" Changes,
     }
     Show("show", show::ShowAction, show::ShowAction) {
         RenameShow "rename_show" Changes,
@@ -1142,6 +1143,7 @@ actions! {
         RemovePart "remove_part" Destroys,
         SetEffectParam "set_effect_param" Changes,
         ReplaceCues "replace_cues" Destroys,
+        SetLibrary "set_library" Changes,
     }
     LightingItem("lighting_item", lighting_item::LightingItemAction, lighting_item::LightingItemAction) {
         EditLighting "edit_lighting" Changes,
