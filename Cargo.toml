@@ -264,7 +264,6 @@ show-player = { path = "features/lighting/shows/show-player" }
 signal = { path = "features/signal/chain/signal" }
 signal-dsp = { path = "features/signal/chain/signal-dsp" }
 signal-engine = { path = "features/signal/chain/signal-engine" }
-signal-fx-chain = { path = "features/signal/chain/signal-fx-chain" }
 signal-grid = { path = "features/signal/chain/signal-grid" }
 signal-model = { path = "features/signal/chain/signal-model" }
 signal-support = { path = "features/signal/chain/signal-support" }

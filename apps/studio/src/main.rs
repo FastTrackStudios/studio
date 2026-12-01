@@ -103,7 +103,7 @@ fn main() -> ExitCode {
         }
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match run(&args) {
+    match run(&args, &|name| std::env::var(name).ok()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("studio: {why}");
@@ -112,9 +112,13 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &[String]) -> Result<(), String> {
+fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
     let options = Options::parse(args)?;
     let engine = Arc::new(start(options.output)?);
+    // The configuration, read once: where the songs and setlists are, who one is.
+    let (config, _accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
+        .map_err(|why| format!("the configuration: {why}"))?;
+    eprintln!("studio: songs in {}, setlists in {}", config.songs.display(), config.setlists.display());
     // This process's own numbers: nobody else's person, device or engine
     // is the same, in this session or one it joins.
     let seed = process_seed();

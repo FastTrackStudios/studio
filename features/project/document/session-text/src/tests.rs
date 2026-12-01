@@ -1313,7 +1313,15 @@ fn a_number_a_parameter_a_target_a_route_and_a_comps_order_are_each_one_action()
     );
     assert_eq!(
         one("wet 0.5, params ((3 0.75)),", "wet 0.5,"),
-        FxAction::RemoveParameter { id: SlotId(1), index: 3 }.into()
+        effect_chains::EffectsAction {
+            owner: Chain::Track(TrackId(1)),
+            action: signal::ChainAction::ResetBlockParameter {
+                layer: signal::MAIN.into(),
+                block: "1".into(),
+                parameter: "3".into(),
+            },
+        }
+        .into()
     );
     assert_eq!(
         one("{id 1, target @volume(1),", "{id 1, target @pan(1),"),
@@ -1676,12 +1684,14 @@ fn parts() -> impl Strategy<Value = Parts> {
         (
             0u8..5,
             any::<prop::sample::Index>(),
-            "[a-z]{1,4}:[a-z.]{1,8}",
+            "(clap|vst3|fts|lv2):[a-z.]{1,8}",
             name(),
             any::<[bool; 2]>(),
             unit(),
             proptest::collection::btree_map(0u32..8, unit(), 0..3),
             proptest::option::of(name()),
+            // A second layer on its chain (a chain written whole).
+            proptest::bool::weighted(0.2),
         ),
         0..4,
     );
@@ -1796,7 +1806,8 @@ fn parts() -> impl Strategy<Value = Parts> {
                     parts.sends.push(send);
                 }
             }
-            for (n, (chain, owner, effect, name, [enabled, offline], wet, params, state)) in effects.into_iter().enumerate() {
+            let mut layered = Vec::new();
+            for (n, (chain, owner, effect, name, [enabled, offline], wet, params, state, layer)) in effects.into_iter().enumerate() {
                 let chain = match (chain, track_count, parts.items.len()) {
                     (0, t, _) if t > 0 => Chain::Track(TrackId(owner.index(t) as u64 + 1)),
                     (1, t, _) if t > 0 => Chain::Input(TrackId(owner.index(t) as u64 + 1)),
@@ -1812,10 +1823,26 @@ fn parts() -> impl Strategy<Value = Parts> {
                     state,
                     ..Slot::new(SlotId(n as u64 + 1), EffectId::new(effect), name)
                 };
+                if layer {
+                    layered.push(chain);
+                }
                 match parts.fx.iter_mut().find(|c| c.chain == chain) {
                     Some(chains) => chains.slots.push(slot),
                     None => parts.fx.push(ChainSlots { chain, slots: vec![slot] }),
                 }
+            }
+            // The effects as chains, a layered one with its last block on a
+            // second layer.
+            for ChainSlots { chain: owner, slots } in core::mem::take(&mut parts.fx) {
+                let mut chain = effect_chains::slots::chain_of(&effect_chains::owner_name(owner), &slots).expect("ids that are ids");
+                if layered.contains(&owner) {
+                    let mut parallel = chain.lanes[0].clone();
+                    parallel.name = "Parallel".into();
+                    parallel.gain_db = -6.0;
+                    parallel.blocks = chain.lanes[0].blocks.pop().into_iter().collect();
+                    chain.lanes.push(parallel);
+                }
+                parts.effects.push(effect_chains::OwnedChain { owner, chain });
             }
             for (n, (kind, owner, mode, [visible, armed], height, points)) in envelopes.into_iter().enumerate() {
                 let target = match (kind, track_count, parts.sends.len()) {
@@ -2131,7 +2158,7 @@ fn with_snapshots(project: ProjectState, (seeds, head): (Vec<SnapshotSeed>, Opti
         tracks: &project.tracks,
         mixer: &project.mixer,
         routing: &project.routing,
-        fx: &project.fx,
+        effects: &project.effects,
     };
     let mut names = std::collections::BTreeSet::new();
     let taken: Vec<(SnapshotId, mix_snapshot::Snapshot)> = seeds
@@ -2572,36 +2599,36 @@ fn a_flat_chain_is_written_as_effects_are_today_and_a_layered_one_round_trips() 
     use effect_chains::{EffectsAction, Owner};
     use signal::{ChainAction, Layer};
     let song = song();
-    let chains = signal_fx_chain::chains_of(&song.fx).expect("the song's effects map");
-    let text = crate::chains_to_text(&chains);
-    let effects = |text: &str| {
-        let start = text.find("effects (").expect("an effects section");
-        text[start..].split_inclusive('\n').take_while(|line| !line.starts_with(')')).collect::<String>()
-    };
-    assert_eq!(effects(&text), effects(&to_text(&song)), "a flat chain's text is the session's own");
-    assert!(text.contains("signal-chains ()"));
-    assert_eq!(crate::chains_from_text(&text), Ok(chains.clone()));
-    let layered = chains
-        .apply(
-            &EffectsAction {
-                owner: Owner::Track(TrackId(1)),
-                action: ChainAction::AddLayer {
-                    layer: Layer {
-                        name: "Parallel".into(),
-                        gain_db: -6.0,
-                        ..Layer::default()
-                    },
-                    at: None,
-                },
+    let text = to_text(&song);
+    assert!(text.contains("effects (\n    {id "), "flat chains are `effects` lines: {text}");
+    assert!(!text.contains("signal-chains"), "and nothing else");
+    assert_eq!(from_text(&text), Ok(song.clone()));
+    let add_layer = EffectsAction {
+        owner: Owner::Track(TrackId(1)),
+        action: ChainAction::AddLayer {
+            layer: Layer {
+                name: "Parallel".into(),
+                gain_db: -6.0,
+                ..Layer::default()
             },
-            |_| true,
-        )
-        .expect("a layer is added");
-    let text = crate::chains_to_text(&layered);
-    assert!(text.contains("signal-chains (\n    {owner {track 1}"), "{text}");
-    assert_eq!(crate::chains_from_text(&text), Ok(layered));
+            at: None,
+        },
+    };
+    let layered = song.apply(&add_layer.into()).expect("a layer is added");
+    let layered_text = to_text(&layered);
+    assert!(layered_text.contains("signal-chains (\n    {owner {track 1}"), "{layered_text}");
+    assert_eq!(from_text(&layered_text), Ok(layered.clone()));
+    let replace = EffectsAction {
+        owner: Owner::Track(TrackId(1)),
+        action: ChainAction::ReplaceChain {
+            chain: layered.effects.chain(Owner::Track(TrackId(1))).expect("its chain").clone(),
+        },
+    };
+    assert_eq!(import(&layered_text, &song), Ok(vec![replace.into()]), "a chain written whole is replaced whole");
+    assert_eq!(import(&text, &layered).map(|actions| actions.len()), Ok(1), "and back");
+    let broken = text.replacen("effects (", "signal-chains (\n    {owner {track 1}, name \"x\", lanes (), colour 3}\n)\neffects (", 1);
     assert!(matches!(
-        crate::chains_from_text("signal-chains (\n    {owner {track 1}, name \"x\", lanes (), colour 3}\n)\n"),
+        from_text(&broken),
         Err(TextError { problem: Problem::UnknownField { .. } | Problem::NotKept { .. }, .. })
     ));
 }

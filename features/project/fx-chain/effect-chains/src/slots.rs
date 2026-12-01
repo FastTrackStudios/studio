@@ -1,5 +1,7 @@
-//! A track's effects are a signal chain: `fx-chain`'s slots and a
-//! `signal` chain, both ways, as pure functions.
+//! The old-data edge: `fx-chain`'s slots and a `signal` chain, both ways,
+//! as pure functions (moved here from `signal-fx-chain`). What reads a
+//! document, a `.session` file, a template or an `.rpp` written with slots
+//! comes through here; so do the slot actions a caller still sends.
 //!
 //! A flat serial chain is a signal chain with one layer ([`signal::MAIN`]):
 //!
@@ -22,7 +24,12 @@
 //! that isn't a slot's number. [`chain_action`] says which `signal` action
 //! each `fx-chain` action is.
 
-use effect_chains::{EffectChains, EffectsAction, OwnedChain};
+use alloc::{
+    string::{String, ToString},
+    vec::Vec,
+};
+
+use crate::{EffectChains, EffectsAction, EffectsMove, OwnedChain};
 use fx_chain::{ChainSlots, EffectId, FxAction, FxChains, ParamValue, Slot, SlotId};
 use plugin_host::PluginId;
 use signal::{Block, BlockKind, Chain, ChainAction, MAIN};
@@ -154,7 +161,7 @@ pub fn slots_of(chain: &Chain) -> Result<Vec<Slot>, MappingError> {
 /// from one and an add to the other), and [`MappingError::NotAnEffectId`]
 /// for an effect id that isn't `format:id`.
 pub fn chain_action(action: &FxAction) -> Result<ChainAction, MappingError> {
-    let layer = || MAIN.to_owned();
+    let layer = || String::from(MAIN);
     let block = |id: &SlotId| id.0.to_string();
     Ok(match action {
         FxAction::AddEffect { slot, at, .. } => ChainAction::AddBlock {
@@ -232,7 +239,7 @@ pub fn chains_of(fx: &FxChains) -> Result<EffectChains, MappingError> {
         .map(|owned| {
             Ok(OwnedChain {
                 owner: owned.chain,
-                chain: chain_of(&effect_chains::owner_name(owned.chain), &owned.slots)?,
+                chain: chain_of(&crate::owner_name(owned.chain), &owned.slots)?,
             })
         })
         .collect::<Result<Vec<_>, MappingError>>()?;
@@ -286,5 +293,57 @@ pub fn effects_action(fx: &FxChains, action: &FxAction) -> Result<EffectsAction,
     })
 }
 
-#[cfg(test)]
-mod tests;
+/// An owner's chain as slots when the slots hold all of it: reading them
+/// back with [`chain_of`] gives the same chain (its name the owner's, a
+/// plug-in's own name left blank, nothing a slot can't hold). What a text
+/// writes as `effects` lines; any other chain is written whole.
+#[must_use]
+pub fn exact_slots(owner: crate::Owner, chain: &Chain) -> Option<Vec<Slot>> {
+    let slots = slots_of(chain).ok()?;
+    (chain_of(&crate::owner_name(owner), &slots).ok()? == *chain).then_some(slots)
+}
+
+/// The flat chains as slot lists (a chain with more than one plain layer
+/// holds is left out), against the tracks and items there are: what reads
+/// slots while the rest of the engine moves to chains.
+#[must_use]
+pub fn flat_view(chains: &EffectChains, tracks: &track::Tracks, items: &item::Items) -> FxChains {
+    let flat = chains.chains().iter().filter_map(|owned| {
+        Some(ChainSlots {
+            chain: owned.owner,
+            slots: slots_of(&owned.chain).ok()?,
+        })
+    });
+    FxChains::from_parts(flat.collect::<Vec<_>>(), tracks, items)
+}
+
+/// What an `fx-chain` action is on the chains: an edit of one owner's
+/// chain, or a move into another owner's.
+#[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant, reason = "made one at a time and taken apart at once; a box would only add an allocation")]
+pub enum Mapped {
+    Edit(EffectsAction),
+    Move(EffectsMove),
+}
+
+/// The change an `fx-chain` action is on the chains, every one of them
+/// (a move into another chain included).
+///
+/// # Errors
+///
+/// As [`effects_action`].
+pub fn effects_change(fx: &FxChains, action: &FxAction) -> Result<Mapped, MappingError> {
+    match action {
+        FxAction::MoveEffect { id, to, chain: Some(owner) } => {
+            fx.slot(*id).ok_or(MappingError::NotASlotId { block: id.0.to_string() })?;
+            Ok(Mapped::Move(EffectsMove::MoveBlockToChain {
+                block: id.0.to_string(),
+                owner: *owner,
+                layer: None,
+                at: Some(*to),
+            }))
+        }
+        _ => effects_action(fx, action).map(Mapped::Edit),
+    }
+}
+

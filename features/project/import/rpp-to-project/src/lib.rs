@@ -106,6 +106,9 @@ pub enum What {
     FxContainer { name: String },
     /// An effect run in parallel with the one before it.
     ParallelFx { name: String },
+    /// An effect of a format no host loads (REAPER's video processors):
+    /// left out, its envelopes with it.
+    NoHostFormat { name: String, effect: String },
     /// Automation items on an envelope: its own points are kept (`project/automation`).
     AutomationItems { count: usize },
     /// A master envelope of a kind the project has no target for (`project/automation`).
@@ -186,7 +189,7 @@ pub fn open(file: &ReaperProject) -> Opened {
         &Place::Master,
         &mut notes,
     );
-    parts.fx.push(master_chain);
+    parts.effects.push(master_chain);
     parts.envelopes.extend(master_envelopes);
     parts
         .envelopes
@@ -212,8 +215,8 @@ pub fn open(file: &ReaperProject) -> Opened {
             });
         }
         if let Some(chain) = &from.fx_chain {
-            let (slots, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, &mut numbers, &place, &mut notes);
-            parts.fx.push(slots);
+            let (owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, &mut numbers, &place, &mut notes);
+            parts.effects.push(owned);
             parts.envelopes.extend(envelopes);
         }
         parts

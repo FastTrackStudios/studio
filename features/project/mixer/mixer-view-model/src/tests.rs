@@ -1,6 +1,6 @@
 //! The rows, with plain values; and every gesture, as the action it asks for.
 
-use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
+use fx_chain::Chain;
 use mixer::{Input, MixerAction, Monitoring, StripId};
 use project::{ProjectAction, ProjectState};
 use routing::{RoutingAction, Send, SendId};
@@ -59,10 +59,18 @@ fn project() -> ProjectState {
         }
         .into(),
         RoutingAction::SetParentSend { track: SNARE, on: false }.into(),
-        FxAction::AddEffect {
-            chain: Chain::Track(BASS),
-            slot: Slot::new(SlotId(5), EffectId::new("clap:com.fasttrackstudio.eq"), "FTS EQ"),
-            at: None,
+        effect_chains::EffectsAction {
+            owner: Chain::Track(BASS),
+            action: signal::ChainAction::AddBlock {
+                layer: signal::MAIN.into(),
+                block: {
+                    let processor = plugin_host::PluginId::parse("clap:com.fasttrackstudio.eq").expect("an id");
+                    let mut block = signal::Block::new("5", signal::BlockKind::from_processor(&processor, ""));
+                    block.name = "FTS EQ".into();
+                    block
+                },
+                at: None,
+            },
         }
         .into(),
     ];
@@ -342,4 +350,23 @@ fn a_chain_lists_its_effects_by_name_and_by_effect() {
     assert_eq!(rows[0].plugin_name, "clap:com.fasttrackstudio.eq");
     assert!(rows[0].enabled);
     assert!(crate::fx_rows(&project(), Chain::Track(KICK)).is_empty());
+}
+
+#[test]
+fn a_chain_with_two_layers_lists_and_counts_the_blocks_of_both() {
+    let mut chain = project().effects.chain(Chain::Track(BASS)).expect("its chain").clone();
+    let mut parallel = chain.lanes[0].clone();
+    parallel.name = "Parallel".into();
+    parallel.blocks = vec![signal::Block::new("6", signal::BlockKind::Signal("reverb".into()))];
+    chain.lanes.push(parallel);
+    let replace = effect_chains::EffectsAction {
+        owner: Chain::Track(BASS),
+        action: signal::ChainAction::ReplaceChain { chain },
+    };
+    let project = project().apply(&replace.into()).expect("allowed");
+    let rows = crate::fx_rows(&project, Chain::Track(BASS));
+    let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(names, ["FTS EQ", "fts:reverb"]);
+    let bass = crate::strips(&project, None).into_iter().find(|strip| strip.name == "Bass").expect("its strip");
+    assert_eq!(bass.fx_count, 2);
 }

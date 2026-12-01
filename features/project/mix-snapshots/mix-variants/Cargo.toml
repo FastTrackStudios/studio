@@ -20,5 +20,6 @@ schemars.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+effect-chains.workspace = true
 serde_json.workspace = true
 item.workspace = true

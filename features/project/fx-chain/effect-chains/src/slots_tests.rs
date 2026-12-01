@@ -1,13 +1,23 @@
 //! Both ways, and each `fx-chain` action as the `signal` action it is: the
 //! same edit made on either side leaves the same chain.
 
+extern crate std;
+
+use alloc::{
+    string::ToString,
+    vec,
+    vec::Vec,
+};
+
+
 use fx_chain::{Chain as Owner, ChainSlots, EffectId, FxAction, FxChains, ParamValue, Slot, SlotId};
 use item::Items;
 use proptest::prelude::*;
 use signal::{Block, Chain, LayerSend, Layer, Phase};
 use track::{Track, TrackId, Tracks};
 
-use super::*;
+use super::slots::*;
+use crate::EffectChains;
 
 fn slot(n: u64, effect: &str, name: &str) -> Slot {
     Slot::new(SlotId(n), EffectId::new(effect), name)
@@ -124,7 +134,8 @@ proptest! {
 fn any_project_action() -> impl Strategy<Value = FxAction> {
     let owner = prop_oneof![Just(Owner::Track(TrackId(1))), Just(Owner::Input(TrackId(1))), Just(Owner::Master)];
     prop_oneof![
-        (owner, 10u64..16, 0u32..4).prop_map(|(chain, n, at)| FxAction::AddEffect { chain, slot: slot(n, "clap:x.gate", "Gate"), at: Some(at) }),
+        (owner.clone(), 10u64..16, 0u32..4).prop_map(|(chain, n, at)| FxAction::AddEffect { chain, slot: slot(n, "clap:x.gate", "Gate"), at: Some(at) }),
+        (owner, 10u64..16, 0u32..4).prop_map(|(chain, n, to)| FxAction::MoveEffect { id: SlotId(n), to, chain: Some(chain) }),
         any_action(),
     ]
 }
@@ -152,7 +163,10 @@ proptest! {
         let mut chains = chains_of(&fx).expect("maps");
         for action in &actions {
             let on_fx = fx.apply(&tracks, &items, action);
-            let on_chains = effects_action(&fx, action).map_err(|_| ()).and_then(|mapped| chains.apply(&mapped, there).map_err(|_| ()));
+            let on_chains = effects_change(&fx, action).map_err(|_| ()).and_then(|mapped| match mapped {
+                Mapped::Edit(edit) => chains.apply(&edit, there).map_err(|_| ()),
+                Mapped::Move(moved) => chains.move_block(&moved, there).map_err(|_| ()),
+            });
             prop_assert_eq!(on_fx.is_ok(), on_chains.is_ok(), "{:?}: {:?} / {:?}", action, on_fx, on_chains);
             if let (Ok(next_fx), Ok(next_chains)) = (on_fx, on_chains) {
                 fx = next_fx;

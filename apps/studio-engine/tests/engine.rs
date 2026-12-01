@@ -280,3 +280,20 @@ fn following() -> Following {
 }
 
 changes_conformance::suite!(following);
+
+#[test]
+fn a_metronome_switched_off_just_before_a_render_stays_off_after_it() {
+    use transport::Transport as _;
+    let engine = offline();
+    engine.transport.execute(SetMetronome { on: false }).expect("off");
+    // An empty song has nothing to render, and the render service says so
+    // (a typed refusal); either way the render must leave the metronome as
+    // it was asked to be, which is what this test is about.
+    match engine.render_song_wav() {
+        Ok(_) | Err(studio_engine::RenderError::Render(_)) => {}
+        Err(why) => panic!("an offline engine renders or refuses an empty song: {why:?}"),
+    }
+    assert!(!engine.transport.sent().metronome, "what was asked is put back, not what a block had applied");
+    engine.render_wav(512).expect("a block");
+    assert!(!engine.transport.state().metronome, "and it's what plays");
+}

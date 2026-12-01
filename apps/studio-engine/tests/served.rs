@@ -19,13 +19,23 @@ use actions::{Action, ActionError, CATALOG, Effect, Refusal, Request};
 use serde_json::{Value, json};
 use studio_engine::{Config, Engine, Output};
 
-fn offline() -> Engine {
-    studio_engine::start(Config {
+/// An offline engine as the app starts one: songs and setlists in folders
+/// (here an empty library in a folder of its own, gone with the engine),
+/// who one is from the local account.
+fn offline() -> (Engine, tempfile::TempDir) {
+    let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()
     })
-    .expect("the offline output always opens")
+    .expect("the offline output always opens");
+    let library = tempfile::tempdir().expect("a folder");
+    engine.open_setlists(setlist_files::Folders {
+        songs: library.path().join("Songs"),
+        setlists: library.path().join("Setlists"),
+    });
+    engine.open_accounts(std::sync::Arc::new(account_local::LocalAccount::new(None)));
+    (engine, library)
 }
 
 /// Contracts whose document actions an engine or player also acts on, with
@@ -38,7 +48,7 @@ const HEARD: &[(&str, &str)] = &[
     ("item", "project.rs: a_project_renders_to_exactly_the_samples_worked_out_by_hand"),
     ("audio_item", "project.rs: a_project_renders_to_exactly_the_samples_worked_out_by_hand"),
     ("comping", "project.rs: a_two_lane_comp_renders_to_hand_worked_samples"),
-    ("fx", "effects.rs: effects_run_in_chain_order_and_moving_one_moves_it"),
+    ("effects", "chains.rs: a_reverb_added_and_bypassed_as_a_chain_is_heard_and_then_not"),
     ("midi_item", "instruments.rs: an_edit_to_a_note_is_heard_from_the_next_block"),
 ];
 
@@ -53,8 +63,6 @@ fn proved(by: &str) -> bool {
 /// its full name where its contract's others are served), and the engine
 /// each waits on.
 const WAITS_ON: &[(&str, &str)] = &[
-    // The project's effects are fx-chain slots until the swap (features/signal/chain/WIRING.md).
-    ("effects", "signal chains in the project (the fx-chain → signal swap)"),
     ("presets", "a preset library (signal presets, the user's)"),
     // An offline render exists; a block's analysis needs the block in the project.
     ("analysis", "signal chains in the project (the fx-chain → signal swap)"),
@@ -102,6 +110,8 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("read.get_rooms", "a rooms store"),
     ("project_history", "a history store (named steps, marks, restore)"),
     ("project_history_read", "a history store (named steps, marks, restore)"),
+    // The performer is a set player too; until it's served as one,
+    // perform.* is the way in.
     ("set_playback", "a set player (the setlist's)"),
     ("recorder", "the recorder"),
     ("comp_analysis", "comp analysis (take ranking, seams, proposals)"),
@@ -275,7 +285,10 @@ fn every_action_says_whether_the_engine_serves_it() {
     let mut rows: Vec<(&actions::Entry, Served)> = Vec::new();
     for entry in CATALOG {
         match make(entry) {
-            Ok(action) => rows.push((entry, served(&offline(), action))),
+            Ok(action) => {
+                let (engine, _library) = offline();
+                rows.push((entry, served(&engine, action)));
+            }
             Err(why) => unmade.push(format!("{}: {why}", entry.name)),
         }
     }

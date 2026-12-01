@@ -305,7 +305,8 @@ impl Studio {
 
 /// A project action as the named action it is, for [`Studio::execute`].
 /// `None` for a grouped mixer edit, which has no name of its own yet (the
-/// action table has no line for it).
+/// action table has no line for it), and for an old slot action (`fx`):
+/// the table names effects as `effects.*` now, and no screen sends one.
 pub fn named(action: ProjectAction) -> Option<Action> {
     Some(match action {
         ProjectAction::Track(action) => action.into(),
@@ -316,7 +317,9 @@ pub fn named(action: ProjectAction) -> Option<Action> {
         ProjectAction::Mixer(action) => action.into(),
         ProjectAction::Group(action) => action.into(),
         ProjectAction::Snapshot(action) => action.into(),
-        ProjectAction::Fx(action) => action.into(),
+        ProjectAction::Fx(_) => return None,
+        ProjectAction::Effects(action) => action.into(),
+        ProjectAction::EffectsMove(action) => action.into(),
         ProjectAction::Automation(action) => action.into(),
         ProjectAction::Lanes(action) => action.into(),
         ProjectAction::Takes(action) => action.into(),

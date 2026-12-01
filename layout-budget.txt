@@ -1,11 +1,11 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    1 ableton
-   4 account
+   8 account
    0 account-auth
    3 account-conformance
    0 account-fake
-   0 account-local
+   3 account-local
    7 action-call
    3 actions
    1 alignment
@@ -37,7 +37,7 @@
   12 color-palette
   21 comp
    3 comp-engine
-  71 comping
+  70 comping
    0 comping-dsp
    4 components
    4 control-surface
@@ -69,7 +69,7 @@
    2 editing-conformance
    3 editing-engine
    0 editing-fake
-  10 effect-chains
+  24 effect-chains
    3 effect-slot
   12 effect-stack
    0 engine
@@ -83,7 +83,7 @@
    1 finale-import
   39 fixture
   12 fts-audio-ui
-  27 fx-chain
+  26 fx-chain
   11 gate
    3 gate-engine
    0 gdtf
@@ -95,7 +95,7 @@
    4 history
    4 hits-dsp
    1 interchange
-  69 item
+  68 item
    8 jobs
    1 jobs-conformance
    2 jobs-fake
@@ -167,7 +167,7 @@
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
-  95 parameters
+  97 parameters
   37 patch
    4 performance-meter
   23 pitch
@@ -178,14 +178,14 @@
   10 plugin-core
    6 plugin-editor
    0 plugin-faces
-  21 plugin-host
+  35 plugin-host
    1 plugin-host-conformance
    1 plugin-host-fake
   10 plugin-instance
    5 plugin-processors
    4 preset-browser
    1 pro-tools
- 113 processor
+ 112 processor
   29 processor-conformance
    1 progress-view
    2 progress-view-model
@@ -227,7 +227,7 @@
    7 set-playback
    2 set-playback-conformance
    0 set-playback-fake
-   7 setlist
+   8 setlist
    3 setlist-conformance
    1 setlist-fake
    3 setlist-files
@@ -235,17 +235,16 @@
    5 show-cook
    0 show-engine
    6 show-player
-  18 signal
+  32 signal
    4 signal-dsp
    3 signal-engine
-   8 signal-fx-chain
    0 signal-grid
    7 signal-model
    8 signal-support
    0 signal-widgets
    4 slicing-dsp
    4 slip-dsp
-   8 song
+   9 song
   21 song-chart
   26 song-key
   10 song-map
@@ -256,7 +255,7 @@
    3 strip-art
    0 studio
    1 studio-assembly
-   0 studio-config
+   3 studio-config
    2 studio-engine
   19 studio-utils
   10 sync
@@ -268,18 +267,18 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  73 tempo-map
+  72 tempo-map
   14 theme
- 124 time
+ 123 time
    2 time-conformance
-  70 timebase
+  69 timebase
    0 timecode
   17 timeline
    1 timeline-editing
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  82 track
+  81 track
    2 track-conformance
    3 track-fader
    0 track-template

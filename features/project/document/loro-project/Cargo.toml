@@ -25,7 +25,6 @@ mix-variants.workspace = true
 # The effects as signal chains, beside the slots.
 effect-chains.workspace = true
 signal.workspace = true
-signal-fx-chain.workspace = true
 group.workspace = true
 mix-snapshot.workspace = true
 marker.workspace = true

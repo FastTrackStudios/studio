@@ -29,7 +29,7 @@ struct Song {
     tracks: Tracks,
     mixer: Mixer,
     routing: Routing,
-    fx: FxChains,
+    effects: effect_chains::EffectChains,
     snapshots: MixSnapshots,
 }
 
@@ -45,12 +45,13 @@ impl Song {
             ..Slot::new(SlotId(1), EffectId::new("clap:fts.eq"), "EQ")
         };
         let fx = FxChains::from_parts([ChainSlots { chain: Chain::Track(t(2)), slots: [eq].to_vec() }], &tracks, &Items::default());
+        let effects = effect_chains::slots::chains_of(&fx).expect("the EQ maps");
         let routing = Routing::from_parts([Send::to_track(SendId(1), t(4), t(5))], [], &tracks);
         Song {
             tracks,
             mixer: Mixer::default(),
             routing,
-            fx,
+            effects,
             snapshots: MixSnapshots::default(),
         }
     }
@@ -60,7 +61,7 @@ impl Song {
             tracks: &self.tracks,
             mixer: &self.mixer,
             routing: &self.routing,
-            fx: &self.fx,
+            effects: &self.effects,
         }
     }
 
@@ -69,7 +70,7 @@ impl Song {
             match change {
                 Change::Mixer(action) => self.mixer = self.mixer.apply(&self.tracks, action).expect("allowed"),
                 Change::Routing(action) => self.routing = self.routing.apply(&self.tracks, action).expect("allowed"),
-                Change::Fx(action) => self.fx = self.fx.apply(&self.tracks, &Items::default(), action).expect("allowed"),
+                Change::Effects(action) => self.effects = self.effects.apply(action, |_| true).expect("allowed"),
             }
         }
     }
@@ -343,7 +344,7 @@ fn a_change_sets_sends_and_effects_in_the_copy() {
     assert!((send.gain - 1.995_262_314_968_879_6).abs() < 1e-12, "+6 dB: {}", send.gain);
     assert_eq!((send.pan, send.muted), (1.0, true), "pan is clamped");
     let eq = &copy.fx[&SlotId(1)];
-    assert_eq!((eq.enabled, eq.params.clone()), (false, vec![ParamValue { index: 0, value: 0.5 }, ParamValue { index: 2, value: 0.75 }]));
+    assert_eq!((eq.enabled, eq.params.clone()), (false, BTreeMap::from([("0".into(), 0.5), ("2".into(), 0.75)])));
 }
 
 #[test]

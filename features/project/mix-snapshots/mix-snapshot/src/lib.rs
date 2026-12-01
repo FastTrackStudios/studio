@@ -40,7 +40,9 @@ use alloc::{
     vec::Vec,
 };
 
-use fx_chain::{Chain, FxAction, FxChains, ParamValue, SlotId};
+use effect_chains::{EffectChains, EffectsAction};
+use fx_chain::{Chain, ParamValue, SlotId};
+use signal::ChainAction;
 use mixer::{Mixer, MixerAction, StripId};
 use routing::{Destination, Routing, RoutingAction, Send, SendId};
 use schemars::JsonSchema;
@@ -118,15 +120,36 @@ impl StripMix {
     }
 }
 
-/// An effect as a snapshot keeps it.
+/// An effect as a snapshot keeps it: a block of its owner's chain, by its
+/// number (the key in [`Snapshot::fx`]; a snapshot taken from slots has the
+/// same numbers).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FxMix {
+    /// Whose chain it's in.
     pub chain: Chain,
     /// Its name then, to say which is missing.
     pub name: String,
     pub enabled: bool,
-    pub params: Vec<ParamValue>,
+    /// The values set, by the block's parameter key (a numbered one is the
+    /// effect's own index). Read from the old list of `{index, value}` too.
+    #[serde(deserialize_with = "saved_params")]
+    #[schemars(with = "BTreeMap<String, f64>")]
+    pub params: BTreeMap<String, f64>,
     pub state: Option<String>,
+}
+
+/// A snapshot's values as saved: by key, or as slots kept them.
+fn saved_params<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, f64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Keys(BTreeMap<String, f64>),
+        Slots(Vec<ParamValue>),
+    }
+    Ok(match Saved::deserialize(deserializer)? {
+        Saved::Keys(keys) => keys,
+        Saved::Slots(values) => values.into_iter().map(|p| (alloc::string::ToString::to_string(&p.index), p.value)).collect(),
+    })
 }
 
 /// One snapshot.
@@ -163,7 +186,8 @@ pub struct Mix<'a> {
     pub tracks: &'a Tracks,
     pub mixer: &'a Mixer,
     pub routing: &'a Routing,
-    pub fx: &'a FxChains,
+    /// Every owner's effects, as signal chains.
+    pub effects: &'a EffectChains,
 }
 
 /// `roots` and every track inside each, in track order (the old `subtree`).
@@ -205,18 +229,22 @@ pub fn capture(name: String, roots: Option<&BTreeSet<TrackId>>, only: Option<&BT
     let fx = if only.is_disjoint(&Category::fx()) {
         BTreeMap::new()
     } else {
-        mix.fx
+        mix.effects
             .chains()
             .iter()
-            .filter(|chain| covers(scope.as_ref(), mix.tracks, chain.chain))
-            .flat_map(|chain| {
-                chain.slots.iter().map(|slot| {
-                    (slot.id, FxMix {
-                        chain: chain.chain,
-                        name: slot.name.clone(),
-                        enabled: slot.enabled,
-                        params: slot.params.clone(),
-                        state: slot.state.clone(),
+            .filter(|owned| covers(scope.as_ref(), mix.tracks, owned.owner))
+            .flat_map(|owned| {
+                owned.chain.lanes.iter().flat_map(move |layer| {
+                    layer.blocks.iter().filter_map(move |block| {
+                        // A project's blocks are numbered (effect-chains' rule).
+                        let id = block.id.parse().ok().map(SlotId)?;
+                        Some((id, FxMix {
+                            chain: owned.owner,
+                            name: block.name.clone(),
+                            enabled: !block.bypass,
+                            params: block.params.clone(),
+                            state: block.state.clone(),
+                        }))
                     })
                 })
             })
@@ -240,7 +268,7 @@ pub fn capture(name: String, roots: Option<&BTreeSet<TrackId>>, only: Option<&BT
 pub enum Change {
     Mixer(MixerAction),
     Routing(RoutingAction),
-    Fx(FxAction),
+    Effects(EffectsAction),
 }
 
 /// Something a snapshot has that the mix no longer does.
@@ -286,35 +314,49 @@ pub fn recall(snapshot: &Snapshot, only: Option<&BTreeSet<Category>>, mix: Mix) 
     }
     if !only.is_disjoint(&Category::fx()) {
         for (id, want) in &snapshot.fx {
-            let Some((_, slot)) = mix.fx.slot(*id) else {
+            let Some((owner, layer, block)) = mix.effects.block(id.0) else {
                 out.missing.push(Missing::Effect(*id));
                 continue;
             };
+            let on = |action: ChainAction| Change::Effects(EffectsAction { owner, action });
+            let (layer, name) = (alloc::string::String::from(layer), block.id.clone());
             let params = only.contains(&Category::FxParams);
-            let new_state = only.contains(&Category::FxState) && slot.state != want.state;
-            // Values set that the snapshot hasn't, or set in another order,
-            // go only by loading a state again (which clears every value).
-            let indexes = |params: &[ParamValue]| params.iter().map(|param| param.index).collect::<Vec<u32>>();
-            let reset = params && indexes(&slot.params) != indexes(&want.params);
-            let state_loaded = new_state || reset;
-            if state_loaded {
-                let state = if new_state { want.state.clone() } else { slot.state.clone() };
-                out.changes.push(Change::Fx(FxAction::SetEffectState { id: *id, state }));
+            let new_state = only.contains(&Category::FxState) && block.state != want.state;
+            if new_state {
+                // Loading a state clears every value set over it.
+                out.changes.push(on(ChainAction::SetBlockState {
+                    layer: layer.clone(),
+                    block: name.clone(),
+                    state: want.state.clone(),
+                }));
             }
             if params {
-                for param in &want.params {
-                    // A state just loaded resets the values set over it.
-                    if state_loaded || slot.param(param.index) != Some(param.value) {
-                        out.changes.push(Change::Fx(FxAction::SetParameter {
-                            id: *id,
-                            index: param.index,
-                            value: param.value,
+                if !new_state {
+                    for key in block.params.keys().filter(|key| !want.params.contains_key(*key)) {
+                        out.changes.push(on(ChainAction::ResetBlockParameter {
+                            layer: layer.clone(),
+                            block: name.clone(),
+                            parameter: key.clone(),
+                        }));
+                    }
+                }
+                for (key, value) in &want.params {
+                    if new_state || block.params.get(key) != Some(value) {
+                        out.changes.push(on(ChainAction::SetBlockParameter {
+                            layer: layer.clone(),
+                            block: name.clone(),
+                            parameter: key.clone(),
+                            value: *value,
                         }));
                     }
                 }
             }
-            if only.contains(&Category::FxEnabled) && slot.enabled != want.enabled {
-                out.changes.push(Change::Fx(FxAction::SetEffectEnabled { id: *id, enabled: want.enabled }));
+            if only.contains(&Category::FxEnabled) && block.bypass == want.enabled {
+                out.changes.push(on(ChainAction::BypassBlock {
+                    layer: layer.clone(),
+                    block: name.clone(),
+                    bypass: !want.enabled,
+                }));
             }
         }
     }

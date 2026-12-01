@@ -890,10 +890,8 @@ fn change_copy(copy: &mut Snapshot, change: &VariantChange) -> Result<(), MixVar
                 if !param.value.is_finite() {
                     return Err(MixVariantError::NotAValue { value: param.value });
                 }
-                fx.params.retain(|other| other.index != param.index);
-                fx.params.push(*param);
+                fx.params.insert(alloc::string::ToString::to_string(&param.index), param.value);
             }
-            fx.params.sort_by_key(|param| param.index);
         }
     }
     Ok(())
