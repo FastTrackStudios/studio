@@ -132,6 +132,22 @@ fn notes(engine: &Engine, role: &str) -> Vec<(f64, u8)> {
     out
 }
 
+/// The Count item's notes, `(seconds to the ms, velocity)`.
+fn velocities(engine: &Engine) -> Vec<(f64, u8)> {
+    let state = engine.project.state();
+    let track = state.tracks.all().iter().find(|t| t.name == "Count" && t.parent.is_some()).expect("the Count track").id;
+    let item = state.items.on(track).next().expect("its item");
+    let start = state.tempo.beats_at(Seconds(item.position)).0;
+    let mut out: Vec<(f64, u8)> = midi_item::MidiItem::of(item)
+        .unwrap()
+        .notes
+        .values()
+        .map(|n| ((state.tempo.seconds_at(time::Beats(start + n.start as f64 / 960.0)).0 * 1000.0).round() / 1000.0, n.velocity))
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
 #[test]
 fn the_chart_beside_a_song_lays_its_sections_and_the_guide_covers_them() {
     let dir = tempfile::tempdir().unwrap();
@@ -148,24 +164,39 @@ fn the_chart_beside_a_song_lays_its_sections_and_the_guide_covers_them() {
     assert_eq!(regions, [("VS", 0.0, 12.0), ("CH", 12.0, 16.0)], "the verse as long as its repeat plays");
     assert_eq!(state.chart.text.as_deref(), Some(REPEATS));
 
-    // The click: every beat (0.5 s) from 0 to the song's end at 16 s, the
-    // bar's first accented (60 a beat, 64 the bar's first).
+    // The guide as old Studio's song builder read the song: its end at
+    // `=END` (20 s), the 4 s after the chorus its ring-out (an `End`
+    // section, `builder.rs:900`).
+    //
+    // The click: every beat (0.5 s) to 20 s, the bar's first accented.
     let click = notes(&engine, "Click");
-    assert_eq!(click.len(), 32);
+    assert_eq!(click.len(), 40, "the click runs on to the end of the ring-out");
     assert!(click.iter().enumerate().all(|(k, (at, _))| (*at - k as f64 * 0.5).abs() < 1e-9));
     let accents: Vec<f64> = click.iter().filter(|(_, p)| *p == midi_conventions::click::ACCENT).map(|(at, _)| *at).collect();
-    assert_eq!(accents, [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0]);
+    assert_eq!(accents, [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0]);
 
     // The count: into the chorus over the bar before it (1 2 3 4 from
-    // 10 s), then out over the song's last two bars (1 _ 2 _ | 1 2 3 4
-    // from 12 s). Nothing into the verse: it starts at the song's start.
-    let count: Vec<(f64, u8)> = notes(&engine, "Count").into_iter().map(|(at, p)| (at, midi_conventions::count::number(p).unwrap())).collect();
-    assert_eq!(count, [(10.0, 1), (10.5, 2), (11.0, 3), (11.5, 4), (12.0, 1), (13.0, 2), (14.0, 1), (14.5, 2), (15.0, 3), (15.5, 4)]);
+    // 10 s), into the ring-out the same (from 14 s), then out over the
+    // song's last two bars (1 _ 2 _ | 1 2 3 4 from 16 s). Nothing into the
+    // verse (it starts the song), and nothing in 13 s: the count-out is
+    // the last two bars before `=END`, not before the chorus's end.
+    let counts = notes(&engine, "Count");
+    let count: Vec<(f64, u8)> = counts.iter().map(|(at, p)| (*at, midi_conventions::count::number(*p).unwrap())).collect();
+    assert_eq!(
+        count,
+        [(10.0, 1), (10.5, 2), (11.0, 3), (11.5, 4), (14.0, 1), (14.5, 2), (15.0, 3), (15.5, 4), (16.0, 1), (17.0, 2), (18.0, 1), (18.5, 2), (19.0, 3), (19.5, 4)]
+    );
+    assert!(count.iter().all(|(at, _)| !(13.0..14.0).contains(at)), "the 13 s case: nothing counted there");
 
     // The cues: the verse at the start, the chorus a bar before it, the
-    // ending two bars before the end.
+    // ending two bars before the end, on the ring-out's downbeat. The
+    // ring-out isn't announced a bar before it (old Studio's cue for it
+    // never became a note), so the count's 1 at 14 s is said, and the one
+    // at 16 s gives way to "Ending".
     let cues: Vec<(f64, u8)> = notes(&engine, "Guide");
-    assert_eq!(cues, [(0.0, midi_conventions::Cue::Verse.note()), (10.0, midi_conventions::Cue::Chorus.note()), (12.0, midi_conventions::Cue::Ending.note())]);
+    assert_eq!(cues, [(0.0, midi_conventions::Cue::Verse.note()), (10.0, midi_conventions::Cue::Chorus.note()), (16.0, midi_conventions::Cue::Ending.note())]);
+    let under: Vec<f64> = velocities(&engine).into_iter().filter(|(_, v)| *v == midi_conventions::count::UNDER_CUE_VELOCITY).map(|(at, _)| at).collect();
+    assert_eq!(under, [10.0, 16.0], "the counts a cue says");
 
     // The song is the chart's: to `=END`, 4 s after its last bar.
     let (_, frames) = engine.render_song_wav().unwrap();

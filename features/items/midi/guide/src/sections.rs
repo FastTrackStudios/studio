@@ -17,13 +17,34 @@ pub struct Section {
     pub kind: SectionType,
     /// Its number: `Verse 2` is 2, `IN B` is 2.
     pub number: Option<u32>,
+    /// Whether its cue is spoken: every section's is but the ring-out's
+    /// ([`Section::ring_out`]).
+    pub announced: bool,
 }
 
 impl Section {
     /// A section from a region's name.
     pub fn named(start: f64, end: f64, name: &str) -> Section {
         let (kind, number) = parse_name(name);
-        Section { start, end, kind, number }
+        Section { start, end, kind, number, announced: true }
+    }
+
+    /// The song's ring-out, from where its sections end to `=END`: old
+    /// Studio's song builder added it as an `End` section
+    /// (`engine-domain/src/song/builder.rs:900` `add_end_section` at
+    /// `6985ad98f`). It's counted into like any section, and not announced:
+    /// old Studio's cue for it never became a note (its section type was
+    /// read back from the name "End", which `SectionType::parse` doesn't
+    /// know, so `guide/engine/midi.rs:303` `cue_notes` dropped it); the
+    /// count-out's "Ending" two bars before the end says it.
+    pub fn ring_out(start: f64, end: f64) -> Section {
+        Section {
+            start,
+            end,
+            kind: SectionType::End,
+            number: None,
+            announced: false,
+        }
     }
 
     /// What's said for it, `Verse 1`, and what tells two sections apart: a
@@ -39,7 +60,7 @@ impl Section {
     /// Post- of anything but a chorus is announced as what it's before or
     /// after; a count-in, an opening, hits and a transition have none.
     pub fn cue(&self) -> Option<Cue> {
-        cue_of(&self.kind)
+        if self.announced { cue_of(&self.kind) } else { None }
     }
 }
 
@@ -164,6 +185,14 @@ fn marker_named<'a>(markers: &'a [Marker], names: &[&str]) -> Option<&'a Marker>
 /// of them are on, in order; from `SONGSTART` (or the first section) to
 /// `SONGEND` (or the last section's end); its count-in from a `COUNT-IN`
 /// marker. `None` with no sections.
+///
+/// An `=END` marker past that end makes the song run on to it, its
+/// ring-out ([`Section::ring_out`]) the last section, from where the
+/// sections end: as old Studio's song builder read a song (its end
+/// `=END`, `builder.rs:781`; the `End` section from the last section's
+/// end, when `=END` is more than 10 ms past `SONGEND`, `:900`). So the
+/// click runs on to `=END`, the ring-out is counted into, and the song is
+/// counted out over its last two bars before `=END`.
 pub fn song_of(regions: &[Region], markers: &[Marker]) -> Option<Song> {
     let mut lanes: std::collections::BTreeMap<Option<u32>, usize> = std::collections::BTreeMap::new();
     for region in regions.iter().filter(|r| !r.name.trim().is_empty()) {
@@ -181,6 +210,11 @@ pub fn song_of(regions: &[Region], markers: &[Marker]) -> Option<Song> {
     let start = marker_named(markers, &["SONGSTART", "=SONGSTART"]).map_or(first, |m| m.at);
     let end = marker_named(markers, &["SONGEND", "=SONGEND"]).map_or(last, |m| m.at);
     let count_in = marker_named(markers, &["COUNT-IN", "COUNT IN", "COUNTIN", "=COUNT-IN"]).map(|m| m.at);
+    let mut end = end;
+    if let Some(ring_out) = marker_named(markers, &["=END"]).map(|m| m.at).filter(|at| *at > end + 0.01) {
+        sections.push(Section::ring_out(last, ring_out));
+        end = ring_out;
+    }
     Some(Song { sections, start, end, count_in })
 }
 
@@ -221,5 +255,22 @@ mod tests {
         let markers = [Marker::new(marker::MarkId(9), 11.0, "SONGEND")];
         assert_eq!(song_of(&regions, &markers).unwrap().end, 11.0);
         assert_eq!(song_of(&[], &markers), None);
+    }
+
+    #[test]
+    fn an_end_marker_past_the_song_s_end_is_its_ring_out() {
+        // chart-repeats as laid: VS 0-12, CH 12-16, SONGEND 16, =END 20.
+        let regions = [Region::new(marker::MarkId(1), 0.0, 12.0, "VS"), Region::new(marker::MarkId(2), 12.0, 16.0, "CH")];
+        let at = |id, t, name: &str| Marker::new(marker::MarkId(id), t, name);
+        let song = song_of(&regions, &[at(8, 16.0, "SONGEND"), at(9, 20.0, "=END")]).unwrap();
+        assert_eq!(song.end, 20.0, "the song runs on to =END");
+        let last = song.sections.last().unwrap();
+        assert_eq!((last.start, last.end, &last.kind, last.cue()), (16.0, 20.0, &SectionType::End, None), "counted into, never announced");
+        assert_eq!(song.sections.len(), 3);
+        // At SONGEND (or within 10 ms of it), or with none: no ring-out.
+        assert_eq!(song_of(&regions, &[at(8, 16.0, "SONGEND"), at(9, 16.005, "=END")]).unwrap().end, 16.0);
+        assert_eq!(song_of(&regions, &[]).unwrap().sections.len(), 2);
+        // A region someone named End is announced as ever.
+        assert_eq!(Section::named(0.0, 1.0, "End").cue(), cue_of(&SectionType::End));
     }
 }
