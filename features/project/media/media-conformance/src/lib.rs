@@ -111,6 +111,23 @@ pub fn a_wav_at_another_rate_is_held_at_the_engine_rate<S: MediaStore>(new: impl
     assert!(worst < 1e-3, "the same tone, within {worst}");
 }
 
+/// A file of any length resamples, not only whole chunks: 20,000 frames at
+/// 44.1 kHz is 21,769 at 48 kHz (rounded), the same tone. (The store's
+/// resampler once refused a file whose last chunk ran out, leaving it silent.)
+pub fn a_wav_of_any_length_at_another_rate_loads<S: MediaStore>(new: impl Fn(u32) -> S) {
+    let (folder, store) = (Folder::new(), new(48_000));
+    let id = MediaId(folder.path("short44.wav"));
+    let tone = |n: usize, rate: f32| 0.5 * (TAU * 1_000.0 * n as f32 / rate).sin();
+    write(&id.0, 44_100, 32, true, &[(0..20_000).map(|n| tone(n, 44_100.0)).collect()]);
+    let info = store.load(id.clone()).expect("it loads");
+    assert_eq!(info.frames, 21_769, "20,000 × 48,000 / 44,100, rounded");
+    let audio = store.audio(id).unwrap();
+    let worst = (1_000..20_000)
+        .map(|n| (audio.channel(0)[n] - tone(n, 48_000.0)).abs())
+        .fold(0.0, f32::max);
+    assert!(worst < 1e-3, "the same tone, within {worst}");
+}
+
 /// Loading again is free and gives the same media; nothing is there before it's loaded.
 pub fn loading_again_gives_the_same_media<S: MediaStore>(new: impl Fn(u32) -> S) {
     let (folder, store) = (Folder::new(), new(48_000));
@@ -161,6 +178,11 @@ macro_rules! suite {
             #[test]
             fn a_float_wav_at_the_engine_rate_loads_sample_for_sample() {
                 $crate::a_float_wav_at_the_engine_rate_loads_sample_for_sample($new);
+            }
+
+            #[test]
+            fn a_wav_of_any_length_at_another_rate_loads() {
+                $crate::a_wav_of_any_length_at_another_rate_loads($new);
             }
 
             #[test]

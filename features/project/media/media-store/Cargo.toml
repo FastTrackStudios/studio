@@ -18,3 +18,4 @@ rubato.workspace = true
 [dev-dependencies]
 # The media store's promises (tests/conformance.rs).
 media-conformance.workspace = true
+tempfile = "3.8"

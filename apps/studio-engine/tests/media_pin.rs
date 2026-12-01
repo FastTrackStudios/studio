@@ -97,4 +97,4 @@ fn a_wav_project_with_a_resampled_file_renders_as_it_did() {
 /// Recorded at `e084e92a9` (airlock, aarch64), before the media reading path changed.
 const PINNED: u64 = 9_680_456_686_347_638_162;
 /// Recorded after the resampler's fix (a resampled WAV was silent before it).
-const PINNED_RESAMPLED: u64 = 0;
+const PINNED_RESAMPLED: u64 = 17_462_349_481_623_526_880;

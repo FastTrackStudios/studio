@@ -9474,6 +9474,7 @@ dependencies = [
  "media",
  "media-conformance",
  "rubato",
+ "tempfile",
  "time 0.1.0",
 ]
 

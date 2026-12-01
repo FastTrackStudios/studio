@@ -118,8 +118,12 @@ fn resample(channels: Vec<Vec<f32>>, from: u32, to: u32) -> Result<Vec<Vec<f32>>
             .collect();
         let produced = if at + need <= frames_in {
             resampler.process(&chunk, None)
-        } else {
+        } else if at < frames_in {
             resampler.process_partial(Some(&chunk), None)
+        } else {
+            // Nothing left to give: flush what it holds (an empty chunk
+            // is refused, and the whole load with it).
+            resampler.process_partial::<&[f32]>(None, None)
         }
         .map_err(|why| why.to_string())?;
         at += need;
