@@ -1,0 +1,260 @@
+//! A pack's pages, drawn: what the views host instead of drawing in code.
+//!
+//! The views draw every row, item, band and control by asking for a page
+//! of the spec ([`crate::spec::PARTS`]) by name, handing it the fields the
+//! spec lists for it ([`Values`]) and the size it is laid out at, and
+//! putting what comes back ([`Drawn`]) in the window: the picture (SVG),
+//! where each named hit area (`@mute`) is, and where each slot (`%peaks`)
+//! is. The same mechanism as old Studio's arrangement (`skin::row_fields`,
+//! `Theme::record_with`, `Theme::hit`, `6985ad98f`
+//! `views/arrangement/view/src/arrangement.rs`), on Frame's theme runtime.
+//!
+//! **The base layer.** A pack's pages are compiled over FTS's
+//! (`fts-theme`): a page, a component or a token the pack doesn't define is
+//! FTS's, by name, never code. So any pack draws everything, and a pack
+//! is only the pages it changes.
+//!
+//! **Slots.** Content only the engine has (an audio item's peaks, a MIDI
+//! item's notes, a lighting item's swatches, a meter's level) is a node
+//! named `%name`: the page lays it out and says its colour by filling it
+//! (see [`svg`]); the view draws its content there.
+
+use std::fmt;
+use std::sync::{Arc, LazyLock};
+
+use frame::theme::runtime::{Fields, Rgba, Schema, Theme, Value};
+use kurbo::{Affine, Rect};
+
+use crate::look::Color;
+use crate::spec;
+
+mod svg;
+
+pub use svg::escape;
+
+/// The schema every page compiles against.
+// layout:allow(static) the spec's schema, built once: every page instance a view draws looks its fields up in it
+static SCHEMA: LazyLock<Schema> = LazyLock::new(spec::schema);
+
+/// FTS's pages, compiled once.
+// layout:allow(static) the built-in pack's pages, compiled once: every look without a pack of its own, and every pack's base layer, draws from them
+static FTS: LazyLock<Pages> = LazyLock::new(|| {
+    Pages::compile(&[], None).unwrap_or_else(|why| panic!("the built-in FTS pages compile (its test holds it): {why}"))
+});
+
+/// A look's pages: one compiled theme, or (a pack that doesn't compile
+/// over FTS's) the pack's and FTS's, asked in that order.
+#[derive(Clone)]
+pub struct Pages {
+    themes: Vec<Arc<Theme>>,
+    /// Why the pack's pages didn't layer over FTS's, when they didn't.
+    pub layering: Option<String>,
+}
+
+impl PartialEq for Pages {
+    /// The same compiled pages: a look switched to another is a new value.
+    fn eq(&self, other: &Self) -> bool {
+        self.themes.len() == other.themes.len() && self.themes.iter().zip(&other.themes).all(|(a, b)| Arc::ptr_eq(a, b))
+    }
+}
+
+impl fmt::Debug for Pages {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pages").field("roles", &self.roles()).field("layering", &self.layering).finish()
+    }
+}
+
+impl Pages {
+    /// FTS's pages: the default look's, and every pack's base.
+    #[must_use]
+    pub fn fts() -> Pages {
+        FTS.clone()
+    }
+
+    /// The pages of a pack's files (`(label, markup)`, its layers in
+    /// order) over FTS's, in `mode`.
+    ///
+    /// # Errors
+    /// The pack's own files don't compile.
+    pub fn compile(files: &[(&str, &str)], mode: Option<&str>) -> Result<Pages, String> {
+        let mut layered: Vec<(&str, &str)> = fts_theme::FILES.to_vec();
+        layered.extend_from_slice(files);
+        let joined = |errors: Vec<frame::theme::runtime::Diagnostic>| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
+        match Theme::from_sources(&layered, SCHEMA.clone(), mode) {
+            Ok(theme) => Ok(Pages { themes: vec![Arc::new(theme)], layering: None }),
+            Err(over) if !files.is_empty() => {
+                // The pack's pages alone, then FTS's for what it lacks.
+                let own = Theme::from_sources(files, SCHEMA.clone(), mode).map_err(joined)?;
+                Ok(Pages { themes: vec![Arc::new(own), FTS.themes[0].clone()], layering: Some(joined(over)) })
+            }
+            Err(errors) => Err(joined(errors)),
+        }
+    }
+
+    /// Every page it draws, by name.
+    #[must_use]
+    pub fn roles(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.themes.iter().flat_map(|t| t.roles().map(str::to_owned).collect::<Vec<_>>()).collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Whether it draws page `role`.
+    #[must_use]
+    pub fn has(&self, role: &str) -> bool {
+        self.themes.iter().any(|t| t.has_role(role))
+    }
+
+    /// The compiled theme that draws `role`.
+    #[must_use]
+    pub fn theme_of(&self, role: &str) -> Option<&Theme> {
+        self.themes.iter().find(|t| t.has_role(role)).map(AsRef::as_ref)
+    }
+
+    /// Page `role` at `size` with `values`: its picture, its hit areas and
+    /// its slots. `key` starts every id the picture defines (unique in the
+    /// window: an item's guid). `fill` is asked for each slot shown, by its
+    /// name (without the `%`) and box, and returns SVG drawn in
+    /// `currentColor` (empty: nothing there). `ink` is a slot's colour
+    /// when its node has no fill. `None`: no such page.
+    pub fn draw(&self, role: &str, size: (f64, f64), values: &Values, key: &str, ink: Color, fill: &mut dyn FnMut(&str, Rect) -> String) -> Option<Drawn> {
+        let theme = self.theme_of(role)?;
+        let mut canvas = svg::Svg::new(key);
+        theme.record_with(role, size, values, &mut canvas, Affine::IDENTITY, &mut |canvas, name, at| {
+            let content = fill(name.trim_start_matches('%'), at);
+            canvas.slot(at, &content);
+        });
+        theme.live(role, size, values, &mut canvas, Affine::IDENTITY);
+        let targets = theme
+            .targets(role, size, values)
+            .into_iter()
+            .filter_map(|name| {
+                let at = theme.target_rect(role, size, values, &name)?;
+                Some((name.trim_start_matches('@').to_owned(), at))
+            })
+            .collect();
+        let slots = theme.slots(role, size, values).into_iter().map(|(name, at)| (name.trim_start_matches('%').to_owned(), at)).collect();
+        Some(Drawn { svg: canvas.finish(size.0, size.1, &ink.css()), targets, slots })
+    }
+
+    /// The hit area under `point` (instance space), by name without its `@`.
+    #[must_use]
+    pub fn hit(&self, role: &str, size: (f64, f64), values: &Values, point: kurbo::Point) -> Option<String> {
+        self.theme_of(role)?.hit(role, size, values, point).map(|name| name.trim_start_matches('@').to_owned())
+    }
+}
+
+/// One page instance, drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawn {
+    /// The picture: one `<svg>` the instance's size.
+    pub svg: String,
+    /// Each hit area shown, topmost first: its name (no `@`) and box.
+    pub targets: Vec<(String, Rect)>,
+    /// Each slot shown, in paint order: its name (no `%`) and box.
+    pub slots: Vec<(String, Rect)>,
+}
+
+impl Drawn {
+    /// Hit area `name`'s box, when it's shown.
+    #[must_use]
+    pub fn target(&self, name: &str) -> Option<Rect> {
+        self.targets.iter().find(|(n, _)| n == name).map(|(_, at)| *at)
+    }
+}
+
+/// One instance's fields, in the spec's slot order: what its page binds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Values(Vec<Value>);
+
+impl Default for Values {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Fields for Values {
+    fn field(&self, slot: u32) -> Value {
+        self.0.field(slot)
+    }
+}
+
+impl Values {
+    /// Every field missing.
+    #[must_use]
+    pub fn new() -> Self {
+        Values(vec![Value::Missing; SCHEMA.names().count()])
+    }
+
+    /// Field `name` set to `value`.
+    ///
+    /// # Panics
+    /// `name` is not a field of the spec: a view hands only the spec's
+    /// fields, and its test lists them against it.
+    #[must_use]
+    pub fn set(mut self, name: &str, value: Value) -> Self {
+        let slot = SCHEMA.slot(name).and_then(|s| usize::try_from(s).ok()).unwrap_or_else(|| panic!("`{name}` is a field of the spec"));
+        if let Some(at) = self.0.get_mut(slot) {
+            *at = value;
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn num(self, name: &str, value: f64) -> Self {
+        self.set(name, Value::Num(value))
+    }
+
+    #[must_use]
+    pub fn flag(self, name: &str, value: bool) -> Self {
+        self.set(name, Value::Bool(value))
+    }
+
+    #[must_use]
+    pub fn text(self, name: &str, value: &str) -> Self {
+        self.set(name, Value::text(value))
+    }
+
+    #[must_use]
+    pub fn color(self, name: &str, value: Color) -> Self {
+        self.set(name, Value::Color(Rgba::from_rgba8(value.r, value.g, value.b, value.a)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pack_that_lacks_a_page_draws_ftss() {
+        let pack = r##"<Document><Page name="zz.test"><Frame name="Row" w=10 h=10><Rectangle name="Ground" w=10 h=10 fill="#ff00ff" /></Frame></Page></Document>"##;
+        let pages = Pages::compile(&[("mine.frame", pack)], None).expect("compiles over FTS");
+        assert!(pages.has("tcp.row"), "FTS's track panel row");
+        let drawn = pages.draw("zz.test", (10.0, 10.0), &Values::new(), "k", Color::rgb(0, 0, 0), &mut |_, _| String::new()).expect("its own page");
+        assert!(drawn.svg.contains("rgb(255,0,255)"), "{}", drawn.svg);
+    }
+
+    #[test]
+    fn a_page_says_where_its_hit_areas_and_slots_are() {
+        let pack = r##"<Document><Page name="zz.test"><Frame name="Row" w=40 h=10 bind:w="w"><Frame name="%peaks" x=2 y=2 w=6 h=6 /><Frame name="@mute" x=30 y=0 w=10 h=10 bind:x="w - 10" /></Frame></Page></Document>"##;
+        let pages = Pages::compile(&[("mine.frame", pack)], None).expect("compiles");
+        let mut asked = Vec::new();
+        let drawn = pages
+            .draw("zz.test", (80.0, 10.0), &Values::new(), "k", Color::rgb(1, 2, 3), &mut |name, at| {
+                asked.push((name.to_owned(), at));
+                "<rect width=\"1\" height=\"1\" fill=\"currentColor\"/>".to_owned()
+            })
+            .expect("drawn");
+        assert_eq!(drawn.target("mute"), Some(Rect::new(70.0, 0.0, 80.0, 10.0)), "laid out at the size asked");
+        assert_eq!(asked, [("peaks".to_owned(), Rect::new(2.0, 2.0, 8.0, 8.0))]);
+        assert!(drawn.svg.contains("color=\"#010203\""), "no fill of its own: the default ink: {}", drawn.svg);
+        assert_eq!(pages.hit("zz.test", (80.0, 10.0), &Values::new(), kurbo::Point::new(75.0, 5.0)).as_deref(), Some("mute"));
+    }
+
+    #[test]
+    #[should_panic(expected = "is a field of the spec")]
+    fn a_field_the_spec_lacks_is_a_bug() {
+        let _ = Values::new().num("no.such.field", 1.0);
+    }
+}
