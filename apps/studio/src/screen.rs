@@ -192,9 +192,13 @@ impl Screen {
         }
     }
 
-    /// The engine's peak store, when the engine is in this process.
-    fn peak_store(&self) -> Option<media::PeakStoreRef> {
-        self.platform.hub.as_ref().map(|hub| hub.borrow().engine().peaks.clone())
+    /// The engine's peak store and media store, when the engine is in
+    /// this process.
+    fn peak_store(&self) -> Option<(media::PeakStoreRef, media::MediaStoreRef)> {
+        self.platform.hub.as_ref().map(|hub| {
+            let hub = hub.borrow();
+            (hub.engine().peaks.clone(), hub.engine().media.clone())
+        })
     }
 
     /// The window's dock is built: panels stay where their screenset puts
@@ -897,7 +901,13 @@ fn ArrangementPanel() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.arrangement);
     // Waveforms from the engine's peaks, when it's in this process.
-    let waves = use_hook(|| screen.peak_store().map(|store| timeline_view::Waves { store, version: screen.peaks.into() }));
+    let waves = use_hook(|| {
+        screen.peak_store().map(|(store, media)| timeline_view::Waves {
+            store,
+            version: screen.peaks.into(),
+            media: Some(media),
+        })
+    });
     if let Some(waves) = waves {
         use_context_provider(|| waves);
     }

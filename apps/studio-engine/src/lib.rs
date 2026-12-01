@@ -2829,7 +2829,7 @@ fn document_actions(state: &ProjectState, action: &EngineAction) -> Result<Vec<P
         // An item linked to another (a picture and its sound) takes it along.
         EngineAction::Project(ProjectAction::Item(action)) => keep_linked(&state.items, action).into_iter().map(Into::into).collect(),
         EngineAction::Project(action) => vec![action.clone()],
-        EngineAction::AudioItem(action) => vec![action.to_item_action(&state.items)?.into()],
+        EngineAction::AudioItem(action) => action.to_item_actions(&state.items)?.into_iter().map(ProjectAction::from).collect(),
         // A MIDI edit is the item actions its contract says, against the
         // items and the tempo map as they are.
         EngineAction::MidiItem(action) => action.to_item_actions(&state.items, &state.tempo)?.into_iter().map(ProjectAction::from).collect(),
