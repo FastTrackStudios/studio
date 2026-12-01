@@ -557,6 +557,13 @@ impl ProjectFiles for SessionHistory {
                         .collect(),
                 })
             }
+            // Reading old Studio's song is an importer's (`old-session`),
+            // which the assembly holds and runs in this action's place.
+            ProjectFileAction::ImportOldSession { .. } => {
+                return Err(ProjectFileError::NotYet {
+                    why: "importing an old song is the engine's: run it there".into(),
+                });
+            }
         };
         self.inner().kept.files = next;
         Ok(done)

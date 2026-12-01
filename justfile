@@ -46,6 +46,17 @@ reference:
 charts:
     cargo test -p chart-apply --test charts -- --ignored --nocapture
 
+# Write old-session's fixtures again with old Studio's own writers, from `old`, a checkout of old Studio at
+# 6985ad98f (only read: the writer builds in its own folder). Remove the fixture folders first; it won't overwrite.
+old-session-fixtures old out="features/project/import/old-session/fixtures":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    writer=features/project/import/old-session/fixtures/writer
+    case "$(git -C '{{old}}' rev-parse HEAD)" in 6985ad98f*) ;; *) echo "{{old}} isn't old Studio at 6985ad98f" >&2; exit 1 ;; esac
+    sed 's#@OLD_STUDIO@#{{old}}#g' "$writer/Cargo.toml.in" > "$writer/Cargo.toml"
+    cp '{{old}}/Cargo.lock' "$writer/Cargo.lock"
+    cargo run --manifest-path "$writer/Cargo.toml" -- '{{out}}'
+
 # The app on a session folder (made if it isn't there) or a .rpp, in a window.
 # `--people 2` opens a second person's window. Built first, then run with the
 # libraries the window loads (devenv.nix), so cargo never sees them
