@@ -164,6 +164,7 @@ pub fn target(address: &parameters::Address) -> String {
         Target::ItemPan(item) => format!("@item-pan({})", item.0),
         Target::ItemMute(item) => format!("@item-mute({})", item.0),
         Target::ItemPitch(item) => format!("@item-pitch({})", item.0),
+        Target::TakeVolume { item, lane } => format!("@take-volume({} {})", item.0, lane.0),
         Target::MasterVolume => "@master-volume".into(),
         Target::MasterPan => "@master-pan".into(),
         Target::Parameter { slot, index } => format!("@parameter({} {index})", slot.0),

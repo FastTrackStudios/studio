@@ -104,6 +104,18 @@ pub fn file_name(request: &ExportRequest, song: &str, opened_from: Option<&str>)
     Ok(file)
 }
 
+/// Write the song as another program's project. As JSON
+/// `{"action": "export_project", "format": "rpp", "name": "Song (Studio)"}`.
+/// Old `MIX_EXPORT`. Touches neither the song nor playback.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ExportAction {
+    ExportProject {
+        #[serde(flatten)]
+        request: ExportRequest,
+    },
+}
+
 /// The JSON Schema of [`ExportRequest`].
 pub fn request_schema() -> schemars::Schema {
     schemars::schema_for!(ExportRequest)
@@ -112,6 +124,14 @@ pub fn request_schema() -> schemars::Schema {
 #[cfg(test)]
 mod tests {
     use alloc::string::ToString;
+
+    #[test]
+    fn an_export_is_asked_by_name() {
+        let asked: super::ExportAction = serde_json::from_str(r#"{"action": "export_project", "name": "Mix"}"#).unwrap();
+        let super::ExportAction::ExportProject { request } = asked;
+        assert_eq!(request.name.as_deref(), Some("Mix"));
+        assert_eq!(request.format, super::ExportFormat::default());
+    }
 
     use super::*;
 

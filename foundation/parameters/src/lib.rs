@@ -96,6 +96,8 @@ pub enum Holder {
     Master,
     /// An effect in a chain, built in or hosted.
     Slot(u64),
+    /// One take of an item: the item, and the lane of its comping the take is.
+    Take { item: u64, lane: u64 },
 }
 
 /// Which parameter, anywhere in a project.

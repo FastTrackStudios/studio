@@ -276,6 +276,7 @@ pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
         Target::ItemPan(_) => "Item Pan".to_owned(),
         Target::ItemMute(_) => "Item Mute".to_owned(),
         Target::ItemPitch(_) => "Item Pitch".to_owned(),
+        Target::TakeVolume { .. } => "Take Volume".to_owned(),
         Target::Parameter { slot, index } => match project.fx.slot(*slot) {
             Some((_, slot)) => format!("{} / {}", slot.name, index + 1),
             None => format!("Parameter {}", index + 1),
@@ -290,7 +291,12 @@ pub fn envelope_name(project: &ProjectState, address: &Address) -> String {
 pub fn lane_value(address: &Address, value: f64) -> f64 {
     let Some(target) = Target::from_address(address) else { return value.clamp(0.0, 1.0) };
     match &target {
-        Target::Volume(_) | Target::VolumePreFx(_) | Target::SendVolume(_) | Target::ItemVolume(_) | Target::MasterVolume => {
+        Target::Volume(_)
+        | Target::VolumePreFx(_)
+        | Target::SendVolume(_)
+        | Target::ItemVolume(_)
+        | Target::TakeVolume { .. }
+        | Target::MasterVolume => {
             mixer_view_model::fader::position(value)
         }
         Target::Other { .. } => value.clamp(0.0, 1.0),
