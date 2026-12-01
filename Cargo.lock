@@ -12929,7 +12929,7 @@ version = "0.1.0"
 dependencies = [
  "audio",
  "dmx",
- "fx-chain",
+ "effect-chains",
  "graph",
  "item",
  "midi",
@@ -12939,6 +12939,8 @@ dependencies = [
  "processor",
  "project",
  "routing",
+ "serde_json",
+ "signal",
  "track",
  "transport",
  "video",

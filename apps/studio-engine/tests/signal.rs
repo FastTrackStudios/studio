@@ -124,3 +124,85 @@ fn a_chain_that_isnt_one_is_unavailable_and_passes_the_sound_through() {
     assert_eq!(render(&broken), render(&engine(Vec::new())));
 }
 
+
+/// The project's own chains (`effects`), set whole: what the engine hears
+/// is the chain, not the slot view of it.
+mod project_chains {
+    use super::*;
+    use effect_chains::{EffectsAction, Owner};
+    use signal::ChainAction;
+
+    fn with_chain(owner: Owner, chain: Preset) -> Engine {
+        let engine = engine(Vec::new());
+        engine
+            .project
+            .execute(ProjectAction::Effects(EffectsAction {
+                owner,
+                action: ChainAction::ReplaceChain { chain },
+            }))
+            .unwrap();
+        engine
+    }
+
+    fn layers(lanes: Vec<(&str, Vec<BlockSpec>)>) -> Preset {
+        Preset {
+            name: "chain".into(),
+            inputs: 2,
+            outputs: 2,
+            lanes: lanes
+                .into_iter()
+                .map(|(name, blocks)| LaneSpec {
+                    name: name.into(),
+                    input: vec![0, 1],
+                    output: 0,
+                    blocks,
+                    ..LaneSpec::default()
+                })
+                .collect(),
+            macros: Vec::new(),
+            bypass: false,
+        }
+    }
+
+    fn numbered(mut block: BlockSpec, id: u64) -> BlockSpec {
+        block.id = id.to_string();
+        block
+    }
+
+    #[test]
+    fn a_flat_chain_of_signal_blocks_with_named_values_is_heard_as_the_same_blocks_in_slots() {
+        // The synth (block 1) then eq (2) and comp (3), named values: what a
+        // slot can't hold, so the slot view leaves the whole chain out.
+        let synth = signal::Block::new("1", signal::BlockKind::Signal("synth".into()));
+        let chain = Preset { name: "Track 1".into(), ..layers(vec![("Main", vec![synth, numbered(eq(), 2), numbered(comp(), 3)])]) };
+        let heard = render(&with_chain(Owner::Track(TrackId(1)), chain));
+        let slots = render(&engine(vec![signal_slot(2, vec![eq()]), signal_slot(3, vec![comp()])]));
+        assert!(heard.iter().any(|sample| sample.abs() > 1e-3), "it sounds");
+        if let Some(k) = heard.iter().zip(&slots).position(|(a, b)| a.to_bits() != b.to_bits()) {
+            panic!("first difference at sample {k}: {} against {}", heard[k], slots[k]);
+        }
+    }
+
+    #[test]
+    fn a_chain_of_two_layers_on_the_master_is_heard_as_that_chain_in_one_slot() {
+        let chain = layers(vec![("Main", vec![numbered(eq(), 2)]), ("Squeezed", vec![numbered(comp(), 3)])]);
+        let heard = render(&with_chain(Owner::Master, chain.clone()));
+        let in_a_slot = engine(Vec::new());
+        in_a_slot
+            .project
+            .execute(ProjectAction::Fx(FxAction::AddEffect {
+                chain: Chain::Master,
+                slot: Slot {
+                    state: Some(serde_json::to_string(&chain).unwrap()),
+                    ..Slot::new(SlotId(9), EffectId::new("fts:signal"), "Chain")
+                },
+                at: None,
+            }))
+            .unwrap();
+        let in_a_slot = render(&in_a_slot);
+        assert_ne!(heard, render(&engine(Vec::new())), "the chain is heard");
+        if let Some(k) = heard.iter().zip(&in_a_slot).position(|(a, b)| a.to_bits() != b.to_bits()) {
+            panic!("first difference at sample {k}: {} against {}", heard[k], in_a_slot[k]);
+        }
+    }
+}

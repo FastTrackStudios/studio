@@ -16,7 +16,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use fx_chain::Chain;
+use effect_chains::{EffectsAction, Owner as Chain};
 use mixer::{MasterWord, MixerAction, StripId};
 use project::{Project, ProjectAction, ProjectRef, ProjectState};
 use render::{Hears, Mixdown, Mixing, SongNow, Tap};
@@ -67,10 +67,23 @@ fn plain_fader(strip: StripId, actions: &mut Vec<ProjectAction>) {
     actions.push(ProjectAction::Mixer(MixerAction::SetPan { id: strip, pan: 0.0 }));
 }
 
-/// The effects of `chain` from place `from` (0: all) taken out.
+/// The effects of `chain` from place `from` (0: all) taken out: a plain
+/// chain's blocks from that place, or a chain run whole (one place) when
+/// it's all of them.
 fn effects_out(state: &ProjectState, chain: Chain, from: usize, actions: &mut Vec<ProjectAction>) {
-    for slot in state.fx.slots(chain).iter().skip(from) {
-        actions.push(ProjectAction::Fx(fx_chain::FxAction::RemoveEffect { id: slot.id }));
+    let Some(of) = state.effects.chain(chain) else { return };
+    let action = |action| ProjectAction::Effects(EffectsAction { owner: chain, action });
+    match project_graph::effects::plain(of) {
+        Some(layer) => actions.extend(layer.blocks.iter().skip(from).map(|block| {
+            action(signal::ChainAction::RemoveBlock {
+                layer: layer.name.clone(),
+                block: block.id.clone(),
+            })
+        })),
+        None if from == 0 => actions.push(action(signal::ChainAction::ReplaceChain {
+            chain: effect_chains::new_chain(chain),
+        })),
+        None => {}
     }
 }
 

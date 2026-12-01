@@ -1,6 +1,8 @@
-//! Which processor a slot's effect is: the assembly's registry. An effect id
-//! (`fx_chain::EffectId`) is a `plugin_host::PluginId`: `fts:` ids are
-//! Studio's own, made here; every other format goes to the plug-in host,
+//! Which processor an effect node runs: the assembly's registry. An
+//! effect node is a block of a project chain, or a whole chain as a
+//! `fts:signal` block (`project_graph::effects`); its processor
+//! (`signal::BlockKind::processor`) is a `plugin_host::PluginId`: `fts:`
+//! ids are Studio's own, made here; every other format goes to the plug-in host,
 //! which describes it, makes an instance, and (its implementation, not its
 //! service) gives the instance's sound. Whatever can't be made is put in the
 //! graph as [`effect_slot::Unavailable`], its sound passing through, and
@@ -40,7 +42,9 @@
 use std::{path::Path, sync::Arc};
 
 use effect_slot::Unavailable;
-use fx_chain::{ParamValue, Slot};
+use std::collections::BTreeMap;
+
+use signal::Block;
 use parameters::{Normalized, ParameterId};
 use plugin_host::{Format, InstanceAction, InstanceId, PluginError, PluginHost, PluginHostRef, PluginId};
 use processor::Processor;
@@ -122,7 +126,11 @@ pub enum EffectStatus {
 /// What follows a slot's values into its effect: sets them all, and says
 /// the latency the effect wants after them when that can change (a
 /// lookahead): the engine has the graph compensate it.
-pub type Parameters = Box<dyn Fn(&[ParamValue]) -> Option<u32> + Send + Sync>;
+pub type Parameters = Box<dyn Fn(&Values) -> Option<u32> + Send + Sync>;
+
+/// A block's values by key (`signal::Block::params`): the numbered ones
+/// are what an engine or a hosted plug-in takes, by place (normalized).
+pub type Values = BTreeMap<String, f64>;
 
 /// Frees, on the control side, what the effect's audio side has finished
 /// with (replaced chains, ended voices). The engine calls it on its report
@@ -163,31 +171,34 @@ const FOLLOW_THE_TRANSPORT: &[&str] = &["reverb", "delay", "modulation"];
 /// track's MIDI (and so sent on by the track's MIDI sends).
 pub const PUT_OUT_MIDI: &[&str] = &["drum-trigger"];
 
-/// Whether `slot`'s effect puts out MIDI, without making it.
-pub fn midi_out(slot: &Slot) -> bool {
-    PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && PUT_OUT_MIDI.contains(&id.id.as_str()))
+/// Whether `block`'s effect puts out MIDI, without making it.
+pub fn midi_out(block: &Block) -> bool {
+    let id = block.kind.processor();
+    id.format == Format::BuiltIn && PUT_OUT_MIDI.contains(&id.id.as_str())
 }
 
 /// The built-ins with a `key` input (a sidechain): a send into their
 /// track's channels 3 and up goes there.
 pub const TAKE_A_KEY: &[&str] = &["gate"];
 
-/// Whether `slot`'s effect has a `key` input, without making it.
-pub fn key_in(slot: &Slot) -> bool {
-    PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && TAKE_A_KEY.contains(&id.id.as_str()))
+/// Whether `block`'s effect has a `key` input, without making it.
+pub fn key_in(block: &Block) -> bool {
+    let id = block.kind.processor();
+    id.format == Format::BuiltIn && TAKE_A_KEY.contains(&id.id.as_str())
 }
 
-/// Whether `slot`'s effect follows the transport, without making it.
+/// Whether `block`'s effect follows the transport, without making it.
 #[cfg(test)]
-fn timeline(slot: &Slot) -> bool {
-    PluginId::parse(&slot.effect.0).is_ok_and(|id| id.format == Format::BuiltIn && FOLLOW_THE_TRANSPORT.contains(&id.id.as_str()))
+fn timeline(block: &Block) -> bool {
+    let id = block.kind.processor();
+    id.format == Format::BuiltIn && FOLLOW_THE_TRANSPORT.contains(&id.id.as_str())
 }
 
 /// A built-in's parameters, its contract's list: a parameter's place is its
-/// number on the slot. `None` for a signal chain (numbered as the Signal
+/// number on the block. `None` for a signal chain (numbered as the Signal
 /// plug-in exposes itself) or anything not built in.
-pub fn parameters_of(slot: &Slot) -> Option<Vec<parameters::Parameter>> {
-    let id = PluginId::parse(&slot.effect.0).ok().filter(|id| id.format == Format::BuiltIn)?;
+pub fn parameters_of(block: &Block) -> Option<Vec<parameters::Parameter>> {
+    let id = Some(block.kind.processor()).filter(|id| id.format == Format::BuiltIn)?;
     Some(match id.id.as_str() {
         "reverb" => reverb::parameters(),
         "delay" => delay::parameters(),
@@ -210,10 +221,10 @@ pub fn parameters_of(slot: &Slot) -> Option<Vec<parameters::Parameter>> {
     })
 }
 
-/// What `slot`'s effect takes in, without making it: `Takes::Audio` for one
-/// that can't be made (its node passes sound through).
-pub fn takes(slot: &Slot, hosting: Option<&Hosting>) -> Takes {
-    let Ok(id) = PluginId::parse(&slot.effect.0) else { return Takes::Audio };
+/// What `block`'s effect takes in, without making it: `Takes::Audio` for
+/// one that can't be made (its node passes sound through).
+pub fn takes(block: &Block, hosting: Option<&Hosting>) -> Takes {
+    let id = block.kind.processor();
     if id.format == Format::BuiltIn {
         match id.id.as_str() {
             "synth" | "sampler" | "guide" => return Takes::Midi,
@@ -232,11 +243,11 @@ pub fn takes(slot: &Slot, hosting: Option<&Hosting>) -> Takes {
     }
 }
 
-/// Make `slot`'s effect, or say why not.
-pub fn make(slot: &Slot, hosting: Option<&Hosting>, making: Making) -> Result<Made, Unmade> {
-    let id = PluginId::parse(&slot.effect.0).map_err(|error| Unmade::NotAnEffectId { error })?;
+/// Make `block`'s effect, or say why not.
+pub fn make(block: &Block, hosting: Option<&Hosting>, making: Making) -> Result<Made, Unmade> {
+    let id = block.kind.processor();
     if id.format == Format::BuiltIn {
-        match (built_in(&id.id, slot, making), hosting) {
+        match (built_in(&id.id, block, making), hosting) {
             // A built-in this registry doesn't make may be the host's.
             (Err(Unmade::NoSuchBuiltIn { .. }), Some(hosting)) => return hosted(id, hosting, making),
             (made, _) => return made,
@@ -251,9 +262,12 @@ pub fn unavailable(takes: Takes) -> Box<dyn Processor> {
     Box::new(Unavailable::new(takes.audio(), takes.midi()))
 }
 
-/// A slot's values as an engine's controller takes them: (number, position).
-fn slot_values(values: &[ParamValue]) -> impl Iterator<Item = (u32, Normalized)> + '_ {
-    values.iter().map(|value| (value.index, Normalized::new(value.value)))
+/// A block's numbered values as an engine's controller takes them:
+/// (number, position). A value by name is a Signal block's, run in a chain.
+fn slot_values(values: &Values) -> impl Iterator<Item = (u32, Normalized)> + '_ {
+    values
+        .iter()
+        .filter_map(|(key, value)| Some((project_graph::effects::numbered(key)?, Normalized::new(*value))))
 }
 
 /// An engine made from its `(controller, processor)` pair: its processor,
@@ -267,7 +281,7 @@ macro_rules! made {
         let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
             processor: Box::new(processor),
-            parameters: Box::new(move |values: &[ParamValue]| {
+            parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
                 let _ = controller.set_all(slot_values(values));
                 None
@@ -284,7 +298,7 @@ macro_rules! made {
         let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
             processor: Box::new(processor),
-            parameters: Box::new(move |values: &[ParamValue]| {
+            parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
                 let _ = controller.set_all(slot_values(values));
                 controller.collect();
@@ -306,7 +320,7 @@ macro_rules! made {
         let most_latency = controller.most_latency();
         return Ok(Made {
             processor: Box::new(processor),
-            parameters: Box::new(move |values: &[ParamValue]| {
+            parameters: Box::new(move |values: &Values| {
                 let _ = controller.set_all(slot_values(values));
                 controller.collect();
                 Some(controller.latency())
@@ -323,7 +337,7 @@ macro_rules! made {
         let most_latency = controller.most_latency();
         return Ok(Made {
             processor: Box::new(processor),
-            parameters: Box::new(move |values: &[ParamValue]| {
+            parameters: Box::new(move |values: &Values| {
                 #[allow(clippy::let_unit_value)]
                 let _ = controller.set_all(slot_values(values));
                 Some(controller.latency())
@@ -335,9 +349,9 @@ macro_rules! made {
     }};
 }
 
-fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
+fn built_in(name: &str, block: &Block, making: Making) -> Result<Made, Unmade> {
     let failed = |why: String| Unmade::Failed {
-        id: slot.effect.0.clone(),
+        id: block.kind.processor().to_string(),
         why,
     };
     match name {
@@ -361,13 +375,13 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
         }
         "drum-trigger" => made!(drum_trigger_engine::Trigger::new(making.rate, making.max_frames), latency_collect),
         "nam" => {
-            let capture = slot.state.as_deref().ok_or_else(|| failed("its state names no capture".into()))?;
+            let capture = block.state.as_deref().ok_or_else(|| failed("its state names no capture".into()))?;
             let (controller, processor) = nam_engine::NeuralAmp::new(making.rate, making.max_frames);
             controller.load(Path::new(capture)).map_err(|why| failed(why.to_string()))?;
             made!((controller, processor), collect)
         }
         "amp-sim" => {
-            let text = slot.state.as_deref().ok_or_else(|| failed("its state names no rig".into()))?;
+            let text = block.state.as_deref().ok_or_else(|| failed("its state names no rig".into()))?;
             let rig: amp_sim::Rig = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
             let (controller, processor) = amp_sim_engine::AmpSim::new(making.rate, making.max_frames);
             controller.load(&rig).map_err(|why| failed(why.to_string()))?;
@@ -381,20 +395,20 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
         }
         // No folder: old Studio's synthesized kit, what its references played.
         "guide" => {
-            let kit = match slot.state.as_deref() {
+            let kit = match block.state.as_deref() {
                 Some(folder) => guide_instrument::Kit::from_folder(Path::new(folder), making.rate.hz()),
                 None => guide_instrument::Kit::synthesized(making.rate.hz()),
             };
             Ok(Made {
                 processor: Box::new(guide_instrument::GuideInstrument::new(kit)),
-                parameters: Box::new(|_: &[ParamValue]| None),
+                parameters: Box::new(|_: &Values| None),
                 most_latency: 0,
                 collect: Box::new(|| {}),
                 instance: None,
             })
         }
         "sampler" => {
-            let spec = slot.state.as_deref().ok_or_else(|| failed("its state names no instrument".into()))?;
+            let spec = block.state.as_deref().ok_or_else(|| failed("its state names no instrument".into()))?;
             let spec = Path::new(spec);
             let mut bank = sampler_bank::SamplerBank::new(making.rate.hz());
             bank.load_instrument("slot", spec, spec.parent(), "", "").map_err(|why| failed(why.to_string()))?;
@@ -407,7 +421,7 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
         // itself (`signal_engine::with_slot`): its gains, bypass and macros,
         // then every block's.
         "signal" => {
-            let text = slot.state.as_deref().ok_or_else(|| failed("its state holds no chain".into()))?;
+            let text = block.state.as_deref().ok_or_else(|| failed("its state holds no chain".into()))?;
             let preset: signal::Chain = serde_json::from_str(text).map_err(|why| failed(why.to_string()))?;
             made!(signal_chain(&preset, making).map_err(failed)?, collect)
         }
@@ -483,11 +497,11 @@ fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmad
     let most_latency = processor.latency().max(making.rate.hz());
     Ok(Made {
         processor,
-        parameters: Box::new(move |values: &[ParamValue]| {
-            for value in values {
-                if let Some(id) = ids.get(value.index as usize) {
+        parameters: Box::new(move |values: &Values| {
+            for (index, value) in slot_values(values) {
+                if let Some(id) = ids.get(index as usize) {
                     // A value the plug-in refuses leaves it as it was.
-                    let _ = host.set_value(instance, id.clone(), Normalized::new(value.value));
+                    let _ = host.set_value(instance, id.clone(), value);
                 }
             }
             None
@@ -514,22 +528,22 @@ mod tests {
             max_frames: 512,
         };
         for name in ENGINES {
-            let slot = Slot::new(fx_chain::SlotId(1), fx_chain::EffectId::new(format!("fts:{name}")), *name);
+            let block = Block::signal("1", *name);
             // One that needs files it hasn't (a capture, a model) says so: nothing to look at.
-            let Ok(made) = make(&slot, None, making) else { continue };
+            let Ok(made) = make(&block, None, making) else { continue };
             let timeline = made.processor.ports().iter().any(|port| port.name == "timeline" && port.kind.is::<transport::Timeline>());
             assert_eq!(timeline, FOLLOW_THE_TRANSPORT.contains(name), "{name}");
-            assert_eq!(timeline, super::timeline(&slot), "{name}");
+            assert_eq!(timeline, super::timeline(&block), "{name}");
             let midi_out = made.processor.ports().iter().any(|port| {
                 port.name == "midi" && port.direction == processor::Direction::Output && port.kind.is::<midi::Midi>()
             });
             assert_eq!(midi_out, PUT_OUT_MIDI.contains(name), "{name}");
-            assert_eq!(midi_out, super::midi_out(&slot), "{name}");
+            assert_eq!(midi_out, super::midi_out(&block), "{name}");
             let key = made.processor.ports().iter().any(|port| {
                 port.name == "key" && port.direction == processor::Direction::Input && port.kind.is::<audio::Audio>()
             });
             assert_eq!(key, TAKE_A_KEY.contains(name), "{name}");
-            assert_eq!(key, super::key_in(&slot), "{name}");
+            assert_eq!(key, super::key_in(&block), "{name}");
         }
     }
 }
