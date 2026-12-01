@@ -37,7 +37,7 @@ use time::Block;
 
 use crate::{
     handlers::{Host, mark_audio_thread},
-    link::{Link, ParameterIn, ParameterOut, QUEUE},
+    link::{Link, ParameterIn, ParameterOut, QUEUE, Swap},
     main_thread::Job,
 };
 
@@ -87,6 +87,10 @@ pub struct HostedProcessor {
     instance: InstanceId,
     /// The plug-in's audio-thread half; `None` only once dropped.
     audio: Option<PluginAudioProcessor<Host>>,
+    /// A rebuilt instance's half, to run from the next block, and where the
+    /// old one goes back.
+    swap_in: rtrb::Consumer<Swap>,
+    swap_out: rtrb::Producer<PluginAudioProcessor<Host>>,
     link: Arc<Link>,
     ports: &'static [Port],
     /// The graph's port numbers: (sound in, notes in).
@@ -115,6 +119,8 @@ pub struct HostedProcessor {
 pub(crate) struct Making {
     pub instance: InstanceId,
     pub audio: PluginAudioProcessor<Host>,
+    pub swap_in: rtrb::Consumer<Swap>,
+    pub swap_out: rtrb::Producer<PluginAudioProcessor<Host>>,
     pub link: Arc<Link>,
     pub ports: Ports,
     pub max_frames: u32,
@@ -126,6 +132,11 @@ pub(crate) struct Making {
 }
 
 impl HostedProcessor {
+    /// Whether a block failed: it's silent for good.
+    pub fn failed(&self) -> bool {
+        self.link.failed.load(Ordering::Acquire)
+    }
+
     pub(crate) fn new(making: Making) -> HostedProcessor {
         let frames = making.max_frames as usize;
         let ports = ports_for(&making.ports);
@@ -139,6 +150,8 @@ impl HostedProcessor {
         HostedProcessor {
             instance: making.instance,
             audio: Some(making.audio),
+            swap_in: making.swap_in,
+            swap_out: making.swap_out,
             latency: making.link.latency.load(Ordering::Acquire),
             link: making.link,
             ports,
@@ -252,6 +265,18 @@ impl Processor for HostedProcessor {
 
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         mark_audio_thread();
+        // A rebuilt instance from this block on: the old one stopped here
+        // (its audio thread) and sent back to be deactivated.
+        while let Ok(new) = self.swap_in.pop() {
+            self.tail = new.tail;
+            if let Some(mut old) = self.audio.replace(new.audio) {
+                old.ensure_processing_stopped();
+                if let Err(rtrb::PushError::Full(old)) = self.swap_out.push(old) {
+                    // Never: as many go back as came in. Kept, not freed here.
+                    std::mem::forget(old);
+                }
+            }
+        }
         let frames = (block.frames as usize).min(self.max_frames);
         let Some(audio) = self.audio.as_mut() else { return };
         let wanted = self.link.active.load(Ordering::Acquire) && self.link.run.load(Ordering::Acquire) && !self.link.failed.load(Ordering::Acquire);
@@ -346,11 +371,15 @@ impl Drop for HostedProcessor {
     /// The audio half goes back to the main thread, stopped here (the last
     /// thread that ran it).
     fn drop(&mut self) {
+        let instance = self.instance;
+        // A swap that never ran goes back as an old one would.
+        while let Ok(waiting) = self.swap_in.pop() {
+            let _ = self.back.send(Box::new(move |state| state.returned(instance, waiting.audio)));
+        }
         let Some(mut audio) = self.audio.take() else { return };
         if audio.is_started() {
             audio.ensure_processing_stopped();
         }
-        let instance = self.instance;
         let _ = self.back.send(Box::new(move |state| state.returned(instance, audio)));
     }
 }

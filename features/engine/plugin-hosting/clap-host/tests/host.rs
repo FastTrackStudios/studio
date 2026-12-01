@@ -388,10 +388,40 @@ fn a_released_instance_whose_sound_is_still_in_a_graph_goes_when_the_sound_does(
 }
 
 #[test]
-fn the_platforms_folders_are_its_own_with_home_put_in() {
-    let home = PathBuf::from("/Users/me");
-    let mac = clap_host::standard_folders(plugin_host::Os::MacOs, Some(&home), &|_| None);
-    assert_eq!(mac, [home.join("Library/Audio/Plug-Ins/CLAP"), PathBuf::from("/Library/Audio/Plug-Ins/CLAP")]);
-    let windows = clap_host::standard_folders(plugin_host::Os::Windows, None, &|name| (name == "COMMONPROGRAMFILES").then(|| "C:\\Common".into()));
-    assert_eq!(windows, [PathBuf::from("C:\\Common").join("CLAP")]);
+fn a_bundle_reloaded_while_its_sound_plays_takes_over_at_the_next_block_with_its_state() {
+    use plugin_host::Reloading;
+    let host = host();
+    let (instance, mut sound) = running(&host, gain());
+    let to = host.parameters(instance).unwrap()[0].normalize(-6.0);
+    host.set_value(instance, ParameterId::Number(0), to).unwrap();
+    run(&mut sound, &vec![0.5; 2 * BLOCK as usize], 0);
+    let path = host.describe(gain()).unwrap().path.unwrap();
+    let report = host.reload(path.clone()).unwrap();
+    assert_eq!((report.instances, report.reloaded, report.failed.len()), (1, 1, 0), "{report:?}");
+    assert_ne!(report.copy, path, "the new build is loaded from a copy");
+    // The new build starts empty (its delay line), then plays the old one's gain.
+    let out = run(&mut sound, &vec![0.5; 2 * BLOCK as usize], u64::from(2 * BLOCK));
+    assert_eq!(out[..sound::DELAY as usize], [0.0; sound::DELAY as usize]);
+    assert_eq!(out[out.len() - 1], 0.5 * sound::gain_factor(-6.0, false));
+    assert_eq!(host.value(instance, ParameterId::Number(0)), Ok(to));
+    assert!(host.instance(instance).unwrap().lifecycle.is_processing());
+}
+
+#[test]
+fn hosted_plugin_load_goes_through_the_host_once_installed() {
+    use plugin_instance::HostedPlugin;
+    let bundle = test_plugins::bundles().gain_delay.clone();
+    plugin_instance::hosted::install_loader(host().loader());
+    let mut plugin = HostedPlugin::load(&bundle).unwrap().expect("a CLAP, not the synthetic stand-in");
+    assert_eq!(plugin.descriptor().id, test_plugins::GAIN_DELAY);
+    assert_eq!(plugin.params().len(), 2);
+    plugin.prepare(f64::from(RATE), BLOCK).unwrap();
+    assert_eq!(plugin.latency(), sound::DELAY);
+    let input = noise(BLOCK as usize);
+    let mut inout: Vec<f32> = input.iter().flat_map(|sample| [*sample, *sample]).collect();
+    plugin.process_interleaved(&mut inout, &[], &[]).unwrap();
+    let delay = sound::DELAY as usize;
+    for (n, sent) in input[..input.len() - delay].iter().enumerate() {
+        assert_eq!(inout[2 * (n + delay)], *sent, "frame {n}, late by its latency");
+    }
 }

@@ -84,6 +84,16 @@ pub(crate) struct Link {
     /// Control side only: the real-time end of the plug-in's changes going
     /// out, while it has a processor, and what was read from it.
     pub changes: Mutex<Changes>,
+    /// Main thread only: where a rebuilt instance's audio half goes to the
+    /// running processor (a reload while it plays).
+    pub swap: Mutex<Option<rtrb::Producer<Swap>>>,
+}
+
+/// A rebuilt instance's audio half on its way to the running processor,
+/// with its own `tail` extension (an extension belongs to one instance).
+pub(crate) struct Swap {
+    pub audio: clack_host::prelude::PluginAudioProcessor<crate::handlers::Host>,
+    pub tail: Option<clack_extensions::tail::PluginTail>,
 }
 
 #[derive(Default)]
@@ -110,6 +120,7 @@ impl Link {
             sent: Mutex::default(),
             queue: Mutex::default(),
             changes: Mutex::default(),
+            swap: Mutex::default(),
         }
     }
 

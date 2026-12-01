@@ -25,6 +25,9 @@ processor.workspace = true
 audio.workspace = true
 midi.workspace = true
 time.workspace = true
+# The instruments' plug-in instance trait, which a hosted CLAP also is
+# (`HostedPlugin::load` goes through this host).
+plugin-instance.workspace = true
 # The lock-free queues between the control side and the audio thread.
 architect = { workspace = true, features = ["rt"] }
 rtrb.workspace = true

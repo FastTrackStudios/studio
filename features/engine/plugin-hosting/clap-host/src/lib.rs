@@ -51,6 +51,7 @@
 
 mod audio;
 mod handlers;
+mod instance;
 mod link;
 pub mod main_thread;
 pub mod scan;
@@ -66,12 +67,12 @@ use std::{
 
 use parameters::{Normalized, Parameter, ParameterId};
 use plugin_host::{
-    Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Lifecycle, Os, ParameterChange, PluginError,
+    Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Lifecycle, ParameterChange, PluginError,
     PluginHost, PluginId, ReloadError, ReloadReport, Reloading, ScanFailure, ScanReport, State,
 };
 use processor::Processor;
 
-pub use crate::{audio::HostedProcessor, link::ParameterIn};
+pub use crate::{audio::HostedProcessor, instance::ClapInstance, link::ParameterIn};
 use crate::{
     audio::Making,
     link::{Link, QUEUE},
@@ -83,8 +84,8 @@ use crate::{
 /// configuration (`studio-config`), handed in as values.
 #[derive(Debug, Clone, Default)]
 pub struct Setup {
-    /// Every folder to look for `.clap`s in, in order: the platform's
-    /// ([`standard_folders`]) and the configured ones.
+    /// Every folder to look for `.clap`s in, in order: the configured ones
+    /// and the platform's (`studio_config::Config::plugin_folders`).
     pub folders: Vec<PathBuf>,
     /// The scan's helper (`clap-scan`). `None` scans in this process, where
     /// a plug-in that crashes while it's read takes the host with it.
@@ -93,40 +94,14 @@ pub struct Setup {
     pub editors: bool,
 }
 
-/// The platform's CLAP folders (`plugin_host::search_folders`), with `~`
-/// as `home` and `%NAME%` from `variable`. A folder naming what isn't known
-/// is left out.
-pub fn standard_folders(os: Os, home: Option<&Path>, variable: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
-    plugin_host::search_folders(Format::Clap, os)
-        .iter()
-        .filter_map(|folder| {
-            if let Some(rest) = folder.strip_prefix("~/") {
-                return home.map(|home| home.join(rest));
-            }
-            if let Some(rest) = folder.strip_prefix('%') {
-                let (name, rest) = rest.split_once('%')?;
-                return variable(name).map(|value| PathBuf::from(value).join(rest.trim_start_matches('\\')));
-            }
-            Some(PathBuf::from(folder))
-        })
-        .collect()
-}
-
-/// The OS this was built for.
-pub const fn this_os() -> Os {
-    if cfg!(target_os = "macos") {
-        Os::MacOs
-    } else if cfg!(windows) {
-        Os::Windows
-    } else {
-        Os::Linux
-    }
-}
-
-/// The CLAP host. Cheap to share; dropping the last handle (and every
-/// processor it gave) stops its main thread, which deactivates and
+/// The CLAP host. A clone is the same host; dropping the last clone (and
+/// every processor it gave) stops its main thread, which deactivates and
 /// destroys what's left there.
-pub struct ClapHost {
+#[derive(Clone)]
+pub struct ClapHost(Arc<Inner>);
+
+/// What every clone of a [`ClapHost`] shares.
+pub struct Inner {
     setup: Setup,
     main: MainThread,
     links: Mutex<BTreeMap<InstanceId, Arc<Link>>>,
@@ -139,16 +114,23 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+impl std::ops::Deref for ClapHost {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.0
+    }
+}
+
 impl ClapHost {
     pub fn new(setup: Setup) -> ClapHost {
-        ClapHost {
+        ClapHost(Arc::new(Inner {
             main: MainThread::start(setup.editors),
             setup,
             links: Mutex::default(),
             found: Mutex::default(),
             scanned: AtomicBool::new(false),
             next: AtomicU64::new(1),
-        }
+        }))
     }
 
     fn link(&self, instance: InstanceId) -> Result<Arc<Link>, PluginError> {
@@ -183,6 +165,8 @@ impl ClapHost {
             Ok::<_, PluginError>(Making {
                 instance,
                 audio: given.audio,
+                swap_in: given.swap_in,
+                swap_out: given.swap_out,
                 link: given.link,
                 ports: given.ports,
                 max_frames: given.max_frames,
@@ -223,11 +207,20 @@ impl ClapHost {
     }
 
     fn scan_clap(&self) -> ScanReport {
-        let bundles = scan::bundles_in(&self.setup.folders);
+        self.scan_bundles_into(&scan::bundles_in(&self.setup.folders), true)
+    }
+
+    /// Scan these bundles only, adding what they hold to what's known.
+    pub fn scan_bundles(&self, bundles: &[PathBuf]) -> ScanReport {
+        self.scan_bundles_into(bundles, false)
+    }
+
+    /// Scan `bundles`; `whole` (every folder was) replaces what was known.
+    fn scan_bundles_into(&self, bundles: &[PathBuf], whole: bool) -> ScanReport {
         let health = self.blocked();
         let is_blocked = |id: &PluginId| health.get(id).is_some_and(Health::is_blocked);
         let results = match &self.setup.helper {
-            Some(program) => scan::scan(&Helper { program: program.clone() }, &bundles, &is_blocked),
+            Some(program) => scan::scan(&Helper { program: program.clone() }, bundles, &is_blocked),
             None => bundles.iter().map(|bundle| (bundle.clone(), scan_here(bundle, &is_blocked))).collect(),
         };
         let mut report = ScanReport::default();
@@ -259,12 +252,14 @@ impl ClapHost {
             }
         });
         let mut found = lock(&self.found);
-        // A blocked plug-in keeps what was known of it, for when it's let back in.
-        found.retain(|id, _| id.format != Format::Clap || report.blocked.contains(id));
+        if whole {
+            // A blocked plug-in keeps what was known of it, for when it's let back in.
+            found.retain(|id, _| id.format != Format::Clap || report.blocked.contains(id));
+            self.scanned.store(true, Ordering::Release);
+        }
         for descriptor in &report.found {
             found.insert(descriptor.id.clone(), descriptor.clone());
         }
-        self.scanned.store(true, Ordering::Release);
         report
     }
 
@@ -450,8 +445,10 @@ impl PluginHost for ClapHost {
 /// A rebuilt bundle swapped in under its instances: the bundle is copied
 /// (a library once loaded stays loaded, so the new build must have another
 /// path) and each instance made again from the copy, carrying its state,
-/// lifecycle and id. An instance whose sound is in the graph keeps the old
-/// build and is reported: its node must be made again to take the new one.
+/// lifecycle and id. One whose sound is in the graph keeps its processor:
+/// the new build's audio half goes to it on a lock-free queue and takes
+/// over at the next block, the transport running. A new build with other
+/// ports, or one that refuses the state, is reported and the old one kept.
 impl Reloading for ClapHost {
     fn reload(&self, path: String) -> Result<ReloadReport, ReloadError> {
         let bundle = PathBuf::from(&path);
@@ -502,7 +499,11 @@ impl Reloading for ClapHost {
 fn reload_one(state: &mut main_thread::State, instance: InstanceId, copy: &Path, original: &Path) -> Result<(Arc<Link>, u64), String> {
     let hosted = state.hosted(instance).map_err(|why| why.to_string())?;
     if hosted.out {
-        return Err("its sound is in the graph: its node must be made again to take the new build".into());
+        // Its sound is in the graph: the new build goes in under it.
+        let link = Arc::clone(&hosted.link);
+        let saved = state.save_state(instance).unwrap_or_default();
+        state.swap_in(instance, copy, &saved)?;
+        return Ok((link, saved.len() as u64));
     }
     let (plugin, lifecycle) = (hosted.plugin.clone(), hosted.lifecycle.clone());
     let editor = hosted.editor.is_some();
