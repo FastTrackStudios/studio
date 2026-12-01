@@ -14,6 +14,7 @@
 //! | `others` | someone else moves, selects or comes and goes | their pointers' leaf |
 //! | `playhead` | the transport moves | the arrangement's playhead leaf |
 //! | `transport` | play, stop, loop | the transport bar |
+//! | (memos of `project` and `playhead`) | the sections; the playhead | the progress bar's leaves (`progress_view`'s table) |
 //! | `perf` | once a second | the bottom line |
 //!
 //! So moving the pointer re-renders the pointer, and nothing else
@@ -34,6 +35,7 @@ use dock::host::{Catalog, DockHost, Kind, use_dock, use_dock_provider, use_panel
 use dock_model::dockspace::{Chrome, Dockspace, InstanceId, Place, Side};
 use dock_model::screenset::{FormClass, Screenset, Screensets};
 use mixer_view::MixerPanel;
+use progress_view::ProgressBar;
 use project::ProjectState;
 use session::{Author, Device, Pointer, Presence, Tool};
 use strip_art::art::geometry::tcp::ROW_W;
@@ -84,6 +86,8 @@ pub struct Renders {
     pub transport: Cell<u32>,
     pub pointer: Cell<u32>,
     pub others: Cell<u32>,
+    /// The progress bar's parts, counted by the bar itself.
+    pub progress: Rc<progress_view::Renders>,
 }
 
 impl Renders {
@@ -92,15 +96,16 @@ impl Renders {
     }
 
     /// Every count, by name, for a test to compare.
-    pub fn all(&self) -> [(&'static str, u32); 6] {
-        [
+    pub fn all(&self) -> Vec<(&'static str, u32)> {
+        let window = [
             ("root", self.root.get()),
             ("arrangement", self.arrangement.get()),
             ("mixer", self.mixer.get()),
             ("transport", self.transport.get()),
             ("pointer", self.pointer.get()),
             ("others", self.others.get()),
-        ]
+        ];
+        window.into_iter().chain(self.progress.all()).collect()
     }
 }
 
@@ -418,6 +423,8 @@ pub fn App() -> Element {
         screen
     });
     use_context_provider(|| screen.clone());
+    // The progress bar counts its own parts into the window's counts.
+    use_context_provider(|| screen.renders.progress.clone());
     Renders::count(&screen.renders.root);
     screen.meter.borrow_mut().rendered();
 
@@ -493,13 +500,20 @@ fn catalog() -> Catalog {
 /// on `opens` (Edit when there's no such set).
 fn screensets(opens: u8) -> Screensets {
     let edit = Screenset::new("Edit").in_slot(1).with(FormClass::Desk, layout(&["arrangement", "mixer"], None));
-    let transport = Screenset::new("Transport").in_slot(2).with(FormClass::Desk, layout(&["transport", "arrangement", "mixer"], None));
+    let mut transport_layout = layout(&["transport", "arrangement", "mixer"], None);
+    transport_layout.set_edge_size(Side::Top, TRANSPORT_WITH_PROGRESS);
+    let transport = Screenset::new("Transport").in_slot(2).with(FormClass::Desk, transport_layout);
     let collaborate = Screenset::new("Collaborate").in_slot(3).with(FormClass::Desk, layout(&["arrangement", "mixer"], Some(THIN_TRACK_PANEL)));
     let mut sets = Screensets::new(vec![edit, transport, collaborate]);
     let id = sets.in_slot(opens).or_else(|| sets.in_slot(1)).map(|set| set.id).expect("Edit is in slot 1");
     sets.recall(id);
     sets
 }
+
+/// The top edge's height in the Transport screenset, pixels: the progress
+/// bar (its meter cards over it, its tempo cards under it, the section
+/// line and the section bar) over the transport's row of buttons.
+const TRANSPORT_WITH_PROGRESS: f32 = 330.0;
 
 /// The thin track panel's width, pixels: the track's number and name.
 const THIN_TRACK_PANEL: f32 = 150.0;
@@ -534,8 +548,29 @@ fn layout(kinds: &[&str], tcp: Option<f32>) -> Dockspace {
     space
 }
 
+/// The transport panel: the song's progress bar over the transport's
+/// buttons, as old Studio pinned them (its shell's `PinnedProgress` over
+/// `PinnedTransport`). Reads no signal itself: each half re-renders alone.
 #[component]
 fn TransportPanel() -> Element {
+    let screen: Screen = use_context();
+    let seek = use_callback(move |seconds: f64| screen.run_action(TransportAction::Seek { seconds }.into()));
+    let screen: Screen = use_context();
+    rsx! {
+        div {
+            style: "width:100%; height:100%; display:flex; flex-direction:column; gap:12px; padding:4px 16px 8px; \
+                    box-sizing:border-box; overflow:hidden;",
+            div { style: "flex:1 1 auto; min-height:0;",
+                ProgressBar { project: screen.project, playhead: screen.playhead, on_seek: seek }
+            }
+            div { style: "flex:0 0 56px; min-height:0;", TransportButtons {} }
+        }
+    }
+}
+
+/// The transport's buttons: what play, stop and loop re-render.
+#[component]
+fn TransportButtons() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.transport);
     let Shown { playing, looping } = (screen.transport)();
