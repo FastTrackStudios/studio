@@ -1,6 +1,10 @@
 /// A channel strip: a low cut, three bands and a high cut, on the FTS EQ
 /// engine. Its control ids are the ones Signal's channel-strip EQ block
 /// always had, so presets made with it keep their settings.
+///
+/// Written against the EQ's old table (`eq.canonical@1`: `band.<n>.q`
+/// is the engine's own Q), and read through `eq::legacy` onto the `eq`
+/// contract's: kept so, it sounds as it was voiced, bit for bit.
 id channel
 family eq
 name "Channel Strip"

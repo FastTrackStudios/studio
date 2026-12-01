@@ -14121,6 +14121,7 @@ dependencies = [
  "architect",
  "dsp-core",
  "libm",
+ "nam",
  "neural-amp-modeler",
  "plugin-processors",
  "serde",

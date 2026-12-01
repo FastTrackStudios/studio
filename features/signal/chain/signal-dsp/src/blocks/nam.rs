@@ -14,9 +14,12 @@ use neural_amp_modeler::NamModel;
 use crate::block::{BlockProcessor, Unavailable};
 use crate::param::{ParamSpec, Unit};
 
+/// The `nam` contract's trims, in its order (`nam::number`): ids and range
+/// its. Saved as `input` and `output` before (`crate::legacy` reads those).
+#[allow(clippy::cast_possible_truncation)]
 const PARAMS: &[ParamSpec] = &[
-    ParamSpec::new("input", "Input", Unit::Db, -24.0, 24.0, 0.0),
-    ParamSpec::new("output", "Output", Unit::Db, -24.0, 24.0, 0.0),
+    ParamSpec::new(nam::id::INPUT, "Input Gain", Unit::Db, nam::MIN_TRIM_DB as f32, nam::MAX_TRIM_DB as f32, 0.0),
+    ParamSpec::new(nam::id::OUTPUT, "Output Gain", Unit::Db, nam::MIN_TRIM_DB as f32, nam::MAX_TRIM_DB as f32, 0.0),
 ];
 
 pub struct Nam {
@@ -63,9 +66,9 @@ impl BlockProcessor for Nam {
 
     fn set_param(&mut self, index: usize, value: f32) {
         let g = f64::from(crate::util::db_to_gain(value));
-        match index {
-            0 => self.input = g,
-            1 => self.output = g,
+        match u32::try_from(index) {
+            Ok(nam::number::INPUT) => self.input = g,
+            Ok(nam::number::OUTPUT) => self.output = g,
             _ => {}
         }
     }
@@ -87,6 +90,22 @@ impl BlockProcessor for Nam {
             let v = dsp_core::num::narrow(*y * self.output);
             *l = v;
             *r = v;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PARAMS;
+
+    /// The block's parameters are the contract's: ids, order and range.
+    #[test]
+    fn the_trims_are_the_contracts() {
+        let contract = nam::parameters();
+        assert_eq!(PARAMS.len(), contract.len());
+        for (at, (spec, parameter)) in PARAMS.iter().zip(&contract).enumerate() {
+            assert_eq!(nam::position(spec.id), Some(at), "{}", spec.id);
+            assert_eq!((f64::from(spec.min), f64::from(spec.max), f64::from(spec.default)), (parameter.min, parameter.max, parameter.default));
         }
     }
 }

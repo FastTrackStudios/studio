@@ -562,6 +562,8 @@ pub fn positions_of(preset: &Preset, port: Option<&str>, kind: &BlockKind) -> Ve
 /// Build `preset`.
 #[must_use]
 pub fn build(preset: &Preset, opts: &BuildOptions<'_>) -> (Graph, BuildReport) {
+    // A block saved under its old parameter ids plays from its new ones.
+    let preset = &crate::legacy::upgrade(preset);
     let max_block = opts.max_block.clamp(1, crate::MAX_BLOCK);
     let cx = BuildContext {
         sample_rate: opts.sample_rate,
@@ -1129,8 +1131,7 @@ fn build_block(
     let mut values = Vec::new();
     for (id, value) in &params_of.params {
         match bank.index(id) {
-            #[allow(clippy::cast_possible_truncation)]
-            Some(i) => values.push((i, *value as f32)),
+            Some(i) => values.push((i, *value)),
             None if !matches!(status, BlockStatus::Bypassed { .. }) => {
                 warnings.push(alloc::format!("{lane}/{}: no parameter {id}", spec.id));
             }
@@ -1138,8 +1139,10 @@ fn build_block(
         }
     }
     let mut block = ChainBlock::new(spec.id.clone(), params_of.kind.clone(), bank, built.sources, built.backend, status);
+    // Saved values as saved: a block that keeps `f64` values plays them
+    // as they are, every other as the `f32` it always got.
     for (i, v) in values {
-        block.apply(i, ParamChange::Set(v));
+        block.set_exact(i, v);
     }
     block.bypass = spec.bypass;
     // A third-party block's own state (`spec.state`) is the CLAP

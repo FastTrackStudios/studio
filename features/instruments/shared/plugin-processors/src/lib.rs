@@ -47,6 +47,8 @@ pub mod comp;
 #[cfg(feature = "eq")]
 pub mod dyn_eq;
 pub mod engines;
+#[cfg(feature = "eq")]
+pub mod eq;
 pub mod expr;
 #[cfg(feature = "gate")]
 pub mod gate;
@@ -127,6 +129,24 @@ pub trait BlockProcessor: Send {
     /// more than once at a change point (a CLAP gets a value and a
     /// modulation event), and the null test holds a block to this.
     fn set_param(&mut self, index: usize, value: f32);
+
+    /// Set parameter `index` to a plain value held as `f64`, for a block
+    /// whose engine keeps its values in `f64` ([`takes_exact`]): what lets
+    /// a value converted from an old one land on the engine's bits. Any
+    /// other block takes it as [`set_param`] does, narrowed.
+    ///
+    /// [`takes_exact`]: BlockProcessor::takes_exact
+    /// [`set_param`]: BlockProcessor::set_param
+    fn set_param_exact(&mut self, index: usize, value: f64) {
+        self.set_param(index, dsp_core::num::narrow(value));
+    }
+
+    /// Whether [`set_param_exact`](BlockProcessor::set_param_exact) keeps
+    /// the `f64`. A caller holding an exact value gives it only to a block
+    /// that says so; every other block gets what it always got.
+    fn takes_exact(&self) -> bool {
+        false
+    }
 
     /// Clear its state (filters, tails, envelopes), keeping its parameters.
     fn reset(&mut self);

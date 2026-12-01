@@ -412,6 +412,68 @@ fn the_eq_is_built_in_flat_at_first_and_follows_the_slots_values() {
     assert!(peak(&quieter) < peak(&dry) * 0.02, "{} against {}", peak(&quieter), peak(&dry));
 }
 
+/// One number, one EQ parameter: an `fts:eq` slot's number `n` and, in a
+/// Signal chain, an `eq` block's `n` (after the instance's own numbers) are
+/// both the `eq` contract's parameter `n`, by its id; and moving it moves
+/// the sound the same way on both.
+#[test]
+fn an_eq_parameter_has_one_number_on_its_slot_and_in_a_signal_chain() {
+    let contract = eq::parameters();
+    let chain = signal::Chain::serial("eq", vec![signal::Block::signal("eq", "eq")]);
+    let factories: [&dyn signal_dsp::BlockFactory; 1] = [&signal_dsp::BuiltinFactory];
+    let options = signal_dsp::BuildOptions {
+        sample_rate: 48_000.0,
+        max_block: BLOCK as usize,
+        port: None,
+        factories: &factories,
+        host: &signal_dsp::NoHost,
+    };
+    let (graph, report) = signal_dsp::graph::build(&chain, &options);
+    assert!(report.all_active());
+    let numbered = signal_engine::numbered(&graph);
+    let block: Vec<&str> = numbered[signal_engine::HOST_PARAMETERS..]
+        .iter()
+        .map(|parameter| match parameter {
+            signal_engine::SlotParameter::Block { spec, .. } => spec.id,
+            signal_engine::SlotParameter::Host { .. } => panic!("the block's own, after the instance's"),
+        })
+        .collect();
+    assert_eq!(block.len(), contract.len());
+    for (n, (id, parameter)) in block.iter().zip(&contract).enumerate() {
+        assert_eq!(parameters::ParameterId::name(*id), parameter.id, "number {n}");
+    }
+
+    // Number `output` all the way down (-36 dB): on the slot, and on the
+    // chain's block (played by `signal-dsp` itself: an `fts:signal` slot
+    // made from its state is silent here, a fault of its own).
+    let output = eq::position(eq::id::OUTPUT).expect("the EQ has an output");
+    let peak = |sound: &[f32]| sound.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:eq"));
+    let before = peak(&from_the_start(&engine, 4_800));
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: output as u32, value: 0.0 });
+    let on_the_slot = peak(&from_the_start(&engine, 4_800)) / before;
+
+    let lowest = contract[output].plain(parameters::Normalized::new(0.0));
+    let mut down = chain.clone();
+    down.lanes[0].blocks[0].params.insert(block[output].into(), lowest);
+    let play = |chain: &signal::Chain| {
+        let (graph, _) = signal_dsp::graph::build(chain, &options);
+        let (mut controller, mut processor) = signal_dsp::processor_pair();
+        let _ = processor.install(graph);
+        let mut left: Vec<f32> = (0..4_800).map(|i| if i % 1_000 == 0 { 0.5 } else { 0.0 }).collect();
+        let mut right = left.clone();
+        processor.process(&mut [&mut left[..], &mut right[..]], 2, 4_800, &[], &[]);
+        controller.collect();
+        peak(&left)
+    };
+    let in_the_chain = play(&down) / play(&chain);
+    for ratio in [on_the_slot, in_the_chain] {
+        assert!((ratio - 10_f32.powf(-36.0 / 20.0)).abs() < 1e-4, "slot {on_the_slot}, chain {in_the_chain}");
+    }
+}
+
 #[test]
 fn the_compressor_gate_and_limiter_are_built_in_and_take_their_slots_values() {
     let engine = engine(None);
@@ -547,3 +609,4 @@ fn a_signal_blocks_slot_follows_its_values_numbered_as_the_signal_plugin() {
     fx(&engine, FxAction::RemoveParameter { id: SlotId(10), index: 1 });
     assert_eq!(peak(&from_the_start(&engine, 4_800)), loud);
 }
+
