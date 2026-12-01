@@ -34,5 +34,5 @@ mod prelude {
     pub(crate) use dioxus::prelude::*;
 }
 
-pub use arrangement_view::{ArrangePreview, ArrangementView};
+pub use arrangement_view::{ArrangePreview, ArrangementView, Renders, Waves};
 pub use tcp::{EnvcpRow, TrackPanel, TrackRow};

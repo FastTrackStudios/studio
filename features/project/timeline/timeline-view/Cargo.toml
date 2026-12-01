@@ -25,8 +25,12 @@ item.workspace = true
 track.workspace = true
 # Lanes and comps: a track's lanes drawn, and swiped on.
 comping.workspace = true
+# An audio item's waveform: its media's peaks, from the host's peak store.
+media.workspace = true
 
 [dev-dependencies]
+# A peak store the waveform tests hand the view (tests/waveforms.rs).
+media = { workspace = true, features = ["fake"] }
 dioxus-ssr.workspace = true
 item.workspace = true
 audio-item.workspace = true

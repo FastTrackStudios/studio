@@ -18,6 +18,8 @@ timeline-view-model.workspace = true
 track.workspace = true
 item.workspace = true
 dioxus.workspace = true
+# The peak store a test hands the arrangement.
+media.workspace = true
 # The view, laid out and drawn headless: Blitz's document, its events, and
 # its painter on the CPU (no GPU on CI).
 dioxus-native-dom.workspace = true
