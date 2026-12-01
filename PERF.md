@@ -610,3 +610,24 @@ What Frame could do instead (sent to the Frame worker): keep an instance's
 recorded picture per static field set itself (the cache above is the host
 doing it), keep rectangles as rectangles through `Canvas`, and not wrap each
 bound unit in its own clip.
+
+### On Frame 52a3555e (kept pictures, slot arguments), and where a frame goes
+
+Same bench and machine, load 11. "Page drawing" is Frame's `record_slots`
+and `live` plus the SVG canvas, timed around each drawing (a probe, not
+kept); the rest of a frame is Dioxus re-rendering the canvas and Blitz
+diffing, styling and laying out the inner-HTML SVG.
+
+| | frame, median | pages a frame | page drawing a frame |
+|---|---|---|---|
+| golden, scrolling (page cache on) | 10.5 ms | 74 from the cache, 1.8 drawn | 0.16 ms |
+| golden, scrolling, cache off | 15.3 ms | 76 drawn | 4.5 ms (59 µs a page) |
+| 100 tracks, scrolling (cache on) | 68 ms | 400 from the cache, 2 drawn | 0.07 ms |
+| 100 tracks, scrolling, cache off | 104 ms | 402 drawn | 32 ms (80 µs a page) |
+| 100 tracks, playing (cache on) | 2.5 ms | | |
+
+So with the cache, the pages are about 0.1% of a frame; what's left is the
+view re-rendering on a scroll and Blitz's work over the SVG nodes (Frame's
+#51, one paint node per view, is the lever; rect primitives and fewer
+clips, #6, cut the nodes). The code-drawn view on the same bench: golden
+10.9 to 11.9 ms, 100 tracks 89 to 92 ms scrolling and 11 to 16 ms playing.
