@@ -1,11 +1,11 @@
 # How many other crates recompile when each crate is edited.
 # Written by `cargo xtask layout --record`. A number here may only go up on purpose.
    1 ableton
-   4 account
+   8 account
    0 account-auth
    3 account-conformance
    0 account-fake
-   0 account-local
+   3 account-local
    7 action-call
    3 actions
    1 alignment
@@ -226,7 +226,7 @@
    7 set-playback
    2 set-playback-conformance
    0 set-playback-fake
-   7 setlist
+   8 setlist
    3 setlist-conformance
    1 setlist-fake
    3 setlist-files
@@ -243,7 +243,7 @@
    0 signal-widgets
    4 slicing-dsp
    4 slip-dsp
-   8 song
+   9 song
   21 song-chart
   26 song-key
   10 song-map
@@ -254,7 +254,7 @@
    3 strip-art
    0 studio
    1 studio-assembly
-   0 studio-config
+   3 studio-config
    2 studio-engine
   19 studio-utils
   10 sync

@@ -113,6 +113,10 @@ editing-engine.workspace = true
 session-history.workspace = true
 # Setlists: the contract, the files they're kept in, and playing one.
 setlist.workspace = true
+account.workspace = true
+# Who one is with no account server, and where the app says the songs are.
+account-local.workspace = true
+studio-config.workspace = true
 setlist-files.workspace = true
 set-performance.workspace = true
 # The session's document, handed to the other copies of it.

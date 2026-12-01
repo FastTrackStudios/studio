@@ -37,6 +37,11 @@ transport.workspace = true
 track.workspace = true
 mixer.workspace = true
 actions.workspace = true
+# Songs and setlists in folders, and who one is: the configuration read once.
+studio-config.workspace = true
+account.workspace = true
+# The platform's config, data and home folders (already in the build).
+dirs = "7"
 # Keys: the contract, the shipped profiles, and what a binding names.
 key-bindings.workspace = true
 key-profiles.workspace = true
@@ -67,6 +72,8 @@ app-shell-native = { workspace = true, optional = true }
 fontique = { workspace = true, optional = true }
 
 [dev-dependencies]
+# What the library test reads back (tests/library.rs).
+setlist.workspace = true
 audio-item.workspace = true
 tempfile = "3"
 dioxus-ssr.workspace = true

@@ -140,3 +140,42 @@ fn a_setlist_plays_song_1_into_song_2_on_the_sample_then_goes_to_song_3() {
     performer.perform(PerformAction::CloseSetlist).unwrap();
     assert_eq!(performer.performance(), None);
 }
+
+/// Run an action by name, as a front end sends it; the answer, or the refusal.
+fn by_name(engine: &Engine, json: serde_json::Value) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    let body: action_call::Value = serde_json::from_value(json).expect("a body");
+    engine.run(actions::Request::from_value(body).expect("a request"))
+}
+
+#[test]
+fn setlists_the_library_and_the_account_are_run_by_name_once_the_app_hands_them_over() {
+    let engine = engine();
+    let not_served = |answer: Result<_, actions::Refusal>| {
+        matches!(answer, Err(actions::Refusal::Action(actions::ActionError::NotServed { .. })))
+    };
+    assert!(not_served(by_name(&engine, serde_json::json!({"action": "get_setlists"}))), "no folders yet");
+    assert!(not_served(by_name(&engine, serde_json::json!({"action": "get_account"}))), "no accounts yet");
+
+    let library = tempfile::tempdir().unwrap();
+    engine.open_setlists(Folders {
+        songs: library.path().join("Songs"),
+        setlists: library.path().join("Setlists"),
+    });
+    engine.open_accounts(std::sync::Arc::new(account_local::LocalAccount::new(Some("Sam"))));
+    by_name(&engine, serde_json::json!({"action": "create_setlist", "id": "sunday", "name": "Sunday"})).expect("made");
+    let setlists = by_name(&engine, serde_json::json!({"action": "get_setlists"})).expect("read").expect("an answer");
+    assert!(setlists.to_string().contains("\"Sunday\""), "{setlists}");
+    assert!(library.path().join("Setlists").read_dir().is_ok_and(|mut files| files.next().is_some()), "written as a file");
+    let library_now = by_name(&engine, serde_json::json!({"action": "get_library", "query": "x"})).expect("read");
+    assert_eq!(library_now, Some(serde_json::json!([])), "no songs, none found");
+    assert!(matches!(
+        by_name(&engine, serde_json::json!({"action": "get_setlist", "setlist": "nope"})),
+        Err(actions::Refusal::Setlist(_))
+    ));
+    assert_eq!(by_name(&engine, serde_json::json!({"action": "get_set_performance"})).expect("read"), Some(serde_json::Value::Null), "nothing playing");
+    assert!(matches!(by_name(&engine, serde_json::json!({"action": "next_song"})), Err(actions::Refusal::Perform(_))));
+
+    let account = by_name(&engine, serde_json::json!({"action": "get_account"})).expect("read").expect("an answer");
+    assert_eq!((account["me"]["name"].as_str(), account["signed_in"].as_bool()), (Some("Sam"), Some(false)));
+    assert!(matches!(by_name(&engine, serde_json::json!({"action": "sign_in"})), Err(actions::Refusal::Account(_))), "no account server");
+}

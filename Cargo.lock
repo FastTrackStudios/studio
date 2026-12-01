@@ -148,6 +148,7 @@ dependencies = [
 name = "actions"
 version = "0.1.0"
 dependencies = [
+ "account",
  "action-call",
  "audio-device",
  "audio-item",
@@ -189,8 +190,10 @@ dependencies = [
  "serde_json",
  "session",
  "set-playback",
+ "setlist",
  "show",
  "signal",
+ "song",
  "song-chart",
  "song-key",
  "sync",
@@ -15274,6 +15277,7 @@ dependencies = [
 name = "studio"
 version = "0.1.0"
 dependencies = [
+ "account",
  "action-call",
  "actions",
  "app-shell",
@@ -15283,6 +15287,7 @@ dependencies = [
  "carrier-fake",
  "dioxus",
  "dioxus-ssr",
+ "dirs",
  "dock",
  "dock-model",
  "fontique 0.12.0",
@@ -15299,8 +15304,10 @@ dependencies = [
  "serde",
  "serde_json",
  "session",
+ "setlist",
  "strip-art",
  "studio-assembly",
+ "studio-config",
  "studio-engine",
  "sync",
  "telemetry",
@@ -15339,6 +15346,8 @@ dependencies = [
 name = "studio-engine"
 version = "0.1.0"
 dependencies = [
+ "account",
+ "account-local",
  "action-call",
  "actions",
  "amp-sim",
@@ -15436,6 +15445,7 @@ dependencies = [
  "signal-engine",
  "song",
  "sound-card",
+ "studio-config",
  "sync",
  "synth",
  "synth-dsp",

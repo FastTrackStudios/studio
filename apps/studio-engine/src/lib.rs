@@ -68,7 +68,8 @@ use rpp_to_project::NotCarried;
 use schemars::JsonSchema;
 use session_history::{Opened, SessionError, SessionHistory};
 use set_performance::Performer;
-use setlist::{SetPerformerRef, SetlistStoreRef};
+use account::Accounts as _;
+use setlist::{SetPerformer as _, SetPerformerRef, SetlistStore as _, SetlistStoreRef};
 use setlist_files::{FolderStore, Folders};
 use sync::SharedDocumentRef;
 use serde::{Deserialize, Serialize};
@@ -211,6 +212,9 @@ pub struct Engine {
     /// The songs and setlists, and the setlist being played, once
     /// [`Engine::open_setlists`] is told where they are.
     setlists: Mutex<Option<Setlists>>,
+    /// Who one is (signed in or not), as the app hands it over
+    /// ([`Engine::open_accounts`]): the app's, not made here.
+    accounts: Mutex<Option<account::AccountsRef>>,
     /// Every document step applied through `run` and `run_batch`, numbered,
     /// for whoever follows it (`changes`).
     changes: Mutex<changes::ChangeLog>,
@@ -514,6 +518,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         mix,
         device: Mutex::new(device),
         setlists: Mutex::new(None),
+        accounts: Mutex::new(None),
         changes: Mutex::new(changes::ChangeLog::default()),
         applied: tokio::sync::broadcast::Sender::new(1024),
         dmx,
@@ -821,6 +826,11 @@ impl Engine {
         use actions::{Action, ActionError, Refusal, read::ReadAction};
         let action = request.action;
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
+        let not_served = || {
+            Refusal::Action(ActionError::NotServed {
+                name: action.name().to_string(),
+            })
+        };
         // A document step is numbered for whoever follows the document.
         let steps = action.is_document_edit() || matches!(action, Action::History(_));
         let ran = match &action {
@@ -866,6 +876,31 @@ impl Engine {
             Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
+            // Songs, setlists and playing one: once the app said where they are.
+            Action::Setlist(change) => self.setlist_store().ok_or_else(not_served).and_then(|store| store.execute(change.clone()).map(|()| None).map_err(Refusal::Setlist)),
+            Action::Library(change) => {
+                self.setlist_store().ok_or_else(not_served).and_then(|store| store.change_library(change.clone()).map(|()| None).map_err(Refusal::Setlist))
+            }
+            Action::Perform(act) => self.performer().ok_or_else(not_served).and_then(|performer| performer.perform(act.clone()).map(|()| None).map_err(Refusal::Perform)),
+            Action::Read(ReadAction::GetSetlists) => self.setlist_store().ok_or_else(not_served).map(|store| answer(serde_json::to_value(store.setlists()))),
+            Action::Read(ReadAction::GetSetlist { setlist }) => self
+                .setlist_store()
+                .ok_or_else(not_served)
+                .and_then(|store| store.resolve(setlist.clone()).map_err(Refusal::Setlist))
+                .map(|resolved| answer(serde_json::to_value(resolved))),
+            Action::Read(ReadAction::GetLibrary { query }) => self.setlist_store().ok_or_else(not_served).map(|store| {
+                let library = store.library();
+                match query {
+                    Some(query) => answer(serde_json::to_value(library.search(query).collect::<Vec<_>>())),
+                    None => answer(serde_json::to_value(&library)),
+                }
+            }),
+            Action::Read(ReadAction::GetSetlistProblems) => self.setlist_store().ok_or_else(not_served).map(|store| answer(serde_json::to_value(store.problems()))),
+            Action::Read(ReadAction::GetSetPerformance) => self.performer().ok_or_else(not_served).map(|performer| answer(serde_json::to_value(performer.performance()))),
+            Action::Read(ReadAction::GetFollowedSong) => self.performer().ok_or_else(not_served).map(|performer| answer(serde_json::to_value(performer.followed()))),
+            // Who one is: the app's accounts, handed over.
+            Action::Account(act) => self.accounts().ok_or_else(not_served).and_then(|accounts| accounts.execute(act.clone()).map(|()| None).map_err(Refusal::Account)),
+            Action::Read(ReadAction::GetAccount) => self.accounts().ok_or_else(not_served).map(|accounts| answer(serde_json::to_value(accounts.state()))),
             // Two mixes compared: a variant's, a snapshot's, or the mix as it stands.
             Action::MixRead(query) => {
                 let state = self.project.state();
@@ -984,6 +1019,32 @@ impl Engine {
 
     fn set(&self) -> Option<Setlists> {
         self.setlists.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The app's configuration handed over: songs and setlists kept in its
+    /// folders, who one is from its local person (`account-local`: no
+    /// account server, no network). The accounts, for the app. To sign in
+    /// at the auth server, `account_auth::AuthAccounts` goes here instead
+    /// (features/setlists/WIRING.md, section 3).
+    pub fn open_library(&self, config: &studio_config::Config) -> account::AccountsRef {
+        self.open_setlists(Folders {
+            songs: config.songs.clone(),
+            setlists: config.setlists.clone(),
+        });
+        let accounts: account::AccountsRef = Arc::new(Traced(account_local::LocalAccount::new(config.person.as_deref())));
+        self.open_accounts(accounts.clone());
+        accounts
+    }
+
+    /// Answer account actions and `get_account` from `accounts`: who one
+    /// is, the app's (a local person, or an account server's). Replaces
+    /// any before.
+    pub fn open_accounts(&self, accounts: account::AccountsRef) {
+        *self.accounts.lock().unwrap_or_else(PoisonError::into_inner) = Some(accounts);
+    }
+
+    fn accounts(&self) -> Option<account::AccountsRef> {
+        self.accounts.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// The songs and setlists, once [`open_setlists`](Self::open_setlists) said where.

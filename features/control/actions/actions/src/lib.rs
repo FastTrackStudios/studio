@@ -95,6 +95,28 @@ pub mod read {
             #[serde(default)]
             tracks: alloc::vec::Vec<alloc::string::String>,
         },
+        /// Every setlist and series (`setlist::Setlists`), from the setlist store.
+        GetSetlists,
+        /// One setlist with each entry's song here or not (`setlist::Resolved`).
+        GetSetlist { setlist: setlist::SetlistId },
+        /// The song library (`song::Library`), or the songs whose title or
+        /// artist has `query` in it.
+        GetLibrary {
+            #[serde(default)]
+            query: Option<alloc::string::String>,
+        },
+        /// The song and setlist files that couldn't be read, and why
+        /// (`setlist::FileProblem`s).
+        GetSetlistProblems,
+        /// The setlist being played: the current song and the order
+        /// (`Option<setlist::Performance>`). `get_performance` is the
+        /// engine's load.
+        GetSetPerformance,
+        /// The song the set follows now (`Option<setlist::Followed>`).
+        GetFollowedSong,
+        /// Who one is: signed in or out, the organisations
+        /// (`account::AccountState`), from the app's accounts.
+        GetAccount,
     }
 }
 
@@ -312,6 +334,11 @@ impl Action {
             | Action::MidiDevice(_)
             | Action::PluginHost(_)
             | Action::SetPlayback(_)
+            // Songs, setlists and who one is: files and an account, not the document.
+            | Action::Setlist(_)
+            | Action::Library(_)
+            | Action::Perform(_)
+            | Action::Account(_)
             | Action::Read(_) => return None,
         })
     }
@@ -545,6 +572,13 @@ pub enum Refusal {
     AutomationItems(automation::AutomationItemError),
     #[error(transparent)]
     Effects(effect_chains::EffectsError),
+    /// A setlist's or the library's (a song's refusal comes inside it).
+    #[error(transparent)]
+    Setlist(setlist::SetlistError),
+    #[error(transparent)]
+    Perform(setlist::PerformError),
+    #[error(transparent)]
+    Account(account::AccountError),
     #[error(transparent)]
     Presets(signal::SignalError),
     #[error(transparent)]
@@ -643,6 +677,9 @@ from_errors!(
     PluginHost(plugin_host::PluginError),
     SetPlayback(set_playback::SetError),
     Effects(effect_chains::EffectsError),
+    Setlist(setlist::SetlistError),
+    Perform(setlist::PerformError),
+    Account(account::AccountError),
     Presets(signal::SignalError),
     ProjectExport(project_export::ExportError),
     Room(room::RoomError),
@@ -803,7 +840,12 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         n += 1;
     }
     // Capturing video records, as the transport's record does.
-    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") || is(contract, "video_capture") {
+    // Changing the songs and setlists everyone plays from.
+    if is(contract, "setlist") || is(contract, "library") {
+        return Some(Permission::Edit);
+    }
+    // Playing a set is what everyone hears, as the transport is.
+    if is(contract, "transport") || is(contract, "transport_link") || is(contract, "set_playback") || is(contract, "perform") || is(contract, "video_capture") {
         return Some(Permission::Transport);
     }
     // Opening or making a song replaces what everyone has open.
@@ -1290,6 +1332,44 @@ actions! {
         QueueSong "queue_song" Changes,
         Unqueue "unqueue" Changes,
     }
+    Setlist("setlist", setlist::SetlistAction, setlist::SetlistAction) {
+        CreateSetlist "create_setlist" Changes,
+        RenameSetlist "rename_setlist" Changes,
+        SetDetails "set_details" Changes,
+        DeleteSetlist "delete_setlist" Destroys,
+        DuplicateSetlist "duplicate_setlist" Changes,
+        AddEntry "add_entry" Changes,
+        RemoveEntry "remove_entry" Destroys,
+        MoveEntry "move_entry" Changes,
+        SetEntryKey "set_entry_key" Changes,
+        SetEntryArrangement "set_entry_arrangement" Changes,
+        SetEntryNotes "set_entry_notes" Changes,
+        SetEntryColour "set_entry_colour" Changes,
+        SetEntryTransition "set_entry_transition" Changes,
+        PutSeries "put_series" Changes,
+        RemoveSeries "remove_series" Destroys,
+    }
+    Library("library", song::LibraryAction, song::LibraryAction) {
+        PutSong "put_song" Changes,
+        RemoveSong "remove_song" Destroys,
+    }
+    Perform("perform", setlist::PerformAction, setlist::PerformAction) {
+        OpenSetlist "open_setlist" Changes,
+        CloseSetlist "close_setlist" Changes,
+        PlaySetlist "play_setlist" Changes,
+        StopSetlist "stop_setlist" Changes,
+        NextSong "next_song" Changes,
+        PreviousSong "previous_song" Changes,
+        GoToSong "go_to_song" Changes,
+        SetLive "set_live" Changes,
+        Hear "hear" Changes,
+    }
+    Account("account", account::AccountAction, account::AccountAction) {
+        SignIn "sign_in" Changes,
+        SignOut "sign_out" Changes,
+        SwitchOrganisation "switch_organisation" Changes,
+        Refresh "refresh" Reads,
+    }
     TrackMarks("track_marks", marker::TrackMarkAction, marker::TrackMarkAction) {
         AddTrackMarker "add_track_marker" Changes,
         SetTrackMarkers "set_track_markers" Changes,
@@ -1561,6 +1641,13 @@ actions! {
         GetPerformance "get_performance" Reads,
         GetAudioHealth "get_audio_health" Reads,
         ResolveSpan "resolve_span" Reads,
+        GetSetlists "get_setlists" Reads,
+        GetSetlist "get_setlist" Reads,
+        GetLibrary "get_library" Reads,
+        GetSetlistProblems "get_setlist_problems" Reads,
+        GetSetPerformance "get_set_performance" Reads,
+        GetFollowedSong "get_followed_song" Reads,
+        GetAccount "get_account" Reads,
     }
 }
 

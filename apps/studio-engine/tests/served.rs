@@ -19,13 +19,23 @@ use actions::{Action, ActionError, CATALOG, Effect, Refusal, Request};
 use serde_json::{Value, json};
 use studio_engine::{Config, Engine, Output};
 
-fn offline() -> Engine {
-    studio_engine::start(Config {
+/// An offline engine as the app starts one: songs and setlists in folders
+/// (here an empty library in a folder of its own, gone with the engine),
+/// who one is from the local account.
+fn offline() -> (Engine, tempfile::TempDir) {
+    let engine = studio_engine::start(Config {
         output: Output::Offline,
         block_frames: 512,
         ..Config::default()
     })
-    .expect("the offline output always opens")
+    .expect("the offline output always opens");
+    let library = tempfile::tempdir().expect("a folder");
+    engine.open_setlists(setlist_files::Folders {
+        songs: library.path().join("Songs"),
+        setlists: library.path().join("Setlists"),
+    });
+    engine.open_accounts(std::sync::Arc::new(account_local::LocalAccount::new(None)));
+    (engine, library)
 }
 
 /// Contracts whose document actions an engine or player also acts on, with
@@ -94,6 +104,8 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("read.get_rooms", "a rooms store"),
     ("project_history", "a history store (named steps, marks, restore)"),
     ("project_history_read", "a history store (named steps, marks, restore)"),
+    // The performer is a set player too; until it's served as one,
+    // perform.* is the way in.
     ("set_playback", "a set player (the setlist's)"),
     ("recorder", "the recorder"),
     ("comp_analysis", "comp analysis (take ranking, seams, proposals)"),
@@ -267,7 +279,10 @@ fn every_action_says_whether_the_engine_serves_it() {
     let mut rows: Vec<(&actions::Entry, Served)> = Vec::new();
     for entry in CATALOG {
         match make(entry) {
-            Ok(action) => rows.push((entry, served(&offline(), action))),
+            Ok(action) => {
+                let (engine, _library) = offline();
+                rows.push((entry, served(&engine, action)));
+            }
             Err(why) => unmade.push(format!("{}: {why}", entry.name)),
         }
     }
