@@ -168,7 +168,12 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             };
             Ok(Platform {
                 kind: if options.headless { "headless" } else { "desktop" },
-                studio: Rc::new(RefCell::new(Studio::new(who, parts, now_ms()))),
+                studio: {
+                    let mut studio = Studio::new(who, parts, now_ms());
+                    // The record button records through this process's engine.
+                    studio.set_recorder(engine.clone());
+                    Rc::new(RefCell::new(studio))
+                },
                 // Each window's frame loop takes in what arrived for the engine too.
                 hub: Some(hub.clone()),
                 now_ms,

@@ -59,6 +59,27 @@ pub struct Studio {
     workspace: workspace::Workspace,
     /// Our presence changed since it was last sent.
     presence_changed: bool,
+    /// The engine's recorder, where this window can record
+    /// ([`Studio::set_recorder`]); none, and recording is refused as not served.
+    recorder: Option<std::sync::Arc<dyn Recording>>,
+}
+
+/// Recording, as a window drives it: the engine's recorder
+/// (`studio_engine::Engine::run_recorder`), in this process.
+pub trait Recording {
+    fn run(&self, action: recording::RecorderAction, by: Author) -> Result<Option<Value>, recording::RecordingError>;
+    /// Whether a recording is under way.
+    fn recording(&self) -> bool;
+}
+
+impl Recording for studio_engine::Engine {
+    fn run(&self, action: recording::RecorderAction, by: Author) -> Result<Option<Value>, recording::RecordingError> {
+        self.run_recorder(action, by)
+    }
+
+    fn recording(&self) -> bool {
+        self.recorder_state().recording()
+    }
 }
 
 /// The screenset the app adds to the shipped seven: the arrangement with a
@@ -94,6 +115,7 @@ impl Studio {
             project: parts.project,
             link: Link::new(parts.shared, parts.carrier),
             transport: parts.transport,
+            recorder: None,
             timeline: Timeline::default(),
             pointer: None,
             session: Session::default(),
@@ -147,6 +169,16 @@ impl Studio {
         self.session.devices().iter().filter(|device| device.author != self.who.author).cloned().collect()
     }
 
+    /// Record through `recorder` (the engine's) from now on.
+    pub fn set_recorder(&mut self, recorder: std::sync::Arc<dyn Recording>) {
+        self.recorder = Some(recorder);
+    }
+
+    /// Whether the engine's recorder is recording.
+    pub fn recording(&self) -> bool {
+        self.recorder.as_ref().is_some_and(|recorder| recorder.recording())
+    }
+
     /// Frames this Studio has sent, ever.
     pub fn sent(&self) -> u64 {
         self.link.sent
@@ -191,7 +223,11 @@ impl Studio {
                 self.presence_changed = true;
                 Ok(None)
             }
+            // Stopping while recording ends the recording, its takes in (the
+            // engine's rule for its own stop, kept for the window's).
+            Action::Transport(transport::TransportAction::Stop) if self.recording() => self.record(recording::RecorderAction::StopRecording, by),
             Action::Transport(action) => Ok(self.transport.execute(action).map(|()| None)?),
+            Action::Recorder(step) => self.record(step, by),
             // The window's own: not the project's, not sent to anyone.
             Action::Workspace(action) => {
                 self.workspace = self.workspace.apply(&action)?;
@@ -209,6 +245,16 @@ impl Studio {
             Action::Read(ReadAction::ListActions) => answer(Ok(studio_engine::catalog())),
             other => Err(ActionError::NotServed {
                 name: other.name().to_string(),
+            }
+            .into()),
+        }
+    }
+
+    fn record(&self, step: recording::RecorderAction, by: Author) -> Result<Option<Value>, Refusal> {
+        match &self.recorder {
+            Some(recorder) => recorder.run(step, by).map_err(Refusal::Recording),
+            None => Err(ActionError::NotServed {
+                name: Action::Recorder(step).name().to_string(),
             }
             .into()),
         }
