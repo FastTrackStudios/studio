@@ -911,17 +911,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "architect-input"
-version = "0.1.0"
-source = "git+https://www.github.com/FastTrackStudios/architect?rev=7e366566fba79c27b832b9cfeeffd5bd08fdf0f3#7e366566fba79c27b832b9cfeeffd5bd08fdf0f3"
-dependencies = [
- "facet",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "architect-macros"
 version = "0.1.1"
 source = "git+https://github.com/FastTrackStudios/architect?tag=lean-0.1.1#694f52c3113dd0b1f16da7ab90de2defb6ca0ace"
@@ -7532,9 +7521,10 @@ dependencies = [
 name = "key-profiles"
 version = "0.1.0"
 dependencies = [
- "architect-input",
+ "action-call",
  "facet",
  "facet-styx",
+ "key-bindings",
  "thiserror 2.0.21",
 ]
 
