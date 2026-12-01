@@ -427,6 +427,42 @@ const fn component(name: &'static str, doc: &'static str) -> Part {
     Part { name, kind: PartKind::Component, family: false, doc, fields: &[], targets: &[], slots: &[] }
 }
 
+/// Who a presence page is about: every presence page binds these.
+const PERSON: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following",
+];
+
+/// A selection someone has made, or is making.
+const SELECTION: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "gesture.drawing",
+];
+
+/// Someone's pointer.
+const POINTER: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "pointer.tool", "pointer.track",
+];
+
+/// An item someone has selected.
+const SELECTED_ITEM: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "item.name", "item.color",
+];
+
+/// A track someone has selected.
+const SELECTED_TRACK: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "track.name",
+];
+
+/// An item on its way.
+const GHOST: &[&str] = &[
+    "person.name", "person.color", "person.initials", "person.role", "person.seat", "person.is_me", "person.active", "person.idle",
+    "person.following", "gesture.how", "item.name", "item.color", "item.fade_in", "item.fade_out",
+];
+
 /// What a mixer strip binds.
 const MCP_STRIP: &[&str] = &[
     "track.name", "track.label", "track.label_size", "track.number", "track.color", "track.has_color", "track.selected", "track.folder",
@@ -518,12 +554,18 @@ pub const PARTS: &[Part] = &[
     drawn("band.signature", "a meter change on the tempo band", &["mark.text", "mark.typing"], &[], &[]),
     drawn("band.key", "a key change on the key band", &["mark.text", "mark.typing"], &[], &[]),
     drawn("band.chord", "a chord on the chord band", &["mark.text", "mark.typing"], &[], &[]),
-    drawn("selection.time", "this person's time selection, over every lane", &[], &[], &[]),
-    drawn("razor", "a razor area on a track", &[], &[], &[]),
-    drawn("marquee", "a marquee being dragged", &[], &[], &[]),
+    // Presence: what each person here is doing, this person's own with
+    // `person.is_me`. Every page carries the person (PERSON), so a theme
+    // decides how collaboration looks.
+    drawn("selection.time", "someone's time selection, over every lane (being dragged: gesture.drawing)", SELECTION, &[], &[]),
+    drawn("razor", "one of someone's razor areas on a track (being drawn or moved: gesture.drawing)", SELECTION, &[], &[]),
+    drawn("marquee", "a marquee someone is dragging", PERSON, &[], &[]),
     drawn("cursor.play", "the play cursor, 1 wide, the lanes' height", &[], &[], &[]),
-    drawn("cursor.edit", "the edit cursor, 1 wide, the lanes' height", &[], &[], &[]),
-    drawn("cursor.other", "someone else's pointer over the lanes", &["person.name", "person.color"], &[], &[]),
+    drawn("cursor.edit", "someone's edit cursor, 1 wide, the lanes' height", PERSON, &[], &[]),
+    drawn("cursor.other", "someone else's pointer over the lanes, the tool it holds, the track it's over", POINTER, &[], &[]),
+    drawn("selection.item", "over an item someone has selected", SELECTED_ITEM, &[], &[]),
+    drawn("selection.track", "along the lane of a track someone has selected", SELECTED_TRACK, &[], &[]),
+    drawn("drag.ghost", "where an item someone is dragging would land (moved, copied, trimmed, faded, slipped, or a swipe on a take lane)", GHOST, &[], &[]),
     drawn("toolbar", "the bar over the arrangement", &[], &[], &[]),
     drawn("toolbar.button", "a tool bar button", &["button.label", "button.on", "button.hover", "button.enabled", "button.tint", "button.has_tint"], &[], &[]),
     drawn("browser.head", "a browser's name in the tool bar (Media, Templates)", &["band.label"], &[], &[]),
@@ -694,6 +736,17 @@ pub const FIELDS: &[Field] = &[
     field("mark.typing"),
     field("person.name"),
     field("person.color"),
+    field("person.initials"),
+    field("person.role"),
+    field("person.seat"),
+    field("person.is_me"),
+    field("person.active"),
+    field("person.idle"),
+    field("person.following"),
+    field("pointer.tool"),
+    field("pointer.track"),
+    field("gesture.drawing"),
+    field("gesture.how"),
     field("chip.label"),
     field("button.tint"),
     field("button.has_tint"),
@@ -812,6 +865,17 @@ mod tests {
                 for n in list {
                     assert!(seen.insert(n), "{} lists {n} twice", p.name);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn every_presence_page_carries_the_whole_person() {
+        let presence: Vec<&Part> = PARTS.iter().filter(|p| p.fields.contains(&"person.name")).collect();
+        assert!(presence.len() >= 8, "the arrangement's presence pages: {:?}", presence.iter().map(|p| p.name).collect::<Vec<_>>());
+        for p in presence {
+            for f in PERSON {
+                assert!(p.fields.contains(f), "{} is presence but doesn't bind {f}", p.name);
             }
         }
     }

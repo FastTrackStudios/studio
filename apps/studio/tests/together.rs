@@ -84,7 +84,7 @@ fn presence_travels_and_is_never_the_documents() {
     let (cody, carter) = (room.join(1, "Cody"), room.join(2, "Carter"));
     room.pump();
     run(&cody, timeline::TimelineAction::SelectItems { items: vec![ItemId(10)], how: timeline::Pick::Only }).expect("a selection");
-    cody.borrow_mut().point(Some(session::Pointer { seconds: 3.5, track: Some(TrackId(1)), tool: session::Tool::Pointer }));
+    cody.borrow_mut().point(Some(session::Pointer { seconds: 3.5, track: Some(TrackId(1)), tool: timeline::Tool::Pointer, down: 0.5 }));
     cody.borrow_mut().send_presence(room.now_ms);
     room.pump();
 

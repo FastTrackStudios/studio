@@ -452,6 +452,8 @@
                         div [data-tcp-empty=] @0,819 343x1342
                           div [data-control=add] @0,819 343x1342
                       div [data-lanes=origin] @343,156 11497x2034
+                        div [data-presence=track data-person=You data-track-name=Drums] @343,156 11497x50
+                        div [data-presence=item data-person=You data-item-name=Bass Intro] @343,361 800x47
                           div [data-track=1 data-track-name=Drums] @343,156 11497x51
                           div [data-track=2 data-track-name=Kick] @343,207 11497x51
                           div [data-track=3 data-track-name=Snare] @343,258 11497x51

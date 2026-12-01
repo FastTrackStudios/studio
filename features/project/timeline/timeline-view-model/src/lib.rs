@@ -41,6 +41,7 @@ pub mod drag;
 pub mod editing_ui;
 pub mod envelope;
 pub mod gesture;
+pub mod people;
 pub mod song_lanes;
 pub mod templates;
 pub mod waveform;
@@ -229,7 +230,7 @@ pub fn track_of(guid: &str) -> Option<TrackId> {
 
 /// What an item is called: an audio item by its media's file name (the
 /// last part of its path, without the extension), any other by its kind.
-fn item_name(item: &item::Item) -> String {
+pub fn item_name(item: &item::Item) -> String {
     match audio_item::AudioItem::from_data(&item.data) {
         Some(audio) if item.kind == audio_item::KIND => {
             let file = audio.source.0.rsplit(['/', '\\']).next().unwrap_or(&audio.source.0);

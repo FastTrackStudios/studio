@@ -18,10 +18,9 @@
 use std::{cell::Cell, cell::RefCell, future::Future, pin::Pin, rc::Rc};
 
 use dioxus::prelude::*;
-use item::ItemId;
 use project::ProjectState;
 use timeline::Timeline;
-use timeline_view_model::{Edit, Refusal, gesture::PointerAt};
+use timeline_view_model::{Edit, Refusal, gesture::PointerAt, people::Someone};
 use transport::TransportAction;
 use view_fixtures::Desk;
 
@@ -95,9 +94,19 @@ pub trait Source {
     fn pointer(&mut self, at: Option<PointerAt>) {
         let _ = at;
     }
-    /// Items other people have selected, each with their hue.
-    fn others_selected(&self) -> Vec<(ItemId, u16)> {
+    /// What this person is in the middle of in the arrangement, and the
+    /// tool the pointer would take up: their presence.
+    fn gesture(&mut self, tool: timeline::Tool, gesture: Option<timeline::Gesture>) {
+        let _ = (tool, gesture);
+    }
+    /// Everyone else here and what each is doing, at `now_ms`.
+    fn people(&mut self, now_ms: f64) -> Vec<Someone> {
+        let _ = now_ms;
         Vec::new()
+    }
+    /// Who this person is.
+    fn me(&self) -> Someone {
+        Someone { name: "You".into(), initials: "YO".into(), is_me: true, ..Someone::default() }
     }
 }
 
@@ -296,7 +305,8 @@ pub struct Bench {
     pub timeline: Signal<Timeline>,
     pub playhead: Signal<f32>,
     pub shown: Signal<Shown>,
-    pub others: Signal<Vec<(ItemId, u16)>>,
+    pub people: Signal<Vec<Someone>>,
+    pub me: Signal<Someone>,
     pub refused: Signal<Option<String>>,
     pub rate: Signal<Option<FrameRate>>,
     pub renders: Rc<Renders>,
@@ -319,16 +329,17 @@ pub struct Bench {
 impl Bench {
     fn new(host: Host) -> Bench {
         let now = (host.now_ms)();
-        let (project, timeline, playhead, shown, others) = {
-            let source = host.source.borrow();
-            (source.project().clone(), source.timeline().clone(), source.playhead(now) as f32, source.shown(), source.others_selected())
+        let (project, timeline, playhead, shown, people, me) = {
+            let mut source = host.source.borrow_mut();
+            (source.project().clone(), source.timeline().clone(), source.playhead(now) as f32, source.shown(), source.people(now), source.me())
         };
         Bench {
             project: Signal::new(project),
             timeline: Signal::new(timeline),
             playhead: Signal::new(playhead),
             shown: Signal::new(shown),
-            others: Signal::new(others),
+            people: Signal::new(people),
+            me: Signal::new(me),
             refused: Signal::new(None),
             rate: Signal::new(None),
             renders: Rc::new(Renders::default()),
@@ -456,11 +467,13 @@ impl Bench {
     /// drawn from it, and only the parts that really changed.
     pub fn redraw(&self) {
         let now = (self.host.now_ms)();
+        let people = self.host.source.borrow_mut().people(now);
+        set_if_changed(self.people, &people);
         let source = self.host.source.borrow();
+        set_if_changed(self.me, &source.me());
         set_if_changed(self.project, source.project());
         set_if_changed(self.timeline, source.timeline());
         set_if_changed(self.shown, &source.shown());
-        set_if_changed(self.others, &source.others_selected());
         if let Some(peaks) = &self.host.peaks {
             set_if_changed(self.peaks, &media::PeakStore::version(&**peaks));
         }
@@ -578,8 +591,8 @@ fn ArrangementPanel() -> Element {
     Renders::count(&bench.renders.view);
     let project = bench.project.read().clone();
     let timeline = bench.timeline.read().clone();
-    let others_selected = bench.others.read().clone();
-    let (running, pointing) = (bench.clone(), bench.clone());
+    let me = bench.me.read().clone();
+    let (running, pointing, holding) = (bench.clone(), bench.clone(), bench.clone());
     let execute = use_callback(move |edit: Edit| running.run(edit));
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
@@ -588,8 +601,10 @@ fn ArrangementPanel() -> Element {
                 timeline,
                 play_position: bench.playhead,
                 execute,
-                others_selected,
+                people: Some(bench.people.into()),
+                me,
                 on_pointer: move |at| pointing.host.source.borrow_mut().pointer(at),
+                on_gesture: move |(tool, gesture)| holding.host.source.borrow_mut().gesture(tool, gesture),
             }
         }
     }

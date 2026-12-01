@@ -6,14 +6,17 @@
 //!
 //! The view says where the pointer is ([`PointerAt`], and the lane under it
 //! on a track whose lanes are shown); [`press`] decides what was grabbed,
-//! [`release`] what letting go there asks for. Nothing happens while the
-//! pointer moves: one gesture, one action, one undo step.
+//! [`release`] what letting go there asks for. Nothing is sent while the
+//! pointer moves: one gesture, one action, one undo step. [`progress`] says
+//! where the gesture would land if let go now (presence: drawn in this
+//! window and everyone else's by the same theme pages), and [`tool_of`]
+//! which tool a press would take up.
 
 use comping::{Area, CompId, CompingAction, LaneId};
 use item::{ItemAction, ItemId};
 use project::{ProjectState, lanes::LaneAction, lanes::Owner};
 use item::Item;
-use timeline::{MAX_ZOOM, MIN_ZOOM, Pick, RazorArea, Range, Timeline, TimelineAction, View};
+use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, RazorArea, Range, Reshape, Spot, Timeline, TimelineAction, Tool, View};
 use track::TrackId;
 
 use crate::Edit;
@@ -141,6 +144,77 @@ pub fn press(project: &ProjectState, timeline: &Timeline, at: PointerAt, lane: O
         Does::Fade => Grab::Fade { item: hit?.id, edge: fade? },
         Does::Slip => Grab::Slip { item: hit?.id, from: at.seconds },
     })
+}
+
+/// The tool a press that takes hold of `grab` is: what the pointer shows,
+/// and what the others see it holding.
+pub fn tool_of(grab: &Grab) -> Tool {
+    match grab {
+        Grab::Move { .. } => Tool::Move,
+        Grab::Trim { .. } => Tool::Trim,
+        Grab::Range { .. } => Tool::Time,
+        Grab::Swipe { .. } => Tool::Swipe,
+        Grab::Marquee { .. } => Tool::Marquee,
+        Grab::Razor { .. } | Grab::MoveRazor { .. } => Tool::Razor,
+        Grab::Fade { .. } => Tool::Fade,
+        Grab::Slip { .. } => Tool::Slip,
+    }
+}
+
+/// Where `at` is, as presence: its time, track and how far down the row.
+pub fn spot(at: PointerAt) -> Spot {
+    Spot { seconds: at.seconds, track: at.track, down: at.across.clamp(0.0, 1.0) }
+}
+
+/// Where `grab`, dragged to `at` with `held` keys, would land if let go
+/// now: what [`release`] would do, as presence. `None` while it's still a
+/// click (nothing moved), or when letting go would do nothing.
+pub fn progress(project: &ProjectState, grab: Grab, at: PointerAt, held: Held, bindings: &Bindings) -> Option<Gesture> {
+    match grab {
+        Grab::Move { item, track, position, offset, copy } => {
+            let original = project.items.get(item)?;
+            let start = (at.seconds - offset).max(0.0);
+            let onto = at.track.unwrap_or(track);
+            if start == position && onto == track {
+                return None;
+            }
+            let how = if copy || bindings.copies(held) { Reshape::Copy } else { Reshape::Move };
+            Some(item_gesture(original, how, onto, start, start + original.length, original.fade_in.seconds, original.fade_out.seconds))
+        }
+        Grab::Trim { item, edge, start, end } => {
+            let original = project.items.get(item)?;
+            let (start, end) = match edge {
+                ItemEdge::Start => (at.seconds.clamp(0.0, end - SHORTEST), end),
+                ItemEdge::End => (start, at.seconds.max(start + SHORTEST)),
+            };
+            Some(item_gesture(original, Reshape::Trim, original.track, start, end, original.fade_in.seconds, original.fade_out.seconds))
+        }
+        Grab::Range { from } => stretch(from, at.seconds).map(|range| Gesture::Time { range }),
+        Grab::Swipe { track, from, .. } => stretch(from, at.seconds).map(|range| Gesture::Swipe { track, range }),
+        Grab::Marquee { from, .. } => stretch(from.seconds, at.seconds).map(|_| Gesture::Marquee { from: spot(from), to: spot(at) }),
+        Grab::Razor { from, .. } => stretch(from.seconds, at.seconds).map(|_| Gesture::Razor { from: spot(from), to: spot(at) }),
+        Grab::MoveRazor { from } => {
+            let by = at.seconds - from;
+            (by != 0.0).then_some(Gesture::MoveRazor { by, copy: bindings.copies(held) })
+        }
+        Grab::Slip { item, from } => {
+            let original = project.items.get(item)?;
+            (at.seconds != from).then(|| item_gesture(original, Reshape::Slip, original.track, original.position, original.end(), original.fade_in.seconds, original.fade_out.seconds))
+        }
+        Grab::Fade { item, edge } => {
+            let original = project.items.get(item)?;
+            let (fade_in, fade_out) = match edge {
+                ItemEdge::Start => ((at.seconds - original.position).clamp(0.0, original.length - original.fade_out.seconds), original.fade_out.seconds),
+                ItemEdge::End => (original.fade_in.seconds, (original.end() - at.seconds).clamp(0.0, original.length - original.fade_in.seconds)),
+            };
+            ((fade_in, fade_out) != (original.fade_in.seconds, original.fade_out.seconds))
+                .then(|| item_gesture(original, Reshape::Fade, original.track, original.position, original.end(), fade_in, fade_out))
+        }
+    }
+}
+
+fn item_gesture(item: &Item, how: Reshape, track: TrackId, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Gesture {
+    Gesture::Item { item: item.id, how, track, start, end, fade_in, fade_out }
 }
 
 /// What letting go of `grab` at `at`, with `held` keys, asks for: nothing
@@ -314,10 +388,7 @@ pub fn crossfades(project: &ProjectState, landed: &Item) -> Vec<project::Project
 /// The tracks from `a` to `b` in the project's order, both included.
 fn tracks_between(project: &ProjectState, a: Option<TrackId>, b: Option<TrackId>) -> Vec<TrackId> {
     let order: Vec<TrackId> = project.tracks.all().iter().map(|track| track.id).collect();
-    let (Some(a), Some(b)) = (a.and_then(|a| order.iter().position(|t| *t == a)), b.and_then(|b| order.iter().position(|t| *t == b))) else {
-        return Vec::new();
-    };
-    order[a.min(b)..=a.max(b)].to_vec()
+    crate::people::between(&order, a, b)
 }
 
 /// An item id past every item's.
@@ -418,6 +489,45 @@ mod tests {
         let grab = press(&project(), &Timeline::default(), at(3.0, GUITAR), None, PPS, Held::NONE, &Bindings::default()).expect("grabs");
         assert!(matches!(grab, Grab::Move { item: RIFF, .. }));
         assert_eq!(release(&project(), &Timeline::default(), grab, at(5.5, BASS), Held::NONE, &Bindings::default()).into_iter().next(), Some(ItemAction::MoveItem { id: RIFF, track: BASS, position: 4.5 }.into_edit()));
+    }
+
+    // ── a gesture in progress: where it would land, as presence ──────────
+
+    fn grab_at(at: PointerAt, held: Held) -> Grab {
+        press(&project(), &Timeline::default(), at, None, PPS, held, &Bindings::default()).expect("grabs")
+    }
+
+    #[test]
+    fn an_item_on_its_way_is_where_letting_go_would_put_it() {
+        let grab = grab_at(at(3.0, GUITAR), Held::NONE);
+        assert_eq!(tool_of(&grab), Tool::Move);
+        let going = progress(&project(), grab, at(5.5, BASS), Held::NONE, &Bindings::default());
+        assert_eq!(going, Some(Gesture::Item { item: RIFF, how: Reshape::Move, track: BASS, start: 4.5, end: 8.5, fade_in: 0.0, fade_out: 0.0 }));
+        assert_eq!(progress(&project(), grab, at(3.0, GUITAR), Held::NONE, &Bindings::default()), None, "not moved yet: a click, no gesture");
+    }
+
+    #[test]
+    fn an_edge_on_its_way_is_the_trimmed_span() {
+        let grab = grab_at(at(5.96, GUITAR), Held::NONE);
+        assert_eq!(tool_of(&grab), Tool::Trim);
+        assert!(matches!(progress(&project(), grab, at(7.0, GUITAR), Held::NONE, &Bindings::default()), Some(Gesture::Item { how: Reshape::Trim, start: 2.0, end: 7.0, .. })));
+    }
+
+    #[test]
+    fn a_marquee_razor_or_time_in_progress_is_its_two_corners_in_the_documents_units() {
+        let marquee = grab_at(at(9.0, GUITAR), Held::NONE);
+        assert_eq!(tool_of(&marquee), Tool::Marquee);
+        assert_eq!(
+            progress(&project(), marquee, PointerAt { seconds: 7.0, track: Some(BASS), across: 0.25 }, Held::NONE, &Bindings::default()),
+            Some(Gesture::Marquee { from: Spot { seconds: 9.0, track: Some(GUITAR), down: 0.5 }, to: Spot { seconds: 7.0, track: Some(BASS), down: 0.25 } })
+        );
+        let razor = grab_at(at(9.0, BASS), Held::CTRL);
+        assert_eq!(tool_of(&razor), Tool::Razor);
+        assert!(matches!(progress(&project(), razor, at(11.0, BASS), Held::CTRL, &Bindings::default()), Some(Gesture::Razor { .. })));
+        let time = grab_at(at(9.0, BASS), Held::ALT);
+        assert_eq!(tool_of(&time), Tool::Time);
+        assert_eq!(progress(&project(), time, at(7.0, BASS), Held::ALT, &Bindings::default()), Some(Gesture::Time { range: Range { start: 7.0, end: 9.0 } }));
+        assert_eq!(progress(&project(), time, at(9.0, BASS), Held::ALT, &Bindings::default()), None, "a click selects no time");
     }
 
     #[test]

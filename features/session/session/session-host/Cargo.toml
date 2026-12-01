@@ -18,6 +18,7 @@ session-link.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+timeline.workspace = true
 session-conformance.workspace = true
 sync-fake.workspace = true
 carrier-fake.workspace = true

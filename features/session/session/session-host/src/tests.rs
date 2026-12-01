@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use carrier::Invite;
 use carrier_fake::FakeNetwork;
-use session::{DeviceId, PersonId, Pointer, Tool};
+use session::{DeviceId, PersonId, Pointer};
+use timeline::Tool;
 use sync_fake::FakeDocument;
 
 use super::*;
@@ -74,6 +75,7 @@ fn hosts_converge_over_a_network_that_loses_a_fifth() {
                 seconds: round as f64,
                 track: None,
                 tool: Tool::Pointer,
+                down: 0.5,
             };
             device.host.set_presence(Presence { pointer: Some(pointer), ..Presence::default() }, now_ms);
         }

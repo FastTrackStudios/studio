@@ -146,7 +146,8 @@ fn presence_is_set_in_the_documents_units() {
     presence.pointer = Some(Pointer {
         seconds: 13.0,
         track: Some(TrackId(4)),
-        tool: Tool::Razor,
+        tool: timeline::Tool::Razor,
+        down: 0.5,
     });
     presence.playhead = Some(Playhead {
         playing: true,

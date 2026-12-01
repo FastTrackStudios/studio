@@ -15046,6 +15046,7 @@ dependencies = [
  "carrier",
  "session",
  "sync",
+ "timeline",
 ]
 
 [[package]]
@@ -15098,6 +15099,7 @@ dependencies = [
  "session-link",
  "sync",
  "sync-fake",
+ "timeline",
  "tracing",
 ]
 
@@ -17826,6 +17828,7 @@ dependencies = [
  "parameters",
  "project",
  "serde_json",
+ "session",
  "show",
  "song-key",
  "tempo-map",

@@ -14,7 +14,7 @@ use marker::{MarkId, Marker, MarkerAction, Region};
 use project::{ProjectAction, ProjectState};
 use timeline::{Timeline, TimelineAction};
 use timeline_view::{ArrangementView, TrackPanel};
-use timeline_view_model::{Edit, Refusal};
+use timeline_view_model::{Edit, Refusal, people::Someone};
 use track::{Track, TrackAction, TrackId};
 
 const DRUMS: TrackId = TrackId(1);
@@ -145,17 +145,23 @@ fn the_track_panel_draws_a_row_per_track() {
 fn an_item_someone_else_has_selected_is_outlined_in_their_colour() {
     fn app() -> Element {
         let play = use_signal(|| 0.0f32);
+        let mut sam = Someone { key: "2-2".into(), name: "Sam".into(), initials: "SA".into(), hue: 200, ..Someone::default() };
+        sam.presence.items = vec![ItemId(11)];
+        let people = use_signal(move || vec![sam.clone()]);
         rsx! {
             ArrangementView {
                 project: project(),
                 timeline: Timeline::default(),
                 play_position: play,
                 execute: execute(),
-                others_selected: vec![(ItemId(11), 200)],
+                people: Some(people.into()),
             }
         }
     }
     let html = render(app);
-    // Their hue as the page is handed it: hsl(200 70% 60%), the bass item's edge.
-    assert_eq!(html.matches("stroke=\"rgb(82,177,224)\"").count(), 1, "the bass item, in their colour, and nothing else");
+    // The pack's `selection.item` over the bass item, carrying the person:
+    // their hue as the page is handed it, hsl(200 70% 60%).
+    assert_eq!(html.matches("data-presence=\"item\"").count(), 1, "one selected item, someone else's");
+    assert!(html.contains("data-person=\"Sam\""), "named");
+    assert!(html.contains("rgb(82,177,224)"), "in their colour");
 }

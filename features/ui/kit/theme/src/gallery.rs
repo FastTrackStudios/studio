@@ -901,7 +901,11 @@ pub const SHOTS: &[Shot] = &[
 ];
 
 /// The spec's names no shot can show, each with the reason.
-pub const UNSHOWN: &[(&str, &str)] = &[(
+pub const UNSHOWN: &[(&str, &str)] = &[
+    ("selection.item", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
+    ("selection.track", "another person's: the gallery's shots have one person in them, until its people shot (#1137)"),
+    ("drag.ghost", "a drag in progress: the gallery's shots are still, until its people shot (#1137)"),
+    (
     "strip.touch",
     "a switch, not a look: it says the pack draws the touch strip, which only a touchscreen's mixer lays out (a touch-scaled window, which the gallery's still frames are not)",
 )];
