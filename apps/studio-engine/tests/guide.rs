@@ -271,7 +271,7 @@ fn old_studios_early_placement_only_when_asked() {
     ];
     engine.project.execute_all(actions).unwrap();
     let old = guide::Options { old_placement: Some(guide::OldPlacement::REFERENCES), ..guide::Options::default() };
-    engine.prepare_with(old).unwrap();
+    engine.prepare_with(studio_engine::PrepareOptions { guide: old, ..Default::default() }).unwrap();
     let click = heard(&engine, "Click");
     assert_eq!(sounds_from(&click, 31_000), 32_000, "begun on 31,999, as old Studio played it");
     assert_eq!(sounds_from(&click, 95_000), 96_001, "the accent on its own frame, as old Studio's was");

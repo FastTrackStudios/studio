@@ -15766,6 +15766,7 @@ dependencies = [
  "audio-item-player",
  "changes",
  "changes-conformance",
+ "chart-apply",
  "chart-reader",
  "clap-host",
  "click-instrument",

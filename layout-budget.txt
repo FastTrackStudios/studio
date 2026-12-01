@@ -30,7 +30,7 @@
    6 changes
    2 changes-conformance
    0 changes-fake
-   0 chart-apply
+   3 chart-apply
    4 chart-reader
   17 chord-chart
    0 chord-chart-view
