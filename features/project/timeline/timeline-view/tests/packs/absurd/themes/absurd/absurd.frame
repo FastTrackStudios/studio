@@ -7,6 +7,8 @@
       <Frame name="@end" w=6 h=67 bind:x="w - 6" bind:h="h" />
       <Frame name="@fade-in" w=8 h=6 bind:x="max(item.fade_in - 4, 0)" />
       <Frame name="@fade-out" w=8 h=6 bind:x="w - max(item.fade_out - 4, 0) - 8" />
+      <!-- A zone of its own, for a smart tool to pick by: the top half. -->
+      <Frame name="@top" w=160 h=33 bind:w="w" bind:h="h / 2" />
     </Frame>
   </Page>
   <Page name="item.midi">

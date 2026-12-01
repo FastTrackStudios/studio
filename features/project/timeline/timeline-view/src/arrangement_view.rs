@@ -906,7 +906,7 @@ fn ArrangeCanvas(
 
 /// The page an item of `kind` is drawn by (`item.audio`, `item.midi`, …);
 /// one the pack lacks is FTS's.
-fn item_page(kind: &str, media: bool) -> &'static str {
+pub(crate) fn item_page(kind: &str, media: bool) -> &'static str {
     match kind {
         "audio" if media => "item.audio",
         "midi" => "item.midi",
@@ -924,6 +924,27 @@ fn item_page(kind: &str, media: bool) -> &'static str {
 /// Its edges and fade handles are boxes where the page puts its hit areas
 /// (`data-edge`, `data-fade`), for a person or a script to aim at; what a
 /// press there does is the view model's (`drag::press`).
+/// What an item's page is handed: its name, colour, state and fades.
+pub(crate) fn item_values(look: &Look, item: &Item, track_colour: Option<u32>, offline: bool, pixels_per_second: f32) -> Values {
+    let label = item.label.clone().unwrap_or_default();
+    let own = item.color.or(track_colour).map(rgb);
+    Values::new()
+        .text("item.name", &label)
+        .flag("item.labelled", !label.is_empty())
+        .color("item.color", own.map_or(look.tracks.none, |c| look.track(Some(c))))
+        .flag("item.selected", item.selected)
+        .flag("item.muted", item.muted)
+        .flag("item.locked", false)
+        .flag("item.offline", offline)
+        .num("item.fade_in", item.fade_in * f64::from(pixels_per_second))
+        .num("item.fade_out", item.fade_out * f64::from(pixels_per_second))
+        .flag("item.handles", item.selected)
+        .flag("item.loops", false)
+        .num("item.loop_x", 0.0)
+        .num("item.takes", 1.0)
+        .num("item.take", 0.0)
+}
+
 #[component]
 fn ArrangeItem(
     item: Item,
@@ -971,22 +992,7 @@ fn ArrangeItem(
     let offline = offline() == Some(true);
     let wave = wave();
 
-    let own = item.color.or(track_colour).map(rgb);
-    let values = Values::new()
-        .text("item.name", &label)
-        .flag("item.labelled", !label.is_empty())
-        .color("item.color", own.map_or(look.tracks.none, |c| look.track(Some(c))))
-        .flag("item.selected", item.selected)
-        .flag("item.muted", item.muted)
-        .flag("item.locked", false)
-        .flag("item.offline", offline)
-        .num("item.fade_in", item.fade_in * f64::from(pixels_per_second))
-        .num("item.fade_out", item.fade_out * f64::from(pixels_per_second))
-        .flag("item.handles", item.selected)
-        .flag("item.loops", false)
-        .num("item.loop_x", 0.0)
-        .num("item.takes", 1.0)
-        .num("item.take", 0.0);
+    let values = item_values(&look, &item, track_colour, offline, pixels_per_second);
     let page = item_page(&item.kind, item.media.is_some());
     // What the slot will hold, named so an unchanged item is drawn once:
     // its waveform by its points (notes and lights are drawn every time).
@@ -1166,6 +1172,11 @@ pub fn ArrangementView(
     /// the middle of, as they change: their presence, for the others.
     #[props(default)]
     on_gesture: Option<EventHandler<(timeline::Tool, Option<timeline::Gesture>)>>,
+    /// What the view draws, as `tool::Geometry` (its lanes, items and
+    /// their pages' hit areas, this person's selection), each time it
+    /// changes: what tools, overlays and annotations work over (#1138).
+    #[props(default)]
+    on_geometry: Option<EventHandler<std::sync::Arc<::tool::Geometry>>>,
     /// How wide the track panel is drawn, in pixels; narrower than its full
     /// width it shows the start of each row (number, name, first controls)
     /// and gives the lanes the rest. `None`: full width.
@@ -1404,6 +1415,34 @@ pub fn ArrangementView(
         .map(|(_, top, rh)| top + rh)
         .fold(0.0f32, f32::max)
         .max(h - RULER_H - BANDS * MARKER_BAND_H);
+    // The geometry, published when someone reads it and only when it changed.
+    let published = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<std::sync::Arc<::tool::Geometry>>)));
+    if let Some(handler) = on_geometry {
+        let colours: Vec<(track::TrackId, Option<u32>)> = tracks
+            .iter()
+            .filter_map(|strip| match strip.id {
+                mixer::StripId::Track(id) => Some((id, strip.color)),
+                mixer::StripId::Master(_) => None,
+            })
+            .collect();
+        let laid = crate::geometry::Laid {
+            rows: &pointer_rows,
+            colours: &colours,
+            items: &item_list,
+            pixels_per_second,
+            size: (content_w, content_h),
+            visible: ((view.scroll * view.zoom) as f32, view.top as f32, arrange_w, h),
+        };
+        let last = published.borrow().clone();
+        let revision = last.as_ref().map_or(1, |last| last.revision + 1);
+        let now = crate::geometry::publish(&look, &timeline, &laid, revision);
+        let same = last.as_ref().is_some_and(|last| last.anchors == now.anchors && last.size == now.size && last.visible == now.visible && last.axes == now.axes);
+        if !same {
+            let now = std::sync::Arc::new(now);
+            *published.borrow_mut() = Some(now.clone());
+            handler.call(now);
+        }
+    }
     let bars = (content_w / bar_px).ceil() as usize + 1;
 
     // The pack's pictures of what spans the view: the tool bar, the

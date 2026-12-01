@@ -275,3 +275,75 @@ fn no_presence_is_drawn_in_code() {
     }
     assert_eq!(drawn_here, Vec::<String>::new(), "a person's colour painted in code");
 }
+
+thread_local! {
+    static PUBLISHED: std::cell::RefCell<Option<std::sync::Arc<tool::Geometry>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn published(look: Option<theme::Look>) -> std::sync::Arc<tool::Geometry> {
+    thread_local! {
+        static LOOK: std::cell::RefCell<Option<theme::Look>> = const { std::cell::RefCell::new(None) };
+    }
+    LOOK.with(|held| *held.borrow_mut() = look);
+    fn app() -> Element {
+        if let Some(look) = LOOK.with(|held| held.borrow().clone()) {
+            use_context_provider(|| theme::current::CurrentLook(Signal::new(std::sync::Arc::new(look))));
+        }
+        let play = use_signal(|| 0.0f32);
+        let mut timeline = Timeline::default();
+        timeline.presence.items = vec![ItemId(11)];
+        timeline.presence.razor = vec![timeline::RazorArea { track: KICK, range: timeline::Range { start: 1.0, end: 2.0 } }];
+        rsx! {
+            ArrangementView {
+                project: project(),
+                timeline,
+                play_position: play,
+                execute: execute(),
+                on_geometry: move |geometry| PUBLISHED.with(|held| *held.borrow_mut() = Some(geometry)),
+            }
+        }
+    }
+    PUBLISHED.with(|held| *held.borrow_mut() = None);
+    render(app);
+    PUBLISHED.with(|held| held.borrow().clone()).expect("the view published its geometry")
+}
+
+/// The arrangement publishes what it draws (#1138): its lanes, its items
+/// (nested in their lanes, with their fields) and each item page's hit
+/// areas as child anchors, this person's selection, razor areas, and time
+/// across as an axis.
+#[test]
+fn the_arrangement_publishes_its_lanes_items_hit_areas_and_selection() {
+    let geometry = published(None);
+    assert_eq!(geometry.view, "arrangement");
+    let bass = geometry.get("item:11").expect("the bass item");
+    assert_eq!(bass.parent.as_deref(), Some("lane:3"));
+    assert!(bass.flag("selected"));
+    assert_eq!((bass.num("start"), bass.num("length")), (2.0, 6.0));
+    let x = geometry.to_px(tool::Along::X, "seconds", 2.0).expect("time across");
+    assert!((bass.rect.x - x).abs() < 0.01, "at its start: {} and {x}", bass.rect.x);
+    let start = geometry.get("item:11@start").expect("its trim-start hit area");
+    assert_eq!((start.kind.as_str(), start.parent.as_deref()), ("item@start", Some("item:11")));
+    assert!((start.rect.x - bass.rect.x).abs() < 0.01, "FTS puts it at the item's left edge");
+    assert_eq!(geometry.get("selection").map(|s| s.rect), Some(bass.rect), "the selection's bounds");
+    assert_eq!(geometry.of_kind("razor").count(), 1);
+    assert_eq!(geometry.of_kind("lane").count(), 3);
+    // What's under a point, topmost first: the hit area over the item over its lane.
+    let under: Vec<&str> = geometry.at(tool::Point { x: start.rect.x + 1.0, y: start.rect.y + 10.0 }).iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(under, ["selection", "item:11@start", "item:11", "lane:3"]);
+}
+
+/// A theme's own zone is published: the absurd pack's item page declares
+/// `@top`, and the geometry has an `item@top` anchor in each item's top
+/// half, with no code change (what a smart tool picks by).
+#[test]
+fn a_themes_own_hit_area_is_published_as_an_anchor() {
+    assert_eq!(published(None).of_kind("item@top").count(), 0, "FTS has no such zone");
+    let pack = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/packs/absurd");
+    let absurd = theme::Look::open(&pack, None, Some(&theme::Look::fts())).expect("the test pack reads");
+    let geometry = published(Some(absurd));
+    let top = geometry.get("item:11@top").expect("the bass item's top zone");
+    let bass = geometry.get("item:11").expect("the bass item");
+    assert_eq!((top.rect.y, top.rect.w), (bass.rect.y, bass.rect.w));
+    assert!((top.rect.h - bass.rect.h / 2.0).abs() < 0.5, "its top half");
+}

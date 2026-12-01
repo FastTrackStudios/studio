@@ -17807,6 +17807,7 @@ dependencies = [
  "theme",
  "timeline",
  "timeline-view-model",
+ "tool",
  "tracing",
  "track",
  "transport",
