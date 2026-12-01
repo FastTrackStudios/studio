@@ -280,3 +280,14 @@ fn following() -> Following {
 }
 
 changes_conformance::suite!(following);
+
+#[test]
+fn a_metronome_switched_off_just_before_a_render_stays_off_after_it() {
+    use transport::Transport as _;
+    let engine = offline();
+    engine.transport.execute(SetMetronome { on: false }).expect("off");
+    engine.render_song_wav().expect("an offline engine renders");
+    assert!(!engine.transport.sent().metronome, "what was asked is put back, not what a block had applied");
+    engine.render_wav(512).expect("a block");
+    assert!(!engine.transport.state().metronome, "and it's what plays");
+}

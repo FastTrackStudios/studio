@@ -58,6 +58,11 @@ impl Transport for InstantTransport {
         *self.state.borrow()
     }
 
+    /// Applied at once: what was sent is the state.
+    fn sent(&self) -> TransportState {
+        self.state()
+    }
+
     fn now(&self) -> u64 {
         *self.clock()
     }

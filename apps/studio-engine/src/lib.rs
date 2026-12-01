@@ -983,7 +983,9 @@ impl Engine {
     /// file and how many frames it holds.
     pub fn render_song_wav(&self) -> Result<(Vec<u8>, u64), RenderError> {
         let frames = self.project.state().song_frames(self.config.rate.hz());
-        let metronome = self.transport.state().metronome;
+        // What was sent, not what blocks have applied: a switch sent just
+        // before the render, with no block between, is what's put back.
+        let metronome = self.transport.sent().metronome;
         self.stop()?;
         self.transport.execute(TransportAction::SetMetronome { on: false })?;
         self.transport.execute(TransportAction::Seek { seconds: 0.0 })?;
