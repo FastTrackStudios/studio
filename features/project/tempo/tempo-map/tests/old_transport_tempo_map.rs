@@ -28,13 +28,9 @@ fn static_map_roundtrip() {
     assert_eq!(samples_at(&map, beats), 24_000);
 }
 
-/// Old `static_map_varispeed`: at twice the speed a beat passes in 12,000
-/// samples.
-#[test]
-#[ignore = "not built: the transport's play rate (varispeed); the new transport plays at one sample a frame (transport::TransportAction has no play rate)"]
-fn static_map_varispeed() {
-    unimplemented!("a play rate the transport and its tempo maths take");
-}
+// Old `static_map_varispeed` (at twice the speed a beat passes in 12,000
+// samples) is the transport's now, whose play rate it is:
+// `transport-engine/tests/old_transport_engine.rs: static_map_varispeed`.
 
 /// Old `build_from_time_bpm_handles_origin_point`: 120 from 0 s, 60 from
 /// 2 s.

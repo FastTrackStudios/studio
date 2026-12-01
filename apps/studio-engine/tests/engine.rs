@@ -311,3 +311,14 @@ fn a_metronome_switched_off_just_before_a_render_stays_off_after_it() {
     engine.render_wav(512).expect("a block");
     assert!(!engine.transport.state().metronome, "and it's what plays");
 }
+
+/// The transport takes a play rate (varispeed), but the engine's item
+/// players read a sample a frame: a rate other than 1 is refused, saying
+/// why, rather than heard wrong; 1 is taken.
+#[test]
+fn a_play_rate_the_players_dont_follow_is_refused() {
+    let engine = offline();
+    let refused = engine.run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 2.0}))).unwrap_err();
+    assert!(refused.to_string().contains("don't follow a play rate"), "{refused}");
+    engine.run(request(serde_json::json!({"action": "transport.set_play_rate", "rate": 1.0}))).unwrap();
+}
