@@ -1,0 +1,229 @@
+//! The compressor's parameters, as `parameters` describes any processor's:
+//! what a block of it holds, what a face draws and what automation moves.
+//! And the tables they're made from: the profiles a person picks
+//! ([`profiles`]), the detector models ([`CompressionStyle`]) and the
+//! factory presets ([`presets`]), moved here from `dynamics-dsp` so that a
+//! face needs no DSP.
+//!
+//! The ids, ranges, units, tapers and defaults are the plug-in's
+//! (`plugin-core`'s `fx/comp.rs`, which builds its nice-plug tree;
+//! `dynamics-view`'s `tests/parameters.rs` holds the two equal). The
+//! compressor is a stack of up to [`MAX_STAGES`] complete compressors:
+//! [`parameters`] is one stage's, under stage 1's ids, without the stack's
+//! placement (`use`, `on`, `lane`) or its lanes; [`stage_id`] names stage
+//! *n*'s, [`band_id`] a side-chain EQ band's (`scfreq_3`).
+//!
+//! The gate and the limiter are their own contracts (`gate`, `limiter`):
+//! three plug-ins, three trees, no parameter in common.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+pub mod presets;
+pub mod profiles;
+mod style;
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use parameters::{Parameter, ParameterId, Taper, Unit};
+
+pub use self::style::CompressionStyle;
+
+/// How many stages the compressor stack holds.
+pub const MAX_STAGES: usize = 8;
+/// Bands of the EQ on the detector's key (moved from `dynamics-dsp`'s `comp::chain`).
+pub const SC_EQ_BANDS: usize = 6;
+/// The side-chain bands' starting frequencies: a useful spread, idle at 0 dB.
+pub const SC_DEFAULT_FREQS: [f64; SC_EQ_BANDS] = [80.0, 250.0, 700.0, 1_800.0, 4_500.0, 10_000.0];
+/// What the timing controls can reach, ms: a synced time is clamped to them.
+pub const MIN_ATTACK_MS: f64 = 0.005;
+pub const MAX_ATTACK_MS: f64 = 300.0;
+pub const MIN_RELEASE_MS: f64 = 10.0;
+pub const MAX_RELEASE_MS: f64 = 3000.0;
+/// The longest lookahead the engine reserves, ms (the parameter reaches 20:
+/// the plug-in clamps to this).
+pub const MAX_LOOKAHEAD_MS: f64 = 10.0;
+/// How many note values a synced time picks from (`dsp_core::time::MusicalTime::COUNT`;
+/// `comp-engine`'s tests hold them equal).
+pub const NOTE_VALUES: u32 = 21;
+/// The note values the attack and the release lock to until someone picks
+/// another, as indices into `dsp_core::time::MusicalTime::ALL`: a 1/32, an
+/// eighth.
+pub const ATTACK_DEFAULT_NOTE: u32 = 15;
+pub const RELEASE_DEFAULT_NOTE: u32 = 9;
+
+/// Detector models, in the `style` parameter's order ([`CompressionStyle`]'s
+/// ids 0 to 3; `Reserved` is not offered).
+pub const STYLE_LABELS: &[&str] = &["Clean", "FET", "VCA", "Opto"];
+/// The drive stage's waveshapers, in `charmode`'s order.
+pub const CHARACTER_LABELS: &[&str] = &["Tape", "Tube", "Trans", "Bright", "Cubic", "Clip", "Asym"];
+/// A side-chain band's shapes, in `scshape`'s order.
+pub const SC_SHAPE_LABELS: &[&str] = &["Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut"];
+
+/// The parameters' ids, as the plug-in has them (persisted: never change).
+pub mod id {
+    pub const THRESHOLD: &str = "threshold";
+    pub const RATIO: &str = "ratio";
+    pub const ATTACK: &str = "attack";
+    pub const RELEASE: &str = "release";
+    pub const KNEE: &str = "knee";
+    pub const MAKEUP: &str = "makeup";
+    pub const MIX: &str = "mix";
+    pub const LINK: &str = "link";
+    pub const ATTACK_SYNC: &str = "atk_sync";
+    pub const ATTACK_NOTE: &str = "atk_div";
+    pub const RELEASE_SYNC: &str = "rel_sync";
+    pub const RELEASE_NOTE: &str = "rel_div";
+    pub const STYLE: &str = "style";
+    pub const CHARACTER: &str = "charmode";
+    pub const DRIVE: &str = "drive";
+    pub const INPUT: &str = "ingain";
+    pub const AUTO_MAKEUP: &str = "automake";
+    pub const RMS_MIX: &str = "rmsmix";
+    pub const FEEDBACK: &str = "feedback";
+    pub const HOLD: &str = "hold";
+    pub const LOOKAHEAD: &str = "lookahead";
+    pub const INERTIA: &str = "inertia";
+    pub const INERTIA_DECAY: &str = "inertiadecay";
+    pub const SIDECHAIN_HIGH_PASS: &str = "schp";
+    pub const SIDECHAIN_LOW_PASS: &str = "sclp";
+    pub const RANGE: &str = "range";
+    pub const EXPANDER_THRESHOLD: &str = "expthresh";
+    pub const EXPANDER_RATIO: &str = "expratio";
+    pub const UPWARD_THRESHOLD: &str = "upthresh";
+    pub const UPWARD_RATIO: &str = "upratio";
+    pub const CEILING: &str = "ceiling";
+    pub const LA2A_PEAK_REDUCTION: &str = "la2a_peak_reduction";
+    pub const LA2A_GAIN: &str = "la2a_gain";
+    pub const PROFILE: &str = "profile";
+    /// The active profile's compound ("macro") controls' positions: what the
+    /// face shows and automation moves; the profile's mapping writes the
+    /// parameters above, so the engine reads none of these.
+    pub const MACRO_1: &str = "macro1";
+    pub const MACRO_2: &str = "macro2";
+    /// Each side-chain EQ band's, numbered by [`super::band_id`].
+    pub const SC_SHAPE: &str = "scshape";
+    pub const SC_FREQ: &str = "scfreq";
+    pub const SC_GAIN: &str = "scgain";
+    pub const SC_Q: &str = "scq";
+}
+
+/// Stage `stage`'s (0 is the first) id for parameter `id`: the first's are
+/// bare, so a single-stage session loads into it unchanged.
+#[must_use]
+pub fn stage_id(stage: usize, id: &str) -> String {
+    if stage == 0 { String::from(id) } else { format!("s{}_{id}", stage + 1) }
+}
+
+/// Band `band`'s (0 is the first) id for band parameter `id`: nice-plug
+/// numbers an array's from 1.
+#[must_use]
+pub fn band_id(id: &str, band: usize) -> String {
+    format!("{id}_{}", band + 1)
+}
+
+/// nice-plug's `skew_factor(x)`, 2^x, for the exponents used here.
+const SKEW_MINUS_2: f64 = 0.25;
+const SKEW_MINUS_1_5: f64 = 0.353_553_390_593_273_8;
+
+fn percent(id: &str, name: &str, default: f64) -> Parameter {
+    Parameter::new(id, name, Unit::Percent, 0.0, 1.0, default)
+}
+
+fn decibels(id: &str, name: &str, min: f64, max: f64, default: f64) -> Parameter {
+    Parameter::new(id, name, Unit::Decibels, min, max, default)
+}
+
+fn ratio(id: &str, name: &str, max: f64, default: f64) -> Parameter {
+    Parameter::new(id, name, Unit::Ratio, 1.0, max, default).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 })
+}
+
+fn choice(id: &str, name: &str, names: &[&str], default: usize) -> Parameter {
+    Parameter {
+        default: default as f64,
+        ..Parameter::choice(id, name, names)
+    }
+}
+
+fn note(id: &str, name: &str, default: u32) -> Parameter {
+    Parameter::new(id, name, Unit::Number { decimals: 0 }, 0.0, f64::from(NOTE_VALUES - 1), f64::from(default)).with_steps(NOTE_VALUES)
+}
+
+fn band(id_base: &str, band: usize, parameter: Parameter) -> Parameter {
+    Parameter {
+        id: ParameterId::Name(band_id(id_base, band)),
+        ..parameter
+    }
+}
+
+/// How many parameters one stage has ([`parameters`]' length).
+pub const PARAMETER_COUNT: usize = 36 + 4 * SC_EQ_BANDS;
+
+/// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
+#[must_use]
+pub fn position(id: &str) -> Option<usize> {
+    parameters().iter().position(|p| p.id == ParameterId::name(id))
+}
+
+/// One stage's parameters, under stage 1's ids, in the plug-in's order: a
+/// parameter's place here is its number on an effect slot.
+#[must_use]
+pub fn parameters() -> Vec<Parameter> {
+    let profile_labels: Vec<&str> = profiles::PROFILES.iter().map(|p| p.label).collect();
+    let mut all = alloc::vec![
+        // The classic eight: their ids and order are the pre-stack plug-in's.
+        decibels(id::THRESHOLD, "Threshold", -60.0, 0.0, -20.0),
+        // Pro-C 3 reaches 100:1, which is how it limits.
+        ratio(id::RATIO, "Ratio", 100.0, 4.0),
+        Parameter::new(id::ATTACK, "Attack", Unit::Milliseconds, MIN_ATTACK_MS, MAX_ATTACK_MS, 3.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::RELEASE, "Release", Unit::Milliseconds, MIN_RELEASE_MS, MAX_RELEASE_MS, 100.0)
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        decibels(id::KNEE, "Knee", 0.0, 72.0, 6.0),
+        decibels(id::MAKEUP, "Makeup", -36.0, 36.0, 0.0),
+        percent(id::MIX, "Mix", 1.0),
+        percent(id::LINK, "Stereo Link", 1.0),
+        Parameter::toggle(id::ATTACK_SYNC, "Attack Sync", false),
+        note(id::ATTACK_NOTE, "Attack Div", ATTACK_DEFAULT_NOTE),
+        Parameter::toggle(id::RELEASE_SYNC, "Release Sync", false),
+        note(id::RELEASE_NOTE, "Release Div", RELEASE_DEFAULT_NOTE),
+        // The extended surface, appended.
+        choice(id::STYLE, "Style", STYLE_LABELS, 0),
+        choice(id::CHARACTER, "Character", CHARACTER_LABELS, 0),
+        percent(id::DRIVE, "Drive", 0.0),
+        decibels(id::INPUT, "Input", -36.0, 36.0, 0.0),
+        Parameter::toggle(id::AUTO_MAKEUP, "Auto Makeup", false),
+        percent(id::RMS_MIX, "Peak / RMS", 0.0),
+        percent(id::FEEDBACK, "Feedback", 0.0),
+        Parameter::new(id::HOLD, "Hold", Unit::Milliseconds, 0.0, 500.0, 0.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::LOOKAHEAD, "Lookahead", Unit::Milliseconds, 0.0, 20.0, 0.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
+        percent(id::INERTIA, "Inertia", 0.0),
+        Parameter::new(id::INERTIA_DECAY, "Inertia Decay", Unit::Percent, 0.0, 0.999, 0.0),
+        // 20 Hz is the engine's bypass floor for both, so the defaults sit on "off".
+        Parameter::new(id::SIDECHAIN_HIGH_PASS, "SC High-Pass", Unit::Hertz, 20.0, 2000.0, 20.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::SIDECHAIN_LOW_PASS, "SC Low-Pass", Unit::Hertz, 20.0, 20_000.0, 20.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        decibels(id::RANGE, "Range", 0.0, 60.0, 60.0),
+        decibels(id::EXPANDER_THRESHOLD, "Exp Threshold", -80.0, 0.0, -80.0),
+        ratio(id::EXPANDER_RATIO, "Exp Ratio", 8.0, 1.0),
+        decibels(id::UPWARD_THRESHOLD, "Up Threshold", -60.0, 0.0, -60.0),
+        ratio(id::UPWARD_RATIO, "Up Ratio", 4.0, 1.0),
+        percent(id::CEILING, "Ceiling", 0.0),
+        percent(id::LA2A_PEAK_REDUCTION, "Peak Reduction", 0.232),
+        percent(id::LA2A_GAIN, "LA-2A Gain", 0.286),
+        choice(id::PROFILE, "Profile", &profile_labels, 0),
+        percent(id::MACRO_1, "Macro 1", 0.5),
+        percent(id::MACRO_2, "Macro 2", 0.5),
+    ];
+    for (i, freq) in SC_DEFAULT_FREQS.iter().enumerate() {
+        all.push(band(id::SC_SHAPE, i, choice(id::SC_SHAPE, "SC Shape", SC_SHAPE_LABELS, 0)));
+        all.push(band(id::SC_FREQ, i, Parameter::new(id::SC_FREQ, "SC Freq", Unit::Hertz, 20.0, 20_000.0, *freq).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 })));
+        all.push(band(id::SC_GAIN, i, decibels(id::SC_GAIN, "SC Gain", -24.0, 24.0, 0.0)));
+        all.push(band(id::SC_Q, i, Parameter::new(id::SC_Q, "SC Q", Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 })));
+    }
+    all
+}
+
+#[cfg(test)]
+mod tests;

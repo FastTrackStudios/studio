@@ -1,0 +1,12 @@
+[package]
+name = "multiband"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The multiband splitter's limits (how many bands, where a crossover may sit) and a band's output controls"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]

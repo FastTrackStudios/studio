@@ -10,3 +10,5 @@ description = "Make any effect multiband: a Linkwitz-Riley splitter with allpass
 kind = "library"
 
 [dependencies]
+# Its limits and a band's controls.
+multiband.workspace = true

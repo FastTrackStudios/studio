@@ -52,7 +52,7 @@ pub struct ModUiState {
 #[derive(Params)]
 pub struct ModParams {
     /// Which of the five families' profiles is active, as an index into
-    /// [`modulation_dsp::profiles::PROFILES`]. A parameter because the space is
+    /// [`modulation::profiles::PROFILES`]. A parameter because the space is
     /// worth automating; see [`Self::profile_id`] for what a session saves.
     #[id = "profile"]
     pub profile: IntParam,
@@ -114,14 +114,14 @@ impl Default for ModParams {
         Self {
             profile: IntParam::new(
                 "Circuit",
-                modulation_dsp::profiles::profile_index("juno").unwrap_or(0) as i32,
+                modulation::profiles::profile_index("juno").unwrap_or(0) as i32,
                 IntRange::Linear {
                     min: 0,
-                    max: (modulation_dsp::profiles::PROFILES.len() - 1) as i32,
+                    max: (modulation::profiles::PROFILES.len() - 1) as i32,
                 },
             )
             .with_value_to_string(Arc::new(|v| {
-                modulation_dsp::profiles::PROFILES
+                modulation::profiles::PROFILES
                     .get(v.max(0) as usize)
                     .map_or_else(|| "—".to_string(), |p| p.name.to_string())
             })),
@@ -192,20 +192,20 @@ impl ModParams {
     /// index, which is what a pre-id session has.
     pub fn resolved_profile_index(&self) -> usize {
         let id = self.profile_id.read();
-        modulation_dsp::profiles::profile_index(&id).unwrap_or_else(|| {
+        modulation::profiles::profile_index(&id).unwrap_or_else(|| {
             (self.profile.value().max(0) as usize)
-                .min(modulation_dsp::profiles::PROFILES.len() - 1)
+                .min(modulation::profiles::PROFILES.len() - 1)
         })
     }
 
     /// The active profile.
-    pub fn resolved_profile(&self) -> &'static modulation_dsp::profiles::Profile {
-        &modulation_dsp::profiles::PROFILES[self.resolved_profile_index()]
+    pub fn resolved_profile(&self) -> &'static modulation::profiles::Profile {
+        &modulation::profiles::PROFILES[self.resolved_profile_index()]
     }
 
     /// Record the id for `index` — call wherever the profile changes.
     pub fn store_profile_id(&self, index: usize) {
-        let id = modulation_dsp::profiles::PROFILES
+        let id = modulation::profiles::PROFILES
             .get(index)
             .map_or("juno", |p| p.id);
         *self.profile_id.write() = id.to_string();

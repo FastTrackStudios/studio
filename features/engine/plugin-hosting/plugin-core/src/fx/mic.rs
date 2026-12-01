@@ -10,63 +10,12 @@ use std::sync::Arc;
 
 use nice_plug::prelude::*;
 
-/// The modelled mics, in the reference's order.
-pub const MICS: [&str; 40] = [
-    "LD-47K",
-    "LD-49K",
-    "LD-67",
-    "LD-67 NOS",
-    "LD-87 Vintage",
-    "LD-87 Modern",
-    "LD-87 TK",
-    "LD-103",
-    "LD-12",
-    "LD-251",
-    "LD-800",
-    "LD-37A",
-    "LD-37P",
-    "LD-BV1",
-    "LD-414 Brass",
-    "LD-414 Nylon",
-    "LD-414 US",
-    "LD-414 T2",
-    "LD-563",
-    "LD-017T",
-    "SD-451",
-    "SD-416",
-    "RB-4038",
-    "RB-77DX Satin",
-    "RB-77DX Umber",
-    "RB-121",
-    "RB-160",
-    "DN-57",
-    "DN-7",
-    "DN-20",
-    "DN-409N",
-    "DN-409U",
-    "DN-421N",
-    "DN-421S",
-    "DN-421B",
-    "DN-12A",
-    "DN-12E",
-    "Sphere Linear",
-    "Sphere Diffuse",
-    "Sphere Direct",
-];
-pub const PATTERNS: [&str; 9] = [
-    "Omni",
-    "Sub-Omni",
-    "Wide-Card",
-    "Sub-Card",
-    "Cardioid",
-    "Super-Card",
-    "Hyper-Card",
-    "Sub-8",
-    "Figure-8",
-];
-pub const FILTERS: [&str; 4] = ["Off", "Low", "Med", "High"];
-pub const SOURCES: [&str; 2] = ["L22/DLX", "LX"];
-pub const SOLOS: [&str; 3] = ["Off", "Mic1", "Mic2"];
+// The tables (mics, patterns, low-cut positions, sources, solos) are the
+// `mic-modeling` contract's: the tree only names them.
+use mic_modeling::{FILTERS, MICS, PATTERNS, SOURCES, Solo};
+
+/// The solo choice's names, as the contract names them.
+pub const SOLOS: [&str; 3] = [Solo::Off.name(), Solo::Mic1.name(), Solo::Mic2.name()];
 
 type ToText = Arc<dyn Fn(i32) -> String + Send + Sync>;
 type FromText = Arc<dyn Fn(&str) -> Option<i32> + Send + Sync>;

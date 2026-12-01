@@ -11,7 +11,8 @@ use effect_stack::Stage;
 use effect_stack::verify::{self, FULL_RANGE_BOUND_DB};
 use saturation_dsp::digital::DigitalStage;
 use saturation_dsp::preamp::ClassAPreamp;
-use saturation_dsp::profiles::{Controls, apply, profile_by_id};
+use saturation::profiles::{Controls, profile_by_id};
+use saturation_dsp::profiles::apply;
 
 /// One saturate voicing as a harness [`Stage`].
 struct SatStage {

@@ -9,7 +9,9 @@ use eq_dsp::{CutSlope, Filter, FilterProcessor};
 
 use crate::detector::{DetectMode, TriggerDetector};
 use crate::sampler::{MixMode, Sampler};
-use crate::velocity::{VelocityCurve, VelocityMapper};
+use drum_trigger::VelocityCurve;
+
+use crate::velocity::VelocityMapper;
 
 // r[impl trigger.chain.signal-flow]
 /// Complete trigger processing chain.

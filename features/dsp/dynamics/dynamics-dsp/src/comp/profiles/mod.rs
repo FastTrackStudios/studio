@@ -6,6 +6,11 @@
 //! - Constraints (locked ratios, attack/release curves, linked params)
 //!
 //! Profiles are pure data + mapping functions. No GUI, no framework deps.
+//!
+//! Their order, names and families (the `profile` parameter's values) and
+//! the factory presets are the `comp` contract's (`comp::profiles`,
+//! `comp::presets`); [`all_profiles`] lists these in that order, which a
+//! test holds.
 
 pub mod cl1b;
 pub mod control;
@@ -15,7 +20,6 @@ pub mod distressor;
 pub mod fairchild;
 pub mod la2a;
 pub mod manley;
-pub mod presets;
 pub mod ssl_bus;
 pub mod urei_1176;
 
@@ -27,7 +31,6 @@ pub use distressor::DistressorProfile;
 pub use fairchild::Fairchild670Profile;
 pub use la2a::La2aProfile;
 pub use manley::ManleyVariMuProfile;
-pub use presets::{FACTORY_PRESETS, FactoryPreset, PresetParam, all_factory_presets};
 pub use ssl_bus::SslBusProfile;
 pub use urei_1176::Urei1176Profile;
 
@@ -54,13 +57,8 @@ pub static UREI_1176_LN: Urei1176Profile = Urei1176Profile {
     name: "FET Limiter · LN",
 };
 
-/// Every profile, in the order the UI lists them: the FTS surface first, then
-/// each compressor family, and within a family the units in the order the
-/// category cycles through them.
-///
-/// This order IS the `profile` parameter's value order, so **append only** —
-/// hosts persist the parameter, and reordering silently repoints a saved
-/// session at a different unit.
+/// Every profile, in `comp::profiles::PROFILES`' order: the `profile`
+/// parameter's value order, so **append only** (there first).
 #[must_use]
 pub fn all_profiles() -> [&'static (dyn Profile + Sync); 11] {
     [
@@ -77,92 +75,15 @@ pub fn all_profiles() -> [&'static (dyn Profile + Sync); 11] {
         // what a session restores from either way.
         &UREI_1176_SILVER,
         &UREI_1176_LN,
-        // NOTE: keep in sync with `CATEGORIES` below — the test
-        // `every_profile_belongs_to_exactly_one_category` is the guard.
+        // NOTE: keep in step with `comp::profiles::PROFILES`: the test
+        // `the_profiles_are_the_contracts_in_its_order` is the guard.
     ]
 }
-
-/// A compressor family — how the units are grouped in the UI, and the shape of
-/// the rail: one button per family, clicking it again cycles the units inside.
-///
-/// The grouping is by *topology*, because that is what actually predicts how a
-/// unit behaves: a FET is fast and gritty, an opto is slow and self-correcting,
-/// a variable-mu glues, a VCA punches. Which specific unit you want inside the
-/// family is a finer decision than which family you want, so it is the second
-/// click rather than the first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Category {
-    /// Stable id, used for test ids and rail keys.
-    pub id: &'static str,
-    /// "Opto".
-    pub label: &'static str,
-    /// Rail badge when no unit in the family is active.
-    pub badge: &'static str,
-    /// Profile ids, in cycling order.
-    pub profiles: &'static [&'static str],
-}
-
-pub static CATEGORIES: &[Category] = &[
-    Category {
-        id: "main",
-        label: "Main",
-        badge: "MAIN",
-        profiles: &["control"],
-    },
-    Category {
-        id: "fet",
-        label: "FET",
-        badge: "FET",
-        // Three finishes of one unit — the second click changes the paint,
-        // not the circuit.
-        profiles: &["urei_1176_silver", "urei_1176", "urei_1176_ln"],
-    },
-    Category {
-        id: "opto",
-        label: "Opto",
-        badge: "OPT",
-        profiles: &["la2a", "cl1b"],
-    },
-    Category {
-        id: "vari_mu",
-        label: "Vari-Mu",
-        badge: "MU",
-        profiles: &["fairchild670", "manley_vari_mu"],
-    },
-    Category {
-        id: "vca",
-        label: "VCA",
-        badge: "VCA",
-        profiles: &["ssl_bus", "dbx160"],
-    },
-    Category {
-        id: "hybrid",
-        label: "Hybrid",
-        badge: "HYB",
-        profiles: &["distressor"],
-    },
-];
 
 /// The profile with this id, if there is one.
 #[must_use]
 pub fn profile_by_id(id: &str) -> Option<&'static (dyn Profile + Sync)> {
     all_profiles().into_iter().find(|p| p.id() == id)
-}
-
-/// Index of a profile id in [`all_profiles`] — the value the `profile`
-/// parameter holds.
-#[must_use]
-pub fn profile_index(id: &str) -> Option<usize> {
-    all_profiles().iter().position(|p| p.id() == id)
-}
-
-/// The category a profile belongs to, and its position within it.
-#[must_use]
-pub fn category_of(profile_id: &str) -> Option<(usize, usize)> {
-    CATEGORIES
-        .iter()
-        .enumerate()
-        .find_map(|(ci, category)| category.profiles.iter().position(|id| *id == profile_id).map(|vi| (ci, vi)))
 }
 
 pub fn map_control_value(profile: &dyn Profile, control_id: &str, normalized_value: f64) -> Option<Vec<(&'static str, f64)>> {
@@ -286,7 +207,7 @@ mod tests {
 
     #[test]
     fn factory_presets_cover_core_workflows_and_known_params() {
-        let presets = all_factory_presets();
+        let presets = ::comp::presets::all_factory_presets();
         assert!(presets.len() >= 8, "factory presets should cover the main product workflows");
 
         let mut ids = Vec::new();
@@ -327,39 +248,11 @@ mod tests {
     }
 
     #[test]
-    fn every_profile_belongs_to_exactly_one_category() {
-        for profile in all_profiles() {
-            let hits = CATEGORIES.iter().filter(|c| c.profiles.contains(&profile.id())).count();
-            assert_eq!(hits, 1, "{} appears in {hits} categories, expected exactly 1", profile.id());
-        }
-    }
-
-    #[test]
-    fn every_category_entry_names_a_real_profile() {
-        for category in CATEGORIES {
-            assert!(!category.profiles.is_empty(), "{} is empty", category.id);
-            for id in category.profiles {
-                assert!(profile_by_id(id).is_some(), "{} lists unknown profile {id}", category.id);
-            }
-        }
-    }
-
-    #[test]
-    fn a_profile_resolves_back_to_its_category_and_position() {
-        assert_eq!(category_of("control").map(|(c, _)| CATEGORIES[c].id), Some("main"));
-        assert_eq!(category_of("la2a"), Some((2, 0)));
-        assert_eq!(category_of("cl1b"), Some((2, 1)));
-        assert_eq!(category_of("dbx160").map(|(_, v)| v), Some(1));
-        assert_eq!(category_of("nope"), None);
-    }
-
-    #[test]
-    fn profile_indices_are_stable_and_start_with_the_fts_surface() {
-        // The parameter's value order. Appending is fine; reordering silently
-        // repoints saved sessions at a different unit.
-        assert_eq!(profile_index("control"), Some(0));
-        assert_eq!(profile_index("urei_1176"), Some(1));
-        assert_eq!(profile_index("la2a"), Some(2));
+    fn the_profiles_are_the_contracts_in_its_order() {
+        let ids: Vec<&str> = all_profiles().iter().map(|p| p.id()).collect();
+        let contract: Vec<&str> = ::comp::profiles::PROFILES.iter().map(|p| p.id).collect();
+        assert_eq!(ids, contract);
+        assert_eq!(profile_by_id(::comp::profiles::LA2A).map(|p| p.id()), Some("la2a"));
     }
 
     fn assert_known_param(profile_id: &str, control_id: &str, param: &str) {

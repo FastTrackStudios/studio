@@ -264,8 +264,8 @@ pub static DIGITAL: SatDesign = SatDesign {
 
 #[must_use]
 pub fn design_for(profile_id: &str) -> &'static SatDesign {
-    match saturation_dsp::profiles::category_of(profile_id)
-        .and_then(|(c, _)| saturation_dsp::profiles::CATEGORIES.get(c))
+    match saturation::profiles::category_of(profile_id)
+        .and_then(|(c, _)| saturation::profiles::CATEGORIES.get(c))
         .map(|category| category.id)
     {
         Some("tube") => &TUBE,
@@ -280,7 +280,7 @@ pub fn design_for(profile_id: &str) -> &'static SatDesign {
 
 #[must_use]
 pub fn variant_lift(profile_id: &str) -> f64 {
-    match saturation_dsp::profiles::category_of(profile_id) {
+    match saturation::profiles::category_of(profile_id) {
         // A variant is at most the third of its family, so the u16 is never
         // the limit; saturating keeps a fourth from wrapping anyway.
         Some((_, index)) => f64::from(u16::try_from(index).unwrap_or(u16::MAX)).mul_add(0.25, 1.0),
@@ -319,8 +319,8 @@ pub fn SatFace(
     let _ = frame;
     let design = design_for(&profile_id);
     // An unknown id draws the first profile; an empty table draws nothing.
-    let Some(profile) = saturation_dsp::profiles::profile_by_id(&profile_id)
-        .or_else(|| saturation_dsp::profiles::PROFILES.first())
+    let Some(profile) = saturation::profiles::profile_by_id(&profile_id)
+        .or_else(|| saturation::profiles::PROFILES.first())
     else {
         return rsx! {};
     };
@@ -337,8 +337,8 @@ pub fn SatFace(
     };
     // The curve is drawn from what actually shapes it — the same struct the
     // plugin hands to `saturation_dsp::profiles::apply` on the audio thread.
-    let defaults = saturation_dsp::profiles::Controls::default();
-    let controls = saturation_dsp::profiles::Controls {
+    let defaults = saturation::profiles::Controls::default();
+    let controls = saturation::profiles::Controls {
         drive: value("drive", defaults.drive),
         bias: value("bias", defaults.bias),
         sag: value("sag", defaults.sag),
@@ -387,7 +387,7 @@ pub fn SatFace(
             }
             Silkscreen {
                 scale, x: 150.0, y: 60.0, width: 280.0,
-                text: saturation_dsp::profiles::CATEGORIES
+                text: saturation::profiles::CATEGORIES
                     .iter()
                     .find(|c| c.profiles.contains(&profile.id))
                     .map_or("Saturate", |c| c.label)
@@ -474,7 +474,7 @@ fn CurveView(
     accent: String,
     ink: String,
     profile_id: String,
-    controls: saturation_dsp::profiles::Controls,
+    controls: saturation::profiles::Controls,
     lift: f64,
 ) -> Element {
     let (w, h) = (620.0, 150.0);
@@ -486,8 +486,8 @@ fn CurveView(
     let body = accent;
 
     // An unknown id draws the first profile; an empty table draws nothing.
-    let Some(profile) = saturation_dsp::profiles::profile_by_id(&profile_id)
-        .or_else(|| saturation_dsp::profiles::PROFILES.first())
+    let Some(profile) = saturation::profiles::profile_by_id(&profile_id)
+        .or_else(|| saturation::profiles::PROFILES.first())
     else {
         return rsx! {};
     };
@@ -512,19 +512,19 @@ fn CurveView(
         let x = -1.0 + 2.0 * f64::from(i) / f64::from(samples);
         let y = match profile.engine {
             // the measured models draw their own stages
-            saturation_dsp::profiles::Engine::Deluxe => saturation_dsp::deluxe::static_curve(
+            saturation::profiles::Engine::Deluxe => saturation_dsp::deluxe::static_curve(
                 &saturation_dsp::profiles::deluxe_params(&controls),
                 x,
             )
             .clamp(-1.0, 1.0),
-            saturation_dsp::profiles::Engine::Bluebox { sat_freq, alt_tube } => {
+            saturation::profiles::Engine::Bluebox { sat_freq, alt_tube } => {
                 saturation_dsp::bluebox::static_curve(
                     &saturation_dsp::profiles::bluebox_params(&controls, sat_freq, alt_tube),
                     x,
                 )
                 .clamp(-1.0, 1.0)
             }
-            saturation_dsp::profiles::Engine::Preamp => {
+            saturation::profiles::Engine::Preamp => {
                 let shaped = pre.transfer(dsp_core::num::f64_to_f32(x)) * makeup;
                 f64::from(quantiser.process(0, shaped)).clamp(-1.0, 1.0)
             }

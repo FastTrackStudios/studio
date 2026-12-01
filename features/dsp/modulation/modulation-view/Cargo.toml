@@ -19,9 +19,13 @@ modulation-viz = ["dep:blitz-dom", "blitz-dom/custom-widget", "dep:dioxus-native
 modulation-native = ["modulation-ui", "dep:plugin-core", "plugin-core/fx-modulation", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-modulation", "dep:theme", "dep:atomic_float", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot"]
 
 [dependencies]
-# To redirect to the `modulation` contract once it exists: the face reads the
-# effect's parameters and profiles from the library today.
+# The modulators' parameters and profiles: the contract.
+modulation.workspace = true
+# Kept: the shape a face draws is the engines' own movement, run through
+# them (`modulation_dsp::profiles::shape`, with its `Controls` and `Clock`),
+# not a drawing of one.
 modulation-dsp.workspace = true
+# Kept: the pattern editor draws `dsp_core::modulation::Pattern`'s curves.
 dsp-core.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true
@@ -46,5 +50,11 @@ fontique.workspace = true
 
 [dev-dependencies]
 nice-plug.workspace = true
+parameters.workspace = true
 serde_json.workspace = true
 
+
+[[test]]
+name = "parameters"
+path = "tests/parameters.rs"
+required-features = ["modulation-native"]

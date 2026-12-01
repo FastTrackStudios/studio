@@ -5,7 +5,8 @@
 //! clicks — and its tabulated curves are its equations.
 
 use dsp_core::num::{count_to_f64, f64_to_index};
-use saturation_dsp::bluebox::{Bluebox, BlueboxParams, Cal, SatFreq};
+use saturation::SatFreq;
+use saturation_dsp::bluebox::{Bluebox, BlueboxParams, Cal};
 
 const SR: f64 = 48_000.0;
 

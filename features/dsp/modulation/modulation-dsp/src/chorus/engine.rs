@@ -10,18 +10,25 @@ use std::f64::consts::PI;
 
 use crate::chorus::dsp::{ModLine, SvfLp, soft_sat};
 
-/// Chorus effect type — controls delay time ranges.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EffectType {
-    Chorus,
-    Flanger,
-    Vibrato,
+// The modes are named in the contract; what each one does to the delay
+// is the DSP's, below.
+pub(crate) use modulation::{EffectType, EngineType};
+
+/// What each [`EffectType`] does to the delay: the original engines'
+/// ranges (moved off the enum when it went to the `modulation` contract).
+pub trait EffectRanges {
+    /// Centre delay of the original five engines' voices.
+    fn base_delay_ms(&self) -> f64;
+    /// Largest swing (±ms) the original engines' depth reaches.
+    fn max_depth_ms(&self) -> f64;
+    /// The most pitch deviation (±cents) any engine's depth may reach in
+    /// this mode, whatever the rate.
+    fn ceiling_cents(&self) -> f64;
 }
 
-impl EffectType {
+impl EffectRanges for EffectType {
     /// Centre delay of the original five engines' voices.
-    #[must_use]
-    pub const fn base_delay_ms(&self) -> f64 {
+    fn base_delay_ms(&self) -> f64 {
         match self {
             Self::Chorus => 10.0,
             Self::Flanger => 2.6,
@@ -35,8 +42,7 @@ impl EffectType {
     /// flanger / 8 ms vibrato swings ran through zero from depth ≈ 0.8 / 0.5 /
     /// 0.6, where the read clamped at one sample — a flat spot in the sweep
     /// and a pitch kink every cycle.
-    #[must_use]
-    pub const fn max_depth_ms(&self) -> f64 {
+    fn max_depth_ms(&self) -> f64 {
         match self {
             Self::Chorus => 7.5,
             Self::Flanger => 2.3,
@@ -47,91 +53,11 @@ impl EffectType {
     /// The most pitch deviation (±cents) any engine's depth may reach in this
     /// mode, whatever the rate — see [`crate::chorus::dsp::tame_swing`]. A chorus
     /// at full depth and full rate is allowed to be a warble, not a siren.
-    #[must_use]
-    pub const fn ceiling_cents(&self) -> f64 {
+    fn ceiling_cents(&self) -> f64 {
         match self {
             Self::Chorus => 70.0,
             Self::Flanger => 50.0,
             Self::Vibrato => 110.0,
-        }
-    }
-}
-
-/// Chorus engine type.
-///
-/// **Order is persisted**: presets store the index, so new engines are only
-/// ever appended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EngineType {
-    Cubic,
-    Bbd,
-    Tape,
-    Orbit,
-    /// Juno-style chorus with triangle LFO + allpass interpolation.
-    /// Based on TAL-NoiseMaker / `YKChorus` (`SpotlightKid`) algorithm.
-    Juno,
-    /// Boss CE-2: one MN3007 bucket brigade, rounded-triangle LFO, the warm
-    /// filtered wet at a fixed 50/50.
-    Ce2,
-    /// Roland Dimension D (SDD-320): two BBDs on one slow triangle in
-    /// antiphase, cross-mixed — width without an audible sweep.
-    Dimension,
-    /// Electro-Harmonix Small Clone: one deep, dark BBD voice — the swirl.
-    Clone,
-    /// Three-voice rack chorus (Dyno-My-Piano / TC 1210 style): three clean
-    /// lines 120° apart, left / centre / right.
-    TriChorus,
-    /// TC Electronic SCF in pitch-modulation mode: depth is pitch, not
-    /// delay, so it stays put as the speed changes; bright and wide.
-    Scf,
-    /// Walrus Julia: an analogue chorus whose LFO morphs sine → triangle →
-    /// random, with the dry ↔ chorus ↔ vibrato blend on the mix.
-    Julia,
-}
-
-impl EngineType {
-    /// Every engine, in persisted index order.
-    pub const ALL: [Self; 11] = [
-        Self::Cubic,
-        Self::Bbd,
-        Self::Tape,
-        Self::Orbit,
-        Self::Juno,
-        Self::Ce2,
-        Self::Dimension,
-        Self::Clone,
-        Self::TriChorus,
-        Self::Scf,
-        Self::Julia,
-    ];
-
-    /// Index as persisted (the `engine` parameter).
-    #[must_use]
-    pub const fn index(self) -> usize {
-        self as usize
-    }
-
-    /// From the persisted index; out of range is the default (Cubic).
-    #[must_use]
-    pub fn from_index(i: usize) -> Self {
-        Self::ALL.get(i).copied().unwrap_or(Self::Cubic)
-    }
-
-    /// Short display name.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Cubic => "Cubic",
-            Self::Bbd => "BBD",
-            Self::Tape => "Tape",
-            Self::Orbit => "Orbit",
-            Self::Juno => "Juno",
-            Self::Ce2 => "CE-2",
-            Self::Dimension => "Dimension",
-            Self::Clone => "Clone",
-            Self::TriChorus => "Tri-Chorus",
-            Self::Scf => "SCF",
-            Self::Julia => "Julia",
         }
     }
 }

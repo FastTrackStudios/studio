@@ -16,3 +16,7 @@ std = []
 [dependencies]
 dsp-core.workspace = true
 libm = { version = "0.2", default-features = false }
+
+[dev-dependencies]
+# tests/contract.rs: the contract's defaults are the shaper's own.
+transient.workspace = true

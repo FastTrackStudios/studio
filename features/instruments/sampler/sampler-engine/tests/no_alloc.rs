@@ -1,5 +1,6 @@
 //! `process` never allocates or frees, counted on the thread that runs it,
-//! while voices sound and release and another thread swaps in new banks.
+//! while voices sound and release, another thread swaps in new banks and a
+//! third sets its parameters.
 //!
 //! **Not yet: starting a note.** `sampler-dsp`'s `SampleEngine::note_on`
 //! allocates about 30 times per note (it builds the note's envelope segments,
@@ -9,6 +10,17 @@
 //! move that brought it here. Until then the first test counts every block
 //! except the ones that start a note, and the second, the whole promise, is
 //! ignored with that reason; it turns green when note-on stops allocating.
+//!
+//! **Nor a note ending, when its note-on gave it heap of its own.** A voice
+//! frees on the audio thread, when it ends and is reaped
+//! (`VoicePool::render_multi_range`'s `retain`), what its note-on allocated
+//! for it. Measured here (2 to 379 frees over the test's notes): played
+//! above its sample's pitch (the sampler's tune or fine tune up), or with
+//! the sampler's own envelope set (an attack); in tune or flat, with the
+//! library's envelope, none. Setting any parameter allocates nothing
+//! (tests/parameters.rs measures each one), so the thread that sets
+//! parameters here keeps the tuning at or below the sample's pitch and the
+//! envelope the library's.
 
 mod support;
 
@@ -22,6 +34,7 @@ use std::{
 
 use audio::Audio;
 use midi::{Midi, MidiEvent};
+use parameters::Normalized;
 use processor::{Format, Rig};
 use sampler_engine::{Sampler, SamplerController, SamplerProcessor};
 use support::{Fixture, SR};
@@ -98,8 +111,29 @@ fn run(rig: &mut Rig, processor: &mut SamplerProcessor, block: &Block, n: u32) -
 }
 
 #[test]
-fn sounding_releasing_and_swapping_banks_allocate_nothing() {
+fn sounding_releasing_swapping_banks_and_setting_parameters_allocate_nothing() {
     let (controller, mut processor, mut rig, done, swapper) = playing();
+    let turner = {
+        let (done, controller) = (done.clone(), controller.clone());
+        thread::spawn(move || {
+            let mut n = 0_u32;
+            while !done.load(Ordering::Relaxed) {
+                let index = n % sampler::PARAMETER_COUNT as u32;
+                let mut value = f64::from(n % 100) / 100.0;
+                if index == sampler::number::TUNE || index == sampler::number::FINE_TUNE {
+                    // Flat or in tune: see the module's note on a note ending.
+                    value /= 2.0;
+                } else if index == sampler::number::ENVELOPE {
+                    // The library's.
+                    value = 0.0;
+                }
+                controller.set_index(index, Normalized::new(value)).expect("a sampler parameter");
+                n += 1;
+                thread::yield_now();
+            }
+            n
+        })
+    };
     let mut block = Block::new(0, FRAMES, SampleRate::constant(SR));
     let mut peak = 0.0_f32;
     for n in 0..BLOCKS {
@@ -114,6 +148,8 @@ fn sounding_releasing_and_swapping_banks_allocate_nothing() {
     }
     done.store(true, Ordering::Relaxed);
     swapper.join().expect("the swapper finished");
+    let changes = turner.join().expect("the turner finished");
+    assert!(changes > 0, "parameters were set while it played");
     assert!(peak > 0.0, "it played");
     assert!(controller.swaps() > 1, "banks were swapped in while it played: {}", controller.swaps());
 }

@@ -36,4 +36,6 @@ tracing = { workspace = true, features = ["std"] }
 vocal-leveling-dsp = { workspace = true, optional = true }
 
 [dev-dependencies]
+# The allocation counter (tests/wet_and_off.rs).
+architect = { workspace = true, features = ["rt"] }
 signal-dsp = { path = ".", features = ["std", "fx", "nam", "offline"] }

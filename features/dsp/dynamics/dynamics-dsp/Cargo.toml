@@ -4,14 +4,19 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "Dynamics: the compressor (styles, LA-2A model, hardware profiles, multiband, lookahead) and the drum gate"
+description = "Dynamics: the compressor (styles, LA-2A model, hardware profiles, multiband, lookahead), the drum gate and the brickwall limiter"
 
 [package.metadata.style]
 kind = "library"
 
 [dependencies]
+# The family's contracts: the compressor's styles and profile names, the
+# gate's modes.
+comp.workspace = true
+gate.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }
-eq-dsp.workspace = true
+# The profile trait the compressor's profiles implement.
+eq.workspace = true
 libm = { version = "0.2", default-features = false }
 
 [dev-dependencies]

@@ -213,7 +213,7 @@ impl CompressionBand {
         let mut gr_instant = self.gain_curve.compute_gr(effective_level_db);
 
         // Step 7b: Apply style-specific FET coloration.
-        if self.gain_curve.style() == crate::comp::styles::CompressionStyle::Fet {
+        if self.gain_curve.style() == ::comp::CompressionStyle::Fet {
             let atan_input = -self.gain_curve.attack_coeff;
             let atan_result = crate::comp::styles::atan_approx(atan_input);
             let clamped_atan = atan_result.clamp(ATAN_MIN, ATAN_MAX);
@@ -261,7 +261,7 @@ impl CompressionBand {
     }
 
     pub fn set_style(&mut self, style_id: i32) {
-        self.gain_curve.set_style(crate::comp::styles::CompressionStyle::from_id(style_id));
+        self.gain_curve.set_style(::comp::CompressionStyle::from_id(style_id));
     }
 
     /// Reset internal state

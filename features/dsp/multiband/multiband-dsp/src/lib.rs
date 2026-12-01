@@ -57,8 +57,7 @@
     reason = "pending the DSP algorithm rewrite; see the note above"
 )]
 
-/// Maximum supported bands (5 crossovers).
-pub const MAX_BANDS: usize = 6;
+use multiband::{BandControls, MAX_BANDS, MAX_CROSSOVERS};
 
 /// One TDF2 biquad section, stereo state.
 #[derive(Debug, Clone, Copy, Default)]
@@ -175,7 +174,7 @@ impl BandSplitter {
     #[must_use]
     pub fn new(sample_rate: f64) -> Self {
         Self {
-            crossovers: Vec::with_capacity(MAX_BANDS - 1),
+            crossovers: Vec::with_capacity(MAX_CROSSOVERS),
             sample_rate: sample_rate.max(1.0),
         }
     }
@@ -184,17 +183,17 @@ impl BandSplitter {
     /// capped at `MAX_BANDS−1`). Allocation-free after the first call at
     /// full size. Resets filter state.
     pub fn set_crossovers(&mut self, freqs: &[f64]) {
-        let mut sorted: [f64; MAX_BANDS - 1] = [0.0; MAX_BANDS - 1];
+        let mut sorted: [f64; MAX_CROSSOVERS] = [0.0; MAX_CROSSOVERS];
         let mut n = 0;
-        for &f in freqs.iter().take(MAX_BANDS - 1) {
-            sorted[n] = f.clamp(20.0, self.sample_rate * 0.45);
+        for &f in freqs.iter().take(MAX_CROSSOVERS) {
+            sorted[n] = multiband::crossover_hz(f, self.sample_rate);
             n += 1;
         }
         sorted[..n].sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         self.crossovers.clear();
         for &f in &sorted[..n] {
             // Skip near-duplicates (< 1/12 octave apart).
-            if self.crossovers.last().is_some_and(|c| f / c.freq < 1.06) {
+            if self.crossovers.last().is_some_and(|c| f / c.freq < multiband::MIN_CROSSOVER_RATIO) {
                 continue;
             }
             self.crossovers.push(Crossover::new(f, self.sample_rate));
@@ -255,24 +254,6 @@ impl BandSplitter {
     pub fn reset(&mut self) {
         for c in &mut self.crossovers {
             c.reset();
-        }
-    }
-}
-
-/// Per-band output controls.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BandControls {
-    pub gain_db: f64,
-    pub mute: bool,
-    pub solo: bool,
-}
-
-impl Default for BandControls {
-    fn default() -> Self {
-        Self {
-            gain_db: 0.0,
-            mute: false,
-            solo: false,
         }
     }
 }

@@ -28,7 +28,7 @@ pub mod preset_spec;
 pub mod runtime;
 pub mod sampler_rig;
 
-pub use crate::bank::{PreloadProfile, SamplerBank};
+pub use crate::bank::{Playback, PreloadProfile, SamplerBank};
 pub use crate::block::{BlockParams, BlockSpec, SamplerBlock};
 pub use crate::document::{
     DocCc, DocEvent, DocNote, DocumentBusRenderResult, DocumentRenderOptions, DocumentRenderResult, Schedule, ScheduledEvent,

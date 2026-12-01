@@ -31,7 +31,7 @@
 
 use saturation_dsp::digital::DigitalStage;
 use saturation_dsp::preamp::{ClassAPreamp, analysis};
-use saturation_dsp::profiles::{Controls, Profile};
+use saturation::profiles::{Controls, Profile};
 use anyrender::{PaintScene, Scene};
 use dsp_core::num;
 use kurbo::{Affine, BezPath, Circle, Line, Point, Rect, RoundedRect, Stroke};
@@ -61,7 +61,7 @@ const CURVE_POINTS: u16 = 240;
 /// from) and the panel's knobs, normalised as the parameters are.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SatView {
-    /// Which saturator. Its [`saturation_dsp::profiles::Voicing`] is the circuit.
+    /// Which saturator. Its [`saturation::profiles::Voicing`] is the circuit.
     pub profile: Profile,
     /// Drive, bias, sag, tilt, the two circuit knobs and mix — the same
     /// struct the plugin hands to [`saturation_dsp::profiles::apply`].
@@ -80,7 +80,7 @@ impl SatView {
     /// A view of the profile `id` with every knob at noon.
     #[must_use]
     pub fn new(id: &str) -> Option<Self> {
-        saturation_dsp::profiles::profile_by_id(id)
+        saturation::profiles::profile_by_id(id)
             .map(|profile| Self::of(*profile, Controls::default()))
     }
 
@@ -1153,7 +1153,7 @@ impl BandView {
     /// A band running `profile_id` at noon, or `None` for an unknown id.
     #[must_use]
     pub fn new(profile_id: &str) -> Option<Self> {
-        saturation_dsp::profiles::profile_by_id(profile_id).map(|profile| Self {
+        saturation::profiles::profile_by_id(profile_id).map(|profile| Self {
             profile: *profile,
             controls: Controls::default(),
             level_db: 0.0,
@@ -1213,7 +1213,7 @@ fn band_edges(view: &MultibandSatView) -> Vec<(&BandView, Option<f64>, Option<f6
         .bands
         .len()
         .min(cuts.len().saturating_add(1))
-        .min(multiband_dsp::MAX_BANDS);
+        .min(multiband::MAX_BANDS);
     view.bands
         .iter()
         .take(count)

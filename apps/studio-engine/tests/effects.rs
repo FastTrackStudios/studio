@@ -298,10 +298,49 @@ fn the_reverb_is_built_in_and_rings_on_after_the_click() {
     // The click lasts 20 ms (960 frames); the reverb rings past it.
     assert!(dry[2_000..24_000].iter().all(|sample| *sample == 0.0));
     assert!(heard[2_000..24_000].iter().any(|sample| sample.abs() > 1e-4), "its tail");
-    // Its mix through the slot's parameters: index 0, all dry.
-    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: 0, value: 0.0 });
+    // Its mix through the slot's parameters: the mix's number in the
+    // `reverb` contract's list, all dry.
+    let mix = reverb::position(reverb::id::MIX).expect("the reverb has a mix") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: mix, value: 0.0 });
     let later = from_the_start(&engine, 48_000);
     assert!(later[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3), "dry once its mix is 0");
+}
+
+#[test]
+fn the_delay_is_built_in_and_repeats_the_click() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:delay"));
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "delay", latency: 0 }]);
+    let heard = from_the_start(&engine, 24_000);
+    let dry = dry(24_000);
+    // The click lasts 20 ms (960 frames); its repeat comes 375 ms (18,000
+    // frames) on, the contract's default time.
+    assert!(dry[2_000..24_000].iter().all(|sample| *sample == 0.0));
+    assert!(heard[2_000..17_000].iter().all(|sample| sample.abs() < 1e-6), "nothing before the repeat");
+    assert!(heard[17_000..20_000].iter().any(|sample| sample.abs() > 1e-3), "the repeat");
+    // Its mix through the slot's parameters: the mix's number in the
+    // `delay` contract's list, all dry.
+    let mix = delay::position(delay::id::MIX).expect("the delay has a mix") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: mix, value: 0.0 });
+    let later = from_the_start(&engine, 48_000);
+    assert!(later[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3), "dry once its mix is 0");
+}
+
+#[test]
+fn the_transient_designer_is_built_in_a_null_at_rest_and_shapes_the_click() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:transient"));
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "transient", latency: 0 }]);
+    let dry = dry(24_000);
+    assert_eq!(from_the_start(&engine, 24_000), dry, "at its defaults, a null");
+    // The attack up, by its number in the `transient` contract's list.
+    let attack = transient::position(transient::id::ATTACK).expect("the transient designer has an attack") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: attack, value: 1.0 });
+    let shaped = from_the_start(&engine, 24_000);
+    let peak = |sound: &[f32]| sound[..960].iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+    assert!(peak(&shaped) > peak(&dry) * 1.5, "the click's front lifted: {} against {}", peak(&shaped), peak(&dry));
 }
 
 #[test]
@@ -324,3 +363,187 @@ fn replacing_a_slots_effect_makes_the_new_one() {
     assert_eq!(statuses(&engine), []);
 }
 
+
+#[test]
+fn the_mic_modeller_is_built_in_or_says_its_models_are_missing() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:mic-modeling"));
+    // Its models are private files: where they're installed it plays (its
+    // look-ahead, 24 frames at 48 kHz, declared); elsewhere it's shown
+    // unavailable and says why, its sound passing through.
+    match statuses(&engine).as_slice() {
+        [EffectStatus::Ready { name, latency }] => assert_eq!((*name, *latency), ("mic-modeling", 24)),
+        [EffectStatus::Unavailable { why: Unmade::Failed { id, why } }] => {
+            assert_eq!(id, "fts:mic-modeling");
+            assert!(why.contains("no model"), "{why}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_drum_trigger_is_built_in_and_its_sound_passes_through_untouched() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:drum-trigger"));
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "drum-trigger", latency: 0 }]);
+    // It hears the clicks and makes notes of them (on its `midi` out); the
+    // sound goes on as it came.
+    assert_eq!(from_the_start(&engine, 48_000), dry(48_000));
+}
+#[test]
+fn the_eq_is_built_in_flat_at_first_and_follows_the_slots_values() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:eq"));
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "eq", latency: 0 }]);
+    let dry = dry(4_800);
+    let heard = from_the_start(&engine, 4_800);
+    // Two flat shelves: what went in, near enough.
+    assert!(heard.iter().zip(&dry).all(|(a, b)| (a - b).abs() < 1e-3), "flat");
+    assert!(dry.iter().any(|sample| sample.abs() > 0.1), "the click");
+    // Its output through the slot's parameters: the output's number in the
+    // `eq` contract's list, all the way down (-36 dB).
+    let output = eq::position(eq::id::OUTPUT).expect("the EQ has an output") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: output, value: 0.0 });
+    let quieter = from_the_start(&engine, 4_800);
+    let peak = |sound: &[f32]| sound.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    assert!(peak(&quieter) < peak(&dry) * 0.02, "{} against {}", peak(&quieter), peak(&dry));
+}
+
+#[test]
+fn the_compressor_gate_and_limiter_are_built_in_and_take_their_slots_values() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:comp"));
+    add(&engine, 1, slot(11, "fts:gate"));
+    add(&engine, 1, slot(12, "fts:limiter"));
+    // The gate's look-ahead on a kick (its default): 5 ms.
+    assert_eq!(
+        statuses(&engine),
+        [
+            EffectStatus::Ready { name: "comp", latency: 0 },
+            EffectStatus::Ready { name: "gate", latency: 240 },
+            EffectStatus::Ready { name: "limiter", latency: 0 },
+        ]
+    );
+    let peak = |heard: &[f32]| heard.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    let open = gate::position(gate::id::REDUCTION).expect("the gate has a reduction") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(11), index: open, value: 1.0 });
+    let loud = peak(&from_the_start(&engine, 24_000));
+    assert!(loud > 0.12, "the click comes through: {loud}");
+    // The limiter's ceiling through the slot: its number in the `limiter`
+    // contract's list, at its lowest (-20 dB).
+    let ceiling = limiter::position(limiter::id::CEILING).expect("the limiter has a ceiling") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(12), index: ceiling, value: 0.0 });
+    let held = peak(&from_the_start(&engine, 24_000));
+    assert!(held <= 0.1 + 1e-6 && held > 0.05, "held under -20 dB: {held}");
+    // And the compressor's makeup, all the way down (-36 dB), is heard on
+    // the second click (the core glides to a new makeup over a few ms).
+    let makeup = comp::position(comp::id::MAKEUP).expect("the compressor has a makeup") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: makeup, value: 0.0 });
+    let quiet = peak(&from_the_start(&engine, 48_000)[24_000..]);
+    assert!(quiet < held * 0.1, "{quiet} against {held}");
+}
+
+#[test]
+fn the_saturator_is_built_in_late_by_its_declared_latency_and_dry_at_mix_0() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:saturation"));
+    // The Bluebox's oversampling at 48 kHz, declared on every profile.
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "saturation", latency: 37 }]);
+    let dry = dry(24_000);
+    let heard = from_the_start(&engine, 24_000);
+    assert!(heard[..37].iter().all(|sample| *sample == 0.0));
+    assert_ne!(heard[37..24_000], dry[..23_963], "a triode bends the click");
+    // Its mix through the slot's parameters: the mix's number in the
+    // `saturation` contract's list, all dry: the click itself, 37 frames on.
+    let mix = saturation::position(saturation::id::MIX).expect("the saturator has a mix") as u32;
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: mix, value: 0.0 });
+    let later = from_the_start(&engine, 24_000);
+    assert_eq!(later[37..24_000], dry[..23_963]);
+}
+
+
+/// A capture written into `folder`: a one-cell LSTM `.nam` with fixed
+/// weights (nam-engine's test capture), so no model file is needed.
+fn capture_in(folder: &std::path::Path) -> std::path::PathBuf {
+    const HIDDEN: usize = 3;
+    let count = 4 * HIDDEN * (1 + HIDDEN) + 4 * HIDDEN + 2 * HIDDEN + HIDDEN + 1;
+    let weights: Vec<String> = (0..count).map(|k| format!("{:.6}", (k as f64 * 0.37).sin() * 0.6)).collect();
+    let path = folder.join("amp.nam");
+    std::fs::write(
+        &path,
+        format!(
+            r#"{{"version": "0.5.4", "architecture": "LSTM", "sample_rate": 48000, "config": {{"num_layers": 1, "input_size": 1, "hidden_size": {HIDDEN}}}, "weights": [{}]}}"#,
+            weights.join(", ")
+        ),
+    )
+    .expect("write the capture");
+    path
+}
+
+fn slot_with(id: u64, effect: &str, state: String) -> Slot {
+    Slot {
+        state: Some(state),
+        ..slot(id, effect)
+    }
+}
+
+/// The level of `samples` from 1,000 to 20,000 (the first click and after), as RMS.
+fn level(samples: &[f32]) -> f64 {
+    let part = &samples[1_000..20_000];
+    (part.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / part.len() as f64).sqrt()
+}
+
+#[test]
+fn the_nam_and_the_amp_simulator_are_built_in_play_their_capture_and_follow_their_trims() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let capture = capture_in(folder.path());
+    let rig = serde_json::to_string(&amp_sim::Rig {
+        amp: capture.display().to_string(),
+        cab: None,
+    })
+    .expect("a rig");
+    for (effect, name, state) in [("fts:nam", "nam", capture.display().to_string()), ("fts:amp-sim", "amp-sim", rig)] {
+        let engine = engine(None);
+        click_track(&engine, 1, 0.0);
+        add(&engine, 1, slot_with(10, effect, state));
+        assert_eq!(statuses(&engine), [EffectStatus::Ready { name, latency: 0 }]);
+        let heard = from_the_start(&engine, 24_000);
+        assert_ne!(heard, dry(24_000), "{effect}: the capture is heard");
+        // The output trim, all the way down: 24 dB quieter.
+        fx(&engine, FxAction::SetParameter { id: SlotId(10), index: nam::number::OUTPUT, value: 0.0 });
+        let down = from_the_start(&engine, 24_000);
+        let ratio = level(&down) / level(&heard);
+        assert!((ratio - 10_f64.powf(-24.0 / 20.0)).abs() < 1e-3, "{effect}: {ratio}");
+    }
+}
+
+#[test]
+fn a_nam_with_no_capture_is_unavailable_and_its_sound_passes_through() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot_with(10, "fts:nam", "/no/such/capture.nam".into()));
+    assert!(matches!(statuses(&engine)[..], [EffectStatus::Unavailable { .. }]));
+    assert_eq!(from_the_start(&engine, 24_000), dry(24_000));
+}
+
+#[test]
+fn a_signal_blocks_slot_follows_its_values_numbered_as_the_signal_plugin() {
+    let engine = engine(None);
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:gain"));
+    let peak = |samples: &[f32]| samples.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
+    let loud = peak(&from_the_start(&engine, 4_800));
+    assert!(loud > 0.1, "the click through the gain block");
+    // Number 1 is the instance's output gain: at 0 it's -60 dB.
+    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: 1, value: 0.0 });
+    let quiet = peak(&from_the_start(&engine, 4_800));
+    assert!(quiet < loud * 0.01, "{quiet} after the output gain went to -60 dB, {loud} before");
+    // Taken off the slot, it's back at 0 dB.
+    fx(&engine, FxAction::RemoveParameter { id: SlotId(10), index: 1 });
+    assert_eq!(peak(&from_the_start(&engine, 4_800)), loud);
+}

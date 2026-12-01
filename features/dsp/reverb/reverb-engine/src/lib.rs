@@ -2,104 +2,208 @@
 //! [`processor::Processor`], ports `in` and `out` (stereo sound), latency
 //! none (its pre-delay is part of its sound, not a delay to compensate).
 //!
-//! A controller/processor pair. Its parameters ([`ids`], by
-//! `foundation/parameters` id) are set through the **controller**, which
-//! keeps them as one value ([`Settings`]) and publishes it; the
-//! **processor** takes the newest at the start of a block, writes it into
-//! the chain and calls `update_params`, which ramps what would zip (mix,
-//! width, decay, damping) inside the chain. The chain runs in `f64`: the
-//! block is copied in and out of two buffers made with the processor.
+//! A controller/processor pair. Its parameters are the `reverb` contract's
+//! (`reverb::parameters()`: their ids, ranges and defaults; a parameter's
+//! place there is its number on an effect slot). They're set through the
+//! **controller**, which keeps them as one value ([`Values`]) and publishes
+//! it; the **processor** takes the newest at the start of a block and
+//! writes it into the chain ([`sync`], the plug-in's `sync_chain` at
+//! `6985ad98f`), whose smoothers ramp what would zip.
 //!
-//! Its algorithm is chosen when it's made ([`Reverb::new`]): switching one
-//! builds a new algorithm, which allocates, so it isn't a live parameter.
+//! The **profile** picks the chain's algorithm and variant. Switching one
+//! builds a new algorithm, which allocates, so the controller builds the
+//! new chain on its side and hands it over whole; the processor swaps it in
+//! at the next block and sends the old one back to be freed there. Some
+//! algorithms rebuild themselves on a parameter too ([`rebuilds`]): those
+//! changes go the same way.
+//!
+//! There's no tempo on a block yet, so a synced pre-delay or decay plays
+//! its free time.
 
-pub mod ids;
-
+use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
 use dsp_core::audio::{AudioConfig, Processor as _};
-use parameters::{Normalized, ParameterId};
+use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
+use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
-use reverb::AlgorithmType;
+use reverb::{DECAY_BANDS, PARAMETER_COUNT, POST_EQ_BANDS, id};
 use reverb_dsp::ReverbChain;
+use reverb_dsp::algorithm::DecayBand;
+use reverb_dsp::chain::PostEqBand;
 use time::{Block, SampleRate};
 
-/// The reverb's parameters as plain values.
+/// How many chains may be on their way at once (sent, or back and not yet freed).
+const IN_FLIGHT: usize = 4;
+
+/// Every parameter's plain value, in the contract's order.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Settings {
-    pub mix: f64,
-    pub decay: f64,
-    pub size: f64,
-    pub predelay_ms: f64,
-    pub damping: f64,
-    pub width: f64,
-    pub level_db: f64,
-}
+pub struct Values(pub [f64; PARAMETER_COUNT]);
 
-impl Default for Settings {
+impl Default for Values {
     /// Every parameter at its default.
-    fn default() -> Settings {
-        let mut settings = Settings {
-            mix: 0.0,
-            decay: 0.0,
-            size: 0.0,
-            predelay_ms: 0.0,
-            damping: 0.0,
-            width: 0.0,
-            level_db: 0.0,
-        };
-        for parameter in ids::parameters() {
-            settings.set(&parameter.id, parameter.default);
+    fn default() -> Values {
+        let mut values = [0.0; PARAMETER_COUNT];
+        for (value, parameter) in values.iter_mut().zip(reverb::parameters()) {
+            *value = parameter.default;
         }
-        settings
+        Values(values)
     }
 }
 
-impl Settings {
-    /// Set parameter `id` to the plain value `plain`; whether it's one.
-    fn set(&mut self, id: &ParameterId, plain: f64) -> bool {
-        let ParameterId::Name(name) = id else { return false };
-        let field = match name.as_str() {
-            ids::MIX => &mut self.mix,
-            ids::DECAY => &mut self.decay,
-            ids::SIZE => &mut self.size,
-            ids::PREDELAY => &mut self.predelay_ms,
-            ids::DAMPING => &mut self.damping,
-            ids::WIDTH => &mut self.width,
-            ids::LEVEL => &mut self.level_db,
-            _ => return false,
+impl Values {
+    /// Parameter `id`'s value (stage 1's id).
+    ///
+    /// # Panics
+    ///
+    /// For an id the contract doesn't have: a bug here, not an input.
+    #[must_use]
+    pub fn get(&self, id: &str) -> f64 {
+        self.0[reverb::position(id).expect("a reverb parameter")]
+    }
+
+    /// The profile these select.
+    #[must_use]
+    pub fn profile(&self) -> &'static reverb::profiles::Profile {
+        let profiles = reverb::profiles::PROFILES;
+        &profiles[(self.0[PROFILE].round().max(0.0) as usize).min(profiles.len() - 1)]
+    }
+}
+
+/// Where each parameter is in [`Values`]: the contract's order, which
+/// `reverb`'s tests fix.
+const PROFILE: usize = 0;
+const DECAY: usize = 1;
+const SIZE: usize = 2;
+const PREDELAY_SYNC: usize = 3;
+const PREDELAY_NOTE: usize = 4;
+const PREDELAY: usize = 5;
+const DAMPING: usize = 6;
+const TONE: usize = 7;
+const WIDTH: usize = 8;
+const MIX: usize = 9;
+const DIFFUSION: usize = 10;
+const MODULATION: usize = 11;
+const BASS: usize = 12;
+const CHARACTER_A: usize = 13;
+const CHARACTER_B: usize = 14;
+const SHIMMER_INTERVAL: usize = 15;
+const SPRINGS: usize = 16;
+const HARMONICS: usize = 17;
+const SINGERS: usize = 18;
+const REGEN: usize = 19;
+const CHOP: usize = 20;
+const POST_EQ: usize = 21;
+const DECAY_EQ: usize = POST_EQ + 4 * POST_EQ_BANDS;
+const DECAY_MODE: usize = DECAY_EQ + 4 * DECAY_BANDS;
+const DECAY_TIME: usize = DECAY_MODE + 1;
+const DECAY_NOTE: usize = DECAY_MODE + 2;
+
+/// The places above, checked against the contract's ids (by a test).
+#[must_use]
+pub fn places() -> Vec<(usize, &'static str)> {
+    vec![
+        (PROFILE, id::PROFILE),
+        (DECAY, id::DECAY),
+        (SIZE, id::SIZE),
+        (PREDELAY_SYNC, id::PREDELAY_SYNC),
+        (PREDELAY_NOTE, id::PREDELAY_NOTE),
+        (PREDELAY, id::PREDELAY),
+        (DAMPING, id::DAMPING),
+        (TONE, id::TONE),
+        (WIDTH, id::WIDTH),
+        (MIX, id::MIX),
+        (DIFFUSION, id::DIFFUSION),
+        (MODULATION, id::MODULATION),
+        (BASS, id::BASS),
+        (CHARACTER_A, id::CHARACTER_A),
+        (CHARACTER_B, id::CHARACTER_B),
+        (SHIMMER_INTERVAL, id::SHIMMER_INTERVAL),
+        (SPRINGS, id::SPRINGS),
+        (HARMONICS, id::HARMONICS),
+        (SINGERS, id::SINGERS),
+        (REGEN, id::REGEN),
+        (CHOP, id::CHOP),
+        (DECAY_MODE, id::DECAY_MODE),
+        (DECAY_TIME, id::DECAY_TIME),
+        (DECAY_NOTE, id::DECAY_NOTE),
+    ]
+}
+
+/// Write `values` into `chain`, all but the profile (which picks the
+/// chain). Allocation-free: `update_params` re-tunes, it doesn't rebuild.
+/// The plug-in's `sync_chain`, with no tempo.
+pub fn sync(chain: &mut ReverbChain, values: &Values) {
+    let v = &values.0;
+    chain.params.decay = v[DECAY];
+    chain.params.size = v[SIZE];
+    chain.params.damping = v[DAMPING];
+    chain.params.tone = v[TONE];
+    chain.params.diffusion = v[DIFFUSION];
+    chain.params.modulation = v[MODULATION];
+    // The low band rings longer or shorter than the rest, the high band the
+    // other way: one control for the tilt.
+    chain.params.low_decay_mult = v[BASS];
+    chain.params.high_decay_mult = (2.0 - v[BASS]).clamp(0.0, 2.0);
+    // A time-set tail: the engine's own setting for that time.
+    let decay_seconds = match v[DECAY_MODE].round() as i32 {
+        1 => Some(v[DECAY_TIME]),
+        2 => Some(synced(true, v[DECAY_TIME] * 1000.0, v[DECAY_NOTE]) / 1000.0),
+        _ => None,
+    };
+    if let Some(seconds) = decay_seconds
+        && let Some(decay) = chain.decay_for_seconds(seconds)
+    {
+        chain.params.decay = decay;
+    }
+    chain.params.extra_a = v[CHARACTER_A];
+    chain.params.extra_b = v[CHARACTER_B];
+    chain.shimmer.shift1_semitones = Some(v[SHIMMER_INTERVAL]);
+    chain.spring.springs = v[SPRINGS].round().clamp(1.0, 3.0) as u8;
+    chain.bloom.harmonics = v[HARMONICS];
+    chain.chorale.mod_amount = v[SINGERS];
+    chain.magneto.feedback = v[REGEN];
+    chain.nonlinear.chop_depth = v[CHOP];
+    chain.predelay_ms = synced(v[PREDELAY_SYNC] >= 0.5, v[PREDELAY], v[PREDELAY_NOTE]).clamp(0.0, reverb::MAX_PREDELAY_S * 1000.0);
+    chain.width = v[WIDTH];
+    chain.mix = v[MIX];
+    for (band, at) in chain.post_eq.iter_mut().zip((POST_EQ..).step_by(4)) {
+        *band = PostEqBand {
+            shape: v[at].round().max(0.0) as u32,
+            freq_hz: v[at + 1],
+            gain_db: v[at + 2],
+            q: v[at + 3],
         };
-        *field = plain;
-        true
     }
-
-    /// Write these into `chain`. Allocation-free: `update_params` re-tunes,
-    /// it doesn't rebuild.
-    pub fn apply(&self, chain: &mut ReverbChain) {
-        chain.mix = self.mix;
-        chain.params.decay = self.decay;
-        chain.params.size = self.size;
-        chain.predelay_ms = self.predelay_ms;
-        chain.params.damping = self.damping;
-        chain.width = self.width;
-        chain.wet_gain_db = self.level_db;
-        chain.update_params();
+    for (band, at) in chain.params.decay_bands.iter_mut().zip((DECAY_EQ..).step_by(4)) {
+        *band = DecayBand {
+            shape: v[at].round().max(0.0) as u32,
+            freq_hz: v[at + 1],
+            rate: 10.0_f64.powf(v[at + 2] / 20.0),
+            q: v[at + 3],
+        };
     }
+    chain.update_params();
 }
 
-/// Why a parameter wasn't set.
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-#[error("the reverb has no parameter {id:?}")]
-pub struct NoSuchParameter {
-    pub id: ParameterId,
+/// A time in ms: `free_ms`, or (synced) note value `note` at the tempo,
+/// which a block doesn't carry yet: the free time.
+fn synced(sync: bool, free_ms: f64, note: f64) -> f64 {
+    SyncedTime {
+        mode: if sync { TimeMode::Synced } else { TimeMode::Free },
+        free_ms,
+        division: MusicalTime::from_param(note.round() as i32),
+    }
+    .resolve_ms(None)
 }
 
-/// `algorithm`'s chain at `rate` for blocks of `max_frames`, with `settings`:
-/// how the processor makes it, and how a test makes the same one to call
-/// directly.
-pub fn chain(algorithm: AlgorithmType, rate: SampleRate, max_frames: u32, settings: &Settings) -> ReverbChain {
+/// The chain `values` select, at `rate` for blocks of `max_frames`: how the
+/// controller makes one, and how a test makes the same one to call directly.
+#[must_use]
+pub fn chain(values: &Values, rate: SampleRate, max_frames: u32) -> ReverbChain {
     let mut chain = ReverbChain::new();
-    chain.set_algorithm(algorithm);
-    settings.apply(&mut chain);
+    let profile = values.profile();
+    chain.set_algorithm_variant(profile.algorithm, profile.variant);
+    sync(&mut chain, values);
     chain.update(AudioConfig {
         sample_rate: f64::from(rate.hz()),
         max_buffer_size: max_frames as usize,
@@ -108,17 +212,76 @@ pub fn chain(algorithm: AlgorithmType, rate: SampleRate, max_frames: u32, settin
     chain
 }
 
+/// Whether going from `before` to `after` needs a new chain, built on the
+/// control side: another profile, or a change the algorithm makes by
+/// rebuilding its delay network (which allocates). Measured: `size` on the
+/// hall, room and random engines (`rebuild_fdns`), `decay` and `size` on
+/// the convolution, anything on Reflections. Each restarts the tail, as the
+/// algorithm's own rebuild does; `tests/play.rs` holds that nothing else
+/// allocates on the audio thread.
+#[must_use]
+pub fn rebuilds(before: &Values, after: &Values) -> bool {
+    use reverb::AlgorithmType as A;
+    let profile = after.profile();
+    if profile != before.profile() {
+        return true;
+    }
+    let changed = |at: usize| before.0[at] != after.0[at];
+    match profile.algorithm {
+        A::Reflections => before != after,
+        A::Convolution => changed(SIZE) || changed(DECAY),
+        A::Hall | A::Room | A::Random => changed(SIZE),
+        A::Plate
+        | A::Spring
+        | A::Cloud
+        | A::Bloom
+        | A::Shimmer
+        | A::Chorale
+        | A::Magneto
+        | A::NonLinear
+        | A::Swell
+        | A::Velvet
+        | A::FreeVerb => false,
+    }
+}
+
+/// Why a parameter wasn't set.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum ReverbError {
+    #[error("the reverb has no parameter {id:?}")]
+    NoSuchParameter { id: ParameterId },
+    #[error("too many new chains are on their way: try after the next block")]
+    Busy,
+}
+
+impl From<Busy> for ReverbError {
+    fn from(_: Busy) -> ReverbError {
+        ReverbError::Busy
+    }
+}
+
 /// The reverb.
 #[architect::processor(name = "reverb")]
 pub struct Reverb {
     /// Its parameters: set on the control side, taken at a block's start.
     #[value]
-    #[init(Settings::default())]
-    settings: Settings,
-    /// The parameters as last set, kept on the control side.
+    #[init(Values::default())]
+    values: Values,
+    /// Chains to play from the next block on (a new profile, a rebuild),
+    /// with the values each was made with.
+    #[command(capacity = 4)]
+    chains: (Box<ReverbChain>, Values),
+    /// What the control side has set, and the contract's parameters.
     #[control]
-    held: Settings,
-    chain: ReverbChain,
+    held: (Values, Vec<Parameter>),
+    /// The rate and longest block new chains are made for.
+    #[control]
+    format: (SampleRate, u32),
+    /// Replaced chains, back to the control side to be freed.
+    returns: GiveBack<Box<ReverbChain>>,
+    #[control]
+    collector: Collector<Box<ReverbChain>>,
+    chain: Box<ReverbChain>,
     /// The block in `f64`, left and right.
     left: Vec<f64>,
     right: Vec<f64>,
@@ -127,48 +290,127 @@ pub struct Reverb {
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
 
 impl Reverb {
-    /// A reverb running `algorithm` at `rate`, for blocks of up to
-    /// `max_frames`, its parameters at their defaults.
-    pub fn new(algorithm: AlgorithmType, rate: SampleRate, max_frames: u32) -> (ReverbController, ReverbProcessor) {
-        let settings = Settings::default();
-        let frames = max_frames as usize;
-        Reverb::pair(settings, chain(algorithm, rate, max_frames, &settings), vec![0.0; frames], vec![0.0; frames])
+    /// A reverb at `rate`, for blocks of up to `max_frames`, its parameters
+    /// at their defaults (the contract's: a concert hall).
+    #[must_use]
+    pub fn new(rate: SampleRate, max_frames: u32) -> (ReverbController, ReverbProcessor) {
+        Reverb::with_values(Values::default(), rate, max_frames)
     }
 
-    /// A reverb playing `chain` as it's set up, for blocks of up to
-    /// `max_frames`: how reverb-dsp's reference renders run through the
-    /// engine. Its controller holds the defaults; the first parameter set
-    /// through it writes all seven into the chain.
-    pub fn with_chain(chain: ReverbChain, max_frames: u32) -> (ReverbController, ReverbProcessor) {
+    /// A reverb with `values` set from the start.
+    #[must_use]
+    pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (ReverbController, ReverbProcessor) {
+        let chain = chain(&values, rate, max_frames);
+        Reverb::assemble(values, Box::new(chain), rate, max_frames)
+    }
+
+    /// A reverb playing `chain` as it's set up: how reverb-dsp's reference
+    /// renders run through the engine. Its controller holds the defaults;
+    /// the first value set through it writes them all into the chain.
+    #[must_use]
+    pub fn with_chain(chain: ReverbChain, rate: SampleRate, max_frames: u32) -> (ReverbController, ReverbProcessor) {
+        Reverb::assemble(Values::default(), Box::new(chain), rate, max_frames)
+    }
+
+    fn assemble(values: Values, chain: Box<ReverbChain>, rate: SampleRate, max_frames: u32) -> (ReverbController, ReverbProcessor) {
+        let (collector, returns) = rt::give_back(IN_FLIGHT);
         let frames = max_frames as usize;
-        Reverb::pair(Settings::default(), chain, vec![0.0; frames], vec![0.0; frames])
+        // The chain is made already: nothing is published until a value is set.
+        Reverb::pair(
+            (values, reverb::parameters()),
+            (rate, max_frames),
+            returns,
+            collector,
+            chain,
+            vec![0.0; frames],
+            vec![0.0; frames],
+        )
     }
 }
 
 impl ReverbController {
     /// Set parameter `id` to `value` (normalized), heard from the next block.
-    pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), NoSuchParameter> {
-        let parameter = ids::parameters()
-            .into_iter()
-            .find(|parameter| parameter.id == *id)
-            .ok_or_else(|| NoSuchParameter { id: id.clone() })?;
-        let mut held = self.held.lock();
-        held.set(id, parameter.plain(value));
-        self.set_settings(*held);
-        Ok(())
+    ///
+    /// # Errors
+    ///
+    /// [`ReverbError::NoSuchParameter`] for an id the contract doesn't have;
+    /// [`ReverbError::Busy`] when a new profile's chain can't be sent yet.
+    pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), ReverbError> {
+        let mut values = self.held.lock().0;
+        let at = self.place(id)?;
+        values.0[at] = self.held.lock().1[at].plain(value);
+        self.apply(values)
     }
 
-    /// Set parameter number `index` (an effect slot's numbering, [`ids::at`]).
-    pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), NoSuchParameter> {
-        let id = ids::at(index).ok_or(NoSuchParameter {
-            id: ParameterId::Number(index),
-        })?;
-        self.set(&id, value)
+    /// Set parameter number `index` (its place in the contract's list: an
+    /// effect slot's numbering).
+    ///
+    /// # Errors
+    ///
+    /// As [`set`](Self::set).
+    pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), ReverbError> {
+        let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
+        self.set(&id.ok_or(ReverbError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+    }
+
+    /// Set exactly `values` (number, normalized), every other parameter at
+    /// its default: what a slot's list of values means, so a value taken
+    /// off the slot goes back to the contract's default. Numbers it doesn't
+    /// have are ignored, as a plug-in ignores a parameter it doesn't have.
+    ///
+    /// # Errors
+    ///
+    /// [`ReverbError::Busy`] when a new profile's chain can't be sent yet.
+    pub fn set_all(&self, values: impl IntoIterator<Item = (u32, Normalized)>) -> Result<(), ReverbError> {
+        let mut all = Values::default();
+        {
+            let held = self.held.lock();
+            for (index, value) in values {
+                if let Some(parameter) = held.1.get(index as usize) {
+                    all.0[index as usize] = parameter.plain(value);
+                }
+            }
+        }
+        self.apply(all)
     }
 
     /// The parameters as last set.
-    pub fn settings(&self) -> Settings {
-        *self.held.lock()
+    #[must_use]
+    pub fn values(&self) -> Values {
+        self.held.lock().0
+    }
+
+    /// Free the chains that have come back. Returns how many.
+    pub fn collect(&self) -> usize {
+        self.collector.lock().collect()
+    }
+
+    fn place(&self, id: &ParameterId) -> Result<usize, ReverbError> {
+        self.held
+            .lock()
+            .1
+            .iter()
+            .position(|p| p.id == *id)
+            .ok_or_else(|| ReverbError::NoSuchParameter { id: id.clone() })
+    }
+
+    /// Take `values`: a new chain first where they need one ([`rebuilds`]).
+    fn apply(&self, values: Values) -> Result<(), ReverbError> {
+        let before = self.held.lock().0;
+        if values == before {
+            // Nothing moved: nothing to write (on Reflections a write rebuilds).
+            return Ok(());
+        }
+        if rebuilds(&before, &values) {
+            let (rate, max_frames) = *self.format.lock();
+            let mut collector = self.collector.lock();
+            collector.reserve()?;
+            // `reserve` keeps the chains in flight within the queue's capacity.
+            let _ = self.send_chains((Box::new(chain(&values, rate, max_frames)), values));
+        }
+        self.held.lock().0 = values;
+        self.set_values(values);
+        Ok(())
     }
 }
 
@@ -183,9 +425,19 @@ impl Processor for ReverbProcessor {
 
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        if self.settings.updated() {
-            let settings = *self.settings.read();
-            settings.apply(&mut self.chain);
+        let mut made_with = None;
+        while let Some((chain, values)) = self.chains.pop() {
+            let replaced = core::mem::replace(&mut self.chain, chain);
+            self.returns.give(replaced);
+            made_with = Some(values);
+        }
+        if self.values.updated() || made_with.is_some() {
+            let values = *self.values.read();
+            // A chain is made with its values: write them in again only if
+            // they've moved since (on Reflections, a write rebuilds).
+            if made_with != Some(values) {
+                sync(&mut self.chain, &values);
+            }
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
         let frames = (block.frames as usize).min(self.left.len()).min(out.frames());

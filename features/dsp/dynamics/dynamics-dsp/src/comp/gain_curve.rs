@@ -3,7 +3,7 @@
 //! Modeled from Pro-C 3 analysis, with explicit approximations for style
 //! coefficient scaling and band-dependent response.
 
-use crate::comp::styles::CompressionStyle;
+use ::comp::CompressionStyle;
 use std::f64::consts::PI;
 
 /// Coefficient scaling constants used by the modeled style response.

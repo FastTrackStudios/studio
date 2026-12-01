@@ -26,7 +26,7 @@ pub use attack::{attack_peak, attack_start};
 pub use calibrate::{Agreement, Calibration, agree, calibrate};
 pub use fuse::{Hit, fuse, pair_flams};
 pub use gate::{Gate, Scan, gate};
-pub use kit::{Found, Method, Piece, Settings, Trust, detect_kit};
+pub use kit::{Found, Method, Piece, Settings, detect_kit};
 pub use models::{LicenseTier, ModelManifest, ModelSpec, default_cache_dir, resolve_cached_model};
 pub use registry::{
     BeatEvent, DetectedHit, DetectorInfo, DetectorInput, DetectorOutput, DetectorRegistry,

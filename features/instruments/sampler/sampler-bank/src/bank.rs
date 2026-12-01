@@ -201,6 +201,38 @@ pub struct SamplerBank {
     preload_generation: Arc<AtomicU64>,
     cache_budget_bytes: Option<usize>,
     preload_profile: PreloadProfile,
+    /// The free-standing instruments' left and right gains into the mix
+    /// ([`set_playback`](Self::set_playback)'s gain and pan).
+    output_gains: (f32, f32),
+}
+
+/// How the free-standing instruments play: the sampler's playback
+/// parameters, as [`SamplerBank::set_playback`] takes them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Playback {
+    /// Into the mix, in dB.
+    pub gain_db: f32,
+    /// Balance into the mix: −1 left, 0 centre, 1 right.
+    pub pan: f32,
+    /// Pitch, on every voice sounding and new.
+    pub tune_semitones: f32,
+    pub tune_cents: f32,
+    /// The sustain attack and note-off release, in ms; `None` is each
+    /// instrument's library's own.
+    pub envelope: Option<(u32, u32)>,
+}
+
+impl Default for Playback {
+    /// As loaded: unity, centred, in tune, the library's envelope.
+    fn default() -> Playback {
+        Playback {
+            gain_db: 0.0,
+            pan: 0.0,
+            tune_semitones: 0.0,
+            tune_cents: 0.0,
+            envelope: None,
+        }
+    }
 }
 
 impl SamplerBank {
@@ -222,6 +254,7 @@ impl SamplerBank {
             block_frames: DEFAULT_BLOCK_FRAMES,
             preload_generation: Arc::new(AtomicU64::new(0)),
             cache_budget_bytes,
+            output_gains: (1.0, 1.0),
             // `FTS_PRELOAD_PROFILE` overrides (e.g. "fast-audition" on
             // phones, where a Performance-sized piano preload is GBs of
             // decoded PCM); unset/unknown = the normal default.
@@ -1715,10 +1748,31 @@ impl SamplerBank {
         }
     }
 
+    /// Play every free-standing instrument as `playback` says, from the
+    /// next render on: its gain and pan into the mix, its tuning, its
+    /// envelope (or its library's). Presets keep their own. Audio thread:
+    /// no allocation.
+    pub fn set_playback(&mut self, playback: &Playback) {
+        let (left, right) = crate::block::pan_gains(playback.pan);
+        let gain = crate::block::db_to_lin(playback.gain_db);
+        self.output_gains = (left * gain, right * gain);
+        for slot in self.instruments.values_mut() {
+            let block = &mut slot.engine.block;
+            let (attack_ms, release_ms) = playback.envelope.unwrap_or_else(|| {
+                let own = &block.patch().spec.performance;
+                (own.attack_ms.unwrap_or(0), own.release_ms.unwrap_or(own.voice_timing.noteoff_fade_ms))
+            });
+            block.set_tune(playback.tune_semitones, playback.tune_cents);
+            block.set_attack_ms(attack_ms);
+            block.set_release_ms(release_ms);
+        }
+    }
+
     /// Mix all un-muted instruments + presets into `output` (interleaved
     /// stereo, +=).
     pub fn render(&mut self, output: &mut [f32]) {
         let block_frames = output.len() / 2;
+        let (left, right) = self.output_gains;
         // Free-standing instruments: each renders its EngineInstance,
         // then we sum its first port into master.
         for slot in self.instruments.values_mut() {
@@ -1728,8 +1782,9 @@ impl SamplerBank {
             slot.engine.render(block_frames);
             if let Some(port) = slot.engine.ports.first() {
                 let src = &slot.engine.layers[port.layer_index].out_buffer;
-                for (m, s) in output.iter_mut().zip(src.iter()) {
-                    *m += *s;
+                for (m, s) in output.chunks_exact_mut(2).zip(src.chunks_exact(2)) {
+                    m[0] += s[0] * left;
+                    m[1] += s[1] * right;
                 }
             }
         }

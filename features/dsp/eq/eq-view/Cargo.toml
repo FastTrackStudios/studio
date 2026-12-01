@@ -22,9 +22,12 @@ eq-panel = ["dep:components", "dep:plugin-core", "plugin-core/editor", "dep:fts-
 eq-native = ["dep:plugin-core", "plugin-core/fx-eq", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/editor", "dep:theme", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:preset-browser", "preset-browser/ui", "eq-graph", "eq-panel"]
 
 [dependencies]
+# The EQ's parameters, models and hardware profiles: the contract.
+eq.workspace = true
 # Kept: the graph draws the response with the EQ's own filters
-# (`eq_dsp::PreparedFilter`), the same maths as the sound. Its profiles and
-# the analyser's snapshot move to an `eq` contract later.
+# (`eq_dsp::PreparedFilter`, `design`, the hardware models' cascades), the
+# same maths as the sound, and runs the spectrum analyser (`eq_dsp::analyzer`:
+# its snapshot, settings and painter state live with the FFT that makes them).
 eq-dsp.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true
@@ -52,10 +55,16 @@ web-time = { workspace = true, optional = true }
 fontique.workspace = true
 
 [dev-dependencies]
+parameters.workspace = true
 nice-plug.workspace = true
 serde_json.workspace = true
 
 [[test]]
 name = "param_round_trip"
 path = "tests/param_round_trip.rs"
+required-features = ["eq-native"]
+
+[[test]]
+name = "parameters"
+path = "tests/parameters.rs"
 required-features = ["eq-native"]

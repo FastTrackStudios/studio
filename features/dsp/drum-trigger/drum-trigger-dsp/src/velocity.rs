@@ -10,18 +10,7 @@
 // r[impl trigger.velocity.energy]
 // r[impl trigger.velocity.curve]
 
-/// Velocity curve shape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VelocityCurve {
-    /// Linear mapping.
-    Linear,
-    /// Logarithmic (more sensitive to soft hits).
-    Logarithmic,
-    /// Exponential (more sensitive to hard hits).
-    Exponential,
-    /// Fixed velocity (ignores input level).
-    Fixed,
-}
+use drum_trigger::VelocityCurve;
 
 /// Velocity mapper — converts detected peak level to velocity (0.0-1.0).
 pub struct VelocityMapper {

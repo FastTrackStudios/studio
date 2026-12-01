@@ -18,16 +18,8 @@ use dsp_core::modulation::trigger::TriggerMode;
 
 use crate::wah::filter::{TripleSmoother, WahFilter, WahMode};
 
-/// Source driving the wah filter cutoff.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WahSource {
-    /// Envelope follower (auto-wah) — input dynamics drive the filter.
-    Envelope,
-    /// Pattern/LFO from the modulation engine.
-    Pattern,
-    /// Both envelope and pattern mixed together.
-    Both,
-}
+// Named in the `modulation` contract.
+pub(crate) use modulation::WahSource;
 
 /// Complete auto-wah processing chain.
 ///

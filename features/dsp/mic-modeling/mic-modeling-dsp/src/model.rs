@@ -56,14 +56,14 @@
 //!        pole Hz), 3 peak (Hz, Q, gain)
 //! ```
 
-/// Pattern steps, Omni (0) to Figure-8 (8).
-pub const PATTERNS: usize = 9;
+/// Pattern steps, Omni (0) to Figure-8 (8): the contract's table.
+pub const PATTERNS: usize = mic_modeling::PATTERNS.len();
 /// Axis anchors, every 45° from 0 to 180.
 pub const AXES: usize = 5;
 /// Degrees between axis anchors.
 pub const AXIS_STEP_DEG: f64 = 45.0;
-/// Low-cut positions: off and three switch settings.
-pub const LOW_CUTS: usize = 4;
+/// Low-cut positions: off and three switch settings (the contract's table).
+pub const LOW_CUTS: usize = mic_modeling::FILTERS.len();
 
 /// How the proximity control moves a mic's gradient-path response.
 ///

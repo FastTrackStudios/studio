@@ -315,7 +315,7 @@ fn AppShell() -> Element {
     let profile_count = PROFILE_LABELS.len();
     // One rail entry per compressor family, badged with the active unit.
     let items = crate::ui::faces::rail_items(profile_idx);
-    let active_category = dynamics_dsp::comp::profiles::category_of(profile_id).map_or(0, |(c, _)| c);
+    let active_category = ::comp::profiles::category_of(profile_id).map_or(0, |(c, _)| c);
 
     rsx! {
         document::Style { {base_css} }

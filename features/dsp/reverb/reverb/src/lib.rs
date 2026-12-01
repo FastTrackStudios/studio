@@ -153,7 +153,17 @@ fn band_q(id_base: &str, name: &str, i: usize) -> Parameter {
     band(id_base, i, Parameter::new(id_base, name, Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }))
 }
 
-/// One stage's parameters, under stage 1's ids, in the plug-in's order.
+/// How many parameters one stage has ([`parameters`]' length).
+pub const PARAMETER_COUNT: usize = 21 + 4 * POST_EQ_BANDS + 4 * DECAY_BANDS + 3;
+
+/// Where parameter `id` (stage 1's) is in [`parameters`]: a slot's number for it.
+#[must_use]
+pub fn position(id: &str) -> Option<usize> {
+    parameters().iter().position(|p| p.id == parameters::ParameterId::name(id))
+}
+
+/// One stage's parameters, under stage 1's ids, in the plug-in's order: a
+/// parameter's place here is its number on an effect slot.
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
     let names: Vec<&str> = profiles::PROFILES.iter().map(|p| p.name).collect();

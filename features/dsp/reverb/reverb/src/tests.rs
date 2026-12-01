@@ -15,7 +15,10 @@ fn every_parameter_keeps_its_rule_and_has_a_unique_id() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), count, "an id is repeated");
-    assert_eq!(count, 21 + 4 * POST_EQ_BANDS + 4 * DECAY_BANDS + 3);
+    assert_eq!(count, PARAMETER_COUNT);
+    assert_eq!(position(id::PROFILE), Some(0));
+    assert_eq!(position(&band_id(id::POST_FREQ, 0)), Some(22));
+    assert_eq!(position("nope"), None);
 }
 
 #[test]

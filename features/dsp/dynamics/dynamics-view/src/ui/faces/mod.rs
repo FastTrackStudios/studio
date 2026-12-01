@@ -16,7 +16,7 @@ pub mod units;
 
 use std::sync::Arc;
 
-use eq_dsp::profiles::core::Profile;
+use eq::profiles::core::Profile;
 use fts_audio_ui::ParamHandle;
 use fts_audio_ui::shell::ShellItem;
 use nice_plug_dioxus::prelude::ParamContext;
@@ -79,9 +79,9 @@ pub fn profile_badge(profile_id: &str) -> &'static str {
 #[must_use]
 pub fn rail_items(profile_index: usize) -> Vec<ShellItem> {
     let active_id = profile_id_for_index(profile_index);
-    let active = dynamics_dsp::comp::profiles::category_of(active_id).map(|(c, _)| c);
+    let active = ::comp::profiles::category_of(active_id).map(|(c, _)| c);
 
-    dynamics_dsp::comp::profiles::CATEGORIES
+    ::comp::profiles::CATEGORIES
         .iter()
         .enumerate()
         .map(|(index, category)| {
@@ -96,7 +96,7 @@ pub fn rail_items(profile_index: usize) -> Vec<ShellItem> {
                 .iter()
                 .filter_map(|id| {
                     dynamics_dsp::comp::profiles::profile_by_id(id)
-                        .map(eq_dsp::profiles::core::Profile::name)
+                        .map(eq::profiles::core::Profile::name)
                 })
                 .collect();
             let label = if names.len() > 1 {
@@ -112,7 +112,7 @@ pub fn rail_items(profile_index: usize) -> Vec<ShellItem> {
             // which one is showing. Clicking cycles them, and until now
             // nothing on the rail admitted that a family of three existed.
             let at = if is_active {
-                dynamics_dsp::comp::profiles::category_of(active_id).map_or(0, |(_, v)| v)
+                ::comp::profiles::category_of(active_id).map_or(0, |(_, v)| v)
             } else {
                 0
             };
@@ -130,16 +130,16 @@ pub fn rail_items(profile_index: usize) -> Vec<ShellItem> {
 #[must_use]
 pub fn rail_click_target(profile_index: usize, clicked_category: usize) -> usize {
     let active_id = profile_id_for_index(profile_index);
-    let Some(category) = dynamics_dsp::comp::profiles::CATEGORIES.get(clicked_category) else {
+    let Some(category) = ::comp::profiles::CATEGORIES.get(clicked_category) else {
         return profile_index;
     };
-    let next_id = match dynamics_dsp::comp::profiles::category_of(active_id) {
+    let next_id = match ::comp::profiles::category_of(active_id) {
         Some((current, variant)) if current == clicked_category => {
             category.profiles[(variant + 1) % category.profiles.len()]
         }
         _ => category.profiles[0],
     };
-    dynamics_dsp::comp::profiles::profile_index(next_id).unwrap_or(profile_index)
+    ::comp::profiles::profile_index(next_id).unwrap_or(profile_index)
 }
 
 /// The editor size a face wants, in logical px — including the shell rail.

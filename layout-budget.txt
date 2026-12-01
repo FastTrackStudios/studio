@@ -3,10 +3,14 @@
    1 ableton
    6 action-call
    3 actions
+   1 alignment
    0 alignment-dsp
-   5 amp-sim-dsp
+   4 amp-sim
+   7 amp-sim-dsp
+   3 amp-sim-engine
+   1 analysis
    0 analysis-dsp
-  21 audio
+  34 audio
    3 audio-controls
    7 audio-device
    2 audio-device-conformance
@@ -23,14 +27,17 @@
    0 clap-extensions
    3 click-instrument
   12 color-palette
+  21 comp
+   3 comp-engine
   54 comping
    0 comping-dsp
    4 components
    4 control-surface
    0 cradle-mix
    0 daslight
-  18 delay
-  17 delay-dsp
+  19 delay
+  18 delay-dsp
+   3 delay-engine
    0 delay-view
    6 dmx
    0 dmx-artnet
@@ -39,10 +46,12 @@
    0 dmx-out-fake
    1 dock
    2 dock-model
-   6 drum-trigger-dsp
+   9 drum-trigger
+   7 drum-trigger-dsp
+   3 drum-trigger-engine
    0 drum-trigger-view
-  43 dsp-core
-  17 dynamics-dsp
+  56 dsp-core
+  10 dynamics-dsp
    0 dynamics-view
    2 edit-classes-dsp
    0 edit-plan-dsp
@@ -52,7 +61,9 @@
   12 effect-stack
    0 engine
    3 engraver
-  19 eq-dsp
+  25 eq
+  20 eq-dsp
+   3 eq-engine
    3 eq-view
    0 event-dsp
    1 face
@@ -60,6 +71,8 @@
   32 fixture
   12 fts-audio-ui
   24 fx-chain
+  11 gate
+   3 gate-engine
    0 gdtf
    7 graph
    2 graph-conformance
@@ -92,6 +105,8 @@
    6 lighting-data
   10 lighting-item
    0 lighting-item-document
+   5 limiter
+   3 limiter-engine
    0 logic
    6 loro-project
    1 lyric-alignment
@@ -107,9 +122,11 @@
    1 media-streaming-conformance
    0 media-streaming-fake
    3 metronome
-  11 mic-modeling-dsp
+  16 mic-modeling
+   4 mic-modeling-dsp
+   3 mic-modeling-engine
    0 mic-modeling-view
-  15 midi
+  16 midi
    5 midi-conventions
    6 midi-device
    1 midi-device-conformance
@@ -123,18 +140,25 @@
   24 mixer
    2 mixer-view
    4 mixer-view-model
-  11 modulation-dsp
+  16 modulation
+  15 modulation-dsp
+   3 modulation-engine
    0 modulation-view
-   1 multiband-dsp
+   2 multiband
+   0 multiband-dsp
   11 music-catalog
+   6 nam
+   3 nam-engine
    0 nam-library
    0 nam-plugin-chunk
    3 offline-device
-  50 parameters
+  91 parameters
   30 patch
    4 performance-meter
+  23 pitch
    0 pitch-detection-dsp
-  20 pitch-dsp
+  22 pitch-dsp
+   3 pitch-engine
    0 placement-dsp
   10 plugin-core
    6 plugin-editor
@@ -142,12 +166,12 @@
   21 plugin-host
    1 plugin-host-conformance
    1 plugin-host-fake
-   8 plugin-instance
+  10 plugin-instance
    5 plugin-processors
    4 preset-browser
    1 pro-tools
-  82 processor
-  13 processor-conformance
+  95 processor
+  26 processor-conformance
   17 project
    3 project-conformance
    0 project-conversion
@@ -169,11 +193,14 @@
   26 routing
    5 rpp
    3 rpp-to-project
-  11 sample-stream
+  13 sample-stream
+   4 sampler
    4 sampler-bank
    7 sampler-dsp
    3 sampler-engine
-  17 saturation-dsp
+  19 saturation
+  18 saturation-dsp
+   3 saturation-engine
    0 saturation-view
    4 session
    3 session-history
@@ -189,7 +216,7 @@
    8 signal-fx-chain
    0 signal-grid
    7 signal-model
-   6 signal-support
+   8 signal-support
    0 signal-widgets
    0 slicing-dsp
    0 slip-dsp
@@ -204,10 +231,11 @@
    0 studio
    1 studio-assembly
    2 studio-engine
-  17 studio-utils
+  19 studio-utils
   10 sync
    3 sync-conformance
    1 sync-fake
+   5 synth
    4 synth-dsp
    3 synth-engine
    3 system-clock
@@ -215,7 +243,7 @@
    0 tempo-detect
   56 tempo-map
   14 theme
-  93 time
+ 106 time
    2 time-conformance
   53 timebase
    0 timecode
@@ -228,7 +256,9 @@
    2 track-conformance
    3 track-fader
    0 track-template
-   6 transient-dsp
+   8 transient
+   7 transient-dsp
+   3 transient-engine
   13 transport
    1 transport-bar
    2 transport-conformance

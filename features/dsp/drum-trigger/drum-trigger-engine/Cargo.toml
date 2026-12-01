@@ -1,0 +1,26 @@
+[package]
+name = "drum-trigger-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The drum trigger on the engine: drum-trigger-dsp's detector as a processor, a note out for every hit and its sound through, its parameters set through its controller by their ids"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+drum-trigger.workspace = true
+drum-trigger-dsp.workspace = true
+dsp-core = { workspace = true, features = ["audio"] }
+parameters.workspace = true
+processor.workspace = true
+audio.workspace = true
+midi.workspace = true
+time.workspace = true
+architect = { workspace = true, features = ["rt"] }
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# The processor contract's promises (tests/conformance.rs).
+processor-conformance.workspace = true

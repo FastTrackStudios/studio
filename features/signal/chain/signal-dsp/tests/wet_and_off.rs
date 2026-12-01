@@ -3,6 +3,8 @@
 //! block each pass the input through untouched.
 
 use signal::{Block, Chain, Module};
+
+architect::rt::count_allocations!();
 use signal_dsp::graph::{self, BuildOptions};
 use signal_dsp::host::NoHost;
 use signal_dsp::{BlockFactory, BuiltinFactory};
@@ -62,4 +64,38 @@ fn an_off_module_chain_or_unloaded_block_passes_the_input_through() {
     for (what, chain) in [("module", module_off), ("chain", chain_off), ("unloaded", unloaded)] {
         assert!((out(&chain) - 0.5).abs() < 1e-6, "{what}");
     }
+}
+
+/// A half-wet block mixes its dry copy under it from buffers made when the
+/// chain was built: playing allocates nothing, at every block length.
+#[test]
+fn a_wet_mix_allocates_nothing_while_it_plays() {
+    let wet = chain(|c| c.lanes[0].blocks[0].wet = 0.5);
+    let factories: [&dyn BlockFactory; 1] = [&BuiltinFactory];
+    let (g, report) = graph::build(
+        &wet,
+        &BuildOptions {
+            sample_rate: 48_000.0,
+            max_block: MAX,
+            port: None,
+            factories: &factories,
+            host: &NoHost,
+        },
+    );
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let (_controller, mut port) = signal_dsp::processor_pair();
+    let _ = port.install(g);
+    let (mut l, mut r) = (vec![0.0_f32; MAX], vec![0.0_f32; MAX]);
+    let mut played = 0.0_f32;
+    architect::rt::assert_no_alloc(|| {
+        for piece in 0..2_000_u64 {
+            let frames = 1 + (piece as usize * 7) % MAX;
+            l[..frames].fill(0.5);
+            r[..frames].fill(-0.25);
+            port.set_position(piece * MAX as u64);
+            port.process(&mut [&mut l[..frames], &mut r[..frames]], 2, frames, &[], &[]);
+            played = played.max(l[frames - 1].abs());
+        }
+    });
+    assert!(played > 0.5, "the half-wet gain block was heard: {played}");
 }

@@ -52,7 +52,7 @@ pub const MAX_STAGES: usize = 8;
 /// Triode, as a Triode is", and turning a knob is always a statement about
 /// this circuit. That is what lets one set of nine parameters serve nine
 /// machines without a knob meaning something different on each — see
-/// [`saturation_dsp::profiles::Controls`], which is where they land.
+/// [`saturation::profiles::Controls`], which is where they land.
 ///
 /// One stage of the stack (`fx.stack.model`): everything a single-circuit
 /// saturator has — the circuit, its knobs, its emphasis EQ — then its place
@@ -61,7 +61,7 @@ pub const MAX_STAGES: usize = 8;
 #[derive(Params)]
 pub struct SatStageParams {
     /// Which of the seven families' profiles is active, as an index into
-    /// [`saturation_dsp::profiles::PROFILES`]. A parameter because the space is worth
+    /// [`saturation::profiles::PROFILES`]. A parameter because the space is worth
     /// automating; see [`Self::profile_id`] for what a session actually saves.
     #[id = "profile"]
     pub profile: IntParam,
@@ -264,14 +264,14 @@ impl SatStageParams {
         Self {
             profile: IntParam::new(
                 "Space",
-                saturation_dsp::profiles::profile_index("triode").unwrap_or(0) as i32,
+                saturation::profiles::profile_index("triode").unwrap_or(0) as i32,
                 IntRange::Linear {
                     min: 0,
-                    max: (saturation_dsp::profiles::PROFILES.len() - 1) as i32,
+                    max: (saturation::profiles::PROFILES.len() - 1) as i32,
                 },
             )
             .with_value_to_string(Arc::new(|v| {
-                saturation_dsp::profiles::PROFILES
+                saturation::profiles::PROFILES
                     .get(v.max(0) as usize)
                     .map_or_else(|| "—".to_string(), |p| p.name.to_string())
             })),
@@ -343,19 +343,19 @@ impl SatStageParams {
     /// index, which is what a pre-id session has.
     pub fn resolved_profile_index(&self) -> usize {
         let id = self.profile_id.read();
-        saturation_dsp::profiles::profile_index(&id).unwrap_or_else(|| {
-            (self.profile.value().max(0) as usize).min(saturation_dsp::profiles::PROFILES.len() - 1)
+        saturation::profiles::profile_index(&id).unwrap_or_else(|| {
+            (self.profile.value().max(0) as usize).min(saturation::profiles::PROFILES.len() - 1)
         })
     }
 
     /// The active profile.
-    pub fn resolved_profile(&self) -> &'static saturation_dsp::profiles::Profile {
-        &saturation_dsp::profiles::PROFILES[self.resolved_profile_index()]
+    pub fn resolved_profile(&self) -> &'static saturation::profiles::Profile {
+        &saturation::profiles::PROFILES[self.resolved_profile_index()]
     }
 
     /// Record the id for `index` — call wherever the profile changes.
     pub fn store_profile_id(&self, index: usize) {
-        let id = saturation_dsp::profiles::PROFILES
+        let id = saturation::profiles::PROFILES
             .get(index)
             .map_or("triode", |p| p.id);
         *self.profile_id.write() = id.to_string();
@@ -447,13 +447,13 @@ impl crate::fx::stack_host::StackHost for SatParams {
     }
 
     fn style_badge(&self, index: usize) -> String {
-        saturation_dsp::profiles::PROFILES
+        saturation::profiles::PROFILES
             .get(index)
             .map_or_else(|| "SAT".to_string(), |p| profile_badge(p.id))
     }
 
     fn style_name(&self, index: usize) -> String {
-        saturation_dsp::profiles::PROFILES
+        saturation::profiles::PROFILES
             .get(index)
             .map_or_else(|| "—".to_string(), |p| p.name.to_string())
     }

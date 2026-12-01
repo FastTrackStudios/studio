@@ -61,12 +61,29 @@ fx-chain.workspace = true
 parameters.workspace = true
 plugin-host.workspace = true
 reverb-engine.workspace = true
+eq-engine.workspace = true
+modulation-engine.workspace = true
+pitch-engine.workspace = true
 reverb.workspace = true
 reverb-dsp.workspace = true
+delay-engine.workspace = true
+delay.workspace = true
+transient-engine.workspace = true
+transient.workspace = true
+comp-engine.workspace = true
+gate-engine.workspace = true
+limiter-engine.workspace = true
+saturation-engine.workspace = true
+mic-modeling-engine.workspace = true
+drum-trigger-engine.workspace = true
 synth-engine.workspace = true
 synth-dsp.workspace = true
 sampler-engine.workspace = true
 sampler-bank.workspace = true
+nam-engine.workspace = true
+amp-sim-engine.workspace = true
+# The amp simulator's rig, read from its slot's state.
+amp-sim.workspace = true
 signal-engine.workspace = true
 signal.workspace = true
 signal-dsp.workspace = true
@@ -90,10 +107,22 @@ patch.workspace = true
 # A request as a front end sends it.
 action-call.workspace = true
 comping.workspace = true
+# The EQ's parameter numbers (tests/effects.rs).
+eq.workspace = true
+# The dynamics' parameter numbers (tests/effects.rs).
+comp.workspace = true
+gate.workspace = true
+limiter.workspace = true
 # Hosted effects through the fake host's two made-up plug-ins (tests/effects.rs).
 plugin-host-fake.workspace = true
+# The saturator's parameter numbers (tests/effects.rs).
+saturation.workspace = true
 # The sampler's test instrument, made in a temporary folder (tests/instruments.rs).
 tempfile = "3.8"
+# The instruments' parameter numbers (tests/instruments.rs).
+synth.workspace = true
+sampler.workspace = true
+nam.workspace = true
 routing.workspace = true
 time-conformance.workspace = true
 midi-conventions.workspace = true

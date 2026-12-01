@@ -21,11 +21,13 @@ comp-viz = ["dep:blitz-dom", "blitz-dom/custom-widget", "dep:bytemuck", "bytemuc
 comp-native = ["comp-ui", "dep:plugin-core", "plugin-core/fx-comp", "plugin-core/fx-limiter", "plugin-core/editor", "dep:plugin-editor", "plugin-editor/fx-comp", "dep:theme", "dep:fts-audio-ui", "dep:atomic_float", "dep:nice-plug", "dep:nice-plug-dioxus", "dep:parking_lot", "dep:preset-browser", "preset-browser/ui", "eq-view/eq-native"]
 
 [dependencies]
-# To redirect to the `dynamics` contract once it exists: the face reads the
-# compressor's parameters and profiles from the library today (and the EQ's,
-# for its side-chain EQ, from eq-dsp).
+# The compressor's profile names, families and parameters: its contract.
+comp.workspace = true
+# Kept: what each profile's controls do (`all_profiles`, `profile_by_id`,
+# `map_control_value`) is dynamics-dsp's, as values of the `eq` contract's
+# `Profile` trait. The edge goes when those mappings move into `comp`.
 dynamics-dsp.workspace = true
-eq-dsp.workspace = true
+eq.workspace = true
 anyrender.workspace = true
 kurbo.workspace = true
 peniko.workspace = true
@@ -51,10 +53,17 @@ web-time = { workspace = true, optional = true }
 fontique.workspace = true
 
 [dev-dependencies]
+limiter.workspace = true
+parameters.workspace = true
 nice-plug.workspace = true
 serde_json.workspace = true
 
 [[test]]
 name = "param_round_trip"
 path = "tests/param_round_trip.rs"
+required-features = ["comp-native"]
+
+[[test]]
+name = "parameters"
+path = "tests/parameters.rs"
 required-features = ["comp-native"]

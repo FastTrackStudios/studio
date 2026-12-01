@@ -23,8 +23,8 @@
 
 use dsp_core::num;
 
-/// Number of emphasis bands.
-pub const BANDS: usize = 6;
+/// Number of emphasis bands: the `saturation` contract's count.
+pub const BANDS: usize = saturation::EMPHASIS_BANDS;
 
 /// The shapes an emphasis band can take (`fx.sat.emphasis.mirror`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

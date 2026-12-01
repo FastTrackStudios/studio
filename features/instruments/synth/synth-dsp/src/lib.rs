@@ -15,7 +15,7 @@ pub mod native_osc;
 pub mod soundsource;
 
 pub use crate::audio_soundsource::AudioSoundsource;
-pub use crate::native_osc::{BlockParams, NativeOscillator, OscWave};
+pub use crate::native_osc::{BlockParams, NativeOscillator, WaveShape};
 pub use crate::soundsource::{Soundsource, SoundsourceLeaf};
 
 /// The old midi crate's types these modules name, as plugin-instance carries

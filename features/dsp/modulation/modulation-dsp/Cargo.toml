@@ -10,4 +10,5 @@ description = "Modulation effects: chorus, flanger and vibrato over nine engines
 kind = "library"
 
 [dependencies]
+modulation.workspace = true
 dsp-core = { workspace = true, features = ["audio", "modulation"] }

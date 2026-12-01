@@ -10,5 +10,7 @@ description = "Vocal alignment: retime a dub to a reference (features, global of
 kind = "library"
 
 [dependencies]
+# The material (what the two takes are).
+alignment.workspace = true
 dsp-core = { workspace = true, features = ["audio"] }
 realfft = "3.0"

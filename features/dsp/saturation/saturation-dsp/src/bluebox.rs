@@ -34,14 +34,8 @@ use crate::curve_table::{CurveTable, Left};
 use crate::halfband::Oversampler;
 use alloc::sync::Arc;
 
-/// Saturation Frequency.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum SatFreq {
-    Low,
-    #[default]
-    Flat,
-    High,
-}
+/// Saturation Frequency: the `saturation` contract's (a profile names it).
+use saturation::SatFreq;
 
 /// Cal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

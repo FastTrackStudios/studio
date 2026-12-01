@@ -26,6 +26,7 @@ use crate::model::{AXES, AXIS_STEP_DEG, MicModel, PATTERNS, ProximityLaw};
 use crate::model::{LowEnd, LowSection, MAX_LOW, Move};
 use crate::model::{MAX_POLY, MAX_POST, PostSection};
 use crate::section::{Biquad, CornerShift};
+use mic_modeling::Solo;
 
 /// Samples of latency at 48 kHz, as the reference reports.
 pub const LATENCY: usize = 24;
@@ -622,14 +623,6 @@ pub struct DualMic {
     pub mic2: MicChain,
     mix: f64,
     solo: Solo,
-}
-
-/// Which mic is heard alone, if either.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Solo {
-    Off,
-    Mic1,
-    Mic2,
 }
 
 /// Dual-mode controls.

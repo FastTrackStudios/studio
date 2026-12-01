@@ -17,14 +17,14 @@ meters = ["dsp-core/meter", "dep:nice-plug-dioxus", "dep:parking_lot"]
 # The FX plugins: old Studio's `dsp` facade's modules are each their own
 # `<feature>-dsp` library now (to redirect to the `<feature>` contracts).
 fx-stack = ["dep:effect-stack", "dep:parking_lot"]
-fx-comp = ["fx-stack", "dep:dynamics-dsp", "dsp-core/audio"]
+fx-comp = ["fx-stack", "dep:comp", "dsp-core/audio"]
 fx-delay = ["fx-stack", "dep:delay", "dep:delay-dsp", "dsp-core/audio"]
-fx-eq = ["fx-stack", "dep:eq-dsp", "dsp-core/audio"]
+fx-eq = ["fx-stack", "dep:eq-dsp", "dep:eq", "dsp-core/audio"]
 fx-limiter = []
-fx-mic = ["dep:mic-modeling-dsp"]
-fx-modulation = ["dep:modulation-dsp", "dsp-core/audio", "dep:parking_lot"]
+fx-modulation = ["dep:modulation", "dep:modulation-dsp", "dsp-core/audio", "dep:parking_lot"]
+fx-mic = ["dep:mic-modeling"]
 fx-reverb = ["fx-stack", "dep:reverb", "dep:reverb-dsp", "dsp-core/audio", "dep:crossbeam-channel"]
-fx-saturate = ["fx-stack", "dep:saturation-dsp"]
+fx-saturate = ["fx-stack", "dep:saturation", "dep:saturation-dsp"]
 
 [dependencies]
 # The theme provider the editor chrome wraps itself in (architect-ui's in
@@ -34,14 +34,20 @@ atomic_float.workspace = true
 crossbeam-channel = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
 dsp-core.workspace = true
-dynamics-dsp = { workspace = true, optional = true }
+# The compressor's profile names and side-chain band count (its contract).
+comp = { workspace = true, optional = true }
 delay = { workspace = true, optional = true }
 delay-dsp = { workspace = true, optional = true }
 eq-dsp = { workspace = true, optional = true }
-mic-modeling-dsp = { workspace = true, optional = true }
+# The EQ's models (`model_id`, `model_name`).
+eq = { workspace = true, optional = true }
+# The modulation parameters and profiles (fx/modulation.rs).
+modulation = { workspace = true, optional = true }
+mic-modeling = { workspace = true, optional = true }
 modulation-dsp = { workspace = true, optional = true }
 reverb = { workspace = true, optional = true }
 reverb-dsp = { workspace = true, optional = true }
+saturation = { workspace = true, optional = true }
 saturation-dsp = { workspace = true, optional = true }
 effect-stack = { workspace = true, optional = true }
 fts-audio-ui = { workspace = true, optional = true }

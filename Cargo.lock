@@ -247,9 +247,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "250f629c0161ad8107cf89319e990051fae62832fd343083bea452d93e2205fd"
 
 [[package]]
+name = "alignment"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "alignment-dsp"
 version = "0.1.0"
 dependencies = [
+ "alignment",
  "dsp-core",
  "realfft",
 ]
@@ -367,6 +375,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "amp-sim"
+version = "0.1.0"
+dependencies = [
+ "nam",
+ "parameters",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "amp-sim-dsp"
 version = "0.1.0"
 dependencies = [
@@ -382,6 +400,30 @@ dependencies = [
  "studio-utils",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "amp-sim-engine"
+version = "0.1.0"
+dependencies = [
+ "amp-sim",
+ "amp-sim-dsp",
+ "architect",
+ "audio",
+ "hound",
+ "parameters",
+ "plugin-instance",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
+name = "analysis"
+version = "0.1.0"
+dependencies = [
+ "parameters",
 ]
 
 [[package]]
@@ -2449,6 +2491,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "comp"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "comp-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "comp",
+ "dsp-core",
+ "dynamics-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "compact_str"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3240,6 +3305,22 @@ dependencies = [
  "delay",
  "dsp-core",
  "pitch-dsp",
+]
+
+[[package]]
+name = "delay-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "delay",
+ "delay-dsp",
+ "dsp-core",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -4194,13 +4275,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "drum-trigger"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "drum-trigger-dsp"
 version = "0.1.0"
 dependencies = [
+ "drum-trigger",
  "dsp-core",
  "eq-dsp",
  "rustfft",
  "symphonia",
+]
+
+[[package]]
+name = "drum-trigger-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "drum-trigger",
+ "drum-trigger-dsp",
+ "dsp-core",
+ "midi",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -4210,11 +4316,13 @@ dependencies = [
  "anyrender",
  "atomic_float",
  "dioxus",
+ "drum-trigger",
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "peniko 0.6.1",
  "plugin-core",
  "serde_json",
@@ -4279,8 +4387,10 @@ checksum = "e1d926b4d407d372f141f93bb444696142c29d32962ccbd3531117cf3aa0bfa9"
 name = "dynamics-dsp"
 version = "0.1.0"
 dependencies = [
+ "comp",
  "dsp-core",
- "eq-dsp",
+ "eq",
+ "gate",
  "libm",
 ]
 
@@ -4292,16 +4402,19 @@ dependencies = [
  "atomic_float",
  "blitz-dom",
  "bytemuck",
+ "comp",
  "dioxus",
  "dioxus-native-dom",
  "dynamics-dsp",
- "eq-dsp",
+ "eq",
  "eq-view",
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
+ "limiter",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
@@ -4649,15 +4762,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "eq"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "eq-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "eq",
  "once_cell",
  "parking_lot",
  "realfft",
  "rtrb 0.3.6",
  "smallvec 1.16.6",
+]
+
+[[package]]
+name = "eq-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "eq",
+ "eq-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -4672,6 +4809,7 @@ dependencies = [
  "components",
  "dioxus",
  "dioxus-native",
+ "eq",
  "eq-dsp",
  "fontique 0.12.0",
  "fts-audio-ui",
@@ -4679,6 +4817,7 @@ dependencies = [
  "kurbo 0.13.1",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
@@ -5557,6 +5696,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c31b6d751ae2c7f11320402d34e41349dd1016f8d5d45e48c4312bc8625af50c"
 dependencies = [
  "byteorder",
+]
+
+[[package]]
+name = "gate"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "gate-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dynamics-dsp",
+ "gate",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -6599,6 +6760,7 @@ dependencies = [
 name = "hits-dsp"
 version = "0.1.0"
 dependencies = [
+ "analysis",
  "hound",
  "num-traits",
  "ort",
@@ -8076,6 +8238,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "limiter"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "limiter-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dynamics-dsp",
+ "limiter",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+]
+
+[[package]]
 name = "linebender_resource_handle"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8880,11 +9064,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "mic-modeling"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "mic-modeling-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "mic-modeling",
  "realfft",
+]
+
+[[package]]
+name = "mic-modeling-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "mic-modeling",
+ "mic-modeling-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -8896,8 +9104,10 @@ dependencies = [
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
+ "mic-modeling",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "peniko 0.6.1",
  "plugin-core",
  "serde_json",
@@ -9185,10 +9395,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "modulation"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "modulation-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "modulation",
+]
+
+[[package]]
+name = "modulation-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "modulation",
+ "modulation-dsp",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -9204,9 +9438,11 @@ dependencies = [
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
+ "modulation",
  "modulation-dsp",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
@@ -9270,8 +9506,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "multiband"
+version = "0.1.0"
+
+[[package]]
 name = "multiband-dsp"
 version = "0.1.0"
+dependencies = [
+ "multiband",
+]
 
 [[package]]
 name = "multiversion_no_op"
@@ -9384,6 +9627,29 @@ dependencies = [
  "indexmap",
  "rustc-hash 1.1.0",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nam"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
+name = "nam-engine"
+version = "0.1.0"
+dependencies = [
+ "amp-sim-dsp",
+ "architect",
+ "audio",
+ "nam",
+ "parameters",
+ "plugin-instance",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -11114,6 +11380,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
+name = "pitch"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+ "serde",
+]
+
+[[package]]
 name = "pitch-detection-dsp"
 version = "0.1.0"
 dependencies = [
@@ -11127,8 +11401,25 @@ name = "pitch-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
+ "pitch",
  "realfft",
  "serde",
+]
+
+[[package]]
+name = "pitch-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "parameters",
+ "pitch",
+ "pitch-dsp",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -11223,23 +11514,26 @@ name = "plugin-core"
 version = "0.1.0"
 dependencies = [
  "atomic_float",
+ "comp",
  "crossbeam-channel",
  "delay",
  "delay-dsp",
  "dioxus",
  "dsp-core",
- "dynamics-dsp",
  "effect-stack",
+ "eq",
  "eq-dsp",
  "fontique 0.12.0",
  "fts-audio-ui",
- "mic-modeling-dsp",
+ "mic-modeling",
+ "modulation",
  "modulation-dsp",
  "nice-plug",
  "nice-plug-dioxus",
  "parking_lot",
  "reverb",
  "reverb-dsp",
+ "saturation",
  "saturation-dsp",
  "theme",
 ]
@@ -11317,13 +11611,18 @@ dependencies = [
  "drum-trigger-dsp",
  "dsp-core",
  "dynamics-dsp",
+ "eq",
  "eq-dsp",
  "facet",
  "facet-styx",
+ "gate",
  "libm",
+ "parameters",
  "reverb",
  "reverb-dsp",
+ "saturation",
  "saturation-dsp",
+ "transient",
  "transient-dsp",
 ]
 
@@ -13124,6 +13423,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sampler"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "sampler-bank"
 version = "0.1.0"
 dependencies = [
@@ -13165,12 +13471,22 @@ dependencies = [
  "audio",
  "hound",
  "midi",
+ "parameters",
  "processor",
  "processor-conformance",
+ "sampler",
  "sampler-bank",
  "sampler-dsp",
  "tempfile",
+ "thiserror 2.0.21",
  "time 0.1.0",
+]
+
+[[package]]
+name = "saturation"
+version = "0.1.0"
+dependencies = [
+ "parameters",
 ]
 
 [[package]]
@@ -13180,6 +13496,23 @@ dependencies = [
  "dsp-core",
  "effect-stack",
  "libm",
+ "saturation",
+]
+
+[[package]]
+name = "saturation-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "dsp-core",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "saturation",
+ "saturation-dsp",
+ "thiserror 2.0.21",
+ "time 0.1.0",
 ]
 
 [[package]]
@@ -13195,13 +13528,15 @@ dependencies = [
  "fontique 0.12.0",
  "fts-audio-ui",
  "kurbo 0.13.1",
- "multiband-dsp",
+ "multiband",
  "nice-plug",
  "nice-plug-dioxus",
+ "parameters",
  "parking_lot",
  "peniko 0.6.1",
  "plugin-core",
  "plugin-editor",
+ "saturation",
  "saturation-dsp",
  "serde_json",
  "theme",
@@ -13783,6 +14118,7 @@ dependencies = [
 name = "signal-dsp"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "dsp-core",
  "libm",
  "neural-amp-modeler",
@@ -13802,6 +14138,8 @@ dependencies = [
  "architect",
  "audio",
  "midi",
+ "parameters",
+ "plugin-processors",
  "processor",
  "processor-conformance",
  "signal-dsp",
@@ -14507,6 +14845,8 @@ version = "0.1.0"
 dependencies = [
  "action-call",
  "actions",
+ "amp-sim",
+ "amp-sim-engine",
  "architect",
  "audio",
  "audio-device",
@@ -14514,28 +14854,44 @@ dependencies = [
  "audio-item-document",
  "audio-item-player",
  "click-instrument",
+ "comp",
+ "comp-engine",
  "comping",
+ "delay",
+ "delay-engine",
  "divan",
  "dmx",
+ "drum-trigger-engine",
  "effect-slot",
+ "eq",
+ "eq-engine",
  "fx-chain",
+ "gate",
+ "gate-engine",
  "graph",
  "graph-engine",
  "hound",
  "item",
  "lighting-item",
+ "limiter",
+ "limiter-engine",
  "media",
  "media-store",
  "metronome",
+ "mic-modeling-engine",
  "midi",
  "midi-conventions",
  "midi-item",
  "midi-item-document",
  "midi-item-player",
  "mixer",
+ "modulation-engine",
+ "nam",
+ "nam-engine",
  "offline-device",
  "parameters",
  "patch",
+ "pitch-engine",
  "plugin-host",
  "plugin-host-fake",
  "processor",
@@ -14547,8 +14903,11 @@ dependencies = [
  "routing",
  "rpp",
  "rpp-to-project",
+ "sampler",
  "sampler-bank",
  "sampler-engine",
+ "saturation",
+ "saturation-engine",
  "schemars",
  "serde",
  "serde_json",
@@ -14558,6 +14917,7 @@ dependencies = [
  "signal-dsp",
  "signal-engine",
  "sound-card",
+ "synth",
  "synth-dsp",
  "synth-engine",
  "system-clock",
@@ -14570,6 +14930,8 @@ dependencies = [
  "tracing",
  "track",
  "track-fader",
+ "transient",
+ "transient-engine",
  "transport",
  "transport-engine",
  "video",
@@ -15157,13 +15519,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "synth"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "synth-dsp"
 version = "0.1.0"
 dependencies = [
+ "parameters",
  "plugin-instance",
  "realfft",
  "sampler-dsp",
  "signal-model",
+ "synth",
  "tracing",
 ]
 
@@ -15174,10 +15545,13 @@ dependencies = [
  "architect",
  "audio",
  "midi",
+ "parameters",
  "plugin-instance",
  "processor",
  "processor-conformance",
+ "synth",
  "synth-dsp",
+ "thiserror 2.0.21",
  "time 0.1.0",
 ]
 
@@ -16243,11 +16617,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "transient"
+version = "0.1.0"
+dependencies = [
+ "parameters",
+]
+
+[[package]]
 name = "transient-dsp"
 version = "0.1.0"
 dependencies = [
  "dsp-core",
  "libm",
+ "transient",
+]
+
+[[package]]
+name = "transient-engine"
+version = "0.1.0"
+dependencies = [
+ "architect",
+ "audio",
+ "parameters",
+ "processor",
+ "processor-conformance",
+ "thiserror 2.0.21",
+ "time 0.1.0",
+ "transient",
+ "transient-dsp",
 ]
 
 [[package]]
@@ -17219,6 +17616,7 @@ name = "vocal-leveling"
 version = "0.1.0"
 dependencies = [
  "item",
+ "parameters",
  "schemars",
  "serde",
  "serde_json",

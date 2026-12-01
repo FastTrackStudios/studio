@@ -102,7 +102,7 @@ pub fn EmphasisView(
     // The graph's working copy, refreshed from params every render — the
     // graph edits the signal live mid-drag and commits through the
     // callbacks (the eq plugin's own pattern).
-    let bands_vec: Vec<EqBand> = (0..saturation_dsp::emphasis::BANDS)
+    let bands_vec: Vec<EqBand> = (0..saturation::EMPHASIS_BANDS)
         .map(|i| {
             let bp = &params.stage(focused).emph[i];
             EqBand {
