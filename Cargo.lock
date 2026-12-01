@@ -4626,7 +4626,9 @@ name = "editing-engine"
 version = "0.1.0"
 dependencies = [
  "analysis",
+ "audio-item",
  "comping",
+ "comping-dsp",
  "edit-classes-dsp",
  "editing",
  "editing-conformance",

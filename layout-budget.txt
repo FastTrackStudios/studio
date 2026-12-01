@@ -20,7 +20,7 @@
    7 audio-device
    2 audio-device-conformance
    0 audio-files
-  12 audio-item
+  13 audio-item
    3 audio-item-document
    3 audio-item-player
   21 automation
@@ -38,7 +38,7 @@
   21 comp
    3 comp-engine
   71 comping
-   0 comping-dsp
+   4 comping-dsp
    4 components
    4 control-surface
    0 cradle-mix

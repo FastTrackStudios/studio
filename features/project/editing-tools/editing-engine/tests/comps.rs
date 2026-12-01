@@ -1,0 +1,150 @@
+//! Comp analysis on generated takes where the best take of each phrase is
+//! known by construction: one take in time and loud, one sloppy, one weak
+//! (half its strokes missing, quiet).
+
+mod support;
+
+use comping::{Choice, CompAnalysisAction, CompAnalysisAnswer, Comping, CompingAction, Lane, LaneId, Stretch};
+use editing::{Section, Song, Span};
+use editing_engine::EditingEngine;
+use item::{Item, ItemId, Items, KindData, KindValue};
+use support::{Memory, Noise, RATE, silence, strike};
+use track::{Track, TrackId, Tracks};
+
+/// Eighth notes (0.25 s at 120) from 0.5 s to 15.5 s; phrase A is 0–8 s,
+/// phrase B 8–16 s. `tight` plays them all on the grid and loud; `sloppy`
+/// all of them ±12 ms off; `weak` every other one, quiet.
+fn take(tight: (f64, f64), seed: u64, phrase_of: impl Fn(usize) -> char) -> Vec<f32> {
+    let mut out = silence(16.0, seed);
+    let mut noise = Noise::new(seed + 7);
+    for n in 0..61 {
+        let line = 0.5 + n as f64 * 0.25;
+        let phrase = if line < 8.0 { 0 } else { 1 };
+        let jitter = f64::from(noise.next()) * 0.012;
+        match phrase_of(phrase) {
+            't' => strike(&mut out, line, 70.0, 0.8, 0.15, 100 + n as u64),
+            's' => strike(&mut out, line + jitter, 70.0, 0.8, 0.15, 100 + n as u64),
+            _ => {
+                if n % 2 == 0 {
+                    strike(&mut out, line, 70.0, 0.25, 0.15, 100 + n as u64);
+                }
+            }
+        }
+    }
+    let _ = tight;
+    out
+}
+
+fn lane_item(id: u64, lane: u64, source: &str) -> Item {
+    let mut item = Item::new(ItemId(id), TrackId(1), "audio", 0.0, 16.0);
+    item.lane = Some(LaneId(lane));
+    item.data = KindData::from([("source".to_string(), KindValue::Text(source.to_string()))]);
+    item
+}
+
+/// One track, takes `1`, `2`, `3` on lanes 1–3, take 1 playing: in phrase A
+/// take 2 is the tight one, in B take 3.
+fn song() -> (Song, media::MediaStoreRef) {
+    let plays = [("t1.wav", ['s', 's']), ("t2.wav", ['t', 'w']), ("t3.wav", ['w', 't'])];
+    let media = Memory::with(plays.iter().enumerate().map(|(n, (file, how))| {
+        let how = *how;
+        (*file, take((0.0, 0.0), n as u64 + 1, move |p| how[p]))
+    }));
+    let mut comping = Comping::default();
+    for lane in 1..=3 {
+        comping = comping
+            .apply(&CompingAction::AddLane {
+                lane: Lane::new(LaneId(lane), lane.to_string()),
+                at: None,
+            })
+            .unwrap();
+    }
+    comping = comping.apply(&CompingAction::PlayLane { lane: LaneId(1) }).unwrap();
+    let song = Song {
+        tracks: Tracks::from_tracks([Track::new(TrackId(1), "Kick In")]),
+        items: Items::from_items([lane_item(1, 1, "t1.wav"), lane_item(2, 2, "t2.wav"), lane_item(3, 3, "t3.wav")]),
+        lanes: [(TrackId(1), comping)].into(),
+        sections: vec![
+            Section {
+                name: "A".into(),
+                span: Span { from: 0.0, to: 8.0 },
+            },
+            Section {
+                name: "B".into(),
+                span: Span { from: 8.0, to: 16.0 },
+            },
+        ],
+        ..Song::default()
+    };
+    (song, media)
+}
+
+#[test]
+fn the_tight_loud_take_ranks_first_for_its_phrase() {
+    let (song, media) = song();
+    let engine = EditingEngine::new(media);
+    let ranked = engine
+        .analyse_comps(&song, None, &CompAnalysisAction::RankTakes {
+            stretches: vec![Stretch { start: 0.0, end: 8.0 }, Stretch { start: 8.0, end: 16.0 }],
+        })
+        .unwrap();
+    let CompAnalysisAnswer::Ranking { stretches } = ranked.answer else { panic!("a ranking") };
+    let firsts: Vec<&str> = stretches.iter().map(|s| s.takes[0].take.0.as_str()).collect();
+    assert_eq!(firsts, ["2", "3"], "{stretches:#?}");
+    assert!(stretches[0].takes.iter().any(|t| t.current && t.take.0 == "1"), "take 1 plays now");
+}
+
+#[test]
+fn the_proposal_picks_each_phrase_s_take_cuts_between_hits_and_flattens_to_it() {
+    let (song, media) = song();
+    let engine = EditingEngine::new(media.clone());
+    let proposed = engine
+        .analyse_comps(&song, None, &CompAnalysisAction::ProposeBestComp {
+            stretches: Vec::new(),
+            phrase_bars: 4.0,
+        })
+        .unwrap();
+    let CompAnalysisAnswer::Best { phrases, choices } = &proposed.answer else { panic!("a proposal") };
+    assert_eq!(*phrases, 2);
+    let picked: Vec<&str> = choices.iter().map(|c| c.take.0.as_str()).collect();
+    assert_eq!(picked, ["2", "3"]);
+    // The seam between them is clear of every take's strokes: just before them.
+    let seam = choices[1].stretch.start;
+    assert!((choices[0].stretch.end - seam).abs() < 1e-9);
+    assert!(seam < 8.0 && seam > 7.9, "{seam}");
+    // Applied (one step) and flattened: each phrase plays its take's own audio.
+    let mut comping = song.lanes[&TrackId(1)].clone();
+    for (_, action) in &proposed.actions {
+        comping = comping.apply(action).unwrap_or_else(|why| panic!("{action:?}: {why}"));
+    }
+    assert!(matches!(comping.active(), Some(Choice::Comp(_))));
+    let sounding = audio_item::comp::pieces(song.items.all(), Some(&comping), |_| None);
+    let flat = editing_engine::audio::hear(&media, &sounding, (0.0, 16.0)).unwrap().samples;
+    let own = |lane: u64| editing_engine::audio::hear(&media, &song.on_lane(TrackId(1), Some(LaneId(lane))), (0.0, 16.0)).unwrap().samples;
+    let (two, three) = (own(2), own(3));
+    let at = |s: f64| (s * f64::from(RATE)) as usize;
+    assert_eq!(flat[at(0.1)..at(7.8)], two[at(0.1)..at(7.8)], "phrase A is take 2");
+    assert_eq!(flat[at(8.1)..at(15.9)], three[at(8.1)..at(15.9)], "phrase B is take 3");
+}
+
+#[test]
+fn the_comp_s_seams_are_surveyed_where_its_takes_meet() {
+    let (mut song, media) = song();
+    let engine = EditingEngine::new(media);
+    let proposed = engine
+        .analyse_comps(&song, None, &CompAnalysisAction::ProposeBestComp {
+            stretches: Vec::new(),
+            phrase_bars: 4.0,
+        })
+        .unwrap();
+    let mut comping = song.lanes[&TrackId(1)].clone();
+    for (_, action) in &proposed.actions {
+        comping = comping.apply(action).unwrap();
+    }
+    song.lanes.insert(TrackId(1), comping);
+    let surveyed = engine.analyse_comps(&song, None, &CompAnalysisAction::SurveySeams { start: None, end: None }).unwrap();
+    let CompAnalysisAnswer::Seams { seams } = surveyed.answer else { panic!("seams") };
+    assert_eq!(seams.len(), 1, "{seams:#?}");
+    assert_eq!((seams[0].before.0.as_str(), seams[0].after.0.as_str()), ("2", "3"));
+    assert!(seams[0].heard.is_finite() && seams[0].heard_best <= seams[0].heard);
+}
