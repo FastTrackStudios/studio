@@ -204,6 +204,7 @@ dependencies = [
  "track",
  "transport",
  "transport-link",
+ "video-decoder",
  "video-item",
  "vocal-leveling",
  "workspace",
@@ -16084,6 +16085,7 @@ dependencies = [
  "synth-engine",
  "system-clock",
  "system-video-decoder",
+ "system-video-writer",
  "telemetry",
  "tempfile",
  "tempo-map",
@@ -16107,10 +16109,12 @@ dependencies = [
  "video",
  "video-decoder",
  "video-decoder-fake",
+ "video-device",
  "video-item",
  "video-item-document",
  "video-item-player",
  "video-outlet",
+ "video-recorder",
 ]
 
 [[package]]
@@ -16826,6 +16830,23 @@ dependencies = [
  "video-decoder",
  "video-decoder-conformance",
  "video-item",
+]
+
+[[package]]
+name = "system-video-writer"
+version = "0.1.0"
+dependencies = [
+ "media",
+ "objc2 0.6.5",
+ "objc2-av-foundation",
+ "objc2-core-foundation",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "tempfile",
+ "video",
+ "video-decoder",
+ "video-decoder-conformance",
 ]
 
 [[package]]
@@ -18860,6 +18881,7 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "video",
+ "video-device",
  "video-item",
 ]
 
@@ -18965,6 +18987,18 @@ dependencies = [
  "processor-conformance",
  "time 0.1.0",
  "video",
+]
+
+[[package]]
+name = "video-recorder"
+version = "0.1.0"
+dependencies = [
+ "media",
+ "track",
+ "video",
+ "video-decoder",
+ "video-device",
+ "video-item",
 ]
 
 [[package]]

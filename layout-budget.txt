@@ -20,7 +20,7 @@
   11 audio-device
    2 audio-device-conformance
    0 audio-files
-  26 audio-item
+  28 audio-item
    3 audio-item-document
    3 audio-item-player
   35 automation
@@ -40,7 +40,7 @@
   19 color-palette
   26 comp
    3 comp-engine
-  96 comping
+  98 comping
    4 comping-dsp
    4 components
    5 control-surface
@@ -109,7 +109,7 @@
    0 history-fake
    4 hits-dsp
    1 interchange
-  94 item
+  96 item
    3 job-board
   10 jobs
    2 jobs-conformance
@@ -147,7 +147,7 @@
    4 mackie-control
    9 macro-modulation
   53 marker
-  31 media
+  33 media
    2 media-conformance
    3 media-store
    8 media-streaming
@@ -206,7 +206,7 @@
    4 preset-browser
    3 preset-library
    1 pro-tools
- 150 processor
+ 152 processor
   40 processor-conformance
    7 progress-view
    8 progress-view-model
@@ -303,21 +303,22 @@
    3 synth-engine
    3 system-clock
    3 system-video-decoder
+   3 system-video-writer
    8 telemetry
    0 tempo-detect
- 100 tempo-map
+ 102 tempo-map
    3 test-plugins
   14 theme
- 163 time
+ 165 time
    2 time-conformance
-  95 timebase
+  97 timebase
    5 timecode
   27 timeline
    1 timeline-editing
    0 timeline-state
    6 timeline-view
    8 timeline-view-model
- 113 track
+ 115 track
    2 track-conformance
    3 track-fader
    4 track-template
@@ -334,17 +335,18 @@
    5 unison
    3 unison-engine
    0 valverig-nam
-  24 video
-   8 video-decoder
-   2 video-decoder-conformance
+  26 video
+  11 video-decoder
+   3 video-decoder-conformance
    3 video-decoder-fake
-  16 video-device
+  18 video-device
    0 video-device-conformance
    0 video-edit-list
-  14 video-item
+  16 video-item
    3 video-item-document
    3 video-item-player
    3 video-outlet
+   3 video-recorder
    6 video-view
    0 view-bench
    0 view-bench-join

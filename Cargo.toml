@@ -328,6 +328,7 @@ synth-dsp = { path = "features/instruments/synth/synth-dsp" }
 synth-engine = { path = "features/instruments/synth/synth-engine" }
 system-clock = { path = "features/engine/clock/system-clock" }
 system-video-decoder = { path = "features/items/video/system-video-decoder" }
+system-video-writer = { path = "features/items/video/system-video-writer" }
 telemetry = { path = "features/session/telemetry/telemetry" }
 tempo-detect = { path = "features/project/tempo/tempo-detect" }
 tempo-map = { path = "features/project/tempo/tempo-map" }
@@ -370,6 +371,7 @@ video-item = { path = "features/items/video/video-item" }
 video-item-document = { path = "features/items/video/video-item-document" }
 video-item-player = { path = "features/items/video/video-item-player" }
 video-outlet = { path = "features/items/video/video-outlet" }
+video-recorder = { path = "features/items/video/video-recorder" }
 video-view = { path = "features/items/video/video-view" }
 view-fixtures = { path = "features/ui/bench/view-fixtures" }
 view-shell = { path = "features/ui/bench/view-shell" }
