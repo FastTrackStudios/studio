@@ -235,7 +235,18 @@ const ITEMS: &[&str] = &[
 ];
 
 /// Automation lanes.
-const AUTOMATION: &[&str] = &["lane.ground", "lane.volume", "lane.pan", "lane.other", "lane.point"];
+const AUTOMATION: &[&str] = &[
+    "lane.ground",
+    "lane.volume",
+    "lane.pan",
+    "lane.other",
+    "lane.point",
+    "automation.read",
+    "automation.write",
+    "automation.touch",
+    "automation.latch",
+    "automation.preview",
+];
 
 /// Comping lanes.
 const COMPING: &[&str] = &["comp.ground", "comp.take", "comp.active", "comp.swipe"];

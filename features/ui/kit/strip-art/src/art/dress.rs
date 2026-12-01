@@ -19,7 +19,7 @@
 //! So the dressing lives here, unconditionally compiled, and both callers
 //! read it.
 
-use crate::theme::{Color, Theme};
+use crate::theme::Color;
 
 use crate::art::slice::NamedArt;
 use crate::art::vector_controls::{Interaction, ToggleProps};
@@ -68,7 +68,7 @@ impl Panel {
 /// panel, both falling about 12% over the button's height.
 pub fn label_unlit(panel: Panel) -> Option<Color> {
     Some(
-        Theme::default()
+        crate::theme::look::palette()
             .chrome
             .hardware
             .shade(if panel.is_track() { 0.078 } else { 0.036 }),
@@ -98,7 +98,7 @@ pub fn label_legend(panel: Panel, lit: bool, solo: bool) -> Option<Color> {
         (true, false, true) => 0.44,
         (true, true, true) => 1.0,
     };
-    Some(Theme::default().chrome.hardware_mark.shade(up))
+    Some(crate::theme::look::palette().chrome.hardware_mark.shade(up))
 }
 
 /// Where the button body sits in its cell.

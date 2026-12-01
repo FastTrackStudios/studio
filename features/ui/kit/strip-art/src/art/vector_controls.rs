@@ -41,6 +41,7 @@
 //! states differ.
 
 use crate::theme::{Color, Theme};
+use crate::theme::look::{shadow, sheen, token};
 use dioxus::prelude::*;
 
 pub use crate::art::mixer_controls::{FxChain, Interaction, Monitoring, RecordArm, Solo};
@@ -922,7 +923,7 @@ pub fn FxControl(props: FxControlProps) -> Element {
         &[&format!("{}x{}x{}x{}", p.w, p.h, widen, p.split)],
     );
     let (fill, alpha) = if p.scrim {
-        ("#000000".to_string(), 0.35)
+        (shadow(), 0.35)
     } else {
         (format!("url(#{face_id})"), 1.0)
     };
@@ -1037,7 +1038,7 @@ pub fn FxControl(props: FxControlProps) -> Element {
             rect {
                 x: "{rhs}", y: "{body_y}",
                 width: "{p.w - rhs}", height: "{body_h}",
-                fill: "#000000", fill_opacity: "0.16",
+                fill: "{shadow()}", fill_opacity: "0.16",
                 clip_path: "url(#{clip_id})",
             }
             path {
@@ -1051,12 +1052,12 @@ pub fn FxControl(props: FxControlProps) -> Element {
             rect {
                 x: "{x + r}", y: "{y + edge}",
                 width: "{lhs - x - r}", height: "{p.h * 0.045}",
-                fill: "#ffffff", fill_opacity: "0.07",
+                fill: "{sheen()}", fill_opacity: "0.07",
             }
             rect {
                 x: "{rhs}", y: "{y + edge}",
                 width: "{x + w - r - rhs}", height: "{p.h * 0.045}",
-                fill: "#ffffff", fill_opacity: "0.07",
+                fill: "{sheen()}", fill_opacity: "0.07",
             }
 
             text {
@@ -1401,20 +1402,20 @@ pub fn RecordArmButton(props: RecordArmProps) -> Element {
                         mask { id: "{auto_id}",
                             rect {
                                 x: "0", y: "0", width: "{vw}", height: "{vh}",
-                                fill: "#ffffff",
+                                fill: "{sheen()}",
                             }
                             path {
                                 d: "M {cx - outer * 0.257} {cy - outer * 0.730}
                                     H {cx + outer * 0.257}
                                     L {cx + outer * 0.574} {cy + outer * 0.419}
                                     H {cx - outer * 0.574} Z",
-                                fill: "#000000",
+                                fill: "{shadow()}",
                             }
                             path {
                                 d: "M {cx} {cy + outer * 0.095}
                                     L {cx + outer * 0.291} {cy + outer * 0.419}
                                     H {cx - outer * 0.291} Z",
-                                fill: "#ffffff",
+                                fill: "{sheen()}",
                             }
                         }
                     }
@@ -1440,7 +1441,7 @@ pub fn RecordArmButton(props: RecordArmProps) -> Element {
                         mask { id: "{notch_id}",
                             rect {
                                 x: "0", y: "0", width: "{vw}", height: "{vh}",
-                                fill: "#ffffff",
+                                fill: "{sheen()}",
                             }
                             // Two straight bars, crossing at the
                             // centre — an **X laid over the whole ring**,
@@ -1464,7 +1465,7 @@ pub fn RecordArmButton(props: RecordArmProps) -> Element {
                                             key: "{i}",
                                             x1: "{cx - dx * far}", y1: "{cy - dy * far}",
                                             x2: "{cx + dx * far}", y2: "{cy + dy * far}",
-                                            stroke: "#000000",
+                                            stroke: "{shadow()}",
                                             // Scaled off the ring, not the
                                             // cell. As a fraction of the
                                             // cell the two families pull
@@ -1608,7 +1609,7 @@ pub fn RoutingButton(props: RoutingProps) -> Element {
     let r = bar_w.min(bar_h) / 2.0;
     let edge = vh * 0.03;
     let (panel, panel_alpha) = if horizontal {
-        ("#000000".to_string(), 0.35)
+        (shadow(), 0.35)
     } else {
         // #464646 measured, which is 0.04 above the hardware grey — not
         // the 0.10 this had, which read #565656 and made the mixer's
@@ -1651,7 +1652,7 @@ pub fn RoutingButton(props: RoutingProps) -> Element {
             rect {
                 x: "{vw * box_x + vw * 0.08}", y: "{vh * box_y + edge}",
                 width: "{vw * box_w - vw * 0.16}", height: "{vh * 0.04}",
-                fill: "#ffffff", fill_opacity: "0.07",
+                fill: "{sheen()}", fill_opacity: "0.07",
             }
             for (i, lane) in [out, send, recv].iter().enumerate() {
                 rect {
@@ -1790,13 +1791,13 @@ pub fn InputMonitorIndicator(props: MonitoringProps) -> Element {
             if !horizontal {
                 for (i, spread) in [(3.0f32, 0.15f32), (1.5, 0.24)].iter().enumerate() {
                     g { key: "halo{i}", opacity: "{spread.1}",
-                        circle { cx: "{cx}", cy: "{cy}", r: "{dot + spread.0 * 0.5}", fill: "#000000" }
+                        circle { cx: "{cx}", cy: "{cy}", r: "{dot + spread.0 * 0.5}", fill: "{shadow()}" }
                         for (j, r) in rings.iter().enumerate() {
                             path {
                                 key: "{j}",
                                 d: "{arc(*r)}",
                                 fill: "none",
-                                stroke: "#000000",
+                                stroke: "{shadow()}",
                                 stroke_width: "{sw + spread.0}",
                                 stroke_linecap: "round",
                             }
@@ -1944,12 +1945,12 @@ pub fn PanningKnob(props: PanProps) -> Element {
                 // resvg renders these reliably at this size, and a filter
                 // would cost a full offscreen pass per knob.
                 radialGradient { id: "pandrop",
-                    stop { offset: "0.90", stop_color: "#000000", stop_opacity: "0.15" }
-                    stop { offset: "1", stop_color: "#000000", stop_opacity: "0" }
+                    stop { offset: "0.90", stop_color: "{shadow()}", stop_opacity: "0.15" }
+                    stop { offset: "1", stop_color: "{shadow()}", stop_opacity: "0" }
                 }
                 radialGradient { id: "pancapdrop",
-                    stop { offset: "0.55", stop_color: "#000000", stop_opacity: "0.32" }
-                    stop { offset: "1", stop_color: "#000000", stop_opacity: "0" }
+                    stop { offset: "0.55", stop_color: "{shadow()}", stop_opacity: "0.32" }
+                    stop { offset: "1", stop_color: "{shadow()}", stop_opacity: "0" }
                 }
             }
             // Sits below the body, so only the part that clears it shows.
@@ -2076,7 +2077,7 @@ pub fn VolumeFaderCap(props: FaderCapProps) -> Element {
                 x: "{x0 + 1.0}", y: "{bot - 1.0}",
                 width: "{x1 - x0 - 2.0}", height: "{vh - bot - 1.0}",
                 rx: "{vw * 0.1}",
-                fill: "#000000", fill_opacity: "0.20",
+                fill: "{shadow()}", fill_opacity: "0.20",
             }
             // Body, with a one-pixel border drawn as fill beneath it so
             // the face cannot bleed past the frame.
@@ -2257,7 +2258,7 @@ pub fn VolumeFaderTrack(props: FaderCapProps) -> Element {
                     y: "{groove_y}",
                     width: "{vw * 1.4 / 23.0}",
                     height: "{groove_h}",
-                    fill: "#000000", fill_opacity: "0.85",
+                    fill: "{shadow()}", fill_opacity: "0.85",
                 }
             }
         }
@@ -2300,11 +2301,11 @@ impl EnvelopeMode {
     fn tint(self, t: &Theme) -> Color {
         match self {
             Self::Off => t.chrome.hardware_mark,
-            Self::Read => Color::rgb(0x41, 0xce, 0x7c),
-            Self::Write => Color::rgb(0xdb, 0x35, 0x50),
-            Self::Touch => Color::rgb(0xff, 0xcb, 0x40),
-            Self::Latch => Color::rgb(0xbd, 0x62, 0xdb),
-            Self::Preview => Color::rgb(0x16, 0xa9, 0xfe),
+            Self::Read => token("automation.read"),
+            Self::Write => token("automation.write"),
+            Self::Touch => token("automation.touch"),
+            Self::Latch => token("automation.latch"),
+            Self::Preview => token("automation.preview"),
         }
     }
 }
@@ -2377,12 +2378,12 @@ pub fn EnvelopeButton(props: EnvelopeProps) -> Element {
             xmlns: "http://www.w3.org/2000/svg",
             rect {
                 x: "0", y: "0", width: "{vw}", height: "{vh}", rx: "2.4",
-                fill: "#000000", fill_opacity: "{plate * 0.7}",
+                fill: "{shadow()}", fill_opacity: "{plate * 0.7}",
             }
             rect {
                 x: "1", y: "1", width: "{vw - 2.0}", height: "{vh - 2.0}",
                 rx: "1.6",
-                fill: "#000000", fill_opacity: "{plate}",
+                fill: "{shadow()}", fill_opacity: "{plate}",
             }
             g { opacity: "{glyph}", fill: "{tint.css()}", stroke: "{tint.css()}",
                 // The run: in flat from the left, up to the right, out
@@ -2442,7 +2443,7 @@ pub fn PhaseButton(props: PhaseProps) -> Element {
     let (vw, vh) = props.art.source;
 
     let plate = if props.inverted {
-        Color::rgb(0x16, 0xa9, 0xfe)
+        t.chrome.accent
     } else {
         t.chrome.hardware.shade(-0.05)
     };
@@ -2568,11 +2569,11 @@ pub fn RecordModeButton(props: RecordModeProps) -> Element {
             xmlns: "http://www.w3.org/2000/svg",
             rect {
                 x: "0", y: "0", width: "{vw}", height: "{vh}", rx: "2.4",
-                fill: "#000000", fill_opacity: "{plate}",
+                fill: "{shadow()}", fill_opacity: "{plate}",
             }
             g {
                 opacity: "{(glyph * boost).min(1.0)}",
-                stroke: "#ffffff",
+                stroke: "{sheen()}",
                 fill: "none",
                 if matches!(props.mode, RecordMode::Off) {
                     // Two bars crossing, not four arms from the centre:
@@ -2655,18 +2656,10 @@ pub fn FolderCompactButton(props: FolderCompactProps) -> Element {
     // turns back up at the foot: 67, down to 43, back to 38. Scaled from
     // one set of stops the hover cell came out a flat 37 levels dark.
     let hovered = props.at == Interaction::Hover;
-    let wash: [(&str, &str, f32); 3] = if hovered {
-        [
-            ("0", "#f4f4f4", 0.275),
-            ("0.40", "#d6d6d6", 0.200),
-            ("1", "#ffffff", 0.149),
-        ]
+    let wash: [(&str, String, f32); 3] = if hovered {
+        [("0", sheen(), 0.275), ("0.40", sheen(), 0.200), ("1", sheen(), 0.149)]
     } else {
-        [
-            ("0", "#e9e9e9", 0.149),
-            ("0.55", "#4a4a4a", 0.043),
-            ("1", "#0a0a0a", 0.008),
-        ]
+        [("0", sheen(), 0.149), ("0.55", token("hardware").css(), 0.043), ("1", shadow(), 0.008)]
     };
     // Two washes, so a hovered button beside a resting one is two ids —
     // keyed on every stop, not just the first, per vary()'s contract.
@@ -2713,9 +2706,9 @@ pub fn FolderCompactButton(props: FolderCompactProps) -> Element {
             // mid-greys these were. `#9a9a9a` at 0.345 composites 53
             // levels light against the source's `#000000` at the same
             // alpha, which is the single largest error in the family.
-            rect { x: "0", y: "{vh - 2.0}", width: "{vw}", height: "1", fill: "#000000", fill_opacity: "0.345" }
-            rect { x: "0", y: "{vh - 1.0}", width: "{vw}", height: "1", fill: "#ffffff", fill_opacity: "0.094" }
-            path { d: "{glyph}", fill: "#ffffff", fill_opacity: "{ink}" }
+            rect { x: "0", y: "{vh - 2.0}", width: "{vw}", height: "1", fill: "{shadow()}", fill_opacity: "0.345" }
+            rect { x: "0", y: "{vh - 1.0}", width: "{vw}", height: "1", fill: "{sheen()}", fill_opacity: "0.094" }
+            path { d: "{glyph}", fill: "{sheen()}", fill_opacity: "{ink}" }
         }
     }
 }
@@ -2763,7 +2756,7 @@ pub fn FxInButton(props: FxInProps) -> Element {
             xmlns: "http://www.w3.org/2000/svg",
             rect {
                 x: "0", y: "0", width: "{vw}", height: "{vh}", rx: "2.2",
-                fill: "#000000", fill_opacity: "0.35",
+                fill: "{shadow()}", fill_opacity: "0.35",
             }
             text {
                 x: "{vw * 0.5}", y: "{vh * 0.47}",
@@ -2854,7 +2847,7 @@ pub fn FolderButton(props: FolderProps) -> Element {
                         fill: "{t.chrome.hardware.shade(-0.22).css()}",
                     }
                 }
-                g { fill: "#1d1d1d", fill_opacity: "{ink}",
+                g { fill: "{t.chrome.hardware.shade(-0.6).css()}", fill_opacity: "{ink}",
                     // A folder: a tab, then the body under it.
                     path { d: "M 5 2 H 9 V 4 H 5 Z" }
                     rect { x: "5", y: "4", width: "9", height: "5" }
@@ -2916,26 +2909,11 @@ impl TransportGlyph {
     /// glyph rather than a single "engaged" colour.
     fn lit(self, _t: &Theme) -> Option<Bevel> {
         match self {
-            Self::Play | Self::PlaySync => Some(Bevel {
-                rim: Color::rgb(0x7f, 0xd6, 0xfb),
-                rim_bot: Color::rgb(0x47, 0xb8, 0xfb),
-                edge: Color::rgb(0x36, 0x9d, 0xe1),
-                centre: Color::rgb(0x4d, 0xbd, 0xfb),
-            }),
-            Self::Pause => Some(Bevel {
-                rim: Color::rgb(0xf8, 0xb3, 0x12),
-                // Amber alone runs *lighter* along the bottom rim than the
-                // top, where every other plate here runs darker.
-                rim_bot: Color::rgb(0xf9, 0xd7, 0x2e),
-                edge: Color::rgb(0xbd, 0x8e, 0x27),
-                centre: Color::rgb(0xd1, 0xa8, 0x3b),
-            }),
-            Self::Record | Self::RecordItem | Self::RecordLoop => Some(Bevel {
-                rim: Color::rgb(0xf7, 0x4c, 0x5c),
-                rim_bot: Color::rgb(0xe1, 0x3a, 0x51),
-                edge: Color::rgb(0xde, 0x39, 0x39),
-                centre: Color::rgb(0xfc, 0x57, 0x57),
-            }),
+            // Each lit plate is its token, bevelled: the rims lighter, the
+            // edge darker (REAPER's measured plates, as a rule).
+            Self::Play | Self::PlaySync => Some(Bevel::of(token("transport.button_on"))),
+            Self::Pause => Some(Bevel::of(token("meter.warn"))),
+            Self::Record | Self::RecordItem | Self::RecordLoop => Some(Bevel::of(token("transport.record"))),
             _ => None,
         }
     }
@@ -2952,6 +2930,13 @@ struct Bevel {
     rim_bot: Color,
     edge: Color,
     centre: Color,
+}
+
+impl Bevel {
+    /// A lit plate in `centre`: rims lighter (the top more), edge darker.
+    fn of(centre: Color) -> Bevel {
+        Bevel { rim: centre.shade(0.3), rim_bot: centre.shade(-0.06), edge: centre.shade(-0.2), centre }
+    }
 }
 
 #[derive(Props, Clone, PartialEq)]
@@ -3084,7 +3069,7 @@ pub fn TransportButton(props: TransportProps) -> Element {
             TransportGlyph::Record | TransportGlyph::RecordItem | TransportGlyph::RecordLoop,
             true,
         ) => t.chrome.hardware_mark.shade(0.94),
-        (TransportGlyph::Repeat, true) => Color::rgb(0xf8, 0xcf, 0x5e),
+        (TransportGlyph::Repeat, true) => token("transport.button_on"),
         (_, true) => t.chrome.hardware_edge,
         (_, false) => t.chrome.hardware_mark.shade(0.32),
     };
@@ -3274,8 +3259,8 @@ pub fn TransportButton(props: TransportProps) -> Element {
                 // of building the radius into each shape, and its def
                 // outlived every reference — found dead by the id audit.
                 linearGradient { id: "trcycleedge", x1: "0", y1: "0", x2: "1", y2: "0",
-                    stop { offset: "0", stop_color: "#000000", stop_opacity: "0.15" }
-                    stop { offset: "0.62", stop_color: "#000000", stop_opacity: "0" }
+                    stop { offset: "0", stop_color: "{shadow()}", stop_opacity: "0.15" }
+                    stop { offset: "0.62", stop_color: "{shadow()}", stop_opacity: "0" }
                 }
                 linearGradient { id: "trcycle", x1: "0", y1: "0", x2: "0", y2: "1",
                     // 34 at the top, up to 40 by a fifth of the way down,
@@ -3307,10 +3292,10 @@ pub fn TransportButton(props: TransportProps) -> Element {
                     // with the vertical ramp alone the button read as a
                     // lit strip rather than a lit key.
                     linearGradient { id: "{litside_id}", x1: "0", y1: "0", x2: "1", y2: "0",
-                        stop { offset: "0", stop_color: "#000000", stop_opacity: "0.114" }
-                        stop { offset: "{3.0 / vw}", stop_color: "#000000", stop_opacity: "0" }
-                        stop { offset: "{1.0 - 3.0 / vw}", stop_color: "#000000", stop_opacity: "0" }
-                        stop { offset: "1", stop_color: "#000000", stop_opacity: "0.114" }
+                        stop { offset: "0", stop_color: "{shadow()}", stop_opacity: "0.114" }
+                        stop { offset: "{3.0 / vw}", stop_color: "{shadow()}", stop_opacity: "0" }
+                        stop { offset: "{1.0 - 3.0 / vw}", stop_color: "{shadow()}", stop_opacity: "0" }
+                        stop { offset: "1", stop_color: "{shadow()}", stop_opacity: "0.114" }
                     }
                 }
             }
@@ -3399,7 +3384,7 @@ pub fn TransportButton(props: TransportProps) -> Element {
             if let Some(r) = halo {
                 circle {
                     cx: "{cx}", cy: "{cy}", r: "{r}",
-                    fill: "#ffffff", fill_opacity: "0.12",
+                    fill: "{sheen()}", fill_opacity: "0.12",
                 }
             }
             path { d: "{d}", fill: "{ink.css()}", fill_rule: "evenodd" }
@@ -3617,11 +3602,11 @@ pub fn TransportPanel(props: TransportPartProps) -> Element {
                     // Drawn solid it was the heaviest thing in the cell.
                     rect {
                         x: "4", y: "4", width: "14", height: "18", rx: "2",
-                        fill: "#000000", fill_opacity: "0.07",
+                        fill: "{shadow()}", fill_opacity: "0.07",
                     }
                     rect {
                         x: "5", y: "5", width: "12", height: "16", rx: "1.5",
-                        fill: "#000000", fill_opacity: "0.20",
+                        fill: "{shadow()}", fill_opacity: "0.20",
                     }
                     rect {
                         x: "6", y: "6", width: "10", height: "14", rx: "1",
@@ -3796,8 +3781,8 @@ pub fn PanelSlider(props: SliderProps) -> Element {
                 radialGradient { id: "slpanhalo",
                     cx: "6.5", cy: "12.5", r: "8.4",
                     gradient_units: "userSpaceOnUse",
-                    stop { offset: "0.62", stop_color: "#000000", stop_opacity: "0.30" }
-                    stop { offset: "1", stop_color: "#000000", stop_opacity: "0" }
+                    stop { offset: "0.62", stop_color: "{shadow()}", stop_opacity: "0.30" }
+                    stop { offset: "1", stop_color: "{shadow()}", stop_opacity: "0" }
                 }
             }
             match props.part {
@@ -3810,7 +3795,7 @@ pub fn PanelSlider(props: SliderProps) -> Element {
                     // REAPER does not stretch.
                     rect {
                         x: "6", y: "11", width: "2", height: "1",
-                        fill: "#000000",
+                        fill: "{shadow()}",
                     }
                 },
                 SliderPart::VolumeThumb => rsx! {
@@ -3834,14 +3819,14 @@ pub fn PanelSlider(props: SliderProps) -> Element {
                     rect {
                         x: "1", y: "2", width: "{vw - 2.0}", height: "7",
                         rx: "3.5",
-                        fill: "#000000",
+                        fill: "{shadow()}",
                     }
                 },
                 SliderPart::MixerFolder => rsx! {
                     // A tab and a body, x5..x13 and y6..y12, at half
                     // black. The track panel draws the same folder beside
                     // two other marks; the mixer draws it alone.
-                    g { fill: "#000000", fill_opacity: "0.50",
+                    g { fill: "{shadow()}", fill_opacity: "0.50",
                         path { d: "M 5 6 H 9 V 8 H 5 Z" }
                         rect { x: "5", y: "8", width: "9", height: "5" }
                     }
@@ -3852,7 +3837,7 @@ pub fn PanelSlider(props: SliderProps) -> Element {
                     // (21, 11).
                     path {
                         d: "M 21 10.5 V 21 H 10.5 Z",
-                        fill: "#000000",
+                        fill: "{shadow()}",
                     }
                 },
                 SliderPart::PanThumb => rsx! {
@@ -3870,7 +3855,7 @@ pub fn PanelSlider(props: SliderProps) -> Element {
                         ellipse { cx: "6.5", cy: "12.5", rx: "6.4", ry: "8.4",
                             fill: "url(#slpanhalo)" }
                         rect { x: "0", y: "7", width: "13", height: "8",
-                            fill: "#000000", fill_opacity: "0.07" }
+                            fill: "{shadow()}", fill_opacity: "0.07" }
                         rect { x: "1", y: "7", width: "11", height: "8",
                             fill: "{h.shade(-0.90).css()}", fill_opacity: "0.81" }
                         rect { x: "2", y: "7", width: "9", height: "8",
@@ -4280,17 +4265,17 @@ pub fn EnvcpOptionsButton(props: EnvcpOptionsProps) -> Element {
             // carrying the difference.
             rect {
                 x: "0", y: "0", width: "{vw}", height: "{vh}", rx: "2.8",
-                fill: "#000000", fill_opacity: "0.20",
+                fill: "{shadow()}", fill_opacity: "0.20",
             }
             rect {
                 x: "0.5", y: "0.5", width: "{vw - 1.0}", height: "{vh - 1.0}",
                 rx: "2.4", fill: "none",
-                stroke: "#000000", stroke_opacity: "0.064", stroke_width: "1",
+                stroke: "{shadow()}", stroke_opacity: "0.064", stroke_width: "1",
             }
             rect {
                 x: "1.5", y: "1.5", width: "{vw - 3.0}", height: "{vh - 3.0}",
                 rx: "1.8", fill: "none",
-                stroke: "#000000", stroke_opacity: "0.030", stroke_width: "1",
+                stroke: "{shadow()}", stroke_opacity: "0.030", stroke_width: "1",
             }
             g { fill: "{ink.css()}", fill_opacity: "0.74",
                 for (i, (tx, ty, deg)) in teeth.iter().enumerate() {
@@ -4350,7 +4335,7 @@ pub fn EnvcpArmButton(props: EnvcpArmProps) -> Element {
         // Not the accent offset or scaled: the source's hover runs red up
         // 58 levels, green up 21 and blue *down* 3, which is a wash
         // toward white in one channel only. Carried as measured.
-        (true, true) => Color::rgb(0x80, 0xce, 0xfb),
+        (true, true) => t.chrome.accent.shade(0.3),
         (false, false) => t.chrome.hardware.shade(0.214),
         (false, true) => t.chrome.hardware.shade(0.406),
     };
@@ -4430,18 +4415,11 @@ pub fn EnvcpBypassButton(props: EnvcpBypassProps) -> Element {
     let (vw, vh) = props.cell;
     let hovered = props.at == Interaction::Hover;
 
-    let ink = match (props.bypassed, hovered) {
-        (false, false) => Color::rgb(0x68, 0xb7, 0xf8),
-        (false, true) => Color::rgb(0x7c, 0xcc, 0xfc),
-        (true, false) => Color::rgb(0xff, 0x52, 0x60),
-        (true, true) => Color::rgb(0xff, 0x63, 0x73),
-    };
-    let field = match (props.bypassed, hovered) {
-        (false, false) => Color::rgb(0x1b, 0x2a, 0x35),
-        (false, true) => Color::rgb(0x22, 0x34, 0x41),
-        (true, false) => Color::rgb(0x3b, 0x24, 0x26),
-        (true, true) => Color::rgb(0x49, 0x2d, 0x2f),
-    };
+    let lit = if props.bypassed { t.signal.rec } else { t.chrome.accent };
+    let ink = if hovered { lit.shade(0.12) } else { lit };
+    // The field is the ink sunk most of the way into the deep surface.
+    let deep = token("surface.deep");
+    let field = ink.mix(deep, if hovered { 0.76 } else { 0.82 });
     let _ = &t;
 
     rsx! {
@@ -4587,7 +4565,7 @@ pub fn Meter(props: MeterProps) -> Element {
                                 rect {
                                     x: "{x}", y: "{(vh - vh * hold).min(vh - 1.0)}",
                                     width: "{bar_w}", height: "1",
-                                    fill: "#ffffff", fill_opacity: "0.7",
+                                    fill: "{sheen()}", fill_opacity: "0.7",
                                 }
                             }
                         }
@@ -4634,7 +4612,7 @@ pub fn Meter(props: MeterProps) -> Element {
                     // (`[0 0 0 170]`); that wants two clipped passes, and
                     // the clip cut the glyphs rather than the bars in this
                     // renderer. One legible pass beats two broken ones.
-                    let ink = "#ffffff";
+                    let ink = sheen();
                     rsx! {
                         for (i, mark) in props.marks.iter().enumerate() {
                             {
@@ -4709,23 +4687,23 @@ pub fn EnvcpPanel(props: EnvcpPanelProps) -> Element {
     // grey/blue/grey triple at the middle, then falls back to #222222.
     // Its *alpha* ramps too, 0.745 to 0.816, independently of the
     // colour — so the stops carry both.
-    let cap: Vec<(f32, &str, f32)> = vec![
-        (0.000, "#222222", 0.745),
-        (0.029, "#222222", 0.745),
-        (0.088, "#3f3f3f", 0.757),
-        (0.147, "#464646", 0.765),
-        (0.206, "#4a4a4a", 0.749),
-        (0.265, "#575757", 0.757),
-        (0.324, "#656565", 0.769),
-        (0.382, "#797979", 0.804),
-        (0.618, "#626262", 0.773),
-        (0.676, "#5c5c5c", 0.757),
-        (0.735, "#5b5b5b", 0.765),
-        (0.794, "#585858", 0.773),
-        (0.853, "#595959", 0.804),
-        (0.912, "#545454", 0.816),
-        (0.971, "#222222", 0.745),
-        (1.000, "#222222", 0.745),
+    let cap: Vec<(f32, String, f32)> = vec![
+        (0.000, g(-0.514).css(), 0.745), // #222222
+        (0.029, g(-0.514).css(), 0.745), // #222222
+        (0.088, g(-0.100).css(), 0.757), // #3f3f3f
+        (0.147, g(0.000).css(), 0.765), // #464646
+        (0.206, g(0.022).css(), 0.749), // #4a4a4a
+        (0.265, g(0.092).css(), 0.757), // #575757
+        (0.324, g(0.168).css(), 0.769), // #656565
+        (0.382, g(0.276).css(), 0.804), // #797979
+        (0.618, g(0.151).css(), 0.773), // #626262
+        (0.676, g(0.119).css(), 0.757), // #5c5c5c
+        (0.735, g(0.114).css(), 0.765), // #5b5b5b
+        (0.794, g(0.097).css(), 0.773), // #585858
+        (0.853, g(0.103).css(), 0.804), // #595959
+        (0.912, g(0.076).css(), 0.816), // #545454
+        (0.971, g(-0.514).css(), 0.745), // #222222
+        (1.000, g(-0.514).css(), 0.745), // #222222
     ];
 
     rsx! {
@@ -4756,12 +4734,12 @@ pub fn EnvcpPanel(props: EnvcpPanelProps) -> Element {
                 radialGradient { id: "envshadow",
                     cx: "11.5", cy: "20.5", r: "9.5",
                     gradient_units: "userSpaceOnUse",
-                    stop { offset: "0.45", stop_color: "#000000", stop_opacity: "0.30" }
-                    stop { offset: "1", stop_color: "#000000", stop_opacity: "0" }
+                    stop { offset: "0.45", stop_color: "{shadow()}", stop_opacity: "0.30" }
+                    stop { offset: "1", stop_color: "{shadow()}", stop_opacity: "0" }
                 }
                 linearGradient { id: "envcapgloss", x1: "0", y1: "0", x2: "0", y2: "1",
-                    stop { offset: "0", stop_color: "#ffffff", stop_opacity: "0.13" }
-                    stop { offset: "1", stop_color: "#ffffff", stop_opacity: "0" }
+                    stop { offset: "0", stop_color: "{sheen()}", stop_opacity: "0.13" }
+                    stop { offset: "1", stop_color: "{sheen()}", stop_opacity: "0" }
                 }
             }
             match props.part {
@@ -4773,7 +4751,7 @@ pub fn EnvcpPanel(props: EnvcpPanelProps) -> Element {
                             A 2.5 2.5 0 0 1 15.5 22 H 1 Z",
                         fill: "{slab.css()}",
                     }
-                    rect { x: "6", y: "11", width: "7", height: "1", fill: "#000000" }
+                    rect { x: "6", y: "11", width: "7", height: "1", fill: "{shadow()}" }
                 },
                 EnvcpPart::ArmField => rsx! {
                     // A disc of r 10 about (11, 11) with a square block
@@ -4805,21 +4783,21 @@ pub fn EnvcpPanel(props: EnvcpPanelProps) -> Element {
                     ellipse { cx: "11.5", cy: "20.5", rx: "9.2", ry: "6.8",
                         fill: "url(#envshadow)" }
                     rect { x: "2", y: "10", width: "1", height: "12",
-                        fill: "#000000", fill_opacity: "0.125" }
+                        fill: "{shadow()}", fill_opacity: "0.125" }
                     rect { x: "20", y: "10", width: "1", height: "12",
-                        fill: "#000000", fill_opacity: "0.125" }
+                        fill: "{shadow()}", fill_opacity: "0.125" }
                     // Top and bottom row are rims, not body: the source's
                     // row 5 is a flat `#262626` at 0.66 and its row 21 a
                     // flat `#222222` at 0.745, both of them a good sixty
                     // levels below the cylinder they cap.
                     rect { x: "3", y: "5", width: "17", height: "1", rx: "1",
-                        fill: "#262626", fill_opacity: "0.66" }
+                        fill: "{g(-0.457).css()}", fill_opacity: "0.66" }
                     rect {
                         x: "3", y: "6", width: "17", height: "15",
                         fill: "url(#envcap)",
                     }
                     rect { x: "3", y: "21", width: "17", height: "1", rx: "1",
-                        fill: "#222222", fill_opacity: "0.745" }
+                        fill: "{g(-0.514).css()}", fill_opacity: "0.745" }
                     rect { x: "3", y: "6", width: "17", height: "2.5",
                         fill: "url(#envcapgloss)" }
                     rect { x: "10", y: "6", width: "1", height: "15",
@@ -4828,7 +4806,7 @@ pub fn EnvcpPanel(props: EnvcpPanelProps) -> Element {
                         fill: "{g(0.10).css()}" }
                     // The one saturated mark on the whole panel.
                     rect { x: "11", y: "6", width: "1", height: "15",
-                        fill: "#16a9fe" }
+                        fill: "{t.chrome.accent.css()}" }
                 },
             }
         }
@@ -4936,8 +4914,8 @@ pub fn VolumeKnob(props: VolumeKnobProps) -> Element {
                 // is ringed in near-black, which is most of what makes it
                 // read as a knob rather than a printed circle.
                 radialGradient { id: "voldrop",
-                    stop { offset: "0.90", stop_color: "#000000", stop_opacity: "0.15" }
-                    stop { offset: "1", stop_color: "#000000", stop_opacity: "0" }
+                    stop { offset: "0.90", stop_color: "{shadow()}", stop_opacity: "0.15" }
+                    stop { offset: "1", stop_color: "{shadow()}", stop_opacity: "0" }
                 }
             }
             ellipse {
@@ -4946,23 +4924,23 @@ pub fn VolumeKnob(props: VolumeKnobProps) -> Element {
                 fill: "url(#voldrop)",
             }
             // The black outline, and the rim the ring is inset into.
-            circle { cx: "{cx}", cy: "{cy}", r: "{rim}", fill: "#0d0d0d" }
+            circle { cx: "{cx}", cy: "{cy}", r: "{rim}", fill: "{t.chrome.hardware.shade(-0.814).css()}" }
             defs {
                 // The ring is not one flat blue. Sampled round REAPER's,
                 // it runs the lit token where the value starts at the lower
                 // left and the top token by the time it reaches the top —
                 // lit from below, like the rest of this theme's hardware.
                 linearGradient { id: "volring", x1: "0", y1: "1", x2: "0", y2: "0",
-                    stop { offset: "0", stop_color: crate::theme::defaults::VOLUME_RING_LIT }
-                    stop { offset: "1", stop_color: crate::theme::defaults::VOLUME_RING_LIT_TOP }
+                    stop { offset: "0", stop_color: "{t.chrome.accent.shade(0.1).css()}" }
+                    stop { offset: "1", stop_color: "{t.chrome.accent.mix(t.chrome.hardware, 0.45).css()}" }
                 }
                 // And the body is not flat either: #303030 at the top to
                 // #2D2D2D at the bottom. Three units, which sounds like
                 // nothing and is the difference between a moulded cap and
                 // a filled circle.
                 linearGradient { id: "volbody", x1: "0", y1: "0", x2: "0", y2: "1",
-                    stop { offset: "0", stop_color: "#303030" }
-                    stop { offset: "1", stop_color: "#2d2d2d" }
+                    stop { offset: "0", stop_color: "{t.chrome.hardware.shade(-0.314).css()}" }
+                    stop { offset: "1", stop_color: "{t.chrome.hardware.shade(-0.357).css()}" }
                 }
             }
             // The unlit track, all the way round.
@@ -4973,7 +4951,7 @@ pub fn VolumeKnob(props: VolumeKnobProps) -> Element {
                 // that stays legible against the body. Derived from the
                 // accent it was too dark to see, so the knob looked like a
                 // lit arc floating on nothing.
-                stroke: crate::theme::defaults::VOLUME_RING_UNLIT,
+                stroke: "{t.chrome.accent.mix(t.chrome.hardware, 0.85).css()}",
                 stroke_width: "{stroke}",
                 stroke_linecap: "butt",
             }
@@ -5111,8 +5089,7 @@ pub fn FixedLanesButton(props: FixedLanesProps) -> Element {
         let lit = t.signal.solo.shade(lift).css();
         (lit.clone(), lit, 1.0f32)
     } else {
-        let ink = Color::hex(crate::theme::defaults::FIXED_LANES_DOT)
-            .expect("token is valid hex")
+        let ink = t.chrome.hardware.shade(0.32)
             .shade(lift)
             .css();
         (ink.clone(), ink, 0.40)
