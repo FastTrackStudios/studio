@@ -17507,6 +17507,7 @@ dependencies = [
  "audio-controls",
  "audio-item",
  "automation",
+ "chart-reader",
  "comping",
  "curve",
  "dioxus",
@@ -17536,6 +17537,7 @@ version = "0.1.0"
 dependencies = [
  "audio-item",
  "automation",
+ "chart-reader",
  "comping",
  "curve",
  "edit-classes-dsp",
@@ -17551,6 +17553,7 @@ dependencies = [
  "parameters",
  "project",
  "serde_json",
+ "song-chart",
  "song-key",
  "tempo-map",
  "thiserror 2.0.21",

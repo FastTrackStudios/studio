@@ -51,7 +51,9 @@ steps (
     {at 5.76, group key-chords, does double_click, on "the key lane at bar 1", says "the key", quiet true}
     {at 5.83, group key-chords, does type, text "D", lasts 0.1, says "type D", quiet true}
     {at 5.95, group key-chords, does key, key Enter, says "D major", or_action song_key.set_key_change, or_args "{\"change\": {\"at\": 0.0, \"key\": {\"root\": 2, \"sharps\": true}}}"}
-    {at 6.1, group key-chords, does click, on "the chord lane at bar 1", says "a chord progression"}
+    {at 6.05, group key-chords, does double_click, on "the chord lane at bar 1", says "the chords", quiet true}
+    {at 6.12, group key-chords, does type, text "Eb Cm Ab Bb", lasts 0.1, says "type Eb Cm Ab Bb", quiet true}
+    {at 6.28, group key-chords, does key, key Enter, says "a chord progression"}
 
     // Audio: a file dragged in, then a recording.
     {at 6.4, group audio, does drag, on "the file Bass loop in the media browser", to "the lane of track Bass at bar 2", lasts 0.3, says "drag a file onto Bass"}

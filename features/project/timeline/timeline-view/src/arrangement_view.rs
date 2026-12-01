@@ -168,8 +168,8 @@ const RULER_H: f32 = 26.0;
 /// unified-scroll layout (see its module doc); `ArrangePreview`'s
 /// screenshot path doesn't have live marker/region data to show.
 const MARKER_BAND_H: f32 = 20.0;
-/// The bands under the ruler: regions, markers, tempo, key.
-const BANDS: f32 = 4.0;
+/// The bands under the ruler: regions, markers, tempo, key, chords.
+const BANDS: f32 = 5.0;
 
 /// One second of timeline, in pixels, at the default zoom.
 ///
@@ -2190,6 +2190,7 @@ pub fn ArrangementView(
                         SongBands {
                             tempo: song_lanes::tempo_marks(&project),
                             keys: song_lanes::key_marks(&project),
+                            chords: song_lanes::chord_marks(&project),
                             top: RULER_H + 2.0 * MARKER_BAND_H,
                             row_w,
                             content_w,
@@ -2200,7 +2201,10 @@ pub fn ArrangementView(
                                 let project = project.clone();
                                 move |at: f64| run(Some(song_lanes::add_tempo_point(&project, at)))
                             },
-                            on_retype: move |what: song_lanes::Retype| retyping.set(Some(song_lanes::Retyping { what, typed: String::new() })),
+                            on_retype: {
+                                let song = song_lanes::SongHead::of(&project);
+                                move |what: song_lanes::Retype| retyping.set(Some(song_lanes::Retyping { what, typed: String::new(), song: song.clone() }))
+                            },
                         }
 
                         // TCP — sticky to the left; scrolls vertically
@@ -2465,6 +2469,7 @@ fn held_of(evt: &MouseEvent) -> timeline_view_model::bindings::Held {
 fn SongBands(
     tempo: Vec<song_lanes::TempoMark>,
     keys: Vec<song_lanes::KeyMark>,
+    chords: Vec<chart_reader::TimedChord>,
     top: f32,
     row_w: f32,
     content_w: f32,
@@ -2479,6 +2484,7 @@ fn SongBands(
     let (ground, ink, rule) = (look.ruler.ground.css(), look.ruler.ink_dim.css(), look.ruler.rule.css());
     // A tempo, a meter and a key: each its own chip colour from the look.
     let (tempo_chip, meter_chip, key_chip) = (look.ruler.region.css(), look.chrome.control_active.css(), look.chrome.accent.shade(-0.35).css());
+    let chord_chip = look.ruler.marker.shade(-0.3).css();
     let typed = |what: &song_lanes::Retype| retyping.as_ref().filter(|r| &r.what == what).map(|r| format!("{}|", r.typed));
     let band = |n: f32| format!(
         "display:flex; flex-direction:row; position:sticky; top:{}px; z-index:14; height:{MARKER_BAND_H}px; width:{}px; background:{ground}; border-bottom:1px solid {rule};",
@@ -2557,6 +2563,29 @@ fn SongBands(
                         "data-key-typing": "",
                         style: "{chip(typing.0 as f32 * pixels_per_second, &key_chip)} pointer-events:none;",
                         "{typing.1}|"
+                    }
+                }
+            }
+        }
+        div { style: "{band(2.0)}",
+            div { style: "{label}", "Chords" }
+            div {
+                "data-song-band": "chords",
+                style: "position:relative; flex:1 1 auto; overflow:hidden;",
+                ondoubleclick: move |_| on_retype.call(song_lanes::Retype::Chords),
+                for (n, chord) in chords.iter().enumerate() {
+                    div {
+                        key: "c{n}",
+                        "data-chord": "{chord.name}",
+                        style: "{chip(chord.start as f32 * pixels_per_second, &chord_chip)} pointer-events:none;",
+                        "{chord.name}"
+                    }
+                }
+                if let Some(typed) = retyping.as_ref().filter(|r| r.what == song_lanes::Retype::Chords).map(|r| r.typed.clone()) {
+                    div {
+                        "data-chords-typing": "",
+                        style: "{chip(0.0, &chord_chip)} pointer-events:none;",
+                        "{typed}|"
                     }
                 }
             }

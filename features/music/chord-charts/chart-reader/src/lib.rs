@@ -363,3 +363,51 @@ pub fn generated(song: &Song<'_>) -> Read {
         bars,
     }
 }
+
+/// One chord as the chart plays it: its symbol, from `start` to `end` seconds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimedChord {
+    pub name: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// A written chart's chords as played: each bar's chords sharing the bar
+/// evenly, a repeat's second pass the next bars along (what a chord lane
+/// draws).
+///
+/// # Errors
+///
+/// The text doesn't parse, as the parser says.
+pub fn written_chords(text: &str) -> Result<Vec<TimedChord>, String> {
+    let chart = parse_chart(text)?;
+    let count = chart.sections.first().filter(|first| first.section.section_type.is_compact());
+    let count_in = count.map_or(0, |count| {
+        let bars = count.section.measure_count.unwrap_or_else(|| count.measures().len());
+        u32::try_from(bars).unwrap_or(u32::MAX)
+    });
+    // The bars as drawn, section after section: what a played bar's index names.
+    let drawn: Vec<&chord_chart::Measure> = chart.sections.iter().flat_map(|section| section.measures().iter()).collect();
+    let played = bar_times(&chart, BarClock::at(count_in_seconds(&chart, count_in)));
+    let mut out = Vec::new();
+    for bar in &played {
+        let Some(measure) = drawn.get(bar.bar) else { continue };
+        let chords = &measure.chords;
+        if chords.is_empty() {
+            continue;
+        }
+        let each = (bar.end - bar.start) / chords.len() as f64;
+        for (n, chord) in chords.iter().enumerate() {
+            let start = bar.start + each * n as f64;
+            out.push(TimedChord { name: chord.full_symbol.clone(), start, end: start + each });
+        }
+    }
+    Ok(out)
+}
+
+/// The chords the song's own chart plays: its written text's, else its
+/// chart item's (the chart as notated MIDI). None written: no chords.
+pub fn chords_written(chart: &SongChart, chart_item: Option<&midi_item::MidiItem>) -> Vec<TimedChord> {
+    let text = chart.text.clone().or_else(|| chart_item.and_then(|item| chart_midi::read(item).ok()));
+    text.and_then(|text| written_chords(&text).ok()).unwrap_or_default()
+}

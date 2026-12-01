@@ -94,6 +94,8 @@ pub enum Retype {
     Signature { index: Option<usize> },
     /// The key from `at` seconds.
     Key { at: f64 },
+    /// The song's chords, a bar each from bar 1 ("Eb Cm Ab Bb").
+    Chords,
 }
 
 /// Typing in a song lane: what, and what's typed so far.
@@ -101,6 +103,41 @@ pub enum Retype {
 pub struct Retyping {
     pub what: Retype,
     pub typed: String,
+    /// The song as it was when typing began: its tempo, meter and key (what
+    /// a chord chart written from what's typed is in).
+    pub song: SongHead,
+}
+
+/// What a chart's header says, taken from the song.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SongHead {
+    pub bpm: f64,
+    pub meter: (u32, u32),
+    pub key: Option<String>,
+}
+
+impl SongHead {
+    pub fn of(project: &ProjectState) -> SongHead {
+        let meter = project.tempo.signature_at(Seconds(0.0));
+        SongHead { bpm: project.tempo.bpm, meter: (meter.numerator, meter.denominator), key: project.key.changes().first().map(|change| key_name(change.key)) }
+    }
+}
+
+/// The chords typed (by spaces) as a chart in Keyflow's language: one bar
+/// each from bar 1, in the song's tempo, meter and key. None for nothing typed.
+pub fn chart_text(song: &SongHead, typed: &str) -> Option<String> {
+    let chords: Vec<&str> = typed.split_whitespace().collect();
+    if chords.is_empty() {
+        return None;
+    }
+    let key = song.key.as_deref().map(|key| format!(" #{key}")).unwrap_or_default();
+    Some(format!("Song - Studio\n{:.0}bpm {}/{}{key}\n\nVS {}\n{}\n", song.bpm, song.meter.0, song.meter.1, chords.len(), chords.join(" | ")))
+}
+
+/// The song's chords as its chart plays them (what the chord band draws):
+/// its written chart's, none when it has none.
+pub fn chord_marks(project: &ProjectState) -> Vec<chart_reader::TimedChord> {
+    chart_reader::chords_written(&project.chart, None)
 }
 
 /// What a key does to a meter or key being typed.
@@ -125,6 +162,7 @@ pub fn retype_key(retyping: &Retyping, key: &str) -> Retyped {
                 None => Edit::Project(ProjectAction::Tempo(TempoAction::SetSongSignature { signature })),
             }),
             Retype::Key { at } => parse_key(&retyping.typed).map(|key| Edit::Project(ProjectAction::SongKey(SongKeyAction::SetKeyChange { change: KeyChange { at: *at, key } }))),
+            Retype::Chords => chart_text(&retyping.song, &retyping.typed).map(|text| Edit::Project(ProjectAction::SongChart(song_chart::SongChartAction::SetChart { text }))),
         }),
         "Escape" => Retyped::Done(None),
         "Backspace" => {
@@ -172,7 +210,7 @@ mod tests {
     #[test]
     fn a_meter_and_a_key_typed_and_entered() {
         let typed = |what: Retype, text: &str| {
-            let mut retyping = Retyping { what, typed: String::new() };
+            let mut retyping = Retyping { what, typed: String::new(), song: SongHead::of(&song()) };
             for c in text.chars() {
                 let Retyped::Still(next) = retype_key(&retyping, &c.to_string()) else { panic!("still typing") };
                 retyping = next;
@@ -189,5 +227,8 @@ mod tests {
         assert_eq!(key_name(change.key), "F#m");
         assert_eq!(parse_key("Bb").map(key_name), Some("Bb".into()));
         assert_eq!(parse_key("H"), None);
+        let Retyped::Done(Some(Edit::Project(ProjectAction::SongChart(song_chart::SongChartAction::SetChart { text })))) = typed(Retype::Chords, "Eb Cm Ab Bb") else { panic!("a chart") };
+        let chords: Vec<String> = chart_reader::written_chords(&text).expect("it reads").into_iter().map(|c| c.name).collect();
+        assert_eq!(chords, ["Eb", "Cm", "Ab", "Bb"]);
     }
 }

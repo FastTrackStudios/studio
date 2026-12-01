@@ -10,6 +10,9 @@ description = "What the arrangement draws, as rows built from the project and th
 kind = "library"
 
 [dependencies]
+# The chord band: a chart's chords with their times, and a chart written.
+chart-reader.workspace = true
+song-chart.workspace = true
 # The editing tools asked of the engine.
 editing.workspace = true
 edit-classes-dsp.workspace = true
