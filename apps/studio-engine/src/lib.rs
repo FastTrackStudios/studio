@@ -278,6 +278,8 @@ pub struct Engine {
     golden: golden_template::Golden,
     /// The recorder's control side, and the MIDI arriving for it.
     recorder: Arc<recorder::Recorder>,
+    /// The clock `midi_now_us` reads before any MIDI ports are open.
+    midi_clock: midi_ports::Clock,
 }
 
 /// The project's owner of a chain that a preset action names by number.
@@ -691,6 +693,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         _forwarding: forwarding,
         golden: golden_template::golden(),
         recorder,
+        midi_clock: midi_ports::Clock::monotonic(),
     })
 }
 
@@ -2036,6 +2039,24 @@ impl Engine {
         }
         self.listen_surfaces();
         self.relink();
+    }
+
+    /// The computer's own MIDI ports (CoreMIDI, ALSA, WinMM), stamped by a
+    /// monotonic clock, opened and taken up ([`open_midi`](Self::open_midi)):
+    /// what the app does at start. Refused, with why, where they won't open.
+    pub fn open_system_midi(&self) -> Result<(), String> {
+        let ports = midi_ports::MidiPorts::new("Studio", midi_ports::Clock::monotonic()).map_err(|why| why.to_string())?;
+        self.open_midi(Arc::new(ports));
+        Ok(())
+    }
+
+    /// The MIDI ports' clock now, in microseconds: what [`link_tick`](Self::link_tick)
+    /// is handed. Before any ports open, a monotonic clock of the engine's.
+    pub fn midi_now_us(&self) -> u64 {
+        match self.midi_ports() {
+            Some(ports) => ports.clock().now_us(),
+            None => self.midi_clock.now_us(),
+        }
     }
 
     fn midi_ports(&self) -> Option<Arc<midi_ports::MidiPorts>> {
