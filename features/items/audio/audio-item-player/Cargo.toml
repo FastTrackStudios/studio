@@ -18,6 +18,8 @@ processor.workspace = true
 audio.workspace = true
 time.workspace = true
 architect = { workspace = true, features = ["rt"] }
+# A rate that keeps its pitch, a pitch shift that keeps its time.
+stretch-dsp.workspace = true
 
 [dev-dependencies]
 track.workspace = true

@@ -175,13 +175,14 @@ fn a_stopped_transport_is_silent_and_playing_from_inside_an_item_starts_there() 
 }
 
 #[test]
-fn muted_items_items_at_another_rate_and_past_the_media_are_silent() {
+fn muted_items_and_past_the_media_are_silent_and_another_rate_plays() {
     let media = ramp(100);
     let mut muted = audio(1, 0.0, 0.01);
     muted.muted = true;
+    assert!(clips(&[muted], &media).is_empty());
     let mut faster = audio(2, 0.0, 0.01);
     faster.rate = 2.0;
-    assert!(clips(&[muted, faster], &media).is_empty());
+    assert_eq!(clips(&[faster], &media).len(), 1, "a rate other than 1 plays now (see warped.rs)");
     let mut player = Player::new();
     player.controller.play(clips(&[audio(3, 0.0, 0.01)], &media)); // 480 frames of a 100-frame media
     let (left, _) = player.run(480);
@@ -240,4 +241,126 @@ fn its_latency_is_what_it_declares() {
     let (left, _) = player.run(1_000);
     let measured = left.iter().position(|sample| *sample == 1.0).expect("the impulse came out") - 480 - 10;
     assert_eq!(measured as u32, processor::Processor::latency(&player.processor));
+}
+
+/// An item `frames` long at frame 0 at `rate`, its pitch not kept (tape).
+fn varispeed(id: u64, frames: f64, rate: f64) -> Item {
+    let mut item = audio(id, 0.0, frames / 48_000.0);
+    (item.rate, item.preserve_pitch) = (rate, false);
+    item
+}
+
+#[test]
+fn twice_as_fast_plays_every_other_frame_exactly() {
+    // Rate 2, pitch not kept: item frame k plays media frame 2k.
+    let media = ramp(48_000);
+    let mut player = Player::new();
+    player.controller.play(clips(&[varispeed(1, 480.0, 2.0)], &media));
+    let (left, right) = player.run(600);
+    for k in 0..480 {
+        let expected = (2 * k) as f32 / 1_000.0;
+        assert_eq!((left[k], right[k]), (expected, -expected), "frame {k}");
+    }
+    assert!(left[480..].iter().all(|s| *s == 0.0));
+}
+
+#[test]
+fn half_as_fast_plays_each_frame_and_the_halfway_between_by_hand() {
+    // Rate 1/2: item frame k plays media frame k/2; an odd k is half way
+    // between two frames, a + (b − a) × 0.5 by linear interpolation.
+    let media = ramp(48_000);
+    let mut player = Player::new();
+    player.controller.play(clips(&[varispeed(1, 480.0, 0.5)], &media));
+    let (left, _) = player.run(480);
+    for k in 0..480usize {
+        let a = (k / 2) as f32 / 1_000.0;
+        let expected = if k % 2 == 0 { a } else { a + ((k / 2 + 1) as f32 / 1_000.0 - a) * 0.5 };
+        assert_eq!(left[k], expected, "frame {k}");
+    }
+}
+
+/// `frames` of a sine at `hz`, amplitude 0.5, on both channels.
+fn sine(frames: usize, hz: f64) -> Arc<Decoded> {
+    let wave: Vec<f32> = (0..frames).map(|n| (0.5 * (std::f64::consts::TAU * hz * n as f64 / 48_000.0).sin()) as f32).collect();
+    Arc::new(Decoded::new(48_000, 48_000, vec![wave.clone(), wave]))
+}
+
+#[test]
+fn any_other_rate_is_within_linear_interpolation_s_bound() {
+    // A 440 Hz sine at 1.37: the ideal is the sine at 1.37 × 440 Hz.
+    // Linear interpolation misses a sine of amplitude A by at most
+    // A × w² / 8, w its step in radians a frame (here 0.0576): 2.07e-4
+    // for A = 0.5; plus the f32 rounding of each sample.
+    let (hz, rate) = (440.0, 1.37);
+    let media = sine(48_000, hz);
+    let mut player = Player::new();
+    player.controller.play(clips(&[varispeed(1, 24_000.0, rate)], &media));
+    let (left, _) = player.run(24_000);
+    let w = std::f64::consts::TAU * hz / 48_000.0;
+    let bound = 0.5 * w * w / 8.0 + 1e-6;
+    let worst = (0..24_000)
+        .map(|k| (f64::from(left[k]) - 0.5 * (w * k as f64 * rate).sin()).abs())
+        .fold(0.0f64, f64::max);
+    println!("rate {rate}: worst error {worst:.3e} against the ideal sine, bound {bound:.3e}");
+    assert!(worst <= bound, "worst {worst:e} over {bound:e}");
+}
+
+#[test]
+fn a_reversed_item_plays_its_frames_backwards() {
+    // At rate 1: item frame k plays media frame offset + 99 − k, exactly.
+    let media = ramp(48_000);
+    let mut player = Player::new();
+    let mut item = audio(1, 0.0, 100.0 / 48_000.0);
+    (item.offset, item.reversed) = (10.0 / 48_000.0, true);
+    player.controller.play(clips(&[item], &media));
+    let (left, _) = player.run(100);
+    let expected: Vec<f32> = (0..100).map(|k| (109 - k) as f32 / 1_000.0).collect();
+    assert_eq!(left, expected);
+    // Reversed at rate 2, tape: frame k plays (99 − k) × 2.
+    let mut player = Player::new();
+    let mut item = varispeed(2, 100.0, 2.0);
+    item.reversed = true;
+    player.controller.play(clips(&[item], &media));
+    let (left, _) = player.run(100);
+    let expected: Vec<f32> = (0..100).map(|k| ((99 - k) * 2) as f32 / 1_000.0).collect();
+    assert_eq!(left, expected);
+}
+
+#[test]
+fn a_looped_item_starts_its_media_again_where_it_runs_out() {
+    // 100 frames of media under a 250-frame item, from frame 30: frame k
+    // plays (30 + k) mod 100.
+    let media = ramp(100);
+    let mut player = Player::new();
+    let mut item = audio(1, 0.0, 250.0 / 48_000.0);
+    (item.offset, item.loop_source) = (30.0 / 48_000.0, true);
+    player.controller.play(clips(&[item], &media));
+    let (left, _) = player.run(250);
+    let expected: Vec<f32> = (0..250).map(|k| ((30 + k) % 100) as f32 / 1_000.0).collect();
+    assert_eq!(left, expected);
+    // Twice as fast, looped: 2k mod 100.
+    let mut player = Player::new();
+    let mut item = varispeed(2, 250.0, 2.0);
+    item.loop_source = true;
+    player.controller.play(clips(&[item], &media));
+    let (left, _) = player.run(250);
+    let expected: Vec<f32> = (0..250).map(|k| ((2 * k) % 100) as f32 / 1_000.0).collect();
+    assert_eq!(left, expected);
+}
+
+#[test]
+fn fades_are_the_item_s_own_frames_after_the_warp() {
+    // Rate 2 over 480 frames, fading in over 96 frames and out over 192 of
+    // the item (not of its media): frame k is media frame 2k at the fade's
+    // level for item frame k.
+    let media = ramp(48_000);
+    let mut player = Player::new();
+    let mut item = varispeed(1, 480.0, 2.0);
+    (item.fade_in, item.fade_out) = (Fade::linear(96.0 / 48_000.0), Fade::linear(192.0 / 48_000.0));
+    player.controller.play(clips(&[item], &media));
+    let (left, _) = player.run(480);
+    for k in 0..480i64 {
+        let level = item::fade_level(k, 480, 96, 192) as f32;
+        assert_eq!(left[k as usize], (2 * k) as f32 / 1_000.0 * level, "frame {k}");
+    }
 }

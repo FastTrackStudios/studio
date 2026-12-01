@@ -285,7 +285,7 @@
    1 sound-space
   13 sound-tags
    3 streaming-store
-   0 stretch-dsp
+   4 stretch-dsp
    7 strip-art
    3 strip-fader
    3 strip-meter
