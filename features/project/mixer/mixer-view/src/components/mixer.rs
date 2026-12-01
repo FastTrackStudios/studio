@@ -120,8 +120,8 @@ pub fn MixerPanel(
                         // list: a slot opens its embedded face where the app
                         // registered one (the chain editor's strip form).
                         if let StripId::Track(id) = track.id {
-                            if !mixer_view_model::fx_rows(&project, fx_chain::Chain::Track(id)).is_empty() {
-                                crate::controls::FxSlotStack { fx: mixer_view_model::fx_rows(&project, fx_chain::Chain::Track(id)), width: STRIP_W }
+                            if !mixer_view_model::fx_rows(&project, effect_chains::Owner::Track(id)).is_empty() {
+                                crate::controls::FxSlotStack { fx: mixer_view_model::fx_rows(&project, effect_chains::Owner::Track(id)), width: STRIP_W }
                             }
                         }
                         ChannelStripPreview {

@@ -41,7 +41,6 @@ signal-view.workspace = true
 signal-view-model.workspace = true
 signal.workspace = true
 effect-chains.workspace = true
-fx-chain.workspace = true
 track.workspace = true
 face.workspace = true
 face-form.workspace = true

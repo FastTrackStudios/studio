@@ -32,7 +32,7 @@ fn on_track(name: &'static str, track: &str, chain: Chain) -> Fixture {
         name,
         &[
             TrackAction::AddTrack { track: Track::new(TRACK, track) }.into(),
-            ProjectAction::Effects(EffectsAction { owner: fx_chain::Chain::Track(TRACK), action: ChainAction::ReplaceChain { chain } }),
+            ProjectAction::Effects(EffectsAction { owner: effect_chains::Owner::Track(TRACK), action: ChainAction::ReplaceChain { chain } }),
         ],
         Timeline::default(),
     )

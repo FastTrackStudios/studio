@@ -14,11 +14,10 @@ project.workspace = true
 track.workspace = true
 mixer.workspace = true
 routing.workspace = true
-fx-chain.workspace = true
+effect-chains.workspace = true
 timeline.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-effect-chains.workspace = true
 signal.workspace = true
 plugin-host.workspace = true

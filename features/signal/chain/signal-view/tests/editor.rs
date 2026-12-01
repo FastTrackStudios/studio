@@ -5,7 +5,7 @@
 
 use dioxus::prelude::*;
 use effect_chains::EffectsAction;
-use fx_chain::Chain as Owner;
+use effect_chains::Owner;
 use parameters::Normalized;
 use project::ProjectAction;
 use signal::{ChainAction, PresetAction};

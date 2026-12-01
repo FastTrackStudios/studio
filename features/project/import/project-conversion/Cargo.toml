@@ -23,3 +23,7 @@ ableton = { workspace = true, optional = true }
 pro-tools = { workspace = true, optional = true }
 interchange = { workspace = true, optional = true, default-features = false }
 tracing.workspace = true
+
+[dev-dependencies]
+# The converter round trip writes into a folder of its own (tests/pt_rpp_roundtrip.rs).
+tempfile = "3.8"

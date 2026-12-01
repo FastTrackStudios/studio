@@ -1257,7 +1257,7 @@ fn SignalPanelHere() -> Element {
     let timeline = screen.timeline.read().clone();
     let (registry, catalog) = use_hook(signal_parts);
     let track = timeline.presence.tracks.first().copied().or_else(|| project.tracks.all().first().map(|track| track.id));
-    let whose = track.map_or(fx_chain::Chain::Master, fx_chain::Chain::Track);
+    let whose = track.map_or(effect_chains::Owner::Master, effect_chains::Owner::Track);
     let running = screen.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
     rsx! {

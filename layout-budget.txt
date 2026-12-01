@@ -41,12 +41,12 @@
   31 color-palette
   37 comp
    3 comp-engine
- 104 comping
+ 103 comping
    4 comping-dsp
   14 components
    5 control-surface
    0 cradle-mix
- 103 curve
+ 102 curve
    0 daslight
   31 delay
   27 delay-dsp
@@ -79,7 +79,7 @@
    2 editing-conformance
    3 editing-engine
    0 editing-fake
-  40 effect-chains
+  43 effect-chains
    3 effect-slot
   22 effect-stack
    0 engine
@@ -96,7 +96,6 @@
   54 fixture
   22 fts-audio-ui
   31 fts-theme
-  44 fx-chain
   27 gate
    3 gate-engine
    0 gdtf
@@ -113,7 +112,7 @@
    0 history-fake
    4 hits-dsp
    1 interchange
- 102 item
+ 101 item
    3 job-board
   10 jobs
    2 jobs-conformance
@@ -203,7 +202,7 @@
   20 plugin-core
   16 plugin-editor
   17 plugin-faces
-  55 plugin-host
+  58 plugin-host
    2 plugin-host-conformance
    1 plugin-host-fake
   11 plugin-instance
@@ -211,7 +210,7 @@
   14 preset-browser
    3 preset-library
    1 pro-tools
- 158 processor
+ 157 processor
   40 processor-conformance
   10 progress-view
   11 progress-view-model
@@ -273,7 +272,7 @@
    6 show-player
    0 showcase
    3 showcase-kit
-  50 signal
+  53 signal
    2 signal-conformance
    4 signal-dsp
    3 signal-engine
@@ -316,19 +315,19 @@
    3 system-video-writer
    9 telemetry
    0 tempo-detect
- 107 tempo-map
+ 106 tempo-map
    3 test-plugins
   29 theme
- 170 time
+ 169 time
    2 time-conformance
- 103 timebase
+ 102 timebase
    5 timecode
   30 timeline
    1 timeline-editing
    0 timeline-state
    9 timeline-view
   11 timeline-view-model
- 120 track
+ 119 track
    2 track-conformance
    3 track-fader
   15 track-template

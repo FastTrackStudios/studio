@@ -21,7 +21,6 @@ marker.workspace = true
 routing.workspace = true
 mixer.workspace = true
 group.workspace = true
-fx-chain.workspace = true
 effect-chains.workspace = true
 plugin-host.workspace = true
 automation.workspace = true

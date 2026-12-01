@@ -13,7 +13,6 @@ kind = "contract"
 track.workspace = true
 mixer.workspace = true
 routing.workspace = true
-fx-chain.workspace = true
 effect-chains.workspace = true
 signal.workspace = true
 serde.workspace = true

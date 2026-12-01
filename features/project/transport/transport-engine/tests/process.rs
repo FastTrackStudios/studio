@@ -137,3 +137,46 @@ fn the_controller_reads_what_the_block_just_applied() {
         assert_eq!(state.position_at(controller.now()).0, 96_256, "the playhead a block on from 2 s");
     }
 }
+
+/// The parity check for the transport (parity/project.md, `project/
+/// transport`): 48 kHz, 128-frame blocks, a loop from 1.0 to 2.0 s,
+/// playing from `from` for ten blocks: every block's first frame, and the
+/// frame any jump lands on, exact to the sample.
+fn ten_blocks_round_the_loop(from: i64) -> Vec<Vec<(u32, i64, bool)>> {
+    const FORMAT_128: Format = Format { max_frames: 128, ..FORMAT };
+    let (controller, mut processor) = transport(START);
+    let mut rig = Rig::new(&processor, &FORMAT_128);
+    for action in [SetLoopRange { start: 1.0, end: 2.0 }, SetLooping { on: true }, Seek { seconds: from as f64 / 48_000.0 }, Play] {
+        controller.execute(action).unwrap();
+    }
+    let mut block = Block::new(0, 128, RATE);
+    let mut heard = Vec::new();
+    for _ in 0..10 {
+        rig.run(&mut processor, &block);
+        heard.push(timeline(&rig));
+        block = block.next();
+    }
+    heard
+}
+
+#[test]
+fn ten_blocks_from_1_9_s_play_on_one_sample_a_frame() {
+    // As the check is written: 1.9 s is 4,800 frames before the loop's
+    // end, more than ten blocks of 128, so no jump: every block starts 128
+    // frames on.
+    let heard = ten_blocks_round_the_loop(91_200);
+    let starts: Vec<Vec<(u32, i64, bool)>> = (0..10).map(|n| vec![(0, 91_200 + 128 * n, true)]).collect();
+    assert_eq!(heard, starts);
+}
+
+#[test]
+fn ten_blocks_from_1_99_s_jump_back_to_1_s_on_the_loops_end() {
+    // 480 frames before the end: blocks 0 to 2 run on, block 3 (frames
+    // 384 to 511 from the start) reaches 96,000 96 frames in and jumps
+    // back to 48,000, and the blocks after carry on from there.
+    let heard = ten_blocks_round_the_loop(95_520);
+    assert_eq!(heard[2], [(0, 95_776, true)]);
+    assert_eq!(heard[3], [(0, 95_904, true), (96, 48_000, true)]);
+    assert_eq!(heard[4], [(0, 48_032, true)]);
+    assert_eq!(heard[9], [(0, 48_032 + 5 * 128, true)]);
+}

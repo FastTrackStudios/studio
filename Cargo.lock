@@ -161,7 +161,6 @@ dependencies = [
  "editing",
  "effect-chains",
  "fixture",
- "fx-chain",
  "group",
  "history",
  "item",
@@ -1329,7 +1328,7 @@ version = "0.1.0"
 dependencies = [
  "comping",
  "curve",
- "fx-chain",
+ "effect-chains",
  "item",
  "parameters",
  "routing",
@@ -4973,7 +4972,6 @@ dependencies = [
 name = "effect-chains"
 version = "0.1.0"
 dependencies = [
- "fx-chain",
  "item",
  "plugin-host",
  "proptest",
@@ -6161,18 +6159,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fx-chain"
-version = "0.1.0"
-dependencies = [
- "item",
- "schemars",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "track",
-]
-
-[[package]]
 name = "fxhash"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6908,7 +6894,6 @@ dependencies = [
  "delay",
  "effect-chains",
  "eq",
- "fx-chain",
  "gate",
  "guide",
  "item",
@@ -9198,7 +9183,6 @@ dependencies = [
  "editing",
  "effect-chains",
  "fixture",
- "fx-chain",
  "group",
  "item",
  "loro",
@@ -10011,7 +9995,6 @@ name = "mix-snapshot"
 version = "0.1.0"
 dependencies = [
  "effect-chains",
- "fx-chain",
  "item",
  "mixer",
  "routing",
@@ -10028,7 +10011,6 @@ name = "mix-variants"
 version = "0.1.0"
 dependencies = [
  "effect-chains",
- "fx-chain",
  "item",
  "mix-snapshot",
  "mixer",
@@ -10059,7 +10041,7 @@ dependencies = [
  "audio-controls",
  "dioxus",
  "dioxus-ssr",
- "fx-chain",
+ "effect-chains",
  "lucide-dioxus",
  "mixer",
  "mixer-view-model",
@@ -10076,7 +10058,6 @@ name = "mixer-view-model"
 version = "0.1.0"
 dependencies = [
  "effect-chains",
- "fx-chain",
  "mixer",
  "plugin-host",
  "project",
@@ -12827,7 +12808,6 @@ dependencies = [
  "editing",
  "effect-chains",
  "fixture",
- "fx-chain",
  "group",
  "item",
  "marker",
@@ -12864,7 +12844,6 @@ dependencies = [
  "editing",
  "effect-chains",
  "fixture",
- "fx-chain",
  "group",
  "item",
  "lighting-item",
@@ -12894,6 +12873,7 @@ dependencies = [
  "interchange",
  "pro-tools",
  "rpp",
+ "tempfile",
  "tracing",
 ]
 
@@ -14088,6 +14068,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "tempfile",
  "tempo-map",
  "thiserror 2.0.21",
  "time 0.1.0",
@@ -14103,7 +14084,6 @@ dependencies = [
  "comping",
  "curve",
  "effect-chains",
- "fx-chain",
  "group",
  "item",
  "marker",
@@ -14974,7 +14954,6 @@ dependencies = [
  "editing",
  "effect-chains",
  "fixture",
- "fx-chain",
  "group",
  "item",
  "lighting-item",
@@ -14984,6 +14963,7 @@ dependencies = [
  "mixer",
  "parameters",
  "patch",
+ "plugin-host",
  "project",
  "project-conformance",
  "proptest",
@@ -15437,7 +15417,6 @@ dependencies = [
  "eq-view",
  "face",
  "face-form",
- "fx-chain",
  "gate",
  "limiter",
  "mic-modeling",
@@ -15475,7 +15454,6 @@ version = "0.1.0"
 dependencies = [
  "effect-chains",
  "face-form",
- "fx-chain",
  "parameters",
  "plugin-host",
  "signal",
@@ -16147,11 +16125,11 @@ dependencies = [
  "dirs",
  "dock",
  "dock-model",
+ "effect-chains",
  "face",
  "face-form",
  "fontique 0.12.0",
  "futures-timer",
- "fx-chain",
  "item",
  "key-bindings",
  "key-profiles",
@@ -17588,7 +17566,7 @@ dependencies = [
  "curve",
  "edit-classes-dsp",
  "editing",
- "fx-chain",
+ "effect-chains",
  "golden-template",
  "item",
  "marker",
@@ -18193,7 +18171,6 @@ name = "track-template"
 version = "0.1.0"
 dependencies = [
  "effect-chains",
- "fx-chain",
  "item",
  "mixer",
  "routing",
@@ -19377,7 +19354,6 @@ dependencies = [
  "comping",
  "curve",
  "effect-chains",
- "fx-chain",
  "golden-template",
  "item",
  "marker",
@@ -19410,7 +19386,6 @@ dependencies = [
  "face-form",
  "fontique 0.12.0",
  "futures-timer",
- "fx-chain",
  "item",
  "media",
  "midi-editor-view",

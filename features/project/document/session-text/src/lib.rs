@@ -33,7 +33,7 @@ mod write;
 use std::collections::BTreeSet;
 
 use automation::Target;
-use fx_chain::Chain;
+use effect_chains::Owner as Chain;
 use item::ItemId;
 use project::{ProjectAction, ProjectError, ProjectState, lanes::Owner};
 use routing::{Destination, Send, SendId};

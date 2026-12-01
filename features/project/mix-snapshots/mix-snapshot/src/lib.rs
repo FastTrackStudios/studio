@@ -41,7 +41,7 @@ use alloc::{
 };
 
 use effect_chains::{EffectChains, EffectsAction};
-use fx_chain::{Chain, ParamValue, SlotId};
+use effect_chains::{BlockId, Owner as Chain, ParamValue};
 use signal::ChainAction;
 use mixer::{Mixer, MixerAction, StripId};
 use routing::{Destination, Routing, RoutingAction, Send, SendId};
@@ -174,7 +174,7 @@ pub struct Snapshot {
     /// Every effect on a chain it covers (the tracks', their input chains',
     /// and the master's when it has no scope), with any `Fx…` category.
     #[serde(default)]
-    pub fx: BTreeMap<SlotId, FxMix>,
+    pub fx: BTreeMap<BlockId, FxMix>,
     /// The snapshot it was taken from, if any.
     #[serde(default)]
     pub parent: Option<SnapshotId>,
@@ -237,7 +237,7 @@ pub fn capture(name: String, roots: Option<&BTreeSet<TrackId>>, only: Option<&BT
                 owned.chain.lanes.iter().flat_map(move |layer| {
                     layer.blocks.iter().filter_map(move |block| {
                         // A project's blocks are numbered (effect-chains' rule).
-                        let id = block.id.parse().ok().map(SlotId)?;
+                        let id = block.id.parse().ok().map(BlockId)?;
                         Some((id, FxMix {
                             chain: owned.owner,
                             name: block.name.clone(),
@@ -277,7 +277,7 @@ pub enum Change {
 pub enum Missing {
     Track(TrackId),
     Send(SendId),
-    Effect(SlotId),
+    Effect(BlockId),
 }
 
 /// What putting a snapshot back takes.
@@ -442,7 +442,7 @@ fn sends(snapshot: &Snapshot, mix: Mix, out: &mut Recall) {
 pub enum Subject {
     Strip(StripId),
     Send(SendId),
-    Effect(SlotId),
+    Effect(BlockId),
 }
 
 /// What differs: in which category, of what.

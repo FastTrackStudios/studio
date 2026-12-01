@@ -1,32 +1,43 @@
-//! Real-world setlist combination test.
+//! A setlist made from an RPL: its songs concatenated (the raw chunk
+//! approach, keeping every RPP line) into one master, and a shell copy per
+//! role (Vocals, Guitar, Keys, Drum Enhancement) with the tempo map, the
+//! ruler lanes and the role's folder.
 //!
-//! Combines the Battle SP26 JF Tracks RPL into a setlist + shell copies.
-//! This test uses actual production RPP files and writes the output to
-//! the Z - SETLISTS directory.
-//!
-//! Run with:
-//!   cargo test -p rpp --test setlist_real_rpl -- --nocapture
+//! On the tree's own setlist (`tests/fixtures/setlist`), always, into a
+//! temp folder. On a real one only when asked: `RPP_REAL_RPL=<file.RPL>
+//! cargo test -p rpp --test setlist_real_rpl -- --ignored --nocapture`.
+//! (It was written against a personal setlist read from a hard-coded path,
+//! passed silently wherever that file wasn't, and wrote its output into
+//! the owner's Music folder.)
 
 use rpp::io::read_project;
 use rpp::setlist_rpp::{self, build_song_infos_from_projects, concatenate_projects, measures_to_seconds, resolve_song_bounds};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-const RPL_PATH: &str = "/Users/codywright/Downloads/Battle SP26 JF Tracks.RPL";
-const OUTPUT_DIR: &str = "/Users/codywright/Music/Projects/Live Tracks/Z - SETLISTS/Just Friends Battle of the Bands SP26";
-const SETLIST_NAME: &str = "Just Friends Battle of the Bands SP26";
+const SETLIST_NAME: &str = "Setlist";
 
 #[test]
-fn combine_battle_sp26_rpl() {
-    // Skip if the RPL doesn't exist (CI environment)
-    if !std::path::Path::new(RPL_PATH).exists() {
-        println!("Skipping: RPL file not found at {}", RPL_PATH);
-        return;
-    }
+fn a_setlist_and_its_role_shells_are_made_from_an_rpl() {
+    let rpl = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/setlist/test_setlist.RPL");
+    let output = tempfile::tempdir().unwrap();
+    make_setlist(&rpl, output.path());
+}
 
+#[test]
+#[ignore = "needs RPP_REAL_RPL: a real REAPER project list (the fixture's run above always runs)"]
+fn a_setlist_is_made_from_a_real_rpl() {
+    let rpl = std::env::var_os("RPP_REAL_RPL").map(PathBuf::from).expect("RPP_REAL_RPL names no file: set it to a real .RPL to run this test");
+    assert!(rpl.exists(), "RPP_REAL_RPL names {}, which isn't there", rpl.display());
+    let output = tempfile::tempdir().unwrap();
+    make_setlist(&rpl, output.path());
+}
+
+/// The setlist of `rpl` written into `output_dir`, then checked.
+fn make_setlist(rpl: &Path, output_dir: &Path) {
     // ── 1. Parse RPL and read all projects ───────────────────────────
-    let rpp_paths = setlist_rpp::parse_rpl(RPL_PATH.as_ref()).unwrap();
-    println!("\n═══ BATTLE SP26 SETLIST COMBINATION ═══\n");
-    println!("RPL: {} ({} songs)", RPL_PATH, rpp_paths.len());
+    let rpp_paths = setlist_rpp::parse_rpl(rpl).unwrap();
+    
+    println!("RPL: {} ({} songs)", rpl.display(), rpp_paths.len());
 
     let mut projects = Vec::new();
     let mut names = Vec::new();
@@ -89,10 +100,7 @@ fn combine_battle_sp26_rpl() {
     println!("\nCombined RPP: {} bytes", rpp_text.len());
 
     // ── 4. Write to output directory ─────────────────────────────────
-    println!("\nWriting to: {}", OUTPUT_DIR);
-
-    let output_dir = PathBuf::from(OUTPUT_DIR);
-    std::fs::create_dir_all(&output_dir).expect("Failed to create output dir");
+    println!("\nWriting to: {}", output_dir.display());
 
     let master_path = output_dir.join(format!("Tracks - {}.RPP", SETLIST_NAME));
     std::fs::write(&master_path, &rpp_text).expect("Failed to write master RPP");
@@ -139,5 +147,4 @@ fn combine_battle_sp26_rpl() {
     assert!(master_path.exists(), "Missing master: {}", master_filename);
     println!("  Tracks (master) ✓");
 
-    println!("\n═══ BATTLE SP26 SETLIST GENERATED SUCCESSFULLY ═══\n");
 }

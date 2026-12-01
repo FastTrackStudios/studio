@@ -48,7 +48,7 @@ use alloc::{
     vec::Vec,
 };
 
-use fx_chain::{Chain, ParamValue, SlotId};
+use effect_chains::{BlockId, Owner as Chain, ParamValue};
 use mix_snapshot::{Category, Change, Mix, MixSnapshots, Recall, Snapshot, SnapshotId, StripMix, capture, recall, subtree};
 use mixer::{MAX_GAIN, MixerAction, StripId};
 use routing::SendId;
@@ -406,7 +406,7 @@ pub enum VariantChange {
         muted: Option<bool>,
     },
     Effect {
-        id: SlotId,
+        id: BlockId,
         #[serde(default)]
         enabled: Option<bool>,
         /// Values set; any other is kept.
@@ -1051,7 +1051,7 @@ pub enum MixVariantAction {
 pub enum Held {
     Track(TrackId),
     Send(SendId),
-    Effect(SlotId),
+    Effect(BlockId),
 }
 
 /// Why a mix variant action was refused.

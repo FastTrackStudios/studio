@@ -39,7 +39,7 @@
 
 use audio_item::AudioItemAction;
 use effect_chains::{EffectsAction, Owner};
-use fx_chain::SlotId;
+use effect_chains::BlockId;
 use signal::{Chain, ChainAction, MAIN};
 use item::{Item, ItemId};
 use mixer::{MixerAction, StripId};
@@ -320,8 +320,8 @@ impl Work<'_> {
                 for dropped in mapped.dropped {
                     self.notes.push(format!("{at}: {} {}={} not carried: {}", dropped.effect, dropped.setting, dropped.value, dropped.why));
                 }
-                let slot = fx_chain::Slot {
-                    id: SlotId((self.fresh)()),
+                let slot = effect_chains::old::Slot {
+                    id: BlockId((self.fresh)()),
                     enabled: on && fx.on,
                     ..mapped.slot
                 };

@@ -348,7 +348,7 @@ pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLan
     for envelope in project.automation.envelopes().iter().filter(|envelope| envelope.visible) {
         let track = match Target::from_address(&envelope.target) {
             Some(Target::Parameter { slot, .. }) => match project.effects.block(slot.0) {
-                Some((fx_chain::Chain::Track(track) | fx_chain::Chain::Input(track), ..)) => Some(track),
+                Some((effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track), ..)) => Some(track),
                 _ => None,
             },
             _ => automation::track_of(&envelope.target),

@@ -3,6 +3,17 @@
 //! `output_db`): rendered on a fixed input through a small capture, its
 //! output's bits hashed. The hash was taken before the ids changed (at
 //! `d5479c0e5`) and is kept as it came out.
+//!
+//! **Where it's bit for bit.** The hashes were taken on x86_64 Linux and
+//! are checked there. Elsewhere each render is compared with its golden
+//! reference (`tests/golden/`, `dsp_core::golden`: bit-exact, else every
+//! window and probe within 2.5e-4 of peak, the harness's `f32` tolerance):
+//! the blocks' coefficients come from libm (`sin`, `tan`, `powf`, `tanh`,
+//! `exp`), which on macOS differs from glibc in the last bit for some
+//! inputs, and a filter or a network carries that bit on, so the hashes
+//! never matched on a Mac (the parity walk, 2026-12-01). The references
+//! were recorded on macOS; on Linux the hash pins the old engine and the
+//! references are checked within tolerance of it too.
 
 use signal::{AssetRef, Block as BlockSpec, Chain as Preset, Layer};
 use signal_dsp::graph::{self, BuildOptions};
@@ -24,7 +35,8 @@ fn capture() -> Vec<u8> {
     .into_bytes()
 }
 
-fn render(block: BlockSpec) -> u64 {
+/// Both channels, the left then the right.
+fn render(block: BlockSpec) -> Vec<f32> {
     let preset = Preset {
         name: "nam".into(),
         inputs: 2,
@@ -62,8 +74,14 @@ fn render(block: BlockSpec) -> u64 {
         at = end;
     }
     controller.collect();
+    left.extend(right);
+    left
+}
+
+/// FNV-1a over the samples' bits.
+fn hash(samples: &[f32]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for sample in left.iter().chain(&right) {
+    for sample in samples {
         for byte in sample.to_bits().to_le_bytes() {
             hash ^= u64::from(byte);
             hash = hash.wrapping_mul(0x0100_0000_01b3);
@@ -71,6 +89,10 @@ fn render(block: BlockSpec) -> u64 {
     }
     hash
 }
+
+/// Whether this is where the old engine's hashes were taken.
+const HASHES_HOLD: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
+
 
 fn nam(input: (&str, f32), output: (&str, f32)) -> BlockSpec {
     BlockSpec::signal("amp", "nam")
@@ -81,14 +103,18 @@ fn nam(input: (&str, f32), output: (&str, f32)) -> BlockSpec {
 
 #[test]
 fn an_old_nam_blocks_trims_play_as_before() {
-    let old = render(nam(("input", 6.0), ("output", -4.5)));
+    let samples = render(nam(("input", 6.0), ("output", -4.5)));
+    let old = hash(&samples);
     if std::env::var_os("RECORD").is_some() {
         println!("nam: {old:#018x}");
         return;
     }
-    assert_eq!(old, 0x057a_27f3_f1b5_70e1, "the old ids play as they did");
+    dsp_core::assert_golden!(dsp_core::golden!(), "legacy_nam/old_ids", &samples);
+    if HASHES_HOLD {
+        assert_eq!(old, 0x057a_27f3_f1b5_70e1, "the old ids play as they did");
+    }
     // The contract's ids, the same values: the same sound.
-    assert_eq!(render(nam(("input_db", 6.0), ("output_db", -4.5))), old);
+    assert_eq!(hash(&render(nam(("input_db", 6.0), ("output_db", -4.5)))), old);
     // And the trims are heard: another value, another sound.
-    assert_ne!(render(nam(("input_db", 0.0), ("output_db", -4.5))), old);
+    assert_ne!(hash(&render(nam(("input_db", 0.0), ("output_db", -4.5)))), old);
 }

@@ -4,9 +4,19 @@
 //! for the largest setting. The rule: the sound of a setting doesn't
 //! change.
 //!
-//! - A fresh chain at a setting renders, bit for bit, what it rendered
-//!   before the change: each render's hash is in `golden/in_place.txt`,
-//!   recorded with the old code (`RECORD_IN_PLACE=1` writes it again).
+//! - A fresh chain at a setting renders what it rendered before the
+//!   change. Bit for bit on x86_64 Linux, where each render's hash in
+//!   `golden/in_place.txt` was recorded with the old code
+//!   (`RECORD_IN_PLACE=1` writes it again). Everywhere, within the golden
+//!   harness's tolerance (`dsp_core::golden`: 1e-6 of peak for `f64`) of
+//!   its reference (`golden/in_place__<engine>_<setting>.golden`): the
+//!   engines' coefficients come from libm (`powf`, `sin`, `exp`, `tanh`…),
+//!   which on macOS differs from glibc in the last bit for some inputs, and
+//!   a feedback network carries that bit into every later sample, so the
+//!   hashes never matched on a Mac (the parity walk, 2026-12-01). The
+//!   references were recorded on macOS; on Linux the hash pins the old
+//!   code and the references are within tolerance of it, so a Mac's render
+//!   within tolerance of them is within twice that of the old code.
 //! - A chain moved to a setting while it plays, then reset, renders what
 //!   a fresh chain at that setting renders: the network changed in place
 //!   is the network a fresh chain builds.
@@ -117,14 +127,24 @@ fn hash(samples: &[f64]) -> u64 {
 
 #[test]
 fn a_fresh_chain_at_each_setting_plays_what_it_played_before_the_change() {
+    let golden = dsp_core::golden!();
     let mut rendered = String::new();
+    let mut drifted = Vec::new();
     for (name, algorithm, variant, voice) in ENGINES {
         for (at, setting) in SETTINGS.into_iter().enumerate() {
             let mut chain = fresh(algorithm, variant, voice, setting);
             let out = render(&mut chain, 0, LEN);
             assert!(out.iter().all(|s| s.is_finite()), "{name} {at}: finite");
             writeln!(rendered, "{name} {at} {:016x}", hash(&out)).unwrap();
+            if let Err(mismatch) = golden.check(&format!("in_place/{name}_{at}"), &out) {
+                drifted.push(mismatch.to_string());
+            }
         }
+    }
+    assert!(drifted.is_empty(), "renders moved past the tolerance of their references:\n{}", drifted.join("\n"));
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        // The old code's hashes are x86_64 Linux's (see the module docs).
+        return;
     }
     if std::env::var_os("RECORD_IN_PLACE").is_some() {
         std::fs::write(FIXTURE, &rendered).expect("the fixture written");
