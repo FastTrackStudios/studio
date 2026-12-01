@@ -278,6 +278,8 @@ tempo-map.workspace = true
 divan.workspace = true
 # A setlist's songs named by id (tests/setlist.rs).
 song.workspace = true
+# The render-ahead feed and live set (tests/old_render_graph.rs).
+render-ahead-player.workspace = true
 # The drums preset (tests/editing.rs).
 edit-classes-dsp.workspace = true
 

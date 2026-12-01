@@ -1,0 +1,243 @@
+//! The render ahead's thread (old Studio's `ahead.rs` `Worker` at
+//! `6985ad98f`): renders the tracks ahead into chunks up to its aim ahead
+//! of the playhead, small chunks near the playhead and bigger once there is
+//! slack, hands them to the [`Player`](crate::Player), takes back the ones
+//! it gave back, follows each new run the player starts, and on an edit to
+//! what it renders ([`Ahead::print`] moved) starts a new edition a guard
+//! past the playhead and renders from there again. What renders is the
+//! engine's ([`Ahead`]); everything else is here.
+
+use std::{
+    sync::{Arc, atomic::Ordering},
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+use crate::{Aim, Chunk, Control, Counters, Course, Feed, POOL, Place, Rings, Wrap, chunk_size};
+
+/// What renders the tracks ahead: the engine's part of the render ahead.
+pub trait Ahead: Send {
+    /// The tracks ahead over `frames` frames from timeline sample `at`, into
+    /// `feed` (it resets it: the master, the live tracks' lanes, the
+    /// meters).
+    fn render(&mut self, at: f64, frames: usize, feed: &mut Feed);
+    /// A print of what it renders: an edit to the tracks ahead (a fader, a
+    /// parameter, an item) changes it.
+    fn print(&mut self) -> u64;
+    /// The loop the transport wraps at now, if it loops.
+    fn wrap(&self) -> Option<Wrap>;
+}
+
+/// How the render ahead runs (old `AheadPrefs`), in frames.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Prefs {
+    /// How far ahead of the playhead to render at most.
+    pub depth: usize,
+    /// The least it aims at while it keeps up with time to spare.
+    pub floor: usize,
+    /// The biggest chunk it renders at once.
+    pub chunk: usize,
+    /// How far past the playhead an edit is heard from, beyond the block.
+    pub guard: usize,
+    /// How far ahead to render while edits come in.
+    pub edit_depth: usize,
+    /// How long after the last edit it goes back to its full depth.
+    pub quiet: Duration,
+}
+
+impl Prefs {
+    /// Old Studio's defaults at `rate`: 200 ms deep (REAPER's), 60 ms
+    /// floor, chunks of 1,024, a guard of 3 ms, 25 ms deep while editing,
+    /// back after 300 ms quiet.
+    #[must_use]
+    pub fn at(rate: u32) -> Prefs {
+        let ms = |ms: u32| (u64::from(ms) * u64::from(rate) / 1_000) as usize;
+        Prefs {
+            depth: ms(200),
+            floor: ms(60),
+            chunk: 1_024,
+            guard: ms(3),
+            edit_depth: ms(25),
+            quiet: Duration::from_millis(300),
+        }
+    }
+}
+
+/// How long it rests when far enough ahead, or paused.
+const REST: Duration = Duration::from_millis(1);
+
+/// How often the aim is looked at.
+const AIM_WINDOW: Duration = Duration::from_secs(1);
+
+/// The render ahead's thread: stopped and joined when dropped.
+pub struct AheadThread {
+    control: Arc<Control>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl AheadThread {
+    /// Start rendering with `ahead` at `rate`, handing chunks through
+    /// `rings`, told what to do by `control`, counting in `counters`. On the
+    /// control side. `priority` runs first on the thread (the engine makes
+    /// it real-time there).
+    #[must_use]
+    pub fn start(
+        ahead: Box<dyn Ahead>,
+        rings: Rings,
+        control: Arc<Control>,
+        counters: Arc<Counters>,
+        prefs: Prefs,
+        rate: u32,
+        priority: Box<dyn FnOnce() + Send>,
+    ) -> AheadThread {
+        let worker = Worker {
+            control: Arc::clone(&control),
+            ahead,
+            rings,
+            counters,
+            prefs,
+            rate,
+        };
+        let thread = std::thread::Builder::new()
+            .name("render ahead".into())
+            .spawn(move || {
+                priority();
+                worker.run();
+            })
+            .expect("the render ahead's thread starts");
+        AheadThread { control, thread: Some(thread) }
+    }
+}
+
+impl Drop for AheadThread {
+    fn drop(&mut self) {
+        self.control.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
+            let _ = thread.join();
+        }
+    }
+}
+
+struct Worker {
+    control: Arc<Control>,
+    ahead: Box<dyn Ahead>,
+    rings: Rings,
+    counters: Arc<Counters>,
+    prefs: Prefs,
+    rate: u32,
+}
+
+impl Worker {
+    fn run(mut self) {
+        let mut spare: Vec<Box<Chunk>> = Vec::new();
+        let mut made = 0usize;
+        let mut generation = u64::MAX;
+        let mut place = Place::new(Course { at: 0.0, block: 1, into_block: 0 });
+        let mut edition = self.control.edition.load(Ordering::Relaxed);
+        let mut print: Option<u64> = None;
+        let mut edited: Option<Instant> = None;
+        let mut aim = Aim::new(self.prefs.floor, self.prefs.depth);
+        let mut filled = false;
+        let (mut window, mut window_frames, mut window_ns) = (Instant::now(), 0u64, 0u64);
+        loop {
+            if self.control.stop.load(Ordering::Acquire) {
+                return;
+            }
+            while let Ok(chunk) = self.rings.spent.pop() {
+                spare.push(chunk);
+            }
+            if self.control.paused.load(Ordering::SeqCst) {
+                self.counters.fill_frames.store(0, Ordering::Relaxed);
+                std::thread::park_timeout(REST);
+                continue;
+            }
+            let now = self.control.generation.load(Ordering::Acquire);
+            if now != generation {
+                // A new run, from where the player says.
+                generation = now;
+                place = Place::new(Course {
+                    at: f64::from_bits(self.control.restart_at.load(Ordering::Relaxed)),
+                    block: self.control.block.load(Ordering::Relaxed).max(1),
+                    into_block: self.control.into_block.load(Ordering::Relaxed),
+                });
+                place.produced = self.control.restart_frame.load(Ordering::Relaxed);
+                aim.forget();
+                filled = false;
+                edition = self.control.edition.load(Ordering::Relaxed);
+                print = Some(self.ahead.print());
+            }
+            let wrap = self.ahead.wrap();
+            let played = self.control.played.load(Ordering::Relaxed);
+            place.catch_up(played, wrap);
+
+            // An edit to what is rendered ahead: what was rendered past the
+            // guard is stale, a new edition from there.
+            let fresh = self.ahead.print();
+            if print.is_some_and(|was| was != fresh) {
+                edited = Some(Instant::now());
+                let cut = played + (place.course.block + self.prefs.guard) as u64;
+                if cut < place.produced {
+                    edition += 1;
+                    self.control.cut(edition, cut);
+                    place.rewind(cut, wrap);
+                    self.counters.rewinds.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            print = Some(fresh);
+
+            if window.elapsed() >= AIM_WINDOW {
+                let frames = self.counters.frames.load(Ordering::Relaxed);
+                let ns = self.counters.render_ns.load(Ordering::Relaxed);
+                let audio_ns = (frames - window_frames.min(frames)) as f64 * 1e9 / f64::from(self.rate.max(1));
+                let load = if audio_ns > 0.0 { (ns - window_ns.min(ns)) as f64 / audio_ns } else { 0.0 };
+                aim.settle(load);
+                (window, window_frames, window_ns) = (Instant::now(), frames, ns);
+            }
+            let editing = edited.is_some_and(|at| at.elapsed() < self.prefs.quiet);
+            let depth = if editing { self.prefs.edit_depth.min(aim.target) } else { aim.target };
+            self.counters.depth_frames.store(depth as u64, Ordering::Relaxed);
+            let ahead_by = place.produced.saturating_sub(played) as usize;
+            filled |= ahead_by >= depth / 2;
+            if filled && !editing {
+                aim.saw(ahead_by);
+            }
+            self.counters.fill_frames.store(ahead_by as u64, Ordering::Relaxed);
+            if ahead_by >= depth || self.rings.filled.is_full() {
+                std::thread::park_timeout(REST);
+                continue;
+            }
+            let Some(mut chunk) = spare.pop().or_else(|| {
+                (made < POOL).then(|| {
+                    made += 1;
+                    Box::<Chunk>::default()
+                })
+            }) else {
+                std::thread::park_timeout(REST);
+                continue;
+            };
+            // Small chunks while little is ready (the frames nearest the
+            // playhead first), big ones once there is slack.
+            let want = chunk_size(ahead_by, place.course.block, self.prefs.chunk, depth);
+            let (frames, next) = place.course.next(want, wrap);
+            let started = Instant::now();
+            self.ahead.render(place.course.at, frames, &mut chunk.feed);
+            self.counters.render_ns.fetch_add(u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
+            self.counters.frames.fetch_add(frames as u64, Ordering::Relaxed);
+            if self.control.generation.load(Ordering::Acquire) != generation {
+                spare.push(chunk);
+                continue;
+            }
+            chunk.generation = generation;
+            chunk.edition = edition;
+            chunk.first = place.produced;
+            chunk.start = place.course.at;
+            chunk.frames = frames;
+            if let Err(rtrb::PushError::Full(chunk)) = self.rings.filled.push(chunk) {
+                spare.push(chunk);
+                continue;
+            }
+            place.advance(frames, next);
+        }
+    }
+}

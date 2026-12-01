@@ -16432,6 +16432,7 @@ dependencies = [
  "recorder",
  "recording",
  "render",
+ "render-ahead-player",
  "render-conformance",
  "render-engine",
  "reverb",
