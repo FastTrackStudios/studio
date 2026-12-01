@@ -1,0 +1,12 @@
+[package]
+name = "editing-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The editing engine: runs a computed edit or a read against a song and its audio, with the editing libraries, and answers ordinary actions"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]

@@ -29,7 +29,7 @@
   12 color-palette
   21 comp
    3 comp-engine
-  54 comping
+  56 comping
    0 comping-dsp
    4 components
    4 control-surface
@@ -55,7 +55,10 @@
    0 dynamics-view
    2 edit-classes-dsp
    0 edit-plan-dsp
-  25 editing
+  27 editing
+   1 editing-conformance
+   0 editing-engine
+   0 editing-fake
   10 effect-chains
    3 effect-slot
   12 effect-stack
@@ -82,7 +85,7 @@
    4 history
    0 hits-dsp
    1 interchange
-  52 item
+  54 item
    6 jobs
    1 jobs-conformance
    0 jobs-fake
@@ -171,7 +174,7 @@
    5 plugin-processors
    4 preset-browser
    1 pro-tools
-  95 processor
+  97 processor
   26 processor-conformance
   17 project
    3 project-conformance
@@ -242,18 +245,18 @@
    3 system-clock
    6 telemetry
    0 tempo-detect
-  56 tempo-map
+  58 tempo-map
   14 theme
- 106 time
+ 108 time
    2 time-conformance
-  53 timebase
+  55 timebase
    0 timecode
    9 timeline
    1 timeline-editing
    0 timeline-state
    1 timeline-view
    2 timeline-view-model
-  64 track
+  66 track
    2 track-conformance
    3 track-fader
    0 track-template

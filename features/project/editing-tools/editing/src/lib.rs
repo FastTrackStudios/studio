@@ -42,6 +42,7 @@ pub mod preset;
 pub mod render;
 pub mod request;
 pub mod scope;
+pub mod service;
 pub mod settings;
 
 #[cfg(test)]
@@ -61,8 +62,9 @@ use track::TrackId;
 pub use events::{ClassLabel, Event, EventId, EventMark, Flag, Heard, Origin, Ride, RideKind, TakeKey};
 pub use placement::{Cut, Fill, Filled, Piece, Stretched, Take, TakeSwitch};
 pub use preset::{ClassSpec, Preset};
-pub use request::{EditOutcome, EditQuery, EditRequest, GeneratedNote, LevelChange, RequestError};
+pub use request::{ChangeList, EditOutcome, EditQuery, EditRequest, GeneratedNote, LevelChange, ListedEvent, Report, RequestError};
 pub use scope::{Scope, ScopeError, Span};
+pub use service::{EditAnswer, Editor, Section, Song};
 pub use settings::{DetectPatch, DetectSettings, Fills, Patch, PlanStep, Settings, Target, Trust, Where};
 
 /// The `daw.edit` wire's version: a provider declares it, a host asks for
@@ -997,3 +999,6 @@ fn set_flag(flags: &mut BTreeSet<Flag>, flag: Flag, to: Option<bool>) {
 pub fn action_schema() -> schemars::Schema {
     schemars::schema_for!(EditingAction)
 }
+
+#[cfg(test)]
+mod service_tests;

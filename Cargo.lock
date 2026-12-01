@@ -4458,13 +4458,37 @@ dependencies = [
 name = "editing"
 version = "0.1.0"
 dependencies = [
+ "architect",
  "comping",
  "item",
  "schemars",
  "serde",
  "serde_json",
+ "tempo-map",
  "thiserror 2.0.21",
+ "time 0.1.0",
  "track",
+]
+
+[[package]]
+name = "editing-conformance"
+version = "0.1.0"
+dependencies = [
+ "editing",
+ "item",
+ "track",
+]
+
+[[package]]
+name = "editing-engine"
+version = "0.1.0"
+
+[[package]]
+name = "editing-fake"
+version = "0.1.0"
+dependencies = [
+ "editing",
+ "editing-conformance",
 ]
 
 [[package]]

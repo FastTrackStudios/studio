@@ -1,0 +1,16 @@
+[package]
+name = "editing-fake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "An editor for tests: refuses what the document refuses, reads what it holds, and works out the edits that hear no audio"
+
+[package.metadata.style]
+kind = "fake"
+
+[dependencies]
+editing.workspace = true
+
+[dev-dependencies]
+editing-conformance.workspace = true

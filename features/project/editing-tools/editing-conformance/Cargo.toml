@@ -1,0 +1,16 @@
+[package]
+name = "editing-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The editing contract's promises, as tests every Editor runs"
+
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+editing.workspace = true
+# The conformance song's tracks and items.
+item.workspace = true
+track.workspace = true

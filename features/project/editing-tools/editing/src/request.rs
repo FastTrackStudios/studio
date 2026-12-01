@@ -64,6 +64,27 @@ pub struct EditOutcome {
     pub levels: Vec<LevelChange>,
     /// A restore point the host sets on the song first (the old `mark`).
     pub mark: Option<String>,
+    /// What the edit says about itself: nothing to apply.
+    #[serde(default)]
+    pub report: Report,
+}
+
+/// What an edit says about itself (the old answers' counts and timings).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct Report {
+    /// Events the edit looked at.
+    pub events: u32,
+    /// Events it moved.
+    pub moved: u32,
+    /// The pieces each track was cut into over the edited stretch.
+    pub pieces: u32,
+    /// The slowest and fastest any new slice plays (1: as recorded).
+    pub rates: Option<(f64, f64)>,
+    /// How long each stage took, milliseconds, in order.
+    pub took_ms: Vec<(String, f64)>,
+    /// Anything a person should know (an event left where it was, why).
+    pub notes: Vec<String>,
 }
 
 impl EditOutcome {
@@ -513,6 +534,19 @@ pub enum RequestError {
     NoNote { class: ClassLabel },
     #[error("a bench repeats at least once")]
     NoRepeat,
+    #[error("there's no section called {name}")]
+    NoSuchSection { name: String },
+    #[error("{why}")]
+    Scope { why: String },
+    #[error("track {} has nothing to hear there", track.0)]
+    NothingToHear { track: TrackId },
+    #[error("the audio couldn't be read: {why}")]
+    Media { why: String },
+    #[error("stopped part way: nothing was changed")]
+    Cancelled,
+    /// What this editor can't work out yet, and what it waits on.
+    #[error("not yet: {why}")]
+    NotYet { why: String },
 }
 
 /// The change list formats a list may have: this one and the old one.
