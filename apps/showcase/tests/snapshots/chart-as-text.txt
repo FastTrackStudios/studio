@@ -1,0 +1,190 @@
+            div [data-chart-editor=text] @0,0 760x978
+              div [data-chart-mode=text] @0,0 760x978
+                      span [] @2,8 52x16 "Source"
+                      button [] @715,4 42x24 "Vim"
+                        div [data-editor-id=editor-0] @17,57 725x480
+                          div [data-tile-id=1 data-tile-pos=0] @77,57 665x22
+                            span [data-tile-id=2 data-tile-pos=0] @77,57 0x0
+                              img [data-tile-len=0 data-tile-id=3 data-tile-pos=0] @77,60 0x14
+                              span [data-tile-id=4 data-tile-pos=0] @77,57 0x0
+                              img [data-tile-len=0 data-tile-id=5 data-tile-pos=0] @77,60 0x14
+                              span [data-tile-id=6 data-tile-pos=0] @77,57 0x0 "Morning Lantern"
+                              span [data-tile-id=7 data-tile-pos=15] @77,57 0x0 "-"
+                            span [data-tile-id=8 data-tile-pos=18] @77,57 0x0
+                              span [data-tile-id=9 data-tile-pos=18] @77,57 0x0 "Studio"
+                          div [data-tile-id=10 data-tile-pos=25] @77,79 665x23
+                            span [data-tile-id=11 data-tile-pos=25] @77,79 0x0
+                              span [data-tile-id=12 data-tile-pos=25] @77,79 0x0 "120bpm 4/4 #G"
+                          div [data-tile-id=13 data-tile-pos=39] @77,102 665x22
+                          div [data-tile-id=14 data-tile-pos=40] @77,124 665x23
+                            span [data-tile-id=15 data-tile-pos=40] @77,124 0x0
+                              span [data-tile-id=16 data-tile-pos=40] @77,124 0x0 "Count"
+                            span [data-tile-id=17 data-tile-pos=45] @77,124 0x0
+                            span [data-tile-id=18 data-tile-pos=46] @77,124 0x0
+                              span [data-tile-id=19 data-tile-pos=46] @77,124 0x0 "1"
+                            img [data-tile-len=0 data-tile-id=20 data-tile-pos=47] @125,127 0x14
+                            span [data-tile-id=21 data-tile-pos=47] @77,124 0x0
+                              span [] @128,128 52x17 "Count-In"
+                            img [data-tile-len=0 data-tile-id=22 data-tile-pos=47] @182,127 0x14
+                          div [data-tile-id=23 data-tile-pos=48] @77,147 665x22
+                          div [data-tile-id=24 data-tile-pos=49] @77,169 665x22
+                            span [data-tile-id=25 data-tile-pos=49] @77,169 0x0
+                              span [data-tile-id=26 data-tile-pos=49] @77,169 0x0 "IN"
+                            span [data-tile-id=27 data-tile-pos=51] @77,169 0x0
+                            span [data-tile-id=28 data-tile-pos=52] @77,169 0x0
+                              span [data-tile-id=29 data-tile-pos=52] @77,169 0x0 "4"
+                            img [data-tile-len=0 data-tile-id=30 data-tile-pos=53] @102,172 0x14
+                            span [data-tile-id=31 data-tile-pos=53] @77,169 0x0
+                              span [] @106,173 31x17 "Intro"
+                            img [data-tile-len=0 data-tile-id=32 data-tile-pos=53] @139,172 0x14
+                          div [data-tile-id=33 data-tile-pos=54] @77,191 665x23
+                            span [data-tile-id=34 data-tile-pos=54] @77,191 0x0
+                              span [data-tile-id=35 data-tile-pos=54] @77,191 0x0 "G"
+                          div [data-tile-id=36 data-tile-pos=56] @77,214 665x22
+                            span [data-tile-id=37 data-tile-pos=56] @77,214 0x0
+                              span [data-tile-id=38 data-tile-pos=56] @77,214 0x0 "D"
+                            span [data-tile-id=39 data-tile-pos=57] @77,214 0x0
+                              span [data-tile-id=40 data-tile-pos=57] @77,214 0x0 "/"
+                            span [data-tile-id=41 data-tile-pos=58] @77,214 0x0
+                              span [data-tile-id=42 data-tile-pos=58] @77,214 0x0 "F"
+                              span [data-tile-id=43 data-tile-pos=59] @77,214 0x0 "#"
+                          div [data-tile-id=44 data-tile-pos=61] @77,236 665x23
+                            span [data-tile-id=45 data-tile-pos=61] @77,236 0x0
+                              span [data-tile-id=46 data-tile-pos=61] @77,236 0x0 "E"
+                            span [data-tile-id=47 data-tile-pos=62] @77,236 0x0
+                              span [data-tile-id=48 data-tile-pos=62] @77,236 0x0 "m"
+                            span [data-tile-id=49 data-tile-pos=63] @77,236 0x0
+                              span [data-tile-id=50 data-tile-pos=63] @77,236 0x0 "7"
+                          div [data-tile-id=51 data-tile-pos=65] @77,259 665x22
+                            span [data-tile-id=52 data-tile-pos=65] @77,259 0x0
+                              span [data-tile-id=53 data-tile-pos=65] @77,259 0x0 "C"
+                            span [data-tile-id=54 data-tile-pos=66] @77,259 0x0
+                              span [data-tile-id=55 data-tile-pos=66] @77,259 0x0 "maj"
+                            span [data-tile-id=56 data-tile-pos=69] @77,259 0x0
+                              span [data-tile-id=57 data-tile-pos=69] @77,259 0x0 "7"
+                          div [data-tile-id=58 data-tile-pos=71] @77,281 665x22
+                          div [data-tile-id=59 data-tile-pos=72] @77,303 665x23
+                            span [data-tile-id=60 data-tile-pos=72] @77,303 0x0
+                              span [data-tile-id=61 data-tile-pos=72] @77,303 0x0 "VS"
+                            span [data-tile-id=62 data-tile-pos=74] @77,303 0x0
+                            span [data-tile-id=63 data-tile-pos=75] @77,303 0x0
+                              span [data-tile-id=64 data-tile-pos=75] @77,303 0x0 "8"
+                            img [data-tile-len=0 data-tile-id=65 data-tile-pos=76] @107,306 0x14
+                            span [data-tile-id=66 data-tile-pos=76] @77,303 0x0
+                              span [] @110,307 38x17 "Verse"
+                            img [data-tile-len=0 data-tile-id=67 data-tile-pos=76] @150,306 0x14
+                          div [data-tile-id=68 data-tile-pos=77] @77,326 665x22
+                            span [data-tile-id=69 data-tile-pos=77] @77,326 0x0
+                              span [data-tile-id=70 data-tile-pos=77] @77,326 0x0 "G"
+                            span [data-tile-id=71 data-tile-pos=78] @77,326 0x0
+                            span [data-tile-id=72 data-tile-pos=79] @77,326 0x0
+                              span [data-tile-id=73 data-tile-pos=79] @77,326 0x0 "//"
+                            span [data-tile-id=74 data-tile-pos=81] @77,326 0x0
+                            span [data-tile-id=75 data-tile-pos=82] @77,326 0x0
+                              span [data-tile-id=76 data-tile-pos=82] @77,326 0x0 "D"
+                            span [data-tile-id=77 data-tile-pos=83] @77,326 0x0
+                              span [data-tile-id=78 data-tile-pos=83] @77,326 0x0 "/"
+                            span [data-tile-id=79 data-tile-pos=84] @77,326 0x0
+                              span [data-tile-id=80 data-tile-pos=84] @77,326 0x0 "F"
+                              span [data-tile-id=81 data-tile-pos=85] @77,326 0x0 "#"
+                            span [data-tile-id=82 data-tile-pos=86] @77,326 0x0
+                            span [data-tile-id=83 data-tile-pos=87] @77,326 0x0
+                              span [data-tile-id=84 data-tile-pos=87] @77,326 0x0 "//"
+                          div [data-tile-id=85 data-tile-pos=90] @77,348 665x23
+                            span [data-tile-id=86 data-tile-pos=90] @77,348 0x0
+                              span [data-tile-id=87 data-tile-pos=90] @77,348 0x0 "E"
+                            span [data-tile-id=88 data-tile-pos=91] @77,348 0x0
+                              span [data-tile-id=89 data-tile-pos=91] @77,348 0x0 "m"
+                            span [data-tile-id=90 data-tile-pos=92] @77,348 0x0
+                              span [data-tile-id=91 data-tile-pos=92] @77,348 0x0 "7"
+                          div [data-tile-id=92 data-tile-pos=94] @77,371 665x22
+                            span [data-tile-id=93 data-tile-pos=94] @77,371 0x0
+                              span [data-tile-id=94 data-tile-pos=94] @77,371 0x0 "C"
+                            span [data-tile-id=95 data-tile-pos=95] @77,371 0x0 "// 'D //"
+                          div [data-tile-id=96 data-tile-pos=105] @77,393 665x22
+                            span [data-tile-id=97 data-tile-pos=105] @77,393 0x0
+                              span [data-tile-id=98 data-tile-pos=105] @77,393 0x0 "G"
+                          div [data-tile-id=99 data-tile-pos=107] @77,415 665x23
+                            span [data-tile-id=100 data-tile-pos=107] @77,415 0x0
+                              span [data-tile-id=101 data-tile-pos=107] @77,415 0x0 "G"
+                            span [data-tile-id=102 data-tile-pos=108] @77,415 0x0
+                            span [data-tile-id=103 data-tile-pos=109] @77,415 0x0
+                              span [data-tile-id=104 data-tile-pos=109] @77,415 0x0 "//"
+                            span [data-tile-id=105 data-tile-pos=111] @77,415 0x0
+                            span [data-tile-id=106 data-tile-pos=112] @77,415 0x0
+                              span [data-tile-id=107 data-tile-pos=112] @77,415 0x0 "D"
+                            span [data-tile-id=108 data-tile-pos=113] @77,415 0x0
+                              span [data-tile-id=109 data-tile-pos=113] @77,415 0x0 "/"
+                            span [data-tile-id=110 data-tile-pos=114] @77,415 0x0
+                              span [data-tile-id=111 data-tile-pos=114] @77,415 0x0 "F"
+                              span [data-tile-id=112 data-tile-pos=115] @77,415 0x0 "#"
+                            span [data-tile-id=113 data-tile-pos=116] @77,415 0x0
+                            span [data-tile-id=114 data-tile-pos=117] @77,415 0x0
+                              span [data-tile-id=115 data-tile-pos=117] @77,415 0x0 "//"
+                          div [data-tile-id=116 data-tile-pos=120] @77,438 665x22
+                            span [data-tile-id=117 data-tile-pos=120] @77,438 0x0
+                              span [data-tile-id=118 data-tile-pos=120] @77,438 0x0 "E"
+                            span [data-tile-id=119 data-tile-pos=121] @77,438 0x0
+                              span [data-tile-id=120 data-tile-pos=121] @77,438 0x0 "m"
+                            span [data-tile-id=121 data-tile-pos=122] @77,438 0x0
+                              span [data-tile-id=122 data-tile-pos=122] @77,438 0x0 "7"
+                          div [data-tile-id=123 data-tile-pos=124] @77,460 665x23
+                            span [data-tile-id=124 data-tile-pos=124] @77,460 0x0
+                              span [data-tile-id=125 data-tile-pos=124] @77,460 0x0 "A"
+                            span [data-tile-id=126 data-tile-pos=125] @77,460 0x0
+                              span [data-tile-id=127 data-tile-pos=125] @77,460 0x0 "m"
+                            span [data-tile-id=128 data-tile-pos=126] @77,460 0x0
+                              span [data-tile-id=129 data-tile-pos=126] @77,460 0x0 "7"
+                            span [data-tile-id=130 data-tile-pos=127] @77,460 0x0
+                            span [data-tile-id=131 data-tile-pos=128] @77,460 0x0
+                              span [data-tile-id=132 data-tile-pos=128] @77,460 0x0 "//"
+                            span [data-tile-id=133 data-tile-pos=130] @77,460 0x0
+                            span [data-tile-id=134 data-tile-pos=131] @77,460 0x0
+                              span [data-tile-id=135 data-tile-pos=131] @77,460 0x0 "D"
+                            span [data-tile-id=136 data-tile-pos=132] @77,460 0x0
+                            span [data-tile-id=137 data-tile-pos=133] @77,460 0x0
+                              span [data-tile-id=138 data-tile-pos=133] @77,460 0x0 "//"
+                          div [data-tile-id=139 data-tile-pos=136] @77,483 665x22
+                            span [data-tile-id=140 data-tile-pos=136] @77,483 0x0
+                              span [data-tile-id=141 data-tile-pos=136] @77,483 0x0 "G"
+                          div [data-tile-id=142 data-tile-pos=138] @77,505 665x22
+                            span [data-tile-id=143 data-tile-pos=138] @77,505 0x0
+                              span [data-tile-id=144 data-tile-pos=138] @77,505 0x0 "["
+                            span [data-tile-id=145 data-tile-pos=139] @77,505 0x0
+                              span [data-tile-id=146 data-tile-pos=139] @77,505 0x0 "lyrics lrc"
+                            span [data-tile-id=147 data-tile-pos=149] @77,505 0x0
+                              span [data-tile-id=148 data-tile-pos=149] @77,505 0x0 "]"
+                          div [data-tile-id=149 data-tile-pos=151] @77,527 665x23
+                            span [data-tile-id=150 data-tile-pos=151] @77,527 0x0
+                              span [data-tile-id=151 data-tile-pos=151] @77,527 0x0 "@"
+                            span [data-tile-id=152 data-tile-pos=152] @77,527 0x0
+                              span [data-tile-id=153 data-tile-pos=152] @77,527 0x0 "1"
+                            span [data-tile-id=154 data-tile-pos=153] @77,527 0x0 "Light the lan"
+                            span [data-tile-id=155 data-tile-pos=167] @77,527 0x0
+                              span [data-tile-id=156 data-tile-pos=167] @77,527 0x0 "-"
+                            span [data-tile-id=157 data-tile-pos=168] @77,527 0x0
+                            span [data-tile-id=158 data-tile-pos=169] @77,527 0x0
+                              span [data-tile-id=159 data-tile-pos=169] @77,527 0x0 "@"
+                            span [data-tile-id=160 data-tile-pos=170] @77,527 0x0
+                              span [data-tile-id=161 data-tile-pos=170] @77,527 0x0 "2"
+                            span [data-tile-id=162 data-tile-pos=171] @77,527 0x0 "tern"
+                            span [data-tile-id=163 data-tile-pos=177] @77,527 0x0
+                              span [data-tile-id=164 data-tile-pos=177] @77,527 0x0 "@"
+                            span [data-tile-id=165 data-tile-pos=178] @77,527 0x0
+                              span [data-tile-id=166 data-tile-pos=178] @77,527 0x0 "3"
+                            span [data-tile-id=167 data-tile-pos=179] @77,527 0x0
+                            span [data-tile-id=168 data-tile-pos=180] @77,527 0x0
+                              span [data-tile-id=169 data-tile-pos=180] @77,527 0x0 "i"
+                            span [data-tile-id=170 data-tile-pos=181] @77,527 0x0 "n the morn"
+                            span [data-tile-id=171 data-tile-pos=191] @77,527 0x0
+                              span [data-tile-id=172 data-tile-pos=191] @77,527 0x0 "-"
+                            span [data-tile-id=173 data-tile-pos=192] @77,527 0x0
+                            span [data-tile-id=174 data-tile-pos=193] @77,527 0x0
+                              span [data-tile-id=175 data-tile-pos=193] @77,527 0x0 "@"
+                            span [data-tile-id=176 data-tile-pos=194] @77,527 0x0
+                              span [data-tile-id=177 data-tile-pos=194] @77,527 0x0 "4"
+                            span [data-tile-id=178 data-tile-pos=195] @77,527 0x0
+                            span [data-tile-id=179 data-tile-pos=196] @77,527 0x0
+                              span [data-tile-id=180 data-tile-pos=196] @77,527 0x0 "i"
+                            span [data-tile-id=181 data-tile-pos=197] @77,527 0x0 "ng"
+          div [] @0,979 760x21 "chart text · measuring…"

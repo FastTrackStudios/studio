@@ -14,6 +14,8 @@ kind = "ui"
 chart.workspace = true
 chart-view.workspace = true
 chart-editing.workspace = true
+# The chart editor's other modes: the engraved page, the text, all three.
+chart-editor-view.workspace = true
 # The cue editor panel.
 lighting-item-view.workspace = true
 lighting-item.workspace = true
@@ -56,10 +58,12 @@ midi-item.workspace = true
 # the bench builds dioxus-native without the app's extra features.
 dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1", default-features = false, features = ["prelude", "system-fonts", "svg", "vello"], optional = true }
 futures-timer = { workspace = true, optional = true }
+# The chart's text mode in the window: the Keyflow editor's Blitz side.
+chord-chart-view = { workspace = true, features = ["native"], optional = true }
 
 # Blitz's fonts load fontconfig at run time (see the root manifest).
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { workspace = true, optional = true }
 
 [features]
-window = ["dep:dioxus-native", "dep:futures-timer", "dep:fontique"]
+window = ["dep:dioxus-native", "dep:futures-timer", "dep:fontique", "dep:chord-chart-view"]

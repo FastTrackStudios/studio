@@ -39,11 +39,29 @@ pub enum View {
     Signal,
     MidiEditor,
     Chart,
+    /// The chart editor in one of its other modes: the engraved page, the
+    /// `.kf` text, or all three side by side (`chart-editor-view`).
+    ChartEngraved,
+    ChartText,
+    ChartAll,
     CueEditor,
 }
 
 impl View {
-    pub const ALL: [View; 9] = [View::Arrangement, View::Mixer, View::Progress, View::Transport, View::Video, View::Signal, View::MidiEditor, View::Chart, View::CueEditor];
+    pub const ALL: [View; 12] = [
+        View::Arrangement,
+        View::Mixer,
+        View::Progress,
+        View::Transport,
+        View::Video,
+        View::Signal,
+        View::MidiEditor,
+        View::Chart,
+        View::ChartEngraved,
+        View::ChartText,
+        View::ChartAll,
+        View::CueEditor,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -55,6 +73,9 @@ impl View {
             View::Signal => "signal",
             View::MidiEditor => "midi editor",
             View::Chart => "chart",
+            View::ChartEngraved => "chart engraved",
+            View::ChartText => "chart text",
+            View::ChartAll => "chart all",
             View::CueEditor => "cue editor",
         }
     }
@@ -65,6 +86,9 @@ impl View {
         let name = name.trim();
         if matches!(name, "midi" | "midi-editor") {
             return Some(View::MidiEditor);
+        }
+        if let Some(mode) = name.strip_prefix("chart-") {
+            return View::parse(&format!("chart {mode}"));
         }
         View::ALL.into_iter().find(|view| view.name() == name)
     }
@@ -564,6 +588,9 @@ pub fn Shell() -> Element {
                     View::Signal => rsx! { SignalPanelHere {} },
                     View::MidiEditor => rsx! { MidiEditorPanel {} },
                     View::Chart => rsx! { ChartPanel {} },
+                    View::ChartEngraved => rsx! { ChartEditorPanel { mode: chart_editor_view::Mode::Engraved } },
+                    View::ChartText => rsx! { ChartEditorPanel { mode: chart_editor_view::Mode::Text } },
+                    View::ChartAll => rsx! { ChartEditorPanel { mode: chart_editor_view::Mode::All } },
                     View::CueEditor => rsx! { CueEditorPanel {} },
                 }
             }
@@ -647,6 +674,45 @@ fn ChartPanel() -> Element {
     rsx! {
         chart_view::ChartView {
             page: page(),
+            playhead,
+            width,
+            height,
+            look,
+            execute,
+            onseek: move |seconds: f64| {
+                let _ = seeking.run(TransportAction::Seek { seconds }.into());
+            },
+        }
+    }
+}
+
+/// The chart editor in `mode`: the song's chart item made by the engraved
+/// page, the text, or all three ways side by side. Every edit is a chart
+/// action, as the chart panel's are.
+#[component]
+fn ChartEditorPanel(mode: chart_editor_view::Mode) -> Element {
+    let bench: Bench = use_context();
+    Renders::count(&bench.renders.view);
+    let reading = bench.clone();
+    // Read again only when the song changes, not each frame it plays.
+    let read = use_memo(move || chart_editor_view::read(&reading.project.read()));
+    let mut changes = use_signal(|| 0_u64);
+    use_effect(move || {
+        read.read();
+        *changes.write() += 1;
+    });
+    let playhead = f64::from((bench.playhead)());
+    let window: Option<(u32, u32)> = try_use_context();
+    let (width, height) = window.map_or((1280.0, 760.0), |(w, h)| (w as f32, h as f32 - 22.0));
+    let look = chart_look(&::theme::current::use_look());
+    let running = bench.clone();
+    let execute = use_callback(move |action: chart::ChartAction| running.run_chart(action));
+    let seeking = bench.clone();
+    rsx! {
+        chart_editor_view::ChartEditor {
+            mode,
+            reading: read(),
+            revision: *changes.peek(),
             playhead,
             width,
             height,
