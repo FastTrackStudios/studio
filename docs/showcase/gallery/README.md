@@ -50,6 +50,38 @@ Every shot is made by `just gallery` (the shots are `apps/showcase/gallery.styx`
 |---|---|---|---|---|
 | ![MIDI editor (studio)](studio/midi-editor.png) | ![MIDI editor (ableton)](ableton/midi-editor.png) | ![MIDI editor (ableton-light)](ableton-light/midi-editor.png) | ![MIDI editor (pro-tools)](pro-tools/midi-editor.png) | ![MIDI editor (pro-tools-classic)](pro-tools-classic/midi-editor.png) |
 
+## Chart
+
+### Chart
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![Chart (studio)](studio/chart.png) | ![Chart (ableton)](ableton/chart.png) | ![Chart (ableton-light)](ableton-light/chart.png) | ![Chart (pro-tools)](pro-tools/chart.png) | ![Chart (pro-tools-classic)](pro-tools-classic/chart.png) |
+
+### Chart with lyrics
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![Chart with lyrics (studio)](studio/chart-with-lyrics.png) | ![Chart with lyrics (ableton)](ableton/chart-with-lyrics.png) | ![Chart with lyrics (ableton-light)](ableton-light/chart-with-lyrics.png) | ![Chart with lyrics (pro-tools)](pro-tools/chart-with-lyrics.png) | ![Chart with lyrics (pro-tools-classic)](pro-tools-classic/chart-with-lyrics.png) |
+
+### Chart on a phone
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| ![Chart on a phone (studio)](studio/chart-on-a-phone.png) | ![Chart on a phone (ableton)](ableton/chart-on-a-phone.png) | ![Chart on a phone (ableton-light)](ableton-light/chart-on-a-phone.png) | ![Chart on a phone (pro-tools)](pro-tools/chart-on-a-phone.png) | ![Chart on a phone (pro-tools-classic)](pro-tools-classic/chart-on-a-phone.png) |
+
+### Chart following playback
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+
+### Chart on a phone following playback
+
+| studio | ableton | ableton-light | pro-tools | pro-tools-classic |
+|---|---|---|---|---|
+| *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* | *taken from a script: `just showcase-shot <name>` (the app)* |
+
 ## Transport
 
 ### Transport and progress

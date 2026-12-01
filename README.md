@@ -52,7 +52,30 @@ Every view in every theme: [the gallery](docs/showcase/gallery/README.md).
 
 ### Charts
 
-To come: the chart and chart editing, scripted the same way.
+The chart, read from a music stand and edited where the song is (`apps/showcase/scripts/chart.styx`):
+19 steps, all 19 through the UI. Cody plays "Morning Lantern" (a song made up for the tree) in the
+Charts screenset and the chart follows, then types a chord on a bar, renames the chorus, puts a stop
+on a beat, adds a bar and changes the words; Ana reads the same chart on a phone in the Music Stand
+screenset and sees each edit arrive. The chart is the chart item's notated MIDI: the chart view, the
+arrangement's chord band and the named `chart` actions all make the same edit to it.
+
+![chart](docs/showcase/chart.gif)
+
+Step by step:
+
+| | |
+|---|---|
+| Playing: the chart follows | ![follow](docs/showcase/steps/chart-follow.gif) |
+| A chord typed on a bar | ![chord](docs/showcase/steps/chart-chord.gif) |
+| A section renamed | ![section](docs/showcase/steps/chart-section.gif) |
+| A stop on a beat, a bar added | ![rhythm](docs/showcase/steps/chart-rhythm.gif) |
+| The words under a bar | ![words](docs/showcase/steps/chart-words.gif) |
+
+| On a tablet | On a phone, following playback | Over the arrangement, following playback |
+|---|---|---|
+| ![chart](docs/showcase/gallery/studio/chart.png) | ![phone](docs/showcase/gallery/studio/chart-on-a-phone-following-playback.png) | ![charts](docs/showcase/gallery/studio/chart-following-playback.png) |
+
+Every gesture on the chart, one clip each: [the chart's interactions](docs/showcase/interactions/chart/README.md).
 
 ### Lighting
 
