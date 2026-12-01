@@ -190,6 +190,15 @@ fn chords_in_one_bar_sit_on_their_beats_and_a_held_one_lasts_on() {
 }
 
 #[test]
+fn after_a_count_in_bar_1_is_the_first_chord() {
+    // One bar counted in at 120: bar 1 (G) starts at 2 s, its chords its own.
+    let chart = "Song - Artist\n120bpm 4/4\n\nCount 1\n\nVS 2\nG | C // D //\n";
+    assert_eq!(timed(chart, None), [("G".to_owned(), 2.0, 4.0), ("C".into(), 4.0, 5.0), ("D".into(), 5.0, 6.0)]);
+    let song = TempoMap::constant(120.0, TimeSignature { numerator: 4, denominator: 4 });
+    assert_eq!(timed(chart, Some(&song)), timed(chart, None), "the song's bar 2 is the chart's bar 1");
+}
+
+#[test]
 fn on_the_song_s_tempo_map_the_chords_follow_its_changes() {
     // The chart says 120, the song plays its first bar at 120 and from 2 s
     // at 60 (a beat 1 s): bar 2 lasts 4 s, its G on beat 3 is at 4 s.

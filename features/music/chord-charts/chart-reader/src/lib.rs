@@ -391,8 +391,8 @@ pub fn written_chords(text: &str, tempo: Option<&TempoMap>) -> Result<Vec<TimedC
         let bars = count.section.measure_count.unwrap_or_else(|| count.measures().len());
         u32::try_from(bars).unwrap_or(u32::MAX)
     });
-    // The bars as drawn, section after section: what a played bar's index names.
-    let drawn: Vec<&chord_chart::Measure> = chart.sections.iter().flat_map(|section| section.measures().iter()).collect();
+    // The bars as drawn (no count-in): what a played bar's index names.
+    let drawn: Vec<&chord_chart::Measure> = keyflow_lang::edit::bars(&chart);
     let own = bar_times(&chart, BarClock::at(count_in_seconds(&chart, count_in)));
     // On the song's clock: every bar's start from its tempo map.
     let song_bar = |n: usize| {
