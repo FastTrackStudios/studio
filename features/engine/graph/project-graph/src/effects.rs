@@ -6,16 +6,12 @@
 //!   every block id a slot's number) is one node per block, keyed by the
 //!   block's id ([`Effect::Block`]), as a track's effects always were: a
 //!   hosted plug-in, an instrument at the head, a gate with a key, each
-//!   latency compensated on its own.
-//!   - A block the registry runs by its processor alone ([`by_processor`]:
-//!     what an `fx-chain` slot could hold) is described as it is.
-//!   - Any other block (a Signal block with an algorithm or named values,
-//!     a fallback, an asset) is a chain of that one block, run by
-//!     `signal-engine` (`fts:signal`): two blocks run that way play what
-//!     the same two blocks in one chain play, frame for frame.
+//!   latency compensated on its own. How a block is run (by its processor,
+//!   or in a chain of it alone) is the engine's registry's to say: it
+//!   knows each processor's parameters.
 //! - **Any other chain** is one node, the whole chain run by
-//!   `signal-engine` ([`Effect::Chain`]): never split into blocks, so its
-//!   layers, sends and macros stay what they are.
+//!   `signal-engine` (`fts:signal`, [`Effect::Chain`]): never split into
+//!   blocks, so its layers, sends and macros stay what they are.
 //!
 //! A node's bypass and wet are its slot's (`effect-slot` fades to dry), so
 //! switching an effect off never rebuilds it: a block's are its own, a
@@ -40,8 +36,8 @@ pub enum Effect {
 pub struct Run<'s> {
     /// Whose chain it is in.
     pub owner: Owner,
-    /// What the registry makes: the block, or a `fts:signal` block whose
-    /// state is the chain it runs (as JSON).
+    /// What the registry makes: the block, or for a whole chain a
+    /// `fts:signal` block whose state is the chain (as JSON).
     pub block: Cow<'s, Block>,
     /// Heard (not bypassed by itself, its module, its phase, its chain).
     pub on: bool,
@@ -49,23 +45,8 @@ pub struct Run<'s> {
     pub wet: f64,
 }
 
-/// The processor id that runs a chain (`signal-engine`).
+/// The built-in that runs a chain (`fts:signal`, `signal-engine`).
 pub const SIGNAL: &str = "signal";
-
-/// Whether `block` is run by its processor alone, as a slot was: nothing
-/// but a processor, numbered values, a state, its name, bypass, unloaded
-/// and wet.
-pub fn by_processor(block: &Block) -> bool {
-    block.algorithm.is_none()
-        && block.key.is_none()
-        && block.asset.is_none()
-        && block.requires.is_none()
-        && block.fallback.is_none()
-        && block.phase.is_none()
-        && block.module.is_none()
-        && block.analysis.is_none()
-        && block.params.keys().all(|key| numbered(key).is_some())
-}
 
 /// A parameter key that is a number (a hosted plug-in's or a built-in
 /// engine's place in its list).
@@ -102,25 +83,11 @@ fn whole(name: &str, chain: &Chain) -> Block {
     block
 }
 
-/// Block `block` of a plain chain as its node runs it: itself, or a
-/// chain of it alone. Its bypass and wet are the node's, so they're left
-/// out of the chain (switching it never remakes it).
-fn block_node(block: &Block) -> Cow<'_, Block> {
-    if by_processor(block) {
-        return Cow::Borrowed(block);
-    }
-    let mut alone = block.clone();
-    (alone.bypass, alone.unloaded, alone.wet) = (false, false, 1.0);
-    let mut node = whole(&block.id, &Chain::serial(block.id.clone(), vec![alone]));
-    node.name.clone_from(&block.name);
-    Cow::Owned(node)
-}
-
 /// Block `block`, in `layer` of the plain chain `chain`, as its node.
 fn block_run<'s>(owner: Owner, chain: &Chain, layer: &Layer, block: &'s Block) -> Run<'s> {
     Run {
         owner,
-        block: block_node(block),
+        block: Cow::Borrowed(block),
         on: !chain.is_block_off(layer, block),
         wet: block.wet,
     }

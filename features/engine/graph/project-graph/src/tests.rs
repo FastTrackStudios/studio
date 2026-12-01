@@ -1003,12 +1003,11 @@ fn a_chain_of_layers_is_one_node_that_runs_it_whole() {
     assert_eq!(effects::find(&project.effects, Effect::Block(10)), None, "its blocks aren't nodes");
 }
 
-/// In a plain chain, a Signal block with values by name (what a slot
-/// couldn't hold) is its own node, running a chain of that one block; its
-/// bypass and wet are the node's, so switching it doesn't change what's
-/// made. A block a slot could hold runs as itself.
+/// In a plain chain every loaded block is its own node, run as the block
+/// it is (with values by name, an algorithm: the registry's to run), its
+/// bypass and wet the node's.
 #[test]
-fn a_signal_block_with_named_values_is_its_own_node_running_a_chain_of_it() {
+fn every_block_of_a_plain_chain_is_its_own_node_as_it_is() {
     let mut eq = Block::signal("11", "eq").algorithm("channel").param("low_cut", 300.0);
     (eq.bypass, eq.wet) = (true, 0.5);
     let project = project(Parts {
@@ -1017,22 +1016,17 @@ fn a_signal_block_with_named_values_is_its_own_node_running_a_chain_of_it() {
         ..Parts::default()
     });
     let described = describe(&project, &makes());
+    assert_eq!(into(&described, effect(11)), [effect(10)]);
     assert_eq!(into(&described, fader(1)), [effect(11)]);
-    let comp = effects::find(&project.effects, Effect::Block(10)).unwrap();
-    assert_eq!(*comp.block, slot(10, "clap:comp"), "run as itself");
     let run = effects::find(&project.effects, Effect::Block(11)).unwrap();
-    assert_eq!((effect_of(&run.block), run.on, run.wet), ("fts:signal".to_string(), false, 0.5));
-    let alone: signal::Chain = serde_json::from_str(run.block.state.as_deref().unwrap()).unwrap();
-    let mut inside = eq;
-    (inside.bypass, inside.wet) = (false, 1.0);
-    assert_eq!(alone.lanes[0].blocks, [inside]);
+    assert_eq!((&*run.block, run.on, run.wet), (&eq, false, 0.5));
 }
 
 /// The plain rule is the slot list's: a chain `effect_chains::slots`
-/// reads as slots is plain and each of its blocks is run by its processor;
-/// a chain refused for its layers or routing isn't plain.
+/// reads as slots is plain; one refused for its layers, routing or layer
+/// gain isn't (a block's own values and algorithm don't make it so).
 #[test]
-fn a_chain_that_reads_as_slots_is_plain_and_run_block_by_block() {
+fn a_chain_that_reads_as_slots_is_plain() {
     let flat = signal::Chain::serial("chain", vec![slot(10, "clap:eq"), slot(11, "vst3:Pro-Q")]);
     let mut numbered = slot(12, "clap:comp");
     numbered.params.insert("3".into(), 0.25);
@@ -1042,7 +1036,6 @@ fn a_chain_that_reads_as_slots_is_plain_and_run_block_by_block() {
     routed.lanes[0].to = Some("Bus".into());
     let mut gained = flat.clone();
     gained.lanes[0].gain_db = -3.0;
-    let named = signal::Chain::serial("chain", vec![Block::signal("13", "gain").param("gain", -6.0)]);
     let lettered = signal::Chain::serial("chain", vec![Block::new("eq", slot(1, "clap:eq").kind)]);
     for (chain, as_slots) in [
         (flat, true),
@@ -1050,11 +1043,11 @@ fn a_chain_that_reads_as_slots_is_plain_and_run_block_by_block() {
         (layered, false),
         (routed, false),
         (gained, false),
-        (named, false),
         (lettered, false),
     ] {
         assert_eq!(effect_chains::slots::slots_of(&chain).is_ok(), as_slots, "{chain:?}");
-        let block_by_block = effects::plain(&chain).is_some_and(|layer| layer.blocks.iter().all(effects::by_processor));
-        assert_eq!(block_by_block, as_slots, "{chain:?}");
+        assert_eq!(effects::plain(&chain).is_some(), as_slots, "{chain:?}");
     }
+    let named = signal::Chain::serial("chain", vec![Block::signal("13", "gain").param("gain", -6.0)]);
+    assert!(effect_chains::slots::slots_of(&named).is_err() && effects::plain(&named).is_some(), "plain, though no slot holds a name");
 }

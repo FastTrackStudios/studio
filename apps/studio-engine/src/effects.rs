@@ -34,8 +34,20 @@
 //! | `fts:gain`, `fts:drive` | that one signal block, run by `signal-engine` | sound |
 //!
 //! Every engine's parameters are its contract's (`reverb::parameters()`, …),
-//! by their number in its list; a slot's values are all of them, so one
-//! taken off the slot goes back to the contract's default (`set_all`).
+//! by their number in its list; a block's values are all of them, so one
+//! taken off the block goes back to the contract's default (`set_all`). A
+//! block holds a value by number (normalized, as a slot did) or by its
+//! contract's id (plain, as the chain editor writes it): a named one is
+//! put at its place, normalized.
+//!
+//! **Which runs a block** ([`by_its_processor`]): its processor, when the
+//! block is nothing but that processor and values it takes (numbered, or
+//! named in its contract); otherwise a chain of that block alone, run by
+//! `signal-engine` (a Signal block with an algorithm, a fallback, an
+//! asset, or values the engine's contract hasn't, as a Signal rig writes
+//! them). The engines and Signal's blocks are different DSP
+//! (`comp-engine` against `plugin-processors`' comp): a block meant for
+//! one is never quietly run by the other.
 //! `fts:drive` is not the saturator: it's the signal block's bare preamp
 //! (one shaper, drive in dB, five parameters of its own).
 
@@ -224,6 +236,11 @@ pub fn parameters_of(block: &Block) -> Option<Vec<parameters::Parameter>> {
 /// What `block`'s effect takes in, without making it: `Takes::Audio` for
 /// one that can't be made (its node passes sound through).
 pub fn takes(block: &Block, hosting: Option<&Hosting>) -> Takes {
+    // In a chain of it alone: an effect (a chain's MIDI is its own
+    // instrument layers', which one block has none of).
+    if !by_its_processor(block) {
+        return Takes::Audio;
+    }
     let id = block.kind.processor();
     if id.format == Format::BuiltIn {
         match id.id.as_str() {
@@ -243,8 +260,32 @@ pub fn takes(block: &Block, hosting: Option<&Hosting>) -> Takes {
     }
 }
 
-/// Make `block`'s effect, or say why not.
+/// Make `block`'s effect, or say why not: by its processor
+/// ([`by_its_processor`]), its named values put at their numbers; or in a
+/// chain of it alone.
 pub fn make(block: &Block, hosting: Option<&Hosting>, making: Making) -> Result<Made, Unmade> {
+    if !by_its_processor(block) {
+        let mut chain = Block::signal(block.id.clone(), project_graph::effects::SIGNAL);
+        chain.state = Some(serde_json::to_string(&chain_of_one(block)).expect("a chain is plain data"));
+        return built_in(project_graph::effects::SIGNAL, &chain, making);
+    }
+    let made = by_processor(block, hosting, making)?;
+    let Some(contract) = parameters_of(block) else { return Ok(made) };
+    let set = made.parameters;
+    Ok(Made {
+        parameters: Box::new(move |values: &Values| {
+            let placed: Values = values
+                .iter()
+                .filter_map(|(key, value)| place(&contract, key, *value))
+                .map(|(number, value)| (number.to_string(), value))
+                .collect();
+            set(&placed)
+        }),
+        ..made
+    })
+}
+
+fn by_processor(block: &Block, hosting: Option<&Hosting>, making: Making) -> Result<Made, Unmade> {
     let id = block.kind.processor();
     if id.format == Format::BuiltIn {
         match (built_in(&id.id, block, making), hosting) {
@@ -263,11 +304,46 @@ pub fn unavailable(takes: Takes) -> Box<dyn Processor> {
 }
 
 /// A block's numbered values as an engine's controller takes them:
-/// (number, position). A value by name is a Signal block's, run in a chain.
+/// (number, position).
 fn slot_values(values: &Values) -> impl Iterator<Item = (u32, Normalized)> + '_ {
     values
         .iter()
         .filter_map(|(key, value)| Some((project_graph::effects::numbered(key)?, Normalized::new(*value))))
+}
+
+/// Where value `key` goes in `contract`: its number, and its value as a
+/// position. A number is its own place, its value one already; a name is
+/// the contract's parameter with that id, its plain value normalized.
+fn place(contract: &[parameters::Parameter], key: &str, value: f64) -> Option<(u32, f64)> {
+    if let Some(number) = project_graph::effects::numbered(key) {
+        return Some((number, value));
+    }
+    let at = contract.iter().position(|parameter| signal::parameter_key(&parameter.id) == key)?;
+    Some((at as u32, contract[at].normalize(value).get()))
+}
+
+/// Whether `block` is run by its processor: nothing but a processor and
+/// values it takes (numbered; or named in a built-in's contract). Else
+/// [`make`] runs it in a chain of it alone.
+pub fn by_its_processor(block: &Block) -> bool {
+    let plain = block.algorithm.is_none()
+        && block.key.is_none()
+        && block.asset.is_none()
+        && block.requires.is_none()
+        && block.fallback.is_none()
+        && block.phase.is_none()
+        && block.module.is_none()
+        && block.analysis.is_none();
+    let contract = parameters_of(block).unwrap_or_default();
+    plain && block.params.keys().all(|key| place(&contract, key, 0.0).is_some())
+}
+
+/// A chain of `block` alone, as it's run when its processor can't take it
+/// (its bypass and wet are its slot's, around the chain).
+pub fn chain_of_one(block: &Block) -> signal::Chain {
+    let mut alone = block.clone();
+    (alone.bypass, alone.unloaded, alone.wet) = (false, false, 1.0);
+    signal::Chain::serial(block.id.clone(), vec![alone])
 }
 
 /// An engine made from its `(controller, processor)` pair: its processor,

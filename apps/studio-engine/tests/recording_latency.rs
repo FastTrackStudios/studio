@@ -6,7 +6,6 @@
 //! click track plays through the test plug-ins' Gain Delay (64 frames).
 
 use audio_device::Latency;
-use fx_chain::{Chain, EffectId, FxAction, ParamValue, Slot, SlotId};
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
@@ -22,6 +21,20 @@ const ROUND_TRIP: Latency = Latency {
     output_frames: 400,
 };
 const DELAY: i64 = 600;
+
+/// Block `id` running `effect` (`fts:synth`, `clap:…`), called `name`.
+fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
+    let processor = plugin_host::PluginId::parse(effect).expect("format:id");
+    let mut block = signal::Block::new(id.to_string(), signal::BlockKind::from_processor(&processor, String::new()));
+    block.name = name.into();
+    block
+}
+
+/// `block` added at the end of `owner`'s chain.
+fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
+    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
+}
 
 #[test]
 fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_too() {
@@ -45,14 +58,9 @@ fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_
     }
     let mut item = content.item(ItemId(1), TrackId(1), 0.0, 2.0);
     MidiRole::Click.write_into(&mut item.data);
-    let gain_delay = Slot {
-        // Gain's range is -60 to 12 dB, linear: 0 dB.
-        params: vec![ParamValue {
-            index: 0,
-            value: 60.0 / 72.0,
-        }],
-        ..Slot::new(SlotId(10), EffectId::new(&format!("clap:{}", test_plugins::GAIN_DELAY)), "")
-    };
+    let mut gain_delay = effect_block(10, &format!("clap:{}", test_plugins::GAIN_DELAY), "");
+    // Gain's range is -60 to 12 dB, linear: 0 dB.
+    gain_delay.params.insert("0".into(), 60.0 / 72.0);
     engine
         .project
         .execute_all(vec![
@@ -61,11 +69,7 @@ fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_
             }
             .into(),
             ItemAction::AddItem { item }.into(),
-            ProjectAction::Fx(FxAction::AddEffect {
-                chain: Chain::Track(TrackId(1)),
-                slot: gain_delay,
-                at: None,
-            }),
+            add_block(effect_chains::Owner::Track(TrackId(1)), gain_delay),
             TrackAction::AddTrack {
                 track: Track::new(TrackId(2), "Mic"),
             }

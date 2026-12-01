@@ -5,7 +5,6 @@
 //! path where they meet (an impulse stays one impulse). The sound is the
 //! click as MIDI on track 1, so no media is needed.
 
-use fx_chain::{Chain, EffectId, FxAction, ParamValue, Slot, SlotId};
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
@@ -58,8 +57,8 @@ fn parent_send_off(engine: &Engine, track: u64) {
     act(engine, ProjectAction::Routing(RoutingAction::SetParentSend { track: TrackId(track), on: false }));
 }
 
-fn add(engine: &Engine, track: u64, slot: Slot) {
-    act(engine, ProjectAction::Fx(FxAction::AddEffect { chain: Chain::Track(TrackId(track)), slot, at: None }));
+fn add(engine: &Engine, track: u64, block: signal::Block) {
+    act(engine, add_block(effect_chains::Owner::Track(TrackId(track)), block));
 }
 
 /// The left channel of the first `FRAMES` frames, played from the start.
@@ -87,6 +86,20 @@ fn to_bus(id: u64, tap: Tap) -> Send {
 /// −6 dB as a gain.
 fn minus_6_db() -> f64 {
     10_f64.powf(-6.0 / 20.0)
+}
+
+/// Block `id` running `effect` (`fts:synth`, `clap:…`), called `name`.
+fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
+    let processor = plugin_host::PluginId::parse(effect).expect("format:id");
+    let mut block = signal::Block::new(id.to_string(), signal::BlockKind::from_processor(&processor, String::new()));
+    block.name = name.into();
+    block
+}
+
+/// `block` added at the end of `owner`'s chain.
+fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
+    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 
 #[test]
@@ -136,7 +149,7 @@ fn pre_fx_pre_fader_and_post_fader_taps_take_the_track_where_they_say() {
     let tapped = |tap: Tap| {
         let engine = engine();
         click_track(&engine);
-        add(&engine, 1, Slot::new(SlotId(10), EffectId::new("fts:delay"), "fts:delay"));
+        add(&engine, 1, effect_block(10, "fts:delay", "fts:delay"));
         act(&engine, ProjectAction::Mixer(MixerAction::SetVolume { id: StripId::Track(TrackId(1)), gain: 0.25 }));
         bus(&engine, 2);
         parent_send_off(&engine, 1);
@@ -173,11 +186,11 @@ fn a_sent_copy_meets_the_direct_path_aligned_when_one_path_is_late() {
     // direct one: the click and its copy land on the same frame.
     let parameters = saturation::parameters();
     let at = |id: &str| saturation::position(id).unwrap();
-    let value = |index: usize, plain: f64| ParamValue { index: index as u32, value: parameters[index].normalize(plain).get() };
+    let value = |index: usize, plain: f64| (index.to_string(), parameters[index].normalize(plain).get());
     let bluebox = saturation::profiles::profile_index("bluebox").unwrap() as f64;
-    let saturator = Slot {
-        params: vec![value(at(saturation::id::PROFILE), bluebox), value(at(saturation::id::MIX), 0.0)],
-        ..Slot::new(SlotId(10), EffectId::new("fts:saturation"), "fts:saturation")
+    let saturator = signal::Block {
+        params: [value(at(saturation::id::PROFILE), bluebox), value(at(saturation::id::MIX), 0.0)].into_iter().collect(),
+        ..effect_block(10, "fts:saturation", "fts:saturation")
     };
     let alone = {
         let engine = engine();

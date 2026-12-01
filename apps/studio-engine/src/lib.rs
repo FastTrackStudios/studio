@@ -1144,13 +1144,19 @@ impl Mix {
         if self.lead.leading.clock.is_some() || self.lead.leading.mtc.is_some() {
             next.connect(Role::Transport, "timeline", Role::ClockOut, "timeline");
         }
-        // An effect given another processor (or state) is made again.
+        // An effect given another processor (or state) is made again; so
+        // is one run in a chain of its block whenever the block changes
+        // (its values are in the chain it was made from).
         let remade: Vec<Role> = self
             .effects
             .iter()
             .filter(|(id, node)| {
-                project_graph::effects::find(&project.effects, **id)
-                    .is_some_and(|run| run.block.kind.processor() != node.made.kind.processor() || run.block.state != node.made.state)
+                project_graph::effects::find(&project.effects, **id).is_some_and(|run| {
+                    let alone = |block: &signal::Block| (!effects::by_its_processor(block)).then(|| effects::chain_of_one(block));
+                    run.block.kind.processor() != node.made.kind.processor()
+                        || run.block.state != node.made.state
+                        || alone(&run.block) != alone(&node.made)
+                })
             })
             .map(|(id, _)| Role::Effect(*id))
             .collect();
@@ -1421,7 +1427,11 @@ impl Mix {
                             latency,
                         };
                         (Box::new(processor) as Box<dyn processor::Processor>, EffectNode {
-                            made: signal::Block { params: BTreeMap::new(), ..block },
+                            // Its values follow (a chain of it alone holds its own).
+                            made: match effects::by_its_processor(&block) {
+                                true => signal::Block { params: BTreeMap::new(), ..block },
+                                false => block,
+                            },
                             controller: Some(controller),
                             parameters: made.parameters,
                             latency,
@@ -2186,10 +2196,13 @@ impl Engine {
                             .enumerate()
                             .filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name))
                             .map(|(index, parameter)| {
+                                // By its number (normalized), or by its id (plain).
+                                let by_name = || block.params.get(&signal::parameter_key(&parameter.id)).map(|plain| parameter.normalize(*plain).get());
                                 let value = block
                                     .params
                                     .get(&index.to_string())
                                     .copied()
+                                    .or_else(by_name)
                                     .map_or_else(|| parameter.normalize(parameter.default), parameters::Normalized::new);
                                 let text = parameter.text(parameter.plain(value));
                                 ParameterListing::of(index as u32, parameter, value, text, *choices)

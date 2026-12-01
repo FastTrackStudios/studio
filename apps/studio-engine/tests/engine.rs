@@ -193,7 +193,6 @@ fn lighting_runs_by_name_the_show_in_the_project_and_a_lighting_item_as_its_data
 
 #[test]
 fn a_tracks_effects_read_as_its_signal_chain() {
-    use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
     use project::ProjectAction;
     use studio_engine::EngineAction;
     use track::{Track, TrackAction, TrackId};
@@ -205,9 +204,13 @@ fn a_tracks_effects_read_as_its_signal_chain() {
     engine
         .execute(EngineAction::Project(ProjectAction::from(TrackAction::AddTrack { track: Track::new(TrackId(1), "Vocal") })))
         .expect("a track");
-    let slot = Slot::new(SlotId(7), EffectId::new("clap:fts.eq"), "EQ");
+    let processor = plugin_host::PluginId::parse("clap:fts.eq").unwrap();
+    let mut block = signal::Block::new("7", signal::BlockKind::from_processor(&processor, String::new()));
+    block.name = "EQ".into();
+    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let owner = effect_chains::Owner::Track(TrackId(1));
     engine
-        .execute(EngineAction::Project(FxAction::AddEffect { chain: Chain::Track(TrackId(1)), slot, at: None }.into()))
+        .execute(EngineAction::Project(ProjectAction::Effects(effect_chains::EffectsAction { owner, action })))
         .expect("an effect");
     let chain = run(serde_json::json!({"action": "get_chain", "owner": {"track": 1}})).expect("served").expect("an answer");
     assert_eq!(chain["answer"], "chain");

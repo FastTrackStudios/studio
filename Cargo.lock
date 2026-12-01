@@ -16223,7 +16223,6 @@ dependencies = [
  "eq",
  "eq-engine",
  "fixture",
- "fx-chain",
  "gate",
  "gate-engine",
  "golden-template",

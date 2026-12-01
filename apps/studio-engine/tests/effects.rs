@@ -1,5 +1,5 @@
-//! Effects in the graph, through the assembly: a slot's effect id becomes a
-//! processor (built in, or hosted through the plug-in host: the fake's two
+//! Effects in the graph, through the assembly: a block of a track's chain
+//! becomes a processor (its kind's) (built in, or hosted through the plug-in host: the fake's two
 //! made-up plug-ins), in chain order; a missing one is shown unavailable and
 //! its sound passes through; bypass fades to the dry sound with no click;
 //! wet mixes with the dry sound lined up; and the graph compensates each
@@ -8,13 +8,14 @@
 
 use std::sync::Arc;
 
-use fx_chain::{Chain, EffectId, FxAction, ParamValue, Slot, SlotId};
+use effect_chains::{EffectsAction, Owner};
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use plugin_host::{PluginError, PluginHost};
 use plugin_host_fake::FakeHost;
 use project::{Project, ProjectAction};
+use signal::{Block, ChainAction, MAIN};
 use studio_engine::{Config, EffectStatus, Engine, Hosting, Output, Unmade};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
@@ -62,23 +63,50 @@ fn click_track(engine: &Engine, track: u64, at: f64) {
         .unwrap();
 }
 
-fn slot(id: u64, effect: &str) -> Slot {
-    Slot::new(SlotId(id), EffectId::new(effect), effect)
+/// One numbered value, as a block holds a hosted plug-in's or a built-in
+/// engine's: its place in the list, and its position (0 to 1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ParamValue {
+    index: u32,
+    value: f64,
 }
 
-fn add(engine: &Engine, track: u64, slot: Slot) {
-    fx(
-        engine,
-        FxAction::AddEffect {
-            chain: Chain::Track(TrackId(track)),
-            slot,
-            at: None,
-        },
-    );
+/// Block `id` running `effect` (`fts:reverb`, `clap:…`), named for it.
+fn slot(id: u64, effect: &str) -> Block {
+    let processor = plugin_host::PluginId::parse(effect).expect("format:id");
+    let mut block = Block::new(id.to_string(), signal::BlockKind::from_processor(&processor, String::new()));
+    block.name = effect.into();
+    block
 }
 
-fn fx(engine: &Engine, action: FxAction) {
-    engine.project.execute(ProjectAction::Fx(action)).unwrap();
+/// `block` holding `values`.
+fn with_values(mut block: Block, values: &[ParamValue]) -> Block {
+    block.params = values.iter().map(|value| (value.index.to_string(), value.value)).collect();
+    block
+}
+
+/// `block` added at the end of track `track`'s chain.
+fn add(engine: &Engine, track: u64, block: Block) {
+    let action = ChainAction::AddBlock { layer: MAIN.into(), block, at: None };
+    run(engine, Owner::Track(TrackId(track)), action);
+}
+
+fn run(engine: &Engine, owner: Owner, action: ChainAction) {
+    engine.project.execute(ProjectAction::Effects(EffectsAction { owner, action })).unwrap();
+}
+
+/// A change to block `id`, on the chain that holds it: given its layer and id.
+fn change(engine: &Engine, id: u64, action: impl FnOnce(String, String) -> ChainAction) {
+    let (owner, layer, _) = engine.project.state().effects.block(id).map(|(owner, layer, block)| (owner, layer.to_string(), block.id.clone())).expect("the block");
+    run(engine, owner, action(layer, id.to_string()));
+}
+
+fn set_value(engine: &Engine, id: u64, index: u32, value: f64) {
+    change(engine, id, |layer, block| ChainAction::SetBlockParameter { layer, block, parameter: index.to_string(), value });
+}
+
+fn set_on(engine: &Engine, id: u64, on: bool) {
+    change(engine, id, |layer, block| ChainAction::BypassBlock { layer, block, bypass: !on });
 }
 
 /// The left channel of a rendered WAV file.
@@ -120,13 +148,13 @@ fn a_hosted_plug_in_is_heard_as_its_values_say() {
     add(
         &engine,
         1,
-        Slot {
-            params: vec![ParamValue {
+        with_values(
+            slot(10, "clap:com.example.gain"),
+            &[ParamValue {
                 index: 0,
                 value: gain.normalize(-6.0).get(),
             }],
-            ..slot(10, "clap:com.example.gain")
-        },
+        ),
     );
     assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "gain", latency: 0 }]);
     let heard = from_the_start(&engine, 48_000);
@@ -145,14 +173,6 @@ fn a_missing_plug_in_is_shown_unavailable_and_its_sound_passes_through_exactly()
     click_track(&hosted, 1, 0.0);
     add(&hosted, 1, slot(10, "vst3:not-installed"));
     add(&hosted, 1, slot(11, "fts:no-such-effect"));
-    // An effect id that isn't one is refused at the door now: a track's
-    // effects are a signal chain, and a block names its processor.
-    let refused = hosted.project.execute(ProjectAction::Fx(FxAction::AddEffect {
-        chain: Chain::Track(TrackId(1)),
-        slot: slot(12, "not an id"),
-        at: None,
-    }));
-    assert!(matches!(refused, Err(project::ProjectError::Effects(effect_chains::EffectsError::NotAnEffectId { .. }))), "{refused:?}");
     let unhosted = engine(None);
     click_track(&unhosted, 1, 0.0);
     add(&unhosted, 1, slot(10, "clap:com.example.gain"));
@@ -196,14 +216,7 @@ fn effects_run_in_chain_order_and_moving_one_moves_it() {
     };
     engine.render_wav(u64::from(BLOCK)).unwrap();
     assert_eq!(order(&engine), ["reverb", "gain"]);
-    fx(
-        &engine,
-        FxAction::MoveEffect {
-            id: SlotId(11),
-            to: 0,
-            chain: None,
-        },
-    );
+    change(&engine, 11, |layer, block| ChainAction::MoveBlock { layer, block, to: 0, to_layer: None });
     engine.render_wav(u64::from(BLOCK)).unwrap();
     assert_eq!(order(&engine), ["gain", "reverb"]);
 }
@@ -218,15 +231,12 @@ fn bypassing_fades_to_the_dry_sound_in_ten_milliseconds_and_never_clicks() {
     add(
         &engine,
         1,
-        Slot {
-            params: vec![ParamValue { index: 1, value: 1.0 }],
-            ..slot(10, "clap:com.example.gain")
-        },
+        with_values(slot(10, "clap:com.example.gain"), &[ParamValue { index: 1, value: 1.0 }]),
     );
     // Bypassed on the block that starts at 24,064 (47 × 512), while the
     // click that starts at 24,000 sounds (it lasts 960 frames).
     let first = from_the_start(&engine, 47 * 512);
-    fx(&engine, FxAction::SetEffectEnabled { id: SlotId(10), enabled: false });
+    set_on(&engine, 10, false);
     let second = left(engine.render_wav(48_000 - 47 * 512).unwrap());
     let heard: Vec<f32> = first.into_iter().chain(second).collect();
     let dry = dry(48_000);
@@ -250,10 +260,9 @@ fn half_wet_mixes_the_effect_with_the_dry_sound_lined_up() {
     add(
         &engine,
         1,
-        Slot {
-            params: vec![ParamValue { index: 1, value: 1.0 }],
+        Block {
             wet: 0.5,
-            ..slot(10, "clap:com.example.gain")
+            ..with_values(slot(10, "clap:com.example.gain"), &[ParamValue { index: 1, value: 1.0 }])
         },
     );
     let heard = from_the_start(&engine, 48_000);
@@ -309,7 +318,7 @@ fn the_reverb_is_built_in_and_rings_on_after_the_click() {
     // Its mix through the slot's parameters: the mix's number in the
     // `reverb` contract's list, all dry.
     let mix = reverb::position(reverb::id::MIX).expect("the reverb has a mix") as u32;
-    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: mix, value: 0.0 });
+    set_value(&engine, 10, mix, 0.0);
     let later = from_the_start(&engine, 48_000);
     assert!(later[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3), "dry once its mix is 0");
 }
@@ -330,7 +339,7 @@ fn the_delay_is_built_in_and_repeats_the_click() {
     // Its mix through the slot's parameters: the mix's number in the
     // `delay` contract's list, all dry.
     let mix = delay::position(delay::id::MIX).expect("the delay has a mix") as u32;
-    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: mix, value: 0.0 });
+    set_value(&engine, 10, mix, 0.0);
     let later = from_the_start(&engine, 48_000);
     assert!(later[30_000..48_000].iter().all(|sample| sample.abs() < 1e-3), "dry once its mix is 0");
 }
@@ -345,7 +354,7 @@ fn the_transient_designer_is_built_in_a_null_at_rest_and_shapes_the_click() {
     assert_eq!(from_the_start(&engine, 24_000), dry, "at its defaults, a null");
     // The attack up, by its number in the `transient` contract's list.
     let attack = transient::position(transient::id::ATTACK).expect("the transient designer has an attack") as u32;
-    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: attack, value: 1.0 });
+    set_value(&engine, 10, attack, 1.0);
     let shaped = from_the_start(&engine, 24_000);
     let peak = |sound: &[f32]| sound[..960].iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
     assert!(peak(&shaped) > peak(&dry) * 1.5, "the click's front lifted: {} against {}", peak(&shaped), peak(&dry));
@@ -357,17 +366,10 @@ fn replacing_a_slots_effect_makes_the_new_one() {
     let engine = engine(Some(&host));
     click_track(&engine, 1, 0.0);
     add(&engine, 1, slot(10, "fts:reverb"));
-    fx(
-        &engine,
-        FxAction::ReplaceEffect {
-            id: SlotId(10),
-            effect: EffectId::new("clap:com.example.gain"),
-            name: "Gain".into(),
-            state: None,
-        },
-    );
+    let gain = slot(10, "clap:com.example.gain").kind;
+    change(&engine, 10, |layer, block| ChainAction::ReplaceBlock { layer, block, kind: gain, name: "Gain".into(), state: None });
     assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "gain", latency: 0 }]);
-    fx(&engine, FxAction::RemoveEffect { id: SlotId(10) });
+    change(&engine, 10, |layer, block| ChainAction::RemoveBlock { layer, block });
     assert_eq!(statuses(&engine), []);
 }
 
@@ -417,7 +419,7 @@ fn the_eq_is_built_in_flat_at_first_and_follows_the_slots_values() {
     // Its output through the slot's parameters: the output's number in the
     // `eq` contract's list, all the way down (-36 dB).
     let output = eq::position(eq::id::OUTPUT).expect("the EQ has an output") as u32;
-    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: output, value: 0.0 });
+    set_value(&engine, 10, output, 0.0);
     let quieter = from_the_start(&engine, 4_800);
     let peak = |sound: &[f32]| sound.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
     assert!(peak(&quieter) < peak(&dry) * 0.02, "{} against {}", peak(&quieter), peak(&dry));
@@ -463,7 +465,7 @@ fn an_eq_parameter_has_one_number_on_its_slot_and_in_a_signal_chain() {
     click_track(&engine, 1, 0.0);
     add(&engine, 1, slot(10, "fts:eq"));
     let before = peak(&from_the_start(&engine, 4_800));
-    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: output as u32, value: 0.0 });
+    set_value(&engine, 10, output as u32, 0.0);
     let on_the_slot = peak(&from_the_start(&engine, 4_800)) / before;
 
     let lowest = contract[output].plain(parameters::Normalized::new(0.0));
@@ -504,19 +506,19 @@ fn the_compressor_gate_and_limiter_are_built_in_and_take_their_slots_values() {
     );
     let peak = |heard: &[f32]| heard.iter().fold(0.0_f32, |p, s| p.max(s.abs()));
     let open = gate::position(gate::id::REDUCTION).expect("the gate has a reduction") as u32;
-    fx(&engine, FxAction::SetParameter { id: SlotId(11), index: open, value: 1.0 });
+    set_value(&engine, 11, open, 1.0);
     let loud = peak(&from_the_start(&engine, 24_000));
     assert!(loud > 0.12, "the click comes through: {loud}");
     // The limiter's ceiling through the slot: its number in the `limiter`
     // contract's list, at its lowest (-20 dB).
     let ceiling = limiter::position(limiter::id::CEILING).expect("the limiter has a ceiling") as u32;
-    fx(&engine, FxAction::SetParameter { id: SlotId(12), index: ceiling, value: 0.0 });
+    set_value(&engine, 12, ceiling, 0.0);
     let held = peak(&from_the_start(&engine, 24_000));
     assert!(held <= 0.1 + 1e-6 && held > 0.05, "held under -20 dB: {held}");
     // And the compressor's makeup, all the way down (-36 dB), is heard on
     // the second click (the core glides to a new makeup over a few ms).
     let makeup = comp::position(comp::id::MAKEUP).expect("the compressor has a makeup") as u32;
-    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: makeup, value: 0.0 });
+    set_value(&engine, 10, makeup, 0.0);
     let quiet = peak(&from_the_start(&engine, 48_000)[24_000..]);
     assert!(quiet < held * 0.1, "{quiet} against {held}");
 }
@@ -534,7 +536,7 @@ fn the_saturator_is_built_in_late_by_its_declared_latency_and_dry_at_mix_0() {
     // Its mix through the slot's parameters: the mix's number in the
     // `saturation` contract's list, all dry: the click itself.
     let mix = saturation::position(saturation::id::MIX).expect("the saturator has a mix") as u32;
-    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: mix, value: 0.0 });
+    set_value(&engine, 10, mix, 0.0);
     let later = from_the_start(&engine, 24_000);
     assert_eq!(later[..24_000], dry[..24_000]);
 }
@@ -558,8 +560,8 @@ fn capture_in(folder: &std::path::Path) -> std::path::PathBuf {
     path
 }
 
-fn slot_with(id: u64, effect: &str, state: String) -> Slot {
-    Slot {
+fn slot_with(id: u64, effect: &str, state: String) -> Block {
+    Block {
         state: Some(state),
         ..slot(id, effect)
     }
@@ -588,7 +590,7 @@ fn the_nam_and_the_amp_simulator_are_built_in_play_their_capture_and_follow_thei
         let heard = from_the_start(&engine, 24_000);
         assert_ne!(heard, dry(24_000), "{effect}: the capture is heard");
         // The output trim, all the way down: 24 dB quieter.
-        fx(&engine, FxAction::SetParameter { id: SlotId(10), index: nam::number::OUTPUT, value: 0.0 });
+        set_value(&engine, 10, nam::number::OUTPUT, 0.0);
         let down = from_the_start(&engine, 24_000);
         let ratio = level(&down) / level(&heard);
         assert!((ratio - 10_f64.powf(-24.0 / 20.0)).abs() < 1e-3, "{effect}: {ratio}");
@@ -613,11 +615,11 @@ fn a_signal_blocks_slot_follows_its_values_numbered_as_the_signal_plugin() {
     let loud = peak(&from_the_start(&engine, 4_800));
     assert!(loud > 0.1, "the click through the gain block");
     // Number 1 is the instance's output gain: at 0 it's -60 dB.
-    fx(&engine, FxAction::SetParameter { id: SlotId(10), index: 1, value: 0.0 });
+    set_value(&engine, 10, 1, 0.0);
     let quiet = peak(&from_the_start(&engine, 4_800));
     assert!(quiet < loud * 0.01, "{quiet} after the output gain went to -60 dB, {loud} before");
     // Taken off the slot, it's back at 0 dB.
-    fx(&engine, FxAction::RemoveParameter { id: SlotId(10), index: 1 });
+    change(&engine, 10, |layer, block| ChainAction::ResetBlockParameter { layer, block, parameter: "1".into() });
     assert_eq!(peak(&from_the_start(&engine, 4_800)), loud);
 }
 
@@ -634,12 +636,12 @@ fn stays_aligned(effect: &str, before: &[ParamValue], after: &[ParamValue], late
             click_track(&engine, *track, 0.0);
         }
         if tracks.contains(&1) {
-            add(&engine, 1, Slot { params: before.to_vec(), ..slot(10, effect) });
+            add(&engine, 1, with_values(slot(10, effect), before));
         }
         let mut heard = from_the_start(&engine, 36_000);
         if tracks.contains(&1) {
             for value in after.iter().filter(|value| !before.contains(value)) {
-                fx(&engine, FxAction::SetParameter { id: SlotId(10), index: value.index, value: value.value });
+                set_value(&engine, 10, value.index, value.value);
             }
         }
         heard.extend(left(engine.render_wav(60_000).unwrap()));
@@ -696,10 +698,10 @@ fn a_gate_keyed_by_a_send_into_its_tracks_channels_3_and_4_opens_on_the_key() {
     // channels 3/4; it doesn't reach the master itself.
     let parameters = gate::parameters();
     let at = |id: &str| gate::position(id).unwrap();
-    let gate = Slot {
-        params: vec![value_of(&parameters, at(gate::id::KEY), 1.0), value_of(&parameters, at(gate::id::THRESHOLD), -20.0)],
-        ..slot(20, "fts:gate")
-    };
+    let gate = with_values(
+        slot(20, "fts:gate"),
+        &[value_of(&parameters, at(gate::id::KEY), 1.0), value_of(&parameters, at(gate::id::THRESHOLD), -20.0)],
+    );
     let render = |keyed: bool| {
         let engine = engine(None);
         click_track(&engine, 1, 0.0);
@@ -772,7 +774,7 @@ fn first_repeat_at(bpm: f64) -> usize {
         value_of(&parameters, at(delay::id::NOTE_LEFT), quarter as f64),
         value_of(&parameters, at(delay::id::MIX), 1.0),
     ];
-    add(&engine, 1, Slot { params, ..slot(10, "fts:delay") });
+    add(&engine, 1, with_values(slot(10, "fts:delay"), &params));
     let heard = from_the_start(&engine, 60_000);
     heard.iter().position(|sample| sample.abs() > 1e-4).expect("a repeat")
 }
@@ -852,10 +854,10 @@ fn bypassing_a_latent_effect_while_playing_takes_its_latency_off_the_graph() {
     let engine = engine(None);
     click_track(&engine, 1, 0.0);
     click_track(&engine, 2, 0.0);
-    add(&engine, 1, Slot { params: vec![value_of(&parameters, at, 2.0)], ..slot(10, "fts:comp") });
+    add(&engine, 1, with_values(slot(10, "fts:comp"), &[value_of(&parameters, at, 2.0)]));
     assert_eq!(engine.latency().unwrap(), 96);
     let mut heard = from_the_start(&engine, 36_000);
-    fx(&engine, FxAction::SetEffectEnabled { id: SlotId(10), enabled: false });
+    set_on(&engine, 10, false);
     heard.extend(left(engine.render_wav(60_000).unwrap()));
     assert_eq!(engine.latency().unwrap(), 0, "a bypassed slot adds no latency");
     let dry = dry(96_000);
@@ -868,6 +870,37 @@ fn bypassing_a_latent_effect_while_playing_takes_its_latency_off_the_graph() {
         assert!((heard[k] - 2.0 * dry[k]).abs() < 1e-6, "frame {k}: {} against {}", heard[k], 2.0 * dry[k]);
     }
     // And on again: its latency back, the beats late again.
-    fx(&engine, FxAction::SetEffectEnabled { id: SlotId(10), enabled: true });
+    set_on(&engine, 10, true);
     assert_eq!(engine.latency().unwrap(), 96);
+}
+
+/// A description written before chains (its effects as `fx` slot lists,
+/// no `effects`) opens to the same chains and plays what they play: the
+/// project's mapping (`From<Parts>`, through `effect_chains::slots::
+/// block_of`), heard through the engine.
+#[test]
+fn a_description_with_slots_only_opens_and_plays_as_its_chains() {
+    let host = Arc::new(FakeHost::new());
+    let engine = engine(Some(&host));
+    click_track(&engine, 1, 0.0);
+    add(&engine, 1, slot(10, "fts:reverb"));
+    add(&engine, 1, with_values(slot(11, "clap:com.example.gain"), &[ParamValue { index: 1, value: 1.0 }]));
+    set_on(&engine, 10, false);
+    set_on(&engine, 10, true);
+    let heard = from_the_start(&engine, 48_000);
+    let mut written = serde_json::to_value(engine.project.state()).unwrap();
+    let slots = written["fx"].clone();
+    assert_eq!(slots[0]["slots"].as_array().map(Vec::len), Some(2), "written beside the chains as slots: {slots}");
+    written.as_object_mut().unwrap().remove("effects");
+    let folder = tempfile::tempdir().unwrap();
+    let old = folder.path().join("old.json");
+    std::fs::write(&old, serde_json::to_string(&written).unwrap()).unwrap();
+    let opened = self::engine(Some(&host));
+    opened.open(&old).unwrap();
+    assert_eq!(opened.project.state().effects, engine.project.state().effects);
+    let played = from_the_start(&opened, 48_000);
+    assert!(played.iter().zip(&dry(48_000)).any(|(a, b)| a != b), "its effects are heard");
+    if let Some(k) = played.iter().zip(&heard).position(|(a, b)| a.to_bits() != b.to_bits()) {
+        panic!("first difference at sample {k}: {} against {}", played[k], heard[k]);
+    }
 }

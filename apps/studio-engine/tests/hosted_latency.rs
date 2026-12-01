@@ -4,7 +4,6 @@
 //! graph compensates it, and the rest of the mix lines up behind the new
 //! latency exactly as it did behind the old.
 
-use fx_chain::{Chain, EffectId, FxAction, Slot, SlotId};
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
@@ -75,6 +74,26 @@ fn assert_lined_up(heard: &[f32], dry: &[f32], late: usize) {
     }
 }
 
+/// Block `id` running `effect` (`fts:synth`, `clap:…`), called `name`.
+fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
+    let processor = plugin_host::PluginId::parse(effect).expect("format:id");
+    let mut block = signal::Block::new(id.to_string(), signal::BlockKind::from_processor(&processor, String::new()));
+    block.name = name.into();
+    block
+}
+
+/// `block` added at the end of `owner`'s chain.
+fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
+    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
+}
+
+/// Block `id`'s value number `index` set (normalized), on `owner`'s chain.
+fn set_value(owner: effect_chains::Owner, id: u64, index: u32, value: f64) -> ProjectAction {
+    let action = signal::ChainAction::SetBlockParameter { layer: signal::MAIN.into(), block: id.to_string(), parameter: index.to_string(), value };
+    ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
+}
+
 #[test]
 fn a_hosted_plug_ins_new_latency_is_compensated_while_it_plays() {
     let dry = {
@@ -86,14 +105,10 @@ fn a_hosted_plug_ins_new_latency_is_compensated_while_it_plays() {
     click_track(&engine, 1);
     click_track(&engine, 2);
     let effect = format!("clap:{}", test_plugins::LATENCY);
-    let slot = SlotId(20);
+    let slot = 20;
     engine
         .project
-        .execute(ProjectAction::Fx(FxAction::AddEffect {
-            chain: Chain::Track(TrackId(2)),
-            slot: Slot::new(slot, EffectId::new(&effect), ""),
-            at: None,
-        }))
+        .execute(add_block(effect_chains::Owner::Track(TrackId(2)), effect_block(slot, &effect, "")))
         .unwrap();
     assert_eq!(engine.latency().unwrap(), 64);
     assert_lined_up(&from_the_start(&engine, 48_000), &dry, 64);
@@ -104,11 +119,7 @@ fn a_hosted_plug_ins_new_latency_is_compensated_while_it_plays() {
     // report sees it).
     engine
         .project
-        .execute(ProjectAction::Fx(FxAction::SetParameter {
-            id: slot,
-            index: 0,
-            value: 128.0 / MOST,
-        }))
+        .execute(set_value(effect_chains::Owner::Track(TrackId(2)), slot, 0, 128.0 / MOST))
         .unwrap();
     let _ = engine.render_wav(u64::from(BLOCK)).unwrap();
     engine.report();
