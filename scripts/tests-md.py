@@ -232,6 +232,8 @@ def write(results, pkgs):
     for p in pkgs:
         r = results.get(p["name"])
         if r is None:
+            # No test binary at all: no tests, or all switched off (listed below).
+            rows.append(f"| `{p['name']}` | `{p['dir']}` | 0 | 0 | 0 |")
             continue
         passed, failed, ignored, _ = r
         total[0] += passed; total[1] += failed; total[2] += ignored
