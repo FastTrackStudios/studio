@@ -104,9 +104,16 @@ pub enum EffectStatus {
 
 /// A slot's effect, made: the processor for the graph, and what follows the
 /// slot's parameter values into it.
+/// What follows a slot's values into its effect: sets them all, and says
+/// the latency the effect wants after them when that can change (a
+/// lookahead): the engine has the graph compensate it.
+pub type Parameters = Box<dyn Fn(&[ParamValue]) -> Option<u32> + Send + Sync>;
+
 pub struct Made {
     pub processor: Box<dyn Processor>,
-    pub parameters: Box<dyn Fn(&[ParamValue]) + Send + Sync>,
+    pub parameters: Parameters,
+    /// The most latency the effect can have, for its slot's dry line.
+    pub most_latency: u32,
     /// The hosted instance, to release when the slot goes.
     pub instance: Option<InstanceId>,
 }
@@ -172,24 +179,60 @@ fn slot_values(values: &[ParamValue]) -> impl Iterator<Item = (u32, Normalized)>
 macro_rules! made {
     ($pair:expr) => {{
         let (controller, processor) = $pair;
+        let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
             processor: Box::new(processor),
             parameters: Box::new(move |values: &[ParamValue]| {
                 #[allow(clippy::let_unit_value)]
                 let _ = controller.set_all(slot_values(values));
+                None
             }),
+            most_latency,
             instance: None,
         });
     }};
     ($pair:expr, collect) => {{
         let (controller, processor) = $pair;
+        let most_latency = processor::Processor::latency(&processor);
         return Ok(Made {
             processor: Box::new(processor),
             parameters: Box::new(move |values: &[ParamValue]| {
                 #[allow(clippy::let_unit_value)]
                 let _ = controller.set_all(slot_values(values));
                 controller.collect();
+                None
             }),
+            most_latency,
+            instance: None,
+        });
+    }};
+    // An engine whose latency follows its values: its controller says the
+    // latency they ask for, and the most it can be.
+    ($pair:expr, latency_collect) => {{
+        let (controller, processor) = $pair;
+        let most_latency = controller.most_latency();
+        return Ok(Made {
+            processor: Box::new(processor),
+            parameters: Box::new(move |values: &[ParamValue]| {
+                let _ = controller.set_all(slot_values(values));
+                controller.collect();
+                Some(controller.latency())
+            }),
+            most_latency,
+            instance: None,
+        });
+    }};
+    ($pair:expr, latency) => {{
+        let (controller, processor) = $pair;
+        let most_latency = controller.most_latency();
+        return Ok(Made {
+            processor: Box::new(processor),
+            parameters: Box::new(move |values: &[ParamValue]| {
+                #[allow(clippy::let_unit_value)]
+                let _ = controller.set_all(slot_values(values));
+                Some(controller.latency())
+            }),
+            most_latency,
             instance: None,
         });
     }};
@@ -203,13 +246,13 @@ fn built_in(name: &str, slot: &Slot, making: Making) -> Result<Made, Unmade> {
     match name {
         "reverb" => made!(reverb_engine::Reverb::new(making.rate, making.max_frames), collect),
         "delay" => made!(delay_engine::Delay::new(making.rate, making.max_frames), collect),
-        "eq" => made!(eq_engine::Eq::new(making.rate, making.max_frames)),
-        "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames)),
-        "gate" => made!(gate_engine::Gate::new(making.rate)),
+        "eq" => made!(eq_engine::Eq::new(making.rate, making.max_frames), latency),
+        "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames), latency),
+        "gate" => made!(gate_engine::Gate::new(making.rate), latency),
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
-        "saturation" => made!(saturation_engine::Saturation::new(making.rate, making.max_frames)),
+        "saturation" => made!(saturation_engine::Saturation::new(making.rate, making.max_frames), latency),
         "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
-        "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), collect),
+        "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),
         "transient" => made!(transient_engine::Transient::new(making.rate)),
         "mic-modeling" => {
             // The models are private files, installed where old Studio put them.
@@ -324,6 +367,7 @@ fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmad
     let parameters = host.parameters(instance).map_err(host_error)?;
     let ids: Vec<ParameterId> = parameters.into_iter().map(|parameter| parameter.id).collect();
     let host = Arc::clone(host);
+    let most_latency = processor.latency();
     Ok(Made {
         processor,
         parameters: Box::new(move |values: &[ParamValue]| {
@@ -333,7 +377,9 @@ fn hosted(id: PluginId, hosting: &Hosting, making: Making) -> Result<Made, Unmad
                     let _ = host.set_value(instance, id.clone(), Normalized::new(value.value));
                 }
             }
+            None
         }),
+        most_latency,
         instance: Some(instance),
     })
 }

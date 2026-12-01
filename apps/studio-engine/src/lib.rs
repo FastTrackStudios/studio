@@ -221,7 +221,7 @@ struct EffectNode {
     made: Slot,
     /// Bypass and wet; none for an effect that couldn't be made.
     controller: Option<EffectSlotController>,
-    parameters: Box<dyn Fn(&[ParamValue]) + Send + Sync>,
+    parameters: effects::Parameters,
     /// Its hosted instance, released when the slot goes.
     instance: Option<InstanceId>,
     status: EffectStatus,
@@ -478,9 +478,20 @@ impl Mix {
                 controller.follow(slot.enabled, slot.wet);
             }
             if slot.params != node.made.params {
-                (node.parameters)(&slot.params);
+                // A latency that follows the values is compensated from the
+                // commit below, the effect moving on the same block.
+                if let Some(latency) = (node.parameters)(&slot.params)
+                    && let Some(at) = self.nodes.get(&Role::Effect(*id))
+                    && self.graph.latency_of(*at) != Some(latency)
+                    && self.graph.set_latency(*at, latency).is_ok()
+                {
+                    self.uncommitted = true;
+                }
                 node.made.params.clone_from(&slot.params);
             }
+        }
+        if self.uncommitted && self.graph.commit().is_ok() {
+            self.uncommitted = false;
         }
         let song = Song {
             tempo: &project.tempo,
@@ -588,7 +599,8 @@ impl Mix {
                 };
                 let (processor, node) = match effects::make(slot, hosting, making) {
                     Ok(made) => {
-                        let (controller, processor) = EffectSlot::new(made.processor, self.rate, self.channels, slot.enabled, slot.wet);
+                        let (controller, processor) =
+                            EffectSlot::with_most_latency(made.processor, self.rate, self.channels, slot.enabled, slot.wet, made.most_latency);
                         let status = EffectStatus::Ready {
                             name: processor::Processor::name(&processor),
                             latency: processor::Processor::latency(&processor),
@@ -606,7 +618,7 @@ impl Mix {
                         (effects::unavailable(effects::takes(slot, hosting)), EffectNode {
                             made: slot.clone(),
                             controller: None,
-                            parameters: Box::new(|_| {}),
+                            parameters: Box::new(|_| None),
                             instance: None,
                             status: EffectStatus::Unavailable { why },
                         })

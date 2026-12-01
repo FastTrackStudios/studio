@@ -103,7 +103,21 @@ pub struct Gate {
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Values, Vec<Parameter>),
+    /// The rate, to say a mode's look-ahead in frames (both sides).
+    #[control]
+    control_rate: f64,
+    rate: f64,
+    /// The values last taken, and the latency a graph compensates (`None`
+    /// run by hand: a mode change is heard at once).
+    taken: Values,
+    granted: Option<u32>,
     gate: Box<DrumGate>,
+}
+
+/// The look-ahead of `values`' mode at `rate`, frames: the gate's latency.
+#[must_use]
+pub fn latency_of(values: &Values, rate: f64) -> u32 {
+    u32::try_from(DrumGate::latency_for(settings(values).mode, rate)).unwrap_or(u32::MAX)
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -120,7 +134,8 @@ impl Gate {
     #[must_use]
     pub fn with_values(values: Values, rate: SampleRate) -> (GateController, GateProcessor) {
         let gate = DrumGate::new(f64::from(rate.hz()), 2, settings(&values));
-        Gate::pair((values, gate::parameters()), Box::new(gate))
+        let hz = f64::from(rate.hz());
+        Gate::pair((values, gate::parameters()), hz, hz, values, None, Box::new(gate))
     }
 }
 
@@ -176,6 +191,35 @@ impl GateController {
     pub fn values(&self) -> Values {
         self.held.lock().0
     }
+
+    /// The latency the values as last set ask for: their mode's look-ahead.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        latency_of(&self.held.lock().0, *self.control_rate.lock())
+    }
+
+    /// The most latency it can have: the longest look-ahead of any mode.
+    #[must_use]
+    pub fn most_latency(&self) -> u32 {
+        let rate = *self.control_rate.lock();
+        u32::try_from((gate::MAX_LOOKAHEAD_MS * 0.001 * rate).ceil() as usize).unwrap_or(u32::MAX)
+    }
+}
+
+impl GateProcessor {
+    /// Take the values last taken: in a graph, a mode whose look-ahead
+    /// isn't the one granted waits (the last mode stays) until it is.
+    fn follow(&mut self) {
+        let mut wanted = settings(&self.taken);
+        if let Some(frames) = self.granted
+            && latency_of(&self.taken, self.rate) != frames
+        {
+            wanted.mode = self.gate.settings().mode;
+        }
+        if self.gate.settings() != wanted {
+            self.gate.set_settings(wanted);
+        }
+    }
 }
 
 impl Processor for GateProcessor {
@@ -191,13 +235,16 @@ impl Processor for GateProcessor {
         u32::try_from(self.gate.latency()).unwrap_or(u32::MAX)
     }
 
+    fn compensate(&mut self, frames: u32) {
+        self.granted = Some(frames);
+        self.follow();
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.values.updated() {
-            let settings = settings(&self.values.read());
-            if self.gate.settings() != settings {
-                self.gate.set_settings(settings);
-            }
+            self.taken = *self.values.read();
+            self.follow();
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
         let frames = (block.frames as usize).min(out.frames()).min(input.frames());

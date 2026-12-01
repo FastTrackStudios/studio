@@ -192,6 +192,43 @@ pub fn stage(values: &Values, rate: SampleRate, max_frames: u32) -> Stage {
     stage
 }
 
+/// The latency `values` ask for, given the spectral engine's: its STFT's
+/// on the parametric model with any band on, spectral and with a range
+/// (the engine's rule for putting the STFT in the path), else none.
+#[must_use]
+pub fn latency_of(values: &Values, spectral: u32) -> u32 {
+    let v = &values.0;
+    let band = |b: usize, field: usize| v[STAGE_PARAMETERS + b * BAND_PARAMETERS + field];
+    let in_path = values.model() == 0 && (0..BANDS).any(|b| on(band(b, 0)) && on(band(b, 12)) && band(b, 7).abs() > 1.0e-3);
+    if in_path { spectral } else { 0 }
+}
+
+/// `taken` with what decides the latency (the model, each band's on,
+/// range and spectral switch) as `playing` has it: what plays while a graph
+/// hasn't compensated `taken`'s latency.
+fn held_back(taken: &Values, playing: &Values) -> Values {
+    let mut next = *taken;
+    next.0[MODEL] = playing.0[MODEL];
+    for b in 0..BANDS {
+        for field in [0, 7, 12] {
+            let at = STAGE_PARAMETERS + b * BAND_PARAMETERS + field;
+            next.0[at] = playing.0[at];
+        }
+    }
+    next
+}
+
+/// The spectral engine's latency at `rate` for blocks of `max_frames`:
+/// a stage with one spectral band, asked (an allocation: the control side's).
+#[must_use]
+pub fn spectral_latency(rate: SampleRate, max_frames: u32) -> u32 {
+    let mut values = Values::default();
+    for (field, value) in [(0, 1.0), (7, -6.0), (12, 1.0)] {
+        values.0[STAGE_PARAMETERS + field] = value;
+    }
+    stage(&values, rate, max_frames).latency()
+}
+
 /// Write `values` into `stage`'s playing model (the others keep what they
 /// had, as the plug-in's do) and its output gain.
 pub fn sync(stage: &mut Stage, values: &Values) {
@@ -358,9 +395,19 @@ pub struct Eq {
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Values, Vec<Parameter>),
+    /// The spectral engine's latency, for both sides to say a value's.
+    #[control]
+    control_spectral: u32,
+    spectral: u32,
     stage: Box<Stage>,
-    /// The latency declared when it was made.
+    /// Its latency: the values playing's.
     declared: u32,
+    /// The values last taken, those playing (held back while a graph
+    /// hasn't compensated their latency), and the latency compensated
+    /// (`None` run by hand: a change is heard at once).
+    taken: Values,
+    playing: Values,
+    granted: Option<u32>,
     /// The block in `f64`, left and right.
     left: Vec<f64>,
     right: Vec<f64>,
@@ -380,7 +427,7 @@ impl Eq {
     #[must_use]
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (EqController, EqProcessor) {
         let stage = stage(&values, rate, max_frames);
-        Eq::assemble(values, stage, max_frames)
+        Eq::assemble(values, values, stage, spectral_latency(rate, max_frames), max_frames)
     }
 
     /// An EQ playing `stage` as it's set up: how eq-dsp's reference renders
@@ -388,14 +435,26 @@ impl Eq {
     /// value set through it writes them all into the stage.
     #[must_use]
     pub fn with_stage(stage: Stage, max_frames: u32) -> (EqController, EqProcessor) {
-        Eq::assemble(Values::default(), stage, max_frames)
+        let spectral = stage.parametric.spectral_latency();
+        Eq::assemble(Values::default(), Values::default(), stage, spectral, max_frames)
     }
 
-    fn assemble(values: Values, stage: Stage, max_frames: u32) -> (EqController, EqProcessor) {
+    fn assemble(values: Values, playing: Values, stage: Stage, spectral: u32, max_frames: u32) -> (EqController, EqProcessor) {
         let frames = max_frames as usize;
         let declared = stage.latency();
         // The stage is set already: nothing is published until a value is set.
-        Eq::pair((values, eq::parameters()), Box::new(stage), declared, vec![0.0; frames], vec![0.0; frames])
+        Eq::pair(
+            (values, eq::parameters()),
+            spectral,
+            spectral,
+            Box::new(stage),
+            declared,
+            playing,
+            playing,
+            None,
+            vec![0.0; frames],
+            vec![0.0; frames],
+        )
     }
 }
 
@@ -451,6 +510,19 @@ impl EqController {
         self.held.lock().0
     }
 
+    /// The latency the values as last set ask for: the spectral engine's
+    /// when it's in the path.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        latency_of(&self.held.lock().0, *self.control_spectral.lock())
+    }
+
+    /// The most latency it can have: the spectral engine's.
+    #[must_use]
+    pub fn most_latency(&self) -> u32 {
+        *self.control_spectral.lock()
+    }
+
     fn apply(&self, values: Values) {
         let mut held = self.held.lock();
         if held.0 != values {
@@ -494,6 +566,22 @@ impl Processor for EqProcessor {
                     *into = *from as f32;
                 }
             }
+        }
+    }
+}
+
+impl EqProcessor {
+    /// Play the values last taken; in a graph, what decides the latency
+    /// waits (as it plays now) until the graph compensates theirs.
+    fn follow(&mut self) {
+        let next = match self.granted {
+            Some(frames) if latency_of(&self.taken, self.spectral) != frames => held_back(&self.taken, &self.playing),
+            Some(_) | None => self.taken,
+        };
+        if next != self.playing {
+            sync(&mut self.stage, &next);
+            self.playing = next;
+            self.declared = self.stage.latency();
         }
     }
 }

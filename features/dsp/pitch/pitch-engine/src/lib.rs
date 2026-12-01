@@ -4,12 +4,11 @@
 //! aligned: the plug-in's (`crates/studio-engine/plugins/fx/pitch` at
 //! `6985ad98f`).
 //!
-//! Its latency is one number, the longest of its engines' at the rate
-//! ([`latency`]: the phase vocoder's), whichever engine plays: the graph
-//! and the effect slot read a processor's latency once, when it goes in,
-//! so a latency that moved with the engine would leave them compensating
-//! for the wrong one. A shorter engine's sound is delayed to match. (The
-//! plug-in told its host each block instead.)
+//! Its latency is its engine's ([`latencies`]), as the plug-in told its
+//! host. In a graph, another engine whose latency isn't the one compensated
+//! waits (the last engine plays on) until the graph compensates it
+//! (`Processor::compensate`), so the track and everything around it move
+//! on the same block. Run by hand, a new engine plays at once.
 //!
 //! A controller/processor pair. Its parameters are the `pitch` contract's
 //! (`pitch::parameters()`: their ids, ranges and defaults; a parameter's
@@ -125,20 +124,23 @@ pub fn chain(values: &Values, rate: SampleRate, max_frames: u32) -> PitchChain {
     chain
 }
 
-/// The shifter's latency at `rate`, frames: the longest of its engines'.
+/// Each engine's latency at `rate`, frames, in the contract's order.
 /// Builds each engine to ask it (an allocation: the control side's).
 #[must_use]
-pub fn latency(rate: SampleRate) -> u32 {
-    let longest = pitch::ENGINES
-        .iter()
-        .map(|algorithm| {
+pub fn latencies(rate: SampleRate) -> Vec<u32> {
+    (0..pitch::ENGINES.len())
+        .map(|at| {
             let mut values = Values::default();
-            values.0[ENGINE] = pitch::ENGINES.iter().position(|a| a == algorithm).unwrap_or(0) as f64;
-            chain(&values, rate, 1).latency()
+            values.0[ENGINE] = at as f64;
+            chain(&values, rate, 1).latency().min(RING - 1) as u32
         })
-        .max()
-        .unwrap_or(0);
-    longest.min(RING - 1) as u32
+        .collect()
+}
+
+/// The longest of them: the most latency it can have.
+#[must_use]
+pub fn latency(rate: SampleRate) -> u32 {
+    latencies(rate).into_iter().max().unwrap_or(0)
 }
 
 /// Why a parameter wasn't set.
@@ -169,9 +171,12 @@ pub struct Pitch {
     /// What the control side has set, and the contract's parameters.
     #[control]
     held: (Values, Vec<Parameter>),
-    /// The rate and longest block new chains are made for.
+    /// The rate and longest block new chains are made for, and each
+    /// engine's latency.
     #[control]
     format: (SampleRate, u32),
+    #[control]
+    engine_latencies: Vec<u32>,
     /// Replaced chains, back to the control side to be freed.
     returns: GiveBack<Box<PitchChain>>,
     #[control]
@@ -182,8 +187,11 @@ pub struct Pitch {
     /// The block in `f64`, left and right.
     left: Vec<f64>,
     right: Vec<f64>,
-    /// The shifter's latency ([`latency`]).
+    /// Its latency: the engine playing's.
     declared: usize,
+    /// In a graph: the latency compensated, and a chain waiting for it.
+    granted: Option<u32>,
+    waiting: Option<Box<PitchChain>>,
     /// The shifted sound and the dry, left and right, per frame: each read
     /// back to land `declared` frames after it went in.
     ring: Vec<[f64; 4]>,
@@ -205,16 +213,21 @@ impl Pitch {
     pub fn with_values(values: Values, rate: SampleRate, max_frames: u32) -> (PitchController, PitchProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let frames = max_frames as usize;
+        let chain = chain(&values, rate, max_frames);
+        let declared = chain.latency().min(RING - 1);
         Pitch::pair(
             (values, pitch::parameters()),
             (rate, max_frames),
+            latencies(rate),
             returns,
             collector,
-            Box::new(chain(&values, rate, max_frames)),
+            Box::new(chain),
             values,
             vec![0.0; frames],
             vec![0.0; frames],
-            latency(rate) as usize,
+            declared,
+            None,
+            None,
             vec![[0.0; 4]; RING],
             0,
         )
@@ -289,6 +302,20 @@ impl PitchController {
         self.collector.lock().collect()
     }
 
+    /// The latency the values as last set ask for: their engine's.
+    #[must_use]
+    pub fn latency(&self) -> u32 {
+        let at = self.held.lock().0.0[ENGINE].round().max(0.0) as usize;
+        let latencies = self.engine_latencies.lock();
+        latencies.get(at).or(latencies.last()).copied().unwrap_or(0)
+    }
+
+    /// The most latency it can have: the longest engine's.
+    #[must_use]
+    pub fn most_latency(&self) -> u32 {
+        self.engine_latencies.lock().iter().copied().max().unwrap_or(0)
+    }
+
     /// Take `values`: a new chain first if they pick another engine.
     fn apply(&self, values: Values) -> Result<(), PitchError> {
         let before = self.held.lock().0;
@@ -317,9 +344,14 @@ impl Processor for PitchProcessor {
         PORTS
     }
 
-    /// The longest engine's, whichever plays ([`latency`]).
+    /// The engine playing's.
     fn latency(&self) -> u32 {
         self.declared as u32
+    }
+
+    fn compensate(&mut self, frames: u32) {
+        self.granted = Some(frames);
+        self.take_waiting();
     }
 
     /// One block. Real-time safe.
@@ -329,9 +361,17 @@ impl Processor for PitchProcessor {
             self.playing = *self.values.read();
         }
         while let Some(chain) = self.chains.pop() {
-            let replaced = core::mem::replace(&mut self.chain, chain);
-            self.returns.give(replaced);
+            match self.granted {
+                // In a graph: it waits for its latency to be compensated.
+                Some(_) => {
+                    if let Some(older) = self.waiting.replace(chain) {
+                        self.returns.give(older);
+                    }
+                }
+                None => self.play(chain),
+            }
         }
+        self.take_waiting();
         sync(&mut self.chain, &self.playing);
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
             return;
@@ -364,6 +404,25 @@ impl Processor for PitchProcessor {
                     *into = *from as f32;
                 }
             }
+        }
+    }
+}
+
+impl PitchProcessor {
+    /// Play `chain` from now on, at its latency; the last one goes back.
+    fn play(&mut self, chain: Box<PitchChain>) {
+        self.declared = chain.latency().min(RING - 1);
+        let replaced = core::mem::replace(&mut self.chain, chain);
+        self.returns.give(replaced);
+    }
+
+    /// The waiting chain, once its latency is the one compensated.
+    fn take_waiting(&mut self) {
+        if let (Some(frames), Some(waiting)) = (self.granted, self.waiting.as_ref())
+            && waiting.latency().min(RING - 1) as u32 == frames
+            && let Some(chain) = self.waiting.take()
+        {
+            self.play(chain);
         }
     }
 }

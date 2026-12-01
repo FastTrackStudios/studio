@@ -21,6 +21,7 @@ thiserror = { workspace = true, features = ["std"] }
 tracing.workspace = true
 
 [dev-dependencies]
+architect = { workspace = true, features = ["rt"] }
 processor-conformance.workspace = true
 graph-conformance.workspace = true
 audio.workspace = true

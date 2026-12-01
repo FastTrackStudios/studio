@@ -371,8 +371,24 @@ pub trait Processor: Send {
     /// How many frames it delays its output by. A look-ahead limiter says
     /// its look-ahead; a graph delays everything parallel to it by as much.
     /// Read when it's added to a graph.
+    ///
+    /// A processor whose latency can change while it plays (a lookahead, an
+    /// algorithm with its own delay) says the new latency through its
+    /// controller, and the graph compensates it with [`compensate`](Self::compensate).
     fn latency(&self) -> u32 {
         0
+    }
+
+    /// The graph compensates `frames` of this processor's latency from this
+    /// block on: called on the real-time thread at the start of the block a
+    /// new compensation takes effect, before `process`, and once when the
+    /// processor goes into a graph. A processor whose latency can change
+    /// switches to the latency it was granted here and not before, so it and
+    /// every path compensated around it move on the same frame. One that has
+    /// never been called (run by hand, outside a graph) switches as soon as
+    /// it's told to. Real-time safe.
+    fn compensate(&mut self, frames: u32) {
+        let _ = frames;
     }
 
     /// One block. Inputs are filled and outputs are empty.

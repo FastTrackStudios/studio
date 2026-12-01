@@ -14891,6 +14891,7 @@ dependencies = [
  "offline-device",
  "parameters",
  "patch",
+ "pitch",
  "pitch-engine",
  "plugin-host",
  "plugin-host-fake",

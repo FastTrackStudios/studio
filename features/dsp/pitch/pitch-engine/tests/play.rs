@@ -79,7 +79,6 @@ fn through_the_engine(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32
 fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
     let mut values = Values::default();
     let mut chain = pitch_engine::chain(&values, RATE, FRAMES);
-    let declared = pitch_engine::latency(RATE) as usize;
     let parameters = pitch::parameters();
     let (mut wet, mut dry): (Vec<[f64; 2]>, Vec<[f64; 2]>) = (Vec::new(), Vec::new());
     let back = |line: &Vec<[f64; 2]>, frames: usize| {
@@ -104,7 +103,9 @@ fn by_hand(blocks: usize, changes: &[(usize, &str, f64)]) -> [Vec<f32>; 2] {
         let mut left: Vec<f64> = range.clone().map(|k| f64::from(input(k, 0))).collect();
         let mut right: Vec<f64> = range.clone().map(|k| f64::from(input(k, 1))).collect();
         chain.process(&mut left, &mut right);
-        let wet_back = declared - chain.latency();
+        // Run by hand the engine's own latency is declared: the shifted
+        // sound plays as it comes, the dry that far back.
+        let (declared, wet_back) = (chain.latency(), 0);
         let (mix, gain) = (values.get(id::MIX), values.output_gain());
         for (k, at) in range.enumerate() {
             wet.push([left[k], right[k]]);
@@ -191,11 +192,12 @@ fn its_declared_latency_is_what_an_impulse_measures_for_every_engine() {
             if mix > 0.5 {
                 // Shifted by nothing, an overlap-add engine doesn't pass an
                 // impulse as a plain delay: its loudest echo lands where its
-                // grains put it. Measured (48 kHz, 2048 declared): PSOLA and
-                // granular one frame early, WSOLA 257 late (its splice search
-                // picks a later one); the phase vocoder exactly. Held here so
-                // a change to any shows.
-                let measured = [2047, 2305, 2047, 2048][at];
+                // grains put it. Measured (48 kHz, each engine's own latency
+                // declared: 1024, 1024, 1024, 2048): PSOLA and granular one
+                // frame early, WSOLA 257 late (its splice search picks a
+                // later one); the phase vocoder exactly. Held here so a
+                // change to any shows.
+                let measured = [1023, 1281, 1023, 2048][at];
                 assert_eq!(lands, measured, "{:?} shifted by nothing lands {lands} frames late", pitch::ENGINES[at]);
                 continue;
             }
@@ -210,20 +212,17 @@ fn its_declared_latency_is_what_an_impulse_measures_for_every_engine() {
 }
 
 #[test]
-fn its_latency_is_the_phase_vocoders_whichever_engine_plays() {
+fn its_latency_is_its_engines() {
     // Measured at 48 kHz: PSOLA, WSOLA and granular 1024 frames, the
-    // phase vocoder 2048 (42.7 ms); at 96 kHz its frame doubles.
+    // phase vocoder 2048 (42.7 ms, the most); at 96 kHz its frame doubles.
+    assert_eq!(pitch_engine::latencies(RATE), [1024, 1024, 1024, 2048]);
     assert_eq!(pitch_engine::latency(RATE), 2048);
     assert_eq!(pitch_engine::latency(SampleRate::constant(96_000)), 4096);
     for at in 0..pitch::ENGINES.len() {
         let mut values = Values::default();
         values.0[pitch::position(id::ENGINE).unwrap()] = at as f64;
-        assert_eq!(
-            Pitch::with_values(values, RATE, FRAMES).1.latency(),
-            2048,
-            "{:?}",
-            pitch::ENGINES[at]
-        );
+        let (controller, processor) = Pitch::with_values(values, RATE, FRAMES);
+        assert_eq!((processor.latency(), controller.latency()), ([1024, 1024, 1024, 2048][at], [1024, 1024, 1024, 2048][at]), "{:?}", pitch::ENGINES[at]);
     }
 }
 

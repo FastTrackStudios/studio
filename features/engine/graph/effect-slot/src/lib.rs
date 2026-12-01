@@ -13,6 +13,11 @@
 //!   so nothing steps. A bypassed effect keeps running (a reverb's tail
 //!   and an instrument's voices stay where they'd be) and keeps its
 //!   latency, so bypassing never moves the rest of the graph.
+//! - **A latency that changes**: the slot is the processor the graph
+//!   compensates, so it hears [`Processor::compensate`] and passes it to
+//!   the effect; its dry line, made as long as the most latency the effect
+//!   can have ([`EffectSlot::with_most_latency`]), is read at the latency
+//!   granted.
 //! - Exactly the effect at full share, exactly the dry sound at none: the
 //!   mix is only worked out while the share is between.
 //!
@@ -61,9 +66,12 @@ pub struct EffectSlot {
     /// Which input is the sound in, and which output the sound out.
     sound_in: Option<usize>,
     sound_out: Option<usize>,
-    /// The dry sound, one line per channel, the effect's latency long.
+    /// The dry sound, one ring per channel, as long as the most latency
+    /// the effect can have…
     lines: Vec<Vec<f32>>,
     at: usize,
+    /// …read this far back: the latency compensated now.
+    delay: usize,
 }
 
 /// Where the port called `name`, of sound, sits among the ports facing
@@ -77,11 +85,27 @@ impl EffectSlot {
     /// `effect` in a slot at `rate`, for up to `channels` channels, its
     /// share starting at `enabled` and `wet` (no fade at the start).
     pub fn new(effect: Box<dyn Processor>, rate: SampleRate, channels: u16, enabled: bool, wet: f64) -> (EffectSlotController, EffectSlot) {
+        let most = effect.latency();
+        EffectSlot::with_most_latency(effect, rate, channels, enabled, wet, most)
+    }
+
+    /// As [`new`](Self::new), for an effect whose latency can change while it
+    /// plays, up to `most` frames: the dry line is made that long, so a
+    /// change never allocates.
+    pub fn with_most_latency(
+        effect: Box<dyn Processor>,
+        rate: SampleRate,
+        channels: u16,
+        enabled: bool,
+        wet: f64,
+        most: u32,
+    ) -> (EffectSlotController, EffectSlot) {
         let controller = EffectSlotController {
             share: Arc::new(AtomicU32::new(0)),
         };
         controller.follow(enabled, wet);
-        let latency = effect.latency() as usize;
+        let delay = effect.latency() as usize;
+        let latency = (most as usize).max(delay);
         let ports = effect.ports();
         let slot = EffectSlot {
             sound_in: sound_port(ports, Direction::Input, "in"),
@@ -90,6 +114,7 @@ impl EffectSlot {
             step: (1.0 / (FADE_SECONDS * f64::from(rate.hz()))).min(1.0) as f32,
             lines: (0..channels).map(|_| vec![0.0; latency]).collect(),
             at: 0,
+            delay,
             share: controller.share.clone(),
             effect,
         };
@@ -108,6 +133,12 @@ impl Processor for EffectSlot {
 
     fn latency(&self) -> u32 {
         self.effect.latency()
+    }
+
+    /// The effect moves to `frames`, and the dry sound with it.
+    fn compensate(&mut self, frames: u32) {
+        self.effect.compensate(frames);
+        self.delay = (frames as usize).min(self.lines.first().map_or(0, Vec::len));
     }
 
     /// One block. Real-time safe.
@@ -134,9 +165,9 @@ impl Processor for EffectSlot {
                 let delayed = if length == 0 {
                     input
                 } else {
-                    let old = line[self.at];
+                    let old = line[(self.at + length - self.delay) % length];
                     line[self.at] = input;
-                    old
+                    if self.delay == 0 { input } else { old }
                 };
                 if settled || share == 1.0 {
                     continue;

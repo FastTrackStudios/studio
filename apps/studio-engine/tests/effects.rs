@@ -452,18 +452,17 @@ fn the_saturator_is_built_in_late_by_its_declared_latency_and_dry_at_mix_0() {
     let engine = engine(None);
     click_track(&engine, 1, 0.0);
     add(&engine, 1, slot(10, "fts:saturation"));
-    // The Bluebox's oversampling at 48 kHz, declared on every profile.
-    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "saturation", latency: 37 }]);
+    // A triode plays at once (only a Bluebox's oversampling is late).
+    assert_eq!(statuses(&engine), [EffectStatus::Ready { name: "saturation", latency: 0 }]);
     let dry = dry(24_000);
     let heard = from_the_start(&engine, 24_000);
-    assert!(heard[..37].iter().all(|sample| *sample == 0.0));
-    assert_ne!(heard[37..24_000], dry[..23_963], "a triode bends the click");
+    assert_ne!(heard[..24_000], dry[..24_000], "a triode bends the click");
     // Its mix through the slot's parameters: the mix's number in the
-    // `saturation` contract's list, all dry: the click itself, 37 frames on.
+    // `saturation` contract's list, all dry: the click itself.
     let mix = saturation::position(saturation::id::MIX).expect("the saturator has a mix") as u32;
     fx(&engine, FxAction::SetParameter { id: SlotId(10), index: mix, value: 0.0 });
     let later = from_the_start(&engine, 24_000);
-    assert_eq!(later[37..24_000], dry[..23_963]);
+    assert_eq!(later[..24_000], dry[..24_000]);
 }
 
 
@@ -546,4 +545,89 @@ fn a_signal_blocks_slot_follows_its_values_numbered_as_the_signal_plugin() {
     // Taken off the slot, it's back at 0 dB.
     fx(&engine, FxAction::RemoveParameter { id: SlotId(10), index: 1 });
     assert_eq!(peak(&from_the_start(&engine, 4_800)), loud);
+}
+
+/// Two tracks clicking on the same beats, the first through `effect` set
+/// to `before`, switched to `after` while playing (from the third beat): the
+/// graph compensates the new latency from the block it takes effect, so the
+/// second track's click lands on the first's, late by the graph's latency,
+/// before and after: the master is the effect's track as it plays alone
+/// plus the dry click that late, apart from the Δ frames of the move.
+fn stays_aligned(effect: &str, before: &[ParamValue], after: &[ParamValue], latencies: (usize, usize)) {
+    let play = |tracks: &[u64]| {
+        let engine = engine(None);
+        for track in tracks {
+            click_track(&engine, *track, 0.0);
+        }
+        if tracks.contains(&1) {
+            add(&engine, 1, Slot { params: before.to_vec(), ..slot(10, effect) });
+        }
+        let mut heard = from_the_start(&engine, 36_000);
+        if tracks.contains(&1) {
+            for value in after.iter().filter(|value| !before.contains(value)) {
+                fx(&engine, FxAction::SetParameter { id: SlotId(10), index: value.index, value: value.value });
+            }
+        }
+        heard.extend(left(engine.render_wav(60_000).unwrap()));
+        heard
+    };
+    let (both, alone, dry) = (play(&[1, 2]), play(&[1]), dry(96_000));
+    assert!(dry.iter().any(|s| s.abs() > 0.1), "the click");
+    let aligned = |from: usize, to: usize, late: usize| {
+        for k in from..to {
+            let expected = alone[k] + dry.get(k.wrapping_sub(late)).copied().unwrap_or(0.0);
+            assert!((both[k] - expected).abs() < 1e-5, "{effect}: frame {k}: {} against {expected} ({late} late)", both[k]);
+        }
+    };
+    let (was, is) = latencies;
+    aligned(0, 36_000, was);
+    aligned(36_000 + was.abs_diff(is), 96_000, is);
+}
+
+fn value_of(parameters: &[parameters::Parameter], at: usize, plain: f64) -> ParamValue {
+    ParamValue {
+        index: at as u32,
+        value: parameters[at].normalize(plain).get(),
+    }
+}
+
+#[test]
+fn two_tracks_stay_aligned_when_a_compressors_lookahead_changes_while_playing() {
+    let (at, parameters) = (comp::position(comp::id::LOOKAHEAD).unwrap(), comp::parameters());
+    // 2 ms is 96 frames, 8 ms 384.
+    stays_aligned("fts:comp", &[value_of(&parameters, at, 2.0)], &[value_of(&parameters, at, 8.0)], (96, 384));
+}
+
+#[test]
+fn two_tracks_stay_aligned_when_a_gates_mode_changes_while_playing() {
+    let (at, parameters) = (gate::position(gate::id::MODE).unwrap(), gate::parameters());
+    // A kick's 5 ms look-ahead (240 frames), a snare top's 1.5 ms (72).
+    stays_aligned("fts:gate", &[value_of(&parameters, at, 0.0)], &[value_of(&parameters, at, 1.0)], (240, 72));
+}
+
+#[test]
+fn two_tracks_stay_aligned_when_a_saturator_moves_to_a_bluebox_while_playing() {
+    let (at, parameters) = (saturation::position(saturation::id::PROFILE).unwrap(), saturation::parameters());
+    let bluebox = saturation::profiles::profile_index("bluebox").unwrap() as f64;
+    // A triode at once; a Bluebox's oversampling 37 frames late.
+    stays_aligned("fts:saturation", &[value_of(&parameters, at, 0.0)], &[value_of(&parameters, at, bluebox)], (0, 37));
+}
+
+#[test]
+fn two_tracks_stay_aligned_when_a_pitch_shifters_engine_changes_while_playing() {
+    let (at, parameters) = (pitch::position(pitch::id::ENGINE).unwrap(), pitch::parameters());
+    let latencies = pitch_engine::latencies(time::SampleRate::constant(48_000));
+    // PSOLA, then the phase vocoder.
+    stays_aligned("fts:pitch", &[value_of(&parameters, at, 0.0)], &[value_of(&parameters, at, 3.0)], (latencies[0] as usize, latencies[3] as usize));
+}
+
+#[test]
+fn two_tracks_stay_aligned_when_an_eq_band_turns_spectral_while_playing() {
+    let parameters = eq::parameters();
+    // Band 1's on (field 0), dynamic range (7) and spectral switch (12).
+    let (on, range, spectral) = (eq::STAGE_PARAMETERS, eq::STAGE_PARAMETERS + 7, eq::STAGE_PARAMETERS + 12);
+    let latency = eq_engine::spectral_latency(time::SampleRate::constant(48_000), BLOCK) as usize;
+    let before = [value_of(&parameters, on, 1.0), value_of(&parameters, range, -6.0)];
+    let after = [before[0], before[1], value_of(&parameters, spectral, 1.0)];
+    stays_aligned("fts:eq", &before, &after, (0, latency));
 }
