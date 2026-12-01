@@ -2359,6 +2359,7 @@ dependencies = [
  "helgoboss-midi",
  "music-catalog",
  "serde",
+ "spelling",
  "thiserror 2.0.21",
  "tracing",
  "uuid",
@@ -5046,6 +5047,7 @@ dependencies = [
  "serde_json",
  "skrifa 0.26.6",
  "smufl",
+ "spelling",
  "svg2pdf",
  "thiserror 2.0.21",
  "tracing",
@@ -8264,6 +8266,7 @@ dependencies = [
  "roxmltree 0.20.0",
  "serde",
  "serde_json",
+ "spelling",
  "thiserror 2.0.21",
  "tracing",
  "zip 2.6.1",
@@ -15532,6 +15535,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "spelling",
  "thiserror 2.0.21",
 ]
 

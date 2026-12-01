@@ -382,6 +382,15 @@ impl KeySignature {
         KeySignature::new(self.tonic.transposed(interval), self.minor)
     }
 
+    /// The key on `tonic` (a pitch class) in `minor` or major with the
+    /// fewest accidentals in its signature; on a tie (F# or Gb, D#m or
+    /// Ebm), the sharp one.
+    pub fn fewest(tonic: u8, minor: bool) -> KeySignature {
+        let flats = KeySignature::new(Spelling::plain(tonic, false), minor);
+        let sharps = KeySignature::new(Spelling::plain(tonic, true), minor);
+        if flats.sharps().abs() < sharps.sharps().abs() { flats } else { sharps }
+    }
+
     /// Its name as a chart writes it: `Eb`, `C#m`.
     pub fn name(self) -> String {
         format!("{}{}", self.tonic, if self.minor { "m" } else { "" })

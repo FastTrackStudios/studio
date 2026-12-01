@@ -105,43 +105,11 @@ impl MusicalNote {
         Some(Self::new(s.to_string(), semitone))
     }
 
-    /// Create note from semitone with preferred sharp/flat spelling
+    /// Create note from semitone with preferred sharp/flat spelling (the
+    /// `spelling` crate's plain name).
     pub fn from_semitone(semitone: u8, prefer_sharp: bool) -> Self {
         let semitone = semitone % 12;
-        let name = if prefer_sharp {
-            match semitone {
-                0 => "C",
-                1 => "C#",
-                2 => "D",
-                3 => "D#",
-                4 => "E",
-                5 => "F",
-                6 => "F#",
-                7 => "G",
-                8 => "G#",
-                9 => "A",
-                10 => "A#",
-                11 => "B",
-                _ => unreachable!(),
-            }
-        } else {
-            match semitone {
-                0 => "C",
-                1 => "Db",
-                2 => "D",
-                3 => "Eb",
-                4 => "E",
-                5 => "F",
-                6 => "Gb",
-                7 => "G",
-                8 => "Ab",
-                9 => "A",
-                10 => "Bb",
-                11 => "B",
-                _ => unreachable!(),
-            }
-        };
-        Self::new(name.to_string(), semitone)
+        Self::new(spelling::Spelling::plain(semitone, prefer_sharp).to_string(), semitone)
     }
 
     /// Create a note from a letter and optional accidental
@@ -314,48 +282,16 @@ impl MusicalNote {
     /// assert_eq!(eb.name(), "Eb");
     /// ```
     pub fn enharmonic_from_root(root: &MusicalNote, semitones: u8, semantic_interval: u8) -> MusicalNote {
-        use crate::primitives::Accidental;
-
-        // Calculate the target letter based on the semantic interval
-        let root_letter_index = Self::letter_index(root.letter());
-        let target_letter_index = (root_letter_index + (semantic_interval - 1)) % 7;
-        let target_letter = Self::letter_from_index(target_letter_index);
-
-        // Calculate the target semitone
-        let target_semitone = (root.semitone + (semitones % 12)) % 12;
-
-        // Get the base semitone for the target letter
-        let base_semitone = match target_letter {
-            'C' => 0,
-            'D' => 2,
-            'E' => 4,
-            'F' => 5,
-            'G' => 7,
-            'A' => 9,
-            'B' => 11,
-            _ => 0,
-        };
-
-        // Calculate the accidental needed
-        let semitone_diff = (target_semitone + 12 - base_semitone) % 12;
-        let accidental = match semitone_diff {
-            0 => None,
-            1 => Some(Accidental::Sharp),
-            2 => Some(Accidental::DoubleSharp),
-            11 => Some(Accidental::Flat),
-            10 => Some(Accidental::DoubleFlat),
-            _ => {
-                // For differences > 2 or < 10, we have a weird case
-                // Default to sharp for now (this shouldn't happen in normal music)
-                if semitone_diff < 6 {
-                    Some(Accidental::Sharp)
-                } else {
-                    Some(Accidental::Flat)
-                }
-            }
-        };
-
-        Self::from_letter_and_accidental(target_letter, accidental)
+        // The `spelling` crate's rule 2: the tone on the letter its interval
+        // names from the root (a third two letters up), whatever accidental
+        // that takes; past a double, on the next letter.
+        let steps = i32::from(semantic_interval.max(1)) - 1;
+        let letter = spelling::Letter::from_char(root.letter()).unwrap_or(spelling::Letter::C);
+        let target = spelling::Letter::at(letter.index() + steps);
+        let pitch = (root.semitone + (semitones % 12)) % 12;
+        let spelt = spelling::Spelling::on_letter(target, pitch).simplified();
+        let name = spelt.to_string();
+        Self::from_string(&name).unwrap_or_else(|| Self::new(name, pitch))
     }
 }
 

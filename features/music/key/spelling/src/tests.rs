@@ -51,6 +51,14 @@ fn key_signatures_count_their_sharps_and_flats() {
 }
 
 #[test]
+fn a_key_is_named_with_the_fewest_accidentals() {
+    let major: Vec<String> = (0..12).map(|pc| KeySignature::fewest(pc, false).name()).collect();
+    assert_eq!(major, ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]);
+    let minor: Vec<String> = (0..12).map(|pc| KeySignature::fewest(pc, true).name()).collect();
+    assert_eq!(minor, ["Cm", "C#m", "Dm", "D#m", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"]);
+}
+
+#[test]
 fn a_scale_has_each_letter_once() {
     let names = |k: &str| key(k).scale().iter().map(ToString::to_string).collect::<Vec<_>>();
     assert_eq!(names("Eb"), ["Eb", "F", "G", "Ab", "Bb", "C", "D"]);

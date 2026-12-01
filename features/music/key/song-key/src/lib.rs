@@ -26,6 +26,9 @@ use alloc::{string::String, vec::Vec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// The plain names of the twelve pitch classes, with sharps and with
+/// flats: `spelling::Spelling::plain`'s (a test holds them to it), kept as
+/// text so [`Key::root_name`] can lend them out.
 const SHARP: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FLAT: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
 
@@ -77,6 +80,16 @@ impl Key {
     pub fn root_name(&self) -> &'static str {
         let at = usize::from(self.root % 12);
         if self.sharps { SHARP[at] } else { FLAT[at] }
+    }
+
+    /// Its tonic as written.
+    pub fn tonic(&self) -> spelling::Spelling {
+        spelling::Spelling::plain(self.root % 12, self.sharps)
+    }
+
+    /// Its key signature (the `spelling` crate's).
+    pub fn signature(&self) -> spelling::KeySignature {
+        spelling::KeySignature::new(self.tonic(), self.minor)
     }
 
     /// Moved by `semitones`, its mode and spelling kept.

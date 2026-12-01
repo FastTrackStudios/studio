@@ -111,21 +111,17 @@ pub fn voiced(chart: &Chart, played: &[BarTime], tempo: &TempoMap, keys: &[(usiz
     out
 }
 
-/// Sharps (positive) or flats in `key`'s signature.
+/// Sharps (positive) or flats in `key`'s signature: the `spelling`
+/// crate's, from the tonic as the key writes it (Gb six flats, F# six
+/// sharps, C# seven sharps).
 pub fn signature(key: Key) -> i8 {
-    // The major key a signature names: a minor one's relative major.
-    let major = if key.minor { (key.root + 3) % 12 } else { key.root % 12 };
-    // Fifths from C, flats for F Bb Eb Ab Db, Gb as six flats unless
-    // spelled with sharps (F#).
-    let fifths = [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5][usize::from(major)];
-    if fifths == 6 && !key.sharps { -6 } else { fifths }
+    i8::try_from(key.signature().sharps().clamp(-7, 7)).unwrap_or(0)
 }
 
 /// A key's name as a `KEY:` text says it: `Em`, `Bb`.
 pub fn key_name(key: Key) -> String {
-    format!("{}{}", key.root_name(), if key.minor { "m" } else { "" })
+    key.signature().name()
 }
-
 
 /// The chart's item on `track`: `content` from 0 for `length` seconds, its
 /// role the chart's, its source `text`.

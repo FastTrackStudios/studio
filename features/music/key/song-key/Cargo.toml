@@ -11,6 +11,8 @@ kind = "contract"
 
 [dependencies]
 serde.workspace = true
+# How a key's tonic is written: the one spelling rule.
+spelling.workspace = true
 schemars.workspace = true
 thiserror.workspace = true
 
