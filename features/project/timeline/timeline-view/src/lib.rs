@@ -57,5 +57,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the ruler", "[data-ruler]"),
     ("the lane of track {track}", "[data-track][data-track-name={track}]"),
     ("the item {item}", "[data-item][data-item-name={item}]"),
+    ("the selected item {item}", "[data-item][data-item-name={item}][data-selected=true]"),
+    ("the time selection", "[data-time-selection]"),
     ("… at bar {bar}", "[data-ruler] [data-bar={bar}]"),
 ];

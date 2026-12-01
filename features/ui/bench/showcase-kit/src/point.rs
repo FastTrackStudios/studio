@@ -140,6 +140,19 @@ impl Vocabulary {
         find_in(tree, selector, size).ok_or_else(|| Missing::NotShown { phrase: phrase.trim().to_owned(), looked_for: selector.to_owned() })
     }
 
+    /// How many elements on screen `phrase` names (its first step's matches
+    /// that are drawn; a selector of one step only).
+    pub fn count(&self, phrase: &str, tree: &Tree, size: (u32, u32)) -> Result<usize, Missing> {
+        let (find, _) = self.meaning(phrase)?;
+        let (selector, _) = split_at_fraction(&find);
+        let step = compound(selector);
+        Ok(tree
+            .elements
+            .iter()
+            .filter(|e| matches(e, &step) && e.rect.2 > 0.0 && e.rect.3 > 0.0 && e.rect.0 < size.0 as f32 && e.rect.1 < size.1 as f32)
+            .count())
+    }
+
     /// The point `phrase` names, on screen in `tree` (within `size`).
     pub fn point(&self, phrase: &str, tree: &Tree, size: (u32, u32)) -> Result<(f32, f32), Missing> {
         let (find, along) = self.meaning(phrase)?;

@@ -4,6 +4,7 @@
 //! showcase shot <name> [--theme <t>] [--out <file.png>]   one shot, one theme
 //! showcase stills --theme <t> --out <dir>                  every fast shot in one theme
 //! showcase gallery [--out <dir>] [--check]                 every fast shot in every theme, and the page
+//! showcase interactions [--out <dir>] [--theme <t>] [--only <name>]   one clip per gesture, and the page
 //! ```
 //! `--check` writes nothing: it says which shots look different from the
 //! committed gallery (more than 0.5% of pixels moved by more than 24 of 255
@@ -12,7 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use showcase::{NotTaken, gallery, take};
+use showcase::{NotTaken, gallery, interactions, take};
 use showcase_kit::{chrome::LOOKS, diff, film, gallery::{file_name, page}};
 
 /// The share of pixels that may move before a shot counts as changed.
@@ -32,6 +33,7 @@ fn main() -> ExitCode {
         Some("shot") => shot(&args[1..]),
         Some("stills") => stills(&args[1..]),
         Some("gallery") => whole(&args[1..]),
+        Some("interactions") => clips(&args[1..]),
         _ => Err("usage: showcase shot <name> [--theme t] [--out f.png] | stills --theme t --out dir | gallery [--out dir] [--check]".into()),
     };
     match done {
@@ -122,5 +124,65 @@ fn whole(args: &[String]) -> Result<(), String> {
     });
     film::write(&out.join("README.md"), text.as_bytes()).map_err(|why| why.to_string())?;
     println!("{}", out.join("README.md").display());
+    Ok(())
+}
+
+/// Every interaction's clip in every theme (or one), and the page.
+fn clips(args: &[String]) -> Result<(), String> {
+    use showcase_kit::runner::Filming;
+    let out = PathBuf::from(value(args, "--out").unwrap_or("docs/showcase/interactions"));
+    let themes: Vec<&str> = match value(args, "--theme") {
+        Some(theme) => vec![theme],
+        None => LOOKS.iter().map(|look| look.name).collect(),
+    };
+    let only = value(args, "--only");
+    let filming = Filming { shrink: 2, ..Filming::default() };
+    let mut rows = Vec::new();
+    for interaction in interactions::interactions().interactions {
+        if only.is_some_and(|only| !interaction.name.eq_ignore_ascii_case(only)) {
+            continue;
+        }
+        let mut state = None;
+        for theme in &themes {
+            let filmed = interactions::film(&interaction, theme, &filming)?;
+            let path = out.join(theme).join(format!("{}.gif", file_name(&interaction.name)));
+            let bytes = film::gif(&filmed.run.frames, (100 / filming.fps) as u16);
+            film::write(&path, &bytes).map_err(|why| why.to_string())?;
+            let done = interactions::done(&filmed);
+            println!("{} ({} bytes): {}", path.display(), bytes.len(), done.as_ref().map_or_else(|why| format!("NOT YET: {why}"), |()| "done".to_owned()));
+            state.get_or_insert(done);
+        }
+        rows.push(interactions::Row { name: interaction.name, binding: interaction.binding, from: "interactions.styx", clip: state });
+    }
+    if only.is_none() {
+        for (name, binding) in timeline_view_model::GESTURES {
+            if !rows.iter().any(|row| row.name.eq_ignore_ascii_case(name)) {
+                rows.push(interactions::Row { name: (*name).into(), binding: (*binding).into(), from: "the view's gestures", clip: None });
+            }
+        }
+    }
+    let mut page = String::from("# The arrangement, gesture by gesture\n\nOne clip per pointer gesture, made by `just interactions` from `apps/showcase/interactions.styx`: real pointer and modifier events through the view, the held keys in the key badge. *Not yet* is a gesture the view can't do yet (the run says why); *no clip* is one listed by the view or the mouse map with no clip written.\n\n");
+    let done = rows.iter().filter(|r| matches!(r.clip, Some(Ok(())))).count();
+    page.push_str(&format!("{done} of {} gestures done.\n\n| clip | gesture | binding | |\n|---|---|---|---|\n", rows.len()));
+    for row in &rows {
+        let file = file_name(&row.name);
+        let (clip, state) = match &row.clip {
+            Some(Ok(())) => (format!("![{}]({}/{file}.gif)", row.name, themes[0]), "done".to_owned()),
+            Some(Err(why)) => (format!("![{}]({}/{file}.gif)", row.name, themes[0]), format!("**not yet**: {}", why.replace('|', "\\|"))),
+            None => (String::new(), format!("no clip ({})", row.from)),
+        };
+        let others: Vec<String> = themes[1..].iter().filter(|_| row.clip.is_some()).map(|t| format!("[{t}]({t}/{file}.gif)")).collect();
+        page.push_str(&format!("| {clip} | {} {} | {} | {state} |\n", row.name, others.join(" "), row.binding));
+    }
+    if only.is_none() {
+        let map = interactions::mouse_map();
+        page.push_str(&format!("\n## The mouse map's arrangement bindings ({})\n\nFrom the default profile (`key-profiles`, `fasttrackstudio/mouse-profile.styx`): each is a gesture the arrangement is meant to have. A clip above covers some; the rest are gaps.\n\n<details><summary>All {} bindings</summary>\n\n| context | modifiers | does |\n|---|---|---|\n", map.len(), map.len()));
+        for (ctx, mods, desc) in map {
+            page.push_str(&format!("| {ctx} | `{}` | {desc} |\n", if mods.is_empty() { "none" } else { &mods }));
+        }
+        page.push_str("\n</details>\n");
+        film::write(&out.join("README.md"), page.as_bytes()).map_err(|why| why.to_string())?;
+        println!("{}", out.join("README.md").display());
+    }
     Ok(())
 }

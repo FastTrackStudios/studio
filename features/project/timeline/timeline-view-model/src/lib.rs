@@ -446,3 +446,22 @@ fn alloc_name(address: &Address) -> String {
     format!("{:?} {:?}", address.holder, address.parameter)
 }
 
+
+/// Every pointer gesture the arrangement does today, by name, with its
+/// binding in words: what the showcase's interactions page is generated
+/// from (beside the mouse map's contexts), so a gesture without a clip is a
+/// visible gap. `drag.rs` and `gesture.rs` are the gestures themselves.
+pub const GESTURES: &[(&str, &str)] = &[
+    ("item move", "drag an item's body"),
+    ("item move to another track", "drag an item's body onto another track's lane"),
+    ("item trim start", "drag within 6 px of an item's left edge"),
+    ("item trim end", "drag within 6 px of an item's right edge"),
+    ("item select", "click an item"),
+    ("item add to selection", "ctrl+click an item"),
+    ("time selection", "drag on empty lane space"),
+    ("comp swipe", "drag on a take lane of a track whose lanes are shown"),
+    ("seek", "click the ruler"),
+    ("zoom about the pointer", "ctrl+wheel over the lanes"),
+    ("split at the edit cursor", "s, with items selected"),
+    ("envelope lane resize", "drag an envelope lane's bottom edge"),
+];

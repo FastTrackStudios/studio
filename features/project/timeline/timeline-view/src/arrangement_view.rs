@@ -822,6 +822,7 @@ fn ArrangeItem(
         div {
             "data-item": "{item.guid}",
             "data-item-name": "{label}",
+            "data-selected": "{item.selected}",
             style: "position:absolute; left:{left}px; top:{top + 1.0}px; \
                     width:{w}px; height:{box_h}px; \
                     background:{body.css()}; border:1px solid {edge}; \
@@ -1969,6 +1970,17 @@ pub fn ArrangementView(
                         div {
                             "data-lanes": "origin",
                             style: "position:absolute; left:{row_w}px; top:{RULER_H + 2.0 * MARKER_BAND_H}px;",
+                            // This person's time selection, over every lane: a
+                            // light band the pointer passes through.
+                            if let Some(range) = timeline.presence.time_selection {
+                                div {
+                                    "data-time-selection": "{range.start:.3}-{range.end:.3}",
+                                    style: "position:absolute; left:{range.start as f32 * pixels_per_second}px; top:0; \
+                                            width:{((range.end - range.start) as f32 * pixels_per_second).max(1.0)}px; height:{content_h}px; \
+                                            background:rgba(255,255,255,0.13); border-left:1px solid rgba(255,255,255,0.45); \
+                                            border-right:1px solid rgba(255,255,255,0.45); pointer-events:none; z-index:5;",
+                                }
+                            }
                             ArrangeCanvas {
                                 lane_bands,
                                 tracks,

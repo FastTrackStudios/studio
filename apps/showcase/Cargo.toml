@@ -17,10 +17,17 @@ showcase-kit.workspace = true
 # One view in the thinnest shell, on a fixture: what the view bench mounts.
 view-shell.workspace = true
 view-fixtures.workspace = true
+# The arrangement's gesture table, for the interactions page.
+timeline-view-model.workspace = true
 # What each view names for a script.
 timeline-view.workspace = true
 mixer-view.workspace = true
 dioxus.workspace = true
+# The interactions and the mouse map are Styx.
+facet.workspace = true
+facet-styx.workspace = true
+# The mouse map: what every pointer gesture should do (the profile's data).
+key-profiles.workspace = true
 
 [dev-dependencies]
 # Structural snapshots on disk, as every view test keeps them.

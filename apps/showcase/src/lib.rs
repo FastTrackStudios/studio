@@ -6,6 +6,8 @@
 //! Shots taken from a script's moment need the whole app: those are
 //! `studio-showcase shot` (apps/studio, feature `showcase`).
 
+pub mod interactions;
+
 use std::{cell::RefCell, rc::Rc};
 
 use dioxus::prelude::*;
