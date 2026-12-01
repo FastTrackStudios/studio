@@ -161,7 +161,9 @@ pub fn write(media: &Path, peaks: &ReaPeaks) -> std::io::Result<PathBuf> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let partial = path.with_extension(format!("{EXTENSION}.partial"));
+    // A partial file of this process's own: two processes building the
+    // same peaks (a host and a joined window) each move a whole file in.
+    let partial = path.with_extension(format!("{EXTENSION}.partial.{}", std::process::id()));
     std::fs::write(&partial, peaks.to_bytes())?;
     std::fs::rename(&partial, &path)?;
     Ok(path)

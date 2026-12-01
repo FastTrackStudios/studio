@@ -3075,6 +3075,15 @@ impl Engine {
         }
     }
 
+    /// Find media in `folder`: a session's whose host is another process
+    /// on this machine (a joined window's engine opens no folder of its
+    /// own). Items name media relative to their session's folder, so
+    /// without this a joined engine looks in its working folder and finds
+    /// nothing. It reads what's there and builds peaks the host hasn't.
+    pub fn use_media_of(&self, folder: &Path) {
+        self.media_in(folder);
+    }
+
     fn media_in(&self, folder: &Path) {
         let folder = folder.to_string_lossy().into_owned();
         let folder = if folder.is_empty() { ".".into() } else { folder };

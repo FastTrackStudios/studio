@@ -112,7 +112,7 @@ impl Options {
                 }
                 "--join" => {
                     let invite = args.next().map(|invite| Invite(invite.clone()));
-                    options.join = Some(invite.ok_or("--join takes the invite another studio said, unix:<socket>")?);
+                    options.join = Some(invite.ok_or("--join takes a hosted session folder, or the invite another studio said (unix:<socket>)")?);
                 }
                 "--headless" => options.headless = true,
                 "--import-to" => {
@@ -159,16 +159,29 @@ fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
     // The launcher: a session folder hosted on this machine already is
     // joined, not opened twice.
     let folder = options.path.as_deref().and_then(session_folder);
+    // `--join <session folder>` is the launcher's join, asked for.
+    let folder = folder.or_else(|| options.join.as_ref().map(|invite| PathBuf::from(&invite.0)).filter(|path| path.is_dir()));
     let joining = match (&options.join, &folder) {
-        (Some(invite), _) => Some(invite.clone()),
-        (None, Some(folder)) => studio_assembly::folder_host(folder).map(|holder| {
-            eprintln!("studio: {} is open in Studio already (process {}): joining it", folder.display(), holder.pid);
-            Invite::socket(&holder.socket.to_string_lossy())
-        }),
+        (Some(_), Some(folder)) | (None, Some(folder)) => match studio_assembly::folder_host(folder) {
+            Some(holder) => {
+                eprintln!("studio: {} is open in Studio already (process {}): joining it", folder.display(), holder.pid);
+                Some(Invite::socket(&holder.socket.to_string_lossy()))
+            }
+            None if options.join.is_some() => return Err(format!("nobody hosts {} on this machine", folder.display())),
+            None => None,
+        },
+        (Some(invite), None) => {
+            eprintln!("studio: joining by invite: its media is looked for here, not in the host's folder; join by the session folder to see it");
+            Some(invite.clone())
+        }
         (None, None) => None,
     };
-    // A joined window's engine stays silent: the host plays.
+    // A joined window's engine stays silent: the host plays. It finds the
+    // session's media where the host does, in the host's folder.
     let engine = Arc::new(start(if joining.is_some() { Output::Offline } else { options.output })?);
+    if let (Some(_), Some(folder)) = (&joining, &folder) {
+        engine.use_media_of(folder);
+    }
     // The configuration, read once: where the songs and setlists are, who one is.
     let (config, accounts) = studio::library::open(&engine, env, &studio::library::platform(), &studio::library::read_file)
         .map_err(|why| format!("the configuration: {why}"))?;

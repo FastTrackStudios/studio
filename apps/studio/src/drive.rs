@@ -16,7 +16,8 @@
 //! What `until` waits for (`shows`): `{"gain": [track, gain]}`, `{"item":
 //! [id, track, position]}`, `{"tracks": [names]}` (in order), `{"others":
 //! n}` (others in the session besides this window, at least),
-//! `{"playing_past": seconds}` (the engine's playhead).
+//! `{"playing_past": seconds}` (the engine's playhead), `{"waveforms": n}`
+//! (the peaks of at least n media files held to draw).
 //!
 //! A joined window whose host stops says `{"event": "host_gone"}` and the
 //! process ends: the host's folder is the host's to write, so nothing
@@ -189,6 +190,9 @@ fn seen(window: &Window, platform: &Platform, engine: &Engine, shows: &Value) ->
             .collect::<Option<Vec<&str>>>()
             .is_some_and(|names| names == shown);
     }
+    if let Some(count) = shows["waveforms"].as_u64() {
+        return waveforms(engine, &project).as_object().is_some_and(|held| held.len() as u64 >= count);
+    }
     if let Some(others) = shows["others"].as_u64() {
         return platform.studio.borrow().others().len() as u64 >= others;
     }
@@ -219,5 +223,29 @@ fn status(window: &Window, platform: &Platform, engine: &Engine) -> Value {
         "tracks": project.tracks.all().iter().map(|track| track.name.clone()).collect::<Vec<_>>(),
         "items": project.items.all().len(),
         "others": platform.studio.borrow().others().len(),
+        "waveforms": waveforms(engine, &project),
     })
+}
+
+/// Each audio item's media whose peaks this window draws from, as a
+/// fingerprint of every peak at every level: two windows showing the same
+/// waveforms give the same.
+fn waveforms(engine: &Engine, project: &project::ProjectState) -> Value {
+    let mut shown = serde_json::Map::new();
+    for item in project.items.all() {
+        let Some(audio) = audio_item::AudioItem::from_data(&item.data) else { continue };
+        let Some(peaks) = media::PeakStore::peaks(&*engine.peaks, audio.source.clone()) else { continue };
+        let mut print = 0xcbf2_9ce4_8422_2325u64;
+        let mut mix = |word: u64| print = (print ^ word).wrapping_mul(0x0100_0000_01b3);
+        mix(u64::from(peaks.rate));
+        for level in &peaks.levels {
+            mix(u64::from(level.samples_per_peak));
+            for (low, high) in &level.pairs {
+                mix(u64::from(low.to_bits()));
+                mix(u64::from(high.to_bits()));
+            }
+        }
+        shown.insert(audio.source.0.clone(), json!(format!("{print:016x}")));
+    }
+    Value::Object(shown)
 }

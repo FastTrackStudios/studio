@@ -4,7 +4,8 @@
 //! through the null device (the playhead moves on, sound leaves the
 //! device); a second `studio` started on the same folder joins it through
 //! the launcher (the lock, the socket, the ticket) instead of opening it
-//! twice; a fader moved in one window shows in the other, an item moved in
+//! twice, and draws the same waveforms (it finds the session's media in the
+//! host's folder); a fader moved in one window shows in the other, an item moved in
 //! the other shows in the first; the host stops and quits, the joined
 //! window hears it and ends; both exit cleanly, and the folder holds the
 //! edits, with no lock, socket or ticket left behind.
@@ -245,6 +246,12 @@ fn two_studio_processes_open_r1_play_it_edit_together_and_close_cleanly() {
     // The second window: the same folder, joined through the launcher.
     let mut guest = Studio::start("the second window", &song, &places, &[]);
     guest.shows(json!({ "tracks": names }));
+    // The same waveforms in both: the second window finds the session's
+    // media in the host's folder, not its own working folder.
+    let hosts = host.shows(json!({ "waveforms": 3 }))["waveforms"].clone();
+    let guests = guest.shows(json!({ "waveforms": 3 }))["waveforms"].clone();
+    assert_eq!(hosts.as_object().map(serde_json::Map::len), Some(3), "the host draws all three files: {hosts}");
+    assert_eq!(guests, hosts, "the second window draws the same waveforms as the host");
     let guest_status = guest.shows(json!({ "others": 1 }));
     assert_eq!(guest_status["device"], "offline", "a joined window plays nothing itself");
     host.shows(json!({ "others": 1 }));
