@@ -194,3 +194,22 @@ pub fn rename_key(renaming: &Renaming, key: &str, current: &str) -> Typed {
         _ => Typed::Still(next),
     }
 }
+
+/// A knob on the track panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Knob {
+    Volume,
+    Pan,
+}
+
+/// A track panel knob grabbed at `grab_y` with the strip at `grab_value`
+/// (its gain, or its pan) and let go at `y`: the one edit the drag asks
+/// for, by the mixer's own drag rule (up raises; `fine` for small steps).
+pub fn knob_release(knob: Knob, strip: mixer::StripId, grab_value: f64, grab_y: f32, y: f32, fine: bool) -> Edit {
+    use mixer_view_model::gesture::{Feel, drag_pan, drag_volume};
+    let edit = match knob {
+        Knob::Volume => drag_volume(strip, grab_value, grab_y, y, fine, Feel::DEFAULT),
+        Knob::Pan => drag_pan(strip, grab_value, grab_y, y, fine, Feel::DEFAULT),
+    };
+    edit.into()
+}

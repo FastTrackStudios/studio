@@ -1343,6 +1343,8 @@ pub fn ArrangementView(
     let row_w = track_panel_width.map_or(ROW_W, |width| width.clamp(40.0, ROW_W));
     // A track's name being typed: this window's only, never sent.
     let mut renaming = use_signal(|| None::<gesture::Renaming>);
+    // A track panel knob held: which, whose, its value and where it was grabbed.
+    let mut knob_held = use_signal(|| None::<(gesture::Knob, mixer::StripId, f64, f32)>);
     // Every edit goes one way: to `execute`, a refusal reported.
     let run = move |edit: Option<Edit>| {
         if let Some(edit) = edit
@@ -1596,6 +1598,14 @@ pub fn ArrangementView(
             // without it the arrange area stayed pinned to whatever size
             // it happened to be when this component first mounted, never
             // following the window/dock afterwards.
+            // A track panel knob let go: one edit, the mixer's drag rule.
+            onmouseup: move |evt: MouseEvent| {
+                if let Some((knob, strip, value, grab_y)) = knob_held() {
+                    knob_held.set(None);
+                    let fine = evt.modifiers().shift();
+                    run(Some(gesture::knob_release(knob, strip, value, grab_y, evt.client_coordinates().y as f32, fine)));
+                }
+            },
             onresize: move |evt| {
                 if let Ok(size_box) = evt.get_content_box_size() {
                     if size_box.width > 0.0 && size_box.height > 0.0 {
@@ -1964,6 +1974,20 @@ pub fn ArrangementView(
                                             renaming: match (renaming(), tracks[i].id) {
                                                 (Some(typing), mixer::StripId::Track(track)) if typing.track == track => Some(typing.typed),
                                                 _ => None,
+                                            },
+                                            onknob: {
+                                                let (id, project) = (tracks[i].id, project.clone());
+                                                move |(knob, y): (gesture::Knob, f32)| {
+                                                    // The track panel shows tracks' knobs (the master has none here).
+                                                    if let mixer::StripId::Track(track) = id {
+                                                        let strip = project.mixer.strip(track);
+                                                        let value = match knob {
+                                                            gesture::Knob::Volume => strip.gain,
+                                                            gesture::Knob::Pan => strip.pan,
+                                                        };
+                                                        knob_held.set(Some((knob, id, value, y)));
+                                                    }
+                                                }
                                             },
                                             onrename: {
                                                 let id = tracks[i].id;

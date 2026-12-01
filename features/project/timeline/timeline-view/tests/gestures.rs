@@ -149,3 +149,15 @@ fn a_double_click_on_a_name_then_typing_renames_the_track() {
     assert_eq!(view.project().tracks.all().first().map(|track| track.name.as_str()), Some("Lead"));
     assert!(!view.tree().contains("data-renaming=true"), "and typing is over");
 }
+
+#[test]
+fn a_track_panel_volume_knob_dragged_up_raises_that_track() {
+    let mut view = opened();
+    let track = view.project().tracks.all()[0].id;
+    let before = view.project().mixer.strip(track).gain;
+    let (x, y, w, h) = view.find("data-control", "volume").expect("the first track's volume knob");
+    let grab = (x + w / 2.0, y + h / 2.0);
+    view.drag(grab, (grab.0, grab.1 - 30.0));
+    let after = view.project().mixer.strip(track).gain;
+    assert!(after > before, "dragged up, the gain went up: {before} → {after}");
+}

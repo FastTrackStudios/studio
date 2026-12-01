@@ -85,6 +85,10 @@ pub fn TrackRow(
     /// A double-click on the name: start typing a new one.
     #[props(default)]
     onrename: Option<EventHandler<()>>,
+    /// A knob pressed, at that height in the window: the arrangement
+    /// follows the drag and sends one edit when it's let go.
+    #[props(default)]
+    onknob: Option<EventHandler<(timeline_view_model::gesture::Knob, f32)>>,
 ) -> Element {
     // The store first, the prop as the seed — see `use_live_track`.
     let row_h = height;
@@ -271,13 +275,25 @@ pub fn TrackRow(
                 }
             }
             // The volume knob, on the field's right end.
-            div { "data-control": "volume", style: "position:absolute; left:{VOLUME_KNOB_X}px; top:{ROW_ONE}px;",
+            div { "data-control": "volume",
+                onmousedown: move |evt: MouseEvent| {
+                    if let Some(onknob) = onknob {
+                        onknob.call((timeline_view_model::gesture::Knob::Volume, evt.client_coordinates().y as f32));
+                    }
+                },
+                style: "position:absolute; left:{VOLUME_KNOB_X}px; top:{ROW_ONE}px;",
                 VolumeKnob { track: track.guid.clone() }
             }
             // Pan sits *outside* the field, not on it — at 186 it landed
             // under the volume knob, because that was the sheet's number for
             // a row whose field stopped at 180.
-            div { "data-control": "pan", style: "position:absolute; left:{PAN_KNOB_X}px; top:5px;",
+            div { "data-control": "pan",
+                onmousedown: move |evt: MouseEvent| {
+                    if let Some(onknob) = onknob {
+                        onknob.call((timeline_view_model::gesture::Knob::Pan, evt.client_coordinates().y as f32));
+                    }
+                },
+                style: "position:absolute; left:{PAN_KNOB_X}px; top:5px;",
                 PanKnob { track: track.guid.clone() }
             }
             // The routing widget, and then the FX pill — both measured,

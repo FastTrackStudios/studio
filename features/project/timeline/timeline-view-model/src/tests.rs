@@ -338,3 +338,14 @@ fn escape_or_nothing_new_leaves_the_name() {
     assert_eq!(rename_key(&typed("  "), "Enter", "Track 1"), Typed::Done(None), "nothing typed");
     assert_eq!(rename_key(&typed("Track 1"), "Enter", "Track 1"), Typed::Done(None), "the same name");
 }
+
+#[test]
+fn a_track_panel_knob_dragged_up_is_the_mixers_drag() {
+    use crate::gesture::{Knob, knob_release};
+    use mixer::StripId;
+    use mixer_view_model::gesture::{Feel, drag_pan, drag_volume};
+    use track::TrackId;
+    let strip = StripId::Track(TrackId(2));
+    assert_eq!(knob_release(Knob::Volume, strip, 1.0, 100.0, 70.0, false), drag_volume(strip, 1.0, 100.0, 70.0, false, Feel::DEFAULT).into());
+    assert_eq!(knob_release(Knob::Pan, strip, 0.0, 100.0, 80.0, true), drag_pan(strip, 0.0, 100.0, 80.0, true, Feel::DEFAULT).into());
+}
