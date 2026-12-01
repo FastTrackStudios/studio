@@ -1016,6 +1016,15 @@ impl Engine {
         self.dmx.get()
     }
 
+    /// Block until every lighting player has cooked the project's newest
+    /// change and handed it to the real-time side, for at most `within`
+    /// (lighting is cooked on threads of its own, the playhead's part
+    /// first). For an offline render that must have the whole show.
+    pub fn wait_lights(&self, within: std::time::Duration) -> bool {
+        let lighting = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.clone();
+        lighting.wait_cooked(within)
+    }
+
     /// Offer the lighting outlet's universes to the DMX output now, stamped
     /// `at` seconds (what the forwarding thread does a few dozen times a
     /// second). Whether there was anything to offer.

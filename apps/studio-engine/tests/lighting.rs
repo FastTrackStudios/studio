@@ -210,7 +210,8 @@ fn a_lighting_item_reaches_the_lighting_outlet_as_its_contributions_predict() {
                 tempo: &project.tempo,
                 timebases: &project.timebases,
             },
-        );
+        );        // Cooked on the player's own thread; handed over when done.
+        assert!(source.wait_cooked(std::time::Duration::from_secs(30)), "cooked");
     };
     follow(&project);
     transport.execute(TransportAction::Play).unwrap();
@@ -274,6 +275,7 @@ fn the_lighting_reaches_the_dmx_output_a_universe_is_patched_to() {
     std::fs::write(&path, serde_json::to_string(&project).unwrap()).unwrap();
     engine.open(&path).unwrap();
     let opened = engine.project.state();
+    assert!(engine.wait_lights(std::time::Duration::from_secs(30)), "the lighting is cooked");
     assert_eq!(opened.patch, project.patch, "the patch opened as it was described");
 
     let out: DmxOutRef = std::sync::Arc::new(dmx_out_fake::InstantDmxOut::new());
