@@ -223,6 +223,9 @@ impl RenderEngine {
         render::check(request).map_err(ListenError::Render)?;
         let files = render::plan(request, self.mix.song().song()).map_err(ListenError::Render)?;
         let mut work = Work::start(self.jobs.as_ref(), "Rendering".into());
+        // The job's size, as `render` gives it (`files.rs`): without it the
+        // board read 0 of 0 throughout (`Engine::render_song_wav`).
+        work.total(files.iter().map(|file| file.frames(self.mix.rate())).sum());
         let tail_s = f64::from(request.tail_ms) / 1000.0;
         files
             .into_iter()
