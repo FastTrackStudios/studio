@@ -124,6 +124,9 @@ signal-dsp.workspace = true
 media-store.workspace = true
 # Each media file's peaks, for the arrangement's waveforms.
 peak-store.workspace = true
+# Streaming on this device: its five actions.
+streaming-store.workspace = true
+media-streaming.workspace = true
 # Computed edits: the editing contract's service, and the engine that does it.
 editing.workspace = true
 editing-engine.workspace = true

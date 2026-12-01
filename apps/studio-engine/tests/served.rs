@@ -96,7 +96,6 @@ const WAITS_ON: &[(&str, &str)] = &[
     ("connection", "a session host (people, roles, presence, sync, connection)"),
     ("read.get_session", "a session host (people, roles, presence, sync, connection)"),
     ("video_capture", "a video capture device"),
-    ("streaming", "a media streaming store"),
     ("room", "a rooms store"),
     ("read.get_rooms", "a rooms store"),
     // The performer is a set player too; until it's served as one,

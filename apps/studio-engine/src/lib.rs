@@ -223,6 +223,9 @@ pub struct Engine {
     /// appear: what the arrangement draws waveforms from.
     pub peaks: media::PeakStoreRef,
     peak_builder: Arc<peaks::Builder>,
+    /// Songs streamed in, the quality heard, songs prepared to share
+    /// (`streaming-store`).
+    pub streaming: media_streaming::StreamingRef,
     /// Computed edits and their reads, worked out against the project and
     /// its media (`editing-engine`).
     pub editor: EditorRef,
@@ -673,6 +676,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
     let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
     let peaks: media::PeakStoreRef = Arc::new(Traced(peak_store::PeakFiles::new(media.clone()).with_jobs(jobs.clone())));
     let peak_builder = Arc::new(peaks::Builder::start(peaks.clone()));
+    let streaming: media_streaming::StreamingRef = Arc::new(Traced(streaming_store::StreamingStore::new(".", media.clone(), peaks.clone())));
     {
         let builder = peak_builder.clone();
         session.on_change(move |project| builder.want(project));
@@ -693,6 +697,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
         media,
         peaks,
         peak_builder,
+        streaming,
         config,
         mix,
         device: Mutex::new(device),
@@ -1366,6 +1371,19 @@ impl Engine {
                 .map_err(Refusal::Recording),
             Action::Transport(action) => self.move_transport(action.clone()).map(|()| None).map_err(Refusal::from),
             // The work going on: listed, and stopped where it can stop.
+            // Songs streamed in, the quality heard, stems, and songs
+            // prepared to share: this device's streaming store.
+            Action::Streaming(asked) => {
+                use media_streaming::{Streaming as _, StreamingAction as Asked};
+                let streaming = &self.streaming;
+                match asked {
+                    Asked::ReadStreams { song, top } => Ok(answer(serde_json::to_value(streaming.streams(song.clone(), *top)))),
+                    Asked::ReadStreamQuality => Ok(answer(serde_json::to_value(streaming.quality()))),
+                    Asked::SetStreamQuality { quality } => Ok(answer(serde_json::to_value(streaming.set_quality(*quality)))),
+                    Asked::LoadMultitracks => Ok(answer(serde_json::to_value(streaming.load_multitracks()))),
+                    Asked::PrepareForSharing(prepare) => streaming.prepare(prepare.clone()).map(|prepared| answer(serde_json::to_value(prepared))).map_err(Refusal::Streaming),
+                }
+            }
             Action::Jobs(asked) => {
                 use jobs::Jobs as _;
                 let answered = match asked {
@@ -1484,11 +1502,10 @@ impl Engine {
             // A block's offline analysis waits on signal-dsp's offline renderer.
             | Action::Analysis(_)
             | Action::ProjectExport(_)
-            // Services the engine doesn't hold yet (rooms, streaming,
-            // plug-in reloading, jobs), a window's (workspace, docks,
-            // windows, the arrangement's page), and reads that need them.
+            // Services the engine doesn't hold yet (rooms, plug-in
+            // reloading), a window's (workspace, docks, windows, the
+            // arrangement's page), and reads that need them.
             | Action::Room(_)
-            | Action::Streaming(_)
             | Action::Workspace(_)
             | Action::Dock(_)
             | Action::Windows(_)
