@@ -2,6 +2,8 @@ extern crate std;
 
 use super::*;
 
+const ONE: InstanceId = InstanceId(1);
+
 #[test]
 fn an_effect_id_names_its_format_and_the_formats_own_id() {
     assert_eq!(
@@ -44,6 +46,7 @@ fn an_instance_goes_inactive_active_processing_and_back() {
     let inactive = Lifecycle::Inactive;
     let active = inactive
         .apply(&InstanceAction::Activate {
+            instance: ONE,
             rate: 48_000,
             max_frames: 512,
         })
@@ -55,10 +58,10 @@ fn an_instance_goes_inactive_active_processing_and_back() {
             max_frames: 512
         }
     );
-    let processing = active.apply(&InstanceAction::StartProcessing).unwrap();
+    let processing = active.apply(&InstanceAction::StartProcessing { instance: ONE }).unwrap();
     assert!(processing.is_processing());
-    assert_eq!(processing.apply(&InstanceAction::StopProcessing), Ok(active.clone()));
-    assert_eq!(active.apply(&InstanceAction::Deactivate), Ok(Lifecycle::Inactive));
+    assert_eq!(processing.apply(&InstanceAction::StopProcessing { instance: ONE }), Ok(active.clone()));
+    assert_eq!(active.apply(&InstanceAction::Deactivate { instance: ONE }), Ok(Lifecycle::Inactive));
 }
 
 #[test]
@@ -72,25 +75,26 @@ fn each_step_out_of_order_is_refused() {
         max_frames: 512,
     };
     let activate = InstanceAction::Activate {
+        instance: ONE,
         rate: 48_000,
         max_frames: 512,
     };
     assert_eq!(
-        Lifecycle::Inactive.apply(&InstanceAction::Activate { rate: 0, max_frames: 512 }),
+        Lifecycle::Inactive.apply(&InstanceAction::Activate { instance: ONE, rate: 0, max_frames: 512 }),
         Err(PluginError::BadActivation)
     );
     assert_eq!(
-        Lifecycle::Inactive.apply(&InstanceAction::Activate { rate: 48_000, max_frames: 0 }),
+        Lifecycle::Inactive.apply(&InstanceAction::Activate { instance: ONE, rate: 48_000, max_frames: 0 }),
         Err(PluginError::BadActivation)
     );
     assert_eq!(active.apply(&activate), Err(PluginError::AlreadyActive));
     assert_eq!(processing.apply(&activate), Err(PluginError::AlreadyActive));
-    assert_eq!(processing.apply(&InstanceAction::StartProcessing), Err(PluginError::AlreadyProcessing));
-    assert_eq!(processing.apply(&InstanceAction::Deactivate), Err(PluginError::StillProcessing));
-    for action in [InstanceAction::StartProcessing, InstanceAction::StopProcessing, InstanceAction::Deactivate] {
+    assert_eq!(processing.apply(&InstanceAction::StartProcessing { instance: ONE }), Err(PluginError::AlreadyProcessing));
+    assert_eq!(processing.apply(&InstanceAction::Deactivate { instance: ONE }), Err(PluginError::StillProcessing));
+    for action in [InstanceAction::StartProcessing { instance: ONE }, InstanceAction::StopProcessing { instance: ONE }, InstanceAction::Deactivate { instance: ONE }] {
         assert_eq!(Lifecycle::Inactive.apply(&action), Err(PluginError::NotActive), "{action:?}");
     }
-    assert_eq!(active.apply(&InstanceAction::StopProcessing), Err(PluginError::NotActive));
+    assert_eq!(active.apply(&InstanceAction::StopProcessing { instance: ONE }), Err(PluginError::NotActive));
 }
 
 #[test]
@@ -98,12 +102,13 @@ fn a_crashed_instance_refuses_everything() {
     let crashed = Lifecycle::Crashed { why: "segfault".into() };
     for action in [
         InstanceAction::Activate {
+            instance: ONE,
             rate: 48_000,
             max_frames: 64,
         },
-        InstanceAction::Deactivate,
-        InstanceAction::StartProcessing,
-        InstanceAction::StopProcessing,
+        InstanceAction::Deactivate { instance: ONE },
+        InstanceAction::StartProcessing { instance: ONE },
+        InstanceAction::StopProcessing { instance: ONE },
     ] {
         assert_eq!(crashed.apply(&action), Err(PluginError::Crashed { why: "segfault".into() }));
     }
@@ -148,4 +153,24 @@ fn the_fake_answers_what_a_test_tells_it() {
     let fake = FakePluginHost::new();
     fake.on_health(|_| Health::Blocked { why: "test".into() });
     assert!(fake.health(PluginId::new(Format::Clap, "a")).is_blocked());
+}
+
+#[test]
+fn an_action_names_its_instance_and_reads_as_json() {
+    let action: InstanceAction = serde_json::from_str(r#"{"action": "activate", "instance": 3, "rate": 48000, "max_frames": 512}"#).unwrap();
+    assert_eq!(action.instance(), InstanceId(3));
+    assert_eq!(
+        serde_json::to_string(&InstanceAction::Deactivate { instance: InstanceId(3) }).unwrap(),
+        r#"{"action":"deactivate","instance":3}"#
+    );
+}
+
+#[test]
+fn a_change_reads_as_json() {
+    let change = ParameterChange::Value {
+        parameter: ParameterId::Number(0),
+        value: Normalized::new(0.5),
+    };
+    let json = serde_json::to_string(&change).unwrap();
+    assert_eq!(serde_json::from_str::<ParameterChange>(&json).unwrap(), change);
 }

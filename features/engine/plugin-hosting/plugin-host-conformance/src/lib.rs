@@ -36,26 +36,41 @@ pub fn it_runs_an_instance_by_the_lifecycle_rule<H: PluginHost>(new: impl Fn() -
 
     let steps = [
         InstanceAction::Activate {
+            instance,
             rate: 48_000,
             max_frames: 256,
         },
-        InstanceAction::StartProcessing,
-        InstanceAction::StopProcessing,
-        InstanceAction::Deactivate,
+        InstanceAction::StartProcessing { instance },
+        InstanceAction::StopProcessing { instance },
+        InstanceAction::Deactivate { instance },
     ];
     let mut expected = Lifecycle::Inactive;
     for step in steps {
         expected = expected.apply(&step).expect("the steps are in order");
-        host.execute(instance, step).expect("each step in order is taken");
+        host.execute(step).expect("each step in order is taken");
         assert_eq!(host.instance(instance).unwrap().lifecycle, expected);
     }
-    assert_eq!(host.execute(instance, InstanceAction::Deactivate), Err(PluginError::NotActive));
-    assert_eq!(host.execute(instance, InstanceAction::StartProcessing), Err(PluginError::NotActive));
+    assert_eq!(host.execute(InstanceAction::Deactivate { instance }), Err(PluginError::NotActive));
+    assert_eq!(host.execute(InstanceAction::StartProcessing { instance }), Err(PluginError::NotActive));
     assert_eq!(host.instance(instance).unwrap().lifecycle, Lifecycle::Inactive, "a refusal changes nothing");
 
     host.release(instance).unwrap();
     assert_eq!(host.instance(instance), Err(PluginError::NoSuchInstance { id: instance }));
     assert_eq!(host.release(instance), Err(PluginError::NoSuchInstance { id: instance }));
+    let gone = InstanceAction::StartProcessing { instance };
+    assert_eq!(host.execute(gone), Err(PluginError::NoSuchInstance { id: instance }));
+}
+
+/// A plug-in nobody has touched has changed nothing itself; an instance it
+/// doesn't have is refused.
+pub fn it_reports_only_changes_the_plugin_made<H: PluginHost>(new: impl Fn() -> H, plugin: PluginId) {
+    let host = new();
+    let instance = host.instantiate(plugin).unwrap();
+    let first = host.parameters(instance).unwrap()[0].id.clone();
+    host.set_value(instance, first, Normalized::new(0.25)).unwrap();
+    assert_eq!(host.changes(instance), Ok(Vec::new()), "a value the host set isn't the plug-in's change");
+    host.release(instance).unwrap();
+    assert_eq!(host.changes(instance), Err(PluginError::NoSuchInstance { id: instance }));
 }
 
 /// Every parameter is a valid description; a value set is the value read,
@@ -172,6 +187,11 @@ macro_rules! suite {
             #[test]
             fn it_keeps_its_parameters() {
                 $crate::it_keeps_its_parameters($new, $plugin);
+            }
+
+            #[test]
+            fn it_reports_only_changes_the_plugin_made() {
+                $crate::it_reports_only_changes_the_plugin_made($new, $plugin);
             }
 
             #[test]

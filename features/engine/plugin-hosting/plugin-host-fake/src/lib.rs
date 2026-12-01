@@ -21,7 +21,7 @@ use processor::Processor;
 use parameters::{Normalized, Parameter, ParameterId, Taper, Unit};
 use plugin_host::{
     AudioPort, Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Latency, Lifecycle, PluginError, PluginHost,
-    PluginId, Ports, ReloadError, ReloadReport, Reloading, ScanReport, State, Tail,
+    ParameterChange, PluginId, Ports, ReloadError, ReloadReport, Reloading, ScanReport, State, Tail,
 };
 
 /// The made-up gain effect, as a CLAP would be.
@@ -99,6 +99,8 @@ fn made() -> Vec<Made> {
 struct Running {
     instance: Instance,
     values: BTreeMap<ParameterId, Normalized>,
+    /// What it changed itself, not yet asked for.
+    changes: Vec<ParameterChange>,
     /// Its values as its sound reads them.
     live: Arc<audio::Live>,
 }
@@ -159,6 +161,25 @@ impl FakeHost {
         let health = inner.health.get(&plugin).cloned().unwrap_or_default().after_crash(why);
         inner.health.insert(plugin, health);
         Ok(())
+    }
+
+    /// A person moves `parameter` to `value` at the instance's own editor:
+    /// the value is held, and the gesture is what [`PluginHost::changes`]
+    /// reads next.
+    pub fn touch(&self, instance: InstanceId, parameter: ParameterId, value: Normalized) -> Result<(), PluginError> {
+        self.set_value(instance, parameter.clone(), value)?;
+        let held = self.value(instance, parameter.clone())?;
+        self.with_running(instance, |running| {
+            running.changes.extend([
+                ParameterChange::Begin { parameter: parameter.clone() },
+                ParameterChange::Value {
+                    parameter: parameter.clone(),
+                    value: held,
+                },
+                ParameterChange::End { parameter },
+            ]);
+            Ok(())
+        })
     }
 
     /// The sound of `instance`, at `rate`: what the assembly puts in the
@@ -294,6 +315,7 @@ impl PluginHost for FakeHost {
                 editor: None,
             },
             values,
+            changes: Vec::new(),
             live: Arc::default(),
         };
         running.publish(&made.parameters);
@@ -313,8 +335,8 @@ impl PluginHost for FakeHost {
         self.with_running(instance, |running| Ok(running.instance.clone()))
     }
 
-    fn execute(&self, instance: InstanceId, action: InstanceAction) -> Result<(), PluginError> {
-        self.with_running(instance, |running| {
+    fn execute(&self, action: InstanceAction) -> Result<(), PluginError> {
+        self.with_running(action.instance(), |running| {
             running.instance.lifecycle = running.instance.lifecycle.apply(&action)?;
             Ok(())
         })
@@ -357,6 +379,10 @@ impl PluginHost for FakeHost {
         let described = self.parameter(instance, &parameter)?;
         let plain = described.parse(&text).map_err(|_| PluginError::UnreadableValue { text })?;
         Ok(described.normalize(plain))
+    }
+
+    fn changes(&self, instance: InstanceId) -> Result<Vec<ParameterChange>, PluginError> {
+        self.with_running(instance, |running| Ok(std::mem::take(&mut running.changes)))
     }
 
     fn save_state(&self, instance: InstanceId) -> Result<State, PluginError> {
@@ -458,11 +484,21 @@ mod tests {
         for n in 1..=3 {
             let instance = host.instantiate(gain()).unwrap();
             host.crash(instance, "boom").unwrap();
-            assert_eq!(host.execute(instance, InstanceAction::StartProcessing), Err(PluginError::Crashed { why: "boom".into() }));
+            assert_eq!(host.execute(InstanceAction::StartProcessing { instance }), Err(PluginError::Crashed { why: "boom".into() }));
             assert_eq!(host.health(gain()).is_blocked(), n == 3);
         }
         assert!(matches!(host.instantiate(gain()), Err(PluginError::Blocked { .. })));
         assert_eq!(host.health(tone()), Health::Fine, "another plug-in is untouched");
+    }
+
+    #[test]
+    fn a_touch_at_its_editor_is_a_gesture_read_once() {
+        let host = FakeHost::new();
+        let instance = host.instantiate(gain()).unwrap();
+        host.touch(instance, 0.into(), Normalized::new(0.5)).unwrap();
+        let changes = host.changes(instance).unwrap();
+        assert!(matches!(changes.as_slice(), [ParameterChange::Begin { .. }, ParameterChange::Value { .. }, ParameterChange::End { .. }]));
+        assert_eq!(host.changes(instance), Ok(Vec::new()), "asking takes them");
     }
 
     #[test]
