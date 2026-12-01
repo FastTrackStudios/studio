@@ -126,6 +126,7 @@ keyflow-annotate = { path = "features/music/keyflow/keyflow-annotate" }
 keyflow-lang = { path = "features/music/keyflow/keyflow-lang" }
 level-scale = { path = "features/ui/kit/level-scale" }
 light-beams = { path = "features/lighting/fixtures/light-beams" }
+light-arena = { path = "features/lighting/shared/light-arena" }
 light-colour = { path = "features/lighting/effects/light-colour" }
 light-effects = { path = "features/lighting/effects/light-effects" }
 light-fixture = { path = "features/lighting/fixtures/light-fixture" }
@@ -338,6 +339,10 @@ rubato = "0.16.2"
 # The project document (today's Studio pins 1.18.0; its documents are read by it).
 loro = "=1.18.0"
 serde_json = "1"
+# The lighting evaluator's per-frame arena (light-arena).
+bumpalo = { version = "3.20", features = ["allocator-api2"] }
+hashbrown = { version = "0.15", features = ["allocator-api2"] }
+allocator-api2 = { version = "0.2", features = ["alloc"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
 tracing-opentelemetry = "0.34"

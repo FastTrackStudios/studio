@@ -401,6 +401,63 @@ impl Palettes {
         out
     }
 
+    /// [`resolve_color`](Self::resolve_color), borrowed: nothing copied.
+    #[must_use]
+    pub fn color_ref<'p>(&'p self, r: &'p Ref<ColorPreset>) -> Option<&'p ColorPreset> {
+        match r {
+            Ref::Named(name) => self.color(name),
+            Ref::Inline(c) => Some(c),
+        }
+    }
+
+    /// [`resolve_split`](Self::resolve_split), borrowed: its colours pushed
+    /// onto `out` (cleared first), nothing copied, nothing allocated past
+    /// `out`'s room. `None` where `resolve_split` is.
+    pub fn split_refs<'p>(&'p self, r: &'p Ref<ColorSplit>, out: &mut light_arena::List<'_, &'p ColorPreset>) -> Option<Distribute> {
+        out.clear();
+        let mut stack: [&str; MAX_SPLIT_DEPTH] = [""; MAX_SPLIT_DEPTH];
+        if !self.walk_split_refs(r, &mut stack, 0, out) || out.is_empty() {
+            return None;
+        }
+        self.split_distribute(r)
+    }
+
+    /// `walk_split`, borrowed; `false` on what `walk_split` reports as a problem.
+    fn walk_split_refs<'p>(&'p self, r: &'p Ref<ColorSplit>, stack: &mut [&'p str; MAX_SPLIT_DEPTH], depth: usize, out: &mut light_arena::List<'_, &'p ColorPreset>) -> bool {
+        let split: &ColorSplit = match r {
+            Ref::Inline(s) => s,
+            Ref::Named(name) => match self.split(name) {
+                Some(s) => s,
+                None => return false,
+            },
+        };
+        self.walk_split_inner(split, stack, depth, out)
+    }
+
+    fn walk_split_inner<'p>(&'p self, split: &'p ColorSplit, stack: &mut [&'p str; MAX_SPLIT_DEPTH], depth: usize, out: &mut light_arena::List<'_, &'p ColorPreset>) -> bool {
+        for member in &split.colors {
+            match member {
+                Ref::Inline(c) => out.push(c),
+                Ref::Named(name) => {
+                    if let Some(c) = self.color(name) {
+                        out.push(c);
+                    } else if let Some(inner) = self.split(name) {
+                        if stack[..depth].iter().any(|s| s == name) || split.name == *name || depth.saturating_add(1) >= MAX_SPLIT_DEPTH {
+                            return false;
+                        }
+                        stack[depth] = &split.name;
+                        if !self.walk_split_inner(inner, stack, depth + 1, out) {
+                            return false;
+                        }
+                    } else {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
     /// Resolves a colour reference against the pool.
     // r[impl color.recall-by-reference]
     #[must_use]

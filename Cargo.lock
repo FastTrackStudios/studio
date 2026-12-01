@@ -1839,6 +1839,9 @@ name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
+dependencies = [
+ "allocator-api2 0.2.22",
+]
 
 [[package]]
 name = "by_address"
@@ -4202,6 +4205,7 @@ name = "dmx-encode"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "light-arena",
  "light-colour",
  "light-fixture",
  "lighting-data",
@@ -6687,6 +6691,8 @@ version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
 dependencies = [
+ "allocator-api2 0.2.22",
+ "equivalent",
  "foldhash 0.1.5",
 ]
 
@@ -8156,6 +8162,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "light-arena"
+version = "0.1.0"
+dependencies = [
+ "allocator-api2 0.2.22",
+ "bumpalo",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "light-beams"
 version = "0.1.0"
 dependencies = [
@@ -8167,6 +8182,7 @@ name = "light-colour"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "light-arena",
  "patch",
  "serde",
  "serde_json",
@@ -8213,6 +8229,7 @@ name = "light-playback"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "light-arena",
  "light-colour",
  "light-effects",
  "light-patch",
@@ -8230,6 +8247,7 @@ name = "light-show"
 version = "0.1.0"
 dependencies = [
  "fixture",
+ "light-arena",
  "light-colour",
  "light-patch",
  "lighting-data",
@@ -14159,6 +14177,7 @@ dependencies = [
  "dmx-encode",
  "fixture",
  "item",
+ "light-arena",
  "light-colour",
  "light-fixture",
  "light-patch",

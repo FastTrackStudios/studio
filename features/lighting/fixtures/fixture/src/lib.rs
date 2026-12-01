@@ -72,8 +72,10 @@ pub enum Attribute {
     Iris,
     Strobe,
     /// A fixture-specific attribute not modelled yet: GDTF profiles are
-    /// large and this vocabulary doesn't aim to name all of them.
-    Custom(String),
+    /// large and this vocabulary doesn't aim to name all of them. Shared,
+    /// not owned, so a copy of an attribute (a key the evaluator makes for
+    /// every frame) never allocates; the JSON is the same string.
+    Custom(alloc::sync::Arc<str>),
 }
 
 /// An emitter colour a fixture mixes with.

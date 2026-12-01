@@ -23,6 +23,7 @@ light-patch.workspace = true
 light-show.workspace = true
 light-playback.workspace = true
 dmx-encode.workspace = true
+light-arena.workspace = true
 dmx.workspace = true
 processor.workspace = true
 transport.workspace = true

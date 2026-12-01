@@ -52,6 +52,9 @@ impl Patched {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PatchTable {
     by_chan: BTreeMap<ChanId, Patched>,
+    /// Each fixture's emitters from its own (lamp-narrowed) map, made
+    /// once: what an RGB triple is solved onto.
+    emitters: BTreeMap<ChanId, crate::profile::FixtureEmitters>,
 }
 
 /// A fixture type's mode as an output profile: its map, its emitters
@@ -76,9 +79,18 @@ impl PatchTable {
     /// A table holding these entries.
     #[must_use]
     pub fn from_entries(entries: impl IntoIterator<Item = (ChanId, Patched)>) -> Self {
-        Self {
-            by_chan: entries.into_iter().collect(),
-        }
+        let by_chan: BTreeMap<ChanId, Patched> = entries.into_iter().collect();
+        let emitters = by_chan
+            .iter()
+            .filter_map(|(chan, p)| Some((*chan, crate::profile::FixtureEmitters::from_channel_map(&p.map)?)))
+            .collect();
+        Self { by_chan, emitters }
+    }
+
+    /// The emitters of fixture `chan`'s own map, if it mixes colour.
+    #[must_use]
+    pub fn emitters_of(&self, chan: ChanId) -> Option<&crate::profile::FixtureEmitters> {
+        self.emitters.get(&chan)
     }
 
     /// The project's patch: every fixture with an address, a type in

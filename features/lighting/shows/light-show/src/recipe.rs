@@ -1330,6 +1330,10 @@ pub struct Show<'a> {
     /// when nothing is listening.
     // r[impl playback.sound-as-value]
     pub sound: SoundLevels,
+    /// Where the working memory of a frame comes from: the heap (as
+    /// always), or the real-time evaluator's arena (`light-arena`). The
+    /// rules are the same on either.
+    pub alloc: light_arena::Alloc<'a>,
 }
 
 /// No shared Tricks — every `tricks_ref` resolves to nothing.
@@ -1380,6 +1384,7 @@ impl<'a> Show<'a> {
             size: 1.0,
             speed_scale: 1.0,
             sound: SoundLevels::default(),
+            alloc: light_arena::Alloc::Global,
         }
     }
 
@@ -1432,7 +1437,7 @@ impl<'a> Show<'a> {
     /// `None` when the name means nothing here.
     // r[impl focus.relative-origin]
     fn origin(&self, name: Option<&str>) -> Option<Vec3> {
-        name.map_or(Some(Vec3 { x: 0.0, y: 0.0, z: 0.0 }), |n| self.focus(&Ref::Named(n.to_string())))
+        name.map_or(Some(Vec3 { x: 0.0, y: 0.0, z: 0.0 }), |n| self.focus_named(n))
     }
 
     /// Whether a focus name means anything here — moved or in the palette.
@@ -1441,10 +1446,16 @@ impl<'a> Show<'a> {
     }
 
     /// `manufacturer model` of a fixture, for a colour preset's scope.
-    fn model_of(&self, chan: ChanId) -> Option<String> {
-        self.rig
-            .get(chan)
-            .map(|f| format!("{} {}", f.manufacturer, f.model).trim().to_string())
+    fn model_of(&self, chan: ChanId) -> Option<&'a str> {
+        self.rig.label(chan)
+    }
+
+    /// A named focus point, as `focus` reads it (a moved marker first).
+    fn focus_named(&self, name: &str) -> Option<Vec3> {
+        if let Some(moved) = self.focus_overrides.get(name) {
+            return Some(*moved);
+        }
+        self.palettes.focus(name).map(|f| f.target)
     }
 }
 
@@ -1555,19 +1566,36 @@ pub struct Expansion {
 // r[impl color.scope.fallback-order] - resolved per fixture at expansion
 // r[impl color.scope.selective]
 // r[impl color.scope.global]
-fn scoped(c: &ColorPreset, chan: ChanId, model: Option<&str>) -> ColorPreset {
+fn scoped<'p>(c: &'p ColorPreset, chan: ChanId, model: Option<&str>) -> Tint<'p> {
     let rgb = c.resolve_for(chan, model);
-    ColorPreset {
+    Tint {
         red: rgb.red,
         green: rgb.green,
         blue: rgb.blue,
-        ..c.clone()
+        intent: c.intent.as_ref(),
+    }
+}
+
+/// A colour for one fixture, as the distribution code blends them: its
+/// triple, and the intent its preset stored (borrowed, never copied).
+#[derive(Debug, Clone, Copy, Default)]
+struct Tint<'p> {
+    red: f32,
+    green: f32,
+    blue: f32,
+    intent: Option<&'p crate::color::Intent>,
+}
+
+impl Tint<'_> {
+    /// `ColorPreset::intent`: the stored intent, else `Rgb` of the triple.
+    fn intent(&self) -> crate::color::Intent {
+        self.intent.cloned().unwrap_or_else(|| crate::color::Intent::Rgb(crate::color::Rgb::new(self.red, self.green, self.blue)))
     }
 }
 
 /// The three additive colour attributes a colour resolves to.
-fn rgb_values(c: &ColorPreset) -> Vec<(Attribute, f32)> {
-    vec![
+fn rgb_values<'a>(c: &Tint<'_>, alloc: light_arena::Alloc<'a>) -> light_arena::List<'a, (Attribute, f32)> {
+    alloc.collect([
         (
             Attribute::ColorAdd {
                 channel: ColorChannel::Red,
@@ -1586,7 +1614,7 @@ fn rgb_values(c: &ColorPreset) -> Vec<(Attribute, f32)> {
             },
             c.blue,
         ),
-    ]
+    ])
 }
 
 /// Picks (or blends) the colour that a unit at `slot` takes from a
@@ -1598,17 +1626,17 @@ fn rgb_values(c: &ColorPreset) -> Vec<(Attribute, f32)> {
 // r[impl color.multi.distribution]
 // r[impl color.multi.order]
 // r[impl tricks.spread.blocks-are-units]
-fn distribute_color(colors: &[ColorPreset], distribute: Distribute, slot: Slot) -> ColorPreset {
+fn distribute_color<'p>(colors: &[Tint<'p>], distribute: Distribute, slot: Slot) -> Tint<'p> {
     // Both call sites are expected to guard against an empty `colors`
     // before reaching here; a stray empty list falls back to the
     // default preset rather than panicking, since a palette entry is
     // data (see docs/ops/clippy.md), not a place to take a show down.
     let Some(n) = std::num::NonZeroUsize::new(colors.len()) else {
-        return ColorPreset::default();
+        return Tint::default();
     };
     let n = n.get();
     match distribute {
-        Distribute::Cycle => colors.get(slot.index.checked_rem(n).unwrap_or(0)).cloned().unwrap_or_default(),
+        Distribute::Cycle => colors.get(slot.index.checked_rem(n).unwrap_or(0)).copied().unwrap_or_default(),
         Distribute::Block => {
             // Integer division so the runs are contiguous and as even as
             // the counts allow; the last colour absorbs any remainder.
@@ -1618,7 +1646,7 @@ fn distribute_color(colors: &[ColorPreset], distribute: Distribute, slot: Slot) 
                 .checked_div(slot.count.max(1))
                 .unwrap_or(0)
                 .min(n.saturating_sub(1));
-            colors.get(run).cloned().unwrap_or_default()
+            colors.get(run).copied().unwrap_or_default()
         }
         Distribute::Spread => {
             // r[impl tricks.spread]
@@ -1626,16 +1654,12 @@ fn distribute_color(colors: &[ColorPreset], distribute: Distribute, slot: Slot) 
             let lo = usize_of(pos.floor()).min(n - 1);
             let hi = lo.saturating_add(1).min(n.saturating_sub(1));
             let blend = pos - float_of(lo);
-            let (from, to) = (
-                colors.get(lo).cloned().unwrap_or_default(),
-                colors.get(hi).cloned().unwrap_or_default(),
-            );
-            ColorPreset {
-                name: String::new(),
+            let (from, to) = (colors.get(lo).copied().unwrap_or_default(), colors.get(hi).copied().unwrap_or_default());
+            Tint {
                 red: (to.red - from.red).mul_add(blend, from.red),
                 green: (to.green - from.green).mul_add(blend, from.green),
                 blue: (to.blue - from.blue).mul_add(blend, from.blue),
-                ..Default::default()
+                intent: None,
             }
         }
     }
@@ -1653,9 +1677,8 @@ fn lerp_vec3(from: patch::Vec3, to: patch::Vec3, f: f32) -> patch::Vec3 {
 
 /// What one apply resolved to for one channel: attribute values, a
 /// room point to aim at, and/or a room offset to add to that point.
-#[derive(Default)]
-struct Resolved {
-    values: Vec<(Attribute, f32)>,
+struct Resolved<'a> {
+    values: light_arena::List<'a, (Attribute, f32)>,
     relative: bool,
     point: Option<Vec3>,
     delta: Option<Vec3>,
@@ -1663,12 +1686,25 @@ struct Resolved {
     intent: Option<crate::color::Intent>,
 }
 
-impl Resolved {
-    fn values(values: Vec<(Attribute, f32)>, relative: bool) -> Self {
+impl<'a> Resolved<'a> {
+    /// Nothing.
+    fn none(alloc: light_arena::Alloc<'a>) -> Self {
+        Self {
+            values: alloc.list(),
+            relative: false,
+            point: None,
+            delta: None,
+            intent: None,
+        }
+    }
+
+    fn values(values: light_arena::List<'a, (Attribute, f32)>, relative: bool) -> Self {
         Self {
             values,
             relative,
-            ..Default::default()
+            point: None,
+            delta: None,
+            intent: None,
         }
     }
 
@@ -1676,19 +1712,15 @@ impl Resolved {
     /// preset with no stored intent (a pre-intent file, or a `Spread`
     /// blend of two) carries `Intent::Rgb` of its triple.
     // r[impl color.intent-to-output]
-    fn colour(c: &ColorPreset) -> Self {
+    fn colour(c: &Tint<'_>, alloc: light_arena::Alloc<'a>) -> Self {
         Self {
-            values: rgb_values(c),
             intent: Some(c.intent()),
-            ..Default::default()
+            ..Self::values(rgb_values(c, alloc), false)
         }
     }
 
-    fn point(point: Option<Vec3>) -> Self {
-        Self {
-            point,
-            ..Default::default()
-        }
+    fn point(point: Option<Vec3>, alloc: light_arena::Alloc<'a>) -> Self {
+        Self { point, ..Self::none(alloc) }
     }
 }
 
@@ -1732,64 +1764,84 @@ impl Clock {
     clippy::too_many_lines,
     reason = "one match per RecipeApply variant, each arm short and independent; see the doc comment"
 )]
-fn apply_values(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock, show: &Show<'_>) -> Resolved {
+fn apply_values<'a>(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock, show: &Show<'a>) -> Resolved<'a> {
+    let a = show.alloc;
     match apply {
-        RecipeApply::Dimmer(value) => Resolved::values(vec![(Attribute::Dimmer, *value)], false),
+        RecipeApply::Dimmer(value) => Resolved::values(a.collect([(Attribute::Dimmer, *value)]), false),
         // r[impl color.recall-by-reference] - resolved from the palette at output time
         // r[impl color.scope.fallback-order] - the preset meets this fixture through its scope
-        RecipeApply::Color(reference) => show.palettes.resolve_color(reference).map_or_else(Resolved::default, |c| {
-            Resolved::colour(&scoped(&c, chan, show.model_of(chan).as_deref()))
-        }),
+        RecipeApply::Color(reference) => show
+            .palettes
+            .color_ref(reference)
+            .map_or_else(|| Resolved::none(a), |c| Resolved::colour(&scoped(c, chan, show.model_of(chan)), a)),
         // r[impl color.multi]
         // r[impl color.recall-by-reference] - every entry resolved from the palette at output time
         RecipeApply::Colors { colors, distribute } => {
             // All-or-nothing: one missing name empties the whole apply,
             // so `unresolved` is the only place a hole shows up.
             let model = show.model_of(chan);
-            let resolved: Option<Vec<ColorPreset>> = colors
-                .iter()
-                .map(|r| show.palettes.resolve_color(r).map(|c| scoped(&c, chan, model.as_deref())))
-                .collect();
-            match resolved {
-                Some(list) if !list.is_empty() => Resolved::colour(&distribute_color(&list, *distribute, slot)),
-                _ => Resolved::default(),
+            let mut list = a.list_with_capacity(colors.len());
+            for r in colors {
+                match show.palettes.color_ref(r) {
+                    Some(c) => list.push(scoped(c, chan, model)),
+                    None => return Resolved::none(a),
+                }
+            }
+            if list.is_empty() {
+                Resolved::none(a)
+            } else {
+                Resolved::colour(&distribute_color(&list, *distribute, slot), a)
             }
         }
         // r[impl color.multi]
         // r[impl color.recall-by-reference] - the split and its members resolved at output time
         // r[impl color.embedding]
-        RecipeApply::Split(reference) => match show.palettes.resolve_split(reference) {
-            Some((list, distribute)) => {
-                let model = show.model_of(chan);
-                let list: Vec<ColorPreset> = list.iter().map(|c| scoped(c, chan, model.as_deref())).collect();
-                Resolved::colour(&distribute_color(&list, distribute, slot))
+        RecipeApply::Split(reference) => {
+            let mut members = a.list();
+            match show.palettes.split_refs(reference, &mut members) {
+                Some(distribute) => {
+                    let model = show.model_of(chan);
+                    let list = a.collect(members.iter().map(|c| scoped(c, chan, model)));
+                    Resolved::colour(&distribute_color(&list, distribute, slot), a)
+                }
+                None => Resolved::none(a),
             }
-            None => Resolved::default(),
-        },
+        }
         // r[impl focus.point]
         // r[impl focus.resolve-at-output] - the point is kept until the step is solved
         // r[impl focus.marker-moving] - read through the show, so a moved marker wins
-        RecipeApply::FocusPoint(reference) => Resolved::point(show.focus(reference)),
+        RecipeApply::FocusPoint(reference) => Resolved::point(show.focus(reference), a),
         // r[impl focus.orientation]
         // r[impl focus.resolve-at-output]
-        RecipeApply::FocusDirection(dir) => show.rig.placement(chan).map_or_else(Resolved::default, |p| {
-            let (pan, tilt) = pan_tilt_deg_along(p.orientation, *dir);
-            Resolved::values(vec![(Attribute::Pan, pan), (Attribute::Tilt, tilt)], false)
-        }),
+        RecipeApply::FocusDirection(dir) => show.rig.placement(chan).map_or_else(
+            || Resolved::none(a),
+            |p| {
+                let (pan, tilt) = pan_tilt_deg_along(p.orientation, *dir);
+                Resolved::values(a.collect([(Attribute::Pan, pan), (Attribute::Tilt, tilt)]), false)
+            },
+        ),
         // r[impl focus.pattern]
         // r[impl focus.pattern.fan]
         // r[impl focus.pattern.order-is-the-selection] - the slot is the selection's order after Tricks
         // r[impl focus.resolve-at-output]
         // r[impl tricks.spread.blocks-are-units]
         RecipeApply::FocusFan { from, to } => {
-            Resolved::point(show.focus(from).zip(show.focus(to)).map(|(a, b)| lerp_vec3(a, b, slot.fraction())))
+            Resolved::point(show.focus(from).zip(show.focus(to)).map(|(p, q)| lerp_vec3(p, q, slot.fraction())), a)
         }
         // r[impl focus.magic]
         // r[impl tricks.keyframes]
         // r[impl focus.pattern.order-is-the-selection]
         RecipeApply::FocusKeyframes(points) => {
             use crate::tricks::{Curve, FanShape, Keyframes};
-            let resolved: Option<Vec<Vec3>> = points.iter().map(|r| show.focus(r)).collect();
+            let mut found = a.list_with_capacity(points.len());
+            let mut resolved = Some(());
+            for r in points {
+                match show.focus(r) {
+                    Some(point) => found.push(point),
+                    None => resolved = None,
+                }
+            }
+            let resolved = resolved.map(|()| found);
             Resolved::point(resolved.and_then(|list| {
                 Keyframes::segment(FanShape::Linear, Curve::Linear, list.len(), slot.index, slot.count).map(|(lo, hi, f)| {
                     // `Keyframes::segment` hands back indices into the
@@ -1801,12 +1853,12 @@ fn apply_values(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock, sho
                     let b = list.get(hi).copied().unwrap_or(origin);
                     lerp_vec3(a, b, f)
                 })
-            }))
+            }), a)
         }
         // r[impl focus.delta]
         RecipeApply::FocusDelta(delta) => Resolved {
             delta: Some(*delta),
-            ..Default::default()
+            ..Resolved::none(a)
         },
         // An orientation per fixture from its real offset: outward from
         // the origin along the axis, by so many degrees a metre.
@@ -1821,16 +1873,17 @@ fn apply_values(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock, sho
                 let offset = v_add(p.position, v_scale(o, -1.0));
                 let dir = crate::focus::splay_direction(*axis, offset, *degrees_per_metre);
                 let (pan, tilt) = pan_tilt_deg_along(p.orientation, dir);
-                Resolved::values(vec![(Attribute::Pan, pan), (Attribute::Tilt, tilt)], false)
+                Resolved::values(a.collect([(Attribute::Pan, pan), (Attribute::Tilt, tilt)]), false)
             }
-            _ => Resolved::default(),
+            _ => Resolved::none(a),
         },
         // r[impl focus.pattern.per-fixture] - own, then model, then shared
         RecipeApply::FocusPerFixture { aims, models, default } => Resolved::point(
             aims.get(&chan)
                 .copied()
-                .or_else(|| show.model_of(chan).and_then(|m| models.get(&m).copied()))
+                .or_else(|| show.model_of(chan).and_then(|m| models.get(m).copied()))
                 .or(*default),
+            a,
         ),
         // A constrained axis is an offset from the origin; a free one is
         // the fixture's own coordinate, never zero.
@@ -1841,17 +1894,17 @@ fn apply_values(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock, sho
                 x: x.map_or(p.position.x, |v| v + o.x),
                 y: y.map_or(p.position.y, |v| v + o.y),
                 z: z.map_or(p.position.z, |v| v + o.z),
-            })),
-            _ => Resolved::default(),
+            }), a),
+            _ => Resolved::none(a),
         },
         // r[impl focus.relative-origin] - metres from a marker, read live
         RecipeApply::FocusRelative { origin, offset } => {
-            Resolved::point(show.focus(&Ref::Named(origin.clone())).map(|o| v_add(o, *offset)))
+            Resolved::point(show.focus_named(origin).map(|o| v_add(o, *offset)), a)
         }
         // r[impl effects.random]
         RecipeApply::Random(random) => {
             let random = random.heard(&show.sound);
-            Resolved::values(vec![(random.attr.clone(), random.at(slot.index, clock.cycles))], !random.absolute)
+            Resolved::values(a.collect([(random.attr.clone(), random.at(slot.index, clock.cycles))]), !random.absolute)
         }
         // r[impl playback.sound-as-value] - the band's smoothed level, as a value
         RecipeApply::Sound {
@@ -1860,10 +1913,10 @@ fn apply_values(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock, sho
             low,
             high,
             relative,
-        } => Resolved::values(vec![(attr.clone(), low + (high - low) * show.sound.level(*band))], *relative),
-        RecipeApply::Raw(values) => Resolved::values(values.clone(), false),
+        } => Resolved::values(a.collect([(attr.clone(), low + (high - low) * show.sound.level(*band))]), *relative),
+        RecipeApply::Raw(values) => Resolved::values(a.collect(values.iter().cloned()), false),
         // r[impl effects.modulates-with-delta]
-        RecipeApply::Delta(values) => Resolved::values(values.clone(), true),
+        RecipeApply::Delta(values) => Resolved::values(a.collect(values.iter().cloned()), true),
         // The picture is sampled where this unit sits in the grid, on
         // the canvas recipe's own clock, and the channel says which
         // attribute the colour becomes.
@@ -1872,10 +1925,11 @@ fn apply_values(apply: &RecipeApply, chan: ChanId, slot: Slot, clock: Clock, sho
         RecipeApply::Canvas { recipe, channel } => {
             let cycles = recipe.cycles_at(clock.secs, show.speeds);
             let (u, v) = clock.uv;
-            let values = crate::canvas::sample_for_grid(recipe, channel, &[(chan, u, v)], cycles)
-                .into_iter()
-                .map(|(_, attr, value)| (attr, value))
-                .collect();
+            let values = a.collect(
+                crate::canvas::sample_for_grid(recipe, channel, &[(chan, u, v)], cycles)
+                    .into_iter()
+                    .map(|(_, attr, value)| (attr, value)),
+            );
             Resolved::values(values, channel.relative)
         }
     }
@@ -1899,9 +1953,8 @@ fn canvas_plane_of(recipe: &Recipe) -> crate::canvas::CanvasPlane {
 /// Everything one step sets for one channel, keyed so two steps can be
 /// interpolated attribute by attribute — plus the focus delta it could
 /// not fold into a point, for the player.
-#[derive(Default)]
-struct StepValues {
-    values: HashMap<(Attribute, bool), f32>,
+struct StepValues<'a> {
+    values: light_arena::Map<'a, (Attribute, bool), f32>,
     focus_delta: Option<Vec3>,
     /// The room point the step aimed this channel at, delta folded in.
     point: Option<Vec3>,
@@ -1910,8 +1963,19 @@ struct StepValues {
     intent: Option<crate::color::Intent>,
 }
 
-fn step_values(step: &Step, chan: ChanId, slot: Slot, clock: Clock, show: &Show<'_>) -> StepValues {
-    let mut out = StepValues::default();
+impl<'a> StepValues<'a> {
+    fn none(alloc: light_arena::Alloc<'a>) -> Self {
+        StepValues {
+            values: alloc.map(),
+            focus_delta: None,
+            point: None,
+            intent: None,
+        }
+    }
+}
+
+fn step_values<'a>(step: &Step, chan: ChanId, slot: Slot, clock: Clock, show: &Show<'a>) -> StepValues<'a> {
+    let mut out = StepValues::none(show.alloc);
     let mut point = None;
     let mut delta: Option<Vec3> = None;
     for apply in &step.apply {
@@ -1991,10 +2055,95 @@ pub fn expand_recipe(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Vec<Emit> {
     reason = "one pipeline over one unit grid built at its own top; see the comment above"
 )]
 pub fn expand_recipe_full(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Expansion {
-    let mut out = Expansion::default();
+    expand_recipe_in(recipe, None, show, secs).into_owned()
+}
+
+/// What expanding a recipe needs that time doesn't change, on a given
+/// stage: its selection cut into units on their grid (Tricks applied),
+/// which units flip, and each attribute's swing. Made once per recipe and
+/// stage on the control side ([`plan_recipe`]), so a frame only walks it.
+#[derive(Debug, Clone)]
+pub struct RecipePlan {
+    gu: crate::tricks::GridUnits,
+    inverts: Vec<Option<crate::tricks::InvertStyle>>,
+    swing: HashMap<Attribute, (f32, f32)>,
+}
+
+/// The time-free half of [`expand_recipe_full`] for `recipe` on `show`.
+#[must_use]
+pub fn plan_recipe(recipe: &Recipe, show: &Show<'_>) -> RecipePlan {
+    let speeds = show.scaled_speeds();
+    let show = &Show {
+        speeds: &speeds,
+        size: show.size * recipe.depth.max(0.0),
+        alloc: light_arena::Alloc::Global,
+        ..*show
+    };
+    let tricks = recipe.effective_tricks(show);
+    let chans = crate::selection::resolve_with(&recipe.target, show.groups, show.rig, show.roles);
+    let layout = crate::selection::layout_of(&recipe.target);
+    let plane = canvas_plane_of(recipe);
+    let grid = selection_grid(&chans, layout, show.rig, plane.axes());
+    let gu = crate::tricks::apply_all_grid(&tricks, &grid);
+    let inverts = crate::tricks::inverted_grid(&tricks, &gu);
+    RecipePlan {
+        inverts,
+        swing: swing_of(recipe, show),
+        gu,
+    }
+}
+
+/// [`Expansion`] in a frame's working memory.
+pub struct ExpansionIn<'a> {
+    pub emits: light_arena::List<'a, Emit>,
+    pub focus_deltas: light_arena::List<'a, FocusDeltaEmit>,
+    pub focus_points: light_arena::List<'a, (ChanId, Vec3)>,
+}
+
+impl<'a> ExpansionIn<'a> {
+    #[must_use]
+    pub fn new(alloc: light_arena::Alloc<'a>) -> Self {
+        ExpansionIn {
+            emits: alloc.list(),
+            focus_deltas: alloc.list(),
+            focus_points: alloc.list(),
+        }
+    }
+
+    /// The same, on the heap.
+    #[must_use]
+    pub fn into_owned(self) -> Expansion {
+        Expansion {
+            emits: self.emits.into_iter().collect(),
+            focus_deltas: self.focus_deltas.into_iter().collect(),
+            focus_points: self.focus_points.into_iter().collect(),
+        }
+    }
+}
+
+/// [`expand_recipe_full`], in `show`'s working memory, walking `plan` (made
+/// by [`plan_recipe`] for this recipe and stage) when there is one, so
+/// nothing time-free is worked out again. Allocates nothing on an arena.
+// r[impl effects.sync.pure-function]
+#[must_use]
+#[expect(clippy::too_many_lines, reason = "one pipeline over one unit grid built at its own top; see expand_recipe_full")]
+pub fn expand_recipe_in<'a>(recipe: &Recipe, plan: Option<&RecipePlan>, show: &Show<'a>, secs: f32) -> ExpansionIn<'a> {
+    let mut out = ExpansionIn::new(show.alloc);
     if recipe.steps.is_empty() || !recipe.enabled {
         return out;
     }
+    // Roles first, so a recipe targeting `Key` finds whatever this venue
+    // calls its key light, then Tricks, so the phase spread lands on the
+    // *units* the Tricks made rather than on raw fixtures. Time-free: the
+    // plan's, when the caller made one.
+    let made;
+    let plan = match plan {
+        Some(plan) => plan,
+        None => {
+            made = plan_recipe(recipe, show);
+            &made
+        }
+    };
     // Speed scale: the masters as the operator has scaled them. Hz and
     // BPM recipes are not slaved to anything and are not touched.
     let speeds = show.scaled_speeds();
@@ -2008,38 +2157,15 @@ pub fn expand_recipe_full(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Expans
         ..*show
     };
     let size = show.size.max(0.0);
-    let tricks = recipe.effective_tricks(show);
-    // Roles first, so a recipe targeting `Key` finds whatever this venue
-    // calls its key light, then Tricks, so the phase spread lands on the
-    // *units* the Tricks made rather than on raw fixtures.
-    let chans = crate::selection::resolve_with(&recipe.target, show.groups, show.rig, show.roles);
-    // The selection on its grid: the layout the selection declares, or
-    // the rows the room implies. On a rig where nothing varies along Y
-    // or Z this is `[n, 1, 1]` and everything below reads exactly as
-    // the one-dimensional path did.
+    // The selection on its grid, cut into units by the Tricks, and the
+    // units that flip their relative values: the plan's (`plan_recipe`).
     // r[impl tricks.grid]
-    // r[impl tricks.grid.from-space]
-    // r[impl tricks.grid.explicit-override]
-    // r[impl tricks.grid.degenerate-axes]
-    let layout = crate::selection::layout_of(&recipe.target);
-    // Which plane of the room the grid lies in. A canvas apply says so —
-    // a picture painted on a wall of towers wants X across and Z up, not
-    // the plan view every other recipe means — and the first one in the
-    // recipe decides, since a recipe paints one picture. Everything else
-    // gets `Plan`, which is what the grid always was.
-    // r[impl canvas.grid]
-    let plane = canvas_plane_of(recipe);
-    let grid = selection_grid(&chans, layout, show.rig, plane.axes());
     // r[impl effects.phase.spread] - spread lands on Trick units
-    // r[impl tricks.spread.blocks-are-units]
-    // r[impl effects.phase.in-selection-order]
-    let gu = crate::tricks::apply_all_grid(&tricks, &grid);
+    // r[impl tricks.invert]
+    let gu = &plan.gu;
     let count = gu.len();
     let phaser = recipe.is_phaser();
-    // Which units flip their relative values, and which attributes.
-    // r[impl tricks.invert]
-    // r[impl effects.invert]
-    let inverts = crate::tricks::inverted_grid(&tricks, &gu);
+    let inverts = &plan.inverts;
     // The recipe's own clock, for generators that are a function of time
     // rather than a place in the step table.
     let cycles_now = recipe.timing.cycles(secs, show.speeds);
@@ -2053,7 +2179,7 @@ pub fn expand_recipe_full(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Expans
     // Size scales an absolute phaser about the middle of its own swing,
     // which needs the same extremes.
     let scaled_absolute = phaser && (size - 1.0).abs() > 1e-6;
-    let swing = (negative || scaled_absolute).then(|| swing_of(recipe, show));
+    let swing = (negative || scaled_absolute).then_some(&plan.swing);
 
     // `pos` is `gu.units`'s parallel array, one entry per unit —
     // zipping walks both without indexing either by a counter.
@@ -2113,9 +2239,9 @@ pub fn expand_recipe_full(recipe: &Recipe, show: &Show<'_>, secs: f32) -> Expans
                 recipe
                     .steps
                     .get(prev)
-                    .map_or_else(StepValues::default, |prev_step| step_values(prev_step, chan, slot, clock, show))
+                    .map_or_else(|| StepValues::none(show.alloc), |prev_step| step_values(prev_step, chan, slot, clock, show))
             } else {
-                StepValues::default()
+                StepValues::none(show.alloc)
             };
 
             // A path in metres blends the same way the angles would, so

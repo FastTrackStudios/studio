@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 
 
 /// One cue player and where it sits.
+#[derive(Debug, Clone)]
 pub struct Playback {
     pub class: Class,
     pub player: CuePlayer,
@@ -51,7 +52,7 @@ impl Playback {
 
 /// Every cue player the engine is running.
 // r[impl playback.several-players]
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Playbacks {
     pub entries: Vec<Playback>,
 }
@@ -196,6 +197,61 @@ impl Playbacks {
             out.entry(key.clone()).or_insert(*value);
         }
         out
+    }
+
+    /// `output_with_defaults` and every entry's colour intents (class
+    /// order, a later class's over an earlier's), from one fold per player,
+    /// in `show`'s working memory: what the real-time evaluator calls.
+    /// Allocates nothing on an arena once every player is prepared.
+    // r[impl playback.defaults]
+    // r[impl playback.dimmer-htp-between-equals]
+    #[must_use]
+    pub fn output_in<'a>(
+        &self,
+        show: &Show<'a>,
+        defaults: &light_arena::Map<'_, (ChanId, Attribute), f32>,
+    ) -> (light_arena::Map<'a, (ChanId, Attribute), f32>, light_arena::Map<'a, ChanId, light_colour::color::Intent>) {
+        let a = show.alloc;
+        let mut order = a.collect(self.entries.iter().filter(|p| p.enabled));
+        // Stable, so two entries of one class keep their declaration
+        // order (a handful of entries: sorted in place, nothing allocated).
+        order.sort_by_key(|p| p.class);
+        let none = a.set();
+        let mut out = a.map();
+        let mut holder = a.map();
+        let mut intents = a.map();
+        for entry in order {
+            let (mut raw, own) = entry.player.output_in(show, &none, defaults);
+            let master = entry.master.clamp(0.0, 1.0);
+            if master < 1.0 {
+                for ((_, attr), value) in &mut raw {
+                    if *attr == Attribute::Dimmer {
+                        *value *= master;
+                    }
+                }
+            }
+            for (key, value) in raw {
+                let same_class = holder.get(&key) == Some(&entry.class);
+                let value = match out.get(&key) {
+                    Some(under) if same_class && key.1 == Attribute::Dimmer => f32::max(*under, value),
+                    _ => value,
+                };
+                out.insert(key.clone(), value);
+                holder.insert(key, entry.class);
+            }
+            intents.extend(own);
+        }
+        for (key, value) in defaults {
+            out.entry(key.clone()).or_insert(*value);
+        }
+        (out, intents)
+    }
+
+    /// Prepare every player for `show`'s stage (`CuePlayer::prepare`).
+    pub fn prepare(&mut self, show: &Show<'_>) {
+        for entry in &mut self.entries {
+            entry.player.prepare(show);
+        }
     }
 
     /// The class fold over every enabled entry, given how to read one.

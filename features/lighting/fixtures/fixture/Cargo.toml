@@ -10,7 +10,7 @@ description = "Fixture types as the engine addresses them (modes as channel maps
 kind = "contract"
 
 [dependencies]
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 schemars.workspace = true
 thiserror.workspace = true
 
